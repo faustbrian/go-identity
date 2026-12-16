@@ -72,6 +72,7 @@ func NewGoogle(c GoogleConfig) (*oauth.OIDCProvider, error) {
 	if !seen["openid"] {
 		return nil, ErrGoogleConfiguration
 	}
+	// #nosec G101 -- public provider endpoint URLs; the client secret comes from configuration.
 	provider, err := oauth.NewGoogleAccountsProvider(oauth.OIDCConfig{
 		ID: "google", Version: c.Version,
 		Issuer:                "https://accounts.google.com",

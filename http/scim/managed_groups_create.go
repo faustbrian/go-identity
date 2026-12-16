@@ -90,12 +90,12 @@ func NewManagedGroupsCreateFeature(c ManagedGroupsCreateConfig) (identityhttp.Fe
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	maximumBody := min(c.Limits.BodyBytes, int(c.Network.Limits.MaximumBodyBytes), int(c.Network.Limits.MaximumDecodedBytes))
+	maximumBody := min(c.Limits.BodyBytes, networkByteLimit(c.Network.Limits.MaximumBodyBytes), networkByteLimit(c.Network.Limits.MaximumDecodedBytes))
 	h := managedGroupsCreateHTTP{network: network, decoder: decoder, executor: c.Executor, rate: rate,
 		bodyMaximum: maximumBody, responseMaximum: c.Limits.ResponseBytes, duration: c.MaximumDuration, maximumMembers: c.MaximumMembers}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "scim", OperationID: managedGroupsCreateOperation, Handler: http.HandlerFunc(h.serve),
-		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: uint64(c.Limits.ResponseBytes),
+		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: unsignedByteLimit(c.Limits.ResponseBytes),
 	})
 	if err != nil {
 		return identityhttp.Feature{}, err

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to saved-language reads and writes with the original single-factor
+  OAuth session and synchronizer. Keep password defaults, exact preference
+  replay and current session authority unchanged.
+
 - Let Reference deployments opt in to selecting the email OTP delivery
   language from the request and configured templates. Requests without a
   supported language retain the existing default, and retries retain the

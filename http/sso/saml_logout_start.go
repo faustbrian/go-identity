@@ -106,6 +106,7 @@ func newSAMLLogoutStartOperation(c SAMLLogoutStartConfig, redirectProfile samlLo
 	}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "sso/saml", OperationID: samlLogoutStartOperation, ProviderPathIDs: []string{c.ProviderID},
+		// #nosec G101 -- CSRF header name and policy, not a credential.
 		CSRF:                   identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
 		MaximumSerializedBytes: 8192, Handler: handler,
 	})

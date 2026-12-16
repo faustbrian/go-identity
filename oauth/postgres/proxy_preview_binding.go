@@ -160,6 +160,7 @@ func proxyPreviewBindingDigest(l proxyPreviewBindingLocator, canonical []byte) [
 	digest.Write([]byte(proxyPreviewBindingDomain + "\x00"))
 	digest.Write([]byte(l.CallbackCommand)) // Canonical command IDs have exactly 22 bytes.
 	var cutoff [8]byte
+	// #nosec G115 -- reinterpreting the Unix time's bits is lossless, which is all this digest frame needs.
 	binary.BigEndian.PutUint64(cutoff[:], uint64(l.ExpiresAt.Unix()))
 	digest.Write(cutoff[:])
 	digest.Write(canonical)

@@ -17,6 +17,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
+// #nosec G101 -- API route path, not a credential.
 const providerAccessTokenPath = "/v1/account/access-token"
 
 // ProviderAccessTokenInput borrows original cookie/CSRF custody and portable

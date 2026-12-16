@@ -47,8 +47,10 @@ type ResetRequestConfig struct {
 	Now             func() time.Time
 	MaximumDuration time.Duration
 	// DeliveryLocales opts into Accept-Language for reset email templates only.
-	// Nil leaves the header ignored and uses the native configured chain.
+	// Nil keeps native delivery on its configured chain, independent of the header.
 	DeliveryLocales *ResetDeliveryLocaleConfig
+	// Localization adds public error text without changing native reset or delivery.
+	Localization *ResetRequestLocalizationConfig
 }
 
 // ResetDeliveryLocaleConfig selects an immutable set of supported email
@@ -176,6 +178,14 @@ func newResetRequestHandler(c ResetRequestConfig, m []identityhttp.MiddlewareDes
 	if c.Service == nil || c.Rate == nil || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.PolicyRevision == 0 {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	var localization *resetRequestLocalization
+	if c.Localization != nil {
+		var err error
+		localization, err = newResetRequestLocalization(*c.Localization)
+		if err != nil {
+			return nil, err
+		}
+	}
 	u, e := url.Parse(c.CallbackURL)
 	if e != nil || u == nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || strings.Contains(c.CallbackURL, "#") || !visible(c.CallbackURL, 1, 2048) {
 		return nil, identityhttp.ErrInvalidInput
@@ -227,8 +237,7 @@ func newResetRequestHandler(c ResetRequestConfig, m []identityhttp.MiddlewareDes
 			w.Header().Set("Retry-After", strconv.FormatInt(int64((min(max(f.retry, time.Second), time.Hour)+time.Second-1)/time.Second), 10))
 		}
 		a.out.Error = f.code
-		w.WriteHeader(f.status)
-		json.NewEncoder(w).Encode(a.out)
+		localization.writeError(w, r, f.status, a.out)
 	}
 	p, e := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[ResetRequestState]{MaximumDuration: c.MaximumDuration, Middleware: m, Reject: reject,
 		Decode: func(r *http.Request) (ResetRequestState, error) {

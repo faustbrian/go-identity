@@ -57,8 +57,10 @@ type proxyRetirementDrainState struct {
 }
 
 func (s proxyRetirementDrainState) progress() ProxyRetirementDrainProgress {
+	// #nosec G115 -- reads reject a negative retired count, and the drain only increments it.
 	p := ProxyRetirementDrainProgress{Exhausted: s.exhausted, Retired: uint64(s.retired), AfterFlowID: s.after}
 	if s.page != nil {
+		// #nosec G115 -- a page holds at most the 32-row scan limit, and reads keep confirmed in 0..len(Targets).
 		p.Remaining = uint16(len(s.page.Targets)) - uint16(s.confirmed)
 	}
 	return p
@@ -71,7 +73,7 @@ type proxyRetirementDrainKey struct {
 }
 
 func (k proxyRetirementDrainKey) args() []any {
-	return []any{string(k.source.Disable.Key.TenantID), string(k.source.CascadeID), int64(k.source.Generation), int16(k.kind), k.deployment}
+	return []any{string(k.source.Disable.Key.TenantID), string(k.source.CascadeID), generationArgument(k.source.Generation), int16(k.kind), k.deployment}
 }
 
 type proxyRetirementDrainStore struct {

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -16,21 +17,29 @@ import (
 // The callback does not yet have a tenant identifier. This keyed lookup is
 // scoped by the deployment and immutable provider configuration; the single
 // matching row supplies the tenant, which still must be authenticated by AAD.
-func proxyLookupDigest(key [32]byte, keyVersion uint32, production, provider string, providerVersion uint64, state [32]byte) [32]byte {
+func proxyLookupDigest(key [32]byte, keyVersion uint32, production, provider string, providerVersion uint64, state [32]byte) ([32]byte, error) {
+	productionLength, err := frameLength16(len(production))
+	if err != nil {
+		return [32]byte{}, err
+	}
+	providerLength, err := frameLength16(len(provider))
+	if err != nil {
+		return [32]byte{}, err
+	}
 	mac := hmac.New(sha256.New, key[:])
 	mac.Write([]byte("identity-oauth-proxy-lookup-v1\x00"))
 	var frame [16]byte
 	binary.BigEndian.PutUint32(frame[:4], keyVersion)
 	binary.BigEndian.PutUint64(frame[4:12], providerVersion)
-	binary.BigEndian.PutUint16(frame[12:14], uint16(len(production)))
-	binary.BigEndian.PutUint16(frame[14:], uint16(len(provider)))
+	binary.BigEndian.PutUint16(frame[12:14], productionLength)
+	binary.BigEndian.PutUint16(frame[14:], providerLength)
 	mac.Write(frame[:])
 	mac.Write([]byte(production))
 	mac.Write([]byte(provider))
 	mac.Write(state[:])
 	var out [32]byte
 	mac.Sum(out[:0])
-	return out
+	return out, nil
 }
 
 type proxyLookupSelection struct {
@@ -89,17 +98,20 @@ func readProxyLookup(ctx context.Context, query proxyLookupQueryer, schema strin
 			row.clear()
 		}
 	}()
-	versions := make([]int64, 0, len(keys))
 	for version, key := range keys {
 		if version == 0 || key == ([32]byte{}) {
 			return row, identity.InvalidInputError{Field: "oauth_proxy_lookup"}
 		}
-		versions = append(versions, int64(version))
 	}
-	slices.Sort(versions)
-	digests := make([][]byte, len(versions))
-	for i, version := range versions {
-		digest := proxyLookupDigest(keys[uint32(version)], uint32(version), in.production, in.provider, in.providerVersion, in.state)
+	keyVersions := slices.Sorted(maps.Keys(keys))
+	versions := make([]int64, len(keyVersions))
+	digests := make([][]byte, len(keyVersions))
+	for i, version := range keyVersions {
+		versions[i] = int64(version)
+		digest, err := proxyLookupDigest(keys[version], version, in.production, in.provider, in.providerVersion, in.state)
+		if err != nil {
+			return row, err
+		}
 		digests[i] = digest[:]
 	}
 	rows, err := query.Query(ctx, proxyLookupSQL(schema), in.production, in.provider, in.providerVersion, in.callback, versions, digests)

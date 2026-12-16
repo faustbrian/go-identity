@@ -165,7 +165,10 @@ func (p *proxyStartPhase) Generate(ctx context.Context, generation uint64) ([]by
 	original.Evidence.StateDigest = sha256.Sum256([]byte(state))
 	original.Evidence.PKCEChallengeDigest = sha256.Sum256([]byte(pkce.Challenge()))
 	original.Evidence.IssuedAt, original.Evidence.ExpiresAt = l.IssuedAt, l.ExpiresAt
-	l.LookupDigest = proxyLookupDigest(p.forward.config.StateKeys[l.StateKeyVersion], l.StateKeyVersion, l.Production, l.Provider, l.ProviderVersion, original.Evidence.StateDigest)
+	l.LookupDigest, err = proxyLookupDigest(p.forward.config.StateKeys[l.StateKeyVersion], l.StateKeyVersion, l.Production, l.Provider, l.ProviderVersion, original.Evidence.StateDigest)
+	if err != nil {
+		return nil, err
+	}
 	return p.sealGenerated(ctx, generation, l, original, state, pkce.Challenge(), verifier[:])
 }
 
@@ -224,7 +227,11 @@ func (p *proxyStartPhase) restoreOriginal(ctx context.Context, o proxyStartOutpu
 	expected.StateKeyVersion = l.StateKeyVersion
 	key := p.forward.config.StateKeys[l.StateKeyVersion]
 	state := sha256.Sum256([]byte(o.State))
-	expected.LookupDigest = proxyLookupDigest(key, l.StateKeyVersion, l.Production, l.Provider, l.ProviderVersion, state)
+	digest, err := proxyLookupDigest(key, l.StateKeyVersion, l.Production, l.Provider, l.ProviderVersion, state)
+	if err != nil {
+		return proxyOriginalBinding{}, identity.ForbiddenError{}
+	}
+	expected.LookupDigest = digest
 	if key == ([32]byte{}) || l != expected || l.ExpiresAt.Sub(l.IssuedAt) != p.lifetime {
 		return proxyOriginalBinding{}, identity.ForbiddenError{}
 	}

@@ -78,7 +78,7 @@ func NewManagedUsersListFeature(c ManagedUsersListConfig) (identityhttp.Feature,
 		return identityhttp.Feature{}, err
 	}
 	h := managedUsersListHTTP{network: network, decoder: decoder, executor: c.Executor, rate: rate, maximum: c.Limits.ResponseBytes, duration: c.MaximumDuration}
-	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "scim", OperationID: managedUsersListOperation, Handler: http.HandlerFunc(h.serve), CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: uint64(c.Limits.ResponseBytes)})
+	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "scim", OperationID: managedUsersListOperation, Handler: http.HandlerFunc(h.serve), CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: unsignedByteLimit(c.Limits.ResponseBytes)})
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}

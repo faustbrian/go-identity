@@ -11,6 +11,8 @@ import (
 )
 
 const rpRefreshTokenVaultHeader = "OITV2"
+
+// #nosec G101 -- envelope context label, not a credential.
 const rpRefreshTokenVaultContext = "identity-oauth-token-vault-refresh-v2"
 
 // V1's actual initial grant is GrantedScopes. Successors retain that authority
@@ -107,7 +109,7 @@ func (s *LinkService) openStoredProviderTokenFrame(ctx context.Context, current 
 		n := binary.BigEndian.Uint32(remaining)
 		remaining = remaining[4:]
 		required := i == 0 || i == 1 && current.Schema == 2
-		if n > uint32(profile.MaxTokenBytes) || uint64(n) > uint64(len(remaining)) || required && n == 0 || i == 2 && n != 0 {
+		if uint64(n) > tokenByteLimit(profile.MaxTokenBytes) || uint64(n) > uint64(len(remaining)) || required && n == 0 || i == 2 && n != 0 {
 			return plain, nil, nil, profile, identity.ForbiddenError{}
 		}
 		value := remaining[:int(n)]
@@ -235,7 +237,7 @@ func (s *LinkService) sealStoredProviderRefresh(ctx context.Context, current rpP
 		defer func() { clear(frame) }()
 		frame = append(frame, rpRefreshTokenVaultHeader...)
 		for _, value := range [][]byte{tokens.AccessToken, refresh, nil} {
-			frame = binary.BigEndian.AppendUint32(frame, uint32(len(value)))
+			frame = binary.BigEndian.AppendUint32(frame, frameLength(len(value)))
 			frame = append(frame, value...)
 		}
 		var sealErr error

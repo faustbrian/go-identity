@@ -13,6 +13,7 @@ import (
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
+// #nosec G101 -- audit event name, not a credential.
 const providerAccessTokenAuditEvent = "identity.oauth.access_token_disclosed"
 
 type providerAccessTokenPhase struct {

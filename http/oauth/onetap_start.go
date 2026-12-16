@@ -511,6 +511,7 @@ func (h *oneTapStartHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if status != http.StatusOK || delivery.ctx == nil || delivery.ctx.Err() != nil || delivery.current == nil || !delivery.current() {
 					refused = true
 				} else {
+					// #nosec G124 -- oneTapStartCookieMatches requires Secure, HttpOnly and the expected SameSite before this cookie is stored.
 					actual := delivery.cookie
 					actual.MaxAge = min(actual.MaxAge, int(delivery.expires.Sub(delivery.now())/time.Second))
 					if actual.MaxAge < 1 {

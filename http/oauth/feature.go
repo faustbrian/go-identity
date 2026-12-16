@@ -93,6 +93,7 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 			return identityhttp.Feature{}, err
 		}
 		action := "identity.account.link-start"
+		// #nosec G101 -- CSRF header name and policy, not a credential.
 		csrf := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
 		if selected.callback {
 			action = "identity.oauth.callback"
@@ -142,6 +143,7 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 		}
 		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 			Owner: "identity/oauth", OperationID: providerAccessTokenOperation, Handler: handler, MaximumSerializedBytes: 16384,
+			// #nosec G101 -- CSRF header name and policy, not a credential.
 			CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
 		})
 		if err != nil {

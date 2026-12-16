@@ -90,6 +90,7 @@ func newOneTapCompletionService(start *OneTapStartService, c OneTapCompletionCon
 	if err != nil {
 		return nil, invalid
 	}
+	// #nosec G101 -- credential kind and owner labels, not credentials.
 	effect, err := sessionpg.NewOneTapCallbackEffect(base.Session, sessionpg.IdentifierAdmissionConfig{GlobalAuthorityID: base.GlobalAuthorityID,
 		PolicyNamespace: c.PolicyNamespace, Audience: c.Audience, AuthenticationMethod: "oauth", CredentialKind: identity.CredentialProvider, CredentialOwner: "identity/oauth"}, start.selected)
 	if err != nil {

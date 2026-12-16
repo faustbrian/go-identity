@@ -8,7 +8,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,11 +23,11 @@ func TestNativeTLSRestartBoundary(t *testing.T) {
 	defer cancel()
 	pool, _, codec, request, clock, key, _ := primaryFixture(t, ctx)
 	clock.set(clock.Now().Add(2 * time.Second))
-	ca, err := os.ReadFile(os.Getenv("SESSION_VALKEY_CA_FILE"))
+	ca, err := os.ReadFile(os.Getenv("VALKEY_TLS_CA_FILE"))
 	if err != nil {
 		t.Fatal("explicit CA required")
 	}
-	password, err := os.ReadFile(os.Getenv("SESSION_VALKEY_PASSWORD_FILE"))
+	password, err := os.ReadFile(os.Getenv("VALKEY_TLS_PASSWORD_FILE"))
 	if err != nil {
 		t.Fatal("explicit fixture credential required")
 	}
@@ -40,7 +39,7 @@ func TestNativeTLSRestartBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := cache.Config{Profile: "positive-cache", Topology: "standalone", Endpoint: os.Getenv("SESSION_VALKEY_ENDPOINT"), Username: "default", Password: secret, Namespace: "restart-only", NamespaceKey: namespaceKey, TrustPEM: ca, DeploymentEpoch: 1, LookupKeys: []session.DigestKey{key}, MaximumDuration: 2 * time.Second, CacheTimeout: 300 * time.Millisecond, MaximumConcurrent: 4, MaximumScopes: 2, MaximumPayloadBytes: 32768}
+	config := cache.Config{Profile: "positive-cache", Topology: "standalone", Endpoint: os.Getenv("VALKEY_TLS_ENDPOINT"), Username: "default", Password: secret, Namespace: "restart-only", NamespaceKey: namespaceKey, TrustPEM: ca, DeploymentEpoch: 1, LookupKeys: []session.DigestKey{key}, MaximumDuration: 2 * time.Second, CacheTimeout: 300 * time.Millisecond, MaximumConcurrent: 4, MaximumScopes: 2, MaximumPayloadBytes: 32768}
 	c, err := cache.New(ctx, config, codec, clock)
 	if err != nil {
 		t.Fatal("initial constructor", err)
@@ -61,7 +60,7 @@ func TestNativeTLSRestartBoundary(t *testing.T) {
 	if !roots.AppendCertsFromPEM(ca) {
 		t.Fatal("invalid fixture CA")
 	}
-	control, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("SESSION_VALKEY_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
+	control, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("VALKEY_TLS_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
 	if err != nil {
 		t.Fatal("fixture control")
 	}
@@ -69,23 +68,7 @@ func TestNativeTLSRestartBoundary(t *testing.T) {
 	if err = control.Do(ctx, control.B().Save().Build()).Error(); err != nil {
 		t.Fatal("fixture SAVE")
 	}
-	directory := os.Getenv("SESSION_VALKEY_RESTART_DIR")
-	if directory == "" {
-		t.Fatal("explicit restart directory required")
-	}
-	if err = os.WriteFile(filepath.Join(directory, "ready"), []byte("restart one persisted admission"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, e := os.Stat(filepath.Join(directory, "restarted")); e == nil {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("restart handshake deadline")
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
+	restartFixtureServer(t, ctx, control)
 	// Preserve the original failing boundary: Fill is the FIRST host operation.
 	// Probe/Seal run only on failure to discriminate, never make the test pass.
 	started := time.Now()
@@ -116,11 +99,11 @@ func TestNativeTLSShortBudgetFallback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_, primary, codec, request, clock, key, _ := primaryFixture(t, ctx)
-	ca, err := os.ReadFile(os.Getenv("SESSION_VALKEY_CA_FILE"))
+	ca, err := os.ReadFile(os.Getenv("VALKEY_TLS_CA_FILE"))
 	if err != nil {
 		t.Fatal("explicit CA required")
 	}
-	password, err := os.ReadFile(os.Getenv("SESSION_VALKEY_PASSWORD_FILE"))
+	password, err := os.ReadFile(os.Getenv("VALKEY_TLS_PASSWORD_FILE"))
 	if err != nil {
 		t.Fatal("explicit fixture credential required")
 	}
@@ -132,7 +115,7 @@ func TestNativeTLSShortBudgetFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := cache.Config{Profile: "positive-cache", Topology: "standalone", Endpoint: os.Getenv("SESSION_VALKEY_ENDPOINT"), Username: "default", Password: secret, Namespace: "short-budget", NamespaceKey: namespaceKey, TrustPEM: ca, DeploymentEpoch: 1, LookupKeys: []session.DigestKey{key}, MaximumDuration: 400 * time.Millisecond, CacheTimeout: 300 * time.Millisecond, MaximumConcurrent: 1, MaximumScopes: 2, MaximumPayloadBytes: 32768}
+	config := cache.Config{Profile: "positive-cache", Topology: "standalone", Endpoint: os.Getenv("VALKEY_TLS_ENDPOINT"), Username: "default", Password: secret, Namespace: "short-budget", NamespaceKey: namespaceKey, TrustPEM: ca, DeploymentEpoch: 1, LookupKeys: []session.DigestKey{key}, MaximumDuration: 400 * time.Millisecond, CacheTimeout: 300 * time.Millisecond, MaximumConcurrent: 1, MaximumScopes: 2, MaximumPayloadBytes: 32768}
 	c, err := cache.New(ctx, config, codec, clock)
 	if err != nil {
 		t.Fatal("initial construction", err)
@@ -142,11 +125,12 @@ func TestNativeTLSShortBudgetFallback(t *testing.T) {
 	if !roots.AppendCertsFromPEM(ca) {
 		t.Fatal("invalid fixture CA")
 	}
-	control, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("SESSION_VALKEY_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
+	control, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("VALKEY_TLS_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
 	if err != nil {
 		t.Fatal("fixture control")
 	}
 	defer control.Close()
+	awaitPauseEnd(t)
 	if err = control.Do(ctx, control.B().Arbitrary("CLIENT").Args("PAUSE", "800", "ALL").Build()).Error(); err != nil {
 		t.Fatal("fixture pause")
 	}

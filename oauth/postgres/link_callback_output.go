@@ -59,7 +59,7 @@ func (p *rpLinkPhase) inputDigest(ctx context.Context, original identity.Command
 	_, _ = mac.Write([]byte("identity-oauth-root-link-input-v1\x00"))
 	field := func(value []byte) {
 		var size [4]byte
-		binary.BigEndian.PutUint32(size[:], uint32(len(value)))
+		binary.BigEndian.PutUint32(size[:], frameLength(len(value)))
 		_, _ = mac.Write(size[:])
 		_, _ = mac.Write(value)
 	}

@@ -173,7 +173,7 @@ func TestPhoneSendLocalizationUsesExistingBoundedHeaderPolicy(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 				t.Fatal(err)
 			}
-			if w.Code != 503 || out["error"] != "unavailable" || out["commitOutcome"] != "unknown" || out["commandID"] != string(owner.send.CommandID) || w.Header().Get("Content-Language") != tc.locale || owner.sends != 1 || owner.attempts != 0 {
+			if w.Code != http.StatusServiceUnavailable || out["error"] != "unavailable" || out["commitOutcome"] != "unknown" || out["commandID"] != string(owner.send.CommandID) || w.Header().Get("Content-Language") != tc.locale || owner.sends != 1 || owner.attempts != 0 {
 				t.Fatal("language negotiation changed phone authority or original outcome", out)
 			}
 			if tc.locale == "" && out["message"] != nil || tc.locale != "" && out["message"] != tc.locale+": unavailable" {
@@ -202,7 +202,7 @@ func TestPhoneSendLocalizationLeavesSuccessAndDefaultServerUnchanged(t *testing.
 		r.Header.Set("Accept-Language", "fi")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		if w.Code != 202 || w.Header().Get("Content-Language") != "" || w.Header().Get("Vary") != "" || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" {
+		if w.Code != http.StatusAccepted || w.Header().Get("Content-Language") != "" || w.Header().Get("Vary") != "" || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" {
 			t.Fatal("successful phone Send acquired localization or credential delivery")
 		}
 		if selected && w.Body.String() != baseline {
@@ -240,7 +240,7 @@ func TestPhoneSendLocalizationLeavesSuccessAndDefaultServerUnchanged(t *testing.
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if w.Code != 503 || out["message"] != nil || out["error"] != "unavailable" || w.Header().Get("Content-Language") != "" || owner.sends != 3 || owner.sources != 0 || owner.attempts != 0 || history.calls != 0 {
+	if w.Code != http.StatusServiceUnavailable || out["message"] != nil || out["error"] != "unavailable" || w.Header().Get("Content-Language") != "" || owner.sends != 3 || owner.sources != 0 || owner.attempts != 0 || history.calls != 0 {
 		t.Fatal("default phone server gained localization or invoked another owner", out)
 	}
 }
