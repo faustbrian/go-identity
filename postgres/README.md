@@ -309,6 +309,23 @@ retry with the same scope and original command after uncertain commit. This
 operation does not discover a user's commands, erase the original prepared
 input, modify credentials or receipts, or acknowledge the password consumer.
 
+### Erase one committed OTP enrollment send's copied output
+
+Install both phases of `UserAnonymizeOTPEnrollmentSendOutputMigrationSource`
+after request-key preparation, native OTP enrollment and anonymization.
+Apply earlier selected preparation-trigger replacements before this
+expansion. Validate the existing commands table and upgrade terminal replay
+readers before enabling the writer. Keep the forward schema and updated
+readers if the writer is disabled.
+
+Call `StageUserAnonymizeOTPEnrollmentSendOutputErasure` in a bounded primary
+transaction with the admitted MFA cascade, original send command ID and
+frozen consumer selection. A current hold preserves the output. The writer
+uses the original mapping rather than the most recent send and erases only
+its copied encrypted output. It preserves receipt, factor, challenge and
+delivery history, and does not acknowledge the MFA consumer. Roll back on
+error; after an uncertain commit, retry with the same scope and original ID.
+
 ### Erase one committed trusted-device revoke's copied output
 
 Select the native MFA PostgreSQL `TrustedDeviceRevokeProofOriginIndexMigrationSource`
