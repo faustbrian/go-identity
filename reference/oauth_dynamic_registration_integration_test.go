@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
 	deliverypg "github.com/faustbrian/go-identity/delivery/postgres"
 	"github.com/faustbrian/go-identity/reference"
 	oauth "github.com/faustbrian/go-oauth-server"
@@ -115,11 +117,25 @@ func (w *referenceDynamicRegistrationWitness) compose(c reference.StoreConfigura
 
 func (w *referenceDynamicRegistrationWitness) provisionAndCheckAdmission(t *testing.T, ctx context.Context, c reference.StoreConfiguration, d reference.ReferenceDependencies, features reference.FeatureSet, workers []deliverypg.WorkerConfig) {
 	t.Helper()
+	admin, adminErr := features.OAuthDynamicRegistrationAdministration()
 	if !w.selected {
+		var unavailable identity.UnavailableError
+		if admin != nil || !errors.As(adminErr, &unavailable) {
+			t.Fatal("unselected public issuer granted registration provisioning")
+		}
 		return
+	}
+	if adminErr != nil || admin == nil {
+		t.Fatal("selected registration administration unavailable")
 	}
 	if err := features.Initialize(ctx); err == nil {
 		t.Fatal("selected startup accepted missing native initial-access custody")
+	}
+	if err := admin.BootstrapInitialAccessToken(ctx, time.Time{}); !errors.Is(err, oauth.ErrInvalidRequest) {
+		t.Fatal("registration administration did not preserve native expiry validation")
+	}
+	if err := features.Initialize(ctx); err == nil {
+		t.Fatal("invalid explicit provisioning admitted selected startup")
 	}
 	native := referenceClientMutationNativeObserver(t, c, d)
 	expires := time.Now().UTC().Add(5 * time.Minute).Truncate(time.Microsecond)
@@ -130,8 +146,17 @@ func (w *referenceDynamicRegistrationWitness) provisionAndCheckAdmission(t *test
 	if err := features.Initialize(ctx); err == nil {
 		t.Fatal("startup substituted unrelated provisioned digest for configured custody")
 	}
-	if err := native.BootstrapRegistrationToken(ctx, w.initial, expires); err != nil {
-		t.Fatal("provision exact configured initial-access digest through native owner")
+	if err := admin.BootstrapInitialAccessToken(ctx, expires); err != nil {
+		t.Fatal("provision exact configured initial-access digest through selected administration")
+	}
+	if err := native.CheckDynamicRegistrationReadiness(ctx, w.initial); err != nil {
+		t.Fatal("selected administration did not provision the existing native owner")
+	}
+	if err := admin.BootstrapInitialAccessToken(ctx, expires); err != nil {
+		t.Fatal("identical explicit provisioning did not retain native replay semantics")
+	}
+	if err := admin.BootstrapInitialAccessToken(ctx, expires.Add(time.Minute)); !errors.Is(err, oauth.ErrAccessDenied) {
+		t.Fatal("changed expiry replenished original initial-access custody")
 	}
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal("exact native initial-access provisioning did not admit selected startup")

@@ -454,6 +454,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		state.registration = &oauthDynamicRegistrationState{
 			owner: protocol.ManagedClients.Owner,
 			check: func(ctx context.Context) error { return store.CheckDynamicRegistrationReadiness(ctx, initial) },
+			bootstrap: func(ctx context.Context, expiresAt time.Time) error {
+				return store.BootstrapRegistrationToken(ctx, initial, expiresAt)
+			},
 		}
 	}
 	if profiles.oidcClientReads {

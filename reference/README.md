@@ -2828,6 +2828,11 @@ before initializing Reference. Supply the original token through deployment
 configuration. Startup verifies the configured custody but never creates or
 consumes it.
 
+An in-process operator can call `OAuthDynamicRegistrationAdministration` on
+the selected feature set, then `BootstrapInitialAccessToken` with an explicit
+expiry. This uses only the configured token through its native owner and
+returns no credential. There is no HTTP administration route for provisioning.
+
 Select `HTTPOAuthPublicOIDC` to expose `POST /oauth2/register` over HTTPS.
 Send the initial token as a bearer credential. Public registrations return
 no client secret; confidential registration requires explicit native policy.

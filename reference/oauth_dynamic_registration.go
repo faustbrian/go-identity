@@ -3,6 +3,7 @@ package reference
 import (
 	"context"
 	"fmt"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -56,8 +57,9 @@ func ComposeStoresWithOAuthDynamicRegistration(c StoreConfiguration, d Reference
 }
 
 type oauthDynamicRegistrationState struct {
-	owner oauth.Owner
-	check func(context.Context) error
+	owner     oauth.Owner
+	check     func(context.Context) error
+	bootstrap func(context.Context, time.Time) error
 }
 
 func (n *oauthDynamicRegistrationState) checkReadiness(ctx context.Context) error {
