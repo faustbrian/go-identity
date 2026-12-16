@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Issue and poll public OAuth device requests from a separate test
+  consumer. Leave poll timing and native response handling to the caller.
+
 - Drive preview OAuth preauthentication and same-browser handoff at the
   selected preview origin. The trusted launch remains a separate step.
 
