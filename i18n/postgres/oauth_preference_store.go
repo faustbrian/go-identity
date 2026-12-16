@@ -66,13 +66,7 @@ func NewOAuthPreferenceStore(pool *database.Pool, c OAuthPreferenceStoreConfig, 
 // original directory, linked credential, policy, empty factor generation,
 // session/family and CSRF without renewing authentication or freshness.
 func NewOAuthPreferenceStoreFactory(pool *database.Pool, c OAuthPreferenceStoreConfig) (*PreferenceStoreFactory, error) {
-	shared := PreferenceStoreConfig{
-		Supported: c.Supported, CurrentNoticeVersion: c.CurrentNoticeVersion,
-		PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, AuditRetentionVersion: c.AuditRetentionVersion,
-		Authorization: c.Authorization, Clock: c.Clock, Session: c.Session, CSRFKey: c.CSRFKey,
-		Coordinator: c.Coordinator, Audit: c.Audit, Lifecycle: c.Lifecycle,
-	}
-	return newPreferenceStoreFactory(pool, shared, preferenceSessionSelection{kind: preferenceSessionOAuth})
+	return newPreferenceStoreFactory(pool, PreferenceStoreConfig(c), preferenceSessionSelection{kind: preferenceSessionOAuth})
 }
 
 func (p *preferencePhase) requireOriginalOAuthAuthority(ctx context.Context, w kernel.Work, b identity.CommandBinding) error {

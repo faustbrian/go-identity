@@ -131,20 +131,6 @@
       "rule_id": "callee-drops-context",
       "path": "cmd/identity-baseline/graph.go",
       "message_key": "callee-drops-context",
-      "source_fingerprint": "538baf79d16ca163c7bebed8e81bf60e8b2df2874b56eb3cdf2bb82f741977c3",
-      "count": 1
-    },
-    {
-      "rule_id": "callee-drops-context",
-      "path": "cmd/identity-baseline/graph.go",
-      "message_key": "callee-drops-context",
-      "source_fingerprint": "f211b6f7df9129876e0f95ac4a7bd9c1db242165dd712b3d469e87264abda59d",
-      "count": 1
-    },
-    {
-      "rule_id": "callee-drops-context",
-      "path": "cmd/identity-baseline/graph.go",
-      "message_key": "callee-drops-context",
       "source_fingerprint": "f987f1bbf1f5d00148a2e71126f2fca28a947b9488f0b3b1c6c30ab4d7a9d66c",
       "count": 1
     },
@@ -223,20 +209,6 @@
       "path": "cmd/identity-baseline/main.go",
       "message_key": "unused-identifier",
       "source_fingerprint": "f143823b358ea03d3093090fef2cc8287e0436ef317c0f3cb034458609f3a733",
-      "count": 1
-    },
-    {
-      "rule_id": "deprecated-identifier-use",
-      "path": "cmd/identity-baseline/registration_inputs_test.go",
-      "message_key": "deprecated-identifier-use",
-      "source_fingerprint": "1c7c2a35eef69d350861f059b378f390203ae6b28b75d500737fa45ded24968f",
-      "count": 1
-    },
-    {
-      "rule_id": "deprecated-identifier-use",
-      "path": "cmd/identity-baseline/registration_inputs_test.go",
-      "message_key": "deprecated-identifier-use",
-      "source_fingerprint": "b6df3e9b8d98c2b3621d8470c6bbd7b14b2939745422510129a92370c6843f95",
       "count": 1
     },
     {
