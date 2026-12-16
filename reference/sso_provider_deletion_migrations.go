@@ -39,7 +39,7 @@ func (s StoreSet) ssoProviderDeletionMigrationCatalog(ctx context.Context, catal
 	}
 	catalog = append(catalog, history)
 	f := s.state.features
-	if f.ssoProviderDeletionAudit == nil && f.ssoProviderDeletionOrganization == nil && f.ssoProviderDeletionSession == nil {
+	if f.ssoProviderDeletionAudit == nil && f.ssoProviderDeletionOrganization == nil && f.ssoProviderDeletionSession == nil && f.ssoProviderDeletionAuthorization == nil && f.ssoProviderDeletionSCIM == nil {
 		return catalog, nil
 	}
 	// The organization acknowledgement guard requires the audit schema
@@ -54,11 +54,23 @@ func (s StoreSet) ssoProviderDeletionMigrationCatalog(ctx context.Context, catal
 		if err != nil {
 			return nil, err
 		}
+		catalog = append(catalog, core, index)
+	}
+	// Later native consumer guards retain each validated predecessor, but
+	// schema selection must never select the predecessor's runtime owner.
+	if f.ssoProviderDeletionOrganization != nil || f.ssoProviderDeletionAuthorization != nil || f.ssoProviderDeletionSCIM != nil {
 		organization, err := ssoProviderDeletionOrganizationConsumerHistory(ctx)
 		if err != nil {
 			return nil, err
 		}
-		catalog = append(catalog, core, index, organization)
+		catalog = append(catalog, organization)
+	}
+	if f.ssoProviderDeletionAuthorization != nil || f.ssoProviderDeletionSCIM != nil {
+		authorization, err := ssoProviderDeletionAuthorizationConsumerHistory(ctx)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, authorization)
 	}
 	return catalog, nil
 }

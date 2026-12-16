@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add separately selected SCIM and authorization consumers for deleting an
+  SSO provider. SCIM settles only the provider's managed connections, and
+  authorization requires the organization consumer's applied proof.
+
 - Allow explicit native retirement of retained input from an admitted MFA
   OTP denial before credential generation. Preserve the refusal on retry
   without adding a route or completing the wider MFA anonymization cascade.

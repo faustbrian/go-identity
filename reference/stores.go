@@ -171,6 +171,11 @@ type StoreConfiguration struct {
 	// SSOProviderDeletionOrganization opts into the Go-only organization
 	// retirement and receipt application for an original pending deletion.
 	SSOProviderDeletionOrganization *SSOProviderDeletionOrganizationConfiguration
+	// SSOProviderDeletionSCIM selects only native scim settlement/application.
+	SSOProviderDeletionSCIM *SSOProviderDeletionSCIMConfiguration
+	// SSOProviderDeletionAuthorization opts into native authorization application
+	// after the co-selected organization consumer has applied its exact proof.
+	SSOProviderDeletionAuthorization *SSOProviderDeletionAuthorizationConfiguration
 	// HTTPSSOProviderDeletion separately selects the browser admission route.
 	HTTPSSOProviderDeletion *HTTPSSOProviderDeletionConfiguration
 	// SSOProviderEnable selects native static OIDC or OAuth2 enablement for one
