@@ -16,8 +16,10 @@ const oauthConfidentialOIDCPairwiseMigrationVersion = 7
 const oauthPublicOIDCMigrationVersion = 7
 const oauthPublicOIDCSilentMigrationVersion = 8
 const oauthPublicOIDCLogoutMigrationVersion = 8
+const oauthOIDCClientUpdateMigrationVersion = 9
 
 const oauthPublicOIDCLogoutHistory = "identity_oauth_public_oidc_logout"
+const oauthOIDCClientUpdateHistory = "identity_oauth_oidc_client_metadata_updates"
 
 func oauthConfidentialOIDCMigrationHistory(ctx context.Context, schema string) (migrationHistory, error) {
 	base := oauthpg.MigrationSource{Schema: schema, Version: 1}
@@ -149,6 +151,24 @@ func oauthPublicOIDCLogoutMigrationHistory(ctx context.Context, selected *oauthC
 	}, nil
 }
 
+func oauthOIDCClientUpdateMigrationHistory(ctx context.Context, base migrationHistory, schema string) (migrationHistory, error) {
+	steps, err := (oauthpg.ClientUpdateMigrationSource{
+		Base: fixedMigrationSource(base.history), Schema: schema, Version: oauthOIDCClientUpdateMigrationVersion,
+	}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	// Keep the published issuer prefix independent of the update selection.
+	// Installation and readiness must require the same native suffix and guard.
+	return migrationHistory{
+		namespace: oauthOIDCClientUpdateHistory,
+		history:   steps[len(base.history):],
+		owners:    map[migrations.Version]ModuleID{oauthOIDCClientUpdateMigrationVersion: "oauth-server/postgres"},
+		guards: []migrationGuard{{version: oauthOIDCClientUpdateMigrationVersion, schema: schema,
+			constraints: []string{"managed_clients.managed_client_independent_authority"}}},
+	}, nil
+}
+
 func oauthConfidentialOIDCLogoutSessionMigrationCatalog(ctx context.Context, catalog []migrationHistory, schema string) ([]migrationHistory, error) {
 	index := slices.IndexFunc(catalog, func(h migrationHistory) bool { return h.namespace == enterpriseOIDCLogoutSessionHistory })
 	if index < 0 {
@@ -189,6 +209,13 @@ func (s StoreSet) oauthConfidentialOIDCMigrationCatalog(ctx context.Context, cat
 		return nil, err
 	}
 	catalog = append(catalog, history)
+	if selected := f.oauthConfidentialOIDC.clientMutations; selected != nil && selected.update {
+		updates, err := oauthOIDCClientUpdateMigrationHistory(ctx, history, f.oauthConfidentialOIDC.schema)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, updates)
+	}
 	if f.oauthConfidentialOIDC.public && f.oauthConfidentialOIDC.logout != nil {
 		logout, err := oauthPublicOIDCLogoutMigrationHistory(ctx, f.oauthConfidentialOIDC)
 		if err != nil {
@@ -233,6 +260,9 @@ func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) er
 	if selected.pairwise != nil {
 		version = max(version, oauthConfidentialOIDCPairwiseMigrationVersion)
 	}
+	if selected.clientMutations != nil && selected.clientMutations.update {
+		version = max(version, oauthOIDCClientUpdateMigrationVersion)
+	}
 	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
 		return err
@@ -251,6 +281,13 @@ func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) er
 		return err
 	}
 	required := []migrationHistory{history}
+	if selected.clientMutations != nil && selected.clientMutations.update {
+		updates, err := oauthOIDCClientUpdateMigrationHistory(ctx, history, selected.schema)
+		if err != nil {
+			return err
+		}
+		required = append(required, updates)
+	}
 	if selected.public && selected.logout != nil {
 		logout, err := oauthPublicOIDCLogoutMigrationHistory(ctx, selected)
 		if err != nil {

@@ -2819,6 +2819,26 @@ a fresh committed confidential creation returns its secret only once. Retry
 uncertain work with the same original browser, key and request fields.
 The default compositions remain unchanged.
 
+## Optional managed OAuth client update and deletion
+
+Use `ComposeStoresWithOAuthOIDCClientMutations` with one managed Basic or
+public HTTPS issuer using its default subject policy. Select `Update` and
+`Delete` independently to mount `POST /v1/oauth-server/client-update` or
+`POST /v1/oauth-server/client-delete`. Leave `Create` off unless the creation
+route is also wanted. No mutation route is mounted by default.
+
+Send the managed client ID and current version, the issuer Origin, the
+original fresh password-session cookie and its `X-CSRF-Token`, and an
+`Idempotency-Key`. Retry uncertain outcomes with the same original browser,
+key and request. The issuer rechecks current native management permission
+for every attempt. Neither operation reveals a secret or rotates one.
+
+Update replaces only the selected registration metadata and requires the
+matching native update policy and its migration. Delete does not enable that
+migration. Apply the issuer and shared administrative rate histories before
+serving the selected routes. Reuse an existing shared admin quota owner or
+supply the namespace, key and durable denial auditor together.
+
 ## Optional managed confidential OIDC issuer
 
 Select `OAuthConfidentialOIDC` over the primary password-session and durable

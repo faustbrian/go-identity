@@ -107,7 +107,7 @@ func validPublicOIDCConsentReuseTTL(ttl time.Duration) bool {
 	return ttl >= time.Second && ttl <= 24*time.Hour && ttl%time.Microsecond == 0
 }
 
-func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration, logoutSelected bool, claims confidentialOIDCClaims) bool {
+func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration, logoutSelected bool, claims confidentialOIDCClaims, updateSelected bool) bool {
 	m := p.ManagedClients
 	oidcScopes := []string{"openid"}
 	var publicScopes []string
@@ -123,7 +123,8 @@ func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration,
 		return false
 	}
 	if _, ok := p.Clock.(clock.System); !ok || p.MaximumDuration > graphBudget || m == nil ||
-		!m.PublicClients || !m.PublicOIDC || m.ConfidentialOIDC || m.PublicOIDCUpdates ||
+		!m.PublicClients || !m.PublicOIDC || m.ConfidentialOIDC || m.PublicOIDCUpdates != updateSelected ||
+		updateSelected && claims != confidentialOIDCSubjectOnly ||
 		!slices.Equal(p.OIDCScopes.Scopes(), oidcScopes) || !slices.Equal(m.PublicOIDCScopes, publicScopes) ||
 		m.DynamicRegistration != nil || m.DeviceAuthorization || len(m.Workloads) != 0 ||
 		(!logoutSelected && len(m.PostLogoutRedirects) != 0) || len(m.PublicPairwiseRegistrations) != 0 || len(p.SectorRegistrations) != 0 ||
@@ -155,7 +156,7 @@ func (n *oauthConfidentialOIDCState) closeHTTPRates() {
 	if n.publicRate != nil {
 		_ = n.publicRate.Close()
 	}
-	n.clientCreate.close()
+	n.clientMutations.close()
 }
 
 // OAuthPublicOIDCAdministration is the selected issuer's in-process

@@ -81,7 +81,7 @@ type oauthConfidentialOIDCState struct {
 	pairwise         *oauthConfidentialOIDCPairwiseState
 	claims           confidentialOIDCClaims
 	clientReads      *oauthConfidentialOIDCClientReadState
-	clientCreate     *oauthOIDCClientCreateState
+	clientMutations  *oauthOIDCClientMutationsState
 	publicClientRead *session.SessionService
 	consentReads     *session.SessionService
 	consentRate      *identityhttp.KeyedSecretRateLimiter
@@ -325,6 +325,17 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		logout = &oauthConfidentialOIDCLogoutState{config: *logoutConfig, envelope: codec}
 	}
 	protocol, err := p.Protocol.Validated()
+	mutations := profiles.oidcClientMutations
+	if profiles.oidcClientCreate != nil {
+		if mutations != nil {
+			return nil, invalid
+		}
+		mutations = &OAuthOIDCClientMutationsConfiguration{
+			OAuthOIDCClientCreateConfiguration: *profiles.oidcClientCreate,
+			Create:                             true,
+		}
+	}
+	updateSelected := mutations != nil && mutations.Update
 	pairwiseSelected := profiles.oidcPairwise != nil
 	claims := confidentialOIDCSubjectOnly
 	switch {
@@ -339,10 +350,10 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	if public {
-		if !validReferencePublicOIDCProtocol(protocol, c.OTP.Timeout, logout != nil, claims) {
+		if !validReferencePublicOIDCProtocol(protocol, c.OTP.Timeout, logout != nil, claims, updateSelected) {
 			return nil, invalid
 		}
-	} else if !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected, claims, profiles.oidcHumanExchangeClientNamespace != "") {
+	} else if !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected, claims, profiles.oidcHumanExchangeClientNamespace != "", updateSelected) {
 		return nil, invalid
 	}
 	var pairwise *oauthConfidentialOIDCPairwiseState
@@ -373,7 +384,8 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		Schema: p.Schema, Protocol: protocol, Session: profile, CSRFKeys: c.Session.CSRFKeys,
 		TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey,
 		ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys,
-		PolicyID: p.PolicyID, Counters: counters, ConsentManagement: true, ClientSecretRotation: !public, PublicClients: public, RPInitiatedLogout: logout != nil,
+		PolicyID: p.PolicyID, Counters: counters, ConsentManagement: true,
+		ClientSecretRotation: !public || updateSelected, ClientMetadataUpdates: updateSelected, PublicClients: public, RPInitiatedLogout: logout != nil,
 		ConsentNarrowing: profiles.oidcConsentUpdate, ConsentReuseTTL: profiles.oidcPublicSilent,
 		HumanCodeExchangeClientNamespace: profiles.oidcHumanExchangeClientNamespace,
 	}
@@ -470,22 +482,28 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 			}
 			state.consentDelete, state.consentUpdate = profiles.oidcConsentDelete, profiles.oidcConsentUpdate
 		}
-		if selected := profiles.oidcClientCreate; selected != nil {
+		if selected := mutations; selected != nil {
 			admin, ownsAdmin, err := selectReferenceAdminRate(organizationhttp.AdminRateConfig{
 				Shared: s.httpRate.backend, Namespace: selected.AdminNamespace, Key: selected.AdminKey, Denied: selected.Denied,
 				Now: protocol.Clock.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
 			}, adminCandidates)
 			if err != nil {
 				state.closeHTTPRates()
-				return nil, identity.InvalidInputError{Field: "reference_oauth_oidc_client_create_rate"}
+				if profiles.oidcClientCreate != nil {
+					return nil, identity.InvalidInputError{Field: "reference_oauth_oidc_client_create_rate"}
+				}
+				return nil, identity.InvalidInputError{Field: "reference_oauth_oidc_client_mutations_rate"}
 			}
-			state.clientCreate = &oauthOIDCClientCreateState{owner: protocol.ManagedClients.Owner, sessions: primary, admin: admin, ownsAdmin: ownsAdmin}
+			state.clientMutations = &oauthOIDCClientMutationsState{
+				create: selected.Create, update: selected.Update, delete: selected.Delete,
+				owner: protocol.ManagedClients.Owner, sessions: primary, admin: admin, ownsAdmin: ownsAdmin,
+			}
 		}
 	}
 	return state, nil
 }
 
-func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Duration, pairwise bool, claims confidentialOIDCClaims, humanExchange bool) bool {
+func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Duration, pairwise bool, claims confidentialOIDCClaims, humanExchange, updateSelected bool) bool {
 	m := p.ManagedClients
 	oidcScopes := []string{"openid"}
 	var confidentialScopes []string
@@ -498,7 +516,8 @@ func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Dur
 		confidentialScopes = oidcScopes
 	}
 	if _, ok := p.Clock.(clock.System); !ok || p.MaximumDuration > graphBudget || m == nil || !m.ConfidentialOIDC ||
-		!slices.Equal(p.OIDCScopes.Scopes(), oidcScopes) || !slices.Equal(m.ConfidentialOIDCScopes, confidentialScopes) || m.ConfidentialOIDCUpdates ||
+		!slices.Equal(p.OIDCScopes.Scopes(), oidcScopes) || !slices.Equal(m.ConfidentialOIDCScopes, confidentialScopes) ||
+		m.ConfidentialOIDCUpdates != updateSelected || updateSelected && (pairwise || claims != confidentialOIDCSubjectOnly || humanExchange) ||
 		pairwise && claims != confidentialOIDCSubjectOnly ||
 		m.PublicClients || m.DynamicRegistration != nil || m.DeviceAuthorization || len(m.Workloads) != 0 ||
 		pairwise != (len(m.PairwiseRegistrations) != 0) || len(p.SectorRegistrations) != 0 ||

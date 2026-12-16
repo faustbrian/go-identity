@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select managed OAuth client update and deletion independently on the Basic
+  or public issuer. Keep current browser authority, shared quotas, original
+  keyed replay and redacted results. Only update adds its native migration.
+
 - Opt into configured-human opaque access exchange on the managed Basic issuer's
   existing token endpoint. Preserve managed code/refresh, select exact native
   authority and migration custody, and leave defaults unchanged.

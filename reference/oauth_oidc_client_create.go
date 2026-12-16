@@ -7,7 +7,6 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	"github.com/faustbrian/go-identity/session"
-	oauth "github.com/faustbrian/go-oauth-server"
 )
 
 // OAuthOIDCClientCreateConfiguration selects the canonical shared admin
@@ -49,17 +48,4 @@ func ComposeStoresWithOAuthOIDCClientCreate(c StoreConfiguration, d ReferenceDep
 	rate.AtomicAdmission = true
 	c.HTTPRate = &rate
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcClientCreate: &selection})
-}
-
-type oauthOIDCClientCreateState struct {
-	owner     oauth.Owner
-	sessions  *session.SessionService
-	admin     *organizationhttp.AdminRateLimiter
-	ownsAdmin bool
-}
-
-func (n *oauthOIDCClientCreateState) close() {
-	if n != nil && n.ownsAdmin {
-		_ = n.admin.Close()
-	}
 }

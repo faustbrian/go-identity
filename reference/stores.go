@@ -684,6 +684,7 @@ type referenceWorkflowProfiles struct {
 	oidcProfile                       *oauthserverpg.ProfileUserInfoConfig
 	oidcClientReads                   bool
 	oidcClientCreate                  *OAuthOIDCClientCreateConfiguration
+	oidcClientMutations               *OAuthOIDCClientMutationsConfiguration
 	oidcAuthenticatedPublicClientRead bool
 	oidcConsentReads                  bool
 	oidcConsentDelete                 bool

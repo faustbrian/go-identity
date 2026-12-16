@@ -93,17 +93,45 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 			return nil, err
 		}
 	}
-	if create := n.clientCreate; create != nil {
-		op, err := oauthhttp.NewClientCreateOperation(oauthhttp.ClientCreateConfig{
-			Native: n.core, Owner: create.owner, Sessions: create.sessions, SessionCookie: n.cookie,
-			Network: network, Origin: identityhttp.Origin(n.issuer.String()), TenantID: n.tenant,
-			AdminRate: create.admin, Now: time.Now, MaximumDuration: n.maximum,
-		})
-		if err != nil {
-			_ = safe.Close()
-			return nil, err
+	if selected := n.clientMutations; selected != nil {
+		ops := browser.Operations()
+		if selected.create {
+			op, err := oauthhttp.NewClientCreateOperation(oauthhttp.ClientCreateConfig{
+				Native: n.core, Owner: selected.owner, Sessions: selected.sessions, SessionCookie: n.cookie,
+				Network: network, Origin: identityhttp.Origin(n.issuer.String()), TenantID: n.tenant,
+				AdminRate: selected.admin, Now: time.Now, MaximumDuration: n.maximum,
+			})
+			if err != nil {
+				_ = safe.Close()
+				return nil, err
+			}
+			ops = append(ops, op)
 		}
-		browser, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: browser.ID(), Operations: append(browser.Operations(), op)})
+		if selected.update {
+			op, err := oauthhttp.NewClientUpdateOperation(oauthhttp.ClientUpdateConfig{
+				Native: n.core, Owner: selected.owner, Sessions: selected.sessions, SessionCookie: n.cookie,
+				Network: network, Origin: identityhttp.Origin(n.issuer.String()), TenantID: n.tenant,
+				AdminRate: selected.admin, Now: time.Now, MaximumDuration: n.maximum,
+			})
+			if err != nil {
+				_ = safe.Close()
+				return nil, err
+			}
+			ops = append(ops, op)
+		}
+		if selected.delete {
+			op, err := oauthhttp.NewClientDeleteOperation(oauthhttp.ClientDeleteConfig{
+				Native: n.core, Owner: selected.owner, Sessions: selected.sessions, SessionCookie: n.cookie,
+				Network: network, Origin: identityhttp.Origin(n.issuer.String()), TenantID: n.tenant,
+				AdminRate: selected.admin, Now: time.Now, MaximumDuration: n.maximum,
+			})
+			if err != nil {
+				_ = safe.Close()
+				return nil, err
+			}
+			ops = append(ops, op)
+		}
+		browser, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: browser.ID(), Operations: ops})
 		if err != nil {
 			_ = safe.Close()
 			return nil, err

@@ -499,6 +499,8 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCClientReads   bool
 	oauthOIDCAuthenticatedPublicClient bool
 	oauthOIDCClientCreate              *referenceOIDCClientCreateWitness
+	oauthOIDCClientUpdate              *referenceOIDCClientUpdateWitness
+	oauthOIDCClientDelete              *referenceOIDCClientDeleteWitness
 	oauthConfidentialOIDCConsentDelete bool
 	oauthConfidentialOIDCConsentUpdate bool
 	oauthPublicOIDC                    bool
@@ -1114,11 +1116,14 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var oidcManager *referenceConfidentialOIDCPolicy
 	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
 	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCProfile || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
-	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCHumanExchange || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads || extensions.oauthOIDCAuthenticatedPublicClient || extensions.oauthOIDCClientCreate != nil
+	updateClient := extensions.oauthOIDCClientUpdate != nil && extensions.oauthOIDCClientUpdate.selected
+	deleteClient := extensions.oauthOIDCClientDelete != nil && extensions.oauthOIDCClientDelete.selected
+	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCHumanExchange || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads || extensions.oauthOIDCAuthenticatedPublicClient || extensions.oauthOIDCClientCreate != nil || extensions.oauthOIDCClientUpdate != nil || extensions.oauthOIDCClientDelete != nil
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile || extensions.oauthPublicOIDCProfile, consentReads: consentReadsSelected,
 			consentDelete: extensions.oauthConfidentialOIDCConsentDelete, consentUpdate: extensions.oauthConfidentialOIDCConsentUpdate,
-			clientReads: extensions.oauthConfidentialOIDCClientReads}
+			clientReads:  extensions.oauthConfidentialOIDCClientReads,
+			clientUpdate: updateClient, clientDelete: deleteClient}
 		selectedAuthorization = oidcManager
 		if extensions.oauthConfidentialOIDCHumanExchange {
 			selectedAuthorization = referenceHumanExchangePolicy{browser: oidcManager}
@@ -1636,6 +1641,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			}
 			oidcPairwise = configureReferenceConfidentialOIDCPairwise(t, &c, keys)
 		}
+	}
+	if witness := extensions.oauthOIDCClientUpdate; witness != nil {
+		witness.configure(t, &c)
 	}
 	var enterpriseIssuer *referenceEnterpriseIssuer
 	var enterpriseLogoutRequests *atomic.Int32
@@ -2937,7 +2945,18 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var err error
 	publicSilent := reference.OAuthPublicOIDCSilentConfiguration{ConsentReuseTTL: time.Minute}
 	publicBrowser := reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true, ConsentReuseTTL: time.Minute}
-	if witness := extensions.oauthOIDCClientCreate; witness != nil && witness.selected {
+	if updateClient || deleteClient {
+		stores, err = reference.ComposeStoresWithOAuthOIDCClientMutations(c, deps, reference.OAuthOIDCClientMutationsConfiguration{
+			OAuthOIDCClientCreateConfiguration: reference.OAuthOIDCClientCreateConfiguration{
+				AdminNamespace: "reference-oidc-client-mutations",
+				AdminKey:       [32]byte{0xa6},
+				Denied: func(context.Context, organizationhttp.AdminRateEvent) error {
+					return identity.UnavailableError{}
+				},
+			},
+			Update: updateClient, Delete: deleteClient,
+		})
+	} else if witness := extensions.oauthOIDCClientCreate; witness != nil && witness.selected {
 		stores, err = reference.ComposeStoresWithOAuthOIDCClientCreate(c, deps, reference.OAuthOIDCClientCreateConfiguration{
 			AdminNamespace: "reference-oidc-client-create",
 			AdminKey:       [32]byte{0xa6},
@@ -3522,7 +3541,11 @@ END $$`); err != nil {
 		} else if extensions.oauthConfidentialOIDCProfile {
 			composeNativeIssuer = composeReferenceConfidentialOIDCProfile
 		}
-		proveReferenceIssuerWithoutHTTP(t, ctx, c, deps, config, origin, workerConfigs, composeNativeIssuer)
+		nativeIssuerConfig := c
+		if updateClient {
+			nativeIssuerConfig = referenceOIDCClientUpdateNativeBaseline(c)
+		}
+		proveReferenceIssuerWithoutHTTP(t, ctx, nativeIssuerConfig, deps, config, origin, workerConfigs, composeNativeIssuer)
 	}
 	if extensions.oauthSessionAccess {
 		nativeOnly := privateSessionAccess
@@ -4109,6 +4132,8 @@ END $$`); err != nil {
 		{"identity.oauth-server.client-list", extensions.oauthConfidentialOIDCClientReads},
 		{"identity.oauth-server.client-get-public", extensions.oauthOIDCAuthenticatedPublicClient},
 		{"identity.oauth-server.client-create", extensions.oauthOIDCClientCreate != nil && extensions.oauthOIDCClientCreate.selected},
+		{"identity.oauth-server.client-update", updateClient},
+		{"identity.oauth-server.client-delete", deleteClient},
 		{"identity.oauth-server.consent-delete", extensions.oauthConfidentialOIDCConsentDelete},
 		{"identity.oauth-server.consent-update", extensions.oauthConfidentialOIDCConsentUpdate},
 		{"identity.oauth-server.end-session", extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout},
@@ -5955,6 +5980,32 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				})
 				return
 			}
+			if witness := extensions.oauthOIDCClientUpdate; witness != nil {
+				observer := referenceClientMutationNativeObserver(t, c, deps)
+				witness.prove(t, ctx, c, features, client, origin, cookies, csrf, observer.CurrentClient, func(id string, expected int) {
+					assertReferenceOAuthClientUpdateEffects(t, ctx, f, id, expected, c.OAuthPublicOIDC != nil)
+				}, func() {
+					oidcManager.manager.Store(nil)
+					if !readSession(cookies) {
+						t.Fatal("withdrawing client management must leave the genuine password session active")
+					}
+				})
+				return
+			}
+			if witness := extensions.oauthOIDCClientDelete; witness != nil {
+				observer := referenceClientMutationNativeObserver(t, c, deps)
+				witness.prove(t, ctx, c, features, client, origin, cookies, csrf, observer.CurrentClient, func() {
+					proveReferenceClientMutationSignout(t, ctx, client, network.URL, origin, cookies, csrf)
+					currentManager := oidcManager.manager.Load()
+					if currentManager == nil || *currentManager != manager {
+						t.Fatal("ordinary signout must preserve exact client-management permission")
+					}
+					if readSession(cookies) {
+						t.Fatal("ordinary signout left the original managed-client browser authenticated")
+					}
+				})
+				return
+			}
 			if extensions.oauthOIDCAuthenticatedPublicClient {
 				proveReferenceOIDCPublicClientRead(t, ctx, c, features, client, network.Certificate(), origin, cookies, csrf, func() {
 					oidcManager.manager.Store(nil)
@@ -6912,6 +6963,46 @@ CREATE TRIGGER confirmation_fixture_fail BEFORE INSERT ON identity.email_verific
 	}
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.identifiers WHERE verified),(SELECT COALESCE(sum(uses),0) FROM capability_identity_one_use),(SELECT count(*) FROM identity.email_verifications)`).Scan(&verified, &consumed, &confirmationRows); err != nil || verified != 2 || consumed != 2 || confirmationRows != 2 {
 		t.Fatal("competing confirmation duplicated or lost protected effects", err)
+	}
+}
+
+func proveReferenceClientMutationSignout(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string) {
+	t.Helper()
+	if client == nil || csrf == "" {
+		t.Fatal("managed-client signout requires its genuine browser and stored synchronizer")
+	}
+	browser := *client
+	browser.Jar = nil
+	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/session/signout", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal("construct ordinary managed-client browser signout")
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", origin)
+	request.Header.Set("X-CSRF-Token", csrf)
+	for _, cookie := range cookies {
+		request.AddCookie(cookie)
+	}
+	response, err := browser.Do(request)
+	if err != nil {
+		t.Fatal("ordinary managed-client browser signout transport failed")
+	}
+	payload, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
+	closeErr := response.Body.Close()
+	if response.StatusCode != http.StatusOK || readErr != nil || closeErr != nil || len(payload) > 16384 || response.Header.Get("Cache-Control") != "no-store" {
+		t.Fatal("ordinary managed-client browser signout failed or exceeded its bounded response")
+	}
+	if response.TLS == nil || len(response.TLS.VerifiedChains) == 0 {
+		t.Fatal("ordinary managed-client browser signout did not use verified HTTPS")
+	}
+	var result sessionhttp.SignOutResponse
+	if json.Unmarshal(payload, &result) != nil || !result.SignedOut || result.CommitOutcome != "committed" || result.CommandID == "" {
+		t.Fatal("ordinary managed-client browser signout did not commit its native revocation")
+	}
+	deletions := response.Cookies()
+	if len(deletions) != 1 || deletions[0].Name != "__Host-session" || deletions[0].MaxAge != -1 || deletions[0].Value != "" || !deletions[0].Secure || !deletions[0].HttpOnly || deletions[0].Domain != "" || deletions[0].Path != "/" {
+		t.Fatal("ordinary managed-client browser signout did not clear its exact host-only session cookie")
 	}
 }
 
