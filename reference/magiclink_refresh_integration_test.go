@@ -22,7 +22,11 @@ func TestReferenceServerHTTPMagicLinkSessionRefresh(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, magicLinkSessionRefresh: true}, false, true)
 }
 
-func proveReferenceMagicLinkSessionRefresh(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base, origin string, originalCookies []*http.Cookie, originalCSRF, sessionID string) {
+func TestReferenceServerHTTPMagicLinkPersistentSessionRefresh(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, magicLinkSessionRefresh: true, magicLinkPersistentSession: true}, false, true)
+}
+
+func proveReferenceMagicLinkSessionRefresh(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, base, origin string, originalCookies []*http.Cookie, originalCSRF, sessionID string, rememberChoice session.RememberChoice) {
 	t.Helper()
 	owner, err := features.Sessions()
 	if err != nil || len(originalCookies) != 1 || originalCSRF == "" {
@@ -138,9 +142,26 @@ func proveReferenceMagicLinkSessionRefresh(t *testing.T, ctx context.Context, c 
 	originalRecord := native(originalCookies)
 	original, err := originalRecord.Bindings()
 	originalMagic, magicErr := originalRecord.MagicLinkAuthentication().Bindings()
-	if err != nil || magicErr != nil || !initial.Authenticated || initial.Session.ID != sessionID || version != original.Version || initial.NeedsRefresh || initial.RefreshEligibleAt == nil || original.Authentication.Kind != session.AuthenticationMagicLink || original.Remember.Choice() != session.BrowserSession || originalCookies[0].MaxAge != 0 || !originalCookies[0].Expires.IsZero() {
-		t.Fatal("original verified-email magic-link session lost its browser refresh policy or provenance")
+	if err != nil || magicErr != nil || !initial.Authenticated || initial.Session.ID != sessionID || version != original.Version || initial.NeedsRefresh || initial.RefreshEligibleAt == nil || original.Authentication.Kind != session.AuthenticationMagicLink {
+		t.Fatal("original verified-email magic-link session lost its refresh policy or provenance")
 	}
+	expectedRemember, err := session.ResolveRememberPolicy(rememberChoice, c.HTTPPreAuth.Lifetime)
+	if err != nil || original.Remember != expectedRemember || !initial.Session.AbsoluteExpiresAt.Equal(original.IssuedAt.Add(expectedRemember.AbsoluteTTL())) {
+		t.Fatal("magic-link issuance changed the original preauth remember policy or absolute cap")
+	}
+	assertPersistence := func(cookie *http.Cookie) {
+		t.Helper()
+		if rememberChoice == session.BrowserSession {
+			if cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
+				t.Fatal("browser magic-link cookie gained persistence")
+			}
+			return
+		}
+		if cookie.MaxAge <= 0 || cookie.MaxAge > int(expectedRemember.AbsoluteTTL()/time.Second) || cookie.Expires.IsZero() || !cookie.Expires.After(time.Now()) || cookie.Expires.After(initial.Session.AbsoluteExpiresAt) || initial.Session.AbsoluteExpiresAt.Sub(cookie.Expires) >= 2*time.Second {
+			t.Fatal("persistent magic-link cookie lost persistence or exceeded the original absolute cap")
+		}
+	}
+	assertPersistence(originalCookies[0])
 	response, denied := refresh(originalCookies, originalCSRF, origin, version)
 	if response.StatusCode != http.StatusConflict || denied.Error != "refresh_deferred" {
 		t.Fatal("correctly bound early magic-link refresh was not deferred", response.StatusCode, denied.Error)
@@ -176,6 +197,7 @@ func proveReferenceMagicLinkSessionRefresh(t *testing.T, ctx context.Context, c 
 	if !eligible.Authenticated || !eligible.NeedsRefresh || currentVersion != version || !reflect.DeepEqual(native(originalCookies), originalRecord) {
 		t.Fatal("ordinary reads changed magic-link authority or failed to expose native eligibility")
 	}
+	refreshStarted := time.Now()
 	response, result := refresh(originalCookies, originalCSRF, origin, version)
 	if response.StatusCode != http.StatusOK || result.Error != "" || result.CommitOutcome != "committed" || result.CommandID == "" || result.Version != version+1 || len(response.Cookies()) != 2 {
 		t.Fatal("eligible magic-link refresh did not commit one successor and two cookies", response.StatusCode, result.Error, result.CommitOutcome)
@@ -191,8 +213,15 @@ func proveReferenceMagicLinkSessionRefresh(t *testing.T, ctx context.Context, c 
 		default:
 			t.Fatal("magic-link refresh delivered an unrelated cookie")
 		}
-		if !cookie.Secure || cookie.Domain != "" || cookie.Path != "/" || cookie.Partitioned || cookie.SameSite != expected.SameSite || cookie.HttpOnly != expected.HttpOnly || cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
-			t.Fatal("magic-link refresh weakened cookie scope or changed browser persistence")
+		if !cookie.Secure || cookie.Domain != "" || cookie.Path != "/" || cookie.Partitioned || cookie.SameSite != expected.SameSite || cookie.HttpOnly != expected.HttpOnly {
+			t.Fatal("magic-link refresh weakened cookie scope")
+		}
+		assertPersistence(cookie)
+		if rememberChoice == session.PersistentSession {
+			remainingSeconds := int(initial.Session.AbsoluteExpiresAt.Sub(refreshStarted) / time.Second)
+			if cookie.MaxAge >= originalCookies[0].MaxAge || cookie.MaxAge > remainingSeconds {
+				t.Fatal("persistent magic-link refresh renewed the original cookie lifetime")
+			}
 		}
 	}
 	if nextCookie == nil || nextCSRF == nil || nextCookie.Value == originalCookies[0].Value || nextCSRF.Value == originalCSRF {

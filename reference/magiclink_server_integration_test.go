@@ -129,7 +129,7 @@ func configureReferenceMagicLinkDeliveryLocale(t *testing.T, c *reference.StoreC
 	t.Fatal("missing original magic-link template fixture")
 }
 
-func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, config reference.StoreConfiguration, deps reference.ReferenceDependencies, existingSignup bool, localized *referenceMagicLinkLocaleJourney, captcha *referenceMagicLinkCaptchaJourney, organizationRead *referenceOrganizationMagicLinkReadFixture, localeRead *referenceLocalePreferenceMagicLinkReadFixture, localeWrite *referenceMagicLinkLocaleWriteFixture) {
+func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, config reference.StoreConfiguration, deps reference.ReferenceDependencies, existingSignup bool, localized *referenceMagicLinkLocaleJourney, captcha *referenceMagicLinkCaptchaJourney, organizationRead *referenceOrganizationMagicLinkReadFixture, localeRead *referenceLocalePreferenceMagicLinkReadFixture, localeWrite *referenceMagicLinkLocaleWriteFixture, persistentSession bool) {
 	t.Helper()
 	if config.MagicLink.TOTP != nil {
 		seedReferenceTOTPEnrollment(t, ctx, f, deps)
@@ -170,7 +170,13 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		}
 		return response, payload
 	}
-	r, payload := invoke("/v1/session/preauth-issue", map[string]string{"method": "magic-link"}, nil, "")
+	preAuth := map[string]any{"method": "magic-link"}
+	rememberChoice := session.BrowserSession
+	if persistentSession {
+		preAuth["remember"] = true
+		rememberChoice = session.PersistentSession
+	}
+	r, payload := invoke("/v1/session/preauth-issue", preAuth, nil, "")
 	var flow sessionhttp.PreAuthResponse
 	if r.StatusCode != 200 || json.Unmarshal(payload, &flow) != nil || !flow.Issued {
 		t.Fatal("original magic-link browser initiation", r.StatusCode)
@@ -408,7 +414,7 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		t.Fatal("signup/replay did not create exactly one intended account")
 	}
 	if config.HTTPMagicLinkSessionRefresh {
-		proveReferenceMagicLinkSessionRefresh(t, ctx, config, features, client, base, origin, cookies, csrf, result.SessionID)
+		proveReferenceMagicLinkSessionRefresh(t, ctx, config, features, client, base, origin, cookies, csrf, result.SessionID, rememberChoice)
 		return
 	}
 	var afterLogout func()

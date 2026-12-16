@@ -573,6 +573,7 @@ type signupGraphExtensions struct {
 	localeEmailHints            bool
 	sessionRefresh              bool
 	magicLinkSessionRefresh     bool
+	magicLinkPersistentSession  bool
 	emailOTPSessionRefresh      bool
 	phoneOTPRefreshCheck        bool
 	phoneOTPSessionRefresh      bool
@@ -6406,7 +6407,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			toolkit.prove(t, ctx, f, network, workers)
 			return
 		}
-		proveReferenceMagicLink(t, ctx, f, features, workers, client, network.URL, origin, messages, c, deps, len(protected) > 5 && protected[5], extensions.magicLinkLocale, extensions.magicLinkCaptcha, extensions.organizationMagicLinkRead, extensions.localePreferenceMagicLinkRead, extensions.localeMagicLinkWrite)
+		proveReferenceMagicLink(t, ctx, f, features, workers, client, network.URL, origin, messages, c, deps, len(protected) > 5 && protected[5], extensions.magicLinkLocale, extensions.magicLinkCaptcha, extensions.organizationMagicLinkRead, extensions.localePreferenceMagicLinkRead, extensions.localeMagicLinkWrite, extensions.magicLinkPersistentSession)
 		if fixture := extensions.firstPasswordSource; fixture != nil {
 			f.config = c
 			fixture.prove(t, ctx, f, features, workers, client, network.URL, origin, messages)
