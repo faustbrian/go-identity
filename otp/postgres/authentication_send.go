@@ -24,11 +24,12 @@ import (
 // composition. Do not add these methods to Contributor: external admission is
 // opt-in and must not change legacy registered participants dynamically.
 type authenticationSendContributor struct {
-	store         *Contributor
-	evaluation    risk.Evaluator
-	custody       risk.AuthenticationAdmissionCustody
-	configuration string
-	phoneSignup   *phoneSignupSendInvocation
+	store          *Contributor
+	evaluation     risk.Evaluator
+	custody        risk.AuthenticationAdmissionCustody
+	configuration  string
+	phoneSignup    *phoneSignupSendInvocation
+	requestLocales []string
 }
 
 func (*authenticationSendContributor) Format(s fmt.State, _ rune) {
@@ -290,7 +291,21 @@ func (p *authenticationSendContributor) PrepareFeatureAdmission(ctx context.Cont
 		return nil, err
 	}
 	var preparer *otp.SendPreparer
-	if !isSuppressedSend(base) {
+	if len(p.requestLocales) != 0 {
+		localeOriginal := base
+		if isSuppressedSend(base) {
+			// Validate the same template policy for absent recipients, without
+			// generation. A missing translation must not reveal discovery.
+			_, localeOriginal, err = p.suppressedInput(ctx, base)
+			if err != nil {
+				return nil, err
+			}
+		}
+		preparer, err = p.store.preparePublicSendLocales(ctx, localeOriginal, p.requestLocales)
+		if err != nil {
+			return nil, err
+		}
+	} else if !isSuppressedSend(base) {
 		preparer, err = p.store.prepareLocalizedEmailSend(ctx, base)
 		if err != nil {
 			return nil, err
