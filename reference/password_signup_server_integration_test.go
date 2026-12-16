@@ -4453,7 +4453,7 @@ END $$`); err != nil {
 		proveReferenceOTPReplacementLateDisable(t, ctx, c, deps, workerConfigs)
 	}
 	if extensions.signinCaptcha != nil {
-		assertReferenceSigninCaptchaWire(t, server)
+		assertReferenceSigninCaptchaWire(t, server, extensions.signinCaptcha.localized)
 		extensions.signinCaptcha.prove(t, ctx, f, features, workers, client, network.URL, origin, messages)
 		return
 	}

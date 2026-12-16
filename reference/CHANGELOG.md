@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow CAPTCHA-protected browser password sign-in to use the optional
+  public error localization without changing native verification or expiry.
+
 - Honor configured scope and resource defaults when a confidential Basic device
   client sends no optional form fields.
 

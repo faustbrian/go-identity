@@ -4323,6 +4323,9 @@ instead of `NewServer`. Supply `passwordhttp.SigninLocalizationConfig` with
 a canonical default locale and catalogs using the existing
 [`identity.password.signin.<code>` message contract](../http/password/README.md#localized-browser-email-password-signin-errors).
 The constructor rejects localization if email password signin is not selected.
+It can also be used with the opt-in browser password sign-in CAPTCHA profile.
+That profile still requires native CAPTCHA verification; only its public
+errors are translated.
 
 Clients can send `Accept-Language` and display the optional JSON `message`
 using the reported `Content-Language`. Keep branching on the existing machine
