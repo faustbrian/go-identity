@@ -494,6 +494,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCPairwise      bool
 	oauthConfidentialOIDCProfile       bool
 	oauthConfidentialOIDCConsentReads  bool
+	oauthConfidentialOIDCClientReads   bool
 	oauthConfidentialOIDCConsentDelete bool
 	oauthConfidentialOIDCConsentUpdate bool
 	oauthPublicOIDC                    bool
@@ -1106,10 +1107,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var oidcManager *referenceConfidentialOIDCPolicy
 	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
 	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCProfile || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
-	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected
+	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile || extensions.oauthPublicOIDCProfile, consentReads: consentReadsSelected,
-			consentDelete: extensions.oauthConfidentialOIDCConsentDelete, consentUpdate: extensions.oauthConfidentialOIDCConsentUpdate}
+			consentDelete: extensions.oauthConfidentialOIDCConsentDelete, consentUpdate: extensions.oauthConfidentialOIDCConsentUpdate,
+			clientReads: extensions.oauthConfidentialOIDCClientReads}
 		selectedAuthorization = oidcManager
 	}
 	if extensions.oauthSessionAccess {
@@ -2957,6 +2959,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCConsentDelete(c, deps)
 	} else if extensions.oauthConfidentialOIDCConsentReads {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCConsentReads(c, deps)
+	} else if extensions.oauthConfidentialOIDCClientReads {
+		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCClientReads(c, deps)
 	} else if extensions.oauthSessionAccess {
 		stores, err = reference.ComposeStoresWithOAuthSessionAccess(c, deps, privateSessionAccess)
 	} else if extensions.phoneOTPSessionRefresh {
@@ -4062,6 +4066,8 @@ END $$`); err != nil {
 		{"identity.oauth-server.userinfo", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
 		{"identity.oauth-server.consent-get", consentReadsSelected},
 		{"identity.oauth-server.consent-list", consentReadsSelected},
+		{"identity.oauth-server.client-get", extensions.oauthConfidentialOIDCClientReads},
+		{"identity.oauth-server.client-list", extensions.oauthConfidentialOIDCClientReads},
 		{"identity.oauth-server.consent-delete", extensions.oauthConfidentialOIDCConsentDelete},
 		{"identity.oauth-server.consent-update", extensions.oauthConfidentialOIDCConsentUpdate},
 		{"identity.oauth-server.end-session", extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout},
@@ -5892,6 +5898,15 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthConfidentialOIDCClientReads {
+				proveReferenceOIDCClientReads(t, ctx, c, features, client, origin, cookies, csrf, func() {
+					oidcManager.clientReadDisabled.Store(true)
+					if !readSession(cookies) {
+						t.Fatal("withdrawing managed-client read permission must leave the genuine password session active")
+					}
+				})
+				return
+			}
 			if extensions.oauthPublicOIDCEmail {
 				proveReferencePublicOIDCEmailHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
 				return

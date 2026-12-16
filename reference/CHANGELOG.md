@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into private OAuth client detail and paginated list on the managed
+  confidential issuer. Use its primary password session and configured
+  owner; do not enable client mutations or public metadata.
+
 - Opt into target-bound bearer issuance and lookup on exact trusted HTTPS
   origins. Keep replays credential-free and disable the routes by default.
 

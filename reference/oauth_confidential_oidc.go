@@ -79,6 +79,7 @@ type oauthConfidentialOIDCState struct {
 	logout        *oauthConfidentialOIDCLogoutState
 	pairwise      *oauthConfidentialOIDCPairwiseState
 	claims        confidentialOIDCClaims
+	clientReads   *oauthConfidentialOIDCClientReadState
 	consentReads  *session.SessionService
 	consentRate   *identityhttp.KeyedSecretRateLimiter
 	consentDelete bool
@@ -87,6 +88,11 @@ type oauthConfidentialOIDCState struct {
 	silent        bool
 	fresh         bool
 	publicRate    *identityhttp.SafeRateLimiter
+}
+
+type oauthConfidentialOIDCClientReadState struct {
+	owner    oauth.Owner
+	sessions *session.SessionService
 }
 
 type confidentialOIDCClaims uint8
@@ -175,6 +181,17 @@ func ComposeStoresWithOAuthConfidentialOIDCProfile(c StoreConfiguration, d Refer
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcProfile: &selection})
 }
 
+// ComposeStoresWithOAuthConfidentialOIDCClientReads adds private managed-client
+// detail and list routes to the selected confidential HTTPS issuer. Reads use
+// its configured owner, current primary password session and shared admission
+// policy. This selects no management mutations, public metadata, or new history.
+func ComposeStoresWithOAuthConfidentialOIDCClientReads(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
+	if c.OAuthConfidentialOIDC == nil || c.HTTPOAuthConfidentialOIDC == nil || c.OAuthPublicOIDC != nil {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_client_reads"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcClientReads: true})
+}
+
 // ComposeStoresWithOAuthConfidentialOIDCConsentReads adds own-consent list and
 // point reads to the selected default-subject openid managed Basic HTTPS
 // issuer. The exact cookie and primary session owner are shared with the
@@ -234,7 +251,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 			ownedHTTP := HTTPOAuthConfidentialOIDCConfiguration(*c.HTTPOAuthPublicOIDC)
 			httpConfig = &ownedHTTP
 		}
-		if profiles.oidcPairwise != nil || profiles.oidcEmail ||
+		if profiles.oidcPairwise != nil || profiles.oidcEmail || profiles.oidcClientReads ||
 			profiles.oidcConsentReads || profiles.oidcConsentDelete || profiles.oidcConsentUpdate {
 			return nil, invalid
 		}
@@ -378,6 +395,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	state := &oauthConfidentialOIDCState{core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
 		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration,
 		logout: logout, pairwise: pairwise, claims: claims, public: public, silent: profiles.oidcPublicSilent > 0, fresh: profiles.oidcPublicFresh}
+	if profiles.oidcClientReads {
+		state.clientReads = &oauthConfidentialOIDCClientReadState{owner: protocol.ManagedClients.Owner, sessions: primary}
+	}
 	if profiles.oidcConsentReads {
 		state.consentReads = primary
 	}
