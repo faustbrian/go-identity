@@ -431,6 +431,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeMFAOTPInput                      bool
 	anonymizeMFAOTPOriginConsumer                   *referenceMFAOTPOriginConsumerWitness
 	mfaDirectOriginAttribution                      *referenceMFADirectOriginAttributionFixture
+	mfaOTPNonissuedInput                            *referenceMFAOTPNonissuedFixture
 	anonymizeMFAOTPInputPages                       bool
 	anonymizeNativeOTPReplacementOutput             referenceNativeOTPReplacementOutputWitness
 	anonymizeNativeRecoveryRegenerationOutput       bool
@@ -855,6 +856,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	refreshConfigured := extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
 		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRefresh != nil
 	budget := 60 * time.Second
+	if extensions.mfaOTPNonissuedInput != nil {
+		// Three ordinary resend intervals; native deadlines stay intact.
+		budget = 4 * time.Minute
+	}
 	if refreshConfigured || extensions.passwordOTPRotation != nil {
 		budget = 120 * time.Second
 	}
@@ -902,6 +907,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if witness := extensions.mfaDirectOriginAttribution; witness != nil {
 		ctx = context.WithValue(ctx, referenceMFADirectOriginAttributionContextKey{}, witness)
+	}
+	if witness := extensions.mfaOTPNonissuedInput; witness != nil {
+		ctx = context.WithValue(ctx, referenceMFAOTPNonissuedContextKey{}, witness)
 	}
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
 	f.anonymizeGenuineMFAEstate = extensions.anonymizeGenuineMFAEstate
@@ -1967,7 +1975,14 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selected.PasswordSignin, selected.PasswordVerification = &signin, &verification
 		// The shared OTP selector replaces TOTP login/enrollment. Derive only
 		// its native enrollment owner, preserving this graph's real TOTP admin.
-		configureReferenceMFAOTPEnrollment(t, &selected, origin, !(extensions.anonymizeNativeMFAOTPInput || otpActiveOutput || otpReplacementPrivacy || replacementCleanup), 3)
+		maximumSends := uint32(3)
+		if extensions.mfaOTPNonissuedInput != nil {
+			// The native send-family quota spans one hour, not code TTL.
+			// This witness needs enrollment, committed login, priming child
+			// and the correct-code counter-denied child's genuine sends.
+			maximumSends = 4
+		}
+		configureReferenceMFAOTPEnrollment(t, &selected, origin, !(extensions.anonymizeNativeMFAOTPInput || otpActiveOutput || otpReplacementPrivacy || replacementCleanup), maximumSends)
 		if otpActiveOutput {
 			configureReferenceMFAOTPActive(t, &selected, origin)
 		}

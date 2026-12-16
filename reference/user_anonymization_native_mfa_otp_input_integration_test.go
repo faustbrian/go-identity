@@ -29,6 +29,10 @@ func proveReferenceNativeMFAOTPInputErasure(t *testing.T, ctx context.Context, f
 	c reference.StoreConfiguration, admitted identity.CommandResult, original referenceNativeMFAOTPInputOrigin,
 ) {
 	t.Helper()
+	if witness, ok := ctx.Value(referenceMFAOTPNonissuedContextKey{}).(*referenceMFAOTPNonissuedFixture); ok {
+		witness.prove(t, ctx, f, features, c, admitted)
+		return
+	}
 	if witness, ok := ctx.Value(referenceMFAOTPOriginConsumerContextKey{}).(*referenceMFAOTPOriginConsumerWitness); ok {
 		witness.prove(t, ctx, f, features, c, admitted, original)
 		return

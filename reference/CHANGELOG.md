@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Allow explicit native retirement of retained input from an admitted MFA
+  OTP denial before credential generation. Preserve the refusal on retry
+  without adding a route or completing the wider MFA anonymization cascade.
+
 - Let explicitly configured directory source passes withdraw eligible
   retained ordinary Group contributions without removing independent local
   access. Keep the existing HTTPS routes, positive-only mode and native
