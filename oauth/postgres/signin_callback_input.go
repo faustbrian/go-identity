@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"time"
@@ -196,14 +197,12 @@ func (s *SigninService) loadSigninCallback(ctx context.Context, r oauth.SigninCa
 		return out, identity.ForbiddenError{}
 	}
 	defer clear(raw)
-	versions := make([]int64, 0, len(s.config.StateKeys))
-	for v := range s.config.StateKeys {
-		versions = append(versions, int64(v))
-	}
-	slices.Sort(versions)
-	digests := make([][]byte, len(versions))
-	for i, v := range versions {
-		sum := rpStateDigest(s.config.StateKeys[uint32(v)], uint32(v), r.TenantID, profile.ID, raw)
+	keyVersions := slices.Sorted(maps.Keys(s.config.StateKeys))
+	versions := make([]int64, len(keyVersions))
+	digests := make([][]byte, len(keyVersions))
+	for i, v := range keyVersions {
+		versions[i] = int64(v)
+		sum := rpStateDigest(s.config.StateKeys[v], v, r.TenantID, profile.ID, raw)
 		digests[i] = sum[:]
 	}
 	var started time.Time

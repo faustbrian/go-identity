@@ -55,7 +55,7 @@ func newProxyForwardIntegration(t *testing.T, corruptVerifier bool, providers ..
 	state := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{81}, 32))
 	stateDigest := sha256.Sum256([]byte(state))
 	stateKey := [32]byte{82}
-	locator.LookupDigest = proxyLookupDigest(stateKey, locator.StateKeyVersion, locator.Production, locator.Provider, locator.ProviderVersion, stateDigest)
+	locator.LookupDigest = testProxyLookupDigest(stateKey, locator.StateKeyVersion, locator.Production, locator.Provider, locator.ProviderVersion, stateDigest)
 	original.Evidence.TenantID = locator.Tenant
 	original.Evidence.ProviderID, original.Evidence.ProviderVersion = profile.ID, profile.Version
 	original.Evidence.Issuer, original.Evidence.ClientID = profile.Issuer, profile.ClientID

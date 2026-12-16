@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -89,14 +90,12 @@ func (s *LinkService) loadRPLinkCallback(ctx context.Context, r oauth.CallbackRe
 		return out, identity.ForbiddenError{}
 	}
 	defer clear(decoded)
-	versions := make([]int64, 0, len(c.StateKeys))
-	for version := range c.StateKeys {
-		versions = append(versions, int64(version))
-	}
-	slices.Sort(versions)
-	digests := make([][]byte, len(versions))
-	for index, version := range versions {
-		digest := rpStateDigest(c.StateKeys[uint32(version)], uint32(version), r.TenantID, profile.ID, decoded)
+	keyVersions := slices.Sorted(maps.Keys(c.StateKeys))
+	versions := make([]int64, len(keyVersions))
+	digests := make([][]byte, len(keyVersions))
+	for index, version := range keyVersions {
+		versions[index] = int64(version)
+		digest := rpStateDigest(c.StateKeys[version], version, r.TenantID, profile.ID, decoded)
 		digests[index] = digest[:]
 	}
 	var started time.Time
