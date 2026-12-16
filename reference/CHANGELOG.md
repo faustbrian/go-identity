@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select public phone OTP Send error localization independently of SMS
+  delivery and keep Signin and Recover unchanged.
+
 - Opt in to retained SCIM source passes for configured directory workers.
   The existing authenticated Start opens the original inventory; the direct
   worker advances its Users and Groups, then finishes the same generation.

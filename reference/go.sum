@@ -121,8 +121,8 @@ github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261216150715-44c7b9f
 github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261216150715-44c7b9fedf12/go.mod h1:V95wI8UQ4zjMteLG61cTWntiBL2JWwspusCe3QCOa5Y=
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261216044152-90aad6fe4235 h1:Qb3ojb5eDWGd43sIy8slXVI65/rZ/3lpeD3k3VdZTb0=
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261216044152-90aad6fe4235/go.mod h1:JEGXUUhy/7U7xI2sEys1XbTmRaI6S37d4NPGg0o/Vo4=
-github.com/faustbrian/go-identity/http/otp v0.0.0-20261216094344-e5ee3afeaf8f h1:KJYqARQSxWKtv9mR5veOqHNFunk9G71vadbqsKlp1v4=
-github.com/faustbrian/go-identity/http/otp v0.0.0-20261216094344-e5ee3afeaf8f/go.mod h1:GN4e4W+5TiBRd3qQ24jCwrSR8wXfCGYnFiFHs26yNzY=
+github.com/faustbrian/go-identity/http/otp v0.0.0-20261216161200-42c5a1479dfb h1:fiTSsqobS8AJhNkOvAVqhfe+06RVemgq2U9/ayqWWhM=
+github.com/faustbrian/go-identity/http/otp v0.0.0-20261216161200-42c5a1479dfb/go.mod h1:GN4e4W+5TiBRd3qQ24jCwrSR8wXfCGYnFiFHs26yNzY=
 github.com/faustbrian/go-identity/http/passkey v0.0.0-20261215134846-9f47a91ac698 h1:9wfIqWs6VyfvXrYKGiUIiFBkSnodZmLxJEi1O+JikJM=
 github.com/faustbrian/go-identity/http/passkey v0.0.0-20261215134846-9f47a91ac698/go.mod h1:rsvVwrWNiXKLsOtbZGLz3LX9V95L1zfL+zUTsJz+bSA=
 github.com/faustbrian/go-identity/http/password v0.0.0-20261216114741-65992d7a1a3b h1:JZs+BhnKWqiZGHlHNyvgBTgdyrdYS+8RkOmjSn8lS2g=

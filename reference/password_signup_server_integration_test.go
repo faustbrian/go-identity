@@ -781,6 +781,7 @@ type signupGraphExtensions struct {
 	phoneTOTPRollback                  bool
 	phoneOTP                           string
 	phoneOTPToolkit                    string
+	phoneOTPSendLocalization           *referencePhoneOTPSendLocalizationFixture
 	phoneRemoval                       string
 	phoneChange                        bool
 
@@ -2346,6 +2347,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.phoneOTP != "" {
 		configureReferencePhoneOTPSignin(t, &c)
+		if fixture := extensions.phoneOTPSendLocalization; fixture != nil {
+			fixture.configure(t, &c)
+		}
 	}
 	var phoneResetScreeningCalls *atomic.Int32
 	if extensions.phonePasswordReset {
@@ -5609,6 +5613,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						prior()
 					}
 					remember := extensions.phoneOTP == "persistent"
+					if fixture := extensions.phoneOTPSendLocalization; fixture != nil {
+						fixture.prove(t, ctx, f, client, network.URL, origin, server.OpenAPI().JSON())
+						return
+					}
 					if binary := extensions.phoneOTPToolkit; binary != "" {
 						policy, err := c.Session.Native.Cookie.DeletionAttributes()
 						if err != nil {
