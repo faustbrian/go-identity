@@ -23,6 +23,20 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "native.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "038b98a9381efa4260bf08b345c041e1b02af987e7e9e9d59d60e5bed3a920a7",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "native.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "2909c7ae650baa9fc97f85d6a04cfc00fda45f0f5f1a0615c101eaa6cff855b8",
+      "count": 1
+    },
+    {
       "rule_id": "deprecated-identifier-use",
       "path": "native.go",
       "message_key": "deprecated-identifier-use",
@@ -41,6 +55,13 @@
       "path": "native.go",
       "message_key": "deprecated-identifier-use",
       "source_fingerprint": "8713d8091c5d38d2b5caccf284424ce035165138ade246a2d4892449a600e60f",
+      "count": 1
+    },
+    {
+      "rule_id": "lifecycle/no-process-control",
+      "path": "native.go",
+      "message_key": "noprocesscontrol",
+      "source_fingerprint": "146a9f5ccd51cfd0b5edbd30b5ea382a000966c23505de9d87a9734c64921e36",
       "count": 1
     },
     {

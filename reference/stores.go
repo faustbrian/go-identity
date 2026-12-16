@@ -685,6 +685,7 @@ type referenceWorkflowProfiles struct {
 	oidcClientReads                   bool
 	oidcClientCreate                  *OAuthOIDCClientCreateConfiguration
 	oidcClientMutations               *OAuthOIDCClientMutationsConfiguration
+	oidcClientRotation                bool
 	oidcAuthenticatedPublicClientRead bool
 	oidcConsentReads                  bool
 	oidcConsentDelete                 bool

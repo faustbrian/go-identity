@@ -114,6 +114,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "otp_completion.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "2c6fe4c25296ad8f7db3496bccb9522d8797ee1864e4d4a24a8e2c88a132b47f",
+      "count": 1
+    },
+    {
       "rule_id": "nil-flow",
       "path": "otp_confirmation_execution.go",
       "message_key": "nil-field-access",
@@ -300,6 +307,13 @@
       "path": "sso_oidc_jit_migrations_test.go",
       "message_key": "nil-context",
       "source_fingerprint": "d36922d02df0c63aac4f6756abc4ca4c83d3e4b203dbb2e37402925433af8b00",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "totp_completion.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "eb43b35dc5f5cfbf4466b9199b1858ff8b441d33365b1ebab00a31823538be65",
       "count": 1
     },
     {

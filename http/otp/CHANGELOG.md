@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select localized public Send errors through the combined phone sign-in
+  feature with matching OpenAPI. Default features, successful acceptance,
+  consuming sign-in, recovery and SMS delivery remain unchanged.
+
 - Opt in to localized public error text for phone OTP Send. Keep machine
   outcomes, successful responses, default handlers and SMS delivery unchanged.
 

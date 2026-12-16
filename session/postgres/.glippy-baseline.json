@@ -30,6 +30,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-stored-context",
+      "path": "admin_revoke_execution.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "b6c7f1c3889d716bcd2a1d2fbe316c8d8423ef7ce39e567f4e5b9aa0ed234192",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "admin_revoke_execution.go",
       "message_key": "discarded-error",
@@ -933,10 +940,24 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "user_anonymize_account_member_cleaner.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "469c83fa3522f9fb42bca35db9ff085d1e75798217d4edbd60ac961c33b9f835",
+      "count": 1
+    },
+    {
       "rule_id": "nil-context",
       "path": "user_anonymize_account_member_migration_test.go",
       "message_key": "nil-context",
       "source_fingerprint": "dcff6ac0a52f555b186ba91680e42a813e4de4bc6a4acb787143455869ed7fa5",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymize_acknowledgement.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "a8ccc7c8462db09fe239e1cc6564fd70630ac264641e824101bae2bb171678ff",
       "count": 1
     },
     {
@@ -954,10 +975,24 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "user_anonymize_cache_invalidation.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "fddffb24761fbfb3672efe53421625bbfc26e5f0eb68fe7451a1b198dfc4566f",
+      "count": 1
+    },
+    {
       "rule_id": "nil-context",
       "path": "user_anonymize_cache_invalidation_migration_test.go",
       "message_key": "nil-context",
       "source_fingerprint": "11df151dfc1360e279dd75343f928745c638b1ec8ded3e2d7f122a61cb85ed6c",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymize_cache_target.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "c7ac2dbffb34cba38d3faf732c6b4a8445405264a5235ef54f9b2cbb7ad9abdb",
       "count": 1
     },
     {
@@ -982,10 +1017,24 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "user_anonymize_last_login_method_cleaner.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "5521e60939e3e7a9e77874256c9c1ed6bb8c5c5328c0d71de448e1de8888a824",
+      "count": 1
+    },
+    {
       "rule_id": "nil-flow",
       "path": "user_anonymize_mfa_otp_input_page_test.go",
       "message_key": "nil-method-call",
       "source_fingerprint": "adcd0ed353797840acb0c85e58c9c183921d477c08307c6c6a0a092c1ce692ca",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymize_organization_selection_cleaner.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "a91cd953a2be0d47e7f4a38c7251d8dac997e639232809deebad9d66f0a67a4a",
       "count": 1
     },
     {
@@ -1000,6 +1049,13 @@
       "path": "user_anonymize_organization_selection_subject_migration_test.go",
       "message_key": "nil-context",
       "source_fingerprint": "9f9b54e12752fc727a9c3349653be2d339e8ac0c11ff21a009ef67815a865e4b",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymize_payload_cleaner.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "c9e5c08f1e7168279ba7553be855ff89d0a1af3d26a8f238fa7fe307f3e0b40a",
       "count": 1
     },
     {
@@ -1031,10 +1087,24 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "user_anonymize_rotation_snapshot_cleaner.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "17c845b07546bc160092b18c4399525dc989b4a674bfac9077247d46bf745698",
+      "count": 1
+    },
+    {
       "rule_id": "nil-context",
       "path": "user_anonymize_rotation_subject_migration_test.go",
       "message_key": "nil-context",
       "source_fingerprint": "f788fa458e3d86ed287125162cb3d6bc81e07273ec6a94e5d1a76b5a56bd40d7",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymize_sso_preauth_cleaner.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "2d986ef4c9fc3585a09d86737b1560bbb01267799ddbb78890b8317a2cf8d3a7",
       "count": 1
     },
     {
@@ -1056,6 +1126,13 @@
       "path": "user_anonymize_sso_preauth_recipient_migration_test.go",
       "message_key": "nil-context",
       "source_fingerprint": "dcbc9afcccc08010e10e0150c76920c5c663692e2d95654e8d1209c38c0d0d94",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymize_sso_recovery_cleaner.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "7537b30dc0e4197e76ee865ddf42cbcc4b7ae1a32cf42d12cfe4c41e4e0ad8b5",
       "count": 1
     },
     {
@@ -1084,6 +1161,13 @@
       "path": "user_anonymize_sso_recovery_recipient_migration_test.go",
       "message_key": "nil-method-call",
       "source_fingerprint": "c5e513f34da5dfa1bce6c84bf0a539a239600b37473793cc8b1b12d975510699",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "user_anonymize_update_cleaner.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "9736411205370df79e73a6573966e1748b2f40c7561419add5fe7206a8710f04",
       "count": 1
     },
     {

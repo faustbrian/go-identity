@@ -27,6 +27,38 @@ func NewPhoneSigninFeatureWithMiddleware(send PhoneSigninSendConfig, signin Sign
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
+	return newPhoneSigninFeature(signin, recovery, m, start, false)
+}
+
+// NewPhoneSigninFeatureWithSendLocalization explicitly selects the combined
+// phone profile with localized public Send errors and matching OpenAPI. It
+// reuses SendLocalizationConfig's parameter-free identity.otp.send.<code>
+// catalogs and bounded Accept-Language policy. Only Send JSON errors gain an
+// optional message and Content-Language; shared-router plaintext denials,
+// successful Send, consuming signin and historical recovery remain unchanged.
+// No SMS template/delivery language, preference persistence or new credential
+// authority is selected. Construction freezes catalogs without native IO.
+func NewPhoneSigninFeatureWithSendLocalization(send PhoneSigninSendConfig, signin SigninConfig, recovery SigninRecoveryConfig, config SendLocalizationConfig) (identityhttp.Feature, error) {
+	return NewPhoneSigninFeatureWithSendLocalizationAndMiddleware(send, signin, recovery, config, nil)
+}
+
+// NewPhoneSigninFeatureWithSendLocalizationAndMiddleware retains each typed
+// operation's original admission and guarded response through router rebinding.
+// Middleware observes native attempted state, not commitment or delivery.
+// Existing combined constructors remain machine-only and require no catalogs.
+func NewPhoneSigninFeatureWithSendLocalizationAndMiddleware(send PhoneSigninSendConfig, signin SigninConfig, recovery SigninRecoveryConfig, config SendLocalizationConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
+	start, err := NewPhoneSigninSendHandlerWithLocalization(send, config)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	start, err = identityhttp.WithOperationMiddleware(start, m)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	return newPhoneSigninFeature(signin, recovery, m, start, true)
+}
+
+func newPhoneSigninFeature(signin SigninConfig, recovery SigninRecoveryConfig, m []identityhttp.MiddlewareDescriptor, start http.Handler, localizeSend bool) (identityhttp.Feature, error) {
 	finish, err := NewPhoneSigninHandlerWithMiddleware(signin, m)
 	if err != nil {
 		return identityhttp.Feature{}, err
@@ -42,7 +74,7 @@ func NewPhoneSigninFeatureWithMiddleware(send PhoneSigninSendConfig, signin Sign
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = phoneSigninWire(mode, ids[mode])
+		op.Wire = phoneSigninWireSelected(mode, ids[mode], localizeSend)
 		// Issuance declares the shared original-flow and device schemes once.
 		// The other closed operations only reference original-flow custody.
 		if mode != 0 {
@@ -57,9 +89,13 @@ func NewPhoneSigninFeatureWithMiddleware(send PhoneSigninSendConfig, signin Sign
 // Every call receives detached definitions. Phone selection specializes
 // ownership, scheme names and the issuance identifier, never generic email.
 func phoneSigninWire(mode int, id string) *identityhttp.WireOperation {
+	return phoneSigninWireSelected(mode, id, false)
+}
+
+func phoneSigninWireSelected(mode int, id string, localizeSend bool) *identityhttp.WireOperation {
 	wire := signinWire()
 	if mode == 0 {
-		wire = emailSigninSendWire()
+		wire = emailSigninSendWireSelected(localizeSend)
 	} else if mode == 2 {
 		wire = signinRecoveryWire()
 	}
@@ -89,6 +125,14 @@ func phoneSigninWire(mode int, id string) *identityhttp.WireOperation {
 		fields := schema["properties"].(map[string]any)
 		delete(fields, "email")
 		fields["number"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "writeOnly": true, "description": "Strict ASCII international E.164 or explicitly enabled national digits. The selected native profile, region and byte limit remain authoritative; input cannot select them."}
+		if localizeSend {
+			for _, raw := range definition["parameters"].([]any) {
+				parameter := raw.(map[string]any)
+				if parameter["name"] == "Accept-Language" {
+					parameter["description"] = "Advisory preference for phone-signin Send public error text. Invalid, oversized or repeated fields use the configured default; no SMS delivery language is selected."
+				}
+			}
+		}
 	} else if mode == 1 {
 		definition["description"] = "Existing verified-phone SMS-code signin, never password or email fallback. Original HTTPS tenant/Origin and target-bound flow/cookie are mandatory. Original Send selects the canonical profiled phone and remember policy. Shared IP then original-source admission precedes one atomic consuming native call. Native current account/phone/factor authority must permit this profile; only fresh committed success delivers session and synchronizer headers. Unknown outcomes never retry. No replacement number, user or remember policy."
 	} else {

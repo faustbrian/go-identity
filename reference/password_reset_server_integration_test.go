@@ -43,7 +43,26 @@ type referenceResetPolicy struct{}
 
 type referenceResetDeliveryProfile struct {
 	name, language, subject, bodyStart string
+	postgresOnly                       bool
 	localizeCompletion                 bool
+	requestPublicLocale                *referenceResetRequestPublicLocaleFixture
+}
+
+func referenceResetReadinessFacts(t *testing.T, ctx context.Context, f liveStores, postgresOnly bool) string {
+	t.Helper()
+	if !postgresOnly {
+		return nativeAttemptFacts(t, ctx, f)
+	}
+	var facts string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT jsonb_build_object(
+'scopes',(SELECT jsonb_agg(to_jsonb(s) ORDER BY to_jsonb(s)::text) FROM risk_store.durable_counter_scopes s),
+'keys',(SELECT jsonb_agg(to_jsonb(k) ORDER BY to_jsonb(k)::text) FROM risk_store.durable_counter_keys k),
+'windows',(SELECT jsonb_agg(to_jsonb(w) ORDER BY to_jsonb(w)::text) FROM risk_store.durable_counter_windows w),
+'aliases',(SELECT jsonb_agg(to_jsonb(a) ORDER BY to_jsonb(a)::text) FROM risk_store.durable_counter_aliases a),
+'attempts',(SELECT jsonb_agg(to_jsonb(a) ORDER BY to_jsonb(a)::text) FROM risk_store.durable_counter_attempts a))::text`).Scan(&facts); err != nil {
+		t.Fatal("durable reset readiness observation", err)
+	}
+	return facts
 }
 
 func referenceResetCompletionCatalogs(t *testing.T) *passwordhttp.ResetCompleteLocalizationConfig {

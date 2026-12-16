@@ -380,6 +380,13 @@
       "count": 4
     },
     {
+      "rule_id": "context/no-stored-context",
+      "path": "decode.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "81142f2b7ca14627cfa47a862b83e86de4d8e04af07e395c72ccfc42a134df1f",
+      "count": 1
+    },
+    {
       "rule_id": "call-without-context",
       "path": "decode_test.go",
       "message_key": "call-without-context",
@@ -660,6 +667,13 @@
       "count": 1
     },
     {
+      "rule_id": "lifecycle/no-process-control",
+      "path": "pipeline.go",
+      "message_key": "noprocesscontrol",
+      "source_fingerprint": "5f3239f9f9ee4e002ecacb9e3c76d62c1e54b440d751dc59c161faa5d44b7384",
+      "count": 1
+    },
+    {
       "rule_id": "sentinel-error-comparison",
       "path": "pipeline.go",
       "message_key": "error-comparison",
@@ -819,6 +833,13 @@
       "message_key": "nil-context",
       "source_fingerprint": "6748e34d0a0fca149bd6659a33d15abf8ac2665a6be394a7fc0b23f826b2277b",
       "count": 2
+    },
+    {
+      "rule_id": "lifecycle/no-process-control",
+      "path": "probe_binding.go",
+      "message_key": "noprocesscontrol",
+      "source_fingerprint": "89907db4629fddc3df0ebc48eeeb26e1988c479e649c7b5435a9390722ad09d2",
+      "count": 1
     },
     {
       "rule_id": "call-without-context",
@@ -1017,6 +1038,27 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "router.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "d1f2199c043b5ad7ada77c43f15e2a397592fd991f6dff58c0216dcb1fe7a184",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "router.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "acba638e9f76f9c7a54123c7211ba225f1b16d5d938cab472a328d3ca7004285",
+      "count": 1
+    },
+    {
+      "rule_id": "lifecycle/no-process-control",
+      "path": "router.go",
+      "message_key": "noprocesscontrol",
+      "source_fingerprint": "402ae9c1fc9ccd2b1b40e32eac3c534df812d671154586af4c865f4e736f55c8",
+      "count": 3
+    },
+    {
       "rule_id": "sentinel-error-comparison",
       "path": "router.go",
       "message_key": "error-comparison",
@@ -1171,6 +1213,20 @@
       "count": 1
     },
     {
+      "rule_id": "lifecycle/no-process-control",
+      "path": "selection.go",
+      "message_key": "noprocesscontrol",
+      "source_fingerprint": "963fcda9ae046fd31089d4353293750e4a10f33fae85e602de342370bac482b4",
+      "count": 1
+    },
+    {
+      "rule_id": "lifecycle/no-process-control",
+      "path": "selection.go",
+      "message_key": "noprocesscontrol",
+      "source_fingerprint": "fff0d5cb3b2514c74f5acb31edc9949f0e385b905db3906b94e20480baefac80",
+      "count": 1
+    },
+    {
       "rule_id": "call-without-context",
       "path": "selection_test.go",
       "message_key": "call-without-context",
@@ -1182,6 +1238,20 @@
       "path": "selection_test.go",
       "message_key": "call-without-context",
       "source_fingerprint": "e257ff6c52fb90588f9c2bf389e4ad0d49b30e226daca133de44b0b5787d0aab",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "server.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "ad972f3c0036943ea36cca387c382f7f62a7be888ee759dd3eacd54245bf26d4",
+      "count": 2
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "server.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "fa51950112adbe0c9664059e07a8a42c6403f6a90cbb2b543a90fb5da6de44f6",
       "count": 1
     },
     {
@@ -1399,6 +1469,13 @@
       "path": "server_test.go",
       "message_key": "nil-method-call",
       "source_fingerprint": "d6defc12004ebb81d5440af1c2cec8a58da4730a66fe214c7d558ee904103a9e",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "wire_profile.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "6756fb94dde32a4092d7ba795dafc335f487959a6460825e5abaa2fe853a2d99",
       "count": 1
     }
   ]

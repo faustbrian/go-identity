@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Opt in to managed confidential-client secret rotation over HTTPS with the
+  original password session and synchronizer. Reuse native exact-version
+  rotation, immutable overlap and keyed recovery with the canonical shared
+  secret-rate quota; only fresh known commitment reveals the successor secret.
+  Default and public issuers expose no rotation route.
+
+- Allow explicit public error localization for password reset requests.
+  Keep default machine errors, native outcomes and reset-email language
+  independent of this option.
+
 - Allow explicit public error localization for browser-device bearer password
   verification without changing default machine errors or selected routes.
 

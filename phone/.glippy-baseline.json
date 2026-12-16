@@ -9,6 +9,13 @@
       "count": 2
     },
     {
+      "rule_id": "lifecycle/no-process-control",
+      "path": "internal/frozenphone/metadata/source.go",
+      "message_key": "noprocesscontrol",
+      "source_fingerprint": "d033d4fb5b67fc6b6aac82c24bc80162c5ae7a86309e1c4091180bf130f43c34",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "internal/frozenphone/phonenumberutil.go",
       "message_key": "discarded-error",
@@ -265,6 +272,13 @@
       "path": "internal/frozenphone/phonenumberutil.go",
       "message_key": "sentinel-comparison",
       "source_fingerprint": "80f1f3ac7628a1adef94c0120a347e95426b568afc7c2dc9a9dc950314b0d9fe",
+      "count": 1
+    },
+    {
+      "rule_id": "lifecycle/no-process-control",
+      "path": "internal/frozenphone/shortnumberinfo.go",
+      "message_key": "noprocesscontrol",
+      "source_fingerprint": "d033d4fb5b67fc6b6aac82c24bc80162c5ae7a86309e1c4091180bf130f43c34",
       "count": 1
     },
     {

@@ -30,6 +30,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-stored-context",
+      "path": "access_token_handler.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "cf4744b7858413f0259332b3ca838b7d4108662fcc5f66aaa2aa2f691784285d",
+      "count": 1
+    },
+    {
       "rule_id": "call-without-context",
       "path": "access_token_handler_test.go",
       "message_key": "call-without-context",
@@ -279,6 +286,13 @@
       "path": "onetap_redirect_start_test.go",
       "message_key": "resource-not-closed",
       "source_fingerprint": "67e908633cfe74d6819c148b59fa9fda28d005a9489f68b6064f4e236058fc43",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "onetap_start.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "d4bcd1e2177156db957e04d24a4dfb6221b3523e5bdb0428c401dc3159ffb278",
       "count": 1
     },
     {
@@ -609,6 +623,13 @@
       "message_key": "nil-field-access",
       "source_fingerprint": "f13101515fe70eeedfd6e65a8c0da31d78590ef9b4fe336ae7615264c498b5e1",
       "count": 3
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "signin_callback.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "582413746e2c2483db64b08e027cc23db62ba583b0aeec4105dfb536818cf885",
+      "count": 1
     },
     {
       "rule_id": "call-without-context",

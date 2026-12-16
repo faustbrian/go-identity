@@ -156,6 +156,9 @@ func (n *oauthConfidentialOIDCState) closeHTTPRates() {
 	if n.publicRate != nil {
 		_ = n.publicRate.Close()
 	}
+	if n.clientRotation != nil && n.consentRate != nil {
+		_ = n.consentRate.Close()
+	}
 	n.clientMutations.close()
 }
 

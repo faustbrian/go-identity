@@ -82,6 +82,7 @@ type oauthConfidentialOIDCState struct {
 	claims           confidentialOIDCClaims
 	clientReads      *oauthConfidentialOIDCClientReadState
 	clientMutations  *oauthOIDCClientMutationsState
+	clientRotation   *oauthOIDCClientRotationState
 	publicClientRead *session.SessionService
 	consentReads     *session.SessionService
 	consentRate      *identityhttp.KeyedSecretRateLimiter
@@ -292,7 +293,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 			httpConfig = &ownedHTTP
 		}
 		if profiles.oidcPairwise != nil || profiles.oidcEmail || profiles.oidcClientReads ||
-			profiles.oidcConsentReads || profiles.oidcConsentDelete || profiles.oidcConsentUpdate {
+			profiles.oidcConsentReads || profiles.oidcConsentDelete || profiles.oidcConsentUpdate || profiles.oidcClientRotation {
 			return nil, invalid
 		}
 	}
@@ -462,6 +463,12 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	if profiles.oidcClientReads {
 		state.clientReads = &oauthConfidentialOIDCClientReadState{owner: protocol.ManagedClients.Owner, sessions: primary}
 	}
+	if profiles.oidcClientRotation {
+		if public || httpConfig == nil || c.HTTPPasswordSignin == nil {
+			return nil, identity.InvalidInputError{Field: "reference_oauth_oidc_client_rotation"}
+		}
+		state.clientRotation = &oauthOIDCClientRotationState{owner: protocol.ManagedClients.Owner, sessions: primary}
+	}
 	if profiles.oidcAuthenticatedPublicClientRead {
 		state.publicClientRead = primary
 	}
@@ -483,7 +490,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 				return nil, invalid
 			}
 		}
-		if profiles.oidcConsentDelete || profiles.oidcConsentUpdate {
+		if profiles.oidcConsentDelete || profiles.oidcConsentUpdate || profiles.oidcClientRotation {
 			state.consentRate, err = identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{
 				Shared: s.httpRate.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey,
 				Now: protocol.Clock.Now, MaximumDuration: c.HTTPRate.MaximumDuration,

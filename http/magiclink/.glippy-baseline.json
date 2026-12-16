@@ -2,11 +2,25 @@
   "schema_version": 2,
   "entries": [
     {
+      "rule_id": "context/no-stored-context",
+      "path": "consume.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "2dca8c56506109f73cb1f61d4e5ff3d801ab774366a8664574f04b39720fd3d3",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "consume.go",
       "message_key": "missing-cases",
       "source_fingerprint": "f0e8749db1f6ed4928fb9964edfa5e3a107eda716cc2b964a629c83c8a64a399",
       "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "consume_binding.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "14ebcf3b44c3e3fcdf66675f9c70029bff5e6522946bb4185bfcb39432a7c33a",
+      "count": 2
     },
     {
       "rule_id": "http-status-literal",

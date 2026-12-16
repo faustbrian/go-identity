@@ -2,6 +2,20 @@
   "schema_version": 2,
   "entries": [
     {
+      "rule_id": "context/no-background",
+      "path": "config.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "1886e0b04ca07dbd6256749715bb9397da974a93fecc21e3cd054410108e1850",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "config.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "e0991e521d3b77889e32ad4450aaaa8dfa4b738abe4c089fa6b7042948da4da6",
+      "count": 1
+    },
+    {
       "rule_id": "resource-not-closed",
       "path": "owned_client.go",
       "message_key": "resource-not-closed",
