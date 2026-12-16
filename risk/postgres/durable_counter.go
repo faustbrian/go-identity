@@ -23,7 +23,9 @@ import (
 // Keys are complete newest-first dimension-key history; Tenants is an explicit
 // allowlist of 1..128 scopes. MaximumRecords is 1..1000000 retained attempts per
 // tenant: reaching capacity denies, never evicts replay history or resets quotas.
-// Timeout is 1ms..1min. Install DurableCounterMigrationSource before use.
+// Timeout is 1ms..1min. Clock is the application clock that stamps a
+// command's PreparedAt, normally the coordinator's own clock; nil selects
+// time.Now. Install DurableCounterMigrationSource before use.
 type DurableCounterConfig struct {
 	Pool              *database.Pool
 	Schema, Namespace string
@@ -33,6 +35,7 @@ type DurableCounterConfig struct {
 	Tenants           []string
 	MaximumRecords    int64
 	Timeout           time.Duration
+	Clock             func() time.Time
 }
 
 func (DurableCounterConfig) Format(s fmt.State, _ rune) {
@@ -88,6 +91,9 @@ func NewDurableCounterStore(c DurableCounterConfig) (DurableCounterStore, error)
 			return DurableCounterStore{}, risk.ErrInvalidPolicy
 		}
 		tenants[tenant] = true
+	}
+	if c.Clock == nil {
+		c.Clock = time.Now
 	}
 	c.ReplayKey, c.Keys, c.Tenants = slices.Clone(c.ReplayKey), slices.Clone(c.Keys), slices.Clone(c.Tenants)
 	return DurableCounterStore{state: &durableCounterState{config: c, schema: pgx.Identifier{c.Schema}.Sanitize(), tenants: tenants, replay: replay}}, nil
@@ -205,12 +211,17 @@ func (s *durableCounterState) mutate(ctx context.Context, tx pgx.Tx, command ris
 	if err != pgx.ErrNoRows || records >= s.config.MaximumRecords {
 		return fail()
 	}
+	// PreparedAt is stamped by the application clock, so judge it on that
+	// clock. Comparing it with the database clock rejected valid commands
+	// whenever the database clock trailed the application clock by more than
+	// the prepare-to-charge latency.
+	if b.PreparedAt.After(s.config.Clock()) {
+		return risk.CounterResult{}, risk.ErrInvalidCounterCommand
+	}
+	// Windows and observations stay on the database clock that stamps them.
 	var now time.Time
 	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 		return fail()
-	}
-	if b.PreparedAt.After(now) {
-		return risk.CounterResult{}, risk.ErrInvalidCounterCommand
 	}
 	snapshot := make([]risk.Counter, 0, len(b.Targets))
 	for _, target := range b.Targets {
