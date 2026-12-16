@@ -565,6 +565,7 @@ type signupGraphExtensions struct {
 	directoryUserApply                 bool
 	directoryUserPreview               bool
 	directoryMixedApply                bool
+	directorySourcePassAdvance         bool
 	directoryMixedRecovery             referenceDirectoryMixedRecovery
 	sessionCache                       *referenceSessionCacheProof
 	sessionEnrichment                  *referenceSessionEnrichmentProof
@@ -5157,6 +5158,24 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					}
 				}
 				var mixedJourney referenceDirectoryMixedJourney
+				var sourcePass *referenceDirectorySourcePassScenario
+				if extensions.directorySourcePassAdvance {
+					sourcePass = &referenceDirectorySourcePassScenario{
+						Rebind: func(ctx context.Context, apply reference.DirectoryMixedApplyConfiguration) *reference.DirectoryMixedApplyService {
+							return bindReferenceDirectorySourcePassGraph(t, ctx, selectedConfig, deps, workerConfigs, config, apply, func(handler http.Handler) {
+								organizationHandler.Store(&handler)
+							})
+						},
+						Journey: func(owner organizationTestHuman, binding referenceDirectorySourcePassBinding) {
+							member := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, selected, workers, messages)
+							// These are the installed provider's mapping coordinates,
+							// not a generation or admission. Browser Start follows setup.
+							mapping := referenceDirectoryProjection{ProviderID: referenceDirectoryProvider, MappingVersion: 2}
+							proveReferenceDirectoryMixedJourney(t, ctx, f, selectedConfig, deps, workerConfigs, selected, owner, member, *directoryGroupSource,
+								mapping, [32]byte{}, nil, referenceDirectoryMixedExplicit, binding)
+						},
+					}
+				}
 				if extensions.directoryMixedApply {
 					mixedJourney = func(owner organizationTestHuman, generation referenceDirectoryProjection, predecessor [32]byte, status func() referenceDirectoryProjection) [32]byte {
 						member := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, selected, workers, messages)
@@ -5164,7 +5183,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					}
 				}
 				proveReferenceDirectorySyncHTTPS(t, ctx, f, selected, client, network.URL, origin, cookies, csrf, extensions.directorySyncStandalone,
-					selectedConfig.OTP.Coordinator, directoryGroupSource, directoryUserSource, bind, bindUser, roleJourney, mixedJourney, extensions.directoryMixedRecovery, userPreview)
+					selectedConfig.OTP.Coordinator, directoryGroupSource, directoryUserSource, bind, bindUser, roleJourney, mixedJourney, extensions.directoryMixedRecovery, sourcePass, userPreview)
 				if extensions.directoryGroupApply {
 					sessions, err := selected.Sessions()
 					if err != nil {

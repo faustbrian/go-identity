@@ -36,8 +36,12 @@ func TestReferencePostgresDirectoryMixedApplyHTTPS(t *testing.T) {
 func proveReferenceDirectoryMixedJourney(t *testing.T, ctx context.Context, f liveStores,
 	selected reference.StoreConfiguration, deps reference.ReferenceDependencies, configs []deliverypg.WorkerConfig,
 	features reference.FeatureSet, owner, member organizationTestHuman, source referenceDirectorySCIMSource,
-	generation referenceDirectoryProjection, predecessor [32]byte, status func() referenceDirectoryProjection, recovery referenceDirectoryMixedRecovery) [32]byte {
+	generation referenceDirectoryProjection, predecessor [32]byte, status func() referenceDirectoryProjection, recovery referenceDirectoryMixedRecovery,
+	sourcePass ...referenceDirectorySourcePassBinding) [32]byte {
 	t.Helper()
+	if len(sourcePass) > 1 {
+		t.Fatal("mixed fixture accepts at most one explicitly selected source-pass binding")
+	}
 	if _, err := features.DirectoryMixedApply(); err == nil {
 		t.Fatal("schema-only mixed selection exposed a worker without an explicit mapping")
 	}
@@ -96,7 +100,14 @@ func proveReferenceDirectoryMixedJourney(t *testing.T, ctx context.Context, f li
 		TeamID: team, TeamVersion: 1, RoleID: role, RoleVersion: 1, CorrelationID: "directory-mixed-setup",
 	}, "127.0.0.1"))
 
-	edge := source.createGroupEdge(t, ctx)
+	var edge referenceDirectorySCIMEdge
+	if len(sourcePass) == 1 {
+		// The selected pass observes this local member as active. Set that
+		// value during native creation, before installing its fixture link.
+		edge = source.createGroupEdgeWithUser(t, ctx, `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"ReferenceDirectoryMember","displayName":"Reference directory member","active":true}`)
+	} else {
+		edge = source.createGroupEdge(t, ctx)
+	}
 	// As in the existing role journey, account linking is pre-existing fixture
 	// state; real source reads still validate the exact SCIM-to-local link.
 	linked, err := f.pool.Raw().Exec(ctx, `UPDATE scim.users SET user_id=$6
@@ -169,6 +180,10 @@ func proveReferenceDirectoryMixedJourney(t *testing.T, ctx context.Context, f li
 		},
 		Groups: &groupMapping, Roles: &roleMapping, Authorization: policy, ApplyAuthorization: policy,
 		MaximumMembers: 100, MaximumPerUser: 10,
+	}
+	if len(sourcePass) == 1 {
+		proveReferenceDirectorySourcePassAdvanceJourney(t, ctx, f, apply, sourcePass[0])
+		return [32]byte{}
 	}
 	bound, worker := bindReferenceDirectoryMixedGraph(t, ctx, selected, deps, configs, apply)
 	boundPort, err := bound.Organizations()

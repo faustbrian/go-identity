@@ -100,6 +100,13 @@ type directorySyncState struct {
 	memberInventorySchema DirectoryMemberInventorySchema
 }
 
+func (s *directorySyncState) mixedSource() *directoryMixedSource {
+	if s == nil || s.groups == nil {
+		return nil
+	}
+	return s.groups.mixed
+}
+
 func (s *directorySyncState) close() {
 	if s != nil && s.owned {
 		if s.safe != nil {
@@ -250,8 +257,13 @@ func directoryGeneration(g ssopg.DirectorySyncGeneration) ssohttp.DirectoryGener
 
 func (s *directorySyncState) StartDirectorySync(ctx context.Context, b ssohttp.DirectoryBrowser, r ssohttp.DirectoryStartRequest) (ssohttp.DirectoryGeneration, identity.CommandResult, error) {
 	service, err := s.browser(b)
-	if err == nil && s.scope.RequireSCIMSourceForStart {
-		service, err = service.WithManagedSCIMSource(s.scope.ManagedSCIMStartSource)
+	if err == nil {
+		mixed := s.mixedSource()
+		if mixed != nil && mixed.sourcePass {
+			service, err = service.WithSCIMSourcePass(s.groups.source)
+		} else if s.scope.RequireSCIMSourceForStart {
+			service, err = service.WithManagedSCIMSource(s.scope.ManagedSCIMStartSource)
+		}
 	}
 	if err != nil {
 		return ssohttp.DirectoryGeneration{}, identity.CommandResult{}, err

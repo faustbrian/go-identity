@@ -55,29 +55,46 @@ func directoryUserPreviewReady(state *storeState) bool {
 func (s StoreSet) requireDirectoryUserPreviewMigrations(ctx context.Context) error {
 	f := s.state.features
 	user, group := f.directoryUserPreviewSchema, f.directoryGroupPreviewPhase()
-	if user == 0 && group == 0 {
+	mixed := f.directorySync.mixedSource()
+	sourcePass := mixed != nil && mixed.sourcePass
+	if user == 0 && group == 0 && !sourcePass {
 		return nil
 	}
 	if user != 0 && user != DirectoryUserPreviewValidate || group != 0 && group != DirectoryGroupPreviewValidate {
 		return identity.UnavailableError{}
 	}
-	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: []ModuleID{"scim/postgres"}})
+	modules := []ModuleID{"scim/postgres"}
+	if sourcePass {
+		modules = append(modules, "sso/postgres")
+	}
+	checked, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: modules})
 	if err != nil {
 		return err
 	}
-	if len(checked.Statuses) != 1 || checked.Statuses[0].Compatibility != MigrationCompatible {
+	if len(checked.Statuses) != len(modules) {
 		return identity.UnavailableError{}
+	}
+	for _, status := range checked.Statuses {
+		if status.Compatibility != MigrationCompatible {
+			return identity.UnavailableError{}
+		}
 	}
 	catalog, err := s.migrationCatalog(ctx)
 	if err != nil {
 		return err
 	}
-	// Other owners retain their own startup gates. Only the exact physical
-	// source projection and its native SCIM-owned epoch can enable this facet.
-	selected := slices.DeleteFunc(slices.Clone(catalog), func(history migrationHistory) bool {
-		return history.namespace != scimProjectionHistory
-	})
-	if len(selected) != 1 || selected[0].owners[4] != "scim/postgres" {
+	// Other owners retain their own startup gates. Select just the physical
+	// source epoch and, for the mutating worker, its matching native frontier.
+	var selected []migrationHistory
+	for _, history := range catalog {
+		switch {
+		case history.namespace == scimProjectionHistory && history.owners[4] == "scim/postgres":
+			selected = append(selected, history)
+		case sourcePass && history.namespace == directorySyncGenerationHistory && history.owners[3] == "sso/postgres":
+			selected = append(selected, history)
+		}
+	}
+	if len(selected) != len(modules) {
 		return identity.UnavailableError{}
 	}
 	present, err := readinessSchemaPresent(ctx, s.state, selected)

@@ -91,6 +91,10 @@ func (referenceDirectoryPolicy) Decide(ctx context.Context, d authorization.Deci
 	if d.Request.Subject.Kind == authorization.SubjectServiceAccount && d.Request.Subject.ID == referenceDirectorySCIMActor &&
 		d.Request.Tenant == otpTenant && d.PolicyRevision == 9 {
 		switch d.Request.Action {
+		case "identity.sso.directory-sync.advance-source-pass", "identity.sso.directory-sync.finish-source-pass":
+			if matchesReferenceDirectorySourcePassScope(d.Request.Resource) {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
 		case "identity.sso.directory-sync-apply", "identity.sso.directory-sync-apply-role", "identity.sso.directory-sync-apply-mixed", authorization.Action(sso.DirectoryTeamMembershipOperation().OperationID),
 			authorization.Action(sso.DirectoryUserAdmissionOperation().OperationID), authorization.Action(sso.DirectoryUserDeprovisionOperation().OperationID):
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
@@ -113,6 +117,32 @@ func (referenceDirectoryPolicy) Decide(ctx context.Context, d authorization.Deci
 		}
 	}
 	return (referenceOrganizationRolesPolicy{}).Decide(ctx, d)
+}
+
+func matchesReferenceDirectorySourcePassScope(resource authorization.Resource) bool {
+	if _, err := identity.ParseCommandID(string(resource.ID)); err != nil || resource.Type != kernel.SSODirectorySyncGenerationResource {
+		return false
+	}
+	attrs := resource.Attributes
+	org, _ := attrs["sso.organization"].String()
+	provider, _ := attrs["sso.provider"].String()
+	connection, _ := attrs["sso.connection"].String()
+	if org != referenceDirectoryOrganization || provider != referenceDirectoryProvider || connection != referenceDirectoryConnection {
+		return false
+	}
+	if len(attrs) == 3 {
+		return true // Native direct admission carries just the source scope.
+	}
+	// Command observation retains that exact scope and adds five bound fields
+	// to distinguish admission and recovery for the existing generation.
+	admission, admissionOK := attrs["identity.command.read-admission"].Bool()
+	recovery, recoveryOK := attrs["identity.command.recovery"].Bool()
+	command, _ := attrs["identity.command.id"].String()
+	record, _ := attrs["identity.command.record-id"].String()
+	link, _ := attrs["identity.command.link-mode"].String()
+	_, commandErr := identity.ParseCommandID(command)
+	return len(attrs) == 8 && admissionOK && recoveryOK && admission != recovery && commandErr == nil &&
+		record == string(resource.ID) && link == "0"
 }
 
 func (p referenceDirectoryPolicy) ObserveDirectorySyncAuthorization(ctx context.Context, d authorization.DecisionContext, version uint64) (ssopg.ProviderUpdateAuthorizationEvidence, error) {
@@ -184,7 +214,7 @@ type referenceDirectoryRoleJourney func(organizationTestHuman, referenceDirector
 
 type referenceDirectoryMixedJourney func(organizationTestHuman, referenceDirectoryProjection, [32]byte, func() referenceDirectoryProjection) [32]byte
 
-func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, standalone bool, callerConfig kernel.CoordinatorConfig, groupSource, userSource *referenceDirectorySCIMSource, bind referenceDirectoryApplyBinding, bindUser func(context.Context, reference.DirectoryUserApplyConfiguration) *reference.DirectoryUserApplyService, roleJourney referenceDirectoryRoleJourney, mixedJourney referenceDirectoryMixedJourney, mixedRecovery referenceDirectoryMixedRecovery, preview ...referenceDirectoryUserPreviewBinding) {
+func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, standalone bool, callerConfig kernel.CoordinatorConfig, groupSource, userSource *referenceDirectorySCIMSource, bind referenceDirectoryApplyBinding, bindUser func(context.Context, reference.DirectoryUserApplyConfiguration) *reference.DirectoryUserApplyService, roleJourney referenceDirectoryRoleJourney, mixedJourney referenceDirectoryMixedJourney, mixedRecovery referenceDirectoryMixedRecovery, sourcePass *referenceDirectorySourcePassScenario, preview ...referenceDirectoryUserPreviewBinding) {
 	t.Helper()
 	if len(preview) > 1 {
 		t.Fatal("the directory journey accepts at most one explicit User-preview binder")
@@ -276,6 +306,20 @@ func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveS
 		return out
 	}
 	const start = `{"providerID":"reference-directory-provider","providerVersion":3,"mappingVersion":2,"mode":"apply"}`
+	if sourcePass != nil {
+		binding := referenceDirectorySourcePassBinding{
+			Start: func(ctx context.Context, apply reference.DirectoryMixedApplyConfiguration) (*reference.DirectoryMixedApplyService, referenceDirectoryProjection) {
+				worker := sourcePass.Rebind(ctx, apply)
+				started := decode(call(http.MethodPost, "/v1/sso/directory-sync-start", start, "reference-directory-source-pass-start", true, http.StatusOK))
+				return worker, started
+			},
+			Status: func(id identity.CommandID) referenceDirectoryProjection {
+				return decode(call(http.MethodGet, "/v1/sso/directory-sync-status?generationID="+string(id), "", "", true, http.StatusOK))
+			},
+		}
+		sourcePass.Journey(human, binding)
+		return
+	}
 	const key = "reference-directory-original-start"
 	call(http.MethodPost, "/v1/sso/directory-sync-apply", `{}`, "", true, 404)
 	call(http.MethodPost, "/v1/sso/directory-sync-start", start, key, true, 403, func(r *http.Request) { r.Header.Del("X-CSRF-Token") })

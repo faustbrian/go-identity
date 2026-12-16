@@ -14,6 +14,7 @@ const directoryMembershipHistory = "identity_organization_directory_membership"
 const directoryTeamGrantHistory = "identity_organization_directory_grants"
 const directoryTeamRoleHistory = "identity_organization_directory_roles"
 const directoryMemberInventoryHistory = "identity_organization_directory_member_source"
+const directorySyncGenerationHistory = "identity_sso_directory_sync"
 
 func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	f := s.state.features
@@ -60,17 +61,35 @@ func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []m
 	}
 	// Apply the native empty generation table after its provider registry.
 	// Keeping a separate history preserves the provider and sign-in prefixes.
-	generation := migrationHistory{namespace: "identity_sso_directory_sync", owners: map[migrations.Version]ModuleID{}}
+	generation := migrationHistory{namespace: directorySyncGenerationHistory, owners: map[migrations.Version]ModuleID{}}
 	err = appendEnterpriseMigration(ctx, &generation, "sso/postgres", ssopg.DirectorySyncGenerationMigrationSource{Version: 1},
 		migrationGuard{version: 1, schema: "sso_providers", tables: []string{"directory_sync_generations"}})
 	if err != nil {
 		return nil, err
 	}
-	if profile.groups != nil && profile.groups.mixed != nil && profile.groups.mixed.custodyHistory {
+	mixed := profile.mixedSource()
+	if mixed != nil && mixed.custodyHistory {
 		err = appendEnterpriseMigration(ctx, &generation, "sso/postgres", ssopg.DirectorySyncMixedCustodyMigrationSource{Version: 2},
 			migrationGuard{version: 2, schema: "sso_providers",
 				columns:   []string{"directory_sync_generations.pending_original"},
 				functions: []string{"guard_directory_sync_pending_original"}})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if mixed != nil && mixed.sourcePassHistory {
+		err = appendEnterpriseMigration(ctx, &generation, "sso/postgres", ssopg.DirectorySyncSourcePassFrontierMigrationSource{Version: 3},
+			migrationGuard{version: 3, schema: "sso_providers",
+				columns: []string{
+					"directory_sync_generations.source_pass_phase", "directory_sync_generations.source_pass_epoch",
+					"directory_sync_generations.source_pass_pending_page", "directory_sync_generations.source_pass_prepared_original",
+				},
+				functions: []string{"guard_directory_source_pass_frontier"},
+				constraints: []string{
+					"directory_sync_generations.sso_directory_source_pass_frontier_shape",
+					"directory_sync_generations.sso_directory_source_pass_pending_page_shape",
+					"directory_sync_generations.sso_directory_source_pass_prepared_shape",
+				}})
 		if err != nil {
 			return nil, err
 		}

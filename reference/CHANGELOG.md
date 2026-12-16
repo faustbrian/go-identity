@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to retained SCIM source passes for configured directory workers.
+  The existing authenticated Start opens the original inventory; the direct
+  worker advances its Users and Groups, then finishes the same generation.
+  The ordinary mixed worker and HTTP route selection are unchanged.
+
 - Opt in to managed confidential-client secret rotation over HTTPS with the
   original password session and synchronizer. Reuse native exact-version
   rotation, immutable overlap and keyed recovery with the canonical shared

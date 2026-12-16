@@ -23,6 +23,10 @@ type DirectoryMixedConfiguration struct {
 	// RetainPendingInputHistory keeps the installed native custody history
 	// without permitting ID-only resume on an unselected worker.
 	RetainPendingInputHistory bool
+	// RetainSourcePassHistory installs or retains the native frontier and
+	// SCIM epoch before or after selecting the runtime. It does not enable
+	// source-pass Starts or allow any worker to execute them.
+	RetainSourcePassHistory bool
 }
 
 // DirectoryMixedApplyConfiguration freezes explicit User and at least one
@@ -40,23 +44,36 @@ type DirectoryMixedApplyConfiguration struct {
 	// RetainPendingInput enables sealed custody of the original mixed batch
 	// until settlement, plus fresh service-account resume by generation ID.
 	RetainPendingInput bool
+	// SourcePass opts new Starts into a retained pass over the configured
+	// SCIM source and enables direct page advancement and completion. It
+	// requires RetainPendingInput and is mutually exclusive with the separate
+	// managed-connection Start selector. It adds no routes or background work.
+	SourcePass bool
 }
 
 type directoryMixedSource struct {
-	executor       *ssopg.DirectoryMixedSyncService
-	retained       bool
-	custodyHistory bool
-	roleMapping    bool
+	executor          *ssopg.DirectoryMixedSyncService
+	retained          bool
+	custodyHistory    bool
+	roleMapping       bool
+	sourcePass        bool
+	sourcePassHistory bool
 }
 
 func composeDirectoryMixedSource(d ReferenceDependencies, scope DirectorySyncConfiguration, provider ssopg.ProviderServiceConfig, source *scimpg.GroupsService) (*directoryMixedSource, error) {
 	selected := scope.GroupSource
-	mixed := &directoryMixedSource{custodyHistory: selected.Mixed.RetainPendingInputHistory}
+	mixed := &directoryMixedSource{
+		custodyHistory:    selected.Mixed.RetainPendingInputHistory || selected.Mixed.RetainSourcePassHistory,
+		sourcePassHistory: selected.Mixed.RetainSourcePassHistory,
+	}
 	if selected.Mixed.Apply == nil {
 		return mixed, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_directory_mixed_apply"}
 	apply := *selected.Mixed.Apply
+	if apply.SourcePass && (!apply.RetainPendingInput || scope.RequireSCIMSourceForStart) {
+		return nil, invalid
+	}
 	if apply.Roles != nil && selected.Roles == nil {
 		return nil, invalid
 	}
@@ -92,6 +109,8 @@ func composeDirectoryMixedSource(d ReferenceDependencies, scope DirectorySyncCon
 		return nil, invalid
 	}
 	mixed.roleMapping = apply.Roles != nil
+	mixed.sourcePass = apply.SourcePass
+	mixed.sourcePassHistory = mixed.sourcePassHistory || apply.SourcePass
 	return mixed, nil
 }
 
@@ -124,6 +143,7 @@ type DirectoryMixedApplyService struct {
 	tenant                 identity.TenantID
 	executor               *ssopg.DirectoryMixedSyncService
 	retained               bool
+	sourcePass             bool
 	groupWithdrawalEnabled bool
 	roleWithdrawalEnabled  bool
 }
@@ -141,15 +161,50 @@ func (f FeatureSet) DirectoryMixedApply() (*DirectoryMixedApplyService, error) {
 		return nil, identity.UnavailableError{}
 	}
 	native := state.features.directorySync
-	if native.groups == nil || native.groups.mixed == nil || native.groups.mixed.executor == nil {
+	mixed := native.mixedSource()
+	if mixed == nil || mixed.executor == nil {
 		return nil, identity.UnavailableError{}
 	}
-	mixed := native.groups.mixed
 	return &DirectoryMixedApplyService{
-		state: state, tenant: native.scope.TenantID, executor: mixed.executor, retained: mixed.retained,
+		state: state, tenant: native.scope.TenantID, executor: mixed.executor, retained: mixed.retained, sourcePass: mixed.sourcePass,
 		groupWithdrawalEnabled: native.memberInventorySchema == DirectoryMemberInventoryValidate,
 		roleWithdrawalEnabled:  mixed.roleMapping && native.roleInventorySchema == DirectoryRoleInventoryValidate,
 	}, nil
+}
+
+// AdvanceSourcePassPage advances or recovers one bounded page under the
+// configured native service account. Retain the original generation,
+// provider and expected version for an exact retry. No browser credential or
+// replacement source is accepted by this direct Go worker.
+func (s *DirectoryMixedApplyService) AdvanceSourcePassPage(ctx context.Context, req ssopg.DirectorySourcePassAdvanceRequest) (ssopg.DirectorySourcePassAdvanceResult, error) {
+	bounded, done, err := s.beginSourcePass(ctx)
+	if err != nil {
+		return ssopg.DirectorySourcePassAdvanceResult{}, err
+	}
+	defer done()
+	return s.executor.AdvanceSourcePassPage(bounded, req)
+}
+
+// FinishSourcePass finishes or recovers the original selected generation after
+// the native worker has settled both source inventories. It neither asserts
+// full directory equality nor permits a new page or replacement source.
+func (s *DirectoryMixedApplyService) FinishSourcePass(ctx context.Context, id identity.CommandID, provider sso.ProviderID) (ssopg.DirectorySourcePassFinishResult, error) {
+	bounded, done, err := s.beginSourcePass(ctx)
+	if err != nil {
+		return ssopg.DirectorySourcePassFinishResult{}, err
+	}
+	defer done()
+	return s.executor.FinishSourcePass(bounded, id, provider)
+}
+
+func (s *DirectoryMixedApplyService) beginSourcePass(ctx context.Context) (context.Context, func(), error) {
+	if s == nil || s.executor == nil {
+		return nil, nil, identity.InvalidInputError{Field: "reference_directory_source_pass"}
+	}
+	if !s.sourcePass {
+		return nil, nil, sso.ErrForbidden
+	}
+	return (composedPasswordReset{state: s.state}).enter(ctx, s.tenant)
 }
 
 // Apply runs or recovers the exact ordered generation request. Keep the
