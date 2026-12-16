@@ -107,6 +107,7 @@ const (
 	preferenceSessionPasskey
 	preferenceSessionMagicLink
 	preferenceSessionPasswordMFA
+	preferenceSessionOAuth
 )
 
 type preferenceSessionSelection struct {
@@ -204,6 +205,12 @@ func newPreferenceStoreFactory(pool *database.Pool, c PreferenceStoreConfig, sel
 		sessions, err = sessionpg.NewMagicLinkSessionService(pool, sessionpg.MagicLinkSessionServiceConfig{Repository: c.Session.Repository, Profile: selection.magiclink, Validation: c.Session.Validation})
 	case preferenceSessionPasswordMFA:
 		sessions, err = sessionpg.NewMFAPasswordSessionService(pool, c.Session)
+	case preferenceSessionOAuth:
+		profile := c.Session.Profile
+		sessions, err = sessionpg.NewSingleFactorSessionService(pool, sessionpg.SingleFactorSessionServiceConfig{
+			Repository: c.Session.Repository, Validation: c.Session.Validation,
+			Admission: sessionpg.SingleFactorSessionAdmissionConfig{OAuth: &profile},
+		})
 	default:
 		return nil, invalid
 	}

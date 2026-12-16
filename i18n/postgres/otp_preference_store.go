@@ -77,6 +77,9 @@ func NewOTPPreferenceStoreFactory(pool *database.Pool, c OTPPreferenceStoreConfi
 }
 
 func (p *preferencePhase) requireOriginalAuthority(ctx context.Context, w kernel.Work, b identity.CommandBinding) error {
+	if p.store.selection.kind == preferenceSessionOAuth {
+		return p.requireOriginalOAuthAuthority(ctx, w, b)
+	}
 	if p.store.selection.kind == preferenceSessionPasswordMFA {
 		return p.requireOriginalPasswordMFAAuthority(ctx, w, b)
 	}

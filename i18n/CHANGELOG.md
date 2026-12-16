@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to saving a language with an original native OAuth session and
+  its synchronizer. Keep the same linked provider, factor authority and
+  admission deadline at Apply and commit, including recovery of prior writes.
+
 - Opt into reading a saved language with a current native trusted-device
   password session. Reuse its original authority and deadline without
   changing preference writes or other session profiles.
