@@ -16,8 +16,8 @@ const (
 
 // FeatureSubjectRequirement fixes an operation's target identity namespace at
 // trusted composition. The default preserves existing user-targeted schemas.
-// Anonymous-flow targeting is explicit and never substitutes a flow for UserID.
-// This does not authenticate a flow or grant execution/recovery authority.
+// Anonymous-flow and record-only targeting never substitute a value for UserID.
+// Neither selection grants execution or recovery authority.
 type FeatureSubjectRequirement uint8
 
 const (
@@ -26,7 +26,28 @@ const (
 	// FeatureSubjectAnonymousFlow requires AnonymousFlowID and an empty UserID.
 	// The actor remains a separately verified user, API key or service account.
 	FeatureSubjectAnonymousFlow
+	// FeatureSubjectRecord targets an exact RecordID with a separate service
+	// account and no UserID or AnonymousFlowID. Only the native SSO source-pass
+	// finish operation currently supports this subject.
+	FeatureSubjectRecord
 )
+
+const (
+	ssoDirectorySourcePassFinishID     = "identity.sso.directory-sync.finish-source-pass"
+	ssoDirectorySourcePassFinishSchema = "sso-directory-sync-source-pass-finish-v1"
+)
+
+// SSODirectorySyncSourcePassFinishOperation identifies the native transition of
+// an existing SSO directory synchronization generation. The generation is the
+// subject, independently of the human who started it. This descriptor does not
+// authenticate the service account or establish completion or source custody.
+func SSODirectorySyncSourcePassFinishOperation() FeatureOperation {
+	return FeatureOperation{
+		Owner: "sso", OperationID: ssoDirectorySourcePassFinishID,
+		SchemaID: ssoDirectorySourcePassFinishSchema, SchemaVersion: 1,
+		RecordRequirement: FeatureRecordRequired, SubjectRequirement: FeatureSubjectRecord,
+	}
+}
 
 // FeatureVersionPolicy fixes a record's version transition at trusted schema
 // composition. It is not selected by request data or a stored source snapshot.
@@ -76,7 +97,10 @@ type FeatureOperation struct {
 // before admission. Names alone never enable an execution phase. Invalid input
 // returns a redacted InvalidInputError; zero is invalid.
 func (d FeatureOperation) Validate() error {
-	if !validFeatureName(d.Owner, '/') || d.Owner == "identity" || !validFeatureName(d.OperationID, '.') || kernelOperationID(d.OperationID) || !validDirectoryID(d.SchemaID) || d.SchemaVersion == 0 || (d.RecordRequirement != FeatureRecordOmitted && d.RecordRequirement != FeatureRecordRequired) || d.SubjectRequirement > FeatureSubjectAnonymousFlow || d.VersionPolicy > FeatureVersionSequentialOrUnchanged || d.VersionPolicy != FeatureVersionSequential && d.RecordRequirement != FeatureRecordRequired {
+	if !validFeatureName(d.Owner, '/') || d.Owner == "identity" || !validFeatureName(d.OperationID, '.') || kernelOperationID(d.OperationID) || !validDirectoryID(d.SchemaID) || d.SchemaVersion == 0 || (d.RecordRequirement != FeatureRecordOmitted && d.RecordRequirement != FeatureRecordRequired) || d.SubjectRequirement > FeatureSubjectRecord || d.VersionPolicy > FeatureVersionSequentialOrUnchanged || d.VersionPolicy != FeatureVersionSequential && d.RecordRequirement != FeatureRecordRequired {
+		return InvalidInputError{Field: "feature_operation"}
+	}
+	if (d.SubjectRequirement == FeatureSubjectRecord || d.OperationID == ssoDirectorySourcePassFinishID || d.SchemaID == ssoDirectorySourcePassFinishSchema) && d != SSODirectorySyncSourcePassFinishOperation() {
 		return InvalidInputError{Field: "feature_operation"}
 	}
 	return nil
@@ -93,6 +117,9 @@ func (d FeatureOperation) Validate() error {
 func (d FeatureOperation) ValidateRecordVersions(before, after uint64) error {
 	if err := d.Validate(); err != nil {
 		return err
+	}
+	if d.SubjectRequirement == FeatureSubjectRecord && before == 0 {
+		return InvalidInputError{Field: "feature_record_versions"}
 	}
 	valid := before == 0 && after == 0
 	if d.RecordRequirement == FeatureRecordRequired {
@@ -130,6 +157,9 @@ func (b CommandBinding) ValidateFor(d FeatureOperation) error {
 }
 
 func validFeatureSubject(b CommandBinding, d FeatureOperation) bool {
+	if d.SubjectRequirement == FeatureSubjectRecord {
+		return b.UserID == "" && b.AnonymousFlowID == "" && b.ActorKind == authorization.SubjectServiceAccount
+	}
 	if d.SubjectRequirement == FeatureSubjectAnonymousFlow {
 		return b.UserID == "" && validDirectoryID(b.AnonymousFlowID)
 	}

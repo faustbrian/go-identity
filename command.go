@@ -233,6 +233,8 @@ func (r CommandResult) Validate() error {
 // The owner must match every field against immutable command scope before
 // returning any outcome, including conflict, not-committed and in-progress.
 // Non-record operations omit RecordID/LinkMode. A command ID alone never permits public lookup.
+// The native SSO source-pass finish uses RecordID as its sole subject and
+// requires a service-account actor, empty user/flow and no link mode.
 // No fields, alternate command IDs, callbacks or transaction handles are accepted.
 type RecoveryQuery struct {
 	CommandID CommandID

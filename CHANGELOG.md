@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define the original SSO source-pass finish command for an existing generation.
+  Bind the service-account actor separately from the generation target without
+  relying on the initiating user's identity or authorizing completion.
+
 - Add separate opaque OAuth proof custody for the first-password command.
   The original cookie, verifier and action proof remain bound together;
   construction grants no execution or proof-consumption authority.
