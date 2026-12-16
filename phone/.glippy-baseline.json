@@ -1,0 +1,299 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "unwrapped-error-format",
+      "path": "internal/frozenphone/internal/serialize/serialize.go",
+      "message_key": "unwrapped-error",
+      "source_fingerprint": "c21945131cd8f016fbb5a204b04e5094cc18043a3a8a486c392b511071119dbc",
+      "count": 2
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "00356b3d3c3589f9b97bf84e45059b7211ad1b9d5e6943a0c4de7b29417448e4",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "00c434b8579def4fee5081e6af2becf71aaf1b2f025bb7bdbf2ab26f652ed9f8",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "0620a877fe80358ef4e045a6157d43f5f3f4b023922cf2cb2a96170333b5eda0",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "066f73a151993e82f9be43b1c0966836c36e9b5dd7d60566fe519de52458f23e",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "108ba84a71ede2e3e3c8cbb3c727131db07d8ca1b2416ddd092c196eafe5a997",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "114bb96eb4676accf037be66428af45d43682085a6d990d1196dea317835dc0b",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "170080d5230d64220a3bc52d057d8297b8224e588afe81863a7027af87c54468",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "1cb9ef8ff6f4918091aa6eb1b1526fd90fa4c54bdf072e6c759acbe8e79d45b5",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "3501fa45f235928d19ea17045e7f69db7e37c4825fa37ef13b671403b8c5412f",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "43dac0ca551dd8aa77b8d179b6f89ad16edc2e2f8da33c74c35ad1484a861152",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "4c6d008812d140036b07e557a791589fae0c9548b2eb561e90a5e79ff5a031d6",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "5419b82cf38c46f38202b6f1384b9c0b40775c790c8edc3293b66a8ddf31b85d",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "545f3a879d1af8cbc89925af11ea9d5ced3ca58ef2a5652b694fd02ee2f101ed",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "589ebd441440f1c33ae66d5d04d77180888b25da287b5b1dc37ce0051104a989",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "5ac431ccd326a95128885d7a296e9312b1db0ff9a11ca0ff3693c2eeb8df3b50",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "5e0afd268336ac7a356b6fb0632a12ff4d6a68ba7d677e1b405453a7d24d8d37",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "6805b70fd35afe4814b0710ab9145a6a73d808a8f7fac642808a6adb919d8424",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "6d918e50386a153de34e8824a592615f53fb1ee22c5f42b05c9acb8f86bdea09",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "7b5d7185118a4ce1aae1df79a8b9053c05ae609142eaf9c26e7a22f29044054e",
+      "count": 3
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "7cd4f136df673bdfabdca6b9c5878593d7a99bcc04133d30e0c3313f6f6fd81c",
+      "count": 4
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "91ed7b3ae28eb6ed61fb01194065c37f0e648c0e00e18988b4ed2d281cfa08b3",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "926e3d22d7978ca376a04e2cb09646ed52996c0fde9c04d23c49d222f635cdf1",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "a18e05a26f0d9800f7a785aff121e8022cb024d11537d28bd37de78aa6342faa",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "a8e8467047f94efb56098490dfade4e52acc3247fe1088501acf49cfd517bd6f",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "ad42fdd215da819e7531ab40680407bd6500028f9f72356b5af3cae7a865a82e",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "b5f8965b2e9e63cbbeb27d76e72b3e47370a3c1fb73a97f44fa6b0b7e2e72ccd",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "b85a868f6c48dc34d7f49a742e957c09d75aa9d1ca59951d4689a585b64f6857",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "bae9ee74d38ff84951b950e79c15ff32556c51073229382633f14f44cad5b45d",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "bf1dc3f6a92309cfa5984dfcd4f3f8e16a7461bcb7e725e9477fbd8b6f9dc7f7",
+      "count": 3
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "c74801093813e81675e9fcf7fa45bafa564cf926289ccb8851fad4450ec07c6f",
+      "count": 2
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "c8b45a4da0b6d68d98c5092c3a6900f4b9165534fddebc7f2901e3864a97eb14",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "dda07f2d26a7e4f1751f19e9dac94b502e8d0d316c504a0fe894596d4ec9e127",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "e3e19bfd4dd970a199493e6189b0578090d40e7c11c8e65defcb98490eb2390b",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "e7be5a05d3c7a4c85e89cddc706f1ea3680d4c5310059f0f92af227db618bed9",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "f3a832e74eeab1fc0c92baea2bd22c723e13dc8498bb1192abc3b30456b82d2e",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "681ed91cec2df7a7619ab91ed1cc474ea06ae6489881ecd3b0c27b0410dc77c2",
+      "count": 1
+    },
+    {
+      "rule_id": "sentinel-error-comparison",
+      "path": "internal/frozenphone/phonenumberutil.go",
+      "message_key": "sentinel-comparison",
+      "source_fingerprint": "80f1f3ac7628a1adef94c0120a347e95426b568afc7c2dc9a9dc950314b0d9fe",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "number_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "10206d2485b71274db06f697bb0745e9593fb3db19fdfc8b136be140375a3f69",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "number_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "b7c4413153e0f3c7b6016e4d497c3a756686bd1bf42e9a780486cac8948aa112",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "verification.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "6ddecc5a7a8a426272faae0873d7c3ee00aaaf3aadd8a498f4bb0ec90de172d0",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "verification.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "739f1ac729c04d2aed8654bdbe7b0bd8aba28ab57ec5e3b64a88a5e7911282da",
+      "count": 1
+    }
+  ]
+}

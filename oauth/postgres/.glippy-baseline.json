@@ -1,0 +1,292 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "callee-drops-context",
+      "path": "link_callback.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "73811c803f08fead3e31b926326fb77b728a79dd874949e42de2aec3dff14bd9",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "link_callback.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "a4b5a8adc9b93adb9a1276ec7e51acb9724d3355d364abdd91546c524c92b360",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "link_callback.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "c756cf73157c0f0f399a0831fb17f811f54355b8ed2a96942a2e02f0a7971ebe",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "link_callback_denial.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "18b04e639b7d6537c0b2f293fe4cea793b68b59c764d06acbbd6f07d003898bd",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "link_callback_denial.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "8ddc7b604b849076b94d974346f7f74fa08f8427101d78617b1c76e8b29dabe0",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "link_callback_input.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "69b59bc682fd85087b2df40531cfe25ba30f5c40f2806dc99db12644b562e043",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "link_callback_input.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "f38e11cd2c0f1dab0bdcbf4b754e3937cf297cfe4d6228144e53d6c65c6d26e9",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "onetap_callback.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "64c1fa83356886ea96bab2b433aa6e92506e0d52f94901d6b6623cb255611422",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "provider_authority.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "d836c3465ebc20195b7bb392f5ef65c7d45f7201aedb3a32dbe0141c14b9ea53",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "proxy_custody_fence_seal.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "5a785a6d1105f504a9e89d6036c3db38b9a3c66da53c1322d8822a59c091b81c",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "proxy_disable_pair_store.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "1d0fff3650b6ea4e1c48a4d3b1fcdce25cfb660d1ec610f8f7070f20ea8ffccd",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "proxy_forward_output.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "977cdefc459b9d63a86dd7d70a3fbd2e862ed55f5b6d9a95dfc25423d7221881",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "proxy_lookup.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "5beb9d933b15d2ddaaf7705882f65f6191e2d66acb25b50ddea10719c613b88f",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "proxy_lookup.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "78757c6da3bf87013389d52671bcb5d084a0c878df6db5436b5a340b09348e4c",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "proxy_lookup.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "b6e008811e0f7c50f5b2de6152c248bfc16664fdf008451a984d5bee81148820",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "proxy_lookup.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "c62977158c41ec4dea4ee28bc306d87b1d3a21197ce6a12e4217c64784bd0bfd",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "proxy_lookup.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "ecbb982e466908bea9ffbaf3fba1e5ed6865a3554f40b4cb5af22891a5db1b62",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "proxy_preview_binding.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "3829e371a85964ff535fddddf0ab4d4fc648702c33d6a41845f9335c62ab87a3",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "proxy_preview_binding.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "aebdcad05d3d0adc23f5012f4b3e56dbaa7e701a9ea23405379d5e367ae2eeb2",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "proxy_preview_binding.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "dfe519dab3f90a4d2fac21ffedf4332381bb3784b9f78242375f161acc591133",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "proxy_preview_binding.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "ebec1ff2e0e5d8c1cf9388798be35d0118710139a6eea79f63065f2e951e69e1",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "proxy_retirement.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "8b886cc4fa153dcff240ed9e3ec26c15e27cfad409602ea6e755e2c1c0a893db",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "proxy_retirement.go",
+      "message_key": "error-type-assertion",
+      "source_fingerprint": "5040dc8af25dc66b8759755bd1b2f3d7a65fa6f5db0be486123fbf90a0ddae51",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "proxy_transaction_schema_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "553641e3a1829bf2b4c3bfcde255b9c45ac639f58a1f7038c47aad1bf16e386d",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "reauthentication_callback.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "0df7704bdcd89576f60e08f645ee40eed0b2df9ef1de21530681e00318f00c02",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "reauthentication_callback.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "1b05bde51f253e085d9f5bc6f0d310371e18619ee94d44a65c44a9d819d7f4dd",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "reauthentication_consumption_migration_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "6ac8ecbe7e79394ebcda15ffb534f79a18edaa3963a019b9bcc579d9cc8d31bc",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "reauthentication_migration_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "003c8b1e491fc3c811ec832655d37349cf2e3cca93ba8218c87232ec1d88555a",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "signin_callback_denial.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "872f8104907de0ed1c43b4309e9c6dd3659ab2b6a9da7e06ba6d5f06f40dd415",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "signin_callback_input.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "2f32afdfc1c23d7a1511d838b88dfc5f86b2596b240f3d6e8930e33d849673ce",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "signin_callback_input.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "7a4dd04a0e4e3cd0682fe25d3154794e6e5cfcaa5709c32ed4ae976d17b03b16",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "signin_callback_input.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "85a33fd0e2a7e5180e97bdb36bb0081a6f248244cabe5589267ea7a265c3b21e",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "signin_callback_input.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "c865a0aebe4d74f9234586a5d453918ba41be3d8e2758b2f8e83521f47f3c983",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "signin_completion_service.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "5e99d65a9d143b0210c39df3fb43df0b6f5e5b24683a35f9726513c3e08528fa",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "token_access_receipt.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "66166813713fbc63d48839489c072dfbee728880899994fa52c850b953e2361e",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "token_access_service.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "88d5a549b8294e452d1aed4ff222ce3c9ad0ed11ba9893981b02d4e9052e40ed",
+      "count": 1
+    },
+    {
+      "rule_id": "defer-in-loop",
+      "path": "token_refresh_envelope_test.go",
+      "message_key": "defer-in-loop",
+      "source_fingerprint": "18592814f698bfc2350188d5d72f599278d8f09215e8c095424d034c0751ae89",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "token_refresh_service.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "3d4beb0a56aa563395f23f10c197873ed77c32b84c76472a1c77a551b3fceebb",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "token_vault_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "0f2f439ac1a00f62f2a705e8a24d615cb1e14603ad564f744f93fd1c57526a1c",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "unlink_revocation.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "e98fbd306a0ef19d276a96f7f04e583b2a0e3140e19bf92e114c1bc19006df9e",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "unlink_revocation_storage_claim.go",
+      "message_key": "callee-drops-context",
+      "source_fingerprint": "f44cbb4c67828e8a9805015ebafec6d2406a084d1628ebfa124974791e238352",
+      "count": 1
+    }
+  ]
+}

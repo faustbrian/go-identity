@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "marshal-without-exported-fields",
+      "path": "activation_test.go",
+      "message_key": "marshal-without-exported-fields",
+      "source_fingerprint": "2df003003b0e0d663c21daa6286bf5c9451f4ba1f5b5e77ad3464217a039af0d",
+      "count": 1
+    },
+    {
+      "rule_id": "ineffective-assignment",
+      "path": "quorum_grant_test.go",
+      "message_key": "ineffective-assignment",
+      "source_fingerprint": "1275d197ada754bc9bcb0b88f6a3ecc608eb280ba2909b180ca74f9794317fed",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "values.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "6df1711f8911189b7651760ce749c7f47ecec20db93a750319d458ccf8ab5043",
+      "count": 1
+    }
+  ]
+}

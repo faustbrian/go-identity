@@ -1,0 +1,131 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "catalog.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "bcd6d8d48cebf695490fdbe341cda8dd8197dc4522b6df1f1e1e2d93add4a7b7",
+      "count": 1
+    },
+    {
+      "rule_id": "struct-literal-conversion",
+      "path": "postgres/password_mfa_preference_store.go",
+      "message_key": "struct-literal-conversion",
+      "source_fingerprint": "4481318a6e645d7118c0551ea5f0cdebf537c735a6ddfff3440a943ed11ca3b9",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "postgres/preference.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "09e5489ca929a5094c5adbecdbeb349c02038bda184617623c5ec44f2808877c",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "postgres/preference.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "beb48b7593faa18595b2ad5e03923316851d07232bd9441bcb64863f0c1485fb",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "preference.go",
+      "message_key": "error-type-switch-case",
+      "source_fingerprint": "3dca13162bacb7c0828f4c9541e95291db65e2a8943b75eb947ce4ef230daf5f",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "preference.go",
+      "message_key": "error-type-switch-case",
+      "source_fingerprint": "46c3357b3b77d706ac6bcb3d30db408847c71e5bf3b5b8f19ca3d8bcd420a32d",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "preference.go",
+      "message_key": "error-type-switch-case",
+      "source_fingerprint": "4b28b223b0d21b8f71682ca46edb31a872b65c02079f627be6c4e49c97428ece",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "preference.go",
+      "message_key": "error-type-switch-case",
+      "source_fingerprint": "50dcd17f0f3ecafb08734c62d81be0b85d01a53da6cc5adc4213c45f94bade68",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "preference.go",
+      "message_key": "error-type-switch-case",
+      "source_fingerprint": "5baa70da490a5e5f0ee0d40f2a4c9e673c16e936d1e056b2f4596067c345a2e9",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "preference.go",
+      "message_key": "error-type-switch-case",
+      "source_fingerprint": "5f6756e9655ed168f9a98cd627194ec7cf7fbf9f235bf1f19f842b7b28616fe7",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "preference.go",
+      "message_key": "error-type-switch-case",
+      "source_fingerprint": "bffa0f610bf760fb24d017e610291c72c6ad29eb44b840ac1f866d493b0f8636",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "preference.go",
+      "message_key": "error-type-switch-case",
+      "source_fingerprint": "f8d758f20cffe6dc01a85846e0c5157406338516434fe3873d44f05faeb95b74",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "preference.go",
+      "message_key": "error-type-switch-case",
+      "source_fingerprint": "f9547ec5747c4fbb597ca8c96605530b0c50601053c96e0b4043be50307913a8",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "preference.go",
+      "message_key": "error-type-switch-case",
+      "source_fingerprint": "f9e719a48ed129d4896fcaf5420ed47b27c9fc6bb4db9ce537d74d2dc4d515e4",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "preference.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "75930dd3485bc452e32195c0d0de2f4c63c1cabc3e1693ed3dbd98c3bcfd5e86",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "registry.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "ea6eca032ee40d3a79dacff4a8f9b895835855b58cf9bd01ff341521bdf45e63",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "resolver.go",
+      "message_key": "error-type-assertion",
+      "source_fingerprint": "3353df3b7dbf1c5a2d7d8c5f3a1e53320f75c94c32ac4db33ffebe20f9fa2c42",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "resolver.go",
+      "message_key": "error-type-assertion",
+      "source_fingerprint": "b492364f82cba1c19f6d1e190b0b06357bb810d9316a8817dc0d42faeaf736d5",
+      "count": 2
+    }
+  ]
+}

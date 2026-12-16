@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "resource-not-closed",
+      "path": "owned_client.go",
+      "message_key": "resource-not-closed",
+      "source_fingerprint": "3719172f11ece013b05c9ab78565444557af9406634289f42847dd03594362b7",
+      "count": 1
+    }
+  ]
+}

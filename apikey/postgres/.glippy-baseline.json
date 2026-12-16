@@ -1,0 +1,68 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "discarded-error",
+      "path": "delete_expired.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "98800db7830421ab6dce46a932a60cafdde3f46c34e224e06047b3a42dbf9ec5",
+      "count": 1
+    },
+    {
+      "rule_id": "ineffective-assignment",
+      "path": "delete_expired_test.go",
+      "message_key": "ineffective-assignment",
+      "source_fingerprint": "0eba1d302fdf16e955474adeb724edf25c0913c90df5353a7945c9ac75999ad5",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "permission_reduction_store_test.go",
+      "message_key": "nil-field-access",
+      "source_fingerprint": "6972ffd78d384b395c35d88f2c7f27499397b0a0580bb95b4ea170cd7a995dfa",
+      "count": 1
+    },
+    {
+      "rule_id": "unused-identifier",
+      "path": "service.go",
+      "message_key": "unused-identifier",
+      "source_fingerprint": "f2221ba946473d7070348e78c7a38158e2726e8e5e757d8d277787c58c87e4fe",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "service_test.go",
+      "message_key": "nil-dereference",
+      "source_fingerprint": "00e7c80478439dcd9daa3c9ab4d03393f04e0b82dc904f0b9505b01ef734916e",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "service_test.go",
+      "message_key": "nil-dereference",
+      "source_fingerprint": "c9f2474223b5bc866e0c9bb4509ee47de39bcbb40ad84ee756f95f1b8594610e",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "source_authority.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "3e76678acd411b4021e313c536a7c6907fe91bab900066d8ad39f7e9e3711ab2",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "source_authority_organization.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "8dbf6e580542d325fb882fff8979a4c1f26fbcbfa3a47fbde200f2490524697b",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "verification.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "f76903653e95b05b0978f7055ea309f4debf12d077cfb7f85c85e2f45156804a",
+      "count": 1
+    }
+  ]
+}

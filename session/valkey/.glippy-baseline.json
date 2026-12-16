@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "nil-context",
+      "path": "cache_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "910ac525150d759128d63cd245718dbb858e8fc07315c6af7278ec2017a3041a",
+      "count": 1
+    },
+    {
+      "rule_id": "resource-not-closed",
+      "path": "config.go",
+      "message_key": "resource-not-closed",
+      "source_fingerprint": "3719172f11ece013b05c9ab78565444557af9406634289f42847dd03594362b7",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "scripts.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "27bed50308e2ce35a3a962a320e01a4d94f3bd49e6773068fc822ca579eaf726",
+      "count": 1
+    }
+  ]
+}

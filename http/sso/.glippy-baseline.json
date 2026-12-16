@@ -1,0 +1,306 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "call-without-context",
+      "path": "break_glass_consume_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "120b0b95b7e42c59dad5d340c81a0fac262936418c538279ee1431d8ceedcffb",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "break_glass_consume_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "e0f57afb688375a9742fa777dc81524f50b00e84b01bb850629e2d2c71f087bf",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "break_glass_issue_body_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "b1356be59de7c2f400aec7d9bde7a6ee34c74f57cb50d3520ce7852975ae9a3c",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "break_glass_issue_handler_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "699e5e992bbdfde282a7a8259a347bb6353b825dd803a0f881533fa117539584",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "break_glass_issue_handler_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "c6e709561fc778a1b1aa26f514f52fab7de05bf4df3783dea085f151423ae20f",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "directory_sync_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "bcf0f7df502e3580f762c79df1c3abdb31a21e77fe12722a0bced4e36838f680",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "discovery.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "6828595d35bf01820e3db82a90f7dc73a8f2a35cd21456a4c0df752514e193a3",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "discovery_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "daaf7231d6044794bce32439af7871c9c08e3b03bbba8a6ad42a8b4589dae482",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "enforcement_update_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "f485a5431cfac8f144e05f0c23021e0f637f569a7f431be870e74cc7d9319e73",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "logout.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "775f71f0d5494b6aafd1f22eb1f5e272ddd4e60d419778b96159a3246c529f7f",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "logout.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "c34fba4a9ade2c77a3192b290d6f9c391e5c3c6e9ad248ab3d717ba2b2866210",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "logout_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "213b10706949a0afecfd747650004ab5418bcbd767d5cfb9f1e3ea2e4a6b7c63",
+      "count": 2
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "member_link_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "556c202e4967c45a3ed9f2c1dcbec42a41f109204282c03844002cdcbea48b5a",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "member_link_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "c04c189244d8193a2a428ca20aec0f66af3c29be9d7d3236d9863ffd6adcf3c6",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "member_link_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "c08f78d2c3f8a39da9e90fcf087d85387be597c2c49dbe2b776d15f40f5bb88f",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "oauth2_callback_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "69e01fcc9595982e4c5c7fa50c337f51cda1c59540a4249e36c587d9347e46c9",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "oauth2_start_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "de61dac96ec3920393e8ca4a55213fbe2a96deaa959eda3f1687fadc5f099106",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "parsed_signin_callback_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "bb554180d5a7d834b52ce4da37812561fead84c1db8ca7949fd89d266b060f8b",
+      "count": 1
+    },
+    {
+      "rule_id": "defer-in-loop",
+      "path": "provider_credentials_rotate_test.go",
+      "message_key": "defer-in-loop",
+      "source_fingerprint": "aaffcc7b43e6ed4b32c197fc1f4175812672deb9742a98b96fb5a569662ecc87",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "provider_credentials_rotate_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "429588127c9e6a012f85b2bd37f9b16b4b484ed4ea0ff899bd939037ec98fee0",
+      "count": 2
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "provider_delete_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "4cad47b4568f6ce9f4f346e685142d5256fa76a6fcd45555f1bf301b07a59e4f",
+      "count": 3
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "provider_disable_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "9de642d05b4f116f14b19a0f6e217b03847e277f53409605b52500e1b221b13f",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "provider_disable_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "a90d51a1a9b29f6e6d8a5eda040b346abb5a545acab755d9ea6ef2d8deba65bb",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "provider_enable_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "4bb5e0601a2b27dc4edfc17d4fc7f2d93ca04ccd2dcb2d5b7be476e20c68c3a0",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "provider_inventory_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "26f6535cc850186087e89b14bd4b08435f1e5ff2913fe8c114f85533461d3dcc",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "provider_inventory_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "624b74f18b7efa0877f59761c0192a5f440c494ac0fd964865b8178b11e005d8",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "provider_inventory_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "4184a475ca67945ca2b70345a590e17bb74ba4c65b07f7a8440a948e91cd04f4",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "provider_inventory_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "5669097bcba27b218d184c56408777f55b1a3e73bfc2c325925aabc6852c6b48",
+      "count": 2
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "provider_inventory_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "6ebd99975c2900ee638ce97e65bf796a16abc5043eb798e622fd8eec6928551f",
+      "count": 2
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "provider_inventory_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "aadbac78aab5b3e48030b39fa67e2f87f15bdddee0cf8dce30f952a2e11c4bfb",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "provider_register_oidc.go",
+      "message_key": "nil-method-call",
+      "source_fingerprint": "bf1293e9b1c0664467a91523c58413c7c66cba6826236eea36ffa86a19a564b1",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "provider_register_saml_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "b7b404d0b9851375be485a03d6116f81338c653595b2eeb65a59b153df2b31fe",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "provider_update_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "0555088275776d1d5bd58cc205b29669cd76b4bdf1402fcbde32ebbebaf2132a",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "saml_idp_signin_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "9dd225dc426f15a851a18cfe037dc8f40d504235ad0cdc5469c0342eca66bb8f",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "saml_logout_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "0bec0124e0980d9d4656099cb2b8ea7f11f3754a46f2cd8ea031e3208f1860bd",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "saml_signin_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "8fe2399caaf4843dd41071a9a4351a4445cfb534ac2b085021f4df775835e03a",
+      "count": 4
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "saml_signin_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "0ef2543aa74038c90a22c8ae188c66cd85b2a37aa5fee707f72c316adf8ae282",
+      "count": 2
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "saml_signin_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "afdbd8189e391e9907eed9821ad419ea0d4d0f0424a4826f83c79eab1d36c925",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "saml_signin_test.go",
+      "message_key": "nil-dereference",
+      "source_fingerprint": "88324d7a4bdfd14235d557239607bdde8b7a59ded08c611ac95e038b59043592",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "signin_callback.go",
+      "message_key": "nil-dereference",
+      "source_fingerprint": "b65df9f5a970231eb51ac1ef09d7d244ff0618fd7a057c9082ec0a3bf5020ef5",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "signin_callback_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "cbe831628cee5fed160109553a962facf5a4d63ae8ac7895d0ce527735b10898",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "signin_start.go",
+      "message_key": "nil-field-access",
+      "source_fingerprint": "1730b4d18f036a6e37ce4865ca67af1b5789715268736c45fc61516da4f88c83",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "signin_start_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "c1bcac6a00683479dab231afcdcbb1761219414f88d21962d14e0f07d548e237",
+      "count": 1
+    }
+  ]
+}

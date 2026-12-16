@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "signin.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "9b6ddeed7d8106a64f6c1abe6065a8d3b5df7dc79cc69e82ef235567144a4cb5",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "signin.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "f50ad5489d3411f958b6e5e76c8ce99a4a1e54111086b937f49012a95c51833d",
+      "count": 1
+    }
+  ]
+}

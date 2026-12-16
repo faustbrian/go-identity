@@ -1,0 +1,47 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "continuation_input.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "889359267b09dca2b1293ea9515d0360e315e513d6cedbd5c6e33b9f3a9d54b5",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "disable.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "1257895a3273260f17ec048af5613d7c918b4df18bd1a973d6bfa1dfc4a04319",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "factor_management.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "6d95e054f1c263e2616392328d9584846be02b063b062b8fbb4d34442027ac87",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "list.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "3bc1bef49016ffefdffa3801486db44bac6748bd09c058f96c4a9aba93a54732",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "trusted_device_revoke.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "e8949e1d23fb582f5e0ac00ce460166e9b865b59f05e4a671c334d96d040e819",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "trusted_device_revoke_test.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "53c5887de8b1e035063dec136b8d842eb8bd2613baec7eefb42a762ab281463f",
+      "count": 1
+    }
+  ]
+}

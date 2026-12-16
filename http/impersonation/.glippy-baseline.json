@@ -1,0 +1,145 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "call-without-context",
+      "path": "configurable_quorum_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "9bd8a3fe4cdedd6b5eba6ff17317cfc334b8f6304b74c4bc379ec6c49f9cd1e9",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "configurable_quorum_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "356c3cb3a784bb6575b4a24cc0d1008e917b664e2f3af759421fcd272f206df6",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "configurable_quorum_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "4390b54f8028da1937f5fc2e3cfbf250dd1f2ae96f69107f40c9146a6a212d7c",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "configurable_quorum_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "59108e57e8ff0f6c7b2537977a7e79a2a4629814b3eddfd95cc78703653a8a0e",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "configurable_quorum_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "8f6a8941529ac082306cf33f091433407feaa4a22cbb33bc68ddabea96e901e3",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "configurable_quorum_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "90a931cd44b8d24cfdfff3e0bac789be085ace4282713e1dfac33b1b181d1ff9",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "ingress.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "1d3ca3506622da756c5c76db6432ab9c110af1fa1dc1198798fedd3adfdf0d69",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "quorum.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "33aa25c8736998ae4c242a48b02824b49cf0253d80222176cf7bbb01e6527819",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "quorum.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "cb6a35a34250d1bab9e5ce59b722c80aa651b239db3151a671fd7479c8f5dbb4",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "quorum.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "d84eb02258ee44dee6448427d25e7047fa6bccd99f0b627cc4a91b5df3a3a0b5",
+      "count": 2
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "quorum.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "db84fee34fc77ea820a2b67416a0e53325d189b8d22baa46c3fdfb3558aa87d1",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "start_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "de555ed316f21422931e44aa251e28dd7e6d4262a0d6bc4965133470c58413f5",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "stop.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "0b191c55188c6f8dec37e210cd06edfbe7248c0017d1e0f60fada84861f45762",
+      "count": 1
+    },
+    {
+      "rule_id": "unused-identifier",
+      "path": "stop.go",
+      "message_key": "unused-identifier",
+      "source_fingerprint": "6ca147046d3014bb0584a63c09239c1500a420a72260632aabb71b6c8f2193dc",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "stop_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "5c7ca4d9b1729495c8761de8ef4125e637df131c73da78da5d7207e499830027",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "stop_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "ab20d9b145f78bb65b70673a03953b569ef2782b64719edf22bbf04d4f236fc6",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "stop_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "60550218ccd5b0133749d8bab80680987ecb703051140407bae2b8d6273885f4",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "stop_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "a65cdec4f1d3d388ca292be0ce12a1cc119dcefd259ad86f429d014db4030f99",
+      "count": 1
+    },
+    {
+      "rule_id": "unused-identifier",
+      "path": "wire.go",
+      "message_key": "unused-identifier",
+      "source_fingerprint": "5d881b7d275b80ca8dc0bf84f2f0012b2fc9c4c8bdb8aacf1a973f83cef69008",
+      "count": 1
+    },
+    {
+      "rule_id": "unused-identifier",
+      "path": "wire.go",
+      "message_key": "unused-identifier",
+      "source_fingerprint": "61a4bb099bbaff91d246a3190516eab7eccfd8d3a87ccde0f5c2f8925fd09997",
+      "count": 1
+    }
+  ]
+}
