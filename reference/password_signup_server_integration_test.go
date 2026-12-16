@@ -5910,7 +5910,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
 			if extensions.oauthOIDCAuthenticatedPublicClient {
-				proveReferenceOIDCPublicClientRead(t, ctx, c, features, client, origin, cookies, csrf, func() {
+				proveReferenceOIDCPublicClientRead(t, ctx, c, features, client, network.Certificate(), origin, cookies, csrf, func() {
 					oidcManager.manager.Store(nil)
 					if !readSession(cookies) {
 						t.Fatal("withdrawing client management must leave the genuine password session active")

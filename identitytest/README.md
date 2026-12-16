@@ -6,6 +6,40 @@ sign-in response. A separate password-only driver performs the public baseline
 preauth and sign-in dialog; it never creates or signs a credential itself.
 Reference does not depend on this module.
 
+## Read authenticated OAuth client public metadata
+
+Use `IdentitytestOAuthClientPublicRead` with an `OAuthClientPublicReadRequest`
+containing the verified loopback TLS `Client`, exact `Origin`, adopted original
+ordinary `Session` and original canonical managed `ClientID`. A nil session
+selects an anonymous negative exercise. Native current authentication and the
+configured issuer tenant remain server-owned; cookie adoption grants no
+management authority. The selected native projection is only `client_id` and
+the `public` class, not management metadata or credentials.
+
+The helper sends one bodyless `GET /v1/oauth-server/client-get-public` with
+only `clientID`, the same-origin header and original ordinary cookie. It uses
+the existing cookie-reader transport and does not consult the caller's jar,
+create a bearer or management grant, retry, follow redirects or adopt response
+cookies. The original response is returned unread, including denials and
+redirects. A nil error means HTTP completed, not an authorized metadata read.
+Inspect and promptly close its body; never log or serialize the response,
+because its request retains original session custody. Earlier context/client
+deadlines win over the shared eight-second bound, including response reads.
+Test cleanup closes the response and helper-owned cookie copies and transport,
+without changing caller configuration or revoking the native session.
+
+The optional native witness is `TestOAuthClientPublicReadReferenceLoopback`,
+enabled only with `IDENTITYTEST_REFERENCE_OAUTH_CLIENT_PUBLIC_READ_STDIN=1`.
+Its bounded private stdin JSON contains `Origin`, `Certificate`,
+`SigninSetCookie`, `CookieName`, `SameSite`, `ClientID` and `Public`. Supply
+the existing Reference fixture's original successful host-session cookie and
+genuinely registered client, after removing its management grant. Do not put
+credentials in environment variables, arguments or diagnostics. The witness
+observes the original current native session, then reads exact public metadata
+and anonymous denial. The parent must retain its live HTTPS/PostgreSQL graph
+through child cleanup and owns both real Basic and public-client fixtures.
+Synthetic transport tests do not establish native session authorization.
+
 For the opt-in saved-locale profile, use
 `IdentitytestLocalePreferenceGet` with the adopted original password session.
 `IdentitytestLocalePreferenceSet` also takes the native sign-in CSRF value,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive a selected OAuth client metadata read from an original ordinary
+  session in verified loopback HTTPS tests, without supplying management
+  authority or adopting response cookies.
+
 - Issue and poll public OAuth device requests from a separate test
   consumer. Leave poll timing and native response handling to the caller.
 

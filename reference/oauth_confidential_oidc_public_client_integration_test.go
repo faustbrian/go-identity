@@ -5,6 +5,7 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -33,7 +34,7 @@ func TestReferencePostgresManagedOIDCAuthenticatedPublicClientReadHTTPS(t *testi
 	}
 }
 
-func proveReferenceOIDCPublicClientRead(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string, dropManager func()) {
+func proveReferenceOIDCPublicClientRead(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, certificate *x509.Certificate, origin string, cookies []*http.Cookie, wireCSRF string, dropManager func()) {
 	t.Helper()
 	var credential *http.Cookie
 	for _, cookie := range cookies {
@@ -147,4 +148,5 @@ func proveReferenceOIDCPublicClientRead(t *testing.T, ctx context.Context, c ref
 	if got := read(created.Client.ID, nil, http.StatusForbidden); !reflect.DeepEqual(got, map[string]any{"error": "authorization_denied"}) {
 		t.Fatal("prelogin caller did not receive the expected bounded denial")
 	}
+	assertExternalOAuthClientPublicRead(t, ctx, certificate, origin, credential, created.Client.ID, public)
 }
