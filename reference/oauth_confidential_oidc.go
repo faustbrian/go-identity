@@ -65,29 +65,30 @@ type HTTPOAuthConfidentialOIDCConfiguration struct {
 }
 
 type oauthConfidentialOIDCState struct {
-	core          *oauth.Service
-	provider      *oidc.Service
-	signing       *oauth.SigningService
-	issuer        oauth.Issuer
-	tenant        identity.TenantID
-	schema        string
-	sessionSchema string
-	cookie        session.CookiePolicy
-	maximum       time.Duration
-	transport     *HTTPOAuthConfidentialOIDCConfiguration
-	rateBudget    time.Duration
-	logout        *oauthConfidentialOIDCLogoutState
-	pairwise      *oauthConfidentialOIDCPairwiseState
-	claims        confidentialOIDCClaims
-	clientReads   *oauthConfidentialOIDCClientReadState
-	consentReads  *session.SessionService
-	consentRate   *identityhttp.KeyedSecretRateLimiter
-	consentDelete bool
-	consentUpdate bool
-	public        bool
-	silent        bool
-	fresh         bool
-	publicRate    *identityhttp.SafeRateLimiter
+	core             *oauth.Service
+	provider         *oidc.Service
+	signing          *oauth.SigningService
+	issuer           oauth.Issuer
+	tenant           identity.TenantID
+	schema           string
+	sessionSchema    string
+	cookie           session.CookiePolicy
+	maximum          time.Duration
+	transport        *HTTPOAuthConfidentialOIDCConfiguration
+	rateBudget       time.Duration
+	logout           *oauthConfidentialOIDCLogoutState
+	pairwise         *oauthConfidentialOIDCPairwiseState
+	claims           confidentialOIDCClaims
+	clientReads      *oauthConfidentialOIDCClientReadState
+	publicClientRead *session.SessionService
+	consentReads     *session.SessionService
+	consentRate      *identityhttp.KeyedSecretRateLimiter
+	consentDelete    bool
+	consentUpdate    bool
+	public           bool
+	silent           bool
+	fresh            bool
+	publicRate       *identityhttp.SafeRateLimiter
 }
 
 type oauthConfidentialOIDCClientReadState struct {
@@ -190,6 +191,20 @@ func ComposeStoresWithOAuthConfidentialOIDCClientReads(c StoreConfiguration, d R
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_client_reads"}
 	}
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcClientReads: true})
+}
+
+// ComposeStoresWithOAuthOIDCAuthenticatedPublicClientRead adds a read-only
+// client identifier/class projection to the selected managed Basic or public
+// HTTPS issuer. Reads borrow its current primary password-session authority and
+// shared admission policy, without requiring management permission. The default
+// composition, private client metadata, mutations and migration plan are unchanged.
+func ComposeStoresWithOAuthOIDCAuthenticatedPublicClientRead(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
+	confidential := c.OAuthConfidentialOIDC != nil && c.HTTPOAuthConfidentialOIDC != nil && c.OAuthPublicOIDC == nil
+	public := c.OAuthPublicOIDC != nil && c.HTTPOAuthPublicOIDC != nil && c.OAuthConfidentialOIDC == nil
+	if !confidential && !public {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_oidc_authenticated_public_client_read"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcAuthenticatedPublicClientRead: true})
 }
 
 // ComposeStoresWithOAuthConfidentialOIDCConsentReads adds own-consent list and
@@ -397,6 +412,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		logout: logout, pairwise: pairwise, claims: claims, public: public, silent: profiles.oidcPublicSilent > 0, fresh: profiles.oidcPublicFresh}
 	if profiles.oidcClientReads {
 		state.clientReads = &oauthConfidentialOIDCClientReadState{owner: protocol.ManagedClients.Owner, sessions: primary}
+	}
+	if profiles.oidcAuthenticatedPublicClientRead {
+		state.publicClientRead = primary
 	}
 	if profiles.oidcConsentReads {
 		state.consentReads = primary

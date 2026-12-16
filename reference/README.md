@@ -2784,6 +2784,24 @@ also enables silent sign-in and requires the same consent-expiry history
 described above. Fresh authentication alone adds no migration.
 See the [fresh password HTTPS journey](oauth_public_oidc_fresh_integration_test.go).
 
+## Optional authenticated public OAuth client metadata
+
+Use `ComposeStoresWithOAuthOIDCAuthenticatedPublicClientRead` with either
+`OAuthConfidentialOIDC` and `HTTPOAuthConfidentialOIDC`, or `OAuthPublicOIDC`
+and `HTTPOAuthPublicOIDC`. It appends only
+`GET /v1/oauth-server/client-get-public?clientID=<managed-client-id>` to the
+selected issuer. The original current password-session cookie is required;
+client-management permission and CSRF are not required for this read.
+
+The JSON response contains only `client.client_id` and `client.public`.
+The latter reports the genuine registration class, including `false` for a
+confidential client. The read uses current issuer-local primary registration
+and shared safe-rate admission. It never authenticates the client, discloses
+private metadata, or creates session, grant or flow state. Unknown and disabled
+registrations have the same not-found result. The ordinary composition mounts
+no such route, and the selection adds no migration history.
+See the [two-profile HTTPS journey](oauth_confidential_oidc_public_client_integration_test.go).
+
 ## Optional managed confidential OIDC issuer
 
 Select `OAuthConfidentialOIDC` over the primary password-session and durable

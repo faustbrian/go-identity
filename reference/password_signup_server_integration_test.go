@@ -495,6 +495,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCProfile       bool
 	oauthConfidentialOIDCConsentReads  bool
 	oauthConfidentialOIDCClientReads   bool
+	oauthOIDCAuthenticatedPublicClient bool
 	oauthConfidentialOIDCConsentDelete bool
 	oauthConfidentialOIDCConsentUpdate bool
 	oauthPublicOIDC                    bool
@@ -1107,7 +1108,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var oidcManager *referenceConfidentialOIDCPolicy
 	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
 	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCProfile || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
-	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads
+	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads || extensions.oauthOIDCAuthenticatedPublicClient
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile || extensions.oauthPublicOIDCProfile, consentReads: consentReadsSelected,
 			consentDelete: extensions.oauthConfidentialOIDCConsentDelete, consentUpdate: extensions.oauthConfidentialOIDCConsentUpdate,
@@ -2917,7 +2918,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var err error
 	publicSilent := reference.OAuthPublicOIDCSilentConfiguration{ConsentReuseTTL: time.Minute}
 	publicBrowser := reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true, ConsentReuseTTL: time.Minute}
-	if extensions.oauthPublicOIDCEmail {
+	if extensions.oauthOIDCAuthenticatedPublicClient {
+		stores, err = reference.ComposeStoresWithOAuthOIDCAuthenticatedPublicClientRead(c, deps)
+	} else if extensions.oauthPublicOIDCEmail {
 		unselected, defaultErr := reference.ComposeStores(c, deps)
 		var invalid identity.InvalidInputError
 		if defaultErr == nil {
@@ -4068,6 +4071,7 @@ END $$`); err != nil {
 		{"identity.oauth-server.consent-list", consentReadsSelected},
 		{"identity.oauth-server.client-get", extensions.oauthConfidentialOIDCClientReads},
 		{"identity.oauth-server.client-list", extensions.oauthConfidentialOIDCClientReads},
+		{"identity.oauth-server.client-get-public", extensions.oauthOIDCAuthenticatedPublicClient},
 		{"identity.oauth-server.consent-delete", extensions.oauthConfidentialOIDCConsentDelete},
 		{"identity.oauth-server.consent-update", extensions.oauthConfidentialOIDCConsentUpdate},
 		{"identity.oauth-server.end-session", extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout},
@@ -5898,6 +5902,15 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthOIDCAuthenticatedPublicClient {
+				proveReferenceOIDCPublicClientRead(t, ctx, c, features, client, origin, cookies, csrf, func() {
+					oidcManager.manager.Store(nil)
+					if !readSession(cookies) {
+						t.Fatal("withdrawing client management must leave the genuine password session active")
+					}
+				})
+				return
+			}
 			if extensions.oauthConfidentialOIDCClientReads {
 				proveReferenceOIDCClientReads(t, ctx, c, features, client, origin, cookies, csrf, func() {
 					oidcManager.clientReadDisabled.Store(true)

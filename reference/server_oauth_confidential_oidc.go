@@ -59,6 +59,22 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 			return nil, err
 		}
 	}
+	if n.publicClientRead != nil {
+		ops, err := oauthhttp.NewClientPublicReadOperations(oauthhttp.ClientPublicReadConfig{
+			Native: n.core, Sessions: n.publicClientRead, SessionCookie: n.cookie,
+			Network: network, Origin: identityhttp.Origin(n.issuer.String()), TenantID: n.tenant,
+			SafeRate: safe, Now: time.Now, MaximumDuration: n.maximum,
+		})
+		if err != nil {
+			_ = safe.Close()
+			return nil, err
+		}
+		browser, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: browser.ID(), Operations: append(browser.Operations(), ops...)})
+		if err != nil {
+			_ = safe.Close()
+			return nil, err
+		}
+	}
 	if n.clientReads != nil {
 		ops, err := oauthhttp.NewClientReadOperations(oauthhttp.ClientReadConfig{
 			Native: n.core, Owner: n.clientReads.owner, Sessions: n.clientReads.sessions, SessionCookie: n.cookie,

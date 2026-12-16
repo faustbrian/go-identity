@@ -665,33 +665,34 @@ type referenceWorkflowProfiles struct {
 	trustedDeviceOutputCleanup         *TrustedDeviceOutputCleanupConfiguration
 	mfaOTPInputCleanup                 *MFAOTPInputCleanupConfiguration
 
-	resetCaptcha                 *PasswordResetCaptchaConfiguration
-	magicLinkCaptcha             *MagicLinkRequestCaptchaConfiguration
-	anonymousSigninCaptcha       *AnonymousSigninCaptchaConfiguration
-	signinCaptcha                *PasswordSigninCaptchaConfiguration
-	passkeySigninCaptcha         *PasskeySigninCaptchaConfiguration
-	phoneSigninCaptcha           *PasswordSigninCaptchaConfiguration
-	usernameSigninCaptcha        *PasswordSigninCaptchaConfiguration
-	usernameSignupCaptcha        *PasswordSignupCaptchaConfiguration
-	organizationMFAReads         *OrganizationMFAReadConfiguration
-	organizationMFAReadProfile   organizationMFAReadProfile
-	organizationMFAInvitations   bool
-	organizationCookieReads      *OrganizationCookieReadConfiguration
-	oidcLogout                   *OAuthConfidentialOIDCLogoutConfiguration
-	oidcPairwise                 *oidc.SubjectPolicyConfig
-	oidcEmail                    bool
-	oidcPublicEmail              bool
-	oidcProfile                  *oauthserverpg.ProfileUserInfoConfig
-	oidcClientReads              bool
-	oidcConsentReads             bool
-	oidcConsentDelete            bool
-	oidcConsentUpdate            bool
-	oidcPublicSilent             time.Duration
-	oidcPublicFresh              bool
-	oauthSessionAccess           *OAuthSessionAccessConfiguration
-	oauthSessionAccessMembership *OAuthMembershipSessionAccessConfiguration
-	sessionRefresh               sessionRefreshProfile
-	directoryRoleInventory       DirectoryRoleInventorySchema
+	resetCaptcha                      *PasswordResetCaptchaConfiguration
+	magicLinkCaptcha                  *MagicLinkRequestCaptchaConfiguration
+	anonymousSigninCaptcha            *AnonymousSigninCaptchaConfiguration
+	signinCaptcha                     *PasswordSigninCaptchaConfiguration
+	passkeySigninCaptcha              *PasskeySigninCaptchaConfiguration
+	phoneSigninCaptcha                *PasswordSigninCaptchaConfiguration
+	usernameSigninCaptcha             *PasswordSigninCaptchaConfiguration
+	usernameSignupCaptcha             *PasswordSignupCaptchaConfiguration
+	organizationMFAReads              *OrganizationMFAReadConfiguration
+	organizationMFAReadProfile        organizationMFAReadProfile
+	organizationMFAInvitations        bool
+	organizationCookieReads           *OrganizationCookieReadConfiguration
+	oidcLogout                        *OAuthConfidentialOIDCLogoutConfiguration
+	oidcPairwise                      *oidc.SubjectPolicyConfig
+	oidcEmail                         bool
+	oidcPublicEmail                   bool
+	oidcProfile                       *oauthserverpg.ProfileUserInfoConfig
+	oidcClientReads                   bool
+	oidcAuthenticatedPublicClientRead bool
+	oidcConsentReads                  bool
+	oidcConsentDelete                 bool
+	oidcConsentUpdate                 bool
+	oidcPublicSilent                  time.Duration
+	oidcPublicFresh                   bool
+	oauthSessionAccess                *OAuthSessionAccessConfiguration
+	oauthSessionAccessMembership      *OAuthMembershipSessionAccessConfiguration
+	sessionRefresh                    sessionRefreshProfile
+	directoryRoleInventory            DirectoryRoleInventorySchema
 
 	directoryMemberInventory        DirectoryMemberInventorySchema
 	directoryProviderSourceAdoption DirectoryRoleInventorySchema

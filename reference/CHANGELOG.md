@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into authenticated public OAuth client metadata on the managed Basic or
+  public HTTPS issuer. Ordinary current password sessions can read only the
+  identifier and registration class; prelogin and private metadata stay excluded.
+
 - Opt into private OAuth client detail and paginated list on the managed
   confidential issuer. Use its primary password session and configured
   owner; do not enable client mutations or public metadata.
