@@ -7,27 +7,103 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
-    inputs:
-      release_dry_run:
-        description: Run the stable release rehearsal
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
 
 jobs:
-  ci:
-    permissions:
-      contents: read
-      security-events: write
-    uses: faustbrian/go-library-tools/.github/workflows/library-ci.yml@2a13bb7ec37513fa95a68448a2be6eca2c6811cc # v2.9.0
-    with:
-      tooling_sha: 2a13bb7ec37513fa95a68448a2be6eca2c6811cc
-      source_bootstrap: false
-      public_dependencies: true
-      release_dry_run: ${{ inputs.release_dry_run || false }}
+  # go-identity has 60 modules, more than the shared library-ci quality job
+  # checks within its 30-minute limit, so the same golib check --local runs
+  # here in shards that together cover every module.
+  shards:
+    name: Select module shards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.shards.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: shards
+        name: Split every module into four shards
+        run: |
+          set -euo pipefail
+          matrix="$(jq -c '[.modules[].directory] | sort | to_entries
+            | group_by(.key % 4) | map({modules: (map(.value) | join(" "))})' modules.json)"
+          [[ "$(jq '[.[].modules | split(" ") | length] | add' <<<"${matrix}")" -eq "$(jq '.modules | length' modules.json)" ]]
+          echo "matrix=${matrix}" >>"${GITHUB_OUTPUT}"
+
+  quality:
+    name: Quality / shard ${{ strategy.job-index }}
+    needs: shards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shards.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@2a13bb7ec37513fa95a68448a2be6eca2c6811cc # v2.9.0
+        with:
+          source_bootstrap: 'false'
+      - name: Run golib check for the shard's modules
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before || '' }}
+          MODULES: ${{ matrix.shard.modules }}
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+          GOPRIVATE: ''
+          GONOPROXY: ''
+          GONOSUMDB: ''
+        run: |
+          set -euo pipefail
+          arguments=(check --local)
+          if [[ "${EVENT_NAME}" == pull_request || "${EVENT_NAME}" == push ]]; then
+            [[ "${BASE_SHA}" =~ ^[0-9a-f]{40}$ ]] || { echo 'checks require an immutable base commit' >&2; exit 1; }
+            arguments+=(--base-sha "${BASE_SHA}")
+          fi
+          read -r -a modules <<<"${MODULES}"
+          [[ "${#modules[@]}" -gt 0 ]]
+          for module in "${modules[@]}"; do
+            arguments+=(--module "${module}")
+          done
+          golib "${arguments[@]}"
+      - name: Remove public tooling installation
+        if: always()
+        run: |
+          set -euo pipefail
+          for path in "${RUNNER_TEMP}/golib-v2.9.0" "${RUNNER_TEMP}/golib-bin"; do
+            if [[ -d "${path}" ]]; then
+              chmod -R u+w "${path}"
+              find "${path}" -depth -delete
+            fi
+          done
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          fail-on-severity: low
+          license-check: true
+          vulnerability-check: true
+          warn-only: false
 
   repository:
     name: Repository checks
@@ -104,6 +180,7 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
+          golib workflows check
       - name: Remove public tooling installation
         if: always()
         run: |
@@ -118,12 +195,24 @@ jobs:
   required:
     name: Required
     if: always()
-    needs: [ci, repository]
+    needs: [shards, quality, dependency-review, repository]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require every repository result
         env:
-          CI_RESULT: ${{ needs.ci.result }}
+          EVENT_NAME: ${{ github.event_name }}
+          SHARDS_RESULT: ${{ needs.shards.result }}
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          REVIEW_RESULT: ${{ needs.dependency-review.result }}
           REPOSITORY_RESULT: ${{ needs.repository.result }}
-        run: test "${CI_RESULT}" = success && test "${REPOSITORY_RESULT}" = success
+        run: |
+          set -euo pipefail
+          test "${SHARDS_RESULT}" = success
+          test "${QUALITY_RESULT}" = success
+          test "${REPOSITORY_RESULT}" = success
+          if [[ "${EVENT_NAME}" == pull_request ]]; then
+            test "${REVIEW_RESULT}" = success
+          else
+            test "${REVIEW_RESULT}" = skipped
+          fi
