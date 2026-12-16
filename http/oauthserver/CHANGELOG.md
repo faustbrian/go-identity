@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into authenticated private OAuth client detail and paginated list
+  routes. Use the existing native owner and cursor policy and return only
+  explicitly selected metadata, never credentials.
+
 - Opt into bearer-only `openid profile` UserInfo for a native public-subject
   issuer with both Basic and public-none token and revocation routes. Preserve
   native discovery and closed subject-only or consented display-name responses
