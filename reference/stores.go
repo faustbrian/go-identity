@@ -173,6 +173,9 @@ type StoreConfiguration struct {
 	SSOProviderDeletionOrganization *SSOProviderDeletionOrganizationConfiguration
 	// SSOProviderDeletionSCIM selects only native scim settlement/application.
 	SSOProviderDeletionSCIM *SSOProviderDeletionSCIMConfiguration
+	// SSOProviderDeletionSCIMOrganization selects retained directory-grant
+	// retirement and acknowledgement without selecting the core SCIM consumer.
+	SSOProviderDeletionSCIMOrganization *SSOProviderDeletionSCIMOrganizationConfiguration
 	// SSOProviderDeletionAuthorization opts into native authorization application
 	// after the co-selected organization consumer has applied its exact proof.
 	SSOProviderDeletionAuthorization *SSOProviderDeletionAuthorizationConfiguration

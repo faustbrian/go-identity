@@ -121,6 +121,7 @@ type featureState struct {
 	ssoProviderDeletionAudit              *ssoProviderDeletionAuditState
 	ssoProviderDeletionOrganization       *ssoProviderDeletionOrganizationState
 	ssoProviderDeletionSCIM               *ssoProviderDeletionSCIMState
+	ssoProviderDeletionSCIMOrganization   *ssoProviderDeletionSCIMOrganizationState
 	ssoProviderDeletionAuthorization      *ssoProviderDeletionAuthorizationState
 	httpSSOProviderDeletion               *httpSSOProviderDeletionState
 	ssoProviderDisable                    *ssoProviderDisableState
@@ -1233,6 +1234,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	ssoProviderDeletionSCIMOrganization, err := composeSSOProviderDeletionSCIMOrganization(c.SSOProviderDeletionSCIMOrganization, ssoProviderDeletion)
+	if err != nil {
+		return err
+	}
 	httpSSOProviderDeletion, err := composeHTTPSSOProviderDeletion(c, ssoProviderDeletion, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -1981,6 +1986,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.ssoProviderDeletionAudit = ssoProviderDeletionAudit
 	s.features.ssoProviderDeletionOrganization = ssoProviderDeletionOrganization
 	s.features.ssoProviderDeletionSCIM = ssoProviderDeletionSCIM
+	s.features.ssoProviderDeletionSCIMOrganization = ssoProviderDeletionSCIMOrganization
 	s.features.ssoProviderDeletionAuthorization = ssoProviderDeletionAuthorization
 	s.features.httpSSOProviderDeletion = httpSSOProviderDeletion
 	s.features.ssoProviderDisable = ssoProviderDisable
@@ -2257,6 +2263,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if s.features.ssoProviderDeletionSCIM != nil {
 		if err := (StoreSet{state: s}).requireSSOProviderDeletionSCIMMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.ssoProviderDeletionSCIMOrganization != nil {
+		if err := (StoreSet{state: s}).requireSSOProviderDeletionSCIMOrganizationMigrations(w); err != nil {
 			return err
 		}
 	}

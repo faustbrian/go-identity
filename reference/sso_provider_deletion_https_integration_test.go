@@ -57,6 +57,9 @@ func (referenceSSOProviderDeletionSetupPolicy) Decide(ctx context.Context, dc au
 	if dc.PolicyRevision == 9 && dc.Request.Tenant == otpTenant && dc.Request.Subject.Kind == authorization.SubjectUser {
 		switch dc.Request.Action {
 		case "identity.sso.provider.delete", "identity.sso.provider.delete.recover",
+			"identity.sso.provider-deletion.apply-scim-organization-ack", "identity.sso.provider-deletion.apply-scim-organization-ack.recover",
+			"identity.sso.provider-deletion.retire-directory-membership-grant", "identity.sso.provider-deletion.retire-directory-membership-grant.recover",
+			"identity.sso.provider-deletion.retire-directory-team-grant", "identity.sso.provider-deletion.retire-directory-team-grant.recover",
 			"identity.sso.provider-deletion.scim-inventory-settle", "identity.sso.provider-deletion.scim-inventory-settle.recover",
 			"identity.sso.provider-deletion.retire-scim-connection", "identity.sso.provider-deletion.retire-scim-connection.recover",
 			"identity.sso.provider-deletion.audit-ack", "identity.sso.provider-deletion.audit-ack.recover",
@@ -90,6 +93,7 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 	t.Helper()
 	scimSelected := len(scimSelection) > 0 && scimSelection[0]
 	scimConfigured := len(scimSelection) > 1 && scimSelection[1]
+	scimOrganizationSelected := len(scimSelection) > 2 && scimSelection[2]
 	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly || csrf == "" {
 		t.Fatal("provider deletion requires the genuine original browser cookie and synchronizer")
 	}
@@ -125,9 +129,14 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		t.Fatal("real signed-in owner did not create its native organization", err)
 	}
 	var auditAuth, applicationAuth organization.Authentication
-	if auditSelected || organizationSelected || scimSelected {
+	if auditSelected || organizationSelected || scimSelected || scimOrganizationSelected {
 		auditAuth, applicationAuth = prepareReferenceSSOProviderDeletionAuditActors(t, ctx, f, c, features, deliveryWorkers,
 			origin, messages, created.OrganizationID, organization.Authentication{TenantID: otpTenant, Bearer: bearer})
+	}
+	var directoryMember identity.UserID
+	if scimOrganizationSelected {
+		directoryMember = prepareReferenceSSOProviderDeletionOrdinaryMember(t, ctx, features, created.OrganizationID,
+			organization.Authentication{TenantID: otpTenant, Bearer: bearer}, applicationAuth)
 	}
 	read, err = sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
 	if err != nil || !read.Authenticated || read.ValidateAt(time.Now()) != nil {
@@ -154,6 +163,12 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 	}
 	var organizationConfig *reference.SSOProviderDeletionOrganizationConfiguration
 	var scimConfig *reference.SSOProviderDeletionSCIMConfiguration
+	var scimOrganizationConfig *reference.SSOProviderDeletionSCIMOrganizationConfiguration
+	if scimOrganizationSelected {
+		selection := referenceSSOProviderDeletionSCIMSelection(t, ctx, features, created.OrganizationID, auditAuth, now.Add(2*time.Minute))
+		scimOrganizationConfig = &reference.SSOProviderDeletionSCIMOrganizationConfiguration{
+			Authorization: selection.Authorization, Signing: selection.Signing, CursorKey: selection.CursorKey, Limits: selection.Limits}
+	}
 	if scimSelected {
 		selection := referenceSSOProviderDeletionSCIMSelection(t, ctx, features, created.OrganizationID, auditAuth, now.Add(2*time.Minute))
 		scimConfig = &selection
@@ -211,6 +226,7 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 			selected.SSOProviderDeletionAudit = auditConfig
 			selected.SSOProviderDeletionOrganization = organizationConfig
 			selected.SSOProviderDeletionSCIM = scimConfig
+			selected.SSOProviderDeletionSCIMOrganization = scimOrganizationConfig
 			selected.SSOProviderDeletionAuthorization = authorizationConfig
 		}
 		if browser {
@@ -223,7 +239,7 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		stores, selectedFeatures := composeReferenceAPIKeyGraph(t, selected, deps, workers)
 		if migrate {
 			owners := []reference.ModuleID{"organization/postgres", "sso/postgres"}
-			if selected.SSOProviderDeletionSCIM != nil {
+			if selected.SSOProviderDeletionSCIM != nil || selected.SSOProviderDeletionSCIMOrganization != nil {
 				owners = append(owners, "scim/postgres")
 			}
 			if browser {
@@ -240,6 +256,9 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		}
 		if selected.SSOProviderDeletionOrganization != nil && migrate {
 			installReferenceSSOProviderDeletionOrganizationIndex(t, ctx, f, stores, selectedFeatures)
+		}
+		if selected.SSOProviderDeletionSCIMOrganization != nil && migrate {
+			installReferenceSSOProviderDeletionSCIMOrganizationIndexes(t, ctx, f, stores, selectedFeatures)
 		}
 		if err := selectedFeatures.Initialize(ctx); err != nil {
 			t.Fatal("initialize actual provider-deletion graph", err)
@@ -317,6 +336,10 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 	expectedVersion := uint64(1)
 	if scimConfig != nil {
 		prepareReferenceSSOProviderDeletionSCIMHistory(t, ctx, f, created.OrganizationID, sso.ProviderID(provider), scimConfigured)
+	}
+	var directoryTarget ssopg.ProviderDeletionSCIMMembershipGrantTarget
+	if scimOrganizationConfig != nil {
+		directoryTarget = prepareReferenceSSOProviderDeletionSCIMOrganizationHistory(t, ctx, f, created.OrganizationID, sso.ProviderID(provider), directoryMember)
 	}
 	var organizationHistory referenceSSOProviderDeletionOrganizationHistory
 	if organizationSelected {
@@ -474,6 +497,29 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 	}
 	if handle, err := nativeOnly.features.SSOProviderDeletionSCIM(); handle != nil || err == nil {
 		t.Fatal("pending admission without SCIM selection exposed its consumer")
+	}
+	if handle, err := nativeOnly.features.SSOProviderDeletionSCIMOrganization(); handle != nil || err == nil {
+		t.Fatal("pending admission without directory selection exposed its consumer")
+	}
+	if scimOrganizationConfig != nil {
+		application, predecessor := proveReferenceSSOProviderDeletionSCIMOrganization(t, ctx, f, selected.features, created.OrganizationID,
+			sso.ProviderID(provider), organization.CascadeID(reply.Cascade.ID), reply.Cascade.Generation, auditAuth, scimOrganizationConfig.Signing, directoryTarget)
+		rotated, err := identity.NewLifecycleAcknowledgementEvidenceKey(8, [32]byte{0x85, 0x92})
+		if err != nil {
+			t.Fatal(err)
+		}
+		originalKey := scimOrganizationConfig.Signing.Keys[7]
+		scimOrganizationConfig.Signing = ssopg.ProviderDeletionSCIMAcknowledgementConfig{CurrentKeyVersion: 8,
+			Keys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{7: originalKey, 8: rotated}}
+		reconstructed := compose(string(created.OrganizationID), policy, true, false, "selected")
+		proveReferenceSSOProviderDeletionSCIMOrganizationKeyReplay(t, ctx, reconstructed.features, auditAuth, sso.ProviderID(provider),
+			organization.CascadeID(reply.Cascade.ID), reply.Cascade.Generation, predecessor, application, originalKey)
+		if handle, err := reconstructed.features.SSOProviderDeletionSCIM(); handle != nil || err == nil {
+			t.Fatal("directory schema predecessor selected core SCIM runtime")
+		}
+		if providerConnections.Load() != 0 {
+			t.Fatal("local directory retirement or application contacted the configured provider")
+		}
 	}
 	if scimConfig != nil {
 		proveReferenceSSOProviderDeletionSCIM(t, ctx, f, selected.features, created.OrganizationID, sso.ProviderID(provider),

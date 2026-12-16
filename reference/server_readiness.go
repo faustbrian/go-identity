@@ -264,6 +264,19 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 // sources assembled in migrations.go; do not infer SQL or copy migration DDL.
 func readinessCatalogGuards(state *storeState, history migrationHistory) []migrationGuard {
 	guards := slices.Clone(history.guards)
+	if history.namespace == "identity_sso_provider_scim_org_consumer" {
+		// Native ProviderDeletionSCIMOrganizationConsumerMigrationSource phase
+		// two renames the validated shadow CHECK to the canonical predecessor
+		// name. Discovery retains both identities; readiness needs its successor.
+		for i := range guards {
+			guards[i].constraints = slices.Clone(guards[i].constraints)
+			for j, name := range guards[i].constraints {
+				if name == "provider_deletion_consumers.provider_deletion_consumers_scim_organization_application_check" {
+					guards[i].constraints[j] = "provider_deletion_consumers.provider_deletion_consumers_authorization_application_check"
+				}
+			}
+		}
+	}
 	if history.namespace == "identity_mfa_trusted_device_use_counters" {
 		for i := range guards {
 			guards[i].constraints = slices.Clone(guards[i].constraints)

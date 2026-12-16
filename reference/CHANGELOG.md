@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the separately selected SCIM organization consumer retire a deleted SSO
+  provider's retained directory membership and team contributions. Preserve
+  independent access and recover the same acknowledgment after a retry.
+
 - Add separately selected SCIM and authorization consumers for deleting an
   SSO provider. SCIM settles only the provider's managed connections, and
   authorization requires the organization consumer's applied proof.
