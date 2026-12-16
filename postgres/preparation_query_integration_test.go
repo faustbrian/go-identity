@@ -202,7 +202,7 @@ func testOriginalInputQuery(t *testing.T, ctx context.Context, c *Coordinator, p
 	if !ok {
 		t.Fatal("kernel has no password-free original-input read")
 	}
-	for _, state := range []string{"committed", "input-only", "pending", "started-without-output", "aborted"} {
+	for _, state := range []string{"committed", "input-only", "claim-committed-between-reads", "pending", "started-without-output", "aborted"} {
 		t.Run(state, func(t *testing.T) {
 			s, _ := command.Feature()
 			p := plan
@@ -269,6 +269,28 @@ func testOriginalInputQuery(t *testing.T, ctx context.Context, c *Coordinator, p
 					t.Fatal(err)
 				}
 				return wire
+			}
+			if state == "claim-committed-between-reads" {
+				// A concurrent same-key original commits its claim after this
+				// reader observed none. Both reads must share one snapshot, so the
+				// reader still sees the mapped-only original instead of a missing
+				// mapping (ErrUserAbsent), which callers turned into unavailable.
+				c.preparationObserved = func(context.Context) {
+					c.preparationObserved = nil
+					if _, err := c.pool.Raw().Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields) VALUES($1,$2,$3,$4,1,$5)`, id, string(s.Binding.TenantID), s.Binding.OperationID, digest[:], safe); err != nil {
+						t.Error("concurrent claim", err)
+					}
+				}
+				defer func() { c.preparationObserved = nil }()
+				binding, wire, err := reader.QueryRequestPreparation(ctx, q, caller, *p.Feature, phase)
+				if err != nil || binding.Admission.CommandID != q.CommandID || !bytes.Equal(wire, input) {
+					t.Fatal("claim committed between reads hid the mapped original", err)
+				}
+				var claimed bool
+				if err := c.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.identity_command_id_claims WHERE command_id=$1)`, id).Scan(&claimed); err != nil || !claimed {
+					t.Fatal("interleaving did not commit the concurrent claim", err)
+				}
+				return
 			}
 			before, generated, restored := snapshot(), phase.generated.Load(), phase.restored.Load()
 			binding, wire, err := reader.QueryRequestPreparation(ctx, q, caller, *p.Feature, phase)

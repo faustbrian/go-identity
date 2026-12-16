@@ -59,9 +59,21 @@ func (c *Coordinator) queryRequestPreparation(ctx context.Context, q identity.Re
 	allowed, policyErr := c.authorizeCommandQuery(ctx, q, caller)
 	// Denied and missing requests take the same primary observation shape. No
 	// policy callback runs in a transaction or after input has been disclosed.
-	observed, observeErr := c.commandRead(ctx, q.CommandID)
+	// The observation and the mapping read share one read-only snapshot. A
+	// same-key original that commits its claim between two separate reads made
+	// the mapping read find no row, which surfaced as ErrUserAbsent instead of
+	// the mapped-only original that recovery reports as unknown.
+	snapshot, err := c.beginPreparationSnapshot(ctx)
+	if err != nil {
+		return zero, nil, readFailure(ctx, err)
+	}
+	defer c.endPreparationSnapshot(snapshot)
+	observed, observeErr := readCommandFrom(ctx, snapshot, q.CommandID)
 	missing := errors.Is(observeErr, pgx.ErrNoRows)
-	binding, input, err := c.readRequestPreparationMode(ctx, q, feature, observed, missing, allowExpiry)
+	if c.preparationObserved != nil {
+		c.preparationObserved(ctx)
+	}
+	binding, input, err := c.readRequestPreparationMode(ctx, snapshot, q, feature, observed, missing, allowExpiry)
 	if ctx.Err() != nil || observeErr != nil && !missing {
 		clear(input)
 		return zero, nil, readFailure(ctx, observeErr)
@@ -79,11 +91,33 @@ func (c *Coordinator) queryRequestPreparation(ctx context.Context, q identity.Re
 // Both original-actor recovery and confirmation use this single immutable
 // custody reader after their distinct policy checks. It grants no disclosure,
 // receipt or generation authority by itself.
-func (c *Coordinator) readRequestPreparation(ctx context.Context, q identity.RecoveryQuery, feature FeatureRegistration, observed commandObservation, missing bool) (RequestKeyPreparationBinding, []byte, error) {
-	return c.readRequestPreparationMode(ctx, q, feature, observed, missing, false)
+func (c *Coordinator) readRequestPreparation(ctx context.Context, reader preparationReader, q identity.RecoveryQuery, feature FeatureRegistration, observed commandObservation, missing bool) (RequestKeyPreparationBinding, []byte, error) {
+	return c.readRequestPreparationMode(ctx, reader, q, feature, observed, missing, false)
 }
 
-func (c *Coordinator) readRequestPreparationMode(ctx context.Context, q identity.RecoveryQuery, feature FeatureRegistration, observed commandObservation, missing, allowExpiry bool) (RequestKeyPreparationBinding, []byte, error) {
+// preparationReader is the snapshot that every read of one preparation query
+// shares.
+type preparationReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+// beginPreparationSnapshot opens the read-only REPEATABLE READ transaction
+// that holds one preparation query's command observation and mapping read, so
+// a concurrent claim, journal or mapping change is seen by both or by neither.
+func (c *Coordinator) beginPreparationSnapshot(ctx context.Context) (pgx.Tx, error) {
+	return c.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+}
+
+// endPreparationSnapshot releases the read-only snapshot. It writes nothing, so
+// a rollback that fails after the caller's context ends loses no state; the
+// connection is closed by pgx and never returned to the pool mid-transaction.
+func (c *Coordinator) endPreparationSnapshot(tx pgx.Tx) {
+	cleanup, stop := context.WithTimeout(context.Background(), c.maximumDuration)
+	defer stop()
+	_ = tx.Rollback(cleanup)
+}
+
+func (c *Coordinator) readRequestPreparationMode(ctx context.Context, reader preparationReader, q identity.RecoveryQuery, feature FeatureRegistration, observed commandObservation, missing, allowExpiry bool) (RequestKeyPreparationBinding, []byte, error) {
 	zero := RequestKeyPreparationBinding{}
 	scope := c.requestPreparationScope(q)
 	id, _ := base64.RawURLEncoding.DecodeString(string(q.CommandID))
@@ -105,7 +139,7 @@ func (c *Coordinator) readRequestPreparationMode(ctx context.Context, q identity
 	if !mappedOnly && len(observed.plan) == 0 {
 		profileSQL = "coalesce(j.preparation_profile,0)"
 	}
-	err := c.pool.Raw().QueryRow(ctx, `SELECT r.safe_fields,r.fingerprint,r.fingerprint_key_version,r.request_preparation_identity,n.key_identity,r.method,
+	err := reader.QueryRow(ctx, `SELECT r.safe_fields,r.fingerprint,r.fingerprint_key_version,r.request_preparation_identity,n.key_identity,r.method,
 CASE WHEN octet_length(r.request_preparation_ciphertext) BETWEEN 1 AND 1048576 THEN r.request_preparation_ciphertext END,`+profileSQL+`
 FROM identity.request_key_mappings r JOIN identity.request_key_namespaces n USING(namespace)
 LEFT JOIN identity.identity_command_id_claims c ON c.command_id=r.command_id

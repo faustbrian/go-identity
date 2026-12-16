@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Read request-preparation recovery and registration-origin input from one
+  read-only REPEATABLE READ snapshot. A same-key original that committed its
+  claim between the command observation and the mapping read made recovery
+  fail with ErrUserAbsent instead of reporting the mapped original as
+  unknown; a concurrent input erasure could likewise fail confirmation.
+
 - Register the exact SSO source-pass advance command for a native generation.
   Bind recovery, audit, lifecycle and the final authority check to that
   generation without changing the existing finish operation.

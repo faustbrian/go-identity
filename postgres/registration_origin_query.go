@@ -63,10 +63,21 @@ func (c *Coordinator) QueryRegistrationPreparation(ctx context.Context, q identi
 		return binding, nil, readFailure(ctx, ctx.Err())
 	}
 	allowed, policyErr := c.authorizeCommandQuery(ctx, q, caller)
-	observed, observeErr := c.commandRead(ctx, q.CommandID)
+	// One read-only snapshot holds the command, registration binding and
+	// mapping reads. A committed original's mapping can still change between
+	// separate reads: user anonymization erases its input.
+	snapshot, snapshotErr := c.beginPreparationSnapshot(ctx)
+	if snapshotErr != nil {
+		return binding, nil, readFailure(ctx, snapshotErr)
+	}
+	defer c.endPreparationSnapshot(snapshot)
+	observed, observeErr := readCommandFrom(ctx, snapshot, q.CommandID)
+	if c.preparationObserved != nil {
+		c.preparationObserved(ctx)
+	}
 	id, _ := base64.RawURLEncoding.DecodeString(string(q.CommandID))
 	var registered bool
-	registrationErr := c.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.registration_bindings WHERE tenant_id=$1 AND purpose=$4 AND command_id=$2 AND user_id=$3)`, string(q.TenantID), id, string(q.UserID), feature.Operation.OperationID).Scan(&registered)
+	registrationErr := snapshot.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.registration_bindings WHERE tenant_id=$1 AND purpose=$4 AND command_id=$2 AND user_id=$3)`, string(q.TenantID), id, string(q.UserID), feature.Operation.OperationID).Scan(&registered)
 	if ctx.Err() != nil {
 		return binding, nil, readFailure(ctx, ctx.Err())
 	}
@@ -94,5 +105,5 @@ func (c *Coordinator) QueryRegistrationPreparation(ctx context.Context, q identi
 		}
 		return binding, nil, identity.ForbiddenError{}
 	}
-	return c.readRequestPreparation(ctx, original, feature, observed, false)
+	return c.readRequestPreparation(ctx, snapshot, original, feature, observed, false)
 }
