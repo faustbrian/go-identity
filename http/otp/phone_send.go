@@ -64,9 +64,13 @@ func NewPhoneSigninSendHandler(c PhoneSigninSendConfig) (http.Handler, error) {
 // NewPhoneSigninSendHandlerWithMiddleware preserves the existing real typed
 // issuance pipeline, with a closed phone path/action and no email fallback.
 func NewPhoneSigninSendHandlerWithMiddleware(c PhoneSigninSendConfig, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+	return newPhoneSigninSendHandler(c, m, nil)
+}
+
+func newPhoneSigninSendHandler(c PhoneSigninSendConfig, m []identityhttp.MiddlewareDescriptor, localization *sendLocalization) (http.Handler, error) {
 	if nilOwner(c.Service) || c.Policy == nil || c.Policy.Profile() != phone.CurrentNumberProfile() {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	policy := *c.Policy
-	return newSigninSendHandler(EmailSigninSendConfig{Network: c.Network, Rate: c.Rate, Origin: c.Origin, FlowCookie: c.FlowCookie, Device: c.Device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, TargetID: "identity.phone.signin", Now: c.Now, MaximumDuration: c.MaximumDuration}, m, &phoneSigninSendProfile{owner: c.Service, policy: &policy})
+	return newSigninSendHandlerSelected(EmailSigninSendConfig{Network: c.Network, Rate: c.Rate, Origin: c.Origin, FlowCookie: c.FlowCookie, Device: c.Device, ActorID: c.ActorID, PolicyRevision: c.PolicyRevision, TargetID: "identity.phone.signin", Now: c.Now, MaximumDuration: c.MaximumDuration}, m, &phoneSigninSendProfile{owner: c.Service, policy: &policy}, localization)
 }
