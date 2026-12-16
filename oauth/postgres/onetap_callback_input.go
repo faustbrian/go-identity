@@ -59,7 +59,7 @@ func oneTapRedirectCallbackIntent(key [32]byte, browser session.TokenDigest, c o
 	_, _ = mac.Write([]byte("identity-oauth-onetap-redirect-callback-intent-v1\x00"))
 	_, _ = mac.Write(original[:])
 	var size [4]byte
-	binary.BigEndian.PutUint32(size[:], uint32(len(c.Redirect)))
+	binary.BigEndian.PutUint32(size[:], frameLength(len(c.Redirect)))
 	_, _ = mac.Write(size[:])
 	_, _ = mac.Write([]byte(c.Redirect))
 	var out [32]byte
@@ -75,7 +75,7 @@ func oneTapCallbackIntent(key [32]byte, browser session.TokenDigest, c onetap.Ca
 	_, _ = mac.Write([]byte("identity-oauth-onetap-callback-intent-v1\x00"))
 	writeField := func(value []byte) {
 		var size [4]byte
-		binary.BigEndian.PutUint32(size[:], uint32(len(value)))
+		binary.BigEndian.PutUint32(size[:], frameLength(len(value)))
 		_, _ = mac.Write(size[:])
 		_, _ = mac.Write(value)
 	}

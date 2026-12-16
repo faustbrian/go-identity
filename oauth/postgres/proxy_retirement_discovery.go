@@ -129,7 +129,11 @@ func (d proxyRetirementDiscovery) page(ctx context.Context, authority *ProxyReti
 	}
 
 	scanned := min(n, len(rows))
-	page := ProxyRetirementDiscoveryPage{Scanned: uint16(scanned)}
+	scannedCount, err := boundedUint16(scanned)
+	if err != nil {
+		return ProxyRetirementDiscoveryPage{}, err
+	}
+	page := ProxyRetirementDiscoveryPage{Scanned: scannedCount}
 	for i := 0; i < scanned; i++ {
 		row := &rows[i]
 		flow, err := identity.ParsePreAuthTransactionID(row.flow)

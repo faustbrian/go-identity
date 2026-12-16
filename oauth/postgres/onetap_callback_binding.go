@@ -26,7 +26,7 @@ func oneTapCallbackBinding(original identity.CommandBinding) (identity.CommandBi
 
 	frame := []byte("identity.oauth.onetap-callback:command-id:v1\x00")
 	for _, field := range [...]string{string(original.TenantID), string(original.CommandID), original.AnonymousFlowID} {
-		frame = binary.BigEndian.AppendUint32(frame, uint32(len(field)))
+		frame = binary.BigEndian.AppendUint32(frame, frameLength(len(field)))
 		frame = append(frame, field...)
 	}
 	digest := sha256.Sum256(frame)

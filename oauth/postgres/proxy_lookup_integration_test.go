@@ -54,7 +54,7 @@ FROM generate_series(1,24000) g`
 		keys[version+1] = [32]byte{byte(version + 1)}
 	}
 	selection := proxyLookupSelection{"production-a", "provider-a", "https://identity.example/callback", 1, [32]byte{42}}
-	private := proxyLookupDigest(keys[9], 9, selection.production, selection.provider, selection.providerVersion, selection.state)
+	private := testProxyLookupDigest(keys[9], 9, selection.production, selection.provider, selection.providerVersion, selection.state)
 	if _, err := db.Exec(ctx, `UPDATE oauth_rp.proxy_transactions SET state_key_version=9,state_lookup_digest=$1 WHERE tenant_id='tenant-dense' AND transaction_id='proxy-123'`, private[:]); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ FROM generate_series(1,24000) g`
 		digests := make([][]byte, 32)
 		for i := range versions {
 			versions[i] = int64(i + 1)
-			d := proxyLookupDigest(keys[uint32(i+1)], uint32(i+1), selection.production, selection.provider, 1, selection.state)
+			d := testProxyLookupDigest(keys[uint32(i+1)], uint32(i+1), selection.production, selection.provider, 1, selection.state)
 			digests[i] = d[:]
 		}
 		for _, miss := range []bool{false, true} {
@@ -247,7 +247,7 @@ WHERE tenant_id='tenant-dense' AND transaction_id='proxy-123'`).Scan(&command, &
 	t.Run("full-width provider version", func(t *testing.T) {
 		full := selection
 		full.providerVersion = math.MaxUint64
-		digest := proxyLookupDigest(keys[9], 9, full.production, full.provider, full.providerVersion, full.state)
+		digest := testProxyLookupDigest(keys[9], 9, full.production, full.provider, full.providerVersion, full.state)
 		if _, err := db.Exec(ctx, `UPDATE oauth_rp.proxy_transactions SET configuration_version=$1::text::numeric,state_key_version=9,state_lookup_digest=$2
 WHERE tenant_id='tenant-dense' AND transaction_id='proxy-125'`, strconv.FormatUint(full.providerVersion, 10), digest[:]); err != nil {
 			t.Fatal("could not install supported full-width provider version", err)
@@ -258,7 +258,7 @@ WHERE tenant_id='tenant-dense' AND transaction_id='proxy-125'`, strconv.FormatUi
 			t.Fatal("did not select exact full-width provider version", err)
 		}
 	})
-	duplicate := proxyLookupDigest(keys[3], 3, selection.production, selection.provider, selection.providerVersion, selection.state)
+	duplicate := testProxyLookupDigest(keys[3], 3, selection.production, selection.provider, selection.providerVersion, selection.state)
 	if _, err := db.Exec(ctx, `UPDATE oauth_rp.proxy_transactions SET state_key_version=3,state_lookup_digest=$1 WHERE tenant_id='tenant-dense' AND transaction_id='proxy-124'`, duplicate[:]); err != nil {
 		t.Fatal(err)
 	}
