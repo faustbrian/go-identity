@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Distinguish an acceptable requested locale from the configured default.
+  Keep the existing matching response unchanged for callers that opt out.
+
 - Opt in to saving a language with an original native OAuth session and
   its synchronizer. Keep the same linked provider, factor authority and
   admission deadline at Apply and commit, including recovery of prior writes.

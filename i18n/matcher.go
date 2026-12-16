@@ -170,26 +170,46 @@ type weightedRange struct {
 // Regional/private/extension suffixes are progressively removed, including a
 // trailing singleton together with its last subtag. All failures return zero.
 func (DefaultMatcher) Match(input MatchInput) (Locale, error) {
+	locale, _, err := matchLocale(input)
+	return locale, err
+}
+
+// MatchRequested uses Match's validation, lookup and exclusion policy but does
+// not select an implicit fallback. A concrete match or positive wildcard returns
+// a supported locale and true. Absent, empty, unsupported-only or exclusion-only
+// requests return zero, false, nil when any configured locale remains eligible.
+// A wildcard defers to concrete ranges, then selects the eligible default or
+// first eligible Supported locale. All-excluded input still returns
+// NoAcceptableLocaleError. Every failure returns zero and false.
+func (DefaultMatcher) MatchRequested(input MatchInput) (Locale, bool, error) {
+	locale, requested, err := matchLocale(input)
+	if !requested {
+		return "", false, err
+	}
+	return locale, true, err
+}
+
+func matchLocale(input MatchInput) (Locale, bool, error) {
 	invalid := InvalidLocaleError{}
 	if len(input.Requested) > 32 || len(input.Supported) == 0 || len(input.Supported) > 256 || len(input.Aliases) > 256 {
-		return "", invalid
+		return "", false, invalid
 	}
 	supported := make(map[string]Locale, len(input.Supported))
 	for _, locale := range input.Supported {
 		canonical, err := CanonicalLocale(string(locale))
 		key := strings.ToLower(string(locale))
 		if err != nil || canonical != locale || supported[key] != "" {
-			return "", invalid
+			return "", false, invalid
 		}
 		supported[key] = locale
 	}
 	if supported[strings.ToLower(string(input.Default))] != input.Default || input.Default == "" {
-		return "", invalid
+		return "", false, invalid
 	}
 	aliases := make(map[string]string, len(input.Aliases))
 	for index, alias := range input.Aliases {
 		if !basicRange(alias.Alias) || alias.Alias == "*" || strings.ToLower(alias.Alias) != alias.Alias || index > 0 && input.Aliases[index-1].Alias >= alias.Alias || supported[strings.ToLower(string(alias.Locale))] != alias.Locale || alias.Locale == "" {
-			return "", invalid
+			return "", false, invalid
 		}
 		aliases[alias.Alias] = strings.ToLower(string(alias.Locale))
 	}
@@ -197,7 +217,7 @@ func (DefaultMatcher) Match(input MatchInput) (Locale, error) {
 		seen := make(map[string]bool, len(aliases))
 		for key != "" {
 			if seen[key] {
-				return "", invalid
+				return "", false, invalid
 			}
 			seen[key] = true
 			key = aliases[key]
@@ -208,7 +228,7 @@ func (DefaultMatcher) Match(input MatchInput) (Locale, error) {
 	for _, requested := range input.Requested {
 		r, err := parseRange(requested)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		key := strings.ToLower(r.tag)
 		if target := aliases[key]; target != "" {
@@ -220,7 +240,7 @@ func (DefaultMatcher) Match(input MatchInput) (Locale, error) {
 			key = strings.ToLower(string(canonical))
 		}
 		if seen[key] {
-			return "", invalid
+			return "", false, invalid
 		}
 		seen[key] = true
 		r.tag = key
@@ -254,20 +274,23 @@ func (DefaultMatcher) Match(input MatchInput) (Locale, error) {
 		}
 		return "", NoAcceptableLocaleError{}
 	}
+	wildcard := false
 	for _, r := range ranges {
 		if r.quality == 0 {
 			continue
 		}
 		if r.tag == "*" {
+			wildcard = true
 			continue
 		}
 		for tag := r.tag; tag != ""; tag = truncateRange(tag) {
 			if locale := supported[tag]; locale != "" && eligible(locale) {
-				return locale, nil
+				return locale, true, nil
 			}
 		}
 	}
-	return fallback()
+	locale, err := fallback()
+	return locale, wildcard && err == nil, err
 }
 
 func truncateRange(tag string) string {
