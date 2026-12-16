@@ -41,6 +41,7 @@ type referenceConfidentialOIDCPolicy struct {
 	clientReads         bool
 	clientUpdate        bool
 	clientDelete        bool
+	clientRotateSecret  bool
 	consentDelete       bool
 	consentUpdate       bool
 	consentReadDisabled atomic.Bool
@@ -82,9 +83,10 @@ func (p *referenceConfidentialOIDCPolicy) Decide(ctx context.Context, c authoriz
 			if ownUser {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			}
-		case "identity.oauth-server.client-create", "identity.oauth-server.client-update", "identity.oauth-server.client-delete":
+		case "identity.oauth-server.client-create", "identity.oauth-server.client-update", "identity.oauth-server.client-delete", "identity.oauth-server.client-rotate-secret":
 			if r.Action == "identity.oauth-server.client-update" && !p.clientUpdate ||
-				r.Action == "identity.oauth-server.client-delete" && !p.clientDelete {
+				r.Action == "identity.oauth-server.client-delete" && !p.clientDelete ||
+				r.Action == "identity.oauth-server.client-rotate-secret" && !p.clientRotateSecret {
 				break
 			}
 			manager := p.manager.Load()

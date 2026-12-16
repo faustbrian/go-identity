@@ -507,6 +507,7 @@ type signupGraphExtensions struct {
 	oauthOIDCClientCreate              *referenceOIDCClientCreateWitness
 	oauthOIDCClientUpdate              *referenceOIDCClientUpdateWitness
 	oauthOIDCClientDelete              *referenceOIDCClientDeleteWitness
+	oauthOIDCClientRotateSecret        bool
 	oauthDynamicRegistration           *referenceDynamicRegistrationWitness
 	oauthConfidentialOIDCConsentDelete bool
 	oauthConfidentialOIDCConsentUpdate bool
@@ -1148,12 +1149,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCProfile || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
 	updateClient := extensions.oauthOIDCClientUpdate != nil && extensions.oauthOIDCClientUpdate.selected
 	deleteClient := extensions.oauthOIDCClientDelete != nil && extensions.oauthOIDCClientDelete.selected
-	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCHumanExchange || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads || extensions.oauthOIDCAuthenticatedPublicClient || extensions.oauthOIDCClientCreate != nil || extensions.oauthOIDCClientUpdate != nil || extensions.oauthOIDCClientDelete != nil
+	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCHumanExchange || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads || extensions.oauthOIDCAuthenticatedPublicClient || extensions.oauthOIDCClientCreate != nil || extensions.oauthOIDCClientUpdate != nil || extensions.oauthOIDCClientDelete != nil || extensions.oauthOIDCClientRotateSecret
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile || extensions.oauthPublicOIDCProfile, consentReads: consentReadsSelected,
 			consentDelete: extensions.oauthConfidentialOIDCConsentDelete, consentUpdate: extensions.oauthConfidentialOIDCConsentUpdate,
 			clientReads:  extensions.oauthConfidentialOIDCClientReads,
-			clientUpdate: updateClient, clientDelete: deleteClient}
+			clientUpdate: updateClient, clientDelete: deleteClient, clientRotateSecret: extensions.oauthOIDCClientRotateSecret}
 		selectedAuthorization = oidcManager
 		if witness := extensions.oauthDynamicRegistration; witness != nil && witness.selected {
 			selectedAuthorization = referenceDynamicRegistrationPolicy{Service: oidcManager, platform: referenceOIDCOwner}
@@ -2993,6 +2994,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	publicBrowser := reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true, ConsentReuseTTL: time.Minute}
 	if witness := extensions.oauthDynamicRegistration; witness != nil {
 		stores, err = witness.compose(c, deps)
+	} else if extensions.oauthOIDCClientRotateSecret {
+		stores, err = reference.ComposeStoresWithOAuthOIDCClientRotation(c, deps, reference.OAuthOIDCClientRotationConfiguration{Enable: true})
 	} else if updateClient || deleteClient {
 		stores, err = reference.ComposeStoresWithOAuthOIDCClientMutations(c, deps, reference.OAuthOIDCClientMutationsConfiguration{
 			OAuthOIDCClientCreateConfiguration: reference.OAuthOIDCClientCreateConfiguration{
@@ -4191,6 +4194,7 @@ END $$`); err != nil {
 		{"identity.oauth-server.client-list", extensions.oauthConfidentialOIDCClientReads},
 		{"identity.oauth-server.client-get-public", extensions.oauthOIDCAuthenticatedPublicClient},
 		{"identity.oauth-server.client-create", extensions.oauthOIDCClientCreate != nil && extensions.oauthOIDCClientCreate.selected},
+		{"identity.oauth-server.client-rotate-secret", extensions.oauthOIDCClientRotateSecret},
 		{"identity.oauth-server.client-update", updateClient},
 		{"identity.oauth-server.client-delete", deleteClient},
 		{"identity.oauth-server.dynamic-register", extensions.oauthDynamicRegistration != nil && extensions.oauthDynamicRegistration.selected},
@@ -6053,6 +6057,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthOIDCClientRotateSecret {
+				observer := referenceClientMutationNativeObserver(t, c, deps)
+				proveReferenceOIDCClientRotateSecret(t, ctx, c, features, client, origin, cookies, csrf, observer)
+				return
+			}
 			if extensions.oauthConfidentialOIDCHumanExchange {
 				proveReferenceConfidentialOIDCHumanExchangeHTTPS(t, ctx, c, deps, features, client, origin, cookies, csrf, user, humanExchange)
 				return
