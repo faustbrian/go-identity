@@ -1,0 +1,348 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "discarded-error",
+      "path": "attempt.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "2ae0e4cf6bb1d43ab97553ee451b66081130b176b3cca1162612e90d9e2f87db",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "attempt.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "3c1d5f71f8f80b322d83b5a227765461f34df72ed8f3a81ea0e6a0309810d8d9",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "attempt.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "41760fb9cac34da2bd5c9525b07b54b8c4a71a4fcd14a920c515d01a4d9de5ee",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "attempt.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "f84ab45e16cf3e2861539e2f9b72bad6035b7b0138935f503ae562b870e81655",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "attempt.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "49e9dc981ae082441799104f59d864fe08c6d95c8fd7f287785486b0b65bcde2",
+      "count": 2
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "attempt.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "9ded809af8c6bd1ce11f500b9ebd084aee75568751ce6a9526f6a3d9a4b76037",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "issuance.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "ac9a2a71111062ec9441be4864d3dc680db390ea15a90d78abd3362ef4a6aa04",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "issuance.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "a843927de039ec7a61fcfd2385429f2e9e4a1b29954713cdf30c4cf4872c6450",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "issuance.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "cdac699dfe4677caa08967a81a7a1aca93dc6e1e8850df07869b47483ffebb9d",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "legacy.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "a82b0af8f9bac5623ff8848ec2372422dcf78550b0963b227f47f5e312dbec54",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "legacy.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "c2d8e34cab583f6f91892b119bed17f803efd9d321a5845858f4a289a3c38d46",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "legacy.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "c986c9e38313a69a542596ffcb0d29f9722806d25d964da6e1566b0f3086daa8",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "metadata.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "25198762a99dc980193bd45118caf365e9e432575fd8ce5d344604ea13700de6",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "metadata.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "bedd424249b70137267e69a7e03db5ee879cc09b1e8c6fdcbbf5a81aaebe3222",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "organization.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "33b4faa8c70fc0ba0b30333f60ac452884ad62672956bc8b4be53089168bd478",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "positive_projection.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "0f8643edff1dd1ce30ca5baac29653657e625d8721651f6e2d409015c974600e",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "profile.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "54b9e4d880175e0bf39a6da0b27029972316bc7652719d2c9a4d74b005ec6a84",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "profile.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "6815ba77da02d700f54dab0d187952a92529288f8bbbc611cd2ecdff5e6d8253",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "profile.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "4dcc4019dbc87c52acbdbc6e7beb2fcce018c13c155c74993b734dee82da2348",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "request_authentication.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "04cf84e43b8ffa3f28b1191b36fb5cab68f718226c67d3cc1cbecf1ce865cb50",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "request_authentication.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "3521665a501bbad5886cef4e5ba3b7c2baf8a75e581539dbf9e2f10d92cc472b",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "request_authentication.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "3948e2ac49e62963aefb914357cfa3a6c09a347fadd444ec7b55888772e3ab74",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "request_authentication.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "721e2f0fcbec567ce965b6d57d4633738f46504df8c2e41ef39e904957b97b81",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "request_authentication.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "acc79c0f07d4fc5d5792742593936744c3156083bf3266a8c5dc6c03144639c2",
+      "count": 1
+    },
+    {
+      "rule_id": "ineffective-assignment",
+      "path": "request_authentication_test.go",
+      "message_key": "ineffective-assignment",
+      "source_fingerprint": "49295c47543b580a22ca7eae7659507a74a4d85f38b2145f464585eb3660b7cd",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "request_authentication_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "7d0367ef51dd082b30a54f7d56ef3a62ebbb0a0a9e8b25deb7cf8868ad25acfb",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "scope.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "3898b440d5b0bc5f384e40a703dada5b127a212ced76cf753fa960be809199c3",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "scope.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "ccf3136467471ea393f7461d2d9013ad0c42cb59bf3068af73ae8b293a9e0009",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "scope.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "fee8b282bef277689d5ff0710f4b8d6272486305aa1377f7cc1e88788a7efa71",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "scope.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "a16a9628936f842aee1f809a451aaf2b62a6ff4a1922e54f4e7e3da5d197d462",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "secret.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "06b26950a25f34d59edd0bf0c9b6d5cbaf03f6bc738194227022f6ed67d3435b",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "secret.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "1c6d359130411dc30630da9d6066c9b81df2cbace481d07b745f1e84cb57af50",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "secret.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "3428442bc143ef0d202069358cc65090d61b1f248a52520d131e9a95d61d509c",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "secret.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "4bc07be16465fe9dc243ee85dcd8a3a2dcef1302a3c9144bcde8fbb576656a1f",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "secret.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "51966f8b4d49154946988b4a3323b1947d95dc0b95eaa8c6ac11224c81ff05ff",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "secret.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "9663f2a2b963515c3ef66a420035352811eee79f06c547fd175d3e3063dde2c3",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "secret.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "991ef62aa3319e6611aa5306c1ad4a3266802d3a6a8cbe11701612de428bcc8c",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "secret.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "a632989e582d73dc34c7cdb1f4b9ee672126ea875cd4c10f6cc8987414b85f8b",
+      "count": 2
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "406cfc4fed2dea925dd5d78a66f4ca735682a6ee6a10fd60da68bf11246b0462",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "598496a3509f7b2c15aaacbc20e07ced9c363d0fdeafb820a4dd0deb52690a57",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "7266998755a2cb9a462ed519d2a318ae7d865f0a3acbaab1eb356d12eafc4c96",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "a7e82985abdd462fd144cf50bb06f00c944ad3a4fdc2d88f7de93f2cd383d5c8",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "e097407f39d6291eea11fa3152755999d95cdf78252a2035c085f8d86c0d2a17",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "source_authority.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "0d4948822b22f406f996dab5b8a160f29864fb1613ea9e8634a4956f88bc5025",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "source_authority.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "9d9892a3301669913a5ffaef0cd1fdba0daf3b9c468c725a0e9d068bfe297276",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "source_authority_organization.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "39777c5c7782a775d75eb071df7eab0dba02fd8729475b118e73be27ffc7379d",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "source_authority_organization.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "942d541e4d98dff40f51efcfb202bd405bf882bbe8cdec8dbbfbd689f57a5a4c",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "update.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "6302a3120c2592cf3613d72c7ee8594b97ce521c424e1b5231a39efb81201dac",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "update.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "abda53b293eb5320c1b39b298905285a75ba4055d84d45594d376dd4bfb93c71",
+      "count": 1
+    }
+  ]
+}

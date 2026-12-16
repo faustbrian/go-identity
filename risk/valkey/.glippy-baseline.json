@@ -1,0 +1,96 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "nil-context",
+      "path": "confirmation_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "0313e60e57380deda12b8b91d1e487806b6fa191a31380544b1565901fbf62c7",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "dispatch_test.go",
+      "message_key": "nil-method-call",
+      "source_fingerprint": "8910d79dca456f8aee2d7af7cb5f05d316d2b22c29e2067054af4e806d617764",
+      "count": 1
+    },
+    {
+      "rule_id": "sentinel-error-comparison",
+      "path": "frame.go",
+      "message_key": "sentinel-comparison",
+      "source_fingerprint": "a1374f37bf21780e36bdad0e584e90cb5b1787f4b1bf2d09531bf1ec7b5ac927",
+      "count": 1
+    },
+    {
+      "rule_id": "deprecated-identifier-use",
+      "path": "native.go",
+      "message_key": "deprecated-identifier-use",
+      "source_fingerprint": "5227e8425fe62b6a23b2c9db70d905d358eb899b28ea29b3703f2c9d70fe36f6",
+      "count": 1
+    },
+    {
+      "rule_id": "deprecated-identifier-use",
+      "path": "native.go",
+      "message_key": "deprecated-identifier-use",
+      "source_fingerprint": "5fcf1729b6f05079a74b2c3aa19bf6a36926a05cb1c11f03bd0a8204ffd011c2",
+      "count": 1
+    },
+    {
+      "rule_id": "deprecated-identifier-use",
+      "path": "native.go",
+      "message_key": "deprecated-identifier-use",
+      "source_fingerprint": "8713d8091c5d38d2b5caccf284424ce035165138ade246a2d4892449a600e60f",
+      "count": 1
+    },
+    {
+      "rule_id": "resource-not-closed",
+      "path": "native.go",
+      "message_key": "resource-not-closed",
+      "source_fingerprint": "073ca2e014c8f89786d504eebd548b08819c224b9ec6a27cff2329ccb6433f5b",
+      "count": 1
+    },
+    {
+      "rule_id": "ineffective-assignment",
+      "path": "native_test.go",
+      "message_key": "ineffective-assignment",
+      "source_fingerprint": "b6150dfa320b4e14b688a21b2eec16422d432839976c234d66d3f453a7897fe5",
+      "count": 1
+    },
+    {
+      "rule_id": "resource-not-closed",
+      "path": "native_test.go",
+      "message_key": "resource-not-closed",
+      "source_fingerprint": "a28457cbdd70a933608d444dad7dd149e1a25bec345e3241c8078a42100938d3",
+      "count": 1
+    },
+    {
+      "rule_id": "resource-not-closed",
+      "path": "native_test.go",
+      "message_key": "resource-not-closed",
+      "source_fingerprint": "caca6bcb51fc83cea8f60de0edf56da649db21bbf8ed80c13600553be9cbdc20",
+      "count": 1
+    },
+    {
+      "rule_id": "deprecated-identifier-use",
+      "path": "velocity_owner_test.go",
+      "message_key": "deprecated-identifier-use",
+      "source_fingerprint": "b7eca04114765357193e6d1d009d433f3e01707aa147e778e692ccf228a219f9",
+      "count": 1
+    },
+    {
+      "rule_id": "ineffective-assignment",
+      "path": "velocity_owner_test.go",
+      "message_key": "ineffective-assignment",
+      "source_fingerprint": "bc3f905712de050b176e7e2175c7044ee71878da9364bd1f14f5d1f8a5a26299",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "velocity_owner_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "a0074b8eb4db09b53b1c8329c53d04f70a352ea527521c2db36327d56deaafad",
+      "count": 1
+    }
+  ]
+}

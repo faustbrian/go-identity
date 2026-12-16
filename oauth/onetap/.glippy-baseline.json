@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "marshal-without-exported-fields",
+      "path": "browser_redirect_start_request_test.go",
+      "message_key": "marshal-without-exported-fields",
+      "source_fingerprint": "17d3168b29bae6996b394398f3d8a60ac9d30db46a6eeff3c3f02a1693b1108d",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "callback_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "49bd4aa1ccfc0d983678d1b40303c22e2e99f6f15e45ebe7513d0a5f7fce1cd6",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "provider_callback_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "c3df1a5da117c66eff2ec0b074b7345d912cff94ef6f7fa094724d4141fbccd0",
+      "count": 1
+    }
+  ]
+}

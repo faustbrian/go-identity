@@ -1,0 +1,131 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "discarded-error",
+      "path": "cleanup_service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "5f376f1d82e0cee50ec78564f9e1d3a39e0bf0d4a871f939f048665b7947ca78",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "creation_test.go",
+      "message_key": "nil-dereference",
+      "source_fingerprint": "066a70c3aa3d292e9ead17b34381bd17c359e6d6e24ac262b6aebcff81f36286",
+      "count": 2
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "creation_test.go",
+      "message_key": "nil-method-call",
+      "source_fingerprint": "066a70c3aa3d292e9ead17b34381bd17c359e6d6e24ac262b6aebcff81f36286",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "deletion_service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "02f11b8ffef82398f5e73e65fa61a614c23bd24fd17044897a1391b48426bc1b",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "deletion_service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "252c1ff9766ea9d7eee44c2a1d97e2033073001a52ed619cc1a69a6ba20d5c21",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "deletion_service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "6d70621e29d2af629c1fe1248205eb39be7f4f43ccbd4c545de0b422867be9cc",
+      "count": 1
+    },
+    {
+      "rule_id": "unused-identifier",
+      "path": "disposal.go",
+      "message_key": "unused-identifier",
+      "source_fingerprint": "6c663bb2d83f81b2d8ba5168db14995b94b064f9901709dc848e86f7392c10c7",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "expiry_test.go",
+      "message_key": "nil-dereference",
+      "source_fingerprint": "399a8ddd8fd2f1553476bdd922feba17d9d8b7c7c37d0780a0602e6928c579d7",
+      "count": 3
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "signin_phase.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "ee8975d440937016f3175cb21dc77c0b27c6e52107668085539eb896d0782c70",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "signin_service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "17e1da54f2fc473c1b14fdf51f98bbffba1d44f9abfc4c6e3860646d0f2068d3",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "signin_service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "d15d8ea00d793583d0eff3cfb239d5104195d1f0e8cf1385789c3a4bf6f48ae5",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "signin_service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "de66ef5febe51a18d9ad4ef3bf2c7f6d014a8a7582ac6ce806a277690e4286c9",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "upgrade.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "80b1f9ebe2c0b28f4591697735376659325d56fa6f660bcb0d9e7c7a6e69e1b5",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "upgrade.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "dcca9ffe9518d3b152facad3c49531b463cd7ee1934f8ab193203c7786a574fd",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "upgrade.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "f3371be7c7f8275d1a2d31241be29130d26131ae3a54e83d9afef2e24641c6a6",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "upgrade_execution.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "a2d4ee83d775a311b0238b408009794e03a0e9bb5948b28fa15eca51ccf086c2",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "upgrade_service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "aea3c4a80753c96856ce8c40b60cb5ea4381f5df7e1b3b5926d60ddc2d4aeba7",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "upgrade_service.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "c678c56332231b1291560e60456ff0597b7775bad986856841fa3dbc19fda115",
+      "count": 1
+    }
+  ]
+}

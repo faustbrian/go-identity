@@ -1,0 +1,187 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "nil-context",
+      "path": "access_token_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "c6208951f80619894e1909599281be0dc10eb5d4967122f98df241135d6204d6",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "apple_credential_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "63e591da362cfcef91b04da3ec27a28e83c1846c2d16c95744bf8fc2c4d42fe6",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "apple_credential_test.go",
+      "message_key": "nil-method-call",
+      "source_fingerprint": "5b144d1c6963bd8e32d66f4ee9a32874380294fc5e6923f17457e83e30c9b03f",
+      "count": 1
+    },
+    {
+      "rule_id": "defer-in-loop",
+      "path": "callback_query_test.go",
+      "message_key": "defer-in-loop",
+      "source_fingerprint": "e2bf21acbcc81894848055687bfbd96817ffa1dd8a93fac23b078b1d51d44358",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "discord_refresh_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "481e62c31d6024ea460f859c57a72b481422d137314f0f4310d297f361c1349c",
+      "count": 1
+    },
+    {
+      "rule_id": "defer-in-loop",
+      "path": "github_policy_test.go",
+      "message_key": "defer-in-loop",
+      "source_fingerprint": "a54a832e33588c021a9d2115d76e78b56582bc4ba16ce7181288ab8c7220a4ac",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "google_credential_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "a6e746b567d6d350ed831b4f44c0d22d8f06f79dee469341b39235ce34bbfdc4",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "oauth2_userinfo.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "48c45d5ba8ac3257ac5652acd97d4e5343bac5d479ff970b10e8c0b319c564f2",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "oauth2_userinfo.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "8f0357e57bc950f049a402c956781f466096a3ea58976a8801681ba558b7b973",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "oauth2_userinfo.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "f6a806298d819e34e183d831bb02238ddc7ed62f4b6d9e46a9b3a2d8be7e7212",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "oauth2_userinfo.go",
+      "message_key": "nil-field-access",
+      "source_fingerprint": "3db6274842c112d4d8ac3a99fcdab09e0e6e5c32f370bdaf8f1889a309702883",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "oidc_authorization_options_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "b2daa6c587992c8b86e8e3ef15ecd0dc97fae19911728b9f20228756c575e185",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "oidc_authorization_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "6271e8a15f88fe0c5edc8a24232067d520873965a80a7a94d6c341e5c61fa6c1",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "proxy_oidc_evidence.go",
+      "message_key": "nil-field-access",
+      "source_fingerprint": "0232692971efda675895d7655d2784b4ff3dc6ebd6bd9252e4442bdc1d7a7962",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "proxy_oidc_evidence.go",
+      "message_key": "nil-field-access",
+      "source_fingerprint": "f02460eff1ab166dd5b78091bc3871fe59fcf03bd39249060f00e8a6d2cbd31d",
+      "count": 1
+    },
+    {
+      "rule_id": "defer-in-loop",
+      "path": "reauthentication_test.go",
+      "message_key": "defer-in-loop",
+      "source_fingerprint": "2f7fc36cf9c5f63cec553fe9ceafa63b545495a5b877ed592dc28b947da575e5",
+      "count": 1
+    },
+    {
+      "rule_id": "marshal-without-exported-fields",
+      "path": "reauthentication_test.go",
+      "message_key": "marshal-without-exported-fields",
+      "source_fingerprint": "4a8a6c4032e82c96a992173dab73e7b7d3cc2ea1fc6129bd9382acc0dc0c0999",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "reauthentication_test.go",
+      "message_key": "nil-field-access",
+      "source_fingerprint": "85bc94c8392935e79b9435ff24619450ae268d71f7dd09f78ceee99f7ef85109",
+      "count": 2
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "reauthentication_test.go",
+      "message_key": "nil-method-call",
+      "source_fingerprint": "abda448f1764cc3d3c26727d394501dfb6b2dd49d0b0c49d8055d10413358f74",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "refresh_explicit_scope_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "d126d95ce5455c9e376f66a8483fea45d16c7280cd39e2ab9672ea135f435bbd",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "refresh_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "ff981ef10c4e5867b7948615dfb74ab4b1b6bbec8b4815828aa6d49c666c3559",
+      "count": 1
+    },
+    {
+      "rule_id": "defer-in-loop",
+      "path": "response_internal_test.go",
+      "message_key": "defer-in-loop",
+      "source_fingerprint": "ce756c4167b1476c22a87139b4721e6a7690484ce160fccde29a6e27821cc81e",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "revoke_refresh_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "5755e54fcccd262b053e5553212135f1f25aad1182fd53526fd4c508a3aac502",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "shared_oauth2_authorization_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "9906bcb9cd75fadd1c8c2827da951360b18313fbfbb22efb2fc49b19cdbc8612",
+      "count": 1
+    },
+    {
+      "rule_id": "defer-in-loop",
+      "path": "shared_oauth2_callback_query_test.go",
+      "message_key": "defer-in-loop",
+      "source_fingerprint": "6991b0a854a81d159d255375f2b47d4966bdc337692a0f4f4932b853e81e1963",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "shared_refresh_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "4e737113d2aa50cfa25da2c838d8b7d11e587e6e918313af1e5fe7b9c259be58",
+      "count": 1
+    }
+  ]
+}

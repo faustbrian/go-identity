@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "nil-context",
+      "path": "policy_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "c436c1aa7dcfc68a53d9e215c35a41adaebea5f28db8f3291f90fd1200acc54f",
+      "count": 1
+    },
+    {
+      "rule_id": "nilness",
+      "path": "policy_test.go",
+      "message_key": "nilpanic",
+      "source_fingerprint": "a6db2b923d26436f01ae5c441db8cb8fb50888fd4755abb3ea2ff02e54419342",
+      "count": 1
+    }
+  ]
+}

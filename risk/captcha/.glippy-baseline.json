@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "config.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "e9bd2896d51baf948f88c81422c0772ebadd8eee90a9bbe47f5db7bcd4081c12",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "verifier.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "5de9fa99c094623ff74eee32efe4f3459451fc40f076a38b1129b2db5359bfb2",
+      "count": 1
+    }
+  ]
+}

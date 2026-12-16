@@ -1,0 +1,47 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "deprecated-identifier-use",
+      "path": "apple.go",
+      "message_key": "deprecated-identifier-use",
+      "source_fingerprint": "0ed1d939cf6d67444e69d515a43888834e028c5f7236c4ad944838dda6c53ee0",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "apple_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "a186ed18c4b07c8030c3f147d7eb09e7b2a6208f25489e8c73bd7b9ff1f7f7dd",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "github_test.go",
+      "message_key": "nil-field-access",
+      "source_fingerprint": "7011459f9c969be757618dec29e6b282966c46991fefc4fdcc0904e2d98e241e",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "gitlab_test.go",
+      "message_key": "nil-field-access",
+      "source_fingerprint": "cbb17b0adfa408a29a2f41fc0ccccbed1712d622be62af7081b5f182b2be609b",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "keycloak.go",
+      "message_key": "nil-field-access",
+      "source_fingerprint": "f70fa7437baf94d4fc62916f6989d418e09468ffb4f39c2f1ab7e24b6334b015",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "provider_list_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "fc22c596d53a4e6327cd516d16cbad3e8df17ca0e424f96101f314cb708df265",
+      "count": 1
+    }
+  ]
+}

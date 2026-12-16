@@ -1,0 +1,943 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "nil-context",
+      "path": "apikey_expiry_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "ea849e3ae31dd513b8e16487b396937c0dc05c14952fe63bb80e57ddc403bcb3",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "audit_get_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "c804ed2736497b7e1090abd4687664568fa186953db2a4279a422b9a6635d813",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "audit_list_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "fe987cb8a3333081d0603d3b1d1cdb2140fd91dd422155aa17268f20cf0d026a",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "audit_retention_policy_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "74f8b14c6daad34e4bea0c84ea5cef288b0728825c5167a9c8acb66e14fb9bd1",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "audit_search_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "8c1261704760063650862bc774cc462895c1f4e16b271c3216433932281faa32",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "boundary_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "88123f71ca16ebb54e9dc393fa08de549da4929c830f84eb153f896df8fc15c4",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "boundary_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "bc217a9406fed137a9fe3ebdabbf1012a5ddc1cbe3ad06113a8095b97660c11f",
+      "count": 3
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "boundary_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "e338e5bfe2511b84ffa0b0178a0ef0fdcbb8ad466721464e2253492a30a42f70",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "cookie_read.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "dbe84d66e388d534c7e4d05c46c6cb54ac439e493ed6946870d8a81ddb8c5273",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "cookie_read.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "f2ce3f53532c235d38e19e3775280019e6f8f4b94e9a6043261ba065ec9e87e9",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "cookie_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "4e00ceaa2917fe2cf2ea454f3e27a3684e93533c37e7034a8af341c18f4c1c3d",
+      "count": 1
+    },
+    {
+      "rule_id": "error-type-assertion",
+      "path": "decode.go",
+      "message_key": "error-type-assertion",
+      "source_fingerprint": "8a1b976661b7cbca0d3917f93d1b6b3c8c8d51446996eb88239a4f96b9be6d5e",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "decode.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "006dcf02b4796f8d18d87056eb4b734d0728ed1946bba6d402d2515223e333bd",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "decode.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "213ee36d6742f33d9e3b3fcb73eba0dd803be269773da2f8d215db700323fdcc",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "decode.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "24b178656736bf1157a6a74faa5f9070f622cb9b680d68194bf1b71c2afb6dc1",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "dynamic_role_security_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "986fa785630c8219a8fdd23e7943a352bb862fd8cbef6db3254ca2bf5df4edca",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "dynamic_role_security_test.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "29fd718310b4876eff53526ccc00c57911050d6d084b7a544d0f1cc000fd6d21",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "dynamic_role_test.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "7490550c3fa4bcf2a20f4950b336559133cdce6ed7cfb99cbfc33990e2096191",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "dynamic_role_test.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "c836654bb2bf86a4c4991f44ead7f9394c1ad322966797ec72fd8a306f23a797",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "feature.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "0c5ca124bd5ddd1a7b1a56bcc8cf2417d6750e2064c513efd0e86ee7b518ad2a",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "feature.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "7ec29c2a1f5b806544d180520e70aaa02c25fbb50c06059a1b0ee89264f1642e",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "feature.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "c3de0322c54f3cfb46351ffdadad60029c14e85b17652a996e27e4a679221daf",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "feature.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "6b03cf8f8200a83bfd39c383620595feaa0897f050d3e1bcc92eb5f3781cb8f1",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "handler.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "52481c5410dae1826cf87d94cfd8a77664a524c97bd1476ce2f79848ea649a87",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "handler.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "bae8baafd29e191023b86d3b2834b689b7ac587ff0c4c905d92255381b2f4abd",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "impersonation_request_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "b1db744cb52d77e9592d04250acccf862628c5203ce02382989491dcb82c4e5c",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "impersonation_start_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "4fabe8c8603187e8af8887058d4a628deeb107e8154bd407b825c1b589f4560a",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_accept_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "00f5d41435eae64b07ccfdd14f6058e223ef58d3050731d84fda016d2e2e525c",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_accept_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "5808b6cae9e00226986cc16047b5af4ab7ac8e3bb7f5f747a3982d2a22f536c0",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_accept_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "a8b89814e3b3a465099e8b795a16002f490b7476375a4e64c1f344857c1db66f",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_cancel_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "205ad2558ab5134e18748a2fef7ec2805bc90660c9f2f51a6b665ed841a8cfdf",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_cancel_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "317f4d8453ff5de7fe74d30b1a831af6b2e67f4664db4c11eaa552d7636060c8",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_cancel_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "6b858d7a11b4d3a57b3896a9a8e947d25ad1e96ad31d53f483499a3a7f34dc50",
+      "count": 3
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_cancel_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "c29df89abd5bbb4a96f12f2336caa39f017ff6d27b09eee457229eb77db6af0f",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_expire_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "4ceb4657ead50d9f1c1ac858423f6fbd8575fa1076f7ecff3ab0b4f9780b7fae",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_expire_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "5c61a2d624363518378c686e63c0a03523cc0e7966c76353a85add14e70e1aa4",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_expire_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "e1562f6882413d52790ea76584f7c6591b279afa3863c59cedb9164546c4f029",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_expire_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "ecdb36803477609a9a528c0b36c3f9bd9f8d574e1a67777d5508bf99449e51c1",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_expire_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "f6b3a8727e00e6eeebbaa2d07d7e2d8b9e212dc27ff3d7686e9b163462315fbc",
+      "count": 2
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_list_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "ec1c5bef7e4f1407746f01e00d99c64af7b147df7829aca75cd439f84e86f111",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "invitation_read.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "047c982d7def6b2e40dcdf95b2ea0a38ac2adca7fd266c133e50c96cc36b12b8",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "01abba89585908f0807e71806a52b089b480cb6dd41f1573eb5af79c7ca6b3b3",
+      "count": 2
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "27a5be1d8de02c4f82010e8bf1ec53e8c3829bca718d3be25d4470efbcfab8b1",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "3f9012be982fc5b02c86118d1c7901db4a8594e3f5422470da081349a67048a5",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "4bce11cc48658e5cdef44e65f2e2999c56e0eedbf1155d9838ddd86c1c5ce128",
+      "count": 2
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "55cdbcc6d38c5015a4179328277b3db06423b701ce2314d28aa33d4386cdd4be",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "66145b9fc2f23403c8c0f64a36068f8b39cb7289257a283e425ebfa97e9141fb",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "95d70392a8147a4713d435f8cd0f998c08e0f7b779fb7f8c48329499ff1a7953",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "bdbbd4bc54b7b82d9d9c7aa3c43aa55ed36680f9808525b051e5657a5cd4d630",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "ccdfd36a407869220ffc55019843f35e0836534d7d6ec1cfef9aa4fc6da4c260",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_reject_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "18273df24b15a7131dc232fe0dbd5c96c94102b750c5cc068e5abc06b71957e4",
+      "count": 3
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_reject_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "541731f436096b634fd0c0a9e4b6b863bbba8d970ce54f7cc851c3b549b77b33",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_reject_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "c2518ea4b17c5580c1d659bcbacdac9700a330e71172576af408af76c4c8e680",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_resend_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "65875a1ecc0676fa9e6de74f9dafdc893bff85cb33b69ddd2ab49c4f255904af",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_resend_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "807bf17d52fe0612b29728965294d0af95a5b3dc6024682d7da7862cb05bab30",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_resend_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "ad9cbb964d0d370b40809512d766b1fc1e694085f16656c71a5f3752b00439cb",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_resend_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "cacc79bcbc83ca98dc13c3c10f9b75dd5d62663c9e922aca52e7f9da2776fa38",
+      "count": 2
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_resend_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "d7aae63b179672a64e62e3050fd9b99677e68d74f7ca0826dfaaca1603885164",
+      "count": 2
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_resend_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "dccefcaa8e8c55d5dd0aefd5c3d1f85aa5873d8616c9ec72ee1e001bdc85e99c",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_send_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "544a474e7b452d60fea98962442377ff59e470dafc54d443a66adf4733f261b3",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_send_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "86dd613efd648af08e0a19694756ab278e8c95eb13dcf91bca9f46233a71e26e",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_send_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "8e36976721efd09abd9a055165d3454a535d0fab62fd7c8c4078993828ab96b2",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_send_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "b17fcd503cbf9daa07431e526ca32626b21ac742dc7b739a4dba869c6b1f64e1",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_send_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "c5be53b8299506706e0a6ba0469adbf64f4f01df8a18cfe417df55f10d6c6042",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "invitation_send_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "c99bd45d8341ce5b765292585901a97ee9876cc7bcd3059314f49b5baaee3ea9",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "lifecycle_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "aa1336f9fb7efc395606fe07989828880b5fbb74a6fba55aba20dbfa8044ae68",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "member_leave_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "242bb82f5834393e9a6f1b3f185602be404572e2af7df78d88050e893364620b",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "member_leave_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "e6f49b81379cee2a330600407977c3d3dd96ac2d516a7b8e46b0d09b1e3292af",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "mfa_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "0746ae29efae469aef9734a64f41e29137d8019c50687ec77a6cb5995b8a4d05",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "mfa_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "355b57ef9c1793d7845ecd2cb188d122e44d8f69326ec22af7cd0a5de504573e",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "mfa_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "6894307d8b5e6e6399fc1cd22fdfbe3ec78049aa116504129bc852d8ffec4ca6",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "mfa_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "9633c94740ee621dc7399347f502aeddb0f90b419f8e691d802ecffbb78e9ee3",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "mfa_read_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "db8f044e3950ed8eab86e42894142442ac6222d49d2a757125427a2b3976e37e",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "mfa_self_list_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "692c2d414326c818f2ff780b6b7760008c5e6ab9eb9dc63df64acf134ac79975",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "mfa_self_list_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "ad2858f241a8ef2dc8d2668cdc7c9f58e674c2ca9cfeca5df1134700d9123fa3",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "mfa_self_list_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "bbd00e4f42e784000d64ed428c8000392c5e01c0cf9f617acc33ae78018616ef",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "mfa_team_list_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "08dd0f85679bde53460153784dceb8c2e1e7298fc16216fd1165e4953a7e8fe2",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "mfa_team_list_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "90706e3803a1081d6ac63ad3faea0a93c3b2219d500049f797ab6c7746f2b4cd",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "mfa_team_list_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "a1cb4ebecae57867b7df4922acc7dca55892791b433fdb42285a0053c9694ae5",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "oauth_client_create_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "b6c3e6e2787249927efa99a03a2524cecc71737ea2b85087e83ab1246ec299d5",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "oauth_client_delete_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "df80d508543e9cf8241d5b9a58210eb1ff3364a9b75ef38284bc98c0d61e9907",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "oauth_client_update_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "4dd9a7473a4267a21e6c2c5bd0654942d7383f5f016e566d982aa2c50d6b4f0b",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "organization_list_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "873ba7ed51964dd220a829027ab6ebbae0779a001c66867cede4d6089918aeaa",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "organization_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "4780f1ce14887ce4659435d178a2c9fb5766d87f43249e9c3cba6d434367a566",
+      "count": 2
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "organization_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "55321dfcde6a4372d3ea09d20b4895ea78911adb41cd2e0f0236ab0de524a5b7",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "owner_transfer_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "3090b45a3557603ed08a5e0cb8cb6842efac9e299c10671aebdb9a9b48aaee4d",
+      "count": 1
+    },
+    {
+      "rule_id": "unused-identifier",
+      "path": "owner_transfer_test.go",
+      "message_key": "unused-identifier",
+      "source_fingerprint": "1b14283666ebab52c7fbcf620d745a956e9edd4ed90047b9ac17e1fa3d4d52da",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "passkey_self_list_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "4c795d9b8d490f1d11bbd26096de74e7dac44ce7861238baa3be72378a851cfb",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "passkey_self_list_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "6d40a656d8fe295ddfecbfaf062301f8b34c2c49ec38f59fa083f92d4a80b77f",
+      "count": 1
+    },
+    {
+      "rule_id": "ineffective-assignment",
+      "path": "permission_check_test.go",
+      "message_key": "ineffective-assignment",
+      "source_fingerprint": "19255983f3e0461c87f07c7c671158edb9a804976a5ed0039e2eaac59a0edf4b",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "rate.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "752c220531e05f018212c8f70c89625f9300cb9af6d696185f01a1686d8d7e14",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "rate.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "8f06585892949fc3f79e440468d9cc1b855c2124fb2a957c1af1a3581ff94fa1",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "rate.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "a88c54c0657d0bebbe220522c81addf7592fbabc63c18e614d26e6ce16039e7c",
+      "count": 1
+    },
+    {
+      "rule_id": "discarded-error",
+      "path": "rate.go",
+      "message_key": "discarded-error",
+      "source_fingerprint": "c9cf0ba31b245725801e476ac804c12d1a066b6f4859f89d2c89aea9f040e150",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "rate_scim_connection_delete_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "0d98c13360e03e9aacdabb525421409b13789a599cd74722f24e79ecb2228fed",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "21c1fa84d79e1ff2e95ff28f21f3abb42d79f1a0cf560a95a06c57696fd555f7",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "2a5f6e8aa708aaf520f72b9c31ff886290f5e29051dd9d9139cd03088f3b7da7",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "3e2355826409d7992b180e03b14e3fc67830a484684b6afae2dea0d0501db661",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "5d2cbfa7f82c3f372b29ce567cb8c1bd9e20a944e4b520d02325144dccc6b08b",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "f7c90b112847ea33d17ab47acb28f203af3a15105b21454acd42c7c765dfa5aa",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "response.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "1297875d7810db2b0aea3168b33a91ad328cee8f1a1128865ec156be023e8af3",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "review_regression_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "7ffe0243a9f4e15df4a4d5788badd0c5af3f858ac4b6cffb943acdbed7a1e9e4",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "slug_available_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "cbe9816ac7b06f88e1174abb70fb428fa145afc5211e938bdffd3b06e68cf521",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "sso_enforcement_update_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "7ac53e483acb67a2a2e7827a583c268c88bf8a7238d7d2895e6fbb80b1c8debf",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "sso_provider_credentials_rotate_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "89c44642df19184fe45d2006bed0feb69d26af3cdd2b47a1a6f61ad11b3b847e",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "sso_provider_delete_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "34dfd31a48c6b819e637ca22fe46f8b39aacd38f0211268c549af00f244dcb63",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "sso_provider_disable_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "f4e4340d518a475521d07be00729ef9f9d5157ba8ab3858987c5ff1837faf239",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "sso_provider_enable_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "c83a3414e61aa0ea5b39b9a096a6830f89ca2315cff2410473ffa3f2e944f755",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "sso_provider_register_oauth_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "85d581e41711b25a7ae8f1ccb7c2dec5a49d8b2b9c1a2a4c7abf6e16414661b3",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "sso_provider_register_oidc_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "5f436b1e2d0d33cd36a1abd4713af9b6c5ea9eb1a0df6d3ea3405e4d3399b01d",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "sso_provider_register_saml_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "bb778db042b6914ad9e77218d2b635e2200ca0cb6437fe3e6c35b150998bba4a",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "sso_provider_update_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "775093e4031ad34387d89fc9ab3578aebc8852d3eda27c17a5118c7a33dd7257",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
+      "path": "team_active_set_body_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "6d2ada9c5b1b7c615ec7e2ce90c3df2e4b634bfde7e1064f53b0911b9de1917b",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "team_active_set_operation_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "2f3b9ebf3bb04a3655c7bf15659f9d8a9348a1e2a1f69e9b5650c2e62141e011",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "team_active_set_operation_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "92202000a8b697dc543aafab18fac0301caa704438aa1a714e30dd9c47726f45",
+      "count": 2
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "team_active_set_operation_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "f7b854f3927a10a24d7a6e758d60305930d57d3e75576612d92f200554578b4f",
+      "count": 1
+    },
+    {
+      "rule_id": "resource-not-closed",
+      "path": "team_active_set_operation_test.go",
+      "message_key": "resource-not-closed",
+      "source_fingerprint": "6eb06603ea41c32ed9377b09fd78072a4f49a3c12df1de5017ca43b6a4e80d6c",
+      "count": 1
+    },
+    {
+      "rule_id": "resource-not-closed",
+      "path": "team_active_set_operation_test.go",
+      "message_key": "resource-not-closed",
+      "source_fingerprint": "88a92644c60705041bc8dfd7211a71efdda4f091641c2c2fd2afcd1b1d9fc288",
+      "count": 1
+    },
+    {
+      "rule_id": "resource-not-closed",
+      "path": "team_active_set_operation_test.go",
+      "message_key": "resource-not-closed",
+      "source_fingerprint": "ce6cda370f1fd53d756b74456b44fd806e5f59a61a69d368f8c0da16e3b39808",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "team_crud_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "81fab75f9f4cc4953bb7b096fe7cf892beff12ac94cbfb78d7480e5c7669f4a3",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "team_crud_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "f337eb6cd09a37030c09705fb71d69580097ce3be8bd37a4b4e1f420e5519d2a",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "team_crud_test.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "011a268078542b929796a672a934f2e53ace7ac0455e51335d1f78d240b383ee",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "team_crud_test.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "2d7fc5b85752a7a44bc4ab972e21399c6252ea52c46dcc90aa21a1b4e760b9ad",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "team_crud_test.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "a5b21b013bf04e1f827e7472ce2de71af382f24de05813f02d9792bfe80aa2bd",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "team_crud_test.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "d94636d5b8a7d94118d9e38d35902b1f934cfa27e4b35d9de2ce5345926e28d3",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "team_membership_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "be786428ab8649342cfc43a48d2b0a716e8f38e98b375dbbc3981050db013543",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "team_membership_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "d84ab72429f75326298ce36b13e0cfc9fea91a5d01aafcc6da1ec027ddf25b44",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "team_membership_test.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "3520b37bfe8278ba529f246ead49898a14feea0e9bacb33db314bd99211f99e6",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "team_membership_test.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "59f427e4f73065ffa7606d58588f37603634f9ef0c17003149d3af29a52fc2b3",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "team_membership_test.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "a6645a2c5be86e568207cebad8a9f526c95daa826ffa560d520da0a6a3b276e1",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "team_membership_test.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "bd84f9401285ee48296a67f80f1c1022f1c617ca7879aa71fd66222969edd66e",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "update_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "205a16079b33b465453aa941f908029f30a76b963ac390199280139cee2b3c4a",
+      "count": 1
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "update_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "3f29b20d9c33f1d245631b0abfa4cd8820014c7aac0a05ad430f40bb2129819f",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "user_anonymize_rate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "60952a96c89d6ecf41e93b3c91d48b69f69b0be861af32aeba18cd0b5d78cb3c",
+      "count": 1
+    }
+  ]
+}

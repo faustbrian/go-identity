@@ -1,0 +1,54 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "nil-context",
+      "path": "boundary_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "7591f030b1d8511e6a9b711dd5393f6593ec48ee5670891d0e4f363e419d0f31",
+      "count": 2
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "callback_boundary_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "65b3ad4d5ae5f064e676ebfc7a5b30d0b92c303fa574de89ed8037c94b4440af",
+      "count": 1
+    },
+    {
+      "rule_id": "defer-in-loop",
+      "path": "candidate_test.go",
+      "message_key": "defer-in-loop",
+      "source_fingerprint": "0d914002a3ac0c4ab5c8362455117f94f512fd08fc892fa38eb7acf170f3d6e9",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "candidate_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "59ce8006ab7e08cf80a737c9b3fb27cd9550819323528f756b766e39552e9533",
+      "count": 1
+    },
+    {
+      "rule_id": "resource-not-closed",
+      "path": "qualification_behavior_test.go",
+      "message_key": "resource-not-closed",
+      "source_fingerprint": "84cfa091871218cf4349afa87bd2e96e0814542a1629c33ab18cc8aeff8fe5de",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "range_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "9d9abbf3ccc3a70e43f1a870da7a4b65fb17a9c857046863a4c3c5a7a0f9cf4a",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "telemetry.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "5bca7d1a9d4b6791fbaa122652dc4b2469cc903cf7151644ae885c6756b30c79",
+      "count": 1
+    }
+  ]
+}
