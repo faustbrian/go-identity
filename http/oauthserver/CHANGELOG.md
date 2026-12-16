@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into managed OAuth client update and deletion using the original
+  password session, stored synchronizer, and operation key. Keep native
+  management policy and durable replay; never disclose a client secret.
+
 - Accept ordinary OAuth consent for configured human code sources only in
   the explicitly selected human exchange profile. Preserve managed OpenID
   consent, native continuation, and other feature selections.

@@ -7,8 +7,8 @@ require (
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
-	github.com/faustbrian/go-identity/http v0.0.0-20261216032835-c662c1993c42
-	github.com/faustbrian/go-identity/http/organization v0.0.0-20261216025826-b8b93cf379c5
+	github.com/faustbrian/go-identity/http v0.0.0-20261216044152-90aad6fe4235
+	github.com/faustbrian/go-identity/http/organization v0.0.0-20261216044152-90aad6fe4235
 	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
 	github.com/faustbrian/go-oauth-server v0.0.0-20261216041227-3a77cfb1c34e
 	github.com/faustbrian/go-oauth-server/device v0.0.0-20261109235233-d58912788557
