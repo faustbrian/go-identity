@@ -435,6 +435,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeOTPReplacementOutput             referenceNativeOTPReplacementOutputWitness
 	anonymizeNativeRecoveryRegenerationOutput       bool
 	anonymizeMFAMaterialCleanup                     bool
+	anonymizeGenuineMFAEstate                       *referenceGenuineMFAEstateFixture
 	anonymizeMFAReplacementOutputCleanup            bool
 	anonymizeMFAGeneratedOutputPages                bool
 
@@ -903,6 +904,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		ctx = context.WithValue(ctx, referenceMFADirectOriginAttributionContextKey{}, witness)
 	}
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
+	f.anonymizeGenuineMFAEstate = extensions.anonymizeGenuineMFAEstate
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
 	f.organizationMFARead = extensions.organizationMFARead
 	f.organizationMFAReadHTTP = extensions.organizationMFAReadHTTP
@@ -1992,6 +1994,16 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceMFAOTPActive(t, &selected, origin)
 		c.MFAOTPEnrollment = selected.MFAOTPEnrollment
 		c.PasswordSignin.OTP = selected.PasswordSignin.OTP
+	}
+	if extensions.anonymizeGenuineMFAEstate != nil {
+		selected := c
+		signin, verification := *c.PasswordSignin, *c.PasswordVerification
+		verification.Native.Targets = slices.Clone(verification.Native.Targets)
+		selected.PasswordSignin, selected.PasswordVerification = &signin, &verification
+		// MFAOTPEnrollmentConfiguration permits pending enrollment without OTP
+		// login or active step-up; this estate keeps its actual TOTP login owner.
+		configureReferenceMFAOTPEnrollment(t, &selected, origin, true, 3)
+		c.MFAOTPEnrollment = selected.MFAOTPEnrollment
 	}
 	if extensions.mfaListing {
 		c.MFAEnrollment.Listing = true
