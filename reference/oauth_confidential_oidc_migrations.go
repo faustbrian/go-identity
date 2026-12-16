@@ -11,6 +11,7 @@ import (
 
 const oauthConfidentialOIDCMigrationVersion = 6
 const oauthConfidentialOIDCLogoutMigrationVersion = 7
+const oauthConfidentialOIDCHumanExchangeMigrationVersion = 7
 const oauthConfidentialOIDCPairwiseMigrationVersion = 7
 const oauthPublicOIDCMigrationVersion = 7
 const oauthPublicOIDCSilentMigrationVersion = 8
@@ -47,6 +48,17 @@ func oauthConfidentialOIDCSelectedMigrationHistory(ctx context.Context, selected
 	history, err := oauthConfidentialOIDCMigrationHistory(ctx, selected.schema)
 	if err != nil {
 		return history, err
+	}
+	if selected.humanExchange {
+		steps, err := (oauthpg.HumanCodeExchangeMigrationSource{Base: fixedMigrationSource(history.history), Schema: selected.schema, Version: oauthConfidentialOIDCHumanExchangeMigrationVersion}).Load(ctx)
+		if err != nil {
+			return migrationHistory{}, err
+		}
+		history.history = steps
+		history.owners[oauthConfidentialOIDCHumanExchangeMigrationVersion] = "oauth-server/postgres"
+		history.guards = append(history.guards, migrationGuard{version: oauthConfidentialOIDCHumanExchangeMigrationVersion, schema: selected.schema,
+			columns: []string{"artifacts.human_code_exchange", "artifacts.metadata_version"}, constraints: []string{"artifacts.artifacts_human_code_exchange_shape"}})
+		return history, nil
 	}
 	if selected.public {
 		steps, err := (oauthpg.ClientPublicMigrationSource{Base: fixedMigrationSource(history.history), Schema: selected.schema, Version: oauthPublicOIDCMigrationVersion}).Load(ctx)
@@ -201,6 +213,9 @@ func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) er
 	selected := s.state.features.oauthConfidentialOIDC
 	modules := []ModuleID{"oauth-server/postgres"}
 	version := uint64(oauthConfidentialOIDCMigrationVersion)
+	if selected.humanExchange {
+		version = oauthConfidentialOIDCHumanExchangeMigrationVersion
+	}
 	if selected.public {
 		version = oauthPublicOIDCMigrationVersion
 		if selected.silent {

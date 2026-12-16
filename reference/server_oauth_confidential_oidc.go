@@ -36,7 +36,9 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 	shared := s.state.httpRate.backend
 	rate := oauthhttp.RateConfig{Shared: shared, Namespace: n.transport.Namespace, Now: time.Now, MaximumDuration: n.rateBudget}
 	browserFeature := oauthhttp.NewFeatureWithHumanAuthorization
-	if n.public {
+	if n.humanExchange {
+		browserFeature = oauthhttp.NewFeatureWithHumanAuthorizationAndExchange
+	} else if n.public {
 		browserFeature = func(ctx context.Context, c oauthhttp.FeatureConfig, auth oauthhttp.HumanAuthorizationConfig) (identityhttp.Feature, error) {
 			return oauthhttp.NewFeatureWithPublicAuthorization(ctx, c, auth, oauthhttp.PublicAuthorizationOptions{
 				FreshAuthentication: n.fresh, Silent: n.silent,
@@ -44,7 +46,7 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		}
 	}
 	browser, err := browserFeature(context.Background(), oauthhttp.FeatureConfig{
-		Service: n.core, Token: true, Revoke: true, Network: network, Rate: rate, Now: time.Now, MaximumDuration: n.maximum,
+		Service: n.core, Token: true, Revoke: true, Introspect: n.humanExchange, Network: network, Rate: rate, Now: time.Now, MaximumDuration: n.maximum,
 	}, oauthhttp.HumanAuthorizationConfig{SessionCookie: n.cookie})
 	if err != nil {
 		return nil, err
@@ -161,6 +163,8 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 			SessionCookie: n.cookie, CSRFCookie: n.logout.config.CSRFCookie, Continuation: n.logout.envelope,
 			ContinuationKeyReference: n.logout.config.ContinuationKeyReference, Now: time.Now,
 		})
+	} else if n.humanExchange {
+		read, err = oauthhttp.NewHumanExchangeOIDCReadFeature(context.Background(), readConfig)
 	} else if n.public && n.claims == confidentialOIDCEmail {
 		read, err = oauthhttp.NewPublicEmailOIDCReadFeature(context.Background(), readConfig)
 	} else if n.public && n.claims == confidentialOIDCName {

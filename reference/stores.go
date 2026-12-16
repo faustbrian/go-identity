@@ -690,6 +690,7 @@ type referenceWorkflowProfiles struct {
 	oidcConsentUpdate                 bool
 	oidcPublicSilent                  time.Duration
 	oidcPublicFresh                   bool
+	oidcHumanExchangeClientNamespace  string
 	oauthSessionAccess                *OAuthSessionAccessConfiguration
 	oauthSessionAccessMembership      *OAuthMembershipSessionAccessConfiguration
 	sessionRefresh                    sessionRefreshProfile

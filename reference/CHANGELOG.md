@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into configured-human opaque access exchange on the managed Basic issuer's
+  existing token endpoint. Preserve managed code/refresh, select exact native
+  authority and migration custody, and leave defaults unchanged.
+
 - Select saved-language GET for a current native trusted-device password
   session, without selecting a preference writer or a fallback session.
 

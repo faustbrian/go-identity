@@ -2848,6 +2848,43 @@ native client and grant custody. There is no consent UI, device prerequisite,
 dynamic registration, pairwise subject, or expanded UserInfo claim set.
 See the [PostgreSQL and HTTPS consumer journey](oauth_confidential_oidc_integration_test.go).
 
+### Configured human access exchange
+
+`ComposeStoresWithOAuthConfidentialOIDCHumanExchange(configuration, dependencies,
+clientPolicyNamespace)` explicitly selects configured Basic human clients on
+this same default-subject issuer. Enable `Protocol.HumanCodeExchange`, mark only
+the intended configured `Client.HumanCodeExchange`, and enable owning-client
+introspection with the canonical `/oauth2/introspect` endpoint. The selected
+client's resource must equal the issuer resource. Managed registrations retain
+ordinary code/refresh only; this does not add a management capability.
+
+The native client-policy namespace must differ from session and workload
+namespaces. The selected Reference plan appends the exact native
+`HumanCodeExchangeMigrationSource` at version 7 after the unchanged issuer
+history. Install this suffix under exclusive schema access and retire unaware
+writers before enabling the profile. It adds constant-default artifact metadata
+and a shape constraint, without a backfill or new source grants. Apply through
+the existing bounded Reference migration runner; a failed migration leaves
+initialization unavailable. Reverting serving code does not erase the metadata
+or undo the installed history. Do not select competing logout/public/pairwise
+histories in this schema.
+
+After a genuine S256 code issues access, a trusted installer calls the original
+native store's `BootstrapHumanCodeExchangeClient` with the owning Basic
+credential and that exact access source. This initializes only the native
+per-registration client authority; Reference does not bootstrap, mint authority
+or repair it implicitly. Keep pool, keys, session and admission configuration
+identical to the selected issuer. Bootstrap is not an HTTP endpoint.
+
+`HTTPOAuthConfidentialOIDC` mounts the combined code/refresh/human-exchange token
+route, its exact matching discovery, and owning-client introspection. Exchange
+accepts a code-issued opaque access source and the configured target; it returns
+the standard access-only response without a refresh or ID token. Refresh-issued
+sources, arbitrary actors, other targets, extra claims and membership-aware
+delegation are not selected. Ordinary `ComposeStores` still rejects the native
+human-exchange configuration; the default routes and history are unchanged.
+See the [configured human HTTPS witness](oauth_confidential_oidc_human_exchange_integration_test.go).
+
 For default-subject managed Basic clients with email, explicitly use
 `ComposeStoresWithOAuthConfidentialOIDCEmail`. Set both `Protocol.OIDCScopes`
 and the managed `ConfidentialOIDCScopes` ceiling to `openid email`. Apply the

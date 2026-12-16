@@ -90,6 +90,7 @@ type oauthConfidentialOIDCState struct {
 	public           bool
 	silent           bool
 	fresh            bool
+	humanExchange    bool
 	publicRate       *identityhttp.SafeRateLimiter
 }
 
@@ -158,6 +159,27 @@ func ComposeStoresWithOAuthPublicOIDCLogout(c StoreConfiguration, d ReferenceDep
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc_logout"}
 	}
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcLogout: &selection})
+}
+
+// ComposeStoresWithOAuthConfidentialOIDCHumanExchange explicitly selects native
+// restricted exchange for configured Basic human clients on the existing managed
+// default-subject openid issuer. Protocol.HumanCodeExchange, each configured
+// Client.HumanCodeExchange, and owning-client introspection must already be
+// enabled. Managed registrations retain ordinary code/refresh capability only.
+// The native client authority namespace must be distinct from session/workload
+// namespaces. Install the selected forward migration under exclusive schema
+// access, retire unaware writers, then bootstrap the real configured client
+// through the native owner using its actually issued S256 access source before
+// enabling exchange traffic. Construction performs no bootstrap or IO. HTTP
+// remains independently selected by HTTPOAuthConfidentialOIDC; defaults do not
+// select exchange, introspection or the optional migration.
+func ComposeStoresWithOAuthConfidentialOIDCHumanExchange(c StoreConfiguration, d ReferenceDependencies, clientPolicyNamespace string) (StoreSet, error) {
+	if c.OAuthConfidentialOIDC == nil || c.OAuthPublicOIDC != nil || c.HTTPOAuthPublicOIDC != nil || clientPolicyNamespace == "" ||
+		c.OAuthConfidentialOIDC.Protocol.HumanCodeExchange == nil || !c.OAuthConfidentialOIDC.Protocol.OwningClientIntrospection ||
+		c.HTTPOAuthConfidentialOIDC != nil && c.HTTPPasswordSignin == nil {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_human_exchange"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcHumanExchangeClientNamespace: clientPolicyNamespace})
 }
 
 // ComposeStoresWithOAuthConfidentialOIDCEmail selects the managed Basic issuer
@@ -320,7 +342,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		if !validReferencePublicOIDCProtocol(protocol, c.OTP.Timeout, logout != nil, claims) {
 			return nil, invalid
 		}
-	} else if !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected, claims) {
+	} else if !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected, claims, profiles.oidcHumanExchangeClientNamespace != "") {
 		return nil, invalid
 	}
 	var pairwise *oauthConfidentialOIDCPairwiseState
@@ -353,6 +375,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys,
 		PolicyID: p.PolicyID, Counters: counters, ConsentManagement: true, ClientSecretRotation: !public, PublicClients: public, RPInitiatedLogout: logout != nil,
 		ConsentNarrowing: profiles.oidcConsentUpdate, ConsentReuseTTL: profiles.oidcPublicSilent,
+		HumanCodeExchangeClientNamespace: profiles.oidcHumanExchangeClientNamespace,
 	}
 	newIssuerStore := oauthpg.NewBearerUserInfoStore
 	if profiles.oidcPublicEmail {
@@ -411,7 +434,8 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	}
 	state := &oauthConfidentialOIDCState{core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
 		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration,
-		logout: logout, pairwise: pairwise, claims: claims, public: public, silent: profiles.oidcPublicSilent > 0, fresh: profiles.oidcPublicFresh}
+		logout: logout, pairwise: pairwise, claims: claims, public: public, silent: profiles.oidcPublicSilent > 0, fresh: profiles.oidcPublicFresh,
+		humanExchange: profiles.oidcHumanExchangeClientNamespace != ""}
 	if profiles.oidcClientReads {
 		state.clientReads = &oauthConfidentialOIDCClientReadState{owner: protocol.ManagedClients.Owner, sessions: primary}
 	}
@@ -461,7 +485,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	return state, nil
 }
 
-func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Duration, pairwise bool, claims confidentialOIDCClaims) bool {
+func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Duration, pairwise bool, claims confidentialOIDCClaims, humanExchange bool) bool {
 	m := p.ManagedClients
 	oidcScopes := []string{"openid"}
 	var confidentialScopes []string
@@ -478,7 +502,14 @@ func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Dur
 		pairwise && claims != confidentialOIDCSubjectOnly ||
 		m.PublicClients || m.DynamicRegistration != nil || m.DeviceAuthorization || len(m.Workloads) != 0 ||
 		pairwise != (len(m.PairwiseRegistrations) != 0) || len(p.SectorRegistrations) != 0 ||
-		p.WorkloadExchange != nil || p.HumanCodeExchange != nil || p.APIKeyExchange != nil || p.OwningClientIntrospection {
+		p.WorkloadExchange != nil || p.APIKeyExchange != nil {
+		return false
+	}
+	if humanExchange {
+		if p.HumanCodeExchange == nil || !p.OwningClientIntrospection || p.HumanCodeExchange.AllowRefreshIssuedAccess || pairwise || claims != confidentialOIDCSubjectOnly {
+			return false
+		}
+	} else if p.HumanCodeExchange != nil || p.OwningClientIntrospection {
 		return false
 	}
 	issuer := p.Issuer.String()
@@ -486,10 +517,16 @@ func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Dur
 		p.Discovery.TokenEndpoint != issuer+"/oauth2/token" || p.Discovery.RevocationEndpoint != issuer+"/oauth2/revoke" {
 		return false
 	}
+	if humanExchange && p.Discovery.IntrospectionEndpoint != issuer+"/oauth2/introspect" {
+		return false
+	}
 	for _, client := range p.Clients {
 		if client.Public || client.AuthenticationMethod != "client_secret_basic" || client.Workload != nil ||
 			client.DeviceAuthorization || client.SubjectRegistration != nil || slices.Contains(client.Scopes, "openid") ||
 			claims == confidentialOIDCEmail && slices.Contains(client.Scopes, "email") || claims == confidentialOIDCName && slices.Contains(client.Scopes, "profile") {
+			return false
+		}
+		if client.HumanCodeExchange && client.Resource != p.Resource {
 			return false
 		}
 	}

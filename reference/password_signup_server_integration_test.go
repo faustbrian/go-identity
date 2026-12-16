@@ -519,103 +519,104 @@ type signupGraphExtensions struct {
 	scimManagedConnectionReconcile        bool
 	scimManagedConnectionReconcileToolkit *referenceSCIMManagedConnectionReconcileToolkit
 
-	scimBulk                    bool
-	scimManagedRead             bool
-	scimManagedCreate           bool
-	scimManagedTokenRevoke      bool
-	scimManagedMappingUpdate    bool
-	scimManagedConnectionDelete bool
-	scimManagedRotation         bool
-	scimManagedUsersList        bool
-	scimManagedUsersGet         bool
-	scimManagedUsersCreate      bool
-	scimManagedUsersDelete      bool
-	scimManagedUsersPatch       bool
-	scimManagedUsersReplace     bool
-	scimManagedUsersSearch      bool
-	scimManagedGroupsRead       bool
-	scimManagedGroupBulk        bool
-	scimManagedBulkUserDelete   bool
-	scimManagedBulkUserCreate   bool
-	scimManagedBulkUserReplace  bool
-	scimManagedBulkUserPatch    bool
-	scimManagedGroupsSearch     bool
-	scimManagedRootSearch       bool
-	scimManagedDiscovery        bool
-	scimManagedGroupsCreate     bool
-	scimManagedGroupsReplace    bool
-	scimManagedGroupsPatch      bool
-	scimManagedGroupsDelete     bool
-	directorySync               bool
-	directorySyncStandalone     bool
-	directorySyncSCIMStart      bool
-	directoryGroupApply         bool
-	directoryGroupPreview       bool
-	directoryGroupRoleApply     bool
-	directoryUserApply          bool
-	directoryUserPreview        bool
-	directoryMixedApply         bool
-	directoryMixedRecovery      referenceDirectoryMixedRecovery
-	sessionCache                *referenceSessionCacheProof
-	sessionEnrichment           *referenceSessionEnrichmentProof
-	sessionLastLoginMethod      *referenceLastLoginMethodProof
-	sessionDurableLastLogin     bool
-	sessionDurableLastLoginHTTP bool
-	localePreferences           bool
-	localePreferencesHTTP       bool
-	localePreferenceReadOnly    *referenceLocalePreferenceReadOnlyFixture
-	localePreferenceOTPWrite    *referenceLocalePreferenceOTPWriteFixture
-	localePasskeyWrite          *referencePasskeyLocaleWriteFixture
-	localePasswordTOTPWrite     *referencePasswordTOTPLocaleWriteFixture
-	localeMagicLinkWrite        *referenceMagicLinkLocaleWriteFixture
-	passwordChangeLocalization  *referencePasswordChangeLocalizationFixture
-	phoneVerificationLocale     *phoneVerificationLocaleFixture
-	phoneChangeLocale           *phoneVerificationLocaleFixture
-	localeEmailDenial           bool
-	localeEmailHints            bool
-	sessionRefresh              bool
-	magicLinkSessionRefresh     bool
-	magicLinkPersistentSession  bool
-	emailOTPSessionRefresh      bool
-	phoneOTPRefreshCheck        bool
-	phoneOTPSessionRefresh      bool
-	passwordTOTPRefreshCheck    bool
-	passwordTOTPSessionRefresh  bool
-	passwordTOTPPersistent      bool
-	passwordOTPRotation         *referencePasswordOTPRotationWitness
-	passwordOTPRefresh          *referencePasswordOTPRefreshWitness
-	sessionSelfDeviceList       bool
-	sessionSelfRevoke           bool
-	sessionSelfRevokeSet        bool
-	sessionCookieLabel          bool
-	sessionCookieCompanion      *referenceCookieCompanionProof
-	deploymentAuthority         bool
-	sessionTransfer             bool
-	bearerIssuance              *referenceBearerIssuanceFixture
-	sessionAccountSets          bool
-	oauthDevice                 bool
-	oauthDeviceTiming           bool
-	oauthDeviceSubjectBound     bool
-	oauthDeviceConfidential     bool
-	oauthDeviceBaseInstalled    bool
-	oauthConfidentialOIDC       bool
-	oauthConfidentialOIDCEmail  bool
-	oauthConfidentialOIDCLogout bool
-	oauthSessionAccess          bool
-	oauthSessionAccessToolkit   bool
-	enterpriseOIDC              bool
-	enterpriseOIDCRoles         bool
-	enterpriseOIDCJIT           bool
-	enterpriseOIDCLink          bool
-	enterpriseOIDCLogout        bool
-	enterpriseOAuth2            bool
-	enterpriseOAuth2Upgrade     bool
-	enterpriseSAML              bool
-	enterpriseSAMLIDPPins       bool
-	enterpriseSAMLRoles         bool
-	enterpriseSAMLIDP           bool
-	enterpriseSAMLIDPLogout     bool
-	enterpriseSAMLSPLogout      string
+	scimBulk                           bool
+	scimManagedRead                    bool
+	scimManagedCreate                  bool
+	scimManagedTokenRevoke             bool
+	scimManagedMappingUpdate           bool
+	scimManagedConnectionDelete        bool
+	scimManagedRotation                bool
+	scimManagedUsersList               bool
+	scimManagedUsersGet                bool
+	scimManagedUsersCreate             bool
+	scimManagedUsersDelete             bool
+	scimManagedUsersPatch              bool
+	scimManagedUsersReplace            bool
+	scimManagedUsersSearch             bool
+	scimManagedGroupsRead              bool
+	scimManagedGroupBulk               bool
+	scimManagedBulkUserDelete          bool
+	scimManagedBulkUserCreate          bool
+	scimManagedBulkUserReplace         bool
+	scimManagedBulkUserPatch           bool
+	scimManagedGroupsSearch            bool
+	scimManagedRootSearch              bool
+	scimManagedDiscovery               bool
+	scimManagedGroupsCreate            bool
+	scimManagedGroupsReplace           bool
+	scimManagedGroupsPatch             bool
+	scimManagedGroupsDelete            bool
+	directorySync                      bool
+	directorySyncStandalone            bool
+	directorySyncSCIMStart             bool
+	directoryGroupApply                bool
+	directoryGroupPreview              bool
+	directoryGroupRoleApply            bool
+	directoryUserApply                 bool
+	directoryUserPreview               bool
+	directoryMixedApply                bool
+	directoryMixedRecovery             referenceDirectoryMixedRecovery
+	sessionCache                       *referenceSessionCacheProof
+	sessionEnrichment                  *referenceSessionEnrichmentProof
+	sessionLastLoginMethod             *referenceLastLoginMethodProof
+	sessionDurableLastLogin            bool
+	sessionDurableLastLoginHTTP        bool
+	localePreferences                  bool
+	localePreferencesHTTP              bool
+	localePreferenceReadOnly           *referenceLocalePreferenceReadOnlyFixture
+	localePreferenceOTPWrite           *referenceLocalePreferenceOTPWriteFixture
+	localePasskeyWrite                 *referencePasskeyLocaleWriteFixture
+	localePasswordTOTPWrite            *referencePasswordTOTPLocaleWriteFixture
+	localeMagicLinkWrite               *referenceMagicLinkLocaleWriteFixture
+	passwordChangeLocalization         *referencePasswordChangeLocalizationFixture
+	phoneVerificationLocale            *phoneVerificationLocaleFixture
+	phoneChangeLocale                  *phoneVerificationLocaleFixture
+	localeEmailDenial                  bool
+	localeEmailHints                   bool
+	sessionRefresh                     bool
+	magicLinkSessionRefresh            bool
+	magicLinkPersistentSession         bool
+	emailOTPSessionRefresh             bool
+	phoneOTPRefreshCheck               bool
+	phoneOTPSessionRefresh             bool
+	passwordTOTPRefreshCheck           bool
+	passwordTOTPSessionRefresh         bool
+	passwordTOTPPersistent             bool
+	passwordOTPRotation                *referencePasswordOTPRotationWitness
+	passwordOTPRefresh                 *referencePasswordOTPRefreshWitness
+	sessionSelfDeviceList              bool
+	sessionSelfRevoke                  bool
+	sessionSelfRevokeSet               bool
+	sessionCookieLabel                 bool
+	sessionCookieCompanion             *referenceCookieCompanionProof
+	deploymentAuthority                bool
+	sessionTransfer                    bool
+	bearerIssuance                     *referenceBearerIssuanceFixture
+	sessionAccountSets                 bool
+	oauthDevice                        bool
+	oauthDeviceTiming                  bool
+	oauthDeviceSubjectBound            bool
+	oauthDeviceConfidential            bool
+	oauthDeviceBaseInstalled           bool
+	oauthConfidentialOIDC              bool
+	oauthConfidentialOIDCHumanExchange bool
+	oauthConfidentialOIDCEmail         bool
+	oauthConfidentialOIDCLogout        bool
+	oauthSessionAccess                 bool
+	oauthSessionAccessToolkit          bool
+	enterpriseOIDC                     bool
+	enterpriseOIDCRoles                bool
+	enterpriseOIDCJIT                  bool
+	enterpriseOIDCLink                 bool
+	enterpriseOIDCLogout               bool
+	enterpriseOAuth2                   bool
+	enterpriseOAuth2Upgrade            bool
+	enterpriseSAML                     bool
+	enterpriseSAMLIDPPins              bool
+	enterpriseSAMLRoles                bool
+	enterpriseSAMLIDP                  bool
+	enterpriseSAMLIDPLogout            bool
+	enterpriseSAMLSPLogout             string
 
 	enterpriseSAMLSignedAudienceRestrictions bool
 	enterpriseOIDCAuthorizationOptions       *referenceEnterpriseOIDCAuthorizationOptionsProof
@@ -1112,12 +1113,15 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var oidcManager *referenceConfidentialOIDCPolicy
 	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
 	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCProfile || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
-	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads || extensions.oauthOIDCAuthenticatedPublicClient || extensions.oauthOIDCClientCreate != nil
+	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCHumanExchange || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads || extensions.oauthOIDCAuthenticatedPublicClient || extensions.oauthOIDCClientCreate != nil
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile || extensions.oauthPublicOIDCProfile, consentReads: consentReadsSelected,
 			consentDelete: extensions.oauthConfidentialOIDCConsentDelete, consentUpdate: extensions.oauthConfidentialOIDCConsentUpdate,
 			clientReads: extensions.oauthConfidentialOIDCClientReads}
 		selectedAuthorization = oidcManager
+		if extensions.oauthConfidentialOIDCHumanExchange {
+			selectedAuthorization = referenceHumanExchangePolicy{browser: oidcManager}
+		}
 	}
 	if extensions.oauthSessionAccess {
 		selectedAuthorization = referenceSessionAccessPolicy{}
@@ -1591,6 +1595,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.oauthSessionAccess {
 		privateSessionAccess = configureReferenceOAuthSessionAccess(t, c, origin)
 	}
+	var humanExchange referenceHumanExchangeFixture
 	if extensions.oauthPublicOIDCEmail {
 		configureReferencePublicOIDCEmail(t, &c, origin)
 	} else if extensions.oauthPublicOIDCProfile {
@@ -1601,6 +1606,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferencePublicOIDC(t, &c, origin)
 	} else if issuerOIDCSelected {
 		configureReferenceConfidentialOIDC(t, &c, origin)
+		if extensions.oauthConfidentialOIDCHumanExchange {
+			humanExchange = configureReferenceConfidentialOIDCHumanExchange(t, &c)
+		}
 		if extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCConsentUpdate {
 			scopes, err := oauth.NewOIDCScopeCatalog([]string{"openid", "email"})
 			if err != nil {
@@ -2967,6 +2975,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCBrowser(c, deps, publicBrowser)
 	} else if extensions.oauthPublicOIDCSilent {
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCSilent(c, deps, publicSilent)
+	} else if extensions.oauthConfidentialOIDCHumanExchange {
+		stores, err = composeReferenceConfidentialOIDCHumanExchange(c, deps)
 	} else if extensions.oauthConfidentialOIDCLogout {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCLogout(c, deps, oidcLogout)
 	} else if extensions.oauthConfidentialOIDCPairwise {
@@ -3500,6 +3510,8 @@ END $$`); err != nil {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				return reference.ComposeStoresWithOAuthPublicOIDCSilent(c, d, publicSilent)
 			}
+		} else if extensions.oauthConfidentialOIDCHumanExchange {
+			composeNativeIssuer = composeReferenceConfidentialOIDCHumanExchange
 		} else if extensions.oauthConfidentialOIDCPairwise {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				return reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, d, oidcPairwise)
@@ -4086,6 +4098,7 @@ END $$`); err != nil {
 		{"identity.oauth-server.authorize", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
 		{"identity.oauth-server.continue", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
 		{"identity.oauth-server.revoke", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
+		{"identity.oauth-server.introspect", extensions.oauthConfidentialOIDCHumanExchange},
 		{"identity.oauth-server.discovery-oidc", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
 		{"identity.oauth-server.jwks", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
 		{"identity.oauth-server.userinfo", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
@@ -5925,6 +5938,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if extensions.oauthConfidentialOIDCHumanExchange {
+				proveReferenceConfidentialOIDCHumanExchangeHTTPS(t, ctx, c, deps, features, client, origin, cookies, csrf, user, humanExchange)
+				return
+			}
 			if witness := extensions.oauthOIDCClientCreate; witness != nil {
 				witness.prove(t, ctx, c, features, client, origin, cookies, csrf, func() {
 					oidcManager.manager.Store(nil)
