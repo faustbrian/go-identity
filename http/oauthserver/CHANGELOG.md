@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into managed OAuth client creation through the original fresh password
+  session and shared administrative admission. Keep native keyed recovery
+  and reveal a confidential secret only on fresh committed creation.
+
 - Opt into native OIDC discovery, JWKS and UserInfo alongside the matching
   confidential human-exchange token route. Keep default discovery unchanged.
 
