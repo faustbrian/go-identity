@@ -245,8 +245,16 @@ func installOAuthProxyProductionFixture(t *testing.T, ctx context.Context, f liv
 		}
 		history = append(history, owned...)
 	}
-	for _, files := range []fs.FS{auditpg.Migrations(), outboxpg.Migrations(), lifecyclepg.Migrations(), capabilitypg.Migrations()} {
-		owner, err := migrations.NewFSSource(fixtureMigrationFiles{files}, ".")
+	for _, participant := range []struct {
+		owner reference.ModuleID
+		files fs.FS
+	}{
+		{"audit/postgres", auditpg.Migrations()},
+		{"outbox/postgres", outboxpg.Migrations()},
+		{"outbox/postgres/identity", lifecyclepg.Migrations()},
+		{"capability/postgres/identity", capabilitypg.Migrations()},
+	} {
+		owner, err := migrations.NewFSSource(fixtureMigrationFiles{participant.files}, ".")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -254,7 +262,15 @@ func installOAuthProxyProductionFixture(t *testing.T, ctx context.Context, f liv
 		if err != nil {
 			t.Fatal("load immutable native participant history", err)
 		}
-		history = append(history, owned...)
+		for _, migration := range owned {
+			// Match migrationHistory.executesInReference: this exact optional
+			// concurrent index belongs to the separate native capability runner.
+			if participant.owner == "capability/postgres/identity" && migration.Version() == 8 &&
+				migration.Name() == "privacy_download_supersession_candidates" && migration.TransactionMode() == migrations.TransactionModeNone {
+				continue
+			}
+			history = append(history, migration)
+		}
 	}
 	tx, err := f.pool.Raw().Begin(ctx)
 	if err != nil {

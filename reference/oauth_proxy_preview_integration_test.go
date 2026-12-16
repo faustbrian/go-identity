@@ -366,7 +366,7 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 		}
 		return response, wire
 	}
-	readSession := func(client *http.Client, want bool) {
+	readSession := func(client *http.Client, want bool) *http.Response {
 		t.Helper()
 		response, wire := call(client, http.MethodGet, "/v1/session/get", "", "")
 		var state struct {
@@ -378,10 +378,23 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 		if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &state) != nil || state.Authenticated != want || want && state.Principal.UserID != string(user) {
 			t.Fatal("the shared native session owner did not preserve preview identity", response.StatusCode)
 		}
+		return response
+	}
+	browser := newBrowser()
+	observed := readSession(browser, false)
+	var toolkit *referenceOAuthProxyPreviewToolkit
+	if p.authority == nil && p.retirement == nil && !p.maintenance {
+		toolkit = startReferenceOAuthProxyPreviewToolkit(t, ctx, base, origin, observed)
 	}
 	issueFlow := func(client *http.Client) (identity.PreAuthTransactionID, []*http.Cookie) {
 		t.Helper()
-		response, wire := call(client, http.MethodPost, "/v1/session/preauth-issue", `{"method":"oauth-proxy","remember":false}`, "")
+		var response *http.Response
+		var wire []byte
+		if toolkit != nil && client == browser {
+			response, wire = toolkit.preauth(browser)
+		} else {
+			response, wire = call(client, http.MethodPost, "/v1/session/preauth-issue", `{"method":"oauth-proxy","remember":false}`, "")
+		}
 		var result struct {
 			Issued bool   `json:"issued"`
 			FlowID string `json:"flowID"`
@@ -395,8 +408,6 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 		}
 		return flow, response.Cookies()
 	}
-	browser := newBrowser()
-	readSession(browser, false)
 	flow, originalCookies := issueFlow(browser)
 	flowPolicy, err := c.SocialOAuth.Signin.FlowCookie.DeletionAttributes()
 	if err != nil {
@@ -557,7 +568,13 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 	if readSessionCount() != beforeSessions {
 		t.Fatal("initiation, relay GET or another browser created a native session")
 	}
-	completed, completeBody := call(browser, http.MethodPost, reference.OAuthProxyPreviewPath, string(payload), "")
+	var completed *http.Response
+	var completeBody []byte
+	if toolkit != nil {
+		completed, completeBody = toolkit.handoff(browser, forwarded.Header.Get("Location"))
+	} else {
+		completed, completeBody = call(browser, http.MethodPost, reference.OAuthProxyPreviewPath, string(payload), "")
+	}
 	if completed.StatusCode != http.StatusNoContent || len(completeBody) != 0 || len(completed.Cookies()) != 3 || completed.Header.Get("Location") != "" {
 		t.Fatal("the public preview POST did not deliver one committed native session", completed.StatusCode)
 	}
