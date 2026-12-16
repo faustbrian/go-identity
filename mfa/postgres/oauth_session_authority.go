@@ -73,3 +73,32 @@ func RequireOAuthSessionFactors(ctx context.Context, w kernel.Work, owner kernel
 	_, err = readKnownEmptyFactors(ctx, w, b, spec.UserID, version)
 	return err
 }
+
+// RequireOAuthLocaleSessionFactors locks the original OAuth session's known-empty
+// factor generation only for the exact native same-user locale preference
+// mutation. Call in Apply and final checks and return every error to abort Work.
+// Directory, linked credential, policy and session fences remain mandatory.
+// Locks belong to the coordinator until commit or abort; this guard never
+// adopts a newer generation or creates a factor, proof or authentication lease.
+// RequireOAuthSessionFactors retains its existing revoke-one/audit-only scope.
+func RequireOAuthLocaleSessionFactors(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, record session.Session) error {
+	if ctx == nil {
+		return invalidAuthority()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	spec, version, err := oauthSessionFactors(record)
+	if err != nil {
+		return err
+	}
+	b, f, life, err := w.FeatureScope(owner)
+	if err != nil || b.TenantID != spec.TenantID || b.UserID != spec.UserID || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(spec.UserID) || b.AnonymousFlowID != "" {
+		return invalidAuthority()
+	}
+	if !localePreferenceSessionFactorConsumer(b, f, life) {
+		return invalidAuthority()
+	}
+	_, err = readKnownEmptyFactors(ctx, w, b, spec.UserID, version)
+	return err
+}

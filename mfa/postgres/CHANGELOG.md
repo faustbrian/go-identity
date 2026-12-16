@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fence the original OAuth factor generation during native locale writes.
+  Keep the existing OAuth session-admission scope unchanged.
+
 - Offer an opt-in MFA privacy fragment with retained TOTP factors and trusted
   devices, including revoked devices. Preserve the existing TOTP-only profile.
 
