@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add optional forward-only subject attribution and a live-output index for
+  newly retained keyed password changes. Legacy output is not backfilled;
+  disposal behavior and default migration selection are unchanged.
+
 - Add an optional forward-only guard against retaining new keyed password
   change output after native subject suspension. Install it before
   relying on stable output inventory; disposal and recovery are unchanged.
