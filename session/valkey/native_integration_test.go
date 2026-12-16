@@ -86,17 +86,32 @@ func newFixtureControl() (valkey.Client, error) {
 
 // restartFixtureServer restarts the disposable Valkey server process in place
 // with DEBUG RESTART. A changed run_id proves an actual restart rather than a
-// reconnect, and an unchanged key count proves the saved data came back, so a
-// later miss comes from the new run_id rather than from an empty server.
+// reconnect. Every saved key that cannot expire during the restart must come
+// back, so a later miss comes from the new run_id rather than from an empty
+// server. Keys close to their TTL may lawfully expire meanwhile and are not
+// counted either way.
 func restartFixtureServer(t *testing.T, ctx context.Context, control valkey.Client) {
 	t.Helper()
 	before, err := control.Do(ctx, control.B().Info().Section("server").Build()).ToString()
 	if err != nil || runID(before) == "" {
 		t.Fatal("fixture run_id unavailable before restart", err)
 	}
-	keys, err := control.Do(ctx, control.B().Dbsize().Build()).AsInt64()
-	if err != nil || keys == 0 {
-		t.Fatal("fixture has no saved keys to restore", keys, err)
+	saved, err := control.Do(ctx, control.B().Keys().Pattern("*").Build()).AsStrSlice()
+	if err != nil || len(saved) == 0 {
+		t.Fatal("fixture has no saved keys to restore", len(saved), err)
+	}
+	expiries := make(map[string]time.Time, len(saved))
+	for _, key := range saved {
+		ttl, err := control.Do(ctx, control.B().Pttl().Key(key).Build()).AsInt64()
+		if err != nil {
+			t.Fatal("fixture key TTL unavailable", err)
+		}
+		switch {
+		case ttl == -1:
+			expiries[key] = time.Time{}
+		case ttl > 0:
+			expiries[key] = time.Now().Add(time.Duration(ttl) * time.Millisecond)
+		}
 	}
 	// The server drops this connection when it restarts; only an error reply
 	// means it refused to restart.
@@ -107,20 +122,43 @@ func restartFixtureServer(t *testing.T, ctx context.Context, control valkey.Clie
 		probe, err := newFixtureControl()
 		if err == nil {
 			after, infoErr := probe.Do(ctx, probe.B().Info().Section("server").Build()).ToString()
-			restored, sizeErr := probe.Do(ctx, probe.B().Dbsize().Build()).AsInt64()
-			probe.Close()
 			if infoErr == nil && runID(after) != "" && runID(after) != runID(before) {
-				if sizeErr != nil || restored != keys {
-					t.Fatal("restart did not restore the saved keys", keys, restored, sizeErr)
-				}
+				func() {
+					// Deferred so a failed check still closes the probe.
+					defer probe.Close()
+					requireRestoredKeys(t, ctx, probe, expiries)
+				}()
 				return
 			}
+			probe.Close()
 		}
 		select {
 		case <-ctx.Done():
 			t.Fatal("fixture restart deadline")
 		case <-time.After(20 * time.Millisecond):
 		}
+	}
+}
+
+// requireRestoredKeys checks every key that was persistent, or that still had
+// at least a second to live when the restarted server answered, and requires
+// at least one such key so the check cannot pass vacuously.
+func requireRestoredKeys(t *testing.T, ctx context.Context, probe valkey.Client, expiries map[string]time.Time) {
+	t.Helper()
+	horizon := time.Now().Add(time.Second)
+	checked := 0
+	for key, expiry := range expiries {
+		if !expiry.IsZero() && expiry.Before(horizon) {
+			continue
+		}
+		checked++
+		exists, err := probe.Do(ctx, probe.B().Exists().Key(key).Build()).AsInt64()
+		if err != nil || exists != 1 {
+			t.Fatal("restart did not restore a saved key", exists, err)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no saved key outlives the restart, so restoration is unproven")
 	}
 }
 
