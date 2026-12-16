@@ -113,7 +113,7 @@ func newManagedGroupsConditionalFeature(c managedGroupsConditionalConfig, operat
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	maximumBody := min(c.limits.BodyBytes, int(c.network.Limits.MaximumBodyBytes), int(c.network.Limits.MaximumDecodedBytes))
+	maximumBody := min(c.limits.BodyBytes, networkByteLimit(c.network.Limits.MaximumBodyBytes), networkByteLimit(c.network.Limits.MaximumDecodedBytes))
 	var method, operationID string
 	var wire *identityhttp.WireOperation
 	switch operation {
@@ -130,7 +130,7 @@ func newManagedGroupsConditionalFeature(c managedGroupsConditionalConfig, operat
 		bodyMaximum: maximumBody, resourceMaximum: c.limits.StringBytes, responseMaximum: c.limits.ResponseBytes, duration: c.duration, maximumMembers: c.maximumMembers}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "scim", OperationID: operationID, Handler: http.HandlerFunc(h.serve),
-		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: uint64(c.limits.ResponseBytes),
+		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: unsignedByteLimit(c.limits.ResponseBytes),
 	})
 	if err != nil {
 		return identityhttp.Feature{}, err

@@ -92,7 +92,7 @@ func NewManagedDiscoveryFeature(c ManagedDiscoveryConfig) (identityhttp.Feature,
 		h.route = route
 		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 			Owner: "scim", OperationID: route.id, Handler: http.HandlerFunc(h.serve),
-			CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: uint64(c.Limits.ResponseBytes),
+			CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: unsignedByteLimit(c.Limits.ResponseBytes),
 		})
 		if err != nil {
 			return identityhttp.Feature{}, err

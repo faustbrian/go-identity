@@ -118,7 +118,7 @@ func newManagedDeleteFeature(c managedDeleteConfig, operation scim.Operation, ex
 		network: network, decoder: decoder, executor: executor, rate: rate, limits: c.limits, duration: c.duration}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "scim", OperationID: operationID, Handler: http.HandlerFunc(h.serve),
-		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: uint64(c.limits.ResponseBytes),
+		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: unsignedByteLimit(c.limits.ResponseBytes),
 	})
 	if err != nil {
 		return identityhttp.Feature{}, err

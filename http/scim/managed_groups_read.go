@@ -100,7 +100,7 @@ func NewManagedGroupsReadFeature(c ManagedGroupsReadConfig) (identityhttp.Featur
 			continue
 		}
 		h := managedGroupsReadHTTP{network: network, decoder: decoder, executor: c.Executor, rate: rate, limits: c.Limits, duration: c.MaximumDuration, maximumMembers: c.MaximumMembers, operation: selection.kind}
-		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "scim", OperationID: selection.id, Handler: http.HandlerFunc(h.serve), CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: uint64(c.Limits.ResponseBytes)})
+		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "scim", OperationID: selection.id, Handler: http.HandlerFunc(h.serve), CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: unsignedByteLimit(c.Limits.ResponseBytes)})
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}

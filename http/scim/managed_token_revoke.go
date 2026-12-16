@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	managedTokenRevokeOperation    = "identity.scim.connection-token-revoke"
-	managedTokenRevokePath         = "/v1/scim/connection-token-revoke"
+	managedTokenRevokeOperation    = "identity.scim.connection-token-revoke" // #nosec G101 -- operation identifier, not a credential.
+	managedTokenRevokePath         = "/v1/scim/connection-token-revoke"      // #nosec G101 -- API route path, not a credential.
 	managedTokenRevokeMaximumBytes = 4096
 )
 
