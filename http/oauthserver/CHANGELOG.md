@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into authenticated public managed-client metadata without enabling
+  prelogin discovery or exposing private registration details.
+
 - Opt into authenticated private OAuth client detail and paginated list
   routes. Use the existing native owner and cursor policy and return only
   explicitly selected metadata, never credentials.
