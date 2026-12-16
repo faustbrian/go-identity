@@ -156,6 +156,9 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		if language != "" && path == "/v1/magic-link/request" {
 			r.Header.Set("Accept-Language", language)
 		}
+		if fixture := referenceMagicLinkErrorLocale(ctx); fixture != nil {
+			fixture.decorate(r, path)
+		}
 		for _, cookie := range cookies {
 			r.AddCookie(cookie)
 		}
@@ -167,6 +170,9 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		closeErr := response.Body.Close()
 		if err != nil || closeErr != nil || len(payload) > 16384 || response.Header.Get("Cache-Control") != "no-store" {
 			t.Fatal("unbounded/cacheable magic-link response")
+		}
+		if fixture := referenceMagicLinkErrorLocale(ctx); fixture != nil {
+			fixture.observe(t, response, payload, path)
 		}
 		return response, payload
 	}
@@ -236,7 +242,7 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		}
 		r, payload = invoke("/v1/magic-link/request", map[string]string{"commandID": string(id), "preAuthID": string(flow.FlowID), "email": address, "intent": intent, "callbackURL": callback}, browser, "reference-magic-original")
 		var conflict magichttp.RequestResponse
-		if r.StatusCode != http.StatusConflict || json.Unmarshal(payload, &conflict) != nil || conflict.Accepted || conflict.Error != "conflict" || r.Header.Get("Content-Language") != "" {
+		if r.StatusCode != http.StatusConflict || json.Unmarshal(payload, &conflict) != nil || conflict.Accepted || conflict.Error != "conflict" || (referenceMagicLinkErrorLocale(ctx) == nil && r.Header.Get("Content-Language") != "") {
 			t.Fatal("changed delivery language did not retain original intent", r.StatusCode)
 		}
 		language = localized.requested

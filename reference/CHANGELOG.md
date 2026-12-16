@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to localized public Magic-Link request and consume errors while
+  preserving machine outcomes, neutral acknowledgements, delivery-language
+  selection and native authentication. Keep unselected errors machine-only.
+
 - Opt in to saved-language reads and writes with the original single-factor
   OAuth session and synchronizer. Keep password defaults, exact preference
   replay and current session authority unchanged.
