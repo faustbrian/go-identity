@@ -362,6 +362,9 @@ type organizationOAuthReadHTTPWitness interface {
 	prove(*testing.T, context.Context, liveStores, *http.Client, string, *http.Cookie, identity.UserID) func()
 }
 
+type referenceSAMLIDPBrowserConsumer func(*testing.T, context.Context, *http.Client, string, *httptest.Server,
+	*reference.HTTPEnterpriseSAMLConfiguration, enterpriseProvisioned, referenceSAMLIdPFixture)
+
 type signupGraphExtensions struct {
 	passwordVerificationPublicLocale *referencePasswordVerificationPublicLocaleFixture
 	emailChangeLocale                *referenceManagedEmailChangeLocaleWitness
@@ -632,6 +635,9 @@ type signupGraphExtensions struct {
 	enterpriseSAMLIDPLogout               bool
 	enterpriseSAMLSPLogout                string
 	enterpriseSAMLRemember                *referenceSAMLRememberFixture
+
+	enterpriseSAMLIDPOrigin   string
+	enterpriseSAMLIDPConsumer referenceSAMLIDPBrowserConsumer
 
 	enterpriseSAMLSignedAudienceRestrictions bool
 	enterpriseOIDCAuthorizationOptions       *referenceEnterpriseOIDCAuthorizationOptionsProof
@@ -1710,6 +1716,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var enterpriseSAMLReplacement referenceSAMLIdPFixture
 	if extensions.enterpriseSAML {
 		enterpriseSAMLIdP = configureReferenceEnterpriseSAML(t, &c, origin)
+		if extensions.enterpriseSAMLIDPOrigin != "" {
+			c.HTTPEnterpriseSAML.IdentityProviderOrigin = identityhttp.Origin(extensions.enterpriseSAMLIDPOrigin)
+			c.HTTPEnterpriseSAML.AuthorizationEndpoint = extensions.enterpriseSAMLIDPOrigin + "/login"
+		}
 		if fixture := extensions.enterpriseSAMLRemember; fixture != nil {
 			fixture.configure(&c)
 		}
@@ -4503,6 +4513,10 @@ END $$`); err != nil {
 			return
 		}
 		if extensions.enterpriseSAMLIDP {
+			if consume := extensions.enterpriseSAMLIDPConsumer; consume != nil {
+				consume(t, ctx, client, origin, network, c.HTTPEnterpriseSAML, selected, installedIdP)
+				return
+			}
 			var logoutResponseEndpoint string
 			if extensions.enterpriseSAMLIDPLogout {
 				logoutResponseEndpoint = c.EnterpriseSAML.Logout.ResponseEndpoint

@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"math/big"
 	"net/http"
 	"testing"
@@ -96,7 +97,7 @@ func provisionReferenceEnterpriseSAML(t *testing.T, ctx context.Context, c refer
 	}
 	// The controlled IdP fixture supplies the exact document and independently
 	// approved binding that the operator would configure for real imports.
-	document, approvedSHA256 := referenceSAMLApprovedIDPMetadata(idp.certificateDER)
+	document, approvedSHA256 := referenceSAMLApprovedIDPMetadata(idp.certificateDER, c.HTTPEnterpriseSAML.AuthorizationEndpoint)
 	imported, err := saml.ImportIDPMetadata(ctx, document, referenceSAMLIdPEntity, approvedSHA256, execution.Clock.Now())
 	if err != nil || imported.RedirectEndpoint != c.HTTPEnterpriseSAML.AuthorizationEndpoint {
 		t.Fatal("approved IdP metadata did not select the installed SAML Redirect binding", err)
@@ -209,11 +210,11 @@ VALUES($1,$2,$3,$4,1,1,'dns-txt',$5,$6,false,$7)`, otpTenant, string(domain.Orga
 	return selected
 }
 
-func referenceSAMLApprovedIDPMetadata(certificate []byte) ([]byte, [32]byte) {
+func referenceSAMLApprovedIDPMetadata(certificate []byte, redirectEndpoint string) ([]byte, [32]byte) {
 	document := []byte(`<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" entityID="` + referenceSAMLIdPEntity + `">
 <md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
 <md:KeyDescriptor use="signing"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>` + base64.StdEncoding.EncodeToString(certificate) + `</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor>
-<md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example/login"/>
+<md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="` + html.EscapeString(redirectEndpoint) + `"/>
 </md:IDPSSODescriptor></md:EntityDescriptor>`)
 	return document, sha256.Sum256(document)
 }
