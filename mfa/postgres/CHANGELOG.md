@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an optional concurrent subject index for retained trusted devices,
+  active and revoked. Preserve existing writers and indexes; no privacy
+  reader or default migration selection is enabled.
+
 - Fence the original completed password/OTP factor for exact native session
   refresh Work. Retain the current verified recipient, enrollment and factor
   generation without changing incumbent OTP and TOTP operations.
