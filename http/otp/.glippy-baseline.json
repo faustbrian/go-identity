@@ -124,13 +124,6 @@
       "rule_id": "discarded-error",
       "path": "send.go",
       "message_key": "discarded-error",
-      "source_fingerprint": "9e891ad705ea3b29d3699b0bfdf0b29a07563d30ac8b2a8fe30d565e04688c96",
-      "count": 1
-    },
-    {
-      "rule_id": "discarded-error",
-      "path": "send.go",
-      "message_key": "discarded-error",
       "source_fingerprint": "c01447f9fd9163fc6bd667c282adaf053cb7b7b12bc8a2474d01e6c6681cf025",
       "count": 1
     },
@@ -161,41 +154,6 @@
       "message_key": "http-status-literal",
       "source_fingerprint": "e59c2151776fd4cd8ef604b91cabf08d389b9d3ce0bca3f0e2d56b572c9a7814",
       "count": 2
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "send_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "3226f8a4b91c95151ec6f2172892ee2e55833e0909d25c5a5888727d99e8ae2f",
-      "count": 1
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "send_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "4682298687b4b2689869fd78ecd84c1c8e90113cf30a152dae139e813d1b220d",
-      "count": 1
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "send_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "bfa2cad1c852e600d669b281cf2f56ef3a0039de091321b554cc2d285eb004ef",
-      "count": 1
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "send_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "d11c0439f55e8ca3c1bdfaff835112175173f7f8bb5b060d534839390d93fefd",
-      "count": 1
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "send_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "ed96a0e51f733f44d067e1e09723db43c2fba842dc004ce1b26786f341df6ab1",
-      "count": 1
     },
     {
       "rule_id": "nil-flow",

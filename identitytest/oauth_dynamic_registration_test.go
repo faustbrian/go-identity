@@ -149,6 +149,7 @@ func TestIdentitytestOAuthDynamicRegistrationRejectsMissingLifecycleInputs(t *te
 	if response, err := identitytest.IdentitytestOAuthDynamicRegistration(owner, context.Background(), identitytest.OAuthDynamicRegistrationRequest{}); response != nil || err == nil {
 		t.Fatal("typed nil owner accepted")
 	}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if response, err := identitytest.IdentitytestOAuthDynamicRegistration(t, nil, identitytest.OAuthDynamicRegistrationRequest{}); response != nil || err == nil {
 		t.Fatal("missing context accepted")
 	}
@@ -169,7 +170,7 @@ func TestIdentitytestOAuthDynamicRegistrationDoesNotRetryUncertainCommit(t *test
 	t.Cleanup(server.Close)
 	req := oauthDynamicRegistrationRequest(t, server)
 	response, err := identitytest.IdentitytestOAuthDynamicRegistration(t, t.Context(), req)
-	if _, unavailable := errors.AsType[identity.UnavailableError](err); !unavailable || response != nil || calls.Load() != 1 || strings.Contains(err.Error(), req.InitialAccessToken) || strings.Contains(err.Error(), "127.0.0.1") {
+	if _, unavailable := errors.AsType[identity.UnavailableError](err); err == nil || !unavailable || response != nil || calls.Load() != 1 || strings.Contains(err.Error(), req.InitialAccessToken) || strings.Contains(err.Error(), "127.0.0.1") {
 		t.Fatal("uncertain registration retried or leaked custody")
 	}
 }

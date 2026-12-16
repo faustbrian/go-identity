@@ -199,7 +199,7 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 			return
 		}
 		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(a.out)
+		_ = json.NewEncoder(w).Encode(a.out)
 	}
 	reject := func(w http.ResponseWriter, r *http.Request, err error) {
 		a := attemptFor(r)

@@ -80,7 +80,7 @@ func TestSendLocalizationNegotiatesBoundedHeaderOnly(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 				t.Fatal(err)
 			}
-			if w.Code != 503 || out["accepted"] != false || out["error"] != "unavailable" || out["commitOutcome"] != "unknown" || out["commandID"] != string(owner.result.CommandID) || w.Header().Get("Content-Language") != tc.locale || !slices.Contains(w.Header().Values("Vary"), "Accept-Language") {
+			if w.Code != http.StatusServiceUnavailable || out["accepted"] != false || out["error"] != "unavailable" || out["commitOutcome"] != "unknown" || out["commandID"] != string(owner.result.CommandID) || w.Header().Get("Content-Language") != tc.locale || !slices.Contains(w.Header().Values("Vary"), "Accept-Language") {
 				t.Fatal("locale changed native failure", w.Code, out, w.Header())
 			}
 			if tc.locale == "" && out["message"] != nil || tc.locale != "" && out["message"] != tc.locale+": unavailable" {
@@ -175,7 +175,7 @@ func TestSendLocalizationPreservesStatusHeadersAndAttemptMetadata(t *testing.T) 
 						t.Fatal("localized write changed attempted state", wire, observed)
 					}
 				}
-				if w.Code < 400 || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" || strings.Contains(w.Body.String(), "private") {
+				if w.Code < http.StatusBadRequest || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" || strings.Contains(w.Body.String(), "private") {
 					t.Fatal("error emitted credentials or diagnostics")
 				}
 			}
@@ -200,10 +200,10 @@ func TestSendLocalizationSuccessRateAndCancellation(t *testing.T) {
 			t.Fatal(err)
 		}
 		if i < 5 {
-			if w.Code != 202 || out["accepted"] != true || out["message"] != nil || w.Header().Get("Content-Language") != "" || w.Header().Get("Vary") != "" {
+			if w.Code != http.StatusAccepted || out["accepted"] != true || out["message"] != nil || w.Header().Get("Content-Language") != "" || w.Header().Get("Vary") != "" {
 				t.Fatal("success acquired localization", w.Code, out)
 			}
-		} else if w.Code != 429 || out["message"] != "fi: rate_limited" || out["error"] != "rate_limited" || w.Header().Get("Retry-After") == "" || owner.calls != 5 {
+		} else if w.Code != http.StatusTooManyRequests || out["message"] != "fi: rate_limited" || out["error"] != "rate_limited" || w.Header().Get("Retry-After") == "" || owner.calls != 5 {
 			t.Fatal("localized rate denial changed admission", w.Code, out)
 		}
 	}
@@ -222,7 +222,7 @@ func TestSendLocalizationSuccessRateAndCancellation(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if w.Code != 503 || out["commitOutcome"] != "committed" || out["commandID"] != string(owner.result.CommandID) || out["message"] != nil || w.Header().Get("Content-Language") != "" || owner.calls != 1 {
+	if w.Code != http.StatusServiceUnavailable || out["commitOutcome"] != "committed" || out["commandID"] != string(owner.result.CommandID) || out["message"] != nil || w.Header().Get("Content-Language") != "" || owner.calls != 1 {
 		t.Fatal("cancellation changed original result", out)
 	}
 }
@@ -275,7 +275,7 @@ func TestSendLocalizationCatalogAdmissionAndEscapedResponseBound(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 			t.Fatal(err)
 		}
-		if w.Code != 503 || out["error"] != "unavailable" || w.Body.Len() > 16384 {
+		if w.Code != http.StatusServiceUnavailable || out["error"] != "unavailable" || w.Body.Len() > 16384 {
 			t.Fatal("wrong bounded response", out)
 		}
 		if oversized {
