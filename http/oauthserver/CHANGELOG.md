@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into RFC 7591 dynamic browser-client registration with native initial
+  bearer admission and immutable command identity. Explicit public and
+  confidential selections retain no-secret and fresh reveal-once behavior;
+  no RFC 7592 management endpoints or credentials are selected.
+
 - Opt into managed OAuth client update and deletion using the original
   password session, stored synchronizer, and operation key. Keep native
   management policy and durable replay; never disclose a client secret.
