@@ -35,10 +35,14 @@ func TestReferencePostgresUserAnonymizationNativeOTPFactorErasure(t *testing.T) 
 // The parent supplies an actual independently registered TOTP administrator.
 // This consumer creates its own non-TOTP target; it does not reuse the existing
 // anonymization fixture that enrolls a TOTP factor on every target.
-func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, base, origin string, messages <-chan string, adminCookies []*http.Cookie, adminWire string, observeEnrollmentOutput bool, replacementWitness referenceNativeOTPReplacementOutputWitness, observeCompletionInput bool) {
+func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, c reference.StoreConfiguration, policy *referenceUserAnonymizationPolicy, client *http.Client, base, origin string, messages <-chan string, adminCookies []*http.Cookie, adminWire string, observeEnrollmentOutput bool, replacementWitness referenceNativeOTPReplacementOutputWitness, observeCompletionInput bool, sendFixture ...*referenceOTPEnrollmentSendOutputFixture) {
 	t.Helper()
 	if c.MFAOTPEnrollment == nil || c.UserAnonymization == nil || policy == nil || client == nil || len(adminCookies) != 1 {
 		t.Fatal("OTP factor witness requires selected native enrollment, anonymization and real administrator custody")
+	}
+	var sends *referenceOTPEnrollmentSendOutputFixture
+	if len(sendFixture) != 0 {
+		sends = sendFixture[0]
 	}
 	sessions, err := features.Sessions()
 	if err != nil {
@@ -64,7 +68,11 @@ func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.C
 				original: mfa.EnableResult{CommandID: query.CommandID, Outcome: identity.CommitOutcomeCommitted}})
 		}
 	}
-	pendingID, activeID := prepareReferenceAnonymizationOTPFactors(t, ctx, f, features, workers, origin, messages, target, observe)
+	factorFixture := f
+	if sends != nil {
+		factorFixture.config = c
+	}
+	pendingID, activeID := prepareReferenceAnonymizationOTPFactors(t, ctx, factorFixture, features, workers, origin, messages, target, observe, sends)
 	var activeOutput *referenceNativeMFAOTPActiveOutputOrigin
 	if f.mfaOTPActiveCase == "anonymize-active-output" {
 		fixture := f
@@ -73,7 +81,7 @@ func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.C
 		activeOutput = &original
 	}
 	var before referenceAnonymizationOTPFactors
-	if !observeCompletionInput {
+	if !observeCompletionInput && sends == nil {
 		before = observeReferenceAnonymizationOTPFactors(t, ctx, f.pool.Raw(), target.user)
 		if len(before.factors) != 2 || before.activeFactors != 1 {
 			t.Fatal("genuine target did not retain one pending and one confirmed OTP factor")
@@ -114,7 +122,7 @@ func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.C
 			t.Fatal("OTP enrollment output origins do not match the two genuine target factors")
 		}
 	}
-	if observeEnrollmentOutput || replacementWitness != nil || observeCompletionInput {
+	if observeEnrollmentOutput || replacementWitness != nil || observeCompletionInput || sends != nil {
 		tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=true,legal_hold_version=legal_hold_version+1
  WHERE tenant_id=$1 AND user_id=$2 AND NOT legal_hold`, otpTenant, string(target.user))
 		if err != nil || tag.RowsAffected() != 1 {
@@ -143,6 +151,10 @@ func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.C
 	receipt := admitted.UserAnonymize
 	if activeOutput != nil {
 		proveReferenceNativeMFAOTPActiveOutputErasure(t, ctx, f, features, c, admitted, *activeOutput)
+		return
+	}
+	if sends != nil {
+		sends.prove(t, ctx, f, features, c, admitted)
 		return
 	}
 	if observeCompletionInput {
@@ -243,7 +255,7 @@ func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.C
 	}
 }
 
-func prepareReferenceAnonymizationOTPFactors(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, origin string, messages <-chan string, target organizationTestHuman, observe func(identity.RecoveryQuery, authorization.DecisionContext)) (string, string) {
+func prepareReferenceAnonymizationOTPFactors(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, origin string, messages <-chan string, target organizationTestHuman, observe func(identity.RecoveryQuery, authorization.DecisionContext), sendFixture ...*referenceOTPEnrollmentSendOutputFixture) (string, string) {
 	t.Helper()
 	var totp int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target.user)).Scan(&totp); err != nil || totp != 0 {
@@ -335,10 +347,15 @@ func prepareReferenceAnonymizationOTPFactors(t *testing.T, ctx context.Context, 
 		t.Fatal(err)
 	}
 	custody := &mfa.OTPEnrollmentContext{Session: auth.NewBearerCredential(target.cookies[0].Value), CSRFToken: csrf}
-	sent, err := confirmation.OtpSend(ctx, mfa.OtpSendRequest{TenantID: otpTenant, FactorID: mfa.FactorID(active.ID),
-		Channel: delivery.ChannelEmail, Caller: caller, Origin: origin, Network: "127.0.0.1", IdempotencyKey: key, Enrollment: custody})
+	sendRequest := mfa.OtpSendRequest{TenantID: otpTenant, FactorID: mfa.FactorID(active.ID),
+		Channel: delivery.ChannelEmail, Caller: caller, Origin: origin, Network: "127.0.0.1", IdempotencyKey: key, Enrollment: custody}
+	sent, err := confirmation.OtpSend(ctx, sendRequest)
 	if err != nil || sent.Outcome != identity.CommitOutcomeCommitted || sent.DeliveryState != delivery.StateQueued {
 		t.Fatal("real target OTP confirmation delivery was not queued", err)
+	}
+	if len(sendFixture) != 0 && sendFixture[0] != nil {
+		sendFixture[0].prepare(t, ctx, f, features, workers, messages, sendRequest, sent, target.user)
+		return string(pending.ID), string(active.ID)
 	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal(err)

@@ -426,6 +426,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeRecoveryCodeErasure              bool
 	anonymizeNativeOTPFactorErasure                 bool
 	anonymizeNativeOTPEnrollmentOutput              bool
+	anonymizeNativeOTPEnrollmentSendOutput          *referenceOTPEnrollmentSendOutputFixture
 	anonymizeNativeMFAOTPInput                      bool
 	anonymizeMFAOTPOriginConsumer                   *referenceMFAOTPOriginConsumerWitness
 	mfaDirectOriginAttribution                      *referenceMFADirectOriginAttributionFixture
@@ -1955,7 +1956,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.HTTPMFAList = &reference.HTTPMFAListConfiguration{}
 		}
 	}
-	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy || replacementCleanup {
+	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeOTPEnrollmentSendOutput != nil || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy || replacementCleanup {
 		selected := c
 		signin := *c.PasswordSignin
 		verification := *c.PasswordVerification
@@ -3452,7 +3453,7 @@ END $$`); err != nil {
 	if extensions.mfaDirectOriginAttribution != nil {
 		installReferenceMFADirectOriginAttributionSchema(t, ctx, f)
 	}
-	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput {
+	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeOTPEnrollmentSendOutput != nil {
 		installReferenceOTPFactorWitnessSchema(t, ctx, f.pool, otpActiveOutput)
 	}
 	if extensions.anonymizePasswordMaterial {
@@ -6420,7 +6421,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if replacementCleanup {
 			f.mfaReplacementOutputCleanupWorker = prepareReferenceMFAReplacementOutputCleanup(t, ctx, c, deps, workerConfigs, otpReplacementPrivacy)
 		}
-		if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy {
+		if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeOTPEnrollmentSendOutput != nil || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy {
 			if extensions.anonymizeMFAOTPInputPages {
 				f.recomposeMFAOTPInputCleanup = func(selected reference.MFAOTPInputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet) {
 					return composeReferenceMFAOutputCleanup(t, workerConfigs, func() (reference.StoreSet, error) {
@@ -6430,7 +6431,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			adminCookies, adminCSRF := referenceImpersonationAdminPrepared(t, ctx, client, network.URL, origin, features, workers, messages, "otp-factor-erasure-admin", nil)
 			proveReferenceUserAnonymizationOTPFactorWitness(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, adminCookies, adminCSRF,
-				extensions.anonymizeNativeOTPEnrollmentOutput, extensions.anonymizeNativeOTPReplacementOutput, extensions.anonymizeNativeMFAOTPInput)
+				extensions.anonymizeNativeOTPEnrollmentOutput, extensions.anonymizeNativeOTPReplacementOutput, extensions.anonymizeNativeMFAOTPInput, extensions.anonymizeNativeOTPEnrollmentSendOutput)
 			return
 		}
 		if extensions.anonymizePasswordResetCompletionOutputs {
