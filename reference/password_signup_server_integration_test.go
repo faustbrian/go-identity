@@ -588,6 +588,7 @@ type signupGraphExtensions struct {
 	bearerIssuance              *referenceBearerIssuanceFixture
 	sessionAccountSets          bool
 	oauthDevice                 bool
+	oauthDeviceTiming           bool
 	oauthDeviceSubjectBound     bool
 	oauthDeviceConfidential     bool
 	oauthDeviceBaseInstalled    bool
@@ -809,6 +810,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.socialOIDCFailure == socialAttachedRPExpiry {
 		budget = 90 * time.Second
+	}
+	if extensions.oauthDeviceTiming {
+		budget = 90 * time.Second // Include one genuine device expiration interval.
 	}
 	if extensions.mfaOTPManage {
 		// Two genuine OTP logins span two required resend intervals. This is
@@ -5837,6 +5841,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			if !readSession(cookies) {
 				t.Fatal("device browser lacks a genuine active password session")
+			}
+			if extensions.oauthDeviceTiming {
+				proveReferenceDeviceTimingHTTPS(t, ctx, client, network.URL, origin)
+				return
 			}
 			if extensions.oauthDeviceSubjectBound {
 				proveReferenceDeviceSubjectBoundSessionHTTPS(t, ctx, features, f.pool, user, client, network.URL, origin, cookies, csrf)
