@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reject canceled, expired and closed-cache calls at bounded admission before
+  invoking a source, including when a waiting call wins a newly available slot.
+  Preserve original source outcomes for already-admitted work.
+
 - Add explicit `NewOrganization` composition for modern organization metadata
   over standalone verified TLS. Genuine native verification/quota/recovery and
   current organization authority remain required on every attempt; separate

@@ -248,7 +248,17 @@ func (c *Cache) begin(ctx context.Context) (context.Context, func(), error) {
 	stop := context.AfterFunc(s.lifetime, cancel)
 	select {
 	case s.sem <- struct{}{}:
-		return bounded, func() { <-s.sem; stop(); cancel(); s.wg.Done() }, nil
+		done := func() { <-s.sem; stop(); cancel(); s.wg.Done() }
+		// A ready slot does not outrank cancellation. Serialize admission with
+		// Close so a queued call cannot start source work after shutdown wins.
+		s.mu.Lock()
+		unavailable := s.closed || bounded.Err() != nil
+		s.mu.Unlock()
+		if unavailable {
+			done()
+			return nil, nil, ErrUnavailable
+		}
+		return bounded, done, nil
 	case <-bounded.Done():
 		stop()
 		cancel()
