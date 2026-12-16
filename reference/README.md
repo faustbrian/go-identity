@@ -3659,6 +3659,25 @@ is involved. To disable the worker's ID-only recovery while preserving
 migrations, unset `RetainPendingInput` and select
 `Mixed.RetainPendingInputHistory`.
 
+To traverse the configured SCIM source, first select
+`Mixed.RetainSourcePassHistory` and apply the Reference migration plan. It
+appends the native generation frontier and the shared SCIM inventory epoch
+without resetting either history. Then set `Mixed.Apply.SourcePass` and
+`Mixed.Apply.RetainPendingInput` on the worker graph. Omit the separate
+`RequireSCIMSourceForStart` managed-connection selector: a Start cannot
+select both sources.
+
+With directory HTTP explicitly enabled, submit the existing authorized Start
+and retain its generation and provider IDs. Fetch the version from Status. The configured
+`DirectoryMixedApply` worker uses `AdvanceSourcePassPage` with that exact
+predecessor and bounded User/Group budgets, then uses `FinishSourcePass` after
+both inventories are settled. On uncertainty, reuse the original request;
+inspect the current generation separately rather than advancing speculatively.
+Page and finish operations use current scoped service-account authorization,
+not the browser credential. Exhaustion covers the selected inventory and
+effects, not directory equality or pruning of absent Groups. To turn off
+source passes, unset `SourcePass` but keep `RetainSourcePassHistory` selected.
+
 When only the provider is known, the same opted-in Go worker can call
 `ResumePendingGeneration(ctx, providerID)`. It selects the retained original
 for that provider on the configured connection and uses the same authority and

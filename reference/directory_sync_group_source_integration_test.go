@@ -135,7 +135,12 @@ func (f referenceDirectorySCIMSource) createUser(t *testing.T, ctx context.Conte
 
 func (f referenceDirectorySCIMSource) createGroupEdge(t *testing.T, ctx context.Context) referenceDirectorySCIMEdge {
 	t.Helper()
-	user := f.createUser(t, ctx, `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"ReferenceDirectoryMember","displayName":"Reference directory member"}`)
+	return f.createGroupEdgeWithUser(t, ctx, `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"ReferenceDirectoryMember","displayName":"Reference directory member"}`)
+}
+
+func (f referenceDirectorySCIMSource) createGroupEdgeWithUser(t *testing.T, ctx context.Context, userBody string) referenceDirectorySCIMEdge {
+	t.Helper()
+	user := f.createUser(t, ctx, userBody)
 	userID := referenceDirectorySCIMResourceID(t, user, http.StatusCreated)
 	groupBody, err := json.Marshal(struct {
 		Schemas     []string            `json:"schemas"`

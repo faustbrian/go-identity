@@ -1,6 +1,7 @@
 package reference
 
 import (
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
@@ -9,6 +10,8 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	organizationpg "github.com/faustbrian/go-organization/postgres"
+	"github.com/faustbrian/go-sso"
+	ssopg "github.com/faustbrian/go-sso/postgres"
 )
 
 func TestDirectorySyncMigrationCatalogPreservesProviderHistory(t *testing.T) {
@@ -41,6 +44,59 @@ func TestDirectorySyncMigrationCatalogPreservesProviderHistory(t *testing.T) {
 	combined, err := store.directorySyncMigrationCatalog(ctx, []migrationHistory{withLogin})
 	if err != nil || len(combined) != len(selected) || combined[0].namespace != providerNamespace || len(combined[0].history) != 7 || combined[len(combined)-1].namespace != "identity_sso_directory_sync" {
 		t.Fatal("combined selection duplicated, replaced or reordered the existing provider history", err)
+	}
+}
+
+func TestDirectorySourcePassRetainsOnlyTheSelectedNativeHistory(t *testing.T) {
+	ctx := t.Context()
+	base, err := migrations.NewMigration(1, "identity_base", migrations.TransactionModeDefault, "SELECT 1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := (kernel.RequestKeyMigrationSource{Base: fixedMigrationSource{base}, Version: 1017}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixed := &directoryMixedSource{custodyHistory: true}
+	features := &featureState{directorySync: &directorySyncState{groups: &directoryGroupSource{mixed: mixed}}}
+	stores := StoreSet{state: &storeState{features: features}}
+	find := func(catalog []migrationHistory, namespace string) migrationHistory {
+		t.Helper()
+		for _, history := range catalog {
+			if history.namespace == namespace {
+				return history
+			}
+		}
+		t.Fatalf("missing migration history %q", namespace)
+		return migrationHistory{}
+	}
+	ordinary, err := stores.directorySyncMigrationCatalog(ctx, []migrationHistory{{history: root}})
+	if err != nil || len(find(ordinary, directorySyncGenerationHistory).history) != 2 || features.directoryInventoryPreviewEpochPhase() != 0 {
+		t.Fatal("ordinary retained mixed selection changed", err)
+	}
+	mixed.sourcePassHistory = true
+	retained, err := stores.directorySyncMigrationCatalog(ctx, []migrationHistory{{history: root}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after := find(ordinary, directorySyncGenerationHistory), find(retained, directorySyncGenerationHistory)
+	native, err := (ssopg.DirectorySyncSourcePassFrontierMigrationSource{Version: 3}).Load(ctx)
+	if err != nil || len(native) != 1 || len(after.history) != 3 || !slices.Equal(after.history[:2], before.history) ||
+		after.owners[3] != "sso/postgres" || after.history[2] != native[0] {
+		t.Fatal("source pass did not append the exact frontier to the original generation history", err)
+	}
+	retained, err = appendDirectoryUserPreviewEpochCatalog(ctx, retained, features.directoryInventoryPreviewEpochPhase())
+	projection := find(retained, scimProjectionHistory)
+	if err != nil || len(projection.history) != 4 || projection.owners[4] != "scim/postgres" ||
+		directoryUserPreviewReady(stores.state) || directoryGroupPreviewReady(stores.state) {
+		t.Fatal("source pass did not reuse the epoch or unexpectedly enabled preview", err)
+	}
+	worker := &DirectoryMixedApplyService{executor: new(ssopg.DirectoryMixedSyncService), retained: true}
+	if _, err := worker.AdvanceSourcePassPage(ctx, ssopg.DirectorySourcePassAdvanceRequest{}); !errors.Is(err, sso.ErrForbidden) {
+		t.Fatal("retained mixed worker without runtime selection must not advance a source pass", err)
+	}
+	if _, err := worker.FinishSourcePass(ctx, "", ""); !errors.Is(err, sso.ErrForbidden) {
+		t.Fatal("retained mixed worker without runtime selection must not finish a source pass", err)
 	}
 }
 

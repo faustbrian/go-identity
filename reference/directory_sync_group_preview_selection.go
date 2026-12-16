@@ -43,7 +43,10 @@ func (f *featureState) directoryInventoryPreviewEpochPhase() DirectoryUserPrevie
 		return DirectoryUserPreviewExpand
 	case DirectoryGroupPreviewValidate:
 		return DirectoryUserPreviewValidate
-	default:
-		return 0
 	}
+	// This is a shared migration selection, not permission to serve preview.
+	if mixed := f.directorySync.mixedSource(); mixed != nil && mixed.sourcePassHistory {
+		return DirectoryUserPreviewValidate
+	}
+	return 0
 }
