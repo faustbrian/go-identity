@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Page bounded candidate mappings for retained password-change outputs under
+  current subject admission and legal holds. Input disposal does not erase
+  the mapping; the read does not prove inventory completeness or clear output.
+
 - Opt in to attributing an exact original legacy password-change output to
   its subject. Attribution respects current admission and legal holds; it
   does not enable default enrollment, clear inventory, or dispose of output.
