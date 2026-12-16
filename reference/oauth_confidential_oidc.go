@@ -11,6 +11,7 @@ import (
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
@@ -80,6 +81,7 @@ type oauthConfidentialOIDCState struct {
 	pairwise         *oauthConfidentialOIDCPairwiseState
 	claims           confidentialOIDCClaims
 	clientReads      *oauthConfidentialOIDCClientReadState
+	clientCreate     *oauthOIDCClientCreateState
 	publicClientRead *session.SessionService
 	consentReads     *session.SessionService
 	consentRate      *identityhttp.KeyedSecretRateLimiter
@@ -247,7 +249,7 @@ func ComposeStoresWithOAuthConfidentialOIDCConsentUpdate(c StoreConfiguration, d
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcEmail: true, oidcConsentReads: true, oidcConsentUpdate: true})
 }
 
-func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, profiles referenceWorkflowProfiles) (*oauthConfidentialOIDCState, error) {
+func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, profiles referenceWorkflowProfiles, adminCandidates []*organizationhttp.AdminRateLimiter) (*oauthConfidentialOIDCState, error) {
 	p := c.OAuthConfidentialOIDC
 	httpConfig := c.HTTPOAuthConfidentialOIDC
 	invalid := identity.InvalidInputError{Field: "reference_oauth_confidential_oidc"}
@@ -443,6 +445,17 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 				return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_consent_mutation_rate"}
 			}
 			state.consentDelete, state.consentUpdate = profiles.oidcConsentDelete, profiles.oidcConsentUpdate
+		}
+		if selected := profiles.oidcClientCreate; selected != nil {
+			admin, ownsAdmin, err := selectReferenceAdminRate(organizationhttp.AdminRateConfig{
+				Shared: s.httpRate.backend, Namespace: selected.AdminNamespace, Key: selected.AdminKey, Denied: selected.Denied,
+				Now: protocol.Clock.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
+			}, adminCandidates)
+			if err != nil {
+				state.closeHTTPRates()
+				return nil, identity.InvalidInputError{Field: "reference_oauth_oidc_client_create_rate"}
+			}
+			state.clientCreate = &oauthOIDCClientCreateState{owner: protocol.ManagedClients.Owner, sessions: primary, admin: admin, ownsAdmin: ownsAdmin}
 		}
 	}
 	return state, nil

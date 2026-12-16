@@ -683,6 +683,7 @@ type referenceWorkflowProfiles struct {
 	oidcPublicEmail                   bool
 	oidcProfile                       *oauthserverpg.ProfileUserInfoConfig
 	oidcClientReads                   bool
+	oidcClientCreate                  *OAuthOIDCClientCreateConfiguration
 	oidcAuthenticatedPublicClientRead bool
 	oidcConsentReads                  bool
 	oidcConsentDelete                 bool
@@ -1084,7 +1085,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		}
 		investigation = state.features.auditInvestigation
 		state.features.oauthSessionAccess.close()
-		state.features.oauthConfidentialOIDC.closePublicRate()
+		state.features.oauthConfidentialOIDC.closeHTTPRates()
 		state.features.sessionTransfer.close()
 		state.features.sessionBearerIssuance.close()
 		state.features.providerDiscovery.close()

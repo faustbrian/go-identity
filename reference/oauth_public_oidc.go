@@ -148,10 +148,14 @@ func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration,
 	return true
 }
 
-func (n *oauthConfidentialOIDCState) closePublicRate() {
-	if n != nil && n.publicRate != nil {
+func (n *oauthConfidentialOIDCState) closeHTTPRates() {
+	if n == nil {
+		return
+	}
+	if n.publicRate != nil {
 		_ = n.publicRate.Close()
 	}
+	n.clientCreate.close()
 }
 
 // OAuthPublicOIDCAdministration is the selected issuer's in-process

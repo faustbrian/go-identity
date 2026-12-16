@@ -2802,6 +2802,23 @@ registrations have the same not-found result. The ordinary composition mounts
 no such route, and the selection adds no migration history.
 See the [two-profile HTTPS journey](oauth_confidential_oidc_public_client_integration_test.go).
 
+## Optional managed OAuth client creation
+
+Use `ComposeStoresWithOAuthOIDCClientCreate` with either the managed Basic or
+managed public HTTPS issuer. It adds only the keyed
+`POST /v1/oauth-server/client-create` operation. Send the original current
+fresh password-session cookie, its `X-CSRF-Token`, the exact issuer Origin and
+an `Idempotency-Key`. Native owner policy still decides who may create which
+registrations.
+
+Leave `OAuthOIDCClientCreateConfiguration` empty to borrow the shared admin
+quota from another selected feature. Otherwise supply its admin namespace,
+key and durable denial auditor. Apply the issuer and shared atomic rate
+migrations before opening the route. Public creation never returns a secret;
+a fresh committed confidential creation returns its secret only once. Retry
+uncertain work with the same original browser, key and request fields.
+The default compositions remain unchanged.
+
 ## Optional managed confidential OIDC issuer
 
 Select `OAuthConfidentialOIDC` over the primary password-session and durable

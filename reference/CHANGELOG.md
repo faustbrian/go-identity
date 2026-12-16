@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into managed OAuth client creation on either default-subject issuer.
+  Require the original fresh password session, stored synchronizer, native
+  management permission and the shared administrative quota.
+
 - Opt into authenticated public OAuth client metadata on the managed Basic or
   public HTTPS issuer. Ordinary current password sessions can read only the
   identifier and registration class; prelogin and private metadata stay excluded.

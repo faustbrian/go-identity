@@ -1895,10 +1895,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
-	oauthConfidentialOIDC, err := s.composeOAuthConfidentialOIDC(c, d, sessionOwner, profiles)
+	if userAnonymization != nil && userAnonymization.http != nil {
+		adminCandidates = append(adminCandidates, userAnonymization.http.admin)
+	}
+	oauthConfidentialOIDC, err := s.composeOAuthConfidentialOIDC(c, d, sessionOwner, profiles, adminCandidates)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if !retainedResetHTTP {
+			oauthConfidentialOIDC.closeHTTPRates()
+		}
+	}()
 	s.features = &featureState{migrations: migrationConfig, otp: otpOwner, signin: signinOwner, reset: resetOwner, passwordSignin: passwordSigninOwner, passwordPreauth: passwordPreauthOwner, preauth: preauthOwner, delivery: deliveryOwner, sender: d.DeliverySender, timeout: o.Timeout, provider: o.ProviderVersion, deliverySlots: make(chan struct{}, int(capacity)), authorize: o.RequestKeys.Policy.Authorization, httpPreAuth: httpPreAuth, httpEmailSignin: httpEmailSignin, httpPasswordReset: httpPasswordReset, httpPasswordSignin: httpPasswordSignin}
 	s.features.passwordSignup = passwordSignupOwner
 	s.features.firstPassword = firstPasswordOwner
