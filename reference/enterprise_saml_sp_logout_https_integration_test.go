@@ -125,7 +125,13 @@ func proveReferenceSAMLSPLogoutJourney(t *testing.T, ctx context.Context, base *
 	_ = foreign.Body.Close()
 	initial := readOriginalSession(true)
 
-	started := do(http.MethodPost, providerPath+"/logout", string(body), originalCookies, startHeaders)
+	var started *http.Response
+	if referenceSAMLSPLogoutToolkitSelected(redirectEndpoint) {
+		started = startReferenceSAMLSPLogoutToolkit(t, ctx, base, origin, providerPath, finalRedirect, csrf,
+			"reference-saml-sp-logout", initial.Session.ID, originalCookies)
+	} else {
+		started = do(http.MethodPost, providerPath+"/logout", string(body), originalCookies, startHeaders)
+	}
 	defer started.Body.Close()
 	wantStatus, wantOutcome := http.StatusSeeOther, "redirect"
 	if redirectEndpoint == "" {
