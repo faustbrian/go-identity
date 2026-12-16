@@ -629,6 +629,7 @@ type signupGraphExtensions struct {
 	enterpriseSAMLIDP                  bool
 	enterpriseSAMLIDPLogout            bool
 	enterpriseSAMLSPLogout             string
+	enterpriseSAMLRemember             *referenceSAMLRememberFixture
 
 	enterpriseSAMLSignedAudienceRestrictions bool
 	enterpriseOIDCAuthorizationOptions       *referenceEnterpriseOIDCAuthorizationOptionsProof
@@ -1707,6 +1708,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var enterpriseSAMLReplacement referenceSAMLIdPFixture
 	if extensions.enterpriseSAML {
 		enterpriseSAMLIdP = configureReferenceEnterpriseSAML(t, &c, origin)
+		if fixture := extensions.enterpriseSAMLRemember; fixture != nil {
+			fixture.configure(&c)
+		}
 		if extensions.enterpriseSAMLIDPPins {
 			enterpriseSAMLReplacement = newReferenceSAMLIdPFixture(t, time.Now().UTC())
 		}
@@ -4530,6 +4534,10 @@ END $$`); err != nil {
 				organizationHandler.Store(&disabledHandler)
 				checkReferenceSAMLLogoutUnselected(t, ctx, client, origin, "/saml2/"+string(selected.provider))
 			}
+			return
+		}
+		if fixture := extensions.enterpriseSAMLRemember; fixture != nil {
+			fixture.prove(t, ctx, client, origin, c.HTTPEnterpriseSAML, selected, enterpriseSAMLIdP)
 			return
 		}
 		proveReferenceEnterpriseSAMLJourney(t, ctx, client, origin, features, deps, c.HTTPEnterpriseSAML, selected, enterpriseSAMLIdP, c.EnterpriseSAML.LogoutStart, extensions.enterpriseSAMLSignedAudienceRestrictions)
