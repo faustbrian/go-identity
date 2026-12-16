@@ -90,6 +90,7 @@ type workState struct {
 	featureAttempted                   bool
 	authenticationChecked              bool
 	featureReceipt                     *identity.FeatureReceipt
+	factorResetCascade                 *factorResetCascadeProgress
 	apiKeyVerification                 *APIKeyVerificationOutcome
 	featureCommitCommand               *identity.Command
 	featureInvocation                  FeatureExecutionContributor

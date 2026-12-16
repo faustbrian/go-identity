@@ -1384,6 +1384,13 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 		}
 	}
 	result = identity.CommandResult{Binding: p.binding, Outcome: identity.CommitOutcomeCommitted, AuditEventID: success[0].ID(), Feature: &receipt}
+	if p.feature.Operation == factorResetCascadeOperation() {
+		if e := admitFactorResetCascade(ctx, w, command, receipt); e != nil {
+			return identity.CommandResult{}, e
+		}
+		copy := w.state.factorResetCascade.cascade.Clone()
+		result.Cascade = &copy
+	}
 	if p.feature.Operation == emailRemovalOperation() || p.feature.Operation == phoneRemovalOperation() || p.feature.Operation == phoneChangeOperation() {
 		if e := admitIdentifierRemovalCascade(ctx, w); e != nil {
 			return identity.CommandResult{}, e

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Record the exact pending factor-reset cascade in the same Work as the
+  administrative reset. Fence the original independent approval and verified
+  recovery channel without issuing a replacement credential.
+
 - Dispose of the retained preparation input of an exactly admitted, original
   pre-generation MFA OTP denial. Preserve its denial receipt and risk charge;
   pending, started and unattributed histories remain ineligible.
