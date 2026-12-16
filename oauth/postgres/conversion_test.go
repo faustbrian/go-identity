@@ -35,14 +35,3 @@ func TestTokenByteLimitAdmitsNothingForANegativeLimit(t *testing.T) {
 		t.Fatalf("tokenByteLimit(-1) = %d, want 0", got)
 	}
 }
-
-func TestBoundedUint16RejectsCountsOutsideUint16(t *testing.T) {
-	if got, err := boundedUint16(32); err != nil || got != 32 {
-		t.Fatalf("boundedUint16(32) = %d, %v", got, err)
-	}
-	for _, value := range []int{-1, math.MaxUint16 + 1} {
-		if got, err := boundedUint16(value); got != 0 || !errors.As(err, new(identity.UnavailableError)) {
-			t.Fatalf("boundedUint16(%d) = %d, %v", value, got, err)
-		}
-	}
-}

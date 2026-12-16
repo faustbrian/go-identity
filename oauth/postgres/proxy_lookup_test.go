@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"encoding/hex"
 	"strings"
 	"testing"
 )
@@ -40,5 +41,18 @@ func TestProxyLookupDigestRejectsOversizedFrameFields(t *testing.T) {
 		if digest, err := proxyLookupDigest([32]byte{1}, 1, fields[0], fields[1], 1, [32]byte{2}); err == nil || digest != ([32]byte{}) {
 			t.Fatal("an oversized lookup field was framed instead of rejected")
 		}
+	}
+}
+
+// Stored state and proxy lookup rows hold these digests, so their framing
+// must never change. The vectors were computed before the checked framing.
+func TestLookupDigestsMatchPersistedFraming(t *testing.T) {
+	state := rpStateDigest([32]byte{7}, 3, "tenant-a", "provider-a", []byte("state-bytes"))
+	proxy := testProxyLookupDigest([32]byte{9}, 2, "production-a", "provider-a", 5, [32]byte{4})
+	if got := hex.EncodeToString(state[:]); got != "0073a629397c7bd3abbceef26e365ced9fbd9a16771d5c58ee0a71dfc953eb80" {
+		t.Fatalf("state lookup digest framing changed: %s", got)
+	}
+	if got := hex.EncodeToString(proxy[:]); got != "4ee2f940a3e552fd7b3c1f39d34fe08323e00cfc71e43441a1f47bfc2ed874ae" {
+		t.Fatalf("proxy lookup digest framing changed: %s", got)
 	}
 }

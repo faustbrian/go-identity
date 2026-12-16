@@ -42,12 +42,3 @@ func tokenByteLimit(maxTokenBytes int) uint64 {
 	}
 	return uint64(maxTokenBytes)
 }
-
-// boundedUint16 converts a bounded page count to uint16, failing closed as
-// unavailable outside that range.
-func boundedUint16(value int) (uint16, error) {
-	if value < 0 || value > math.MaxUint16 {
-		return 0, identity.UnavailableError{}
-	}
-	return uint16(value), nil
-}
