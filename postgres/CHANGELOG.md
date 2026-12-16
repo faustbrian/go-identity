@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispose of the retained preparation input of an exactly admitted, original
+  pre-generation MFA OTP denial. Preserve its denial receipt and risk charge;
+  pending, started and unattributed histories remain ineligible.
+
 - Dispose of copied output from an exactly authorized OTP enrollment
   confirmation. Preserve the native OTP consumer's original envelope,
   activation history and receipt.
