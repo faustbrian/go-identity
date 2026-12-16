@@ -56,13 +56,16 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 		} else {
 			prompt = map[string]any{"type": "string", "enum": prompts}
 		}
+		if profile.humanCodeSource {
+			promptDescription = "For openid requests, exactly prompt=consent is required and uses the native OpenID interaction. Without openid, only configured human-code exchange clients are selected: prompt, nonce and max_age must be absent, and the native OAuth-only owner returns login_required or a fresh consent_required interaction, never an immediate code."
+		}
 		definition["description"] = definition["description"].(string) + " Standard top-level HTTPS navigation binds the trusted issuer destination and tenant; sender Origin may be absent, but if supplied must equal the issuer. " + promptDescription + " GET has no body, Content-Type or synchronizer header; Referer is not authority."
 		definition["security"] = []any{map[string]any{}, map[string]any{"OAuthHumanSessionCookie": []string{}}}
 		definition["parameters"] = []any{
 			parameter("response_type", "query", true, map[string]any{"const": "code"}), parameter("client_id", "query", true, text(128)),
 			parameter("redirect_uri", "query", true, text(2048)), parameter("resource", "query", true, text(2048)), parameter("scope", "query", true, text(1024)),
 			parameter("state", "query", false, map[string]any{"type": "string", "maxLength": 1024}), parameter("code_challenge", "query", true, secret()),
-			parameter("code_challenge_method", "query", true, map[string]any{"const": "S256"}), parameter("prompt", "query", true, prompt),
+			parameter("code_challenge_method", "query", true, map[string]any{"const": "S256"}), parameter("prompt", "query", !profile.humanCodeSource, prompt),
 			parameter("nonce", "query", false, text(256)), parameter("max_age", "query", false, map[string]any{"type": "integer", "minimum": 0, "maximum": 4294967295}),
 			parameter("Origin", "header", false, map[string]any{"const": issuer}),
 		}

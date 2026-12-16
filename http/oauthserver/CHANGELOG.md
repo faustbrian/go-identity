@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Accept ordinary OAuth consent for configured human code sources only in
+  the explicitly selected human exchange profile. Preserve managed OpenID
+  consent, native continuation, and other feature selections.
+
 - Opt into managed OAuth client creation through the original fresh password
   session and shared administrative admission. Keep native keyed recovery
   and reveal a confidential secret only on fresh committed creation.

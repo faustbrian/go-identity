@@ -35,6 +35,7 @@ type PublicAuthorizationOptions struct {
 
 type humanAuthorizationProfile struct {
 	public, silent, fresh bool
+	humanCodeSource       bool
 }
 
 func (HumanAuthorizationConfig) Format(f fmt.State, _ rune) {
@@ -64,12 +65,15 @@ func NewFeatureWithHumanAuthorization(ctx context.Context, c FeatureConfig, sele
 // and restricted human opaque-access exchange profile. Browser session/CSRF
 // rules are unchanged. Token exchange uses native configured Basic human
 // clients, never browser cookies or public, workload or API-key authority.
+// Only this composite also selects configured pure OAuth human-code sources:
+// requests without openid use native OAuth-only parsing and fresh consent,
+// without prompt, nonce or max_age. OpenID requests still require prompt=consent.
 func NewFeatureWithHumanAuthorizationAndExchange(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig) (identityhttp.Feature, error) {
 	feature, err := NewFeatureWithConfidentialCodeAndHumanExchange(ctx, c)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	return newHumanAuthorizationFeature(ctx, c, selected, feature, humanAuthorizationProfile{})
+	return newHumanAuthorizationFeature(ctx, c, selected, feature, humanAuthorizationProfile{humanCodeSource: true})
 }
 
 // NewFeatureWithPublicHumanAuthorization adds the same original browser
@@ -245,11 +249,16 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 				if err != nil {
 					return in, oauth.ErrInvalidRequest
 				}
-				request, err := oauth.ParseAuthorizationQueryWithOIDC(fields.Encode())
+				parse := oauth.ParseAuthorizationQueryWithOIDC
+				if profile.humanCodeSource && !slices.Contains(strings.Fields(fields.Get("scope")), "openid") {
+					parse = oauth.ParseAuthorizationQuery
+				}
+				request, err := parse(fields.Encode())
 				openid := slices.Contains(request.Scopes, "openid")
+				humanCodeSource := profile.humanCodeSource && !openid
 				silent := profile.silent && request.Prompt == "none" && openid
 				fresh := profile.fresh && request.Prompt == "login" && openid
-				if err != nil || request.Prompt != "consent" && !silent && !fresh {
+				if err != nil || request.Prompt != "consent" && !humanCodeSource && !silent && !fresh {
 					return in, oauth.ErrInvalidRequest
 				}
 				in.authorize = oauth.AuthorizeRequest{TenantID: facts.TenantID(), Session: bearer, Request: request, Network: facts.ClientIP().String()}
@@ -274,7 +283,11 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 			var out oauth.AuthorizeResult
 			var err error
 			if action == "authorize" {
-				out, err = c.Service.Authorize(r.Context(), in.authorize)
+				if profile.humanCodeSource && !slices.Contains(in.authorize.Request.Scopes, "openid") {
+					out, err = c.Service.AuthorizeHumanCodeSource(r.Context(), in.authorize)
+				} else {
+					out, err = c.Service.Authorize(r.Context(), in.authorize)
+				}
 				if in.authorize.Request.Prompt == "none" {
 					writeSilentHumanAuthorization(w, r, c.Now(), issuer, in.authorize.Request, out, err)
 					return
@@ -375,7 +388,12 @@ func writeHumanAuthorization(w http.ResponseWriter, r *http.Request, now time.Ti
 		return
 	}
 	freshLogin := profile.fresh && out.Request.Prompt == "login" && slices.Contains(out.Request.Scopes, "openid")
-	if out.Request.Prompt != "consent" && !freshLogin || freshLogin && initial && out.Outcome != oauth.FreshAuthenticationRequired {
+	humanCodeSource := profile.humanCodeSource && len(out.Request.Scopes) > 0 && !slices.Contains(out.Request.Scopes, "openid") && out.Request.Prompt == "" && out.Request.Nonce == "" && out.Request.MaxAge == nil
+	if out.Request.Prompt != "consent" && !humanCodeSource && !freshLogin || freshLogin && initial && out.Outcome != oauth.FreshAuthenticationRequired {
+		rejectHumanAuthorization(w, r, method, oauth.ErrUnavailable)
+		return
+	}
+	if humanCodeSource && (out.Outcome == oauth.FreshAuthenticationRequired || initial && out.Outcome != oauth.ConsentRequired) {
 		rejectHumanAuthorization(w, r, method, oauth.ErrUnavailable)
 		return
 	}
