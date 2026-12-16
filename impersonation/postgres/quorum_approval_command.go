@@ -10,7 +10,7 @@ import (
 
 func configurableApprovalLifecycle(required int, before uint64) kernel.LifecyclePlan {
 	event := "impersonation.approval-recorded.v1"
-	if before == uint64(required) {
+	if approvals, ok := approvalsVersion(required); ok && before == approvals {
 		event = "impersonation.approved.v1"
 	}
 	return kernel.LifecyclePlan{EventType: event, BeforeVersion: before, AfterVersion: before + 1}
@@ -72,7 +72,7 @@ func recoverConfigurableApproval(ctx context.Context, w kernel.RecoveryWork, b i
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}
-	rows, err := w.Query(ctx, configurableApprovalRecoverySQL, append(args, int16(lifecycle.BeforeVersion), int16(required))...)
+	rows, err := w.Query(ctx, configurableApprovalRecoverySQL, append(args, versionArgument(lifecycle.BeforeVersion), countArgument(required))...)
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}

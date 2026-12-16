@@ -119,7 +119,7 @@ func decodeConfigurableGrant(ctx context.Context, rows storedGrantRows, tenant i
 	if rows.Next() || rows.Err() != nil || ctx.Err() != nil {
 		return configurableGrantRecord{}, storageReadError(ctx)
 	}
-	if g.tenant != tenant || g.id != id || !validConfigurableGrant(g) || count != int64(g.version)-1 {
+	if g.tenant != tenant || g.id != id || !validConfigurableGrant(g) || count != int64(version)-1 {
 		return configurableGrantRecord{}, identity.UnavailableError{}
 	}
 	if count == 0 {
@@ -153,7 +153,7 @@ func insertConfigurableGrant(ctx context.Context, w kernel.Work, g configurableG
 	if ctx == nil || !validConfigurableGrant(g) || g.version != 1 || g.status != impersonation.StatusPendingApproval {
 		return invalidStorageInput()
 	}
-	args := append(grantInsertArgs(g.grantRecord), int16(g.requiredApprovals))
+	args := append(grantInsertArgs(g.grantRecord), countArgument(g.requiredApprovals))
 	count, err := w.Exec(ctx, configurableGrantInsertSQL, args...)
 	if err != nil {
 		return err
@@ -169,13 +169,14 @@ func saveConfigurableApproval(ctx context.Context, w kernel.Work, g configurable
 	if ctx == nil || commandErr != nil || !validConfigurableGrant(g) || !validStorageID(string(a.approver)) || len(a.payload) == 0 || len(a.payload) > maxStoredPayloadBytes || !storageExactTime(a.decidedAt) {
 		return invalidStorageInput()
 	}
-	if g.status != impersonation.StatusPendingApproval || g.version > uint64(g.requiredApprovals) || string(a.commandID) == string(g.id) || a.approver == g.requester || a.approver == g.target || a.decidedAt.Before(g.requestedAt) {
+	approvals, ok := approvalsVersion(g.requiredApprovals)
+	if !ok || g.status != impersonation.StatusPendingApproval || g.version > approvals || string(a.commandID) == string(g.id) || a.approver == g.requester || a.approver == g.target || a.decidedAt.Before(g.requestedAt) {
 		return identity.ConflictError{CommandID: a.commandID}
 	}
 	if !a.decidedAt.Before(g.expiresAt) {
 		return impersonation.ErrExpired
 	}
-	args := append(grantApprovalArgs(g.grantRecord, a), int16(g.version), int16(g.requiredApprovals), g.payload)
+	args := append(grantApprovalArgs(g.grantRecord, a), versionArgument(g.version), countArgument(g.requiredApprovals), g.payload)
 	count, err := w.Exec(ctx, configurableGrantApproveSQL, args...)
 	if err != nil {
 		return err

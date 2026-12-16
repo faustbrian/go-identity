@@ -145,7 +145,7 @@ func (s *Service) readDeniedGrant(ctx context.Context, b identity.CommandBinding
 	var requester string
 	var digest []byte
 	var deniedAt time.Time
-	args := append(denialRecoveryArgs(b), int16(before), int16(before+1))
+	args := append(denialRecoveryArgs(b), versionArgument(before), versionArgument(before+1))
 	if err := s.pool.Raw().QueryRow(ctx, denialResultMarkerSQL, args...).Scan(&requester, &digest, &deniedAt); err != nil {
 		return zero, storageReadError(ctx)
 	}
@@ -159,6 +159,10 @@ func (s *Service) readDeniedGrant(ctx context.Context, b identity.CommandBinding
 	// today's service selects a different writer profile.
 	if before == 1 {
 		return result, nil
+	}
+	// A denial follows at most 32 approvals.
+	if before > 33 {
+		return zero, storageReadError(ctx)
 	}
 	result.approvals, err = s.readTerminalApprovalOrdinals(ctx, g, int(before)-1)
 	if err != nil {

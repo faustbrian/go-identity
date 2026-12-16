@@ -136,7 +136,7 @@ const configurableDenialRecoverySQL = `SELECT 1 FROM identity_impersonation.deni
  AND d.before_version BETWEEN 1 AND g.required_approvals`
 
 func configurableDenialPendingArgs(b identity.CommandBinding, before uint64, required int) []any {
-	return append(denialKeyArgs(b), int16(before), int16(required))
+	return append(denialKeyArgs(b), versionArgument(before), countArgument(required))
 }
 
 func (s *Service) requireConfigurablePendingDenial(ctx context.Context, b identity.CommandBinding, before uint64, required int) error {
@@ -151,7 +151,7 @@ func (s *Service) requireConfigurablePendingDenial(ctx context.Context, b identi
 }
 
 func configurableDenialInsertArgs(g grantRecord, b identity.CommandBinding, d denialIntent, required int, at time.Time) []any {
-	return append(denialInsertArgs(g, b, d, at), int16(d.beforeVersion()), int16(required), g.payload)
+	return append(denialInsertArgs(g, b, d, at), versionArgument(d.beforeVersion()), countArgument(required), g.payload)
 }
 
 func storeConfigurableDenial(ctx context.Context, w kernel.Work, g grantRecord, b identity.CommandBinding, d denialIntent, required int, at time.Time) error {
