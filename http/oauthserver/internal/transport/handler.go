@@ -198,7 +198,8 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 					(in.token.SubjectTokenType == oauth.APIKeyTokenType || in.token.SubjectTokenType == oauth.AccessTokenType)
 				credentialsGrant := (profile == CredentialsGrantProfile || profile == WorkloadExchangeGrantProfile) && in.token.GrantType == oauth.ClientCredentialsGrant
 				humanCodeGrant := profile.humanCode() && (in.token.GrantType == oauth.AuthorizationCodeGrant || in.token.GrantType == oauth.RefreshTokenGrant)
-				if err == nil && !credentialsGrant && !workloadExchange && !keyedAPIKeyExchange && !humanCodeGrant {
+				humanExchangeGrant := profile == ConfidentialCodeAndHumanExchangeGrantProfile && in.token.GrantType == oauth.TokenExchangeGrant && in.token.SubjectTokenType == oauth.AccessTokenType
+				if err == nil && !credentialsGrant && !workloadExchange && !keyedAPIKeyExchange && !humanCodeGrant && !humanExchangeGrant {
 					return nil, oauth.ErrUnsupportedGrant
 				}
 				in.client, in.credential, in.token.Network = in.token.ClientID, in.token.ClientAuthentication, facts.ClientIP().String()
@@ -263,6 +264,8 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 					switch profile {
 					case WorkloadExchangeGrantProfile:
 						out, err = c.Service.ExchangeWorkloadAccess(r.Context(), in.token)
+					case ConfidentialCodeAndHumanExchangeGrantProfile:
+						out, err = c.Service.ExchangeHumanAccess(r.Context(), in.token)
 					case ModernUserAPIKeyExchangeGrantProfile:
 						out, err = c.Service.ExchangeModernUserAPIKeyAccessKeyed(r.Context(), in.token, in.key)
 					case ModernOrganizationAPIKeyExchangeGrantProfile:
@@ -284,7 +287,7 @@ func NewProtocolHandler(c FeatureConfig, action, issuer string, network *identit
 					Reject(w, r, oauth.ErrInvalidGrant)
 					return
 				}
-				if profile.humanCode() {
+				if profile.humanCode() && in.token.GrantType != oauth.TokenExchangeGrant {
 					writeConfidentialCodeToken(w, r, c.Now(), out)
 					return
 				}

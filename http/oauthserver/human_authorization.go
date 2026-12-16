@@ -59,6 +59,19 @@ func NewFeatureWithHumanAuthorization(ctx context.Context, c FeatureConfig, sele
 	return newHumanAuthorizationFeature(ctx, c, selected, feature, humanAuthorizationProfile{})
 }
 
+// NewFeatureWithHumanAuthorizationAndExchange adds the existing confidential
+// browser authorization/consent routes to the explicitly selected code/refresh
+// and restricted human opaque-access exchange profile. Browser session/CSRF
+// rules are unchanged. Token exchange uses native configured Basic human
+// clients, never browser cookies or public, workload or API-key authority.
+func NewFeatureWithHumanAuthorizationAndExchange(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig) (identityhttp.Feature, error) {
+	feature, err := NewFeatureWithConfidentialCodeAndHumanExchange(ctx, c)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	return newHumanAuthorizationFeature(ctx, c, selected, feature, humanAuthorizationProfile{})
+}
+
 // NewFeatureWithPublicHumanAuthorization adds the same original browser
 // session and consent routes to the explicitly selected mixed Basic/none
 // code/refresh profile. The public client ID supplies no browser authority.

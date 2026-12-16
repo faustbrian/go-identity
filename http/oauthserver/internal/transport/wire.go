@@ -34,6 +34,7 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 	selectedExchange := action == "token" && profile == WorkloadExchangeGrantProfile
 	selectedAPIKeyExchange := action == "token" && profile.keyedAPIKeyExchange()
 	selectedHumanCode := action == "token" && profile.humanCode()
+	selectedHumanExchange := action == "token" && profile == ConfidentialCodeAndHumanExchangeGrantProfile
 	switch action {
 	case "token":
 		request = object([]string{"grant_type"}, map[string]any{"grant_type": map[string]any{"const": "client_credentials"}, "scope": text(8192), "resource": text(2048)})
@@ -57,6 +58,22 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 			refresh["readOnly"] = true
 			resultFields["refresh_token"] = refresh
 			resultFields["id_token"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 16384, "readOnly": true}
+		}
+		if selectedHumanExchange {
+			variants := []any{request}
+			for _, target := range []string{"resource", "audience"} {
+				variants = append(variants, object([]string{"grant_type", "subject_token", "subject_token_type", target}, map[string]any{
+					"grant_type": map[string]any{"const": string(oauth.TokenExchangeGrant)}, "subject_token": opaque(),
+					"subject_token_type": map[string]any{"const": oauth.AccessTokenType}, "requested_token_type": map[string]any{"const": oauth.AccessTokenType},
+					"scope": text(8192), target: text(2048),
+				}))
+			}
+			request = map[string]any{"oneOf": variants}
+			exchangeResultFields := maps.Clone(resultFields)
+			delete(exchangeResultFields, "refresh_token")
+			delete(exchangeResultFields, "id_token")
+			exchangeResultFields["issued_token_type"] = map[string]any{"const": oauth.AccessTokenType}
+			result = map[string]any{"oneOf": []any{result, object(append(resultFieldsRequired, "issued_token_type"), exchangeResultFields)}}
 		}
 		if selectedExchange {
 			variants := []any{request}
@@ -162,6 +179,9 @@ func OperationWire(action string, first bool, profile TokenGrantProfile) *identi
 	description := profileDescription + " Exactly one RFC6749 client_secret_basic header, bounded form-only input and trusted issuer HTTPS origin. Native current-client authentication precedes the shared client rate budget; the final native operation rechecks authority independently. " + forbiddenInputs + excludedExchange + ", code/refresh/device issuance, consumer-written stores or automatic recovery. Inactive introspection exposes only active=false; revocation of an unknown token is non-enumerating native success. Nonfresh/unknown token outcomes disclose no credentials." + keyDescription + exchangeDescription
 	if profile == ConfidentialCodeGrantProfile {
 		description = "Explicit confidential human code/S256 and refresh profile. Exactly one RFC6749 client_secret_basic header, bounded form-only input and trusted issuer HTTPS origin. Code requires the exact redirect and PKCE verifier and forbids scope; refresh permits only an optional non-expanding scope and resource. Native current-client authentication precedes the shared client rate budget; the final native operation owns current grant authority, code consumption, refresh rotation and OIDC selection. Only fresh known-committed output can reveal access, optional rotated refresh and selected native ID-token custody. No proprietary retry header, body/query client credentials, workload, exchange, device, authorization or UserInfo route is selected. Nonfresh/unknown outcomes disclose no credentials. Independently selected introspection/revocation retain their native client-bound behavior."
+	}
+	if profile == ConfidentialCodeAndHumanExchangeGrantProfile {
+		description = "Explicit confidential human code/S256, refresh and restricted RFC8693 human opaque-access exchange profile. Exactly one RFC6749 client_secret_basic header, bounded form-only input and trusted issuer HTTPS origin. Exchange requires subject_token_type=urn:ietf:params:oauth:token-type:access_token and exactly one resource or audience. Native configured human exchange clients, current authority, source lineage, owner/actor bindings, scope and expiry remain authoritative. Exchange returns only fresh known-committed access custody with issued_token_type; code/refresh retain their ordinary optional refresh and ID-token output. Native current-client authentication precedes the existing token rate budget. No cookies, Idempotency-Key, body/query client credentials, public clients, workload, API-key, private or device grants are selected. Browser authorization and UserInfo require separate explicit composition. Nonfresh/unknown results disclose no credentials. Introspection and revocation remain independent."
 	}
 	security := []any{map[string]any{"OAuthWorkloadBasic": []string{}}}
 	if publicAllowed {

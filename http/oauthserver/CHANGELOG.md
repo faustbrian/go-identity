@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into human access-token exchange alongside confidential code and
+  refresh on the existing token endpoint, retaining native grant authority.
+
 - Opt into authenticated public managed-client metadata without enabling
   prelogin discovery or exposing private registration details.
 

@@ -102,6 +102,17 @@ func NewFeatureWithConfidentialCode(ctx context.Context, c FeatureConfig) (ident
 	return transport.NewFeatureWithConfidentialCode(ctx, transportConfig(c))
 }
 
+// NewFeatureWithConfidentialCodeAndHumanExchange adds restricted RFC8693
+// exchange of native human opaque access tokens to confidential code/S256 and
+// refresh on the same token route. Token and native HumanCodeExchange policy
+// must be enabled. Only configured confidential human exchange clients may
+// exchange; native ownership, lineage, scope, resource and expiry remain
+// authoritative. It does not select workload, API-key, public or private grants.
+// Introspection and revocation remain independently selected.
+func NewFeatureWithConfidentialCodeAndHumanExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return transport.NewFeatureWithConfidentialCodeAndHumanExchange(ctx, transportConfig(c))
+}
+
 // NewFeatureWithPublicCode selects human code/S256 and refresh for both
 // registered public clients and existing Basic clients. A public request
 // supplies client_id in the form and no Authorization header. Optional

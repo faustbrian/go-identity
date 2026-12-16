@@ -34,6 +34,7 @@ const (
 	PublicCodeGrantProfile
 	ModernOrganizationAPIKeyExchangeGrantProfile
 	LegacyUserAPIKeyExchangeGrantProfile
+	ConfidentialCodeAndHumanExchangeGrantProfile
 )
 
 func (p TokenGrantProfile) keyedAPIKeyExchange() bool {
@@ -42,7 +43,7 @@ func (p TokenGrantProfile) keyedAPIKeyExchange() bool {
 }
 
 func (p TokenGrantProfile) humanCode() bool {
-	return p == ConfidentialCodeGrantProfile || p == PublicCodeGrantProfile
+	return p == ConfidentialCodeGrantProfile || p == PublicCodeGrantProfile || p == ConfidentialCodeAndHumanExchangeGrantProfile
 }
 
 func (p TokenGrantProfile) acceptsPublicClient(action string) bool {
@@ -110,6 +111,12 @@ func NewFeatureWithConfidentialCode(ctx context.Context, c FeatureConfig) (ident
 	return newWorkloadFeature(ctx, c, ConfidentialCodeGrantProfile)
 }
 
+// NewFeatureWithConfidentialCodeAndHumanExchange selects confidential human
+// code/refresh and native restricted human access exchange, never other sources.
+func NewFeatureWithConfidentialCodeAndHumanExchange(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
+	return newWorkloadFeature(ctx, c, ConfidentialCodeAndHumanExchangeGrantProfile)
+}
+
 // NewFeatureWithPublicCode adds the native none method to the Basic human
 // code/refresh and optional revocation routes. Introspection is not selected.
 func NewFeatureWithPublicCode(ctx context.Context, c FeatureConfig) (identityhttp.Feature, error) {
@@ -143,6 +150,9 @@ func NewFeatures(ctx context.Context, c FeatureConfig, selected DeviceSelection,
 	if profile == LegacyUserAPIKeyExchangeGrantProfile && (!c.Token || !c.Service.LegacyUserAPIKeyExchangeRecoveryEnabled()) {
 		return nil, invalid
 	}
+	if profile == ConfidentialCodeAndHumanExchangeGrantProfile && (!c.Token || !c.Service.HumanCodeExchangeEnabled()) {
+		return nil, invalid
+	}
 	metadata, err := c.Service.DiscoveryOauth(ctx, oauth.DiscoveryOauthRequest{})
 	if err != nil {
 		return nil, invalid
@@ -167,7 +177,7 @@ func NewFeatures(ctx context.Context, c FeatureConfig, selected DeviceSelection,
 	workloadToken := c.Token && (profile == CredentialsGrantProfile || profile == WorkloadExchangeGrantProfile)
 	if (c.Token || c.Introspect || c.Revoke) && !slices.Contains(m.TokenEndpointAuthMethodsSupported, "client_secret_basic") ||
 		tokenSelected && m.TokenEndpoint != m.Issuer+"/oauth2/token" || workloadToken && !slices.Contains(m.GrantTypesSupported, "client_credentials") ||
-		(profile == WorkloadExchangeGrantProfile || profile.keyedAPIKeyExchange()) && !slices.Contains(m.GrantTypesSupported, string(oauth.TokenExchangeGrant)) ||
+		(profile == WorkloadExchangeGrantProfile || profile.keyedAPIKeyExchange() || profile == ConfidentialCodeAndHumanExchangeGrantProfile) && !slices.Contains(m.GrantTypesSupported, string(oauth.TokenExchangeGrant)) ||
 		profile.humanCode() && (!slices.Contains(m.GrantTypesSupported, string(oauth.AuthorizationCodeGrant)) || !slices.Contains(m.GrantTypesSupported, string(oauth.RefreshTokenGrant)) || !slices.Contains(m.CodeChallengeMethodsSupported, "S256")) ||
 		c.Revoke && m.RevocationEndpoint != m.Issuer+"/oauth2/revoke" || c.Introspect && m.IntrospectionEndpoint != m.Issuer+"/oauth2/introspect" {
 		return nil, invalid
