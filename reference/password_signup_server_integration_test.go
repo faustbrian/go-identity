@@ -5853,7 +5853,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			if extensions.oauthDeviceConfidential {
 				proveReferenceConfidentialDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, oauthDeviceSecret)
 			} else {
-				proveReferenceDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf)
+				proveReferenceDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, network.Certificate())
 			}
 		}
 	}

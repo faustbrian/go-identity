@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -320,7 +321,7 @@ func proveReferenceIssuerWithoutHTTP(t *testing.T, ctx context.Context, c refere
 	}
 }
 
-func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string) {
+func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, certificate *x509.Certificate) {
 	t.Helper()
 	if len(cookies) != 1 || len(csrf) != 43 {
 		t.Fatal("genuine signin omitted browser cookie or CSRF custody")
@@ -390,10 +391,8 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 		code, user string
 		interval   time.Duration
 	}
-	issue := func() issuedDevice {
+	readIssued := func(out map[string]json.RawMessage) issuedDevice {
 		t.Helper()
-		form := url.Values{"client_id": {referenceDeviceClient}, "scope": {"identity:read"}, "resource": {"https://resource.example"}}
-		out := call(http.MethodPost, "/oauth2/device_authorization", "application/x-www-form-urlencoded", form.Encode(), "", "", nil, 200)
 		var interval, lifetime int
 		code, user := text(out, "device_code"), text(out, "user_code")
 		decoded, err := base64.RawURLEncoding.DecodeString(code)
@@ -404,6 +403,11 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 			t.Fatal("device issuance changed selected URI, lifetime or poll interval")
 		}
 		return issuedDevice{code: code, user: user, interval: time.Duration(interval) * time.Second}
+	}
+	issue := func() issuedDevice {
+		t.Helper()
+		form := url.Values{"client_id": {referenceDeviceClient}, "scope": {"identity:read"}, "resource": {"https://resource.example"}}
+		return readIssued(call(http.MethodPost, "/oauth2/device_authorization", "application/x-www-form-urlencoded", form.Encode(), "", "", nil, 200))
 	}
 	poll := func(issued issuedDevice, status int) map[string]json.RawMessage {
 		t.Helper()
@@ -418,7 +422,14 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 		}
 		return call(http.MethodPost, "/v1/oauth-server/device-"+action, "application/json", string(wire), selectedOrigin, selectedCSRF, cookies, status)
 	}
-	approved, pending, denied := issue(), issue(), issue()
+	toolkit := selectReferenceDeviceToolkit(t, base, origin, certificate)
+	var approved issuedDevice
+	if toolkit == nil {
+		approved = issue()
+	} else {
+		approved = readIssued(toolkit.run(t, ctx, "issue", ""))
+	}
+	pending, denied := issue(), issue()
 	// Both live polling cases become eligible in one real-clock wait, while
 	// approval/denial and their rejected attempts run inside that interval.
 	pollAt := time.Now().Add(pending.interval)
@@ -458,7 +469,12 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 	case <-timer.C:
 	}
 	requireError(poll(pending, 400), "authorization_pending")
-	tokens := poll(approved, 200)
+	var tokens map[string]json.RawMessage
+	if toolkit == nil {
+		tokens = poll(approved, 200)
+	} else {
+		tokens = toolkit.run(t, ctx, "poll", approved.code)
+	}
 	var lifetime int
 	if len(tokens) != 5 || text(tokens, "token_type") != "Bearer" || text(tokens, "scope") != "identity:read" || json.Unmarshal(tokens["expires_in"], &lifetime) != nil || lifetime < 1 || lifetime > 60 {
 		t.Fatal("approved device did not issue bounded native tokens")
@@ -471,6 +487,9 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 		}
 	}
 	requireError(poll(approved, 400), "access_denied")
+	if toolkit != nil {
+		t.Log("external public device consumer originated issuance and the first approved poll")
+	}
 }
 
 func proveReferenceConfidentialDeviceHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf, clientSecret string) {
