@@ -351,7 +351,7 @@
       "family_label": "Service Edge",
       "family_description": "Request-edge policy, identity, access decisions, routing, middleware, and process lifecycle.",
       "family_order": 2,
-      "gates": {"api_compatibility":false,"benchmarks":false,"conformance":false,"coverage":false,"documentation":true,"fuzz":false,"interoperability":false,"lint":true,"mutation":false,"race":true,"security":false,"tests":true},
+      "gates": {"api_compatibility":false,"benchmarks":false,"conformance":false,"coverage":false,"documentation":true,"fuzz":false,"interoperability":false,"lint":true,"mutation":false,"race":true,"security":true,"tests":true},
       "goal_status": "in-progress",
       "goal_files": [],
       "goal_evidence": [],
@@ -648,7 +648,7 @@
         "lint": true,
         "mutation": false,
         "race": false,
-        "security": false,
+        "security": true,
         "tests": true
       },
       "goal_status": "in-progress",

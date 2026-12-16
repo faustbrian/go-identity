@@ -40,6 +40,7 @@ func eraseUnlinkProviderTokens(ctx context.Context, exec func(context.Context, s
 	return nil
 }
 
+// #nosec G101 -- SQL statement naming token columns, not a credential.
 const unlinkProviderTokensSQL = `DELETE FROM @schema@.token_sets
  WHERE tenant_id=$1 AND account_id=$2 AND user_id=$3
  AND account_version=$4::numeric AND social_link_version=$5::numeric`

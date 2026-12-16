@@ -52,6 +52,7 @@ func (s TokenVaultOptionalExpiryMigrationSource) Load(ctx context.Context) ([]mi
 
 // The old positive/range/nanosecond checks continue constraining every non-NULL
 // pair. This new check prevents SQL's three-valued logic admitting a half-pair.
+// #nosec G101 -- schema migration SQL, not a credential.
 const rpTokenVaultOptionalExpirySchema = `SET LOCAL lock_timeout='5s';
 ALTER TABLE @schema@.token_sets
  ALTER COLUMN access_expires_at_seconds DROP NOT NULL,
@@ -59,6 +60,7 @@ ALTER TABLE @schema@.token_sets
  ADD CONSTRAINT token_sets_optional_expiry_pair CHECK((access_expires_at_seconds IS NULL)=(access_expires_at_nanoseconds IS NULL)) NOT VALID;
 `
 
+// #nosec G101 -- schema migration SQL, not a credential.
 const rpTokenVaultOptionalExpiryValidation = `SET LOCAL lock_timeout='5s';
 ALTER TABLE @schema@.token_sets VALIDATE CONSTRAINT token_sets_optional_expiry_pair;
 `

@@ -10,6 +10,7 @@ import (
 	authoidc "github.com/faustbrian/go-authentication/oidc"
 )
 
+// #nosec G101 -- issuer URL, not a credential.
 const appleCredentialIssuer = "https://appleid.apple.com"
 
 // AppleCredential is a synchronous borrowed native Apple ID token, not verified
