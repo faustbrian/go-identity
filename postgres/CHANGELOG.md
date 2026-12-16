@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to attributing an exact original legacy password-change output to
+  its subject. Attribution respects current admission and legal holds; it
+  does not enable default enrollment, clear inventory, or dispose of output.
+
 - Let an opt-in privacy export contributor require its exact staged companion
   during cut capture and fragment staging, without delegating Work authority.
 
