@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define a separate directory source-pass advance command for an existing SSO
+  generation. Bind the native service-account actor to the exact generation
+  without representing traversal as a child effect or generation finish.
+
 - Define the original SSO source-pass finish command for an existing generation.
   Bind the service-account actor separately from the generation target without
   relying on the initiating user's identity or authorizing completion.
