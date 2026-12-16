@@ -1093,6 +1093,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			directorySync.close()
 		}
 	}()
+	if mixed := directorySync.mixedSource(); mixed != nil && mixed.groupWithdrawal &&
+		profiles.directoryMemberInventory != DirectoryMemberInventoryValidate {
+		return identity.InvalidInputError{Field: "reference_directory_mixed_apply"}
+	}
 	if phase := profiles.directoryMemberInventory; phase.valid() {
 		directorySync.memberInventorySchema = phase
 		if phase == DirectoryMemberInventoryValidate && directorySync.groups.executor != nil {
@@ -2261,6 +2265,9 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 		return err
 	}
 	if err := (StoreSet{state: s}).requireDirectoryInventoryMigrations(w); err != nil {
+		return err
+	}
+	if err := (StoreSet{state: s}).requireDirectorySourcePassGroupWithdrawalSchema(w); err != nil {
 		return err
 	}
 	if s.features.session != nil && s.features.session.selfRevokeSet != nil {

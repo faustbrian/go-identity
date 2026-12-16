@@ -529,108 +529,109 @@ type signupGraphExtensions struct {
 	scimManagedConnectionReconcile        bool
 	scimManagedConnectionReconcileToolkit *referenceSCIMManagedConnectionReconcileToolkit
 
-	scimBulk                           bool
-	scimManagedRead                    bool
-	scimManagedCreate                  bool
-	scimManagedTokenRevoke             bool
-	scimManagedMappingUpdate           bool
-	scimManagedConnectionDelete        bool
-	scimManagedRotation                bool
-	scimManagedUsersList               bool
-	scimManagedUsersGet                bool
-	scimManagedUsersCreate             bool
-	scimManagedUsersDelete             bool
-	scimManagedUsersPatch              bool
-	scimManagedUsersReplace            bool
-	scimManagedUsersSearch             bool
-	scimManagedGroupsRead              bool
-	scimManagedGroupBulk               bool
-	scimManagedBulkUserDelete          bool
-	scimManagedBulkUserCreate          bool
-	scimManagedBulkUserReplace         bool
-	scimManagedBulkUserPatch           bool
-	scimManagedGroupsSearch            bool
-	scimManagedRootSearch              bool
-	scimManagedDiscovery               bool
-	scimManagedGroupsCreate            bool
-	scimManagedGroupsReplace           bool
-	scimManagedGroupsPatch             bool
-	scimManagedGroupsDelete            bool
-	directorySync                      bool
-	directorySyncStandalone            bool
-	directorySyncSCIMStart             bool
-	directoryGroupApply                bool
-	directoryGroupPreview              bool
-	directoryGroupRoleApply            bool
-	directoryUserApply                 bool
-	directoryUserPreview               bool
-	directoryMixedApply                bool
-	directorySourcePassAdvance         bool
-	directoryMixedRecovery             referenceDirectoryMixedRecovery
-	sessionCache                       *referenceSessionCacheProof
-	sessionEnrichment                  *referenceSessionEnrichmentProof
-	sessionLastLoginMethod             *referenceLastLoginMethodProof
-	sessionDurableLastLogin            bool
-	sessionDurableLastLoginHTTP        bool
-	localePreferences                  bool
-	localePreferencesHTTP              bool
-	localePreferenceReadOnly           *referenceLocalePreferenceReadOnlyFixture
-	localePreferenceOTPWrite           *referenceLocalePreferenceOTPWriteFixture
-	localePasskeyWrite                 *referencePasskeyLocaleWriteFixture
-	localePasswordTOTPWrite            *referencePasswordTOTPLocaleWriteFixture
-	localeMagicLinkWrite               *referenceMagicLinkLocaleWriteFixture
-	passwordChangeLocalization         *referencePasswordChangeLocalizationFixture
-	phoneVerificationLocale            *phoneVerificationLocaleFixture
-	phoneChangeLocale                  *phoneVerificationLocaleFixture
-	localeEmailDenial                  bool
-	localeEmailHints                   bool
-	sessionRefresh                     bool
-	magicLinkSessionRefresh            bool
-	magicLinkPersistentSession         bool
-	emailOTPSessionRefresh             bool
-	phoneOTPRefreshCheck               bool
-	phoneOTPSessionRefresh             bool
-	passwordTOTPRefreshCheck           bool
-	passwordTOTPSessionRefresh         bool
-	passwordTOTPPersistent             bool
-	passwordOTPRotation                *referencePasswordOTPRotationWitness
-	passwordOTPRefresh                 *referencePasswordOTPRefreshWitness
-	sessionSelfDeviceList              bool
-	sessionSelfRevoke                  bool
-	sessionSelfRevokeSet               bool
-	sessionCookieLabel                 bool
-	sessionCookieCompanion             *referenceCookieCompanionProof
-	deploymentAuthority                bool
-	sessionTransfer                    bool
-	bearerIssuance                     *referenceBearerIssuanceFixture
-	sessionAccountSets                 bool
-	sessionAccountSetToolkitBinary     string
-	oauthDevice                        bool
-	oauthDeviceTiming                  bool
-	oauthDeviceSubjectBound            bool
-	oauthDeviceConfidential            bool
-	oauthDeviceBasicToolkit            bool
-	oauthDeviceBaseInstalled           bool
-	oauthConfidentialOIDC              bool
-	oauthConfidentialOIDCHumanExchange bool
-	oauthConfidentialOIDCEmail         bool
-	oauthConfidentialOIDCLogout        bool
-	oauthSessionAccess                 bool
-	oauthSessionAccessToolkit          bool
-	enterpriseOIDC                     bool
-	enterpriseOIDCRoles                bool
-	enterpriseOIDCJIT                  bool
-	enterpriseOIDCLink                 bool
-	enterpriseOIDCLogout               bool
-	enterpriseOAuth2                   bool
-	enterpriseOAuth2Upgrade            bool
-	enterpriseSAML                     bool
-	enterpriseSAMLIDPPins              bool
-	enterpriseSAMLRoles                bool
-	enterpriseSAMLIDP                  bool
-	enterpriseSAMLIDPLogout            bool
-	enterpriseSAMLSPLogout             string
-	enterpriseSAMLRemember             *referenceSAMLRememberFixture
+	scimBulk                              bool
+	scimManagedRead                       bool
+	scimManagedCreate                     bool
+	scimManagedTokenRevoke                bool
+	scimManagedMappingUpdate              bool
+	scimManagedConnectionDelete           bool
+	scimManagedRotation                   bool
+	scimManagedUsersList                  bool
+	scimManagedUsersGet                   bool
+	scimManagedUsersCreate                bool
+	scimManagedUsersDelete                bool
+	scimManagedUsersPatch                 bool
+	scimManagedUsersReplace               bool
+	scimManagedUsersSearch                bool
+	scimManagedGroupsRead                 bool
+	scimManagedGroupBulk                  bool
+	scimManagedBulkUserDelete             bool
+	scimManagedBulkUserCreate             bool
+	scimManagedBulkUserReplace            bool
+	scimManagedBulkUserPatch              bool
+	scimManagedGroupsSearch               bool
+	scimManagedRootSearch                 bool
+	scimManagedDiscovery                  bool
+	scimManagedGroupsCreate               bool
+	scimManagedGroupsReplace              bool
+	scimManagedGroupsPatch                bool
+	scimManagedGroupsDelete               bool
+	directorySync                         bool
+	directorySyncStandalone               bool
+	directorySyncSCIMStart                bool
+	directoryGroupApply                   bool
+	directoryGroupPreview                 bool
+	directoryGroupRoleApply               bool
+	directoryUserApply                    bool
+	directoryUserPreview                  bool
+	directoryMixedApply                   bool
+	directorySourcePassAdvance            bool
+	directorySourcePassRetainedWithdrawal bool
+	directoryMixedRecovery                referenceDirectoryMixedRecovery
+	sessionCache                          *referenceSessionCacheProof
+	sessionEnrichment                     *referenceSessionEnrichmentProof
+	sessionLastLoginMethod                *referenceLastLoginMethodProof
+	sessionDurableLastLogin               bool
+	sessionDurableLastLoginHTTP           bool
+	localePreferences                     bool
+	localePreferencesHTTP                 bool
+	localePreferenceReadOnly              *referenceLocalePreferenceReadOnlyFixture
+	localePreferenceOTPWrite              *referenceLocalePreferenceOTPWriteFixture
+	localePasskeyWrite                    *referencePasskeyLocaleWriteFixture
+	localePasswordTOTPWrite               *referencePasswordTOTPLocaleWriteFixture
+	localeMagicLinkWrite                  *referenceMagicLinkLocaleWriteFixture
+	passwordChangeLocalization            *referencePasswordChangeLocalizationFixture
+	phoneVerificationLocale               *phoneVerificationLocaleFixture
+	phoneChangeLocale                     *phoneVerificationLocaleFixture
+	localeEmailDenial                     bool
+	localeEmailHints                      bool
+	sessionRefresh                        bool
+	magicLinkSessionRefresh               bool
+	magicLinkPersistentSession            bool
+	emailOTPSessionRefresh                bool
+	phoneOTPRefreshCheck                  bool
+	phoneOTPSessionRefresh                bool
+	passwordTOTPRefreshCheck              bool
+	passwordTOTPSessionRefresh            bool
+	passwordTOTPPersistent                bool
+	passwordOTPRotation                   *referencePasswordOTPRotationWitness
+	passwordOTPRefresh                    *referencePasswordOTPRefreshWitness
+	sessionSelfDeviceList                 bool
+	sessionSelfRevoke                     bool
+	sessionSelfRevokeSet                  bool
+	sessionCookieLabel                    bool
+	sessionCookieCompanion                *referenceCookieCompanionProof
+	deploymentAuthority                   bool
+	sessionTransfer                       bool
+	bearerIssuance                        *referenceBearerIssuanceFixture
+	sessionAccountSets                    bool
+	sessionAccountSetToolkitBinary        string
+	oauthDevice                           bool
+	oauthDeviceTiming                     bool
+	oauthDeviceSubjectBound               bool
+	oauthDeviceConfidential               bool
+	oauthDeviceBasicToolkit               bool
+	oauthDeviceBaseInstalled              bool
+	oauthConfidentialOIDC                 bool
+	oauthConfidentialOIDCHumanExchange    bool
+	oauthConfidentialOIDCEmail            bool
+	oauthConfidentialOIDCLogout           bool
+	oauthSessionAccess                    bool
+	oauthSessionAccessToolkit             bool
+	enterpriseOIDC                        bool
+	enterpriseOIDCRoles                   bool
+	enterpriseOIDCJIT                     bool
+	enterpriseOIDCLink                    bool
+	enterpriseOIDCLogout                  bool
+	enterpriseOAuth2                      bool
+	enterpriseOAuth2Upgrade               bool
+	enterpriseSAML                        bool
+	enterpriseSAMLIDPPins                 bool
+	enterpriseSAMLRoles                   bool
+	enterpriseSAMLIDP                     bool
+	enterpriseSAMLIDPLogout               bool
+	enterpriseSAMLSPLogout                string
+	enterpriseSAMLRemember                *referenceSAMLRememberFixture
 
 	enterpriseSAMLSignedAudienceRestrictions bool
 	enterpriseOIDCAuthorizationOptions       *referenceEnterpriseOIDCAuthorizationOptionsProof
@@ -5178,7 +5179,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						Rebind: func(ctx context.Context, apply reference.DirectoryMixedApplyConfiguration) *reference.DirectoryMixedApplyService {
 							return bindReferenceDirectorySourcePassGraph(t, ctx, selectedConfig, deps, workerConfigs, config, apply, func(handler http.Handler) {
 								organizationHandler.Store(&handler)
-							})
+							}, false, true)
 						},
 						Journey: func(owner organizationTestHuman, binding referenceDirectorySourcePassBinding) {
 							member := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, selected, workers, messages)
@@ -5204,7 +5205,17 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						t.Fatal(err)
 					}
 					owner := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
-					proveReferenceMemberInventoryInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner, extensions.directoryDiscoveredGroupWithdrawal, extensions.directoryPagedGroupWithdrawal)
+					var retainedPass func(reference.StoreConfiguration, referenceDirectorySourcePassRetainedWithdrawalFixture)
+					if extensions.directorySourcePassRetainedWithdrawal {
+						retainedPass = func(c reference.StoreConfiguration, fixture referenceDirectorySourcePassRetainedWithdrawalFixture) {
+							proveReferenceDirectoryRetainedSourcePassHTTPS(t, ctx, f, c, deps, workerConfigs, config,
+								client, network.URL, origin, owner, csrf, fixture, func(handler http.Handler) {
+									organizationHandler.Store(&handler)
+								})
+						}
+					}
+					proveReferenceMemberInventoryInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner,
+						extensions.directoryDiscoveredGroupWithdrawal, extensions.directoryPagedGroupWithdrawal, retainedPass)
 				}
 				if extensions.directoryGroupRoleApply && t.Name() != referenceOrganizationDirectoryPrivacyExportTest {
 					sessions, err := selected.Sessions()

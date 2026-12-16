@@ -3678,6 +3678,25 @@ not the browser credential. Exhaustion covers the selected inventory and
 effects, not directory equality or pruning of absent Groups. To turn off
 source passes, unset `SourcePass` but keep `RetainSourcePassHistory` selected.
 
+For an ordinary Group source that tracks exact member provenance, optionally
+select `Mixed.SourcePassGroupWithdrawalSchema`. Apply
+`DirectorySourcePassGroupWithdrawalExpand` first and
+`DirectorySourcePassGroupWithdrawalValidate` in a separate migration run.
+Use `ComposeStoresWithDirectoryMemberInventory` with
+`DirectoryMemberInventoryValidate`, then also set
+`Mixed.Apply.SourcePassGroupWithdrawal` and provide an ordinary Group mapping.
+Keep the validated histories selected when removing the runtime option.
+
+The existing Start now selects an extra retained-Group phase for new
+generations in this profile. After the positive User and Group pages, the
+same worker checks the original retained pages. Its service account needs the
+separate retained-member inventory inspection permission. A page may withdraw
+only an eligible source-owned contribution with an active mapped User and an
+absent direct edge. Local grants and other contributions remain independent.
+Finish waits for retained-page exhaustion. Reconstruction and retries keep
+the original generation, source epoch and deadline. There are no additional
+routes or background workers, and ordinary positive-only passes are unchanged.
+
 When only the provider is known, the same opted-in Go worker can call
 `ResumePendingGeneration(ctx, providerID)`. It selects the retained original
 for that provider on the configured connection and uses the same authority and

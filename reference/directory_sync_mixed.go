@@ -27,7 +27,22 @@ type DirectoryMixedConfiguration struct {
 	// SCIM epoch before or after selecting the runtime. It does not enable
 	// source-pass Starts or allow any worker to execute them.
 	RetainSourcePassHistory bool
+	// SourcePassGroupWithdrawalSchema installs or retains the native
+	// ordinary-Group withdrawal history. It does not select execution.
+	SourcePassGroupWithdrawalSchema DirectorySourcePassGroupWithdrawalSchema
 }
+
+// DirectorySourcePassGroupWithdrawalSchema selects a forward schema phase.
+type DirectorySourcePassGroupWithdrawalSchema uint8
+
+const (
+	// DirectorySourcePassGroupWithdrawalExpand installs the native CHECK
+	// replacement. The preparation graph cannot initialize for serving.
+	DirectorySourcePassGroupWithdrawalExpand DirectorySourcePassGroupWithdrawalSchema = iota + 1
+	// DirectorySourcePassGroupWithdrawalValidate checks the committed expansion
+	// before enabling explicitly selected retained ordinary-Group withdrawals.
+	DirectorySourcePassGroupWithdrawalValidate
+)
 
 // DirectoryMixedApplyConfiguration freezes explicit User and at least one
 // Group or role mapping at the same source and version. Mixed generation
@@ -49,6 +64,10 @@ type DirectoryMixedApplyConfiguration struct {
 	// requires RetainPendingInput and is mutually exclusive with the separate
 	// managed-connection Start selector. It adds no routes or background work.
 	SourcePass bool
+	// SourcePassGroupWithdrawal opts new source passes into the additional
+	// retained ordinary-Group phase. It requires a Group mapping, SourcePass,
+	// and validated withdrawal and member-inventory schema selections.
+	SourcePassGroupWithdrawal bool
 }
 
 type directoryMixedSource struct {
@@ -58,20 +77,31 @@ type directoryMixedSource struct {
 	roleMapping       bool
 	sourcePass        bool
 	sourcePassHistory bool
+	groupWithdrawal   bool
+	withdrawalSchema  DirectorySourcePassGroupWithdrawalSchema
 }
 
 func composeDirectoryMixedSource(d ReferenceDependencies, scope DirectorySyncConfiguration, provider ssopg.ProviderServiceConfig, source *scimpg.GroupsService) (*directoryMixedSource, error) {
 	selected := scope.GroupSource
+	invalid := identity.InvalidInputError{Field: "reference_directory_mixed_apply"}
+	history := selected.Mixed.SourcePassGroupWithdrawalSchema
+	if history > DirectorySourcePassGroupWithdrawalValidate {
+		return nil, invalid
+	}
+	sourcePassHistory := selected.Mixed.RetainSourcePassHistory || history != 0
 	mixed := &directoryMixedSource{
-		custodyHistory:    selected.Mixed.RetainPendingInputHistory || selected.Mixed.RetainSourcePassHistory,
-		sourcePassHistory: selected.Mixed.RetainSourcePassHistory,
+		custodyHistory:    selected.Mixed.RetainPendingInputHistory || sourcePassHistory,
+		sourcePassHistory: sourcePassHistory,
+		withdrawalSchema:  history,
 	}
 	if selected.Mixed.Apply == nil {
 		return mixed, nil
 	}
-	invalid := identity.InvalidInputError{Field: "reference_directory_mixed_apply"}
 	apply := *selected.Mixed.Apply
 	if apply.SourcePass && (!apply.RetainPendingInput || scope.RequireSCIMSourceForStart) {
+		return nil, invalid
+	}
+	if apply.SourcePassGroupWithdrawal && (!apply.SourcePass || apply.Groups == nil || history != DirectorySourcePassGroupWithdrawalValidate) {
 		return nil, invalid
 	}
 	if apply.Roles != nil && selected.Roles == nil {
@@ -110,6 +140,7 @@ func composeDirectoryMixedSource(d ReferenceDependencies, scope DirectorySyncCon
 	}
 	mixed.roleMapping = apply.Roles != nil
 	mixed.sourcePass = apply.SourcePass
+	mixed.groupWithdrawal = apply.SourcePassGroupWithdrawal
 	mixed.sourcePassHistory = mixed.sourcePassHistory || apply.SourcePass
 	return mixed, nil
 }

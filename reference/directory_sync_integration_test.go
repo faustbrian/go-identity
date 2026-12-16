@@ -120,6 +120,10 @@ func (referenceDirectoryPolicy) Decide(ctx context.Context, d authorization.Deci
 }
 
 func matchesReferenceDirectorySourcePassScope(resource authorization.Resource) bool {
+	return matchesReferenceDirectorySourcePassCoordinates(resource, referenceDirectoryOrganization, referenceDirectoryProvider, referenceDirectoryConnection)
+}
+
+func matchesReferenceDirectorySourcePassCoordinates(resource authorization.Resource, organization, selectedProvider, selectedConnection string) bool {
 	if _, err := identity.ParseCommandID(string(resource.ID)); err != nil || resource.Type != kernel.SSODirectorySyncGenerationResource {
 		return false
 	}
@@ -127,7 +131,7 @@ func matchesReferenceDirectorySourcePassScope(resource authorization.Resource) b
 	org, _ := attrs["sso.organization"].String()
 	provider, _ := attrs["sso.provider"].String()
 	connection, _ := attrs["sso.connection"].String()
-	if org != referenceDirectoryOrganization || provider != referenceDirectoryProvider || connection != referenceDirectoryConnection {
+	if org != organization || provider != selectedProvider || connection != selectedConnection {
 		return false
 	}
 	if len(attrs) == 3 {
@@ -214,28 +218,16 @@ type referenceDirectoryRoleJourney func(organizationTestHuman, referenceDirector
 
 type referenceDirectoryMixedJourney func(organizationTestHuman, referenceDirectoryProjection, [32]byte, func() referenceDirectoryProjection) [32]byte
 
-func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, standalone bool, callerConfig kernel.CoordinatorConfig, groupSource, userSource *referenceDirectorySCIMSource, bind referenceDirectoryApplyBinding, bindUser func(context.Context, reference.DirectoryUserApplyConfiguration) *reference.DirectoryUserApplyService, roleJourney referenceDirectoryRoleJourney, mixedJourney referenceDirectoryMixedJourney, mixedRecovery referenceDirectoryMixedRecovery, sourcePass *referenceDirectorySourcePassScenario, preview ...referenceDirectoryUserPreviewBinding) {
+func referenceDirectoryHTTPSCaller(t *testing.T, ctx context.Context, client *http.Client, base, origin string, human organizationTestHuman, csrf string) func(string, string, string, string, bool, int, ...func(*http.Request)) []byte {
 	t.Helper()
-	if len(preview) > 1 {
-		t.Fatal("the directory journey accepts at most one explicit User-preview binder")
-	}
-	var bindUserPreview referenceDirectoryUserPreviewBinding
-	if len(preview) == 1 {
-		bindUserPreview = preview[0]
-	}
-	sessions, err := features.Sessions()
-	if err != nil || len(cookies) != 1 || csrf == "" {
-		t.Fatal("directory journey requires the genuinely signed-in browser")
-	}
-	human := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
-	call := func(method, path, body, key string, browser bool, want int, mutate ...func(*http.Request)) []byte {
+	return func(method, path, body, key string, browser bool, want int, mutate ...func(*http.Request)) []byte {
 		t.Helper()
 		request, err := http.NewRequestWithContext(ctx, method, base+path, bytes.NewBufferString(body))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if browser {
-			request.AddCookie(cookies[0])
+			request.AddCookie(human.cookies[0])
 			if method == http.MethodPost {
 				request.Header.Set("Origin", origin)
 				request.Header.Set("X-CSRF-Token", csrf)
@@ -261,11 +253,37 @@ func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveS
 		if readErr != nil || closeErr != nil || len(wire) > 16384 || response.StatusCode != want {
 			t.Fatalf("directory HTTPS %s %s: status %d, want %d; response cleanup %v/%v", method, path, response.StatusCode, want, readErr, closeErr)
 		}
-		if want == http.StatusOK && (response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("Set-Cookie") != "" || bytes.Contains(wire, []byte(cookies[0].Value)) || bytes.Contains(wire, []byte(csrf))) {
+		if want == http.StatusOK && (response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("Set-Cookie") != "" || bytes.Contains(wire, []byte(human.cookies[0].Value)) || bytes.Contains(wire, []byte(csrf))) {
 			t.Fatal("directory response exposed or replaced browser custody")
 		}
 		return wire
 	}
+}
+
+func decodeReferenceDirectoryProjection(t *testing.T, wire []byte) referenceDirectoryProjection {
+	t.Helper()
+	var out referenceDirectoryProjection
+	if json.Unmarshal(wire, &out) != nil || out.GenerationID == "" {
+		t.Fatal("directory response lost its safe native generation")
+	}
+	return out
+}
+
+func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, standalone bool, callerConfig kernel.CoordinatorConfig, groupSource, userSource *referenceDirectorySCIMSource, bind referenceDirectoryApplyBinding, bindUser func(context.Context, reference.DirectoryUserApplyConfiguration) *reference.DirectoryUserApplyService, roleJourney referenceDirectoryRoleJourney, mixedJourney referenceDirectoryMixedJourney, mixedRecovery referenceDirectoryMixedRecovery, sourcePass *referenceDirectorySourcePassScenario, preview ...referenceDirectoryUserPreviewBinding) {
+	t.Helper()
+	if len(preview) > 1 {
+		t.Fatal("the directory journey accepts at most one explicit User-preview binder")
+	}
+	var bindUserPreview referenceDirectoryUserPreviewBinding
+	if len(preview) == 1 {
+		bindUserPreview = preview[0]
+	}
+	sessions, err := features.Sessions()
+	if err != nil || len(cookies) != 1 || csrf == "" {
+		t.Fatal("directory journey requires the genuinely signed-in browser")
+	}
+	human := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
+	call := referenceDirectoryHTTPSCaller(t, ctx, client, base, origin, human, csrf)
 	if standalone {
 		organizations, err := features.Organizations()
 		if err != nil {
@@ -297,14 +315,7 @@ func proveReferenceDirectorySyncHTTPS(t *testing.T, ctx context.Context, f liveS
 	if err != nil {
 		t.Fatal("install exact existing provider metadata", err)
 	}
-	decode := func(wire []byte) referenceDirectoryProjection {
-		t.Helper()
-		var out referenceDirectoryProjection
-		if json.Unmarshal(wire, &out) != nil || out.GenerationID == "" {
-			t.Fatal("directory response lost its safe native generation")
-		}
-		return out
-	}
+	decode := func(wire []byte) referenceDirectoryProjection { return decodeReferenceDirectoryProjection(t, wire) }
 	const start = `{"providerID":"reference-directory-provider","providerVersion":3,"mappingVersion":2,"mode":"apply"}`
 	if sourcePass != nil {
 		binding := referenceDirectorySourcePassBinding{

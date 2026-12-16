@@ -100,6 +100,9 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	if !present {
 		return deny("schema_incompatible")
 	}
+	if err := stores.requireDirectorySourcePassGroupWithdrawalSchema(bounded); err != nil {
+		return deny("schema_unavailable")
+	}
 	if issuer := state.features.oauthConfidentialOIDC; issuer != nil {
 		if err := issuer.registration.checkReadiness(bounded); err != nil {
 			return deny("native_unavailable")

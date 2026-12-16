@@ -43,21 +43,33 @@ type referenceDirectorySourcePassScenario struct {
 
 func bindReferenceDirectorySourcePassGraph(t *testing.T, ctx context.Context, selected reference.StoreConfiguration,
 	deps reference.ReferenceDependencies, configs []deliverypg.WorkerConfig, serverConfig reference.ReferenceConfig,
-	apply reference.DirectoryMixedApplyConfiguration, install func(http.Handler)) *reference.DirectoryMixedApplyService {
+	apply reference.DirectoryMixedApplyConfiguration, install func(http.Handler),
+	memberInventory, expectMigration bool) *reference.DirectoryMixedApplyService {
 	t.Helper()
-	if !apply.SourcePass || !apply.RetainPendingInput || apply.Roles == nil || install == nil {
+	if !apply.SourcePass || !apply.RetainPendingInput || (apply.Roles == nil && !memberInventory) || install == nil {
 		t.Fatal("SourcePass browser graph requires its explicitly selected retained mapping")
 	}
 	admin, source := *selected.DirectorySync, *selected.DirectorySync.GroupSource
 	source.Mixed = &reference.DirectoryMixedConfiguration{Apply: &apply}
-	source.Roles = &reference.DirectoryGroupRoleConfiguration{Apply: &reference.DirectoryGroupRoleApplyConfiguration{
-		Mapping: *apply.Roles, Authorization: apply.Authorization, ApplyAuthorization: referenceDirectoryPolicy{},
-	}}
+	if memberInventory {
+		source.Mixed.SourcePassGroupWithdrawalSchema = reference.DirectorySourcePassGroupWithdrawalValidate
+	}
+	if apply.Roles != nil {
+		source.Roles = &reference.DirectoryGroupRoleConfiguration{Apply: &reference.DirectoryGroupRoleApplyConfiguration{
+			Mapping: *apply.Roles, Authorization: apply.Authorization, ApplyAuthorization: referenceDirectoryPolicy{},
+		}}
+	}
 	admin.GroupSource = &source
 	selected.DirectorySync = &admin
 	// Retain the incumbent HTTPDirectorySync selection: Start/Status must use
 	// the genuine browser adapter, not an administrative native-service shortcut.
-	stores, err := reference.ComposeStores(selected, deps)
+	var stores reference.StoreSet
+	var err error
+	if memberInventory {
+		stores, err = reference.ComposeStoresWithDirectoryMemberInventory(selected, deps, reference.DirectoryMemberInventoryValidate)
+	} else {
+		stores, err = reference.ComposeStores(selected, deps)
+	}
 	if err != nil {
 		t.Fatal("compose the selected SourcePass graph against its original primary", err)
 	}
@@ -69,13 +81,15 @@ func bindReferenceDirectorySourcePassGraph(t *testing.T, ctx context.Context, se
 		}
 	})
 	request := applyRequest(t, ctx, stores, []reference.ModuleID{"sso/postgres", "scim/postgres", "organization/postgres"})
-	if len(request.Plan.Steps) == 0 {
+	if (len(request.Plan.Steps) > 0) != expectMigration {
 		t.Fatal("selected SourcePass failed to expose its native custody/frontier/epoch migration expansion")
 	}
-	request.CommandID = commandIDForReference(t)
-	request.IdempotencyKey = teamCRUDKey(t, "directory-source-pass-selected-history")
-	if result, err := stores.ReferenceMigrationApply(ctx, request); err != nil || result.Result.State() != reference.MigrationApplied {
-		t.Fatal("apply the selected SourcePass histories through their normal Reference owner", err)
+	if expectMigration {
+		request.CommandID = commandIDForReference(t)
+		request.IdempotencyKey = teamCRUDKey(t, "directory-source-pass-selected-history")
+		if result, err := stores.ReferenceMigrationApply(ctx, request); err != nil || result.Result.State() != reference.MigrationApplied {
+			t.Fatal("apply the selected SourcePass histories through their normal Reference owner", err)
+		}
 	}
 	providers, err := reference.ComposeProviders(stores)
 	if err != nil {
