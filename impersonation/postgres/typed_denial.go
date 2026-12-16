@@ -160,8 +160,8 @@ func (s *Service) readDeniedGrant(ctx context.Context, b identity.CommandBinding
 	if before == 1 {
 		return result, nil
 	}
-	// A denial follows at most 32 approvals.
-	if before > 33 {
+	// A pending denial predecessor is at most version 32 (31 prior approvals).
+	if before > 32 {
 		return zero, storageReadError(ctx)
 	}
 	result.approvals, err = s.readTerminalApprovalOrdinals(ctx, g, int(before)-1)

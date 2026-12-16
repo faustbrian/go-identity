@@ -10,7 +10,10 @@ import (
 // unmatchedSmallint is the argument for a version or approval count outside
 // smallint range. Every such column is non-negative and CHECK-constrained,
 // so -1 matches no stored row and is rejected on insert: the statement fails
-// closed instead of wrapping to a different, valid value.
+// closed instead of wrapping to a different, valid value. Statements must
+// compare or store these arguments directly. Arithmetic such as
+// $n::smallint+2 can turn -1 into a valid version, so any such statement
+// must also bind the same value through a direct comparison.
 const unmatchedSmallint int16 = -1
 
 // versionArgument converts a grant version to its smallint column argument.
