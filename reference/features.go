@@ -118,6 +118,8 @@ type featureState struct {
 	httpSSOProviderCredentials            *httpSSOProviderCredentialsState
 	ssoProviderDeletion                   *ssoProviderDeletionState
 	ssoProviderDeletionSession            *ssoProviderDeletionSessionState
+	ssoProviderDeletionSessionCache       *ssoProviderDeletionSessionCacheState
+	ssoDeletionCacheHistory               bool
 	ssoProviderDeletionAudit              *ssoProviderDeletionAuditState
 	ssoProviderDeletionOrganization       *ssoProviderDeletionOrganizationState
 	ssoProviderDeletionSCIM               *ssoProviderDeletionSCIMState
@@ -1218,6 +1220,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	ssoProviderDeletionSessionCache, err := composeSSOProviderDeletionSessionCache(c, ssoProviderDeletionSession, sessionOwner)
+	if err != nil {
+		return err
+	}
 	ssoProviderDeletionAudit, err := composeSSOProviderDeletionAudit(c.SSOProviderDeletionAudit, ssoProviderDeletion)
 	if err != nil {
 		return err
@@ -1983,6 +1989,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.httpSSOProviderCredentials = httpSSOProviderCredentials
 	s.features.ssoProviderDeletion = ssoProviderDeletion
 	s.features.ssoProviderDeletionSession = ssoProviderDeletionSession
+	s.features.ssoProviderDeletionSessionCache = ssoProviderDeletionSessionCache
+	s.features.ssoDeletionCacheHistory = c.SSOProviderDeletionSessionCacheHistory
 	s.features.ssoProviderDeletionAudit = ssoProviderDeletionAudit
 	s.features.ssoProviderDeletionOrganization = ssoProviderDeletionOrganization
 	s.features.ssoProviderDeletionSCIM = ssoProviderDeletionSCIM
@@ -2253,6 +2261,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if s.features.ssoProviderDeletionSession != nil {
 		if err := (StoreSet{state: s}).requireSSOProviderDeletionSessionMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.ssoDeletionCacheHistory {
+		if err := (StoreSet{state: s}).requireSSOProviderDeletionSessionCacheMigrations(w); err != nil {
 			return err
 		}
 	}

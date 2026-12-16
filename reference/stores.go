@@ -49,6 +49,13 @@ type ReferenceDependencies struct {
 // invalid. Construction copies configuration. Concurrent input mutation during
 // construction is forbidden. No optional feature is silently enabled.
 type StoreConfiguration struct {
+	// SSOProviderDeletionSessionCacheHistory retains native progress after
+	// disabling cache continuation. Requires the original Session continuation;
+	// does not select Valkey, cache invalidation or receipt application.
+	SSOProviderDeletionSessionCacheHistory bool
+	// SSOProviderDeletionSessionCache selects only the graph-owned cache
+	// continuation. Requires its installed history and Session.Cache.
+	SSOProviderDeletionSessionCache *SSOProviderDeletionSessionCacheConfiguration
 	// LocalePreferences selects native saved-language preferences for the
 	// default password cookie or an explicit OTP session profile. It does not
 	// expose any HTTP routes.

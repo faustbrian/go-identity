@@ -326,6 +326,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.ssoProviderDeletionSessionCacheMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.ssoProviderDeletionSCIMMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an independently selected session-cache consumer for SSO provider
+  deletion. Remove only the provider's retired sessions from the native
+  cache, and keep the original checkpoint and acknowledgement on retry.
+
 - Let the separately selected SCIM organization consumer retire a deleted SSO
   provider's retained directory membership and team contributions. Preserve
   independent access and recover the same acknowledgment after a retry.

@@ -48,14 +48,25 @@ func TestReferencePostgresSSOProviderDeletionOrganization(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, ssoProviderDeletionHTTPS: true, ssoProviderDeletionOrganization: true})
 }
 
-type referenceSSOProviderDeletionSetupPolicy struct{}
+type referenceSSOProviderDeletionSetupPolicy struct {
+	sessionCache bool
+}
 
-func (referenceSSOProviderDeletionSetupPolicy) Decide(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
+func (p referenceSSOProviderDeletionSetupPolicy) Decide(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return authorization.Decision{}, err
 	}
 	if dc.PolicyRevision == 9 && dc.Request.Tenant == otpTenant && dc.Request.Subject.Kind == authorization.SubjectUser {
 		switch dc.Request.Action {
+		case "identity.sso.provider-deletion.session-cache-checkpoint", "identity.sso.provider-deletion.session-cache-checkpoint.recover",
+			"identity.sso.provider-deletion.apply-session-cache-ack", "identity.sso.provider-deletion.apply-session-cache-ack.recover":
+			resource := dc.Request.Resource
+			self := dc.Request.Subject.ID != "" && resource.Type == "identity.user" && resource.ID == authorization.ResourceID(dc.Request.Subject.ID)
+			admission := dc.Request.Subject.ID != "" && resource.Type == "identity.request-admission" && resource.ID == authorization.ResourceID(dc.Request.Action)
+			if p.sessionCache && (self || admission) {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
+			return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
 		case "identity.sso.provider.delete", "identity.sso.provider.delete.recover",
 			"identity.sso.provider-deletion.apply-scim-organization-ack", "identity.sso.provider-deletion.apply-scim-organization-ack.recover",
 			"identity.sso.provider-deletion.retire-directory-membership-grant", "identity.sso.provider-deletion.retire-directory-membership-grant.recover",
@@ -305,7 +316,8 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		referenceEnforcementProvisionPolicy{owner: actor.UserID, org: created.OrganizationID}, currentOrganizationVersion)
 	if sessionSelected {
 		proveReferenceSSOProviderDeletionSessionHTTPS(t, ctx, f, c, deps, config, workers, features, created.OrganizationID,
-			proof, policy, contracts, organization.Authentication{TenantID: otpTenant, Bearer: bearer}, cookies[0], csrf)
+			proof, policy, contracts, organization.Authentication{TenantID: otpTenant, Bearer: bearer}, cookies[0], csrf,
+			len(scimSelection) > 3 && scimSelection[3])
 		return
 	}
 
