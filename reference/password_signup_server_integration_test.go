@@ -608,6 +608,7 @@ type signupGraphExtensions struct {
 	oauthDeviceTiming                  bool
 	oauthDeviceSubjectBound            bool
 	oauthDeviceConfidential            bool
+	oauthDeviceBasicToolkit            bool
 	oauthDeviceBaseInstalled           bool
 	oauthConfidentialOIDC              bool
 	oauthConfidentialOIDCHumanExchange bool
@@ -6067,7 +6068,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			if extensions.oauthDeviceConfidential {
-				proveReferenceConfidentialDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, oauthDeviceSecret)
+				if extensions.oauthDeviceBasicToolkit {
+					proveReferenceConfidentialDeviceBasicToolkitHTTP(t, ctx, client, network.URL, origin, cookies, csrf, oauthDeviceSecret, network.Certificate())
+				} else {
+					proveReferenceConfidentialDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, oauthDeviceSecret)
+				}
 			} else {
 				proveReferenceDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, network.Certificate())
 			}

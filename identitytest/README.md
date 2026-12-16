@@ -6,6 +6,23 @@ sign-in response. A separate password-only driver performs the public baseline
 preauth and sign-in dialog; it never creates or signs a credential itself.
 Reference does not depend on this module.
 
+## Drive a confidential OAuth device grant
+
+Use `IdentitytestOAuthDeviceBasicAuthorization` with an already registered
+disposable client and a verified loopback HTTPS connection. Pass the original
+client ID and secret; the helper sends them only through Basic authentication.
+Set the optional resource and scope explicitly, or omit both to let the
+configured server select defaults. Read the native response, then pass the
+same client and original device code to `IdentitytestOAuthDeviceBasicPoll`.
+The caller controls poll timing and browser approval. Neither helper retries,
+follows redirects or obtains a browser session.
+
+The response body is unread on return and may carry credentials or tokens.
+Close it promptly; do not log it or the request. The Reference integration
+uses the explicit scope/resource profile with an external test binary. It
+passes fixture input and bounded native responses through private pipes and
+leaves browser approval and native token/consumption assertions in Reference.
+
 ## Rotate a managed confidential OAuth client secret
 
 Use `IdentitytestOAuthClientSecretRotation` with an

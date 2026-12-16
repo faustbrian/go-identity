@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive confidential Basic device authorization and original polling from a
+  separate verified-loopback HTTPS consumer. Preserve native status, browser
+  approval, caller-selected timing and single-use device-code semantics.
+
 - Drive managed confidential OAuth client secret rotation over verified
   loopback HTTPS with the original browser, CSRF, key and exact version/overlap.
   Preserve the unread native response and one-time successor custody; provide
