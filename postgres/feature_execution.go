@@ -67,7 +67,7 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	}
 	if spec, ok := command.Feature(); ok && spec.Operation.SubjectRequirement == identity.FeatureSubjectRecord {
 		_, final := phase.(FeatureCommitContributor)
-		if !final || plan.Feature == nil || *plan.Feature != SSODirectorySyncSourcePassFinishRegistration() {
+		if !final || plan.Feature == nil || ssoDirectorySyncRecordEvent(*plan.Feature) == "" {
 			return invalidPlan()
 		}
 	}

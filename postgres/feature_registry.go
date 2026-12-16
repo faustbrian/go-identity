@@ -136,8 +136,7 @@ func SessionTransferConsumeRegistration() FeatureRegistration {
 // no arbitrary cross-owner operation, schema or future version is admitted.
 func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperation) bool {
 	if op.SubjectRequirement == identity.FeatureSubjectRecord {
-		r := SSODirectorySyncSourcePassFinishRegistration()
-		return op == r.Operation && d == r.Contributor
+		return ssoDirectorySyncRecordEvent(FeatureRegistration{Operation: op, Contributor: d}) != ""
 	}
 	if r := sessionBearerRegistration(op.OperationID, op.SchemaID); r != (FeatureRegistration{}) ||
 		d == SessionBearerAuthorizeRegistration().Contributor || d == SessionBearerIssueRegistration().Contributor {

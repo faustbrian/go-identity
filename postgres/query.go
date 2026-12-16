@@ -622,7 +622,7 @@ func authorizeCommandObservation(ctx context.Context, q identity.RecoveryQuery, 
 	if q.OperationID == identity.GlobalAuthorityAdvanceOperation {
 		return false, nil
 	}
-	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID {
+	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID || q.OperationID == identity.SSODirectorySyncSourcePassAdvanceOperation().OperationID {
 		if !validQuerySubject(q) {
 			return false, nil
 		}
@@ -676,7 +676,7 @@ func authorizeCommandResource(ctx context.Context, q identity.RecoveryQuery, cal
 }
 
 func validQuerySubject(q identity.RecoveryQuery) bool {
-	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID {
+	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID || q.OperationID == identity.SSODirectorySyncSourcePassAdvanceOperation().OperationID {
 		return q.UserID == "" && q.AnonymousFlowID == "" && q.ActorKind == authorization.SubjectServiceAccount && q.LinkMode == 0 && queryScopeText(q.RecordID)
 	}
 	if q.AnonymousFlowID != "" {
