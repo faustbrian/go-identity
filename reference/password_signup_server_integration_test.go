@@ -488,6 +488,7 @@ type signupGraphExtensions struct {
 	passwordSigninLocalization     bool
 	passwordSignupLocalization     bool
 	emailSigninLocalization        *referenceEmailOTPSigninLocalizationFixture
+	emailOTPSendDelivery           *referenceEmailOTPSendDeliveryFixture
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
 	oauthProxyProviderAuthority    bool
@@ -2270,6 +2271,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.emailSignin != "" || extensions.firstPasswordSource != nil {
 		c.HTTPEmailSignin = &reference.HTTPEmailSigninConfiguration{ActorID: "AAAAAAAAAAAAAAAAAAAAAw", PolicyRevision: 9, TargetID: "login", Address: c.PasswordSignin.Native.Address}
+	}
+	if fixture := extensions.emailOTPSendDelivery; fixture != nil {
+		fixture.configure(t, &c)
 	}
 	if extensions.postgresBaseline {
 		selectDurableReferenceAdmission(&c)
@@ -6520,7 +6524,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.phonePasswordReset && !*f.phoneResetCompleted {
 		t.Fatal("selected phone reset consumer was skipped")
 	}
-	if extensions.emailSignin != "" {
+	// The native send-family cooldown survives consuming signin and logout
+	// (otp/postgres/send_window.go). The unchanged incumbent browser scenario
+	// exercises its fresh issuance in its own graph, not immediately after this one.
+	if fixture := extensions.emailOTPSendDelivery; fixture != nil {
+		fixture.prove(t, ctx, f, features, workers, client, network.URL, origin, messages)
+	} else if extensions.emailSignin != "" {
 		proveReferenceEmailOTPSignin(t, ctx, f, features, workers, client, network.URL, origin, messages, extensions.emailSignin, extensions.emailSigninLocalization)
 	}
 	if magic {

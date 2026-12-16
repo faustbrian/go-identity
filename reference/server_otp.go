@@ -3,6 +3,7 @@ package reference
 import (
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -30,6 +31,10 @@ type HTTPEmailSigninConfiguration struct {
 	ActorID        identity.ActorID
 	PolicyRevision authorization.Revision
 	TargetID       string
+	// RequestDeliveryLocales lets email OTP Send select a delivery template
+	// language from the native OTP locale chain. The default ignores request
+	// language. It does not change response content or store a preference.
+	RequestDeliveryLocales bool
 }
 
 // Format redacts deployment and normalization policy.
@@ -48,9 +53,10 @@ func (HTTPEmailSigninConfiguration) MarshalText() ([]byte, error) {
 }
 
 type emailSigninHTTPState struct {
-	config        HTTPEmailSigninConfiguration
-	sessionCookie session.CookiePolicy
-	audience      string
+	config          HTTPEmailSigninConfiguration
+	sessionCookie   session.CookiePolicy
+	audience        string
+	deliveryLocales []string
 }
 
 func composeEmailSigninHTTP(c StoreConfiguration, preauth *preAuthHTTPState) (*emailSigninHTTPState, error) {
@@ -69,7 +75,11 @@ func composeEmailSigninHTTP(c StoreConfiguration, preauth *preAuthHTTPState) (*e
 	if _, err := email.NewAddressParser(p.Address); err != nil {
 		return nil, invalid
 	}
-	return &emailSigninHTTPState{config: p, sessionCookie: c.OTP.Signin.Issuer.Cookie, audience: c.OTP.Signin.Profile.Audience}, nil
+	state := &emailSigninHTTPState{config: p, sessionCookie: c.OTP.Signin.Issuer.Cookie, audience: c.OTP.Signin.Profile.Audience}
+	if p.RequestDeliveryLocales {
+		state.deliveryLocales = slices.Clone(c.OTP.LocaleChain)
+	}
+	return state, nil
 }
 
 func (s *Server) emailSigninFeature(network identityhttp.NetworkConfig, f FeatureSet, localization *otphttp.SigninLocalizationConfig) (*identityhttp.Feature, error) {
@@ -105,6 +115,12 @@ func (s *Server) emailSigninFeature(network identityhttp.NetworkConfig, f Featur
 	origin := identityhttp.Origin(p.deployment.Origin)
 	timeout := s.state.features.timeout
 	send := otphttp.EmailSigninSendConfig{Network: network, Service: owner, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, Device: *p.device, Address: common.Address, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, TargetID: common.TargetID, Now: time.Now, MaximumDuration: timeout}
+	if common.RequestDeliveryLocales {
+		send, err = otphttp.SelectEmailSigninSendDeliveryLocales(send, h.deliveryLocales)
+		if err != nil {
+			return nil, err
+		}
+	}
 	finish := otphttp.SigninConfig{Network: network, Service: signin, Source: source, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, SessionCookie: h.sessionCookie, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: timeout}
 	recovery := otphttp.SigninRecoveryConfig{Network: network, Service: signin, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, MaximumDuration: timeout}
 	var feature identityhttp.Feature

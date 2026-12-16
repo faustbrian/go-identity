@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Let Reference deployments opt in to selecting the email OTP delivery
+  language from the request and configured templates. Requests without a
+  supported language retain the existing default, and retries retain the
+  original delivery.
+
 - Make selected OAuth dynamic registration runnable with the Reference
   executable. Provision the initial token explicitly and serve the
   existing opt-in public-client registration endpoint over HTTPS.
