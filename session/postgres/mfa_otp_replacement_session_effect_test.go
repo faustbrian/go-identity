@@ -64,7 +64,9 @@ func TestMFAOTPReplacementSessionSourceDigestRejectsSameIDVersionSubstitution(t 
 		{"activity", testSession(t), func(s *storedRecord) { s.LastActivityAt = s.LastActivityAt.Add(time.Nanosecond) }},
 		{"lookup", testSession(t), func(s *storedRecord) { s.Lookup.Sum[len(s.Lookup.Sum)-1] ^= 1 }},
 		{"authority", testSession(t), func(s *storedRecord) { s.Authority.Global.Version-- }},
-		{"proof-bounds", testSession(t), func(s *storedRecord) { s.Authentication.Proof.ExpiresAt = s.Authentication.Proof.ExpiresAt.Add(time.Nanosecond) }},
+		{"proof-bounds", testSession(t), func(s *storedRecord) {
+			s.Authentication.Proof.ExpiresAt = s.Authentication.Proof.ExpiresAt.Add(time.Nanosecond)
+		}},
 		{"csrf", csrfSessionFixture(t), func(s *storedRecord) { s.CSRF.Digest[0] ^= 1 }},
 		{"otp-provenance", otpRecordFixture(t, true), func(s *storedRecord) { s.OTP.ChallengeID += "-other" }},
 	} {
@@ -106,7 +108,7 @@ type mfaOTPReplacementDispositionRows struct {
 	count                          int64
 	noActive                       bool
 	rowCount, cursor               int
-	scanErr, rowErr                 error
+	scanErr, rowErr                error
 	closed                         bool
 }
 

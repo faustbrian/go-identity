@@ -48,9 +48,9 @@ func TestOTPReplacementDisableSelectionPreservesNativeLedgerOrder(t *testing.T) 
 		return result
 	}
 	for _, scenario := range []struct {
-		name                 string
+		name                  string
 		base, installed, want []migrations.Version
-		replacement          bool
+		replacement           bool
 	}{
 		{"historical-replacement-then-disable", []migrations.Version{1, 2, 4}, []migrations.Version{1, 2, 4}, []migrations.Version{1, 2, 4}, false},
 		{"disable-then-replacement", []migrations.Version{1, 2}, []migrations.Version{1, 2, 3}, []migrations.Version{1, 2, 3, 4, 5, 6}, true},

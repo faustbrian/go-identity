@@ -104,13 +104,25 @@ func TestOTPReplacementAgreementRejectsMalformedReplacementWithoutFallback(t *te
 		change func(*identity.FeatureCommandSpec, *nativeCustody, *nativeFlow)
 	}{
 		{"missing parent", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) { s.Fields[0].Value.Text = "" }},
-		{"confirmation as parent", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) { s.Fields[0].Value.Text = string(s.Binding.CommandID) }},
-		{"record as parent", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) { s.Fields[0].Value.Text = s.Binding.RecordID }},
-		{"enable purpose", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) { s.Fields[1].Value.Text = "identity.mfa.enable" }},
+		{"confirmation as parent", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) {
+			s.Fields[0].Value.Text = string(s.Binding.CommandID)
+		}},
+		{"record as parent", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) {
+			s.Fields[0].Value.Text = s.Binding.RecordID
+		}},
+		{"enable purpose", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) {
+			s.Fields[1].Value.Text = "identity.mfa.enable"
+		}},
 		{"sms channel", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) { s.Fields[2].Value.Text = "sms" }},
-		{"wrong field kind", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) { s.Fields[2].Value.Kind = identity.FeatureBytes }},
-		{"duplicate channel", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) { s.Fields = append(s.Fields, s.Fields[2]) }},
-		{"foreign record", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) { s.Binding.RecordID = "BgYGBgYGBgYGBgYGBgYGBg" }},
+		{"wrong field kind", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) {
+			s.Fields[2].Value.Kind = identity.FeatureBytes
+		}},
+		{"duplicate channel", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) {
+			s.Fields = append(s.Fields, s.Fields[2])
+		}},
+		{"foreign record", func(s *identity.FeatureCommandSpec, _ *nativeCustody, _ *nativeFlow) {
+			s.Binding.RecordID = "BgYGBgYGBgYGBgYGBgYGBg"
+		}},
 		{"absent retained authority", func(_ *identity.FeatureCommandSpec, c *nativeCustody, _ *nativeFlow) { c.authority = nil }},
 		{"absent authenticated source", func(_ *identity.FeatureCommandSpec, _ *nativeCustody, f *nativeFlow) { f.session = session.Session{} }},
 	} {

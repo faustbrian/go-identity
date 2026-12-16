@@ -105,7 +105,7 @@ func proveReferenceOTPReplacementSuccessorLogin(t *testing.T, ctx context.Contex
 		Profile string
 		Scope   struct {
 			ID, PrimaryProofID, TenantID, SubjectID, SourcePreAuthID, Origin, Purpose string
-			AllowedMethods                                                         []string
+			AllowedMethods                                                            []string
 		}
 	}
 	if json.Unmarshal(scopeWire, &scope) != nil || scope.Profile != "identity-mfa-postgres-continuation-v1" || scope.Scope.ID != string(primary.ChallengeID) || scope.Scope.PrimaryProofID != string(primary.CommandID) || scope.Scope.TenantID != string(original.TenantID) || scope.Scope.SubjectID != string(user) || scope.Scope.SourcePreAuthID != string(flow.FlowID) || scope.Scope.Origin != original.Origin || scope.Scope.Purpose != "identity.mfa.complete" || len(scope.Scope.AllowedMethods) != 1 || scope.Scope.AllowedMethods[0] != "otp" {
