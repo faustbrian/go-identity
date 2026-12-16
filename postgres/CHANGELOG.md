@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage portable enterprise account links at their tracked subject cut.
+  Exclude native data-only and social accounts, and retain no provider subject,
+  issuer, credentials or token data in the export.
+
 - Stage exact empty privacy-export evidence for owners with no portable V1
   row schema, using the original tracked subject cut. Missing portable data
   owners still prevent export admission.
