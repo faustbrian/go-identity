@@ -72,6 +72,8 @@ func NewUsernameAvailabilityService(pool *database.Pool, p *username.Policy, c U
 	if err != nil {
 		return nil, username.ErrPolicy
 	}
+	// The coordinator stamps PreparedAt with time.Now, which is also the
+	// durable store's default application clock.
 	counters, err := risk.NewCounterCoordinator(risk.CounterCoordinatorConfig{Policy: c.Counters.Policy, Store: store, Clock: time.Now, Timeout: c.Counters.Timeout, Keys: c.Counters.Keys})
 	if err != nil {
 		return nil, username.ErrPolicy

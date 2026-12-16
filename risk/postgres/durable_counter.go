@@ -47,7 +47,9 @@ func (DurableCounterConfig) MarshalText() ([]byte, error) { return nil, risk.Err
 // DurableCounterStore implements the core CounterStore with database-owned
 // fixed windows and atomic retained outcomes. This durable lane is disjoint
 // from the optional ephemeral Valkey lane and protected-command participants.
-// It performs no external callback, starts no goroutines and borrows its pool.
+// It runs no external callback under its row locks: the configured Clock is
+// sampled once before the transaction begins. It starts no goroutines and
+// borrows its pool.
 // Copies are concurrent-safe. Cancellation/SQL/commit ambiguity denies with no
 // positive result; matching retry reads the original committed timestamps and
 // never charges twice. Expiry does not delete original replay history.
@@ -153,6 +155,9 @@ func (s DurableCounterStore) Mutate(ctx context.Context, command risk.CounterCom
 	if err != nil || len(fingerprint) != 32 {
 		return risk.CounterResult{}, risk.ErrInvalidCounterCommand
 	}
+	// Sample the application clock before any row lock is taken, so the
+	// caller's Clock never runs while the scope row is held FOR UPDATE.
+	appNow := p.config.Clock()
 	bounded, cancel := context.WithTimeout(ctx, p.config.Timeout)
 	defer cancel()
 	tx, err := p.config.Pool.Raw().BeginTx(bounded, pgx.TxOptions{})
@@ -160,7 +165,7 @@ func (s DurableCounterStore) Mutate(ctx context.Context, command risk.CounterCom
 		return risk.CounterResult{}, identity.UnavailableError{}
 	}
 	defer velocityRollback(tx)
-	result, err := p.mutate(bounded, tx, command, attempt[:], fingerprint)
+	result, err := p.mutate(bounded, tx, command, attempt[:], fingerprint, appNow)
 	if err != nil {
 		return risk.CounterResult{}, err
 	}
@@ -170,7 +175,7 @@ func (s DurableCounterStore) Mutate(ctx context.Context, command risk.CounterCom
 	return result, nil
 }
 
-func (s *durableCounterState) mutate(ctx context.Context, tx pgx.Tx, command risk.CounterCommand, attempt, fingerprint []byte) (risk.CounterResult, error) {
+func (s *durableCounterState) mutate(ctx context.Context, tx pgx.Tx, command risk.CounterCommand, attempt, fingerprint []byte, appNow time.Time) (risk.CounterResult, error) {
 	fail := func() (risk.CounterResult, error) { return risk.CounterResult{}, identity.UnavailableError{} }
 	b := command.Bindings()
 	ns := s.config.Namespace
@@ -214,8 +219,8 @@ func (s *durableCounterState) mutate(ctx context.Context, tx pgx.Tx, command ris
 	// PreparedAt is stamped by the application clock, so judge it on that
 	// clock. Comparing it with the database clock rejected valid commands
 	// whenever the database clock trailed the application clock by more than
-	// the prepare-to-charge latency.
-	if b.PreparedAt.After(s.config.Clock()) {
+	// the prepare-to-charge latency. Replays return above without this check.
+	if b.PreparedAt.After(appNow) {
 		return risk.CounterResult{}, risk.ErrInvalidCounterCommand
 	}
 	// Windows and observations stay on the database clock that stamps them.
