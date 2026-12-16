@@ -779,6 +779,23 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 			result, err = featureOutcome(p.binding, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: p.binding.CommandID}
 		}
 	}()
+	declaration := p.snapshot()
+	profile := int16(1)
+	if external {
+		profile = 2
+	}
+	retainsDeclaration := preparationRetainsDeclaration(declaration)
+	if retainsDeclaration {
+		profile += 2
+	}
+	subject := c.mfaOTPLoginPreparationSubject(q, p.binding, declaration, profile)
+	var subjectActive bool
+	if subject != "" {
+		subjectActive, err = lockMFAOTPLoginPreparationSubject(ctx, tx, q.tenant, subject)
+		if err != nil {
+			return r, result, err
+		}
+	}
 	d, err := lockCommandClaim(ctx, tx, q, c.keys)
 	if err != nil {
 		return r, result, err
@@ -786,19 +803,19 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 	if d == claimConflict {
 		return r, featureOutcome(p.binding, q.feature, identity.CommitOutcomeConflict, 0), identity.ConflictError{}
 	}
-	profile := int16(1)
-	if external {
-		profile = 2
-	}
-	if preparationRetainsDeclaration(p.snapshot()) {
-		profile += 2
-	}
 	r, err = reservePreparationJournal(ctx, tx, q, d, owner, c.leaseDuration, profile)
 	if err != nil {
 		return r, result, err
 	}
-	if preparationRetainsDeclaration(p.snapshot()) {
-		p, err = c.freezePreparationDeclaration(ctx, tx, q, p, original)
+	if subject != "" && r.generate && !subjectActive {
+		return preparationReservation{}, result, identity.ForbiddenError{}
+	}
+	if retainsDeclaration {
+		var firstSubject identity.UserID
+		if d == claimNew && r.generate {
+			firstSubject = subject
+		}
+		p, err = c.freezePreparationDeclarationWithSubject(ctx, tx, q, p, original, firstSubject)
 		if err != nil {
 			return preparationReservation{}, result, err
 		}
@@ -811,6 +828,7 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 		return r, result, featureFailureError(r.journal.failureCode)
 	}
 	if r.generate {
+		r.mfaOTPLoginUser = subject
 		if err := c.admitFeaturePreparation(ctx, tx, original, q, p, phase, r.journal, owner, nil); err != nil {
 			return preparationReservation{}, result, err
 		}
@@ -895,15 +913,18 @@ const lockActivePasswordPreparationUserSQL = `SELECT 1 FROM identity.users
  WHERE tenant_id=$1 AND user_id=$2 AND status='active' FOR SHARE`
 
 func (c *Coordinator) retainFeaturePreparation(ctx context.Context, q claimRequest, j journalReservation, owner [16]byte, wire []byte) error {
-	return c.retainSubjectFeaturePreparation(ctx, q, j, owner, wire, "")
+	return c.retainSubjectFeaturePreparation(ctx, q, j, owner, wire, preparationRetentionSubjects{})
 }
 
-func (c *Coordinator) retainSubjectFeaturePreparation(ctx context.Context, q claimRequest, j journalReservation, owner [16]byte, wire []byte, emailResetUser identity.UserID) error {
+func (c *Coordinator) retainSubjectFeaturePreparation(ctx context.Context, q claimRequest, j journalReservation, owner [16]byte, wire []byte, subjects preparationRetentionSubjects) error {
 	tx, err := c.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return readFailure(ctx, err)
 	}
 	defer rollbackPreparation(tx)
+	if err := requireMFAOTPLoginPreparationSubject(ctx, tx, q.tenant, subjects.mfaOTPLogin); err != nil {
+		return err
+	}
 	d, err := lockCommandClaim(ctx, tx, q, c.keys)
 	if err != nil {
 		return err
@@ -943,9 +964,9 @@ func (c *Coordinator) retainSubjectFeaturePreparation(ctx context.Context, q cla
 			return readFailure(ctx, err)
 		}
 	case passwordResetRequestOutputPurpose:
-		if emailResetUser != "" {
+		if subjects.emailReset != "" {
 			var active int
-			err := tx.QueryRow(ctx, lockActivePasswordPreparationUserSQL, string(q.tenant), string(emailResetUser)).Scan(&active)
+			err := tx.QueryRow(ctx, lockActivePasswordPreparationUserSQL, string(q.tenant), string(subjects.emailReset)).Scan(&active)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return errEmailResetPreparationRecipientInactive
 			}
@@ -1129,6 +1150,9 @@ func (c *Coordinator) markAdmittedPreparation(ctx context.Context, original iden
 			err = identity.UnknownCommitError{CommandID: q.commandID}
 		}
 	}()
+	if err := requireMFAOTPLoginPreparationSubject(ctx, tx, q.tenant, r.mfaOTPLoginUser); err != nil {
+		return err
+	}
 	d, err := lockCommandClaim(ctx, tx, q, c.keys)
 	if err != nil {
 		return err

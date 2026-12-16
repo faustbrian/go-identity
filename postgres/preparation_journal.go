@@ -19,6 +19,7 @@ import (
 type preparationReservation struct {
 	admission        FeaturePreparationAdmission
 	emailResetUser   identity.UserID
+	mfaOTPLoginUser  identity.UserID
 	journal          journalReservation
 	generate         bool
 	output           []byte

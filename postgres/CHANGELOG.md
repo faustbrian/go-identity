@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to recording the authenticated subject of newly prepared direct MFA
+  OTP sign-ins. Keep the subject immutable through recovery and disposal, and
+  leave earlier unattributed histories unchanged.
+
 - Apply an already-durable authenticated native MFA anonymization acknowledgement
   through the existing kernel application history, with exact-scope recovery
   and opt-in forward schema expansion. Native MFA completion and separate
