@@ -81,6 +81,8 @@ github.com/faustbrian/go-identifier/v2 v2.1.0 h1:+xwH2LH8WorpHeSviolBca83I/nAT7H
 github.com/faustbrian/go-identifier/v2 v2.1.0/go.mod h1:Js70Ed9P2OFoP6fWMgJvzPb29O+sauJo687HIMK/ApU=
 github.com/faustbrian/go-identity v0.0.0-20261214031402-db6f68983222 h1:RLLOnG6CKeATwF++N0phTA21+y18xIcKMZWJLnSShTU=
 github.com/faustbrian/go-identity v0.0.0-20261214031402-db6f68983222/go.mod h1:rQVYCYlE7Yqc2aXGqHaOyVUsKECbBZOZVNJqEM4AmH4=
+github.com/faustbrian/go-identity v0.0.0-20261215234454-565a6689f618 h1:FDG6zEzKYnSZzGfuNrB3SKtR8OVduRKsg94Hy+CwQwQ=
+github.com/faustbrian/go-identity v0.0.0-20261215234454-565a6689f618/go.mod h1:rQVYCYlE7Yqc2aXGqHaOyVUsKECbBZOZVNJqEM4AmH4=
 github.com/faustbrian/go-identity/anonymous v0.0.0-20261215102931-77a925e406d0 h1:+LP0+iBpscsMrOdKebsWJFNuU2HOSSteLSYmyO+VyBs=
 github.com/faustbrian/go-identity/anonymous v0.0.0-20261215102931-77a925e406d0/go.mod h1:yvKRdRgwBBD4/t5j+ewxSaatUEtrhR0uFljW7Ko5XLY=
 github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261215110759-4dc41f2a1dd4 h1:qjZ12Z6FiE3SrRhe73yxq6AJkilFxB3YO9eul8jGtVw=
@@ -263,6 +265,8 @@ github.com/faustbrian/go-webauthn v0.0.0-20261128045753-8003cc30c990 h1:beIfn5sX
 github.com/faustbrian/go-webauthn v0.0.0-20261128045753-8003cc30c990/go.mod h1:GEdL4XWkuetUkfxRonD6dyoLxn6sTmrPruYVrx6RoHs=
 github.com/faustbrian/go-webauthn/postgres v0.0.0-20261128045753-8003cc30c990 h1:oJEG04YJLf3AipRrViQqR8GOSKmpbjoiqFMvmA54GNY=
 github.com/faustbrian/go-webauthn/postgres v0.0.0-20261128045753-8003cc30c990/go.mod h1:jxCCgWANXuk60s40AY1TWDAChUSTQbr1wJXyD8h8gXk=
+github.com/faustbrian/go-webauthn/postgres v0.0.0-20261216012921-be93527d137a h1:zpDcGzIXSUl0WKmHsOpe/NaY76GzIhX8Afc9cnVqMWY=
+github.com/faustbrian/go-webauthn/postgres v0.0.0-20261216012921-be93527d137a/go.mod h1:JuPzEVn5H4jpQVPWyE6w9KOKdI5hh/prsJqVTcZyjuI=
 github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
 github.com/felixge/httpsnoop v1.1.0/go.mod h1:Zqxgdd+1Rkcz8euOqdr7lqgCRJztwr5hp9vDSi5UZCE=
 github.com/go-jose/go-jose/v4 v4.1.9 h1:pKfeQkig1NmgK4hJrZYXLEYURXfoJB61Larw0uIW4gY=

@@ -688,6 +688,7 @@ type signupGraphExtensions struct {
 	privacyArchiveHoldHTTP             bool
 	privacyArchiveErasure              bool
 	privacyArchiveInitialExpiry        bool
+	webauthnDevicePrivacyExport        bool
 	contactPrivacyExport               *referenceContactPrivacyExportFixture
 	auditRetentionPolicyAdmin          bool
 	auditRetentionPolicyHTTP           bool
@@ -2097,6 +2098,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.userAnonymizationHTTP {
 			configureReferenceUserAnonymizationHTTP(t, &c, origin)
 		}
+	}
+	if extensions.webauthnDevicePrivacyExport {
+		c.OTP.Coordinator.TrackLifecyclePositions = true
+		c.PasswordSignup.Native.Coordinator.TrackLifecyclePositions = true
+		c.PasswordSignin.Native.Coordinator.TrackLifecyclePositions = true
+		c.Session.Native.Execution.Coordinator.TrackLifecyclePositions = true
 	}
 	if extensions.privacyArchiveHolds {
 		configureReferencePrivacyArchiveHoldAdministration(t, &c)
@@ -4264,6 +4271,9 @@ END $$`); err != nil {
 		client.Transport = passkeyFixtureHostTransport{next: client.Transport}
 	}
 	client.Timeout = 5 * time.Second
+	if extensions.webauthnDevicePrivacyExport {
+		installReferenceWebAuthnDevicePrivacyHistory(t, ctx, f)
+	}
 	if extensions.privacyArchiveErasure {
 		installReferenceLocalErasureArchiveHistory(t, ctx, f)
 	}
@@ -6148,6 +6158,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 		}
 		proveReferenceUserAnonymization(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, selectionSnapshots, recoverySessions, extensions.sessionCache, extensions.anonymizeAbsentLocalePreference, anonymizationToolkit, extensions.anonymizeNativeTOTPFactorErasure, extensions.anonymizeNativeRecoveryCodeErasure, extensions.anonymizePasswordChangeInputObservation, extensions.anonymizeNativeTOTPProofOrigin, extensions.anonymizeNativeTOTPEnrollmentOutput)
+		return
+	}
+	if extensions.webauthnDevicePrivacyExport {
+		proveReferenceWebAuthnDevicePrivacyExport(t, ctx, f, features, workers, c, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.privacyArchiveHolds {

@@ -15,7 +15,7 @@ require (
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identifier/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261214031402-db6f68983222
+	github.com/faustbrian/go-identity v0.0.0-20261215234454-565a6689f618
 	github.com/faustbrian/go-identity/anonymous v0.0.0-20261215102931-77a925e406d0
 	github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261215110759-4dc41f2a1dd4
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261213071306-724b7402e90b
@@ -97,7 +97,7 @@ require (
 	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261215113233-5ce9325acc1c
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
 	github.com/faustbrian/go-webauthn v0.0.0-20261128045753-8003cc30c990
-	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261128045753-8003cc30c990
+	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261216012921-be93527d137a
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/knroy/go-xml/v2 v2.3.1
 	golang.org/x/oauth2 v0.38.0
