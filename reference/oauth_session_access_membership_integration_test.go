@@ -39,7 +39,7 @@ func (referenceMembershipSessionAccessPolicy) Decide(ctx context.Context, c auth
 	return (referenceOrganizationPolicy{}).Decide(ctx, c)
 }
 
-func proveReferenceOAuthMembershipSessionAccess(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workers []deliverypg.WorkerConfig, origin string, user, secondUser identity.UserID, cookies []*http.Cookie, wireCSRF string) {
+func proveReferenceOAuthMembershipSessionAccess(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workers []deliverypg.WorkerConfig, origin string, user, secondUser identity.UserID, cookies []*http.Cookie, wireCSRF string, warm *referenceOAuthMemberSessionWarmWitness) {
 	t.Helper()
 	if len(cookies) != 1 || cookies[0] == nil {
 		t.Fatal("original browser required for native explicit consent")
@@ -227,6 +227,9 @@ func proveReferenceOAuthMembershipSessionAccess(t *testing.T, ctx context.Contex
 	if err != nil {
 		t.Fatal(err)
 	}
+	if warm != nil {
+		warm.prime(t, ctx, compose, selection, verify, member, principal, issued.ExpiresAt)
+	}
 	removed, err := orgs.RemoveMember(ctx, organization.RemoveMemberOperationRequest{Authentication: secondAuth, OrganizationID: selected, UserID: user, OrganizationVersion: 2, MemberVersion: 1, CorrelationID: "member-access-remove"}, "127.0.0.1")
 	if err != nil || removed.Receipt.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("remove the exact original native member", err)
@@ -239,10 +242,13 @@ func proveReferenceOAuthMembershipSessionAccess(t *testing.T, ctx context.Contex
 		t.Fatal("removed member obtained a fresh proof", err)
 	}
 	for range 3 {
-		warm, err := member.Verify(ctx, verify)
-		if err != nil || warm.MembershipEvidence() != evidence || warm.ValidUntil() != principal.ValidUntil() {
+		current, err := member.Verify(ctx, verify)
+		if err != nil || current.MembershipEvidence() != evidence || current.ValidUntil() != principal.ValidUntil() {
 			t.Fatal("warm verification renewed original member evidence", err)
 		}
+	}
+	if warm != nil {
+		warm.afterRemoval(t, ctx)
 	}
 	if wait := time.Until(principal.ValidUntil()); wait <= 0 || wait > 20*time.Second {
 		t.Fatal("original warm deadline is not a bounded future instant")
@@ -260,6 +266,9 @@ func proveReferenceOAuthMembershipSessionAccess(t *testing.T, ctx context.Contex
 	}
 	if out, err := member.Verify(ctx, verify); err == nil || out.RequireScope("identity:read") == nil {
 		t.Fatal("warm cache renewed removed member after original cutoff", err)
+	}
+	if warm != nil {
+		warm.afterOriginalCutoff(t, ctx)
 	}
 	var unavailable identity.UnavailableError
 	if _, err := common.Verify(ctx, verify); !errors.As(err, &unavailable) {

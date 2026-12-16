@@ -369,6 +369,7 @@ type signupGraphExtensions struct {
 	firstPasswordSource                     *referenceFirstPasswordSourceFixture
 	oauthFirstPassword                      *referenceOAuthFirstPasswordFixture
 	oauthMembershipSessionAccess            bool
+	oauthMemberSessionWarm                  *referenceOAuthMemberSessionWarmWitness
 	ssoProviderInventoryHTTPS               bool
 	ssoProviderUpdateHTTPS                  bool
 	ssoProviderCredentialsHTTPS             bool
@@ -6132,7 +6133,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.oauthMembershipSessionAccess {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			recipient := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages)
-			proveReferenceOAuthMembershipSessionAccess(t, ctx, c, deps, workerConfigs, origin, user, recipient.user, cookies, csrf)
+			proveReferenceOAuthMembershipSessionAccess(t, ctx, c, deps, workerConfigs, origin, user, recipient.user, cookies, csrf, extensions.oauthMemberSessionWarm)
 		}
 	}
 	if extensions.mfaRecoveryToolkit {
