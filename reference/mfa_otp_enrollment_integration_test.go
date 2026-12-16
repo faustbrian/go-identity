@@ -313,13 +313,22 @@ func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f l
 		}
 		return response, data
 	}
-	response, data := invoke("/v1/session/preauth-issue", map[string]any{"method": "password"}, "", nil)
+	preauthBody := map[string]any{"method": "password"}
+	witness, refreshing := ctx.Value(referencePasswordOTPRefreshContextKey{}).(*referencePasswordOTPRefreshWitness)
+	if refreshing && witness.persistent {
+		preauthBody["remember"] = true
+	}
+	response, data := invoke("/v1/session/preauth-issue", preauthBody, "", nil)
 	var flow sessionhttp.PreAuthResponse
 	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &flow) != nil || !flow.Issued {
 		t.Fatal("OTP password flow unavailable", response.StatusCode)
 	}
 	cookies := response.Cookies()
-	response, data = invoke("/v1/password/signin", map[string]any{"flowID": flow.FlowID, "identifier": address, "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}, "", cookies)
+	signinBody := map[string]any{"flowID": flow.FlowID, "identifier": address, "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}
+	if refreshing && witness.persistent {
+		signinBody["remember"] = true
+	}
+	response, data = invoke("/v1/password/signin", signinBody, "", cookies)
 	var primary passwordhttp.SigninResponse
 	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &primary) != nil || !primary.ChallengeRequired || primary.SignedIn || primary.SessionID != "" || response.Header.Get("X-MFA-Token") == "" || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 		t.Fatal("OTP primary was not challenge-only", response.StatusCode, primary.Error)

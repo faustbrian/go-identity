@@ -24,13 +24,16 @@ import (
 )
 
 func TestReferencePostgresPasswordOTPSessionRefreshHTTPS(t *testing.T) {
-	for _, selected := range []bool{true, false} {
-		name := "selected"
-		if !selected {
-			name = "default-denied"
-		}
-		t.Run(name, func(t *testing.T) {
-			witness := &referencePasswordOTPRefreshWitness{selected: selected}
+	for _, test := range []struct {
+		name                 string
+		selected, persistent bool
+	}{
+		{name: "selected", selected: true},
+		{name: "selected-persistent", selected: true, persistent: true},
+		{name: "default-denied"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			witness := &referencePasswordOTPRefreshWitness{selected: test.selected, persistent: test.persistent}
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 				postgresBaseline: true, mfaOTPEnrollment: true, passwordOTPRefresh: witness,
 			}, true)
@@ -41,7 +44,7 @@ func TestReferencePostgresPasswordOTPSessionRefreshHTTPS(t *testing.T) {
 	}
 }
 
-type referencePasswordOTPRefreshWitness struct{ selected, completed bool }
+type referencePasswordOTPRefreshWitness struct{ selected, persistent, completed bool }
 type referencePasswordOTPRefreshContextKey struct{}
 
 func (w *referencePasswordOTPRefreshWitness) prove(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string,
@@ -59,12 +62,17 @@ func (w *referencePasswordOTPRefreshWitness) prove(t *testing.T, ctx context.Con
 	authorityBefore, authorityErr := before.Authority.Bindings()
 	remember, rememberErr := before.Remember.Bindings()
 	lifetime, lifeErr := original.Session.Lifetime(before.LastActivityAt)
+	choice := session.BrowserSession
+	if w.persistent {
+		choice = session.PersistentSession
+	}
+	expectedRemember, expectedErr := session.ResolveRememberPolicy(choice, c.HTTPPreAuth.Lifetime)
 	if err != nil || mfaErr != nil || csrfErr != nil || authorityErr != nil || rememberErr != nil || lifeErr != nil ||
 		before.Authentication.Kind != session.AuthenticationVerified || before.Authentication.Proof.Method != "password" ||
 		before.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose || before.Authentication.Proof.Assurance != auth.AssuranceSingleFactor ||
 		mfaBefore.Method != "otp" || mfaBefore.CommandID != completion || mfaBefore.ContinuationID != continuation ||
 		mfaBefore.PrimaryCommandID != identity.CommandID(before.Authentication.Proof.ID) || mfaBefore.Remember != remember ||
-		before.Remember.Choice() != session.BrowserSession || !authorityBefore.Factor.Present ||
+		expectedErr != nil || before.Remember != expectedRemember || !lifetime.AbsoluteExpiresAt.Equal(before.IssuedAt.Add(expectedRemember.AbsoluteTTL())) || !authorityBefore.Factor.Present ||
 		authorityBefore.Factor.Binding.Version != mfaBefore.FactorAuthorityVersion || authorityBefore.Organization.Present || authorityBefore.Passkey.Present ||
 		csrfBefore.Binding != (session.CSRFBinding{TenantID: before.TenantID, SessionID: before.SessionID, SessionVersion: before.Version}) {
 		t.Fatal("original HTTPS completion lost exact password, OTP factor, continuation or remember provenance")
@@ -167,11 +175,24 @@ WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 AND c.continuation_id=$
 			t.Fatal("noncommitted OTP refresh delivered successor authority")
 		}
 	}
+	assertPersistence := func(cookie *http.Cookie) {
+		t.Helper()
+		if !w.persistent {
+			if cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
+				t.Fatal("browser OTP cookie gained persistence")
+			}
+			return
+		}
+		if cookie.MaxAge <= 0 || cookie.MaxAge > int(expectedRemember.AbsoluteTTL()/time.Second) || cookie.Expires.IsZero() || !cookie.Expires.After(time.Now()) || cookie.Expires.After(lifetime.AbsoluteExpiresAt) || lifetime.AbsoluteExpiresAt.Sub(cookie.Expires) >= 2*time.Second {
+			t.Fatal("persistent OTP cookie lost persistence or exceeded its original absolute cap")
+		}
+	}
 	initial := read(cookies)
 	if !initial.Authenticated || initial.Session == nil || initial.Session.ID != before.SessionID || initial.NeedsRefresh || initial.RefreshEligibleAt == nil ||
-		!initial.RefreshEligibleAt.Equal(before.LastActivityAt.Add(remember.RefreshAfter)) || cookies[0].MaxAge != 0 || !cookies[0].Expires.IsZero() {
+		!initial.RefreshEligibleAt.Equal(before.LastActivityAt.Add(remember.RefreshAfter)) || !initial.Session.AbsoluteExpiresAt.Equal(lifetime.AbsoluteExpiresAt) {
 		t.Fatal("original OTP browser lost its native refresh deadline or browser persistence")
 	}
+	assertPersistence(cookies[0])
 	response, early := refresh(cookies, proof, before.Version)
 	if response.StatusCode != http.StatusConflict || early.Error != "refresh_deferred" || early.CommitOutcome != "none" || early.CommandID != "" {
 		t.Fatal("fresh OTP browser bypassed native refresh eligibility")
@@ -189,6 +210,7 @@ WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 AND c.continuation_id=$
 	if eligible := read(cookies); !eligible.Authenticated || !eligible.NeedsRefresh || !reflect.DeepEqual(native(cookies[0]).Session, original.Session) || factorSnapshot() != factorBefore {
 		t.Fatal("ordinary reads changed original OTP custody or missed actual eligibility")
 	}
+	refreshStarted := time.Now()
 	response, refreshed := refresh(cookies, proof, before.Version)
 	if !w.selected {
 		if response.StatusCode != http.StatusServiceUnavailable || refreshed.Error != "unavailable" || refreshed.CommitOutcome == "committed" ||
@@ -216,8 +238,15 @@ WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 AND c.continuation_id=$
 		default:
 			t.Fatal("OTP refresh issued an unrelated cookie")
 		}
-		if !cookie.Secure || cookie.Domain != "" || cookie.Path != "/" || cookie.HttpOnly != expected.HttpOnly || cookie.SameSite != expected.SameSite || cookie.Partitioned || cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
-			t.Fatal("OTP refresh weakened host-cookie scope or upgraded browser persistence")
+		if !cookie.Secure || cookie.Domain != "" || cookie.Path != "/" || cookie.HttpOnly != expected.HttpOnly || cookie.SameSite != expected.SameSite || cookie.Partitioned {
+			t.Fatal("OTP refresh weakened host-cookie scope")
+		}
+		assertPersistence(cookie)
+		if w.persistent {
+			remainingSeconds := int(lifetime.AbsoluteExpiresAt.Sub(refreshStarted) / time.Second)
+			if cookie.MaxAge >= cookies[0].MaxAge || cookie.MaxAge > remainingSeconds {
+				t.Fatal("persistent OTP refresh renewed the original cookie lifetime")
+			}
 		}
 	}
 	if nextCookie == nil || nextCSRF == nil || nextCookie.Value == cookies[0].Value || nextCSRF.Value == "" || nextCSRF.Value == proof {
@@ -247,7 +276,7 @@ WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 AND c.continuation_id=$
 		t.Fatal("retired original OTP cookie still authenticates")
 	}
 	nextCookies := []*http.Cookie{nextCookie, nextCSRF}
-	if current := read(nextCookies); !current.Authenticated || current.Session == nil || current.Session.ID != before.SessionID || current.NeedsRefresh || !reflect.DeepEqual(current.Principal, initial.Principal) {
+	if current := read(nextCookies); !current.Authenticated || current.Session == nil || current.Session.ID != before.SessionID || current.NeedsRefresh || !reflect.DeepEqual(current.Principal, initial.Principal) || !current.Session.AbsoluteExpiresAt.Equal(initial.Session.AbsoluteExpiresAt) || !current.Session.IssuedAt.Equal(initial.Session.IssuedAt) {
 		t.Fatal("current OTP successor is not usable through the actual HTTPS reader")
 	}
 	response, denied := refresh(cookies, proof, before.Version)
@@ -325,5 +354,25 @@ WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 AND c.continuation_id=$
 	if failed, err := executor.RecoverRotationCommand(cancelled, query, caller); err == nil || failed.Binding.CommandID != "" || failed.Feature != nil || effects() != ([5]int{1, 1, 1, 1, 1}) {
 		t.Fatal("cancelled native OTP receipt observation disclosed or changed historical state")
 	}
+	var signedOut sessionhttp.SignOutResponse
+	response = call(http.MethodPost, "/v1/session/signout", nextCSRF.Value, nextCookies, []byte("{}"), &signedOut)
+	if response.StatusCode != http.StatusOK || !signedOut.SignedOut || signedOut.CommitOutcome != "committed" {
+		t.Fatal("OTP successor could not sign out with its current synchronizer")
+	}
+	cleared := make(map[string]bool, 2)
+	for _, cookie := range response.Cookies() {
+		if cookie.Value != "" || cookie.MaxAge >= 0 || !cookie.Secure || cookie.Path != "/" || cookie.Domain != "" || cleared[cookie.Name] {
+			t.Fatal("OTP signout did not clear the exact host-cookie scopes")
+		}
+		cleared[cookie.Name] = true
+	}
+	if len(cleared) != 2 || !cleared[sessionScope.Name] || !cleared[csrfScope.Name] || read(nextCookies).Authenticated {
+		t.Fatal("OTP signout retained cookie custody or authenticated authority")
+	}
+	response, denied = refresh(nextCookies, nextCSRF.Value, after.Version)
+	if response.StatusCode != http.StatusUnauthorized || denied.Error != "unauthenticated" || denied.CommitOutcome != "none" || denied.CommandID != "" {
+		t.Fatal("signed-out OTP successor retained refresh authority")
+	}
+	noDelivery(response, denied)
 	w.completed = true
 }
