@@ -489,6 +489,7 @@ type signupGraphExtensions struct {
 	passwordSigninLocalization     bool
 	passwordSignupLocalization     bool
 	emailSigninLocalization        *referenceEmailOTPSigninLocalizationFixture
+	magicLinkErrorLocale           *referenceMagicLinkErrorLocaleFixture
 	emailOTPSendDelivery           *referenceEmailOTPSendDeliveryFixture
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
@@ -851,6 +852,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), budget)
 	defer cancel()
+	if fixture := extensions.magicLinkErrorLocale; fixture != nil {
+		ctx = context.WithValue(ctx, referenceMagicLinkErrorLocaleContextKey{}, fixture)
+	}
 	if witness := extensions.passwordOTPRotation; witness != nil {
 		ctx = context.WithValue(ctx, referencePasswordOTPRotationContextKey{}, witness)
 	}
@@ -3487,6 +3491,9 @@ END $$`); err != nil {
 		config.Profile = reference.PostgresOnly
 	}
 	if fixture := extensions.emailSigninLocalization; fixture != nil {
+		fixture.configure(t, &config)
+	}
+	if fixture := extensions.magicLinkErrorLocale; fixture != nil {
 		fixture.configure(t, &config)
 	}
 	if extensions.passwordChangeLocalization != nil {

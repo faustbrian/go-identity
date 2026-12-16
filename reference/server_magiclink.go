@@ -96,8 +96,14 @@ func composeMagicLinkHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *ht
 	return state, nil
 }
 
-func (s *Server) magicLinkFeature(network identityhttp.NetworkConfig, f FeatureSet) (*identityhttp.Feature, error) {
+func (s *Server) magicLinkFeature(network identityhttp.NetworkConfig, f FeatureSet, requestLocalization *magichttp.RequestLocalizationConfig, consumeLocalization *magichttp.ConsumeLocalizationConfig) (*identityhttp.Feature, error) {
 	h := s.state.features.httpMagicLink
+	if requestLocalization != nil && (h == nil || !h.config.Request) {
+		return nil, identity.InvalidInputError{Field: "reference_magic_link_request_localization"}
+	}
+	if consumeLocalization != nil && (h == nil || !h.config.Consume) {
+		return nil, identity.InvalidInputError{Field: "reference_magic_link_consume_localization"}
+	}
 	if h == nil {
 		return nil, nil
 	}
@@ -116,6 +122,7 @@ func (s *Server) magicLinkFeature(network identityhttp.NetworkConfig, f FeatureS
 			return nil, err
 		}
 		selection.Request = &magichttp.RequestConfig{Network: network, Service: owner, Rate: s.state.httpRate.limiter, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Device: *base.device, Now: time.Now, MaximumDuration: h.timeout, DeliveryLocale: h.deliveryLocale}
+		selection.Request.Localization = requestLocalization
 	}
 	if h.config.Consume {
 		owner, err := f.MagicLinkConsume()
@@ -123,6 +130,7 @@ func (s *Server) magicLinkFeature(network identityhttp.NetworkConfig, f FeatureS
 			return nil, err
 		}
 		selection.Consume = &magichttp.ConsumeConfig{Network: network, Service: owner, Rate: h.rate, Origin: identityhttp.Origin(h.preauth.Origin), CallbackURL: h.preauth.CallbackURL, SessionCookie: h.cookie, Device: *base.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: h.timeout, MFAContinuation: h.mfaContinuation, ProofLimits: h.proofLimits}
+		selection.Consume.Localization = consumeLocalization
 	}
 	build := magichttp.NewFeature
 	if captcha {
