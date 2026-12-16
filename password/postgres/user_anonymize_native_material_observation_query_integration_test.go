@@ -125,7 +125,7 @@ DROP TABLE native_residue_corpus; ANALYZE `+qualified+`;`, pgx.QueryExecModeSimp
 	}
 	for _, variant := range []struct {
 		name, tenant, subject, denseFamily string
-		remaining                         bool
+		remaining                          bool
 	}{
 		{"credential-present", "native-residue-plan", "credential-live-1", "", true},
 		{"credential-disposed", "native-residue-plan", "credential-live-8192", "", false},

@@ -116,8 +116,8 @@ func produceReferenceNativeAbortedTOTP(t *testing.T, ctx context.Context, f live
 
 type referenceNativeAbortedTOTPSnapshot struct {
 	retainedDigest, outputDigest, emptyOutputDigest string
-	generated, empty, markerColumns, marked        bool
-	markerCascade, markerGeneration               string
+	generated, empty, markerColumns, marked         bool
+	markerCascade, markerGeneration                 string
 }
 
 // The same observation works before optional storage expansion, under a held

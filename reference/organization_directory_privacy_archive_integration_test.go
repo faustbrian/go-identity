@@ -170,11 +170,11 @@ func referenceOrganizationDirectoryArchivePlaintext(t *testing.T, snapshot ident
 	}
 	metadata := struct {
 		ExportID    identity.PrivacyExportJobID `json:"export_id"`
-		CapturedAt  string                     `json:"captured_at"`
-		Included    []string                   `json:"included"`
-		Omitted     []omission                 `json:"omitted"`
-		Fragments   []fragmentReceipt          `json:"fragments"`
-		Limitations []struct{}                 `json:"limitations"`
+		CapturedAt  string                      `json:"captured_at"`
+		Included    []string                    `json:"included"`
+		Omitted     []omission                  `json:"omitted"`
+		Fragments   []fragmentReceipt           `json:"fragments"`
+		Limitations []struct{}                  `json:"limitations"`
 	}{ExportID: s.ExportID, CapturedAt: time.UnixMicro(s.RequestedAtMicroseconds).UTC().Format(time.RFC3339Nano),
 		Included: []string{"identity", "organizations", "memberships"}, Omitted: []omission{}, Fragments: []fragmentReceipt{}, Limitations: []struct{}{}}
 	identityContent := append(append([]byte{'['}, identityRow...), ']')

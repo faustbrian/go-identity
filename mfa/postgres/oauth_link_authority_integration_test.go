@@ -177,9 +177,9 @@ func oauthLinkFactorIssuer(t *testing.T) (*identitycapability.Issuer, *identityc
 	}
 	checkpoint, err := identitycapability.NewIssuancePreparationCodec(issuer, identitycapability.IssuancePreparationConfig{
 		Deployment: "oauth-factor-test", ActiveEnvelopeKey: "checkpoint",
-		EnvelopeKeys: map[string][]byte{"checkpoint": bytes.Repeat([]byte{7}, 32)},
+		EnvelopeKeys:     map[string][]byte{"checkpoint": bytes.Repeat([]byte{7}, 32)},
 		VerificationKeys: []identitycapability.PreparationVerificationKey{{ID: "signing-v1", HMAC: signing}},
-		Clock: time.Now,
+		Clock:            time.Now,
 	})
 	if err != nil {
 		t.Fatal(err)

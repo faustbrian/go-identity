@@ -19,8 +19,8 @@ import (
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationpostgres "github.com/faustbrian/go-migrations/v3/postgres"
 	database "github.com/faustbrian/go-postgres"
-	outboxpostgres "github.com/faustbrian/go-transactional-outbox/v2/postgres"
 	identityoutbox "github.com/faustbrian/go-transactional-outbox/postgres/identity"
+	outboxpostgres "github.com/faustbrian/go-transactional-outbox/v2/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
