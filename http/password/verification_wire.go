@@ -37,6 +37,24 @@ func verificationWire(c BearerVerificationConfig, device bool) *identityhttp.Wir
 	responses["408"] = map[string]any{"description": "Canceled during shared origin admission; no native verification.", "content": map[string]any{"text/plain": plain}}
 	request := object([]string{"password", "purpose", "action", "audience"}, map[string]any{"password": map[string]any{"type": "string", "minLength": 1, "maxLength": min(c.Network.Limits.MaximumDecodedBytes, uint64(1<<20)), "writeOnly": true}, "purpose": target(128), "action": target(128), "audience": target(256)})
 	definition := map[string]any{"operationId": "identity.password.verify", "description": "Explicit strict bearer profile only; ambient cookies ignored, CSRF alternatives and Idempotency-Key forbidden. Closed JSON contains exactly password and purpose/action/audience; native startup allowlisting is authoritative. No subject/tenant/proof/lifetime/assurance overrides. Password bytes are unchanged and raw/decoded transport byte budgets remain enforced. One original primary observation, atomic IP/subject admission and one native verification invocation; each attempt is a fresh command, not keyed or automatically retried. Only fresh error-free known commit delivers the original proof locator/target/timing projection. Protected operations load the original signed record; this projection grants no authority. Errors, including committed errors, never deliver proof or credentials.", "security": []any{map[string]any{"PasswordVerificationBearer": []string{}}}, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": request}}}, "responses": responses}
+	if c.Localization != nil {
+		attempt["properties"].(map[string]any)["message"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 8192}
+		definition["parameters"] = []any{map[string]any{
+			"name": "Accept-Language", "in": "header",
+			"schema":      map[string]any{"type": "string", "minLength": 1, "maxLength": verificationMaximumLanguageBytes},
+			"description": "Advisory preference for bearer verification error text. Invalid, oversized or repeated fields use the configured default.",
+		}}
+		for _, status := range []string{"400", "401", "403", "404", "405", "421", "429", "503"} {
+			reply := responses[status].(map[string]any)
+			headers, _ := reply["headers"].(map[string]any)
+			if headers == nil {
+				headers = make(map[string]any)
+				reply["headers"] = headers
+			}
+			headers["Content-Language"] = map[string]any{"description": "Language of the optional public JSON attempt error message, not shared-router denial.", "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 128}}
+			headers["Vary"] = map[string]any{"description": "Includes Accept-Language for localized JSON attempts only.", "schema": map[string]any{"type": "string"}}
+		}
+	}
 	scheme := map[string]any{"type": "http", "scheme": "bearer", "description": "Exactly one strict Authorization: Bearer session credential; no cookie or CSRF fallback."}
 	data, _ := json.Marshal(definition)
 	security, _ := json.Marshal(scheme)

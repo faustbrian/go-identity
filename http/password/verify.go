@@ -40,6 +40,8 @@ type BearerVerificationConfig struct {
 	PolicyRevision  authorization.Revision
 	Now             func() time.Time
 	MaximumDuration time.Duration
+	// Localization adds public error text without changing native observations.
+	Localization *VerificationLocalizationConfig
 }
 
 // Format redacts borrowed configuration for every verb.
@@ -176,6 +178,14 @@ func newVerificationHandler(c BearerVerificationConfig, middleware []identityhtt
 	if !c.Sessions.Configured() || (cookie == nil && nilOwner(c.Verification)) || !c.Rate.Configured() || c.PolicyRevision == 0 || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	var localization *verificationLocalization
+	if c.Localization != nil {
+		var err error
+		localization, err = newVerificationLocalization(*c.Localization)
+		if err != nil {
+			return nil, err
+		}
+	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
 	if err != nil {
 		return nil, err
@@ -201,7 +211,7 @@ func newVerificationHandler(c BearerVerificationConfig, middleware []identityhtt
 		}
 		a := verificationAttemptFor(r)
 		a.out.Verified, a.out.Proof, a.out.Error = false, nil, f.code
-		writeVerificationResponse(w, f.status, a.out)
+		localization.writeError(w, r, f.status, a.out)
 	}
 	pipeline, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[VerificationState]{MaximumDuration: c.MaximumDuration, Middleware: middleware, Reject: reject,
 		Decode: func(r *http.Request) (VerificationState, error) {
