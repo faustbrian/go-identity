@@ -121,6 +121,9 @@ func (s *UserAnonymizeSessionApplication) apply(ctx context.Context, scope UserA
 	case userAnonymizeAppliedLocaleConsumer:
 		insert = insertUserAnonymizeLocaleApplicationSQL
 		accepted = validUserAnonymizeLocaleApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
+	case userAnonymizeAppliedMFAConsumer:
+		insert = insertUserAnonymizeMFAApplicationSQL
+		accepted = validUserAnonymizeMFAApplicationAcknowledgement(ack, scope, admission, s.selection.Contract.Version)
 	}
 	if !accepted {
 		return zero, identity.ConflictError{}
@@ -197,6 +200,8 @@ func (s *UserAnonymizeSessionApplication) read(ctx context.Context, reader sessi
 		query = readUserAnonymizeSessionCacheApplicationSQL
 	case userAnonymizeAppliedLocaleConsumer:
 		query = readUserAnonymizeLocaleApplicationSQL
+	case userAnonymizeAppliedMFAConsumer:
+		query = readUserAnonymizeMFAApplicationSQL
 	}
 	err := reader.QueryRow(ctx, query, string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10),
 		string(scope.UserID), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10), int64(s.selection.Contract.Version), s.selection.Contract.Fingerprint[:]).Scan(&digest, &version, &result.AppliedAt)

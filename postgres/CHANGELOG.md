@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Apply an already-durable authenticated native MFA anonymization acknowledgement
+  through the existing kernel application history, with exact-scope recovery
+  and opt-in forward schema expansion. Native MFA completion and separate
+  WebAuthn/Passkey acknowledgements remain independently required.
+
 - Register the exact SSO source-pass advance command for a native generation.
   Bind recovery, audit, lifecycle and the final authority check to that
   generation without changing the existing finish operation.
