@@ -11,6 +11,8 @@ import (
 )
 
 const rpRefreshTokenVaultHeader = "OITV2"
+
+// #nosec G101 -- envelope context label, not a credential.
 const rpRefreshTokenVaultContext = "identity-oauth-token-vault-refresh-v2"
 
 // V1's actual initial grant is GrantedScopes. Successors retain that authority

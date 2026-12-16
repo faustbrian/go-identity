@@ -320,4 +320,5 @@ func (s *LinkService) persistProviderTokens(ctx context.Context, w kernel.Accoun
 	return ctx.Err()
 }
 
+// #nosec G101 -- SQL statement naming token columns, not a credential.
 const rpTokenVaultInsert = `INSERT INTO @schema@.token_sets(tenant_id,user_id,account_id,provider_id,issuer,client_id,configuration_version,account_version,social_link_version,version,social_connection_version,requested_scopes,granted_scopes,scope_reported,received_at_seconds,received_at_nanoseconds,access_expires_at_seconds,access_expires_at_nanoseconds,token_ciphertext,origin_operation,origin_command_id) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9::numeric,1,1,string_to_array($10,' '),string_to_array($11,' '),$12,$13,$14,$15,$16,$17,'identity.account.link-token',$18) ON CONFLICT DO NOTHING`

@@ -53,6 +53,7 @@ func NewDiscord(c DiscordConfig) (*oauth.OAuth2UserInfoProvider, error) {
 	// Discord's metadata selects /api/oauth2/authorize; prose examples use the
 	// alternate /oauth2/authorize. Pin metadata and v10, not an unversioned API.
 	// See docs/discord-sources.md for the reviewed exact sources and digests.
+	// #nosec G101 -- public provider endpoint URLs; the client secret comes from configuration.
 	provider, err := oauth.NewOAuth2UserInfoProviderWithPolicy(oauth.OAuth2UserInfoConfig{
 		ID: "discord", Version: c.Version, Issuer: "https://discord.com", ClientID: c.ClientID,
 		AuthorizationEndpoint: "https://discord.com/api/oauth2/authorize", TokenEndpoint: "https://discord.com/api/oauth2/token",

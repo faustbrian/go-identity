@@ -51,6 +51,7 @@ func (GitHubConfig) MarshalText() ([]byte, error) { return nil, ErrGitHubConfigu
 // email linking, signup, direct token, refresh or remote logout is added.
 // Close after admitted concurrent operations have completed.
 func NewGitHub(c GitHubConfig) (*oauth.OAuth2UserInfoProvider, error) {
+	// #nosec G101 -- public provider endpoint URLs; the client secret comes from configuration.
 	p, err := oauth.NewOAuth2UserInfoProviderWithPolicy(oauth.OAuth2UserInfoConfig{
 		ID: "github", Version: c.Version, Issuer: "https://github.com", ClientID: c.ClientID,
 		AuthorizationEndpoint: "https://github.com/login/oauth/authorize", TokenEndpoint: "https://github.com/login/oauth/access_token",
