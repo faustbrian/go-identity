@@ -100,6 +100,10 @@ type ReferenceConfig struct {
 	// completion errors without changing native outcomes or delivery languages.
 	// Nil keeps machine-only errors; it does not select reset routes.
 	PasswordResetCompletionLocalization *passwordhttp.ResetCompleteLocalizationConfig
+	// PasswordVerificationLocalization adds display text to selected browser
+	// device bearer verification errors. It requires that verification profile;
+	// nil keeps machine-only errors. Cookie verification is unchanged.
+	PasswordVerificationLocalization *passwordhttp.VerificationLocalizationConfig
 	// PasswordChangeLocalization adds display text to selected password-change
 	// errors without selecting the route or changing its native effects.
 	PasswordChangeLocalization *passwordhttp.ChangeLocalizationConfig
@@ -147,6 +151,7 @@ type passwordLocalizationSelection struct {
 	signin              *passwordhttp.SigninLocalizationConfig
 	signup              *passwordhttp.SignupLocalizationConfig
 	resetComplete       *passwordhttp.ResetCompleteLocalizationConfig
+	verification        *passwordhttp.VerificationLocalizationConfig
 	change              *passwordhttp.ChangeLocalizationConfig
 	trustedDeviceSignin bool
 }
@@ -518,6 +523,7 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 		}
 	}
 	localization.resetComplete = c.PasswordResetCompletionLocalization
+	localization.verification = c.PasswordVerificationLocalization
 	localization.change = c.PasswordChangeLocalization
 	selected, err = server.passwordFeature(c.HTTP.Network, f, localization)
 	if err != nil {
@@ -525,6 +531,7 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 		if errors.As(err, &invalidLocalization) && ((localization.signin != nil && invalidLocalization.Field == passwordSigninLocalizationField) ||
 			(localization.signup != nil && invalidLocalization.Field == passwordSignupLocalizationField) ||
 			(localization.resetComplete != nil && invalidLocalization.Field == passwordResetCompletionLocalizationField) ||
+			(localization.verification != nil && invalidLocalization.Field == passwordVerificationLocalizationField) ||
 			(localization.change != nil && invalidLocalization.Field == passwordChangeLocalizationField)) {
 			return nil, invalidLocalization
 		}

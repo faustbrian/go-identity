@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow explicit public error localization for browser-device bearer password
+  verification without changing default machine errors or selected routes.
+
 - Opt in to localized public Magic-Link request and consume errors while
   preserving machine outcomes, neutral acknowledgements, delivery-language
   selection and native authentication. Keep unselected errors machine-only.

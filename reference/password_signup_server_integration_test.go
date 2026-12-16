@@ -363,8 +363,9 @@ type organizationOAuthReadHTTPWitness interface {
 }
 
 type signupGraphExtensions struct {
-	emailChangeLocale       *referenceManagedEmailChangeLocaleWitness
-	emailVerificationLocale *bool
+	passwordVerificationPublicLocale *referencePasswordVerificationPublicLocaleFixture
+	emailChangeLocale                *referenceManagedEmailChangeLocaleWitness
+	emailVerificationLocale          *bool
 
 	firstPasswordSource                     *referenceFirstPasswordSourceFixture
 	oauthFirstPassword                      *referenceOAuthFirstPasswordFixture
@@ -1757,6 +1758,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var changeScreens *atomic.Int32
 	if len(protected) != 0 && protected[0] {
 		changeScreens = configureReferencePasswordProtection(t, &c, origin)
+	}
+	if fixture := extensions.passwordVerificationPublicLocale; fixture != nil {
+		fixture.configureStores(t, &c)
 	}
 	if extensions.socialOIDCUnlink != "" || extensions.socialOIDCUnlinkHTTPS {
 		configureReferenceNativeUnlink(&c)
@@ -3509,6 +3513,9 @@ END $$`); err != nil {
 		panic("unused")
 	}}
 	config := reference.ReferenceConfig{Profile: reference.PostgresWithValkey, Policies: policies, HTTP: identityhttp.TransportPolicy{Network: identityhttp.NetworkConfig{Limits: identityhttp.Limits{MaximumHeaderBytes: 32768, MaximumURLBytes: 4096, MaximumBodyBytes: 16384, MaximumDecodedBytes: 16384, MaximumFields: 64, MaximumDepth: 8}, MaximumForwardedHops: 1, TenantHosts: []identityhttp.TenantHost{{Host: "127.0.0.1", TenantID: otpTenant}}, PublicHosts: []string{"localhost"}}, HandlerTimeout: 4 * time.Second, Document: identityhttp.DocumentConfig{Title: "Registration reference", Version: "1"}}, Migration: reference.MigrationPolicy{LockTimeout: time.Second, CommandRetention: time.Hour}, Workers: reference.WorkerPolicy{MaxConcurrency: 1, LeaseDuration: time.Minute, DrainTimeout: time.Second}, Tenant: reference.TenantPolicy{Resolver: &nativeServerTenant{}}}
+	if fixture := extensions.passwordVerificationPublicLocale; fixture != nil {
+		fixture.configure(t, &config)
+	}
 	if extensions.postgresBaseline {
 		config.Profile = reference.PostgresOnly
 	}
@@ -4678,6 +4685,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if r := server.Readiness(ctx); !r.Ready {
 		t.Fatal("selected native readiness", r.Failures)
+	}
+	if fixture := extensions.passwordVerificationPublicLocale; fixture != nil {
+		fixture.prove(t, ctx, client, network.URL)
+		return
 	}
 	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
 		fixture.assertReadiness(t, ctx, server)
