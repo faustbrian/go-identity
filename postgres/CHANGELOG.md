@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Offer an opt-in staged identity export that includes the current native
+  username and its actual verification state. The profile-only, email and phone
+  export selections are unchanged.
+
 - Stage portable enterprise account links at their tracked subject cut.
   Exclude native data-only and social accounts, and retain no provider subject,
   issuer, credentials or token data in the export.
