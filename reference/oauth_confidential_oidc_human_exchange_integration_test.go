@@ -272,6 +272,7 @@ func proveReferenceConfidentialOIDCHumanExchangeHTTPS(t *testing.T, ctx context.
 			t.Fatal("native original authority did not retain the actual human, caller, target and scopes", err)
 		}
 	}
+	proveReferenceConfidentialOIDCHumanExchangeHTTPIntrospection(t, ctx, client, origin, fixture, user, source.Access, child.Access)
 	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {source.Refresh}}
 	wire, _ = call(http.MethodPost, "/oauth2/token", refresh.Encode(), requestCustody{basic: true}, http.StatusOK)
 	var rotated tokenResult
