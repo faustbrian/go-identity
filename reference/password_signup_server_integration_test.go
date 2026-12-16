@@ -458,6 +458,7 @@ type signupGraphExtensions struct {
 
 	passwordMFALatePolicy          *referencePasswordMFALatePolicy
 	passwordTOTPTrustedDevice      *referencePasswordTOTPTrustedDeviceFixture
+	mfaDevicePrivacyExport         *referenceMFADevicePrivacyExportFixture
 	trustedDeviceUse               *referenceTrustedDeviceUseFixture
 	trustedDeviceRevocation        *referenceTrustedDeviceRevokeFixture
 	trustedDeviceListing           *referenceTrustedDeviceListingFixture
@@ -828,7 +829,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		// the whole test budget changes; native deadlines remain unchanged.
 		budget = 90 * time.Second
 	}
-	if extensions.trustedDeviceRevocation != nil || extensions.trustedDeviceUse != nil {
+	if extensions.trustedDeviceRevocation != nil || extensions.trustedDeviceUse != nil || extensions.mfaDevicePrivacyExport != nil {
 		// Device issuance and each fresh revoke proof use distinct real TOTP steps.
 		budget = 150 * time.Second
 	}
@@ -2908,6 +2909,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.oauthFirstPassword; fixture != nil {
 		fixture.configure(t, &c, &deps)
 	}
+	if fixture := extensions.mfaDevicePrivacyExport; fixture != nil {
+		fixture.configure(t, &c, deps, worker, origin)
+	}
 	if extensions.anonymizeReferenceTOTPUnattachedOutputs {
 		if !extensions.anonymizeNativeTOTPUnattachedEnrollmentRecovery || c.UserAnonymization == nil {
 			t.Fatal("the selected output fixture requires the genuine unattached producer and anonymization")
@@ -3273,6 +3277,9 @@ END $$`); err != nil {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
 	}
 	installReferenceOrganizationPrivacyExport(t, ctx, f)
+	if fixture := extensions.mfaDevicePrivacyExport; fixture != nil {
+		fixture.install(t, ctx, f, stores, features)
+	}
 	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
 		fixture.installIndexes(t, ctx, stores, features, f.pool)
 	}
@@ -6348,6 +6355,18 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if fixture := extensions.trustedDeviceUse; fixture != nil {
 		f.afterTOTPEnrollment = func(factor mfa.FactorID, secret []byte) {
 			fixture.prove(t, ctx, f, features, client, network.URL, origin, factor, secret)
+		}
+	}
+	if fixture := extensions.mfaDevicePrivacyExport; fixture != nil {
+		f.beforePasswordTOTP = func(cookies []*http.Cookie, csrf string) {
+			sessions, err := features.Sessions()
+			if err != nil {
+				t.Fatal(err)
+			}
+			fixture.exportActor = organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
+		}
+		f.afterPasswordTOTP = func(factor mfa.FactorID, secret []byte, cookies []*http.Cookie, csrf string) {
+			fixture.prove(t, ctx, f, features, c, client, network.URL, origin, factor, secret, cookies, csrf)
 		}
 	}
 	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.passwordChangeLocalization, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.mfaOTPReplacement, extensions.organizationMFAInvitationMine != nil, extensions.passwordRecovery)

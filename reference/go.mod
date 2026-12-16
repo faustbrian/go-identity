@@ -47,7 +47,7 @@ require (
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261215101852-68020eeed07b
 	github.com/faustbrian/go-identity/magiclink/postgres v0.0.0-20261215103952-57f44a656125
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261212105705-ffeb7935ca36
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261215212734-aaa2ce48d3a0
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261216020733-2da41f1ece74
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261215165534-db9a7f8bd3f3
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261215173133-2f51648caa3c

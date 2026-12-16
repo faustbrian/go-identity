@@ -503,6 +503,9 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 		}
 	}
 	if passwordMFA {
+		if f.beforePasswordTOTP != nil {
+			f.beforePasswordTOTP(cookies, csrfWire)
+		}
 		proveReferencePasswordMFAHTTP(t, ctx, f, features, client, base, origin, mfa.FactorID(pending.Enrollment.ID), secret)
 	}
 	if f.afterTOTPEnrollment != nil {
