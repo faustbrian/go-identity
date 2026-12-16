@@ -118,10 +118,10 @@ func prepareReferenceLocalErasureArchive(t *testing.T, ctx context.Context, f li
 	return prepareReferenceLocalErasureArchiveWithTTL(t, ctx, f, features, c, target, time.Hour)
 }
 
-func prepareReferenceLocalErasureArchiveWithTTL(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, artifactTTL time.Duration) referenceLocalErasureArchive {
+func prepareReferenceStagedPrivacyExport(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, artifactTTL time.Duration, passwordText string, evidence []identity.PrivacyExportEvidenceKey, projections []kernel.Contributor) referenceStagedPrivacyExport {
 	t.Helper()
-	if c.PrivacyArchiveHoldAdministration == nil || len(c.PrivacyArchiveHoldAdministration.EvidenceKeys) == 0 || c.PasswordVerification == nil || c.PasswordSignup == nil || c.DurableAdmission == nil || len(target.cookies) != 1 {
-		t.Fatal("local archive requires the original selected PostgreSQL password and hold graph")
+	if len(evidence) == 0 || c.PasswordVerification == nil || c.PasswordSignup == nil || c.DurableAdmission == nil || len(target.cookies) != 1 {
+		t.Fatal("staged export requires the original selected PostgreSQL password graph and evidence")
 	}
 	installReferenceLocalErasureArchiveHistory(t, ctx, f)
 	sessions, err := features.Sessions()
@@ -210,30 +210,6 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	secret, err := primitive.NewSecret([]byte("synthetic-registration-password"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer secret.Destroy()
-	caller := authorization.DecisionContext{PolicyRevision: 9, CorrelationID: string(commandID), Request: authorization.Request{Tenant: otpTenant,
-		Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(target.user)}, Action: "identity.password.verify",
-		Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(target.user)}}}
-	issued, err := cookie.VerifyPrivacyExport(ctx, password.CookieVerificationRequest{CSRFToken: csrf, Request: password.VerificationRequest{
-		TenantID: otpTenant, Session: auth.NewBearerCredential(target.cookies[0].Value), Password: secret,
-		Target: password.VerificationTarget{Purpose: targetProof.Purpose, Action: targetProof.Action, Audience: targetProof.Audience}, Caller: caller,
-		Network: "127.0.0.1", Device: "reference-local-erasure"}}, intent)
-	if err != nil || issued.Outcome != identity.CommitOutcomeCommitted || issued.CommandID == "" || issued.CommandID == commandID {
-		t.Fatal("genuine target password and synchronizer did not issue the original export child", err)
-	}
-	grant, origin, _, err := issuer.ValidateIssuedProof(ctx, f.pool, issued.Proof, "identity.privacy-export.request")
-	if err != nil || origin != issued.CommandID {
-		t.Fatal("export child has no exact durable password origin", err)
-	}
-	signed := intent
-	signed.Proof = grant
-	if _, err := identity.NewPrivacyExportRequestCommand(signed); err != nil {
-		t.Fatal("password child did not retain the exact privacy intent", err)
-	}
 	domain, err := kernel.NewRepository(f.pool, kernel.Config{MaximumDuration: reauthConfig.Repository.MaximumDuration})
 	if err != nil {
 		t.Fatal(err)
@@ -246,12 +222,8 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	contributors := []kernel.Contributor{domain, audits, issuer, capabilitypg.NewParticipant(), admission, kernel.NewIdentityPrivacyExportContributor()}
-	for _, owner := range identity.PrivacyExportContributorsV1() {
-		if owner != "identity" {
-			contributors = append(contributors, referenceLocalErasureAbsentProjection{owner: owner})
-		}
-	}
+	contributors := []kernel.Contributor{domain, audits, issuer, capabilitypg.NewParticipant(), admission}
+	contributors = append(contributors, projections...)
 	registry, err := kernel.NewContributorRegistry(contributors)
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +232,6 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	evidence := c.PrivacyArchiveHoldAdministration.EvidenceKeys
 	const fragmentsReference = "reference-local-erasure-fragments"
 	fragmentKeys := map[string][]byte{fragmentsReference: bytes.Repeat([]byte{0xe8}, 32)}
 	queueOwner, err := kernel.NewPrivacyExportUnitOfWork(coordinator, kernel.PrivacyExportUnitOfWorkConfig{
@@ -287,6 +258,30 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 			}}, ProofIssuer: issuerConfig.Crypto.Issuer, ProofAudience: issuerConfig.Audience, MaximumProofAge: 5 * time.Minute, EvidenceKeys: evidence})
 	if err != nil {
 		t.Fatal(err)
+	}
+	secret, err := primitive.NewSecret([]byte(passwordText))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secret.Destroy()
+	caller := authorization.DecisionContext{PolicyRevision: 9, CorrelationID: string(commandID), Request: authorization.Request{Tenant: otpTenant,
+		Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(target.user)}, Action: "identity.password.verify",
+		Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(target.user)}}}
+	issued, err := cookie.VerifyPrivacyExport(ctx, password.CookieVerificationRequest{CSRFToken: csrf, Request: password.VerificationRequest{
+		TenantID: otpTenant, Session: auth.NewBearerCredential(target.cookies[0].Value), Password: secret,
+		Target: password.VerificationTarget{Purpose: targetProof.Purpose, Action: targetProof.Action, Audience: targetProof.Audience}, Caller: caller,
+		Network: "127.0.0.1", Device: "reference-local-erasure"}}, intent)
+	if err != nil || issued.Outcome != identity.CommitOutcomeCommitted || issued.CommandID == "" || issued.CommandID == commandID {
+		t.Fatal("genuine target password and synchronizer did not issue the original export child", err)
+	}
+	grant, origin, _, err := issuer.ValidateIssuedProof(ctx, f.pool, issued.Proof, "identity.privacy-export.request")
+	if err != nil || origin != issued.CommandID {
+		t.Fatal("export child has no exact durable password origin", err)
+	}
+	signed := intent
+	signed.Proof = grant
+	if _, err := identity.NewPrivacyExportRequestCommand(signed); err != nil {
+		t.Fatal("password child did not retain the exact privacy intent", err)
 	}
 	caller.Request.Action = "identity.privacy-export.request"
 	queued, err := queue.Request(ctx, identity.PrivacyExportRequest{Intent: intent, Proof: issued.Proof, ActorScope: caller})
@@ -316,6 +311,39 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 	if err != nil || !valid || leased.Job != job || leased.Generation != 1 || leased.Snapshot.Record().CommandID != commandID || leased.Snapshot.Record().PrivacyEpoch != epoch+1 {
 		t.Fatal("native worker did not claim the original password-origin queue", err)
 	}
+	return referenceStagedPrivacyExport{Intent: intent, Retained: retained, Store: store, Reader: reader, Lease: lease, IdentityRow: identityRow, Registry: registry}
+}
+
+type referenceStagedPrivacyExport struct {
+	Intent      identity.PrivacyExportRequestCommand
+	Retained    identity.CommandResult
+	Store       *kernel.PrivacyExportWorkerStore
+	Reader      *kernel.PrivacyExportWorkerFragmentReader
+	Lease       kernel.PrivacyExportWorkerLease
+	IdentityRow []byte
+	Registry    *kernel.ContributorRegistry
+}
+
+func prepareReferenceLocalErasureArchiveWithTTL(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, artifactTTL time.Duration) referenceLocalErasureArchive {
+	t.Helper()
+	if c.PrivacyArchiveHoldAdministration == nil || len(c.PrivacyArchiveHoldAdministration.EvidenceKeys) == 0 {
+		t.Fatal("local archive requires the original selected PostgreSQL password and hold graph")
+	}
+	projections := []kernel.Contributor{kernel.NewIdentityPrivacyExportContributor()}
+	for _, owner := range identity.PrivacyExportContributorsV1() {
+		if owner != "identity" {
+			projections = append(projections, referenceLocalErasureAbsentProjection{owner: owner})
+		}
+	}
+	evidence := c.PrivacyArchiveHoldAdministration.EvidenceKeys
+	stagedExport := prepareReferenceStagedPrivacyExport(t, ctx, f, features, c, target, artifactTTL, "synthetic-registration-password", evidence, projections)
+	intent, retained := stagedExport.Intent, stagedExport.Retained
+	store, reader, lease := stagedExport.Store, stagedExport.Reader, stagedExport.Lease
+	leased, valid := lease.Record()
+	if !valid {
+		t.Fatal("staged fixture lost its original worker lease")
+	}
+	job, identityRow := leased.Job, stagedExport.IdentityRow
 	object, err := kernel.NewPrivacyExportWorkerObjectID()
 	if err != nil {
 		t.Fatal(err)
@@ -342,7 +370,7 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealerConfig := reference.LocalPrivacyExportSealerConfig{Store: store, FragmentReader: reader, Registry: registry, StagingRoot: staging,
+	sealerConfig := reference.LocalPrivacyExportSealerConfig{Store: store, FragmentReader: reader, Registry: stagedExport.Registry, StagingRoot: staging,
 		ArchiveRoot: c.PrivacyArchiveHoldAdministration.ArchiveRoot, Envelope: crypto, KeyReferences: map[uint32]string{1: archiveReference}}
 	sealer, err := reference.NewLocalPrivacyExportSealer(sealerConfig)
 	if err != nil {

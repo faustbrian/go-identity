@@ -126,6 +126,7 @@ func proveReferenceEnterpriseLinkUpgrade(t *testing.T, ctx context.Context, c re
 	active *atomic.Pointer[http.Handler], base, browser *http.Client, csrf, origin string, provider *referenceEnterpriseIssuer,
 ) {
 	t.Helper()
+	privacyExport := prepareReferenceSSOPrivacyExport(t, ctx, &c, deps, selected)
 	use := func(server *reference.Server) {
 		handler := server.Handler()
 		active.Store(&handler)
@@ -211,5 +212,9 @@ func proveReferenceEnterpriseLinkUpgrade(t *testing.T, ctx context.Context, c re
 		t.Fatal("enterprise link replay exchanged again")
 	}
 	count(1)
+	if privacyExport != nil {
+		privacyExport.prove(t, ctx, c, deps, features, browser, origin, selected)
+		return
+	}
 	proveReferenceEnterpriseOIDCJourney(t, ctx, base, origin, features, provider, selected)
 }
