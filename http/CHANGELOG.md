@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Allow explicit typed OAuth client-secret rotation descriptors to select the
+  original stored-session synchronizer and request key, sharing the existing
+  secret-rate budgets. Historical default profiles remain unchanged. This adds
+  no executable rotation handler or consumer route availability.
+
 - Let explicitly selected OAuth client update and deletion use the original
   stored session synchronizer. Require the original request key for selected
   deletion; keep the default descriptors unchanged.

@@ -101,9 +101,12 @@ func NewKeyedSecretRateLimiter(c KeyedSecretRateConfig) (*KeyedSecretRateLimiter
 		// only that explicit keyed profile; other repeat inspections remain
 		// separately charged through the inspection methods below.
 		keyedRemoval := id == "identity.passkey.delete" && row.Idempotency == "repeat"
+		// Native ClientRotateSecret validates the original management RequestKey;
+		// its selected keyed profile shares these buckets despite the draft label.
+		keyedClientRotation := id == "identity.oauth-server.client-rotate-secret" && row.Idempotency == "rotate"
 		// The selected native API-key bearer profile requires an original key
 		// for all mutations, including canonical draft rotate/repeat rows.
-		if row.Rate == "rate.secret" && (row.Idempotency == "keyed" || keyedRemoval || apiKeyManagementOperation(id)) && row.Exposure != "direct" {
+		if row.Rate == "rate.secret" && (row.Idempotency == "keyed" || keyedRemoval || keyedClientRotation || apiKeyManagementOperation(id)) && row.Exposure != "direct" {
 			operations[id] = true
 		}
 		// These MFA mutations retain their original native command, not a
