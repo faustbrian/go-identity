@@ -31,9 +31,9 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: faustbrian/go-library-tools/.github/workflows/library-ci.yml@65250ac391bd1529e3bf0970ce637eeb96c81dd9 # v2.11.0
+    uses: faustbrian/go-library-tools/.github/workflows/library-ci.yml@985c7e9686de79aa2005ae14d7abad6296363d57 # v2.12.0
     with:
-      tooling_sha: 65250ac391bd1529e3bf0970ce637eeb96c81dd9
+      tooling_sha: 985c7e9686de79aa2005ae14d7abad6296363d57
       source_bootstrap: false
       public_dependencies: true
       release_dry_run: ${{ inputs.release_dry_run || false }}

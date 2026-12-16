@@ -556,6 +556,13 @@
     },
     {
       "rule_id": "call-without-context",
+      "path": "oauth_client_rotate_secret_selection_test.go",
+      "message_key": "call-without-context",
+      "source_fingerprint": "8471a307875f55f6b27f209187a9cd6abc14c0b75569befe69a077c27fea1bf7",
+      "count": 1
+    },
+    {
+      "rule_id": "call-without-context",
       "path": "openapi_test.go",
       "message_key": "call-without-context",
       "source_fingerprint": "f25342dc0f1f356a67971c2b1388484a7769cab1cf8bbf0a14155433f3064344",
