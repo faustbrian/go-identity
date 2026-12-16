@@ -493,6 +493,7 @@ type signupGraphExtensions struct {
 	emailOTPSendDelivery           *referenceEmailOTPSendDeliveryFixture
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
+	oauthProxyPreviewConsumer      func(*testing.T, context.Context, *referenceOAuthProxyPreviewProof, reference.StoreConfiguration, reference.FeatureSet, *httptest.Server, string, identity.UserID)
 	oauthProxyProviderAuthority    bool
 	oauthProxyRetirement           bool
 	oauthProxyMaintenance          bool
@@ -814,6 +815,17 @@ type signupGraphExtensions struct {
 	directoryPagedRoleWithdrawal       bool
 }
 
+type referenceOAuthProxyPreviewConsumerTransport struct {
+	next http.RoundTripper
+	host string
+}
+
+func (p referenceOAuthProxyPreviewConsumerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	owned := r.Clone(r.Context())
+	owned.Host = p.host
+	return p.next.RoundTrip(owned)
+}
+
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
 	refreshConfigured := extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
@@ -1022,6 +1034,15 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		// These profiles require DNS deployment authority; only the TLS
 		// listener is local. Requests below retain the selected Host.
 		origin = "https://identity.example"
+		if extensions.oauthProxyPreviewConsumer != nil {
+			// A native browser must reach the same configured DNS origin without
+			// replacing its requests or requiring a privileged port-443 listener.
+			_, port, err := net.SplitHostPort(network.Listener.Addr().String())
+			if err != nil {
+				t.Fatal("resolve the fixture-owned browser listener", err)
+			}
+			origin += ":" + port
+		}
 	}
 	c.OTP.PreAuth.Origin = origin
 	c.Velocity.LeaseDuration = 10 * time.Second
@@ -4372,7 +4393,11 @@ END $$`); err != nil {
 		bearerTarget = referenceBearerHTTPSEndpoint{client: target.Client(), base: target.URL, origin: referenceBearerTargetOrigin}
 	}
 	if extensions.passkeyHTTP || extensions.oauthProxyPreview || extensions.sessionTransfer || extensions.bearerIssuance != nil {
-		client.Transport = passkeyFixtureHostTransport{next: client.Transport}
+		if extensions.oauthProxyPreviewConsumer != nil {
+			client.Transport = referenceOAuthProxyPreviewConsumerTransport{next: client.Transport, host: strings.TrimPrefix(origin, "https://")}
+		} else {
+			client.Transport = passkeyFixtureHostTransport{next: client.Transport}
+		}
 	}
 	client.Timeout = 5 * time.Second
 	if extensions.webauthnDevicePrivacyExport {
@@ -5340,7 +5365,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				fixture.prove(t, ctx, features, origin, socialIssuer, client, network.URL, user, cookies, csrf)
 			}
 			if proxyPreview != nil {
-				proxyPreview.prove(t, ctx, c, features, client, network.URL, origin, user)
+				if consumer := extensions.oauthProxyPreviewConsumer; consumer != nil {
+					consumer(t, ctx, proxyPreview, c, features, network, origin, user)
+				} else {
+					proxyPreview.prove(t, ctx, c, features, client, network.URL, origin, user)
+				}
 			}
 			if extensions.socialOIDCNativeSignin {
 				proveNativeSocialSignin(t, ctx, c, deps, origin, "complete", &nativeSigninCompletionFixture{provider: socialIssuer, user: user, mode: extensions.socialOIDCNativeMode})
