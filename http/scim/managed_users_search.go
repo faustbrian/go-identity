@@ -105,13 +105,13 @@ func newManagedSearchFeature(c managedSearchTransportConfig, target managedSearc
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	maximumBody := min(c.limits.BodyBytes, int(c.network.Limits.MaximumBodyBytes), int(c.network.Limits.MaximumDecodedBytes))
+	maximumBody := min(c.limits.BodyBytes, networkByteLimit(c.network.Limits.MaximumBodyBytes), networkByteLimit(c.network.Limits.MaximumDecodedBytes))
 	h := managedSearchHTTP{network: network, decoder: decoder, executeNative: execute, rate: rate,
 		path: target.path, operation: target.operation, bodyMaximum: maximumBody, responseMaximum: c.limits.ResponseBytes,
 		pageMaximum: c.limits.PageMax, duration: c.duration}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "scim", OperationID: target.operationID, Handler: http.HandlerFunc(h.serve),
-		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: uint64(c.limits.ResponseBytes),
+		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: unsignedByteLimit(c.limits.ResponseBytes),
 	})
 	if err != nil {
 		return identityhttp.Feature{}, err

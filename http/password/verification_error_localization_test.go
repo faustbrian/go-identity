@@ -199,7 +199,7 @@ func TestBearerVerificationErrorLocalizationBoundsNegotiationAndFreezesCatalogs(
 			handler.ServeHTTP(w, r)
 			body := verificationErrorFields(t, w, f, work)
 			message, exists := body["message"]
-			if w.Code != 503 || body["error"] != "unavailable" || body["commitOutcome"] != "unknown" || body["commandID"] != string(work.result.CommandID) || w.Header().Get("Content-Language") != scenario.locale || !slices.Contains(w.Header().Values("Vary"), "Accept-Language") {
+			if w.Code != http.StatusServiceUnavailable || body["error"] != "unavailable" || body["commitOutcome"] != "unknown" || body["commandID"] != string(work.result.CommandID) || w.Header().Get("Content-Language") != scenario.locale || !slices.Contains(w.Header().Values("Vary"), "Accept-Language") {
 				t.Fatal("locale negotiation changed original machine semantics")
 			}
 			if scenario.locale == "" && exists || scenario.locale != "" && message != scenario.locale+": unavailable" {
@@ -263,7 +263,7 @@ func TestBearerVerificationErrorLocalizationPreservesStateAndSuccessProof(t *tes
 				}
 				if nativeError {
 					body := verificationErrorFields(t, w, f, work)
-					if w.Code != 503 || response.Error != "unavailable" || selected && body["message"] != "fi: unavailable" {
+					if w.Code != http.StatusServiceUnavailable || response.Error != "unavailable" || selected && body["message"] != "fi: unavailable" {
 						t.Fatal("original native error changed")
 					}
 					continue
@@ -312,12 +312,12 @@ func TestBearerVerificationErrorLocalizationRenderingFallbackIsBounded(t *testin
 			w := serveVerification(t, config, r)
 			body := verificationErrorFields(t, w, f, work)
 			if mode == "canceled" {
-				if w.Code != 503 || body["error"] != "unavailable" || body["commitOutcome"] != "none" || body["message"] != nil || w.Header().Get("Content-Language") != "" || work.calls != 0 {
+				if w.Code != http.StatusServiceUnavailable || body["error"] != "unavailable" || body["commitOutcome"] != "none" || body["message"] != nil || w.Header().Get("Content-Language") != "" || work.calls != 0 {
 					t.Fatal("canceled operation localized or invoked native work")
 				}
 				return
 			}
-			if w.Code != 403 || body["error"] != "denied" || body["commitOutcome"] != "committed" || body["commandID"] != string(work.result.CommandID) {
+			if w.Code != http.StatusForbidden || body["error"] != "denied" || body["commitOutcome"] != "committed" || body["commandID"] != string(work.result.CommandID) {
 				t.Fatal("rendering changed original native observation")
 			}
 			if mode == "oversized" {

@@ -30,6 +30,7 @@ func writeAccessTokenResponse(w http.ResponseWriter, r *http.Request, result oau
 			return identityhttp.ErrUnavailable
 		}
 		var err error
+		// #nosec G117 -- this endpoint exists to return the provider access token to its authenticated owner.
 		body, err = json.Marshal(struct {
 			AccessToken string    `json:"accessToken"`
 			ExpiresAt   time.Time `json:"expiresAt"`

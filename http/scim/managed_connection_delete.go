@@ -82,6 +82,7 @@ func NewManagedConnectionDeleteFeatureWithMiddleware(c ManagedConnectionDeleteCo
 	}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "scim", OperationID: managedConnectionDeleteOperation, Handler: handler,
+		// #nosec G101 -- CSRF header name and policy, not a credential.
 		CSRF:                   identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
 		MaximumSerializedBytes: managedConnectionDeleteMaximumBytes,
 	})

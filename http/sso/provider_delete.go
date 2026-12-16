@@ -136,6 +136,7 @@ func NewProviderDeleteFeature(c ProviderDeleteConfig) (identityhttp.Feature, err
 	if err != nil {
 		return invalid()
 	}
+	// #nosec G101 -- CSRF header name and policy, not a credential.
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "sso", OperationID: providerDeleteOperation, Handler: handler, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: providerDeleteCSRFMaximumAge, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 4096})
 	if err != nil {
 		return invalid()

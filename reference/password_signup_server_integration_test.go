@@ -368,6 +368,7 @@ type signupGraphExtensions struct {
 
 	firstPasswordSource                     *referenceFirstPasswordSourceFixture
 	oauthFirstPassword                      *referenceOAuthFirstPasswordFixture
+	localePreferenceOAuthWrite              *referenceLocalePreferenceOAuthWriteFixture
 	oauthMembershipSessionAccess            bool
 	oauthMemberSessionWarm                  *referenceOAuthMemberSessionWarmWitness
 	ssoProviderInventoryHTTPS               bool
@@ -2944,6 +2945,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.oauthFirstPassword; fixture != nil {
 		fixture.configure(t, &c, &deps)
 	}
+	if fixture := extensions.localePreferenceOAuthWrite; fixture != nil {
+		fixture.configure(t, &c, origin)
+	}
 	if fixture := extensions.mfaDevicePrivacyExport; fixture != nil {
 		fixture.configure(t, &c, deps, worker, origin)
 	}
@@ -3162,7 +3166,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		t.Fatal(err)
 	}
 	modules := []reference.ModuleID{"identity/postgres", "identity/risk/postgres", "identity/otp/postgres", "identity/session/postgres", "identity/delivery/postgres", "authorization/postgres", "audit/postgres", "outbox/postgres", "outbox/postgres/identity", "rate-limit/postgres", "identity/password/postgres", "identity/mfa/postgres", "capability/postgres/identity"}
-	if extensions.localePreferences {
+	if extensions.localePreferences || extensions.localePreferenceOAuthWrite != nil {
 		modules = append(modules, "identity/i18n")
 	}
 	if c.SocialOAuth != nil || c.OneTap != nil {
@@ -4246,7 +4250,7 @@ END $$`); err != nil {
 			t.Fatal("managed SCIM selection differs from actual Reference document", operation.id)
 		}
 	}
-	if extensions.localePreferencesHTTP {
+	if extensions.localePreferencesHTTP || extensions.localePreferenceOAuthWrite != nil {
 		wantOperations += 2
 		if !seen["identity.i18n.get"] || !seen["identity.i18n.set"] {
 			t.Fatal("selected locale preference operations missing")
@@ -5316,10 +5320,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					}
 				}
 			}
-			signinEnabled := extensions.socialOIDCHTTPSignin || extensions.oauthFirstPassword != nil
+			signinEnabled := extensions.socialOIDCHTTPSignin || extensions.oauthFirstPassword != nil || extensions.localePreferenceOAuthWrite != nil
 			proveReferenceSocialOIDC(t, ctx, client, network.URL, origin, socialIssuer, user, cookies, csrf, fresh, readSession, extensions.socialOIDCPersistent, extensions.socialOIDCLinkOnly, accounts, rotate, extensions.socialOIDCCollision, extensions.socialOIDCFailure, awaitExpiry, extensions.socialOIDCConcurrent, signinEnabled)
 			if fixture := extensions.oauthFirstPassword; fixture != nil {
 				fixture.prove(t, ctx, liveStores{pool: f.pool, config: c}, features, deps, origin, socialIssuer, client, network.URL)
+			}
+			if fixture := extensions.localePreferenceOAuthWrite; fixture != nil {
+				fixture.prove(t, ctx, features, origin, socialIssuer, client, network.URL, user, cookies, csrf)
 			}
 			if proxyPreview != nil {
 				proxyPreview.prove(t, ctx, c, features, client, network.URL, origin, user)

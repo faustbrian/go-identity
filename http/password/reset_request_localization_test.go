@@ -143,7 +143,7 @@ func TestResetRequestLocalizationNegotiatesAndFreezesCatalogs(t *testing.T) {
 			}
 			w := signupRecorder(handler, r)
 			body := resetRequestPublicBody(t, w)
-			if w.Code != 403 || body["error"] != "denied" || body["accepted"] != false || body["commitOutcome"] != "not_committed" || w.Header().Get("Content-Language") != tc.locale || !slices.Contains(w.Header().Values("Vary"), "Accept-Language") {
+			if w.Code != http.StatusForbidden || body["error"] != "denied" || body["accepted"] != false || body["commitOutcome"] != "not_committed" || w.Header().Get("Content-Language") != tc.locale || !slices.Contains(w.Header().Values("Vary"), "Accept-Language") {
 				t.Fatal("public localization changed native denial", w.Code, body, w.Header())
 			}
 			if tc.locale == "" && body["message"] != nil || tc.locale != "" && body["message"] != tc.locale+": denied" {
@@ -345,7 +345,7 @@ func TestResetRequestLocalizationKeepsSharedRouterCSRFDenialPlaintext(t *testing
 	r.Header.Set("Accept-Language", "fi")
 	r.Body = signupBody(r, resetRequestCaptchaBody(`,"captchaToken":"synthetic-reset-captcha"`))
 	w := signupRecorder(handler, r)
-	if w.Code != 403 || w.Body.String() != "identity.http.origin_denied\n" || w.Header().Get("Content-Language") != "" || slices.Contains(w.Header().Values("Vary"), "Accept-Language") || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" || work.captchaCalls != 0 || work.ordinaryCalls != 0 || work.reads != 0 || f.rate.calls != 0 {
+	if w.Code != http.StatusForbidden || w.Body.String() != "identity.http.origin_denied\n" || w.Header().Get("Content-Language") != "" || slices.Contains(w.Header().Values("Vary"), "Accept-Language") || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" || work.captchaCalls != 0 || work.ordinaryCalls != 0 || work.reads != 0 || f.rate.calls != 0 {
 		t.Fatal("localization changed shared-router CSRF denial or entered native work", w.Code, w.Body.String())
 	}
 }
@@ -403,7 +403,7 @@ func TestResetRequestLocalizationAdvertisesOnlySelectedPublicErrorMetadata(t *te
 			}
 			w := signupRecorder(handler, r)
 			body := resetRequestPublicBody(t, w)
-			if w.Code != 403 || body["error"] != "denied" || selected && body["message"] != "fi: denied" || !selected && body["message"] != nil {
+			if w.Code != http.StatusForbidden || body["error"] != "denied" || selected && body["message"] != "fi: denied" || !selected && body["message"] != nil {
 				t.Fatal("documented selected error disagrees with public response", w.Code, body)
 			}
 			parsed, err := openapi.ParseJSON(t.Context(), bytes.NewReader(doc.JSON()), parse.DefaultLimits())

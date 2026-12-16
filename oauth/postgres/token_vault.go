@@ -81,7 +81,7 @@ func (s *LinkService) tokenVaultIDTokenSize(profile oauth.ProviderProfile, size 
 		facts := oauth.OAuth2UserInfoProfile{Profile: profile, Details: details}
 		return facts.ValidateForTokenPolicy(s.oauth2TokenPolicies[profile.ID]) == nil && size == 0
 	}
-	return size > 0 && size <= uint64(profile.MaxTokenBytes)
+	return size > 0 && size <= tokenByteLimit(profile.MaxTokenBytes)
 }
 
 func (s *LinkService) tokenVaultExpiry(profile oauth.ProviderProfile, received, expires time.Time) bool {
@@ -192,7 +192,7 @@ func (s *LinkService) sealProviderTokens(ctx context.Context, b rpTokenVaultBind
 		defer func() { clear(frame) }()
 		frame = append(frame, rpTokenVaultHeader...)
 		for _, value := range [][]byte{tokens.AccessToken, tokens.RefreshToken, tokens.IDToken} {
-			frame = binary.BigEndian.AppendUint32(frame, uint32(len(value)))
+			frame = binary.BigEndian.AppendUint32(frame, frameLength(len(value)))
 			frame = append(frame, value...)
 		}
 		var e error
@@ -254,7 +254,7 @@ func (s *LinkService) validatePreparedProviderTokens(ctx context.Context, p rpPr
 		}
 		n := binary.BigEndian.Uint32(remaining)
 		remaining = remaining[4:]
-		if n > uint32(profile.MaxTokenBytes) || uint64(n) > uint64(len(remaining)) || i == 0 && n == 0 || i == 2 && !s.tokenVaultIDTokenSize(profile, uint64(n)) {
+		if uint64(n) > tokenByteLimit(profile.MaxTokenBytes) || uint64(n) > uint64(len(remaining)) || i == 0 && n == 0 || i == 2 && !s.tokenVaultIDTokenSize(profile, uint64(n)) {
 			return identity.ForbiddenError{}
 		}
 		remaining = remaining[int(n):]

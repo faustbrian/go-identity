@@ -363,6 +363,7 @@ func writeProtocolResponse(w http.ResponseWriter, result []byte, denial *scim.Er
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if denial == nil {
 		w.WriteHeader(http.StatusOK)
+		// #nosec G705 -- result is a SCIM JSON document served as application/scim+json with nosniff, not HTML.
 		_, _ = w.Write(result)
 		return
 	}

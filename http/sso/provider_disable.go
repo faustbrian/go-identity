@@ -135,6 +135,7 @@ func NewProviderDisableFeature(c ProviderDisableConfig) (identityhttp.Feature, e
 	if err != nil {
 		return invalid()
 	}
+	// #nosec G101 -- CSRF header name and policy, not a credential.
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "sso", OperationID: providerDisableOperation, Handler: handler, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: providerDisableCSRFMaximumAge, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 4096})
 	if err != nil {
 		return invalid()

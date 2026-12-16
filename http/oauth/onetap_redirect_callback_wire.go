@@ -83,6 +83,7 @@ func oneTapRedirectCallbackWire(c OneTapRedirectCallbackConfig) *identityhttp.Wi
 			"required":    true,
 			"description": fmt.Sprintf("Form body only, at most %d raw bytes, %d aggregate decoded name/value bytes and %d fields. Duplicate/case-alias names, reserved idempotency-key alternatives and malformed encoding deny. Unknown fields are tolerated within these same bounds, then ignored; they cannot replace trusted client, endpoint or device context.", c.Network.Limits.MaximumBodyBytes, c.Network.Limits.MaximumDecodedBytes, c.Network.Limits.MaximumFields),
 			"content": map[string]any{"application/x-www-form-urlencoded": map[string]any{"schema": map[string]any{
+				// #nosec G115 -- network limits validate MaximumDecodedBytes to 1 KiB..1 MiB.
 				"type": "object", "additionalProperties": text(0, int(c.Network.Limits.MaximumDecodedBytes)), "maxProperties": c.Network.Limits.MaximumFields,
 				"required":   []string{"state", "credential", "g_csrf_token"},
 				"properties": map[string]any{"state": state, "credential": secret(1, c.Provider.MaxTokenBytes), "g_csrf_token": googleCSRF},

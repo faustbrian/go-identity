@@ -32,7 +32,7 @@ func proxyDisablePairConfirmSQL(table string) string {
 
 func proxyDisablePairArgs(admission ProviderDisableAdmission, scope proxyDisablePairScope) []any {
 	return []any{string(admission.Disable.Key.TenantID), string(admission.Disable.CommandID), string(admission.CascadeID),
-		int64(admission.Generation), scope.productionSchema, scope.productionDeployment, scope.previewSchema, scope.previewDeployment}
+		generationArgument(admission.Generation), scope.productionSchema, scope.productionDeployment, scope.previewSchema, scope.previewDeployment}
 }
 
 func stageProxyDisablePair(ctx context.Context, tx pgx.Tx, table string, admission ProviderDisableAdmission, scope proxyDisablePairScope) error {
@@ -60,7 +60,7 @@ func readProxyDisablePair(ctx context.Context, reader proxyDisablePairReader, ta
 	if err != nil || ctx.Err() != nil {
 		return time.Time{}, providerAuthorityFailure(ctx)
 	}
-	if cascade != string(admission.CascadeID) || generation != int64(admission.Generation) || retained != scope {
+	if cascade != string(admission.CascadeID) || generation != generationArgument(admission.Generation) || retained != scope {
 		return time.Time{}, identity.ForbiddenError{}
 	}
 	if !at.Valid {

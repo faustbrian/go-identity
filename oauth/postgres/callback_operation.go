@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/base64"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -58,14 +59,12 @@ func (s *LinkService) CallbackOperation(ctx context.Context, tenant identity.Ten
 		}
 		return "", identity.ForbiddenError{}
 	}
-	versions := make([]int64, 0, len(c.StateKeys))
-	for version := range c.StateKeys {
-		versions = append(versions, int64(version))
-	}
-	slices.Sort(versions)
-	digests := make([][]byte, len(versions))
-	for index, version := range versions {
-		sum := rpStateDigest(c.StateKeys[uint32(version)], uint32(version), tenant, profile.ID, raw)
+	keyVersions := slices.Sorted(maps.Keys(c.StateKeys))
+	versions := make([]int64, len(keyVersions))
+	digests := make([][]byte, len(keyVersions))
+	for index, version := range keyVersions {
+		versions[index] = int64(version)
+		sum := rpStateDigest(c.StateKeys[version], version, tenant, profile.ID, raw)
 		digests[index] = sum[:]
 	}
 	rows, err := s.pool.Raw().Query(ctx, strings.ReplaceAll(callbackOperationSQL, "@schema@", rpQuotedSchema(c.Schema)), string(tenant), profile.ID, versions, digests, profile.Version, profile.Issuer, profile.ClientID, profile.RedirectURI)

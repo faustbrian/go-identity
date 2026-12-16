@@ -318,6 +318,7 @@ func (p samlIDPSigninProfile) prepare(w http.ResponseWriter, r *http.Request, re
 	}
 	_, idErr := identity.ParseCommandID(string(out.PendingID))
 	b, f := out.BrowserCookie.Token(), out.Synchronizer.Token()
+	// #nosec G124 -- FrontchannelCookiePolicy cookie: Secure, HttpOnly, scoped to the exact IdP-initiated path, at most 5 minutes, and accepted only with the paired form synchronizer.
 	cookie, cookieErr := p.front.Attributes(p.c.Now(), out.ExpiresAt)
 	if idErr != nil || cookieErr != nil || !validSAMLRelay(b) || !validSAMLRelay(f) || b == f || r.Context().Err() != nil {
 		writeSigninError(w, r, identityhttp.ErrUnavailable)

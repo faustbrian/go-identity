@@ -128,6 +128,7 @@ func NewProviderLogoutFeature(c ProviderLogoutConfig) (identityhttp.Feature, err
 	const owner = "sso/oidc"
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: owner, OperationID: providerLogoutStart, Handler: start, ProviderPathIDs: starts,
+		// #nosec G101 -- CSRF header name and policy, not a credential.
 		CSRF:                   identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
 		MaximumSerializedBytes: 8192,
 	})

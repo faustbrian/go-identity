@@ -90,7 +90,7 @@ func rpStateDigest(key [32]byte, version uint32, tenant identity.TenantID, provi
 	_, _ = mac.Write([]byte("identity.oauth.rp.state-lookup.v1\x00"))
 	_, _ = mac.Write(binary.BigEndian.AppendUint32(nil, version))
 	for _, v := range [][]byte{[]byte(tenant), []byte(provider), state} {
-		_, _ = mac.Write(binary.BigEndian.AppendUint32(nil, uint32(len(v))))
+		_, _ = mac.Write(binary.BigEndian.AppendUint32(nil, frameLength(len(v))))
 		_, _ = mac.Write(v)
 	}
 	var out [32]byte
