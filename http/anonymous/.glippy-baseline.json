@@ -37,6 +37,13 @@
       "count": 2
     },
     {
+      "rule_id": "context/no-stored-context",
+      "path": "pipeline.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "50a63f4ce3b5a8c042b2a8f19e7715c3101fabdbd91c3ffe871f5a47ac3e1125",
+      "count": 1
+    },
+    {
       "rule_id": "error-variable-prefix",
       "path": "pipeline_test.go",
       "message_key": "error-variable-prefix",

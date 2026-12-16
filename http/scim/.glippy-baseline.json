@@ -2,6 +2,13 @@
   "schema_version": 2,
   "entries": [
     {
+      "rule_id": "context/no-stored-context",
+      "path": "feature.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "f572c5f7e81889d89c1445b18ef29204a630eab17bb89c63e06db97df45a99bf",
+      "count": 1
+    },
+    {
       "rule_id": "call-without-context",
       "path": "feature_test.go",
       "message_key": "call-without-context",
@@ -195,6 +202,13 @@
       "path": "managed_root_search_test.go",
       "message_key": "http-status-literal",
       "source_fingerprint": "3fb5b9aafa7794e4c23d84676d7f4944b3dd1d36c12db6d44a6b5cf6d0f592aa",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "managed_service_provider_config.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "a72e6aeba28987cd793238b4823ee67d67d4a1d9c14af395d8c19498fa7fb86c",
       "count": 1
     },
     {

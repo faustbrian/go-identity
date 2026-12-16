@@ -51,6 +51,27 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "link_callback_input.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "5d8fe8952cb17927dc850bee6f21257272252b105285c167ebdcbf184e036b2b",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "link_callback_owner.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "b1e2abc0968e3d9c2be8d1482267bf1e4ebdd746cf85bca023a72b69540e9f11",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "onetap_callback.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "92c2caaea7c1d12f5a68bcd8752f34ae7cbf998c5fd9e6507d6708722c679c09",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "onetap_callback.go",
       "message_key": "discarded-error",
@@ -58,10 +79,24 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "onetap_callback_grant.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "e1d13c6cd2c5e84a2a91b1379bb861ce46793bed793c4d027597c77b93e388ce",
+      "count": 1
+    },
+    {
       "rule_id": "callee-drops-context",
       "path": "provider_authority.go",
       "message_key": "callee-drops-context",
       "source_fingerprint": "d836c3465ebc20195b7bb392f5ef65c7d45f7201aedb3a32dbe0141c14b9ea53",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "provider_authority.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "f0e086cda2a854f9bd1d058340f12633d814dfa5482c0b37d36eb8f338df9d67",
       "count": 1
     },
     {
@@ -83,6 +118,13 @@
       "path": "proxy_forward_output.go",
       "message_key": "missing-cases",
       "source_fingerprint": "977cdefc459b9d63a86dd7d70a3fbd2e862ed55f5b6d9a95dfc25423d7221881",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "proxy_forward_service.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "b863c08f671ef77c90e1cdf097394882b347008d9de63eae984e720d2abc2b9b",
       "count": 1
     },
     {
@@ -149,6 +191,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "proxy_preview_grant.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "d8810e89b4b0283b1b9c3b56610e42984937851535657ce2e5c5830e93051db2",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "proxy_retirement.go",
       "message_key": "discarded-error",
@@ -184,6 +233,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "reauthentication_callback.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "2c52066747cbbb905301571e41da45dfa9e3c2669de6f9c222ab3e73f3b9c7c6",
+      "count": 1
+    },
+    {
       "rule_id": "nil-context",
       "path": "reauthentication_consumption_migration_test.go",
       "message_key": "nil-context",
@@ -195,6 +251,13 @@
       "path": "reauthentication_migration_test.go",
       "message_key": "nil-context",
       "source_fingerprint": "003c8b1e491fc3c811ec832655d37349cf2e3cca93ba8218c87232ec1d88555a",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "rp_expiry.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "54ed56ff5b53c4cf595266aa7c70ea2e2e2b79746c4a8c43bc3af9f18ab42fc8",
       "count": 1
     },
     {
@@ -230,6 +293,13 @@
       "path": "signin_callback_input.go",
       "message_key": "callee-drops-context",
       "source_fingerprint": "c865a0aebe4d74f9234586a5d453918ba41be3d8e2758b2f8e83521f47f3c983",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "signin_callback_input.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "00ff130919602f6190cdc3937c9d43f84bbb5a6488b9bb02a535c1a2ec1cea97",
       "count": 1
     },
     {
@@ -275,6 +345,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "unlink_revocation.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "6ab1261162f07f341f770ada28a56a1f5732156ea0f51a4bc18bf1495a091732",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "unlink_revocation.go",
       "message_key": "missing-cases",
@@ -286,6 +363,13 @@
       "path": "unlink_revocation_storage_claim.go",
       "message_key": "callee-drops-context",
       "source_fingerprint": "f44cbb4c67828e8a9805015ebafec6d2406a084d1628ebfa124974791e238352",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "unlink_revocation_storage_claim.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "effd898aaa01003dfc2235391d1724fdfaf8f5dc23b4e3cc6e495ff294097fe3",
       "count": 1
     }
   ]

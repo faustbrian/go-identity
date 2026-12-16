@@ -2,10 +2,31 @@
   "schema_version": 2,
   "entries": [
     {
+      "rule_id": "context/no-background",
+      "path": "authentication_send.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "464c7c3548cc787515c5168d6cd12dba55e8e0b03fe48ace0233cbb76a08bf10",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "authentication_send.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "7971c017d574a986fe0114f246cf857c09da3d27b3ba4f35ca758180a9b77009",
+      "count": 1
+    },
+    {
       "rule_id": "nil-flow",
       "path": "authority_custody_test.go",
       "message_key": "nil-dereference",
       "source_fingerprint": "6d98c5e23d30eccec8a97d99e856708d5fd48f0da3cea51de387bb3a760c60d4",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "command.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "66d385a922410dfc5377f661dbd50810fde0045dd2b251619bea5e9c997ad39b",
       "count": 1
     },
     {
@@ -100,6 +121,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "contributor.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "28a6b875359da5f4527a9c1aefaaed8bdc31ef810720e9b441a130237283babd",
+      "count": 1
+    },
+    {
       "rule_id": "struct-literal-conversion",
       "path": "email_change_service.go",
       "message_key": "struct-literal-conversion",
@@ -163,6 +191,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "first_password_confirmation.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "676564fe4e84ddf91d44032c9b67c25b7d16b769407bb75e223985386ba7e0f6",
+      "count": 1
+    },
+    {
       "rule_id": "nil-flow",
       "path": "first_password_confirmation_test.go",
       "message_key": "nil-field-access",
@@ -198,10 +233,24 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "issuance_custody.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "d9f425747b48e58aa5dbf21a40b4aba5b073c5a50133f550b532b732f3c8d286",
+      "count": 1
+    },
+    {
       "rule_id": "nil-context",
       "path": "issuance_custody_test.go",
       "message_key": "nil-context",
       "source_fingerprint": "a304f783dc0fbf39e2dedeb274ab242937ec79f34a76e6843ee368468583f0b1",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "issuance_execution.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "02b3bc9e14ecf23e5595aa4f854ade4ba5a9181e98ef150ecea95a43d459b968",
       "count": 1
     },
     {
@@ -548,6 +597,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "phone_signup_send_phase.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "ed05c63fe7defdc8d59adc4bdd0dcfb5e3775eac6359a1b5e166b634cc98189b",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "phone_signup_verify_execution.go",
       "message_key": "discarded-error",
@@ -590,6 +646,20 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "prepared_send.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "03bb5f8e502c58e3d09b9ccca6ca50601a380c8d2ca659f4cb91e6963c3422f7",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "prepared_send.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "1b939eb69f37d0c0232834e684ee2ec94e39df6b9e8b567ff53dd9236017f6ba",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "send_intent.go",
       "message_key": "missing-cases",
@@ -615,6 +685,13 @@
       "path": "send_output.go",
       "message_key": "callee-drops-context",
       "source_fingerprint": "7bea6b072b384a4eb234f9ad81fbe9bcfe20f9a1a8bfd080f004ed1158cdc483",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "send_service.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "a8d59b6769c3410ef6b4a6831772a0631436fb48d59388d0db2ff252659022b4",
       "count": 1
     },
     {
@@ -664,6 +741,13 @@
       "path": "signin_feature.go",
       "message_key": "callee-drops-context",
       "source_fingerprint": "9fa3dd15cc19941b8c9f4e8666732ac31b98874fb0bc11c8692dbbb7082ce41d",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "signin_mapping.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "b6ce5a1220c3e5c5175c93badc7c58b61298fe566b5fe50e0260103ad54e2a05",
       "count": 1
     },
     {

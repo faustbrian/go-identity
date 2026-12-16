@@ -233,6 +233,20 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-stored-context",
+      "path": "privacy_portable_export.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "8d793ed5fbd3a8e40f9d1417b7c672cf717640ad619a0a7925890b31c5f77589",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "privacy_portable_source.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "baf6036f945028f51c34857880a372b42aedc1db39b1feef5838b7dc73d6ff52",
+      "count": 1
+    },
+    {
       "rule_id": "sentinel-error-comparison",
       "path": "privacy_portable_source.go",
       "message_key": "sentinel-comparison",

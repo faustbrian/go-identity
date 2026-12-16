@@ -23,6 +23,13 @@
       "count": 2
     },
     {
+      "rule_id": "context/no-background",
+      "path": "password_reset.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "2401ff724289dbfdb652828d05fd16d77120a9bbc0e6e86a2aa2a933d53e1474",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "password_reset.go",
       "message_key": "missing-cases",
@@ -112,6 +119,13 @@
       "message_key": "nil-map-write",
       "source_fingerprint": "c6476e50acd4205733c95bd35bd6b0ae4b358353935ed4295c5d4a0f95423d6f",
       "count": 5
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "signup_verify_handler.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "a56b9af7157a01ffefba5772f1aca212d989a21212105f40f56584decc18df69",
+      "count": 1
     },
     {
       "rule_id": "http-status-literal",

@@ -30,6 +30,20 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "attempt.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "5f1ab061060705d84d14cc964d1785f34f7e98cbd4d3a013ca25be80c2305e9b",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "attempt.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "a47077c766ab3e683c91e7c7f14d2a81eecc2798a3000ba87ec7204786348a21",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "attempt.go",
       "message_key": "missing-cases",
@@ -230,6 +244,13 @@
       "path": "worker_audit.go",
       "message_key": "missing-cases",
       "source_fingerprint": "9f86f0425e465020b6c5b9d1e05aa4fec3be8005c637171fd69c8e67a5186890",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "worker_public.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "1ff990c3692d58ebfcd79130694352bd9ff783639e0e16cd562790354780bb64",
       "count": 1
     }
   ]

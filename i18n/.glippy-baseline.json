@@ -30,6 +30,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "postgres/user_anonymize_preference.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "a64f6828744fdce85ebb49b923a0fb30d4b5f1d9ab976dda5121150764d5da0d",
+      "count": 1
+    },
+    {
       "rule_id": "error-type-assertion",
       "path": "preference.go",
       "message_key": "error-type-switch-case",

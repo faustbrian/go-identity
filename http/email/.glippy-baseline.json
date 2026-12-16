@@ -86,6 +86,13 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-stored-context",
+      "path": "confirmation.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "fb73f7ba12531dc5cfe5c5faa11c2f8a6fe4b80dae73344b7bc769a5c7e34c4b",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "confirmation.go",
       "message_key": "discarded-error",

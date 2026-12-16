@@ -30,6 +30,20 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "checker.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "41d95d9805190997cbf046e180a774b238214e8a658a6220520f40cb650e1699",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "observed.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "fa3fee5b1f341ab16e53e024d4383a1f5c7b6967efbce5aea5c4550943a5b68f",
+      "count": 2
+    },
+    {
       "rule_id": "resource-not-closed",
       "path": "qualification_behavior_test.go",
       "message_key": "resource-not-closed",

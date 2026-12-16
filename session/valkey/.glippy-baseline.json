@@ -9,6 +9,20 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "config.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "d051c73981e48b0cb0fd42065956dd0d3fd4899e83f08d12da53cee3f84be32f",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-stored-context",
+      "path": "config.go",
+      "message_key": "nostoredcontext",
+      "source_fingerprint": "a0b18dd1a0227a20b4058390497f9d38ab7085a32e01ed2d3ade64b3531ca0e9",
+      "count": 1
+    },
+    {
       "rule_id": "resource-not-closed",
       "path": "config.go",
       "message_key": "resource-not-closed",

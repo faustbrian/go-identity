@@ -100,6 +100,20 @@
       "count": 1
     },
     {
+      "rule_id": "context/no-background",
+      "path": "decision_audit.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "790672cd970443721f24c72dfc644a4650de38e54b052d98571fca789ec97a80",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "decision_audit.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "b01d4557628973d42bb72e878ff5c9c69682965929f30cda24e47f74b7838537",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "decision_audit_test.go",
       "message_key": "missing-cases",
