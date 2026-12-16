@@ -71,7 +71,7 @@ func dynamicRegistrationRequest(t *testing.T, public bool) *http.Request {
 	if public {
 		method, selection = "none", "true"
 	}
-	r := httptest.NewRequest(http.MethodPost, "/oauth2/register", strings.NewReader(`{"public":`+selection+`,"redirect_uris":["https://client.example/cb"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"`+method+`","scope":"identity:read","client_name":"Example"}`))
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth2/register", strings.NewReader(`{"public":`+selection+`,"redirect_uris":["https://client.example/cb"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"`+method+`","scope":"identity:read","client_name":"Example"}`))
 	r.Host, r.TLS, r.RemoteAddr = "issuer.example", &tls.ConnectionState{}, "198.51.100.7:1234"
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer "+strings.Repeat("A", 43))
@@ -224,7 +224,7 @@ func TestDynamicRegistrationHTTPRejectsMissingPublicAndAlternativeCustody(t *tes
 				body += "}"
 				r.Body = http.NoBody
 				r = r.Clone(r.Context())
-				replacement := httptest.NewRequest(http.MethodPost, "/oauth2/register", strings.NewReader(body))
+				replacement := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth2/register", strings.NewReader(body))
 				r.Body, r.ContentLength = replacement.Body, replacement.ContentLength
 			case "missing bearer":
 				r.Header.Del("Authorization")

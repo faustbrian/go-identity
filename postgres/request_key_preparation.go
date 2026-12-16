@@ -180,6 +180,7 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	}
 	// Only the registered OAuth update/delete owner may return this closed
 	// denial. Wrapped dependency errors or contradictory output stay redacted.
+	//glippy:ignore error-type-assertion -- only the owner's unwrapped denial may pass; wrapped errors stay redacted.
 	if _, denied := e.(identity.ForbiddenError); denied && len(out) == 0 && oauthManagedClientPreparationDenial(b) {
 		return nil, identity.ForbiddenError{}
 	}
