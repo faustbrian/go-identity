@@ -140,7 +140,7 @@ func (s *Service) readApprovalMetadata(ctx context.Context, binding identity.Com
 		decision.ApproverID = identity.UserID(approver)
 		decision.DecidedAt = decision.DecidedAt.UTC()
 		if err != nil || duplicate || command == binding.RecordID || !validStorageID(requester) ||
-			!storageExactTime(decision.DecidedAt) || len(digest) != len(prefix.digest) || step != int16(len(prefix.approvals))+1 || step > ordinal ||
+			!storageExactTime(decision.DecidedAt) || len(digest) != len(prefix.digest) || int(step) != len(prefix.approvals)+1 || step > ordinal ||
 			step == ordinal && (binding.CommandID != commandID || string(binding.ActorID) != approver) {
 			return historicalApprovalPrefix{}, storageReadError(ctx)
 		}

@@ -41,7 +41,7 @@ func decodeRetainedApprovalCount(ctx context.Context, rows storedGrantRows, g gr
 		user := identity.UserID(approver)
 		if err != nil || string(id) == string(g.id) || !validStorageID(approver) || user == g.requester || user == g.target ||
 			requester != string(g.requester) || target != string(g.target) || !bytes.Equal(digest, g.digest[:]) ||
-			ordinal != int16(len(decisions)+1) || len(decisions) == count ||
+			int(ordinal) != len(decisions)+1 || len(decisions) == count ||
 			len(record.payload) == 0 || len(record.payload) > maximumCustodyEnvelope || !storageExactTime(record.decidedAt) ||
 			record.decidedAt.Before(g.requestedAt) || !record.decidedAt.Before(g.expiresAt) {
 			return nil, identity.UnavailableError{}

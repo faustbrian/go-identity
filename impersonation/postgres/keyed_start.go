@@ -97,7 +97,7 @@ type keyedStartInvocation struct {
 // reissues: it recovers only the original command's observed result.
 func (s *KeyedStartService) Start(ctx context.Context, input KeyedStartInput) (StoppableActivationResult, error) {
 	var zero StoppableActivationResult
-	if s == nil || s.native == nil || s.native.quorumMode == directStartStorage || ctx == nil || input.ExpectedVersion != uint64(s.native.config.Policy.RequiredApprovals())+1 {
+	if s == nil || s.native == nil || s.native.quorumMode == directStartStorage || ctx == nil || input.ExpectedVersion != policyApprovals(s.native.config.Policy)+1 {
 		return zero, impersonation.ErrInvalidInput
 	}
 	if _, err := identity.ParseCommandID(string(input.GrantID)); err != nil {

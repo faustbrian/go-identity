@@ -52,7 +52,7 @@ func keyedGrantIntent(configurationID string, policy impersonation.Policy, targe
 		identity.FeatureField{Name: "impersonation.target-id", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(target)}},
 		identity.FeatureField{Name: "impersonation.request-reason", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: reason[:]}},
 		identity.FeatureField{Name: "impersonation.duration-ns", Value: identity.FeatureValue{Kind: identity.FeatureInt64, Int64: int64(duration)}},
-		identity.FeatureField{Name: "impersonation.required-approvals", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(policy.RequiredApprovals())}},
+		identity.FeatureField{Name: "impersonation.required-approvals", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: policyApprovals(policy)}},
 	)
 	// Scope already sorts and copies exactly once. Ordinals provide a bounded
 	// injective encoding even when permission text contains punctuation.

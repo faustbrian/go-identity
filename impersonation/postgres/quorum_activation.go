@@ -10,7 +10,7 @@ import (
 
 func (s *Service) prepareConfigurableStart(ctx context.Context, input StartInput) (PreparedActivation, error) {
 	required := s.config.Policy.RequiredApprovals()
-	if ctx == nil || s.activation == nil || input.ExpectedVersion != uint64(required)+1 ||
+	if ctx == nil || s.activation == nil || input.ExpectedVersion != policyApprovals(s.config.Policy)+1 ||
 		string(input.CommandID) == string(input.GrantID) {
 		return PreparedActivation{}, impersonation.ErrInvalidInput
 	}

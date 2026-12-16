@@ -62,7 +62,7 @@ const configurableRevocationActiveSQL = `UPDATE identity_impersonation.active_gr
   WHERE p.tenant_id=a.tenant_id AND p.grant_id=a.grant_id AND p.request_version=$7)`
 
 func configurableRevocableArgs(g configurableGrantRecord) []any {
-	return []any{string(g.tenant), string(g.id), int16(g.requiredApprovals)}
+	return []any{string(g.tenant), string(g.id), countArgument(g.requiredApprovals)}
 }
 
 func requireConfigurableRevocableVersion(ctx context.Context, rows storedGrantRows, expected uint64, required int) error {
@@ -107,7 +107,7 @@ func revocationActiveArgs(g grantRecord) []any {
 
 func revocationInsertArgs(g grantRecord, b identity.CommandBinding, r revocationIntent, at time.Time) []any {
 	return []any{string(g.tenant), string(g.id), string(b.CommandID), string(b.ActorID), string(g.requester), string(g.target),
-		g.digest[:], b.PolicyID, strconv.FormatUint(b.PolicyVersion, 10), int16(r.before), int16(r.before + 1), r.payload, at}
+		g.digest[:], b.PolicyID, strconv.FormatUint(b.PolicyVersion, 10), versionArgument(r.before), versionArgument(r.before + 1), r.payload, at}
 }
 
 // The owner already holds the grant row lock shared by approval and start.
@@ -142,8 +142,9 @@ func storeRevocation(ctx context.Context, w kernel.Work, g grantRecord, b identi
 
 func storeConfigurableRevocation(ctx context.Context, w kernel.Work, g configurableGrantRecord, b identity.CommandBinding, r revocationIntent, at time.Time) error {
 	op, _ := approvalOperation(revokeAction)
-	activeVersion := uint64(g.requiredApprovals) + 2
-	if ctx == nil || !validConfigurableGrant(g) || b.ValidateFor(op) != nil || b.TenantID != g.tenant || b.RecordID != string(g.id) || b.UserID != g.target ||
+	approvals, ok := approvalsVersion(g.requiredApprovals)
+	activeVersion := approvals + 2
+	if ctx == nil || !ok || !validConfigurableGrant(g) || b.ValidateFor(op) != nil || b.TenantID != g.tenant || b.RecordID != string(g.id) || b.UserID != g.target ||
 		b.ActorKind != authorization.SubjectUser || identity.UserID(b.ActorID) == g.target || r.before < 1 || r.before > activeVersion ||
 		len(r.payload) == 0 || len(r.payload) > maximumCustodyEnvelope || !storageExactTime(at) || at.Before(g.requestedAt) {
 		return invalidStorageInput()
@@ -152,7 +153,7 @@ func storeConfigurableRevocation(ctx context.Context, w kernel.Work, g configura
 		if g.status != impersonation.StatusApproved || g.version+1 != activeVersion {
 			return impersonation.ErrConflict
 		}
-		args := append(revocationActiveArgs(g.grantRecord), int16(activeVersion), int16(g.requiredApprovals), at)
+		args := append(revocationActiveArgs(g.grantRecord), versionArgument(activeVersion), countArgument(g.requiredApprovals), at)
 		count, err := w.Exec(ctx, configurableRevocationActiveSQL, args...)
 		if err != nil {
 			return err
@@ -175,7 +176,7 @@ func storeConfigurableRevocation(ctx context.Context, w kernel.Work, g configura
 
 func revocationRecoveryArgs(b identity.CommandBinding, l kernel.LifecyclePlan) []any {
 	return []any{string(b.TenantID), b.RecordID, string(b.CommandID), string(b.ActorID), string(b.UserID),
-		b.PolicyID, strconv.FormatUint(b.PolicyVersion, 10), int16(l.BeforeVersion), int16(l.AfterVersion)}
+		b.PolicyID, strconv.FormatUint(b.PolicyVersion, 10), versionArgument(l.BeforeVersion), versionArgument(l.AfterVersion)}
 }
 
 func recoverRevocationEffect(ctx context.Context, w kernel.RecoveryWork, b identity.CommandBinding, l kernel.LifecyclePlan) (kernel.RecoveryStatus, error) {

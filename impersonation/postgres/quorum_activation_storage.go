@@ -76,7 +76,7 @@ func insertConfigurableActivation(ctx context.Context, w kernel.Work, row activa
 	if binding.TenantID != row.tenant || binding.RecordID != string(row.grantID) || binding.CommandID != row.commandID || identity.UserID(binding.ActorID) != row.actor || binding.UserID != row.target || binding.PolicyID != row.policy.ID() || binding.PolicyVersion != row.policy.Version() {
 		return impersonation.ErrConflict
 	}
-	args := append(activationInsertArgs(row), int16(row.policy.RequiredApprovals()), int16(row.version))
+	args := append(activationInsertArgs(row), countArgument(row.policy.RequiredApprovals()), versionArgument(row.version))
 	count, err := w.Exec(ctx, configurableActivationInsertSQL, args...)
 	if err != nil {
 		return err

@@ -142,8 +142,12 @@ func (s directQuorumSnapshot) result(grant impersonation.GrantID, now time.Time)
 		return quorumObservation{}, identity.UnavailableError{}
 	}
 	// Natural expiry changes the observed status, not the retained version.
+	version, err := storedVersion(s.activeVersion.Int16)
+	if err != nil {
+		return quorumObservation{}, err
+	}
 	return quorumObservation{
 		QuorumResult: QuorumResult{GrantID: grant, RequiredApprovals: 0, Approvals: []QuorumApproval{}, Status: status},
-		version:      uint64(s.activeVersion.Int16),
+		version:      version,
 	}, nil
 }
