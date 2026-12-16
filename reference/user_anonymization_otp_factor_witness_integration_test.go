@@ -65,6 +65,13 @@ func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.C
 		}
 	}
 	pendingID, activeID := prepareReferenceAnonymizationOTPFactors(t, ctx, f, features, workers, origin, messages, target, observe)
+	var activeOutput *referenceNativeMFAOTPActiveOutputOrigin
+	if f.mfaOTPActiveCase == "anonymize-active-output" {
+		fixture := f
+		fixture.config = c
+		original := prepareReferenceNativeMFAOTPActiveOutput(t, ctx, fixture, features, workers, target, mfa.FactorID(activeID), origin, messages)
+		activeOutput = &original
+	}
 	var before referenceAnonymizationOTPFactors
 	if !observeCompletionInput {
 		before = observeReferenceAnonymizationOTPFactors(t, ctx, f.pool.Raw(), target.user)
@@ -134,6 +141,10 @@ func proveReferenceUserAnonymizationOTPFactorWitness(t *testing.T, ctx context.C
 		t.Fatal("real administrator could not admit the independent OTP target", err)
 	}
 	receipt := admitted.UserAnonymize
+	if activeOutput != nil {
+		proveReferenceNativeMFAOTPActiveOutputErasure(t, ctx, f, features, c, admitted, *activeOutput)
+		return
+	}
 	if observeCompletionInput {
 		if !receipt.LegalHold || receipt.Status != identity.RevocationPending {
 			t.Fatal("OTP completion input disposition needs the genuine held pending admission")

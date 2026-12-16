@@ -308,7 +308,7 @@ func TestReferenceServerNativePasswordSignup(t *testing.T) {
 	t.Run("competing", func(t *testing.T) { proveReferenceSignupGraph(t, true) })
 }
 
-func installReferenceOTPFactorWitnessSchema(t *testing.T, ctx context.Context, pool *database.Pool) {
+func installReferenceOTPFactorWitnessSchema(t *testing.T, ctx context.Context, pool *database.Pool, activeVerificationInstalled bool) {
 	t.Helper()
 	base := mfapg.RecoveryMigrationSource{Base: mfapg.TOTPFactorMigrationSource{Base: mfapg.ContinuationMigrationSource{Base: mfapg.MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
 	activation := mfapg.TOTPActivationMigrationSource{Base: mfapg.URIRevealMigrationSource{Base: base, Version: 5}, Version: 6}
@@ -320,14 +320,18 @@ func installReferenceOTPFactorWitnessSchema(t *testing.T, ctx context.Context, p
 	if err != nil {
 		t.Fatal("load native OTP presentation metadata history", err)
 	}
-	// The disposable graph already installed enrollment history through v15.
-	// Apply the exact native v17/v18 suffix without selecting active-OTP workflows.
+	// Active step-up installs v17 itself. The enrollment-only graph needs
+	// both predecessors for the same independent presentation snapshot.
+	suffix := history[len(history)-2:]
+	if activeVerificationInstalled {
+		suffix = suffix[1:]
+	}
 	tx, err := pool.Raw().Begin(ctx)
 	if err != nil {
 		t.Fatal("begin native OTP witness schema migration", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	for _, step := range history[len(history)-2:] {
+	for _, step := range suffix {
 		if _, err := tx.Exec(ctx, step.UpSQL()); err != nil {
 			t.Fatal("apply native OTP witness schema migration", err)
 		}
@@ -1083,6 +1087,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		resetRiskVersion = 9
 	}
 	otpReplacementPrivacy := extensions.anonymizeNativeOTPReplacementOutput != nil
+	otpActiveOutput := extensions.mfaOTPActiveCase == "anonymize-active-output"
 	replacementCleanup := extensions.anonymizeMFAReplacementOutputCleanup
 	mfaOTPRecovery := extensions.mfaOTPRemoval || extensions.mfaOTPReplacement != nil || otpReplacementPrivacy || replacementCleanup
 	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, resetRiskVersion, !extensions.factorRemoval && !mfaOTPRecovery && !extensions.emailRemoval && extensions.phoneRemoval == "" && !extensions.phoneChange && !extensions.passkeyDeletion, extensions.factorRemoval || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion, extensions.factorRemovalReset || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "")
@@ -1958,7 +1963,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selected.PasswordSignin, selected.PasswordVerification = &signin, &verification
 		// The shared OTP selector replaces TOTP login/enrollment. Derive only
 		// its native enrollment owner, preserving this graph's real TOTP admin.
-		configureReferenceMFAOTPEnrollment(t, &selected, origin, !(extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy || replacementCleanup), 3)
+		configureReferenceMFAOTPEnrollment(t, &selected, origin, !(extensions.anonymizeNativeMFAOTPInput || otpActiveOutput || otpReplacementPrivacy || replacementCleanup), 3)
+		if otpActiveOutput {
+			configureReferenceMFAOTPActive(t, &selected, origin)
+		}
 		if otpReplacementPrivacy || replacementCleanup {
 			configureReferenceMFAOTPActive(t, &selected, origin)
 			selected.MFAOTPEnrollment.Listing = true
@@ -1968,7 +1976,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			}
 			c.PasswordSignin.OTP = selected.PasswordSignin.OTP
 		}
-		if extensions.anonymizeNativeMFAOTPInput {
+		if extensions.anonymizeNativeMFAOTPInput || otpActiveOutput {
 			c.PasswordSignin.OTP = selected.PasswordSignin.OTP
 		}
 		c.MFAOTPEnrollment = selected.MFAOTPEnrollment
@@ -2054,7 +2062,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.passwordMFA || extensions.phoneTOTP {
 		configureReferencePasswordMFA(t, &c, origin)
-		if extensions.anonymizeMFAMaterialCleanup || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy || replacementCleanup {
+		if extensions.anonymizeMFAMaterialCleanup || extensions.anonymizeNativeMFAOTPInput || otpActiveOutput || otpReplacementPrivacy || replacementCleanup {
 			c.PasswordSignin.MFA.AllowedMethods = []string{"otp", "totp"}
 		}
 		if extensions.anonymizeNativeMFAOTPInput {
@@ -3445,7 +3453,7 @@ END $$`); err != nil {
 		installReferenceMFADirectOriginAttributionSchema(t, ctx, f)
 	}
 	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput {
-		installReferenceOTPFactorWitnessSchema(t, ctx, f.pool)
+		installReferenceOTPFactorWitnessSchema(t, ctx, f.pool, otpActiveOutput)
 	}
 	if extensions.anonymizePasswordMaterial {
 		activateReferencePasswordMaterial(t, ctx, stores, features, materialStores, materialFeatures)
