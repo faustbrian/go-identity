@@ -502,6 +502,7 @@ type signupGraphExtensions struct {
 	oauthOIDCClientCreate              *referenceOIDCClientCreateWitness
 	oauthOIDCClientUpdate              *referenceOIDCClientUpdateWitness
 	oauthOIDCClientDelete              *referenceOIDCClientDeleteWitness
+	oauthDynamicRegistration           *referenceDynamicRegistrationWitness
 	oauthConfidentialOIDCConsentDelete bool
 	oauthConfidentialOIDCConsentUpdate bool
 	oauthPublicOIDC                    bool
@@ -1126,6 +1127,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			clientReads:  extensions.oauthConfidentialOIDCClientReads,
 			clientUpdate: updateClient, clientDelete: deleteClient}
 		selectedAuthorization = oidcManager
+		if witness := extensions.oauthDynamicRegistration; witness != nil && witness.selected {
+			selectedAuthorization = referenceDynamicRegistrationPolicy{Service: oidcManager, platform: referenceOIDCOwner}
+		}
 		if extensions.oauthConfidentialOIDCHumanExchange {
 			selectedAuthorization = referenceHumanExchangePolicy{browser: oidcManager}
 		}
@@ -1642,6 +1646,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			}
 			oidcPairwise = configureReferenceConfidentialOIDCPairwise(t, &c, keys)
 		}
+	}
+	if witness := extensions.oauthDynamicRegistration; witness != nil {
+		witness.configure(t, &c)
 	}
 	if witness := extensions.oauthOIDCClientUpdate; witness != nil {
 		witness.configure(t, &c)
@@ -2946,7 +2953,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var err error
 	publicSilent := reference.OAuthPublicOIDCSilentConfiguration{ConsentReuseTTL: time.Minute}
 	publicBrowser := reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true, ConsentReuseTTL: time.Minute}
-	if updateClient || deleteClient {
+	if witness := extensions.oauthDynamicRegistration; witness != nil {
+		stores, err = witness.compose(c, deps)
+	} else if updateClient || deleteClient {
 		stores, err = reference.ComposeStoresWithOAuthOIDCClientMutations(c, deps, reference.OAuthOIDCClientMutationsConfiguration{
 			OAuthOIDCClientCreateConfiguration: reference.OAuthOIDCClientCreateConfiguration{
 				AdminNamespace: "reference-oidc-client-mutations",
@@ -3322,6 +3331,9 @@ END $$`); err != nil {
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
 	}
+	if witness := extensions.oauthDynamicRegistration; witness != nil {
+		witness.provisionAndCheckAdmission(t, ctx, c, deps, features, workerConfigs)
+	}
 	installReferenceOrganizationPrivacyExport(t, ctx, f)
 	if fixture := extensions.mfaDevicePrivacyExport; fixture != nil {
 		fixture.install(t, ctx, f, stores, features)
@@ -3515,7 +3527,9 @@ END $$`); err != nil {
 	}
 	if extensions.oauthDevice || issuerOIDCSelected {
 		composeNativeIssuer := reference.ComposeStores
-		if extensions.oauthPublicOIDCEmail {
+		if witness := extensions.oauthDynamicRegistration; witness != nil {
+			composeNativeIssuer = witness.compose
+		} else if extensions.oauthPublicOIDCEmail {
 			composeNativeIssuer = reference.ComposeStoresWithOAuthPublicOIDCEmail
 		} else if extensions.oauthPublicOIDCProfile {
 			composeNativeIssuer = composeReferencePublicOIDCProfile
@@ -4135,6 +4149,7 @@ END $$`); err != nil {
 		{"identity.oauth-server.client-create", extensions.oauthOIDCClientCreate != nil && extensions.oauthOIDCClientCreate.selected},
 		{"identity.oauth-server.client-update", updateClient},
 		{"identity.oauth-server.client-delete", deleteClient},
+		{"identity.oauth-server.dynamic-register", extensions.oauthDynamicRegistration != nil && extensions.oauthDynamicRegistration.selected},
 		{"identity.oauth-server.consent-delete", extensions.oauthConfidentialOIDCConsentDelete},
 		{"identity.oauth-server.consent-update", extensions.oauthConfidentialOIDCConsentUpdate},
 		{"identity.oauth-server.end-session", extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout},
@@ -5963,6 +5978,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if issuerOIDCSelected {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			if witness := extensions.oauthDynamicRegistration; witness != nil {
+				witness.prove(t, ctx, c, deps, client, origin)
+				return
+			}
 			if !readSession(cookies) {
 				t.Fatal("OIDC authorization requires a genuine current password session")
 			}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Register the exact SSO source-pass advance command for a native generation.
+  Bind recovery, audit, lifecycle and the final authority check to that
+  generation without changing the existing finish operation.
+
 - Preserve the canonical managed OAuth client update/delete preparation
   denial without treating it as a dependency outage. Other preparation
   errors and all durable replay paths retain their existing handling.

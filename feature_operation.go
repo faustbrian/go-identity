@@ -28,13 +28,15 @@ const (
 	FeatureSubjectAnonymousFlow
 	// FeatureSubjectRecord targets an exact RecordID with a separate service
 	// account and no UserID or AnonymousFlowID. Only the native SSO source-pass
-	// finish operation currently supports this subject.
+	// advance and finish operations currently support this subject.
 	FeatureSubjectRecord
 )
 
 const (
-	ssoDirectorySourcePassFinishID     = "identity.sso.directory-sync.finish-source-pass"
-	ssoDirectorySourcePassFinishSchema = "sso-directory-sync-source-pass-finish-v1"
+	ssoDirectorySourcePassFinishID      = "identity.sso.directory-sync.finish-source-pass"
+	ssoDirectorySourcePassFinishSchema  = "sso-directory-sync-source-pass-finish-v1"
+	ssoDirectorySourcePassAdvanceID     = "identity.sso.directory-sync.advance-source-pass"
+	ssoDirectorySourcePassAdvanceSchema = "sso-directory-sync-source-pass-advance-v1"
 )
 
 // SSODirectorySyncSourcePassFinishOperation identifies the native transition of
@@ -45,6 +47,19 @@ func SSODirectorySyncSourcePassFinishOperation() FeatureOperation {
 	return FeatureOperation{
 		Owner: "sso", OperationID: ssoDirectorySourcePassFinishID,
 		SchemaID: ssoDirectorySourcePassFinishSchema, SchemaVersion: 1,
+		RecordRequirement: FeatureRecordRequired, SubjectRequirement: FeatureSubjectRecord,
+	}
+}
+
+// SSODirectorySyncSourcePassAdvanceOperation identifies a nonterminal page
+// advancement of an existing SSO directory synchronization generation. Its
+// subject is the exact generation, not the initiating user. The native owner
+// must establish page custody and current service authority; this descriptor
+// neither grants that authority nor declares effects or source completion.
+func SSODirectorySyncSourcePassAdvanceOperation() FeatureOperation {
+	return FeatureOperation{
+		Owner: "sso", OperationID: ssoDirectorySourcePassAdvanceID,
+		SchemaID: ssoDirectorySourcePassAdvanceSchema, SchemaVersion: 1,
 		RecordRequirement: FeatureRecordRequired, SubjectRequirement: FeatureSubjectRecord,
 	}
 }
@@ -100,7 +115,11 @@ func (d FeatureOperation) Validate() error {
 	if !validFeatureName(d.Owner, '/') || d.Owner == "identity" || !validFeatureName(d.OperationID, '.') || kernelOperationID(d.OperationID) || !validDirectoryID(d.SchemaID) || d.SchemaVersion == 0 || (d.RecordRequirement != FeatureRecordOmitted && d.RecordRequirement != FeatureRecordRequired) || d.SubjectRequirement > FeatureSubjectRecord || d.VersionPolicy > FeatureVersionSequentialOrUnchanged || d.VersionPolicy != FeatureVersionSequential && d.RecordRequirement != FeatureRecordRequired {
 		return InvalidInputError{Field: "feature_operation"}
 	}
-	if (d.SubjectRequirement == FeatureSubjectRecord || d.OperationID == ssoDirectorySourcePassFinishID || d.SchemaID == ssoDirectorySourcePassFinishSchema) && d != SSODirectorySyncSourcePassFinishOperation() {
+	claimsRecordOperation := d.SubjectRequirement == FeatureSubjectRecord ||
+		d.OperationID == ssoDirectorySourcePassFinishID || d.SchemaID == ssoDirectorySourcePassFinishSchema ||
+		d.OperationID == ssoDirectorySourcePassAdvanceID || d.SchemaID == ssoDirectorySourcePassAdvanceSchema
+	nativeRecordOperation := d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation()
+	if claimsRecordOperation && !nativeRecordOperation {
 		return InvalidInputError{Field: "feature_operation"}
 	}
 	return nil

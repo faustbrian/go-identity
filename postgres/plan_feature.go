@@ -238,7 +238,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	l := p.Lifecycle
 	if p.Feature.Operation.SubjectRequirement == identity.FeatureSubjectRecord &&
-		(p.SubjectType != ssoDirectorySyncGenerationSubject || l == nil || l.EventType != ssoDirectorySyncSourcePassFinishedEvent ||
+		(p.SubjectType != ssoDirectorySyncGenerationSubject || l == nil || l.EventType != ssoDirectorySyncRecordEvent(*p.Feature) ||
 			len(p.Audits) != 1 || p.Audits[0].EventType != binding.OperationID) {
 		return nil, invalidPlan()
 	}
