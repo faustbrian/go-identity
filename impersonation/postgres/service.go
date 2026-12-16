@@ -305,7 +305,7 @@ func (s *Service) PrepareApproval(ctx context.Context, input ApproveInput) (Prep
 		return PreparedCommand{}, impersonation.ErrInvalidInput
 	}
 	if s.quorumMode == singleApprovalStorage && input.ExpectedVersion != 1 ||
-		input.ExpectedVersion > uint64(s.config.Policy.RequiredApprovals()) {
+		input.ExpectedVersion > policyApprovals(s.config.Policy) {
 		return PreparedCommand{}, impersonation.ErrInvalidInput
 	}
 	if _, err := identity.ParseCommandID(string(input.CommandID)); err != nil {

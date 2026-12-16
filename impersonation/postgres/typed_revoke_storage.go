@@ -64,6 +64,10 @@ func (s *Service) readRevokedGrant(ctx context.Context, receipt identity.Command
 
 	// The immutable predecessor advances once for each decision and once
 	// more for an approved activation. A direct activation starts at v1.
+	// At most 32 approvals and the activation precede a revocation.
+	if lifecycle.BeforeVersion > 34 {
+		return zero, storageReadError(ctx)
+	}
 	count := int(lifecycle.BeforeVersion) - 1
 	if active != nil && lifecycle.BeforeVersion != 1 {
 		count--

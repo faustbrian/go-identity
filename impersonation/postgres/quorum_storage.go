@@ -145,7 +145,11 @@ func (s quorumSnapshot) observation(grant impersonation.GrantID, now time.Time) 
 			return quorumObservation{}, identity.UnavailableError{}
 		}
 	}
-	return quorumObservation{QuorumResult: result, version: uint64(version)}, nil
+	stored, err := storedVersion(version)
+	if err != nil {
+		return quorumObservation{}, err
+	}
+	return quorumObservation{QuorumResult: result, version: stored}, nil
 }
 
 func (s quorumSnapshot) result(grant impersonation.GrantID, now time.Time) (QuorumResult, error) {

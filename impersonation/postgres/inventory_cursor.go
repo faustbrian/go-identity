@@ -52,6 +52,7 @@ func inventoryCursorMAC(key [32]byte, scope inventoryCursorScope, grant imperson
 		message = append(message, field...)
 	}
 	message = binary.AppendUvarint(message, scope.policyVersion)
+	// #nosec G115 -- the only scope constructor validates limit to 1..100 first.
 	message = binary.AppendUvarint(message, uint64(scope.limit))
 	// An unfiltered cursor keeps the exact deployed v1 frame. A filtered
 	// query appends its discriminator and exact identifier as a new frame.

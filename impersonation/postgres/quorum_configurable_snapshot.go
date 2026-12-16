@@ -216,10 +216,10 @@ func (g configurableQuorumGrantSnapshot) projectStatus(now time.Time) (impersona
 			if g.revoked || status != impersonation.StatusPendingApproval {
 				return "", 0, false
 			}
-			return impersonation.StatusDenied, uint64(g.deniedVersion.Int16), true
+			return observedVersion(impersonation.StatusDenied, g.deniedVersion.Int16)
 		}
 		if g.revoked {
-			return impersonation.StatusRevoked, uint64(g.revokedVersion.Int16), true
+			return observedVersion(impersonation.StatusRevoked, g.revokedVersion.Int16)
 		}
 		if !now.Before(g.expiresAt) {
 			return impersonation.StatusExpired, uint64(g.version), true
@@ -239,24 +239,24 @@ func (g configurableQuorumGrantSnapshot) projectStatus(now time.Time) (impersona
 			return "", 0, false
 		}
 		if !now.Before(g.activeExpiresAt.Time) {
-			return impersonation.StatusExpired, uint64(g.activeVersion.Int16), true
+			return observedVersion(impersonation.StatusExpired, g.activeVersion.Int16)
 		}
-		return impersonation.StatusActive, uint64(g.activeVersion.Int16), true
+		return observedVersion(impersonation.StatusActive, g.activeVersion.Int16)
 	case impersonation.StatusStopped:
 		if !g.stopped || g.revoked || g.activeVersion.Int16 != activeVersion+1 {
 			return "", 0, false
 		}
-		return impersonation.StatusStopped, uint64(g.activeVersion.Int16), true
+		return observedVersion(impersonation.StatusStopped, g.activeVersion.Int16)
 	case impersonation.StatusRevoked:
 		if !g.revoked || g.stopped || g.activeVersion.Int16 != activeVersion+1 || g.activeVersion.Int16 != g.revokedVersion.Int16 {
 			return "", 0, false
 		}
-		return impersonation.StatusRevoked, uint64(g.activeVersion.Int16), true
+		return observedVersion(impersonation.StatusRevoked, g.activeVersion.Int16)
 	case impersonation.StatusExpired:
 		if g.stopped || g.revoked || g.activeVersion.Int16 != activeVersion+1 || now.Before(g.activeExpiresAt.Time) {
 			return "", 0, false
 		}
-		return impersonation.StatusExpired, uint64(g.activeVersion.Int16), true
+		return observedVersion(impersonation.StatusExpired, g.activeVersion.Int16)
 	default:
 		return "", 0, false
 	}
@@ -271,4 +271,14 @@ func (a configurableQuorumApprovalSnapshot) valid(g configurableQuorumGrantSnaps
 	return err == nil && a.commandID.String != string(grant) && validStorageID(a.approver.String) &&
 		a.approver.String != g.requester && a.approver.String != g.target && storageExactTime(decidedAt) &&
 		!decidedAt.Before(g.requestedAt) && decidedAt.Before(g.expiresAt)
+}
+
+// observedVersion reports a projected status with its stored version. A
+// negative stored version is corrupt, so the projection is rejected.
+func observedVersion(status impersonation.Status, version int16) (impersonation.Status, uint64, bool) {
+	stored, err := storedVersion(version)
+	if err != nil {
+		return "", 0, false
+	}
+	return status, stored, true
 }
