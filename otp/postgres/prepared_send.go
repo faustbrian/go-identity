@@ -262,6 +262,43 @@ func (p *Contributor) sendConfigurationForLocales(ctx context.Context, r sendReq
 	return p.send.configuration, nil
 }
 
+// Public pre-auth signin receives transport-negotiated display policy, never a
+// subject preference lookup. Validate exact template eligibility on the original
+// channel after admission/risk and before the kernel starts generation. The
+// selected preparer is invocation-local; Restore uses only retained output.
+func (p *Contributor) preparePublicSendLocales(ctx context.Context, original identity.Command, locales []string) (*otp.SendPreparer, error) {
+	if ctx == nil || p == nil || p.send == nil {
+		return nil, ErrInvalidCommand
+	}
+	r, _, err := p.originalPreparedSend(ctx, original)
+	if err != nil {
+		return nil, err
+	}
+	continuation, err := r.continuation.Bindings()
+	if err != nil || continuation.Scope.Purpose != otp.PurposeSignin || continuation.Scope.Channel != otp.ChannelEmail {
+		return nil, ErrInvalidCommand
+	}
+	if _, preAuth := continuation.Authorization.PreAuthTransaction(); !preAuth {
+		return nil, ErrInvalidCommand
+	}
+	selected, err := publicSendLocaleSelection(p.send.locales, locales)
+	if err != nil {
+		return nil, err
+	}
+	for _, locale := range selected {
+		// A requested language must have its own eligible code template, not
+		// silently fall through to a later configured language.
+		if _, err := p.sendConfigurationForLocales(ctx, r, []string{locale}); err != nil {
+			return nil, err
+		}
+	}
+	preparer, err := otp.NewSendPreparer(otp.SendPreparationConfig{Policy: p.send.policy, Verifier: p.codec.verifier, Renderer: p.send.renderer, TemplateID: p.send.template, TemplateVersion: p.send.templateVersion, LocaleChain: selected})
+	if err != nil {
+		return nil, ErrInvalidConfiguration
+	}
+	return preparer, nil
+}
+
 // Select display policy only after the native admission owner has authenticated
 // this original command and accepted risk. The returned preparer is invocation
 // local: lookup/validation must finish before the kernel starts generation, so

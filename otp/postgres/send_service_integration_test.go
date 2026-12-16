@@ -69,6 +69,10 @@ func testPublicSendPostgresScenario(t *testing.T, exhausted, legacy bool, signin
 }
 
 func testPublicSendPostgresScenarioWithOrigin(t *testing.T, exhausted, legacy bool, signin *publicSigninScenario, origin *nativeOTPDeliveryOriginScenario, preAuthUser ...bool) {
+	testPublicSendPostgresScenarioWithLocale(t, exhausted, legacy, signin, origin, nil, preAuthUser...)
+}
+
+func testPublicSendPostgresScenarioWithLocale(t *testing.T, exhausted, legacy bool, signin *publicSigninScenario, origin *nativeOTPDeliveryOriginScenario, locale *publicSendLocaleScenario, preAuthUser ...bool) {
 	ctx, db, _ := otpDatabase(t)
 	store, original, _ := canonicalAuthenticationSendFixture(t)
 	r, _, err := store.originalPreparedSend(ctx, original)
@@ -212,6 +216,9 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 	if origin != nil {
 		origin.configure(t, ctx, db, &config)
 	}
+	if locale != nil {
+		locale.configure(t, &config)
+	}
 	if signin != nil {
 		profile, checks, err := config.Policy.Bindings()
 		if err != nil {
@@ -287,6 +294,10 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 	preAuthFlow, err := otp.NewPreAuthSendFlow(preAuthID, bearer)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if locale != nil {
+		locale.run(t, ctx, db, service, config, crypto, otp.SendRequest{TenantID: s.TenantID, Caller: caller, Flow: preAuthFlow, Purpose: otp.PurposeSignin, Channel: otp.ChannelEmail, Destination: cb.Scope.Destination, TargetID: cb.Scope.TargetID, Network: "192.0.2.8", Device: "public-device"})
+		return
 	}
 	if origin != nil {
 		origin.run(t, ctx, db, service, otp.SendRequest{TenantID: s.TenantID, Caller: caller, Flow: preAuthFlow, Purpose: cb.Scope.Purpose, TargetID: cb.Scope.TargetID, Network: "192.0.2.8", Device: "public-device"})

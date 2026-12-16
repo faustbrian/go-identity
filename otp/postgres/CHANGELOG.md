@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let pre-authentication email sign-in Send use an explicitly negotiated
+  delivery language. Empty selection preserves configured fallbacks.
+  Exact retries reuse the original prepared delivery without rendering twice.
+
 - Offer a separate online first-install history for phone-verification OTPs.
   Preserve the existing purpose predicate and legacy history while validating
   populated challenges in a later transaction.
