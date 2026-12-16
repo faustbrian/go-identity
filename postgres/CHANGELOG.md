@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve the canonical managed OAuth client update/delete preparation
+  denial without treating it as a dependency outage. Other preparation
+  errors and all durable replay paths retain their existing handling.
+
 - Authorize native SSO source-pass finish against the exact generation, not
   the initiating user. Require the registered service-account contributor
   to recheck original authority before commit, and keep recovery, audit, and

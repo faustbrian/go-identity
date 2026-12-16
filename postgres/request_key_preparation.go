@@ -178,10 +178,34 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	if ctx.Err() != nil {
 		return nil, readFailure(ctx, ctx.Err())
 	}
+	// Only the registered OAuth update/delete owner may return this closed
+	// denial. Wrapped dependency errors or contradictory output stay redacted.
+	if _, denied := e.(identity.ForbiddenError); denied && len(out) == 0 && oauthManagedClientPreparationDenial(b) {
+		return nil, identity.ForbiddenError{}
+	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
 		return nil, identity.UnavailableError{}
 	}
 	return bytes.Clone(out), nil
+}
+
+func oauthManagedClientPreparationDenial(b RequestKeyPreparationBinding) bool {
+	if b.Scope.Method != "POST" || b.Scope.ActorKind != authorization.SubjectUser {
+		return false
+	}
+	operation := b.Scope.RouteID
+	switch operation {
+	case "identity.oauth-server.client-update", "identity.oauth-server.client-delete":
+	default:
+		return false
+	}
+	return b.Feature == (FeatureRegistration{
+		Contributor: ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1},
+		Operation: identity.FeatureOperation{
+			Owner: "oauth-server", OperationID: operation, SchemaID: operation + ".public-password-v1",
+			SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired,
+		},
+	})
 }
 
 // This per-invocation adapter reuses the established callback bounds, panic and
