@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Let explicitly selected keyed OAuth client creation use the original stored
+  session synchronizer. Keep the existing default and administrative quota.
+
 - Select the original stored-session CSRF policy and protected request envelope
   for privacy-export requests. Charge the existing secret IP and authenticated
   subject budgets on every attempt without accepting a grant dimension.
