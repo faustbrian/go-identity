@@ -1,0 +1,15 @@
+# Reviewed public values formerly allowlisted in the central golib secrets policy.
+# Generated with golib secrets check --print-fingerprints.
+cf3f5a466f92729ab0c0e4e9c827f4bf36a179da:http/catalog.json:generic-api-key:1
+ef6011f1c537e994b27bcaeadb9d9f3e7fd5a859:http/catalog.json:generic-api-key:1
+c282521c69bd3a2dad34853c14fdd3dd72e98a23:http/catalog.json:generic-api-key:1
+9e124ded2e70c5dcb31c31555e78e60ef4d80770:http/catalog.json:generic-api-key:1
+b782f9981046791cb18f08568e768a8b481fb378:http/catalog.json:generic-api-key:1
+c204917a8a75e1da21f2e92a20ebe646b8902d96:http/catalog.json:generic-api-key:1
+464f8761191456b3a076ba3ad432f5316deab248:http/catalog.json:generic-api-key:1
+f4669ef93bb82c862aec04986f8835c8891b765c:http/catalog.json:generic-api-key:1
+dfb0e2cb2efc284865d8269506a602d465f36e16:http/selection.go:generic-api-key:100
+bcad0046199bb7934c762f77725cefcf7efdbd7d:postgres/otp_execution.go:generic-api-key:216
+771638a6f6d416b578f3f44949274b814373b28a:session/preauth.go:generic-api-key:169
+dfb0e2cb2efc284865d8269506a602d465f36e16:http/catalog.json:generic-api-key:1
+fedff52cbb0d84eeee72e4442976395dd16d2fc3:postgres/credential_compromise.go:generic-api-key:141
