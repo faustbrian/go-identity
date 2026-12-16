@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Let an opt-in privacy export contributor require its exact staged companion
+  during cut capture and fragment staging, without delegating Work authority.
+
 - Add optional forward-only subject attribution and a live-output index for
   newly retained keyed password changes. Legacy output is not backfilled;
   disposal behavior and default migration selection are unchanged.
