@@ -2,6 +2,7 @@ package reference
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -19,6 +20,10 @@ import (
 type HTTPPhoneOTPSigninConfiguration struct {
 	ActorID        identity.ActorID
 	PolicyRevision authorization.Revision
+	// SendLocalization explicitly translates public errors for the existing
+	// Send operation. Nil preserves machine-only responses. SMS delivery,
+	// successful Send, Signin and Recover are unaffected.
+	SendLocalization *otphttp.SendLocalizationConfig
 }
 
 // Format redacts deployment authority.
@@ -54,6 +59,19 @@ func composePhoneOTPSigninHTTP(c StoreConfiguration, native *phoneOTPSigninState
 	if p.PolicyRevision == 0 || uint64(p.PolicyRevision) != c.PhoneOTPSignin.RequestKeys.Policy.PolicyVersion || uint64(p.PolicyRevision) != query.PolicyVersion || !sameServerAuthorization(c.PhoneOTPSignin.RequestKeys.Policy.Authorization, query.Authorization) {
 		return nil, invalid
 	}
+	if p.SendLocalization != nil {
+		localization := *p.SendLocalization
+		localization.Catalogs = slices.Clone(localization.Catalogs)
+		for i := range localization.Catalogs {
+			catalog := &localization.Catalogs[i]
+			catalog.Messages = slices.Clone(catalog.Messages)
+			for j := range catalog.Messages {
+				message := &catalog.Messages[j]
+				message.Placeholders = slices.Clone(message.Placeholders)
+			}
+		}
+		p.SendLocalization = &localization
+	}
 	return &phoneOTPSigninHTTPState{config: p, common: emailSigninHTTPState{sessionCookie: c.OTP.Signin.Issuer.Cookie, audience: c.OTP.Signin.Profile.Audience}}, nil
 }
 
@@ -73,10 +91,15 @@ func (s *Server) phoneOTPSigninFeature(network identityhttp.NetworkConfig, f Fea
 		return nil, err
 	}
 	rate, origin, timeout := s.state.httpRate.limiter, identityhttp.Origin(p.deployment.Origin), s.state.features.timeout
-	feature, err := otphttp.NewPhoneSigninFeature(
-		otphttp.PhoneSigninSendConfig{Network: network, Service: owner, Policy: s.state.features.phoneOTPSignin.policy, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: timeout},
-		otphttp.SigninConfig{Network: network, Service: owner, Source: owner, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, SessionCookie: h.common.sessionCookie, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.common.audience, Now: time.Now, MaximumDuration: timeout},
-		otphttp.SigninRecoveryConfig{Network: network, Service: owner, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, MaximumDuration: timeout})
+	send := otphttp.PhoneSigninSendConfig{Network: network, Service: owner, Policy: s.state.features.phoneOTPSignin.policy, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: timeout}
+	signin := otphttp.SigninConfig{Network: network, Service: owner, Source: owner, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, SessionCookie: h.common.sessionCookie, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.common.audience, Now: time.Now, MaximumDuration: timeout}
+	recovery := otphttp.SigninRecoveryConfig{Network: network, Service: owner, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, MaximumDuration: timeout}
+	var feature identityhttp.Feature
+	if h.config.SendLocalization == nil {
+		feature, err = otphttp.NewPhoneSigninFeature(send, signin, recovery)
+	} else {
+		feature, err = otphttp.NewPhoneSigninFeatureWithSendLocalization(send, signin, recovery, *h.config.SendLocalization)
+	}
 	if err != nil {
 		return nil, err
 	}

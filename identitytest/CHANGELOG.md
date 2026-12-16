@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Drive two-account active selection over verified Reference HTTPS using the
+  original container and account slots. Leave the native response and any
+  exact-request retry with the caller.
+
+- Drive confidential Basic device authorization and original polling from a
+  separate verified-loopback HTTPS consumer. Preserve native status, browser
+  approval, caller-selected timing and single-use device-code semantics.
+
+- Drive managed confidential OAuth client secret rotation over verified
+  loopback HTTPS with the original browser, CSRF, key and exact version/overlap.
+  Preserve the unread native response and one-time successor custody; provide
+  a separate private-input Reference consumer for explicit same-input recovery.
+
 - Drive opt-in public OAuth client registration from a separate test consumer
   over verified loopback HTTPS using the original operator-provisioned token.
   Leave the native response and cleanup with the owning test.

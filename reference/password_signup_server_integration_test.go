@@ -362,6 +362,9 @@ type organizationOAuthReadHTTPWitness interface {
 	prove(*testing.T, context.Context, liveStores, *http.Client, string, *http.Cookie, identity.UserID) func()
 }
 
+type referenceSAMLIDPBrowserConsumer func(*testing.T, context.Context, *http.Client, string, *httptest.Server,
+	*reference.HTTPEnterpriseSAMLConfiguration, enterpriseProvisioned, referenceSAMLIdPFixture)
+
 type signupGraphExtensions struct {
 	passwordVerificationPublicLocale *referencePasswordVerificationPublicLocaleFixture
 	emailChangeLocale                *referenceManagedEmailChangeLocaleWitness
@@ -419,6 +422,8 @@ type signupGraphExtensions struct {
 	anonymizeNativeOTPFactorErasure                 bool
 	anonymizeNativeOTPEnrollmentOutput              bool
 	anonymizeNativeMFAOTPInput                      bool
+	anonymizeMFAOTPOriginConsumer                   *referenceMFAOTPOriginConsumerWitness
+	mfaDirectOriginAttribution                      *referenceMFADirectOriginAttributionFixture
 	anonymizeMFAOTPInputPages                       bool
 	anonymizeNativeOTPReplacementOutput             referenceNativeOTPReplacementOutputWitness
 	anonymizeNativeRecoveryRegenerationOutput       bool
@@ -529,105 +534,112 @@ type signupGraphExtensions struct {
 	scimManagedConnectionReconcile        bool
 	scimManagedConnectionReconcileToolkit *referenceSCIMManagedConnectionReconcileToolkit
 
-	scimBulk                           bool
-	scimManagedRead                    bool
-	scimManagedCreate                  bool
-	scimManagedTokenRevoke             bool
-	scimManagedMappingUpdate           bool
-	scimManagedConnectionDelete        bool
-	scimManagedRotation                bool
-	scimManagedUsersList               bool
-	scimManagedUsersGet                bool
-	scimManagedUsersCreate             bool
-	scimManagedUsersDelete             bool
-	scimManagedUsersPatch              bool
-	scimManagedUsersReplace            bool
-	scimManagedUsersSearch             bool
-	scimManagedGroupsRead              bool
-	scimManagedGroupBulk               bool
-	scimManagedBulkUserDelete          bool
-	scimManagedBulkUserCreate          bool
-	scimManagedBulkUserReplace         bool
-	scimManagedBulkUserPatch           bool
-	scimManagedGroupsSearch            bool
-	scimManagedRootSearch              bool
-	scimManagedDiscovery               bool
-	scimManagedGroupsCreate            bool
-	scimManagedGroupsReplace           bool
-	scimManagedGroupsPatch             bool
-	scimManagedGroupsDelete            bool
-	directorySync                      bool
-	directorySyncStandalone            bool
-	directorySyncSCIMStart             bool
-	directoryGroupApply                bool
-	directoryGroupPreview              bool
-	directoryGroupRoleApply            bool
-	directoryUserApply                 bool
-	directoryUserPreview               bool
-	directoryMixedApply                bool
-	directorySourcePassAdvance         bool
-	directoryMixedRecovery             referenceDirectoryMixedRecovery
-	sessionCache                       *referenceSessionCacheProof
-	sessionEnrichment                  *referenceSessionEnrichmentProof
-	sessionLastLoginMethod             *referenceLastLoginMethodProof
-	sessionDurableLastLogin            bool
-	sessionDurableLastLoginHTTP        bool
-	localePreferences                  bool
-	localePreferencesHTTP              bool
-	localePreferenceReadOnly           *referenceLocalePreferenceReadOnlyFixture
-	localePreferenceOTPWrite           *referenceLocalePreferenceOTPWriteFixture
-	localePasskeyWrite                 *referencePasskeyLocaleWriteFixture
-	localePasswordTOTPWrite            *referencePasswordTOTPLocaleWriteFixture
-	localeMagicLinkWrite               *referenceMagicLinkLocaleWriteFixture
-	passwordChangeLocalization         *referencePasswordChangeLocalizationFixture
-	phoneVerificationLocale            *phoneVerificationLocaleFixture
-	phoneChangeLocale                  *phoneVerificationLocaleFixture
-	localeEmailDenial                  bool
-	localeEmailHints                   bool
-	sessionRefresh                     bool
-	magicLinkSessionRefresh            bool
-	magicLinkPersistentSession         bool
-	emailOTPSessionRefresh             bool
-	phoneOTPRefreshCheck               bool
-	phoneOTPSessionRefresh             bool
-	passwordTOTPRefreshCheck           bool
-	passwordTOTPSessionRefresh         bool
-	passwordTOTPPersistent             bool
-	passwordOTPRotation                *referencePasswordOTPRotationWitness
-	passwordOTPRefresh                 *referencePasswordOTPRefreshWitness
-	sessionSelfDeviceList              bool
-	sessionSelfRevoke                  bool
-	sessionSelfRevokeSet               bool
-	sessionCookieLabel                 bool
-	sessionCookieCompanion             *referenceCookieCompanionProof
-	deploymentAuthority                bool
-	sessionTransfer                    bool
-	bearerIssuance                     *referenceBearerIssuanceFixture
-	sessionAccountSets                 bool
-	oauthDevice                        bool
-	oauthDeviceTiming                  bool
-	oauthDeviceSubjectBound            bool
-	oauthDeviceConfidential            bool
-	oauthDeviceBaseInstalled           bool
-	oauthConfidentialOIDC              bool
-	oauthConfidentialOIDCHumanExchange bool
-	oauthConfidentialOIDCEmail         bool
-	oauthConfidentialOIDCLogout        bool
-	oauthSessionAccess                 bool
-	oauthSessionAccessToolkit          bool
-	enterpriseOIDC                     bool
-	enterpriseOIDCRoles                bool
-	enterpriseOIDCJIT                  bool
-	enterpriseOIDCLink                 bool
-	enterpriseOIDCLogout               bool
-	enterpriseOAuth2                   bool
-	enterpriseOAuth2Upgrade            bool
-	enterpriseSAML                     bool
-	enterpriseSAMLIDPPins              bool
-	enterpriseSAMLRoles                bool
-	enterpriseSAMLIDP                  bool
-	enterpriseSAMLIDPLogout            bool
-	enterpriseSAMLSPLogout             string
+	scimBulk                              bool
+	scimManagedRead                       bool
+	scimManagedCreate                     bool
+	scimManagedTokenRevoke                bool
+	scimManagedMappingUpdate              bool
+	scimManagedConnectionDelete           bool
+	scimManagedRotation                   bool
+	scimManagedUsersList                  bool
+	scimManagedUsersGet                   bool
+	scimManagedUsersCreate                bool
+	scimManagedUsersDelete                bool
+	scimManagedUsersPatch                 bool
+	scimManagedUsersReplace               bool
+	scimManagedUsersSearch                bool
+	scimManagedGroupsRead                 bool
+	scimManagedGroupBulk                  bool
+	scimManagedBulkUserDelete             bool
+	scimManagedBulkUserCreate             bool
+	scimManagedBulkUserReplace            bool
+	scimManagedBulkUserPatch              bool
+	scimManagedGroupsSearch               bool
+	scimManagedRootSearch                 bool
+	scimManagedDiscovery                  bool
+	scimManagedGroupsCreate               bool
+	scimManagedGroupsReplace              bool
+	scimManagedGroupsPatch                bool
+	scimManagedGroupsDelete               bool
+	directorySync                         bool
+	directorySyncStandalone               bool
+	directorySyncSCIMStart                bool
+	directoryGroupApply                   bool
+	directoryGroupPreview                 bool
+	directoryGroupRoleApply               bool
+	directoryUserApply                    bool
+	directoryUserPreview                  bool
+	directoryMixedApply                   bool
+	directorySourcePassAdvance            bool
+	directorySourcePassRetainedWithdrawal bool
+	directoryMixedRecovery                referenceDirectoryMixedRecovery
+	sessionCache                          *referenceSessionCacheProof
+	sessionEnrichment                     *referenceSessionEnrichmentProof
+	sessionLastLoginMethod                *referenceLastLoginMethodProof
+	sessionDurableLastLogin               bool
+	sessionDurableLastLoginHTTP           bool
+	localePreferences                     bool
+	localePreferencesHTTP                 bool
+	localePreferenceReadOnly              *referenceLocalePreferenceReadOnlyFixture
+	localePreferenceOTPWrite              *referenceLocalePreferenceOTPWriteFixture
+	localePasskeyWrite                    *referencePasskeyLocaleWriteFixture
+	localePasswordTOTPWrite               *referencePasswordTOTPLocaleWriteFixture
+	localeMagicLinkWrite                  *referenceMagicLinkLocaleWriteFixture
+	passwordChangeLocalization            *referencePasswordChangeLocalizationFixture
+	phoneVerificationLocale               *phoneVerificationLocaleFixture
+	phoneChangeLocale                     *phoneVerificationLocaleFixture
+	localeEmailDenial                     bool
+	localeEmailHints                      bool
+	sessionRefresh                        bool
+	magicLinkSessionRefresh               bool
+	magicLinkPersistentSession            bool
+	emailOTPSessionRefresh                bool
+	phoneOTPRefreshCheck                  bool
+	phoneOTPSessionRefresh                bool
+	passwordTOTPRefreshCheck              bool
+	passwordTOTPSessionRefresh            bool
+	passwordTOTPPersistent                bool
+	passwordOTPRotation                   *referencePasswordOTPRotationWitness
+	passwordOTPRefresh                    *referencePasswordOTPRefreshWitness
+	sessionSelfDeviceList                 bool
+	sessionSelfRevoke                     bool
+	sessionSelfRevokeSet                  bool
+	sessionCookieLabel                    bool
+	sessionCookieCompanion                *referenceCookieCompanionProof
+	deploymentAuthority                   bool
+	sessionTransfer                       bool
+	bearerIssuance                        *referenceBearerIssuanceFixture
+	sessionAccountSets                    bool
+	sessionAccountSetToolkitBinary        string
+	oauthDevice                           bool
+	oauthDeviceTiming                     bool
+	oauthDeviceSubjectBound               bool
+	oauthDeviceConfidential               bool
+	oauthDeviceBasicToolkit               bool
+	oauthDeviceBaseInstalled              bool
+	oauthConfidentialOIDC                 bool
+	oauthConfidentialOIDCHumanExchange    bool
+	oauthConfidentialOIDCEmail            bool
+	oauthConfidentialOIDCLogout           bool
+	oauthSessionAccess                    bool
+	oauthSessionAccessToolkit             bool
+	enterpriseOIDC                        bool
+	enterpriseOIDCRoles                   bool
+	enterpriseOIDCJIT                     bool
+	enterpriseOIDCLink                    bool
+	enterpriseOIDCLogout                  bool
+	enterpriseOAuth2                      bool
+	enterpriseOAuth2Upgrade               bool
+	enterpriseSAML                        bool
+	enterpriseSAMLIDPPins                 bool
+	enterpriseSAMLRoles                   bool
+	enterpriseSAMLIDP                     bool
+	enterpriseSAMLIDPLogout               bool
+	enterpriseSAMLSPLogout                string
+	enterpriseSAMLRemember                *referenceSAMLRememberFixture
+
+	enterpriseSAMLIDPOrigin   string
+	enterpriseSAMLIDPConsumer referenceSAMLIDPBrowserConsumer
 
 	enterpriseSAMLSignedAudienceRestrictions bool
 	enterpriseOIDCAuthorizationOptions       *referenceEnterpriseOIDCAuthorizationOptionsProof
@@ -781,6 +793,7 @@ type signupGraphExtensions struct {
 	phoneTOTPRollback                  bool
 	phoneOTP                           string
 	phoneOTPToolkit                    string
+	phoneOTPSendLocalization           *referencePhoneOTPSendLocalizationFixture
 	phoneRemoval                       string
 	phoneChange                        bool
 
@@ -875,6 +888,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if witness := extensions.passwordOTPRefresh; witness != nil {
 		ctx = context.WithValue(ctx, referencePasswordOTPRefreshContextKey{}, witness)
+	}
+	if witness := extensions.anonymizeMFAOTPOriginConsumer; witness != nil {
+		ctx = context.WithValue(ctx, referenceMFAOTPOriginConsumerContextKey{}, witness)
+	}
+	if witness := extensions.mfaDirectOriginAttribution; witness != nil {
+		ctx = context.WithValue(ctx, referenceMFADirectOriginAttributionContextKey{}, witness)
 	}
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
@@ -1705,6 +1724,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var enterpriseSAMLReplacement referenceSAMLIdPFixture
 	if extensions.enterpriseSAML {
 		enterpriseSAMLIdP = configureReferenceEnterpriseSAML(t, &c, origin)
+		if extensions.enterpriseSAMLIDPOrigin != "" {
+			c.HTTPEnterpriseSAML.IdentityProviderOrigin = identityhttp.Origin(extensions.enterpriseSAMLIDPOrigin)
+			c.HTTPEnterpriseSAML.AuthorizationEndpoint = extensions.enterpriseSAMLIDPOrigin + "/login"
+		}
+		if fixture := extensions.enterpriseSAMLRemember; fixture != nil {
+			fixture.configure(&c)
+		}
 		if extensions.enterpriseSAMLIDPPins {
 			enterpriseSAMLReplacement = newReferenceSAMLIdPFixture(t, time.Now().UTC())
 		}
@@ -2032,6 +2058,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.anonymizeNativeMFAOTPInput {
 			c.HTTPMFA.PasswordOTPSend, c.HTTPMFA.PasswordOTPVerify = true, true
 		}
+		if extensions.mfaDirectOriginAttribution != nil {
+			c.PasswordSignin.Native.Coordinator.TrackMFAOTPLoginPreparationSubjects = true
+		}
 	}
 	if extensions.passwordTOTPTrustedDevice != nil {
 		extensions.passwordTOTPTrustedDevice.configure(t, &c)
@@ -2346,6 +2375,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.phoneOTP != "" {
 		configureReferencePhoneOTPSignin(t, &c)
+		if fixture := extensions.phoneOTPSendLocalization; fixture != nil {
+			fixture.configure(t, &c)
+		}
 	}
 	var phoneResetScreeningCalls *atomic.Int32
 	if extensions.phonePasswordReset {
@@ -3398,6 +3430,9 @@ END $$`); err != nil {
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
 	}
+	if extensions.mfaDirectOriginAttribution != nil {
+		installReferenceMFADirectOriginAttributionSchema(t, ctx, f)
+	}
 	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput {
 		installReferenceOTPFactorWitnessSchema(t, ctx, f.pool)
 	}
@@ -4443,7 +4478,7 @@ END $$`); err != nil {
 		proveReferenceOTPReplacementLateDisable(t, ctx, c, deps, workerConfigs)
 	}
 	if extensions.signinCaptcha != nil {
-		assertReferenceSigninCaptchaWire(t, server)
+		assertReferenceSigninCaptchaWire(t, server, extensions.signinCaptcha.localized)
 		extensions.signinCaptcha.prove(t, ctx, f, features, workers, client, network.URL, origin, messages)
 		return
 	}
@@ -4492,6 +4527,10 @@ END $$`); err != nil {
 			return
 		}
 		if extensions.enterpriseSAMLIDP {
+			if consume := extensions.enterpriseSAMLIDPConsumer; consume != nil {
+				consume(t, ctx, client, origin, network, c.HTTPEnterpriseSAML, selected, installedIdP)
+				return
+			}
 			var logoutResponseEndpoint string
 			if extensions.enterpriseSAMLIDPLogout {
 				logoutResponseEndpoint = c.EnterpriseSAML.Logout.ResponseEndpoint
@@ -4525,6 +4564,10 @@ END $$`); err != nil {
 				organizationHandler.Store(&disabledHandler)
 				checkReferenceSAMLLogoutUnselected(t, ctx, client, origin, "/saml2/"+string(selected.provider))
 			}
+			return
+		}
+		if fixture := extensions.enterpriseSAMLRemember; fixture != nil {
+			fixture.prove(t, ctx, client, origin, c.HTTPEnterpriseSAML, selected, enterpriseSAMLIdP)
 			return
 		}
 		proveReferenceEnterpriseSAMLJourney(t, ctx, client, origin, features, deps, c.HTTPEnterpriseSAML, selected, enterpriseSAMLIdP, c.EnterpriseSAML.LogoutStart, extensions.enterpriseSAMLSignedAudienceRestrictions)
@@ -5164,7 +5207,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						Rebind: func(ctx context.Context, apply reference.DirectoryMixedApplyConfiguration) *reference.DirectoryMixedApplyService {
 							return bindReferenceDirectorySourcePassGraph(t, ctx, selectedConfig, deps, workerConfigs, config, apply, func(handler http.Handler) {
 								organizationHandler.Store(&handler)
-							})
+							}, false, true)
 						},
 						Journey: func(owner organizationTestHuman, binding referenceDirectorySourcePassBinding) {
 							member := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, selected, workers, messages)
@@ -5190,7 +5233,17 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						t.Fatal(err)
 					}
 					owner := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
-					proveReferenceMemberInventoryInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner, extensions.directoryDiscoveredGroupWithdrawal, extensions.directoryPagedGroupWithdrawal)
+					var retainedPass func(reference.StoreConfiguration, referenceDirectorySourcePassRetainedWithdrawalFixture)
+					if extensions.directorySourcePassRetainedWithdrawal {
+						retainedPass = func(c reference.StoreConfiguration, fixture referenceDirectorySourcePassRetainedWithdrawalFixture) {
+							proveReferenceDirectoryRetainedSourcePassHTTPS(t, ctx, f, c, deps, workerConfigs, config,
+								client, network.URL, origin, owner, csrf, fixture, func(handler http.Handler) {
+									organizationHandler.Store(&handler)
+								})
+						}
+					}
+					proveReferenceMemberInventoryInstallation(t, ctx, f, config, selectedConfig, deps, workerConfigs, selected, owner,
+						extensions.directoryDiscoveredGroupWithdrawal, extensions.directoryPagedGroupWithdrawal, retainedPass)
 				}
 				if extensions.directoryGroupRoleApply && t.Name() != referenceOrganizationDirectoryPrivacyExportTest {
 					sessions, err := selected.Sessions()
@@ -5609,6 +5662,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						prior()
 					}
 					remember := extensions.phoneOTP == "persistent"
+					if fixture := extensions.phoneOTPSendLocalization; fixture != nil {
+						fixture.prove(t, ctx, f, client, network.URL, origin, server.OpenAPI().JSON())
+						return
+					}
 					if binary := extensions.phoneOTPToolkit; binary != "" {
 						policy, err := c.Session.Native.Cookie.DeletionAttributes()
 						if err != nil {
@@ -6059,7 +6116,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			if extensions.oauthDeviceConfidential {
-				proveReferenceConfidentialDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, oauthDeviceSecret)
+				if extensions.oauthDeviceBasicToolkit {
+					proveReferenceConfidentialDeviceBasicToolkitHTTP(t, ctx, client, network.URL, origin, cookies, csrf, oauthDeviceSecret, network.Certificate())
+				} else {
+					proveReferenceConfidentialDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, oauthDeviceSecret)
+				}
 			} else {
 				proveReferenceDeviceHTTP(t, ctx, client, network.URL, origin, cookies, csrf, network.Certificate())
 			}
@@ -6266,7 +6327,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			t.Fatal("selected native account-set owner unavailable", err)
 		}
 		browser, container := openReferenceAccountSetBrowser(t, ctx, client, network.URL, origin, c.Session.Native.Validation.Audience, *c.HTTPPreAuth.AccountSetBootstrapKey)
-		proveReferenceAccountSetGenuineSessions(t, ctx, executor, browser, container, features, workers, client, network.URL, origin, messages)
+		proveReferenceAccountSetGenuineSessions(t, ctx, executor, browser, container, features, workers, client, network.URL, origin, messages, extensions.sessionAccountSetToolkitBinary)
 		proveReferenceAccountSetOptOut(t, ctx, stores, executor, browser, c, deps, config, workerConfigs)
 		return
 	}

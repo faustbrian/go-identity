@@ -9,11 +9,53 @@ import (
 	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	otphttp "github.com/faustbrian/go-identity/http/otp"
+	"github.com/faustbrian/go-identity/i18n"
 	"github.com/faustbrian/go-identity/otp"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	"github.com/faustbrian/go-identity/phone"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
+
+type phoneOTPLocalizationUncalledPolicy struct{}
+
+func (phoneOTPLocalizationUncalledPolicy) Decide(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
+	panic("composition must not evaluate authorization")
+}
+
+func TestPhoneOTPSendLocalizationCopiesCatalogInput(t *testing.T) {
+	query := kernel.CommandQueryPolicy{Authorization: phoneOTPLocalizationUncalledPolicy{}, PolicyVersion: 1}
+	localization := &otphttp.SendLocalizationConfig{DefaultLocale: "fi", Catalogs: []i18n.Catalog{{
+		Locale: "fi", Version: 1, Messages: []i18n.Message{{
+			ID: "identity.otp.send.invalid_request", Template: "original message",
+			Placeholders: []i18n.ParameterSpec{{Name: "original"}},
+		}},
+	}}}
+	config := StoreConfiguration{
+		OTP: &OTPSendConfiguration{
+			Signin:  &otppg.SigninConfig{Coordinator: kernel.CoordinatorConfig{QueryPolicy: &query}},
+			PreAuth: &OTPPreAuthConfiguration{},
+		},
+		PhoneOTPSignin:     &PhoneOTPSigninConfiguration{RequestKeys: kernel.RequestKeyConfig{Policy: query}},
+		HTTPPhoneOTPSignin: &HTTPPhoneOTPSigninConfiguration{PolicyRevision: 1, SendLocalization: localization},
+		HTTPRate:           &HTTPRateConfiguration{},
+	}
+	selected, err := composePhoneOTPSigninHTTP(config, new(phoneOTPSigninState),
+		&preAuthHTTPState{device: new(session.BrowserDeviceConfig)})
+	if err != nil {
+		t.Fatal("compose phone OTP Send localization", err)
+	}
+	localization.DefaultLocale = "en"
+	localization.Catalogs[0].Locale = "en"
+	localization.Catalogs[0].Messages[0].Template = "changed message"
+	localization.Catalogs[0].Messages[0].Placeholders[0].Name = "changed"
+	frozen := selected.config.SendLocalization
+	message := frozen.Catalogs[0].Messages[0]
+	if frozen.DefaultLocale != "fi" || frozen.Catalogs[0].Locale != "fi" || message.Template != "original message" || message.Placeholders[0].Name != "original" {
+		t.Fatal("composed phone Send still borrows caller-owned catalog input")
+	}
+}
 
 func TestPhoneOTPSigninSelectionAndLifetime(t *testing.T) {
 	if selected, err := composePhoneOTPSignin(StoreConfiguration{}, ReferenceDependencies{}, otppg.SendConfig{}, nil); err != nil || selected != nil {

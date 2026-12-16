@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,6 +34,7 @@ import (
 )
 
 type referenceSigninCaptchaJourney struct {
+	localized                     bool
 	checks, verifies, comparisons atomic.Int32
 	originalFlow                  atomic.Value
 	providerCalls                 func() int32
@@ -73,6 +75,13 @@ func TestReferencePostgresPasswordSigninCaptchaHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, signinCaptcha: &referenceSigninCaptchaJourney{}})
 }
 
+func TestReferencePostgresLocalizedPasswordSigninCaptchaHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, passwordSigninLocalization: true,
+		signinCaptcha: &referenceSigninCaptchaJourney{localized: true},
+	})
+}
+
 func (j *referenceSigninCaptchaJourney) configure(t *testing.T, c *reference.StoreConfiguration) reference.PasswordSigninCaptchaConfiguration {
 	t.Helper()
 	fixture := reference.StoreConfiguration{PasswordSignup: &reference.PasswordSignupConfiguration{}}
@@ -106,11 +115,12 @@ func (j *referenceSigninCaptchaJourney) configure(t *testing.T, c *reference.Sto
 	}
 }
 
-func assertReferenceSigninCaptchaWire(t *testing.T, server *reference.Server) {
+func assertReferenceSigninCaptchaWire(t *testing.T, server *reference.Server, localized bool) {
 	t.Helper()
 	var document struct {
 		Paths map[string]struct {
 			Post struct {
+				Responses   map[string]struct{ Headers map[string]json.RawMessage }
 				RequestBody struct {
 					Content map[string]struct {
 						Schema struct {
@@ -129,6 +139,10 @@ func assertReferenceSigninCaptchaWire(t *testing.T, server *reference.Server) {
 	signup := document.Paths["/v1/password/signup"].Post.RequestBody.Content["application/json"].Schema
 	if !slices.Contains(signin.Required, "captchaToken") || !signin.Properties["captchaToken"].WriteOnly || slices.Contains(signup.Required, "captchaToken") {
 		t.Fatal("selected signin CAPTCHA changed the wrong request wire")
+	}
+	signinResponses := document.Paths["/v1/password/signin"].Post.Responses
+	if (signinResponses["503"].Headers["Content-Language"] != nil) != localized || signinResponses["200"].Headers["Content-Language"] != nil {
+		t.Fatal("CAPTCHA sign-in advertised the wrong localization profile")
 	}
 }
 
@@ -152,6 +166,9 @@ func (j *referenceSigninCaptchaJourney) prove(t *testing.T, ctx context.Context,
 			t.Fatal("signin CAPTCHA request", err)
 		}
 		request.Header.Set("Origin", origin)
+		if j.localized && path == "/v1/password/signin" {
+			request.Header.Set("Accept-Language", "fi")
+		}
 		if body != nil {
 			request.Header.Set("Content-Type", "application/json")
 		}
@@ -310,12 +327,35 @@ func (j *referenceSigninCaptchaJourney) prove(t *testing.T, ctx context.Context,
 	if response.StatusCode != http.StatusServiceUnavailable || json.Unmarshal(wire, &rejected) != nil || rejected.SignedIn || rejected.SessionID != "" || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" || j.providerCalls() != 1 || j.verifies.Load() != 1 || j.comparisons.Load() != 0 || readEffects() != before {
 		t.Fatal("invalid selected signin CAPTCHA reached password or session effects", response.StatusCode)
 	}
+	if j.localized {
+		var unavailable struct {
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(wire, &unavailable); err != nil {
+			t.Fatal("localized CAPTCHA rejection was not JSON")
+		}
+		var varyByLanguage bool
+		for _, line := range response.Header.Values("Vary") {
+			for _, name := range strings.Split(line, ",") {
+				varyByLanguage = varyByLanguage || strings.EqualFold(strings.TrimSpace(name), "Accept-Language")
+			}
+		}
+		if rejected.Error != "unavailable" || unavailable.Message != "Sign-in is temporarily unavailable." ||
+			response.Header.Get("Content-Language") != "en" || !varyByLanguage {
+			t.Fatalf("CAPTCHA localization lost machine status or fallback (unavailable=%t message=%t language=%t vary=%t)",
+				rejected.Error == "unavailable", unavailable.Message == "Sign-in is temporarily unavailable.",
+				response.Header.Get("Content-Language") == "en", varyByLanguage)
+		}
+	}
 	assertFlow("issued")
 	body["captchaToken"] = referenceSignupCaptchaToken
 	response, wire = invoke(http.MethodPost, "/v1/password/signin", body, "", "", cookies)
 	var signed passwordhttp.SigninResponse
 	if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &signed) != nil || !signed.SignedIn || signed.SessionID == "" || signed.CommitOutcome != "committed" || signed.Recovery == nil || signed.Recovery.FlowID != flow.FlowID || j.providerCalls() != 2 || j.verifies.Load() != 2 || j.comparisons.Load() == 0 || j.checks.Load() == 0 {
 		t.Fatal("selected Reference CAPTCHA signin did not commit genuine authentication", response.StatusCode, signed.Error)
+	}
+	if j.localized {
+		assertReferenceUnlocalizedPasswordSigninSuccess(t, response, wire)
 	}
 	sessionCookies, csrfWire := response.Cookies(), response.Header.Get("X-CSRF-Token")
 	attributes, err := j.signin.Issuance.Cookie.DeletionAttributes()

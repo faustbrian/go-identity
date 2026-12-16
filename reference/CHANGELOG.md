@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Let explicitly configured directory source passes withdraw eligible
+  retained ordinary Group contributions without removing independent local
+  access. Keep the existing HTTPS routes, positive-only mode and native
+  restart behavior.
+
+- Allow CAPTCHA-protected browser password sign-in to use the optional
+  public error localization without changing native verification or expiry.
+
+- Honor configured scope and resource defaults when a confidential Basic device
+  client sends no optional form fields.
+
+- Select public phone OTP Send error localization independently of SMS
+  delivery and keep Signin and Recover unchanged.
+
 - Opt in to retained SCIM source passes for configured directory workers.
   The existing authenticated Start opens the original inventory; the direct
   worker advances its Users and Groups, then finishes the same generation.

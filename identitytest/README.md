@@ -6,6 +6,72 @@ sign-in response. A separate password-only driver performs the public baseline
 preauth and sign-in dialog; it never creates or signs a credential itself.
 Reference does not depend on this module.
 
+## Switch the active account in a two-account test browser
+
+Use `IdentitytestSessionAccountSetSelect` with the original sealed browser
+container, its two issued account-slot cookies, the caller slot, both stored
+CSRF values, the container and target session IDs, the expected set version
+and your request key. It sends one request to the selected Reference endpoint
+over verified loopback TLS. It does not enroll accounts, use the client's
+cookie jar, follow redirects or automatically retry.
+
+Read and close the returned native response. A nil error means the HTTP
+request completed, not that the switch committed. To recover an uncertain
+result, repeat the original request unchanged, even if the active account
+has since changed. Do not log the request or response custody.
+
+## Drive a confidential OAuth device grant
+
+Use `IdentitytestOAuthDeviceBasicAuthorization` with an already registered
+disposable client and a verified loopback HTTPS connection. Pass the original
+client ID and secret; the helper sends them only through Basic authentication.
+Set the optional resource and scope explicitly, or omit both to let the
+configured server select defaults. Read the native response, then pass the
+same client and original device code to `IdentitytestOAuthDeviceBasicPoll`.
+The caller controls poll timing and browser approval. Neither helper retries,
+follows redirects or obtains a browser session.
+
+The response body is unread on return and may carry credentials or tokens.
+Close it promptly; do not log it or the request. The Reference integration
+uses the explicit scope/resource profile with an external test binary. It
+passes fixture input and bounded native responses through private pipes and
+leaves browser approval and native token/consumption assertions in Reference.
+
+## Rotate a managed confidential OAuth client secret
+
+Use `IdentitytestOAuthClientSecretRotation` with an
+`OAuthClientSecretRotationRequest` containing the verified loopback TLS client,
+physical `Origin`, exact configured `ReferenceOrigin`, original ordinary
+browser jar, stored `CSRF`, original `IdempotencyKey`, registered `ClientID`,
+original `Version` and explicit `OverlapMicroseconds` (zero through 24 hours).
+The helper sends one POST to `/v1/oauth-server/client-rotate-secret`. It does
+not mint management authority, normalize intent, follow redirects, replay a
+body or automatically retry. Native session, tenant and policy admission own
+the outcome. Split issuer routing changes only Host and Origin; native cookies
+remain attached to the same original physical browser jar.
+
+The response is returned unread, including denials and uncertainty. Only a
+fresh committed result may contain its one-time successor secret; explicitly
+read and adopt it without logging the response. A nil error means HTTP
+completion only. Explicit same-input recovery must retain the original key,
+version and overlap; native recovery does not repeat the secret. Earlier
+deadlines win over the eight-second bound. Close the response promptly; test
+cleanup also closes it and cancels IO without revoking native state.
+
+`TestOAuthClientSecretRotationReferenceLoopback` is an external-consumer seam.
+Its native Reference parent supplies private stdin only when
+`IDENTITYTEST_REFERENCE_OAUTH_CLIENT_SECRET_ROTATION_STDIN=1`: `Origin`,
+`ReferenceOrigin`, PEM `Certificate`, original `Cookie`, stored `CSRF`,
+`IdempotencyKey`, registered `ClientID`, `Version` and positive
+`OverlapMicroseconds` (at most 24 hours). This external fixture proves retained
+predecessor expiry; the public helper separately accepts zero overlap.
+The child returns the bounded native responses only through inherited private
+FD 3. The parent checks native registry state and old/new credential overlap,
+then acknowledges on stdin before the child explicitly repeats the original
+request for recovery. Only a fixed success marker is emitted on standard
+output. The parent provisions the genuine managed client; the helper neither
+supplies a registry nor grants authority. Reference does not import this module.
+
 ## Read authenticated OAuth client public metadata
 
 Use `IdentitytestOAuthClientPublicRead` with an `OAuthClientPublicReadRequest`

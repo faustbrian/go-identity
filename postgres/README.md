@@ -34,6 +34,19 @@ and cannot be disposed by this operation. Roll back on error and retry an
 uncertain commit with the same scope and original command. The stage does not
 acknowledge MFA or complete account anonymization.
 
+### Attribute newly prepared OTP sign-ins
+
+Apply all three phases of
+`UserAnonymizeMFADirectOriginAttributionMigrationSource` before setting
+`CoordinatorConfig.TrackMFAOTPLoginPreparationSubjects` on every selected
+OTP sign-in writer. The coordinator records the subject from the original
+validated MFA completion declaration, then checks the current subject again
+before generation and output retention. Existing preparation records are
+never relabelled; drain old writers before relying on the selected cohort.
+The label identifies a candidate, not an authenticated completion claim or
+proof that retained historical input is absent. Leave the forward migrations
+in place if disabling tracking.
+
 ## Dispose of one committed recovery-code regeneration output
 
 Install `UserAnonymizeRecoveryRegenerationOutputMigrationSource` after counter

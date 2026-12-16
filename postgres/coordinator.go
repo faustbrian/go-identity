@@ -42,6 +42,11 @@ type CoordinatorConfig struct {
 	// LifecyclePositionMigrationSource before enabling it. An export composition
 	// must enable tracking on all its lifecycle writers, never a mixed cohort.
 	TrackLifecyclePositions bool
+	// TrackMFAOTPLoginPreparationSubjects records the original subject of new
+	// direct prepared MFA OTP sign-ins. Install and validate the direct-origin
+	// attribution history first and enable this on every selected writer.
+	// Existing unattributed preparations remain unattributed.
+	TrackMFAOTPLoginPreparationSubjects bool
 }
 
 // Format prevents diagnostic formatting from exposing fingerprint keys.
@@ -76,6 +81,7 @@ type Coordinator struct {
 	canonicalRequestMethod         string
 	canonicalSCIMBulk              bool
 	trackLifecyclePositions        bool
+	trackMFAOTPLoginSubjects       bool
 	requestKeyBegin                func(context.Context) (pgx.Tx, error)
 	preparationCommit              func(context.Context, pgx.Tx) error
 	// preparationObserved is a nil-by-default test seam that runs between the
@@ -105,6 +111,7 @@ func NewCoordinator(pool *database.Pool, registry *ContributorRegistry, config C
 		keys.retained[version] = key
 	}
 	c := &Coordinator{pool: pool, registry: &ContributorRegistry{state: registry.state}, maximumDuration: config.MaximumDuration, leaseDuration: config.LeaseDuration, keys: keys, trackLifecyclePositions: config.TrackLifecyclePositions}
+	c.trackMFAOTPLoginSubjects = config.TrackMFAOTPLoginPreparationSubjects
 	if config.FinalAuthentication != nil {
 		if config.FinalAuthentication.Authority == nil || !queryScopeText(config.FinalAuthentication.Namespace) {
 			return nil, coordinatorError()

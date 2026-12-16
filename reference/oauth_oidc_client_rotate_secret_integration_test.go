@@ -106,21 +106,27 @@ func proveReferenceOIDCClientRotateSecret(t *testing.T, ctx context.Context, c r
 	browser := *client
 	browser.Jar = nil
 	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	external := startReferenceOAuthClientSecretRotationToolkit(t, ctx, client, origin, cookies, wireCSRF, rotationKey, created.Client.ID, created.Client.Version, uint64(overlap/time.Microsecond))
 	forbidden := []string{credential.Value, wireCSRF, rotationKey, oldSecret}
 	post := func(stage string) map[string]json.RawMessage {
 		t.Helper()
-		request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/v1/oauth-server/client-rotate-secret", bytes.NewReader(body))
-		if err != nil {
-			t.Fatal("construct normal client-rotation HTTPS request")
-		}
-		request.AddCookie(credential)
-		request.Header.Set("Origin", origin)
-		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("X-CSRF-Token", wireCSRF)
-		request.Header.Set("Idempotency-Key", rotationKey)
-		response, err := browser.Do(request)
-		if err != nil {
-			t.Fatal("normal client-rotation HTTPS transport failed")
+		var response *http.Response
+		if external != nil {
+			response = external.post()
+		} else {
+			request, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/v1/oauth-server/client-rotate-secret", bytes.NewReader(body))
+			if err != nil {
+				t.Fatal("construct normal client-rotation HTTPS request")
+			}
+			request.AddCookie(credential)
+			request.Header.Set("Origin", origin)
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("X-CSRF-Token", wireCSRF)
+			request.Header.Set("Idempotency-Key", rotationKey)
+			response, err = browser.Do(request)
+			if err != nil {
+				t.Fatal("normal client-rotation HTTPS transport failed")
+			}
 		}
 		wire, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
 		closeErr := response.Body.Close()
@@ -128,7 +134,9 @@ func proveReferenceOIDCClientRotateSecret(t *testing.T, ctx context.Context, c r
 			t.Fatalf("%s: rotation status %d; want 200 with bounded complete output", stage, response.StatusCode)
 		}
 		h := response.Header
-		if response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || h.Get("Content-Type") != "application/json" || h.Get("Cache-Control") != "no-store" || h.Get("Pragma") != "no-cache" || h.Get("X-Content-Type-Options") != "nosniff" || len(h.Values("Set-Cookie")) != 0 || h.Get("X-CSRF-Token") != "" || h.Get("Authorization") != "" || h.Get("Location") != "" {
+		// Pipe responses carry only native wire data; their verified TLS is
+		// asserted on the child's actual HTTPS response, never synthesized here.
+		if external == nil && (response.TLS == nil || len(response.TLS.VerifiedChains) == 0) || h.Get("Content-Type") != "application/json" || h.Get("Cache-Control") != "no-store" || h.Get("Pragma") != "no-cache" || h.Get("X-Content-Type-Options") != "nosniff" || len(h.Values("Set-Cookie")) != 0 || h.Get("X-CSRF-Token") != "" || h.Get("Authorization") != "" || h.Get("Location") != "" {
 			t.Fatal("rotation lost verified HTTPS or credential-free no-store JSON custody")
 		}
 		headers, err := json.Marshal(h)

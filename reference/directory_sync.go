@@ -259,7 +259,9 @@ func (s *directorySyncState) StartDirectorySync(ctx context.Context, b ssohttp.D
 	service, err := s.browser(b)
 	if err == nil {
 		mixed := s.mixedSource()
-		if mixed != nil && mixed.sourcePass {
+		if mixed != nil && mixed.groupWithdrawal {
+			service, err = service.WithSCIMSourcePassGroupWithdrawal(s.groups.source)
+		} else if mixed != nil && mixed.sourcePass {
 			service, err = service.WithSCIMSourcePass(s.groups.source)
 		} else if s.scope.RequireSCIMSourceForStart {
 			service, err = service.WithManagedSCIMSource(s.scope.ManagedSCIMStartSource)

@@ -94,6 +94,12 @@ func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []m
 			return nil, err
 		}
 	}
+	if mixed != nil && mixed.withdrawalSchema != 0 {
+		err = appendDirectorySourcePassGroupWithdrawal(ctx, &generation, mixed.withdrawalSchema)
+		if err != nil {
+			return nil, err
+		}
+	}
 	catalog = append(catalog, generation)
 	if profile.groups == nil && profile.users == nil {
 		return catalog, nil
@@ -104,6 +110,45 @@ func (s StoreSet) directorySyncMigrationCatalog(ctx context.Context, catalog []m
 		selected.memberInventory = profile.memberInventorySchema.valid()
 	}
 	return directorySyncSourceMigrationCatalog(ctx, catalog, selected)
+}
+
+func appendDirectorySourcePassGroupWithdrawal(ctx context.Context, history *migrationHistory, phase DirectorySourcePassGroupWithdrawalSchema) error {
+	const expansion, validation migrations.Version = 4, 5
+	native, err := (ssopg.DirectorySyncSourcePassGroupWithdrawalMigrationSource{Version: expansion, ValidationVersion: validation}).Load(ctx)
+	if err != nil {
+		return err
+	}
+	selected := native[:1]
+	if phase == DirectorySourcePassGroupWithdrawalValidate {
+		history.activationBoundary = validation
+		selected = native
+	}
+	return appendEnterpriseMigration(ctx, history, "sso/postgres", fixedMigrationSource(selected), migrationGuard{
+		version: expansion, schema: "sso_providers",
+		constraints:     []string{"directory_sync_generations.sso_directory_source_pass_frontier_shape"},
+		constraintValue: "retained-groups-start",
+	})
+}
+
+func (s StoreSet) requireDirectorySourcePassGroupWithdrawalSchema(ctx context.Context) error {
+	mixed := s.state.features.directorySync.mixedSource()
+	if mixed == nil || mixed.withdrawalSchema == 0 {
+		return nil
+	}
+	if mixed.withdrawalSchema != DirectorySourcePassGroupWithdrawalValidate {
+		return identity.UnavailableError{}
+	}
+	var validated bool
+	if err := s.state.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint
+ WHERE conrelid=to_regclass('sso_providers.directory_sync_generations') AND contype='c' AND convalidated
+ AND conname='sso_directory_source_pass_frontier_shape'
+ AND position('retained-groups-start' IN pg_catalog.pg_get_constraintdef(oid))>0)`).Scan(&validated); err != nil {
+		return checkFailure(ctx, err)
+	}
+	if !validated {
+		return identity.UnavailableError{}
+	}
+	return nil
 }
 
 type directorySyncSourceMigrations struct{ groups, users, roles, mixed, memberInventory bool }

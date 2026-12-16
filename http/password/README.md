@@ -84,6 +84,16 @@ varies on `Accept-Language`. Invalid, repeated or oversized language headers use
 the default. Cookies, account data and credentials never select a language.
 Success, sibling routes, and failures written by the shared router are unchanged.
 
+Select `NewFeatureWithSigninCaptchaAndLocalization(featureConfig, localization)`
+to combine these error messages with CAPTCHA-protected browser email signin.
+The same configured native signin owner must implement `SigninWithCaptcha`;
+provider verification remains native-owned, with no ordinary signin fallback.
+The closed request schema requires the existing bounded write-only
+`captchaToken`, while error schemas add only the optional `message` and language
+headers. Successful credential delivery and sibling operations are unchanged.
+The standalone CAPTCHA and localization constructors retain their original
+separate profiles.
+
 ### Verified-phone password signin
 
 Select `NewPhoneSigninFeature(signinConfig)` or `NewPhoneSigninHandler` with

@@ -494,6 +494,26 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 
 func proveReferenceConfidentialDeviceHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf, clientSecret string) {
 	t.Helper()
+	for _, profile := range []struct {
+		name          string
+		authorization url.Values
+	}{
+		{"explicit-scope-and-resource", url.Values{"scope": {"identity:read"}, "resource": {"https://resource.example"}}},
+		{"configured-defaults-empty-form", url.Values{}},
+	} {
+		t.Run(profile.name, func(t *testing.T) {
+			proveReferenceConfidentialDeviceAuthorizationHTTP(t, ctx, client, base, origin, cookies, csrf, clientSecret, profile.authorization)
+		})
+	}
+}
+
+func proveReferenceConfidentialDeviceAuthorizationHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf, clientSecret string, authorization url.Values) {
+	t.Helper()
+	proveReferenceConfidentialDeviceAuthorizationToolkitHTTP(t, ctx, client, base, origin, cookies, csrf, clientSecret, authorization, nil)
+}
+
+func proveReferenceConfidentialDeviceAuthorizationToolkitHTTP(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf, clientSecret string, authorization url.Values, toolkit *referenceDeviceBasicToolkit) {
+	t.Helper()
 	if len(cookies) != 1 || len(csrf) != 43 || len(clientSecret) != 43 {
 		t.Fatal("confidential device requires genuine browser and configured secret custody")
 	}
@@ -561,11 +581,15 @@ func proveReferenceConfidentialDeviceHTTP(t *testing.T, ctx context.Context, cli
 		wrongSecret = "B" + clientSecret[1:]
 	}
 	formType := "application/x-www-form-urlencoded"
-	authorization := url.Values{"scope": {"identity:read"}, "resource": {"https://resource.example"}}
 	missingAuthorization := url.Values{"client_id": {referenceConfidentialDeviceClient}, "scope": {"identity:read"}, "resource": {"https://resource.example"}}
 	requireError(call(http.MethodPost, "/oauth2/device_authorization", formType, missingAuthorization.Encode(), "", nil, 401), "invalid_client")
 	requireError(call(http.MethodPost, "/oauth2/device_authorization", formType, authorization.Encode(), wrongSecret, nil, 401), "invalid_client")
-	issued := call(http.MethodPost, "/oauth2/device_authorization", formType, authorization.Encode(), clientSecret, nil, 200)
+	var issued map[string]json.RawMessage
+	if toolkit == nil {
+		issued = call(http.MethodPost, "/oauth2/device_authorization", formType, authorization.Encode(), clientSecret, nil, 200)
+	} else {
+		issued = toolkit.run(t, ctx, "issue", clientSecret, "")
+	}
 	deviceCode, userCode := text(issued, "device_code"), text(issued, "user_code")
 	decoded, err := base64.RawURLEncoding.DecodeString(deviceCode)
 	var interval, lifetime int
@@ -580,6 +604,19 @@ func proveReferenceConfidentialDeviceHTTP(t *testing.T, ctx context.Context, cli
 	missingPoll := url.Values{"client_id": {referenceConfidentialDeviceClient}, "grant_type": {device.GrantType}, "device_code": {deviceCode}}
 	requireError(call(http.MethodPost, "/oauth2/token", formType, missingPoll.Encode(), "", nil, 401), "invalid_client")
 	requireError(call(http.MethodPost, "/oauth2/token", formType, poll.Encode(), wrongSecret, nil, 401), "invalid_client")
+	if toolkit != nil {
+		// Honor the original advertised interval before the external client's
+		// first pending poll, then keep the same original code for approval.
+		timer := time.NewTimer(time.Until(pollAt))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			t.Fatal("confidential device expired before original pending poll")
+		case <-timer.C:
+		}
+		requireError(toolkit.run(t, ctx, "pending", clientSecret, deviceCode), "authorization_pending")
+		pollAt = time.Now().Add(time.Duration(interval) * time.Second)
+	}
 	inspectPath := "/v1/oauth-server/device-inspect?" + (url.Values{"user_code": {strings.ToLower(userCode)}}).Encode()
 	prompt := call(http.MethodGet, inspectPath, "", "", "", cookies, 200)
 	var scopes, resources []string
@@ -606,7 +643,12 @@ func proveReferenceConfidentialDeviceHTTP(t *testing.T, ctx context.Context, cli
 	// the grant the correctly authenticated device is about to exchange.
 	requireError(call(http.MethodPost, "/oauth2/token", formType, missingPoll.Encode(), "", nil, 401), "invalid_client")
 	requireError(call(http.MethodPost, "/oauth2/token", formType, poll.Encode(), wrongSecret, nil, 401), "invalid_client")
-	tokens := call(http.MethodPost, "/oauth2/token", formType, poll.Encode(), clientSecret, nil, 200)
+	var tokens map[string]json.RawMessage
+	if toolkit == nil {
+		tokens = call(http.MethodPost, "/oauth2/token", formType, poll.Encode(), clientSecret, nil, 200)
+	} else {
+		tokens = toolkit.run(t, ctx, "poll", clientSecret, deviceCode)
+	}
 	if len(tokens) != 5 || text(tokens, "token_type") != "Bearer" || text(tokens, "scope") != "identity:read" || json.Unmarshal(tokens["expires_in"], &lifetime) != nil || lifetime < 1 || lifetime > 60 {
 		t.Fatal("approved confidential device did not issue bounded native tokens")
 	}

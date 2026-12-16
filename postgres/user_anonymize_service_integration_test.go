@@ -111,7 +111,15 @@ func (p *anonymizeServiceLifecycleFixture) PersistLifecycle(ctx context.Context,
 }
 
 func TestUserAnonymizeServiceNativeAdmissionAndRecovery(t *testing.T) {
-	for _, mode := range []string{"held-target", "pending-status", "passkey-failure", "audit-failure", "outbox-failure"} {
+	proveUserAnonymizeServiceAdmission(t, false)
+}
+
+func proveUserAnonymizeServiceAdmission(t *testing.T, mfaApplication bool) {
+	modes := []string{"held-target", "pending-status", "passkey-failure", "audit-failure", "outbox-failure"}
+	if mfaApplication {
+		modes = []string{"held-target"}
+	}
+	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			ctx, pool := lifecyclePositionDatabase(t)
 			base := PrivacyExportMigrationSource{Base: StatusMigrationSource{Base: MigrationSource{}, Version: 10}, Version: 11}
@@ -284,6 +292,9 @@ CREATE TABLE public.identity_test_anonymize_events(event_id text PRIMARY KEY,com
 				t.Run("apply exact session and Valkey completions independently", func(t *testing.T) {
 					proveUserAnonymizeSessionApplication(t, ctx, pool, result, contracts["identity/session"], contracts["identity/session/valkey"], contracts["identity/i18n"])
 				})
+				if mfaApplication {
+					proveUserAnonymizeMFAApplication(t, ctx, pool, result, contracts["identity/mfa"])
+				}
 			}
 			allow = false
 			var forbidden identity.ForbiddenError

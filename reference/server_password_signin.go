@@ -167,11 +167,7 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	signinCaptcha := config.Signin != nil && s.state.features.signinCaptcha
 	oidcIssuer := s.state.features.oauthConfidentialOIDC
 	withLogout := oidcIssuer != nil && oidcIssuer.transport != nil && oidcIssuer.logout != nil
-	// These constructors select different profiles of the same signin
-	// operation. Replacing it would discard localization or OIDC CSRF delivery.
-	if signinCaptcha && localization.signin != nil {
-		return nil, identity.InvalidInputError{Field: passwordSigninLocalizationField}
-	}
+	// OIDC logout has a distinct CSRF delivery profile.
 	if withLogout && (localization.signin != nil || localization.signup != nil || resetCaptcha || signinCaptcha) {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_logout_password_profile"}
 	}
@@ -180,6 +176,11 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 		feature, err = passwordhttp.NewFeatureWithSigninCSRFCookie(config, oidcIssuer.logout.config.CSRFCookie)
 		if err != nil {
 			return nil, err
+		}
+	case signinCaptcha && localization.signin != nil:
+		feature, err = passwordhttp.NewFeatureWithSigninCaptchaAndLocalization(config, *localization.signin)
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: passwordSigninLocalizationField}
 		}
 	case localization.signin != nil:
 		feature, err = passwordhttp.NewFeatureWithSigninLocalization(config, *localization.signin)
@@ -211,7 +212,9 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 			return nil, err
 		}
 	}
-	if signinCaptcha {
+	// The combined constructor already registered the localized CAPTCHA
+	// descriptor. Replacing it with the standalone one would lose localization.
+	if signinCaptcha && localization.signin == nil {
 		if err := selectGraphSigninCaptcha(ops, config.Signin); err != nil {
 			return nil, err
 		}

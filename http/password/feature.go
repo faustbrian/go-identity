@@ -130,6 +130,28 @@ func NewFeatureWithSigninCaptcha(c FeatureConfig) (identityhttp.Feature, error) 
 	return newFeature(c, nil, featureProfile{signinCaptcha: signin})
 }
 
+// NewFeatureWithSigninCaptchaAndLocalization selects CAPTCHA-protected browser
+// email password signin with additive localized public errors. Signin and its
+// same native CAPTCHA owner are required, as in NewFeatureWithSigninCaptcha.
+// Only the final public error code selects parameter-free catalog text; status,
+// machine metadata and fresh credential delivery are unchanged. Sibling
+// operations acquire neither CAPTCHA nor localization. Construction performs
+// no IO, copies catalogs and borrows native owners for the request lifetime.
+func NewFeatureWithSigninCaptchaAndLocalization(c FeatureConfig, config SigninLocalizationConfig) (identityhttp.Feature, error) {
+	if c.Signin == nil || nilOwner(c.Signin.Service) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	signin, ok := c.Signin.Service.(captchaSigninService)
+	if !ok {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	localization, err := newSigninLocalization(config)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	return newFeature(c, nil, featureProfile{signinCaptcha: signin, signin: localization})
+}
+
 // NewFeatureWithSigninLocalization contributes the ordinary password feature
 // with an additive localized public error message on email signin only.
 // It requires signin to be selected and does not localize its siblings.

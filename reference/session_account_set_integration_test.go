@@ -204,7 +204,7 @@ func proveReferenceAccountSetOptOut(t *testing.T, ctx context.Context, enabled r
 // proveReferenceAccountSetGenuineSessions consumes the existing HTTPS signup
 // graph and its ordinary password/session owners. The same browser carries the
 // sealed marker and the two original slot cookies delivered by HTTP enrollment.
-func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, executor reference.SessionAccountSetService, browser sessionpg.AccountSetBrowser, container *http.Cookie, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string) {
+func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, executor reference.SessionAccountSetService, browser sessionpg.AccountSetBrowser, container *http.Cookie, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, toolkitBinary string) {
 	t.Helper()
 	if executor == nil || client == nil || !strings.HasPrefix(base, "https://") || browser.Scope.Origin != origin || browser.Scope.TenantID != otpTenant {
 		t.Fatal("genuine account sets require the configured HTTPS tenant and native owner")
@@ -369,6 +369,15 @@ func proveReferenceAccountSetGenuineSessions(t *testing.T, ctx context.Context, 
 			t.Fatal("selection did not return credential-free JSON", response.StatusCode)
 		}
 		return response.StatusCode, result
+	}
+	if toolkitBinary != "" {
+		proveReferenceAccountSetToolkit(t, ctx, &transport, toolkitBinary, base, origin, containerID, container, firstSlot, secondSlot, first, second)
+		status, selection := callSelection(first, second, 1, 4, "external-account-set-return-to-second", second.csrf)
+		if status != http.StatusOK || selection["sessionID"] != second.sessionID || selection["setVersion"] != float64(5) {
+			t.Fatal("external account-set selection did not publish the expected durable version", status)
+		}
+		assertOriginals()
+		return
 	}
 	if status, _ := callSelection(second, first, 2, 3, "genuine-https-account-set-denied", second.csrf); status != http.StatusForbidden {
 		t.Fatal("public selection accepted the wrong target synchronizer", status)

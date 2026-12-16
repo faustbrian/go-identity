@@ -2103,6 +2103,15 @@ cursor after an uncertain commit. The page traverses retained native issuance
 history, preserves non-OTP receipts, and does not acknowledge the MFA owner
 or finalize the user. It cannot discover originals missing from that history.
 
+`ReadUserAnonymizeMFAOTPLoginOriginals` is the read-only counterpart for native
+MFA reconciliation. Lock the exact current consumer admission and hold before
+calling it in a bounded primary transaction. It scans at most the requested
+number of retained issuance receipts across all purposes, then returns only
+OTP sign-in original command IDs. If it reports more history or an error, the
+result cannot establish exhaustive coverage. The caller must authenticate each
+original and separately reconcile pre-session or otherwise unattributed work;
+the reader cannot acknowledge MFA or advance the cascade.
+
 `NewRepositoryWithPrivacyExportAdmission(pool, config, profile)` explicitly
 opts the same store into `identitypostgres.PrivacyExportAdmissionContributor`.
 Use trusted deployment, policy namespace, audience and method/kind/owner fields
