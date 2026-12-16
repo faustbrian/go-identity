@@ -758,6 +758,13 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "email_removal_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "f34b3a2874c73a9a2d005eb5d4869e1ade672b3f81a96e7c13a95d72f8caca5c",
+      "count": 1
+    },
+    {
       "rule_id": "callee-drops-context",
       "path": "feature_execution.go",
       "message_key": "callee-drops-context",

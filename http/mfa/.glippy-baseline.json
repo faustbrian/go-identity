@@ -9,6 +9,20 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "confirmation_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "451080dc62bfaf1fbc9324361a6ba8ca4dbf070f72d240a3ec1838c1809ed111",
+      "count": 5
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "confirmation_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "69bd1621da6854e70bc76e9e1a6eff835ec9881537a0535ceec4337a872534bd",
+      "count": 3
+    },
+    {
       "rule_id": "unused-identifier",
       "path": "delivery.go",
       "message_key": "unused-identifier",
@@ -128,6 +142,20 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "otp_send_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "c1012310d7ef38f6763eede14a99154e218c6d93b84e2c6b4568a8f5f700110e",
+      "count": 2
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "otp_send_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "ead0111a019475586ff1707b0b8cd2f6600de51e4abb905ce99a38336c5f8d14",
+      "count": 1
+    },
+    {
       "rule_id": "call-without-context",
       "path": "otp_test.go",
       "message_key": "call-without-context",
@@ -146,6 +174,20 @@
       "path": "otp_test.go",
       "message_key": "http-status-literal",
       "source_fingerprint": "2154eef546cd43b6d52a8189686aee85c571518576e9efa850627fb8a2f97887",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "otp_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "1465c865ce7167be2f385a5317ca154071518e7c3deac53ac3fa2dfb7ccc28b4",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "otp_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "c24132a7e18bd49e226aa81801ed8f52de84c62c7d96be4a07295c20ba5b7c23",
       "count": 1
     },
     {
@@ -198,6 +240,20 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "recovery_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "2682fc90f649263dd288c5a8907321e6cfa614064591717d3e65d7b3eac2011f",
+      "count": 2
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "recovery_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "4455364de1489a699626900c6482ef850503edd7b97b792d200b583ff5b024fa",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "regeneration.go",
       "message_key": "discarded-error",
@@ -223,6 +279,20 @@
       "path": "step_up.go",
       "message_key": "nil-field-access",
       "source_fingerprint": "87743f47ace97ac243f8ceaabc229052d642409bd791c511bd06d253f90f40c9",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "step_up_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "51f0c802c5e7766bd0eea5eadbba4c34258005d7424b9d1c1e0bebee86beb8af",
+      "count": 3
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "step_up_wire.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "bfa561f18975d947cc7c5aef62aabb9e2ac9a6980f36e05875bb0d18dc81b9af",
       "count": 1
     },
     {

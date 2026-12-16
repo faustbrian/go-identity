@@ -849,6 +849,13 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "self_session_list_versioned.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "7a71c02ab58f4c12d5d32f251defee6fad1ab46ef25b8a5e6f16c6068d8fea39",
+      "count": 1
+    },
+    {
       "rule_id": "discarded-error",
       "path": "signout.go",
       "message_key": "discarded-error",
@@ -919,11 +926,25 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "sso_recovery_preauth.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "716c42df7f06255de986d84b03d3d18fab124d4dd7891aae51f4daf0afd79480",
+      "count": 1
+    },
+    {
       "rule_id": "http-status-literal",
       "path": "sso_recovery_preauth_test.go",
       "message_key": "http-status-literal",
       "source_fingerprint": "c7a7266c106b0c768c6fe0446bec2b0af952c8e03387fd7c5786eea00418f33e",
       "count": 2
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "sso_recovery_preauth_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "75eb44000baf63881b3c1263104d0bf8eac0dc5dba1faec72201b4a8f6c47c54",
+      "count": 1
     },
     {
       "rule_id": "missing-enum-switch-case",

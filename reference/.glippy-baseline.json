@@ -138,6 +138,13 @@
       "rule_id": "callee-drops-context",
       "path": "cmd/identity-baseline/graph.go",
       "message_key": "callee-drops-context",
+      "source_fingerprint": "f211b6f7df9129876e0f95ac4a7bd9c1db242165dd712b3d469e87264abda59d",
+      "count": 1
+    },
+    {
+      "rule_id": "callee-drops-context",
+      "path": "cmd/identity-baseline/graph.go",
+      "message_key": "callee-drops-context",
       "source_fingerprint": "f987f1bbf1f5d00148a2e71126f2fca28a947b9488f0b3b1c6c30ab4d7a9d66c",
       "count": 1
     },
@@ -217,6 +224,27 @@
       "message_key": "unused-identifier",
       "source_fingerprint": "f143823b358ea03d3093090fef2cc8287e0436ef317c0f3cb034458609f3a733",
       "count": 1
+    },
+    {
+      "rule_id": "deprecated-identifier-use",
+      "path": "cmd/identity-baseline/registration_inputs_test.go",
+      "message_key": "deprecated-identifier-use",
+      "source_fingerprint": "1c7c2a35eef69d350861f059b378f390203ae6b28b75d500737fa45ded24968f",
+      "count": 1
+    },
+    {
+      "rule_id": "deprecated-identifier-use",
+      "path": "cmd/identity-baseline/registration_inputs_test.go",
+      "message_key": "deprecated-identifier-use",
+      "source_fingerprint": "b6df3e9b8d98c2b3621d8470c6bbd7b14b2939745422510129a92370c6843f95",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "cmd/identity-baseline/registration_inputs_test.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "75098c9e3e7f6ef871aa7d1f703461f3b43250c2a9aa26e4ea6a144d8c225e2f",
+      "count": 2
     },
     {
       "rule_id": "nil-flow",
@@ -1808,6 +1836,20 @@
       "count": 1
     },
     {
+      "rule_id": "nil-flow",
+      "path": "server_passkey_signin_captcha.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "13f5b9834337d934e008ca08a8f7902525d1fe9faa4c7029c366101a3ba223b8",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "server_passkey_signin_captcha.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "33d78bf6394f7e4726be2b79a5c18f7253576142910f449c1207428639f4934b",
+      "count": 1
+    },
+    {
       "rule_id": "call-without-context",
       "path": "server_passkey_test.go",
       "message_key": "call-without-context",
@@ -2043,6 +2085,13 @@
       "path": "session_account_set.go",
       "message_key": "struct-literal-conversion",
       "source_fingerprint": "f34eaaf3e030377e59d99b778ddfada3d8f07a62c89bfa5b68fd5f575b7212f1",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "session_bearer_issuance.go",
+      "message_key": "nil-map-write",
+      "source_fingerprint": "478bf24da1c44fd84be9adc5f6162d20834766583a4bd85a08a90b16ac72374e",
       "count": 1
     },
     {
