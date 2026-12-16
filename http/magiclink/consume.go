@@ -56,6 +56,9 @@ type ConsumeConfig struct {
 	// Zero preserves capability.DefaultLimits. Parsing grants no authority; the
 	// native owner still verifies exact signed scope and its own retained limits.
 	ProofLimits capability.Limits
+	// Localization optionally adds a bounded public error message. Construction
+	// freezes catalogs; nil retains the original machine-only response contract.
+	Localization *ConsumeLocalizationConfig
 }
 
 // ConsumeResponse carries original outcome and historical session ID, never a
@@ -105,6 +108,10 @@ func NewConsumeHandler(c ConsumeConfig) (http.Handler, error) {
 // NewConsumeHandlerWithMiddleware binds the actual decode, IP/source, challenge
 // and consuming phases. Hooks cannot replace private input or credential output.
 func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
+	localization, e := newConsumeLocalization(c.Localization)
+	if e != nil {
+		return nil, e
+	}
 	if c.ProofLimits == (capability.Limits{}) {
 		c.ProofLimits = capability.DefaultLimits()
 	}
@@ -171,8 +178,7 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 			w.Header().Set("Retry-After", strconv.FormatInt(int64((min(max(f.retry, time.Second), time.Hour)+time.Second-1)/time.Second), 10))
 		}
 		a.out.Error = f.code
-		w.WriteHeader(f.status)
-		_ = json.NewEncoder(w).Encode(a.out)
+		localization.writeError(w, r, f.status, a.out)
 	}
 	p, e := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[consumeState]{MaximumDuration: c.MaximumDuration, Middleware: m, Reject: reject,
 		Decode: func(r *http.Request) (consumeState, error) {

@@ -49,6 +49,8 @@ type RequestConfig struct {
 	MaximumDuration time.Duration
 	// DeliveryLocale selects email template ordering. Nil ignores language hints.
 	DeliveryLocale *RequestDeliveryLocaleConfig
+	// Localization adds public error text without changing native outcomes or delivery.
+	Localization *RequestLocalizationConfig
 }
 
 // RequestResponse acknowledges accepted processing, never recipient eligibility
@@ -167,6 +169,13 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 	if err != nil {
 		return nil, err
 	}
+	var localization *requestLocalization
+	if c.Localization != nil {
+		localization, err = newRequestLocalization(*c.Localization)
+		if err != nil {
+			return nil, err
+		}
+	}
 	reject := func(w http.ResponseWriter, r *http.Request, err error) {
 		a := attempt(r)
 		a.out.Accepted = false
@@ -185,6 +194,9 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 			w.Header().Set("Retry-After", strconv.FormatInt(int64((min(max(f.retry, time.Second), time.Hour)+time.Second-1)/time.Second), 10))
 		}
 		a.out.Error = f.code
+		if localization.writeError(w, r, f.status, a.out) {
+			return
+		}
 		w.WriteHeader(f.status)
 		_ = json.NewEncoder(w).Encode(a.out)
 	}

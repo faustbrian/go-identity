@@ -14,7 +14,8 @@ func consumeWire(c ConsumeConfig) *identityhttp.WireOperation {
 	codes := map[string]any{"type": "string", "enum": []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress", "replay", "superseded"}}
 	success := object([]string{"signedIn", "commitOutcome", "commandID", "sessionID"}, map[string]any{"signedIn": map[string]any{"const": true}, "commitOutcome": map[string]any{"const": "committed"}, "commandID": id, "sessionID": text(128)})
 	failed := object([]string{"signedIn", "commitOutcome", "error"}, map[string]any{"signedIn": map[string]any{"const": false}, "commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "committed", "not_committed", "unknown", "conflict", "in_progress"}}, "commandID": id, "error": codes})
-	failure := map[string]any{"oneOf": []any{object([]string{"error"}, map[string]any{"error": codes}), failed}}
+	simpleFailure := object([]string{"error"}, map[string]any{"error": codes})
+	failure := map[string]any{"oneOf": []any{simpleFailure, failed}}
 	response := func(schema any) map[string]any {
 		return map[string]any{"description": "No-store original outcome. Only fresh exact commitment delivers the native cookie/synchronizer; JSON contains neither secret nor subject.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
@@ -38,6 +39,25 @@ func consumeWire(c ConsumeConfig) *identityhttp.WireOperation {
 	body := object([]string{"commandID", "preAuthID", "token", "callbackURL"}, map[string]any{"commandID": id, "preAuthID": id, "token": map[string]any{"type": "string", "minLength": 32, "maxLength": 4096, "writeOnly": true}, "callbackURL": map[string]any{"const": c.CallbackURL}})
 	definition := map[string]any{"operationId": "identity.magic-link.consume", "description": "Explicit POST consumption, never scanner GET. Original command, grant and browser flow/cookie plus exact mapped HTTPS tenant/Origin/callback are mandatory. No Idempotency-Key, Authorization, query, redirects or automatic retry/recovery. Trusted IP precedes purpose-bound native original-source lookup; subject/challenge budgets retain original signed lifetime. Native current recipient/factor/risk and atomic one-use/session authority remain decisive. Unknown/replay/error/cancellation withhold credentials; known commit remains visible without implying successful delivery.", "security": []any{map[string]any{"MagicLinkOriginalFlow": []string{}}}, "parameters": []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"const": string(c.Origin)}}}, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": body}}}, "responses": responses}
 	definition["security"] = []any{map[string]any{"MagicLinkOriginalFlow": []string{}, "MagicLinkBrowserDevice": []string{}}}
+	if c.Localization != nil {
+		definition["parameters"] = append(definition["parameters"].([]any), map[string]any{
+			"name": "Accept-Language", "in": "header", "schema": text(consumeMaximumLanguageBytes),
+			"description": "Advisory public error language. Malformed, oversized or repeated fields use the configured default; exclusion or an oversized encoded message retains machine-only errors. Success and native credential delivery are unchanged.",
+		})
+		for _, shape := range []any{simpleFailure, failed} {
+			shape.(map[string]any)["properties"].(map[string]any)["message"] = text(8192)
+		}
+		for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
+			reply := responses[status].(map[string]any)
+			headers, _ := reply["headers"].(map[string]any)
+			if headers == nil {
+				headers = make(map[string]any)
+				reply["headers"] = headers
+			}
+			headers["Content-Language"] = map[string]any{"description": "Language of the optional public JSON error message.", "schema": text(128)}
+			headers["Vary"] = map[string]any{"description": "Includes Accept-Language for localized JSON errors.", "schema": map[string]any{"type": "string"}}
+		}
+	}
 	data, _ := json.Marshal(definition)
 	flow, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_flow", "description": "Original server-issued browser flow; possession is authenticated by the native workflow, not by transport metadata."})
 	device, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-identity_device", "description": "Signed original browser correlation under selected tenant/origin policy; not a session or MFA factor."})
