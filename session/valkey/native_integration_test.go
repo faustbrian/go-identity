@@ -9,7 +9,6 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,6 +32,114 @@ import (
 	valkey "github.com/valkey-io/valkey-go"
 )
 
+// ownedDatabase creates one uniquely named database on the disposable server
+// for a single fixture, so fixtures never share seeded primary rows. Cleanup
+// forces remaining connections closed before dropping it.
+func ownedDatabase(t *testing.T, ctx context.Context, dsn string) string {
+	t.Helper()
+	admin, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal("disposable PostgreSQL unavailable")
+	}
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
+		defer stop()
+		_ = admin.Close(cleanup)
+	})
+	id, err := identity.NewSubjectID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "session_valkey_" + string(id)
+	quoted := pgx.Identifier{name}.Sanitize()
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+quoted); err != nil {
+		t.Fatal("owned database creation failed")
+	}
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
+		defer stop()
+		if _, err := admin.Exec(cleanup, "DROP DATABASE "+quoted+" WITH (FORCE)"); err != nil {
+			t.Error("owned database cleanup failed")
+		}
+	})
+	return name
+}
+
+// restartFixtureServer restarts the disposable Valkey server process in place
+// with DEBUG RESTART, which reloads the RDB written by the preceding SAVE. A
+// changed run_id proves an actual restart rather than a reconnect.
+func restartFixtureServer(t *testing.T, ctx context.Context, control valkey.Client) {
+	t.Helper()
+	before, err := control.Do(ctx, control.B().Info().Section("server").Build()).ToString()
+	if err != nil || !strings.Contains(before, "run_id:") {
+		t.Fatal("fixture run_id unavailable before restart", err)
+	}
+	_ = control.Do(ctx, control.B().Arbitrary("DEBUG").Args("RESTART").Build()).Error()
+	ca, err := os.ReadFile(os.Getenv("VALKEY_TLS_CA_FILE"))
+	if err != nil {
+		t.Fatal("explicit TLS CA required")
+	}
+	password, err := os.ReadFile(os.Getenv("VALKEY_TLS_PASSWORD_FILE"))
+	if err != nil {
+		t.Fatal("explicit TLS password required")
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(ca) {
+		t.Fatal("invalid fixture CA")
+	}
+	for {
+		probe, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("VALKEY_TLS_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
+		if err == nil {
+			after, infoErr := probe.Do(ctx, probe.B().Info().Section("server").Build()).ToString()
+			probe.Close()
+			if infoErr == nil && runID(after) != "" && runID(after) != runID(before) {
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("fixture restart deadline")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+// awaitPauseEnd keeps a test that issued CLIENT PAUSE from finishing while the
+// pause still blocks the shared fixture. Valkey defers even CLIENT UNPAUSE
+// until a pause ends, so cleanup waits for one authenticated PING instead.
+func awaitPauseEnd(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		ca, caErr := os.ReadFile(os.Getenv("VALKEY_TLS_CA_FILE"))
+		password, passwordErr := os.ReadFile(os.Getenv("VALKEY_TLS_PASSWORD_FILE"))
+		roots := x509.NewCertPool()
+		if caErr != nil || passwordErr != nil || !roots.AppendCertsFromPEM(ca) {
+			t.Error("fixture pause cleanup credentials unavailable")
+			return
+		}
+		probe, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("VALKEY_TLS_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
+		if err != nil {
+			t.Error("fixture pause cleanup connection failed")
+			return
+		}
+		defer probe.Close()
+		if err := probe.Do(ctx, probe.B().Ping().Build()).Error(); err != nil {
+			t.Error("fixture pause did not end", err)
+		}
+	})
+}
+
+func runID(info string) string {
+	for line := range strings.SplitSeq(info, "\n") {
+		if value, found := strings.CutPrefix(strings.TrimSpace(line), "run_id:"); found {
+			return value
+		}
+	}
+	return ""
+}
+
 type trustedClock struct{ nanos atomic.Int64 }
 
 func (c *trustedClock) Now() time.Time    { return time.Unix(0, c.nanos.Load()).UTC() }
@@ -49,11 +156,12 @@ func (h history) Load(context.Context) ([]migrations.Migration, error) {
 // native primary reader. It is not a SessionReader double or issuance proof.
 func primaryFixture(t *testing.T, ctx context.Context) (*database.Pool, *session.SessionService, *session.EncryptedCacheCodec, session.GetRequest, *trustedClock, session.DigestKey, session.Credential) {
 	t.Helper()
-	dsn := os.Getenv("SESSION_VALKEY_POSTGRES_DSN")
+	dsn := os.Getenv("TEST_DATABASE_URL")
 	parsed, err := pgx.ParseConfig(dsn)
-	if dsn == "" || err != nil || parsed.Host != "127.0.0.1" || parsed.Database != "session_valkey_test" {
-		t.Fatal("explicit isolated loopback session_valkey_test required")
+	if dsn == "" || err != nil || parsed.Host != "127.0.0.1" {
+		t.Fatal("explicit disposable loopback TEST_DATABASE_URL required")
 	}
+	parsed.Database = ownedDatabase(t, ctx, dsn)
 	db := stdlib.OpenDB(*parsed)
 	t.Cleanup(func() { _ = db.Close() })
 	source := kernel.DirectoryAuthorityMigrationSource{Base: kernel.IdentifierNormalizationMigrationSource{Base: kernel.IdentifierMutationMigrationSource{Base: kernel.CredentialMigrationSource{Base: kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}, Version: 11}, Version: 12}, Version: 13}, Version: 14, GlobalAuthorityID: "cache-deployment", TenantIDs: []identity.TenantID{"tenant-a"}}
@@ -86,7 +194,10 @@ func primaryFixture(t *testing.T, ctx context.Context) (*database.Pool, *session
 	if _, err = runner.Up(ctx); err != nil {
 		t.Fatal("official migration runner", err)
 	}
-	pool, err := database.New(ctx, database.Config{DSN: dsn, MaxConns: 4})
+	pool, err := database.New(ctx, database.Config{DSN: dsn, MaxConns: 4, Configure: func(c *database.PoolConfig) error {
+		c.ConnConfig.Database = parsed.Database
+		return nil
+	}})
 	if err != nil {
 		t.Fatal("isolated primary unavailable")
 	}
@@ -206,11 +317,11 @@ func TestNativeTLSValkey(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	pool, primary, codec, request, clock, key, cookie := primaryFixture(t, ctx)
-	ca, err := os.ReadFile(os.Getenv("SESSION_VALKEY_CA_FILE"))
+	ca, err := os.ReadFile(os.Getenv("VALKEY_TLS_CA_FILE"))
 	if err != nil {
 		t.Fatal("explicit TLS CA required")
 	}
-	password, err := os.ReadFile(os.Getenv("SESSION_VALKEY_PASSWORD_FILE"))
+	password, err := os.ReadFile(os.Getenv("VALKEY_TLS_PASSWORD_FILE"))
 	if err != nil {
 		t.Fatal("explicit TLS password required")
 	}
@@ -222,7 +333,7 @@ func TestNativeTLSValkey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := cache.Config{Profile: "positive-cache", Topology: "standalone", Endpoint: os.Getenv("SESSION_VALKEY_ENDPOINT"), Username: "default", Password: secret, Namespace: "native-integration", NamespaceKey: namespaceKey, TrustPEM: ca, DeploymentEpoch: 1, LookupKeys: []session.DigestKey{key}, MaximumDuration: 2 * time.Second, CacheTimeout: 300 * time.Millisecond, MaximumConcurrent: 4, MaximumScopes: 2, MaximumPayloadBytes: 32768}
+	config := cache.Config{Profile: "positive-cache", Topology: "standalone", Endpoint: os.Getenv("VALKEY_TLS_ENDPOINT"), Username: "default", Password: secret, Namespace: "native-integration", NamespaceKey: namespaceKey, TrustPEM: ca, DeploymentEpoch: 1, LookupKeys: []session.DigestKey{key}, MaximumDuration: 2 * time.Second, CacheTimeout: 300 * time.Millisecond, MaximumConcurrent: 4, MaximumScopes: 2, MaximumPayloadBytes: 32768}
 	if got, e := cache.New(ctx, config, nil, clock); got != nil || e == nil {
 		t.Fatal("nil codec accepted")
 	}
@@ -375,7 +486,7 @@ func TestNativeTLSValkey(t *testing.T) {
 	// A real server flush loses markers; an old checkpoint cannot recreate them.
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(ca)
-	control, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("SESSION_VALKEY_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
+	control, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("VALKEY_TLS_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
 	if err != nil {
 		t.Fatal("fixture control unavailable")
 	}
@@ -447,23 +558,7 @@ func TestNativeTLSValkey(t *testing.T) {
 	if err = control.Do(ctx, control.B().Save().Build()).Error(); err != nil {
 		t.Fatal("fixture SAVE", err)
 	}
-	restartDir := os.Getenv("SESSION_VALKEY_RESTART_DIR")
-	if restartDir == "" {
-		t.Fatal("explicit owned restart handshake directory required")
-	}
-	if err = os.WriteFile(filepath.Join(restartDir, "ready"), []byte("restart persisted fixture"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, e := os.Stat(filepath.Join(restartDir, "restarted")); e == nil {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("fixture restart handshake timed out")
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
+	restartFixtureServer(t, ctx, control)
 	if filled, e := c.Fill(ctx, checkpoint, positive); e != nil || filled {
 		t.Fatal("server restart restored old checkpoint", e)
 	}
@@ -474,13 +569,14 @@ func TestNativeTLSValkey(t *testing.T) {
 		t.Fatal("restart miss did not use primary", err)
 	}
 	control.Close()
-	control, err = valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("SESSION_VALKEY_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
+	control, err = valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("VALKEY_TLS_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
 	if err != nil {
 		t.Fatal("restarted fixture control unavailable")
 	}
 	defer control.Close()
 	// A real server pause exceeds the cache budget; the request still uses the
 	// existing healthy primary and cannot turn timeout into a stale allow.
+	awaitPauseEnd(t)
 	if err = control.Do(ctx, control.B().Arbitrary("CLIENT").Args("PAUSE", "800", "ALL").Build()).Error(); err != nil {
 		t.Fatal("fixture pause", err)
 	}

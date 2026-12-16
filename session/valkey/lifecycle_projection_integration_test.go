@@ -17,11 +17,11 @@ func TestNativeTLSLifecycleProjectionExactRetry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	pool, primary, codec, request, clock, key, _ := primaryFixture(t, ctx)
-	ca, err := os.ReadFile(os.Getenv("SESSION_VALKEY_CA_FILE"))
+	ca, err := os.ReadFile(os.Getenv("VALKEY_TLS_CA_FILE"))
 	if err != nil {
 		t.Fatal("explicit disposable TLS CA required")
 	}
-	credential, err := os.ReadFile(os.Getenv("SESSION_VALKEY_PASSWORD_FILE"))
+	credential, err := os.ReadFile(os.Getenv("VALKEY_TLS_PASSWORD_FILE"))
 	if err != nil {
 		t.Fatal("explicit disposable fixture credential required")
 	}
@@ -36,7 +36,7 @@ func TestNativeTLSLifecycleProjectionExactRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := cache.Config{Profile: "positive-cache", Topology: "standalone", Endpoint: os.Getenv("SESSION_VALKEY_ENDPOINT"),
+	config := cache.Config{Profile: "positive-cache", Topology: "standalone", Endpoint: os.Getenv("VALKEY_TLS_ENDPOINT"),
 		Username: "default", Password: password, Namespace: "lifecycle-projection-retry", NamespaceKey: namespaceKey,
 		TrustPEM: ca, DeploymentEpoch: 1, LookupKeys: []session.DigestKey{key}, MaximumDuration: 2 * time.Second,
 		CacheTimeout: 350 * time.Millisecond, MaximumConcurrent: 2, MaximumScopes: 4, MaximumPayloadBytes: 32768}
