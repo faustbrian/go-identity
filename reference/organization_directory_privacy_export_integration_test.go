@@ -24,9 +24,9 @@ import (
 
 const referenceOrganizationDirectoryPrivacyExportTest = "TestReferencePostgresOrganizationDirectoryPrivacyExport"
 
-// Only the Organization and Directory partitions are qualified. Other owners
-// retain the existing component fixture's explicit absence controls; this is
-// not a complete portable archive, publication, or download qualification.
+// Only core Identity, Organization and Directory partitions are qualified.
+// Other owners retain the existing component fixture's explicit absence
+// controls. This does not qualify every production owner.
 func TestReferencePostgresOrganizationDirectoryPrivacyExport(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, organization: true, directorySync: true,
@@ -196,9 +196,10 @@ func proveReferenceOrganizationDirectoryPrivacyExport(t *testing.T, ctx context.
 	if err != nil {
 		t.Fatal(err)
 	}
-	projections := []kernel.Contributor{paired, directory}
+	// The native portable renderer requires the genuine core identity row.
+	projections := []kernel.Contributor{paired, directory, kernel.NewIdentityPrivacyExportContributor()}
 	for _, owner := range identity.PrivacyExportContributorsV1() {
-		if owner != "organization" && owner != "scim/organization" {
+		if owner != "identity" && owner != "organization" && owner != "scim/organization" {
 			projections = append(projections, referenceLocalErasureAbsentProjection{owner: owner})
 		}
 	}
@@ -237,5 +238,6 @@ func proveReferenceOrganizationDirectoryPrivacyExport(t *testing.T, ctx context.
 			t.Fatal("native paired fragment does not authenticate against its original snapshot", expected.owner, err)
 		}
 	}
+	proveReferenceOrganizationDirectoryPrivacyArchive(t, ctx, f, staged, evidence, organizationContent, directoryContent, selected, member)
 	return granted.Checkpoint
 }

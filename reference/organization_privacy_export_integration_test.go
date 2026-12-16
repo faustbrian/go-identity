@@ -62,6 +62,11 @@ func installReferenceOrganizationPrivacyExport(t *testing.T, ctx context.Context
 	source = kernel.LifecyclePositionMigrationSource{Base: source, Version: first + 2}
 	source = kernel.PrivacyExportFragmentMigrationSource{Base: source, Version: first + 3}
 	source = kernel.PrivacyExportWorkerMigrationSource{Base: source, Version: first + 4, ValidationVersion: first + 5}
+	if t.Name() == referenceOrganizationDirectoryPrivacyExportTest {
+		source = kernel.PrivacyExportObjectMigrationSource{Base: source, Version: first + 8}
+		source = kernel.PrivacyExportObjectSealMigrationSource{Base: source, Version: first + 9, ValidationVersion: first + 10}
+		source = kernel.PrivacyExportObjectPublicationMigrationSource{Base: source, Version: first + 11, ValidationVersion: first + 12}
+	}
 	history, err := source.Load(ctx)
 	if err != nil {
 		t.Fatal("load original Organization export histories", err)
