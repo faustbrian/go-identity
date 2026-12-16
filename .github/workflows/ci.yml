@@ -13,6 +13,11 @@ on:
         required: false
         default: false
         type: boolean
+      release_module:
+        description: Rehearse exactly one module directory; blank rehearses every releasable module
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -32,6 +37,7 @@ jobs:
       source_bootstrap: false
       public_dependencies: true
       release_dry_run: ${{ inputs.release_dry_run || false }}
+      release_module: ${{ inputs.release_module || '' }}
 
   repository:
     name: Repository checks
