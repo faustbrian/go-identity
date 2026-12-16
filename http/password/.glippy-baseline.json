@@ -275,27 +275,6 @@
       "count": 1
     },
     {
-      "rule_id": "http-status-literal",
-      "path": "reset_request_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "080983549623cd166855a59d6234de68f650c5338b60027e082abc513a31f796",
-      "count": 1
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "reset_request_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "a0e8a95a68cd73008a73cf6fbd7087cc8ebec3268e71758d541d1cec48d89e16",
-      "count": 1
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "reset_request_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "ea49691ebb777bad7be1c979ad5e44ddec8f10b1776fbb8ac955d4de21507cd6",
-      "count": 1
-    },
-    {
       "rule_id": "discarded-error",
       "path": "signin.go",
       "message_key": "discarded-error",
@@ -650,34 +629,6 @@
       "path": "verification_device_test.go",
       "message_key": "nil-field-access",
       "source_fingerprint": "ab422bf98a6c5920b92220fa9ab7a63b6d4d2fc939c1ad333944291cd79a5f1c",
-      "count": 1
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "verification_error_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "36cdf9d5f7104b699d90ec851dd3aa30c4a7e14124f45e3193a5b6ed14b8eaf1",
-      "count": 1
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "verification_error_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "7e555a615eaf9267ea18509d551114fb9a1a5001c197f02f1beac2bcb4379857",
-      "count": 1
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "verification_error_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "946f9db9abaae2268890de1f4accb0c37b0a406b5a74f206f9d9985adb1f0faa",
-      "count": 1
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "verification_error_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "960105466977de54f37e0344abc7a44bb5c296d4cc20a9438a44b4f22dbf4aee",
       "count": 1
     },
     {

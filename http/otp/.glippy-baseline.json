@@ -44,27 +44,6 @@
       "count": 1
     },
     {
-      "rule_id": "http-status-literal",
-      "path": "phone_send_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "116a6e63345d4edc0ceaa66907eae359a058aa16ff99da1fe0ba3eddc60f7a45",
-      "count": 1
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "phone_send_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "469c0ac0ccf1278e9f687964074ff0cf308f7272a6efddc353586bc973d85a17",
-      "count": 1
-    },
-    {
-      "rule_id": "http-status-literal",
-      "path": "phone_send_localization_test.go",
-      "message_key": "http-status-literal",
-      "source_fingerprint": "a90adc4e7da671f435a0515ef39e4e034112d191edabff388fb5828aba4b18d1",
-      "count": 1
-    },
-    {
       "rule_id": "defer-in-loop",
       "path": "pipeline_test.go",
       "message_key": "defer-in-loop",
