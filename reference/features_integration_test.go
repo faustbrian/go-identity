@@ -374,7 +374,7 @@ func testReferencePublicOTP(t *testing.T, signin bool) {
 	}
 }
 
-func installOTPGraphFixture(t *testing.T, ctx context.Context, f liveStores, stores reference.StoreSet) {
+func installOTPGraphFixture(t *testing.T, ctx context.Context, f liveStores, stores reference.StoreSet, postgresOnly ...bool) {
 	t.Helper()
 	pending := reference.ReferenceMigrationCheckRequest{Modules: []reference.ModuleID{"identity/otp/postgres", "audit/postgres", "outbox/postgres/identity"}}
 	before, err := stores.ReferenceMigrationCheck(ctx, pending)
@@ -517,6 +517,19 @@ func installOTPGraphFixture(t *testing.T, ctx context.Context, f liveStores, sto
 					t.Fatal("audit history satisfied another owner")
 				}
 			}
+		}
+	}
+	// The shared MigrationSource leaves durable admission in its own native
+	// history. Install that history before checking the selected risk owner.
+	if len(postgresOnly) != 0 && postgresOnly[0] {
+		request := applyRequest(t, ctx, stores, []reference.ModuleID{"identity/risk/postgres"})
+		key, err := identity.NewIdempotencyKey([]byte("fixture-durable-risk-install"))
+		if err != nil {
+			t.Fatal("durable admission migration retry key", err)
+		}
+		request.CommandID, request.IdempotencyKey = "fixture_durable_risk_install", key
+		if applied, err := stores.ReferenceMigrationApply(ctx, request); err != nil || applied.Result.State() != reference.MigrationApplied {
+			t.Fatal("install durable admission history", err)
 		}
 	}
 	check, err := stores.ReferenceMigrationCheck(ctx, reference.ReferenceMigrationCheckRequest{Modules: []reference.ModuleID{"identity/postgres", "identity/risk/postgres", "identity/otp/postgres", "identity/session/postgres", "identity/delivery/postgres", "authorization/postgres", "audit/postgres", "outbox/postgres", "outbox/postgres/identity"}})

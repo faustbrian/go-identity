@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Allow explicit public error localization for password reset requests.
+  Keep default machine errors, native outcomes and reset-email language
+  independent of this option.
+
 - Allow explicit public error localization for browser-device bearer password
   verification without changing default machine errors or selected routes.
 

@@ -96,6 +96,10 @@ type ReferenceConfig struct {
 	// Magic-Link consume operation without changing native authentication.
 	// Nil keeps machine-only errors; it does not select the operation.
 	MagicLinkConsumeLocalization *magichttp.ConsumeLocalizationConfig
+	// PasswordResetRequestLocalization adds display text to selected reset
+	// request errors, independently of password-reset email delivery languages.
+	// Nil keeps machine-only errors; it does not select reset routes.
+	PasswordResetRequestLocalization *passwordhttp.ResetRequestLocalizationConfig
 	// PasswordResetCompletionLocalization adds display text to selected reset
 	// completion errors without changing native outcomes or delivery languages.
 	// Nil keeps machine-only errors; it does not select reset routes.
@@ -150,6 +154,7 @@ func NewServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet) (*Serve
 type passwordLocalizationSelection struct {
 	signin              *passwordhttp.SigninLocalizationConfig
 	signup              *passwordhttp.SignupLocalizationConfig
+	resetRequest        *passwordhttp.ResetRequestLocalizationConfig
 	resetComplete       *passwordhttp.ResetCompleteLocalizationConfig
 	verification        *passwordhttp.VerificationLocalizationConfig
 	change              *passwordhttp.ChangeLocalizationConfig
@@ -522,6 +527,7 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 			contributions = append(contributions, *selected)
 		}
 	}
+	localization.resetRequest = c.PasswordResetRequestLocalization
 	localization.resetComplete = c.PasswordResetCompletionLocalization
 	localization.verification = c.PasswordVerificationLocalization
 	localization.change = c.PasswordChangeLocalization
@@ -530,6 +536,7 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 		var invalidLocalization identity.InvalidInputError
 		if errors.As(err, &invalidLocalization) && ((localization.signin != nil && invalidLocalization.Field == passwordSigninLocalizationField) ||
 			(localization.signup != nil && invalidLocalization.Field == passwordSignupLocalizationField) ||
+			(localization.resetRequest != nil && invalidLocalization.Field == passwordResetRequestLocalizationField) ||
 			(localization.resetComplete != nil && invalidLocalization.Field == passwordResetCompletionLocalizationField) ||
 			(localization.verification != nil && invalidLocalization.Field == passwordVerificationLocalizationField) ||
 			(localization.change != nil && invalidLocalization.Field == passwordChangeLocalizationField)) {

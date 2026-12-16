@@ -67,7 +67,7 @@ func TestReferenceServerNativePasswordResetLocalizedDelivery(t *testing.T) {
 func TestReferenceServerNativePasswordResetLocalizedCompletion(t *testing.T) {
 	profile := referenceResetDeliveryProfile{
 		name: "finnish", language: "fi-FI, en;q=0.5", subject: "Vaihda salasanasi", bodyStart: "Vaihda salasana: ",
-		localizeCompletion: true,
+		postgresOnly: true, localizeCompletion: true,
 	}
 	testNativeServerOriginalFlow(t, false, true, &profile)
 }
@@ -75,7 +75,8 @@ func TestReferenceServerNativePasswordResetLocalizedCompletion(t *testing.T) {
 func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDelivery ...*referenceResetDeliveryProfile) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	f := newLiveStores(t, ctx)
+	postgresOnly := reset && len(resetDelivery) == 1 && resetDelivery[0] != nil && resetDelivery[0].postgresOnly
+	f := newLiveStoresProfile(t, ctx, true, postgresOnly)
 	c, deps, worker := otpGraphConfiguration(t, f.config)
 	deps.PostgreSQL = f.pool
 	configureReferencePreAuth(t, &c)
@@ -118,6 +119,9 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 			configureReferenceResetDeliveryLocales(t, &c)
 		}
 	}
+	if postgresOnly {
+		selectDurableReferenceAdmission(&c)
+	}
 	stores, err := reference.ComposeStores(c, deps)
 	if err != nil {
 		t.Fatal(err)
@@ -158,7 +162,7 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 			t.Error(err)
 		}
 	})
-	installOTPGraphFixture(t, ctx, f, baseStores)
+	installOTPGraphFixture(t, ctx, f, baseStores, postgresOnly)
 	modules := []reference.ModuleID{"identity/session/postgres", "rate-limit/postgres"}
 	if consuming {
 		modules = []reference.ModuleID{"identity/postgres", "identity/risk/postgres", "identity/otp/postgres", "identity/session/postgres", "identity/delivery/postgres", "authorization/postgres", "audit/postgres", "outbox/postgres", "outbox/postgres/identity", "rate-limit/postgres", "identity/mfa/postgres"}
@@ -210,6 +214,9 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 			panic("unused redaction callback")
 		}}
 	config := reference.ReferenceConfig{Profile: reference.PostgresWithValkey, Policies: policies, HTTP: identityhttp.TransportPolicy{Network: identityhttp.NetworkConfig{Limits: identityhttp.Limits{MaximumHeaderBytes: 32768, MaximumURLBytes: 1024, MaximumBodyBytes: 1024, MaximumDecodedBytes: 1024, MaximumFields: 32, MaximumDepth: 4}, MaximumForwardedHops: 1, TenantHosts: []identityhttp.TenantHost{{Host: "127.0.0.1", TenantID: otpTenant}}}, HandlerTimeout: 4 * time.Second, Document: identityhttp.DocumentConfig{Title: "Reference native", Version: "1"}}, Migration: reference.MigrationPolicy{LockTimeout: time.Second, CommandRetention: time.Hour}, Workers: reference.WorkerPolicy{MaxConcurrency: 1, LeaseDuration: time.Minute, DrainTimeout: time.Second}, Tenant: reference.TenantPolicy{Resolver: tenant}}
+	if postgresOnly {
+		config.Profile = reference.PostgresOnly
+	}
 	if consuming {
 		config.HTTP.Network.Limits.MaximumFields = 44
 		config.HTTP.Network.Limits.MaximumDepth = 3
@@ -223,6 +230,9 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 		config.HTTP.Network.PublicHosts = []string{"localhost"}
 		if selectedResetDelivery != nil && selectedResetDelivery.localizeCompletion {
 			config.PasswordResetCompletionLocalization = referenceResetCompletionCatalogs(t)
+		}
+		if selectedResetDelivery != nil && selectedResetDelivery.requestPublicLocale != nil {
+			config.PasswordResetRequestLocalization = selectedResetDelivery.requestPublicLocale.configuration(t)
 		}
 	}
 	server, err := reference.NewServer(config, deps, features)
@@ -293,31 +303,37 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 		t.Fatal(err)
 	}
 	if consuming || reset {
-		probe(false)
-		if server.Readiness(ctx).Ready {
-			t.Fatal("initialized pointers manufactured native readiness")
-		}
-		if owner, err := stores.RecoverVelocity(ctx, otpTenant); err == nil || owner != nil {
-			t.Fatal("fresh coverage manufactured")
-		}
-		// This fixture seeds historical coverage in its disposable database; it
-		// does not claim a fresh production journal is eligible without warmup.
-		if _, err := f.pool.Raw().Exec(ctx, "UPDATE risk_store.velocity_epochs SET journal_started_at=clock_timestamp()-interval '61 minutes' WHERE tenant_id=$1 AND state='replaying'", otpTenant); err != nil {
-			t.Fatal(err)
-		}
-		wait(ctx, t, 11*time.Second)
-		if owner, err := stores.RecoverVelocity(ctx, otpTenant); err != nil || owner == nil {
-			t.Fatal("historical native activation", err)
+		if !postgresOnly {
+			probe(false)
+			if server.Readiness(ctx).Ready {
+				t.Fatal("initialized pointers manufactured native readiness")
+			}
+			if owner, err := stores.RecoverVelocity(ctx, otpTenant); err == nil || owner != nil {
+				t.Fatal("fresh coverage manufactured")
+			}
+			// Only the Valkey profile requires historical coverage and an active
+			// recovery lease. Durable admission checks its native tables directly.
+			if _, err := f.pool.Raw().Exec(ctx, "UPDATE risk_store.velocity_epochs SET journal_started_at=clock_timestamp()-interval '61 minutes' WHERE tenant_id=$1 AND state='replaying'", otpTenant); err != nil {
+				t.Fatal(err)
+			}
+			wait(ctx, t, 11*time.Second)
+			if owner, err := stores.RecoverVelocity(ctx, otpTenant); err != nil || owner == nil {
+				t.Fatal("historical native activation", err)
+			}
+		} else if owner, err := stores.RecoverVelocity(ctx, otpTenant); err == nil || owner != nil {
+			t.Fatal("durable admission selected legacy velocity recovery")
 		}
 		if observation := server.Readiness(ctx); !observation.Ready || len(observation.Failures) != 0 {
 			t.Fatal("current selected native graph not ready", observation.Failures)
 		}
 		var before, after time.Time
 		leaseQuery := "SELECT lease_expires_at FROM risk_store.velocity_epochs WHERE tenant_id=$1 AND state='healthy'"
-		if err := f.pool.Raw().QueryRow(ctx, leaseQuery, otpTenant).Scan(&before); err != nil {
-			t.Fatal(err)
+		if !postgresOnly {
+			if err := f.pool.Raw().QueryRow(ctx, leaseQuery, otpTenant).Scan(&before); err != nil {
+				t.Fatal(err)
+			}
 		}
-		facts := nativeAttemptFacts(t, ctx, f)
+		facts := referenceResetReadinessFacts(t, ctx, f, postgresOnly)
 		probe(true)
 		probe(true)
 		if _, err := f.pool.Raw().Exec(ctx, "ALTER TABLE session_store.sessions RENAME TO fixture_sessions"); err != nil {
@@ -346,8 +362,13 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 			}
 			probe(true)
 		}
-		if err := f.pool.Raw().QueryRow(ctx, leaseQuery, otpTenant).Scan(&after); err != nil || !before.Equal(after) || facts != nativeAttemptFacts(t, ctx, f) {
-			t.Fatal("readiness renewed lease or changed journal", err)
+		if !postgresOnly {
+			if err := f.pool.Raw().QueryRow(ctx, leaseQuery, otpTenant).Scan(&after); err != nil || !before.Equal(after) {
+				t.Fatal("readiness renewed lease", err)
+			}
+		}
+		if facts != referenceResetReadinessFacts(t, ctx, f, postgresOnly) {
+			t.Fatal("readiness changed native admission history")
 		}
 	}
 	tenant.foreign.Store(true)
@@ -402,6 +423,9 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 		probe(false)
 	}
 	if reset {
+		if selectedResetDelivery != nil && selectedResetDelivery.requestPublicLocale != nil {
+			client = selectedResetDelivery.requestPublicLocale.wrap(t, client)
+		}
 		proveNativeServerPasswordReset(t, ctx, f, features, workers, client, networkServer.URL, origin, out, cookies, resetMessages, c.PasswordReset.Native, c.PasswordSignin.Native, selectedResetDelivery)
 	}
 	if err := stores.Close(ctx); err != nil {

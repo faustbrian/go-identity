@@ -13,7 +13,10 @@ import (
 	"github.com/faustbrian/go-identity/password"
 )
 
-const passwordResetCompletionLocalizationField = "reference_password_reset_completion_localization"
+const (
+	passwordResetRequestLocalizationField    = "reference_password_reset_request_localization"
+	passwordResetCompletionLocalizationField = "reference_password_reset_completion_localization"
+)
 
 // HTTPPasswordResetConfiguration explicitly selects both reset routes. Nil
 // selects neither routes nor metadata. The native owner, original browser-device
