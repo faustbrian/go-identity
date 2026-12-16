@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Start service-provider SAML logout with the original browser and retry
+  key. Preserve its cookies and leave the native response for the caller.
+
 - Drive managed SCIM connection rotation, mapping updates, and deletion
   with the original administrator browser. Keep native retry semantics
   and leave credential-bearing responses unread.
