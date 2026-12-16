@@ -164,6 +164,7 @@ func NewDirectorySyncFeature(c DirectorySyncConfig) (identityhttp.Feature, error
 		}
 		policy := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}
 		if id != directoryStatus {
+			// #nosec G101 -- CSRF header name and policy, not a credential.
 			policy = identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: directoryCSRFMaximumAge, RefererFallback: identityhttp.RefererFallbackDeny}
 		}
 		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "sso", OperationID: id, Handler: handler, CSRF: policy, MaximumSerializedBytes: 8192})

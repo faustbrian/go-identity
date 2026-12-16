@@ -503,10 +503,12 @@ func (c SigninCallbackConfig) deliveryCookies(operation, method string, out Sign
 		return deny()
 	}
 	expires := spec.IssuedAt.Add(spec.Remember.AbsoluteTTL())
+	// #nosec G124 -- session.CookiePolicy cookies are Secure and HttpOnly with the configured SameSite.
 	auth, err := c.Cookie.Attributes(spec.Remember, now, expires)
 	if err != nil || issued.Cookie.Name != auth.Name || issued.Cookie.Path != auth.Path || issued.Cookie.Value != "" || issued.Cookie.Domain != "" || !issued.Cookie.HttpOnly || !issued.Cookie.Secure || issued.Cookie.SameSite != auth.SameSite {
 		return deny()
 	}
+	// #nosec G124 -- the CSRF cookie is Secure with the configured SameSite and readable by design for the double-submit token.
 	csrf, err := c.CSRFCookie.Attributes(spec.Remember, now, expires)
 	if err != nil {
 		return deny()

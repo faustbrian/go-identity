@@ -150,6 +150,7 @@ func NewProviderListHandler(c ProviderListConfig) (http.Handler, error) {
 		}
 		w.WriteHeader(failure.status)
 		if r == nil || r.Method != http.MethodHead {
+			// #nosec G705 -- body is encoding/json output, which escapes HTML metacharacters.
 			_, _ = w.Write(body)
 		}
 	}

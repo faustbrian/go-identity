@@ -339,11 +339,13 @@ func signinCallbackDelivery(c Config, selected SigninCallbackConfig, tenant iden
 	}
 	now := c.Now()
 	expires := spec.IssuedAt.Add(spec.Remember.AbsoluteTTL())
+	// #nosec G124 -- session.CookiePolicy cookies are Secure and HttpOnly with the configured SameSite.
 	authentication, err := c.Cookie.Attributes(spec.Remember, now, expires)
 	issued := out.Session.Cookie
 	if err != nil || issued.Value != "" || issued.Name != authentication.Name || issued.Path != authentication.Path || issued.Domain != "" || !issued.Secure || !issued.HttpOnly || issued.SameSite != authentication.SameSite || issued.Partitioned || issued.Quoted || issued.RawExpires != "" || (authentication.MaxAge == 0 && (issued.MaxAge != 0 || !issued.Expires.IsZero())) || (authentication.MaxAge > 0 && (issued.MaxAge <= 0 || issued.Expires.IsZero() || issued.Expires.After(expires))) {
 		return deny()
 	}
+	// #nosec G124 -- the CSRF cookie is Secure with the configured SameSite and readable by design for the double-submit token.
 	csrf, err := selected.CSRFCookie.Attributes(spec.Remember, now, expires)
 	if err != nil {
 		return deny()

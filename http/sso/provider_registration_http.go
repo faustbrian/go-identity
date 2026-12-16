@@ -85,6 +85,7 @@ func newProviderRegistrationFeature[T any](c providerRegistrationHTTPConfig, o p
 	}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "sso", OperationID: o.id, Handler: pipeline, MaximumSerializedBytes: 4096,
+		// #nosec G101 -- CSRF header name and policy, not a credential.
 		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: providerRegistrationCSRFMaximumAge, RefererFallback: identityhttp.RefererFallbackDeny},
 	})
 	if err != nil {
@@ -208,7 +209,7 @@ func (h providerRegistrationHTTP[T]) resultValid(s providerRegistrationHTTPState
 	p, receipt := out.Provider, out.Completion
 	domains, attributes := h.operation.bindings(s.request)
 	mapping, err := attributes.Spec()
-	if err != nil || !validProviderID(p.ID) || p.OrganizationID != h.config.organization || p.Protocol != h.operation.protocol || p.Enabled || p.Version != 1 || p.MappingVersion != mapping.Version || len(p.VerifiedDomains) != 0 || out.VerificationRequirementCount != uint32(len(domains)) {
+	if err != nil || !validProviderID(p.ID) || p.OrganizationID != h.config.organization || p.Protocol != h.operation.protocol || p.Enabled || p.Version != 1 || p.MappingVersion != mapping.Version || len(p.VerifiedDomains) != 0 || int64(out.VerificationRequirementCount) != int64(len(domains)) {
 		return false
 	}
 	if receipt.Validate() != nil || receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Feature == nil {

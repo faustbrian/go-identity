@@ -140,6 +140,7 @@ func newProviderRefreshOperation(c ProviderRefreshConfig) (identityhttp.Operatio
 	}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "identity/oauth", OperationID: providerRefreshOperation, Handler: h, MaximumSerializedBytes: 16384,
+		// #nosec G101 -- CSRF header name and policy, not a credential.
 		CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
 	})
 	if err == nil {
