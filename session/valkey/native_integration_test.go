@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -65,34 +66,53 @@ func ownedDatabase(t *testing.T, ctx context.Context, dsn string) string {
 	return name
 }
 
-// restartFixtureServer restarts the disposable Valkey server process in place
-// with DEBUG RESTART, which reloads the RDB written by the preceding SAVE. A
-// changed run_id proves an actual restart rather than a reconnect.
-func restartFixtureServer(t *testing.T, ctx context.Context, control valkey.Client) {
-	t.Helper()
-	before, err := control.Do(ctx, control.B().Info().Section("server").Build()).ToString()
-	if err != nil || !strings.Contains(before, "run_id:") {
-		t.Fatal("fixture run_id unavailable before restart", err)
-	}
-	_ = control.Do(ctx, control.B().Arbitrary("DEBUG").Args("RESTART").Build()).Error()
+// newFixtureControl opens a direct client to the disposable TLS Valkey
+// primary, verifying its certificate for localhost.
+func newFixtureControl() (valkey.Client, error) {
 	ca, err := os.ReadFile(os.Getenv("VALKEY_TLS_CA_FILE"))
 	if err != nil {
-		t.Fatal("explicit TLS CA required")
+		return nil, err
 	}
 	password, err := os.ReadFile(os.Getenv("VALKEY_TLS_PASSWORD_FILE"))
 	if err != nil {
-		t.Fatal("explicit TLS password required")
+		return nil, err
 	}
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(ca) {
-		t.Fatal("invalid fixture CA")
+		return nil, errors.New("invalid fixture CA")
+	}
+	return valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("VALKEY_TLS_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
+}
+
+// restartFixtureServer restarts the disposable Valkey server process in place
+// with DEBUG RESTART. A changed run_id proves an actual restart rather than a
+// reconnect, and an unchanged key count proves the saved data came back, so a
+// later miss comes from the new run_id rather than from an empty server.
+func restartFixtureServer(t *testing.T, ctx context.Context, control valkey.Client) {
+	t.Helper()
+	before, err := control.Do(ctx, control.B().Info().Section("server").Build()).ToString()
+	if err != nil || runID(before) == "" {
+		t.Fatal("fixture run_id unavailable before restart", err)
+	}
+	keys, err := control.Do(ctx, control.B().Dbsize().Build()).AsInt64()
+	if err != nil || keys == 0 {
+		t.Fatal("fixture has no saved keys to restore", keys, err)
+	}
+	// The server drops this connection when it restarts; only an error reply
+	// means it refused to restart.
+	if refused, ok := valkey.IsValkeyErr(control.Do(ctx, control.B().Arbitrary("DEBUG").Args("RESTART").Build()).Error()); ok {
+		t.Fatal("fixture refused DEBUG RESTART", refused)
 	}
 	for {
-		probe, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("VALKEY_TLS_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
+		probe, err := newFixtureControl()
 		if err == nil {
 			after, infoErr := probe.Do(ctx, probe.B().Info().Section("server").Build()).ToString()
+			restored, sizeErr := probe.Do(ctx, probe.B().Dbsize().Build()).AsInt64()
 			probe.Close()
 			if infoErr == nil && runID(after) != "" && runID(after) != runID(before) {
+				if sizeErr != nil || restored != keys {
+					t.Fatal("restart did not restore the saved keys", keys, restored, sizeErr)
+				}
 				return
 			}
 		}
@@ -112,14 +132,7 @@ func awaitPauseEnd(t *testing.T) {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		ca, caErr := os.ReadFile(os.Getenv("VALKEY_TLS_CA_FILE"))
-		password, passwordErr := os.ReadFile(os.Getenv("VALKEY_TLS_PASSWORD_FILE"))
-		roots := x509.NewCertPool()
-		if caErr != nil || passwordErr != nil || !roots.AppendCertsFromPEM(ca) {
-			t.Error("fixture pause cleanup credentials unavailable")
-			return
-		}
-		probe, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{os.Getenv("VALKEY_TLS_ADDRESS")}, Username: "default", Password: string(password), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "localhost", RootCAs: roots}, ForceSingleClient: true, DisableCache: true, DisableRetry: true})
+		probe, err := newFixtureControl()
 		if err != nil {
 			t.Error("fixture pause cleanup connection failed")
 			return
@@ -521,6 +534,21 @@ func TestNativeTLSValkey(t *testing.T) {
 	if !seenEnvelope {
 		t.Fatal("no genuine encrypted fill persisted")
 	}
+	// Restore INFO even if this test stops early; every later test shares the
+	// fixture and its cache script needs INFO.
+	t.Cleanup(func() {
+		restore, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		probe, err := newFixtureControl()
+		if err != nil {
+			t.Error("fixture ACL cleanup connection failed")
+			return
+		}
+		defer probe.Close()
+		if err := probe.Do(restore, probe.B().Arbitrary("ACL").Args("SETUSER", "default", "+info").Build()).Error(); err != nil {
+			t.Error("fixture ACL cleanup failed", err)
+		}
+	})
 	if err = control.Do(ctx, control.B().Arbitrary("ACL").Args("SETUSER", "default", "-info").Build()).Error(); err != nil {
 		t.Fatal("fixture ACL change", err)
 	}

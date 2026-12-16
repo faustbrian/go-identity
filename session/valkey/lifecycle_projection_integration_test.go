@@ -26,8 +26,7 @@ func TestNativeTLSLifecycleProjectionExactRetry(t *testing.T) {
 		t.Fatal("explicit disposable fixture credential required")
 	}
 	defer clear(credential)
-	// The fixture file is one openssl-generated text line. The launcher's
-	// shell substitution passes Valkey the line without its ending newline.
+	// Valkey's password is the file's text without a trailing newline.
 	password, err := cache.NewSecret(bytes.TrimSuffix(credential, []byte("\n")))
 	if err != nil {
 		t.Fatal(err)
