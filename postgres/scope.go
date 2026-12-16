@@ -64,10 +64,10 @@ func decodeObservedScope(encoded []byte) (identity.CommandBinding, *identity.Fea
 				}
 				feature.VersionPolicy = identity.FeatureVersionPolicy(value)
 			case "subject_requirement":
-				if value != uint64(identity.FeatureSubjectAnonymousFlow) {
+				if value != uint64(identity.FeatureSubjectAnonymousFlow) && value != uint64(identity.FeatureSubjectRecord) {
 					return invalid()
 				}
-				feature.SubjectRequirement = identity.FeatureSubjectAnonymousFlow
+				feature.SubjectRequirement = identity.FeatureSubjectRequirement(value)
 			case "record_requirement":
 				if value > math.MaxUint8 {
 					return invalid()

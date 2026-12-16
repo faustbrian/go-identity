@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Authorize native SSO source-pass finish against the exact generation, not
+  the initiating user. Require the registered service-account contributor
+  to recheck original authority before commit, and keep recovery, audit, and
+  lifecycle scoped to that same generation.
+
 - Page bounded candidate mappings for retained password-change outputs under
   current subject admission and legal holds. Input disposal does not erase
   the mapping; the read does not prove inventory completeness or clear output.

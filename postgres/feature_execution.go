@@ -65,6 +65,12 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	if err := phase.ValidateFeatureCommand(command, plan); err != nil {
 		return err
 	}
+	if spec, ok := command.Feature(); ok && spec.Operation.SubjectRequirement == identity.FeatureSubjectRecord {
+		_, final := phase.(FeatureCommitContributor)
+		if !final || plan.Feature == nil || *plan.Feature != SSODirectorySyncSourcePassFinishRegistration() {
+			return invalidPlan()
+		}
+	}
 	if sessionBearerSelected(plan.Feature) {
 		spec, ok := command.Feature()
 		_, final := phase.(FeatureCommitContributor)
@@ -412,6 +418,13 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	}
 	if _, ok := feature.contributor.(FeatureExecutionContributor); !ok {
 		return nil, invalidPlan()
+	}
+	if p.Feature.Operation.SubjectRequirement == identity.FeatureSubjectRecord {
+		// Native SSO must recheck the original source and service authority in
+		// this Work after all provisional effects have been staged.
+		if _, final := feature.contributor.(FeatureCommitContributor); !final {
+			return nil, invalidPlan()
+		}
 	}
 	if sessionBearerSelected(p.Feature) {
 		if _, final := feature.contributor.(FeatureCommitContributor); !final {

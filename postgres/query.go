@@ -622,6 +622,12 @@ func authorizeCommandObservation(ctx context.Context, q identity.RecoveryQuery, 
 	if q.OperationID == identity.GlobalAuthorityAdvanceOperation {
 		return false, nil
 	}
+	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID {
+		if !validQuerySubject(q) {
+			return false, nil
+		}
+		return authorizeCommandResource(ctx, q, caller, policy, admission, SSODirectorySyncGenerationResource, q.RecordID)
+	}
 	resourceType, resourceID := authorization.ResourceType("identity.user"), string(q.UserID)
 	if q.AnonymousFlowID != "" {
 		resourceType, resourceID = "identity.anonymous-flow", q.AnonymousFlowID
@@ -670,6 +676,9 @@ func authorizeCommandResource(ctx context.Context, q identity.RecoveryQuery, cal
 }
 
 func validQuerySubject(q identity.RecoveryQuery) bool {
+	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID {
+		return q.UserID == "" && q.AnonymousFlowID == "" && q.ActorKind == authorization.SubjectServiceAccount && q.LinkMode == 0 && queryScopeText(q.RecordID)
+	}
 	if q.AnonymousFlowID != "" {
 		return q.UserID == "" && queryScopeText(q.AnonymousFlowID)
 	}
