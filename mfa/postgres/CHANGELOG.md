@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add independently approved administrative recovery issuance with original
+  approval recovery, current factor fences and native durable capability delivery.
+  Keep reset and issuance approvals distinct without returning recovery material
+  to the administrator.
+
 - Retain exact independently captured MFA reset approval and stage native
   factor, recovery-code and trusted-device invalidation under the same Work.
   The operation does not issue recovery material.
