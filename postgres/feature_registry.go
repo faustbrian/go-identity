@@ -135,6 +135,14 @@ func SessionTransferConsumeRegistration() FeatureRegistration {
 // this exception to the exact existing adapter and closed paired-custody tuples;
 // no arbitrary cross-owner operation, schema or future version is admitted.
 func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperation) bool {
+	apply := SCIMManagedReconcileApplyRegistration()
+	if scimManagedReconcileApplyClaimed(op.OperationID, op.SchemaID) || d == apply.Contributor {
+		return op == apply.Operation && d == apply.Contributor
+	}
+	withdrawal := SCIMManagedReconcileWithdrawalRegistration()
+	if scimManagedReconcileWithdrawalClaimed(op.OperationID, op.SchemaID) || d == withdrawal.Contributor {
+		return op == withdrawal.Operation && d == withdrawal.Contributor
+	}
 	if op.SubjectRequirement == identity.FeatureSubjectRecord {
 		return ssoDirectorySyncRecordEvent(FeatureRegistration{Operation: op, Contributor: d}) != ""
 	}

@@ -35,6 +35,14 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
+	scimApply := scimManagedReconcileApplyClaimed(binding.OperationID, binding.SchemaID)
+	if (scimApply || p.SCIMReconcileApply != nil) && (proofBase || !validSCIMManagedReconcileApplyPlan(binding, p)) {
+		return nil, invalidPlan()
+	}
+	scimWithdrawal := scimManagedReconcileWithdrawalClaimed(binding.OperationID, binding.SchemaID)
+	if (scimWithdrawal || p.SCIMManagedReconcileWithdrawal != nil) && (proofBase || !validSCIMManagedReconcileWithdrawalPlan(binding, p)) {
+		return nil, invalidPlan()
+	}
 	if adminMFARecoveryIssueCaptureClaimed(binding) && (proofBase || !validAdminMFARecoveryIssueCaptureDeclaration(binding, p)) {
 		return nil, invalidPlan()
 	}
@@ -212,7 +220,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		return nil, invalidPlan()
 	}
 	count, requiredOutboxes := 4, 1
-	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport || scimDryRun || oauthTokenAccess || bearerAuthorize || bearerIssue
+	noLifecycle := denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport || scimDryRun || scimWithdrawal || scimApply || oauthTokenAccess || bearerAuthorize || bearerIssue
 	if noLifecycle {
 		count, requiredOutboxes = 3, 0
 	}
@@ -330,6 +338,24 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		fields["profile"] = cborText(scimManagedReconcileDryRunProfile)
 		fields["subject_type"] = cborText(p.SubjectType)
 		fields["connection_version"] = cborUint(p.SCIMReconcileDryRunVersion)
+		return cborMap(fields), nil
+	}
+	if scimWithdrawal {
+		w := p.SCIMManagedReconcileWithdrawal
+		fields["profile"] = cborText(scimManagedReconcileWithdrawalProfile)
+		fields["subject_type"] = cborText(p.SubjectType)
+		fields["withdrawal"] = cborMap(map[string][]byte{"parent": cborText(string(w.ParentCommandID)), "commitment": cborBytes(w.Commitment[:]), "version": cborUint(w.ContributionVersion)})
+		return cborMap(fields), nil
+	}
+	if scimApply {
+		a := p.SCIMReconcileApply
+		fields["profile"] = cborText(scimManagedReconcileApplyProfile)
+		fields["subject_type"] = cborText(p.SubjectType)
+		fields["apply_preparation"] = cborMap(map[string][]byte{
+			"connection_version": cborUint(a.ConnectionVersion), "organization": cborText(a.OrganizationID),
+			"child_command": cborText(string(a.ChildCommandID)), "child_user": cborText(string(a.ChildUserID)),
+			"child_resource": cborText(a.ChildResourceID), "candidate_digest": cborBytes(a.CandidateDigest[:]),
+		})
 		return cborMap(fields), nil
 	}
 	if auditExport {
@@ -470,6 +496,8 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	snapshot.SCIMUserUpdate = cloneSCIMUserUpdatePlan(p.SCIMUserUpdate)
 	snapshot.SCIMBulkDenial = p.SCIMBulkDenial
 	snapshot.SCIMReconcileDryRunVersion = p.SCIMReconcileDryRunVersion
+	snapshot.SCIMManagedReconcileWithdrawal = cloneSCIMManagedReconcileWithdrawal(p.SCIMManagedReconcileWithdrawal)
+	snapshot.SCIMReconcileApply = cloneSCIMManagedReconcileApply(p.SCIMReconcileApply)
 	snapshot.OAuthAccountAccessTokenGeneration = p.OAuthAccountAccessTokenGeneration
 	snapshot.SessionBearerSourceVersion = p.SessionBearerSourceVersion
 	snapshot.MagicLinkRequestAcceptance = p.MagicLinkRequestAcceptance

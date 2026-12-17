@@ -45,6 +45,12 @@ type CommandPlan struct {
 	// SCIMReconcileDryRunVersion binds the original unchanged connection
 	// version of the exact managed dry-run command. It authorizes no repair.
 	SCIMReconcileDryRunVersion uint64
+	// SCIMManagedReconcileWithdrawal retains only an original parent's exact
+	// membership-only child commitment, never authority from a dry-run.
+	SCIMManagedReconcileWithdrawal *SCIMManagedReconcileWithdrawalPlan
+	// SCIMReconcileApply retains one original child selection for protected
+	// preparation only, independently of its later withdrawal outcome.
+	SCIMReconcileApply *SCIMManagedReconcileApplyPlan
 	// SCIMBulkDenial freezes a supported no-effect SCIM Bulk denial. It has
 	// no lifecycle or successful result.
 	SCIMBulkDenial FeatureFailureCode
@@ -178,6 +184,12 @@ func KernelPlanDigest(binding identity.CommandBinding, fingerprint [32]byte, pla
 // The journal freezes the exact digest input, not a second serialization that
 // can disagree with admission or omit a participant field.
 func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, plan CommandPlan) ([]byte, error) {
+	if plan.SCIMReconcileApply != nil || scimManagedReconcileApplyClaimed(binding.OperationID, binding.SchemaID) {
+		return nil, invalidPlan()
+	}
+	if plan.SCIMManagedReconcileWithdrawal != nil || scimManagedReconcileWithdrawalClaimed(binding.OperationID, binding.SchemaID) {
+		return nil, invalidPlan()
+	}
 	if plan.SessionBearerSourceVersion != 0 || plan.OAuthAccountAccessTokenGeneration != 0 || oauthAccountAccessTokenClaimed(binding.OperationID, binding.SchemaID) {
 		return nil, invalidPlan()
 	}
@@ -285,6 +297,8 @@ type admittedKernelPlan struct {
 	ssoBreakGlassPolicyVersion        uint64
 	ssoBreakGlassConsumption          *SSOBreakGlassConsumeIntent
 	scimReconcileDryRunVersion        uint64
+	scimManagedReconcileWithdrawal    *SCIMManagedReconcileWithdrawalPlan
+	scimReconcileApply                *SCIMManagedReconcileApplyPlan
 	scimBulkDenial                    FeatureFailureCode
 	scimUserUpdate                    *SCIMUserUpdatePlan
 	accountLink                       *registeredContributor

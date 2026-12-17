@@ -171,6 +171,8 @@ func (p *admittedKernelPlan) snapshot() CommandPlan {
 	result.APIKeyVerification = cloneAPIKeyVerificationPlan(p.apiKeyVerification)
 	result.SSOBreakGlassPolicyVersion = p.ssoBreakGlassPolicyVersion
 	result.SCIMReconcileDryRunVersion = p.scimReconcileDryRunVersion
+	result.SCIMManagedReconcileWithdrawal = cloneSCIMManagedReconcileWithdrawal(p.scimManagedReconcileWithdrawal)
+	result.SCIMReconcileApply = cloneSCIMManagedReconcileApply(p.scimReconcileApply)
 	result.OAuthAccountAccessTokenGeneration = p.oauthAccountAccessTokenGeneration
 	result.SessionBearerSourceVersion = p.sessionBearerSourceVersion
 	result.SSOBreakGlassConsumption = cloneSSOBreakGlassConsumption(p.ssoBreakGlassConsumption)
@@ -394,6 +396,18 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 				return invalidWork()
 			}
 			before, after = plan.scimReconcileDryRunVersion, plan.scimReconcileDryRunVersion
+		} else if scimManagedReconcileWithdrawalSelected(plan.feature) && w.state.lifecycle == nil {
+			if !validSCIMManagedReconcileWithdrawalPlan(plan.binding, plan.snapshot()) {
+				return invalidPlan()
+			}
+			before = plan.scimManagedReconcileWithdrawal.ContributionVersion
+			after = before + 1
+		} else if scimManagedReconcileApplySelected(plan.feature) && w.state.lifecycle == nil {
+			progress := w.state.scimReconcileApplyPreparation
+			if !validSCIMManagedReconcileApplyPlan(plan.binding, plan.snapshot()) || progress == nil || progress.digest != plan.scimReconcileApply.CandidateDigest {
+				return invalidWork()
+			}
+			before, after = plan.scimReconcileApply.ConnectionVersion, plan.scimReconcileApply.ConnectionVersion
 		} else if oauthAccountAccessTokenSelected(plan.feature) && w.state.lifecycle == nil {
 			if !w.state.oauthAccessTokenApplyChecked || plan.oauthAccountAccessTokenGeneration == 0 {
 				return invalidWork()
@@ -690,7 +704,7 @@ func (c *Coordinator) Abort(w Work, cause error) (identity.CommandResult, error)
 			before = strconv.FormatUint(r.plan.lifecycle.BeforeVersion, 10)
 		} else if w.state.binding.OperationID != identity.DirectoryUserImportOperation && !breakGlassAuditOnlySelected(r.plan.feature) &&
 			!privacyDownloadAuditOnlySelected(r.plan.feature) && !privacyExportCancellationSelected(r.plan.feature) &&
-			!scimManagedReconcileDryRunSelected(r.plan.feature) && !oauthAccountAccessTokenSelected(r.plan.feature) && !sessionBearerSelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
+			!scimManagedReconcileDryRunSelected(r.plan.feature) && !scimManagedReconcileWithdrawalSelected(r.plan.feature) && !scimManagedReconcileApplySelected(r.plan.feature) && !oauthAccountAccessTokenSelected(r.plan.feature) && !sessionBearerSelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
 			complete = false
 		}
 		for _, record := range records {

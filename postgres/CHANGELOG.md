@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add closed native preparation and original-result recovery for one managed
+  SCIM reconciliation withdrawal. Keep parent Apply, the exact child and
+  DryRun authority separate; an uncertain result cannot authorize new work.
+
 - Add native administrative recovery issuance guards for the original committed
   reset, independently captured approval, current approver and exact verified
   recipient. Preparation and execution retain separate checks; the guards do

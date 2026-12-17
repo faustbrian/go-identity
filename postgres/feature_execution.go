@@ -59,6 +59,18 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 			err = identity.UnavailableError{}
 		}
 	}()
+	if spec, ok := command.Feature(); plan.SCIMReconcileApply != nil || ok && scimManagedReconcileApplyClaimed(spec.Binding.OperationID, spec.Binding.SchemaID) {
+		_, final := phase.(FeatureCommitContributor)
+		if !final || !validSCIMManagedReconcileApplyCommand(command, plan) {
+			return invalidPlan()
+		}
+	}
+	if spec, ok := command.Feature(); plan.SCIMManagedReconcileWithdrawal != nil || ok && scimManagedReconcileWithdrawalClaimed(spec.Binding.OperationID, spec.Binding.SchemaID) {
+		_, final := phase.(FeatureCommitContributor)
+		if !final || !validSCIMManagedReconcileWithdrawalCommand(command, plan) {
+			return invalidPlan()
+		}
+	}
 	if validateOrganizationInvitationOriginCommand(command, plan) != nil {
 		return invalidPlan()
 	}
@@ -554,6 +566,16 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			return nil, invalidPlan()
 		}
 	}
+	if scimManagedReconcileWithdrawalSelected(p.Feature) {
+		if _, final := feature.contributor.(FeatureCommitContributor); !final || preparation || !validSCIMManagedReconcileWithdrawalPlan(b, p) {
+			return nil, invalidPlan()
+		}
+	}
+	if scimManagedReconcileApplySelected(p.Feature) {
+		if _, final := feature.contributor.(FeatureCommitContributor); !final || preparation || !validSCIMManagedReconcileApplyPlan(b, p) {
+			return nil, invalidPlan()
+		}
+	}
 	if oauthAccountAccessTokenSelected(p.Feature) {
 		if _, final := feature.contributor.(FeatureCommitContributor); !final || !validOAuthAccountAccessTokenPlan(b, p) {
 			return nil, invalidPlan()
@@ -1024,6 +1046,8 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	return &admittedKernelPlan{privacyDownloadGeneration: p.PrivacyExportDownloadGeneration, privacyExportCancellationVersion: p.PrivacyExportCancellationVersion,
 		phoneSignupRequestAcceptance:      p.PhoneSignupRequestAcceptance,
 		scimReconcileDryRunVersion:        p.SCIMReconcileDryRunVersion,
+		scimManagedReconcileWithdrawal:    cloneSCIMManagedReconcileWithdrawal(p.SCIMManagedReconcileWithdrawal),
+		scimReconcileApply:                cloneSCIMManagedReconcileApply(p.SCIMReconcileApply),
 		oauthAccountAccessTokenGeneration: p.OAuthAccountAccessTokenGeneration,
 		sessionBearerSourceVersion:        p.SessionBearerSourceVersion,
 		ssoBreakGlassPolicyVersion:        p.SSOBreakGlassPolicyVersion, ssoBreakGlassConsumption: cloneSSOBreakGlassConsumption(p.SSOBreakGlassConsumption), scimBulkDenial: p.SCIMBulkDenial, scimUserUpdate: cloneSCIMUserUpdatePlan(p.SCIMUserUpdate), apiKeyVerification: cloneAPIKeyVerificationPlan(p.APIKeyVerification), invitationOrigin: cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin), mfaCompletion: cloneMFACompletionPlan(p.MFACompletion), mfaContinuation: cloneMFAContinuationPlan(p.MFAContinuation), magicLinkRequestAcceptance: p.MagicLinkRequestAcceptance, magicLinkRegistration: cloneMagicLinkRegistrationPlan(p.MagicLinkRegistration), passkeyRegistration: clonePasskeyRegistrationPlan(p.PasskeyRegistration), registry: r.state, binding: b, digest: digest, contributors: entries, audits: append([]AuditPlan(nil), p.Audits...), lifecycle: lifecycle, capability: proof, risk: risk, counters: counters, captchaReplay: p.CaptchaReplayReservation, captchaUse: cloneCaptchaEvidencePlan(p.CaptchaEvidence), otp: cloneOTPPlan(p.OTP), fingerprint: fingerprint, feature: &f, subjectType: p.SubjectType, delivery: cloneDeliveryPlan(p.Delivery), issuance: cloneCapabilityIssuancePlan(p.CapabilityIssuance), signupAcceptance: p.SignupAcceptance, signupCaptchaRequired: p.SignupCaptchaRequired}, nil
@@ -1265,6 +1289,18 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			return result, w.fail(ctx, invalidWork())
 		}
 		before, after = p.scimReconcileDryRunVersion, p.scimReconcileDryRunVersion
+	} else if scimManagedReconcileWithdrawalSelected(p.feature) {
+		if !validSCIMManagedReconcileWithdrawalPlan(p.binding, p.snapshot()) {
+			return result, w.fail(ctx, invalidPlan())
+		}
+		before = p.scimManagedReconcileWithdrawal.ContributionVersion
+		after = before + 1
+	} else if scimManagedReconcileApplySelected(p.feature) {
+		progress := w.state.scimReconcileApplyPreparation
+		if !validSCIMManagedReconcileApplyPlan(p.binding, p.snapshot()) || progress == nil || progress.digest != p.scimReconcileApply.CandidateDigest {
+			return result, w.fail(ctx, invalidWork())
+		}
+		before, after = p.scimReconcileApply.ConnectionVersion, p.scimReconcileApply.ConnectionVersion
 	} else if oauthAccountAccessTokenSelected(p.feature) {
 		if !w.state.oauthAccessTokenApplyChecked || p.oauthAccountAccessTokenGeneration == 0 {
 			return result, w.fail(ctx, invalidWork())
@@ -1485,6 +1521,13 @@ func (c *Coordinator) checkFeatureCommit(w Work) (err error) {
 	if scimManagedReconcileDryRunSelected(w.state.feature) && !w.state.scimReconcileDryRunResultConfirmed {
 		return w.fail(w.state.ctx, invalidWork())
 	}
+	if scimManagedReconcileApplySelected(w.state.feature) {
+		progress := w.state.scimReconcileApplyPreparation
+		if progress == nil || !progress.confirmed || w.state.execution.reservation.plan.scimReconcileApply == nil ||
+			progress.digest != w.state.execution.reservation.plan.scimReconcileApply.CandidateDigest {
+			return w.fail(w.state.ctx, invalidWork())
+		}
+	}
 	if oauthAccountAccessTokenSelected(w.state.feature) && !w.state.oauthAccessTokenCommitChecked {
 		return w.fail(w.state.ctx, invalidWork())
 	}
@@ -1600,6 +1643,21 @@ func featureMutationAudits(ctx context.Context, p *admittedKernelPlan, now time.
 			// A failed preview did not establish the requested connection revision.
 			if class == "committed" {
 				before, after = p.scimReconcileDryRunVersion, p.scimReconcileDryRunVersion
+			}
+		} else if scimManagedReconcileWithdrawalSelected(p.feature) {
+			if !validSCIMManagedReconcileWithdrawalPlan(p.binding, p.snapshot()) {
+				return nil, invalidPlan()
+			}
+			if class == "committed" {
+				before = p.scimManagedReconcileWithdrawal.ContributionVersion
+				after = before + 1
+			}
+		} else if scimManagedReconcileApplySelected(p.feature) {
+			if !validSCIMManagedReconcileApplyPlan(p.binding, p.snapshot()) {
+				return nil, invalidPlan()
+			}
+			if class == "committed" {
+				before, after = p.scimReconcileApply.ConnectionVersion, p.scimReconcileApply.ConnectionVersion
 			}
 		} else if oauthAccountAccessTokenSelected(p.feature) {
 			if class == "committed" {

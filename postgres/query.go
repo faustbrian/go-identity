@@ -67,6 +67,7 @@ type commandObservation struct {
 	result, plan          []byte
 	preparationProfile    *int16
 	declaration           []byte
+	scimApplyGeneration   *string
 
 	totpUnattachedAuthenticated bool
 }
@@ -149,6 +150,9 @@ func readCommandFrom(ctx context.Context, reader interface {
 	err := observed.scan(reader.QueryRow(ctx, retainedCommandObservationSQL, key).Scan)
 	if err == nil {
 		err = readObservedCounterPreparation(ctx, reader, key, &observed)
+	}
+	if err == nil {
+		err = readObservedSCIMApplyGeneration(ctx, reader, key, &observed)
 	}
 	return observed, err
 }
@@ -347,6 +351,22 @@ func commandReceipt(q identity.RecoveryQuery, observed commandObservation, err e
 			} else if scimManagedReconcileDryRunSelected(plan.Feature) {
 				version := plan.SCIMReconcileDryRunVersion
 				if !validSCIMManagedReconcileDryRunPlan(binding, plan) || result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {
+					return identity.CommandResult{}, identity.UnavailableError{}
+				}
+			} else if scimManagedReconcileWithdrawalSelected(plan.Feature) {
+				if !validSCIMManagedReconcileWithdrawalPlan(binding, plan) {
+					return identity.CommandResult{}, identity.UnavailableError{}
+				}
+				version := plan.SCIMManagedReconcileWithdrawal.ContributionVersion
+				if result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version+1 {
+					return identity.CommandResult{}, identity.UnavailableError{}
+				}
+			} else if scimManagedReconcileApplySelected(plan.Feature) {
+				if !validSCIMManagedReconcileApplyPlan(binding, plan) {
+					return identity.CommandResult{}, identity.UnavailableError{}
+				}
+				version := plan.SCIMReconcileApply.ConnectionVersion
+				if result.Feature.BeforeVersion != version || result.Feature.AfterVersion != version {
 					return identity.CommandResult{}, identity.UnavailableError{}
 				}
 			} else if oauthAccountAccessTokenSelected(plan.Feature) {

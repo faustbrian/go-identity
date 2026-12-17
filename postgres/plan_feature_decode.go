@@ -117,6 +117,14 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	privacyCancellation := fields == 8 && !proofBase && privacyExportCancellationBinding(binding)
 	auditExport := auditExportClaimed(binding.OperationID, binding.SchemaID)
 	scimDryRun := scimManagedReconcileClaimed(binding.OperationID, binding.SchemaID)
+	scimWithdrawal := scimManagedReconcileWithdrawalClaimed(binding.OperationID, binding.SchemaID)
+	scimApply := scimManagedReconcileApplyClaimed(binding.OperationID, binding.SchemaID)
+	if scimApply && (fields != 8 || proofBase || !validSCIMManagedReconcileApplyBinding(binding)) {
+		return fail()
+	}
+	if scimWithdrawal && (fields != 8 || proofBase || !validSCIMManagedReconcileWithdrawalBinding(binding)) {
+		return fail()
+	}
 	oauthTokenAccess := oauthAccountAccessTokenClaimed(binding.OperationID, binding.SchemaID)
 	if oauthTokenAccess && (fields != 8 || proofBase || !validOAuthAccountAccessTokenBinding(binding)) {
 		return fail()
@@ -223,6 +231,10 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		if !counterProfile && !captchaProfile && !captchaUseProfile && !otpProfile && profile != "identity-feature-risk-plan-v1" || fields == 10 && !captchaUseProfile && !otpProfile || fields == 11 && !otpProfile {
 			return fail()
 		}
+	} else if scimWithdrawal {
+		r.consume(cborText(scimManagedReconcileWithdrawalProfile))
+	} else if scimApply {
+		r.consume(cborText(scimManagedReconcileApplyProfile))
 	} else if scimDryRun {
 		r.consume(cborText(scimManagedReconcileDryRunProfile))
 	} else if oauthTokenAccess {
@@ -255,7 +267,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if denialOnly {
 		r.key("denial_code")
 		p.SCIMBulkDenial = FeatureFailureCode(r.number(math.MaxUint8))
-	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation && !auditExport && !scimDryRun && !oauthTokenAccess && !bearerAuthorize && !bearerIssue {
+	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation && !auditExport && !scimDryRun && !scimWithdrawal && !scimApply && !oauthTokenAccess && !bearerAuthorize && !bearerIssue {
 		r.key("lifecycle")
 		r.expect(5, 4)
 		l := &LifecyclePlan{}
@@ -269,6 +281,18 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		l.BeforeVersion = r.number(math.MaxUint64)
 		p.Lifecycle = l
 	}
+	if scimWithdrawal {
+		r.key("withdrawal")
+		r.expect(5, 3)
+		w := &SCIMManagedReconcileWithdrawalPlan{}
+		r.key("parent")
+		w.ParentCommandID = identity.CommandID(r.string(22))
+		r.key("version")
+		w.ContributionVersion = r.number(math.MaxUint64 - 1)
+		r.key("commitment")
+		r.digest(&w.Commitment)
+		p.SCIMManagedReconcileWithdrawal = w
+	}
 	r.key("fingerprint")
 	r.consume(cborBytes(fingerprint[:]))
 	if otpProfile {
@@ -277,7 +301,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	r.key("contributors")
 	contributors := 4
-	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport || scimDryRun || oauthTokenAccess {
+	if denialOnly || breakGlassIssue || breakGlassConsume || privacyDownloadIssue || privacyDownloadConsume || privacyCancellation || auditExport || scimDryRun || scimWithdrawal || scimApply || oauthTokenAccess {
 		contributors = 3
 	}
 	if otpProfile {
@@ -303,6 +327,24 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		if p.SubjectType == "" {
 			return fail()
 		}
+	}
+	if scimApply {
+		r.key("apply_preparation")
+		r.expect(5, 6)
+		a := &SCIMManagedReconcileApplyPlan{}
+		r.key("child_user")
+		a.ChildUserID = identity.UserID(r.string(22))
+		r.key("organization")
+		a.OrganizationID = r.string(22)
+		r.key("child_command")
+		a.ChildCommandID = identity.CommandID(r.string(22))
+		r.key("child_resource")
+		a.ChildResourceID = r.string(22)
+		r.key("candidate_digest")
+		r.digest(&a.CandidateDigest)
+		r.key("connection_version")
+		a.ConnectionVersion = r.number(math.MaxUint64)
+		p.SCIMReconcileApply = a
 	}
 	if (breakGlassIssue || breakGlassConsume) && fields == 8 {
 		r.key("policy_version")

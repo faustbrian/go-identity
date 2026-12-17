@@ -13,6 +13,9 @@ import (
 // original command journal still freezes the audit and one-use input together;
 // neither this declaration nor historical decoding grants execution authority.
 func encodePrivacyExportRequestPlan(binding identity.CommandBinding, fingerprint [32]byte, plan CommandPlan) ([]byte, error) {
+	if plan.SCIMReconcileApply != nil || plan.SCIMManagedReconcileWithdrawal != nil {
+		return nil, invalidPlan()
+	}
 	if !validNativePrivacyCapabilityBinding(binding) || fingerprint == ([32]byte{}) || plan.Capability == nil || validateCapabilityPlan(binding, plan.Capability) != nil {
 		return nil, invalidPlan()
 	}

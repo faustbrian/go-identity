@@ -49,6 +49,7 @@ type workState struct {
 	scimUserUpdate                     *identity.User
 	scimReconcileDryRunResultDigest    [32]byte
 	scimReconcileDryRunResultConfirmed bool
+	scimReconcileApplyPreparation      *scimManagedReconcileApplyPreparation
 	oauthAccessTokenApplyChecked       bool
 	oauthAccessTokenCommitChecked      bool
 	registrationUser                   *identity.User
@@ -355,6 +356,7 @@ func invalidateWork(w Work) {
 	}
 	w.state.counterCommand = nil
 	w.state.featureCommitCommand = nil
+	w.state.scimReconcileApplyPreparation = nil
 	w.state.featureApplyCommand = nil
 	w.state.featureCommitting = false
 	w.state.issuedSessionPositionSubject = ""
