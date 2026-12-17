@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Reject a privacy export request plan that also declares a session bearer
+  source version, OAuth provider token generation, SCIM dry-run version or
+  phone signup acceptance. The closed profile accepted those declarations
+  and then dropped them from the stored plan instead of refusing it.
+
 - Read request-preparation recovery input from one read-only REPEATABLE
   READ snapshot. A same-key original that committed its claim between the
   command observation and the mapping read made recovery fail with
