@@ -153,19 +153,15 @@ func requireMagicLinkIssueTime(ctx context.Context, w kernel.Work, record sessio
 }
 
 // magicLinkIssueTimeValid judges a newly issued magic-link session's
-// lifetime, freshness and link validity deadlines on database time. The
-// application clock stamped the session and authentication, so their
-// not-before checks belong to it.
+// lifetime, freshness and link validity deadlines on database time. Magic
+// link sign-in stamps the session and authentication on the database clock;
+// they are judged through Session.DeadlineInstant, as every session is.
 func magicLinkIssueTimeValid(record session.Session, database time.Time) bool {
-	s, err := record.Bindings()
-	if err != nil {
-		return false
-	}
 	p, err := record.MagicLinkAuthentication().Bindings()
 	if err != nil {
 		return false
 	}
-	now, err := identity.DeadlineInstant(database, s.IssuedAt, s.LastActivityAt, p.AuthenticatedAt)
+	now, err := record.DeadlineInstant(database)
 	if err != nil {
 		return false
 	}

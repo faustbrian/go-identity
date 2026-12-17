@@ -219,7 +219,7 @@ func trustedDeviceIssueSessionArguments(record session.Session, commandID []byte
 	if err != nil {
 		return nil, nil, err
 	}
-	lifetime, err := record.Lifetime(s.IssuedAt)
+	lifetime, err := record.RecordLifetime()
 	if err != nil {
 		return nil, nil, err
 	}

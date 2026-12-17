@@ -60,7 +60,7 @@ func (n retainedReplayRow) intactEvidence(tenant identity.TenantID, lookup sessi
 	}
 	sum := sha256.Sum256(canonical)
 	vector, _ := spec.Authority.Bindings()
-	life, err := source.Lifetime(spec.LastActivityAt)
+	life, err := source.RecordLifetime()
 	if err != nil || spec.TenantID != tenant || string(spec.UserID) != n.user || spec.SessionID != n.id || spec.FamilyID != n.family || n.before != strconv.FormatUint(spec.Version, 10) || n.rotationUser != n.user || n.rotationID != n.id || n.rotationFamily != n.family || n.rotationBefore != n.before || !n.retired || spec.Lookup.KeyVersion != lookup.KeyVersion || subtle.ConstantTimeCompare(spec.Lookup.Sum[:], lookup.Sum[:]) != 1 || subtle.ConstantTimeCompare(n.hash, sum[:]) != 1 || n.expires != life.AbsoluteExpiresAt.UTC().Format(storedTimeLayout) || len(n.command) != 16 || vector.SessionFamily.Version == ^uint64(0) {
 		return out, session.ErrUnavailable
 	}

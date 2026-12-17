@@ -8,7 +8,9 @@
   session that the database stamped slightly ahead of this host's clock,
   or the reverse; deadlines are unchanged and a stamp more than
   identity.MaximumStampLead ahead is refused. Add Session.DeadlineInstant
-  for callers that read their own clock before calling Lifetime.
+  and PreAuthTransaction.DeadlineInstant, which pick the stamps to judge
+  across clocks, for callers that read their own clock before calling
+  Lifetime or Check.
 
 - Define portable bearer-authorization and issue inputs with redacted
   continuation custody. Prepare bounded intent from an original fresh

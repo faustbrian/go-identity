@@ -169,7 +169,7 @@ func (r primaryStoredRow) decode(tenant identity.TenantID, id string, digest *se
 	if err != nil || current == 0 || strconv.FormatUint(current, 10) != r.familyCurrent || (r.state != "active" && r.state != "revoked") || (r.familyState != "active" && r.familyState != "revoked") {
 		return StoredSession{}, ErrInvalidRecord
 	}
-	lifetime, err := s.Lifetime(spec.LastActivityAt)
+	lifetime, err := s.RecordLifetime()
 	if err != nil || r.expiry != lifetime.ExpiresAt.UTC().Format(storedTimeLayout) || r.storedTenant != string(tenant) || spec.TenantID != tenant || r.storedID != spec.SessionID || (id != "" && r.storedID != id) || r.user != string(spec.UserID) || r.family != spec.FamilyID || r.version != strconv.FormatUint(spec.Version, 10) || r.familyVersion != strconv.FormatUint(spec.FamilyVersion, 10) || r.digestVersion != int64(spec.Lookup.KeyVersion) || subtle.ConstantTimeCompare(r.storedDigest, spec.Lookup.Sum[:]) != 1 {
 		return StoredSession{}, ErrInvalidRecord
 	}

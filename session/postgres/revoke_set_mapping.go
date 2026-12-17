@@ -103,7 +103,7 @@ func nativeRevokeSet(command identity.Command) (session.SessionCommand, time.Tim
 			return fail()
 		}
 	}
-	life, err := record.Lifetime(spec.LastActivityAt)
+	life, err := record.RecordLifetime()
 	remember, _ := spec.Remember.Bindings()
 	freshUntil := spec.Authentication.Proof.IssuedAt.Add(remember.FreshFor)
 	if err != nil || !until.After(spec.LastActivityAt) || until.After(life.ExpiresAt) || until.After(freshUntil) {

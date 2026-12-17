@@ -32,12 +32,12 @@ func lifetimeInstant(now time.Time, stamps ...time.Time) (time.Time, error) {
 // sign-ins stamp IssuedAt, LastActivityAt or the authentication time on the
 // database clock, which may lead the reading host. A stamp more than
 // identity.MaximumStampLead ahead returns ErrInvalidTime.
-func sessionInstant(s Session, now time.Time) (time.Time, error) {
+func sessionInstant(s Session, now time.Time, extra ...time.Time) (time.Time, error) {
 	if s.state == nil {
 		return time.Time{}, ErrInvalidSession
 	}
 	p := s.state.spec
-	return lifetimeInstant(now, p.IssuedAt, p.LastActivityAt, s.authenticatedAt())
+	return lifetimeInstant(now, append([]time.Time{p.IssuedAt, p.LastActivityAt, s.authenticatedAt()}, extra...)...)
 }
 
 // issuanceInstant judges a prospective or issued session on the issuer's
@@ -58,15 +58,16 @@ func issuanceInstant(record Session, now time.Time, extra ...time.Time) (time.Ti
 	return at, nil
 }
 
-// DeadlineInstant returns the instant at which a check that read now judges
+// DeadlineInstant returns the instant at which a check reading now judges
 // this session: identity.DeadlineInstant over its IssuedAt, LastActivityAt
-// and authentication time. Sign-ins stamp those on the application or the
-// database clock, so a caller reading the application clock calls
+// and authentication time, plus any further stamps in extra such as an MFA
+// VerifiedAt. Sign-ins stamp those on the application or the database
+// clock, so a caller judging the session on either clock calls
 // s.Lifetime(at) with the returned instant instead of now. A stamp more than
 // identity.MaximumStampLead ahead of now, or an invalid time, returns
 // ErrInvalidTime; a zero Session returns ErrInvalidSession.
-func (s Session) DeadlineInstant(now time.Time) (time.Time, error) {
-	return sessionInstant(s, now)
+func (s Session) DeadlineInstant(now time.Time, extra ...time.Time) (time.Time, error) {
+	return sessionInstant(s, now, extra...)
 }
 
 // lifetimeAcrossClocks evaluates the session at s.DeadlineInstant(now). It is
@@ -74,6 +75,42 @@ func (s Session) DeadlineInstant(now time.Time) (time.Time, error) {
 // where Get already admitted a database stamp leading this host.
 func (s Session) lifetimeAcrossClocks(now time.Time) (Lifetime, error) {
 	at, err := sessionInstant(s, now)
+	if err != nil {
+		return Lifetime{}, err
+	}
+	return s.Lifetime(at)
+}
+
+// DeadlineInstant returns the instant at which a check reading now judges
+// this pre-auth flow: identity.DeadlineInstant over its IssuedAt, plus any
+// further stamps in extra such as a risk admission scope. The issuer stamps
+// IssuedAt on its own clock and checks not-before there, so a check on
+// another clock decides only ExpiresAt, at the returned instant. A stamp
+// more than identity.MaximumStampLead ahead of now, an invalid time or a zero
+// flow returns ErrPreAuthDenied.
+func (p PreAuthTransaction) DeadlineInstant(now time.Time, extra ...time.Time) (time.Time, error) {
+	if p.state == nil {
+		return time.Time{}, ErrPreAuthDenied
+	}
+	at, err := lifetimeInstant(now, append([]time.Time{p.state.spec.Binding.IssuedAt}, extra...)...)
+	if err != nil {
+		return time.Time{}, ErrPreAuthDenied
+	}
+	return at, nil
+}
+
+// RecordLifetime evaluates the session's stored lifetime at its own latest
+// stamp, as storage does to derive the persisted expiry. Sign-ins stamp
+// IssuedAt, LastActivityAt and the authentication time on either clock, so
+// an MFA record's primary authentication may lead LastActivityAt; the
+// record is judged at Session.DeadlineInstant(LastActivityAt) instead of at
+// LastActivityAt, which would order those stamps across clocks. The derived
+// absolute and idle expiry do not depend on the instant.
+func (s Session) RecordLifetime() (Lifetime, error) {
+	if s.state == nil {
+		return Lifetime{}, ErrInvalidSession
+	}
+	at, err := sessionInstant(s, s.state.spec.LastActivityAt)
 	if err != nil {
 		return Lifetime{}, err
 	}

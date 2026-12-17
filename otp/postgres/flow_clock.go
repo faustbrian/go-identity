@@ -10,13 +10,13 @@ import (
 // preAuthFlowTimeValid judges a browser pre-auth flow on database time. The
 // application clock stamped the flow's IssuedAt, so its not-before belongs to
 // that clock and database time decides only the expiry, through
-// identity.DeadlineInstant.
+// PreAuthTransaction.DeadlineInstant.
 func preAuthFlowTimeValid(original session.PreAuthTransaction, database time.Time) bool {
 	s, err := original.Bindings()
 	if err != nil {
 		return false
 	}
-	at, err := identity.DeadlineInstant(database, s.Binding.IssuedAt)
+	at, err := original.DeadlineInstant(database)
 	return err == nil && original.Check(at, s.Binding, s.Cookie) == nil
 }
 

@@ -349,10 +349,7 @@ func checkAdminStatusFreshness(observation session.GetResult, now time.Time) err
 	}
 	// TOTP completion stamps VerifiedAt and IssuedAt on the database clock;
 	// judge the session and the factor age at the cross-clock instant.
-	at, err := observation.Session.DeadlineInstant(now)
-	if err == nil {
-		at, err = identity.DeadlineInstant(at, factor.VerifiedAt)
-	}
+	at, err := observation.Session.DeadlineInstant(now, factor.VerifiedAt)
 	if err != nil || at.Sub(factor.VerifiedAt) >= adminStatusFreshness {
 		return identity.ForbiddenError{}
 	}

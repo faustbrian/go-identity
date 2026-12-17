@@ -10,17 +10,11 @@ import (
 // browserInstant returns the instant at which a database-time check judges
 // the application-stamped browser flow and any further application stamps,
 // such as a risk admission scope. Not-before belongs to the stamping clock;
-// database time decides the deadlines through identity.DeadlineInstant, which
-// refuses a stamp more than identity.MaximumStampLead ahead of it.
+// database time decides the deadlines through
+// PreAuthTransaction.DeadlineInstant, which refuses a stamp more than
+// identity.MaximumStampLead ahead of it.
 func browserInstant(database time.Time, flow session.PreAuthTransaction, stamps ...time.Time) (time.Time, error) {
-	f, err := flow.Bindings()
-	if err != nil {
-		return time.Time{}, identity.ForbiddenError{}
-	}
-	all := make([]time.Time, 0, len(stamps)+1)
-	all = append(all, f.Binding.IssuedAt)
-	all = append(all, stamps...)
-	at, err := identity.DeadlineInstant(database, all...)
+	at, err := flow.DeadlineInstant(database, stamps...)
 	if err != nil {
 		return time.Time{}, identity.ForbiddenError{}
 	}

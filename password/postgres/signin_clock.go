@@ -16,14 +16,7 @@ import (
 // database time decides the deadlines through identity.DeadlineInstant, which
 // refuses a stamp more than identity.MaximumStampLead ahead of it.
 func signinCommitInstant(database time.Time, flow session.PreAuthTransaction, admitted time.Time, stamps ...time.Time) (time.Time, error) {
-	f, err := flow.Bindings()
-	if err != nil {
-		return time.Time{}, err
-	}
-	all := make([]time.Time, 0, len(stamps)+2)
-	all = append(all, f.Binding.IssuedAt, admitted)
-	all = append(all, stamps...)
-	return identity.DeadlineInstant(database, all...)
+	return flow.DeadlineInstant(database, append([]time.Time{admitted}, stamps...)...)
 }
 
 // mfaSigninPrimaryTime judges the MFA continuation and the signed primary

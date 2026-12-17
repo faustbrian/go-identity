@@ -231,8 +231,8 @@ FOR SHARE OF f,j,k`, string(b.TenantID), string(s.Binding.ID), strconv.FormatUin
 // preAuthCheckOnDatabaseTime runs PreAuthTransaction.Check with the flow's
 // expiry judged on database time. The application clock stamped IssuedAt, so
 // its not-before check belongs to that clock; database time reaches it only
-// through identity.DeadlineInstant.
+// through PreAuthTransaction.DeadlineInstant.
 func preAuthCheckOnDatabaseTime(flow session.PreAuthTransaction, binding session.PreAuthBinding, cookie session.TokenDigest, database time.Time) bool {
-	now, err := identity.DeadlineInstant(database, binding.IssuedAt)
+	now, err := flow.DeadlineInstant(database)
 	return err == nil && flow.Check(now, binding, cookie) == nil
 }

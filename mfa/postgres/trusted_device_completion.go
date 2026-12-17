@@ -495,7 +495,7 @@ func (s *lockedTrustedDeviceCompletion) requireIssuedSession(ctx context.Context
 	d, _ := s.record.TrustedDeviceAuthentication().Bindings()
 	a, _ := r.Authority.Bindings()
 	remember, _ := r.Remember.Bindings()
-	lifetime, err := s.record.Lifetime(r.IssuedAt)
+	lifetime, err := s.record.RecordLifetime()
 	if err != nil {
 		return err
 	}

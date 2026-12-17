@@ -53,7 +53,7 @@ func encodeRecord(s session.Session) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", ErrInvalidRecord
 	}
-	lifetime, err := s.Lifetime(spec.LastActivityAt)
+	lifetime, err := s.RecordLifetime()
 	if err != nil {
 		return nil, "", ErrInvalidRecord
 	}

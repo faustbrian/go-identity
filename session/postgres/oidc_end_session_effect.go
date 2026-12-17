@@ -40,7 +40,7 @@ func OIDCEndSessionFields(source session.Session, until time.Time) ([]identity.F
 	if err != nil || !sessionReadTime(until) || until.Nanosecond()%1000 != 0 || !until.After(s.LastActivityAt) {
 		return nil, session.ErrInvalidSessionCommand
 	}
-	life, err := source.Lifetime(s.LastActivityAt)
+	life, err := source.RecordLifetime()
 	if err != nil || until.After(life.ExpiresAt) {
 		return nil, session.ErrInvalidSessionCommand
 	}

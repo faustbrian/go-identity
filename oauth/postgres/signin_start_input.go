@@ -273,7 +273,7 @@ func checkSigninOriginalBrowser(r signinBrowserScope, flow session.PreAuthTransa
 	// The issuer stamped IssuedAt on its own clock and checked it there; now
 	// may be database time or another host's clock, so it judges only the
 	// ExpiresAt deadline, within identity.MaximumStampLead of the stamp.
-	at, err := identity.DeadlineInstant(now, b.IssuedAt)
+	at, err := flow.DeadlineInstant(now)
 	if err != nil {
 		return identity.ForbiddenError{}
 	}
