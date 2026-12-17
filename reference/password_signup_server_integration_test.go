@@ -441,6 +441,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeMFAOTPInput                      bool
 	anonymizeMFAOTPOriginConsumer                   *referenceMFAOTPOriginConsumerWitness
 	mfaDirectOriginAttribution                      *referenceMFADirectOriginAttributionFixture
+	totpPreparationAttribution                      *referenceTOTPPreparationAttributionFixture
 	mfaOTPNonissuedInput                            *referenceMFAOTPNonissuedFixture
 	anonymizeMFAOTPInputPages                       bool
 	anonymizeNativeOTPReplacementOutput             referenceNativeOTPReplacementOutputWitness
@@ -906,6 +907,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), budget)
 	defer cancel()
+	if witness := extensions.totpPreparationAttribution; witness != nil {
+		ctx = context.WithValue(ctx, referenceTOTPPreparationAttributionContextKey{}, witness)
+	}
 	if fixture := extensions.magicLinkErrorLocale; fixture != nil {
 		ctx = context.WithValue(ctx, referenceMagicLinkErrorLocaleContextKey{}, fixture)
 	}
@@ -2066,6 +2070,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.activeStepUp || replacementCleanup {
 		configureReferenceActiveStepUp(t, &c, origin)
+		if witness := extensions.totpPreparationAttribution; witness != nil {
+			c.MFAEnrollment.Native.Coordinator.TrackMFAActiveTOTPPreparationSubjects = witness.selected
+		}
 		c.MFAEnrollment.ActiveStepUp.TrustedDeviceRevoke = extensions.trustedDeviceRevokeStepUp
 		f.activeStepUp = true
 		f.trustedDeviceRevokeStepUp = extensions.trustedDeviceRevokeStepUp
@@ -3270,6 +3277,21 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		t.Fatal(err)
 	}
 	workerConfigs := []deliverypg.WorkerConfig{worker}
+	if witness := extensions.totpPreparationAttribution; witness != nil {
+		witness.enable = func() reference.FeatureSet {
+			selected := c
+			enrollment := *c.MFAEnrollment
+			enrollment.Native.Coordinator.TrackMFAActiveTOTPPreparationSubjects = true
+			selected.MFAEnrollment = &enrollment
+			_, features := composeReferenceMFAOutputCleanup(t, workerConfigs, func() (reference.StoreSet, error) {
+				return reference.ComposeStores(selected, deps)
+			})
+			if err := features.Initialize(ctx); err != nil {
+				t.Fatal("initialize late selected active TOTP graph", err)
+			}
+			return features
+		}
+	}
 	if extensions.organization {
 		if c.Organization != nil {
 			if _, err := reference.ComposeWorkers(stores, providers, worker); err == nil {
@@ -3521,7 +3543,7 @@ END $$`); err != nil {
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
 	}
-	if extensions.mfaDirectOriginAttribution != nil {
+	if extensions.mfaDirectOriginAttribution != nil || extensions.totpPreparationAttribution != nil {
 		installReferenceMFADirectOriginAttributionSchema(t, ctx, f)
 	}
 	if extensions.anonymizeNativeOTPEnrollmentConfirmationOutput || extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeOTPEnrollmentSendOutput != nil {

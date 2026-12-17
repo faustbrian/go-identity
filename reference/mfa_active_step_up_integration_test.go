@@ -105,6 +105,9 @@ func proveReferenceActiveStepUp(t *testing.T, ctx context.Context, f liveStores,
 	if f.trustedDeviceRevokeStepUp {
 		r.StepUp.Purpose = "identity.mfa.trusted-device-revoke"
 	}
+	if witness, ok := ctx.Value(referenceTOTPPreparationAttributionContextKey{}).(*referenceTOTPPreparationAttributionFixture); ok {
+		return witness.prove(t, ctx, f, features, r, current.Session, credential)
+	}
 	rateSource, ok := service.(mfahttp.ActiveStepUpService)
 	if !ok {
 		t.Fatal("selected step-up has no native original quota source")
