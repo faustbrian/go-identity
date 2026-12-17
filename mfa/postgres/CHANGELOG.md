@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Supply the original authenticated session subject to the exact native
+  active-TOTP preparation selector without reading ciphertext. This metadata
+  grants no authority, replaces no native admission and attributes no historical
+  preparation.
+
 - Install TOTP factor label storage for administrative reset after the
   original email-change or device-proof history, without changing past
   migrations or replacing active proof-purpose restrictions.

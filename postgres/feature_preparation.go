@@ -802,6 +802,17 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 			return r, result, err
 		}
 	}
+	activeTOTPSubject, activeTOTPSelected, err := c.activeTOTPPreparationSubject(original, q, p.binding, declaration, profile, phase)
+	if err != nil {
+		return r, result, err
+	}
+	var activeTOTPSubjectActive bool
+	if activeTOTPSelected {
+		activeTOTPSubjectActive, err = lockActiveTOTPPreparationSubject(ctx, tx, q.tenant, activeTOTPSubject)
+		if err != nil {
+			return r, result, err
+		}
+	}
 	d, err := lockCommandClaim(ctx, tx, q, c.keys)
 	if err != nil {
 		return r, result, err
@@ -816,13 +827,25 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 	if subject != "" && r.generate && !subjectActive {
 		return preparationReservation{}, result, identity.ForbiddenError{}
 	}
+	if activeTOTPSelected {
+		if r.generate && !activeTOTPSubjectActive {
+			return preparationReservation{}, result, identity.ForbiddenError{}
+		}
+		if d == claimReplay {
+			if err := checkActiveTOTPPreparationSubject(ctx, tx, q, activeTOTPSubject); err != nil {
+				return preparationReservation{}, result, err
+			}
+		}
+		r.mfaActiveTOTPUser = activeTOTPSubject
+	}
+	newActiveTOTPSubject := activeTOTPSelected && d == claimNew && r.generate
 	if disposed, err := nonissuedMFAOTPInputTerminal(ctx, tx, q, r); err != nil {
 		return preparationReservation{}, result, err
 	} else if disposed {
 		// The authenticated terminal denial cannot refreeze disposed input.
 		return r, *r.journal.result, featureFailureError(r.journal.failureCode)
 	}
-	if retainsDeclaration {
+	if retainsDeclaration && !newActiveTOTPSubject {
 		var firstSubject identity.UserID
 		if d == claimNew && r.generate {
 			firstSubject = subject
@@ -843,6 +866,12 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 		r.mfaOTPLoginUser = subject
 		if err := c.admitFeaturePreparation(ctx, tx, original, q, p, phase, r.journal, owner, nil); err != nil {
 			return preparationReservation{}, result, err
+		}
+		if newActiveTOTPSubject {
+			p, err = c.freezePreparationDeclarationWithSubject(ctx, tx, q, p, original, activeTOTPSubject)
+			if err != nil {
+				return preparationReservation{}, result, err
+			}
 		}
 	}
 	denied, err := c.reserveCommandCounters(ctx, tx, original, q, p, r.journal, owner)
@@ -937,12 +966,20 @@ func (c *Coordinator) retainSubjectFeaturePreparation(ctx context.Context, q cla
 	if err := requireMFAOTPLoginPreparationSubject(ctx, tx, q.tenant, subjects.mfaOTPLogin); err != nil {
 		return err
 	}
+	if err := requireActiveTOTPPreparationSubject(ctx, tx, q.tenant, subjects.mfaActiveTOTP); err != nil {
+		return err
+	}
 	d, err := lockCommandClaim(ctx, tx, q, c.keys)
 	if err != nil {
 		return err
 	}
 	if d != claimReplay {
 		return identity.ConflictError{}
+	}
+	if subjects.mfaActiveTOTP != "" {
+		if err := checkActiveTOTPPreparationSubject(ctx, tx, q, subjects.mfaActiveTOTP); err != nil {
+			return err
+		}
 	}
 	switch q.purpose {
 	case totpEnrollmentOutputPurpose:
@@ -1165,12 +1202,20 @@ func (c *Coordinator) markAdmittedPreparation(ctx context.Context, original iden
 	if err := requireMFAOTPLoginPreparationSubject(ctx, tx, q.tenant, r.mfaOTPLoginUser); err != nil {
 		return err
 	}
+	if err := requireActiveTOTPPreparationSubject(ctx, tx, q.tenant, r.mfaActiveTOTPUser); err != nil {
+		return err
+	}
 	d, err := lockCommandClaim(ctx, tx, q, c.keys)
 	if err != nil {
 		return err
 	}
 	if d != claimReplay {
 		return identity.ConflictError{}
+	}
+	if r.mfaActiveTOTPUser != "" {
+		if err := checkActiveTOTPPreparationSubject(ctx, tx, q, r.mfaActiveTOTPUser); err != nil {
+			return err
+		}
 	}
 	if err := c.admitFeaturePreparation(ctx, tx, original, q, p, phase, r.journal, owner, &r.emailResetUser); err != nil {
 		return err

@@ -47,6 +47,11 @@ type CoordinatorConfig struct {
 	// attribution history first and enable this on every selected writer.
 	// Existing unattributed preparations remain unattributed.
 	TrackMFAOTPLoginPreparationSubjects bool
+	// TrackMFAActiveTOTPPreparationSubjects records the original native session
+	// subject on new direct active-TOTP step-up preparation only. Install and
+	// validate direct-origin attribution first; select every active-TOTP writer.
+	// It neither enables OTP tracking nor enrolls older unattributed preparation.
+	TrackMFAActiveTOTPPreparationSubjects bool
 }
 
 // Format prevents diagnostic formatting from exposing fingerprint keys.
@@ -82,6 +87,7 @@ type Coordinator struct {
 	canonicalSCIMBulk              bool
 	trackLifecyclePositions        bool
 	trackMFAOTPLoginSubjects       bool
+	trackMFAActiveTOTPSubjects     bool
 	requestKeyBegin                func(context.Context) (pgx.Tx, error)
 	preparationCommit              func(context.Context, pgx.Tx) error
 	// preparationObserved is a nil-by-default test seam that runs between the
@@ -112,6 +118,7 @@ func NewCoordinator(pool *database.Pool, registry *ContributorRegistry, config C
 	}
 	c := &Coordinator{pool: pool, registry: &ContributorRegistry{state: registry.state}, maximumDuration: config.MaximumDuration, leaseDuration: config.LeaseDuration, keys: keys, trackLifecyclePositions: config.TrackLifecyclePositions}
 	c.trackMFAOTPLoginSubjects = config.TrackMFAOTPLoginPreparationSubjects
+	c.trackMFAActiveTOTPSubjects = config.TrackMFAActiveTOTPPreparationSubjects
 	if config.FinalAuthentication != nil {
 		if config.FinalAuthentication.Authority == nil || !queryScopeText(config.FinalAuthentication.Namespace) {
 			return nil, coordinatorError()

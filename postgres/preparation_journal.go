@@ -17,13 +17,14 @@ import (
 // The feature owns authenticated encryption/opening of output. This layer
 // retains only its bounded ciphertext and original generation provenance.
 type preparationReservation struct {
-	admission        FeaturePreparationAdmission
-	emailResetUser   identity.UserID
-	mfaOTPLoginUser  identity.UserID
-	journal          journalReservation
-	generate         bool
-	output           []byte
-	outputGeneration uint64
+	admission         FeaturePreparationAdmission
+	emailResetUser    identity.UserID
+	mfaOTPLoginUser   identity.UserID
+	mfaActiveTOTPUser identity.UserID
+	journal           journalReservation
+	generate          bool
+	output            []byte
+	outputGeneration  uint64
 }
 
 // Call only after lockCommandClaim has matched the immutable original intent.

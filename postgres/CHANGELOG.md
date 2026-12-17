@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to recording the authenticated original session subject of new direct
+  active-TOTP step-up preparations after native admission. Keep the subject
+  unchanged through later preparation phases; do not attribute older histories
+  or change existing OTP tracking and default selection.
+
 - Add closed native preparation and original-result recovery for one managed
   SCIM reconciliation withdrawal. Keep parent Apply, the exact child and
   DryRun authority separate; an uncertain result cannot authorize new work.

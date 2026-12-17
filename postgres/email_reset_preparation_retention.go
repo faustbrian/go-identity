@@ -38,6 +38,7 @@ func (w Work) SuppressResetRequestPreparation(ctx context.Context, owner Feature
 func (c *Coordinator) retainGeneratedFeaturePreparation(ctx context.Context, q claimRequest, r preparationReservation, owner [16]byte, wire []byte) ([]byte, error) {
 	err := c.retainSubjectFeaturePreparation(ctx, q, r.journal, owner, wire, preparationRetentionSubjects{
 		emailReset: r.emailResetUser, mfaOTPLogin: r.mfaOTPLoginUser,
+		mfaActiveTOTP: r.mfaActiveTOTPUser,
 	})
 	if err == nil {
 		return wire, nil
