@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to administrative MFA recovery issuance after a committed reset and
+  independently captured approval. Preserve retry correlation and native command
+  receipts; return queued-delivery metadata without capabilities or credentials.
+
 - Allow explicitly selected trusted-device revocation to use the existing
   authenticated TOTP step-up route. The default remains recovery regeneration.
 

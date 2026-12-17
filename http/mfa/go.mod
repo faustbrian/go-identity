@@ -9,8 +9,8 @@ require (
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
 	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053
-	github.com/faustbrian/go-identity/http v0.0.0-20261212130955-dc4767501882
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261212105705-ffeb7935ca36
+	github.com/faustbrian/go-identity/http v0.0.0-20261217125008-4dd8e2738b2d
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261217112448-497bdc3a145e
 	github.com/faustbrian/go-identity/session v0.0.0-20261212105230-98164b813993
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
@@ -27,8 +27,8 @@ require (
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820 // indirect
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )
