@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Judge application-stamped times on the clock that stamped them and keep
+  deadlines on database time. Pre-auth flow issuance and consumption,
+  session admission and provider sign-in issuance compared database time
+  with IssuedAt or LastActivityAt, so a database clock trailing the
+  application clock denied fresh flows and sessions: pre-auth issuance
+  returned not committed and SSO callbacks returned forbidden. Expiry is
+  still decided on database time. PreAuthIssueExecutor now refuses a flow
+  stamped after its own clock.
+
 - Support opt-in native administrative MFA reset with separate approval
   capture. In one transaction invalidate the selected factors and affected
   sessions; leave independent sessions intact and preserve keyed retry.

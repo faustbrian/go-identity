@@ -201,12 +201,24 @@ func requireProviderSigninIssueTime(ctx context.Context, w kernel.Work, record s
 	if err != nil {
 		return err
 	}
-	spec, _ := record.Bindings()
-	lifetime, err := record.Lifetime(now)
-	if err != nil || now.Before(spec.IssuedAt) || !lifetime.Fresh || spec.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: "session-issue", Audience: spec.Audience, Now: now}) != nil {
+	if !providerSigninIssueTimeValid(record, now) {
 		return identity.ForbiddenError{}
 	}
 	return nil
+}
+
+// providerSigninIssueTimeValid judges a newly issued provider session at
+// database time. The caller stamped IssuedAt, LastActivityAt and the proof on
+// its own application clock and owns their not-before checks. Database time
+// decides only the session, freshness and proof deadlines here.
+func providerSigninIssueTimeValid(record session.Session, database time.Time) bool {
+	spec, err := record.Bindings()
+	if err != nil {
+		return false
+	}
+	now := databaseDeadlineInstant(database, spec.IssuedAt)
+	lifetime, err := record.Lifetime(now)
+	return err == nil && lifetime.Fresh && spec.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: "session-issue", Audience: spec.Audience, Now: now}) == nil
 }
 
 // Recover reads only retained session-owned issuance evidence during the exact
