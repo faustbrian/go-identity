@@ -134,7 +134,7 @@ func TestPhoneSigninFeatureSendLocalizationProjection(t *testing.T) {
 				localized := selected && mode != "success" && mode != "router-origin"
 				if mode == "router-origin" {
 					media = "text/plain"
-					if w.Code != 403 || string(response) != "identity.http.origin_denied\n" || w.Header().Get("Content-Language") != "" {
+					if w.Code != http.StatusForbidden || string(response) != "identity.http.origin_denied\n" || w.Header().Get("Content-Language") != "" {
 						t.Fatal("shared-router origin denial was localized")
 					}
 					response, _ = json.Marshal(string(response))
@@ -144,7 +144,7 @@ func TestPhoneSigninFeatureSendLocalizationProjection(t *testing.T) {
 						t.Fatal(err)
 					}
 					if localized {
-						if w.Code != 503 || out["message"] != wantLocale+": unavailable" || w.Header().Get("Content-Language") != wantLocale {
+						if w.Code != http.StatusServiceUnavailable || out["message"] != wantLocale+": unavailable" || w.Header().Get("Content-Language") != wantLocale {
 							t.Fatal("combined phone feature lost selected locale or fallback", out)
 						}
 						delete(out, "message")
@@ -188,6 +188,9 @@ func TestPhoneSigninFeatureSendLocalizationProjection(t *testing.T) {
 					var candidate map[string]any
 					if err := json.Unmarshal(response, &candidate); err != nil {
 						t.Fatal(err)
+					}
+					if candidate == nil {
+						t.Fatal("selected Send JSON response is not an object")
 					}
 					candidate["message"] = "public text"
 					data, _ := json.Marshal(candidate)
@@ -236,7 +239,7 @@ func TestPhoneSigninFeatureSendLocalizationKeepsTypedMiddlewareAndSiblings(t *te
 	r.Body = io.NopCloser(strings.NewReader(phoneSendLocalizationBody))
 	r.Header.Set("Accept-Language", "fi")
 	selected.Operations()[0].Handler.ServeHTTP(w, r)
-	if w.Code != 503 || !observed || !strings.Contains(w.Body.String(), `"message":"fi: unavailable"`) {
+	if w.Code != http.StatusServiceUnavailable || !observed || !strings.Contains(w.Body.String(), `"message":"fi: unavailable"`) {
 		t.Fatal("selected feature lost real Send middleware or localized projection")
 	}
 	for i := 1; i < 3; i++ {

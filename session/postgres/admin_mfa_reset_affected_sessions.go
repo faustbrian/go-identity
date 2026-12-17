@@ -143,6 +143,10 @@ func adminMFAResetSessionAffected(record session.Session, tenant identity.Tenant
 			return false, ErrInvalidRecord
 		}
 	case session.AuthenticationOTP, session.AuthenticationMagicLink, session.AuthenticationTrustedDevice:
+	case session.AuthenticationAnonymous:
+		// Anonymous state carries no user authentication, so a user-bound
+		// active session claiming it is corrupt, not merely unaffected.
+		return false, ErrInvalidRecord
 	default:
 		return false, ErrInvalidRecord
 	}

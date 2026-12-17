@@ -144,6 +144,7 @@ func (p *adminMFAResetPhase) commit(ctx context.Context, c *kernel.Coordinator, 
 	if err != nil {
 		return identity.CommandResult{}, err
 	}
+	//glippy:ignore discarded-error -- safety net for panics; after Commit or the explicit Abort it only reports closed Work.
 	defer c.Abort(w, identity.UnavailableError{})
 	provisional, err := c.ApplyFeature(ctx, w, p.command)
 	if err != nil {

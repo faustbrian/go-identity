@@ -75,6 +75,7 @@ func TestUserAnonymizeMFAApplicationMigrationRejectsInvalidHistorySelection(t *t
 		}
 	}
 	source := UserAnonymizeMFAApplicationMigrationSource{Version: 22, ValidationVersion: 23}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if steps, err := source.Load(nil); err == nil || steps != nil {
 		t.Fatal("nil context returned migrations")
 	}
