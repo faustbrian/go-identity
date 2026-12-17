@@ -754,6 +754,7 @@ type signupGraphExtensions struct {
 	adminSessionListHTTP               bool
 	adminSessionRevokeHTTP             bool
 	adminSessionRevokeAllHTTP          bool
+	adminMFARecoveryIssueGo            bool
 	apiKeyDeleteExpiredHTTPS           bool
 	passkey                            bool
 	passkeyUpgrade                     bool
@@ -1165,6 +1166,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.adminSessionRevokeAllHTTP {
 		adminSessionRevokeAllPolicy = &referenceAdminSessionRevokeAllPolicy{}
 		selectedAuthorization = adminSessionRevokeAllPolicy
+	}
+	var adminMFARecoveryIssuePolicy *referenceAdminMFARecoveryIssuePolicy
+	if extensions.adminMFARecoveryIssueGo {
+		adminMFARecoveryIssuePolicy = &referenceAdminMFARecoveryIssuePolicy{}
+		selectedAuthorization = adminMFARecoveryIssuePolicy
 	}
 	var apiKeyDeleteExpiredPolicy *referenceAPIKeyDeleteExpiredPolicy
 	if extensions.apiKeyDeleteExpiredHTTPS {
@@ -1893,6 +1899,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.Velocity.Native.Policy = discoveryPolicy
 		}
 	}
+	if extensions.adminMFARecoveryIssueGo {
+		configureReferenceAdminMFARecoveryIssueSetupBudget(t, &c)
+	}
 	if extensions.mfaEnrollment || extensions.passkeyTOTP {
 		configureReferenceMFAEnrollment(t, &c, origin)
 	}
@@ -2150,6 +2159,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.adminSessionRevokeAllHTTP {
 		configureReferenceAdminSessionRevokeAllHTTP(t, &c)
 	}
+	if extensions.adminMFARecoveryIssueGo {
+		configureReferenceAdminMFARecoveryIssueGo(t, &c, origin)
+	}
 	if extensions.apiKeyDeleteExpiredHTTPS {
 		configureReferenceAPIKeyDeleteExpired(t, &c, origin)
 	}
@@ -2355,6 +2367,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	messages := make(chan string, 4)
 	deps.DeliverySender = nativeBrowserCodeSender{codes: messages}
+	if extensions.adminMFARecoveryIssueGo {
+		ctx = selectReferenceAdminMFARecoveryDeliveryCapture(ctx, &deps)
+	}
 	if extensions.mfaOTPActiveCase == "stored-locale" {
 		deps.DeliverySender = mfaOTPActiveLocaleSender{Sender: deps.DeliverySender}
 	}
@@ -3464,6 +3479,9 @@ END $$`); err != nil {
 	}
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
+	}
+	if extensions.adminMFARecoveryIssueGo {
+		installReferenceAdminMFARecoveryIssueCapabilityHistory(t, ctx, f, stores)
 	}
 	if witness := extensions.oauthDynamicRegistration; witness != nil {
 		witness.provisionAndCheckAdmission(t, ctx, c, deps, features, workerConfigs)
@@ -6403,6 +6421,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.adminSessionRevokeAllHTTP {
 		proveReferenceAdminSessionRevokeAllHTTP(t, ctx, f, features, workers, c, adminSessionRevokeAllPolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.adminMFARecoveryIssueGo {
+		proveReferenceAdminMFARecoveryIssueGo(t, ctx, f, features, workers, c, adminMFARecoveryIssuePolicy, client, network.URL, origin, messages)
 		return
 	}
 	if apiKeyDeleteExpiredPolicy != nil {

@@ -90,6 +90,10 @@ type DeliveryConfiguration struct {
 // featureState is immutable after construction except the fields explicitly
 // protected by storeState.mu. Startup and all requests share StoreSet's lifetime.
 type featureState struct {
+	adminMFAReset                      *adminMFAResetState
+	adminMFARecoveryIssue              *adminMFARecoveryIssueState
+	retainAdminMFAResetHistory         bool
+	retainAdminMFARecoveryIssueHistory bool
 	scimDeletionHistory                SCIMDeletionHistoryPhase
 	scimConnectionDeletionFinalization *scimConnectionDeletionFinalizationState
 
@@ -328,6 +332,12 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return identity.InvalidInputError{Field: "reference_http_privacy_archive_hold"}
 	}
 	if err := validateAdminSessionListSelection(c); err != nil {
+		return err
+	}
+	if err := validateAdminMFAResetSelection(c); err != nil {
+		return err
+	}
+	if err := validateAdminMFARecoveryIssueSelection(c, c.AdminMFARecoveryIssue); err != nil {
 		return err
 	}
 	if err := validateAdminSessionRevokeSelection(c); err != nil {
@@ -966,6 +976,14 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		migrationConfig.preauthIssue = true
 	}
 	passwordVerificationOwner, err := composePasswordVerification(c, d, evaluator)
+	if err != nil {
+		return err
+	}
+	adminMFAReset, err := composeAdminMFAReset(c, d)
+	if err != nil {
+		return err
+	}
+	adminMFARecoveryIssue, err := composeAdminMFARecoveryIssue(c, d, c.AdminMFARecoveryIssue)
 	if err != nil {
 		return err
 	}
@@ -2063,6 +2081,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.adminSessionList = adminSessionList
 	s.features.adminSessionRevoke = adminSessionRevoke
 	s.features.adminSessionRevokeAll = adminSessionRevokeAll
+	s.features.adminMFAReset = adminMFAReset
+	s.features.adminMFARecoveryIssue = adminMFARecoveryIssue
+	s.features.retainAdminMFARecoveryIssueHistory = c.RetainAdminMFARecoveryIssueHistory || adminMFARecoveryIssue != nil
+	s.features.retainAdminMFAResetHistory = c.RetainAdminMFAResetHistory || adminMFAReset != nil || s.features.retainAdminMFARecoveryIssueHistory
 	s.features.passwordVerification = passwordVerificationOwner
 	s.features.userAnonymization = userAnonymization
 	s.features.anonymous = anonymousOwner
@@ -2268,6 +2290,16 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	s.features.initializing = true
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); s.features.initializing = false; s.mu.Unlock() }()
+	if s.features.retainAdminMFAResetHistory {
+		if err := (StoreSet{state: s}).requireAdminMFAResetMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.adminMFARecoveryIssue != nil {
+		if err := (StoreSet{state: s}).requireAdminMFARecoveryIssueMigrations(w); err != nil {
+			return err
+		}
+	}
 	if s.features.sessionBearerIssuance != nil {
 		if err := (StoreSet{state: s}).requireSessionBearerIssuanceMigrations(w); err != nil {
 			return err

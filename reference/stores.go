@@ -54,6 +54,15 @@ type ReferenceDependencies struct {
 // invalid. Construction copies configuration. Concurrent input mutation during
 // construction is forbidden. No optional feature is silently enabled.
 type StoreConfiguration struct {
+	// AdminMFAReset selects the native Go-only reset approval and execution.
+	AdminMFAReset *AdminMFAResetConfiguration
+	// RetainAdminMFAResetHistory keeps reset storage without selecting reset.
+	RetainAdminMFAResetHistory bool
+	// AdminMFARecoveryIssue selects separate Go-only recovery issuance.
+	AdminMFARecoveryIssue *AdminMFARecoveryIssueConfiguration
+	// RetainAdminMFARecoveryIssueHistory keeps issuance storage and its native
+	// concurrent migration source when issuance is disabled.
+	RetainAdminMFARecoveryIssueHistory bool
 	// SSOProviderDeletionAuthorizationCacheHistory retains the native proof
 	// schema independently of runtime cache acknowledgement selection.
 	SSOProviderDeletionAuthorizationCacheHistory bool

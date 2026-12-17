@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into Go-only administrative MFA reset with independent approval and
+  separately selected recovery issuance. Retain the original committed result
+  on retry without granting a replacement session or mounting HTTP routes.
+
 - Opt into finalizing deletion for a never-enabled static OIDC provider only
   after all nine native consumer acknowledgements. Retain the original
   terminal result on retry without restoring deleted authority.
