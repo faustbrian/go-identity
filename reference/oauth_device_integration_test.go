@@ -663,4 +663,29 @@ func proveReferenceConfidentialDeviceAuthorizationToolkitHTTP(t *testing.T, ctx 
 		t.Fatal("confidential device access and refresh custody were not distinct")
 	}
 	requireError(call(http.MethodPost, "/oauth2/token", formType, poll.Encode(), clientSecret, nil, 400), "access_denied")
+	if toolkit != nil {
+		t.Run("external-confidential-denial", func(t *testing.T) {
+			denied := toolkit.run(t, ctx, "issue", clientSecret, "")
+			deniedCode, deniedUser := text(denied, "device_code"), text(denied, "user_code")
+			decoded, err := base64.RawURLEncoding.Strict().DecodeString(deniedCode)
+			defer clear(decoded)
+			if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != deniedCode ||
+				len(denied) != 6 || len(deniedUser) != 9 || deniedUser[4] != '-' || deniedCode == deviceCode || deniedUser == userCode {
+				t.Fatal("external denial requires a distinct original native grant")
+			}
+			denial, err := json.Marshal(map[string]string{"user_code": deniedUser})
+			if err != nil {
+				t.Fatal("cannot construct genuine browser denial")
+			}
+			for range 2 {
+				out := call(http.MethodPost, "/v1/oauth-server/device-deny", "application/json", string(denial), "", cookies, http.StatusOK)
+				if len(out) != 2 || text(out, "state") != "denied" {
+					t.Fatal("genuine browser denial did not remain idempotent")
+				}
+			}
+			for range 2 {
+				requireError(toolkit.run(t, ctx, "denied", clientSecret, deniedCode), "access_denied")
+			}
+		})
+	}
 }

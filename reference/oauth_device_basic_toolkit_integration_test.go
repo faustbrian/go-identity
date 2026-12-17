@@ -60,7 +60,7 @@ func selectReferenceDeviceBasicToolkit(t *testing.T, base, origin string, certif
 // There is no native fallback, replacement issuance or uncertain-result retry.
 func (s *referenceDeviceBasicToolkit) run(t *testing.T, ctx context.Context, phase, secret, originalCode string) map[string]json.RawMessage {
 	t.Helper()
-	if s == nil || len(secret) != 43 || phase != "issue" && phase != "pending" && phase != "poll" ||
+	if s == nil || len(secret) != 43 || phase != "issue" && phase != "pending" && phase != "denied" && phase != "poll" ||
 		phase == "issue" && originalCode != "" || phase != "issue" && len(originalCode) != 43 {
 		t.Fatal("invalid selected confidential device phase")
 	}
