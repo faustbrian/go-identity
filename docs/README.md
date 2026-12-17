@@ -8,12 +8,6 @@ Planning documents retain requirements; they are not runtime proof.
 
 - [Reference composition](../reference/README.md): selected native workflows,
   opt-in HTTP and bounded consumer acceptance.
-- [Module inventory](../modules.json): implemented packages and pending delivery.
-
-## Ecosystem navigation
-
-See the [versioned Golib ecosystem index](https://github.com/faustbrian/go-library-tools/blob/v1.8.4/docs/ecosystem/README.md) for package
-selection, explicit ownership, and compatibility guidance.
 
 ## Additional guides and reference
 

@@ -106,7 +106,7 @@ The module consumes public session/native commit
 `c370ef9887da077d25cf2a64ac3ad768225e68af` via immutable pseudo-versions, without
 replacements or sibling paths. The tagged integration consumer requires a
 disposable loopback PostgreSQL server (`TEST_DATABASE_URL`), on which each
-fixture creates and drops its own database, and golib's `valkey-tls` service:
+fixture creates and drops its own database, and the `valkey-tls` fixture from `tools/testenv`:
 loopback-only TLS Valkey with generated credentials and CA, restarted in place
 with `DEBUG RESTART`. It uses the real native reader, not an
 application-written SessionReader. See `native_integration_test.go` for

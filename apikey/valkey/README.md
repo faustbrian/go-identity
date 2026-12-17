@@ -91,7 +91,7 @@ advantage is claimed: the native source still does all authentication/quota work
 
 The selected real service is official Valkey 9.1.0 Alpine, immutable image
 `valkey/valkey@sha256:c9b77919daeba2c02ad954d0c844cc4e7142069d177b89c5fd771f405daf9e02`,
-with valkey-go v1.0.78. Integration tests require golib's `valkey-tls` service,
+with valkey-go v1.0.78. Integration tests require the `valkey-tls` fixture from `tools/testenv`,
 which sets `VALKEY_TLS_CA_FILE`, `VALKEY_TLS_PASSWORD_FILE`, `VALKEY_TLS_ENDPOINT`
 and `VALKEY_TLS_REPLICA_ENDPOINT` for a loopback TLS primary and replica.
 Run selected tests with task-owned Go caches and `-tags integration -race`.

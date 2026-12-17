@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Run CI with this repository's own `scripts/check.sh` and standard tools
+  pinned in `tools/go.mod`: `go vet`, tests, glippy, govulncheck, gosec,
+  gitleaks and a fuzz smoke, sharded across jobs, with PostgreSQL as a
+  service container and the TLS Valkey fixture started by `tools/testenv`.
+  The repository no longer depends on go-library-tools; `.golib.yaml`,
+  `modules.json`, `packages.json`, the Makefile and the cspell setup are
+  removed.
+
 - Represent a committed administrative MFA reset with its original pending
   factor-reset cascade. Downstream consumers remain pending.
 

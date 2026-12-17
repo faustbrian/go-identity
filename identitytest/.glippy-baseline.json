@@ -366,6 +366,34 @@
       "count": 1
     },
     {
+      "rule_id": "defer-in-loop",
+      "path": "oauth_client_secret_rotation_reference_test.go",
+      "message_key": "defer-in-loop",
+      "source_fingerprint": "5f62aa5c0bf476bbd853e91eec643779524e412152d236e5ffad439459d84627",
+      "count": 3
+    },
+    {
+      "rule_id": "http-status-literal",
+      "path": "oauth_client_secret_rotation_test.go",
+      "message_key": "http-status-literal",
+      "source_fingerprint": "ddb8577772047ae95f631db756a75a0c566b67646b63c3245cd058b7482bd8a6",
+      "count": 2
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "oauth_client_secret_rotation_test.go",
+      "message_key": "nil-field-access",
+      "source_fingerprint": "bdd5142d6af970cf8711f618a8f3fdf9d18fb77bcba68c9ded21a2f20e0d824c",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "oauth_client_secret_rotation_test.go",
+      "message_key": "nil-field-access",
+      "source_fingerprint": "f4dab49f53a20758c961831d25de89846ed67e950065ef86959bd256c8accf43",
+      "count": 1
+    },
+    {
       "rule_id": "nil-flow",
       "path": "oauth_device_authorization_test.go",
       "message_key": "nil-method-call",
@@ -1112,6 +1140,13 @@
       "path": "scim_user_get_test.go",
       "message_key": "nil-method-call",
       "source_fingerprint": "a10624ac8b28e01e1085cbcb409cfb060f85be56d64053a78aa7c8916cbc3a5f",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-context",
+      "path": "session_account_set_select_test.go",
+      "message_key": "nil-context",
+      "source_fingerprint": "e33ea04507e7d21e47558aae3ef925e5014ce69e5345ca6bca209bcbb67f3361",
       "count": 1
     },
     {

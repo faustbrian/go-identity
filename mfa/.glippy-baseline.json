@@ -3,6 +3,20 @@
   "entries": [
     {
       "rule_id": "missing-enum-switch-case",
+      "path": "admin_mfa_reset.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "02a80d6c3bac5e0914820d53fc938980d834a72e2eea64866598fec370f02685",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
+      "path": "admin_mfa_reset.go",
+      "message_key": "missing-cases",
+      "source_fingerprint": "cd9d79822ad4bc1dc2f007f295d75045cc016ba989f2d91afbe3d0f602493221",
+      "count": 1
+    },
+    {
+      "rule_id": "missing-enum-switch-case",
       "path": "continuation_input.go",
       "message_key": "missing-cases",
       "source_fingerprint": "889359267b09dca2b1293ea9515d0360e315e513d6cedbd5c6e33b9f3a9d54b5",
