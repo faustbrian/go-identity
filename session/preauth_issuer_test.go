@@ -328,3 +328,22 @@ func TestPreAuthIssuerRememberChoicesDoNotExtendFlow(t *testing.T) {
 		}
 	}
 }
+
+// Characterization, not a regression test: the issuer already judged
+// IssuedAt on the clock that stamped it. A flow stamped in that clock's
+// future is refused before the executor runs, so database admission never
+// has to order database time against the stamp.
+func TestPreAuthIssuerKeepsRefusingFlowStampedAfterItsClock(t *testing.T) {
+	issuer, p, executor, clock := preAuthIssuerFixture(t)
+	executed := false
+	executor.execute = func(_ context.Context, c PreAuthIssueCommand) (PreAuthIssueExecution, error) {
+		executed = true
+		return preAuthCommitted(c), nil
+	}
+	clock.now = clock.now.Add(-time.Nanosecond)
+	out, err := issuer.Issue(context.Background(), p)
+	if err == nil || executed || out.CommitOutcome != 0 {
+		t.Fatal("flow stamped after the issuer clock reached execution", err)
+	}
+	noPreAuthDelivery(t, out)
+}

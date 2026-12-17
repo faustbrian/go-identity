@@ -61,6 +61,8 @@ github.com/faustbrian/go-authorization/v4 v4.0.1-0.20261129161619-ccea0014f4c4 h
 github.com/faustbrian/go-authorization/v4 v4.0.1-0.20261129161619-ccea0014f4c4/go.mod h1:25Mp7XmgQWlnniBMojKEvd9imxfXpH9tJdxMVbKtj/Y=
 github.com/faustbrian/go-cache/v2 v2.0.0 h1:I/e1YaZzs4DMFmqyvOs/kG8U/env6/5ZH+5H9o8/ba0=
 github.com/faustbrian/go-cache/v2 v2.0.0/go.mod h1:dB+6KBmhLYDO7UqjNiqdl/G8q8dlDrzwNjeYSzKHrVo=
+github.com/faustbrian/go-cache/v4 v4.0.0 h1:607RL9ZHGKw6Y0nRCu6uUKPZE9DshXWA8Z6sVS5X3D8=
+github.com/faustbrian/go-cache/v4 v4.0.0/go.mod h1:KofBs8Q4w3rAAA1OAuMSY1uJWDLEH7WFhOmZEYouktw=
 github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261215220950-1c2faeaec01d h1:Avyw8s0TlrSYXdOx3y6i08tXnEr3XmVQGhoPciihc2w=
 github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261215220950-1c2faeaec01d/go.mod h1:DYxpCYgZu1UNl7wcHig+UDCQ8+vP/f5RwZsTY4pXw8c=
 github.com/faustbrian/go-capability/v2 v2.1.0 h1:7ga7wRFNny/F1iSMapwlVBPHaAHvE6N58Uf/mu3tS2k=
@@ -97,8 +99,6 @@ github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758/go.mod h1:RYkG08jzyYzLkmHoTKJpJFxKB9XVMWRC+ybuOWb/r4c=
 github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c h1:CiDO4Vuj3e+iVaO2Vv1vS4dPPtQhSNUWESHvctnrMmo=
 github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c/go.mod h1:AENKqgtmrzG/X0DwFtCtG5LCOjzdxV4kkPoloR0mtn8=
-github.com/faustbrian/go-identity/http v0.0.0-20261216044152-90aad6fe4235 h1:FOAOePEjakkuUd4F7HLjz2m5YP8kvTlWGQNur9K2l54=
-github.com/faustbrian/go-identity/http v0.0.0-20261216044152-90aad6fe4235/go.mod h1:TYQSABRXAyxS8ERXprFdjiKbTq4HCQmqfexNpQq3l8g=
 github.com/faustbrian/go-identity/http v0.0.0-20261216113817-dea4099b3cf7 h1:DOpduJtDswyEHd6MaGuzTw510QCb/vJL+PFPbLNAWNs=
 github.com/faustbrian/go-identity/http v0.0.0-20261216113817-dea4099b3cf7/go.mod h1:TYQSABRXAyxS8ERXprFdjiKbTq4HCQmqfexNpQq3l8g=
 github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261215103406-e8b4d34e62ec h1:dEaJ3vtZADzeU0h3qMCY9HY1mzRsUukUV8W8zq7RyVQ=
@@ -115,8 +115,6 @@ github.com/faustbrian/go-identity/http/mfa v0.0.0-20261212133117-c71cd88cad45 h1
 github.com/faustbrian/go-identity/http/mfa v0.0.0-20261212133117-c71cd88cad45/go.mod h1:HOEPghN6dvomoEIiCO8cixz5jrW/qVTQptQMM/GRzJE=
 github.com/faustbrian/go-identity/http/oauth v0.0.0-20261215173406-12e3ce04b004 h1:gW7/QvGxTGo0NprnZCZ0Y0y4LqgTRVxsS7Fpl8L4ISc=
 github.com/faustbrian/go-identity/http/oauth v0.0.0-20261215173406-12e3ce04b004/go.mod h1:80eCinJUBS1zrkichVrrz3cFnxfUXM91XV9KGcVx5xA=
-github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261216064909-a480fb8e0367 h1:2SEoFE2eJgUguNsqE13auTDTHAMoVqi6N7B2fNo3ls4=
-github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261216064909-a480fb8e0367/go.mod h1:jqj6d774jxIeUni79lvCjvJCHNXky6FQ92L6mCagDvc=
 github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261216150715-44c7b9fedf12 h1:76UJam/yioJZ1P49n4IoXMfTubzcWbfW+rZFA0do+eI=
 github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261216150715-44c7b9fedf12/go.mod h1:V95wI8UQ4zjMteLG61cTWntiBL2JWwspusCe3QCOa5Y=
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261216044152-90aad6fe4235 h1:Qb3ojb5eDWGd43sIy8slXVI65/rZ/3lpeD3k3VdZTb0=
@@ -359,6 +357,8 @@ github.com/tklauser/numcpus v0.12.0 h1:NR85qdvHA9pFse3x3weVZ0r0ST8R6l5RHbZrlRaqo
 github.com/tklauser/numcpus v0.12.0/go.mod h1:ABHeXzJnr/qqwguhClkZKT1/8VABcYrsyUiUGobwWJg=
 github.com/valkey-io/valkey-go v1.0.80 h1:nyjeE1W9RpUU1KcsApBLlzjisZMVmgTQBGmlsuC0vtE=
 github.com/valkey-io/valkey-go v1.0.80/go.mod h1:9M4jE0WGI4fBPijXwbmnO3T7hu5UCjI9ABx+jMCvekQ=
+github.com/valkey-io/valkey-go/mock v1.0.78 h1:hIlrQGefpVc9jfWOevpKkOi+s3Cj6qy7k0smUaYJYtQ=
+github.com/valkey-io/valkey-go/mock v1.0.78/go.mod h1:yycIFWWScdOTmg45pgSNAsIbYLRhx9ghmbrIqE7s3VE=
 github.com/yuin/gopher-lua v1.1.2 h1:yF/FjE3hD65tBbt0VXLE13HWS9h34fdzJmrWRXwobGA=
 github.com/yuin/gopher-lua v1.1.2/go.mod h1:7aRmXIWl37SqRf0koeyylBEzJ+aPt8A+mmkQ4f1ntR8=
 github.com/yusufpapurcu/wmi v1.2.4 h1:zFUKzehAFReQwLys1b/iSMl+JQGSCSjtVqQn9bBrPo0=
@@ -383,6 +383,8 @@ go.opentelemetry.io/otel/trace v1.48.0 h1:iHfNaHEbGEuR+KbEI9A53POz65oqZN4Et+QcRm
 go.opentelemetry.io/otel/trace v1.48.0/go.mod h1:bwi5DwkYvU0t4AhGnAkfZ4YJDQosiB0zKnba7+bxvTU=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=
 go.uber.org/goleak v1.3.0/go.mod h1:CoHD4mav9JJNrW/WLlf7HGZPjdw8EucARQHekz1X6bE=
+go.uber.org/mock v0.6.0 h1:hyF9dfmbgIX5EfOdasqLsWD6xqpNZlXblLB/Dbnwv3Y=
+go.uber.org/mock v0.6.0/go.mod h1:KiVJ4BqZJaMj4svdfmHM0AUx4NJYO8ZNpPnZn1Z+BBU=
 go.uber.org/multierr v1.11.0 h1:blXXJkSxSSfBVBlC76pxqeO+LN3aDfLQo+309xJstO0=
 go.uber.org/multierr v1.11.0/go.mod h1:20+QtiLqy0Nd6FdQB9TLXag12DsQkrbs3htMFfDN80Y=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
