@@ -41,7 +41,7 @@ func TestReferenceOAuthDeviceBasicLoopback(t *testing.T) {
 	if err != nil || len(wire) > 16384 || decoder.Decode(&fixture) != nil || decoder.Decode(new(any)) != io.EOF ||
 		fixture.ClientID != "reference-confidential-device" || !referenceBasicDeviceCanonical(fixture.ClientSecret) ||
 		fixture.Scope != "identity:read" || fixture.Resource != "https://resource.example" ||
-		fixture.Phase != "issue" && fixture.Phase != "pending" && fixture.Phase != "denied" && fixture.Phase != "poll" ||
+		fixture.Phase != "issue" && fixture.Phase != "pending" && fixture.Phase != "denied" && fixture.Phase != "slow_down" && fixture.Phase != "poll" ||
 		fixture.Phase == "issue" && fixture.DeviceCode != "" || fixture.Phase != "issue" && !referenceBasicDeviceCanonical(fixture.DeviceCode) {
 		t.Fatal("invalid bounded private confidential device fixture")
 	}
@@ -73,7 +73,7 @@ func TestReferenceOAuthDeviceBasicLoopback(t *testing.T) {
 		})
 	} else {
 		path = "/oauth2/token"
-		if fixture.Phase == "pending" || fixture.Phase == "denied" {
+		if fixture.Phase == "pending" || fixture.Phase == "denied" || fixture.Phase == "slow_down" {
 			status = http.StatusBadRequest
 		}
 		response, requestErr = identitytest.IdentitytestOAuthDeviceBasicPoll(t, ctx, identitytest.OAuthDeviceBasicPollRequest{
@@ -116,10 +116,13 @@ func TestReferenceOAuthDeviceBasicLoopback(t *testing.T) {
 	if json.Unmarshal(body, &fields) != nil || fields == nil {
 		t.Fatal("native confidential response was not a bounded JSON object")
 	}
-	if fixture.Phase == "pending" || fixture.Phase == "denied" {
+	if fixture.Phase == "pending" || fixture.Phase == "denied" || fixture.Phase == "slow_down" {
 		wantError := "authorization_pending"
 		if fixture.Phase == "denied" {
 			wantError = "access_denied"
+		}
+		if fixture.Phase == "slow_down" {
+			wantError = "slow_down"
 		}
 		var code string
 		if len(fields) != 1 || json.Unmarshal(fields["error"], &code) != nil || code != wantError {

@@ -35,6 +35,30 @@ func proveReferenceConfidentialDeviceBasicToolkitHTTP(t *testing.T, ctx context.
 		authorization := url.Values{"scope": {"identity:read"}, "resource": {"https://resource.example"}}
 		proveReferenceConfidentialDeviceAuthorizationToolkitHTTP(t, ctx, client, base, origin, cookies, csrf, clientSecret, authorization, toolkit)
 	})
+	t.Run("external-confidential-slow-down", func(t *testing.T) {
+		started := time.Now()
+		issued := toolkit.run(t, ctx, "issue", clientSecret, "")
+		var originalCode string
+		var interval int64
+		if len(issued) != 6 || json.Unmarshal(issued["device_code"], &originalCode) != nil || len(originalCode) != 43 ||
+			json.Unmarshal(issued["interval"], &interval) != nil || interval != 5 {
+			t.Fatal("external early poll requires the original advertised device interval")
+		}
+		window := time.Duration(interval) * time.Second
+		if time.Since(started) >= window {
+			t.Fatal("external early poll missed the advertised initial polling window")
+		}
+		out := toolkit.run(t, ctx, "slow_down", clientSecret, originalCode)
+		// Start before issuance, not after its response, so the complete poll
+		// must finish inside the native grant's initial five-second window.
+		if time.Since(started) >= window {
+			t.Fatal("external early poll did not complete inside the initial polling window")
+		}
+		var code string
+		if len(out) != 1 || json.Unmarshal(out["error"], &code) != nil || code != "slow_down" {
+			t.Fatal("external early poll did not preserve the exact token-free slow_down response")
+		}
+	})
 }
 
 type referenceDeviceBasicToolkit struct {
@@ -60,7 +84,7 @@ func selectReferenceDeviceBasicToolkit(t *testing.T, base, origin string, certif
 // There is no native fallback, replacement issuance or uncertain-result retry.
 func (s *referenceDeviceBasicToolkit) run(t *testing.T, ctx context.Context, phase, secret, originalCode string) map[string]json.RawMessage {
 	t.Helper()
-	if s == nil || len(secret) != 43 || phase != "issue" && phase != "pending" && phase != "denied" && phase != "poll" ||
+	if s == nil || len(secret) != 43 || phase != "issue" && phase != "pending" && phase != "denied" && phase != "slow_down" && phase != "poll" ||
 		phase == "issue" && originalCode != "" || phase != "issue" && len(originalCode) != 43 {
 		t.Fatal("invalid selected confidential device phase")
 	}
