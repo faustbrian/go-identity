@@ -1,4 +1,4 @@
-package session
+package identity
 
 import (
 	"errors"
@@ -11,9 +11,13 @@ import (
 // closed when a clock is grossly wrong or a stamp was written in the future.
 const MaximumStampLead = 5 * time.Second
 
-// ErrStampAhead reports a stamp that leads database time by more than
-// MaximumStampLead.
-var ErrStampAhead = errors.New("session: stamp ahead of database time")
+var (
+	// ErrStampAhead reports a stamp that leads database time by more than
+	// MaximumStampLead.
+	ErrStampAhead = errors.New("identity: stamp ahead of database time")
+	// ErrInvalidDeadlineTime reports a zero database time or stamp.
+	ErrInvalidDeadlineTime = errors.New("identity: invalid deadline time")
+)
 
 // DeadlineInstant returns the instant at which a check on database time
 // judges the deadlines of a record whose times the application clock
@@ -29,16 +33,16 @@ var ErrStampAhead = errors.New("session: stamp ahead of database time")
 // admit a record past a database-time deadline.
 //
 // A stamp that leads database time by more than MaximumStampLead returns
-// ErrStampAhead, so gross skew and future stamps fail closed. An invalid
-// database time or stamp returns ErrInvalidTime.
+// ErrStampAhead, so gross skew and future stamps fail closed. A zero
+// database time or stamp returns ErrInvalidDeadlineTime.
 func DeadlineInstant(database time.Time, stamps ...time.Time) (time.Time, error) {
-	if !validTime(database) {
-		return time.Time{}, ErrInvalidTime
+	if database.IsZero() {
+		return time.Time{}, ErrInvalidDeadlineTime
 	}
 	at := database
 	for _, stamp := range stamps {
-		if !validTime(stamp) {
-			return time.Time{}, ErrInvalidTime
+		if stamp.IsZero() {
+			return time.Time{}, ErrInvalidDeadlineTime
 		}
 		if stamp.Sub(database) > MaximumStampLead {
 			return time.Time{}, ErrStampAhead

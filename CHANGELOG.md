@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add DeadlineInstant and MaximumStampLead for checks that read database
+  time but judge records the application clock stamped. They judge only the
+  deadlines on database time, at the latest stamp when the database clock
+  trails it, and refuse a stamp more than five seconds ahead with
+  ErrStampAhead.
+
 - Represent a committed administrative MFA reset with its original pending
   factor-reset cascade. Downstream consumers remain pending.
 
