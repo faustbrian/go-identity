@@ -188,6 +188,12 @@ type StoreConfiguration struct {
 	// SSOProviderDeletionOIDCCredential selects native never-enabled static OIDC
 	// retirement and signed sso acknowledgement without completing the cascade.
 	SSOProviderDeletionOIDCCredential *SSOProviderDeletionOIDCCredentialConfiguration
+	// SSOProviderDeletionFinalization selects the Go-only native finalizer
+	// once this graph selects all nine original proof owners.
+	SSOProviderDeletionFinalization *SSOProviderDeletionFinalizationConfiguration
+	// SSOProviderDeletionFinalizationHistory retains the terminal migration
+	// ledger without leaving the finalizer selected.
+	SSOProviderDeletionFinalizationHistory bool
 	// SSOProviderDeletionOrganization opts into the Go-only organization
 	// retirement and receipt application for an original pending deletion.
 	SSOProviderDeletionOrganization *SSOProviderDeletionOrganizationConfiguration

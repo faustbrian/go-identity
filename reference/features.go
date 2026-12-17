@@ -124,6 +124,8 @@ type featureState struct {
 	ssoDeletionCacheHistory               bool
 	ssoProviderDeletionAudit              *ssoProviderDeletionAuditState
 	ssoProviderDeletionOIDCCredential     *ssoProviderDeletionOIDCCredentialState
+	ssoProviderDeletionFinalization       *ssoProviderDeletionFinalizationState
+	ssoDeletionFinalizationHistory        bool
 	ssoProviderDeletionOrganization       *ssoProviderDeletionOrganizationState
 	ssoProviderDeletionSCIM               *ssoProviderDeletionSCIMState
 	ssoProviderDeletionSCIMOrganization   *ssoProviderDeletionSCIMOrganizationState
@@ -2013,6 +2015,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.ssoProviderDeletionSCIM = ssoProviderDeletionSCIM
 	s.features.ssoProviderDeletionSCIMOrganization = ssoProviderDeletionSCIMOrganization
 	s.features.ssoProviderDeletionAuthorization = ssoProviderDeletionAuthorization
+	s.features.ssoProviderDeletionFinalization, err = composeSSOProviderDeletionFinalization(c.SSOProviderDeletionFinalization, s.features)
+	if err != nil {
+		return err
+	}
+	s.features.ssoDeletionFinalizationHistory = c.SSOProviderDeletionFinalizationHistory || s.features.ssoProviderDeletionFinalization != nil
 	s.features.httpSSOProviderDeletion = httpSSOProviderDeletion
 	s.features.ssoProviderDisable = ssoProviderDisable
 	s.features.ssoProviderEnable = ssoProviderEnable
@@ -2288,6 +2295,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if s.features.ssoProviderDeletionOIDCCredential != nil {
 		if err := (StoreSet{state: s}).requireSSOProviderDeletionOIDCCredentialMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.ssoDeletionFinalizationHistory {
+		if err := (StoreSet{state: s}).requireSSOProviderDeletionFinalizationMigrations(w); err != nil {
 			return err
 		}
 	}

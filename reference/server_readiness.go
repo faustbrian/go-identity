@@ -126,6 +126,11 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 			return deny("schema_unavailable")
 		}
 	}
+	if state.features.ssoDeletionFinalizationHistory {
+		if err := stores.requireSSOProviderDeletionFinalizationStorage(bounded); err != nil {
+			return deny("schema_unavailable")
+		}
+	}
 	if state.features.ssoProviderDeletionOrganization != nil {
 		if err := stores.requireSSOProviderDeletionOrganizationIndex(bounded); err != nil {
 			return deny("schema_unavailable")

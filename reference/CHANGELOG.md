@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into finalizing deletion for a never-enabled static OIDC provider only
+  after all nine native consumer acknowledgements. Retain the original
+  terminal result on retry without restoring deleted authority.
+
 - Select native credential retirement for a never-enabled static OIDC
   provider. Retry the original retirement and signed acknowledgement without
   settling the provider or mutating the other deletion consumers.

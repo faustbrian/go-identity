@@ -52,6 +52,7 @@ func TestReferencePostgresSSOProviderDeletionOrganization(t *testing.T) {
 type referenceSSOProviderDeletionSetupPolicy struct {
 	sessionCache   bool
 	oidcCredential bool
+	finalization   bool
 }
 
 func (p referenceSSOProviderDeletionSetupPolicy) Decide(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
@@ -60,6 +61,14 @@ func (p referenceSSOProviderDeletionSetupPolicy) Decide(ctx context.Context, dc 
 	}
 	if dc.PolicyRevision == 9 && dc.Request.Tenant == otpTenant && dc.Request.Subject.Kind == authorization.SubjectUser {
 		switch dc.Request.Action {
+		case "identity.sso.provider-deletion.settle", "identity.sso.provider-deletion.settle.recover":
+			resource := dc.Request.Resource
+			self := dc.Request.Subject.ID != "" && resource.Type == "identity.user" && resource.ID == authorization.ResourceID(dc.Request.Subject.ID)
+			admission := dc.Request.Subject.ID != "" && resource.Type == "identity.request-admission" && resource.ID == authorization.ResourceID(dc.Request.Action)
+			if p.finalization && (self || admission) {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
+			return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
 		case "identity.sso.provider-deletion.retire-oidc-credential", "identity.sso.provider-deletion.retire-oidc-credential.recover",
 			"identity.sso.provider-deletion.apply-sso-oidc-ack", "identity.sso.provider-deletion.apply-sso-oidc-ack.recover":
 			resource := dc.Request.Resource
@@ -120,6 +129,7 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 	authorizationCacheSelected := len(scimSelection) > 4 && scimSelection[4]
 	authorizationCacheLostReply := len(scimSelection) > 5 && scimSelection[5]
 	oidcCredentialSelected := len(scimSelection) > 6 && scimSelection[6]
+	finalizationSelected := len(scimSelection) > 7 && scimSelection[7]
 	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly || csrf == "" {
 		t.Fatal("provider deletion requires the genuine original browser cookie and synchronizer")
 	}
@@ -155,7 +165,7 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 		t.Fatal("real signed-in owner did not create its native organization", err)
 	}
 	var auditAuth, applicationAuth organization.Authentication
-	if auditSelected || organizationSelected || scimSelected || scimOrganizationSelected {
+	if auditSelected || organizationSelected || scimSelected || scimOrganizationSelected || finalizationSelected {
 		auditAuth, applicationAuth = prepareReferenceSSOProviderDeletionAuditActors(t, ctx, f, c, features, deliveryWorkers,
 			origin, messages, created.OrganizationID, organization.Authentication{TenantID: otpTenant, Bearer: bearer})
 	}
@@ -182,6 +192,12 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 	}
 	policy := referenceSSOProviderDeletionAuthorization{referenceSSOProviderUpdatePolicy(t, actor.UserID, created.OrganizationID, authority.Authorization.Version, now.Add(2*time.Minute))}
 	foreignPolicy := referenceSSOProviderDeletionAuthorization{referenceSSOProviderUpdatePolicy(t, actor.UserID, "provider-deletion-foreign-organization", authority.Authorization.Version, now.Add(2*time.Minute))}
+	if finalizationSelected {
+		proveReferenceNeverEnabledDeletionGraph(t, ctx, f, c, deps, config, workers, features, created.OrganizationID,
+			policy, ownerFixture, organization.Authentication{TenantID: otpTenant, Bearer: bearer},
+			auditAuth, applicationAuth, cookies[0], csrf)
+		return
+	}
 	var oidcCredentialConfig *reference.SSOProviderDeletionOIDCCredentialConfiguration
 	if oidcCredentialSelected {
 		oidcCredentialConfig = &reference.SSOProviderDeletionOIDCCredentialConfiguration{

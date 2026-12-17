@@ -371,6 +371,7 @@ type referenceSAMLIDPBrowserConsumer func(*testing.T, context.Context, *http.Cli
 
 type signupGraphExtensions struct {
 	ssoProviderDeletionOIDCCredential              bool
+	ssoProviderDeletionFinalization                bool
 	ssoProviderDeletionAuthorizationCacheLostReply bool
 
 	passwordVerificationPublicLocale *referencePasswordVerificationPublicLocaleFixture
@@ -1248,7 +1249,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 	}
 	if extensions.ssoProviderDeletionHTTPS {
-		selectedAuthorization = referenceSSOProviderDeletionSetupPolicy{sessionCache: extensions.ssoProviderDeletionSessionCache, oidcCredential: extensions.ssoProviderDeletionOIDCCredential}
+		selectedAuthorization = referenceSSOProviderDeletionSetupPolicy{
+			sessionCache:   extensions.ssoProviderDeletionSessionCache || extensions.ssoProviderDeletionFinalization,
+			oidcCredential: extensions.ssoProviderDeletionOIDCCredential || extensions.ssoProviderDeletionFinalization,
+			finalization:   extensions.ssoProviderDeletionFinalization,
+		}
 	}
 	if extensions.ssoProviderDisableHTTPS != "" {
 		selectedAuthorization = referenceSSOProviderDisableSetupPolicy{}
@@ -1480,7 +1485,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Organization.Core.DynamicRoles = organization.DynamicRoleConfig{Version: 1, MaximumRoles: 10,
 			Catalog: []organization.Permission{{ID: "document-read", Action: "document.read", ResourceType: "document"}}}
 	}
-	if extensions.ssoProviderDeletionAuthorizationCache {
+	if extensions.ssoProviderDeletionAuthorizationCache || extensions.ssoProviderDeletionFinalization {
 		c.Organization.Core.DynamicRoles = referenceAuthorizationCacheRoles()
 	}
 	if extensions.ssoProviderInventoryHTTPS {
@@ -4942,7 +4947,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proveReferenceSSOProviderDeletionHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf,
 				extensions.ssoProviderDeletionAudit, extensions.ssoProviderDeletionOrganization, extensions.ssoProviderDeletionSession, extensions.ssoProviderDeletionAuthorization, workers, messages,
-				extensions.ssoProviderDeletionSCIM, extensions.ssoProviderDeletionSCIMConfigured, extensions.ssoProviderDeletionSCIMOrganization, extensions.ssoProviderDeletionSessionCache, extensions.ssoProviderDeletionAuthorizationCache, extensions.ssoProviderDeletionAuthorizationCacheLostReply, extensions.ssoProviderDeletionOIDCCredential)
+				extensions.ssoProviderDeletionSCIM, extensions.ssoProviderDeletionSCIMConfigured, extensions.ssoProviderDeletionSCIMOrganization, extensions.ssoProviderDeletionSessionCache, extensions.ssoProviderDeletionAuthorizationCache, extensions.ssoProviderDeletionAuthorizationCacheLostReply, extensions.ssoProviderDeletionOIDCCredential, extensions.ssoProviderDeletionFinalization)
 		}
 	}
 	if protocol := extensions.ssoProviderDisableHTTPS; protocol != "" {
