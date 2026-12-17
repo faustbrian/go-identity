@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Install TOTP factor label storage for administrative reset after the
+  original email-change or device-proof history, without changing past
+  migrations or replacing active proof-purpose restrictions.
+
 - Add independently approved administrative recovery issuance with original
   approval recovery, current factor fences and native durable capability delivery.
   Keep reset and issuance approvals distinct without returning recovery material
