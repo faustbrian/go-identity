@@ -87,6 +87,9 @@ func TestOrganizationRoleProjectionSeparatesEveryScopeDimension(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if p == nil {
+				t.Fatal("composed no organization role projection")
+			}
 			digest, err := p.Store.(*projectionvalkey.ScopedEpochProjection).LifecycleProjectionDigest()
 			if err != nil || digest == [32]byte{} || seen[digest] {
 				t.Fatal("scope collision", err)

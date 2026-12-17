@@ -2,6 +2,8 @@ package otphttp
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -74,7 +76,10 @@ func newPhoneSigninFeature(signin SigninConfig, recovery SigninRecoveryConfig, m
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire = phoneSigninWireSelected(mode, ids[mode], localizeSend)
+		op.Wire, err = phoneSigninWireSelected(mode, ids[mode], localizeSend)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
 		// Issuance declares the shared original-flow and device schemes once.
 		// The other closed operations only reference original-flow custody.
 		if mode != 0 {
@@ -88,11 +93,7 @@ func newPhoneSigninFeature(signin SigninConfig, recovery SigninRecoveryConfig, m
 // Reuse the unchanged closed OTP wire shapes, not a second response protocol.
 // Every call receives detached definitions. Phone selection specializes
 // ownership, scheme names and the issuance identifier, never generic email.
-func phoneSigninWire(mode int, id string) *identityhttp.WireOperation {
-	return phoneSigninWireSelected(mode, id, false)
-}
-
-func phoneSigninWireSelected(mode int, id string, localizeSend bool) *identityhttp.WireOperation {
+func phoneSigninWireSelected(mode int, id string, localizeSend bool) (*identityhttp.WireOperation, error) {
 	wire := signinWire()
 	if mode == 0 {
 		wire = emailSigninSendWireSelected(localizeSend)
@@ -100,7 +101,12 @@ func phoneSigninWireSelected(mode int, id string, localizeSend bool) *identityht
 		wire = signinRecoveryWire()
 	}
 	var definition map[string]any
-	json.Unmarshal(wire.Definition, &definition)
+	if err := json.Unmarshal(wire.Definition, &definition); err != nil {
+		return nil, fmt.Errorf("decode phone signin wire definition: %w", err)
+	}
+	if definition == nil {
+		return nil, errors.New("decode phone signin wire definition: not an object")
+	}
 	definition["operationId"] = id
 	// OpenAPI composition rejects duplicate component declarations even when
 	// their cookies coincide. Keep phone's names/references separate so the
@@ -138,6 +144,10 @@ func phoneSigninWireSelected(mode int, id string, localizeSend bool) *identityht
 	} else {
 		definition["description"] = "Code-free original phone SMS signin history, not authentication. Exact original HTTPS tenant/Origin, flow cookie and retained recovery correlation are mandatory; no code, idempotency key, replacement number/user or remember policy. One bounded native historical read uses the distinct recovery action and current disclosure policy. No comparison, debit, execution retry, renewed custody or credential delivery. Unknown remains unknown."
 	}
-	wire.Definition, _ = json.Marshal(definition)
-	return wire
+	encoded, err := json.Marshal(definition)
+	if err != nil {
+		return nil, fmt.Errorf("encode phone signin wire definition: %w", err)
+	}
+	wire.Definition = encoded
+	return wire, nil
 }

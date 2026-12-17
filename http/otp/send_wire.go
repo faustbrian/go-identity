@@ -6,10 +6,6 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
-func emailSigninSendWire() *identityhttp.WireOperation {
-	return emailSigninSendWireSelected(false)
-}
-
 func emailSigninSendWireSelected(localized bool) *identityhttp.WireOperation {
 	text := func(max int) any { return map[string]any{"type": "string", "minLength": 1, "maxLength": max} }
 	object := func(required []string, fields map[string]any) map[string]any {

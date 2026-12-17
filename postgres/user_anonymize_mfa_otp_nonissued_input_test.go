@@ -21,6 +21,9 @@ func mfaOTPNonissuedInputFixtureFor(t *testing.T, scope UserAnonymizeCascadeScop
 	if err != nil {
 		t.Fatal(err)
 	}
+	if operation == nil {
+		t.Fatal("observed scope decoded without a feature operation")
+	}
 	q := claimRequest{safeFields: observed.scope, feature: operation}
 	result := featureOutcome(binding, operation, identity.CommitOutcomeNotCommitted, 0)
 	observed.result, err = encodeJournalResultFailure(q, result, 0, "denied")

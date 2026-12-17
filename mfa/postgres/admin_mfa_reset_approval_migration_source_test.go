@@ -44,6 +44,7 @@ func TestAdminMFAResetApprovalMigrationSourceRejectsInvalidAllocation(t *testing
 		}
 	}
 	source := AdminMFAResetApprovalMigrationSource{Version: 41}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if history, err := source.Load(nil); err == nil || history != nil {
 		t.Fatal("nil context returned history")
 	}

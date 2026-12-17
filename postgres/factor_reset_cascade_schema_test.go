@@ -138,6 +138,7 @@ func TestFactorResetCascadeMigrationRejectsInvalidAllocationAndPreservesCancella
 		}
 	}
 	source := FactorResetCascadeMigrationSource{Base: base, Version: 20, ValidationVersion: 21}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if got, err := source.Load(nil); got != nil || err == nil {
 		t.Fatal("nil context admitted")
 	}

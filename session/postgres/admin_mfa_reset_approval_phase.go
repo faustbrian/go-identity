@@ -209,6 +209,9 @@ func (p *adminMFAResetApprovalPhase) committedReference(result identity.CommandR
 			*result.Feature == (identity.FeatureReceipt{Operation: adminMFAResetApprovalRegistration().Operation, AfterVersion: 1}) {
 			return mfa.ParseAdminMFAResetApprovalReference(result.Binding.RecordID)
 		}
+	case identity.CommitOutcomeInvalid, identity.CommitOutcomeUnknown, identity.CommitOutcomeConflict:
+		// No committed approval can be proven, so the outcome stays unknown and
+		// the original command remains retryable.
 	}
 	return zero, identity.UnknownCommitError{CommandID: p.binding.CommandID}
 }
@@ -218,6 +221,7 @@ func (p *adminMFAResetApprovalPhase) commit(ctx context.Context, c *kernel.Coord
 	if err != nil {
 		return identity.CommandResult{}, err
 	}
+	//glippy:ignore discarded-error -- safety net for panics; after Commit or the explicit Abort it only reports closed Work.
 	defer c.Abort(w, identity.UnavailableError{})
 	provisional, err := c.ApplyFeature(ctx, w, p.command)
 	if err != nil {

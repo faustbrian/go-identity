@@ -218,6 +218,7 @@ func TestAdminMFAResetApprovalWorkPreservesOpaqueCommandAndPoisonsRejection(t *t
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			}
+			//glippy:ignore nil-flow -- the nil-context case proves a nil context fails closed.
 			if err := w.requireAdminMFAResetApprovalWorkEpochs(ctx, participant, candidate, original); err == nil || w.state.failed == nil {
 				t.Fatal("invalid Work did not fail closed")
 			}

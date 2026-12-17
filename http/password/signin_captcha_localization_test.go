@@ -190,7 +190,7 @@ func TestSigninCaptchaLocalizationWireMatchesHandler(t *testing.T) {
 	request.Body = signupBody(request, signinCaptchaBody(`,"captchaToken":"synthetic-token"`))
 	out := httptest.NewRecorder()
 	h.ServeHTTP(out, request)
-	if out.Code != 403 || work.captchaCalls != 1 || work.ordinaryCalls != 0 {
+	if out.Code != http.StatusForbidden || work.captchaCalls != 1 || work.ordinaryCalls != 0 {
 		t.Fatal("combined wire handler changed native dispatch")
 	}
 	parsed, err := openapi.ParseJSON(context.Background(), bytes.NewReader(document), parse.DefaultLimits())

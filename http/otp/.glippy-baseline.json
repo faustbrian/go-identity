@@ -37,20 +37,6 @@
       "count": 1
     },
     {
-      "rule_id": "discarded-error",
-      "path": "phone_feature.go",
-      "message_key": "discarded-error",
-      "source_fingerprint": "a4284ec0d6c73229c0699995ea3ed930a5ad60f51b109b96afbc3d60ddd6ca83",
-      "count": 1
-    },
-    {
-      "rule_id": "nil-flow",
-      "path": "phone_feature.go",
-      "message_key": "nil-map-write",
-      "source_fingerprint": "7da64c6ac22f253d83167a1e851154588efc6ea5f62a8034737a9d15e094f7d0",
-      "count": 1
-    },
-    {
       "rule_id": "defer-in-loop",
       "path": "pipeline_test.go",
       "message_key": "defer-in-loop",
