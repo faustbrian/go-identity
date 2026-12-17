@@ -123,6 +123,7 @@ type featureState struct {
 	ssoDeletionAuthorizationCacheHistory  bool
 	ssoDeletionCacheHistory               bool
 	ssoProviderDeletionAudit              *ssoProviderDeletionAuditState
+	ssoProviderDeletionOIDCCredential     *ssoProviderDeletionOIDCCredentialState
 	ssoProviderDeletionOrganization       *ssoProviderDeletionOrganizationState
 	ssoProviderDeletionSCIM               *ssoProviderDeletionSCIMState
 	ssoProviderDeletionSCIMOrganization   *ssoProviderDeletionSCIMOrganizationState
@@ -1230,6 +1231,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	ssoProviderDeletionOIDCCredential, err := composeSSOProviderDeletionOIDCCredential(c.SSOProviderDeletionOIDCCredential, ssoProviderDeletion)
+	if err != nil {
+		return err
+	}
 	ssoProviderDeletionOrganization, err := composeSSOProviderDeletionOrganization(c.SSOProviderDeletionOrganization, ssoProviderDeletion)
 	if err != nil {
 		return err
@@ -2003,6 +2008,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.ssoDeletionAuthorizationCacheHistory = c.SSOProviderDeletionAuthorizationCacheHistory
 	s.features.ssoDeletionCacheHistory = c.SSOProviderDeletionSessionCacheHistory
 	s.features.ssoProviderDeletionAudit = ssoProviderDeletionAudit
+	s.features.ssoProviderDeletionOIDCCredential = ssoProviderDeletionOIDCCredential
 	s.features.ssoProviderDeletionOrganization = ssoProviderDeletionOrganization
 	s.features.ssoProviderDeletionSCIM = ssoProviderDeletionSCIM
 	s.features.ssoProviderDeletionSCIMOrganization = ssoProviderDeletionSCIMOrganization
@@ -2277,6 +2283,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	}
 	if s.features.ssoDeletionCacheHistory {
 		if err := (StoreSet{state: s}).requireSSOProviderDeletionSessionCacheMigrations(w); err != nil {
+			return err
+		}
+	}
+	if s.features.ssoProviderDeletionOIDCCredential != nil {
+		if err := (StoreSet{state: s}).requireSSOProviderDeletionOIDCCredentialMigrations(w); err != nil {
 			return err
 		}
 	}

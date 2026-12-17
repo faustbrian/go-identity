@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select native credential retirement for a never-enabled static OIDC
+  provider. Retry the original retirement and signed acknowledgement without
+  settling the provider or mutating the other deletion consumers.
+
 - Opt into the native scoped direct-plus-provider organization role projection
   with deployment-bound Valkey transport and envelope custody. Current durable
   authority and permission evaluation remain mandatory; SSO cache

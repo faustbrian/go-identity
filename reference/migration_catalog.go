@@ -346,6 +346,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.ssoProviderDeletionOIDCCredentialMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	return s.phoneSignupMigrationCatalog(ctx, catalog)
 }
 

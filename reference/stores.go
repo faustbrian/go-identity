@@ -185,6 +185,9 @@ type StoreConfiguration struct {
 	// SSOProviderDeletionAudit separately selects the audit-only Go consumer.
 	// It requires SSOProviderDeletion and does not settle the cascade.
 	SSOProviderDeletionAudit *SSOProviderDeletionAuditConfiguration
+	// SSOProviderDeletionOIDCCredential selects native never-enabled static OIDC
+	// retirement and signed sso acknowledgement without completing the cascade.
+	SSOProviderDeletionOIDCCredential *SSOProviderDeletionOIDCCredentialConfiguration
 	// SSOProviderDeletionOrganization opts into the Go-only organization
 	// retirement and receipt application for an original pending deletion.
 	SSOProviderDeletionOrganization *SSOProviderDeletionOrganizationConfiguration
