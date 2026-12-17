@@ -164,10 +164,10 @@ AND indisvalid AND indisready AND indislive)`).Scan(&indexReady); err != nil || 
 	}
 }
 
-// Only setup uses the existing registration/enrollment HTTPS fixture. The
-// selected administrative operations below use real direct-Go handles; this
-// test does not select administrative HTTP, dispatch or redemption.
-func proveReferenceAdminMFARecoveryIssueGo(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, config reference.StoreConfiguration, policy *referenceAdminMFARecoveryIssuePolicy, client *http.Client, base, origin string, messages <-chan string) {
+// Genuine setup, reset and independent approval stay with their existing owners.
+// Only issuance selects either the native Go or browser HTTPS entry point; both
+// share the same durable-effect and actual worker-delivery proof below.
+func proveReferenceAdminMFARecoveryIssueJourney(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, config reference.StoreConfiguration, policy *referenceAdminMFARecoveryIssuePolicy, client *http.Client, base, origin string, messages <-chan string, browser bool) {
 	t.Helper()
 	reset, err := features.AdminMFAReset()
 	if err != nil {
@@ -305,14 +305,34 @@ WHERE tenant_id=$1 AND user_id=$2 AND command_id=$3 AND cascade_kind='lifecycle.
 		otpTenant, string(target.user)).Scan(&grantsBeforeIssue, &deliveriesBeforeIssue); err != nil || grantsBeforeIssue != 0 || deliveriesBeforeIssue != 0 || neutralState() != originalReset {
 		t.Fatal("approval capture issued recovery material or changed the original reset", err)
 	}
-	issueKey := key("m13-reference-recovery-issue")
-	result, err := issue.Issue(ctx, administratorRequest, administratorSync, issueKey, intent, approval, "127.0.0.1")
-	if err != nil || result.Validate() != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Feature == nil || result.Cascade != nil ||
-		result.Feature.BeforeVersion != resetResult.AuthorityVersion || result.Feature.AfterVersion != resetResult.AuthorityVersion ||
-		result.Binding.UserID != target.user || result.Binding.ActorID != identity.ActorID(administrator.user) || neutralState() != originalReset {
-		t.Fatal("issue did not return exact safe committed metadata without another reset", err)
+	var issueCommand identity.CommandID
+	var replay, conflict func()
+	if browser {
+		issueCommand, replay, conflict = beginReferenceAdminMFARecoveryIssueHTTPS(t, ctx, &transport, base, origin, administratorCookies, administratorCSRF, intent, approval)
+	} else {
+		issueKey := key("m13-reference-recovery-issue")
+		result, err := issue.Issue(ctx, administratorRequest, administratorSync, issueKey, intent, approval, "127.0.0.1")
+		if err != nil || result.Validate() != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Feature == nil || result.Cascade != nil ||
+			result.Feature.BeforeVersion != resetResult.AuthorityVersion || result.Feature.AfterVersion != resetResult.AuthorityVersion ||
+			result.Binding.UserID != target.user || result.Binding.ActorID != identity.ActorID(administrator.user) {
+			t.Fatal("issue did not return exact safe committed metadata without another reset", err)
+		}
+		issueCommand = result.Binding.CommandID
+		replay = func() {
+			t.Helper()
+			borrowedAgain, err := features.AdminMFARecoveryIssue()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if repeated, err := borrowedAgain.Issue(ctx, administratorRequest, administratorSync, issueKey, intent, approval, "127.0.0.1"); err != nil || !reflect.DeepEqual(repeated, result) {
+				t.Fatal("same-key issue changed its original safe committed receipt", err)
+			}
+		}
 	}
-	commandBytes, err := base64.RawURLEncoding.Strict().DecodeString(string(result.Binding.CommandID))
+	if neutralState() != originalReset {
+		t.Fatal("issuance changed the original target reset, user or session state")
+	}
+	commandBytes, err := base64.RawURLEncoding.Strict().DecodeString(string(issueCommand))
 	if err != nil {
 		t.Fatal("decode native issue command correlation")
 	}
@@ -343,7 +363,7 @@ jsonb_build_object(
 'counters',(SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text) FROM `+pgx.Identifier{config.AdminMFARecoveryIssue.Counters.Schema, "counter_snapshots"}.Sanitize()+` r WHERE command_id=$4),
 'authority',(SELECT to_jsonb(a) FROM identity_mfa.factor_authorities a WHERE tenant_id=$1 AND user_id=$2),
 'sessions',(SELECT jsonb_agg(to_jsonb(s) ORDER BY session_id) FROM `+pgx.Identifier{config.Session.Native.Execution.Repository.Schema, "sessions"}.Sanitize()+` s WHERE tenant_id=$1 AND user_id=$2))::text`,
-			otpTenant, string(target.user), string(result.Binding.CommandID), commandBytes, approvalBytes).Scan(&grants, &deliveries, &audits, &events, &charges, &reserved, &sealed, &snapshot); err != nil {
+			otpTenant, string(target.user), string(issueCommand), commandBytes, approvalBytes).Scan(&grants, &deliveries, &audits, &events, &charges, &reserved, &sealed, &snapshot); err != nil {
 			t.Fatal("observe actual capability, delivery, approval and protected command effects", err)
 		}
 		if grants != 1 || deliveries != 1 || audits != 1 || events != 1 || charges != 1 || !reserved || !sealed {
@@ -352,12 +372,12 @@ jsonb_build_object(
 		return snapshot
 	}
 	original := snapshot()
-	borrowedAgain, err := features.AdminMFARecoveryIssue()
-	if err != nil {
-		t.Fatal(err)
+	replay()
+	if conflict != nil {
+		conflict()
 	}
-	if replay, err := borrowedAgain.Issue(ctx, administratorRequest, administratorSync, issueKey, intent, approval, "127.0.0.1"); err != nil || !reflect.DeepEqual(replay, result) || snapshot() != original {
-		t.Fatal("same-key issue changed original receipt or durable effects", err)
+	if snapshot() != original {
+		t.Fatal("same-command retry or conflict changed original durable effects")
 	}
-	proveReferenceAdminMFARecoveryDelivery(t, ctx, f, workers, config, borrowedAgain, intent, approval, result, administratorRequest, administratorSync, issueKey)
+	proveReferenceAdminMFARecoveryDelivery(t, ctx, f, workers, config, intent, issueCommand, replay)
 }

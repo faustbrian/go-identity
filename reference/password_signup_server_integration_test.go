@@ -755,6 +755,7 @@ type signupGraphExtensions struct {
 	adminSessionRevokeHTTP             bool
 	adminSessionRevokeAllHTTP          bool
 	adminMFARecoveryIssueGo            bool
+	adminMFARecoveryIssueHTTP          bool
 	apiKeyDeleteExpiredHTTPS           bool
 	passkey                            bool
 	passkeyUpgrade                     bool
@@ -2161,6 +2162,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.adminMFARecoveryIssueGo {
 		configureReferenceAdminMFARecoveryIssueGo(t, &c, origin)
+	}
+	if extensions.adminMFARecoveryIssueHTTP {
+		configureReferenceAdminMFARecoveryIssueHTTPS(t, &c, origin)
 	}
 	if extensions.apiKeyDeleteExpiredHTTPS {
 		configureReferenceAPIKeyDeleteExpired(t, &c, origin)
@@ -4182,6 +4186,14 @@ END $$`); err != nil {
 		if seen[selected.operation] != selected.enabled {
 			t.Fatal("secondary OTP route selection mismatch", selected.operation)
 		}
+	}
+	if c.HTTPAdminMFARecoveryIssue != nil {
+		wantOperations++
+		if !seen["identity.admin.mfa-recovery-issue"] {
+			t.Fatal("selected administrative recovery issuance route missing")
+		}
+	} else if seen["identity.admin.mfa-recovery-issue"] {
+		t.Fatal("unselected administrative recovery issuance route advertised")
 	}
 	if c.HTTPMFARecoveryRegeneration != nil {
 		wantOperations++
@@ -6424,7 +6436,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.adminMFARecoveryIssueGo {
-		proveReferenceAdminMFARecoveryIssueGo(t, ctx, f, features, workers, c, adminMFARecoveryIssuePolicy, client, network.URL, origin, messages)
+		proveReferenceAdminMFARecoveryIssueJourney(t, ctx, f, features, workers, c, adminMFARecoveryIssuePolicy, client, network.URL, origin, messages, extensions.adminMFARecoveryIssueHTTP)
 		return
 	}
 	if apiKeyDeleteExpiredPolicy != nil {

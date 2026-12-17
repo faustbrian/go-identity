@@ -18,7 +18,6 @@ import (
 	"github.com/faustbrian/go-identity/delivery"
 	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/reference"
-	"github.com/faustbrian/go-identity/session"
 )
 
 type referenceAdminMFARecoveryDeliveryContextKey struct{}
@@ -76,7 +75,7 @@ func (c *referenceAdminMFARecoveryDeliveryCapture) clear() {
 // This exercises the configured native claim/decrypt/send/complete path. The
 // sender is the local test capture boundary, not external email delivery or
 // capability redemption. Sensitive body/token/address values are never logged.
-func proveReferenceAdminMFARecoveryDelivery(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, config reference.StoreConfiguration, issue *reference.AdminMFARecoveryIssueService, intent mfa.AdminMFARecoveryIssueIntent, approval mfa.AdminMFARecoveryIssueApprovalReference, receipt identity.CommandResult, request session.GetRequest, csrf session.CSRFToken, key identity.IdempotencyKey) {
+func proveReferenceAdminMFARecoveryDelivery(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, config reference.StoreConfiguration, intent mfa.AdminMFARecoveryIssueIntent, issueCommand identity.CommandID, replay func()) {
 	t.Helper()
 	capture, ok := ctx.Value(referenceAdminMFARecoveryDeliveryContextKey{}).(*referenceAdminMFARecoveryDeliveryCapture)
 	if !ok || capture == nil {
@@ -84,12 +83,12 @@ func proveReferenceAdminMFARecoveryDelivery(t *testing.T, ctx context.Context, f
 	}
 	defer capture.clear()
 	s := intent.Spec()
-	command, err := base64.RawURLEncoding.Strict().DecodeString(string(receipt.Binding.CommandID))
+	command, err := base64.RawURLEncoding.Strict().DecodeString(string(issueCommand))
 	if err != nil {
 		t.Fatal("original recovery issue correlation is invalid")
 	}
 	original := mfa.AdminMFARecoveryCapabilitySpec{
-		TenantID: s.TenantID, UserID: s.UserID, IssueCommandID: receipt.Binding.CommandID,
+		TenantID: s.TenantID, UserID: s.UserID, IssueCommandID: issueCommand,
 		ResetCommandID: s.ResetCommandID, ResetFactorAuthorityVersion: s.ResetFactorAuthorityVersion,
 		ResetCascadeID: s.ResetCascadeID, ResetCascadeGeneration: s.ResetCascadeGeneration,
 		IdentifierKind: s.IdentifierKind, IdentifierID: s.IdentifierID,
@@ -108,7 +107,7 @@ AND d.purpose='identity.admin.mfa-recovery-issue' AND d.state='planned'
 AND c.purpose='identity.mfa.admin-account-recovery' AND c.max_uses=1 AND c.uses=0 AND c.state='issued'
 AND d.expires_at=c.expires_at AND i.kind='email' AND i.verified AND i.verification_state=2
 AND i.version=$6 AND i.verification_version=$7`,
-		string(s.TenantID), string(s.UserID), string(receipt.Binding.CommandID), string(s.IdentifierID), command, s.IdentifierVersion, s.VerificationVersion).
+		string(s.TenantID), string(s.UserID), string(issueCommand), string(s.IdentifierID), command, s.IdentifierVersion, s.VerificationVersion).
 		Scan(&effect, &recipient, &original.CapabilityID, &original.IssuedAt, &original.ExpiresAt,
 			&userAuthorityWire, &identifierAuthorityWire, &credentialAuthorityWire); err != nil {
 		t.Fatal("observe original one-use grant and exact approved verified delivery channel")
@@ -200,9 +199,7 @@ FROM identity.delivery_intents d WHERE tenant_id<>$1 OR effect_id<>$2`, string(s
 		t.Fatalf("captured capability native scope mismatch (fields=%v before_issued=%t expired=%t envelope_present=%t)",
 			mismatches, now.Before(original.IssuedAt), !now.Before(original.ExpiresAt), grant.EnvelopeDigest() != ([32]byte{}))
 	}
-	if replay, err := issue.Issue(ctx, request, csrf, key, intent, approval, "127.0.0.1"); err != nil || !reflect.DeepEqual(replay, receipt) {
-		t.Fatal("post-dispatch keyed retry did not retain the original issuance receipt")
-	}
+	replay()
 	if again, err := workers.ProcessDeliveryOne(ctx, 0); err != nil || again.Claimed || len(capture.observed()) != 1 || siblings() != beforeSiblings {
 		t.Fatal("keyed retry redelivered recovery material or touched sibling delivery custody")
 	}
@@ -211,7 +208,7 @@ FROM identity.delivery_intents d WHERE tenant_id<>$1 OR effect_id<>$2`, string(s
 (SELECT count(*) FROM identity.delivery_intents WHERE tenant_id=$1 AND effect_id=$2 AND command_id=$3 AND subject_id=$4 AND state='submitted'),
 (SELECT count(*) FROM identity.delivery_attempt_history WHERE tenant_id=$1 AND effect_id=$2),
 (SELECT count(*) FROM public.capability_identity_one_use WHERE tenant_id=$1 AND origin_command_id=$5 AND capability_id=$6 AND max_uses=1 AND uses=0 AND state='issued')`,
-		string(s.TenantID), effect, command, string(s.UserID), string(receipt.Binding.CommandID), original.CapabilityID).Scan(&accepted, &attempts, &grants); err != nil || accepted != 1 || attempts != 1 || grants != 1 {
+		string(s.TenantID), effect, command, string(s.UserID), string(issueCommand), original.CapabilityID).Scan(&accepted, &attempts, &grants); err != nil || accepted != 1 || attempts != 1 || grants != 1 {
 		t.Fatal("captured sender submission did not preserve exactly one accepted delivery, attempt and unused original grant")
 	}
 }

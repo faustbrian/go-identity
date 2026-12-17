@@ -92,6 +92,7 @@ type DeliveryConfiguration struct {
 type featureState struct {
 	adminMFAReset                      *adminMFAResetState
 	adminMFARecoveryIssue              *adminMFARecoveryIssueState
+	httpAdminMFARecoveryIssue          *adminMFARecoveryIssueHTTPState
 	retainAdminMFAResetHistory         bool
 	retainAdminMFARecoveryIssueHistory bool
 	scimDeletionHistory                SCIMDeletionHistoryPhase
@@ -467,6 +468,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	if c.HTTPMFAList != nil && (!(c.MFAEnrollment != nil && c.MFAEnrollment.Listing || c.MFAOTPEnrollment != nil && c.MFAOTPEnrollment.Listing) || c.Session == nil) {
 		return identity.InvalidInputError{Field: "reference_http_mfa_list"}
+	}
+	if c.HTTPAdminMFARecoveryIssue != nil && (c.AdminMFARecoveryIssue == nil || c.Session == nil || c.HTTPRate == nil) {
+		return identity.InvalidInputError{Field: "reference_http_admin_mfa_recovery_issue"}
 	}
 	if c.HTTPMFARecoveryRegeneration != nil && (c.MFAEnrollment == nil || c.MFAEnrollment.Regeneration == nil || c.Session == nil) {
 		return identity.InvalidInputError{Field: "reference_http_mfa_regeneration"}
@@ -1438,6 +1442,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if apiKeyDeleteExpired != nil {
 		adminCandidates = append(adminCandidates, apiKeyDeleteExpired.admin)
 	}
+	httpAdminMFARecoveryIssue, err := composeAdminMFARecoveryIssueHTTP(c, adminMFARecoveryIssue, sessionOwner, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			httpAdminMFARecoveryIssue.close()
+		}
+	}()
+	if httpAdminMFARecoveryIssue != nil {
+		adminCandidates = append(adminCandidates, httpAdminMFARecoveryIssue.admin)
+	}
 	httpAuditRetentionPolicyUpdate, err := composeAuditRetentionPolicyHTTP(c, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -2083,6 +2099,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.adminSessionRevokeAll = adminSessionRevokeAll
 	s.features.adminMFAReset = adminMFAReset
 	s.features.adminMFARecoveryIssue = adminMFARecoveryIssue
+	s.features.httpAdminMFARecoveryIssue = httpAdminMFARecoveryIssue
 	s.features.retainAdminMFARecoveryIssueHistory = c.RetainAdminMFARecoveryIssueHistory || adminMFARecoveryIssue != nil
 	s.features.retainAdminMFAResetHistory = c.RetainAdminMFAResetHistory || adminMFAReset != nil || s.features.retainAdminMFARecoveryIssueHistory
 	s.features.passwordVerification = passwordVerificationOwner

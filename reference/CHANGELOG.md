@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into administrative MFA recovery issuance over HTTPS. The configured
+  endpoint uses the existing native approval, delivery, and quota owners and
+  returns only command metadata, not the recovery credential.
+
 - Opt into Go-only administrative MFA reset with independent approval and
   separately selected recovery issuance. Retain the original committed result
   on retry without granting a replacement session or mounting HTTP routes.
