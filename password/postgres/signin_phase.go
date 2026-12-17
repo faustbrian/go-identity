@@ -264,32 +264,7 @@ func (p *signinPhase) checkTime(ctx context.Context, w kernel.Work) error {
 	if err != nil {
 		return err
 	}
-	at, err := p.commitInstant(now)
-	if err != nil {
-		return err
-	}
-	return p.checkDelivery(ctx, at)
-}
-
-// commitInstant judges the application-stamped flow, proof, session and risk
-// admission on database time only through their deadlines.
-func (p *signinPhase) commitInstant(database time.Time) (time.Time, error) {
-	if p == nil {
-		return time.Time{}, password.ErrPasswordWork
-	}
-	record, err := sessionpg.PasswordSigninSession(p.expected)
-	if err != nil {
-		return time.Time{}, password.ErrPasswordWork
-	}
-	spec, err := record.Bindings()
-	if err != nil {
-		return time.Time{}, password.ErrPasswordWork
-	}
-	at, err := signinCommitInstant(database, p.flow, p.admission.Prepared().Scope.Now, p.record.Proof.IssuedAt, spec.IssuedAt, spec.LastActivityAt)
-	if err != nil {
-		return time.Time{}, identity.ForbiddenError{}
-	}
-	return at, nil
+	return p.checkDelivery(ctx, now)
 }
 
 // Primary time controls commit admission; the same original bounds are also
@@ -302,21 +277,28 @@ func (p *signinPhase) checkDelivery(ctx context.Context, now time.Time) error {
 		}
 		return password.ErrPasswordWork
 	}
-	f, ok := p.expected.PasswordSigninFeature()
-	if !ok || admitSigninFlow(p.request, p.flow, p.flowKey, f.Binding.PolicyID, f.Binding.PolicyVersion, now) != nil || now.Before(p.record.Proof.IssuedAt) || !now.Before(p.record.Proof.ExpiresAt) {
-		return identity.ForbiddenError{}
-	}
 	record, err := sessionpg.PasswordSigninSession(p.expected)
 	if err != nil {
 		return password.ErrPasswordWork
 	}
-	spec, _ := record.Bindings()
-	lifetime, err := record.Lifetime(now)
-	if err != nil || now.Before(spec.IssuedAt) || !lifetime.Fresh {
+	// The application clock stamped the flow, the signed proof and the issued
+	// session; now may be database time. Judge their deadlines at one instant
+	// from this reading. CheckAt judges the risk admission from the same
+	// reading itself.
+	at, err := signinSessionInstant(now, record, p.flow, p.record.Proof.IssuedAt)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	f, ok := p.expected.PasswordSigninFeature()
+	if !ok || admitSigninFlow(p.request, p.flow, p.flowKey, f.Binding.PolicyID, f.Binding.PolicyVersion, at) != nil || !at.Before(p.record.Proof.ExpiresAt) {
+		return identity.ForbiddenError{}
+	}
+	lifetime, err := record.Lifetime(at)
+	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}
 	expires := p.material.Authority().ExpiresAt
-	if !expires.IsZero() && !now.Before(expires) {
+	if !expires.IsZero() && !at.Before(expires) {
 		return identity.ForbiddenError{}
 	}
 	return p.admission.CheckAt(ctx, now)

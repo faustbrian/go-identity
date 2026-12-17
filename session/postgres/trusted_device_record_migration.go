@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"math"
+	"slices"
 	"strings"
 
 	identity "github.com/faustbrian/go-identity"
@@ -23,10 +24,18 @@ import (
 // owns each transaction. Lock acquisition is bounded to two seconds; no
 // validation scan runs while holding an ACCESS EXCLUSIVE lock. Reverting code
 // retains this forward-only schema; no destructive down migration is supplied.
+//
+// PreviousConstraint may also be session_record_binding_clock_lead_v1 when
+// MFAClockLeadMigrationSource already replaced the record CHECK. Then
+// PreviousContinuation must name the installed continuation CHECK (v3-v6 or
+// passkey_mfa_v1). The replacement keeps that CHECK's clock-lead clauses,
+// coexists as session_record_binding_clock_lead_next until validation, and
+// cutover renames it back to session_record_binding_clock_lead_v1.
 type TrustedDeviceRecordMigrationSource struct {
-	Schema             string
-	Version            migrations.Version
-	PreviousConstraint string
+	Schema               string
+	Version              migrations.Version
+	PreviousConstraint   string
+	PreviousContinuation string
 }
 
 // Load returns three forward-only migrations without IO. Unknown, missing or
@@ -39,6 +48,13 @@ func (s TrustedDeviceRecordMigrationSource) Load(ctx context.Context) ([]migrati
 		"session_record_binding_v9":             "session_credential_continuation_v6",
 		"session_record_binding_passkey_mfa_v1": "session_credential_continuation_passkey_mfa_v1",
 	}[s.PreviousConstraint]
+	lead := s.PreviousConstraint == mfaClockLeadConstraint
+	if lead {
+		knownPrior = slices.Contains([]string{"session_credential_continuation_v3", "session_credential_continuation_v4", "session_credential_continuation_v5", "session_credential_continuation_v6", "session_credential_continuation_passkey_mfa_v1"}, s.PreviousContinuation)
+		previousContinuation = s.PreviousContinuation
+	} else if s.PreviousContinuation != "" {
+		knownPrior = false
+	}
 	if ctx == nil || !validSchema(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64)-2 || !knownPrior {
 		return nil, identity.InvalidInputError{Field: "session_trusted_device_record_migration"}
 	}
@@ -80,9 +96,16 @@ ALTER TABLE @schema@.sessions VALIDATE CONSTRAINT session_credential_continuatio
 	cutoverSQL := "SET LOCAL lock_timeout = '2s';\nSET LOCAL search_path = pg_catalog;\nLOCK TABLE @schema@.sessions IN ACCESS EXCLUSIVE MODE;\n" + strings.ReplaceAll(trustedDeviceRecordOwnershipSQL, "@require_validated@", "true") + `
 ALTER TABLE @schema@.sessions DROP CONSTRAINT @previous@;
 ALTER TABLE @schema@.sessions DROP CONSTRAINT @previous_continuation@;`
+	expandSQL := trustedDeviceRecordExpandSQL
+	if lead {
+		// Coexist under a temporary name, then take the clock-lead name back so
+		// later sources and readiness keep finding the lead-relaxed CHECK.
+		next := strings.NewReplacer("session_record_binding_trusted_device_v1", mfaClockLeadSuccessorConstraint)
+		expandSQL, validationSQL, cutoverSQL = next.Replace(expandSQL), next.Replace(validationSQL), next.Replace(cutoverSQL)+"\nALTER TABLE @schema@.sessions RENAME CONSTRAINT "+mfaClockLeadSuccessorConstraint+" TO "+mfaClockLeadConstraint+";\n"
+	}
 	var history []migrations.Migration
 	for i, stage := range []struct{ name, sql string }{
-		{"identity_session_trusted_device_record_expand", trustedDeviceRecordExpandSQL},
+		{"identity_session_trusted_device_record_expand", expandSQL},
 		{"identity_session_trusted_device_record_validate", validationSQL},
 		{"identity_session_trusted_device_record_cutover", cutoverSQL},
 	} {

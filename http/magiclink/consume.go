@@ -370,13 +370,13 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 						fresh = false
 					}
 				}()
-				spec, err := result.Session.Session.Bindings()
+				_, err := result.Session.Session.Bindings()
 				meta, metaErr := result.Session.Session.MagicLinkAuthentication().Bindings()
 				now := c.Now()
 				if err != nil || metaErr != nil || now.IsZero() {
 					return false
 				}
-				return signinSessionCurrent(spec, meta.AuthenticatedAt, meta.ValidUntil, now)
+				return issuedSessionCurrent(result.Session.Session, meta.ValidUntil, now)
 			}
 			a.out.SignedIn = true
 			a.out.SessionID = sessionID
@@ -402,7 +402,7 @@ func consumeDelivery(c ConsumeConfig, s consumeState, out magiclink.ConsumeResul
 	if e != nil || meta.CommandID != s.request.CommandID || meta.CapabilityID != s.rate.ChallengeID || csrfErr != nil || csrfState.Binding != (session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}) {
 		return deny()
 	}
-	if !signinSessionCurrent(spec, meta.AuthenticatedAt, meta.ValidUntil, now) {
+	if !issuedSessionCurrent(out.Session.Session, meta.ValidUntil, now) {
 		return deny()
 	}
 	attributes, e := c.SessionCookie.Attributes(spec.Remember, now, spec.IssuedAt.Add(spec.Remember.AbsoluteTTL()))

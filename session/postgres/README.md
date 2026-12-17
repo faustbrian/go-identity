@@ -1157,6 +1157,24 @@ Do not enable a writer until cutover succeeds. Existing rows are not rewritten.
 This migration does not enable trusted-device sign-in or confer fresh-factor
 assurance.
 
+## MFA record clock lead
+
+MFA completion stamps the factor's `VerifiedAt` on the database clock, while
+the password, passkey or recovery primary proof and its continuation deadline
+carry application-clock stamps. Add `MFAClockLeadMigrationSource` with three
+consecutive versions after every source that replaces the session record
+CHECK (`PasswordMFAMigrationSource`, `MFARecoveryMigrationSource`,
+`MFAOTPRecordMigrationSource`, `PasskeyMFAMigrationSource`,
+`TrustedDeviceRecordMigrationSource`). Set `PreviousConstraint` to the last
+one installed. Expansion derives the replacement from the installed
+predicate and lets those two stamps lead `VerifiedAt` by
+`identity.MaximumStampLead`. Validation and cutover then run in their own
+transactions, as for trusted-device storage. Recovery, OTP, passkey and
+trusted-device record sources enabled afterwards take
+`PreviousConstraint: "session_record_binding_clock_lead_v1"` (passkey and
+trusted-device also `PreviousContinuation`). They keep the lead and the
+clock-lead name.
+
 ## OTP authentication storage
 
 Apply `OTPMigrationSource{Schema: "session_store", Version: allocatedVersion}`

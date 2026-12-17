@@ -270,13 +270,14 @@ func (p *consumePhase) checkMFA(ctx context.Context, w kernel.Work, c identity.C
 	if err != nil {
 		return err
 	}
-	// The application clock stamped the browser flow and the risk admission;
-	// the database clock stamped the continuation and the grant.
-	browser, err := browserInstant(now, p.flow, p.execution.admission.Prepared().Scope.Now)
+	// The application clock stamped the browser flow; CheckAt judges the risk
+	// admission from this reading itself. The database clock stamped the
+	// continuation and the grant.
+	browser, err := browserInstant(now, p.flow)
 	if err != nil {
 		return err
 	}
-	if err := p.execution.admission.CheckAt(ctx, browser); err != nil {
+	if err := p.execution.admission.CheckAt(ctx, now); err != nil {
 		return err
 	}
 	if err := p.execution.challenge.continuation.RequirePending(now); err != nil {

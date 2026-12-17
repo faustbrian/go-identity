@@ -191,8 +191,9 @@ func validateOAuthIssuanceAt(record Session, now time.Time) error {
 		return ErrInvalidIssuance
 	}
 	proof := spec.Authentication.Proof
-	// OAuth and One Tap callbacks stamp the proof and session on the database
-	// clock; issuanceInstant includes proof.IssuedAt as the authentication time.
+	// OAuth callbacks stamp the proof and session on the database clock and
+	// One Tap callbacks on the application clock; issuanceInstant includes
+	// proof.IssuedAt as the authentication time either way.
 	at, err := issuanceInstant(record, now)
 	if err != nil || !at.Before(proof.ExpiresAt) {
 		return ErrInvalidIssuance

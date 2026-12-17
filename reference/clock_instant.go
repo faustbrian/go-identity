@@ -17,17 +17,14 @@ import (
 // is refused, and both deadlines are judged at the returned instant.
 func continuationInstant(now, issuedAt, expiresAt, primaryExpiresAt time.Time, more ...time.Time) (time.Time, bool) {
 	at, err := identity.DeadlineInstant(now, append([]time.Time{issuedAt}, more...)...)
-	if err != nil || !at.Before(expiresAt) || !at.Before(primaryExpiresAt) {
+	if err != nil || !continuationCurrent(at, expiresAt, primaryExpiresAt) {
 		return time.Time{}, false
 	}
 	return at, true
 }
 
-// preAuthInstant returns the instant at which a step that read now checks a
-// pre-auth flow the application clock stamped at issuedAt. now may be database
-// time; the flow's own expiry is checked by PreAuthTransaction.Check at the
-// returned instant.
-func preAuthInstant(now, issuedAt time.Time) (time.Time, bool) {
-	at, err := identity.DeadlineInstant(now, issuedAt)
-	return at, err == nil
+// continuationCurrent judges a continuation's deadlines at an instant that
+// one DeadlineInstant call over the original reading produced.
+func continuationCurrent(at, expiresAt, primaryExpiresAt time.Time) bool {
+	return at.Before(expiresAt) && at.Before(primaryExpiresAt)
 }

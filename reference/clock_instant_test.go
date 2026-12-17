@@ -46,19 +46,3 @@ func TestContinuationInstantJudgesStampsAcrossClocks(t *testing.T) {
 		t.Fatal("native send stamp beyond the maximum lead admitted")
 	}
 }
-
-// TestPreAuthInstantJudgesFlowOnTheStampingClock covers the TOTP and
-// recovery-code browser check, which reads database time against a pre-auth
-// flow stamped on the application clock.
-func TestPreAuthInstantJudgesFlowOnTheStampingClock(t *testing.T) {
-	issued := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
-	if at, ok := preAuthInstant(issued.Add(-100*time.Millisecond), issued); !ok || !at.Equal(issued) {
-		t.Fatal("database clock trailing the flow stamp by 100ms denied", at)
-	}
-	if _, ok := preAuthInstant(issued.Add(-beyondLead), issued); ok {
-		t.Fatal("flow stamp beyond the maximum lead admitted")
-	}
-	if at, ok := preAuthInstant(issued.Add(time.Minute), issued); !ok || !at.Equal(issued.Add(time.Minute)) {
-		t.Fatal("later database time not used for the flow expiry")
-	}
-}

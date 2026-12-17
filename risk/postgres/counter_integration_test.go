@@ -563,4 +563,5 @@ func testNativeProtectedCounters(t *testing.T, ctx context.Context, pool *databa
 	t.Run("anonymous-mfa-login-send-counters", func(t *testing.T) { testNativeMFALoginSendCounters(t, ctx, pool, native) })
 	t.Run("anonymous-passkey-signup-counters", func(t *testing.T) { testNativePasskeySignupCounters(t, ctx, pool, prepare) })
 	t.Run("anonymous-trusted-device-use-counters", func(t *testing.T) { testNativeTrustedDeviceUseCounters(t, ctx, pool, prepare) })
+	t.Run("counter-charge-clock-lead", func(t *testing.T) { testCounterChargeClockLead(t, ctx, pool, native, prepare) })
 }

@@ -320,7 +320,7 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				respond(503, "unavailable")
 				return
 			}
-			if !signinSessionCurrent(spec, metadata.AuthenticatedAt, metadata.ValidUntil, now) {
+			if !issuedSessionCurrent(result.Issuance.Session, metadata.ValidUntil, now) {
 				respond(503, "unavailable")
 				return
 			}

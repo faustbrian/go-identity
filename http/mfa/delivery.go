@@ -21,7 +21,7 @@ func deliverCompletion(c TOTPVerifyConfig, s input, result completionResult) (st
 	primary, pe := result.Session.Session.MagicLinkAuthentication().Bindings()
 	csrfState, ce := result.Session.Session.CSRFState().Bindings()
 	now := c.Now()
-	primaryID, primaryAt, primaryUntil := primary.CommandID, primary.AuthenticatedAt, primary.ValidUntil
+	primaryID, primaryUntil := primary.CommandID, primary.ValidUntil
 	primaryValid := pe == nil && spec.Authentication.Kind == session.AuthenticationMagicLink
 	tenant, command, continuation, factorID := s.request.TenantID, s.request.CommandID, string(s.request.ChallengeID), string(s.request.FactorID)
 	method := "totp"
@@ -38,12 +38,12 @@ func deliverCompletion(c TOTPVerifyConfig, s input, result completionResult) (st
 	}
 	if c.PasswordPrimary {
 		proof := spec.Authentication.Proof
-		primaryID, primaryAt, primaryUntil = identity.CommandID(proof.ID), proof.IssuedAt, proof.ExpiresAt
+		primaryID, primaryUntil = identity.CommandID(proof.ID), proof.ExpiresAt
 		primaryValid = spec.Authentication.Kind == session.AuthenticationVerified && proof.Method == "password" && proof.Assurance == auth.AssuranceSingleFactor && proof.Validate(auth.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: session.PasswordMFAPrimaryPurpose, Audience: c.Audience, Now: now}) == nil
 	}
 	if c.PasskeyPrimary {
 		proof := spec.Authentication.Proof
-		primaryID, primaryAt, primaryUntil = identity.CommandID(proof.ID), proof.IssuedAt, proof.ExpiresAt
+		primaryID, primaryUntil = identity.CommandID(proof.ID), proof.ExpiresAt
 		primaryValid = spec.Authentication.Kind == session.AuthenticationVerified && proof.Method == "passkey" && proof.Assurance == auth.AssurancePhishingResistant && proof.Validate(auth.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: session.PasskeyMFAPrimaryPurpose, Audience: c.Audience, Now: now}) == nil
 	}
 	if err != nil || fe != nil || !primaryValid || ce != nil || spec.TenantID != tenant || spec.UserID != s.rate.UserID || spec.Audience != c.Audience || factor.Method != method || factor.CommandID != command || string(factor.ContinuationID) != s.rate.ChallengeID || string(factor.ContinuationID) != continuation || !factorValid || factor.PrimaryCommandID != primaryID || result.Session.Cookie.Value != "" || csrfState.Binding != (session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}) {
@@ -59,7 +59,7 @@ func deliverCompletion(c TOTPVerifyConfig, s input, result completionResult) (st
 		if now.IsZero() || at.Before(now) {
 			return false
 		}
-		return completionFreshAt(spec, factor.VerifiedAt, factor.ValidUntil, primaryAt, primaryUntil, at)
+		return completionFreshAt(result.Session.Session, factor.VerifiedAt, factor.ValidUntil, primaryUntil, at)
 	}
 	if !fresh() {
 		return deny()

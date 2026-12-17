@@ -142,7 +142,7 @@ func (s *SigninService) RequireTrustedDevicePasswordPrimary(ctx context.Context,
 	if err != nil {
 		return err
 	}
-	if !trustedDevicePrimaryTimeValid(spec, scope, primary.Proof, s.c.Profile.Audience, now) {
+	if !trustedDevicePrimaryTimeValid(record, scope, primary.Proof, s.c.Profile.Audience, now) {
 		return identity.ForbiddenError{}
 	}
 	return bounded.Err()

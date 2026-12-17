@@ -242,7 +242,10 @@ func handleAccountSetRebind(w http.ResponseWriter, r *http.Request, c AccountSet
 	delivery.cookie = cookie.String()
 	delivery.check.valid = func() bool {
 		at := c.Now()
-		_, err := lifetimeAcrossClocks(out.Session, at)
+		judged, err := out.Session.DeadlineInstant(at)
+		if err == nil {
+			_, err = out.Session.Lifetime(judged)
+		}
 		return err == nil && validAt(at)
 	}
 	w.WriteHeader(http.StatusOK)

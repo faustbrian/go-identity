@@ -53,14 +53,14 @@ func magicLinkClockFlow(t *testing.T, issued time.Time) (session.PreAuthTransact
 }
 
 // Magic-link request and consume commit checks judge the application-stamped
-// browser flow (admitFlow) and risk admission (CheckAt) on database time.
+// browser flow (admitFlow) on database time; CheckAt judges the risk
+// admission from the same reading itself.
 func TestBrowserInstantJudgesOnlyDeadlinesOnDatabaseTime(t *testing.T) {
 	stamp := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 	flow, spec := magicLinkClockFlow(t, stamp)
-	admitted := stamp.Add(-time.Millisecond)
 	runMagicLinkClockCases(t, stamp, spec.Binding.ExpiresAt, func(database time.Time) bool {
-		at, err := browserInstant(database, flow, admitted)
-		return err == nil && flow.Check(at, spec.Binding, spec.Cookie) == nil && !at.Before(admitted)
+		at, err := browserInstant(database, flow)
+		return err == nil && flow.Check(at, spec.Binding, spec.Cookie) == nil
 	})
 }
 

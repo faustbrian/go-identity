@@ -45,10 +45,11 @@ func recordAttemptAt(c mfa.PartialAuthContinuation, method string, database time
 	return c.RecordAttempt(method, at, expectedVersion)
 }
 
-// sessionStampAt returns the instant at which a database-time check judges a
-// session or trusted device whose times the application clock stamped
-// (session IssuedAt, LastActivityAt, authentication proof IssuedAt, MFA
-// VerifiedAt, trusted-device issued_at). A stamp more than
+// sessionStampAt returns the instant at which a database-time check judges
+// stamps another clock may have written, such as a trusted device's
+// issued_at (the issuing session's IssuedAt) or a successor session's
+// IssuedAt. Whole sessions go through session.Session.DeadlineInstant. A
+// stamp more than
 // identity.MaximumStampLead ahead of database time is refused with
 // identity.ForbiddenError.
 func sessionStampAt(database time.Time, stamps ...time.Time) (time.Time, error) {
@@ -79,10 +80,14 @@ func trustedDeviceRecordLive(database, checkedAt, validUntil time.Time) bool {
 }
 
 // trustedDeviceIssueSessionLive judges the MFA session that asks to remember a
-// device at database time. Its IssuedAt, LastActivityAt, proof IssuedAt and
-// MFA VerifiedAt carry the application clock.
+// device at database time. Its stamps come from both clocks: TOTP and
+// recovery-code completion stamp IssuedAt, LastActivityAt and the MFA
+// VerifiedAt with database time, while the password primary proof's IssuedAt
+// is application time. session.Session.DeadlineInstant takes one reading over
+// the session's stamps plus the proof and MFA times, so either clock may lead
+// by up to identity.MaximumStampLead.
 func trustedDeviceIssueSessionLive(record session.Session, s session.SessionSpec, m session.MFAAuthenticationSpec, database time.Time) bool {
-	at, err := sessionStampAt(database, s.IssuedAt, s.LastActivityAt, s.Authentication.Proof.IssuedAt, m.VerifiedAt)
+	at, err := record.DeadlineInstant(database, s.Authentication.Proof.IssuedAt, m.VerifiedAt)
 	if err != nil {
 		return false
 	}

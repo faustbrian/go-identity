@@ -59,15 +59,33 @@ func signinClockFlow(t *testing.T, issued time.Time) (session.PreAuthTransaction
 // The browser flow, the signed primary proof, the issued session and the
 // risk admission were all stamped by the application clock. The password
 // sign-in and MFA challenge commit checks judge them on database time.
-func TestSigninCommitInstantJudgesOnlyDeadlinesOnDatabaseTime(t *testing.T) {
+func TestSigninFlowInstantJudgesOnlyDeadlinesOnDatabaseTime(t *testing.T) {
 	stamp := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 	flow, spec := signinClockFlow(t, stamp)
 	proofIssued, proofExpires := stamp.Add(-time.Millisecond), stamp.Add(2*time.Minute)
-	admitted := stamp.Add(-2 * time.Millisecond)
 	runSigninClockCases(t, stamp, spec.Binding.ExpiresAt, func(database time.Time) bool {
-		at, err := signinCommitInstant(database, flow, admitted, proofIssued, stamp, stamp)
+		at, err := signinFlowInstant(database, flow, proofIssued)
 		return err == nil && flow.Check(at, spec.Binding, spec.Cookie) == nil &&
-			!at.Before(proofIssued) && at.Before(proofExpires) && !at.Before(admitted)
+			!at.Before(proofIssued) && at.Before(proofExpires)
+	})
+}
+
+// The password sign-in commit judges the issued session with the flow and
+// proof at one instant: the session's latest stamp leads the flow here.
+func TestSigninSessionInstantJudgesOnlyDeadlinesOnDatabaseTime(t *testing.T) {
+	f := newTrustedDevicePasswordFixture(t)
+	s, err := f.record.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	flow, spec := signinClockFlow(t, s.IssuedAt.Add(-time.Second))
+	runSigninClockCases(t, s.IssuedAt, spec.Binding.ExpiresAt, func(database time.Time) bool {
+		at, err := signinSessionInstant(database, f.record, flow, f.primary.Proof.IssuedAt)
+		if err != nil || flow.Check(at, spec.Binding, spec.Cookie) != nil {
+			return false
+		}
+		_, err = f.record.Lifetime(at)
+		return err == nil
 	})
 }
 
@@ -89,7 +107,7 @@ func TestTrustedDevicePrimaryTimeJudgesOnlyDeadlinesOnDatabaseTime(t *testing.T)
 		t.Fatal(err)
 	}
 	runSigninClockCases(t, spec.IssuedAt, f.scope.ExpiresAt, func(database time.Time) bool {
-		return trustedDevicePrimaryTimeValid(spec, f.scope, f.primary.Proof, "identity", database)
+		return trustedDevicePrimaryTimeValid(f.record, f.scope, f.primary.Proof, "identity", database)
 	})
 }
 

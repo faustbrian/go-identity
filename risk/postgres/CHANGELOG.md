@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Add CounterChargeClockLeadMigrationSource and
+  VelocityAttemptClockLeadMigrationSource. They replace the
+  prepared_at<=observed_at check on counter_charges and the
+  recorded_at>=prepared_at check on velocity_attempts with checks that let an
+  application-clock prepared_at lead database time by
+  identity.MaximumStampLead. Without them a database clock trailing the
+  application clock rejects counter charges and velocity attempts with
+  SQLSTATE 23514, which denies sign-in. Consumers must add both sources to
+  their migration list: CounterChargeClockLeadMigrationSource
+  (Version..Version+2) after CounterMigrationSource, and
+  VelocityAttemptClockLeadMigrationSource (Version..Version+2) after
+  VelocityMigrationSource. Commit each of the three stages (expand NOT VALID,
+  validate, drop the original) separately.
+
 - Judge counter admission, the velocity journal and CAPTCHA original
   ciphers against the clock that prepared them, within
   identity.MaximumStampLead, instead of ordering database time against an

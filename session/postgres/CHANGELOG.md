@@ -14,6 +14,29 @@
   identity.MaximumStampLead ahead of it is refused. PreAuthIssueExecutor
   now refuses a flow stamped after its own clock.
 
+- Add MFAClockLeadMigrationSource. The installed session record CHECK
+  ordered the application-stamped primary proof and continuation deadline
+  exactly against the database-stamped factor VerifiedAt, so password
+  TOTP and recovery-code sign-ins whose proof led the database clock
+  failed the session insert. Its three zero-downtime stages replace the
+  selected record CHECK with one admitting identity.MaximumStampLead on
+  those two clauses and keeping every other clause. Consumers must add
+  MFAClockLeadMigrationSource to their migration list, with three
+  consecutive versions, after every source that replaces the record
+  CHECK: PasswordMFAMigrationSource (v7), MFARecoveryMigrationSource (v8),
+  MFAOTPRecordMigrationSource (v9), PasskeyMFAMigrationSource
+  (passkey_mfa_v1) and TrustedDeviceRecordMigrationSource
+  (trusted_device_v1). Set PreviousConstraint to the last of those
+  installed. Until it runs, those MFA sign-ins keep failing the session
+  insert whenever the application clock leads the database clock.
+  MFARecoveryMigrationSource, MFAOTPRecordMigrationSource,
+  PasskeyMFAMigrationSource and TrustedDeviceRecordMigrationSource accept
+  session_record_binding_clock_lead_v1 as PreviousConstraint (the last two
+  with PreviousContinuation) when enabled after it. They keep the lead
+  and the clock_lead_v1 name; their original output is unchanged.
+  Enabling password MFA after the clock-lead migration still fails,
+  tracked as DEVELOP-7934, independent of this change.
+
 - Support opt-in native administrative MFA reset with separate approval
   capture. In one transaction invalidate the selected factors and affected
   sessions; leave independent sessions intact and preserve keyed retry.

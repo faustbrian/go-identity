@@ -301,6 +301,12 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	// The MFA clock-lead swap replaces whichever session record CHECK the
+	// histories above installed last, so it follows every one of them.
+	catalog, err = mfaClockLeadMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	if s.state.features == nil {
 		return catalog, nil
 	}
@@ -383,6 +389,11 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		shared.owners[v] = owner
 	}
 	catalog := []migrationHistory{shared}
+	clockLead, err := s.riskClockLeadMigrationHistory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	catalog = append(catalog, clockLead)
 	if s.state.durable {
 		steps, err := (riskpg.DurableCounterMigrationSource{Schema: s.state.config.Schema, Version: 1}).Load(ctx)
 		if err != nil {
@@ -625,9 +636,21 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 			if err != nil {
 				return nil, err
 			}
+			catalog, err = s.withMFAClockLeadSuccessor(ctx, catalog, c.passwordSigninSchema, "identity_mfa_recovery_session", func() ([]migrations.Migration, error) {
+				return (sessionpg.MFARecoveryMigrationSource{Schema: c.passwordSigninSchema, Version: 1, PreviousConstraint: "session_record_binding_clock_lead_v1"}).Load(ctx)
+			})
+			if err != nil {
+				return nil, err
+			}
 		}
 		if c.passwordOTP {
 			catalog, err = passwordOTPMigrationCatalog(ctx, catalog, c.passwordSigninSchema, s.state.config.Schema)
+			if err != nil {
+				return nil, err
+			}
+			catalog, err = s.withMFAClockLeadSuccessor(ctx, catalog, c.passwordSigninSchema, "identity_mfa_otp_session", func() ([]migrations.Migration, error) {
+				return (sessionpg.MFAOTPRecordMigrationSource{Schema: c.passwordSigninSchema, Version: 1, PreviousConstraint: "session_record_binding_clock_lead_v1"}).Load(ctx)
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -677,6 +700,32 @@ func (g migrationGuard) exists(ctx context.Context, s *storeState) (bool, error)
 	 OR EXISTS(SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=$1 AND p.proname=ANY($6::text[]))
 	 OR EXISTS(SELECT 1 FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND (c.relname::text||'.'||k.conname::text)=ANY($7::text[]) AND ($8::text='' OR position($8::text IN pg_catalog.pg_get_constraintdef(k.oid))>0))`, g.schema, len(g.tables) == 0 && len(g.columns) == 0 && len(g.functions) == 0 && len(g.constraints) == 0, g.tables, g.roles, g.columns, g.functions, g.constraints, g.constraintValue).Scan(&exists)
 	return exists, err
+}
+
+// The shared history installs counter_charges (version 1003) and
+// velocity_attempts (version 1004); these staged swaps follow it in their own
+// namespace and let an application-clock preparation lead database time by
+// identity.MaximumStampLead. Each stage commits separately.
+func (s StoreSet) riskClockLeadMigrationHistory(ctx context.Context) (migrationHistory, error) {
+	counters, err := (riskpg.CounterChargeClockLeadMigrationSource{Schema: s.state.config.Schema, Version: 1}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	velocity, err := (riskpg.VelocityAttemptClockLeadMigrationSource{Schema: s.state.config.Schema, Version: 4}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	owners := make(map[migrations.Version]ModuleID, 6)
+	for v := migrations.Version(1); v <= 6; v++ {
+		owners[v] = "identity/risk/postgres"
+	}
+	return migrationHistory{
+		namespace: "identity_risk_clock_lead", history: append(counters, velocity...), owners: owners,
+		guards: []migrationGuard{
+			{version: 1, schema: s.state.config.Schema, constraints: []string{"counter_charges.counter_charges_prepared_at_lead_check"}},
+			{version: 4, schema: s.state.config.Schema, constraints: []string{"velocity_attempts.velocity_attempts_recorded_at_lead_check"}},
+		},
+	}, nil
 }
 
 // Keep this independent suffix last: older MFA counter migrations replace the

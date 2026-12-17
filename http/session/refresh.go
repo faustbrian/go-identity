@@ -272,7 +272,11 @@ func handleRefresh(w http.ResponseWriter, r *http.Request, state refreshState, c
 		return
 	}
 	now := c.Now()
-	life, lifeErr := lifetimeAcrossClocks(result.Session, now)
+	judged, lifeErr := result.Session.DeadlineInstant(now)
+	var life session.Lifetime
+	if lifeErr == nil {
+		life, lifeErr = result.Session.Lifetime(judged)
+	}
 	cookie, cookieErr := c.CSRFCookie.Attributes(successor.Remember, now, life.AbsoluteExpiresAt)
 	token, tokenErr := result.Token.Reveal()
 	sync, syncErr := prepared.CSRFToken()

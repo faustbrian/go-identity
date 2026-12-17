@@ -36,7 +36,11 @@ func anonymousResponse(result session.AnonymousGetResult, principal Principal, n
 	if err != nil {
 		return AnonymousResponse{}, err
 	}
-	lifetime, err := lifetimeAcrossClocks(result.Session, now)
+	judged, err := result.Session.DeadlineInstant(now)
+	var lifetime session.Lifetime
+	if err == nil {
+		lifetime, err = result.Session.Lifetime(judged)
+	}
 	if err != nil {
 		return AnonymousResponse{}, err
 	}

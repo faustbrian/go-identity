@@ -253,9 +253,17 @@ func (e *TrustedDeviceCompletionEffect) Apply(ctx context.Context, w kernel.Work
 // deadlines of a new trusted-device session on database time. The application
 // clock stamped the session and its primary proof, so their not-before checks
 // belong to that clock and reach database time only through
-// identity.DeadlineInstant.
-func trustedDeviceIssueTimeValid(s session.SessionSpec, d session.TrustedDeviceAuthenticationSpec, continuationExpires, database time.Time) bool {
-	now, err := identity.DeadlineInstant(database, s.IssuedAt, s.Authentication.Proof.IssuedAt)
+// Session.DeadlineInstant, as every session is.
+func trustedDeviceIssueTimeValid(record session.Session, continuationExpires, database time.Time) bool {
+	s, err := record.Bindings()
+	if err != nil {
+		return false
+	}
+	d, err := record.TrustedDeviceAuthentication().Bindings()
+	if err != nil {
+		return false
+	}
+	now, err := record.DeadlineInstant(database)
 	if err != nil {
 		return false
 	}
@@ -265,13 +273,12 @@ func trustedDeviceIssueTimeValid(s session.SessionSpec, d session.TrustedDeviceA
 
 func (e *TrustedDeviceCompletionEffect) requireCurrent(ctx context.Context, w kernel.Work, owner kernel.MFACompletionContributor, command identity.Command, scope mfa.ContinuationSpec, record session.Session, recipient kernel.RecipientRecord) error {
 	s, _ := record.Bindings()
-	d, _ := record.TrustedDeviceAuthentication().Bindings()
 	a, _ := s.Authority.Bindings()
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return err
 	}
-	if !trustedDeviceIssueTimeValid(s, d, scope.ExpiresAt, now) {
+	if !trustedDeviceIssueTimeValid(record, scope.ExpiresAt, now) {
 		return identity.ForbiddenError{}
 	}
 	flow, err := ReadPreAuth(ctx, w, e.config, scope.TenantID, scope.SourcePreAuthID)

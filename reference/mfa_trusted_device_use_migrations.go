@@ -2,7 +2,7 @@ package reference
 
 import (
 	"context"
-	"strings"
+	"slices"
 
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
@@ -39,21 +39,8 @@ func (s StoreSet) trustedDeviceUseMigrationCatalog(ctx context.Context, catalog 
 }
 
 func (s StoreSet) retainedTrustedDeviceUseMigrationCatalog(ctx context.Context, catalog []migrationHistory, schema string) ([]migrationHistory, error) {
-	previous := ""
-	deviceHistory := false
-	for _, history := range catalog {
-		deviceHistory = deviceHistory || history.namespace == "identity_password_totp_trusted_device"
-		for _, guard := range history.guards {
-			if guard.schema != schema {
-				continue
-			}
-			for _, constraint := range guard.constraints {
-				if strings.HasPrefix(constraint, "sessions.session_record_binding_") {
-					previous = strings.TrimPrefix(constraint, "sessions.")
-				}
-			}
-		}
-	}
+	deviceHistory := slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_password_totp_trusted_device" })
+	previous, previousContinuation := sessionRecordPredecessors(catalog, schema)
 	if !deviceHistory || previous == "" {
 		return nil, invalidTrustedDeviceUse()
 	}
@@ -77,6 +64,12 @@ func (s StoreSet) retainedTrustedDeviceUseMigrationCatalog(ctx context.Context, 
 		migrationHistory{namespace: "identity_session_trusted_device_record", history: record, owners: owners("identity/session/postgres"), guards: []migrationGuard{{version: 1, schema: schema, constraints: []string{"sessions.session_record_binding_trusted_device_v1", "sessions.session_credential_continuation_trusted_device_v1"}}}},
 		migrationHistory{namespace: "identity_session_trusted_device_completion", history: issuance, owners: owners("identity/session/postgres"), guards: []migrationGuard{{version: 1, schema: schema, constraints: []string{"session_issuances.session_issuances_purpose_device_use_v1"}}}},
 	)
+	catalog, err = s.withMFAClockLeadSuccessor(ctx, catalog, schema, "identity_session_trusted_device_record", func() ([]migrations.Migration, error) {
+		return (sessionpg.TrustedDeviceRecordMigrationSource{Schema: schema, Version: 1, PreviousConstraint: "session_record_binding_clock_lead_v1", PreviousContinuation: previousContinuation}).Load(ctx)
+	})
+	if err != nil {
+		return nil, err
+	}
 	return s.trustedDeviceUseCounterMigrationCatalog(ctx, catalog)
 }
 

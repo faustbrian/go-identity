@@ -28,9 +28,10 @@ func lifetimeInstant(now time.Time, stamps ...time.Time) (time.Time, error) {
 }
 
 // sessionInstant returns the instant at which a read on the application clock
-// judges a stored session. OTP, magic-link, OAuth, One Tap and TOTP-MFA
-// sign-ins stamp IssuedAt, LastActivityAt or the authentication time on the
-// database clock, which may lead the reading host. A stamp more than
+// judges a stored session. OTP, magic-link, OAuth and TOTP-MFA sign-ins
+// stamp IssuedAt, LastActivityAt or the authentication time on the database
+// clock, which may lead the reading host; password and One Tap sign-ins use
+// the application clock. A stamp more than
 // identity.MaximumStampLead ahead returns ErrInvalidTime.
 func sessionInstant(s Session, now time.Time, extra ...time.Time) (time.Time, error) {
 	if s.state == nil {
@@ -104,8 +105,14 @@ func (p PreAuthTransaction) DeadlineInstant(now time.Time, extra ...time.Time) (
 // IssuedAt, LastActivityAt and the authentication time on either clock, so
 // an MFA record's primary authentication may lead LastActivityAt; the
 // record is judged at Session.DeadlineInstant(LastActivityAt) instead of at
-// LastActivityAt, which would order those stamps across clocks. The derived
-// absolute and idle expiry do not depend on the instant.
+// LastActivityAt, which would order those stamps across clocks.
+//
+// The judging instant does not extend the stored expiry. AbsoluteExpiresAt
+// is IssuedAt plus the absolute TTL and ExpiresAt the earlier of that and
+// LastActivityAt plus the idle TTL; neither depends on the instant. The
+// instant only decides whether the record is already expired, and it is at
+// most identity.MaximumStampLead after LastActivityAt, so the only effect
+// of the lead is that a record expiring within that bound is refused.
 func (s Session) RecordLifetime() (Lifetime, error) {
 	if s.state == nil {
 		return Lifetime{}, ErrInvalidSession

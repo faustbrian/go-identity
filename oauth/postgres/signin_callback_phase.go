@@ -121,42 +121,25 @@ func (p *signinCallbackPhase) readStarted() time.Time {
 	return p.flow.loadedAt
 }
 
-// signinCallbackWindowOpen reports whether now lies within the callback read
-// window and the original transaction lifetime.
-func signinCallbackWindowOpen(now, readStarted, issued, expires time.Time) bool {
-	return !now.Before(readStarted) && now.Before(readStarted.Add(20*time.Second)) && !now.Before(issued) && now.Before(expires)
+// signinCallbackWindowOpen judges the callback read window and the original
+// transaction lifetime from one reading of either clock. The database stamped
+// the read start and the transaction, and the issuer's application clock
+// stamped the pre-auth flow, so flow.DeadlineInstant over all of them keeps
+// each not-before check on its stamping clock; the reading may trail a stamp
+// by at most identity.MaximumStampLead, and the deadlines are judged no
+// earlier than the reading.
+func signinCallbackWindowOpen(flow session.PreAuthTransaction, now, readStarted, issued, expires time.Time) bool {
+	at, err := flow.DeadlineInstant(now, readStarted, issued)
+	return err == nil && at.Before(readStarted.Add(20*time.Second)) && at.Before(expires)
 }
 
-// signinCallbackApplicationInstant returns the instant at which a check on
-// the application clock judges the callback. The database stamped the read
-// start and the transaction, so their not-before checks belong to the
-// database clock; the application clock may trail them by at most
-// identity.MaximumStampLead, and the deadlines are judged no earlier than
-// the latest of those stamps.
-func signinCallbackApplicationInstant(application, readStarted, issued time.Time) (time.Time, error) {
-	at, err := identity.DeadlineInstant(application, readStarted, issued)
-	if err != nil {
-		return time.Time{}, identity.ForbiddenError{}
-	}
-	return at, nil
-}
-
-// admissionInstant returns the instant at which a database-time check runs a
-// risk admission. The risk evaluator's clock prepared it, so CheckAt's
-// not-before check belongs to that clock; database time may trail it by at
-// most identity.MaximumStampLead and is never moved earlier.
-func admissionInstant(database, prepared time.Time) (time.Time, error) {
-	at, err := identity.DeadlineInstant(database, prepared)
-	if err != nil {
-		return time.Time{}, risk.ErrInvalidAuthenticationAdmission
-	}
-	return at, nil
-}
-
+// checkBrowser judges the callback at one reading of the application or the
+// database clock, and passes that original reading to the flow check, which
+// applies the flow's stamp lead itself.
 func (p *signinCallbackPhase) checkBrowser(now time.Time) error {
 	v := p.flow.binding
 	readStarted := p.readStarted()
-	if !signinCallbackWindowOpen(now, readStarted, v.IssuedAt, v.ExpiresAt) {
+	if !signinCallbackWindowOpen(p.flow.original, now, readStarted, v.IssuedAt, v.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	spec, err := p.flow.original.Bindings()
@@ -248,11 +231,7 @@ func (a *signinCallbackAdmission) Check(ctx context.Context) error {
 	if err := a.admission.CheckAt(ctx, now); err != nil {
 		return err
 	}
-	at, err := signinCallbackApplicationInstant(now, a.owner.readStarted(), a.owner.flow.binding.IssuedAt)
-	if err != nil {
-		return err
-	}
-	return a.owner.checkBrowser(at)
+	return a.owner.checkBrowser(now)
 }
 func (a *signinCallbackAdmission) Generate(ctx context.Context, generation uint64) ([]byte, error) {
 	if err := a.Check(ctx); err != nil {
@@ -330,7 +309,7 @@ func (p *signinCallbackPhase) ApplyFeature(ctx context.Context, w kernel.Work, c
 	if err := p.checkBrowser(now); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if err := p.checkAdmission(ctx, now); err != nil {
+	if err := p.execution.admission.CheckAt(ctx, now); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	receipt, err := p.service.effect.Apply(ctx, w, p, c, p.flow.original)
@@ -364,7 +343,7 @@ func (p *signinCallbackPhase) CheckFeatureCommit(ctx context.Context, w kernel.W
 	if err := p.checkBrowser(now); err != nil {
 		return err
 	}
-	if err := p.checkAdmission(ctx, now); err != nil {
+	if err := p.execution.admission.CheckAt(ctx, now); err != nil {
 		return err
 	}
 	if err := p.requireTransaction(ctx, w, signinRPConsumed); err != nil {
@@ -373,14 +352,6 @@ func (p *signinCallbackPhase) CheckFeatureCommit(ctx context.Context, w kernel.W
 	return p.service.effect.CheckCurrent(ctx, w, p, c)
 }
 
-// checkAdmission runs the retained risk admission on database time.
-func (p *signinCallbackPhase) checkAdmission(ctx context.Context, database time.Time) error {
-	at, err := admissionInstant(database, p.execution.admission.Prepared().Scope.Now)
-	if err != nil {
-		return err
-	}
-	return p.execution.admission.CheckAt(ctx, at)
-}
 func (p *signinCallbackPhase) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
 	return p.service.effect.Recover(ctx, w, p)
 }

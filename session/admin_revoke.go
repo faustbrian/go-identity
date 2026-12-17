@@ -83,11 +83,11 @@ func validateAdminSessionCaller(s *SessionService, caller GetResult, binding ide
 	}
 	// TOTP completion stamps VerifiedAt (and IssuedAt) on the database clock;
 	// judge both at the cross-clock instant.
-	at, err := identity.DeadlineInstant(now, factor.VerifiedAt)
+	at, err := caller.Session.DeadlineInstant(now, factor.VerifiedAt)
 	if err != nil {
 		return identity.ForbiddenError{}
 	}
-	lifetime, err := caller.Session.lifetimeAcrossClocks(at)
+	lifetime, err := caller.Session.Lifetime(at)
 	// Match the selected M24 administrator-write profile: a fresh ordinary
 	// session and a TOTP confirmation less than fifteen minutes old.
 	if err != nil || !lifetime.Fresh || at.Sub(factor.VerifiedAt) >= 15*time.Minute {

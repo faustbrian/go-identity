@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"math"
+	"slices"
 	"strings"
 
 	identity "github.com/faustbrian/go-identity"
@@ -19,17 +20,26 @@ import (
 // permanently after all installed steps. Upgrade readers before enabling the
 // profile. The existing runner owns the transaction; ALTER locks sessions and
 // validates populated rows. This history grants no authentication or issuance.
+//
+// PreviousConstraint may also be session_record_binding_clock_lead_v1 when
+// MFAClockLeadMigrationSource already replaced the record CHECK. Then
+// PreviousContinuation must name the installed continuation CHECK (v3-v6),
+// and the passkey branch is appended to the clock-lead CHECK under the same
+// name, with the clock lead kept on its own cross-clock clauses.
 type PasskeyMFAMigrationSource struct {
-	Schema             string
-	Version            migrations.Version
-	PreviousConstraint string
+	Schema               string
+	Version              migrations.Version
+	PreviousConstraint   string
+	PreviousContinuation string
 }
 
 // Load returns one bounded forward-only migration without IO. Unknown, missing
 // or unvalidated predecessor history fails, without downgrading old checks or
 // adopting arbitrary expressions. Cancellation retains the original error.
 func (s PasskeyMFAMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	lead := s.PreviousConstraint == mfaClockLeadConstraint
 	validPrior := s.PreviousConstraint == "session_record_binding_v6" || s.PreviousConstraint == "session_record_binding_v7" || s.PreviousConstraint == "session_record_binding_v8" || s.PreviousConstraint == "session_record_binding_v9"
+	validPrior = validPrior && s.PreviousContinuation == "" || lead && slices.Contains([]string{"session_credential_continuation_v3", "session_credential_continuation_v4", "session_credential_continuation_v5", "session_credential_continuation_v6"}, s.PreviousContinuation)
 	if ctx == nil || !validSchema(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) || !validPrior {
 		return nil, identity.InvalidInputError{Field: "session_passkey_mfa_migration"}
 	}
@@ -42,6 +52,9 @@ func (s PasskeyMFAMigrationSource) Load(ctx context.Context) ([]migrations.Migra
 		"session_record_binding_v8": "session_credential_continuation_v5",
 		"session_record_binding_v9": "session_credential_continuation_v6",
 	}[s.PreviousConstraint]
+	if lead {
+		previousContinuation = s.PreviousContinuation
+	}
 	base := strings.NewReplacer("'1' AND NOT record ? 'CSRF'", "'11' AND NOT record ? 'CSRF'", "'2' AND jsonb_typeof(record->'CSRF')", "'12' AND jsonb_typeof(record->'CSRF')").Replace(csrfSchemaSQL)
 	_, base, ok := strings.Cut(base, "CHECK((\n")
 	if !ok {
@@ -60,8 +73,19 @@ func (s PasskeyMFAMigrationSource) Load(ctx context.Context) ([]migrations.Migra
 		"record->'MagicLink'->>'ValidUntil'", "record->'Authentication'->'Proof'->>'ExpiresAt'",
 		"record->'Authority'->'Passkey'->'Present'='false'::jsonb", "record->'Authority'->'Passkey'->'Present'='true'::jsonb",
 	).Replace(mfaRecordSQL)
+	template := passkeyMFARecordUpgradeSQL
+	if lead {
+		var err error
+		if factor, err = mfaClockLeadBranch(factor, true); err != nil {
+			return nil, err
+		}
+		template = strings.Replace(template, "ADD CONSTRAINT session_record_binding_passkey_mfa_v1 ", "ADD CONSTRAINT "+mfaClockLeadConstraint+" ", 1)
+		if template == passkeyMFARecordUpgradeSQL {
+			return nil, identity.UnavailableError{}
+		}
+	}
 	branch := base + " AND " + primary + " AND " + factor + passkeyMFAOwnerBindingSQL
-	sql := strings.NewReplacer("@schema@", pgx.Identifier{s.Schema}.Sanitize(), "@schema_name@", s.Schema, "@previous@", s.PreviousConstraint, "@previous_continuation@", previousContinuation, "@branch@", strings.ReplaceAll(branch, "'", "''")).Replace(passkeyMFARecordUpgradeSQL)
+	sql := strings.NewReplacer("@schema@", pgx.Identifier{s.Schema}.Sanitize(), "@schema_name@", s.Schema, "@previous@", s.PreviousConstraint, "@previous_continuation@", previousContinuation, "@branch@", strings.ReplaceAll(branch, "'", "''")).Replace(template)
 	step, err := migrations.NewMigration(s.Version, "identity_session_passkey_mfa", migrations.TransactionModeDefault, sql, "")
 	if err != nil {
 		return nil, identity.UnavailableError{}

@@ -132,9 +132,9 @@ func TestOneTapCallbackAuthorityLifetimeNeverExceedsOriginalEvidence(t *testing.
 // Database time may trail them within identity.MaximumStampLead; the read
 // window and grant deadlines are judged no earlier than database time.
 func TestOneTapCallbackDatabaseCheckToleratesATrailingDatabaseClock(t *testing.T) {
-	observed := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
-	flowIssued := observed.Add(-time.Second)
-	expires := observed.Add(5 * time.Minute)
+	_, flow, _, flowIssued := signinBrowserFixture(t)
+	observed := flowIssued.Add(time.Second)
+	expires := observed.Add(4 * time.Minute)
 	for _, tc := range []struct {
 		name     string
 		database time.Time
@@ -146,7 +146,7 @@ func TestOneTapCallbackDatabaseCheckToleratesATrailingDatabaseClock(t *testing.T
 		{"database at the read window deadline", observed.Add(20 * time.Second), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			at, err := oneTapCallbackDatabaseInstant(tc.database, observed, flowIssued)
+			at, err := oneTapCallbackDatabaseInstant(flow, tc.database, observed)
 			admitted := err == nil && oneTapCallbackWindowOpen(at, observed, expires)
 			if admitted != tc.admitted {
 				t.Fatalf("admitted=%v, want %v: %v", admitted, tc.admitted, err)

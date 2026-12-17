@@ -171,8 +171,7 @@ func (p *trustedDeviceUsePhase) browser(ctx context.Context, now time.Time) erro
 	}
 	// The password-primary continuation and the pre-auth flow are stamped by
 	// the application clock; now is database time in kernel work.
-	var ok bool
-	if now, ok = continuationInstant(now, c.IssuedAt, c.ExpiresAt, c.PrimaryProofExpiresAt, f.Binding.IssuedAt); !ok {
+	if now, err = p.input.flow.DeadlineInstant(now, c.IssuedAt); err != nil || !continuationCurrent(now, c.ExpiresAt, c.PrimaryProofExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	token, err := session.ParseToken(p.request.Cookie.Token())

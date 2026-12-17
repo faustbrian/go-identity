@@ -136,25 +136,27 @@ func oneTapCallbackWindowOpen(now, observed, expires time.Time) bool {
 
 // oneTapCallbackDatabaseInstant returns the instant at which a database-time
 // check judges the callback. The issuance clock stamped the read start and
-// the browser flow, so their not-before checks belong to that clock; database
-// time may trail them by at most identity.MaximumStampLead, and the deadlines
-// are judged no earlier than database time.
-func oneTapCallbackDatabaseInstant(database, observed, flowIssued time.Time) (time.Time, error) {
-	at, err := identity.DeadlineInstant(database, observed, flowIssued)
+// the browser flow, so flow.DeadlineInstant keeps their not-before checks on
+// that clock; database time may trail them by at most
+// identity.MaximumStampLead, and the deadlines are judged no earlier than
+// database time.
+func oneTapCallbackDatabaseInstant(flow session.PreAuthTransaction, database, observed time.Time) (time.Time, error) {
+	at, err := flow.DeadlineInstant(database, observed)
 	if err != nil {
 		return time.Time{}, identity.ForbiddenError{}
 	}
 	return at, nil
 }
 
-// checkBrowserAtDatabase judges the browser on database time and returns the
-// instant it used.
-func (p *oneTapCallbackPhase) checkBrowserAtDatabase(database, observed time.Time) (time.Time, error) {
-	at, err := oneTapCallbackDatabaseInstant(database, observed, p.browserSpec.Transaction.Binding.IssuedAt)
+// checkBrowserAtDatabase judges the browser on one database reading. The
+// window and the provider flow check compare raw instants, so they receive
+// the judged instant; callers pass the original reading to any other check.
+func (p *oneTapCallbackPhase) checkBrowserAtDatabase(database, observed time.Time) error {
+	at, err := oneTapCallbackDatabaseInstant(p.browser, database, observed)
 	if err != nil {
-		return time.Time{}, err
+		return err
 	}
-	return at, p.checkBrowser(at, observed)
+	return p.checkBrowser(at, observed)
 }
 
 func (p *oneTapCallbackPhase) AdmitFeaturePreparation(ctx context.Context, w kernel.Work, c identity.Command) error {
@@ -176,7 +178,7 @@ func (p *oneTapCallbackPhase) AdmitFeaturePreparation(ctx context.Context, w ker
 	if err != nil {
 		return err
 	}
-	if _, err := p.checkBrowserAtDatabase(now, p.readStarted); err != nil {
+	if err := p.checkBrowserAtDatabase(now, p.readStarted); err != nil {
 		return err
 	}
 	p.authenticatedAt = now
@@ -302,15 +304,11 @@ func (p *oneTapCallbackPhase) checkCurrent(ctx context.Context, w kernel.Work) e
 	if err != nil {
 		return err
 	}
-	at, err := p.checkBrowserAtDatabase(now, p.execution.readStarted)
-	if err != nil {
+	if err := p.checkBrowserAtDatabase(now, p.execution.readStarted); err != nil {
 		return err
 	}
-	at, err = admissionInstant(at, p.execution.admission.Prepared().Scope.Now)
-	if err != nil {
-		return err
-	}
-	return p.execution.admission.CheckAt(ctx, at)
+	// CheckAt applies the admission's stamp lead from this original reading.
+	return p.execution.admission.CheckAt(ctx, now)
 }
 
 func (p *oneTapCallbackPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c identity.Command) error {

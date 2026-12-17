@@ -2,7 +2,6 @@ package reference
 
 import (
 	"context"
-	"strings"
 
 	identity "github.com/faustbrian/go-identity"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
@@ -16,7 +15,6 @@ func (s StoreSet) passkeyTOTPMigrationCatalog(ctx context.Context, catalog []mig
 		return catalog, nil
 	}
 	var base []migrations.Migration
-	previous := ""
 	verification, username, phone := false, false, false
 	for _, h := range catalog {
 		if h.namespace == "identity_mfa" {
@@ -25,17 +23,8 @@ func (s StoreSet) passkeyTOTPMigrationCatalog(ctx context.Context, catalog []mig
 		verification = verification || h.namespace == "identity_verification_mfa"
 		username = username || h.namespace == "identity_username_mfa"
 		phone = phone || h.namespace == "identity_phone_mfa_continuation"
-		for _, guard := range h.guards {
-			if guard.schema != p.schema {
-				continue
-			}
-			for _, name := range guard.constraints {
-				if strings.HasPrefix(name, "sessions.session_record_binding_") {
-					previous = strings.TrimPrefix(name, "sessions.")
-				}
-			}
-		}
 	}
+	previous, previousContinuation := sessionRecordPredecessors(catalog, p.schema)
 	if len(base) == 0 || previous == "" {
 		return nil, identity.InvalidInputError{Field: "reference_passkey_totp_migrations"}
 	}
@@ -49,5 +38,8 @@ func (s StoreSet) passkeyTOTPMigrationCatalog(ctx context.Context, catalog []mig
 	if err != nil {
 		return nil, err
 	}
-	return append(catalog, migrationHistory{namespace: "identity_passkey_mfa_session", history: sessions, owners: map[migrations.Version]ModuleID{1: "identity/session/postgres"}, guards: []migrationGuard{{version: 1, schema: p.schema, constraints: []string{"sessions.session_record_binding_passkey_mfa_v1", "sessions.session_credential_continuation_passkey_mfa_v1"}}}}), nil
+	catalog = append(catalog, migrationHistory{namespace: "identity_passkey_mfa_session", history: sessions, owners: map[migrations.Version]ModuleID{1: "identity/session/postgres"}, guards: []migrationGuard{{version: 1, schema: p.schema, constraints: []string{"sessions.session_record_binding_passkey_mfa_v1", "sessions.session_credential_continuation_passkey_mfa_v1"}}}})
+	return s.withMFAClockLeadSuccessor(ctx, catalog, p.schema, "identity_passkey_mfa_session", func() ([]migrations.Migration, error) {
+		return (sessionpg.PasskeyMFAMigrationSource{Schema: p.schema, Version: 1, PreviousConstraint: "session_record_binding_clock_lead_v1", PreviousContinuation: previousContinuation}).Load(ctx)
+	})
 }

@@ -346,11 +346,11 @@ func (p *requestPhase) checkCurrent(ctx context.Context, w kernel.Work, c identi
 	if err != nil {
 		return false, err
 	}
-	browser, err := browserInstant(now, p.flow, e.admission.Prepared().Scope.Now)
+	browser, err := browserInstant(now, p.flow)
 	if err != nil {
 		return false, err
 	}
-	if err = e.admission.CheckAt(ctx, browser); err != nil {
+	if err = e.admission.CheckAt(ctx, now); err != nil {
 		return false, err
 	}
 	if err = p.service.admitFlow(p.request, p.flow, browser); err != nil {
@@ -449,11 +449,11 @@ func (p *requestPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c 
 	if err != nil {
 		return err
 	}
-	browser, err := browserInstant(now, p.flow, p.execution.admission.Prepared().Scope.Now)
+	browser, err := browserInstant(now, p.flow)
 	if err != nil {
 		return err
 	}
-	if err = p.execution.admission.CheckAt(ctx, browser); err != nil {
+	if err = p.execution.admission.CheckAt(ctx, now); err != nil {
 		return err
 	}
 	if err = p.service.admitFlow(p.request, p.flow, browser); err != nil {

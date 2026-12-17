@@ -42,25 +42,40 @@ func TestConsumedPreAuthJudgesIssuedAtOnlyThroughTheBoundedLead(t *testing.T) {
 	})
 }
 
-func TestTrustedDeviceIssueTimeJudgesOnlyDeadlinesOnDatabaseTime(t *testing.T) {
-	s, _ := testSession(t).Bindings()
-	s.Authentication.Proof.Purpose = session.PasswordMFAPrimaryPurpose
-	far := s.IssuedAt.Add(time.Hour)
-	d := session.TrustedDeviceAuthenticationSpec{CheckedAt: s.IssuedAt, ValidUntil: far}
-	runIssueTimeCases(t, s.IssuedAt, s.Authentication.Proof.ExpiresAt, func(at time.Time) bool {
-		return trustedDeviceIssueTimeValid(s, d, far, at)
-	})
+// trustedDeviceTimes returns the latest application stamp of the fixture and
+// its earliest device or proof deadline.
+func trustedDeviceTimes(t *testing.T, record session.Session) (time.Time, time.Time) {
+	t.Helper()
+	s, _ := record.Bindings()
+	d, err := record.TrustedDeviceAuthentication().Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp := s.IssuedAt
+	for _, at := range []time.Time{s.LastActivityAt, s.Authentication.Proof.IssuedAt} {
+		if at.After(stamp) {
+			stamp = at
+		}
+	}
+	deadline := d.ValidUntil
+	if s.Authentication.Proof.ExpiresAt.Before(deadline) {
+		deadline = s.Authentication.Proof.ExpiresAt
+	}
+	return stamp, deadline
 }
 
-func TestTrustedDeviceIssueTimeJudgesDeviceAndContinuationDeadlines(t *testing.T) {
-	s, _ := testSession(t).Bindings()
-	s.Authentication.Proof.Purpose = session.PasswordMFAPrimaryPurpose
-	far := s.IssuedAt.Add(time.Hour)
-	device := s.IssuedAt.Add(10 * time.Second)
-	d := session.TrustedDeviceAuthenticationSpec{CheckedAt: s.IssuedAt, ValidUntil: device}
-	runIssueTimeCases(t, s.IssuedAt, device, func(at time.Time) bool { return trustedDeviceIssueTimeValid(s, d, far, at) })
-	d.ValidUntil = far
-	runIssueTimeCases(t, s.IssuedAt, device, func(at time.Time) bool { return trustedDeviceIssueTimeValid(s, d, device, at) })
+func TestTrustedDeviceIssueTimeJudgesOnlyDeadlinesOnDatabaseTime(t *testing.T) {
+	record := trustedDeviceCompletionFixture(t)
+	stamp, deadline := trustedDeviceTimes(t, record)
+	far := deadline.Add(time.Hour)
+	runIssueTimeCases(t, stamp, deadline, func(at time.Time) bool { return trustedDeviceIssueTimeValid(record, far, at) })
+}
+
+func TestTrustedDeviceIssueTimeJudgesTheContinuationDeadline(t *testing.T) {
+	record := trustedDeviceCompletionFixture(t)
+	stamp, deadline := trustedDeviceTimes(t, record)
+	continuation := stamp.Add(deadline.Sub(stamp) / 2)
+	runIssueTimeCases(t, stamp, continuation, func(at time.Time) bool { return trustedDeviceIssueTimeValid(record, continuation, at) })
 }
 
 // The reader's application clock judges an alias the database clock stamped,

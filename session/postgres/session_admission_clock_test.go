@@ -56,15 +56,16 @@ func TestRequireSessionJudgesStampsOnlyThroughTheBoundedLead(t *testing.T) {
 	}
 }
 
-// A password MFA completion stamps the session on the database clock while
-// the primary proof keeps the application stamp of the password step, which
-// may lead it. RequireSession in the same transaction must admit that record:
-// the proof's authentication time is one of the stamps it judges across.
-func TestRequireSessionAdmitsMFARecordWhoseProofLeadsLastActivity(t *testing.T) {
+// passwordMFARecordWithLeadingProof builds a password MFA record as MFA
+// completion does: the session is stamped on the database clock while the
+// primary proof keeps the application stamp of the password step, which
+// leads LastActivityAt by lead.
+func passwordMFARecordWithLeadingProof(t *testing.T, lead time.Duration) (session.Session, session.SessionSpec, error) {
+	t.Helper()
 	original := magicLinkRecordFixture(t, false)
 	s, _ := original.Bindings()
 	p, _ := original.MagicLinkAuthentication().Bindings()
-	s.Authentication = session.AuthenticationMetadata{Kind: session.AuthenticationVerified, ProofVersion: 1, CredentialID: "password", CredentialVersion: 3, Proof: auth.Proof{ID: auth.ProofID(p.CommandID), Tenant: string(s.TenantID), Subject: string(s.UserID), Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: "identity.password.mfa-primary", Audience: s.Audience, IssuedAt: s.LastActivityAt.Add(100 * time.Millisecond), ExpiresAt: p.ValidUntil}}
+	s.Authentication = session.AuthenticationMetadata{Kind: session.AuthenticationVerified, ProofVersion: 1, CredentialID: "password", CredentialVersion: 3, Proof: auth.Proof{ID: auth.ProofID(p.CommandID), Tenant: string(s.TenantID), Subject: string(s.UserID), Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: "identity.password.mfa-primary", Audience: s.Audience, IssuedAt: s.LastActivityAt.Add(lead), ExpiresAt: p.ValidUntil}}
 	a, _ := s.Authority.Bindings()
 	a.Factor = session.OptionalAuthorityBinding{Present: true, Binding: session.AuthorityBinding{ScopeKey: "factor/user", Version: 7}}
 	s.Authority, _ = session.NewAuthoritySnapshot(a)
@@ -74,6 +75,14 @@ func TestRequireSessionAdmitsMFARecordWhoseProofLeadsLastActivity(t *testing.T) 
 		t.Fatal(err)
 	}
 	record, err := session.NewSessionWithPasswordMFA(s, factor)
+	return record, s, err
+}
+
+// RequireSession in the MFA completion transaction must admit the record it
+// just built, whose primary proof leads LastActivityAt: the proof's
+// authentication time is one of the stamps it judges across.
+func TestRequireSessionAdmitsMFARecordWhoseProofLeadsLastActivity(t *testing.T) {
+	record, s, err := passwordMFARecordWithLeadingProof(t, 100*time.Millisecond)
 	if err != nil {
 		t.Fatal("MFA record with a leading primary proof refused", err)
 	}
@@ -84,5 +93,34 @@ func TestRequireSessionAdmitsMFARecordWhoseProofLeadsLastActivity(t *testing.T) 
 	q := skewedAdmissionQuery{record: []byte(wire), database: s.LastActivityAt}
 	if err := RequireSession(t.Context(), q, Config{Schema: "session_store", MaximumDuration: time.Second}, record); err != nil {
 		t.Fatal("RequireSession denied an MFA record whose proof leads LastActivityAt", err)
+	}
+}
+
+// Storage derives the persisted expiry through Session.RecordLifetime. An MFA
+// record whose primary proof leads LastActivityAt by 100ms must store, with
+// the expiry IssuedAt and LastActivityAt alone determine; a proof leading by
+// more than identity.MaximumStampLead must be refused.
+func TestStoredExpiryOfMFARecordWithLeadingProof(t *testing.T) {
+	record, s, err := passwordMFARecordWithLeadingProof(t, 100*time.Millisecond)
+	if err != nil {
+		t.Fatal("MFA record with a leading primary proof refused", err)
+	}
+	_, expiry, err := encodeRecord(record)
+	if err != nil {
+		t.Fatal("MFA record with a leading primary proof did not store", err)
+	}
+	policy, _ := s.Remember.Bindings()
+	want := s.IssuedAt.Add(policy.AbsoluteTTL)
+	if idle := s.LastActivityAt.Add(policy.IdleTTL); idle.Before(want) {
+		want = idle
+	}
+	if expiry != want.UTC().Format(storedTimeLayout) {
+		t.Fatalf("stored expiry %s, want %s from IssuedAt and LastActivityAt", expiry, want.UTC().Format(storedTimeLayout))
+	}
+	far, _, err := passwordMFARecordWithLeadingProof(t, identity.MaximumStampLead+time.Millisecond)
+	if err == nil {
+		if _, _, err = encodeRecord(far); err == nil {
+			t.Fatal("MFA record whose proof leads by more than the maximum stamp lead stored")
+		}
 	}
 }

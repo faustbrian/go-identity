@@ -9,14 +9,25 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-// signinCommitInstant returns the instant at which a database-time sign-in
-// check judges evidence the application clock stamped: the browser flow, the
-// risk admission scope and any further stamps such as the signed primary
-// proof and the issued session. Not-before belongs to the stamping clock;
-// database time decides the deadlines through identity.DeadlineInstant, which
-// refuses a stamp more than identity.MaximumStampLead ahead of it.
-func signinCommitInstant(database time.Time, flow session.PreAuthTransaction, admitted time.Time, stamps ...time.Time) (time.Time, error) {
-	return flow.DeadlineInstant(database, append([]time.Time{admitted}, stamps...)...)
+// signinFlowInstant returns the instant at which a sign-in check reading now
+// judges the browser flow and further application stamps such as the signed
+// primary proof: one PreAuthTransaction.DeadlineInstant over all of them.
+// Not-before belongs to the stamping clock and now decides the deadlines; a
+// stamp more than identity.MaximumStampLead ahead of now is refused. The risk
+// admission is not included: CheckAt judges it from the original reading.
+func signinFlowInstant(now time.Time, flow session.PreAuthTransaction, stamps ...time.Time) (time.Time, error) {
+	return flow.DeadlineInstant(now, stamps...)
+}
+
+// signinSessionInstant is signinFlowInstant for a check that also judges the
+// session being issued: one Session.DeadlineInstant over the session's own
+// stamps, the browser flow's IssuedAt and further stamps.
+func signinSessionInstant(now time.Time, record session.Session, flow session.PreAuthTransaction, stamps ...time.Time) (time.Time, error) {
+	f, err := flow.Bindings()
+	if err != nil {
+		return time.Time{}, err
+	}
+	return record.DeadlineInstant(now, append([]time.Time{f.Binding.IssuedAt}, stamps...)...)
 }
 
 // mfaSigninPrimaryTime judges the MFA continuation and the signed primary
@@ -39,8 +50,8 @@ func mfaSigninPrimaryTime(continuation mfa.PartialAuthContinuation, issued time.
 // trustedDevicePrimaryTimeValid judges the continuation deadline and the
 // signed primary proof of a trusted-device completion on database time. The
 // application clock stamped the new session and the primary proof.
-func trustedDevicePrimaryTimeValid(spec session.SessionSpec, scope mfa.ContinuationSpec, primary auth.Proof, audience string, database time.Time) bool {
-	at, err := identity.DeadlineInstant(database, spec.IssuedAt, primary.IssuedAt)
+func trustedDevicePrimaryTimeValid(record session.Session, scope mfa.ContinuationSpec, primary auth.Proof, audience string, database time.Time) bool {
+	at, err := record.DeadlineInstant(database, primary.IssuedAt)
 	if err != nil {
 		return false
 	}

@@ -3,7 +3,6 @@ package postgres
 import (
 	"bytes"
 	"context"
-	"errors"
 	"net/url"
 	"testing"
 	"time"
@@ -90,63 +89,29 @@ func TestSigninCallbackAuthenticatesOriginalBrowserAndCanonicalState(t *testing.
 	}
 }
 
-// The callback admission check runs on the application clock, while the
-// database stamped the read start and the transaction. The application clock
-// may trail those stamps within identity.MaximumStampLead; the read window
-// and transaction deadlines stay judged no earlier than the stamps.
-func TestSigninCallbackApplicationCheckToleratesAClockTrailingTheDatabase(t *testing.T) {
-	read := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
-	issued := read.Add(-time.Second)
-	expires := issued.Add(10 * time.Minute)
-	for _, tc := range []struct {
-		name        string
-		application time.Time
-		admitted    bool
-	}{
-		{"application trails the database stamps", read.Add(-100 * time.Millisecond), true},
-		{"application trails beyond the maximum lead", read.Add(-identity.MaximumStampLead - time.Nanosecond), false},
-		{"application just before the read window closes", read.Add(20*time.Second - time.Nanosecond), true},
-		{"application at the read window deadline", read.Add(20 * time.Second), false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			at, err := signinCallbackApplicationInstant(tc.application, read, issued)
-			admitted := err == nil && signinCallbackWindowOpen(at, read, issued, expires)
-			if admitted != tc.admitted {
-				t.Fatalf("admitted=%v, want %v: %v", admitted, tc.admitted, err)
-			}
-			var forbidden identity.ForbiddenError
-			if err != nil && !errors.As(err, &forbidden) {
-				t.Fatalf("stamp lead denial changed its error: %v", err)
-			}
-		})
-	}
-}
-
-// A retained risk admission was prepared on the risk evaluator's clock and is
-// rechecked on database time, which may trail it within
-// identity.MaximumStampLead. The instant is never earlier than database time.
-func TestAdmissionInstantToleratesADatabaseClockTrailingThePreparedAdmission(t *testing.T) {
-	prepared := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+// The callback is judged at one reading of the application or the database
+// clock, while the database stamped the read start and the transaction and
+// the issuer's clock stamped the pre-auth flow. The reading may trail those
+// stamps within identity.MaximumStampLead; the read window and transaction
+// deadlines stay judged no earlier than the reading.
+func TestSigninCallbackWindowToleratesAReadingTrailingTheStamps(t *testing.T) {
+	_, flow, _, flowIssued := signinBrowserFixture(t)
+	read := flowIssued.Add(time.Second)
+	issued := read
+	expires := issued.Add(4 * time.Minute)
 	for _, tc := range []struct {
 		name     string
-		database time.Time
-		want     time.Time
+		now      time.Time
 		admitted bool
 	}{
-		{"database trails the admission", prepared.Add(-100 * time.Millisecond), prepared, true},
-		{"database trails beyond the maximum lead", prepared.Add(-identity.MaximumStampLead - time.Nanosecond), time.Time{}, false},
-		{"database after the admission", prepared.Add(time.Second), prepared.Add(time.Second), true},
+		{"reading trails the database stamps", read.Add(-100 * time.Millisecond), true},
+		{"reading trails beyond the maximum lead", read.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"reading just before the read window closes", read.Add(20*time.Second - time.Nanosecond), true},
+		{"reading at the read window deadline", read.Add(20 * time.Second), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			at, err := admissionInstant(tc.database, prepared)
-			if admitted := err == nil && !at.Before(prepared); admitted != tc.admitted {
-				t.Fatalf("admitted=%v, want %v: %v", admitted, tc.admitted, err)
-			}
-			if tc.admitted && (!at.Equal(tc.want) || at.Before(tc.database)) {
-				t.Fatalf("instant=%v, want %v and never before database %v", at, tc.want, tc.database)
-			}
-			if !tc.admitted && !errors.Is(err, risk.ErrInvalidAuthenticationAdmission) {
-				t.Fatalf("stamp lead denial changed its error: %v", err)
+			if got := signinCallbackWindowOpen(flow, tc.now, read, issued, expires); got != tc.admitted {
+				t.Fatalf("admitted=%v, want %v", got, tc.admitted)
 			}
 		})
 	}

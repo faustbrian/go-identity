@@ -254,15 +254,7 @@ func (p *signinMFAChallengePhase) checkTime(ctx context.Context, w kernel.Work) 
 	if err != nil {
 		return err
 	}
-	if p == nil {
-		return password.ErrPasswordWork
-	}
-	// The application clock stamped the flow, primary proof and admission.
-	at, err := signinCommitInstant(now, p.flow, p.admission.Prepared().Scope.Now, p.primary.Proof.IssuedAt)
-	if err != nil {
-		return identity.ForbiddenError{}
-	}
-	return p.checkDelivery(ctx, at)
+	return p.checkDelivery(ctx, now)
 }
 func (p *signinMFAChallengePhase) checkDelivery(ctx context.Context, now time.Time) error {
 	if p == nil || ctx == nil {
@@ -271,8 +263,14 @@ func (p *signinMFAChallengePhase) checkDelivery(ctx context.Context, now time.Ti
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	// The application clock stamped the flow and the primary proof; now may be
+	// database time. CheckAt judges the risk admission from this reading.
+	at, err := signinFlowInstant(now, p.flow, p.primary.Proof.IssuedAt)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
 	f, _ := p.command.PasswordSigninFeature()
-	if admitSigninFlow(p.request, p.flow, p.key, f.Binding.PolicyID, f.Binding.PolicyVersion, now) != nil || now.Before(p.primary.Proof.IssuedAt) || !now.Before(p.primary.Proof.ExpiresAt) || !p.material.Authority().ExpiresAt.IsZero() && !now.Before(p.material.Authority().ExpiresAt) {
+	if admitSigninFlow(p.request, p.flow, p.key, f.Binding.PolicyID, f.Binding.PolicyVersion, at) != nil || !at.Before(p.primary.Proof.ExpiresAt) || !p.material.Authority().ExpiresAt.IsZero() && !at.Before(p.material.Authority().ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	if p.service.c.Phone != nil && p.service.requirePhoneSigninTarget(ctx, p.request, p.flow) != nil {

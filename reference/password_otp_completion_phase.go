@@ -263,8 +263,7 @@ func (p *passwordOTPCompletionPhase) browser(ctx context.Context, now time.Time)
 	}
 	// The continuation and the pre-auth flow are stamped by the application
 	// clock; now is database time in kernel work.
-	var ok bool
-	if now, ok = continuationInstant(now, c.IssuedAt, c.ExpiresAt, c.PrimaryProofExpiresAt, f.Binding.IssuedAt); !ok || p.observedUntil.IsZero() || !now.Before(p.observedUntil) {
+	if now, err = flow.DeadlineInstant(now, c.IssuedAt); err != nil || !continuationCurrent(now, c.ExpiresAt, c.PrimaryProofExpiresAt) || p.observedUntil.IsZero() || !now.Before(p.observedUntil) {
 		return identity.ForbiddenError{}
 	}
 	token, err := session.ParseToken(p.request.Cookie.Token())
