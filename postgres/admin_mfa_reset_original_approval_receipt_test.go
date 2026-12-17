@@ -246,6 +246,7 @@ func TestAdminMFAResetOriginalApprovalRequiresUnchangedResetApplyAndOwningKeySou
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			}
+			//glippy:ignore nil-flow -- the nil-context case proves a nil context fails closed.
 			if err := w.RequireAdminMFAResetOriginalApproval(ctx, participant, candidate, original); err == nil || w.state.failed == nil {
 				t.Fatal("invalid reset custody did not poison Work")
 			}

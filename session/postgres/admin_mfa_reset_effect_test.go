@@ -132,6 +132,7 @@ func TestAdminMFAResetSessionHelpersCannotUseZeroWorkOrDisclosePlan(t *testing.T
 	if err := stageAdminMFAResetSessions(context.Background(), kernel.Work{}, nil, identity.Command{}, config, p); err == nil {
 		t.Fatal("zero Work staged reset effects")
 	}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if err := stageAdminMFAResetSessions(nil, kernel.Work{}, nil, identity.Command{}, Config{}, p); err == nil {
 		t.Fatal("nil context staged reset effects")
 	}
