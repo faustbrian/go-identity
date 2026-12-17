@@ -13,9 +13,9 @@ and [contribution guidance](CONTRIBUTING.md). HTTP features are explicitly opt-i
 The original scaffold goal and threat model remain historical requirements,
 not evidence that implementation is absent or that security qualification passed.
 
-The schema-v2 module inventory describes current ownership and partial delivery.
-Its gate flags preserve the existing development selection; unconfigured release
-operations are not passes or exemptions from full-platform qualification.
+`scripts/check.sh` selects which modules run tests, race detection and gosec
+in CI; see [CONTRIBUTING.md](CONTRIBUTING.md#verification). That selection is
+not an exemption from full-platform qualification.
 
 ## Capability v2 compatibility
 

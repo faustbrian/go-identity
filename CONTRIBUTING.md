@@ -8,56 +8,49 @@ authorization; changing verification does not activate them.
 
 ## Verification
 
-Use Go 1.27.2; the module minimum remains Go 1.27.0. An isolated checkout
-needs no sibling repositories or coordination goal files for these checks.
-Install the public v2.1.2 binary archive for your platform from
-[go-library-tools releases](https://github.com/faustbrian/go-library-tools/releases/tag/v2.1.2).
-Verify `checksums.txt` against the digest in `.golib.yaml`, then verify the
-archive against that checksum set. Put the extracted binary on `PATH` or
-select its path through `GOLIB`; do not build Tools from source. CI uses the
-immutable published setup action to install and attest this release.
+`scripts/check.sh` runs the same checks as CI: `go vet`, `go test -race`, the
+glippy lint configured in `.glippy.toml`, govulncheck and gosec, for every
+module. Tool versions are pinned in `tools/go.mod`, so the Go toolchain is the
+only prerequisite. Run one step with `scripts/check.sh test` (or `vet`, `lint`,
+`vuln`, `gosec`), and limit a run to some modules with
+`CHECK_MODULES="session oauth/postgres" scripts/check.sh`; CI splits the
+modules into shards this way. Every step checks each module on its own,
+against the versions pinned in its `go.mod`. The arrays at the top of the
+script select the modules whose tests run, which of those run with `-race` and
+which must pass gosec. No module promises a stable API yet, so the API comparison
+(`API_BASE=<commit> scripts/check.sh api`) checks none. CI also runs a short
+fuzz smoke for the `impersonation` and `oauth/onetap` fuzz targets.
 
-Run one bounded disposable-cache session:
-
-```bash
-(
-  set -eu
-  planning_cache="$(mktemp -d)"
-  trap 'chmod -R u+w "$planning_cache"; find "$planning_cache" -depth -delete' EXIT
-  mkdir "$planning_cache/build" "$planning_cache/modules" "$planning_cache/tmp"
-  export GOCACHE="$planning_cache/build"
-  export GOMODCACHE="$planning_cache/modules"
-  export GOTMPDIR="$planning_cache/tmp"
-  make check
-)
-```
-
-`make check`, `make ci` and `make fast-check` run six ordered commands:
-configuration, repository, cohesion, offline specification, local links and
-unconditional full secret checking. Whole-tree/history checks cover local
-dirty and untracked work; a changed-range scan must not replace them locally.
-`make planning-check` omits secrets only to let CI add its separately validated
-scan; it is not a complete verification claim.
-
-Ordinary PR/push CI requires the exact event base commit, present in Git and
-an ancestor of HEAD. No missing-range fallback exists. Changed-content secrets
-run on every change, including documentation, with a fatal forty-second
-deadline and five-second termination grace. They cover committed additions
-and current contents of changed paths, not an arbitrary dirty workspace.
-Required is the sole job, capped at five minutes for ordinary events; failures,
-timeouts and cancellations cannot be converted into success. Public tooling,
-scanner caches and temporary resources are task-owned and cleaned on failure.
-
-Select broader planning checks explicitly:
+`vet` and `test` use the `integration` build tag. CI provides PostgreSQL as a
+service container through `TEST_DATABASE_URL`, and runs the `apikey/valkey`
+and `session/valkey` modules under `tools/testenv`, which starts a TLS-only
+Valkey primary and replica in Docker and sets the `VALKEY_TLS_*` variables
+their tests read. Locally, with Docker running:
 
 ```bash
-make check-full
-make specification-check-online
-make secrets-check
+(cd tools && GOWORK=off go build -o ../testenv ./testenv)
+TEST_DATABASE_URL='postgres://test:test@127.0.0.1:5432/test?sslmode=disable' \
+CHECK_MODULES='apikey/valkey session/valkey' \
+./testenv -services=valkey-tls -- scripts/check.sh test
 ```
 
-Scheduled/manual Required retains online authority refresh and whole-tree/history
-secrets with the existing twenty-minute outer cap. These commands preserve
-planning acceptance only. There are no application tests, active fuzz targets,
-mutation campaigns, runtime conformance claims or releasable modules to qualify.
-No application release is authorized by a green planning check.
+Point `TEST_DATABASE_URL` only at a disposable loopback PostgreSQL cluster;
+the tests create and drop their own databases.
+
+glippy accepts the existing findings recorded in each module's
+`.glippy-baseline.json`; new findings fail. Fix a finding, or suppress it
+inline with `//glippy:ignore <rule> <reason>`. Regenerate a module's baseline
+after fixing findings, from its directory, with:
+
+```bash
+GOWORK=off go tool -modfile=<repo>/tools/go.mod glippy lint --config=<repo>/.glippy.toml --generate-baseline=.glippy-baseline.json ./...
+```
+
+Secret scanning runs gitleaks with `.gitleaks.toml`:
+
+```bash
+GOWORK=off go tool -modfile=tools/go.mod gitleaks git --config=.gitleaks.toml --redact --no-banner .
+```
+
+Reviewed false positives go in `.gitleaksignore` as exact finding
+fingerprints.

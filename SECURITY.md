@@ -14,7 +14,7 @@ Report a suspected vulnerability through the repository's
 Include the affected repository, version or commit if known, impact, a minimal
 reproduction, and a safe way to contact you. Do not open a public issue or
 include live credentials, personal data, or exploit-enabling details in public
-artifacts. If the issue concerns a different Golib module, report it in that
+artifacts. If the issue concerns a different faustbrian Go module, report it in that
 module's private advisory channel and identify any affected composition.
 
 Maintainers will acknowledge the report privately, assess exploitability and
