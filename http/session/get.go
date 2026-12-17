@@ -289,7 +289,7 @@ func NewGetHandlerWithMiddleware(c GetConfig, middleware []identityhttp.Middlewa
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
-				lifetime, err := state.result.Session.Lifetime(c.Now())
+				lifetime, err := lifetimeAcrossClocks(state.result.Session, c.Now())
 				if err != nil {
 					reject(w, r, identityhttp.ErrUnavailable)
 					return

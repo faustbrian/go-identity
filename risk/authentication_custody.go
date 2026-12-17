@@ -245,7 +245,11 @@ func (a AuthenticationAdmission) Check(ctx context.Context) (err error) {
 			err = ErrInvalidAuthenticationAdmission
 		}
 	}()
+	// The evaluator clock stamped Scope.Now, so it orders it strictly here.
 	now := a.owner.evaluation.state.clock()
+	if validTime(now) && now.Before(a.prepared.Scope.Now) {
+		return ErrInvalidAuthenticationAdmission
+	}
 	return a.CheckAt(ctx, now)
 }
 
@@ -253,8 +257,10 @@ func (a AuthenticationAdmission) Check(ctx context.Context) (err error) {
 // observation, such as the owning transaction's primary database time. Never
 // supply request-controlled time. Unlike Check, it invokes no configured clock,
 // source, counter or audit callback, so it can run while the owner holds locks.
-// The original facts and exclusive expiry remain unchanged; backward or invalid
-// observations deny. Nil contexts and cancellation retain their existing errors.
+// The original facts and exclusive expiry remain unchanged; invalid observations
+// deny. now may come from a clock other than the evaluator's, so it may trail
+// the prepare time by at most identity.MaximumStampLead and expiry is judged at
+// the later instant. Nil contexts and cancellation retain their existing errors.
 // This establishes neither current account authority nor one-time consumption.
 // It is bounded, IO-free and safe for concurrent use.
 func (a AuthenticationAdmission) CheckAt(ctx context.Context, now time.Time) error {
@@ -268,11 +274,14 @@ func (a AuthenticationAdmission) CheckAt(ctx context.Context, now time.Time) err
 		return ErrInvalidAuthenticationAdmission
 	}
 	p := a.prepared
-	if !validTime(now) || now.Before(p.Scope.Now) {
+	// Scope.Now is the evaluator clock's prepare time; now may be database
+	// time, so the two are not ordered beyond identity.MaximumStampLead.
+	at, ok := judgedAt(now, p.Scope.Now)
+	if !validTime(now) || !ok {
 		return ErrInvalidAuthenticationAdmission
 	}
 	c := p.Scope
-	c.Now = now
+	c.Now = at
 	assessment, err := a.owner.evaluation.state.policy.Assess(ctx, c, p.Signals)
 	if ctx.Err() != nil {
 		return ctx.Err()

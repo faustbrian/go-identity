@@ -8,7 +8,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/risk/internal/velocity"
 )
@@ -16,7 +18,7 @@ import (
 // Primary eligibility is a deliberate double. Native transport/Lua and public
 // health admission are real; joint durable composition is separate evidence.
 func TestPublicVelocityCurrentHealthIsReadOnly(t *testing.T) {
-	for _, mode := range []string{"healthy", "zero_owner", "zero_journal", "foreign_graph", "foreign_namespace", "nil_context", "canceled", "closed", "primary_before", "primary_after", "missing", "wrong_type", "foreign_cut", "published", "expired", "before_cut", "lost_reply", "changed_boot"} {
+	for _, mode := range []string{"healthy", "zero_owner", "zero_journal", "foreign_graph", "foreign_namespace", "nil_context", "canceled", "closed", "primary_before", "primary_after", "missing", "wrong_type", "foreign_cut", "published", "expired", "before_cut", "trailing_cut", "lost_reply", "changed_boot"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newConfirmationFixture(t, 1)
 			owner := VelocityRecovery{state: &f.owner}
@@ -101,7 +103,11 @@ func TestPublicVelocityCurrentHealthIsReadOnly(t *testing.T) {
 				f.db.now, _ = strconv.ParseInt(fields[4], 10, 64)
 				f.db.expiry[key] = f.db.now/1000 + 60000
 			case "before_cut":
-				f.db.now = f.binding.ReplayThrough.UnixMicro() - 1
+				// replay_through is PostgreSQL time; Valkey TIME may trail it by
+				// identity.MaximumStampLead, not more.
+				f.db.now = f.binding.ReplayThrough.UnixMicro() - identity.MaximumStampLead.Microseconds() - 1
+			case "trailing_cut":
+				f.db.now = f.binding.ReplayThrough.UnixMicro() - (100 * time.Millisecond).Microseconds()
 			case "lost_reply":
 				f.mode.Store(5)
 			case "changed_boot":
@@ -117,7 +123,7 @@ func TestPublicVelocityCurrentHealthIsReadOnly(t *testing.T) {
 			}
 			before, expiry, writes := cloneScriptStrings(f.db.strings), cloneScriptExpiry(f.db.expiry), f.db.writes
 			err = checker.CheckCurrent(ctx, journal)
-			if mode == "healthy" {
+			if mode == "healthy" || mode == "trailing_cut" {
 				if err != nil {
 					t.Fatal("current health denied", err)
 				}

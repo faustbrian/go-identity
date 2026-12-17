@@ -4,13 +4,15 @@
 
 - Judge application-stamped times on the clock that stamped them and keep
   deadlines on database time, through identity.DeadlineInstant. Pre-auth
-  flow issuance and consumption, session admission and password, OTP,
-  magic-link, MFA, anonymous, upgrade, password change and provider
-  sign-in issuance compared database time with application stamps, so a
-  database clock trailing the application clock denied fresh flows and
-  sessions. Expiry is still decided on database time, and a stamp more
-  than identity.MaximumStampLead ahead of it is refused.
-  PreAuthIssueExecutor now refuses a flow stamped after its own clock.
+  flow issuance and consumption, session admission, issue admission,
+  bearer alias reads, the consumed MFA pre-auth fence, trusted-device
+  completion, and password, OTP, magic-link, MFA, anonymous, upgrade,
+  password change and provider sign-in issuance compared database time
+  with application stamps (or the reverse), so a database clock trailing
+  the application clock denied fresh flows and sessions. Expiry is still
+  decided on database time, and a stamp more than
+  identity.MaximumStampLead ahead of it is refused. PreAuthIssueExecutor
+  now refuses a flow stamped after its own clock.
 
 - Support opt-in native administrative MFA reset with separate approval
   capture. In one transaction invalidate the selected factors and affected

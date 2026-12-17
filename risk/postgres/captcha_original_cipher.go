@@ -77,7 +77,7 @@ func (c recordCipher) openCaptchaWithOriginal(ctx context.Context, b identity.Co
 	if len(saved.aliases) == 0 {
 		return r, zero, nil // Legacy responses have no original proof to restore.
 	}
-	if saved.intentShape != captchaOriginalIntentShape(intent) || saved.preparedAt.After(r.IssuedAt) {
+	if saved.intentShape != captchaOriginalIntentShape(intent) || !preparedBy(r.IssuedAt, saved.preparedAt) {
 		return risk.CaptchaEvidenceRecord{}, zero, risk.ErrEvidenceUnavailable
 	}
 	// The authenticated reference parser has already checked this nonce.

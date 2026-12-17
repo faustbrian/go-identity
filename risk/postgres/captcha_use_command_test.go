@@ -58,7 +58,7 @@ func TestCaptchaUseNativePreservesSignedNanoseconds(t *testing.T) {
 	if err != nil || claim.Prepared().CheckedAt != checked || plan.CheckedAt != checked || !reflect.DeepEqual(claim.Prepared(), use.Prepared()) {
 		t.Fatal("signed precision changed", err)
 	}
-	if claim.Validate(checked.Add(-time.Nanosecond)) == nil || claim.Validate(checked) != nil {
+	if claim.Validate(checked.Add(-identity.MaximumStampLead-time.Nanosecond)) == nil || claim.Validate(checked.Add(-identity.MaximumStampLead)) != nil || claim.Validate(checked) != nil {
 		t.Fatal("submicrosecond boundary changed")
 	}
 	for _, value := range []identity.FeatureValue{

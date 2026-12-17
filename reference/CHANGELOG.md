@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Judge the reference MFA steps (TOTP, recovery code, OTP send and
+  completion, trusted device) and the audit and user-status session reads
+  across clocks with identity.DeadlineInstant, matching the session
+  package.
+
 - Opt into the native scoped direct-plus-provider organization role projection
   with deployment-bound Valkey transport and envelope custody. Current durable
   authority and permission evaluation remain mandatory; SSO cache

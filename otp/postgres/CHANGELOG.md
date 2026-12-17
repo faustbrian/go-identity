@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Judge the pre-auth flow and MFA login send window on database time only
+  for their deadlines, so a database clock trailing the application clock
+  that stamped the flow no longer denies OTP sign-in. Stamps more than
+  identity.MaximumStampLead ahead are refused.
+
 - Let pre-authentication email sign-in Send use an explicitly negotiated
   delivery language. Empty selection preserves configured fallbacks.
   Exact retries reuse the original prepared delivery without rendering twice.

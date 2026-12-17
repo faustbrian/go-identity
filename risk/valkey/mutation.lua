@@ -38,7 +38,7 @@ local clock = redis.call('TIME')
 local seconds, micros = integer(clock[1]), integer(clock[2])
 if not seconds or not micros or micros > 999999 or seconds > math.floor((exact-horizon-999999)/1000000) then return unavailable() end
 local now = seconds*1000000+micros
-if tonumber(confirmed[5]) <= now or tonumber(confirmed[9]) > now then return unavailable() end
+if tonumber(confirmed[5]) <= now or tonumber(confirmed[9]) > now+stampLead then return unavailable() end
 local function record(key, limit, fields)
   if redis.call('STRLEN', key) > limit then return nil end
   local value = redis.call('GET', key)

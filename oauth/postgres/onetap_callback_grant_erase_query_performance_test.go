@@ -103,10 +103,10 @@ func TestOneTapCallbackGrantErasureQueryStaysPointBounded(t *testing.T) {
 	if len(oids) > 0 && oids[0] == directoryOID {
 		oids[0] = directoryBaseOID
 	}
-	if !reflect.DeepEqual(oids, []uint32{directoryBaseOID, 17, 17, 25, 1184, 1184, 17}) {
+	if !reflect.DeepEqual(oids, []uint32{directoryBaseOID, 17, 17, 25, 1184, 1184, 17, 1184}) {
 		t.Fatal("production erasure bindings changed", description.ParamOIDs)
 	}
-	t.Logf("exact production SQL=%s; Go bindings=string,[]byte(16),[]byte(16),string,time.Time(UTC),time.Time(UTC),[]byte(32); server_parameter_oids=%v", sql, description.ParamOIDs)
+	t.Logf("exact production SQL=%s; Go bindings=string,[]byte(16),[]byte(16),string,time.Time(UTC),time.Time(UTC),[]byte(32),time.Time(UTC); server_parameter_oids=%v", sql, description.ParamOIDs)
 	flow := func(n int) []byte { sum := md5.Sum([]byte(fmt.Sprintf("onetap-erase-flow:%d", n))); return sum[:] }
 	command := func(n int) []byte { sum := md5.Sum([]byte(fmt.Sprintf("onetap-erase-command:%d", n))); return sum[:] }
 	for _, test := range []struct {
@@ -163,7 +163,9 @@ func TestOneTapCallbackGrantErasureQueryStaysPointBounded(t *testing.T) {
 					t.Fatal("prepare exact erasure partition", err)
 				}
 			}
-			args := []any{test.tenant, flow(test.flowNumber), command(test.commandNumber), test.operation, test.issued, test.expires, test.digest[:]}
+			// The erasure instant is the judged database time; the fixture issues one
+			// second before it, so it never needs the stamp-lead allowance.
+			args := []any{test.tenant, flow(test.flowNumber), command(test.commandNumber), test.operation, test.issued, test.expires, test.digest[:], time.Now().UTC()}
 			var samples []time.Duration
 			for iteration := 0; iteration < 31; iteration++ {
 				if _, err := tx.Exec(ctx, `SAVEPOINT erasure_sample`); err != nil {

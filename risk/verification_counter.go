@@ -92,7 +92,7 @@ func (p CommandCounterPolicy) validateBoundCounter(command CounterCommand, scope
 		return ErrInvalidCounterCommand
 	}
 	b := command.state.binding
-	if primaryTime.Before(b.PreparedAt) || !primaryTime.Before(b.PreparedAt.Add(command.state.profile.EvidenceTTL)) {
+	if !counterEvidenceLive(primaryTime, b, command.state.profile.EvidenceTTL) {
 		return ErrInvalidCounterCommand
 	}
 	expected, err := p.prepareBoundCounter(scope, subject, boundID, dimension, b.PreparedAt, operation)

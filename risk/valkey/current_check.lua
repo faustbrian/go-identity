@@ -10,5 +10,5 @@ local clock = redis.call('TIME')
 local seconds, micros = publicationInteger(clock[1]), publicationInteger(clock[2])
 if not seconds or not micros or micros > 999999 or seconds > math.floor((9007199254740991-3600000000-999999)/1000000) then return unavailable() end
 local now = seconds*1000000+micros
-if now >= tonumber(expected[5]) or now < tonumber(expected[9]) then return unavailable() end
+if now >= tonumber(expected[5]) or now+stampLead < tonumber(expected[9]) then return unavailable() end
 return {'current', expected[6]}

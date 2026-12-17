@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Judge sessions and issuance records across clocks with
+  identity.DeadlineInstant. Get, GetResult.ValidateAt, refresh and the
+  OTP, magic-link, OAuth and MFA issuance validators no longer deny a
+  session that the database stamped slightly ahead of this host's clock,
+  or the reverse; deadlines are unchanged and a stamp more than
+  identity.MaximumStampLead ahead is refused. Add Session.DeadlineInstant
+  for callers that read their own clock before calling Lifetime.
+
 - Define portable bearer-authorization and issue inputs with redacted
   continuation custody. Prepare bounded intent from an original fresh
   browser session without authorizing or issuing a bearer.

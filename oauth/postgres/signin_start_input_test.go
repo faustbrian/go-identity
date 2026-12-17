@@ -146,3 +146,28 @@ func TestOneTapStartWindowJudgesOnlyTheDeadlineOnDatabaseTime(t *testing.T) {
 		})
 	}
 }
+
+// The start admission check runs on the application clock, while the
+// database stamped Started and ValidUntil derives from it. The application
+// clock may trail Started within identity.MaximumStampLead, and the deadline
+// is judged no earlier than Started.
+func TestSigninStartWindowJudgesTheDeadlineFromTheDatabaseStamp(t *testing.T) {
+	started := time.Date(2026, 10, 7, 0, 0, 0, 0, time.UTC)
+	until := started.Add(20 * time.Second)
+	for _, tc := range []struct {
+		name        string
+		application time.Time
+		open        bool
+	}{
+		{"application trails the stamp", started.Add(-100 * time.Millisecond), true},
+		{"application trails beyond the maximum lead", started.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"application just before the deadline", until.Add(-time.Nanosecond), true},
+		{"application at the deadline", until, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := signinStartWindowOpen(tc.application, started, until); got != tc.open {
+				t.Fatalf("open=%v, want %v", got, tc.open)
+			}
+		})
+	}
+}

@@ -331,7 +331,7 @@ func sendAccountSetEnrollment(w http.ResponseWriter, ctx context.Context, now fu
 	delivery.cookie = cookie.String()
 	delivery.check.valid = func() bool {
 		at := now()
-		_, err := out.Session.Lifetime(at)
+		_, err := lifetimeAcrossClocks(out.Session, at)
 		return ctx.Err() == nil && err == nil && accountSetCurrent(at, out.ExpiresAt)
 	}
 	delivery.check.refusal, _ = json.Marshal(accountSetEnrollResponse{CommitOutcome: result.CommitOutcome, CommandID: id, Error: "unavailable"})

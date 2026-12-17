@@ -140,7 +140,11 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 	if err := p.checkBrowser(now); err != nil {
 		return nil, err
 	}
-	if err := admission.CheckAt(ctx, now); err != nil {
+	at, err := admissionInstant(now, admission.Prepared().Scope.Now)
+	if err != nil {
+		return nil, err
+	}
+	if err := admission.CheckAt(ctx, at); err != nil {
 		return nil, err
 	}
 	until := providerExpiresAt

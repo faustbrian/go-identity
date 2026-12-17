@@ -428,10 +428,7 @@ func oneTapCallbackCookies(c OneTapCallbackConfig, out OneTapCallbackHTTPResult)
 	if err != nil || spec.TenantID != c.TenantID || spec.Audience != c.Audience || spec.Authentication.Kind != session.AuthenticationVerified || spec.Authentication.Proof.Method != "oauth" || spec.Authentication.Proof.Assurance != auth.AssuranceSingleFactor || spec.Authentication.Proof.ID != auth.ProofID(issued.CommandID) {
 		return deny()
 	}
-	if _, err := issued.Session.Lifetime(now); err != nil {
-		return deny()
-	}
-	if spec.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(c.TenantID), Subject: string(spec.UserID), Purpose: "session-issue", Audience: c.Audience, Now: now}) != nil {
+	if !issuedSessionCurrent(issued.Session, spec.Authentication.Proof, auth.ProofUse{Tenant: string(c.TenantID), Subject: string(spec.UserID), Purpose: "session-issue", Audience: c.Audience}, now) {
 		return deny()
 	}
 	csrfState, err := issued.Session.CSRFState().Bindings()

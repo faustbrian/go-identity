@@ -217,7 +217,13 @@ func providerAccessTokenSessionCurrent(observed session.GetResult, now time.Time
 	if observed.ValidateAt(now) != nil {
 		return false
 	}
-	lifetime, err := observed.Session.Lifetime(now)
+	// Get admitted the session at the cross-clock instant (a database-stamped
+	// sign-in may lead this host); judge freshness at the same instant.
+	at, err := observed.Session.DeadlineInstant(now)
+	if err != nil {
+		return false
+	}
+	lifetime, err := observed.Session.Lifetime(at)
 	return err == nil && lifetime.Fresh
 }
 

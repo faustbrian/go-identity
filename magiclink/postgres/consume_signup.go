@@ -85,7 +85,13 @@ func (p *consumePhase) applySignup(ctx context.Context, w kernel.Work, c identit
 	if err != nil {
 		return err
 	}
-	if err = p.execution.admission.CheckAt(ctx, now); err != nil {
+	// The application clock stamped the risk admission; the database clock
+	// stamped the grant the prospective scope check judges.
+	browser, err := browserInstant(now, p.flow, p.execution.admission.Prepared().Scope.Now)
+	if err != nil {
+		return err
+	}
+	if err = p.execution.admission.CheckAt(ctx, browser); err != nil {
 		return err
 	}
 	if err = p.checkProspectiveScope(now); err != nil {

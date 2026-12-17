@@ -118,7 +118,7 @@ func (s *SessionService) PrepareRevokeSet(caller GetResult, command SessionComma
 	if !sameIssuedSession(set.Caller, caller.Session) {
 		return out, ErrUnauthenticated
 	}
-	lifetime, e := caller.Session.Lifetime(now)
+	lifetime, e := caller.Session.lifetimeAcrossClocks(now)
 	if e != nil {
 		return out, ErrUnauthenticated
 	}
@@ -148,7 +148,7 @@ func (r RevokeSetRequest) Validate(service *SessionService, now time.Time) error
 	if err := r.state.caller.ValidateAt(now); err != nil {
 		return err
 	}
-	lifetime, err := r.state.caller.Session.Lifetime(now)
+	lifetime, err := r.state.caller.Session.lifetimeAcrossClocks(now)
 	if err != nil {
 		return ErrUnauthenticated
 	}

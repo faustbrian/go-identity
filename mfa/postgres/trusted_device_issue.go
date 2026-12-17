@@ -183,10 +183,10 @@ func (i *TrustedDeviceTOTPCompletionIssuer) Issue(ctx context.Context, w kernel.
 	if err != nil {
 		return TrustedDeviceIssueReceipt{}, err
 	}
-	if _, err := i.config.Policy.Evaluate(now, s.IssuedAt, device); err != nil {
+	if _, err := evaluateTrustedDeviceAt(i.config.Policy, now, s.IssuedAt, device); err != nil {
 		return deny()
 	}
-	if _, err := input.Session.Lifetime(now); err != nil || now.Before(m.VerifiedAt) || !now.Before(m.ValidUntil) {
+	if !trustedDeviceIssueSessionLive(input.Session, s, m, now) {
 		return deny()
 	}
 	keyVersion, sum := lookup.Bindings()

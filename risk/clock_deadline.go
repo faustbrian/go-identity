@@ -1,0 +1,27 @@
+package risk
+
+import (
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+)
+
+// judgedAt returns the instant at which a check that reads now judges the
+// deadlines of facts another clock stamped. Each not-before check compares a
+// time with the clock that stamped it, so now never orders those stamps; a
+// stamp more than identity.MaximumStampLead ahead of now, or a zero time,
+// reports false. See identity.DeadlineInstant.
+func judgedAt(now time.Time, stamps ...time.Time) (time.Time, bool) {
+	at, err := identity.DeadlineInstant(now, stamps...)
+	return at, err == nil
+}
+
+// counterEvidenceLive judges a prepared counter command's exclusive evidence
+// interval at primary time. PreparedAt may come from the application clock
+// while primaryTime is database time, so PreparedAt is not ordered against
+// primaryTime beyond identity.MaximumStampLead; expiry is judged at the later
+// of the two.
+func counterEvidenceLive(primaryTime time.Time, b CounterBinding, ttl time.Duration) bool {
+	at, ok := judgedAt(primaryTime, b.PreparedAt)
+	return ok && at.Before(b.PreparedAt.Add(ttl))
+}

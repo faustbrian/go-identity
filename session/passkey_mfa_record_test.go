@@ -1,6 +1,7 @@
 package session
 
 import (
+	identity "github.com/faustbrian/go-identity"
 	"testing"
 	"time"
 
@@ -87,7 +88,7 @@ func TestPasskeyMFARecordRejectsSubstitutionAndAuthorityLoss(t *testing.T) {
 		"foreign primary":  func(_ *SessionSpec, m *MFAAuthenticationSpec) { m.PrimaryCommandID = "BwcHBwcHBwcHBwcHBwcHBw" },
 		"expiry extension": func(_ *SessionSpec, m *MFAAuthenticationSpec) { m.ValidUntil = m.ValidUntil.Add(time.Second) },
 		"factor before primary": func(s *SessionSpec, m *MFAAuthenticationSpec) {
-			s.Authentication.Proof.IssuedAt = m.VerifiedAt.Add(time.Second)
+			s.Authentication.Proof.IssuedAt = m.VerifiedAt.Add(identity.MaximumStampLead + time.Second)
 		},
 		"factor epoch substitution": func(_ *SessionSpec, m *MFAAuthenticationSpec) { m.FactorAuthorityVersion++ },
 		"remember upgrade":          func(_ *SessionSpec, m *MFAAuthenticationSpec) { m.Remember.Choice = PersistentSession },

@@ -309,7 +309,14 @@ func mfaCompletionOperationForMethod(method string) (identity.FeatureOperation, 
 
 func validateMFAIssuanceAt(record Session, now time.Time) error {
 	p, err := record.MFAAuthentication().Bindings()
-	if err != nil || now.Before(p.VerifiedAt) || !now.Before(p.ValidUntil) {
+	if err != nil {
+		return ErrInvalidIssuance
+	}
+	// TOTP and recovery-code completion stamp VerifiedAt and IssuedAt on the
+	// database clock; the password or passkey primary proof is stamped on the
+	// application clock.
+	at, err := issuanceInstant(record, now, p.VerifiedAt)
+	if err != nil || !at.Before(p.ValidUntil) {
 		return ErrInvalidIssuance
 	}
 	spec, err := record.Bindings()
@@ -324,10 +331,10 @@ func validateMFAIssuanceAt(record Session, now time.Time) error {
 			purpose = PasskeyMFAPrimaryPurpose
 			valid = primary.Assurance == auth.AssurancePhishingResistant
 		}
-		if !valid || now.Before(spec.IssuedAt) || primary.Validate(auth.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: purpose, Audience: spec.Audience, Now: now}) != nil {
+		if !valid || primary.Validate(auth.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: purpose, Audience: spec.Audience, Now: at}) != nil {
 			return ErrInvalidIssuance
 		}
-		life, err := record.Lifetime(now)
+		life, err := record.Lifetime(at)
 		if err != nil || !life.Fresh {
 			return ErrInvalidIssuance
 		}

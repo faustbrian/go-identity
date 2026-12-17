@@ -7,7 +7,7 @@ local clock = redis.call('TIME')
 local seconds, micros = publicationInteger(clock[1]), publicationInteger(clock[2])
 if not seconds or not micros or micros > 999999 or seconds > math.floor((9007199254740991-60000000-999999)/1000000) then return unavailable() end
 local now, expires = seconds*1000000+micros, tonumber(fields[5])
-if expires <= now or expires > now+60000000 or tonumber(fields[9]) > now then return unavailable() end
+if expires <= now or expires > now+60000000 or tonumber(fields[9]) > now+stampLead then return unavailable() end
 if redis.call('TYPE', KEYS[1]).ok ~= 'string' or redis.call('STRLEN', KEYS[1]) > 384 then return unavailable() end
 local current = redis.call('GET', KEYS[1])
 if current == ARGV[2] then return {'published', fields[6]} end

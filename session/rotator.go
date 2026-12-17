@@ -163,7 +163,7 @@ func (s *SessionRotator) Prepare(caller GetResult, command identity.CommandID, c
 	if b.ValidateFor(RotateOperation()) != nil || old.Version == ^uint64(0) {
 		return out, ErrInvalidSessionCommand
 	}
-	life, err := caller.Session.Lifetime(now)
+	life, err := caller.Session.lifetimeAcrossClocks(now)
 	if err != nil {
 		return out, err
 	}
@@ -273,7 +273,7 @@ func (s *SessionRotator) Rotate(ctx context.Context, p PreparedRotation) (out Ro
 	if err = request.Validate(s.sessions, now); err != nil {
 		return out, err
 	}
-	life, err := out.Session.Lifetime(now)
+	life, err := out.Session.lifetimeAcrossClocks(now)
 	if err != nil {
 		return out, err
 	}

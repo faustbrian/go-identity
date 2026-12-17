@@ -254,7 +254,15 @@ func (p *signinMFAChallengePhase) checkTime(ctx context.Context, w kernel.Work) 
 	if err != nil {
 		return err
 	}
-	return p.checkDelivery(ctx, now)
+	if p == nil {
+		return password.ErrPasswordWork
+	}
+	// The application clock stamped the flow, primary proof and admission.
+	at, err := signinCommitInstant(now, p.flow, p.admission.Prepared().Scope.Now, p.primary.Proof.IssuedAt)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	return p.checkDelivery(ctx, at)
 }
 func (p *signinMFAChallengePhase) checkDelivery(ctx context.Context, now time.Time) error {
 	if p == nil || ctx == nil {

@@ -217,7 +217,11 @@ func (p *consumePhase) AdmitFeaturePreparation(ctx context.Context, w kernel.Wor
 	if _, err = p.service.request.validateConsumptionScope(p.request, p.flow, p.grant, p.origin, p.selected.recipient, now); err != nil {
 		return err
 	}
-	if err = p.service.request.admitFlow(p.flowInput(), p.flow, now); err != nil {
+	browser, err := browserInstant(now, p.flow)
+	if err != nil {
+		return err
+	}
+	if err = p.service.request.admitFlow(p.flowInput(), p.flow, browser); err != nil {
 		return err
 	}
 	p.authenticatedAt = now
@@ -272,7 +276,12 @@ func (a *consumeAdmission) Check(ctx context.Context) error {
 	if err := a.admission.CheckAt(ctx, time.Now().UTC()); err != nil {
 		return err
 	}
-	if !time.Now().UTC().Before(a.owner.proof.ExpiresAt) {
+	// The database clock stamped the grant behind this proof deadline.
+	at, err := grantInstant(time.Now().UTC(), a.owner.grant.Payload().IssuedAt)
+	if err != nil {
+		return err
+	}
+	if !at.Before(a.owner.proof.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	return ctx.Err()
@@ -438,7 +447,13 @@ func (p *consumePhase) checkCurrent(ctx context.Context, w kernel.Work, c identi
 	if err != nil {
 		return err
 	}
-	if err = p.execution.admission.CheckAt(ctx, now); err != nil {
+	// The application clock stamped the browser flow and the risk admission;
+	// the database clock stamped the grant and the issued session.
+	browser, err := browserInstant(now, p.flow, p.execution.admission.Prepared().Scope.Now)
+	if err != nil {
+		return err
+	}
+	if err = p.execution.admission.CheckAt(ctx, browser); err != nil {
 		return err
 	}
 	if p.signup != nil {
@@ -448,7 +463,7 @@ func (p *consumePhase) checkCurrent(ctx context.Context, w kernel.Work, c identi
 	} else if _, err = p.service.request.validateConsumptionScope(p.request, p.flow, p.grant, p.origin, p.selected.recipient, now); err != nil {
 		return err
 	}
-	if err = p.service.request.admitFlow(p.flowInput(), p.flow, now); err != nil {
+	if err = p.service.request.admitFlow(p.flowInput(), p.flow, browser); err != nil {
 		return err
 	}
 	record, err := sessionpg.MagicLinkSigninSession(c)

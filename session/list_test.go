@@ -167,7 +167,9 @@ func TestSessionListRejectsHostilePagesWithoutPartialDisclosure(t *testing.T) {
 				case "label utf8":
 					page.Entries[0].Label = string([]byte{255})
 				case "future":
-					page.Entries[0].Session = listRecord(t, observed.Session, "a", func(s *session.SessionSpec) { s.LastActivityAt = clock.now.Add(time.Second) })
+					page.Entries[0].Session = listRecord(t, observed.Session, "a", func(s *session.SessionSpec) {
+						s.LastActivityAt = clock.now.Add(identity.MaximumStampLead + time.Second)
+					})
 				case "current revoked":
 					page.Entries[0] = session.SessionListEntry{Session: observed.Session, Revoked: true}
 				case "current substituted":

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 func TestProtectedProviderCustodyRestartsWithoutRenewalOrIO(t *testing.T) {
@@ -106,6 +108,14 @@ func TestProtectedProviderCustodyRestartsWithoutRenewalOrIO(t *testing.T) {
 	clockForbidden = true
 	if err := restored.CheckAt(t.Context(), now); err != nil {
 		t.Fatal("fresh primary-time check denied", err)
+	}
+	// Database time may trail the evaluator's prepare time by
+	// identity.MaximumStampLead, not more (risk/clock_deadline.go).
+	if err := restored.CheckAt(t.Context(), initial.Add(-100*time.Millisecond)); err != nil {
+		t.Fatal("database time 100ms behind the evaluator prepare time denied", err)
+	}
+	if err := restored.CheckAt(t.Context(), initial.Add(-identity.MaximumStampLead-time.Nanosecond)); err == nil {
+		t.Fatal("database time beyond the stamp lead admitted")
 	}
 	clockForbidden = false
 	if custody.ValidateCounterPolicy(policy) != nil {

@@ -296,7 +296,13 @@ func (f AuditInvestigator) auditGet(ctx context.Context, req AuditGetRequest, ad
 }
 
 func freshAuditInvestigator(result session.GetResult, now time.Time) bool {
-	lifetime, err := result.Session.Lifetime(now)
+	// The session may carry database-clock stamps leading this host; judge it
+	// at the instant Get admitted it.
+	at, err := result.Session.DeadlineInstant(now)
+	if err != nil {
+		return false
+	}
+	lifetime, err := result.Session.Lifetime(at)
 	return result.Authenticated && err == nil && lifetime.Fresh && result.ValidateAt(now) == nil
 }
 

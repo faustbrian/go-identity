@@ -70,7 +70,7 @@ func (r *Repository) CheckCommandCounters(ctx context.Context, w identitypostgre
 		valid = false
 	}
 	rows.Close()
-	if !valid || !prepared.Equal(native.command.Bindings().PreparedAt) || observed.Before(prepared) {
+	if !valid || !prepared.Equal(native.command.Bindings().PreparedAt) || !preparedBy(observed, prepared) {
 		return deny()
 	}
 	allowed, e := r.readCounterCharge(ctx, w, b, raw)

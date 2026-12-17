@@ -352,7 +352,12 @@ func (i CaptchaEvidenceIssue) Intent() CaptchaEvidenceIntent {
 // executor must journal it and the command result atomically before disclosure.
 // Exact original exclusive expiry wins; equal primary time gives equal candidate.
 func (i CaptchaEvidenceIssue) Materialize(now time.Time) (CaptchaEvidenceRecord, error) {
-	if i.state == nil || !databaseEvidenceTime(now) || now.Before(i.state.preparedAt) || !now.Before(i.state.expiresAt) {
+	if i.state == nil || !databaseEvidenceTime(now) {
+		return CaptchaEvidenceRecord{}, ErrInvalidEvidenceExecution
+	}
+	// preparedAt is application time and now is database time: expiry is
+	// judged at the later of the two, and now stays the record's IssuedAt.
+	if at, ok := judgedAt(now, i.state.preparedAt); !ok || !at.Before(i.state.expiresAt) {
 		return CaptchaEvidenceRecord{}, ErrInvalidEvidenceExecution
 	}
 	s := i.state

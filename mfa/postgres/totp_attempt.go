@@ -198,7 +198,7 @@ func lockTOTPAttempt(ctx context.Context, sql totpAttemptSQL, b kernel.MFATOTPAt
 	if err := sql.query(ctx, `SELECT clock_timestamp()`, nil, &now); err != nil {
 		return mfa.PartialAuthContinuation{}, time.Time{}, attemptStoreError(ctx, err)
 	}
-	if c.RequirePending(now) != nil {
+	if requirePendingAt(c, now) != nil {
 		return deny()
 	}
 	return c, now.UTC(), nil
@@ -257,7 +257,7 @@ AND j.state='committed' AND NOT k.retired AND k.fingerprint=c.origin_fingerprint
 		return deny()
 	}
 	s, err := c.Bindings()
-	if err != nil || s.TenantID != b.Command.TenantID || s.SubjectID != identity.SubjectID(p.UserID) || string(s.ID) != string(p.ID) || string(s.SourcePreAuthID) != source || source != b.Command.AnonymousFlowID || s.PolicyVersion != p.PolicyVersion || s.FactorVersion != p.FactorVersion || s.MaxAttempts != uint32(maximum) || !s.IssuedAt.Equal(issued) || !s.ExpiresAt.Equal(expires) || !slices.Contains(s.AllowedMethods, method) || c.RequirePending(now) != nil {
+	if err != nil || s.TenantID != b.Command.TenantID || s.SubjectID != identity.SubjectID(p.UserID) || string(s.ID) != string(p.ID) || string(s.SourcePreAuthID) != source || source != b.Command.AnonymousFlowID || s.PolicyVersion != p.PolicyVersion || s.FactorVersion != p.FactorVersion || s.MaxAttempts != uint32(maximum) || !s.IssuedAt.Equal(issued) || !s.ExpiresAt.Equal(expires) || !slices.Contains(s.AllowedMethods, method) || requirePendingAt(c, now) != nil {
 		return deny()
 	}
 	return c, now.UTC(), nil
@@ -278,7 +278,7 @@ func spendMFAAttempt(ctx context.Context, sql totpAttemptSQL, c mfa.PartialAuthC
 	if err != nil {
 		return invalidAuthority()
 	}
-	next, err := c.RecordAttempt(method, now, s.Version)
+	next, err := recordAttemptAt(c, method, now, s.Version)
 	if err != nil {
 		return err
 	}

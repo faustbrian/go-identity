@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Judge counter admission, the velocity journal and CAPTCHA original
+  ciphers against the clock that prepared them, within
+  identity.MaximumStampLead, instead of ordering database time against an
+  application-clock PreparedAt.
+
 - Judge a durable counter command's PreparedAt on the application clock that
   stamped it, not the database clock. A database clock trailing the
   application clock by a few milliseconds rejected fresh commands with

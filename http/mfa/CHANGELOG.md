@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Judge MFA delivery checks across clocks with identity.DeadlineInstant.
+
 - Allow explicitly selected trusted-device revocation to use the existing
   authenticated TOTP step-up route. The default remains recovery regeneration.
 

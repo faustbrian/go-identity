@@ -373,11 +373,10 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 				spec, err := result.Session.Session.Bindings()
 				meta, metaErr := result.Session.Session.MagicLinkAuthentication().Bindings()
 				now := c.Now()
-				if err != nil || metaErr != nil || now.IsZero() || now.Before(spec.IssuedAt) || now.Before(meta.AuthenticatedAt) || !now.Before(meta.ValidUntil) {
+				if err != nil || metaErr != nil || now.IsZero() {
 					return false
 				}
-				_, err = spec.Remember.Evaluate(now, spec.IssuedAt, spec.LastActivityAt, meta.AuthenticatedAt)
-				return err == nil
+				return signinSessionCurrent(spec, meta.AuthenticatedAt, meta.ValidUntil, now)
 			}
 			a.out.SignedIn = true
 			a.out.SessionID = sessionID
@@ -395,15 +394,15 @@ func consumeDelivery(c ConsumeConfig, s consumeState, out magiclink.ConsumeResul
 	deny := func() (string, string, string, error) { return "", "", "", identityhttp.ErrUnavailable }
 	spec, e := out.Session.Session.Bindings()
 	now := c.Now()
-	if e != nil || now.IsZero() || spec.TenantID != s.request.TenantID || spec.UserID != s.rate.UserID || spec.Audience != c.Audience || spec.Authentication.Kind != session.AuthenticationMagicLink || spec.IssuedAt.After(now) || out.Session.Cookie.Value != "" {
+	if e != nil || now.IsZero() || spec.TenantID != s.request.TenantID || spec.UserID != s.rate.UserID || spec.Audience != c.Audience || spec.Authentication.Kind != session.AuthenticationMagicLink || out.Session.Cookie.Value != "" {
 		return deny()
 	}
 	meta, e := out.Session.Session.MagicLinkAuthentication().Bindings()
 	csrfState, csrfErr := out.Session.Session.CSRFState().Bindings()
-	if e != nil || meta.CommandID != s.request.CommandID || meta.CapabilityID != s.rate.ChallengeID || meta.AuthenticatedAt.After(now) || !now.Before(meta.ValidUntil) || csrfErr != nil || csrfState.Binding != (session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}) {
+	if e != nil || meta.CommandID != s.request.CommandID || meta.CapabilityID != s.rate.ChallengeID || csrfErr != nil || csrfState.Binding != (session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}) {
 		return deny()
 	}
-	if _, e = spec.Remember.Evaluate(now, spec.IssuedAt, spec.LastActivityAt, meta.AuthenticatedAt); e != nil {
+	if !signinSessionCurrent(spec, meta.AuthenticatedAt, meta.ValidUntil, now) {
 		return deny()
 	}
 	attributes, e := c.SessionCookie.Attributes(spec.Remember, now, spec.IssuedAt.Add(spec.Remember.AbsoluteTTL()))

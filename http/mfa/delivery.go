@@ -56,11 +56,10 @@ func deliverCompletion(c TOTPVerifyConfig, s input, result completionResult) (st
 			}
 		}()
 		at := c.Now()
-		if now.IsZero() || at.Before(now) || at.Before(spec.IssuedAt) || at.Before(factor.VerifiedAt) || at.Before(primaryAt) || !at.Before(factor.ValidUntil) || !at.Before(primaryUntil) {
+		if now.IsZero() || at.Before(now) {
 			return false
 		}
-		_, err := spec.Remember.Evaluate(at, spec.IssuedAt, spec.LastActivityAt, primaryAt)
-		return err == nil
+		return completionFreshAt(spec, factor.VerifiedAt, factor.ValidUntil, primaryAt, primaryUntil, at)
 	}
 	if !fresh() {
 		return deny()

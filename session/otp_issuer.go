@@ -211,10 +211,15 @@ func otpSigninOperation(b identity.CommandBinding) identity.FeatureOperation {
 
 func validateOTPIssuanceAt(record Session, now time.Time) error {
 	p, err := record.OTPAuthentication().Bindings()
-	if err != nil || now.Before(p.AuthenticatedAt) || !now.Before(p.ValidUntil) {
+	if err != nil {
 		return ErrInvalidIssuance
 	}
-	lifetime, err := record.Lifetime(now)
+	// OTP sign-in stamps AuthenticatedAt and IssuedAt on the database clock.
+	at, err := issuanceInstant(record, now, p.AuthenticatedAt)
+	if err != nil || !at.Before(p.ValidUntil) {
+		return ErrInvalidIssuance
+	}
+	lifetime, err := record.Lifetime(at)
 	if err != nil || !lifetime.Fresh {
 		return ErrInvalidIssuance
 	}

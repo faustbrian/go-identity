@@ -1,6 +1,7 @@
 package session
 
 import (
+	identity "github.com/faustbrian/go-identity"
 	"testing"
 	"time"
 
@@ -59,7 +60,7 @@ func TestPasswordMFARecordRejectsForeignOrExpandedPrimary(t *testing.T) {
 		"foreign primary":           func(_ *SessionSpec, m *MFAAuthenticationSpec) { m.PrimaryCommandID = "BwcHBwcHBwcHBwcHBwcHBw" },
 		"renewed expiry":            func(_ *SessionSpec, m *MFAAuthenticationSpec) { m.ValidUntil = m.ValidUntil.Add(time.Second) },
 		"factor predates primary": func(s *SessionSpec, m *MFAAuthenticationSpec) {
-			s.Authentication.Proof.IssuedAt = m.VerifiedAt.Add(time.Second)
+			s.Authentication.Proof.IssuedAt = m.VerifiedAt.Add(identity.MaximumStampLead + time.Second)
 		},
 		"wrong method": func(s *SessionSpec, _ *MFAAuthenticationSpec) { s.Authentication.Proof.Method = "oauth" },
 		"fabricated assurance": func(s *SessionSpec, _ *MFAAuthenticationSpec) {
@@ -92,8 +93,13 @@ func TestPasswordMFAIssuanceUsesOriginalPrimaryAndContinuationDeadline(t *testin
 	if err := validateMFAIssuanceAt(record, spec.IssuedAt); err != nil {
 		t.Fatal("valid completed password intent denied", err)
 	}
-	if err := validateMFAIssuanceAt(record, spec.IssuedAt.Add(-time.Second)); err == nil {
-		t.Fatal("factor admitted before verification")
+	// The database clock stamps VerifiedAt; an application clock trailing it
+	// within identity.MaximumStampLead is admitted and beyond it denied.
+	if err := validateMFAIssuanceAt(record, spec.IssuedAt.Add(-100*time.Millisecond)); err != nil {
+		t.Fatal("app clock trailing the database verification by 100ms denied", err)
+	}
+	if err := validateMFAIssuanceAt(record, spec.IssuedAt.Add(-(identity.MaximumStampLead + time.Second))); err == nil {
+		t.Fatal("factor admitted beyond the maximum stamp lead before verification")
 	}
 	if err := validateMFAIssuanceAt(record, spec.Authentication.Proof.ExpiresAt); err == nil {
 		t.Fatal("expired original password admitted")

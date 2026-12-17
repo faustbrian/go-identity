@@ -154,7 +154,7 @@ func RecordOTPCompletion(ctx context.Context, w kernel.Work, owner kernel.MFACom
 	if err != nil {
 		return err
 	}
-	next, err := p.continuation.RecordAttempt("otp", now, s.Version)
+	next, err := recordAttemptAt(p.continuation, "otp", now, s.Version)
 	if err != nil {
 		return err
 	}
@@ -216,7 +216,7 @@ AND c.expires_at>clock_timestamp()`, []any{string(s.TenantID), string(s.SubjectI
 	if err != nil {
 		return bad(attemptStoreError(ctx, err))
 	}
-	if len(primary) != 16 || p.continuation.RequirePending(now) != nil {
+	if len(primary) != 16 || requirePendingAt(p.continuation, now) != nil {
 		return bad(identity.ForbiddenError{})
 	}
 	id, err := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(primary))

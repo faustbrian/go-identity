@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Judge session reads across clocks with identity.DeadlineInstant, so a
+  session the database stamped slightly ahead of this host is not denied
+  on the next request.
+
 - Add opt-in privacy export requests for the original password browser.
   Borrow the password only for native reauthentication and return an
   opaque queued job only after the native owner confirms commit.

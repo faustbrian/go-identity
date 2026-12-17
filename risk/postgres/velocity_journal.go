@@ -190,7 +190,7 @@ func (j VelocityJournal) RecordAttempt(ctx context.Context, c risk.CounterComman
 	if err = tx.QueryRow(bounded, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 		return VelocityAttempt{}, identity.UnavailableError{}
 	}
-	if prepared.After(now) {
+	if !preparedBy(now, prepared) {
 		return VelocityAttempt{}, risk.ErrInvalidCounterCommand
 	}
 	var sequence int64

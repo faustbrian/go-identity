@@ -6,11 +6,23 @@ import (
 	"encoding/hex"
 	"strconv"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
 )
 
 //go:embed publication_profile.lua
-var publicationProfileScript string
+var publicationProfileSource string
+
+// publicationProfileScript prepends stampLead, identity.MaximumStampLead in
+// microseconds. The scripts order Valkey TIME against a marker's
+// replay_through, which PostgreSQL stamped with clock_timestamp(). Each
+// not-before check compares a time with the clock that stamped it, so, as in
+// identity.DeadlineInstant, replay_through may lead Valkey TIME by at most
+// stampLead, and the lease expiry is judged at the later of the two instants.
+// publicationFields requires replay_through before the expiry, so that later
+// instant leaves the expiry test on Valkey TIME unchanged. The mutation script
+// sits within the 8192-byte native field bound, so the prelude stays short.
+var publicationProfileScript = "local stampLead = " + strconv.FormatInt(identity.MaximumStampLead.Microseconds(), 10) + " -- identity.MaximumStampLead\n" + publicationProfileSource
 
 //go:embed publication.lua
 var publicationScriptBody string

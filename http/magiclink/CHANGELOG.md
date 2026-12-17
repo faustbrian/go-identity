@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Judge magic-link delivery checks across clocks with
+  identity.DeadlineInstant.
+
 - Opt into parameter-free public Request and Consume error messages separately
   through their `Localization` configurations. Supported `Accept-Language`
   selection adds only an optional message and language headers; machine codes,

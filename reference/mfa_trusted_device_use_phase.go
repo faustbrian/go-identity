@@ -165,12 +165,15 @@ func (p *trustedDeviceUsePhase) browser(ctx context.Context, now time.Time) erro
 		return err
 	}
 	c := p.input.scope
-	if now.Before(c.IssuedAt) || !now.Before(c.ExpiresAt) || !now.Before(c.PrimaryProofExpiresAt) {
-		return identity.ForbiddenError{}
-	}
 	f, err := p.input.flow.Bindings()
 	if err != nil {
 		return err
+	}
+	// The password-primary continuation and the pre-auth flow are stamped by
+	// the application clock; now is database time in kernel work.
+	var ok bool
+	if now, ok = continuationInstant(now, c.IssuedAt, c.ExpiresAt, c.PrimaryProofExpiresAt, f.Binding.IssuedAt); !ok {
+		return identity.ForbiddenError{}
 	}
 	token, err := session.ParseToken(p.request.Cookie.Token())
 	if err != nil {

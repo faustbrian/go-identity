@@ -95,7 +95,7 @@ func (e *TrustedDeviceCompletion) ReadTrustedDeviceCompletion(ctx context.Contex
 	if err != nil || e.config.LookupKeys[uint32(key)] == (session.TrustedDeviceLookupKey{}) {
 		return TrustedDeviceCompletionMetadata{}, identity.UnavailableError{}
 	}
-	if _, err := e.config.Policy.Evaluate(now, out.IssuedAt, out.Device); err != nil {
+	if _, err := evaluateTrustedDeviceAt(e.config.Policy, now, out.IssuedAt, out.Device); err != nil {
 		return TrustedDeviceCompletionMetadata{}, err
 	}
 	out.LookupKeyVersion = uint32(key)

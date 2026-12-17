@@ -155,7 +155,7 @@ func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLin
 			primary := s.Authentication.Proof
 			password := primary.Method == "password" && primary.Assurance == authentication.AssuranceSingleFactor && primary.Purpose == PasswordMFAPrimaryPurpose && !a.Passkey.Present
 			passkey := primary.Method == "passkey" && primary.Assurance == authentication.AssurancePhishingResistant && primary.Purpose == PasskeyMFAPrimaryPurpose && a.Passkey.Present
-			if (!password && !passkey) || string(p.PrimaryCommandID) != string(primary.ID) || p.VerifiedAt.Before(primary.IssuedAt) || p.ValidUntil.After(primary.ExpiresAt) || a.Organization.Present {
+			if (!password && !passkey) || string(p.PrimaryCommandID) != string(primary.ID) || !factorFollowsPrimary(p.VerifiedAt, primary.IssuedAt) || p.ValidUntil.After(primary.ExpiresAt) || a.Organization.Present {
 				return Session{}, ErrInvalidSession
 			}
 		default:
@@ -196,7 +196,17 @@ func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLin
 	default:
 		return Session{}, ErrInvalidSession
 	}
-	if _, err = s.Remember.Evaluate(s.LastActivityAt, s.IssuedAt, s.LastActivityAt, authenticatedAt); err != nil {
+	// A completed factor stamps IssuedAt and LastActivityAt on the database
+	// clock while the password or passkey primary proof, the authentication
+	// time, is stamped on the application clock. Only that record judges the
+	// authentication time across clocks; single-clock records stay exact.
+	shapeAt := s.LastActivityAt
+	if factor.state != nil {
+		if shapeAt, err = lifetimeInstant(s.LastActivityAt, authenticatedAt); err != nil {
+			return Session{}, ErrInvalidSession
+		}
+	}
+	if _, err = s.Remember.Evaluate(shapeAt, s.IssuedAt, s.LastActivityAt, authenticatedAt); err != nil {
 		return Session{}, ErrInvalidSession
 	}
 	s.SessionID = strings.Clone(s.SessionID)
@@ -205,6 +215,17 @@ func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLin
 	s.UserID = identity.UserID(strings.Clone(string(s.UserID)))
 	s.Audience = strings.Clone(s.Audience)
 	return Session{state: &sessionState{spec: s, otp: otp, magicLink: magicLink, mfa: factor, device: device}}, nil
+}
+
+// factorFollowsPrimary reports whether a factor verified at verifiedAt may
+// complete a primary proof issued at primaryAt. The database clock stamps a
+// TOTP or recovery-code verification and the application clock stamps the
+// password or passkey primary, so the order is judged with
+// identity.DeadlineInstant: the primary may lead the verification by at most
+// identity.MaximumStampLead.
+func factorFollowsPrimary(verifiedAt, primaryAt time.Time) bool {
+	_, err := lifetimeInstant(verifiedAt, primaryAt)
+	return err == nil
 }
 
 func (m AuthenticationMetadata) at() time.Time {

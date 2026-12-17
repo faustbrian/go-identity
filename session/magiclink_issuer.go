@@ -158,10 +158,16 @@ func magicLinkConsumeOperation() identity.FeatureOperation {
 }
 func validateMagicLinkIssuanceAt(record Session, now time.Time) error {
 	m, err := record.MagicLinkAuthentication().Bindings()
-	if err != nil || now.Before(m.AuthenticatedAt) || !now.Before(m.ValidUntil) {
+	if err != nil {
 		return ErrInvalidIssuance
 	}
-	life, err := record.Lifetime(now)
+	// Magic-link consumption stamps AuthenticatedAt and IssuedAt on the
+	// database clock.
+	at, err := issuanceInstant(record, now, m.AuthenticatedAt)
+	if err != nil || !at.Before(m.ValidUntil) {
+		return ErrInvalidIssuance
+	}
+	life, err := record.Lifetime(at)
 	if err != nil || !life.Fresh {
 		return ErrInvalidIssuance
 	}

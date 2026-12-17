@@ -35,10 +35,10 @@ func PlanTransferredSession(source Session, p TransferredSessionPlan, now time.T
 // the stored parent/version relationship, target digest, database authority or
 // an admission deadline; the caller must check those through the primary.
 func ValidateTransferredSession(source, child Session, target SessionTransferTarget, now time.Time) error {
-	if _, err := source.Lifetime(now); err != nil {
+	if _, err := source.lifetimeAcrossClocks(now); err != nil {
 		return ErrUnauthenticated
 	}
-	if _, err := child.Lifetime(now); err != nil {
+	if _, err := child.lifetimeAcrossClocks(now); err != nil {
 		return ErrUnauthenticated
 	}
 	b, err := child.Bindings()

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Tolerate a PostgreSQL-stamped replay boundary up to
+  identity.MaximumStampLead ahead of Valkey TIME when judging replay
+  publication. Lease expiry is unchanged.
+
 - Bind the ephemeral counter adapter to the current public risk contracts;
   fixed-window charges and provider-failure policy are unchanged.
 

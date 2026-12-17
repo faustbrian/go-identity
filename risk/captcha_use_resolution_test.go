@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 type captchaUseResolver interface {
@@ -153,7 +155,9 @@ func TestCaptchaExecutionWithOriginalAuthenticatesExactMaterializedShape(t *test
 		{"proof", func(s *captchaEvidenceIssueState) { s.proof[0] ^= 1 }},
 		{"hostname", func(s *captchaEvidenceIssueState) { s.hostname = "other.example" }},
 		{"expiry", func(s *captchaEvidenceIssueState) { s.expiresAt = s.expiresAt.Add(-time.Microsecond) }},
-		{"prepared-after-issue", func(s *captchaEvidenceIssueState) { s.preparedAt = f.record.IssuedAt.Add(time.Microsecond) }},
+		{"prepared-after-issue", func(s *captchaEvidenceIssueState) {
+			s.preparedAt = f.record.IssuedAt.Add(identity.MaximumStampLead + time.Microsecond)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changed := *f.original.state

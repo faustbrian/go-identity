@@ -217,7 +217,13 @@ func (p *requestPhase) generateDelivery(ctx context.Context, generation uint64, 
 		if index != 0 || len(out.deliveryWire) != 0 {
 			return invalid()
 		}
-		grant, e := capability.Verify(ctx, string(token), c.Issuer.Crypto.Resolver, capability.VerifyOptions{Issuer: c.Issuer.Crypto.Issuer, Now: time.Now().UTC(), Limits: c.Issuer.Crypto.Limits})
+		// The database clock stamped the grant (payload.IssuedAt); judge it
+		// on the application clock only through grantInstant.
+		at, e := grantInstant(time.Now().UTC(), payload.IssuedAt)
+		if e != nil {
+			return invalid()
+		}
+		grant, e := capability.Verify(ctx, string(token), c.Issuer.Crypto.Resolver, capability.VerifyOptions{Issuer: c.Issuer.Crypto.Issuer, Now: at, Limits: c.Issuer.Crypto.Limits})
 		if e != nil {
 			return invalid()
 		}
@@ -229,7 +235,7 @@ func (p *requestPhase) generateDelivery(ctx context.Context, generation uint64, 
 		}
 		if p.selected.prospective != nil {
 			original, e := p.possessionSpec(p.selected)
-			if e != nil || c.Possession.Authorize(grant, original, time.Now().UTC()) != nil {
+			if e != nil || c.Possession.Authorize(grant, original, at) != nil {
 				return invalid()
 			}
 		}

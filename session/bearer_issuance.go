@@ -328,7 +328,7 @@ func bearerIssuanceSourceDeadline(source Session, now time.Time) (time.Time, tim
 		m.Kind != AuthenticationVerified || m.Proof.Method != "password" || m.Proof.Purpose != "session-issue" || m.Proof.Assurance != authentication.AssuranceSingleFactor {
 		return time.Time{}, time.Time{}, ErrUnauthenticated
 	}
-	lifetime, err := source.Lifetime(now)
+	lifetime, err := source.lifetimeAcrossClocks(now)
 	if err != nil || !lifetime.Fresh {
 		return time.Time{}, time.Time{}, ErrUnauthenticated
 	}

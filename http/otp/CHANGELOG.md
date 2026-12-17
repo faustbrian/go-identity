@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Judge OTP delivery checks across clocks with identity.DeadlineInstant.
+
 - Select localized public Send errors through the combined phone sign-in
   feature with matching OpenAPI. Default features, successful acceptance,
   consuming sign-in, recovery and SMS delivery remain unchanged.

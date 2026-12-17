@@ -103,7 +103,11 @@ AND u.status='active'`, p.Tenant, p.ID, p.Subject).Scan(&wire, &digestBytes, &st
 	if err != nil || string(s.ID) != p.ID || string(s.TenantID) != p.Tenant || string(s.SubjectID) != p.Subject || string(s.SourcePreAuthID) != source || s.MaxAttempts != uint32(maximum) || !s.IssuedAt.Equal(issued) || !s.ExpiresAt.Equal(expires) || strconv.FormatUint(s.FactorVersion, 10) != factorVersion {
 		return deny()
 	}
-	if err := c.Authorize(grant, issuer, now); err != nil {
+	at, err := continuationAt(c, now)
+	if err != nil {
+		return deny()
+	}
+	if err := c.Authorize(grant, issuer, at); err != nil {
 		return deny()
 	}
 	if err := bounded.Err(); err != nil {

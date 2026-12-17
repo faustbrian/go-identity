@@ -55,7 +55,7 @@ func TestSessionBearerCountersPreserveOriginalNativeBinding(t *testing.T) {
 			if err != nil || restored.subject != subject || restored.scope.Operation != risk.Action(operation) || restored.scope.Tenant != string(originalSpec.Binding.TenantID) || restored.scope.Attempt != string(id) || restored.current.Phase != risk.ReserveWithCommand || restored.current.PreparedAt != at || restored.validateAt(at) != nil {
 				t.Fatal("native restoration lost original actor, source, tenant, command or time", err)
 			}
-			if restored.validateAt(at.Add(15*time.Minute)) == nil || restored.validateAt(at.Add(-time.Microsecond)) == nil {
+			if restored.validateAt(at.Add(15*time.Minute)) == nil || restored.validateAt(at.Add(-identity.MaximumStampLead-time.Microsecond)) == nil || restored.validateAt(at.Add(-100*time.Millisecond)) != nil {
 				t.Fatal("native restoration renewed or predated the original counter evidence")
 			}
 			if _, _, err := repository.PrepareCommandCounters(mapped, subject, at); err == nil {

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Judge MFA continuation, attempt, OTP login send and trusted-device
+  checks on database time only for their deadlines. A database clock
+  trailing the application clock that stamped the continuation or session
+  denied the MFA step of sign-in; stamps more than
+  identity.MaximumStampLead ahead are refused.
+
 - Retain exact independently captured MFA reset approval and stage native
   factor, recovery-code and trusted-device invalidation under the same Work.
   The operation does not issue recovery material.

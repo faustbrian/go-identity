@@ -270,7 +270,13 @@ func (p *consumePhase) checkMFA(ctx context.Context, w kernel.Work, c identity.C
 	if err != nil {
 		return err
 	}
-	if err := p.execution.admission.CheckAt(ctx, now); err != nil {
+	// The application clock stamped the browser flow and the risk admission;
+	// the database clock stamped the continuation and the grant.
+	browser, err := browserInstant(now, p.flow, p.execution.admission.Prepared().Scope.Now)
+	if err != nil {
+		return err
+	}
+	if err := p.execution.admission.CheckAt(ctx, browser); err != nil {
 		return err
 	}
 	if err := p.execution.challenge.continuation.RequirePending(now); err != nil {
@@ -279,7 +285,7 @@ func (p *consumePhase) checkMFA(ctx context.Context, w kernel.Work, c identity.C
 	if _, err := p.service.request.validateConsumptionScope(p.request, p.flow, p.grant, p.origin, p.selected.recipient, now); err != nil {
 		return err
 	}
-	return p.service.request.admitFlow(p.flowInput(), p.flow, now)
+	return p.service.request.admitFlow(p.flowInput(), p.flow, browser)
 }
 
 func (p *consumePhase) applyMFA(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {

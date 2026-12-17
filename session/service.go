@@ -409,7 +409,13 @@ func (r GetResult) ValidateAt(now time.Time) error {
 	if p == nil || !validTime(now) || !r.Authenticated || r.Session != p.session || r.NeedsRefresh != p.refresh || !r.RefreshEligibleAt.Equal(p.eligible) || now.Before(p.acceptedAt) || !now.Before(p.until) {
 		return ErrUnauthenticated
 	}
-	if _, err := p.session.Lifetime(now); err != nil {
+	// Get admitted the session at the cross-clock instant; judge it the same
+	// way so a database stamp leading this host stays admitted.
+	at, err := sessionInstant(p.session, now)
+	if err != nil {
+		return ErrUnauthenticated
+	}
+	if _, err := p.session.Lifetime(at); err != nil {
 		return ErrUnauthenticated
 	}
 	return nil
@@ -533,7 +539,13 @@ func (s *SessionService) get(ctx context.Context, request GetRequest, transferre
 			until = ceiling
 		}
 	}
-	lifetime, err := observed.Session.Lifetime(now)
+	// The application clock reads a session that a sign-in may have stamped
+	// on the database clock; judge it at the cross-clock instant.
+	at, err := sessionInstant(observed.Session, now)
+	if err != nil {
+		return GetResult{}, nil
+	}
+	lifetime, err := observed.Session.Lifetime(at)
 	if err != nil {
 		return GetResult{}, nil
 	}

@@ -188,7 +188,10 @@ func (s *ConsumeService) Consume(ctx context.Context, r magiclink.ConsumeRequest
 	if grant.Payload().Caveats["magiclink.prospective"] == "1" {
 		selected, err = s.request.readProspectiveOrigin(ctx, r, flow, grant, origin)
 	} else {
-		selected, err = s.request.validateConsumptionScope(r, flow, grant, origin, recipient, time.Now().UTC())
+		var at time.Time
+		if at, err = grantInstant(time.Now().UTC(), grant.Payload().IssuedAt); err == nil {
+			selected, err = s.request.validateConsumptionScope(r, flow, grant, origin, recipient, at)
+		}
 	}
 	if err != nil {
 		return out, err

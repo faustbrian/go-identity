@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Judge password sign-in, MFA challenge and trusted-device primary
+  checks on database time only for their deadlines. A database clock
+  trailing the application clock that stamped the flow, proof or session
+  denied sign-in; stamps more than identity.MaximumStampLead ahead are
+  refused.
+
 - Opt in to the admitted subject's saved language for the managed email
   change confirmation link to the new address. Freeze the rendered locale
   in the original delivery and leave the old-address notice unchanged.

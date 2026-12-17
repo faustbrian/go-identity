@@ -182,10 +182,19 @@ func (a *signinStartAdmission) Check(ctx context.Context) error {
 	if err := a.admission.CheckAt(ctx, time.Now().UTC()); err != nil {
 		return err
 	}
-	if !time.Now().UTC().Before(a.owner.input.ValidUntil) {
+	if !signinStartWindowOpen(time.Now().UTC(), a.owner.input.Started, a.owner.input.ValidUntil) {
 		return identity.ForbiddenError{}
 	}
 	return ctx.Err()
+}
+
+// signinStartWindowOpen judges the start window's deadline from the
+// application clock. The database stamped Started, and ValidUntil is derived
+// from it, so the application clock may trail Started by at most
+// identity.MaximumStampLead and the deadline is judged no earlier than it.
+func signinStartWindowOpen(application, started, until time.Time) bool {
+	at, err := identity.DeadlineInstant(application, started)
+	return err == nil && at.Before(until)
 }
 func (a *signinStartAdmission) Generate(ctx context.Context, generation uint64) ([]byte, error) {
 	if err := a.Check(ctx); err != nil {

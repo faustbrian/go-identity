@@ -346,10 +346,14 @@ func (p *requestPhase) checkCurrent(ctx context.Context, w kernel.Work, c identi
 	if err != nil {
 		return false, err
 	}
-	if err = e.admission.CheckAt(ctx, now); err != nil {
+	browser, err := browserInstant(now, p.flow, e.admission.Prepared().Scope.Now)
+	if err != nil {
 		return false, err
 	}
-	if err = p.service.admitFlow(p.request, p.flow, now); err != nil {
+	if err = e.admission.CheckAt(ctx, browser); err != nil {
+		return false, err
+	}
+	if err = p.service.admitFlow(p.request, p.flow, browser); err != nil {
 		return false, err
 	}
 	if e.selected.prospective != nil {
@@ -445,10 +449,14 @@ func (p *requestPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c 
 	if err != nil {
 		return err
 	}
-	if err = p.execution.admission.CheckAt(ctx, now); err != nil {
+	browser, err := browserInstant(now, p.flow, p.execution.admission.Prepared().Scope.Now)
+	if err != nil {
 		return err
 	}
-	if err = p.service.admitFlow(p.request, p.flow, now); err != nil {
+	if err = p.execution.admission.CheckAt(ctx, browser); err != nil {
+		return err
+	}
+	if err = p.service.admitFlow(p.request, p.flow, browser); err != nil {
 		return err
 	}
 	if p.execution.selected.delivers() && !now.Before(p.execution.selected.expires) {

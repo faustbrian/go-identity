@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Judge OAuth and One Tap delivery checks and access-token session reads
+  across clocks with identity.DeadlineInstant.
+
 - Opt in to stored access-token disclosure over HTTPS. Require original
   cookie/CSRF, one request key and one shared provider admission; return
   an access-only, no-store response.

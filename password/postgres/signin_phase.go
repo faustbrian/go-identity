@@ -264,7 +264,32 @@ func (p *signinPhase) checkTime(ctx context.Context, w kernel.Work) error {
 	if err != nil {
 		return err
 	}
-	return p.checkDelivery(ctx, now)
+	at, err := p.commitInstant(now)
+	if err != nil {
+		return err
+	}
+	return p.checkDelivery(ctx, at)
+}
+
+// commitInstant judges the application-stamped flow, proof, session and risk
+// admission on database time only through their deadlines.
+func (p *signinPhase) commitInstant(database time.Time) (time.Time, error) {
+	if p == nil {
+		return time.Time{}, password.ErrPasswordWork
+	}
+	record, err := sessionpg.PasswordSigninSession(p.expected)
+	if err != nil {
+		return time.Time{}, password.ErrPasswordWork
+	}
+	spec, err := record.Bindings()
+	if err != nil {
+		return time.Time{}, password.ErrPasswordWork
+	}
+	at, err := signinCommitInstant(database, p.flow, p.admission.Prepared().Scope.Now, p.record.Proof.IssuedAt, spec.IssuedAt, spec.LastActivityAt)
+	if err != nil {
+		return time.Time{}, identity.ForbiddenError{}
+	}
+	return at, nil
 }
 
 // Primary time controls commit admission; the same original bounds are also

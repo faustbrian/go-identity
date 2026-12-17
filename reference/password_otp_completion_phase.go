@@ -250,7 +250,7 @@ func (p *passwordOTPCompletionPhase) browser(ctx context.Context, now time.Time)
 		return err
 	}
 	c, err := p.source.continuation.Bindings()
-	if err != nil || now.Before(c.IssuedAt) || !now.Before(c.ExpiresAt) || !now.Before(c.PrimaryProofExpiresAt) || p.observedUntil.IsZero() || !now.Before(p.observedUntil) {
+	if err != nil {
 		return identity.ForbiddenError{}
 	}
 	flow, err := p.flow()
@@ -260,6 +260,12 @@ func (p *passwordOTPCompletionPhase) browser(ctx context.Context, now time.Time)
 	f, err := flow.Bindings()
 	if err != nil {
 		return err
+	}
+	// The continuation and the pre-auth flow are stamped by the application
+	// clock; now is database time in kernel work.
+	var ok bool
+	if now, ok = continuationInstant(now, c.IssuedAt, c.ExpiresAt, c.PrimaryProofExpiresAt, f.Binding.IssuedAt); !ok || p.observedUntil.IsZero() || !now.Before(p.observedUntil) {
+		return identity.ForbiddenError{}
 	}
 	token, err := session.ParseToken(p.request.Cookie.Token())
 	if err != nil {

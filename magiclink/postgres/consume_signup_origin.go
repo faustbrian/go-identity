@@ -128,7 +128,11 @@ func (s *RequestService) readProspectiveOrigin(ctx context.Context, r magiclink.
 		return deny()
 	}
 	spec, e := p.possessionSpec(selection)
-	if e != nil || s.config().Possession.Authorize(grant, spec, time.Now().UTC()) != nil {
+	if e != nil {
+		return deny()
+	}
+	at, e := grantInstant(time.Now().UTC(), spec.IssuedAt)
+	if e != nil || s.config().Possession.Authorize(grant, spec, at) != nil {
 		return deny()
 	}
 	return selection, nil

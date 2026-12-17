@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 // This double declares coordinator outcomes; it cannot prove PostgreSQL commit.
@@ -370,7 +372,7 @@ func captchaMissing(_ context.Context, i CaptchaEvidenceIntent) (CaptchaEvidence
 func TestCaptchaIssuerConfigurationAndNativeTimeBoundaries(t *testing.T) {
 	now := testContext().Now
 	executor := captchaExecutor{resolve: captchaMissing, execute: func(_ context.Context, i CaptchaEvidenceIssue) (CaptchaEvidenceExecution, error) {
-		for _, at := range []time.Time{now.Add(-time.Microsecond), now.Add(time.Nanosecond), now.Add(2 * time.Minute)} {
+		for _, at := range []time.Time{now.Add(-identity.MaximumStampLead - time.Microsecond), now.Add(time.Nanosecond), now.Add(2 * time.Minute)} {
 			if _, e := i.Materialize(at); !errors.Is(e, ErrInvalidEvidenceExecution) {
 				t.Fatal("invalid primary timestamp admitted")
 			}

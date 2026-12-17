@@ -178,12 +178,19 @@ func (a ProtectedProviderAdmission) Check(ctx context.Context) (err error) {
 			err = ErrInvalidProtectedProviderAdmission
 		}
 	}()
-	return a.CheckAt(ctx, a.owner.evaluation.state.clock())
+	// The evaluator clock stamped Scope.Now, so it orders it strictly here.
+	now := a.owner.evaluation.state.clock()
+	if validTime(now) && now.Before(a.prepared.Scope.Now) {
+		return ErrInvalidProtectedProviderAdmission
+	}
+	return a.CheckAt(ctx, now)
 }
 
 // CheckAt uses trusted primary time without invoking any configured callback,
 // so it may run while native locks are held. Never pass request-controlled time.
-// Invalid/backward times and exclusive expiry deny. Cancellation is preserved.
+// Invalid times and exclusive expiry deny; now may trail the evaluator's prepare
+// time by at most identity.MaximumStampLead, and expiry is judged at the later
+// instant. Cancellation is preserved.
 func (a ProtectedProviderAdmission) CheckAt(ctx context.Context, now time.Time) error {
 	if ctx == nil {
 		return ErrInvalidContext
@@ -191,11 +198,14 @@ func (a ProtectedProviderAdmission) CheckAt(ctx context.Context, now time.Time) 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if a.owner == nil || !a.owner.protectedProviders || !validTime(now) || now.Before(a.prepared.Scope.Now) {
+	// Scope.Now is the evaluator clock's prepare time; now may be database
+	// time, so the two are not ordered beyond identity.MaximumStampLead.
+	at, ok := judgedAt(now, a.prepared.Scope.Now)
+	if a.owner == nil || !a.owner.protectedProviders || !validTime(now) || !ok {
 		return ErrInvalidProtectedProviderAdmission
 	}
 	c := a.prepared.Scope
-	c.Now = now
+	c.Now = at
 	assessment, err := a.owner.evaluation.state.policy.AssessProtectedProviders(ctx, c, a.prepared.Signals)
 	if ctx.Err() != nil {
 		return ctx.Err()

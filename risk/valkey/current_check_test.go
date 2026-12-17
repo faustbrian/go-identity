@@ -9,13 +9,14 @@ import (
 	"testing"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
 )
 
 // The production TLS/RESP transport and embedded Lua run against the deliberate
 // server boundary. Primary eligibility is simulated; this is not live composition.
 func TestOwnedNativeCurrentCheckDoesNotMutate(t *testing.T) {
-	for _, mode := range []string{"healthy", "read", "primary_before", "primary_after", "missing", "wrong_type", "oversized", "foreign_cut", "published", "expired", "before_cut", "lost_reply", "changed_boot", "foreign_tenant", "foreign_graph", "foreign_namespace", "wrong_policy", "zero_issuer", "zero_command", "zero_health", "zero_owner", "canceled", "nil_context"} {
+	for _, mode := range []string{"healthy", "read", "primary_before", "primary_after", "missing", "wrong_type", "oversized", "foreign_cut", "published", "expired", "before_cut", "trailing_cut", "lost_reply", "changed_boot", "foreign_tenant", "foreign_graph", "foreign_namespace", "wrong_policy", "zero_issuer", "zero_command", "zero_health", "zero_owner", "canceled", "nil_context"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newConfirmationFixture(t, 1)
 			ack, err := f.owner.confirmed(context.Background(), f.lease, f.closure, f.publication, f.confirmation)
@@ -62,7 +63,11 @@ func TestOwnedNativeCurrentCheckDoesNotMutate(t *testing.T) {
 				// boundary separately from Redis's lazy expiration on reads.
 				f.db.expiry[key] = f.db.now/1000 + 60000
 			case "before_cut":
-				f.db.now = f.binding.ReplayThrough.UnixMicro() - 1
+				// replay_through is PostgreSQL time; Valkey TIME may trail it by
+				// identity.MaximumStampLead, not more.
+				f.db.now = f.binding.ReplayThrough.UnixMicro() - identity.MaximumStampLead.Microseconds() - 1
+			case "trailing_cut":
+				f.db.now = f.binding.ReplayThrough.UnixMicro() - (100 * time.Millisecond).Microseconds()
 			case "lost_reply":
 				f.mode.Store(5)
 			case "changed_boot":
@@ -129,7 +134,7 @@ func TestOwnedNativeCurrentCheckDoesNotMutate(t *testing.T) {
 			}
 			before, expiry, writes := cloneScriptStrings(f.db.strings), cloneScriptExpiry(f.db.expiry), f.db.writes
 			err = checker.checkCurrent(ctx, command, f.lease, f.closure, f.publication, f.confirmation, ack, health)
-			if mode == "healthy" || mode == "read" {
+			if mode == "healthy" || mode == "read" || mode == "trailing_cut" {
 				if err != nil {
 					t.Fatal("current exact marker denied", err)
 				}
@@ -165,7 +170,8 @@ func TestCurrentCheckScriptBoundsAndExclusiveTime(t *testing.T) {
 	fields := strings.Split(marker, "|")
 	expiry, _ := strconv.ParseInt(fields[4], 10, 64)
 	through, _ := strconv.ParseInt(fields[8], 10, 64)
-	for _, at := range []int64{through - 1, through, expiry - 1, expiry, expiry + 1, -1, 9007199254740991} {
+	lead := identity.MaximumStampLead.Microseconds()
+	for _, at := range []int64{through - lead - 1, through - lead, through - 100000, through - 1, through, expiry - 1, expiry, expiry + 1, -1, 9007199254740991} {
 		t.Run(strconv.FormatInt(at, 10), func(t *testing.T) {
 			db := newScriptDB()
 			db.now = at
@@ -175,7 +181,9 @@ func TestCurrentCheckScriptBoundsAndExclusiveTime(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := []string{"unavailable", ""}
-			if at >= through && at < expiry {
+			// replay_through is PostgreSQL time: Valkey TIME may trail it by
+			// identity.MaximumStampLead; the expiry stays exclusive.
+			if at >= through-lead && at < expiry {
 				want = []string{"current", fields[5]}
 			}
 			if !reflect.DeepEqual(got, want) || db.writes != 0 || db.strings["health"] != marker {

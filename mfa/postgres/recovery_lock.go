@@ -148,7 +148,7 @@ func lockRecovery(ctx context.Context, store recoveryStore, b kernel.MFARecovery
 	if err := store.sql.query(ctx, `SELECT clock_timestamp()`, nil, &now); err != nil {
 		return mfa.PartialAuthContinuation{}, time.Time{}, recoveryCodeRow{}, false, attemptStoreError(ctx, err)
 	}
-	if c.RequirePending(now) != nil {
+	if requirePendingAt(c, now) != nil {
 		return mfa.PartialAuthContinuation{}, time.Time{}, recoveryCodeRow{}, false, identity.ForbiddenError{}
 	}
 	if !found {

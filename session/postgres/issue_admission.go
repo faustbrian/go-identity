@@ -114,13 +114,52 @@ func (r *Repository) CheckAuthenticatedFeature(ctx context.Context, w kernel.Wor
 	if err != nil {
 		return err
 	}
-	if err = native.ValidateIssueAt(now); err != nil {
+	if !issueAdmissionTimeValid(native, now) {
 		return identity.ForbiddenError{}
 	}
 	if final {
 		return RequireSession(bounded, w, Config{Schema: strings.Trim(r.schema, "\""), MaximumDuration: r.maximumDuration}, issue.Session)
 	}
 	return nil
+}
+
+// issueAdmissionTimeValid judges a new session's lifetime, freshness and proof
+// deadlines on database time. The application clock stamped the session and
+// its authentication, so their not-before checks belong to that clock.
+func issueAdmissionTimeValid(native session.SessionCommand, database time.Time) bool {
+	issue, ok := native.Issue()
+	if !ok {
+		return false
+	}
+	stamps, ok := sessionClockStamps(issue.Session)
+	if !ok {
+		return false
+	}
+	now, err := identity.DeadlineInstant(database, stamps...)
+	return err == nil && native.ValidateIssueAt(now) == nil
+}
+
+// sessionClockStamps returns every application-clock stamp that
+// Session.Lifetime and proof validation order against the judged instant.
+func sessionClockStamps(record session.Session) ([]time.Time, bool) {
+	s, err := record.Bindings()
+	if err != nil {
+		return nil, false
+	}
+	stamps := []time.Time{s.IssuedAt, s.LastActivityAt}
+	switch {
+	case s.Authentication.Kind == session.AuthenticationAnonymous:
+		stamps = append(stamps, s.Authentication.AnonymousAt)
+	case !s.Authentication.Proof.IssuedAt.IsZero():
+		stamps = append(stamps, s.Authentication.Proof.IssuedAt)
+	}
+	if p, err := record.MagicLinkAuthentication().Bindings(); err == nil {
+		stamps = append(stamps, p.AuthenticatedAt)
+	}
+	if p, err := record.OTPAuthentication().Bindings(); err == nil {
+		stamps = append(stamps, p.AuthenticatedAt)
+	}
+	return stamps, true
 }
 
 func (r *Repository) requireIssueFamily(ctx context.Context, w kernel.Work, s session.SessionSpec, required bool) error {

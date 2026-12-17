@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -121,6 +122,72 @@ func TestOneTapCallbackAuthorityLifetimeNeverExceedsOriginalEvidence(t *testing.
 			p.browserSpec.Transaction.Binding.ExpiresAt = read.Add(test.browser)
 			if got := p.validUntil(read.Add(test.provider), read); !got.Equal(read.Add(test.want)) {
 				t.Errorf("validity ended at %v, want original bound %v", got, read.Add(test.want))
+			}
+		})
+	}
+}
+
+// Feature admission and the commit check judge the callback on database
+// time, while the issuance clock stamped the read start and the browser flow.
+// Database time may trail them within identity.MaximumStampLead; the read
+// window and grant deadlines are judged no earlier than database time.
+func TestOneTapCallbackDatabaseCheckToleratesATrailingDatabaseClock(t *testing.T) {
+	observed := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+	flowIssued := observed.Add(-time.Second)
+	expires := observed.Add(5 * time.Minute)
+	for _, tc := range []struct {
+		name     string
+		database time.Time
+		admitted bool
+	}{
+		{"database trails the issuance stamps", observed.Add(-100 * time.Millisecond), true},
+		{"database trails beyond the maximum lead", observed.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"database just before the read window closes", observed.Add(20*time.Second - time.Nanosecond), true},
+		{"database at the read window deadline", observed.Add(20 * time.Second), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at, err := oneTapCallbackDatabaseInstant(tc.database, observed, flowIssued)
+			admitted := err == nil && oneTapCallbackWindowOpen(at, observed, expires)
+			if admitted != tc.admitted {
+				t.Fatalf("admitted=%v, want %v: %v", admitted, tc.admitted, err)
+			}
+			if err == nil && at.Before(tc.database) {
+				t.Fatalf("instant %v moved before database time %v", at, tc.database)
+			}
+			var forbidden identity.ForbiddenError
+			if err != nil && !errors.As(err, &forbidden) {
+				t.Fatalf("stamp lead denial changed its error: %v", err)
+			}
+		})
+	}
+}
+
+// The erasure runs on database time against an issued_at the issuance clock
+// stamped. The statement admits issued_at<=instant<expires_at and records the
+// instant as erased_at, so erased_at>=issued_at holds while database time
+// trails the stamp within identity.MaximumStampLead.
+func TestOneTapGrantEraseInstantToleratesATrailingDatabaseClock(t *testing.T) {
+	issued := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+	expires := issued.Add(5 * time.Minute)
+	for _, tc := range []struct {
+		name     string
+		database time.Time
+		erased   bool
+	}{
+		{"database trails the issuance stamp", issued.Add(-100 * time.Millisecond), true},
+		{"database trails beyond the maximum lead", issued.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"database just before expiry", expires.Add(-time.Nanosecond), true},
+		{"database at expiry", expires, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at, err := oneTapGrantEraseInstant(tc.database, issued)
+			erased := err == nil && !issued.After(at) && at.Before(expires)
+			if erased != tc.erased {
+				t.Fatalf("erased=%v, want %v: %v", erased, tc.erased, err)
+			}
+			var conflict identity.ConflictError
+			if err != nil && !errors.As(err, &conflict) {
+				t.Fatalf("stamp lead denial changed its error: %v", err)
 			}
 		})
 	}

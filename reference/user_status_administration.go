@@ -344,10 +344,19 @@ func checkAdminStatusFreshness(observation session.GetResult, now time.Time) err
 		return identity.ForbiddenError{}
 	}
 	factor, err := observation.Session.MFAAuthentication().Bindings()
-	if err != nil || factor.Method != "totp" || now.Before(factor.VerifiedAt) || now.Sub(factor.VerifiedAt) >= adminStatusFreshness {
+	if err != nil || factor.Method != "totp" {
 		return identity.ForbiddenError{}
 	}
-	lifetime, err := observation.Session.Lifetime(now)
+	// TOTP completion stamps VerifiedAt and IssuedAt on the database clock;
+	// judge the session and the factor age at the cross-clock instant.
+	at, err := observation.Session.DeadlineInstant(now)
+	if err == nil {
+		at, err = identity.DeadlineInstant(at, factor.VerifiedAt)
+	}
+	if err != nil || at.Sub(factor.VerifiedAt) >= adminStatusFreshness {
+		return identity.ForbiddenError{}
+	}
+	lifetime, err := observation.Session.Lifetime(at)
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}

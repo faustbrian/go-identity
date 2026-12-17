@@ -137,7 +137,7 @@ func persistContinuation(ctx context.Context, w kernel.Work, c mfa.PartialAuthCo
 	if err != nil {
 		return err
 	}
-	if err = c.RequirePending(now); err != nil {
+	if err = requirePendingAt(c, now); err != nil {
 		return err
 	}
 	wire, err := encodeContinuationScope(c)

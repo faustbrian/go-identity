@@ -425,7 +425,13 @@ func (s *SessionIssuer) Issue(ctx context.Context, p PreparedIssuance) (out Issu
 			return out, e
 		}
 	}
-	life, e := out.Session.Lifetime(now)
+	// The validators above judged the issued session across clocks; its
+	// lifetime is read at the same instant.
+	at, e := issuanceInstant(out.Session, now)
+	if e != nil {
+		return out, e
+	}
+	life, e := out.Session.Lifetime(at)
 	if e != nil {
 		return out, e
 	}

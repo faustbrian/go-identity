@@ -41,7 +41,7 @@ func NewRotateCommand(b identity.CommandBinding, source, successor Session) (Ses
 	if err != nil || e != nil || b.ValidateFor(RotateOperation()) != nil || b.TenantID != old.TenantID || b.UserID != old.UserID || b.RecordID != old.SessionID || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(old.UserID) || old.Version == ^uint64(0) || next.Version != old.Version+1 || next.Lookup.Sum == old.Lookup.Sum {
 		return SessionCommand{}, ErrInvalidSessionCommand
 	}
-	life, err := source.Lifetime(next.LastActivityAt)
+	life, err := source.lifetimeAcrossClocks(next.LastActivityAt)
 	if err != nil {
 		return SessionCommand{}, ErrInvalidSessionCommand
 	}
@@ -87,13 +87,13 @@ func (c SessionCommand) ValidateRotationAt(now time.Time) error {
 		return ErrInvalidSessionCommand
 	}
 	next, _ := r.Successor.Bindings()
-	if _, err := r.Source.Lifetime(now); err != nil {
+	if _, err := r.Source.lifetimeAcrossClocks(now); err != nil {
 		return err
 	}
 	if next.LastActivityAt.After(now) {
 		return ErrInvalidTime
 	}
-	_, err := r.Successor.Lifetime(now)
+	_, err := r.Successor.lifetimeAcrossClocks(now)
 	return err
 }
 

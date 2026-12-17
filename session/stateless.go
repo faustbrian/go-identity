@@ -235,7 +235,7 @@ func (c *StatelessSessionCodec) IssueCookie(ctx context.Context, request GetRequ
 }
 
 func (c *StatelessSessionCodec) offlineView(admission GetResult, spec SessionSpec, now time.Time) (StatelessSessionView, error) {
-	lifetime, err := admission.Session.Lifetime(now)
+	lifetime, err := admission.Session.lifetimeAcrossClocks(now)
 	if err != nil {
 		return StatelessSessionView{}, ErrUnauthenticated
 	}
@@ -335,9 +335,27 @@ func (r statelessRecord) validAt(tenant identity.TenantID, now time.Time, maximu
 	default:
 		return false
 	}
-	return validTime(r.BoundAt) && validTime(v.AuthenticatedAt) && validTime(v.SessionStart) && validTime(v.ExpiresAt) &&
-		!v.AuthenticatedAt.After(v.SessionStart) && !v.SessionStart.After(r.BoundAt) && !r.BoundAt.After(now) &&
-		now.Before(v.ExpiresAt) && !v.ExpiresAt.After(r.BoundAt.Add(maximumAge))
+	if !validTime(r.BoundAt) || !validTime(v.ExpiresAt) || r.BoundAt.After(now) || v.ExpiresAt.After(r.BoundAt.Add(maximumAge)) {
+		return false
+	}
+	return statelessStampsValidAt(v.AuthenticatedAt, v.SessionStart, r.BoundAt, now, v.ExpiresAt)
+}
+
+// statelessStampsValidAt orders a view's stamps across clocks. SessionStart
+// (IssuedAt) can come from the database clock and AuthenticatedAt from either
+// clock, while BoundAt and now come from the application clock. Each order is
+// judged with identity.DeadlineInstant, so a stamp may lead the later clock by
+// at most identity.MaximumStampLead, and expiry is judged at the later of now
+// and the stamps.
+func statelessStampsValidAt(authenticatedAt, sessionStart, boundAt, now, expiresAt time.Time) bool {
+	if _, err := lifetimeInstant(sessionStart, authenticatedAt); err != nil {
+		return false
+	}
+	if _, err := lifetimeInstant(boundAt, sessionStart, authenticatedAt); err != nil {
+		return false
+	}
+	at, err := lifetimeInstant(now, sessionStart, authenticatedAt)
+	return err == nil && at.Before(expiresAt)
 }
 
 func (c *StatelessSessionCodec) context(tenant identity.TenantID, id string) (envelope.Context, error) {

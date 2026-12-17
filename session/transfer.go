@@ -178,7 +178,7 @@ func transferSourceDeadline(source Session, target SessionTransferTarget, now ti
 	if err != nil {
 		return time.Time{}, err
 	}
-	lifetime, err := source.Lifetime(now)
+	lifetime, err := source.lifetimeAcrossClocks(now)
 	if err != nil || !lifetime.Fresh {
 		return time.Time{}, ErrUnauthenticated
 	}

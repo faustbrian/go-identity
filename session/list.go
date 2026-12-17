@@ -275,7 +275,7 @@ func projectVersionedSessionPage(page SessionPage, query SessionPageQuery, calle
 			return nil, "", ErrUnavailable
 		}
 		last = r.SessionID
-		lifetime, e := row.Session.Lifetime(now)
+		lifetime, e := row.Session.lifetimeAcrossClocks(now)
 		if e != nil && !errors.Is(e, ErrExpired) {
 			return nil, "", ErrUnavailable
 		}
@@ -288,7 +288,7 @@ func projectVersionedSessionPage(page SessionPage, query SessionPageQuery, calle
 			continue
 		}
 		if errors.Is(e, ErrExpired) {
-			lifetime, e = row.Session.Lifetime(r.LastActivityAt)
+			lifetime, e = row.Session.lifetimeAcrossClocks(r.LastActivityAt)
 			if e != nil {
 				return nil, "", ErrUnavailable
 			}

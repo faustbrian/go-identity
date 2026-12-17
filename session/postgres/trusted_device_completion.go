@@ -249,6 +249,20 @@ func (e *TrustedDeviceCompletionEffect) Apply(ctx context.Context, w kernel.Work
 	return identity.FeatureReceipt{Operation: feature.Operation}, TrustedDeviceCompletionReceipt{state: &trustedDeviceCompletionReceipt{effect: e, work: w, owner: owner, command: command, scope: scope, record: record, recipient: recipient, locked: locked, device: device}}, nil
 }
 
+// trustedDeviceIssueTimeValid judges the device, continuation and proof
+// deadlines of a new trusted-device session on database time. The application
+// clock stamped the session and its primary proof, so their not-before checks
+// belong to that clock and reach database time only through
+// identity.DeadlineInstant.
+func trustedDeviceIssueTimeValid(s session.SessionSpec, d session.TrustedDeviceAuthenticationSpec, continuationExpires, database time.Time) bool {
+	now, err := identity.DeadlineInstant(database, s.IssuedAt, s.Authentication.Proof.IssuedAt)
+	if err != nil {
+		return false
+	}
+	return now.Before(d.ValidUntil) && now.Before(continuationExpires) &&
+		s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: session.PasswordMFAPrimaryPurpose, Audience: s.Audience, Now: now}) == nil
+}
+
 func (e *TrustedDeviceCompletionEffect) requireCurrent(ctx context.Context, w kernel.Work, owner kernel.MFACompletionContributor, command identity.Command, scope mfa.ContinuationSpec, record session.Session, recipient kernel.RecipientRecord) error {
 	s, _ := record.Bindings()
 	d, _ := record.TrustedDeviceAuthentication().Bindings()
@@ -257,7 +271,7 @@ func (e *TrustedDeviceCompletionEffect) requireCurrent(ctx context.Context, w ke
 	if err != nil {
 		return err
 	}
-	if now.Before(s.IssuedAt) || !now.Before(d.ValidUntil) || !now.Before(scope.ExpiresAt) || s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: session.PasswordMFAPrimaryPurpose, Audience: s.Audience, Now: now}) != nil {
+	if !trustedDeviceIssueTimeValid(s, d, scope.ExpiresAt, now) {
 		return identity.ForbiddenError{}
 	}
 	flow, err := ReadPreAuth(ctx, w, e.config, scope.TenantID, scope.SourcePreAuthID)
@@ -274,7 +288,7 @@ func (e *TrustedDeviceCompletionEffect) requireCurrent(ctx context.Context, w ke
 		return identity.ForbiddenError{}
 	}
 	lookup, err := token.PreAuthDigest(e.cookieKeys[f.Cookie.KeyVersion], f.Binding)
-	if err != nil || flow.Check(now, f.Binding, lookup) != nil {
+	if err != nil || !preAuthCheckOnDatabaseTime(flow, f.Binding, lookup, now) {
 		return identity.ForbiddenError{}
 	}
 	if err := RequireMFAConsumedPreAuth(ctx, w, owner, command, e.config, flow, identity.CommandID(scope.PrimaryProofID)); err != nil {

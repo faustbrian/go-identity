@@ -3,11 +3,13 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/url"
 	"testing"
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -85,5 +87,67 @@ func TestSigninCallbackAuthenticatesOriginalBrowserAndCanonicalState(t *testing.
 	if got, err := p.service.authenticateSigninCallback(context.Background(), r, stored, p.flow, out.StateProofCiphertext, out.Binding.ExpiresAt); err == nil {
 		got.destroy()
 		t.Fatal("expired state renewed at callback")
+	}
+}
+
+// The callback admission check runs on the application clock, while the
+// database stamped the read start and the transaction. The application clock
+// may trail those stamps within identity.MaximumStampLead; the read window
+// and transaction deadlines stay judged no earlier than the stamps.
+func TestSigninCallbackApplicationCheckToleratesAClockTrailingTheDatabase(t *testing.T) {
+	read := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+	issued := read.Add(-time.Second)
+	expires := issued.Add(10 * time.Minute)
+	for _, tc := range []struct {
+		name        string
+		application time.Time
+		admitted    bool
+	}{
+		{"application trails the database stamps", read.Add(-100 * time.Millisecond), true},
+		{"application trails beyond the maximum lead", read.Add(-identity.MaximumStampLead - time.Nanosecond), false},
+		{"application just before the read window closes", read.Add(20*time.Second - time.Nanosecond), true},
+		{"application at the read window deadline", read.Add(20 * time.Second), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at, err := signinCallbackApplicationInstant(tc.application, read, issued)
+			admitted := err == nil && signinCallbackWindowOpen(at, read, issued, expires)
+			if admitted != tc.admitted {
+				t.Fatalf("admitted=%v, want %v: %v", admitted, tc.admitted, err)
+			}
+			var forbidden identity.ForbiddenError
+			if err != nil && !errors.As(err, &forbidden) {
+				t.Fatalf("stamp lead denial changed its error: %v", err)
+			}
+		})
+	}
+}
+
+// A retained risk admission was prepared on the risk evaluator's clock and is
+// rechecked on database time, which may trail it within
+// identity.MaximumStampLead. The instant is never earlier than database time.
+func TestAdmissionInstantToleratesADatabaseClockTrailingThePreparedAdmission(t *testing.T) {
+	prepared := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name     string
+		database time.Time
+		want     time.Time
+		admitted bool
+	}{
+		{"database trails the admission", prepared.Add(-100 * time.Millisecond), prepared, true},
+		{"database trails beyond the maximum lead", prepared.Add(-identity.MaximumStampLead - time.Nanosecond), time.Time{}, false},
+		{"database after the admission", prepared.Add(time.Second), prepared.Add(time.Second), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at, err := admissionInstant(tc.database, prepared)
+			if admitted := err == nil && !at.Before(prepared); admitted != tc.admitted {
+				t.Fatalf("admitted=%v, want %v: %v", admitted, tc.admitted, err)
+			}
+			if tc.admitted && (!at.Equal(tc.want) || at.Before(tc.database)) {
+				t.Fatalf("instant=%v, want %v and never before database %v", at, tc.want, tc.database)
+			}
+			if !tc.admitted && !errors.Is(err, risk.ErrInvalidAuthenticationAdmission) {
+				t.Fatalf("stamp lead denial changed its error: %v", err)
+			}
+		})
 	}
 }

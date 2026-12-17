@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Judge the original sign-in proof's deadline on database time without
+  ordering database time against the proof's IssuedAt, which the sign-in
+  flow stamps on its own clock. A database clock trailing that clock
+  denied session issuance. A proof stamped more than
+  identity.MaximumStampLead ahead of database time is still refused.
+
 - Reject a privacy export request plan that also declares a SCIM dry-run
   version or phone signup acceptance. The closed profile accepted those
   declarations and then dropped them from the stored plan instead of

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Judge the browser flow and grant times across clocks with
+  identity.DeadlineInstant during magic-link request and consume. A
+  database clock trailing the flow's application stamp, or an
+  application clock trailing a database-stamped grant, no longer denies
+  sign-in; stamps more than identity.MaximumStampLead ahead are refused.
+
 - Add optional required CAPTCHA for native link requests through
   `NewRequestServiceWithCaptcha`. The original acknowledged preparation owns
   verification and encrypted signed use custody; final request/delivery consumes

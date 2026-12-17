@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
@@ -84,7 +85,7 @@ func (r *bearerAliasReader) ObserveSession(ctx context.Context, lookup session.S
 			return session.SessionObservation{}, err
 		}
 		spec, err := stored.Session.Bindings()
-		if err != nil || stored.Revoked || stored.FamilyRevoked || string(spec.UserID) != user || strconv.FormatUint(spec.Version, 10) != version || spec.Audience != r.audience || start.Before(issued) || !start.Before(expires) {
+		if err != nil || stored.Revoked || stored.FamilyRevoked || string(spec.UserID) != user || strconv.FormatUint(spec.Version, 10) != version || spec.Audience != r.audience || !bearerAliasTimeValid(start, issued, expires) {
 			return session.SessionObservation{}, session.ErrUnauthenticated
 		}
 		// Authority is proved on the immutable original record, not an alias
@@ -108,4 +109,15 @@ func (r *bearerAliasReader) ObserveSession(ctx context.Context, lookup session.S
 		return session.SessionObservation{}, session.ErrUnauthenticated
 	}
 	return selected, nil
+}
+
+// bearerAliasTimeValid judges an alias read on the reader's application clock.
+// The database clock stamped issued_at during the issuing Work, and expires_at
+// derives from it, so database time reaches the application clock only through
+// identity.DeadlineInstant: an alias stamped up to identity.MaximumStampLead
+// ahead of the reader is admitted, a later one is refused, and its expiry is
+// judged at the later of the two instants.
+func bearerAliasTimeValid(start, issued, expires time.Time) bool {
+	now, err := identity.DeadlineInstant(start, issued)
+	return err == nil && now.Before(expires)
 }

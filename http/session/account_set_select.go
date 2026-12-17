@@ -328,7 +328,7 @@ func sendAccountSetSelectionResult(w http.ResponseWriter, ctx context.Context, n
 		writeAccountSetSelection(w, http.StatusServiceUnavailable, result)
 		return
 	}
-	if _, err := out.Session.Lifetime(at); err != nil {
+	if _, err := lifetimeAcrossClocks(out.Session, at); err != nil {
 		result.Error = "unavailable"
 		writeAccountSetSelection(w, http.StatusServiceUnavailable, result)
 		return

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 func TestMFALoginSendCountersProtectOriginalBrowserWithoutSession(t *testing.T) {
@@ -75,7 +77,7 @@ func TestMFALoginSendCountersProtectOriginalBrowserWithoutSession(t *testing.T) 
 	if policy.ValidateMFALoginSend(command, scope, subject, "original-browser", now.Add(admission.Profile.EvidenceTTL-time.Microsecond)) != nil {
 		t.Fatal("unexpired original evidence rejected")
 	}
-	for _, at := range []time.Time{now.Add(-time.Microsecond), now.Add(admission.Profile.EvidenceTTL)} {
+	for _, at := range []time.Time{now.Add(-identity.MaximumStampLead - time.Microsecond), now.Add(admission.Profile.EvidenceTTL)} {
 		if policy.ValidateMFALoginSend(command, scope, subject, "original-browser", at) == nil {
 			t.Fatal("counter evidence accepted outside original interval")
 		}

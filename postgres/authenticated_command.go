@@ -154,7 +154,15 @@ func (c *Coordinator) validateOriginalAuthentication(b identity.CommandBinding, 
 	if metadata.ProofVersion == 0 || metadata.CredentialVersion == 0 || metadata.CredentialID == "" || metadata.Proof.IssuedAt.UTC().Year() < 1 || metadata.Proof.IssuedAt.UTC().Year() > 9999 || metadata.Proof.ExpiresAt.UTC().Year() < 1 || metadata.Proof.ExpiresAt.UTC().Year() > 9999 {
 		return invalidPlan()
 	}
-	if err := c.finalAuthentication.Authority.ValidateAuthenticatedProof(original.proof, authentication.ProofUse{Tenant: string(b.TenantID), Subject: string(b.UserID), Purpose: "session-issue", Audience: metadata.Proof.Audience, Now: now}); err != nil {
+	// The sign-in flow stamped Proof.IssuedAt on its own clock, which may be
+	// the application clock while now is database time. Only the proof's
+	// deadline is judged on database time; a stamp more than
+	// identity.MaximumStampLead ahead is refused.
+	at, err := identity.DeadlineInstant(now, metadata.Proof.IssuedAt)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	if err := c.finalAuthentication.Authority.ValidateAuthenticatedProof(original.proof, authentication.ProofUse{Tenant: string(b.TenantID), Subject: string(b.UserID), Purpose: "session-issue", Audience: metadata.Proof.Audience, Now: at}); err != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil

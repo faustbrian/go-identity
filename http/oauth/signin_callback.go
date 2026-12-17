@@ -325,10 +325,8 @@ func signinCallbackDelivery(c Config, selected SigninCallbackConfig, tenant iden
 		return deny()
 	}
 	current := func() bool {
-		now := c.Now()
-		_, lifetimeErr := out.Session.Session.Lifetime(now)
-		proofErr := spec.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(tenant), Subject: string(spec.UserID), Purpose: "session-issue", Audience: selected.Audience, Now: now})
-		return lifetimeErr == nil && proofErr == nil
+		use := auth.ProofUse{Tenant: string(tenant), Subject: string(spec.UserID), Purpose: "session-issue", Audience: selected.Audience}
+		return issuedSessionCurrent(out.Session.Session, spec.Authentication.Proof, use, c.Now())
 	}
 	if !current() {
 		return deny()

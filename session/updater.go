@@ -245,7 +245,7 @@ func (s *SessionUpdater) Update(ctx context.Context, r UpdateCommandRequest) (ou
 	if err = r.Validate(s.sessions, now); err != nil {
 		return out, err
 	}
-	life, err := u.Successor.Lifetime(now)
+	life, err := u.Successor.lifetimeAcrossClocks(now)
 	if err != nil {
 		return out, err
 	}

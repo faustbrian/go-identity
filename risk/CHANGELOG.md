@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Judge authentication admission CheckAt, command and counter validation,
+  counter mutation and CAPTCHA materialization and use across clocks with
+  identity.DeadlineInstant. A check on database time no longer denies an
+  admission the evaluator stamped on the application clock, or the
+  reverse; deadlines are unchanged and stamps more than
+  identity.MaximumStampLead ahead are refused. This also applies to
+  step-up, enrollment, factor management, revoke and lockout callers.
+
 - Select protected command admission for exact session bearer authorization
   and issuance. Reuse the privileged actor, resource and network counters;
   other actions keep their existing classifications.

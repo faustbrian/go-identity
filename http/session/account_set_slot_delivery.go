@@ -41,7 +41,7 @@ func renderAccountSetSlotCookie(slot uint8, original session.Token, admitted ses
 	if err != nil {
 		return http.Cookie{}, err
 	}
-	lifetime, err := admitted.Lifetime(at)
+	lifetime, err := lifetimeAcrossClocks(admitted, at)
 	if err != nil {
 		return http.Cookie{}, err
 	}

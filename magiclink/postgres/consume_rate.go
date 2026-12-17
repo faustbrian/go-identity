@@ -102,7 +102,11 @@ func (s *ConsumeService) ConsumeRateSource(ctx context.Context, r magiclink.Cons
 		if e != nil {
 			return "", "", 0, e
 		}
-		if _, e = s.request.validateConsumptionScope(r, flow, grant, origin, recipient, time.Now().UTC()); e != nil {
+		at, e := grantInstant(time.Now().UTC(), grant.Payload().IssuedAt)
+		if e != nil {
+			return "", "", 0, e
+		}
+		if _, e = s.request.validateConsumptionScope(r, flow, grant, origin, recipient, at); e != nil {
 			return "", "", 0, e
 		}
 		subject = recipient.User.ID
