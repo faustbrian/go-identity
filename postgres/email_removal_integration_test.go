@@ -35,11 +35,13 @@ func testNativeEmailRemovalStorage(t *testing.T, ctx context.Context, pool *data
 			for index, id := range []string{"remove-" + string(user), "keep-" + string(user)} {
 				verified := index == 0 || mode != "last-verified"
 				state := 1
-				var at any
 				if verified {
-					state, at = 2, time.Now().UTC().Truncate(time.Microsecond)
+					state = 2
 				}
-				if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,verified,is_primary,version,verification_state,verification_version,verified_at) VALUES('tenant-a',$1,$2,'email',$3,$4,$5,2,$6,3,$7)`, string(user), id, id+"@example.test", verified, index == 0, state, at); err != nil {
+				// verified_at comes from the database clock. The reader rejects a
+				// verification later than its own statement time, and a host clock
+				// even a millisecond ahead of the server would make the seed future.
+				if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,verified,is_primary,version,verification_state,verification_version,verified_at) VALUES('tenant-a',$1,$2,'email',$3,$4,$5,2,$6,3,CASE WHEN $4 THEN statement_timestamp() END)`, string(user), id, id+"@example.test", verified, index == 0, state); err != nil {
 					t.Fatal(err)
 				}
 			}
