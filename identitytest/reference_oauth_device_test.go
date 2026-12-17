@@ -38,7 +38,7 @@ func TestReferenceOAuthDeviceLoopback(t *testing.T) {
 	decoder.DisallowUnknownFields()
 	if err != nil || len(wire) > 16384 || decoder.Decode(&fixture) != nil || decoder.Decode(new(any)) != io.EOF ||
 		!filepath.IsAbs(fixture.OutputPath) || len(fixture.OutputPath) > 4096 || fixture.ClientID == "" || fixture.Scope == "" || fixture.Resource == "" ||
-		fixture.Phase != "issue" && fixture.Phase != "poll" || fixture.Phase == "issue" && fixture.DeviceCode != "" || fixture.Phase == "poll" && !referenceDeviceConsumerCanonicalSecret(fixture.DeviceCode) {
+		fixture.Phase != "issue" && fixture.Phase != "poll" && fixture.Phase != "expired" || fixture.Phase == "issue" && fixture.DeviceCode != "" || fixture.Phase != "issue" && !referenceDeviceConsumerCanonicalSecret(fixture.DeviceCode) {
 		t.Fatal("invalid bounded private Reference device fixture")
 	}
 	origin, err := referenceDeviceConsumerOrigin(fixture.Origin)
@@ -77,9 +77,13 @@ func TestReferenceOAuthDeviceLoopback(t *testing.T) {
 	if response != nil && response.Body != nil {
 		defer response.Body.Close()
 	}
-	if requestErr != nil || response == nil || response.Body == nil || response.StatusCode != http.StatusOK || response.ProtoMajor != 1 ||
+	wantStatus := http.StatusOK
+	if fixture.Phase == "expired" {
+		wantStatus = http.StatusBadRequest
+	}
+	if requestErr != nil || response == nil || response.Body == nil || response.StatusCode != wantStatus || response.ProtoMajor != 1 ||
 		response.TLS == nil || !response.TLS.HandshakeComplete || len(response.TLS.VerifiedChains) == 0 {
-		t.Fatal("one-shot device operation did not return successful verified native HTTPS")
+		t.Fatal("one-shot device operation did not return expected verified native HTTPS")
 	}
 	request := response.Request
 	if request == nil || request.URL == nil || request.URL.String() != origin.String()+path || request.URL.RawPath != "" || request.Host != issuer.Host ||
@@ -123,6 +127,11 @@ func TestReferenceOAuthDeviceLoopback(t *testing.T) {
 			issued.VerificationURI != fixture.ReferenceOrigin+"/device" || issued.VerificationURIComplete != issued.VerificationURI+"?"+(url.Values{"user_code": {issued.UserCode}}).Encode() ||
 			issued.ExpiresIn < 1 || issued.ExpiresIn > 60 || issued.Interval != 5 {
 			t.Fatal("original device issuance changed its exact native code, URI or timing projection")
+		}
+	} else if fixture.Phase == "expired" {
+		var condition string
+		if len(fields) != 1 || json.Unmarshal(fields["error"], &condition) != nil || condition != "expired_token" {
+			t.Fatal("original public device poll did not retain the exact token-free expiry outcome")
 		}
 	} else {
 		var tokens struct {

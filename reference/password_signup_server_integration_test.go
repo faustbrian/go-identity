@@ -6211,7 +6211,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				t.Fatal("device browser lacks a genuine active password session")
 			}
 			if extensions.oauthDeviceTiming {
-				proveReferenceDeviceTimingHTTPS(t, ctx, client, network.URL, origin)
+				proveReferenceDeviceTimingHTTPS(t, ctx, client, network.URL, origin, network.Certificate())
 				return
 			}
 			if extensions.oauthDeviceSubjectBound {

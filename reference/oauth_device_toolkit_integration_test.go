@@ -45,7 +45,7 @@ func selectReferenceDeviceToolkit(t *testing.T, base, origin string, certificate
 // fallback, replacement issuance or recovery of an uncertain token result.
 func (s *referenceDeviceToolkit) run(t *testing.T, ctx context.Context, phase, originalCode string) map[string]json.RawMessage {
 	t.Helper()
-	if s == nil || phase != "issue" && phase != "poll" || phase == "issue" && originalCode != "" || phase == "poll" && originalCode == "" {
+	if s == nil || phase != "issue" && phase != "poll" && phase != "expired" || phase == "issue" && originalCode != "" || phase != "issue" && originalCode == "" {
 		t.Fatal("invalid selected original device consumer phase")
 	}
 	outputPath := filepath.Join(t.TempDir(), "native-device-response.json")

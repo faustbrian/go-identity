@@ -4,11 +4,13 @@ package reference_test
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +19,15 @@ import (
 )
 
 func TestReferencePostgresOAuthDeviceNativeTimingHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, oauthDevice: true, oauthDeviceTiming: true,
+	})
+}
+
+func TestReferencePostgresOAuthDeviceToolkitTimingHTTPS(t *testing.T) {
+	if os.Getenv("IDENTITYTEST_REFERENCE_OAUTH_DEVICE_BINARY") == "" {
+		t.Skip("no isolated public device consumer supplied for native expiry timing")
+	}
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
 		postgresBaseline: true, oauthDevice: true, oauthDeviceTiming: true,
 	})
@@ -31,7 +42,7 @@ type referenceTimingDeviceAuthorization struct {
 	Interval                int64  `json:"interval"`
 }
 
-func proveReferenceDeviceTimingHTTPS(t *testing.T, ctx context.Context, client *http.Client, base, origin string) {
+func proveReferenceDeviceTimingHTTPS(t *testing.T, ctx context.Context, client *http.Client, base, origin string, certificate *x509.Certificate) {
 	t.Helper()
 	call := func(path string, form url.Values, status int) []byte {
 		t.Helper()
@@ -100,6 +111,19 @@ func proveReferenceDeviceTimingHTTPS(t *testing.T, ctx context.Context, client *
 		}
 	}
 
+	toolkit := selectReferenceDeviceToolkit(t, base, origin, certificate)
+	var externalCode string
+	var externalExpiry time.Time
+	if toolkit != nil {
+		issued := toolkit.run(t, ctx, "issue", "")
+		received := time.Now()
+		var lifetime int64
+		if len(issued) != 6 || json.Unmarshal(issued["device_code"], &externalCode) != nil || len(externalCode) != 43 ||
+			json.Unmarshal(issued["expires_in"], &lifetime) != nil || lifetime < 1 || lifetime > 60 {
+			t.Fatal("external public expiry requires an original native code and bounded lifetime")
+		}
+		externalExpiry = received.Add(time.Duration(lifetime+1) * time.Second)
+	}
 	untouched, received := issue()
 	early, earlyReceived := issue()
 	if early.DeviceCode == untouched.DeviceCode || early.UserCode == untouched.UserCode {
@@ -114,6 +138,9 @@ func proveReferenceDeviceTimingHTTPS(t *testing.T, ctx context.Context, client *
 	// expires_in to whole seconds, so one additional second after receipt
 	// covers that rounding without changing the native clock or timestamps.
 	expiry := received.Add(time.Duration(untouched.ExpiresIn+1) * time.Second)
+	if externalExpiry.After(expiry) {
+		expiry = externalExpiry
+	}
 	timer := time.NewTimer(time.Until(expiry))
 	defer timer.Stop()
 	select {
@@ -125,4 +152,13 @@ func proveReferenceDeviceTimingHTTPS(t *testing.T, ctx context.Context, client *
 		t.Fatal("native device expiry proof polled before its advertised lifetime elapsed")
 	}
 	pollError(untouched, "expired_token")
+	if toolkit != nil {
+		t.Run("external-public-expiry", func(t *testing.T) {
+			out := toolkit.run(t, ctx, "expired", externalCode)
+			var condition string
+			if len(out) != 1 || json.Unmarshal(out["error"], &condition) != nil || condition != "expired_token" {
+				t.Fatal("external original public device poll did not return exact token-free expiry")
+			}
+		})
+	}
 }
