@@ -161,7 +161,9 @@ func TestMFARecoveryIssueRateRejectsInvalidInputsBeforeStorage(t *testing.T) {
 			t.Fatal("unproven HTTPS tenant facts reached recovery issue storage", retry, err)
 		}
 	}
-	if retry, err := admitter.AdmitMFARecoveryIssue(nil, facts, "user-a"); !errors.Is(err, identityhttp.ErrInvalidInput) || retry != 0 || f.rate.calls != 0 {
+	//glippy:ignore nil-context -- Intentional invalid input verifies fail-closed admission.
+	retry, err := admitter.AdmitMFARecoveryIssue(nil, facts, "user-a")
+	if !errors.Is(err, identityhttp.ErrInvalidInput) || retry != 0 || f.rate.calls != 0 {
 		t.Fatal("missing recovery issue context reached storage", retry, err)
 	}
 	var nilLimiter *organizationhttp.AdminRateLimiter
