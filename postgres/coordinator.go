@@ -84,6 +84,9 @@ type Coordinator struct {
 	trackMFAOTPLoginSubjects       bool
 	requestKeyBegin                func(context.Context) (pgx.Tx, error)
 	preparationCommit              func(context.Context, pgx.Tx) error
+	// preparationObserved is a nil-by-default test seam that runs between the
+	// request-preparation recovery observation and its mapping read.
+	preparationObserved func(context.Context)
 }
 
 // Format prevents diagnostics from exposing retained keys and pool settings.

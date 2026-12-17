@@ -136,11 +136,19 @@ func (o *commandObservation) scan(scan func(...any) error) error {
 }
 
 func (c *Coordinator) readCommand(ctx context.Context, id identity.CommandID) (commandObservation, error) {
+	return readCommandFrom(ctx, c.pool.Raw(), id)
+}
+
+// readCommandFrom observes one command through reader, so a caller can place
+// the observation inside the same snapshot as its later reads.
+func readCommandFrom(ctx context.Context, reader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, id identity.CommandID) (commandObservation, error) {
 	key, _ := base64.RawURLEncoding.DecodeString(string(id))
 	var observed commandObservation
-	err := observed.scan(c.pool.Raw().QueryRow(ctx, retainedCommandObservationSQL, key).Scan)
+	err := observed.scan(reader.QueryRow(ctx, retainedCommandObservationSQL, key).Scan)
 	if err == nil {
-		err = readObservedCounterPreparation(ctx, c.pool.Raw(), key, &observed)
+		err = readObservedCounterPreparation(ctx, reader, key, &observed)
 	}
 	return observed, err
 }

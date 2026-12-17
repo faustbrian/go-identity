@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Read request-preparation recovery input from one read-only REPEATABLE
+  READ snapshot. A same-key original that committed its claim between the
+  command observation and the mapping read made recovery fail with
+  ErrUserAbsent instead of reporting the mapped original as unknown.
+
 - Record the exact pending factor-reset cascade in the same Work as the
   administrative reset. Fence the original independent approval and verified
   recovery channel without issuing a replacement credential.
