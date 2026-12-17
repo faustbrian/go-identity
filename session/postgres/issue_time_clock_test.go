@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 )
 
@@ -19,7 +20,7 @@ type issueTimeCase struct {
 func issueTimeCases(stamp, deadline time.Time) []issueTimeCase {
 	return []issueTimeCase{
 		{"database trails the application stamp", stamp.Add(-100 * time.Millisecond), true},
-		{"database trails beyond the maximum lead", stamp.Add(-session.MaximumStampLead - time.Nanosecond), false},
+		{"database trails beyond the maximum lead", stamp.Add(-identity.MaximumStampLead - time.Nanosecond), false},
 		{"database at the application stamp", stamp, true},
 		{"database just before the deadline", deadline.Add(-time.Nanosecond), true},
 		{"database at the deadline", deadline, false},

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
-	"github.com/faustbrian/go-identity/session"
 )
 
 // RequireSession reads database time after locking, while the application
@@ -35,8 +34,8 @@ func TestRequireSessionJudgesStampsOnlyThroughTheBoundedLead(t *testing.T) {
 		live     bool
 	}{
 		{"database trails the application stamp", stamp.Add(-100 * time.Millisecond), true},
-		{"database trails by the maximum lead", stamp.Add(-session.MaximumStampLead), true},
-		{"database trails beyond the maximum lead", stamp.Add(-session.MaximumStampLead - time.Nanosecond), false},
+		{"database trails by the maximum lead", stamp.Add(-identity.MaximumStampLead), true},
+		{"database trails beyond the maximum lead", stamp.Add(-identity.MaximumStampLead - time.Nanosecond), false},
 		{"database at the application stamp", stamp, true},
 		{"database just before expiry", lifetime.ExpiresAt.Add(-time.Nanosecond), true},
 		{"database at expiry", lifetime.ExpiresAt, false},

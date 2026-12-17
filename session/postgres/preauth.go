@@ -260,8 +260,8 @@ func lockPreAuthProfile[R SessionRows](ctx context.Context, q SessionQueryer[R],
 	}
 	// The application clock stamped IssuedAt; issuance checks it on that
 	// clock before the flow can commit. Database time decides ExpiresAt, and
-	// session.DeadlineInstant refuses an IssuedAt more than
-	// session.MaximumStampLead ahead of database time. That bound also
+	// identity.DeadlineInstant refuses an IssuedAt more than
+	// identity.MaximumStampLead ahead of database time. That bound also
 	// covers rows staged without the issuer, such as InsertPreAuth,
 	// StageOneTapStartPreAuth and imported flows.
 	//
@@ -270,7 +270,7 @@ func lockPreAuthProfile[R SessionRows](ctx context.Context, q SessionQueryer[R],
 	// host whose clock never stamped the flow, so comparing its clock, or
 	// database time, with IssuedAt would order two clocks again and deny
 	// valid flows under ordinary skew without adding protection.
-	if now, err = session.DeadlineInstant(now, s.Binding.IssuedAt); err != nil {
+	if now, err = identity.DeadlineInstant(now, s.Binding.IssuedAt); err != nil {
 		return identity.ForbiddenError{}
 	}
 	if recovery {

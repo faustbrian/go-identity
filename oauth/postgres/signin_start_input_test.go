@@ -83,7 +83,7 @@ func TestSigninStartAuthenticatesOriginalCallbackBrowser(t *testing.T) {
 			}
 		})
 	}
-	for _, at := range []time.Time{now.Add(-session.MaximumStampLead - time.Nanosecond), now.Add(5 * time.Minute)} {
+	for _, at := range []time.Time{now.Add(-identity.MaximumStampLead - time.Nanosecond), now.Add(5 * time.Minute)} {
 		if checkSigninBrowser(r, flow, []session.DigestKey{key}, "login", 1, at) == nil {
 			t.Fatal("original exclusive browser lifetime was renewed")
 		}
@@ -95,7 +95,7 @@ func TestSigninStartAuthenticatesOriginalCallbackBrowser(t *testing.T) {
 
 // The issuer stamps the flow on its application clock. Start and callback
 // judge the browser on database time, which may trail that stamp: within
-// session.MaximumStampLead that must not deny the browser, while ExpiresAt
+// identity.MaximumStampLead that must not deny the browser, while ExpiresAt
 // stays on database time.
 func TestSigninBrowserJudgesOnlyTheFlowDeadlineOnDatabaseTime(t *testing.T) {
 	r, flow, key, now := signinBrowserFixture(t)
@@ -110,7 +110,7 @@ func TestSigninBrowserJudgesOnlyTheFlowDeadlineOnDatabaseTime(t *testing.T) {
 		admitted bool
 	}{
 		{"database trails the issuer stamp", now.Add(-100 * time.Millisecond), true},
-		{"database trails beyond the maximum lead", now.Add(-session.MaximumStampLead - time.Nanosecond), false},
+		{"database trails beyond the maximum lead", now.Add(-identity.MaximumStampLead - time.Nanosecond), false},
 		{"database just before expiry", expires.Add(-time.Nanosecond), true},
 		{"database at expiry", expires, false},
 	} {
@@ -135,7 +135,7 @@ func TestOneTapStartWindowJudgesOnlyTheDeadlineOnDatabaseTime(t *testing.T) {
 		open     bool
 	}{
 		{"database trails the stamp", observed.Add(-100 * time.Millisecond), true},
-		{"database trails beyond the maximum lead", observed.Add(-session.MaximumStampLead - time.Nanosecond), false},
+		{"database trails beyond the maximum lead", observed.Add(-identity.MaximumStampLead - time.Nanosecond), false},
 		{"database just before the deadline", until.Add(-time.Nanosecond), true},
 		{"database at the deadline", until, false},
 	} {

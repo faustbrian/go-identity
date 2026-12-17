@@ -13,7 +13,6 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
-	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
@@ -127,9 +126,9 @@ func (p *oneTapStartPhase) check(ctx context.Context, w kernel.Work, command ide
 
 // oneTapStartWindowOpen judges the start window's deadline on database time.
 // The issuance clock stamped ObservedAt, so its not-before check belongs to
-// that clock; database time admits it only within session.MaximumStampLead.
+// that clock; database time admits it only within identity.MaximumStampLead.
 func oneTapStartWindowOpen(observed, until, database time.Time) bool {
-	now, err := session.DeadlineInstant(database, observed)
+	now, err := identity.DeadlineInstant(database, observed)
 	return err == nil && now.Before(until)
 }
 

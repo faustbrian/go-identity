@@ -216,7 +216,7 @@ func providerSigninIssueTimeValid(record session.Session, database time.Time) bo
 	if err != nil {
 		return false
 	}
-	now, err := session.DeadlineInstant(database, spec.IssuedAt, spec.LastActivityAt, spec.Authentication.Proof.IssuedAt)
+	now, err := identity.DeadlineInstant(database, spec.IssuedAt, spec.LastActivityAt, spec.Authentication.Proof.IssuedAt)
 	if err != nil {
 		return false
 	}

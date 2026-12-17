@@ -165,7 +165,7 @@ func magicLinkIssueTimeValid(record session.Session, database time.Time) bool {
 	if err != nil {
 		return false
 	}
-	now, err := session.DeadlineInstant(database, s.IssuedAt, s.LastActivityAt, p.AuthenticatedAt)
+	now, err := identity.DeadlineInstant(database, s.IssuedAt, s.LastActivityAt, p.AuthenticatedAt)
 	if err != nil {
 		return false
 	}

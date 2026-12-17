@@ -9,7 +9,6 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
-	"github.com/faustbrian/go-identity/session"
 )
 
 // skewedAdmissionRows serves one locked record row, then the database clock.
@@ -76,8 +75,8 @@ func TestRequirePreAuthJudgesIssuedAtOnlyThroughTheBoundedLead(t *testing.T) {
 		admitted bool
 	}{
 		{"database trails the application stamp", issued.Add(-100 * time.Millisecond), true},
-		{"database trails by the maximum lead", issued.Add(-session.MaximumStampLead), true},
-		{"database trails beyond the maximum lead", issued.Add(-session.MaximumStampLead - time.Nanosecond), false},
+		{"database trails by the maximum lead", issued.Add(-identity.MaximumStampLead), true},
+		{"database trails beyond the maximum lead", issued.Add(-identity.MaximumStampLead - time.Nanosecond), false},
 		{"database at the application stamp", issued, true},
 		{"database just before expiry", s.Binding.ExpiresAt.Add(-time.Nanosecond), true},
 		{"database at expiry", s.Binding.ExpiresAt, false},

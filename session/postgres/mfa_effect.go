@@ -344,14 +344,14 @@ func mfaIssueTimeValid(record session.Session, database time.Time, purpose auth.
 	if err != nil {
 		return false
 	}
-	now, err := session.DeadlineInstant(database, m.VerifiedAt)
+	now, err := identity.DeadlineInstant(database, m.VerifiedAt)
 	if err != nil || !now.Before(m.ValidUntil) {
 		return false
 	}
 	if s.Authentication.Kind != session.AuthenticationVerified {
 		return magicLinkIssueTimeValid(record, database)
 	}
-	now, err = session.DeadlineInstant(database, m.VerifiedAt, s.IssuedAt, s.LastActivityAt, s.Authentication.Proof.IssuedAt)
+	now, err = identity.DeadlineInstant(database, m.VerifiedAt, s.IssuedAt, s.LastActivityAt, s.Authentication.Proof.IssuedAt)
 	if err != nil {
 		return false
 	}

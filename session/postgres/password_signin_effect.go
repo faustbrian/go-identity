@@ -215,7 +215,7 @@ func passwordIssueTimeValid(record session.Session, database time.Time) bool {
 	if err != nil {
 		return false
 	}
-	now, err := session.DeadlineInstant(database, s.IssuedAt, s.LastActivityAt, s.Authentication.Proof.IssuedAt)
+	now, err := identity.DeadlineInstant(database, s.IssuedAt, s.LastActivityAt, s.Authentication.Proof.IssuedAt)
 	if err != nil {
 		return false
 	}

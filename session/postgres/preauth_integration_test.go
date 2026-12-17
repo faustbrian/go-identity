@@ -420,7 +420,7 @@ func testNativePreAuth(t *testing.T, ctx context.Context, pool *database.Pool) {
 			t.Fatal(err)
 		}
 		// A stamp beyond the bounded lead fails closed.
-		far, farUse := fixture(time.Now().UTC().Add(session.MaximumStampLead + time.Minute))
+		far, farUse := fixture(time.Now().UTC().Add(identity.MaximumStampLead + time.Minute))
 		insert(far)
 		q = begin()
 		denied(RequirePreAuth(ctx, q, config, far))
