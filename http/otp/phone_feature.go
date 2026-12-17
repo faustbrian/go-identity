@@ -29,7 +29,7 @@ func NewPhoneSigninFeatureWithMiddleware(send PhoneSigninSendConfig, signin Sign
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	return newPhoneSigninFeature(signin, recovery, m, start, false)
+	return newPhoneSigninFeature(signin, recovery, m, start, false, nil)
 }
 
 // NewPhoneSigninFeatureWithSendLocalization explicitly selects the combined
@@ -57,11 +57,11 @@ func NewPhoneSigninFeatureWithSendLocalizationAndMiddleware(send PhoneSigninSend
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	return newPhoneSigninFeature(signin, recovery, m, start, true)
+	return newPhoneSigninFeature(signin, recovery, m, start, true, nil)
 }
 
-func newPhoneSigninFeature(signin SigninConfig, recovery SigninRecoveryConfig, m []identityhttp.MiddlewareDescriptor, start http.Handler, localizeSend bool) (identityhttp.Feature, error) {
-	finish, err := NewPhoneSigninHandlerWithMiddleware(signin, m)
+func newPhoneSigninFeature(signin SigninConfig, recovery SigninRecoveryConfig, m []identityhttp.MiddlewareDescriptor, start http.Handler, localizeSend bool, localization *signinLocalization) (identityhttp.Feature, error) {
+	finish, err := newSigninHandlerSelected(signin, m, true, localization)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
@@ -76,7 +76,7 @@ func newPhoneSigninFeature(signin SigninConfig, recovery SigninRecoveryConfig, m
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire, err = phoneSigninWireSelected(mode, ids[mode], localizeSend)
+		op.Wire, err = phoneSigninWireSelected(mode, ids[mode], localizeSend, localization != nil)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
@@ -93,8 +93,8 @@ func newPhoneSigninFeature(signin SigninConfig, recovery SigninRecoveryConfig, m
 // Reuse the unchanged closed OTP wire shapes, not a second response protocol.
 // Every call receives detached definitions. Phone selection specializes
 // ownership, scheme names and the issuance identifier, never generic email.
-func phoneSigninWireSelected(mode int, id string, localizeSend bool) (*identityhttp.WireOperation, error) {
-	wire := signinWire()
+func phoneSigninWireSelected(mode int, id string, localizeSend, localizeSignin bool) (*identityhttp.WireOperation, error) {
+	wire := signinWireSelected(localizeSignin)
 	if mode == 0 {
 		wire = emailSigninSendWireSelected(localizeSend)
 	} else if mode == 2 {

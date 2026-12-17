@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to localized phone OTP sign-in completion errors with matching
+  OpenAPI. Preserve machine outcomes, credential delivery, default handlers,
+  Send, recovery and SMS delivery.
+
 - Select localized public Send errors through the combined phone sign-in
   feature with matching OpenAPI. Default features, successful acceptance,
   consuming sign-in, recovery and SMS delivery remain unchanged.
