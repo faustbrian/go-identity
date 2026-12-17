@@ -83,6 +83,12 @@ func (s StoreSet) managedSCIMReadMigrationCatalog(ctx context.Context, catalog [
 		if err != nil {
 			return nil, err
 		}
+		if f.httpManagedSCIMConnectionReconcile.membershipWithdrawal {
+			catalog, err = appendManagedSCIMReconcileWithdrawalHistory(ctx, catalog)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	if f.scimDeletionHistory == 0 && (f.httpManagedSCIMCreate == nil || f.httpManagedSCIMCreate.deletion == nil) {
 		return catalog, nil
@@ -105,6 +111,41 @@ func appendManagedSCIMConnectionReconcileHistory(ctx context.Context, catalog []
 		return nil, err
 	}
 	return append(catalog, history), nil
+}
+
+func appendManagedSCIMReconcileWithdrawalHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	// The native Organization migration requires the complete existing successor
+	// prefix through managed PATCH. Retain each owner's original source and
+	// namespace so later Bulk/SSO selection cannot reinstall a narrower check.
+	if !slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_org_managed_scim_bulk_successor" }) {
+		var err error
+		catalog, err = appendManagedSCIMBulkUserDeleteHistory(ctx, catalog)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, suffix := range []struct {
+		namespace string
+		source    migrations.Source
+		operation string
+	}{
+		{"identity_org_managed_scim_replace_successor", organizationpg.ManagedSCIMMembershipReplaceSuccessorMigrationSource{Version: 1}, "identity.scim.user-replace"},
+		{"identity_org_managed_scim_patch_successor", organizationpg.ManagedSCIMMembershipPatchSuccessorMigrationSource{Version: 1}, "identity.scim.user-patch"},
+		{"identity_org_managed_scim_reconcile_withdrawal", organizationpg.ManagedSCIMReconcileWithdrawalEffectMigrationSource{Version: 1}, "identity.scim.connection-reconcile.withdraw-membership"},
+	} {
+		if slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == suffix.namespace }) {
+			continue
+		}
+		history := migrationHistory{namespace: suffix.namespace, owners: map[migrations.Version]ModuleID{}}
+		if err := appendEnterpriseMigration(ctx, &history, "organization/postgres", suffix.source, migrationGuard{
+			version: 1, schema: "organization", constraints: []string{"command_effects.organization_directory_successor_scope"},
+			constraintValue: suffix.operation,
+		}); err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, history)
+	}
+	return catalog, nil
 }
 
 func appendManagedSCIMConnectionDeletionHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {

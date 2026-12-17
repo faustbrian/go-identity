@@ -275,7 +275,8 @@ type StoreConfiguration struct {
 	// HTTPManagedSCIMCreate explicitly selects bearer-only managed connection
 	// creation over the existing primary graph. It does not select reads or Bulk.
 	HTTPManagedSCIMCreate *HTTPManagedSCIMCreateConfiguration
-	// HTTPManagedSCIMConnectionReconcile selects organization browser dry-run inspection.
+	// HTTPManagedSCIMConnectionReconcile selects browser DryRun by default,
+	// or one exact membership withdrawal through its explicit opt-in profile.
 	HTTPManagedSCIMConnectionReconcile *HTTPManagedSCIMConnectionReconcileConfiguration
 	// HTTPManagedSCIMUsersList opts into the managed-bearer SCIM User
 	// collection without enabling any write or administrative route.

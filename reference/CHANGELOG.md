@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into withdrawing one SCIM-managed membership contribution over HTTPS.
+  The existing route defaults to DryRun. The selected profile reuses native
+  authorization and reports the committed outcome on same-key retries.
+
 - Independently select localized public phone OTP completion errors, including
   alongside Send localization. Keep original SMS delivery, machine outcomes,
   fresh credentials and historical recovery unchanged.

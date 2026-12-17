@@ -551,8 +551,9 @@ type signupGraphExtensions struct {
 	scimManagedTokenRevokeCookie bool
 	sessionRefreshValkey         bool
 
-	scimManagedConnectionReconcile        bool
-	scimManagedConnectionReconcileToolkit *referenceSCIMManagedConnectionReconcileToolkit
+	scimManagedConnectionReconcile           bool
+	scimManagedConnectionReconcileToolkit    *referenceSCIMManagedConnectionReconcileToolkit
+	scimManagedConnectionReconcileAcceptance string
 
 	scimBulk                              bool
 	scimManagedRead                       bool
@@ -2911,6 +2912,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.scimManagedConnectionReconcile {
 		configureReferenceSCIMManagedConnectionReconcile(t, &c, *scimBulkSource, origin)
+		if extensions.scimManagedConnectionReconcileAcceptance != "" {
+			configureReferenceSCIMManagedConnectionWithdrawalAcceptance(t, &c,
+				extensions.scimManagedConnectionReconcileAcceptance == "membership-withdrawal")
+		}
 	}
 	if extensions.scimManagedConnectionDelete {
 		configureReferenceSCIMManagedConnectionDelete(t, &c, *scimBulkSource, origin)
@@ -5212,7 +5217,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceDirectorySyncSCIMStartHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, origin, cookies, csrf, *directorySCIMStartSource, bind)
 			} else if extensions.scimManagedConnectionReconcile {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
-				proveReferenceSCIMManagedConnectionReconcileHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON(), extensions.scimManagedConnectionReconcileToolkit)
+				if extensions.scimManagedConnectionReconcileAcceptance != "" {
+					proveReferenceSCIMManagedConnectionWithdrawalHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON(),
+						extensions.scimManagedConnectionReconcileAcceptance == "membership-withdrawal")
+				} else {
+					proveReferenceSCIMManagedConnectionReconcileHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON(), extensions.scimManagedConnectionReconcileToolkit)
+				}
 			} else if extensions.scimManagedConnectionDelete {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedConnectionDeleteHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON(), extensions.scimFinalization)

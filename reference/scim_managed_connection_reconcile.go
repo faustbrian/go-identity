@@ -23,20 +23,24 @@ const managedSCIMConnectionReconcileField = "reference_http_managed_scim_connect
 // the original managed provisioning profile used for native cursor custody.
 const managedSCIMConnectionReconcileMaximumItems = 128
 
-// HTTPManagedSCIMConnectionReconcileConfiguration selects bounded, dry-run-only
-// inspection through the native managed connection owner. Native must retain
-// the original managed provisioning profile and credential keys. The ordinary
+// HTTPManagedSCIMConnectionReconcileConfiguration selects bounded dry-run
+// inspection by default through the native managed connection owner. Native
+// must retain the original managed provisioning profile and credential keys. The ordinary
 // Reference session cookie and stored synchronizer keys establish the actor;
 // current org:scim-reconcile authorization remains with Native.Authorization.
 //
 // Install the selected native retained-result migration before serving requests.
-// Exact retries retain the original native result; selection enables no apply,
-// repair, dispatcher or alternate request journal. AdminRate must be omitted
+// MembershipWithdrawal instead selects one exact native membership withdrawal:
+// Apply only, limit one, no cursor, without projection or identity mutation.
+// Install its organization-owned effect history before serving that profile.
+// Exact retries retain original native custody; no general dispatcher or
+// alternate request journal is selected. AdminRate must be omitted
 // when another selected feature already supplies the shared administrator rate.
 type HTTPManagedSCIMConnectionReconcileConfiguration struct {
-	Native         ManagedSCIMConnectionConfiguration
-	TrustedOrigins []identityhttp.Origin
-	AdminRate      *ManagedSCIMCreateAdminConfiguration
+	Native               ManagedSCIMConnectionConfiguration
+	TrustedOrigins       []identityhttp.Origin
+	AdminRate            *ManagedSCIMCreateAdminConfiguration
+	MembershipWithdrawal bool
 }
 
 func (HTTPManagedSCIMConnectionReconcileConfiguration) Format(w fmt.State, _ rune) {
@@ -52,13 +56,14 @@ func (c HTTPManagedSCIMConnectionReconcileConfiguration) MarshalText() ([]byte, 
 }
 
 type managedSCIMConnectionReconcileState struct {
-	native    *scimpg.ManagedConnectionCookieReconciler
-	admin     *organizationhttp.AdminRateLimiter
-	ownsAdmin bool
-	cookie    session.CookiePolicy
-	origins   []identityhttp.Origin
-	limits    scim.Limits
-	maximum   time.Duration
+	native               *scimpg.ManagedConnectionCookieReconciler
+	admin                *organizationhttp.AdminRateLimiter
+	ownsAdmin            bool
+	cookie               session.CookiePolicy
+	origins              []identityhttp.Origin
+	limits               scim.Limits
+	maximum              time.Duration
+	membershipWithdrawal bool
 }
 
 func (s *managedSCIMConnectionReconcileState) close() {
@@ -84,7 +89,11 @@ func (s *storeState) composeManagedSCIMConnectionReconcile(c StoreConfiguration,
 	if err != nil {
 		return nil, invalid
 	}
-	reconciler, err := scimpg.NewManagedConnectionCookieReconciler(native, c.Session.CSRFKeys)
+	constructor := scimpg.NewManagedConnectionCookieReconciler
+	if n.MembershipWithdrawal {
+		constructor = scimpg.NewManagedConnectionCookieMembershipWithdrawalReconciler
+	}
+	reconciler, err := constructor(native, c.Session.CSRFKeys)
 	if err != nil {
 		return nil, invalid
 	}
@@ -98,9 +107,14 @@ func (s *storeState) composeManagedSCIMConnectionReconcile(c StoreConfiguration,
 	if err != nil {
 		return nil, invalid
 	}
+	limits := managedSCIMConnectionReconcileLimits(n.Native.Provisioning.Limits)
+	if n.MembershipWithdrawal {
+		limits.PageMax, limits.PageDefault = 1, 1
+	}
 	return &managedSCIMConnectionReconcileState{
 		native: reconciler, admin: admin, ownsAdmin: own, cookie: cookie,
-		origins: slices.Clone(n.TrustedOrigins), limits: managedSCIMConnectionReconcileLimits(n.Native.Provisioning.Limits), maximum: n.Native.MaximumDuration,
+		origins: slices.Clone(n.TrustedOrigins), limits: limits, maximum: n.Native.MaximumDuration,
+		membershipWithdrawal: n.MembershipWithdrawal,
 	}, nil
 }
 
@@ -115,6 +129,7 @@ func (s *Server) managedSCIMConnectionReconcileFeature(network identityhttp.Netw
 	feature, err := scimhttp.NewManagedConnectionReconcileFeature(scimhttp.ManagedConnectionReconcileConfig{
 		Network: network, Cookie: selected.cookie, TrustedOrigins: selected.origins,
 		Reconciler: selected.native, AdminRate: selected.admin, Limits: selected.limits, MaximumDuration: selected.maximum,
+		MembershipWithdrawal: selected.membershipWithdrawal,
 	})
 	if err != nil {
 		return identityhttp.Feature{}, identity.InvalidInputError{Field: managedSCIMConnectionReconcileField}
