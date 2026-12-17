@@ -58,6 +58,7 @@ func TestTrustedDeviceRevokeProofOriginIndexRejectsAmbiguousHistory(t *testing.T
 		})
 	}
 	valid := TrustedDeviceRevokeProofOriginIndexMigrationSource{Base: trustedDeviceRevokeProofOriginIndexBase(), Version: 12}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if got, err := valid.Load(nil); err == nil || got != nil {
 		t.Fatal("nil context accepted")
 	}

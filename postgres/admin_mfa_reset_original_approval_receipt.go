@@ -82,6 +82,7 @@ func (w Work) RequireAdminMFAResetOriginalApproval(ctx context.Context, owner Fe
 	if !present || key == ([32]byte{}) {
 		return w.fail(ctx, identity.UnavailableError{})
 	}
+	//glippy:ignore callee-drops-context -- the root context only scopes prepareClaim's synchronous in-memory account-link codec callback, which this admin approval never selects; ctx.Err() is rechecked right after.
 	if err := validateAdminMFAResetOriginalApproval(b, originalApproval, observed, key); err != nil {
 		return w.fail(ctx, err)
 	}

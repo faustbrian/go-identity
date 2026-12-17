@@ -47,6 +47,7 @@ func TestUserAnonymizeOTPEnrollmentConfirmationOutputMigrationRejectsInvalidAllo
 		}
 	}
 	source := UserAnonymizeOTPEnrollmentConfirmationOutputMigrationSource{Version: 4, ValidationVersion: 5}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if history, err := source.Load(nil); err == nil || history != nil {
 		t.Fatal("nil context returned history")
 	}

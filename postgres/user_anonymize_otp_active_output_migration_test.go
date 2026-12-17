@@ -22,6 +22,7 @@ func TestUserAnonymizeOTPActiveOutputMigrationAllocation(t *testing.T) {
 		}
 	}
 	source := UserAnonymizeOTPActiveOutputMigrationSource{Version: math.MaxInt64 - 1, ValidationVersion: math.MaxInt64}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if history, err := source.Load(nil); err == nil || history != nil {
 		t.Fatal("nil context returned step-up disposition history")
 	}
