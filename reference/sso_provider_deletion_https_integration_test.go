@@ -108,6 +108,7 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 	scimConfigured := len(scimSelection) > 1 && scimSelection[1]
 	scimOrganizationSelected := len(scimSelection) > 2 && scimSelection[2]
 	authorizationCacheSelected := len(scimSelection) > 4 && scimSelection[4]
+	authorizationCacheLostReply := len(scimSelection) > 5 && scimSelection[5]
 	if len(cookies) != 1 || cookies[0] == nil || !cookies[0].HttpOnly || csrf == "" {
 		t.Fatal("provider deletion requires the genuine original browser cookie and synchronizer")
 	}
@@ -198,12 +199,17 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 	}
 	var roleSelection, unrelatedRoleSelection reference.OrganizationRoleProjectionConfiguration
 	var cacheConfig *reference.SSOProviderDeletionAuthorizationCacheConfiguration
+	var cacheReplyLoss *referenceAuthorizationCacheLostReplyClient
 	if authorizationCacheSelected {
 		deps.OrganizationRoleProjectionClient = referenceAuthorizationCacheClient(t, newReferenceSessionCacheProof(t))
 		roleSelection = reference.OrganizationRoleProjectionConfiguration{DeploymentID: string(enterpriseCommand(t)), TenantID: otpTenant,
 			OrganizationID: created.OrganizationID, KeyReference: "issue-envelope", Timeout: 25 * time.Millisecond}
 		unrelatedRoleSelection = roleSelection
 		unrelatedRoleSelection.DeploymentID = string(enterpriseCommand(t))
+		if authorizationCacheLostReply {
+			cacheReplyLoss = newReferenceAuthorizationCacheLostReplyClient(t, deps.OrganizationRoleProjectionClient, roleSelection)
+			deps.OrganizationRoleProjectionClient = cacheReplyLoss
+		}
 		key, err := identity.NewLifecycleAcknowledgementEvidenceKey(9, [32]byte{0x49, 0x92})
 		if err != nil {
 			t.Fatal(err)
@@ -644,6 +650,22 @@ func proveReferenceSSOProviderDeletionHTTPS(t *testing.T, ctx context.Context, f
 					return port.Apply(ctx, scope, "")
 				}
 				preserved := referenceAuthorizationCachePreserved(t, ctx, f)
+				if cacheReplyLoss != nil {
+					visibleBefore := state()
+					proveReferenceAuthorizationCacheLostReply(t, ctx, f, scope, cacheReplyLoss, selectedWarm,
+						func() (ssopg.ProviderDeletionAuthorizationCacheApplicationResult, error) {
+							return apply(selected.features)
+						})
+					if visibleAfter := state(); visibleAfter.cascadeState != "pending" || !reflect.DeepEqual(visibleAfter, visibleBefore) {
+						t.Fatal("lost cache reply hid or advanced the original pending provider cleanup")
+					}
+					// Reconnect with a genuinely fresh TLS native client and rebuild
+					// the public graph over the original primary/projection scope.
+					// The successful retry below must create/recover only its original
+					// native receipt; no failed-command selector is invented.
+					deps.OrganizationRoleProjectionClient = referenceAuthorizationCacheClient(t, newReferenceSessionCacheProof(t))
+					selected = compose(string(created.OrganizationID), policy, false, false, "selected")
+				}
 				cacheApplied := proveReferenceAuthorizationCacheAcknowledgement(t, ctx, selected.features, created.OrganizationID, applicationAuth,
 					scope.CascadeID, scope.Generation, selectedWarm, unrelatedWarm, cacheConfig.Signing.Keys[9],
 					func() (ssopg.ProviderDeletionAuthorizationCacheApplicationResult, error) {
