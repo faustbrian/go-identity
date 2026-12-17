@@ -457,6 +457,9 @@ func (c *Coordinator) prepareFeaturePreparation(original identity.Command, p Com
 	if e != nil || phase.ValidateFeaturePreparation(original, admitted.snapshot()) != nil {
 		return q, nil, nil, invalidPreparation()
 	}
+	if adminMFARecoveryIssueClaimed(s.Binding) && !validAdminMFARecoveryIssueCommand(original, admitted.snapshot()) {
+		return q, nil, nil, invalidPreparation()
+	}
 	if owned.MFAContinuation != nil && validateMFAContinuation(phase, original, admitted.snapshot()) != nil {
 		return q, nil, nil, invalidPreparation()
 	}
@@ -566,6 +569,9 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 }
 
 func preparationFinalDeclaration(b identity.CommandBinding, original, final CommandPlan) bool {
+	if adminMFARecoveryIssueClaimed(b) {
+		return adminMFARecoveryIssuePreparationFinal(b, original, final)
+	}
 	if sessionBearerSelected(original.Feature) {
 		return sessionBearerPreparationFinal(b, original, final)
 	}

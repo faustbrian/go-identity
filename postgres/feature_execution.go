@@ -65,6 +65,18 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	if err := phase.ValidateFeatureCommand(command, plan); err != nil {
 		return err
 	}
+	if spec, ok := command.Feature(); ok && adminMFARecoveryIssueCaptureClaimed(spec.Binding) {
+		_, final := phase.(FeatureCommitContributor)
+		_, exact := adminMFARecoveryIssueCaptureObservationSpec(command)
+		if !final || !exact || !validAdminMFARecoveryIssueCaptureDeclaration(spec.Binding, plan) {
+			return invalidPlan()
+		}
+	}
+	if spec, ok := command.Feature(); ok && adminMFARecoveryIssueClaimed(spec.Binding) {
+		if !validAdminMFARecoveryIssueOwner(phase) || !validAdminMFARecoveryIssuePlan(spec.Binding, plan) || !validAdminMFARecoveryIssueCommand(command, plan) {
+			return invalidPlan()
+		}
+	}
 	if spec, ok := command.Feature(); ok && spec.Operation.SubjectRequirement == identity.FeatureSubjectRecord {
 		_, final := phase.(FeatureCommitContributor)
 		if !final || plan.Feature == nil || ssoDirectorySyncRecordEvent(*plan.Feature) == "" {
@@ -418,6 +430,22 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	}
 	if _, ok := feature.contributor.(FeatureExecutionContributor); !ok {
 		return nil, invalidPlan()
+	}
+	if adminMFARecoveryIssueCaptureClaimed(b) {
+		// The native approver must still be current after its provisional
+		// approval and journal writes, before the protected Work commits.
+		if _, final := feature.contributor.(FeatureCommitContributor); !final || !validAdminMFARecoveryIssueCaptureDeclaration(b, p) {
+			return nil, invalidPlan()
+		}
+	}
+	if adminMFARecoveryIssueClaimed(b) {
+		valid := validAdminMFARecoveryIssuePlan(b, p)
+		if preparation {
+			valid = validAdminMFARecoveryIssueBase(b, p)
+		}
+		if !validAdminMFARecoveryIssueOwner(feature.contributor) || !valid {
+			return nil, invalidPlan()
+		}
 	}
 	if p.Feature.Operation.SubjectRequirement == identity.FeatureSubjectRecord {
 		// Native SSO must recheck the original source and service authority in

@@ -61,10 +61,14 @@ func (c *Coordinator) invokeFeatureInputAdmission(ctx context.Context, w Work, c
 	w.state.featureInvocation = phase
 	w.state.featurePreparationCommand = &command
 	w.state.featurePreparationPlan = p
+	if adminMFARecoveryIssueSelected(p.feature) {
+		w.state.adminMFARecoveryIssuePreparation = c
+	}
 	defer func() {
 		w.state.featureInvocation = nil
 		w.state.featurePreparationCommand = nil
 		w.state.featurePreparationPlan = nil
+		w.state.adminMFARecoveryIssuePreparation = nil
 		if recover() != nil {
 			err = w.fail(ctx, identity.UnavailableError{})
 		}

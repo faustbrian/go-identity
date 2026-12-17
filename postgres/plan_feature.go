@@ -35,6 +35,12 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
+	if adminMFARecoveryIssueCaptureClaimed(binding) && (proofBase || !validAdminMFARecoveryIssueCaptureDeclaration(binding, p)) {
+		return nil, invalidPlan()
+	}
+	if adminMFARecoveryIssueClaimed(binding) && (proofBase || !validAdminMFARecoveryIssueDeclaration(binding, p)) {
+		return nil, invalidPlan()
+	}
 	bearer := sessionBearerRegistration(binding.OperationID, binding.SchemaID)
 	bearerAuthorize := bearer == SessionBearerAuthorizeRegistration()
 	bearerIssue := bearer == SessionBearerIssueRegistration()

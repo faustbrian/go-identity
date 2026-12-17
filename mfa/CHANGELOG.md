@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define separate, immutable administrative recovery issuance intent and
+  purpose-bound capability scope. These contracts grant no approval, issuance,
+  delivery, sign-in or session authority.
+
 - Define immutable administrative MFA reset intent, independent approval
   correlation and credential-free results. These values grant no authority.
 

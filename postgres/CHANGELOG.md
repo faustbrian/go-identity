@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add native administrative recovery issuance guards for the original committed
+  reset, independently captured approval, current approver and exact verified
+  recipient. Preparation and execution retain separate checks; the guards do
+  not issue capabilities, deliver recovery material or create sessions.
+
 - Reject a privacy export request plan that also declares a SCIM dry-run
   version or phone signup acceptance. The closed profile accepted those
   declarations and then dropped them from the stored plan instead of

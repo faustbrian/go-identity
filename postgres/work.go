@@ -101,6 +101,7 @@ type workState struct {
 	featureApplyCommand                *identity.Command
 	featurePreparationCommand          *identity.Command
 	featurePreparationPlan             *admittedKernelPlan
+	adminMFARecoveryIssuePreparation   *Coordinator
 	oauthHandoff                       *oauthContinuationHandoff
 	passwordUpgrade                    *passwordHashUpgradeState
 	firstPassword                      *firstPasswordProgress
