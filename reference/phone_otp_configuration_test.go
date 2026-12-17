@@ -46,6 +46,9 @@ func TestPhoneOTPSendLocalizationCopiesCatalogInput(t *testing.T) {
 	if err != nil {
 		t.Fatal("compose phone OTP Send localization", err)
 	}
+	if selected == nil {
+		t.Fatal("composed no phone OTP signin HTTP selection")
+	}
 	localization.DefaultLocale = "en"
 	localization.Catalogs[0].Locale = "en"
 	localization.Catalogs[0].Messages[0].Template = "changed message"
