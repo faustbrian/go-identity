@@ -3,6 +3,10 @@
 ## Unreleased
 
 - Share the existing administrative actor, tenant, and IP budgets with
+  selected MFA recovery issuance. Rate admission does not authorize or issue
+  a credential.
+
+- Share the existing administrative actor, tenant, and IP budgets with
   selected OAuth client update and deletion. Rate admission does not authorize
   or mutate clients.
 
