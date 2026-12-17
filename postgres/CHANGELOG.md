@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let the native SSO owner recheck the original OIDC token-custody lineage
+  during local erasure and before commit. Require the exact retained start
+  and callback; this does not authorize remote revocation or settlement.
+
 - Opt in to recording the authenticated original session subject of new direct
   active-TOTP step-up preparations after native admission. Keep the subject
   unchanged through later preparation phases; do not attribute older histories
