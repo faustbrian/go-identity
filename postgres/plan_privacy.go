@@ -16,7 +16,8 @@ func encodePrivacyExportRequestPlan(binding identity.CommandBinding, fingerprint
 	if !validNativePrivacyCapabilityBinding(binding) || fingerprint == ([32]byte{}) || plan.Capability == nil || validateCapabilityPlan(binding, plan.Capability) != nil {
 		return nil, invalidPlan()
 	}
-	if plan.PrivacyExportDownloadGeneration != 0 || plan.PrivacyExportCancellationVersion != 0 ||
+	if plan.SessionBearerSourceVersion != 0 || plan.OAuthAccountAccessTokenGeneration != 0 || plan.SCIMReconcileDryRunVersion != 0 ||
+		plan.PhoneSignupRequestAcceptance || plan.PrivacyExportDownloadGeneration != 0 || plan.PrivacyExportCancellationVersion != 0 ||
 		plan.SSOBreakGlassPolicyVersion != 0 || plan.SSOBreakGlassConsumption != nil || plan.SCIMBulkDenial != 0 || plan.SCIMUserUpdate != nil ||
 		plan.APIKeyVerification != nil || plan.OrganizationInvitationOrigin != nil || plan.MFACompletion != nil || plan.MFAContinuation != nil ||
 		plan.MagicLinkRegistration != nil || plan.PasskeyRegistration != nil || plan.SignupAcceptance || plan.SignupCaptchaRequired ||
