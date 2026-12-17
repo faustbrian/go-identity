@@ -246,6 +246,9 @@ WHERE a.tenant_id=$1 AND a.user_id=$2 AND f.factor_id=$3`, string(spec.TenantID)
 		t.Fatal("same-key whole reset replay did not retain original result", err)
 	}
 	assertCommitted()
+	t.Run("native recovery issue approval capture commits keyed original", func(t *testing.T) {
+		testAdminMFARecoveryIssueApprovalCapture(t, ctx, pool, cfg.Source, cfg.CSRF, intent, result, resetRequest, resetCSRF, approvalRequest, approvalCSRF)
+	})
 }
 
 func installAdminMFAResetExecutionTestHistory(t *testing.T, ctx context.Context, pool *database.Pool) {

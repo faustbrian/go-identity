@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in independently approved recovery-capability issuance after a
+  committed administrative MFA reset. Preserve keyed replay, rotate the
+  predecessor and queue encrypted verified-channel delivery atomically.
+  Return no credential and enable no HTTP route.
+
 - Support opt-in native administrative MFA reset with separate approval
   capture. In one transaction invalidate the selected factors and affected
   sessions; leave independent sessions intact and preserve keyed retry.
