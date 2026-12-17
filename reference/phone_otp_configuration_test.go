@@ -32,13 +32,19 @@ func TestPhoneOTPSendLocalizationCopiesCatalogInput(t *testing.T) {
 			Placeholders: []i18n.ParameterSpec{{Name: "original"}},
 		}},
 	}}}
+	signinLocalization := &otphttp.SigninLocalizationConfig{DefaultLocale: "fi", Catalogs: []i18n.Catalog{{
+		Locale: "fi", Version: 1, Messages: []i18n.Message{{
+			ID: "identity.otp.signin.unavailable", Template: "original signin message",
+			Placeholders: []i18n.ParameterSpec{{Name: "original signin"}},
+		}},
+	}}}
 	config := StoreConfiguration{
 		OTP: &OTPSendConfiguration{
 			Signin:  &otppg.SigninConfig{Coordinator: kernel.CoordinatorConfig{QueryPolicy: &query}},
 			PreAuth: &OTPPreAuthConfiguration{},
 		},
 		PhoneOTPSignin:     &PhoneOTPSigninConfiguration{RequestKeys: kernel.RequestKeyConfig{Policy: query}},
-		HTTPPhoneOTPSignin: &HTTPPhoneOTPSigninConfiguration{PolicyRevision: 1, SendLocalization: localization},
+		HTTPPhoneOTPSignin: &HTTPPhoneOTPSigninConfiguration{PolicyRevision: 1, SendLocalization: localization, SigninLocalization: signinLocalization},
 		HTTPRate:           &HTTPRateConfiguration{},
 	}
 	selected, err := composePhoneOTPSigninHTTP(config, new(phoneOTPSigninState),
@@ -57,6 +63,15 @@ func TestPhoneOTPSendLocalizationCopiesCatalogInput(t *testing.T) {
 	message := frozen.Catalogs[0].Messages[0]
 	if frozen.DefaultLocale != "fi" || frozen.Catalogs[0].Locale != "fi" || message.Template != "original message" || message.Placeholders[0].Name != "original" {
 		t.Fatal("composed phone Send still borrows caller-owned catalog input")
+	}
+	signinLocalization.DefaultLocale = "en"
+	signinLocalization.Catalogs[0].Locale = "en"
+	signinLocalization.Catalogs[0].Messages[0].Template = "changed signin message"
+	signinLocalization.Catalogs[0].Messages[0].Placeholders[0].Name = "changed"
+	frozenSignin := selected.config.SigninLocalization
+	message = frozenSignin.Catalogs[0].Messages[0]
+	if frozenSignin.DefaultLocale != "fi" || frozenSignin.Catalogs[0].Locale != "fi" || message.Template != "original signin message" || message.Placeholders[0].Name != "original signin" {
+		t.Fatal("composed phone signin still borrows caller-owned catalog input")
 	}
 }
 

@@ -24,6 +24,10 @@ type HTTPPhoneOTPSigninConfiguration struct {
 	// Send operation. Nil preserves machine-only responses. SMS delivery,
 	// successful Send, Signin and Recover are unaffected.
 	SendLocalization *otphttp.SendLocalizationConfig
+	// SigninLocalization independently translates final consuming-signin public
+	// errors. Nil preserves machine-only responses. Send selection, successful
+	// credential delivery, recovery and SMS delivery are unaffected.
+	SigninLocalization *otphttp.SigninLocalizationConfig
 }
 
 // Format redacts deployment authority.
@@ -72,6 +76,19 @@ func composePhoneOTPSigninHTTP(c StoreConfiguration, native *phoneOTPSigninState
 		}
 		p.SendLocalization = &localization
 	}
+	if p.SigninLocalization != nil {
+		localization := *p.SigninLocalization
+		localization.Catalogs = slices.Clone(localization.Catalogs)
+		for i := range localization.Catalogs {
+			catalog := &localization.Catalogs[i]
+			catalog.Messages = slices.Clone(catalog.Messages)
+			for j := range catalog.Messages {
+				message := &catalog.Messages[j]
+				message.Placeholders = slices.Clone(message.Placeholders)
+			}
+		}
+		p.SigninLocalization = &localization
+	}
 	return &phoneOTPSigninHTTPState{config: p, common: emailSigninHTTPState{sessionCookie: c.OTP.Signin.Issuer.Cookie, audience: c.OTP.Signin.Profile.Audience}}, nil
 }
 
@@ -95,10 +112,15 @@ func (s *Server) phoneOTPSigninFeature(network identityhttp.NetworkConfig, f Fea
 	signin := otphttp.SigninConfig{Network: network, Service: owner, Source: owner, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, SessionCookie: h.common.sessionCookie, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.common.audience, Now: time.Now, MaximumDuration: timeout}
 	recovery := otphttp.SigninRecoveryConfig{Network: network, Service: owner, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, MaximumDuration: timeout}
 	var feature identityhttp.Feature
-	if h.config.SendLocalization == nil {
-		feature, err = otphttp.NewPhoneSigninFeature(send, signin, recovery)
-	} else {
+	switch {
+	case h.config.SendLocalization != nil && h.config.SigninLocalization != nil:
+		feature, err = otphttp.NewPhoneSigninFeatureWithSendAndSigninLocalization(send, signin, recovery, *h.config.SendLocalization, *h.config.SigninLocalization)
+	case h.config.SendLocalization != nil:
 		feature, err = otphttp.NewPhoneSigninFeatureWithSendLocalization(send, signin, recovery, *h.config.SendLocalization)
+	case h.config.SigninLocalization != nil:
+		feature, err = otphttp.NewPhoneSigninFeatureWithLocalization(send, signin, recovery, *h.config.SigninLocalization)
+	default:
+		feature, err = otphttp.NewPhoneSigninFeature(send, signin, recovery)
 	}
 	if err != nil {
 		return nil, err

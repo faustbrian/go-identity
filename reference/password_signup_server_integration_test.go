@@ -815,6 +815,7 @@ type signupGraphExtensions struct {
 	phoneOTP                           string
 	phoneOTPToolkit                    string
 	phoneOTPSendLocalization           *referencePhoneOTPSendLocalizationFixture
+	phoneOTPSigninLocalization         *referencePhoneOTPSigninLocalizationFixture
 	phoneRemoval                       string
 	phoneChange                        bool
 
@@ -2455,6 +2456,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.phoneOTP != "" {
 		configureReferencePhoneOTPSignin(t, &c)
 		if fixture := extensions.phoneOTPSendLocalization; fixture != nil {
+			fixture.configure(t, &c)
+		}
+		if fixture := extensions.phoneOTPSigninLocalization; fixture != nil {
 			fixture.configure(t, &c)
 		}
 	}
@@ -5788,7 +5792,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 							fixture.prove(t, ctx, liveStores{pool: f.pool, config: c}, features, cookies, proof, user)
 						}
 					}
-					proveReferencePhoneOTPHTTPS(t, ctx, f, workers, messages, client, network.URL, origin, user, readSession, remember, afterSignin)
+					if fixture := extensions.phoneOTPSigninLocalization; fixture != nil {
+						fixture.document = server.OpenAPI().JSON()
+					}
+					proveReferencePhoneOTPHTTPS(t, ctx, f, workers, messages, client, network.URL, origin, user, readSession, remember, afterSignin, extensions.phoneOTPSigninLocalization)
 				}
 			}
 			proveReferencePhoneHTTPS(t, ctx, f, features, workers, messages, client, network.URL, origin, server, user, cookies, csrf, fresh, readSession, afterVerified, extensions.phoneVerificationLocale, c.HTTPPhoneRemoval != nil, c.HTTPPhonePasswordReset != nil)

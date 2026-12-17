@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Independently select localized public phone OTP completion errors, including
+  alongside Send localization. Keep original SMS delivery, machine outcomes,
+  fresh credentials and historical recovery unchanged.
+
 - Opt into administrative MFA recovery issuance over HTTPS. The configured
   endpoint uses the existing native approval, delivery, and quota owners and
   returns only command metadata, not the recovery credential.

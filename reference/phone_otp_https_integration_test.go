@@ -54,7 +54,7 @@ func configureReferencePhoneOTPSignin(t *testing.T, c *reference.StoreConfigurat
 // This begins only after public registration/email confirmation/password proof
 // and real SMS phone enrollment. No phone, account or factor eligibility is
 // seeded to make login pass. Capture replaces only the external sender seam.
-func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, readSession func([]*http.Cookie) bool, remember bool, afterSignin func([]*http.Cookie, string, string)) {
+func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, readSession func([]*http.Cookie) bool, remember bool, afterSignin func([]*http.Cookie, string, string), localization *referencePhoneOTPSigninLocalizationFixture) {
 	t.Helper()
 	call := func(path string, body any, cookies []*http.Cookie, key, requestOrigin, csrf string) (*http.Response, []byte) {
 		t.Helper()
@@ -79,6 +79,9 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 		for _, cookie := range cookies {
 			r.AddCookie(cookie)
 		}
+		if localization != nil {
+			localization.decorate(r, path)
+		}
 		response, err := client.Do(r)
 		if err != nil {
 			t.Fatal("phone OTP HTTPS request", err)
@@ -87,6 +90,9 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 		closed := response.Body.Close()
 		if err != nil || closed != nil || len(wire) > 16384 || response.Header.Get("Cache-Control") != "no-store" || bytes.Contains(wire, []byte("+12025550123")) {
 			t.Fatal("phone OTP response bounds, cleanup or redaction")
+		}
+		if localization != nil {
+			localization.observe(t, ctx, path, response, wire)
 		}
 		return response, wire
 	}
