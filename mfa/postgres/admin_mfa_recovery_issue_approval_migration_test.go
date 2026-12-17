@@ -36,6 +36,7 @@ func TestAdminMFARecoveryIssueApprovalMigrationSourceRejectsInvalidAllocation(t 
 			t.Fatal("invalid allocation emitted migration history")
 		}
 	}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected without emitting history.
 	if history, err := (AdminMFARecoveryIssueApprovalMigrationSource{Version: 41}).Load(nil); err == nil || history != nil {
 		t.Fatal("nil context emitted history")
 	}

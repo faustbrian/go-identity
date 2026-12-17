@@ -294,6 +294,7 @@ func TestAdminMFARecoveryIssueApprovalFailsClosedWithoutLiveStoreOrOnCancellatio
 		t.Fatal("missing borrowed transaction accepted")
 	}
 	f := newRecoveryIssueApprovalSQLFixture(t, o)
+	//glippy:ignore nil-context -- this test proves a nil context cannot retain approval.
 	if err := retainAdminMFARecoveryIssueApproval(nil, f.store(), o); err == nil {
 		t.Fatal("nil context accepted")
 	}

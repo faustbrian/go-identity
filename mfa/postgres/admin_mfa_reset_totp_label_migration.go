@@ -43,6 +43,7 @@ func (s AdminMFAResetTOTPLabelMigrationSource) Load(ctx context.Context) ([]migr
 		return nil, invalid
 	}
 	base := reflect.ValueOf(s.Base)
+	//glippy:ignore missing-enum-switch-case -- only nilable kinds may call IsNil; other source kinds continue to normal validation.
 	switch base.Kind() {
 	case reflect.Pointer, reflect.Map, reflect.Func, reflect.Slice, reflect.Chan, reflect.Interface:
 		if base.IsNil() {

@@ -82,6 +82,7 @@ func prepareAdminMFARecoveryIssueDelivery(ctx context.Context, b identity.Comman
 		if err != nil {
 			// Dispose only unpublished proof custody; checkpointed custody is
 			// already terminal and cannot disclose again.
+			//glippy:ignore context/no-background -- cancellation cleanup must drain unpublished custody; this synchronous no-op performs no I/O and must survive caller cancellation.
 			_ = out.issuance.TransferForDelivery(context.Background(), 0, func(context.Context, []byte) error { return nil })
 			clear(out.issuanceWire)
 			clear(out.deliveryWire)

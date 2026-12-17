@@ -38,6 +38,7 @@ func TestAdminMFARecoveryIssuePreparationApprovalRejectsMissingNativeWork(t *tes
 	if err := RequireAdminMFARecoveryIssuePreparationApproval(t.Context(), kernel.Work{}, nil, identity.Command{}, original.reference, original.intent); err == nil {
 		t.Fatal("missing preparation Work admitted original approval")
 	}
+	//glippy:ignore nil-context -- this test proves a nil context cannot fabricate approval admission.
 	if err := RequireAdminMFARecoveryIssuePreparationApproval(nil, kernel.Work{}, nil, identity.Command{}, mfa.AdminMFARecoveryIssueApprovalReference{}, mfa.AdminMFARecoveryIssueIntent{}); err == nil {
 		t.Fatal("nil scope fabricated approval admission")
 	}
