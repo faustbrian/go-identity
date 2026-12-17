@@ -397,4 +397,41 @@ func testNativePreAuth(t *testing.T, ctx context.Context, pool *database.Pool) {
 		}
 		denied(<-result)
 	})
+	t.Run("application clock skew judges only the database deadline", func(t *testing.T) {
+		begin := func() preAuthTestTx { return begin(t) }
+		fixture := func(at time.Time) (session.PreAuthTransaction, PreAuthUse) { return fixture(t, at) }
+		insert := func(r session.PreAuthTransaction) { insert(t, r) }
+		denied := func(err error) { denied(t, err) }
+		// Application clock 100ms ahead of the database: the flow's IssuedAt
+		// is in the database's future, yet reserve and finalize admit it.
+		ahead, use := fixture(time.Now().UTC().Add(100 * time.Millisecond))
+		insert(ahead)
+		q := begin()
+		if err := RequirePreAuth(ctx, q, config, ahead); err != nil {
+			t.Fatal("flow stamped ahead of database time denied", err)
+		}
+		if err := ReservePreAuth(ctx, q, config, ahead, use); err != nil {
+			t.Fatal("reserve denied a flow stamped ahead of database time", err)
+		}
+		if err := FinalizePreAuth(ctx, q, config, ahead, use); err != nil {
+			t.Fatal("finalize denied a flow stamped ahead of database time", err)
+		}
+		if err := q.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		// A stamp beyond the bounded lead fails closed.
+		far, farUse := fixture(time.Now().UTC().Add(session.MaximumStampLead + time.Minute))
+		insert(far)
+		q = begin()
+		denied(RequirePreAuth(ctx, q, config, far))
+		denied(ReservePreAuth(ctx, q, config, far, farUse))
+		// Application clock behind the database: a flow whose ExpiresAt has
+		// passed on database time is expired even though its stamp is recent
+		// on the application clock.
+		behind, behindUse := fixture(time.Now().UTC().Add(-5 * time.Minute))
+		insert(behind)
+		q = begin()
+		denied(RequirePreAuth(ctx, q, config, behind))
+		denied(ReservePreAuth(ctx, q, config, behind, behindUse))
+	})
 }

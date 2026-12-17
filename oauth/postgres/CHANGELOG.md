@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Judge the pre-auth browser and One Tap start window only on their
+  deadlines when admission reads database time. A database clock trailing
+  the application clock that stamped the flow or the start observation
+  denied sign-in start and callback. A stamp more than
+  session.MaximumStampLead ahead of database time is refused.
+
 - Read an owned stored access token through fresh native account authority,
   an explicit rate owner and an original keyed audit. Do not refresh it or
   substitute a successor on retry.

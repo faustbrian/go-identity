@@ -176,8 +176,7 @@ func (e *AnonymousSigninEffect) requireAuthority(ctx context.Context, w kernel.W
 	if err != nil {
 		return err
 	}
-	life, err := record.Lifetime(now)
-	if err != nil || now.Before(s.IssuedAt) || !now.Before(life.ExpiresAt) {
+	if !sessionLiveAt(record, now) {
 		return identity.ForbiddenError{}
 	}
 	return nil

@@ -201,12 +201,26 @@ func requirePasswordIssueTime(ctx context.Context, w kernel.Work, record session
 	if err != nil {
 		return err
 	}
-	s, _ := record.Bindings()
-	life, err := record.Lifetime(now)
-	if err != nil || now.Before(s.IssuedAt) || !life.Fresh || s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: "session-issue", Audience: s.Audience, Now: now}) != nil {
+	if !passwordIssueTimeValid(record, now) {
 		return identity.ForbiddenError{}
 	}
 	return nil
+}
+
+// passwordIssueTimeValid judges a newly issued password session's lifetime,
+// freshness and proof deadlines on database time. The application clock
+// stamped the session and proof, so their not-before checks belong to it.
+func passwordIssueTimeValid(record session.Session, database time.Time) bool {
+	s, err := record.Bindings()
+	if err != nil {
+		return false
+	}
+	now, err := session.DeadlineInstant(database, s.IssuedAt, s.LastActivityAt, s.Authentication.Proof.IssuedAt)
+	if err != nil {
+		return false
+	}
+	life, err := record.Lifetime(now)
+	return err == nil && life.Fresh && s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: "session-issue", Audience: s.Audience, Now: now}) == nil
 }
 
 // Recover inspects retained original issuance evidence during the exact native

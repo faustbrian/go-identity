@@ -324,22 +324,39 @@ func requireMFAPrimaryIssueTime(ctx context.Context, w kernel.Work, record sessi
 	if err != nil {
 		return err
 	}
-	m, err := record.MFAAuthentication().Bindings()
-	if err != nil || now.Before(m.VerifiedAt) || !now.Before(m.ValidUntil) {
+	if !mfaIssueTimeValid(record, now, purpose) {
 		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
+// mfaIssueTimeValid judges a newly issued MFA session's factor validity,
+// lifetime, freshness and proof deadlines on database time. The application
+// clock stamped the session, factor verification and proof, so their
+// not-before checks belong to it. A magic-link primary keeps its own
+// magic-link deadlines.
+func mfaIssueTimeValid(record session.Session, database time.Time, purpose auth.Purpose) bool {
+	m, err := record.MFAAuthentication().Bindings()
+	if err != nil {
+		return false
 	}
 	s, err := record.Bindings()
 	if err != nil {
-		return identity.ForbiddenError{}
+		return false
 	}
-	if s.Authentication.Kind == session.AuthenticationVerified {
-		life, err := record.Lifetime(now)
-		if err != nil || now.Before(s.IssuedAt) || !life.Fresh || s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: purpose, Audience: s.Audience, Now: now}) != nil {
-			return identity.ForbiddenError{}
-		}
-		return nil
+	now, err := session.DeadlineInstant(database, m.VerifiedAt)
+	if err != nil || !now.Before(m.ValidUntil) {
+		return false
 	}
-	return requireMagicLinkIssueTime(ctx, w, record)
+	if s.Authentication.Kind != session.AuthenticationVerified {
+		return magicLinkIssueTimeValid(record, database)
+	}
+	now, err = session.DeadlineInstant(database, m.VerifiedAt, s.IssuedAt, s.LastActivityAt, s.Authentication.Proof.IssuedAt)
+	if err != nil {
+		return false
+	}
+	life, err := record.Lifetime(now)
+	return err == nil && life.Fresh && s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: purpose, Audience: s.Audience, Now: now}) == nil
 }
 
 // Recover votes only from the original retained issuance tuple during this

@@ -156,10 +156,18 @@ func (e *AnonymousUpgradeEffect) requireTarget(ctx context.Context, w kernel.Wor
 	if err != nil {
 		return err
 	}
-	if now.Before(s.IssuedAt) || !now.Before(until) || !until.After(s.IssuedAt) || until.After(s.IssuedAt.Add(20*time.Second)) {
+	if !upgradeIssueTimeValid(s.IssuedAt, until, now) {
 		return identity.ForbiddenError{}
 	}
 	return nil
+}
+
+// upgradeIssueTimeValid judges the upgrade window's deadline on database
+// time. The application clock stamped the target session's IssuedAt, so its
+// not-before check belongs to that clock.
+func upgradeIssueTimeValid(issued, until, database time.Time) bool {
+	now, err := session.DeadlineInstant(database, issued)
+	return err == nil && now.Before(until) && until.After(issued) && !until.After(issued.Add(20*time.Second))
 }
 
 // Check repeats original target authority/session and the earliest unchanged

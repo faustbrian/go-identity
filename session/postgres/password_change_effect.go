@@ -252,9 +252,7 @@ func passwordEffectTime(ctx context.Context, w kernel.Work, original session.Ses
 	if err != nil {
 		return time.Time{}, err
 	}
-	s, _ := original.Bindings()
-	life, err := original.Lifetime(now)
-	if err != nil || now.Before(s.IssuedAt) || now.Before(s.LastActivityAt) || !now.Before(life.ExpiresAt) {
+	if !sessionLiveAt(original, now) {
 		return time.Time{}, identity.ForbiddenError{}
 	}
 	return now, nil

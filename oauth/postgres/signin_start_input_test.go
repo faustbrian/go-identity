@@ -83,12 +83,66 @@ func TestSigninStartAuthenticatesOriginalCallbackBrowser(t *testing.T) {
 			}
 		})
 	}
-	for _, at := range []time.Time{now.Add(-time.Nanosecond), now.Add(5 * time.Minute)} {
+	for _, at := range []time.Time{now.Add(-session.MaximumStampLead - time.Nanosecond), now.Add(5 * time.Minute)} {
 		if checkSigninBrowser(r, flow, []session.DigestKey{key}, "login", 1, at) == nil {
 			t.Fatal("original exclusive browser lifetime was renewed")
 		}
 	}
 	if checkSigninBrowser(r, flow, nil, "login", 1, now) == nil || checkSigninBrowser(r, flow, []session.DigestKey{key}, "other", 1, now) == nil || checkSigninBrowser(r, flow, []session.DigestKey{key}, "login", 2, now) == nil {
 		t.Fatal("missing retained key or changed policy admitted")
+	}
+}
+
+// The issuer stamps the flow on its application clock. Start and callback
+// judge the browser on database time, which may trail that stamp: within
+// session.MaximumStampLead that must not deny the browser, while ExpiresAt
+// stays on database time.
+func TestSigninBrowserJudgesOnlyTheFlowDeadlineOnDatabaseTime(t *testing.T) {
+	r, flow, key, now := signinBrowserFixture(t)
+	spec, err := flow.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expires := spec.Binding.ExpiresAt
+	for _, tc := range []struct {
+		name     string
+		database time.Time
+		admitted bool
+	}{
+		{"database trails the issuer stamp", now.Add(-100 * time.Millisecond), true},
+		{"database trails beyond the maximum lead", now.Add(-session.MaximumStampLead - time.Nanosecond), false},
+		{"database just before expiry", expires.Add(-time.Nanosecond), true},
+		{"database at expiry", expires, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkSigninBrowser(r, flow, []session.DigestKey{key}, "login", 1, tc.database)
+			if (err == nil) != tc.admitted {
+				t.Fatalf("admitted=%v, want %v: %v", err == nil, tc.admitted, err)
+			}
+		})
+	}
+}
+
+// The issuance clock stamps ObservedAt and ValidUntil when One Tap start is
+// prepared. Feature admission reads database time, which may trail that
+// stamp; only the ValidUntil deadline is judged there.
+func TestOneTapStartWindowJudgesOnlyTheDeadlineOnDatabaseTime(t *testing.T) {
+	observed := time.Date(2026, 10, 7, 0, 0, 0, 0, time.UTC)
+	until := observed.Add(20 * time.Second)
+	for _, tc := range []struct {
+		name     string
+		database time.Time
+		open     bool
+	}{
+		{"database trails the stamp", observed.Add(-100 * time.Millisecond), true},
+		{"database trails beyond the maximum lead", observed.Add(-session.MaximumStampLead - time.Nanosecond), false},
+		{"database just before the deadline", until.Add(-time.Nanosecond), true},
+		{"database at the deadline", until, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := oneTapStartWindowOpen(observed, until, tc.database); got != tc.open {
+				t.Fatalf("open=%v, want %v", got, tc.open)
+			}
+		})
 	}
 }

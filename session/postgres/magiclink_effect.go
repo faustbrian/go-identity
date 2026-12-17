@@ -146,13 +146,31 @@ func requireMagicLinkIssueTime(ctx context.Context, w kernel.Work, record sessio
 	if err != nil {
 		return err
 	}
-	s, _ := record.Bindings()
-	p, err := record.MagicLinkAuthentication().Bindings()
-	life, lifeErr := record.Lifetime(now)
-	if err != nil || lifeErr != nil || now.Before(s.IssuedAt) || now.Before(p.AuthenticatedAt) || !now.Before(p.ValidUntil) || !life.Fresh {
+	if !magicLinkIssueTimeValid(record, now) {
 		return identity.ForbiddenError{}
 	}
 	return nil
+}
+
+// magicLinkIssueTimeValid judges a newly issued magic-link session's
+// lifetime, freshness and link validity deadlines on database time. The
+// application clock stamped the session and authentication, so their
+// not-before checks belong to it.
+func magicLinkIssueTimeValid(record session.Session, database time.Time) bool {
+	s, err := record.Bindings()
+	if err != nil {
+		return false
+	}
+	p, err := record.MagicLinkAuthentication().Bindings()
+	if err != nil {
+		return false
+	}
+	now, err := session.DeadlineInstant(database, s.IssuedAt, s.LastActivityAt, p.AuthenticatedAt)
+	if err != nil {
+		return false
+	}
+	life, err := record.Lifetime(now)
+	return err == nil && now.Before(p.ValidUntil) && life.Fresh
 }
 
 // Recover votes only from retained original issuance evidence during the exact

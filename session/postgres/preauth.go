@@ -258,16 +258,21 @@ func lockPreAuthProfile[R SessionRows](ctx context.Context, q SessionQueryer[R],
 	if ctx.Err() != nil {
 		return readError(ctx, ctx.Err())
 	}
-	// The application clock stamped IssuedAt; issuance checked it on that
-	// clock before the flow could commit. Database time decides ExpiresAt.
+	// The application clock stamped IssuedAt; issuance checks it on that
+	// clock before the flow can commit. Database time decides ExpiresAt, and
+	// session.DeadlineInstant refuses an IssuedAt more than
+	// session.MaximumStampLead ahead of database time. That bound also
+	// covers rows staged without the issuer, such as InsertPreAuth,
+	// StageOneTapStartPreAuth and imported flows.
 	//
 	// Consumption (reserve, finalize, rebind and require) deliberately does
-	// not re-check not-before. A stored flow committed only after issuance
-	// judged IssuedAt on the clock that stamped it. A consuming process may
-	// run on another host whose clock never stamped the flow, so comparing
-	// its clock, or database time, with IssuedAt would order two clocks again
-	// and deny valid flows under ordinary skew without adding protection.
-	now = databaseDeadlineInstant(now, s.Binding.IssuedAt)
+	// not otherwise re-check not-before. A consuming process may run on a
+	// host whose clock never stamped the flow, so comparing its clock, or
+	// database time, with IssuedAt would order two clocks again and deny
+	// valid flows under ordinary skew without adding protection.
+	if now, err = session.DeadlineInstant(now, s.Binding.IssuedAt); err != nil {
+		return identity.ForbiddenError{}
+	}
 	if recovery {
 		bound, bindErr := record.SSORecoveryBindings()
 		if bindErr != nil {

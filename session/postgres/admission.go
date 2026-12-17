@@ -120,14 +120,17 @@ func RequireSession[R SessionRows](ctx context.Context, q SessionQueryer[R], c C
 
 // sessionLiveAt judges a stored session's absolute and idle expiry on
 // database time. The application clock stamped IssuedAt and LastActivityAt,
-// which never precedes IssuedAt, and their not-before checks belong to that
-// clock, so database time must not order them.
+// and their not-before checks belong to that clock, so database time judges
+// them only through session.DeadlineInstant.
 func sessionLiveAt(expected session.Session, database time.Time) bool {
 	spec, err := expected.Bindings()
 	if err != nil {
 		return false
 	}
-	now := databaseDeadlineInstant(database, spec.LastActivityAt)
+	now, err := session.DeadlineInstant(database, spec.IssuedAt, spec.LastActivityAt)
+	if err != nil {
+		return false
+	}
 	lifetime, err := expected.Lifetime(now)
 	return err == nil && now.Before(lifetime.ExpiresAt)
 }

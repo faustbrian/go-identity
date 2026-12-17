@@ -216,7 +216,10 @@ func providerSigninIssueTimeValid(record session.Session, database time.Time) bo
 	if err != nil {
 		return false
 	}
-	now := databaseDeadlineInstant(database, spec.IssuedAt)
+	now, err := session.DeadlineInstant(database, spec.IssuedAt, spec.LastActivityAt, spec.Authentication.Proof.IssuedAt)
+	if err != nil {
+		return false
+	}
 	lifetime, err := record.Lifetime(now)
 	return err == nil && lifetime.Fresh && spec.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: "session-issue", Audience: spec.Audience, Now: now}) == nil
 }

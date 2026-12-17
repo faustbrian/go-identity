@@ -135,13 +135,30 @@ func requireOTPIssueTime(ctx context.Context, w kernel.Work, record session.Sess
 	if err != nil {
 		return err
 	}
-	s, _ := record.Bindings()
-	p, _ := record.OTPAuthentication().Bindings()
-	life, err := record.Lifetime(now)
-	if err != nil || now.Before(s.IssuedAt) || now.Before(p.AuthenticatedAt) || !now.Before(p.ValidUntil) || !life.Fresh {
+	if !otpIssueTimeValid(record, now) {
 		return identity.ForbiddenError{}
 	}
 	return nil
+}
+
+// otpIssueTimeValid judges a newly issued OTP session's lifetime, freshness
+// and OTP validity deadlines on database time. The application clock stamped
+// the session and authentication, so their not-before checks belong to it.
+func otpIssueTimeValid(record session.Session, database time.Time) bool {
+	s, err := record.Bindings()
+	if err != nil {
+		return false
+	}
+	p, err := record.OTPAuthentication().Bindings()
+	if err != nil {
+		return false
+	}
+	now, err := session.DeadlineInstant(database, s.IssuedAt, s.LastActivityAt, p.AuthenticatedAt)
+	if err != nil {
+		return false
+	}
+	life, err := record.Lifetime(now)
+	return err == nil && now.Before(p.ValidUntil) && life.Fresh
 }
 
 // Recover supplies only retained session-owned evidence during the original
