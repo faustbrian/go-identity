@@ -666,6 +666,12 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if (r.OperationID == "identity.mfa.enable" || r.OperationID == "identity.mfa.totp-uri" || r.OperationID == "identity.mfa.recovery-regenerate" || r.OperationID == "identity.mfa.factor-update" || r.OperationID == "identity.mfa.disable") && r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
+		// Administrative recovery issuance checks the original stored-session
+		// synchronizer in its native executor. It has no aged-token, login
+		// variant, bearer or Referer fallback profile; reset remains separate.
+		if r.OperationID == "identity.admin.mfa-recovery-issue" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Trusted-device revocation uses only the native source session's
 		// synchronizer, without a separate transport token or Referer fallback.
 		if r.OperationID == "identity.mfa.trusted-device-revoke" {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Require the exact stored-session synchronizer policy when selecting the
+  administrative MFA recovery-issuance operation. Existing selections are
+  unchanged.
+
 - Allow explicit typed OAuth client-secret rotation descriptors to select the
   original stored-session synchronizer and request key, sharing the existing
   secret-rate budgets. Historical default profiles remain unchanged. This adds
