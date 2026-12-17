@@ -26,20 +26,23 @@ const (
 	managedConnectionReconcileMaximumItems  = 500
 )
 
-// ManagedConnectionCookieReconciler owns native dry-run admission and recovery.
+// ManagedConnectionCookieReconciler owns selected native admission and recovery.
 // The rate actor authenticates the current cookie and stored synchronizer, but
 // grants no reconciliation authority. ConnectionReconcileCookie independently
 // rechecks current fresh org:scim-reconcile authority before execution and
 // disclosure, binds the original key and selector to its native command, and
 // proves the result's organization/provider attribution and opaque cursors.
-// Dry-run must never apply repairs. Calls borrow credentials synchronously,
+// Dry-run must never apply repairs. The selected membership-withdrawal Apply
+// owner returns Remove=1 only after the actual sole native child committed;
+// unknown or denied outcomes are errors, never a successful partial result.
+// Calls borrow credentials synchronously,
 // honor cancellation and deadlines, and must be safe for concurrent requests.
 type ManagedConnectionCookieReconciler interface {
 	ConnectionReconcileCookieRateActor(context.Context, organization.Authentication, session.CSRFToken) (identity.UserID, error)
 	ConnectionReconcileCookie(context.Context, organization.Authentication, session.CSRFToken, identity.IdempotencyKey, scim.ConnectionReconcileRequest) (scim.ConnectionReconcileResult, error)
 }
 
-// ManagedConnectionReconcileConfig selects only bounded dry-run inspection.
+// ManagedConnectionReconcileConfig selects bounded dry-run inspection by default.
 // Reuse the ordinary cookie and shared AdminRate. Limits must describe the
 // selected native executor; construction snapshots trusted network/origins.
 // Borrowed owners must outlive requests. MaximumDuration is 1ms..30s, with
@@ -52,6 +55,10 @@ type ManagedConnectionReconcileConfig struct {
 	AdminRate       *organizationhttp.AdminRateLimiter
 	Limits          scim.Limits
 	MaximumDuration time.Duration
+	// MembershipWithdrawal selects only the native one-membership-withdrawal
+	// Apply profile instead of dry-run. Reconciler must select that exact native
+	// cookie owner; other modes, noninitial cursor and limits other than one reject.
+	MembershipWithdrawal bool
 }
 
 // Format redacts runtime credential ownership.
@@ -70,9 +77,10 @@ func (ManagedConnectionReconcileConfig) MarshalText() ([]byte, error) {
 }
 
 // NewManagedConnectionReconcileFeature selects POST /v1/scim/connection-reconcile
-// with dry-run mode only. It requires the exact HTTPS tenant Origin, ordinary
+// with the explicitly selected closed mode. It requires the exact HTTPS tenant Origin, ordinary
 // session cookie, stored synchronizer and exactly one original Idempotency-Key.
-// It enables no apply path or SCIM bearer authority. Combine disjoint selected
+// Only MembershipWithdrawal selects the bounded native Apply profile; the
+// default remains dry-run only. It enables no SCIM bearer authority. Combine disjoint selected
 // routes under the single feature ID scim.
 func NewManagedConnectionReconcileFeature(c ManagedConnectionReconcileConfig) (identityhttp.Feature, error) {
 	return NewManagedConnectionReconcileFeatureWithMiddleware(c, nil)
@@ -81,7 +89,8 @@ func NewManagedConnectionReconcileFeature(c ManagedConnectionReconcileConfig) (i
 // NewManagedConnectionReconcileFeatureWithMiddleware adds synchronous trusted
 // hooks; hooks cannot replace the original session, synchronizer, key or intent.
 func NewManagedConnectionReconcileFeatureWithMiddleware(c ManagedConnectionReconcileConfig, middleware []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	probe := scim.ConnectionReconcileRequest{ConnectionID: "AAAAAAAAAAAAAAAAAAAAAQ", ExpectedVersion: 1, Mode: scim.ConnectionReconcileDryRun, Limit: 1}
+	mode, _ := managedConnectionReconcileProfile(c.MembershipWithdrawal)
+	probe := scim.ConnectionReconcileRequest{ConnectionID: "AAAAAAAAAAAAAAAAAAAAAQ", ExpectedVersion: 1, Mode: mode, Limit: 1}
 	if missingManagedOwner(c.Reconciler) || !c.AdminRate.Configured() || len(c.Network.TenantHosts) == 0 ||
 		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || probe.Validate(c.Limits) != nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
@@ -103,7 +112,7 @@ func NewManagedConnectionReconcileFeatureWithMiddleware(c ManagedConnectionRecon
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = managedConnectionReconcileWire(cookie.Name, c.Limits)
+	op.Wire = managedConnectionReconcileWire(cookie.Name, c.Limits, c.MembershipWithdrawal)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "scim", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
@@ -129,7 +138,7 @@ func newManagedConnectionReconcileHandler(c ManagedConnectionReconcileConfig, co
 				return in, err
 			}
 			in.facts, in.authentication, in.key = browser.facts, browser.authentication, browser.key
-			in.selector, err = decodeManagedConnectionReconcile(r, ingress.decoder, c.Limits)
+			in.selector, err = decodeManagedConnectionReconcile(r, ingress.decoder, c.Limits, c.MembershipWithdrawal)
 			if err != nil {
 				return in, err
 			}
@@ -178,14 +187,22 @@ func newManagedConnectionReconcileHandler(c ManagedConnectionReconcileConfig, co
 	})
 }
 
-func decodeManagedConnectionReconcile(r *http.Request, decoder *identityhttp.RequestDecoder, limits scim.Limits) (scim.ConnectionReconcileRequest, error) {
+func managedConnectionReconcileProfile(membershipWithdrawal bool) (scim.ConnectionReconcileMode, string) {
+	if membershipWithdrawal {
+		return scim.ConnectionReconcileApply, "apply"
+	}
+	return scim.ConnectionReconcileDryRun, "dry-run"
+}
+
+func decodeManagedConnectionReconcile(r *http.Request, decoder *identityhttp.RequestDecoder, limits scim.Limits, membershipWithdrawal bool) (scim.ConnectionReconcileRequest, error) {
 	var out scim.ConnectionReconcileRequest
 	body, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
+	selectedMode, selectedName := managedConnectionReconcileProfile(membershipWithdrawal)
 	var mode string
 	if err != nil || len(r.Trailer) != 0 || (len(body) != 4 && len(body) != 5) ||
 		json.Unmarshal(body["connectionID"], &out.ConnectionID) != nil ||
 		json.Unmarshal(body["expectedVersion"], &out.ExpectedVersion) != nil ||
-		json.Unmarshal(body["mode"], &mode) != nil || mode != "dry-run" ||
+		json.Unmarshal(body["mode"], &mode) != nil || mode != selectedName ||
 		json.Unmarshal(body["limit"], &out.Limit) != nil || out.Limit > managedConnectionReconcileMaximumItems {
 		return out, identityhttp.ErrInvalidInput
 	}
@@ -198,8 +215,8 @@ func decodeManagedConnectionReconcile(r *http.Request, decoder *identityhttp.Req
 	} else if len(body) != 4 {
 		return out, identityhttp.ErrInvalidInput
 	}
-	out.Mode = scim.ConnectionReconcileDryRun
-	if out.Validate(limits) != nil {
+	out.Mode = selectedMode
+	if out.Validate(limits) != nil || membershipWithdrawal && (out.Limit != 1 || out.Cursor != "") {
 		return out, identityhttp.ErrInvalidInput
 	}
 	return out, nil

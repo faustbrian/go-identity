@@ -36,26 +36,35 @@ type managedConnectionReconcileCounts struct {
 
 func projectManagedConnectionReconcile(in managedConnectionReconcileInput, result scim.ConnectionReconcileResult, limits scim.Limits) (managedConnectionReconcileResponse, error) {
 	if result.Validate(in.selector, limits) != nil || result.Scope.TenantID != in.facts.TenantID() ||
-		result.Mode != scim.ConnectionReconcileDryRun || len(result.NextCursor) > managedConnectionReconcileMaximumCursor ||
+		len(result.NextCursor) > managedConnectionReconcileMaximumCursor ||
 		len(result.ReconciliationCursor) > managedConnectionReconcileMaximumCursor {
 		return managedConnectionReconcileResponse{}, identityhttp.ErrUnavailable
 	}
+	if result.Mode == scim.ConnectionReconcileApply && (result.Examined != 1 || result.Counts != (scim.ConnectionReconcileCounts{Remove: 1}) || result.NextCursor != "" || result.ReconciliationCursor != "") {
+		return managedConnectionReconcileResponse{}, identityhttp.ErrUnavailable
+	}
+	_, mode := managedConnectionReconcileProfile(result.Mode == scim.ConnectionReconcileApply)
 	return managedConnectionReconcileResponse{Result: managedConnectionReconcileView{
 		TenantID: result.Scope.TenantID, OrganizationID: result.Scope.OrganizationID,
 		ProviderID: result.Scope.ProviderID, ConnectionID: result.Scope.ProviderConnectionID,
-		ConnectionVersion: result.ConnectionVersion, Mode: "dry-run", Examined: result.Examined,
+		ConnectionVersion: result.ConnectionVersion, Mode: mode, Examined: result.Examined,
 		Counts: managedConnectionReconcileCounts{Create: result.Counts.Create, Update: result.Counts.Update,
 			Suspend: result.Counts.Suspend, Remove: result.Counts.Remove, Conflict: result.Counts.Conflict},
 		NextCursor: result.NextCursor, ReconciliationCursor: result.ReconciliationCursor,
 	}}, nil
 }
 
-func managedConnectionReconcileWire(cookie string, limits scim.Limits) *identityhttp.WireOperation {
+func managedConnectionReconcileWire(cookie string, limits scim.Limits, membershipWithdrawal bool) *identityhttp.WireOperation {
 	id := managedConnectionIDWire()
 	version := fields{"type": "integer", "minimum": 1, "maximum": uint64(math.MaxUint64)}
 	maximumItems := min(managedConnectionReconcileMaximumItems, limits.PageMax, limits.SnapshotResources)
 	cursor := fields{"type": "string", "maxLength": min(managedConnectionReconcileMaximumCursor, limits.StringBytes), "description": "Native opaque continuation, bounded in bytes; never authority or a resource ID."}
-	mode := fields{"const": "dry-run"}
+	_, selectedName := managedConnectionReconcileProfile(membershipWithdrawal)
+	mode := fields{"const": selectedName}
+	if membershipWithdrawal {
+		maximumItems = 1
+		cursor = fields{"type": "string", "const": "", "description": "Only the initial empty cursor is accepted; no Apply continuation is selected."}
+	}
 	request := wireObject([]string{"connectionID", "expectedVersion", "mode", "limit"}, fields{
 		"connectionID": id, "expectedVersion": version, "mode": mode, "cursor": cursor,
 		"limit": fields{"type": "integer", "minimum": 1, "maximum": maximumItems},
@@ -64,6 +73,12 @@ func managedConnectionReconcileWire(cookie string, limits scim.Limits) *identity
 	counts := wireObject([]string{"create", "update", "suspend", "remove", "conflict"}, fields{
 		"create": count, "update": count, "suspend": count, "remove": count, "conflict": count,
 	})
+	if membershipWithdrawal {
+		counts = wireObject([]string{"create", "update", "suspend", "remove", "conflict"}, fields{
+			"create": fields{"const": 0}, "update": fields{"const": 0}, "suspend": fields{"const": 0},
+			"remove": fields{"const": 1}, "conflict": fields{"const": 0},
+		})
+	}
 	continuation := fields{"type": "string", "minLength": 1, "maxLength": min(managedConnectionReconcileMaximumCursor, limits.StringBytes)}
 	result := wireObject([]string{"tenantID", "organizationID", "providerID", "connectionID", "connectionVersion", "mode", "examined", "counts"}, fields{
 		"tenantID": id, "organizationID": id, "connectionID": id,
@@ -72,6 +87,13 @@ func managedConnectionReconcileWire(cookie string, limits scim.Limits) *identity
 		"nextCursor": continuation, "reconciliationCursor": continuation,
 	})
 	result["not"] = fields{"required": []string{"nextCursor", "reconciliationCursor"}}
+	if membershipWithdrawal {
+		properties := result["properties"].(fields)
+		properties["examined"] = fields{"const": 1}
+		delete(properties, "nextCursor")
+		delete(properties, "reconciliationCursor")
+		delete(result, "not")
+	}
 	errorSchema := wireObject([]string{"error"}, fields{"error": fields{"type": "string", "enum": []string{
 		"invalid_request", "unauthenticated", "forbidden", "not_found", "method_not_allowed", "conflict", "rate_limited", "unavailable",
 	}}})
@@ -81,7 +103,14 @@ func managedConnectionReconcileWire(cookie string, limits scim.Limits) *identity
 	}
 	responses["200"] = fields{"description": "Native attributed dry-run observation, not applied repairs or refreshed authority. Counts classify proposed actions. nextCursor selects a new page; reconciliationCursor identifies an unresolved original outcome and must never be used as nextCursor.",
 		"content": fields{"application/json": fields{"schema": wireObject([]string{"result"}, fields{"result": result})}}}
+	if membershipWithdrawal {
+		responses["200"].(fields)["description"] = "Exactly one native source-contribution withdrawal is proven committed. Remove=1 does not mean identity deletion or removal of another source's membership. Unknown/conflict outcomes use errors, never a successful cursor; repeat the original request/key unchanged."
+	}
 	responses["429"].(fields)["headers"] = fields{"Retry-After": fields{"schema": fields{"type": "string", "pattern": "^[0-9]+$"}, "description": "Bounded ceiling seconds for a known audited limit."}}
+	description := "Selected dry-run mode only; apply is rejected before native invocation. Requires exact HTTPS tenant Origin, stored session synchronizer and native fresh org:scim-reconcile authority. Exactly one original Idempotency-Key binds native admission and recovery; repeat it and the exact original selector after uncertainty. Native cursors are not permissions, and a dry-run cannot authorize apply. All responses are no-store; no session, synchronizer, request key, command authority or bearer is returned."
+	if membershipWithdrawal {
+		description = "Explicitly selected single source-membership withdrawal Apply only: limit one and empty initial cursor, with no fallback or general repair/pagination. Requires exact HTTPS tenant Origin, original administrator cookie, stored synchronizer, fresh org:scim-reconcile and shared admin budget. The native owner preserves the original parent/child and proves commit before Remove=1; unknown/conflict use errors and the original unchanged key, not a fabricated success/cursor. All responses are no-store and disclose no cookie, synchronizer, key or bearer."
+	}
 	return &identityhttp.WireOperation{
 		SecuritySchemes: []identityhttp.WireComponent{{Name: "SCIMManagedConnectionReconcileCookie", Definition: wireJSON(fields{
 			"type": "apiKey", "in": "cookie", "name": cookie, "description": "The original ordinary administrator session cookie.",
@@ -89,7 +118,7 @@ func managedConnectionReconcileWire(cookie string, limits scim.Limits) *identity
 		Definition: wireJSON(fields{
 			"operationId": managedConnectionReconcileOperation,
 			"security":    []fields{{"SCIMManagedConnectionReconcileCookie": []string{}}},
-			"description": "Selected dry-run mode only; apply is rejected before native invocation. Requires exact HTTPS tenant Origin, stored session synchronizer and native fresh org:scim-reconcile authority. Exactly one original Idempotency-Key binds native admission and recovery; repeat it and the exact original selector after uncertainty. Native cursors are not permissions, and a dry-run cannot authorize apply. All responses are no-store; no session, synchronizer, request key, command authority or bearer is returned.",
+			"description": description,
 			"responses":   responses,
 			"parameters": []fields{
 				{"name": "Origin", "in": "header", "required": true, "schema": fields{"type": "string"}},

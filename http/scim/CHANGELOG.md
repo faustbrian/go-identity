@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Explicitly select the native single-membership withdrawal profile on the
+  existing administrator-cookie reconciliation route. Apply requires limit one
+  and the initial cursor, retains Origin/CSRF/rate/key authority, and projects
+  Remove=1 only from the native committed observation. Unknown/conflict remain
+  errors with the original key, never successful cursors. Default DryRun and
+  its wire schema remain unchanged; no general Apply or new route is enabled.
+
 - Select the managed SCIM dry-run HTTPS adapter with an explicitly configured
   native owner. Keep the original browser, request key and shared admin budget.
   The selected profile rejects apply requests before invoking the owner.
