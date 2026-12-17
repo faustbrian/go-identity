@@ -45,18 +45,10 @@ func (s StoreSet) enterpriseOIDCMigrationCatalog(ctx context.Context, catalog []
 
 	roleSync := f.enterpriseOIDC != nil && f.enterpriseOIDC.roleSync || f.enterpriseSAML != nil && f.enterpriseSAML.roleSync
 	if roleSync {
-		roles := migrationHistory{namespace: "identity_organization_provider_roles", owners: map[migrations.Version]ModuleID{}}
-		if err := appendEnterpriseMigration(ctx, &roles, "organization/postgres", organizationpg.ProviderRoleGrantMigrationSource{Version: 1}, migrationGuard{
-			version: 1, schema: "organization", tables: []string{"provider_role_sources", "provider_role_grants"},
-		}); err != nil {
+		catalog, err = appendOrganizationProviderRolesHistory(ctx, catalog)
+		if err != nil {
 			return nil, err
 		}
-		if err := appendEnterpriseMigration(ctx, &roles, "organization/postgres", organizationpg.ProviderRoleSourceProjectionMigrationSource{Version: 2}, migrationGuard{
-			version: 2, schema: "organization", functions: []string{"project_provider_role_source", "invalidate_provider_role_source_policy"},
-		}); err != nil {
-			return nil, err
-		}
-		catalog = append(catalog, roles)
 	}
 
 	providers, err := enterpriseProviderMigrationHistory(ctx, true, roleSync)

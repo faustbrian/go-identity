@@ -308,7 +308,7 @@ func TestReferenceServerNativePasswordSignup(t *testing.T) {
 	t.Run("competing", func(t *testing.T) { proveReferenceSignupGraph(t, true) })
 }
 
-func installReferenceOTPFactorWitnessSchema(t *testing.T, ctx context.Context, pool *database.Pool) {
+func installReferenceOTPFactorWitnessSchema(t *testing.T, ctx context.Context, pool *database.Pool, activeVerificationInstalled bool) {
 	t.Helper()
 	base := mfapg.RecoveryMigrationSource{Base: mfapg.TOTPFactorMigrationSource{Base: mfapg.ContinuationMigrationSource{Base: mfapg.MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
 	activation := mfapg.TOTPActivationMigrationSource{Base: mfapg.URIRevealMigrationSource{Base: base, Version: 5}, Version: 6}
@@ -320,14 +320,18 @@ func installReferenceOTPFactorWitnessSchema(t *testing.T, ctx context.Context, p
 	if err != nil {
 		t.Fatal("load native OTP presentation metadata history", err)
 	}
-	// The disposable graph already installed enrollment history through v15.
-	// Apply the exact native v17/v18 suffix without selecting active-OTP workflows.
+	// Active step-up installs v17 itself. The enrollment-only graph needs
+	// both predecessors for the same independent presentation snapshot.
+	suffix := history[len(history)-2:]
+	if activeVerificationInstalled {
+		suffix = suffix[1:]
+	}
 	tx, err := pool.Raw().Begin(ctx)
 	if err != nil {
 		t.Fatal("begin native OTP witness schema migration", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	for _, step := range history[len(history)-2:] {
+	for _, step := range suffix {
 		if _, err := tx.Exec(ctx, step.UpSQL()); err != nil {
 			t.Fatal("apply native OTP witness schema migration", err)
 		}
@@ -381,9 +385,15 @@ type signupGraphExtensions struct {
 	ssoProviderCredentialsOAuth2HTTPS       bool
 	ssoProviderCredentialsSAMLHTTPS         bool
 	ssoProviderDeletionHTTPS                bool
+	ssoProviderDeletionSCIM                 bool
+	ssoProviderDeletionSCIMOrganization     bool
+	ssoProviderDeletionSCIMConfigured       bool
 	ssoProviderDeletionAudit                bool
 	ssoProviderDeletionOrganization         bool
+	ssoProviderDeletionAuthorization        bool
+	ssoProviderDeletionAuthorizationCache   bool
 	ssoProviderDeletionSession              bool
+	ssoProviderDeletionSessionCache         bool
 	ssoProviderDisableHTTPS                 string
 	ssoProviderDisableSAMLDispositionHTTPS  string
 	ssoProviderEnableHTTPS                  bool
@@ -412,6 +422,7 @@ type signupGraphExtensions struct {
 	anonymizeNativeTOTPUnattachedEnrollmentRecovery bool
 	anonymizeNativeTOTPStepUpOutput                 bool
 	anonymizeNativeTrustedDeviceOutput              bool
+	anonymizeNativeTrustedDeviceRevokeOutput        bool
 	anonymizeReferenceTOTPURIOutputs                bool
 	anonymizeReferenceTOTPStepUpOutputs             bool
 	anonymizeReferenceTOTPAbortedEnrollmentOutputs  bool
@@ -419,15 +430,19 @@ type signupGraphExtensions struct {
 	anonymizeReferenceTrustedDeviceOutputs          bool
 	anonymizeNativeTOTPReplacementOutput            referenceNativeTOTPReplacementOutputWitness
 	anonymizeNativeRecoveryCodeErasure              bool
+	anonymizeNativeOTPEnrollmentConfirmationOutput  bool
 	anonymizeNativeOTPFactorErasure                 bool
 	anonymizeNativeOTPEnrollmentOutput              bool
+	anonymizeNativeOTPEnrollmentSendOutput          *referenceOTPEnrollmentSendOutputFixture
 	anonymizeNativeMFAOTPInput                      bool
 	anonymizeMFAOTPOriginConsumer                   *referenceMFAOTPOriginConsumerWitness
 	mfaDirectOriginAttribution                      *referenceMFADirectOriginAttributionFixture
+	mfaOTPNonissuedInput                            *referenceMFAOTPNonissuedFixture
 	anonymizeMFAOTPInputPages                       bool
 	anonymizeNativeOTPReplacementOutput             referenceNativeOTPReplacementOutputWitness
 	anonymizeNativeRecoveryRegenerationOutput       bool
 	anonymizeMFAMaterialCleanup                     bool
+	anonymizeGenuineMFAEstate                       *referenceGenuineMFAEstateFixture
 	anonymizeMFAReplacementOutputCleanup            bool
 	anonymizeMFAGeneratedOutputPages                bool
 
@@ -847,6 +862,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	refreshConfigured := extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
 		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRefresh != nil
 	budget := 60 * time.Second
+	if extensions.mfaOTPNonissuedInput != nil {
+		// Three ordinary resend intervals; native deadlines stay intact.
+		budget = 4 * time.Minute
+	}
 	if refreshConfigured || extensions.passwordOTPRotation != nil {
 		budget = 120 * time.Second
 	}
@@ -895,7 +914,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if witness := extensions.mfaDirectOriginAttribution; witness != nil {
 		ctx = context.WithValue(ctx, referenceMFADirectOriginAttributionContextKey{}, witness)
 	}
+	if witness := extensions.mfaOTPNonissuedInput; witness != nil {
+		ctx = context.WithValue(ctx, referenceMFAOTPNonissuedContextKey{}, witness)
+	}
 	f := newLiveStoresProfile(t, ctx, false, extensions.postgresBaseline)
+	f.anonymizeGenuineMFAEstate = extensions.anonymizeGenuineMFAEstate
 	f.mfaOTPEnrollment = extensions.mfaOTPEnrollment
 	f.organizationMFARead = extensions.organizationMFARead
 	f.organizationMFAReadHTTP = extensions.organizationMFAReadHTTP
@@ -906,6 +929,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.anonymizeNativeTOTPUnattachedEnrollmentRecovery = extensions.anonymizeNativeTOTPUnattachedEnrollmentRecovery
 	f.anonymizeNativeTOTPStepUpOutput = extensions.anonymizeNativeTOTPStepUpOutput
 	f.anonymizeNativeTrustedDeviceOutput = extensions.anonymizeNativeTrustedDeviceOutput
+	f.anonymizeNativeTrustedDeviceRevokeOutput = extensions.anonymizeNativeTrustedDeviceRevokeOutput
 	f.anonymizeNativeTOTPReplacementOutput = extensions.anonymizeNativeTOTPReplacementOutput
 	f.mfaOTPRemoval = extensions.mfaOTPRemoval
 	f.mfaOTPRemovalRace = extensions.mfaOTPRemovalRace
@@ -1081,6 +1105,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		resetRiskVersion = 9
 	}
 	otpReplacementPrivacy := extensions.anonymizeNativeOTPReplacementOutput != nil
+	otpActiveOutput := extensions.mfaOTPActiveCase == "anonymize-active-output"
 	replacementCleanup := extensions.anonymizeMFAReplacementOutputCleanup
 	mfaOTPRecovery := extensions.mfaOTPRemoval || extensions.mfaOTPReplacement != nil || otpReplacementPrivacy || replacementCleanup
 	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, resetRiskVersion, !extensions.factorRemoval && !mfaOTPRecovery && !extensions.emailRemoval && extensions.phoneRemoval == "" && !extensions.phoneChange && !extensions.passkeyDeletion, extensions.factorRemoval || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion, extensions.factorRemovalReset || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "")
@@ -1220,7 +1245,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 	}
 	if extensions.ssoProviderDeletionHTTPS {
-		selectedAuthorization = referenceSSOProviderDeletionSetupPolicy{}
+		selectedAuthorization = referenceSSOProviderDeletionSetupPolicy{sessionCache: extensions.ssoProviderDeletionSessionCache}
 	}
 	if extensions.ssoProviderDisableHTTPS != "" {
 		selectedAuthorization = referenceSSOProviderDisableSetupPolicy{}
@@ -1451,6 +1476,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.ssoProviderDeletionOrganization {
 		c.Organization.Core.DynamicRoles = organization.DynamicRoleConfig{Version: 1, MaximumRoles: 10,
 			Catalog: []organization.Permission{{ID: "document-read", Action: "document.read", ResourceType: "document"}}}
+	}
+	if extensions.ssoProviderDeletionAuthorizationCache {
+		c.Organization.Core.DynamicRoles = referenceAuthorizationCacheRoles()
 	}
 	if extensions.ssoProviderInventoryHTTPS {
 		c.Organization = referenceOrganizationCore(t, c)
@@ -1948,7 +1976,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.HTTPMFAList = &reference.HTTPMFAListConfiguration{}
 		}
 	}
-	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy || replacementCleanup {
+	if extensions.anonymizeNativeOTPEnrollmentConfirmationOutput || extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeOTPEnrollmentSendOutput != nil || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy || replacementCleanup {
 		selected := c
 		signin := *c.PasswordSignin
 		verification := *c.PasswordVerification
@@ -1956,7 +1984,17 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selected.PasswordSignin, selected.PasswordVerification = &signin, &verification
 		// The shared OTP selector replaces TOTP login/enrollment. Derive only
 		// its native enrollment owner, preserving this graph's real TOTP admin.
-		configureReferenceMFAOTPEnrollment(t, &selected, origin, !(extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy || replacementCleanup), 3)
+		maximumSends := uint32(3)
+		if extensions.mfaOTPNonissuedInput != nil {
+			// The native send-family quota spans one hour, not code TTL.
+			// This witness needs enrollment, committed login, priming child
+			// and the correct-code counter-denied child's genuine sends.
+			maximumSends = 4
+		}
+		configureReferenceMFAOTPEnrollment(t, &selected, origin, !(extensions.anonymizeNativeMFAOTPInput || otpActiveOutput || otpReplacementPrivacy || replacementCleanup), maximumSends)
+		if otpActiveOutput {
+			configureReferenceMFAOTPActive(t, &selected, origin)
+		}
 		if otpReplacementPrivacy || replacementCleanup {
 			configureReferenceMFAOTPActive(t, &selected, origin)
 			selected.MFAOTPEnrollment.Listing = true
@@ -1966,7 +2004,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			}
 			c.PasswordSignin.OTP = selected.PasswordSignin.OTP
 		}
-		if extensions.anonymizeNativeMFAOTPInput {
+		if extensions.anonymizeNativeMFAOTPInput || otpActiveOutput {
 			c.PasswordSignin.OTP = selected.PasswordSignin.OTP
 		}
 		c.MFAOTPEnrollment = selected.MFAOTPEnrollment
@@ -1980,6 +2018,16 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceMFAOTPActive(t, &selected, origin)
 		c.MFAOTPEnrollment = selected.MFAOTPEnrollment
 		c.PasswordSignin.OTP = selected.PasswordSignin.OTP
+	}
+	if extensions.anonymizeGenuineMFAEstate != nil {
+		selected := c
+		signin, verification := *c.PasswordSignin, *c.PasswordVerification
+		verification.Native.Targets = slices.Clone(verification.Native.Targets)
+		selected.PasswordSignin, selected.PasswordVerification = &signin, &verification
+		// MFAOTPEnrollmentConfiguration permits pending enrollment without OTP
+		// login or active step-up; this estate keeps its actual TOTP login owner.
+		configureReferenceMFAOTPEnrollment(t, &selected, origin, true, 3)
+		c.MFAOTPEnrollment = selected.MFAOTPEnrollment
 	}
 	if extensions.mfaListing {
 		c.MFAEnrollment.Listing = true
@@ -2052,7 +2100,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.passwordMFA || extensions.phoneTOTP {
 		configureReferencePasswordMFA(t, &c, origin)
-		if extensions.anonymizeMFAMaterialCleanup || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy || replacementCleanup {
+		if extensions.anonymizeMFAMaterialCleanup || extensions.anonymizeNativeMFAOTPInput || otpActiveOutput || otpReplacementPrivacy || replacementCleanup {
 			c.PasswordSignin.MFA.AllowedMethods = []string{"otp", "totp"}
 		}
 		if extensions.anonymizeNativeMFAOTPInput {
@@ -2068,6 +2116,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if fixture := extensions.trustedDeviceUse; fixture != nil {
 		fixture.configure(t, ctx, &c, &deps, worker, origin)
+	}
+	if extensions.anonymizeNativeTrustedDeviceRevokeOutput {
+		fixture := &referenceTrustedDeviceRevokeFixture{}
+		fixture.configure(t, &c, deps, worker)
 	}
 	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
 		fixture.configure(t, &c, deps, worker)
@@ -3412,6 +3464,11 @@ END $$`); err != nil {
 	if fixture := extensions.mfaDevicePrivacyExport; fixture != nil {
 		fixture.install(t, ctx, f, stores, features)
 	}
+	if extensions.anonymizeNativeTrustedDeviceRevokeOutput {
+		fixture := &referenceTrustedDeviceRevokeFixture{}
+		fixture.installIndexes(t, ctx, stores, features, f.pool)
+		installReferenceTrustedDeviceRevokeProofOriginIndex(t, ctx, f)
+	}
 	if fixture := extensions.trustedDeviceRevocation; fixture != nil {
 		fixture.installIndexes(t, ctx, stores, features, f.pool)
 	}
@@ -3433,8 +3490,8 @@ END $$`); err != nil {
 	if extensions.mfaDirectOriginAttribution != nil {
 		installReferenceMFADirectOriginAttributionSchema(t, ctx, f)
 	}
-	if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput {
-		installReferenceOTPFactorWitnessSchema(t, ctx, f.pool)
+	if extensions.anonymizeNativeOTPEnrollmentConfirmationOutput || extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeOTPEnrollmentSendOutput != nil {
+		installReferenceOTPFactorWitnessSchema(t, ctx, f.pool, otpActiveOutput)
 	}
 	if extensions.anonymizePasswordMaterial {
 		activateReferencePasswordMaterial(t, ctx, stores, features, materialStores, materialFeatures)
@@ -4881,7 +4938,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if extensions.ssoProviderDeletionHTTPS {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proveReferenceSSOProviderDeletionHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf,
-				extensions.ssoProviderDeletionAudit, extensions.ssoProviderDeletionOrganization, extensions.ssoProviderDeletionSession, workers, messages)
+				extensions.ssoProviderDeletionAudit, extensions.ssoProviderDeletionOrganization, extensions.ssoProviderDeletionSession, extensions.ssoProviderDeletionAuthorization, workers, messages,
+				extensions.ssoProviderDeletionSCIM, extensions.ssoProviderDeletionSCIMConfigured, extensions.ssoProviderDeletionSCIMOrganization, extensions.ssoProviderDeletionSessionCache, extensions.ssoProviderDeletionAuthorizationCache)
 		}
 	}
 	if protocol := extensions.ssoProviderDisableHTTPS; protocol != "" {
@@ -6401,7 +6459,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if replacementCleanup {
 			f.mfaReplacementOutputCleanupWorker = prepareReferenceMFAReplacementOutputCleanup(t, ctx, c, deps, workerConfigs, otpReplacementPrivacy)
 		}
-		if extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy {
+		if extensions.anonymizeNativeOTPEnrollmentConfirmationOutput || extensions.anonymizeNativeOTPFactorErasure || extensions.anonymizeNativeOTPEnrollmentOutput || extensions.anonymizeNativeOTPEnrollmentSendOutput != nil || extensions.anonymizeNativeMFAOTPInput || otpReplacementPrivacy {
 			if extensions.anonymizeMFAOTPInputPages {
 				f.recomposeMFAOTPInputCleanup = func(selected reference.MFAOTPInputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet) {
 					return composeReferenceMFAOutputCleanup(t, workerConfigs, func() (reference.StoreSet, error) {
@@ -6411,7 +6469,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			adminCookies, adminCSRF := referenceImpersonationAdminPrepared(t, ctx, client, network.URL, origin, features, workers, messages, "otp-factor-erasure-admin", nil)
 			proveReferenceUserAnonymizationOTPFactorWitness(t, ctx, f, features, workers, c, userAnonymizationPolicy, client, network.URL, origin, messages, adminCookies, adminCSRF,
-				extensions.anonymizeNativeOTPEnrollmentOutput, extensions.anonymizeNativeOTPReplacementOutput, extensions.anonymizeNativeMFAOTPInput)
+				extensions.anonymizeNativeOTPEnrollmentOutput, extensions.anonymizeNativeOTPReplacementOutput, extensions.anonymizeNativeMFAOTPInput, extensions.anonymizeNativeOTPEnrollmentConfirmationOutput, extensions.anonymizeNativeOTPEnrollmentSendOutput)
 			return
 		}
 		if extensions.anonymizePasswordResetCompletionOutputs {

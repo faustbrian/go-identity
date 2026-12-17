@@ -46,6 +46,7 @@ type organizationMFAReadHTTPWitness interface {
 }
 
 type liveStores struct {
+	anonymizeGenuineMFAEstate             *referenceGenuineMFAEstateFixture
 	recomposeLegacySignupOutputMigration  func() reference.StoreSet
 	recomposeMFAOTPInputCleanup           func(reference.MFAOTPInputCleanupConfiguration) (reference.StoreSet, reference.FeatureSet)
 	recomposeTOTPProvisioningOutputs      func(reference.TOTPProvisioningOutputCleanupConfiguration, bool) (reference.StoreSet, reference.FeatureSet)
@@ -64,6 +65,7 @@ type liveStores struct {
 	anonymizeNativeTOTPUnattachedEnrollmentRecovery bool
 	anonymizeNativeTOTPStepUpOutput                 bool
 	anonymizeNativeTrustedDeviceOutput              bool
+	anonymizeNativeTrustedDeviceRevokeOutput        bool
 	anonymizeNativeTOTPReplacementOutput            referenceNativeTOTPReplacementOutputWitness
 
 	recomposeMFAContinuationScopes     func(retain bool) (reference.StoreSet, reference.FeatureSet)

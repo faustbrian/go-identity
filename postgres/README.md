@@ -17,6 +17,23 @@ copy of the factor envelope and its preparation generation. The original
 signed verification, command receipt, and credential-free recovery remain.
 This does not enumerate proofs, erase their signed records, or acknowledge MFA.
 
+## Dispose of one committed active OTP preparation
+
+Install both phases of `UserAnonymizeOTPActiveOutputMigrationSource` after
+the native OTP-factor verification, counter preparation and anonymization
+histories. Install earlier selected preparation-trigger replacements first
+and upgrade terminal replay readers before enabling disposition.
+
+Call `StageUserAnonymizeOTPActiveOutputErasure` in a bounded primary
+transaction for the exact current MFA consumer, contract, retention revision
+and committed active OTP send or verification command. A hold prevents
+inspection. The stage removes only the generated encrypted envelope and
+its preparation generation. It preserves the original claim, receipt and
+native factor/proof records. Older sends are identified by their retained
+original mapping, not by the latest send. Roll back on error and retry an
+uncertain commit with the same scope and original command. This does not
+revoke factors, dispose of enrollment output, or acknowledge MFA.
+
 ## Dispose of one committed OTP completion input
 
 Install `UserAnonymizeMFAOTPInputMigrationSource` after counter preparation,
@@ -291,6 +308,41 @@ output intact. A staged erasure becomes durable only when the caller commits;
 retry with the same scope and original command after uncertain commit. This
 operation does not discover a user's commands, erase the original prepared
 input, modify credentials or receipts, or acknowledge the password consumer.
+
+### Erase one committed OTP enrollment send's copied output
+
+Install both phases of `UserAnonymizeOTPEnrollmentSendOutputMigrationSource`
+after request-key preparation, native OTP enrollment and anonymization.
+Apply earlier selected preparation-trigger replacements before this
+expansion. Validate the existing commands table and upgrade terminal replay
+readers before enabling the writer. Keep the forward schema and updated
+readers if the writer is disabled.
+
+Call `StageUserAnonymizeOTPEnrollmentSendOutputErasure` in a bounded primary
+transaction with the admitted MFA cascade, original send command ID and
+frozen consumer selection. A current hold preserves the output. The writer
+uses the original mapping rather than the most recent send and erases only
+its copied encrypted output. It preserves receipt, factor, challenge and
+delivery history, and does not acknowledge the MFA consumer. Roll back on
+error; after an uncertain commit, retry with the same scope and original ID.
+
+### Erase one committed OTP enrollment confirmation's copied output
+
+Install both phases of
+`UserAnonymizeOTPEnrollmentConfirmationOutputMigrationSource` after the
+native OTP enrollment and anonymization histories and any previously selected
+preparation-trigger replacements. Validate retained history and upgrade
+terminal replay readers before enabling cleanup. Keep the forward schema
+and upgraded readers if you disable the cleanup caller.
+
+Call `StageUserAnonymizeOTPEnrollmentConfirmationOutputErasure` in a bounded
+primary transaction for the admitted MFA cascade, exact original confirmation
+command and frozen consumer selection. A legal hold preserves the copied
+output. Only the duplicate inside the MFA command preparation is removed.
+The native OTP consumer envelope, factor activation, sealed input and original
+receipt remain unchanged. The caller commits or rolls back and retries an
+uncertain commit with the same scope and original command. This does not
+acknowledge the MFA consumer.
 
 ### Erase one committed trusted-device revoke's copied output
 

@@ -20,7 +20,7 @@ import (
 // Seed a stored password-origin record using the existing owned session/factor
 // fixture. This proves public native reads/current authority, not comparison,
 // challenge creation or completed public password login.
-func testPasswordMFASessionRead(t *testing.T, ctx context.Context, pool *database.Pool, repository Config, p MagicLinkAdmissionConfig, validation session.ServiceConfig, original session.Session, request session.GetRequest) {
+func testPasswordMFASessionRead(t *testing.T, ctx context.Context, pool *database.Pool, repository Config, p MagicLinkAdmissionConfig, validation session.ServiceConfig, original session.Session, request session.GetRequest, issuedToken session.Token) {
 	t.Helper()
 	s, _ := original.Bindings()
 	m, _ := original.MFAAuthentication().Bindings()
@@ -103,6 +103,11 @@ func testPasswordMFASessionRead(t *testing.T, ctx context.Context, pool *databas
 	}
 	if !result.ValidUntil().Equal(validation.Clock.Now().Add(20*time.Second - validation.ClockUncertainty)) {
 		t.Fatal("password factor read renewed authority freshness")
+	}
+	if m.Method == "totp" {
+		t.Run("administrative reset actor source prepares independent cookies", func(t *testing.T) {
+			testAdminMFAResetActorSourcePrepare(t, ctx, pool, c, withCSRF, issuedToken)
+		})
 	}
 	parentObserver, err := NewOriginalPasswordTOTPParentObserver(pool, c)
 	if err != nil {

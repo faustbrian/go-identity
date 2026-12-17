@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Define immutable administrative MFA reset intent, independent approval
+  correlation and credential-free results. These values grant no authority.
+
 - Define self-service trusted-device revocation with exact command custody,
   active factor proof and typed propagation. Native revocation remains a
   separate operation; request validation grants no authority.

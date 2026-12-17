@@ -42,6 +42,7 @@ func proveReferenceSSOProviderDeletionSessionHTTPS(t *testing.T, ctx context.Con
 	originalFeatures reference.FeatureSet, org organization.ID, proof organization.DomainProof,
 	policy referenceSSOProviderDeletionAuthorization, contracts map[string]kernel.StatusConsumerContract,
 	operator organization.Authentication, originalCookie *http.Cookie, originalCSRF string,
+	cacheSelection ...bool,
 ) {
 	t.Helper()
 	if port, err := originalFeatures.SSOProviderDeletionSession(); port != nil || err == nil {
@@ -118,6 +119,14 @@ func proveReferenceSSOProviderDeletionSessionHTTPS(t *testing.T, ctx context.Con
 	c.HTTPSSOProviderDeletion = &reference.HTTPSSOProviderDeletionConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(origin)},
 		AdminNamespace: "ref-deletion-session", AdminKey: [32]byte{0xe3},
 		Denied: func(ctx context.Context, _ organizationhttp.AdminRateEvent) error { return ctx.Err() }}
+	var cacheProof *referenceSessionCacheProof
+	if len(cacheSelection) > 0 && cacheSelection[0] {
+		cacheProof = newReferenceSessionCacheProof(t)
+		cacheProof.configure(t, &c)
+		deps.PostgreSQL = cacheProof.tracePrimary(t, ctx, deps.PostgreSQL)
+		c.SSOProviderDeletionSessionCacheHistory = true
+		c.SSOProviderDeletionSessionCache = &reference.SSOProviderDeletionSessionCacheConfiguration{Apply: true}
+	}
 	stores, features := composeReferenceAPIKeyGraph(t, c, deps, workers)
 	apply := applyRequest(t, ctx, stores, []reference.ModuleID{"identity/postgres", "identity/session/postgres", "identity/mfa/postgres",
 		"identity/risk/postgres", "organization/postgres", "sso/postgres", "rate-limit/postgres"})
@@ -201,6 +210,9 @@ func proveReferenceSSOProviderDeletionSessionHTTPS(t *testing.T, ctx context.Con
 	}
 	scope := reference.SSOProviderDeletionSessionScope{Authentication: operator, Network: netip.MustParseAddr("127.0.0.1"),
 		ProviderID: providerID, CascadeID: organization.CascadeID(cascadeID), Generation: deleted.Cascade.Generation}
+	if cacheProof != nil {
+		denyReferenceSSOProviderDeletionCacheBeforeSessionApplication(t, ctx, features, scope)
+	}
 	manifest, err := port.Manifest(ctx, scope)
 	if err != nil || manifest.Version != 1 || !manifest.SP || manifest.IDP || manifest.CascadeID != scope.CascadeID || manifest.Generation != scope.Generation {
 		t.Fatal("continuation did not retain the original browser's immutable SP source manifest", err)
@@ -220,8 +232,10 @@ func proveReferenceSSOProviderDeletionSessionHTTPS(t *testing.T, ctx context.Con
 	if repeated, err := port.Withdraw(ctx, scope, issuance); err != nil || repeated.Binding != withdrawn.Binding || repeated.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("exact withdrawal retry did not retain the same native command", err)
 	}
-	if read, err := reader.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential}); err != nil || read.Authenticated {
-		t.Fatal("the actual issued enterprise credential survived its exact withdrawal", err)
+	if cacheProof == nil {
+		if read, err := reader.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential}); err != nil || read.Authenticated {
+			t.Fatal("the actual issued enterprise credential survived its exact withdrawal", err)
+		}
 	}
 	stale, err := port.Settle(ctx, scope, reference.SSOProviderDeletionSessionSettlementQuery{Source: ssopg.ProviderDeletionSessionSP, Limit: 1, ExpectedRevision: 1})
 	if !errors.Is(err, sso.ErrConflict) || stale.Progress.Revision != 0 {
@@ -254,6 +268,10 @@ func proveReferenceSSOProviderDeletionSessionHTTPS(t *testing.T, ctx context.Con
 	}
 	if repeated, err := port.Apply(ctx, scope, ""); err != nil || repeated.Command.Binding != applied.Command.Binding || repeated.AcknowledgementCommandID != applied.AcknowledgementCommandID {
 		t.Fatal("exact session receipt application retry changed its native outcome", err)
+	}
+	if cacheProof != nil {
+		proveReferenceSSOProviderDeletionSessionCache(t, ctx, f, c, deps, workers, stores, features, scope,
+			credential, originalCookie, issuance, cacheProof)
 	}
 }
 

@@ -810,6 +810,12 @@ func (c *Coordinator) startFeaturePreparation(ctx context.Context, original iden
 	if subject != "" && r.generate && !subjectActive {
 		return preparationReservation{}, result, identity.ForbiddenError{}
 	}
+	if disposed, err := nonissuedMFAOTPInputTerminal(ctx, tx, q, r); err != nil {
+		return preparationReservation{}, result, err
+	} else if disposed {
+		// The authenticated terminal denial cannot refreeze disposed input.
+		return r, *r.journal.result, featureFailureError(r.journal.failureCode)
+	}
 	if retainsDeclaration {
 		var firstSubject identity.UserID
 		if d == claimNew && r.generate {

@@ -238,7 +238,7 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	var unattachedEnrollment identity.CommandID
 	selectedMaterial := f.recomposeMFAMaterialCleanup != nil
 	var observeEnrollment func(identity.RecoveryQuery, authorization.DecisionContext)
-	if nativeRecoveryCodeErasure || nativeTOTPEnrollmentOutput || f.anonymizeNativeTOTPURIOutput || selectedMaterial || f.recomposeTOTPAbortedEnrollmentOutputs != nil {
+	if nativeRecoveryCodeErasure || nativeTOTPEnrollmentOutput || f.anonymizeNativeTOTPURIOutput || selectedMaterial || f.recomposeTOTPAbortedEnrollmentOutputs != nil || f.anonymizeGenuineMFAEstate != nil {
 		observeEnrollment = func(query identity.RecoveryQuery, caller authorization.DecisionContext) {
 			recoveryOrigin = captureReferenceNativeEnrollmentRecovery(t, ctx, features, query, caller)
 		}
@@ -266,10 +266,11 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		proveReferenceMFAOTPActive(t, ctx, otpFixture, features, workers, otpTarget.cookies[0].Value, otpTarget.csrf, origin,
 			mfa.FactorID(activeOTP), otpTarget.user, messages, mfa.OTPAuthenticatedStepUp{}, nil)
 	}
-	regenerateTarget := f.anonymizeNativeRecoveryRegenerationOutput || selectedMaterial
+	regenerateTarget := f.anonymizeNativeRecoveryRegenerationOutput || selectedMaterial || f.anonymizeGenuineMFAEstate != nil
 	var regenerate func()
 	var replacementOriginal identity.CommandID
 	var recoverReplacement func(context.Context) (mfa.FactorUpdateResult, error)
+	var revokeOrigin referenceRetainedTrustedDeviceRevokeOrigin
 	var observeSignin func(organizationTestHuman, mfa.FactorID, string)
 	if f.anonymizeNativeTOTPReplacementOutput != nil {
 		observeSignin = func(human organizationTestHuman, factor mfa.FactorID, code string) {
@@ -277,6 +278,10 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		}
 	} else if nativeTOTPProofOrigin || regenerateTarget {
 		observeSignin = func(human organizationTestHuman, factor mfa.FactorID, code string) {
+			if f.anonymizeNativeTrustedDeviceRevokeOutput {
+				proofOrigin, revokeOrigin = prepareReferenceRetainedTrustedDeviceRevoke(t, ctx, f, features, human, factor, code, origin)
+				return
+			}
 			original, proof := prepareReferenceNativeTOTPProofOrigin(t, ctx, f, features, human, factor, code, origin)
 			proofOrigin = original
 			if regenerateTarget {
@@ -292,7 +297,10 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	}
 	prepareTarget := prepareReauthentication(prepare(targetProfile), targetPassword, 2, &targetReauth)
 	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword,
-		prepareTarget, nil, observeSignin != nil, f.anonymizeNativeTrustedDeviceOutput, observeEnrollment, observeSignin, func(first organizationTestHuman) {
+		prepareTarget, nil, observeSignin != nil, f.anonymizeNativeTrustedDeviceOutput || f.anonymizeGenuineMFAEstate != nil, observeEnrollment, observeSignin, func(first organizationTestHuman) {
+			if estate := f.anonymizeGenuineMFAEstate; estate != nil {
+				estate.preparePendingOTP(t, ctx, features, first, targetPassword)
+			}
 			if f.recomposeTOTPAbortedEnrollmentOutputs != nil {
 				request := prepareReferenceNativeTOTPEnrollmentRequest(t, ctx, features, first, targetPassword)
 				abortedEnrollment = produceReferenceNativeAbortedTOTP(t, ctx, f, features, request, first.user)
@@ -341,6 +349,9 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		assertReferenceAnonymizedMFAOriginRecovery(t, ctx, features, *targetMFAOrigin)
 	}
 	var queuedDelivery referenceQueuedDeliveryAnonymization
+	if estate := f.anonymizeGenuineMFAEstate; estate != nil {
+		estate.freeze(t, ctx, f, target, recoveryOrigin, proofOrigin, regenerationOrigin, targetMFAOrigin)
+	}
 	var expiredDelivery referenceExpiredDeliveryAnonymization
 	expirySelected := c.UserAnonymization.QueuedDelivery != nil && c.UserAnonymization.QueuedDelivery.EnableExpiredUncertain
 	if expirySelected {
@@ -458,6 +469,12 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if read(target.user) != (authorityVersions{before.authorization + 1, before.factor + 1, before.passkey + 1}) || read(actor.user) != actorBefore {
 		t.Fatal("native anonymization did not advance exactly the target's authority")
+	}
+	// This selected witness owns genuine estate construction/admission and an
+	// optional real completion continuation, not the historical cleanup assertions.
+	if estate := f.anonymizeGenuineMFAEstate; estate != nil {
+		estate.admitted(t, ctx, f, features, workers, c, result)
+		return
 	}
 	retry := request
 	retry.Password = primitive.Secret{}
@@ -609,6 +626,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 		proveReferenceTOTPStepUpOutputPages(t, ctx, f, features, c, result, proofOrigin)
 	} else if f.anonymizeNativeTOTPStepUpOutput {
 		proveReferenceNativeTOTPStepUpOutputErasure(t, ctx, f, features, c, result, proofOrigin)
+	} else if f.anonymizeNativeTrustedDeviceRevokeOutput {
+		proveReferenceRetainedTrustedDeviceRevokeOutputErasure(t, ctx, f, features, c, result, proofOrigin, revokeOrigin)
+		return
 	} else if nativeTOTPProofOrigin {
 		proofOrigin.proveDisposal(t, ctx, f, features, c, result)
 	}

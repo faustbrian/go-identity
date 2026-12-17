@@ -1,6 +1,10 @@
 package identity
 
-import "time"
+import (
+	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+)
 
 // FeatureReceipt is a storage-neutral safe primary-record receipt, never a
 // feature-native response or authentication proof. Operation retains the exact
@@ -33,12 +37,22 @@ func validFeatureResult(r CommandResult) bool {
 	if f.Operation.OperationID == "identity.phone.update" && f.Operation != cascadeOperation {
 		return false
 	}
+	factorReset := f.Operation.OperationID == "identity.admin.mfa-reset"
+	if factorReset {
+		cascadeOperation = adminMFAResetLifecycleFeatureOperation()
+		if f.Operation != cascadeOperation || r.Binding.RecordID != string(r.Binding.UserID) || r.Binding.ActorKind != authorization.SubjectUser {
+			return false
+		}
+	}
 	requiresCascade := cascadeOperation.Owner != "" && f.Operation == cascadeOperation
 	if r.Cascade != nil && (!requiresCascade || r.Outcome != CommitOutcomeCommitted || r.Cascade.Validate(r.Binding) != nil) || requiresCascade && r.Outcome == CommitOutcomeCommitted && r.Cascade == nil {
 		return false
 	}
 	switch r.Outcome {
 	case CommitOutcomeCommitted:
+		if factorReset && (f.BeforeVersion == 0 || r.Cascade.AuthorityVersion != f.AfterVersion) {
+			return false
+		}
 		if r.RetryAfter != 0 || !validDirectoryID(r.AuditEventID) {
 			return false
 		}

@@ -12,6 +12,9 @@ import (
 type LifecycleCascadeKind string
 
 const (
+	// FactorResetCascade starts the exact approved administrative reset cleanup.
+	// Factor authority is already advanced; unavailable consumers remain pending.
+	FactorResetCascade LifecycleCascadeKind = "lifecycle.cascade.factor_reset"
 	// IdentifierRemovalCascade starts cleanup after the identifier authority
 	// mutation. Old-address authentication must already deny at admission.
 	IdentifierRemovalCascade LifecycleCascadeKind = "lifecycle.cascade.identifier_remove"
@@ -22,7 +25,8 @@ const (
 
 // LifecycleCascadeAdmission is a historical pending owner admission, never
 // authentication authority or asynchronous completion. Generation is initially
-// one; AuthorityVersion is the identifier dimension for removal and change.
+// one; AuthorityVersion is the identifier dimension for removal and change,
+// or the factor dimension for reset. IdentifierID is empty for factor reset.
 // Owners retains the exact manifest including unavailable consumers. Scope IDs
 // are pseudonymous personal data; explicit JSON is for protected receipt storage
 // or authorized projection. Treat values as immutable; Clone copies collections.
@@ -52,12 +56,22 @@ func IdentifierRemovalConsumers() []string {
 // acknowledges asynchronous completion merely because replacement committed.
 func IdentifierChangeConsumers() []string { return IdentifierRemovalConsumers() }
 
+// FactorResetConsumers returns the complete ordered version-one reset manifest
+// from LIFECYCLE_CONSUMERS.md. Native factor effects do not acknowledge webauthn,
+// passkey, session, cache or audit cleanup; unavailable adapters remain pending.
+func FactorResetConsumers() []string {
+	return []string{"identity/mfa", "webauthn", "passkey", "identity/session", "identity/session/valkey", "audit"}
+}
+
 // Validate checks exact pending admission shape and command scope, not database
 // durability, current authority or consumer acknowledgement. Self and explicitly
 // authorized administrative removal retain the target's scope, not the actor's.
 // Native command admission owns authorization of a distinct human actor. Noncommitted
 // outcomes must not carry this receipt; CommandResult enforces that distinction.
 func (r LifecycleCascadeAdmission) Validate(b CommandBinding) error {
+	if b.OperationID == "identity.admin.mfa-reset" {
+		return r.validateFactorReset(b)
+	}
 	invalid := InvalidInputError{Field: "cascade_admission"}
 	op := identifierLifecycleFeatureOperation(b.OperationID)
 	if b.ValidateFor(op) != nil || op.Owner == "identity/phone" && string(b.ActorID) != string(b.UserID) {
@@ -91,6 +105,37 @@ func (r LifecycleCascadeAdmission) Validate(b CommandBinding) error {
 		}
 	}
 	return nil
+}
+
+// validateFactorReset validates admission only, not approval, factor erasure or
+// downstream acknowledgement. RecordID names the user-wide factor authority,
+// never an identifier or selected individual factor. CommandResult separately
+// binds AuthorityVersion to the exact positive factor version transition.
+func (r LifecycleCascadeAdmission) validateFactorReset(b CommandBinding) error {
+	invalid := InvalidInputError{Field: "cascade_admission"}
+	if b.ValidateFor(adminMFAResetLifecycleFeatureOperation()) != nil || b.ActorKind != authorization.SubjectUser || b.RecordID != string(b.UserID) {
+		return invalid
+	}
+	if _, err := ParseCascadeID(string(r.CascadeID)); err != nil {
+		return invalid
+	}
+	if r.Generation != 1 || r.Kind != FactorResetCascade || r.TenantID != b.TenantID || r.UserID != b.UserID || r.IdentifierID != "" || r.AuthorityVersion <= 1 || r.ManifestVersion != "identity-lifecycle-consumers-v1" || r.Status != RevocationPending || len(r.ExternalLimitations) != 0 {
+		return invalid
+	}
+	consumers := FactorResetConsumers()
+	if len(r.Owners) != len(consumers) {
+		return invalid
+	}
+	for i, owner := range r.Owners {
+		if owner.Owner != consumers[i] || owner.Status != RevocationPending {
+			return invalid
+		}
+	}
+	return nil
+}
+
+func adminMFAResetLifecycleFeatureOperation() FeatureOperation {
+	return FeatureOperation{Owner: "identity/mfa", OperationID: "identity.admin.mfa-reset", SchemaID: "mfa-admin-reset", SchemaVersion: 1, RecordRequirement: FeatureRecordRequired}
 }
 
 // Only these exact native owners may admit a shared identifier cascade. Phone

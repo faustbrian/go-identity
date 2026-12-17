@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Represent a committed administrative MFA reset with its original pending
+  factor-reset cascade. Downstream consumers remain pending.
+
 - Define a separate directory source-pass advance command for an existing SSO
   generation. Bind the native service-account actor to the exact generation
   without representing traversal as a child effect or generation finish.

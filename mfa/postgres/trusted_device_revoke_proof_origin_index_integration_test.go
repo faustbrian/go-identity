@@ -90,10 +90,8 @@ func TestTrustedDeviceRevokeProofOriginIndexNativeRecoveryPostgres(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend, err = backend.ForNamespace("mfa_revoke_proof_origin_index_test")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// This fixture owns its database and applied the prior SQL directly, so
+	// its default migration ledger is private to the index recovery test.
 	runner, err := migrations.NewRunner(trustedDeviceRevokeStorageHistory{stage}, backend)
 	if err != nil {
 		t.Fatal(err)

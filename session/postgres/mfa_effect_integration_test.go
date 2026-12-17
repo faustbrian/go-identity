@@ -1180,7 +1180,7 @@ func testNativeMFASessionEffect(t *testing.T, ctx context.Context, pool *databas
 			}
 			if mode == "commit" || mode == "recovery-commit" {
 				t.Run("password-origin session reader", func(t *testing.T) {
-					testPasswordMFASessionRead(t, ctx, pool, config, profile, validation, record, request)
+					testPasswordMFASessionRead(t, ctx, pool, config, profile, validation, record, request, issuedToken)
 				})
 			}
 			if mode == "commit" {

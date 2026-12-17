@@ -81,6 +81,9 @@ func prepareReferenceNativeMFAOTPInputOrigin(t *testing.T, ctx context.Context, 
 	if result.query.CommandID == "" || result.sessionID == "" {
 		t.Fatal("native OTP browser did not produce the original target completion")
 	}
+	if witness, ok := ctx.Value(referenceMFAOTPNonissuedContextKey{}).(*referenceMFAOTPNonissuedFixture); ok {
+		witness.prepare(t, ctx, f, features, workers, client, base, origin, address, user, factor, messages, result)
+	}
 	return result
 }
 

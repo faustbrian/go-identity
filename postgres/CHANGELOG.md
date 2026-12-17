@@ -7,6 +7,26 @@
   command observation and the mapping read made recovery fail with
   ErrUserAbsent instead of reporting the mapped original as unknown.
 
+- Record the exact pending factor-reset cascade in the same Work as the
+  administrative reset. Fence the original independent approval and verified
+  recovery channel without issuing a replacement credential.
+
+- Dispose of the retained preparation input of an exactly admitted, original
+  pre-generation MFA OTP denial. Preserve its denial receipt and risk charge;
+  pending, started and unattributed histories remain ineligible.
+
+- Dispose of copied output from an exactly authorized OTP enrollment
+  confirmation. Preserve the native OTP consumer's original envelope,
+  activation history and receipt.
+
+- Dispose of copied output from an exactly authorized original OTP enrollment
+  send. Keep both earlier and latest native send receipts, delivery and
+  challenge history, and the original factor state.
+
+- Dispose of the generated envelope for one original active OTP send or
+  verification under the admitted MFA cascade. Keep native receipts and proof
+  records intact, including recovery of earlier replaced sends.
+
 - Erase copied retained output from one committed trusted-device revoke under
   the original MFA anonymization admission. Keep the native proof-use history,
   revocation tombstones and original receipt. Requires opt-in forward migrations

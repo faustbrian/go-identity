@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Retain exact independently captured MFA reset approval and stage native
+  factor, recovery-code and trusted-device invalidation under the same Work.
+  The operation does not issue recovery material.
+
+- Refuse to use a disposed active OTP send as a source for new verification.
+  Leave credential-free historical recovery intact.
+
 - Offer an opt-in concurrent index for the original proof used by a trusted-device
   revoke. The index is nonunique and does not change proof or device authority.
 

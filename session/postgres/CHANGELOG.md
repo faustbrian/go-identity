@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Support opt-in native administrative MFA reset with separate approval
+  capture. In one transaction invalidate the selected factors and affected
+  sessions; leave independent sessions intact and preserve keyed retry.
+  Reset does not issue replacement recovery material or enable HTTP.
+
 - Read bounded original command candidates from committed MFA OTP sign-in
   issuance history. The caller retains its transaction and independently
   verifies authorization, original custody and disposition.
