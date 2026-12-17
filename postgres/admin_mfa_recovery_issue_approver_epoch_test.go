@@ -177,6 +177,7 @@ func TestRecoveryIssueApproverRequiresOriginalOpaqueApplyAndPoisonsRejection(t *
 			case "missing-approval":
 				original = identity.Command{}
 			}
+			//glippy:ignore nil-flow -- The nil-context case proves rejection before SQL without dropping the failed-Work assertion.
 			if err := w.RequireAdminMFARecoveryIssueApproverAuthority(ctx, participant, candidate, original, user, auth); err == nil || w.state.failed == nil || w.state.sqlStarted {
 				t.Fatal("invalid issue custody reached SQL or failed to poison Work")
 			}

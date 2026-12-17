@@ -34,6 +34,7 @@ func TestAdminMFARecoveryIssuePreparationApprovalRejectsForeignPhasesBeforeHisto
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			}
+			//glippy:ignore nil-flow -- The nil-context case proves preparation rejects it before opening SQL.
 			if err := (Work{state: state}).RequireAdminMFARecoveryIssuePreparationApproval(ctx, owner, issue, capture); err == nil || state.sqlStarted {
 				t.Fatal("foreign preparation phase reached original approval history")
 			}

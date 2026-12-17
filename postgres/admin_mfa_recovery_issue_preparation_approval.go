@@ -53,6 +53,7 @@ func (w Work) RequireAdminMFARecoveryIssuePreparationApproval(ctx context.Contex
 	if !present || key == ([32]byte{}) {
 		return w.fail(ctx, identity.UnavailableError{})
 	}
+	//glippy:ignore callee-drops-context -- This closed approval uses the pure feature codec, not the OAuth callback codecs; cancellation is checked below.
 	if err := validateAdminMFARecoveryIssueOriginalApproval(issue, capture, observed, key); err != nil {
 		return w.fail(ctx, err)
 	}

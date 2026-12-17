@@ -282,6 +282,7 @@ func TestAdminMFARecoveryIssueRecipientCannotBorrowAnotherFeatureInvocation(t *t
 			case "nil-context":
 				ctx = nil
 			}
+			//glippy:ignore nil-flow -- The nil-context case proves a recipient fence cannot be acquired without a valid invocation.
 			if err := RequireAdminMFARecoveryIssueRecipient(ctx, w, participant, candidate, selected, record); err == nil || w.state.failed == nil {
 				t.Fatal("foreign or fabricated invocation acquired a recipient fence")
 			}

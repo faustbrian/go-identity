@@ -269,6 +269,7 @@ func TestRecoveryIssueOriginalApprovalRequiresCurrentUnchangedApplyCustody(t *te
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			}
+			//glippy:ignore nil-flow -- The nil-context case proves invalid custody still poisons Work.
 			if err := w.RequireAdminMFARecoveryIssueOriginalApproval(ctx, participant, candidate, capture); err == nil || w.state.failed == nil {
 				t.Fatal("invalid issue custody did not poison Work")
 			}

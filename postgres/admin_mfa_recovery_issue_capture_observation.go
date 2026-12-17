@@ -64,6 +64,7 @@ func (c *Coordinator) ObserveAdminMFARecoveryIssueApprovalCapture(ctx context.Co
 	defer stop()
 	query := creationRecoveryQuery(spec.Binding)
 	result, err := c.queryCommandReceiptChecked(bounded, query, caller, func(observed commandObservation) error {
+		//glippy:ignore callee-drops-context -- The bounded read and policy carry context; this exact approval uses the pure feature codec, not the OAuth codecs.
 		return checkAdminMFARecoveryIssueCaptureObservation(original, observed, c.keys.retained)
 	})
 	if err != nil {
