@@ -5,6 +5,7 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -17,11 +18,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// No Valkey state, fabricated recovery history or caller-provided result is
-// involved: the durable adapter must charge and retain its own native outcome.
-func TestDurableCounterFreshReplayAndContention(t *testing.T) {
+// durableCounterFixture installs the durable counter schema in a fresh
+// task-owned database and returns its context, policy and store config.
+func durableCounterFixture(t *testing.T) (context.Context, risk.Policy, DurableCounterConfig) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	dsn := os.Getenv("IDENTITY_RISK_POSTGRES_TEST_DSN")
 	c, err := pgx.ParseConfig(dsn)
 	if dsn == "" || err != nil || c.Host != "127.0.0.1" || c.Database != "identity_test" {
@@ -76,6 +78,13 @@ func TestDurableCounterFreshReplayAndContention(t *testing.T) {
 	policy := protectedConfig(t).CommandCounters.Policy
 	key, _ := risk.NewCounterDigestKey(7, bytes.Repeat([]byte{0x31}, 32))
 	config := DurableCounterConfig{Pool: pool, Schema: "risk_store", Namespace: "b1", Policy: policy, Keys: []risk.CounterDigestKey{key}, ReplayKey: bytes.Repeat([]byte{0x54}, 32), Tenants: []string{"tenant"}, MaximumRecords: 1000, Timeout: 2 * time.Second}
+	return ctx, policy, config
+}
+
+// No Valkey state, fabricated recovery history or caller-provided result is
+// involved: the durable adapter must charge and retain its own native outcome.
+func TestDurableCounterFreshReplayAndContention(t *testing.T) {
+	ctx, policy, config := durableCounterFixture(t)
 	store, err := NewDurableCounterStore(config)
 	if err != nil {
 		t.Fatal(err)
@@ -126,14 +135,14 @@ func TestDurableCounterFreshReplayAndContention(t *testing.T) {
 		}
 	}
 	// A proved rollback cannot leak a partial window charge or a replay row.
-	if _, err := pool.Raw().Exec(ctx, `CREATE FUNCTION risk_store.fail_durable_attempt() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic durable rollback'; END $$; CREATE TRIGGER fail_durable_attempt BEFORE INSERT ON risk_store.durable_counter_attempts FOR EACH ROW EXECUTE FUNCTION risk_store.fail_durable_attempt()`); err != nil {
+	if _, err := config.Pool.Raw().Exec(ctx, `CREATE FUNCTION risk_store.fail_durable_attempt() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic durable rollback'; END $$; CREATE TRIGGER fail_durable_attempt BEFORE INSERT ON risk_store.durable_counter_attempts FOR EACH ROW EXECUTE FUNCTION risk_store.fail_durable_attempt()`); err != nil {
 		t.Fatal("rollback injection unavailable")
 	}
 	third := prepare("rolled-back")
 	if _, err := store.Mutate(ctx, third); err == nil {
 		t.Fatal("failed outcome granted admission")
 	}
-	if _, err := pool.Raw().Exec(ctx, `DROP TRIGGER fail_durable_attempt ON risk_store.durable_counter_attempts; DROP FUNCTION risk_store.fail_durable_attempt()`); err != nil {
+	if _, err := config.Pool.Raw().Exec(ctx, `DROP TRIGGER fail_durable_attempt ON risk_store.durable_counter_attempts; DROP FUNCTION risk_store.fail_durable_attempt()`); err != nil {
 		t.Fatal("rollback fixture cleanup failed")
 	}
 	result, err = store.Mutate(ctx, third)
@@ -178,7 +187,7 @@ func TestDurableCounterFreshReplayAndContention(t *testing.T) {
 	// Rotation must find the original window, not start an empty new-key window.
 	newKey, _ := risk.NewCounterDigestKey(8, bytes.Repeat([]byte{0x32}, 32))
 	rotatedConfig := config
-	rotatedConfig.Keys = []risk.CounterDigestKey{newKey, key}
+	rotatedConfig.Keys = []risk.CounterDigestKey{newKey, config.Keys[0]}
 	rotated, err := NewDurableCounterStore(rotatedConfig)
 	if err != nil {
 		t.Fatal(err)
@@ -220,5 +229,49 @@ func TestDurableCounterFreshReplayAndContention(t *testing.T) {
 	stop()
 	if _, err := store.Mutate(cancelled, prepare("cancelled")); err == nil {
 		t.Fatal("cancelled counter mutation admitted")
+	}
+}
+
+// PreparedAt is stamped by the application clock. A database clock that trails
+// it must not reject a fresh command, as it did whenever the Docker VM clock
+// stepped behind the host. The store still rejects a command prepared after
+// its own application clock.
+func TestDurableCounterJudgesPreparationOnTheApplicationClock(t *testing.T) {
+	ctx, policy, config := durableCounterFixture(t)
+	const ahead = 250 * time.Millisecond
+	appClock := func() time.Time { return time.Now().Add(ahead) }
+	prepare := func(clock func() time.Time, attempt string) risk.CounterCommand {
+		t.Helper()
+		store, err := NewDurableCounterStore(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		coordinator, err := risk.NewCounterCoordinator(risk.CounterCoordinatorConfig{Policy: policy, Keys: config.Keys, Store: store, Clock: clock, Timeout: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		command, err := coordinator.Prepare(risk.Context{Tenant: "tenant", Operation: "identity.password.signin", Attempt: attempt}, risk.Subject{Network: "127.0.0.1", Device: "browser", IdentifierDigest: strings.Repeat("a", 64)}, risk.BeforeCredential)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return command
+	}
+
+	trailing := config
+	trailing.Clock = appClock
+	store, err := NewDurableCounterStore(trailing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := prepare(appClock, "database-clock-trails")
+	result, err := store.Mutate(ctx, command)
+	outcome, _, declarationErr := result.Declaration(command)
+	if err != nil || declarationErr != nil || outcome != risk.CounterCommitted {
+		t.Fatal("database clock trailing the application clock rejected a fresh command", err, declarationErr, outcome)
+	}
+
+	future := prepare(func() time.Time { return time.Now().Add(time.Hour) }, "prepared-in-the-future")
+	if _, err := store.Mutate(ctx, future); !errors.Is(err, risk.ErrInvalidCounterCommand) {
+		t.Fatal("command prepared after the store's application clock was accepted", err)
 	}
 }

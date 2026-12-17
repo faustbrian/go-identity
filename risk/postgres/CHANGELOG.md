@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Judge a durable counter command's PreparedAt on the application clock that
+  stamped it, not the database clock. A database clock trailing the
+  application clock by a few milliseconds rejected fresh commands with
+  ErrInvalidCounterCommand. A command prepared after the store's clock is
+  still rejected. DurableCounterConfig gains an optional Clock (default
+  time.Now) that should match the coordinator's clock.
+
 - Reserve and finalize selected passkey CAPTCHA against its signed original
   anonymous flow. Keep the final self-user command distinct and require live
   policy and original deadlines for use, but not for historical recovery.
