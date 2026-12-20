@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 11/67 · W3: 0/67 · slots busy: 3/12
+# W1+: 67/67 · W2+: 11/67 · W3: 0/67 · slots busy: 4/12
 
-Overall launch-scope estimate: ~70–75%, not a measured percentage. Eleven units are W2. Newly public profiles include employment-aware SCIM Bulk (`10be177`, `9e0c6c6`, `a0c7219c`), synthetic fixture data and name-save (`acf4d3a1`, `37708157`, `ef2d2ce7`), native and Reference key retirement (`ecb64091`, `b73c319f`, `f8f9e2c2`), typed email export (`73679dc7`, `55585014`, `c57b8cd2`) and HIBP configuration root/core/Kernel (`d1cb1f63`, `9086081b`, `55d4b48d`). Required CI/whole-unit qualification remains open. Slots are a live snapshot; completed workers are not counted.
+Overall launch-scope estimate: ~70–75%, not a measured percentage. Eleven units are W2. Public since the prior checkpoint: HIBP configuration and Reference (`71bdc385`, `8bc747d0`); provider-neutral SSO cache (`go-sso:d540d4a`, corrective `a89a6e0`, Reference `f0cb8d58`); selected pairwise freshness (`go-oauth-server:e6538057`, Reference `d752fa34`, `5d121dc0`); Reference operational metadata (`a7d6c2de`, `febe3314`, `4b343de1`); required-change prerequisites (`350b06ca`, `d64539cc`, `433a0b6f`, `64637a72`). Native risk outbox adapter `go-transactional-outbox:8b85df4` is public with Required green. These are bounded profiles, not whole-unit qualification; newest Identity and SSO CI still require readback. Slots are a live snapshot; completed workers are not counted.
 
 ## Unit table
 
@@ -11,26 +11,26 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | primitive/authentication-identity-contracts | W2 | — | W3 after Phase 2 API review |
 | primitive/authorization-identity-contracts | W2 | — | Full typed root catalog, versioned statement98825b1 on main with Required green; W3 pending |
 | primitive/capability-identity-contracts | W2 | — | Proof.Destroy storage-local custody prerequisite f3d1226 Required green; W3 after Phase 2 |
-| primitive/capability-postgres-identity-contracts | W1 | — | Exact provider-bound SSO adapter be7d744 main Required green; consumer composed |
+| primitive/capability-postgres-identity-contracts | W1 | capability_checked_length_ci_fix | Required-change carrier b21a955 failed a checked-conversion analyzer gate; correction active |
 | primitive/identifier-identity-contracts | W2 | — | W3 after Phase 2 API review |
 | primitive/password-secret-contracts | W2 | — | W3 after Phase 2 API review |
-| identity | W1 | — | Reviewed additional root profiles prepared; serialized publication pending |
-| identity/postgres | W1 | — | Typed email export73679dc7, key checkpointcdbafab8 and HIBP configuration55d4b48d public |
+| identity | W1 | — | Required-change root350b06ca published; selected consumer assembly pending |
+| identity/postgres | W1 | — | Required-change Kernel d64539cc published; cross-owner tenant lifecycle authority dependency remains |
 | identity/session | W1 | — | Selected reviewed profile assembly prepared; publication pending |
 | identity/session/postgres | W1 | — | Selected reviewed native assembly prepared; publication pending |
 | identity/session/valkey | W1 | — | Cache product profiles and cutoff complete; selected canonical lifecycle foundation/consumer composition remains |
 | identity/delivery | W1 | — | Original typed message purpose and exact OTP capture-clear public ec0e8a0f |
-| identity/delivery/postgres | W1 | — | Authenticated native attempt-purpose projection public 4a6eeb77 |
-| identity/risk | W1 | — | M35 exact OTP CAPTCHA admission and audited denial pushed 42ca4fe8 |
-| identity/risk/postgres | W1 | — | Native pending-counter recovery and Reference replay audit dd942c40 public; additional reviewed projection awaits upstream publication |
+| identity/delivery/postgres | W1 | — | Retained normalized policy metadata6de33ec4 public; Reference consumer pending |
+| identity/risk | W1 | — | Required-change risk action433a0b6f published |
+| identity/risk/postgres | W1 | — | Unavailable-event outbox adapter8b85df4 public Required green; native candidate compiles but selected runtime acceptance remains open |
 | identity/risk/valkey | W1 | — | Genuine TLS admission and configured pending-counter recovery public; remaining selected lifecycle outcomes open |
 | identity/risk/captcha | W1 | primary | Four selected credential rotation profiles reviewed; reCAPTCHA public with additional producer b33d790b, leaves f07582fa and native94aa282f |
 | identity/risk/captcha/recaptcha | W2 | — | Exact classic Siteverify v3 policy and consumer composition confirmed; public-pin tests/vet pass |
 | identity/risk/captcha/turnstile | W2 | — | Exact v0/free policy complete; foreign-profile constructor correction public a361a304 |
 | identity/risk/captcha/hcaptcha | W2 | — | Exact Publisher/Pro Siteverify profile and Reference composition mapped at 7f164801; standalone tests/vet pass; W3 pending |
 | identity/risk/captcha/captchafox | W2 | — | Exact selected Free Siteverify profile and consumer composition confirmed; public-pin tests/vet pass |
-| identity/risk/hibp | W1 | hibp_outbox_public_pin | Configuration root d1cb1f63, core 9086081b and Kernel 55d4b48d public; actual outbox adapter pins active |
-| identity/password | W1 | — | Non-forced admin native public; reviewed forced-change assembly prepared |
+| identity/risk/hibp | W1 | — | Direct configuration and Reference public; full W2 waits on tenant and risk-policy owner contracts (DEVELOP-8493, DEVELOP-8492) |
+| identity/password | W1 | — | Required-change typed password outcome64637a72 public; native and Reference composition remain |
 | identity/password/postgres | W1 | — | Non-forced profile public; reviewed forced-change assembly awaits upstream pins |
 | identity/username | W2 | — | Existing and configured username catalog composed; actual PG native/HTTPS passed, published 73aae354; W3 pending |
 | identity/email | W1 | — | Typed export Kernel73679dc7, email55585014 and Referencec57b8cd2 public; broader catalog open |
@@ -58,7 +58,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
 | organization | W1 | — | Selected typed static/dynamic role directory root f8e5a0a public; active-role and CRUD profiles open |
 | organization/postgres | W1 | — | Role directory native4f708dc and Reference7dea0f9c public; remaining profiles open |
-| sso | W1 | — | Opt-in discovery actual PG/HTTPS passed and Reference composed |
+| sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
 | sso/domain-verification | W1 | — | Provider-bound selected proof native187d32c and Reference0a713c3f public |
 | sso/oidc | W1 | — | UserInfo composed440f5121; corrected domain CI at9c52734 Required green |
 | sso/oauth2 | W1 | — | Basic grant refresh/revoke SDK44f30798/native52dc3f4 public Required green |
@@ -68,21 +68,22 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | scim/postgres | W1 | — | Employment-aware Bulk native9e0c6c6 and Referencea0c7219c public; required CI pending |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
 | oauth-server | W1 | — | Email claims update, phone guard and Reference composed |
-| oauth-server/oidc | W1 | v2_proxy_w2_close | Selected default-subject positive-age root7c5758a/oidc6abd18a public; pairwise immediate independently approved |
+| oauth-server/oidc | W1 | — | Selected pairwise immediate/positive composed; OAuth Required green e6538057; Reference qualification pending |
 | oauth-server/device | W1 | — | Device collision recovery public; exact native lint correction967be99 Required green |
-| oauth-server/postgres | W1 | v2_proxy_w2_close | Selected default-subject positive-age native23429385 and Reference5c66834a public; pairwise immediate independently approved |
+| oauth-server/postgres | W1 | — | Selected pairwise freshness native and Reference d752fa34/5d121dc0 public |
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | OneTap signup, combined prompts, provider-bound SSO and admin key revoke composed on main |
-| identity/reference | W1 | reference_diagnostic_review | SCIM Bulk a0c7219c, email export c57b8cd2 and key retirement f8f9e2c2 public; diagnostics review active |
+| identity/reference | W1 | primary | Migration and graph sender metadata4b343de1 public; configured PostgreSQL ceiling dd9a2c56 verified locally, publication pending; full effective manifest remains incomplete |
 | identity/identitytest | W1 | — | Synthetic org/user data factories acf4d3a1/37708157 and name-saveef2d2ce7 public; deletion helpers await isolated cleanup authority |
 
 ## Running
 
 - primary → original session; integration, delivery, review and refill
-- reference_diagnostic_review → independent review of bounded redacted diagnostics profile
-- hibp_outbox_public_pin → reviewed configuration event adapter with actual upstream pins
+- organization_invitation_status_list_review → independent review of status-filtered invitation HTTP/Reference candidate; selected real PG HTTPS passed
+- mfa_inventory_combined_safe_projection → ordinary combined OTP/trusted-device inventory through existing read owner
+- capability_checked_length_ci_fix → exact failed carrier checker correction
 
-Linear bulk audit complete and independently refetched [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 352 issues, 67 canonical parents, 67 catalog and 67 qualification children; 137 Completed scopes, 94 Ready, 44 In Progress, 67 Blocked, 10 Deferred; zero completed unit parents. New SCIM, fixture, email and key-retirement scopes remain open pending required CI. No missing or duplicate canonical goal scope.
+Linear bulk audit complete and freshly refetched [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 361 tickets (359 freshly recounted + 2 verified new scopes), 67 canonical parents, 67 catalog and 67 qualification children; 137 Completed scopes, 93 Ready, 51 In Progress, 70 Blocked, 10 Deferred; zero completed unit parents. No missing or duplicate canonical goal scope. Selected scopes DEVELOP-8494–8499 remain open pending CI or composition.
 
 ## Ready
 
