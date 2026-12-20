@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Extend the existing signup domain with explicit original One Tap creation
+  authority and a closed signed-unverified-mail refusal, never an ordinary
+  callback alias or incumbent-mailbox account selector.
+
 - Add closed selected-generation SSO domain proof consumption preparation and
   exact optional installed provider/version binding. Preserve original command
   custody, one-use execution and domain-only legacy intent bytes.

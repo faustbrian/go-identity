@@ -274,7 +274,7 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 		}
 		wire = bytes.Clone(wire)
 		r.outputGeneration = r.journal.generation
-		if (gated && (ssoEnterpriseCallbackClaim(q) || oauthSignupCallbackClaim(q))) || oauthRPReauthenticationClaim(q) {
+		if (gated && (ssoEnterpriseCallbackClaim(q) || oauthSignupCallbackClaim(q) || oneTapSignupCallbackClaim(q))) || oauthRPReauthenticationClaim(q) {
 			if result, handled, err := c.finishProviderPreparationRefusal(ctx, original, q, admitted, r.journal, owner, phase, wire); handled {
 				return result, err
 			}

@@ -24,7 +24,8 @@ func (OAuthSignupDomainConfig) Format(s fmt.State, _ rune) {
 
 func (OAuthSignupDomainConfig) MarshalJSON() ([]byte, error) { return nil, invalidOAuthSignup() }
 
-// OAuthSignupDomain owns the new directory rows of an OAuth signup OIDC callback.
+// OAuthSignupDomain owns new directory rows for explicit provider signup. Its
+// ordinary OAuth and One Tap entry points retain distinct callback authority.
 // It borrows the enlisted repository and original Work and does not own a
 // transaction, policy decision, external request, or session issuer.
 type OAuthSignupDomain struct {
@@ -42,6 +43,7 @@ func (OAuthSignupDomain) MarshalJSON() ([]byte, error) { return nil, invalidOAut
 type oauthSignupCreation struct {
 	user       identity.User
 	validUntil time.Time
+	operation  identity.FeatureOperation
 }
 
 // NewOAuthSignupDomain validates the repository and copies retained identifier
@@ -83,7 +85,11 @@ func (d *OAuthSignupDomain) Apply(ctx context.Context, w Work, owner FeatureExec
 	if !d.enlisted(w.state.execution.reservation.plan) || intent.ValidUntil.After(consumed.Plan.ExpiresAt) {
 		return fail(invalidOAuthSignup())
 	}
+	return d.create(ctx, w, owner, command, intent, consumed.Command.TenantID, oauthSigninAccountOperation())
+}
 
+func (d *OAuthSignupDomain) create(ctx context.Context, w Work, owner FeatureExecutionContributor, command identity.Command, intent OAuthSignupIntent, tenant identity.TenantID, operation identity.FeatureOperation) (identity.User, error) {
+	fail := func(err error) (identity.User, error) { return identity.User{}, w.fail(ctx, err) }
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return identity.User{}, err
@@ -95,7 +101,7 @@ func (d *OAuthSignupDomain) Apply(ctx context.Context, w Work, owner FeatureExec
 		return identity.User{}, err
 	}
 	mail := intent.Email
-	change := identity.IdentifierChange{Action: identity.IdentifierAttach, TenantID: consumed.Command.TenantID, UserID: mail.UserID,
+	change := identity.IdentifierChange{Action: identity.IdentifierAttach, TenantID: tenant, UserID: mail.UserID,
 		ID: mail.ID, Kind: mail.Kind, CanonicalValue: mail.CanonicalValue}
 	occupied, err := classifyIdentifierReuse(ctx, w, change, d.reuse, now, false)
 	if err != nil {
@@ -112,8 +118,8 @@ func (d *OAuthSignupDomain) Apply(ctx context.Context, w Work, owner FeatureExec
 	if err := insertOAuthSignupIdentity(ctx, w, intent, now); err != nil {
 		return identity.User{}, err
 	}
-	w.state.oauthSignupCreation = &oauthSignupCreation{user: user, validUntil: intent.ValidUntil}
-	return w.OAuthSignupUser(ctx, owner, command)
+	w.state.oauthSignupCreation = &oauthSignupCreation{user: user, validUntil: intent.ValidUntil, operation: operation}
+	return w.signupUser(ctx, owner, command, operation)
 }
 
 func (d *OAuthSignupDomain) enlisted(plan *admittedKernelPlan) bool {
@@ -130,6 +136,10 @@ func validateOAuthSignupCommand(command identity.Command, intent OAuthSignupInte
 	if err != nil || account != intent.Account {
 		return invalidOAuthSignup()
 	}
+	return validateOAuthSignupIntentField(command, intent)
+}
+
+func validateOAuthSignupIntentField(command identity.Command, intent OAuthSignupIntent) error {
 	wanted, err := OAuthSignupIntentField(intent)
 	if err != nil {
 		return err
@@ -207,6 +217,10 @@ func insertOAuthSignupIdentity(ctx context.Context, w Work, intent OAuthSignupIn
 // grant or lease. It denies on a reconstructed command, another invocation or
 // originally expired evidence, even if the caller ignores the error.
 func (w Work) OAuthSignupUser(ctx context.Context, owner FeatureExecutionContributor, command identity.Command) (identity.User, error) {
+	return w.signupUser(ctx, owner, command, oauthSigninAccountOperation())
+}
+
+func (w Work) signupUser(ctx context.Context, owner FeatureExecutionContributor, command identity.Command, operation identity.FeatureOperation) (identity.User, error) {
 	if err := w.usable(); err != nil {
 		return identity.User{}, err
 	}
@@ -219,7 +233,7 @@ func (w Work) OAuthSignupUser(ctx context.Context, owner FeatureExecutionContrib
 	}
 	binding, feature, _, err := w.FeatureScope(owner)
 	creation := w.state.oauthSignupCreation
-	if err != nil || feature.Operation != oauthSigninAccountOperation() || creation == nil || creation.user.TenantID != binding.TenantID {
+	if err != nil || feature.Operation != operation || creation == nil || creation.operation != operation || creation.user.TenantID != binding.TenantID {
 		return fail(invalidWork())
 	}
 	if w.state.featureApplying {
