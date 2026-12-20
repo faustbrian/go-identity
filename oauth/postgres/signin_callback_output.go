@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"time"
@@ -32,6 +33,7 @@ type signinCallbackOutput struct {
 	Admission         signinStoredAdmission
 	ReadStarted       time.Time
 	TerminalBinding   []byte
+	Signup            *signupStoredIdentity `json:",omitempty"`
 }
 
 func (p *signinCallbackPhase) outputAAD(generation uint64) (envelope.Context, error) {
@@ -112,16 +114,6 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 	if verified.ProviderID() != v.Provider.ID || verified.Issuer() != v.Provider.Issuer || verified.Subject() == "" {
 		return nil, identity.ForbiddenError{}
 	}
-	account, err := s.directory.GetProviderSigninAccount(ctx, kernel.ProviderSigninAccountQuery{TenantID: b.TenantID, Provider: verified.ProviderID(), Issuer: verified.Issuer(), Subject: verified.Subject()})
-	if err != nil {
-		return nil, err
-	}
-	// The narrower MFA owner accepts at most five seconds even when the
-	// enclosing OAuth callback is configured with a longer deadline.
-	factors, err := mfapg.ReadOAuthSigninFactors(ctx, s.pool, b.TenantID, account.Account.UserID, min(s.config.MaximumDuration, 5*time.Second))
-	if err != nil {
-		return nil, err
-	}
 	directory, err := s.directory.GetDirectoryAuthority(ctx, kernel.DirectoryAuthorityQuery{GlobalAuthorityID: s.config.GlobalAuthorityID, TenantID: b.TenantID})
 	if err != nil {
 		return nil, err
@@ -129,9 +121,36 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 	if !directory.Enabled || directory.GlobalVersion != v.Input.GlobalVersion || directory.TenantVersion != v.Input.TenantVersion {
 		return nil, identity.ForbiddenError{}
 	}
-	policy, err := p.service.policy.Get(ctx, authoritypg.AuthorityScope{TenantID: authorization.TenantID(b.TenantID), SubjectID: authorization.SubjectID(account.Account.UserID), PolicyNamespace: p.service.config.PolicyNamespace})
-	if err != nil {
-		return nil, err
+	var account kernel.ProviderAccountAdmission
+	var signup *kernel.OAuthSignupIntent
+	factorVersion, policyVersion := uint64(1), uint64(1)
+	if p.service.signup != nil {
+		until := minSignupDeadline(providerExpiresAt, v.ExpiresAt, p.flow.loadedAt)
+		prospective, err := p.prospectiveSignup(verified, until)
+		if err != nil {
+			var unverified signupUnverifiedEmailError
+			if errors.As(err, &unverified) {
+				return p.sealSignupRefusal(ctx, generation)
+			}
+			return nil, err
+		}
+		signup, account = &prospective, prospective.Account
+	} else {
+		account, err = s.directory.GetProviderSigninAccount(ctx, kernel.ProviderSigninAccountQuery{TenantID: b.TenantID, Provider: verified.ProviderID(), Issuer: verified.Issuer(), Subject: verified.Subject()})
+		if err != nil {
+			return nil, err
+		}
+		// MFA's primary read accepts at most five seconds, independently of the
+		// enclosing provider exchange deadline.
+		factors, err := mfapg.ReadOAuthSigninFactors(ctx, s.pool, b.TenantID, account.Account.UserID, min(s.config.MaximumDuration, 5*time.Second))
+		if err != nil {
+			return nil, err
+		}
+		policy, err := p.service.policy.Get(ctx, authoritypg.AuthorityScope{TenantID: authorization.TenantID(b.TenantID), SubjectID: authorization.SubjectID(account.Account.UserID), PolicyNamespace: p.service.config.PolicyNamespace})
+		if err != nil {
+			return nil, err
+		}
+		factorVersion, policyVersion = factors.Version(), policy.Version
 	}
 	if s.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now) != nil {
 		return nil, identity.UnavailableError{}
@@ -161,7 +180,7 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 	if err != nil {
 		return nil, err
 	}
-	authority, err := p.authority(account, factors.Version(), policy.Version, string(id), string(family))
+	authority, err := p.authority(account, factorVersion, policyVersion, string(id), string(family))
 	if err != nil {
 		return nil, err
 	}
@@ -188,6 +207,13 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 		return nil, err
 	}
 	fields = append(fields, accountFields...)
+	if signup != nil {
+		field, err := kernel.OAuthSignupIntentField(*signup)
+		if err != nil {
+			return nil, err
+		}
+		fields = append(fields, field)
+	}
 	var terminal []byte
 	if p.preview == nil {
 		terminalAAD, err := signinBindingAAD(v, "binding")
@@ -205,7 +231,7 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 		}
 		defer clear(terminal)
 	}
-	plain, err := json.Marshal(signinCallbackOutput{Schema: 1, Fields: fields, ProviderExpiresAt: providerExpiresAt, Admission: signinStoredAdmission(admission.Prepared()), ReadStarted: p.flow.loadedAt, TerminalBinding: terminal})
+	plain, err := json.Marshal(signinCallbackOutput{Schema: 1, Fields: fields, ProviderExpiresAt: providerExpiresAt, Admission: signinStoredAdmission(admission.Prepared()), ReadStarted: p.flow.loadedAt, TerminalBinding: terminal, Signup: storeSignupIdentity(signup)})
 	if err != nil || len(plain) > 128<<10 {
 		return nil, identity.UnavailableError{}
 	}
@@ -264,7 +290,7 @@ func (p *signinCallbackPhase) restore(ctx context.Context, generation uint64, wi
 		return deny()
 	}
 	for _, field := range stored.Fields {
-		if !strings.HasPrefix(field.Name, "session.result.") && !strings.HasPrefix(field.Name, "oauth.signin.account.") {
+		if !strings.HasPrefix(field.Name, "session.result.") && !strings.HasPrefix(field.Name, "oauth.signin.account.") && !(p.service.signup != nil && field.Name == "oauth.signup.identity-intent") {
 			return deny()
 		}
 	}
@@ -290,7 +316,19 @@ func (p *signinCallbackPhase) restore(ctx context.Context, generation uint64, wi
 	if err != nil {
 		return deny()
 	}
-	if !sameRPFields(append(fields, accountFields...), stored.Fields) {
+	signup, err := p.restoreSignup(account, stored.Signup)
+	if err != nil {
+		return deny()
+	}
+	expectedFields := append(fields, accountFields...)
+	if signup != nil {
+		field, err := kernel.OAuthSignupIntentField(*signup)
+		if err != nil {
+			return deny()
+		}
+		expectedFields = append(expectedFields, field)
+	}
+	if !sameRPFields(expectedFields, stored.Fields) {
 		return deny()
 	}
 	spec, err := record.Bindings()
@@ -302,6 +340,9 @@ func (p *signinCallbackPhase) restore(ctx context.Context, generation uint64, wi
 		return deny()
 	}
 	proof := spec.Authentication.Proof
+	if signup != nil && !signup.ValidUntil.Equal(proof.ExpiresAt) {
+		return deny()
+	}
 	if spec.IssuedAt.Before(stored.ReadStarted) || proof.ExpiresAt.After(stored.ProviderExpiresAt) || proof.ExpiresAt.After(v.ExpiresAt) || proof.ExpiresAt.After(stored.ReadStarted.Add(20*time.Second)) {
 		return deny()
 	}
@@ -353,5 +394,5 @@ func (p *signinCallbackPhase) restore(ctx context.Context, generation uint64, wi
 			return deny()
 		}
 	}
-	return &signinExecution{record: record, account: account, admission: admission, generation: generation, digest: sha256.Sum256(wire), readStarted: stored.ReadStarted, terminalBinding: stored.TerminalBinding}, command, nil
+	return &signinExecution{record: record, account: account, admission: admission, generation: generation, digest: sha256.Sum256(wire), readStarted: stored.ReadStarted, terminalBinding: stored.TerminalBinding, signup: signup}, command, nil
 }

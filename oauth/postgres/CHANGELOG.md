@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into generic OIDC first-account signup with verified email and native
+  MFA initialization. A signed unverified email settles callback custody as a
+  terminal denial without creating an identity or session.
+
 - Read an owned stored access token through fresh native account authority,
   an explicit rate owner and an original keyed audit. Do not refresh it or
   substitute a successor on retry.

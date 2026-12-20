@@ -41,6 +41,7 @@ type SigninCompletionService struct {
 	profile [32]byte
 	policy  *authoritypg.AuthorityStore
 	effect  *sessionpg.OAuthSigninEffect
+	signup  *signupState
 }
 
 // NewSigninCompletionService snapshots the selected native owners without IO,

@@ -43,7 +43,18 @@ func (p *signinCallbackPhase) committedProjection(ctx context.Context) (*signinE
 	if err != nil {
 		return nil, err
 	}
-	if !sameRPFields(append(fields, a...), p.flow.resultFields) {
+	expectedFields := append(fields, a...)
+	if p.service.signup != nil {
+		for _, field := range p.flow.resultFields {
+			if field.Name == "oauth.signup.identity-intent" && field.Value.Kind == identity.FeatureBytes && len(field.Value.Bytes) == 32 {
+				expectedFields = append(expectedFields, field)
+			}
+		}
+		if len(expectedFields) != len(fields)+len(a)+1 {
+			return nil, identity.ForbiddenError{}
+		}
+	}
+	if !sameRPFields(expectedFields, p.flow.resultFields) {
 		return nil, identity.ForbiddenError{}
 	}
 	spec, err := record.Bindings()

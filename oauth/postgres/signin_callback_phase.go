@@ -40,6 +40,7 @@ type signinExecution struct {
 	digest          [32]byte
 	readStarted     time.Time
 	terminalBinding []byte
+	signup          *kernel.OAuthSignupIntent
 }
 
 func (*signinCallbackPhase) Descriptor() kernel.ContributorDescriptor {
@@ -292,6 +293,11 @@ func (p *signinCallbackPhase) ApplyFeature(ctx context.Context, w kernel.Work, c
 	if err := p.execution.admission.CheckAt(ctx, now); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
+	if p.execution.signup != nil {
+		if err := p.applySignup(ctx, w, c); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+	}
 	receipt, err := p.service.effect.Apply(ctx, w, p, c, p.flow.original)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
@@ -328,6 +334,11 @@ func (p *signinCallbackPhase) CheckFeatureCommit(ctx context.Context, w kernel.W
 	}
 	if err := p.requireTransaction(ctx, w, signinRPConsumed); err != nil {
 		return err
+	}
+	if p.service.signup != nil {
+		if _, err := w.OAuthSignupUser(ctx, p, c); err != nil {
+			return err
+		}
 	}
 	return p.service.effect.CheckCurrent(ctx, w, p, c)
 }

@@ -1,0 +1,99 @@
+package postgres
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+
+	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
+)
+
+type signupUnverifiedEmailError struct{}
+
+func (signupUnverifiedEmailError) Error() string { return "identity.oauth.signup_email_unverified" }
+
+const signupRefusalPrefix = "identity-oauth-signup-refusal-v1\x00"
+
+// This closed variant retains only the definitive reason. The same output AAD
+// as successful preparation binds original browser/code intent, explicit signup
+// policy, provider and generation; no email or provider token is retained.
+type signupRefusalOutput struct {
+	Schema     uint8
+	Generation uint64
+	Reason     string
+}
+
+func (p *signinCallbackPhase) sealSignupRefusal(ctx context.Context, generation uint64) ([]byte, error) {
+	if p == nil || p.service == nil || p.service.signup == nil {
+		return nil, identity.ForbiddenError{}
+	}
+	aad, err := p.outputAAD(generation)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := json.Marshal(signupRefusalOutput{Schema: 1, Generation: generation, Reason: "email-unverified"})
+	if err != nil {
+		return nil, err
+	}
+	defer clear(plain)
+	wire, err := p.service.start.seal(ctx, aad, plain)
+	if err != nil {
+		return nil, err
+	}
+	return append([]byte(signupRefusalPrefix), wire...), nil
+}
+
+// RestoreOAuthSignupPreparationRefusal recognizes only exact encrypted signup
+// refusal output, never normal signin or successful preparation. It performs
+// no IO, exchange, freshness extension or session restoration.
+func (p *signinCallbackPhase) RestoreOAuthSignupPreparationRefusal(ctx context.Context, original identity.Command, generation uint64, wire []byte) (bool, error) {
+	if !bytes.HasPrefix(wire, []byte(signupRefusalPrefix)) {
+		return false, nil
+	}
+	if ctx == nil || p == nil || p.service == nil || p.service.signup == nil || original != p.original || len(wire) > 8192 {
+		return false, identity.ForbiddenError{}
+	}
+	aad, err := p.outputAAD(generation)
+	if err != nil {
+		return false, err
+	}
+	plain, err := p.service.start.open(ctx, aad, wire[len(signupRefusalPrefix):], 4096)
+	if err != nil {
+		return false, err
+	}
+	defer clear(plain)
+	var output signupRefusalOutput
+	if decodeRPOutput(plain, &output) != nil || output.Schema != 1 || output.Generation != generation || output.Reason != "email-unverified" {
+		return false, identity.ForbiddenError{}
+	}
+	return true, nil
+}
+
+// CleanupOAuthSignupPreparationRefusal erases original state and PKCE custody
+// only in the existing coordinator's fenced refusal transaction. It cannot
+// create an identity, consume preauth, issue a session or close Work.
+func (p *signinCallbackPhase) CleanupOAuthSignupPreparationRefusal(ctx context.Context, w kernel.Work) error {
+	if p == nil || p.service == nil || p.service.signup == nil {
+		return identity.ForbiddenError{}
+	}
+	binding, feature, lifecycle, err := w.FeatureScope(p)
+	original, _ := p.original.Feature()
+	if err != nil || binding != original.Binding || feature != p.registration() || lifecycle != (kernel.LifecyclePlan{EventType: "session.created.v1"}) {
+		return identity.ForbiddenError{}
+	}
+	if err := p.requireTransaction(ctx, w, signinRPActive); err != nil {
+		return err
+	}
+	b := p.flow.binding.Input.Binding
+	n, err := w.Exec(ctx, `UPDATE `+rpQuotedSchema(p.service.start.config.Schema)+`.transactions SET version=2,secrets_erased_at=clock_timestamp(),pkce_ciphertext=NULL,state_proof_ciphertext=NULL WHERE tenant_id=$1 AND transaction_id=$2 AND operation='identity.oauth.signin-start' AND version=1 AND secrets_erased_at IS NULL`, string(b.TenantID), b.RecordID)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
+var _ kernel.OAuthSignupPreparationRefusalContributor = (*signinCallbackPhase)(nil)
