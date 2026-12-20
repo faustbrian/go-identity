@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Hand off actual committed browser selection to its original OAuth flow using
+  opaque native custody and current two-member/container fences, retaining the
+  existing same-human reauthentication handoff unchanged.
+
 - Supply exact native administrative-password actor custody and bounded complete
   target-session revocation in the original password transaction. The new effect
   history is opt-in; unrelated administrator sessions remain unchanged.
