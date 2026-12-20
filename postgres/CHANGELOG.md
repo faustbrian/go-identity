@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in birth-tracked email verification metadata and a separate staged
+  history-export profile, preserving original writer authority and legacy
+  current-contact exports.
+
 - Add opt-in birth-only native phone verification-history tracking in the
   original identifier Work, with a forward-only metadata schema and explicit
   canonical-phone/history staged export. Preserve legacy contact fragments and

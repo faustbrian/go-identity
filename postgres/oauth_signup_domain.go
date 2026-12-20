@@ -199,6 +199,9 @@ func insertOAuthSignupIdentity(ctx context.Context, w Work, intent OAuthSignupIn
 		mail.DisplayValue, now, mail.NormalizationProfile, mail.NormalizationVersion); err != nil {
 		return err
 	}
+	if err := recordInitiallyVerifiedEmailHistory(ctx, w, a.TenantID, a.UserID, mail.ID, now); err != nil {
+		return err
+	}
 	if err := insert(`INSERT INTO identity.accounts(tenant_id,user_id,account_id,provider,issuer,subject,subject_key,version,social_link_version,linked)
  VALUES($1,$2,$3,$4,$5,$6,sha256(convert_to(octet_length($4::text)::text||':'||$4::text||octet_length($5::text)::text||':'||$5::text||octet_length($6::text)::text||':'||$6::text,'UTF8')),1,1,true)
  ON CONFLICT DO NOTHING`, tenant, user, string(a.ID), a.Provider, a.Issuer, a.Subject); err != nil {

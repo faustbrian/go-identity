@@ -175,6 +175,9 @@ func persistIdentifierMutation(ctx context.Context, w Work, binding identity.Com
 		if n != 1 {
 			return fail(identity.ConflictError{})
 		}
+		if err := recordEmailVerificationHistory(ctx, w, change.TenantID, change.UserID, *mutation.Retired, *mutation.RetiredVerification, true, now); err != nil {
+			return err
+		}
 	}
 	if change.Action == identity.IdentifierRemove && mutation.Retired != nil && mutation.RetiredVerification != nil {
 		if err := recordPhoneVerificationHistory(ctx, w, change.TenantID, change.UserID, *mutation.Retired, *mutation.RetiredVerification, true, now); err != nil {
@@ -213,6 +216,9 @@ func persistIdentifierMutation(ctx context.Context, w Work, binding identity.Com
 			return fail(identity.ConflictError{})
 		}
 		if err := recordPhoneVerificationHistory(ctx, w, change.TenantID, change.UserID, next, vi, false, now); err != nil {
+			return err
+		}
+		if err := recordEmailVerificationHistory(ctx, w, change.TenantID, change.UserID, next, vi, false, now); err != nil {
 			return err
 		}
 	}

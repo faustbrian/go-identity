@@ -308,6 +308,9 @@ func insertInitialUser(ctx context.Context, w Work, tenant identity.TenantID, us
 	if err := startPhoneVerificationHistory(ctx, w, tenant, user); err != nil {
 		return identity.User{}, err
 	}
+	if err := startEmailVerificationHistory(ctx, w, tenant, user); err != nil {
+		return identity.User{}, err
+	}
 	return identity.User{ID: user, TenantID: tenant, Status: identity.StatusActive, Version: 1}, nil
 }
 

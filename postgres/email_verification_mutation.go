@@ -114,6 +114,9 @@ func applyEmailVerification(ctx context.Context, w Work) error {
 	if n != 1 {
 		return w.fail(ctx, identity.ConflictError{})
 	}
+	if err := recordConfirmedRegistrationEmailHistory(ctx, w, c.ID, p.mutation, p.at); err != nil {
+		return err
+	}
 	p.applied = true
 	return nil
 }

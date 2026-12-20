@@ -42,6 +42,10 @@ type CoordinatorConfig struct {
 	// LifecyclePositionMigrationSource before enabling it. An export composition
 	// must enable tracking on all its lifecycle writers, never a mixed cohort.
 	TrackLifecyclePositions bool
+	// TrackEmailVerificationHistory records actual email transition metadata
+	// only for users created with this selection. Apply its history schema and
+	// enable lifecycle tracking on every writer in that new-user cohort first.
+	TrackEmailVerificationHistory bool
 	// TrackPhoneVerificationHistory records phone transition metadata only for
 	// subjects actually created with this selection. Install its empty migration
 	// first and enable lifecycle positions plus this flag on every cohort writer.
@@ -91,6 +95,7 @@ type Coordinator struct {
 	canonicalRequestMethod         string
 	canonicalSCIMBulk              bool
 	trackLifecyclePositions        bool
+	trackEmailVerificationHistory  bool
 	trackPhoneVerificationHistory  bool
 	trackMFAOTPLoginSubjects       bool
 	trackMFAActiveTOTPSubjects     bool
@@ -123,6 +128,10 @@ func NewCoordinator(pool *database.Pool, registry *ContributorRegistry, config C
 		keys.retained[version] = key
 	}
 	c := &Coordinator{pool: pool, registry: &ContributorRegistry{state: registry.state}, maximumDuration: config.MaximumDuration, leaseDuration: config.LeaseDuration, keys: keys, trackLifecyclePositions: config.TrackLifecyclePositions}
+	if config.TrackEmailVerificationHistory && !config.TrackLifecyclePositions {
+		return nil, coordinatorError()
+	}
+	c.trackEmailVerificationHistory = config.TrackEmailVerificationHistory
 	if config.TrackPhoneVerificationHistory && !config.TrackLifecyclePositions {
 		return nil, coordinatorError()
 	}

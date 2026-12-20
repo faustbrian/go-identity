@@ -255,6 +255,9 @@ func (d *MagicLinkRegistrationDomain) Apply(ctx context.Context, w Work, p Magic
 	if _, err := w.Exec(ctx, `INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,display_value,verified,is_primary,version,verification_state,verification_version,verified_at) VALUES($1,$2,$3,'email',$4,$5,true,false,1,2,1,$6)`, string(b.TenantID), string(user.ID), string(i.ID), i.CanonicalValue, i.DisplayValue, now); err != nil {
 		return identity.User{}, err
 	}
+	if err := recordInitiallyVerifiedEmailHistory(ctx, w, b.TenantID, user.ID, i.ID, now); err != nil {
+		return identity.User{}, err
+	}
 	id, err := base64.RawURLEncoding.DecodeString(string(b.CommandID))
 	if err != nil || len(id) != 16 {
 		return fail(invalidMagicLinkRegistration())
