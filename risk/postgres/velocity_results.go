@@ -28,6 +28,10 @@ import (
 // A live prepared closure denies a new declaration but preserves identical
 // terminal replay. Renewal or expiry reopens evidence admission, not health.
 func (j VelocityJournal) RecordResult(ctx context.Context, a VelocityAttempt, outcome risk.CounterOutcome, snapshot []risk.Counter) error {
+	return j.recordResult(ctx, a, outcome, snapshot, nil)
+}
+
+func (j VelocityJournal) recordResult(ctx context.Context, a VelocityAttempt, outcome risk.CounterOutcome, snapshot []risk.Counter, originalAudit *velocityExhaustionAudit) error {
 	if j.state == nil || a.state == nil || a.state.owner != j.state || a.state.command.ValidateConfiguration(j.state.policy, j.state.keys) != nil {
 		return risk.ErrInvalidCounterCommand
 	}
@@ -72,10 +76,23 @@ func (j VelocityJournal) RecordResult(ctx context.Context, a VelocityAttempt, ou
 		if state != name || !velocitySnapshotsEqual(snapshot, stored) {
 			return risk.ErrInvalidCounterResult
 		}
+		if originalAudit != nil {
+			if err := stageVelocityExhaustionAudit(bounded, tx, originalAudit, false); err != nil {
+				return err
+			}
+			if err := tx.Commit(bounded); err != nil {
+				return velocityExhaustionCommitError(bounded, originalAudit.command)
+			}
+		}
 		return nil
 	}
 	if err := s.writerOpen(bounded, tx, b.Tenant); err != nil {
 		return err
+	}
+	if originalAudit != nil {
+		if err := stageVelocityExhaustionAudit(bounded, tx, originalAudit, true); err != nil {
+			return err
+		}
 	}
 	for _, counter := range snapshot {
 		if _, err = tx.Exec(bounded, `INSERT INTO `+s.schema+`.velocity_snapshots(sequence,phase,window_us,dimension,value,observed_at,started_at,expires_at) VALUES($1,$2,$3,$4,$5::numeric,$6,$7,$8)`, sequence, string(b.Phase), b.Window.Microseconds(), counter.Kind, strconv.FormatUint(counter.Value, 10), counter.ObservedAt, counter.WindowStartedAt, counter.WindowExpiresAt); err != nil {
@@ -89,6 +106,9 @@ func (j VelocityJournal) RecordResult(ctx context.Context, a VelocityAttempt, ou
 		return err
 	}
 	if err = tx.Commit(bounded); err != nil {
+		if originalAudit != nil {
+			return velocityExhaustionCommitError(bounded, originalAudit.command)
+		}
 		return identity.UnavailableError{}
 	}
 	return nil

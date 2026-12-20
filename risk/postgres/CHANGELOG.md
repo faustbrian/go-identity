@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to canonical exhausted-window audit in the existing terminal-declaration
+  transaction. Require committed counts above the original limit, preserve
+  original receipt/command and exact duplicate recovery, and roll back audit,
+  outcome and snapshots together. Existing defaults are unchanged.
+
 - Preserve distinct administrative password-set verifier custody while binding
   its native protected counters; scalar-only administrative commands deny.
 
