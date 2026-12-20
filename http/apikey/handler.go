@@ -41,6 +41,8 @@ type input struct {
 	observed      session.GetResult
 	actor         identity.UserID
 	organizations bool
+	administrator bool
+	targetUser    identity.UserID
 }
 
 func (in *input) createRequest() apikey.CreateRequest {
@@ -52,6 +54,10 @@ func (in *input) createRequest() apikey.CreateRequest {
 }
 func (in *input) rotation() apikey.Rotation {
 	return apikey.Rotation{Authentication: in.auth, IdempotencyKey: in.key, KeyID: in.mutation.KeyID, ExpectedVersion: in.mutation.ExpectedVersion, Network: in.facts.ClientIP().String()}
+}
+
+func (in *input) administrativeRevocation() apikey.AdministrativeRevocation {
+	return apikey.AdministrativeRevocation{Authentication: in.auth, UserID: in.targetUser, IdempotencyKey: in.key, KeyID: in.mutation.KeyID, ExpectedVersion: in.mutation.ExpectedVersion, Network: in.facts.ClientIP().String()}
 }
 
 type failure struct {
@@ -93,6 +99,10 @@ func reject(w http.ResponseWriter, _ *http.Request, err error) {
 }
 
 func newHandler(c Config, action string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, organizations bool) (http.Handler, error) {
+	return newSelectedMutationHandler(c, action, network, decoder, organizations, nil)
+}
+
+func newSelectedMutationHandler(c Config, action string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, organizations bool, administrator apikey.AdministrativeRevoker) (http.Handler, error) {
 	pipeline, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[*input]{MaximumDuration: c.MaximumDuration,
 		Decode: func(r *http.Request) (*input, error) {
 			if r == nil || r.URL == nil {
@@ -141,7 +151,13 @@ func newHandler(c Config, action string, network *identityhttp.NetworkResolver, 
 				}
 				return json.Unmarshal(value, target)
 			}
-			if action == "create" {
+			if administrator != nil {
+				in.administrator = true
+				if action != "delete" || len(body) != 3 || field("userID", &in.targetUser) != nil || field("keyID", &in.mutation.KeyID) != nil || field("expectedVersion", &in.mutation.ExpectedVersion) != nil {
+					return nil, identityhttp.ErrInvalidInput
+				}
+				err = in.administrativeRevocation().Validate()
+			} else if action == "create" {
 				fields := 3
 				if _, present := body["organizationID"]; present {
 					if !organizations || field("organizationID", &in.create.OrganizationID) != nil || in.create.OrganizationID == "" {
@@ -237,7 +253,13 @@ func newHandler(c Config, action string, network *identityhttp.NetworkResolver, 
 				return
 			}
 			if action == "delete" {
-				result, err := c.Revoker.Revoke(r.Context(), apikey.Revocation(in.rotation()))
+				var result identity.CommandResult
+				var err error
+				if administrator != nil {
+					result, err = administrator.RevokeForUser(r.Context(), in.administrativeRevocation())
+				} else {
+					result, err = c.Revoker.Revoke(r.Context(), apikey.Revocation(in.rotation()))
+				}
 				if result.Binding == (identity.CommandBinding{}) {
 					reject(w, r, nonNil(err, identityhttp.ErrUnavailable))
 					return
@@ -338,6 +360,13 @@ func projectReceipt(in *input, r identity.CommandResult, err error) (int, comman
 		return f.status, commandResponse{CommitOutcome: "none", Error: f.code}
 	}
 	b := r.Binding
+	expectedUser := in.actor
+	if in.administrator {
+		expectedUser = in.targetUser
+	}
+	if (b.SchemaID == "apikey-delete-administrator-v1") != in.administrator {
+		return 503, commandResponse{CommitOutcome: "unknown", Error: "unavailable"}
+	}
 	orgSchema := "apikey-" + in.action + "-organization-v1"
 	if in.action == "delete" {
 		orgSchema = "apikey-revoke-organization-v1"
@@ -345,7 +374,7 @@ func projectReceipt(in *input, r identity.CommandResult, err error) (int, comman
 	if b.SchemaID == orgSchema && !in.organizations || in.action == "create" && (b.SchemaID == orgSchema) != (in.create.OrganizationID != "") || in.action == "update" && (b.SchemaID != "apikey-update-v1" && b.SchemaID != orgSchema || (b.SchemaID == orgSchema) != (in.update.OrganizationID != "")) {
 		return 503, commandResponse{CommitOutcome: "unknown", Error: "unavailable"}
 	}
-	if r.Validate() != nil || b.TenantID != in.auth.TenantID || b.UserID != in.actor || b.ActorID != identity.ActorID(in.actor) || b.ActorKind != authorization.SubjectUser || b.OperationID != "identity.apikey."+in.action || b.AnonymousFlowID != "" || b.LinkMode != 0 || r.Feature == nil || r.Feature.Operation.Owner != "identity/apikey" || (in.action == "delete" || in.action == "update") && b.RecordID != string(in.mutation.KeyID) {
+	if r.Validate() != nil || b.TenantID != in.auth.TenantID || b.UserID != expectedUser || b.ActorID != identity.ActorID(in.actor) || b.ActorKind != authorization.SubjectUser || b.OperationID != "identity.apikey."+in.action || b.AnonymousFlowID != "" || b.LinkMode != 0 || r.Feature == nil || r.Feature.Operation.Owner != "identity/apikey" || (in.action == "delete" || in.action == "update") && b.RecordID != string(in.mutation.KeyID) {
 		return 503, commandResponse{CommitOutcome: "unknown", Error: "unavailable"}
 	}
 	if _, parseErr := apikey.ParseKeyID(b.RecordID); parseErr != nil {
@@ -353,6 +382,12 @@ func projectReceipt(in *input, r identity.CommandResult, err error) (int, comman
 	}
 	if in.action == "update" {
 		op := identity.FeatureOperation{Owner: "identity/apikey", OperationID: "identity.apikey.update", SchemaID: b.SchemaID, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+		if r.Feature.Operation != op || b.ValidateFor(op) != nil {
+			return 503, commandResponse{CommitOutcome: "unknown", Error: "unavailable"}
+		}
+	}
+	if in.administrator {
+		op := identity.FeatureOperation{Owner: "identity/apikey", OperationID: "identity.apikey.delete", SchemaID: "apikey-delete-administrator-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 		if r.Feature.Operation != op || b.ValidateFor(op) != nil {
 			return 503, commandResponse{CommitOutcome: "unknown", Error: "unavailable"}
 		}

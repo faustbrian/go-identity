@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Admit exact modern USER administrator revocation with original native bearer,
+  current actor and target/configuration policy. Atomically retain the deny-all
+  tombstone, epochs, audit, lifecycle and command; keyed retries are receipt-only.
+  Suspended targets are supported without weakening current administrator status.
+
 - Admit explicit administrator metadata Get/List for an active same-tenant
   target under current human, exact target and configuration permissions.
   Reuse indexed reads without verification, quota or credential mutations.

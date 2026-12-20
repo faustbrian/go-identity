@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select explicit administrator-to-user single-key revocation independently,
+  preserving strict bearer custody, original keyed intent and safe receipts.
+
 - Opt in to separately selected administrator metadata Get/List with mandatory
   userID targets and strict bearer custody. Self/organization routes stay unchanged.
 
