@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the selected risk epoch-unavailable audit metadata through the
+  existing canonical lifecycle projection.
+
 - Project the selected native HIBP configuration transition through original
   Work and its exact canonical writer capability, preserving original causal
   identity, service actor and retained recovery metadata.
