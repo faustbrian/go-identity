@@ -1349,3 +1349,39 @@ authorization, a durable receipt or an HTTP endpoint. Durable logout workflows,
 unknown-commit recovery and lifecycle integration are pending. This batch has
 no core migrations or runtime services. Mutation, public API/release gates and full
 session-unit acceptance remain pending. See [CHANGELOG.md](CHANGELOG.md).
+
+### Require fresh authentication
+
+`NewFreshnessPolicy(maximumAge)` selects an explicit positive sensitive-action
+window of at most 24 hours. `service.RequireFresh(ctx, request, policy)` reads
+current primary session authority, then checks the original authentication time.
+The stricter of this window and the stored remember-policy freshness limit wins;
+trusted-device reuse cannot become fresh authentication. Equality denies with
+`ErrFreshnessRequired`, without revoking an otherwise valid ordinary session.
+
+The reference graph exposes the same method through `features.Sessions()` when
+sessions are selected. It bypasses optional admission caches. No additional HTTP
+route is introduced: freshness is a prerequisite, not a credential or action.
+The returned `GetResult` retains its ordinary exclusive admission deadline, not
+a fresh authorization grant. A mutation must recheck its own freshness and
+current authorization inside its authoritative transaction; do not retain this
+result as permission to commit later. Neither checking nor rotating renews the
+original authentication time.
+
+```go
+sessions, err := features.Sessions() // existing initialized reference graph
+if err != nil {
+    return err
+}
+policy, err := session.NewFreshnessPolicy(5 * time.Minute)
+if err != nil {
+    return err
+}
+_, err = sessions.RequireFresh(ctx, session.GetRequest{
+    TenantID: tenant, Credential: credential,
+}, policy)
+if err != nil {
+    return err // ErrFreshnessRequired asks for authentication, not logout.
+}
+// Invoke the owned mutation service, which checks current policy at commit.
+```

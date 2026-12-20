@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add explicit primary-read freshness checks with a stricter operation window,
+  without renewing authentication or revoking ordinary session access.
+
 - Define portable bearer-authorization and issue inputs with redacted
   continuation custody. Prepare bounded intent from an original fresh
   browser session without authorizing or issuing a bearer.
