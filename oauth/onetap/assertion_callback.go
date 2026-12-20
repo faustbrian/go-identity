@@ -48,7 +48,7 @@ func NewAssertionValidator(c AssertionConfig) (*AssertionValidator, error) {
 	if p.GoogleAccounts || p.ID == "" || p.Version == 0 || p.Issuer == "" || p.ClientID == "" || !p.NonceRequired || p.NonceBytes != 32 || !visible(string(c.TenantID), 128) || !visible(c.PolicyID, 128) || c.PolicyVersion == 0 || !canonicalOrigin(c.Origin) || c.Clock == nil {
 		return nil, failure(InvalidInput, nil)
 	}
-	policy := &Validator{config: Config{Provider: c.Provider, TenantID: c.TenantID, Origin: c.Origin, PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, Clock: c.Clock}, profile: p}
+	policy := &Validator{config: Config(c), profile: p}
 	return &AssertionValidator{policy: policy, selected: session.PreAuthProviderBinding{ProviderID: p.ID, ProviderVersion: p.Version, ClientID: p.ClientID, Mode: session.PreAuthProviderCallback}}, nil
 }
 
