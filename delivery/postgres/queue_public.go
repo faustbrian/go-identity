@@ -47,7 +47,7 @@ func (q *Queue) ValidateComposition(c delivery.Config) error {
 	if q == nil || q.worker == nil || q.worker.store == nil || c.Validate() != nil {
 		return delivery.ErrInvalidInput
 	}
-	if attemptPolicyDigest(c, q.worker.store.maximumDuration) != q.worker.store.policyDigest {
+	if attemptProfileDigest(c, q.worker.store.maximumDuration, q.worker.store.idempotencyContract) != q.worker.store.policyDigest {
 		return delivery.ErrConflict
 	}
 	return nil

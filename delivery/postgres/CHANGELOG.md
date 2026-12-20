@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add explicit native `Worker.Resubmit` and `Queue.Resubmit` for unknown effects
+  under a provider idempotency contract pinned before the first attempt. Reuse
+  the original key, message, expiry and bounded attempt history with current
+  policy and generation fencing. Ordinary claims do not resubmit uncertainty.
+
 - Erase expired in-flight native magic-link delivery for admitted, unheld
   existing accounts while retaining the original request and provider custody.
 

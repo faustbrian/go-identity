@@ -241,6 +241,28 @@ cancellation. If no provider invocation is positively known, use the distinct
 `Complete` path with `Invoked=false` instead. Late, foreign, cancelled or replaced
 claims cannot heartbeat; release cannot overwrite a definitive completion.
 
+For providers with a versioned contract guaranteeing that the original
+idempotency key prevents duplicate effects for the **entire message lifetime**,
+set `WorkerConfig.ProviderIdempotencyContract` before the first claim. Empty
+disables resubmission. Its identity is retained in the existing attempt-policy
+digest; adding or changing the contract after an unknown invocation conflicts.
+It is a deployment assertion about the selected provider version, not a way to
+make an arbitrary provider idempotent. Retain the same contract across restarts.
+
+After lookup cannot settle an unknown effect, explicitly call
+`worker.Resubmit(ctx, intentID, originalGeneration)` (also on concrete `Queue`).
+Its first call retains the existing full-jitter retry delay and returns no claim;
+subsequent calls return no claim until due. It never redraws a retained delay or
+calls Sender. Only a due call returns a new committed claim. Send only the returned
+attempt, preserving its original `IdempotencyKey`, rendered message, expiry and
+new generation; complete it under that generation and acknowledged deadline.
+Current policy, tenant/provider identity, cancellation, terminal state, expiry,
+attempt ceiling and concurrent ownership still fence admission. Ordinary Claim
+and ProcessOne never resubmit unknown effects. A failed or uncertain claim is
+not permission to send; query the original intent instead. If the replacement
+was not invoked, `Complete(Invoked=false)` preserves the prior unknown outcome
+rather than manufacturing no-success evidence for the original invocation.
+
 Authorization is reevaluated before leasing, after opening committed custody
 and before completion. Denial after leasing prevents Sender and records bounded
 owned no-invocation cleanup when possible; cleanup uncertainty leaves the lease

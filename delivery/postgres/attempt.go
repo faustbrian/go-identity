@@ -33,6 +33,7 @@ type attemptStore struct {
 	policyDigest                   [32]byte
 	retainedVersion                uint64
 	providerVersion                uint64
+	idempotencyContract            string
 	audit                          *workerAudit
 }
 
@@ -50,6 +51,19 @@ func newAttemptStore(pool *pgxpool.Pool, deployment string, codec *payloadCodec,
 		return nil, err
 	}
 	return &attemptStore{pool: pool, deployment: deployment, codec: codec, policy: policy, maximumDuration: timeout, leaseDuration: config.SenderTimeout + timeout, attempts: config.Attempts, policyDigest: attemptPolicyDigest(config, timeout)}, nil
+}
+
+// Empty preserves installed legacy policy identities. A selected provider
+// idempotency contract must be pinned before the first invocation, not supplied
+// later to reinterpret an uncertain effect (tx.effect.resubmit).
+func attemptProfileDigest(c delivery.Config, timeout time.Duration, contract string) [32]byte {
+	base := attemptPolicyDigest(c, timeout)
+	if contract == "" {
+		return base
+	}
+	wire := append([]byte("identity-delivery-idempotency-profile-v1"), base[:]...)
+	wire = append(wire, []byte(contract)...)
+	return sha256.Sum256(wire)
 }
 
 // Record policy identity at first invocation so a restart cannot reinterpret
@@ -188,6 +202,10 @@ func (s *attemptStore) sweepLost(ctx context.Context, tx pgx.Tx, tenant delivery
 // decrypt/cancellation failure records this worker's no-invocation evidence
 // under the same generation. A lost claim acknowledgement never permits Send.
 func (s *attemptStore) Claim(ctx context.Context, q delivery.ClaimRequest) (delivery.ClaimResult, error) {
+	return s.claim(ctx, q, nil)
+}
+
+func (s *attemptStore) claim(ctx context.Context, q delivery.ClaimRequest, resubmit *leaseFence) (delivery.ClaimResult, error) {
 	if q.Validate() != nil {
 		return delivery.ClaimResult{}, delivery.ErrInvalidInput
 	}
@@ -200,6 +218,7 @@ func (s *attemptStore) Claim(ctx context.Context, q delivery.ClaimRequest) (deli
 	if err != nil {
 		return delivery.ClaimResult{}, attemptFailure(w, err)
 	}
+	//glippy:ignore callee-drops-context -- Bounded rollback must release the transaction after caller cancellation.
 	defer rollbackAttempt(tx)
 	if err := s.sweepExpired(w, tx, q.TenantID); err != nil {
 		return delivery.ClaimResult{}, attemptFailure(w, err)
@@ -212,8 +231,16 @@ func (s *attemptStore) Claim(ctx context.Context, q delivery.ClaimRequest) (deli
 	var generation int64
 	var attempt int16
 	var retainedPolicy []byte
-	err = tx.QueryRow(w, `SELECT i.binding_aad,i.effect_index,i.envelope_key_id,i.ciphertext,COALESCE(p.generation,0),COALESCE(p.attempt_number,0),p.policy_digest FROM identity.delivery_intents i LEFT JOIN identity.delivery_processing p USING(deployment,tenant_id,effect_id) WHERE i.deployment=$1 AND i.tenant_id=$2 AND ($3::numeric=0 OR i.policy_version=$3::numeric) AND ($4::numeric=0 OR i.provider_version=$4::numeric) AND NOT i.no_op AND i.expires_at>clock_timestamp() AND ((i.state='planned' AND p.generation IS NULL) OR (i.state='retry-wait' AND p.next_attempt_at<=clock_timestamp() AND p.lease_owner IS NULL)) ORDER BY i.created_at,i.effect_id LIMIT 1 FOR UPDATE OF i SKIP LOCKED`, s.deployment, string(q.TenantID), strconv.FormatUint(s.retainedVersion, 10), strconv.FormatUint(s.providerVersion, 10)).Scan(&aad, &envelope.EffectIndex, &envelope.KeyID, &envelope.Ciphertext, &generation, &attempt, &retainedPolicy)
+	var resubmitAt *time.Time
+	if resubmit == nil {
+		err = tx.QueryRow(w, `SELECT i.binding_aad,i.effect_index,i.envelope_key_id,i.ciphertext,COALESCE(p.generation,0),COALESCE(p.attempt_number,0),p.policy_digest FROM identity.delivery_intents i LEFT JOIN identity.delivery_processing p USING(deployment,tenant_id,effect_id) WHERE i.deployment=$1 AND i.tenant_id=$2 AND ($3::numeric=0 OR i.policy_version=$3::numeric) AND ($4::numeric=0 OR i.provider_version=$4::numeric) AND NOT i.no_op AND i.expires_at>clock_timestamp() AND ((i.state='planned' AND p.generation IS NULL) OR (i.state='retry-wait' AND p.next_attempt_at<=clock_timestamp() AND p.lease_owner IS NULL)) ORDER BY i.created_at,i.effect_id LIMIT 1 FOR UPDATE OF i SKIP LOCKED`, s.deployment, string(q.TenantID), strconv.FormatUint(s.retainedVersion, 10), strconv.FormatUint(s.providerVersion, 10)).Scan(&aad, &envelope.EffectIndex, &envelope.KeyID, &envelope.Ciphertext, &generation, &attempt, &retainedPolicy)
+	} else {
+		err = tx.QueryRow(w, `SELECT i.binding_aad,i.effect_index,i.envelope_key_id,i.ciphertext,p.generation,p.attempt_number,p.policy_digest,p.next_attempt_at FROM identity.delivery_intents i JOIN identity.delivery_processing p USING(deployment,tenant_id,effect_id) WHERE i.deployment=$1 AND i.tenant_id=$2 AND i.effect_id=$3 AND i.provider_version=$4::numeric AND i.policy_version=$5::numeric AND NOT i.no_op AND i.expires_at>clock_timestamp() AND i.ciphertext IS NOT NULL AND i.state='outcome-unknown' AND p.generation=$6 AND p.lease_owner IS NULL AND NOT p.cancel_requested FOR UPDATE OF i SKIP LOCKED`, s.deployment, string(q.TenantID), string(resubmit.IntentID), strconv.FormatUint(s.providerVersion, 10), strconv.FormatUint(s.retainedVersion, 10), int64(resubmit.Generation)).Scan(&aad, &envelope.EffectIndex, &envelope.KeyID, &envelope.Ciphertext, &generation, &attempt, &retainedPolicy, &resubmitAt)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
+		if resubmit != nil {
+			return delivery.ClaimResult{}, delivery.ErrConflict
+		}
 		if err := tx.Commit(w); err != nil {
 			return delivery.ClaimResult{}, delivery.ErrOutcomeUnknown
 		}
@@ -241,6 +268,37 @@ func (s *attemptStore) Claim(ctx context.Context, q delivery.ClaimRequest) (deli
 		return delivery.ClaimResult{}, attemptFailure(w, err)
 	}
 	now = now.UTC()
+	if resubmit != nil {
+		if resubmitAt == nil {
+			// tx.effect.resubmit permits a safe invocation, not bypassing the
+			// retained provider_retry schedule. This is only an operational due
+			// fence; ordinary Claim cannot select outcome-unknown effects.
+			decision, err := s.policy.Decide(w, delivery.CompletionSnapshot{State: delivery.StateAttempting, Generation: uint32(generation), ExpectedGeneration: uint32(generation), AttemptNumber: uint8(attempt), Now: now, ValidUntil: b.Intent.ExpiresAt}, delivery.DeliveryResult{State: delivery.StateTransientFailure, ObservedAt: now})
+			if err != nil {
+				return delivery.ClaimResult{}, err
+			}
+			if decision.State != delivery.StateRetryWait {
+				return delivery.ClaimResult{}, delivery.ErrConflict
+			}
+			due := decision.NextAttemptAt.Truncate(time.Microsecond)
+			if due.Before(decision.NextAttemptAt) {
+				due = due.Add(time.Microsecond)
+			}
+			if !due.Before(b.Intent.ExpiresAt) {
+				return delivery.ClaimResult{}, delivery.ErrConflict
+			}
+			if _, err := tx.Exec(w, `UPDATE identity.delivery_processing SET next_attempt_at=$4 WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3`, s.deployment, string(q.TenantID), b.Intent.EffectID, due); err != nil {
+				return delivery.ClaimResult{}, attemptFailure(w, err)
+			}
+			if err := tx.Commit(w); err != nil {
+				return delivery.ClaimResult{}, delivery.ErrOutcomeUnknown
+			}
+			return delivery.ClaimResult{}, nil
+		}
+		if resubmitAt.After(now) {
+			return delivery.ClaimResult{}, nil
+		}
+	}
 	lease := minTime(now.Add(s.leaseDuration), b.Intent.ExpiresAt)
 	if !lease.After(now) {
 		return delivery.ClaimResult{}, delivery.ErrExpired
@@ -268,6 +326,7 @@ func (s *attemptStore) Claim(ctx context.Context, q delivery.ClaimRequest) (deli
 	}
 	p, err := s.codec.open(w, b, envelope)
 	if err != nil {
+		//glippy:ignore context/no-background -- Bound the durable no-invocation cleanup even after caller cancellation.
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.maximumDuration)
 		defer cancel()
 		_, _ = s.Complete(cleanup, delivery.CompleteRequest{TenantID: q.TenantID, IntentID: delivery.IntentID(b.Intent.EffectID), WorkerID: q.WorkerID, Generation: uint32(generation)})
@@ -424,6 +483,18 @@ func (s *attemptStore) Complete(ctx context.Context, q delivery.CompleteRequest)
 	evidence := q.Result
 	if !q.Invoked {
 		evidence = delivery.DeliveryResult{State: delivery.StateTransientFailure, ObservedAt: now}
+		if s.idempotencyContract != "" && q.Generation > 1 {
+			var prior *int16
+			err := tx.QueryRow(w, `SELECT outcome FROM identity.delivery_attempt_history WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND generation=$4`, s.deployment, string(q.TenantID), string(q.IntentID), int64(q.Generation)-1).Scan(&prior)
+			if err != nil {
+				return delivery.CompleteResult{}, attemptFailure(w, err)
+			}
+			// Proving this replacement was never invoked cannot settle the
+			// original uncertain provider effect (tx.effect.resubmit).
+			if prior != nil && delivery.DeliveryState(*prior) == delivery.StateOutcomeUnknown {
+				evidence.State = delivery.StateOutcomeUnknown
+			}
+		}
 	}
 	decision, err := s.policy.Decide(w, delivery.CompletionSnapshot{State: delivery.StateAttempting, Generation: q.Generation, ExpectedGeneration: uint32(generation), AttemptNumber: uint8(attempts), CancelRequested: cancelRequested, Now: now, ValidUntil: b.Intent.ExpiresAt}, evidence)
 	if err != nil {

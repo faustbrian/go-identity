@@ -33,7 +33,7 @@ func TestPublicContributorOriginalCoordinatorComposition(t *testing.T) {
 	// Reserve the roles once in this disposable cluster, never in a shared one.
 	ctx, rolePool := emptyIntentDatabase(t)
 	reserveIntentAuditRoles(t, ctx, rolePool)
-	for _, mode := range []string{"committed", "no-op", "delivery-failure", "native-committed", "native-owned", "public-owned", "public-state", "public-cancel", "public-receipt", "public-reconcile", "public-worker", "public-queue", "public-owned-deferred", "public-queue-deferred", "public-worker-lease", "public-queue-lease", "native-compatible-custody", "native-no-op", "native-missing", "native-failure", "native-cancel", "native-cancel-noop", "native-receipt", "native-reconcile", "native-privacy-anonymization-pending", "native-privacy-deletion-pending", "native-privacy-replay"} {
+	for _, mode := range []string{"committed", "no-op", "delivery-failure", "native-committed", "native-owned", "public-owned", "public-state", "public-cancel", "public-receipt", "public-reconcile", "public-worker", "public-queue", "public-owned-deferred", "public-queue-deferred", "public-worker-lease", "public-queue-lease", "public-worker-resubmit", "public-queue-resubmit", "native-compatible-custody", "native-no-op", "native-missing", "native-failure", "native-cancel", "native-cancel-noop", "native-receipt", "native-reconcile", "native-privacy-anonymization-pending", "native-privacy-deletion-pending", "native-privacy-replay"} {
 		t.Run(mode, func(t *testing.T) { testPublicComposition(t, mode) })
 	}
 }
@@ -42,6 +42,8 @@ func testPublicComposition(t *testing.T, mode string) {
 	t.Helper()
 	deferredStartup := strings.HasSuffix(mode, "-deferred")
 	mode = strings.TrimSuffix(mode, "-deferred")
+	resubmitProfile := strings.HasSuffix(mode, "-resubmit")
+	mode = strings.TrimSuffix(mode, "-resubmit")
 	leaseProfile := mode == "public-worker-lease" || mode == "public-queue-lease"
 	if mode == "public-worker-lease" {
 		mode = "public-worker"
@@ -379,6 +381,10 @@ func testPublicComposition(t *testing.T, mode string) {
 			return
 		}
 		if mode == "public-worker" {
+			if resubmitProfile {
+				testPublicResubmission(t, ctx, pool, public, request, first, &permit, false)
+				return
+			}
 			if leaseProfile {
 				testPublicLeaseMaintenance(t, ctx, pool, public, request, first, &permit, false)
 				return
@@ -387,6 +393,10 @@ func testPublicComposition(t *testing.T, mode string) {
 			return
 		}
 		if mode == "public-queue" {
+			if resubmitProfile {
+				testPublicResubmission(t, ctx, pool, public, request, first, &permit, true)
+				return
+			}
 			if leaseProfile {
 				testPublicLeaseMaintenance(t, ctx, pool, public, request, first, &permit, true)
 				return

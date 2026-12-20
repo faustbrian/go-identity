@@ -24,6 +24,12 @@ import (
 type WorkerConfig struct {
 	Scope                 authorization.DecisionContext
 	ProviderConfigVersion uint64
+	// ProviderIdempotencyContract optionally pins a provider contract (1..128
+	// printable ASCII bytes) guaranteeing that the original intent key prevents
+	// duplicate effects for the entire message lifetime, across retries/restarts.
+	// Empty disables explicit resubmission. It is frozen in the first attempt's
+	// durable policy identity; it cannot be enabled or changed for an old attempt.
+	ProviderIdempotencyContract string
 }
 
 // Worker is the owned public PostgreSQL processing composition. It borrows the
@@ -69,7 +75,7 @@ func (s *EnqueueService) NewWorker(c WorkerConfig, sender delivery.Sender) (*Wor
 }
 
 func (s *EnqueueService) newWorkerQueue(c WorkerConfig) (*workerQueue, error) {
-	if s == nil || s.executor == nil || s.executor.custody == nil || s.policies == nil || !s.stateTracking || c.ProviderConfigVersion == 0 || boundedDecisionContext(c.Scope) != nil {
+	if s == nil || s.executor == nil || s.executor.custody == nil || s.policies == nil || !s.stateTracking || c.ProviderConfigVersion == 0 || boundedDecisionContext(c.Scope) != nil || c.ProviderIdempotencyContract != "" && !safeID(c.ProviderIdempotencyContract, false) {
 		return nil, delivery.ErrInvalidInput
 	}
 	r := c.Scope.Request
@@ -95,6 +101,8 @@ func (s *EnqueueService) newWorkerQueue(c WorkerConfig) (*workerQueue, error) {
 		return nil, err
 	}
 	store.providerVersion, store.receiptTracking = c.ProviderConfigVersion, s.receiptTracking
+	store.idempotencyContract = c.ProviderIdempotencyContract
+	store.policyDigest = attemptProfileDigest(s.policies.profiles[profile.policyVersion], store.maximumDuration, c.ProviderIdempotencyContract)
 	store.audit = &workerAudit{actor: string(r.Subject.ID), correlation: c.Scope.CorrelationID, policy: s.executor.policyID, policyVersion: s.executor.policyVersion}
 	q := &workerQueue{startup: s.startup, store: store, service: s.executor, scope: c.Scope.Clone(), request: delivery.ClaimRequest{TenantID: delivery.TenantID(r.Tenant), WorkerID: string(r.Resource.ID)}, provider: profile.name}
 	return q, nil
