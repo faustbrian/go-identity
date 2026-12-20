@@ -26,6 +26,7 @@ import (
 	"github.com/faustbrian/go-openapi/v2/validate"
 	passkey "github.com/faustbrian/go-passkey"
 	database "github.com/faustbrian/go-postgres"
+	webauthn "github.com/faustbrian/go-webauthn"
 )
 
 func TestReferencePostgresPasskeyHTTPSignup(t *testing.T) {
@@ -183,14 +184,18 @@ func proveReferencePasskeySignupHTTPRemember(t *testing.T, ctx context.Context, 
 	}
 	var protocol struct {
 		PublicKey struct {
-			Challenge string `json:"challenge"`
-			User      struct {
+			Challenge   string `json:"challenge"`
+			Attestation string `json:"attestation"`
+			User        struct {
 				ID string `json:"id"`
 			} `json:"user"`
 		} `json:"publicKey"`
 	}
 	if json.Unmarshal(created.Options, &protocol) != nil || protocol.PublicKey.Challenge == "" {
 		t.Fatal("signup protocol options absent")
+	}
+	if c.Passkey.Protocol.Attestation == webauthn.PackedSelfAttestation && protocol.PublicKey.Attestation != "direct" {
+		t.Fatal("selected packed-self HTTP options did not request direct attestation")
 	}
 	handle, err := base64.RawURLEncoding.DecodeString(protocol.PublicKey.User.ID)
 	if err != nil || len(handle) != 32 {
@@ -203,7 +208,7 @@ func proveReferencePasskeySignupHTTPRemember(t *testing.T, ctx context.Context, 
 		t.Fatal(err)
 	}
 	var attestation map[string]json.RawMessage
-	if json.Unmarshal(referencePasskeyRegistration(t, private, id, protocol.PublicKey.Challenge), &attestation) != nil {
+	if json.Unmarshal(referenceSelectedPasskeyRegistration(t, private, id, protocol.PublicKey.Challenge, c.Passkey.Protocol.Attestation), &attestation) != nil {
 		t.Fatal("controlled authenticator response invalid")
 	}
 	attestation["clientExtensionResults"] = json.RawMessage(`{"credProps":{"rk":true}}`)
@@ -213,6 +218,11 @@ func proveReferencePasskeySignupHTTPRemember(t *testing.T, ctx context.Context, 
 	}
 	command, _ := identity.NewCommandID()
 	completion := map[string]any{"mode": "signup", "flowID": flowID, "commandID": command, "ceremonyID": created.CommandID, "response": json.RawMessage(raw), "label": "HTTP signup key"}
+	if c.Passkey.Protocol.Attestation == webauthn.PackedSelfAttestation {
+		proveReferencePackedSelfDowngradeDenial(t, ctx, pool, completion, referencePasskeyRegistration(t, private, id, protocol.PublicKey.Challenge), func(body any) passkeyDeletionHTTPObservation {
+			return call("/v1/passkey/register-verify", body, "", cookies, "", origin)
+		})
+	}
 	if denied := call("/v1/passkey/register-verify", completion, "", cookies, "", "https://foreign.example"); denied.code != 403 || len(denied.cookies) != 0 {
 		t.Fatal("HTTP signup bypassed origin", denied.code)
 	}
@@ -268,6 +278,9 @@ func proveReferencePasskeySignupHTTPRemember(t *testing.T, ctx context.Context, 
 	record, err := sessionRead.Session.Bindings()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if c.Passkey.Protocol.Attestation == webauthn.PackedSelfAttestation {
+		assertReferencePackedSelfEnrollmentEffects(t, ctx, pool, string(command), string(record.UserID), record.SessionID)
 	}
 	choice := session.BrowserSession
 	if persistent {
@@ -575,6 +588,9 @@ func proveReferencePasskeySignupHTTPRemember(t *testing.T, ctx context.Context, 
 		spec, err := again.Session.Bindings()
 		if err != nil || spec.UserID != record.UserID {
 			t.Fatal("signup key resolved different identity")
+		}
+		if c.Passkey.Protocol.Attestation == webauthn.PackedSelfAttestation {
+			assertReferencePackedSelfSigninEffects(t, ctx, pool, string(command), spec.SessionID)
 		}
 		if spec.Remember.Choice() != choice || (signin.cookies[0].MaxAge > 0) != persistent || !persistent && !signin.cookies[0].Expires.IsZero() || spec.Remember.AbsoluteTTL() > c.HTTPPreAuth.Lifetime.AbsoluteTTL {
 			t.Fatal("signin presentation changed original remember choice or expiry")

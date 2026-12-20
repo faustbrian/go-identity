@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Demonstrate explicitly selected ES256 packed self-attestation through the
+  existing native Reference HTTPS signup/signin graph, preserving none defaults,
+  original custody and credential-free retries without device-provenance trust.
+
 - Forward the native original optional OIDC UserInfo policy through the selected
   start/callback adapter. Preserve signed mapped observations and distinct
   same-subject partial-fill provenance; defaults remain ID-token-only.

@@ -1,5 +1,27 @@
 # Native passkeys
 
+## Selected packed self-attestation
+
+Set `Passkey.Protocol.Attestation = webauthn.PackedSelfAttestation` at startup
+and advance `Passkey.Protocol.RelyingParty.Version` when changing policies.
+The existing native registration routes request `attestation:"direct"`; the
+public WebAuthn owner verifies packed self-attestation using the credential's
+selected key. This establishes key possession only, not device/manufacturer
+trust. Do not select certificate or metadata trust based on this profile.
+
+No additional HTTP flag is needed. Keep the existing explicit native signup or
+enrollment, keyed-options, HTTP registration/signin and session selections.
+The original browser, request key, ceremony policy, MFA eligibility and atomic
+session owners remain unchanged. A none response cannot downgrade the selected
+registration policy, and retries cannot reveal another challenge or credential.
+Omitting the policy retains none and its original keyed-options digest.
+
+`TestReferencePostgresPasskeyPackedSelfHTTPS` selects ES256 packed-self on the
+real standalone Reference HTTPS graph, proves none-downgrade/foreign-origin
+denial, creates one account/key/session, then signs in with the genuine UV key
+through the existing native owner and common session read/logout. The signer is
+test-only; browser/platform interoperability and RS256 are separate profiles.
+
 ## Original passkey plus confirmed TOTP
 
 `Passkey.TOTP` explicitly selects a genuine UV assertion followed by an
