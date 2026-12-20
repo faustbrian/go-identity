@@ -34,6 +34,14 @@ It does not issue a session or change the request-authentication extractor.
 
 ## Selected management surface
 
+`Config.OrganizationCreateMetadata` additionally requires `Create` and
+`OrganizationOwned`, with a field budget of at least 85. Only a create body with
+an explicit `organizationID` may then supply bounded string-object `metadata`.
+It is bound atomically to the original native issuance and projected under
+current response authority. Omission preserves old wire behavior; USER bodies
+and unselected routes reject the field. See the
+[Reference walkthrough](../../reference/apikey_organization_create_metadata.md).
+
 | Selection | Method/path | Input |
 | --- | --- | --- |
 | `Create` | `POST /v1/apikey/create` | `name`, `permissions`, `expiresAt` |

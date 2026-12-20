@@ -21,6 +21,7 @@ import (
 const maximumResponseBytes = 131072
 
 type createBody struct {
+	Metadata       *apikey.Metadata
 	OrganizationID apikey.OrganizationID `json:"organizationID,omitempty"`
 	Name           string                `json:"name"`
 	Permissions    *[]string             `json:"permissions"`
@@ -50,7 +51,7 @@ func (in *input) createRequest() apikey.CreateRequest {
 	if in.create.Permissions != nil {
 		permissions = *in.create.Permissions
 	}
-	return apikey.CreateRequest{Authentication: in.auth, IdempotencyKey: in.key, Name: in.create.Name, Permissions: permissions, ExpiresAt: in.create.ExpiresAt, Network: in.facts.ClientIP().String()}
+	return apikey.CreateRequest{Authentication: in.auth, IdempotencyKey: in.key, Name: in.create.Name, Permissions: permissions, ExpiresAt: in.create.ExpiresAt, Network: in.facts.ClientIP().String(), Metadata: in.create.Metadata}
 }
 func (in *input) rotation() apikey.Rotation {
 	return apikey.Rotation{Authentication: in.auth, IdempotencyKey: in.key, KeyID: in.mutation.KeyID, ExpectedVersion: in.mutation.ExpectedVersion, Network: in.facts.ClientIP().String()}
@@ -159,11 +160,25 @@ func newSelectedMutationHandler(c Config, action string, network *identityhttp.N
 				err = in.administrativeRevocation().Validate()
 			} else if action == "create" {
 				fields := 3
+				if raw, present := body["metadata"]; present {
+					if !c.OrganizationCreateMetadata || !organizations {
+						return nil, identityhttp.ErrInvalidInput
+					}
+					metadata, err := decodeCreationMetadata(raw)
+					if err != nil {
+						return nil, err
+					}
+					in.create.Metadata = &metadata
+					fields++
+				}
 				if _, present := body["organizationID"]; present {
 					if !organizations || field("organizationID", &in.create.OrganizationID) != nil || in.create.OrganizationID == "" {
 						return nil, identityhttp.ErrInvalidInput
 					}
 					fields++
+				}
+				if in.create.Metadata != nil && in.create.OrganizationID == "" {
+					return nil, identityhttp.ErrInvalidInput
 				}
 				if len(body) != fields || field("name", &in.create.Name) != nil || field("permissions", &in.create.Permissions) != nil || field("expiresAt", &in.create.ExpiresAt) != nil || in.create.Permissions == nil {
 					return nil, identityhttp.ErrInvalidInput
@@ -298,6 +313,14 @@ func newSelectedMutationHandler(c Config, action string, network *identityhttp.N
 					return
 				}
 				out.Key = &keyView{ID: record.ID, Version: record.Version, Name: record.Name, Permissions: append([]string{}, record.Grant...), ExpiresAt: record.ExpiresAt}
+				if in.create.Metadata != nil {
+					if record.Metadata != *in.create.Metadata || r.Context().Err() != nil || in.observed.ValidateAt(c.Now()) != nil {
+						writeJSON(w, 503, commandResponse{CommitOutcome: "unknown", Error: "unavailable"})
+						return
+					}
+					fields := record.Metadata.Fields()
+					out.Key.Metadata = &fields
+				}
 				// A receipt is historical outcome, not renewed response authority.
 				// Only invocation-local committed custody may disclose, once.
 				if err == nil && r.Context().Err() == nil && in.observed.ValidateAt(c.Now()) == nil {
@@ -335,11 +358,12 @@ func nonNil(err, fallback error) error {
 }
 
 type keyView struct {
-	ID          apikey.KeyID `json:"id"`
-	Version     uint64       `json:"version"`
-	Name        string       `json:"name"`
-	Permissions []string     `json:"permissions"`
-	ExpiresAt   time.Time    `json:"expiresAt"`
+	Metadata    *map[string]string `json:"metadata,omitempty"`
+	ID          apikey.KeyID       `json:"id"`
+	Version     uint64             `json:"version"`
+	Name        string             `json:"name"`
+	Permissions []string           `json:"permissions"`
+	ExpiresAt   time.Time          `json:"expiresAt"`
 }
 type recoveryScope struct {
 	CommandID   identity.CommandID        `json:"commandID"`

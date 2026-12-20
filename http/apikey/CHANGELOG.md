@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Explicitly select organization creation metadata with the existing keyed
+  create route. Bound and validate fields before authority, retain original
+  metadata/reveal custody and leave absent/default USER wire unchanged.
+
 - Opt into strict-bearer quota capacity reduction separately from ordinary
   Update. Keep original key/CAS admission and return safe historical quota only.
 
