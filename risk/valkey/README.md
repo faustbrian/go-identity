@@ -182,6 +182,11 @@ journal-fenced recovery or public store activation. Those remain required.
 
 ### Private recovery effects
 
+Fenced committed-history recovery can reconstruct a missing configured counter
+root while its consistent aliases survive. It retains the original cumulative
+snapshot and absolute expiry, never revives an expired window or grants current
+traffic health. Foreign or conflicting alias roots still deny without writes.
+
 Private `ownedRecovery.publish` consumes the configured opaque covered closure,
 not projected fields or an ordinary stable cut. It verifies the original
 primary lease/cut before IO, checks the namespace, and atomically replaces only

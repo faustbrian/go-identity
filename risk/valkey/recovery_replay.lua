@@ -90,8 +90,11 @@ for i,snapshot in ipairs(snapshots) do
   end
   if root then
     for j = 1,aliases do if KEYS[offset+j] == root then rootIndex = offset+j end end
-    if not rootIndex or not records[rootIndex] or #records[rootIndex] ~= 4 then return unavailable() end
+    if not rootIndex or (records[rootIndex] and #records[rootIndex] ~= 4) then return unavailable() end
     for index,fields in pairs(records) do if index ~= rootIndex and #fields ~= 2 then return unavailable() end end
+    -- Under the exact replaying fence, acknowledged journal snapshots restore
+    -- root-only loss just as they restore an empty dimension. Surviving aliases
+    -- must still name this configured root; live admission never repairs loss.
   else rootIndex = offset+aliases; root = KEYS[rootIndex] end
   local start,count,priorStart = snapshot.start,snapshot.count,nil
   if records[rootIndex] then

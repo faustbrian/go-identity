@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Restore missing configured counter roots from acknowledged original journal
+  snapshots during fenced recovery even when aliases survive. Conflicting
+  aliases still deny; replay, counts and original expiry are not renewed.
+
 - Bind the ephemeral counter adapter to the current public risk contracts;
   fixed-window charges and provider-failure policy are unchanged.
 

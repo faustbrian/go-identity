@@ -120,6 +120,42 @@ func TestOwnedCurrentAdmissionLiveValkey(t *testing.T) {
 	if got, err := nativeVerifier.Applied(ctx, lease, applied); err != nil || got.Position != facts.Position || !reflect.DeepEqual(got.Snapshot, facts.Snapshot) {
 		t.Fatal("public restoration lost original facts", err)
 	}
+	// Selectively lose configured roots while their aliases and terminal replay
+	// survive. Recovery, not current traffic, must reconstruct the original facts.
+	originalPlan, err := layout.prepare(originalCommand, unique)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readOriginal := func() [][]string {
+		t.Helper()
+		state := make([][]string, len(originalPlan.keys))
+		for i, key := range originalPlan.keys {
+			state[i], err = transport.executeScript(ctx, `return {redis.sha1hex(redis.call('GET',KEYS[1]) or ''),string.format('%.0f',redis.call('PEXPIRETIME',KEYS[1]))}`, []string{key}, nil)
+			if err != nil || len(state[i]) != 2 {
+				t.Fatal("original recovery state read failed", err)
+			}
+		}
+		return state
+	}
+	originalState := readOriginal()
+	for i := range originalPlan.targets {
+		root := originalPlan.keys[2+capacityProbeCount+i*len(keys)+len(keys)-1]
+		if _, err := transport.executeScript(ctx, `return {tostring(redis.call('DEL',KEYS[1])),'deleted'}`, []string{root}, nil); err != nil {
+			t.Fatal("disposable original root loss failed", err)
+		}
+	}
+	for range 2 {
+		applied, err = public.Restore(ctx, lease, history)
+		if err != nil {
+			t.Fatal("original history did not recover missing roots", err)
+		}
+		if got, err := nativeVerifier.Applied(ctx, lease, applied); err != nil || !reflect.DeepEqual(got.Snapshot, facts.Snapshot) {
+			t.Fatal("root-only recovery changed original acknowledgement", err)
+		}
+		if !reflect.DeepEqual(originalState, readOriginal()) {
+			t.Fatal("root-only recovery changed count, marker, replay or absolute expiry")
+		}
+	}
 	publication, err := public.Publish(ctx, lease, closure)
 	if err != nil {
 		t.Fatal("live covered publication failed", err)
