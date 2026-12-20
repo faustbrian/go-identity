@@ -42,7 +42,7 @@ func TestPasswordChangeAllowsExplicitCredentialProfiles(t *testing.T) {
 				status       int
 			}{{http.MethodPost, "/v1/password/change", http.StatusAccepted}, {http.MethodPost, "/v1/password/set", http.StatusNotFound}, {http.MethodPost, "/v1/password/reset-complete", http.StatusNotFound}, {http.MethodGet, "/v1/password/change", http.StatusMethodNotAllowed}} {
 				out := httptest.NewRecorder()
-				h.ServeHTTP(out, httptest.NewRequest(route.method, route.path, nil))
+				h.ServeHTTP(out, httptest.NewRequestWithContext(t.Context(), route.method, route.path, nil))
 				if out.Code != route.status || calls != 1 {
 					t.Fatal("change-only selection dispatched another route or method", route.path, out.Code)
 				}

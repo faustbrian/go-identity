@@ -53,7 +53,7 @@ func TestRequiredPasswordChangeHTTPPreservesOriginalCustodyAndDeniesAlternatives
 			if mode == "body-target" {
 				body = `{"newPassword":"synthetic-replacement-password","userID":"user-a"}`
 			}
-			r := httptest.NewRequest(http.MethodPost, "/v1/password/change", strings.NewReader(body))
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/password/change", strings.NewReader(body))
 			r.Host, r.RemoteAddr, r.TLS = "tenant.example", "198.51.100.7:1234", &tls.ConnectionState{}
 			r.Header.Set("Origin", "https://tenant.example")
 			r.Header.Set("Content-Type", "application/json")

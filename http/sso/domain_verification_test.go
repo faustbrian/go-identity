@@ -84,7 +84,7 @@ func TestDomainVerificationHTTPPreservesBrowserProviderAndSplitRateCustody(t *te
 		t.Fatal(err)
 	}
 	request := func(path, body, key string) *http.Request {
-		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
 		r.Host, r.TLS, r.RemoteAddr = "tenant.example", &tls.ConnectionState{}, "192.0.2.17:32100"
 		r.AddCookie(&http.Cookie{Name: "__Host-identity_session", Value: cookie})
 		r.Header.Set("Content-Type", "application/json")
@@ -98,7 +98,7 @@ func TestDomainVerificationHTTPPreservesBrowserProviderAndSplitRateCustody(t *te
 	for _, input := range []struct{ path, body, key string }{{"/v1/sso/domain-challenge", domainChallengeBody, ""}, {"/v1/sso/domain-verify", domainVerifyBody, "original-domain-verify"}} {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, request(input.path, input.body, input.key))
-		if w.Code != 403 {
+		if w.Code != http.StatusForbidden {
 			t.Fatalf("native denial was not preserved: %d", w.Code)
 		}
 	}
