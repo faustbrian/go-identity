@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 11/67 · W3: 0/67 · slots busy: 6/12
+# W1+: 67/67 · W2+: 11/67 · W3: 0/67 · slots busy: 3/12
 
-Overall launch-scope estimate: ~70–75%, not a measured percentage. Eleven units are W2. Recent public profiles include email delivery export, configured replay audit, typed organization role directory and ordinary SCIM employment-field composition (`ebe57152`). Reviewed fixes for all six reported Identity module-check failures are on main, with aggregate qualification still open. Slot count is a snapshot; refill was attempted but interrupted.
+Overall launch-scope estimate: ~70–75%, not a measured percentage. Eleven units are W2. Newly public profiles include employment-aware SCIM Bulk (`10be177`, `9e0c6c6`, `a0c7219c`), synthetic fixture data and name-save (`acf4d3a1`, `37708157`, `ef2d2ce7`), native and Reference key retirement (`ecb64091`, `b73c319f`, `f8f9e2c2`), typed email export (`73679dc7`, `55585014`, `c57b8cd2`) and HIBP configuration root/core/Kernel (`d1cb1f63`, `9086081b`, `55d4b48d`). Required CI/whole-unit qualification remains open. Slots are a live snapshot; completed workers are not counted.
 
 ## Unit table
 
@@ -14,29 +14,29 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | primitive/capability-postgres-identity-contracts | W1 | — | Exact provider-bound SSO adapter be7d744 main Required green; consumer composed |
 | primitive/identifier-identity-contracts | W2 | — | W3 after Phase 2 API review |
 | primitive/password-secret-contracts | W2 | — | W3 after Phase 2 API review |
-| identity | W1 | v2_a68_identitytest | Risk epoch root5ba082e7 with closed minor-marker correction published; forced-change authority active |
-| identity/postgres | W1 | v2_a34_otp_captcha | Decoder bound fix2e108242; OAuth selected Kernel0872cf0c and risk projection14a3ea1c public; email OTP reset active |
-| identity/session | W1 | v2_a68_identitytest | Exact admin revoke-policy typed prerequisite and keyed HTTP profile active |
-| identity/session/postgres | W1 | v2_a34_otp_captcha | Exact account selection6af7f2ca public; new selected email-code preauth admission active |
+| identity | W1 | — | Reviewed additional root profiles prepared; serialized publication pending |
+| identity/postgres | W1 | — | Typed email export73679dc7, key checkpointcdbafab8 and HIBP configuration55d4b48d public |
+| identity/session | W1 | — | Selected reviewed profile assembly prepared; publication pending |
+| identity/session/postgres | W1 | — | Selected reviewed native assembly prepared; publication pending |
 | identity/session/valkey | W1 | — | Cache product profiles and cutoff complete; selected canonical lifecycle foundation/consumer composition remains |
 | identity/delivery | W1 | — | Original typed message purpose and exact OTP capture-clear public ec0e8a0f |
 | identity/delivery/postgres | W1 | — | Authenticated native attempt-purpose projection public 4a6eeb77 |
 | identity/risk | W1 | — | M35 exact OTP CAPTCHA admission and audited denial pushed 42ca4fe8 |
-| identity/risk/postgres | W1 | v2_a60_risk_captcha | Native pending-counter recovery and Reference replay audit dd942c40 public; selected lifecycle profile active |
-| identity/risk/valkey | W1 | v2_a60_risk_captcha | Genuine TLS admission and configured pending-counter recovery public; remaining selected lifecycle outcomes open |
+| identity/risk/postgres | W1 | — | Native pending-counter recovery and Reference replay audit dd942c40 public; additional reviewed projection awaits upstream publication |
+| identity/risk/valkey | W1 | — | Genuine TLS admission and configured pending-counter recovery public; remaining selected lifecycle outcomes open |
 | identity/risk/captcha | W1 | primary | Four selected credential rotation profiles reviewed; reCAPTCHA public with additional producer b33d790b, leaves f07582fa and native94aa282f |
 | identity/risk/captcha/recaptcha | W2 | — | Exact classic Siteverify v3 policy and consumer composition confirmed; public-pin tests/vet pass |
 | identity/risk/captcha/turnstile | W2 | — | Exact v0/free policy complete; foreign-profile constructor correction public a361a304 |
 | identity/risk/captcha/hcaptcha | W2 | — | Exact Publisher/Pro Siteverify profile and Reference composition mapped at 7f164801; standalone tests/vet pass; W3 pending |
 | identity/risk/captcha/captchafox | W2 | — | Exact selected Free Siteverify profile and consumer composition confirmed; public-pin tests/vet pass |
-| identity/risk/hibp | W1 | v2_auth_fixture_compat | Native cache reset6d0098b7 and Reference b641e5fc public; selected configuration-change profile active |
-| identity/password | W1 | v2_a68_identitytest | Explicit non-forced admin native public69a9dfe8; forced generation binding active |
-| identity/password/postgres | W1 | v2_a68_identitytest | Non-forced keyed admin root067fc68e/native c974aae6/HTTP75eabdfc/Reference c14a6735 public; forced-change active |
+| identity/risk/hibp | W1 | hibp_outbox_public_pin | Configuration root d1cb1f63, core 9086081b and Kernel 55d4b48d public; actual outbox adapter pins active |
+| identity/password | W1 | — | Non-forced admin native public; reviewed forced-change assembly prepared |
+| identity/password/postgres | W1 | — | Non-forced profile public; reviewed forced-change assembly awaits upstream pins |
 | identity/username | W2 | — | Existing and configured username catalog composed; actual PG native/HTTPS passed, published 73aae354; W3 pending |
-| identity/email | W1 | v2_a44_domain_verification | Delivery metadata export Reference11680487 public; selected lifecycle export composition active |
+| identity/email | W1 | — | Typed export Kernel73679dc7, email55585014 and Referencec57b8cd2 public; broader catalog open |
 | identity/magiclink | W1 | — | Authenticated expiry native/HTTP and Reference public af26f09d/014f6874/f225f6a5 |
-| identity/otp | W1 | v2_a34_otp_captcha | Atomic CAPTCHA signin771b9a95 public; email-code reset selected root/purpose implementation active |
-| identity/otp/postgres | W1 | v2_a34_otp_captcha | Selected exact original OTP/capability/preauth reset composition active |
+| identity/otp | W1 | — | Atomic CAPTCHA signin771b9a95 public; reviewed reset candidate prepared for publication |
+| identity/otp/postgres | W1 | — | Selected reset candidate prepared; upstream publication remains |
 | identity/phone | W1 | v2_a41_organization_pg | Tracked history export native55dd2811, docs be955252, Reference9621481a public; passkey deletion primary trace active |
 | identity/anonymous | W1 | — | Explicit four-field KeepTarget native37cd5b43/HTTP323bbf58/Reference4ee2628a published with genuine PG/HTTPS review |
 | identity/anonymous/postgres | W1 | — | Four-field original collision journal suffix and retained rollback/replay native37cd5b43 public |
@@ -51,8 +51,8 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/oauth/providers | W1 | — | Named third-party drivers deferred until explicitly requested; A28 Apple work preserved |
 | identity/oauth/onetap | W1 | — | Neutral linked and first-account signup/co-enabled MFA readiness composed on main98370c83; other catalog lifecycle scopes remain |
 | identity/oauth/proxy | W1 | — | Production-global binding and exact two-origin ack native/Reference public cac6ed18 |
-| identity/apikey | W1 | v2_a37_apikey | Modern cached/uncached quota public; user deletion revoke and legacy administrator profiles reviewed, publication assembly active |
-| identity/apikey/postgres | W1 | v2_m37_deletion_core | Native quota clamp/debit/old-reader fail-closed profile published |
+| identity/apikey | W1 | — | Key retirement core01124c95, nativeecb64091 and Referencef8f9e2c2 public |
+| identity/apikey/postgres | W1 | — | Native retirementecb64091, imported permission maintenanceb73c319f and Referencef8f9e2c2 public |
 | identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
@@ -64,8 +64,8 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | sso/oauth2 | W1 | — | Basic grant refresh/revoke SDK44f30798/native52dc3f4 public Required green |
 | sso/saml | W1 | — | SP/IdP logout profiles plus signed-context leaf c9030c5 and Reference aaed123b public |
 | sso/postgres | W1 | — | Selected signed-context native996e72d and Reference aaed123b public; actual native and HTTPS tests passed |
-| scim | W1 | v2_a51_scim_pg | Ordinary User employment root f21000bb public; separate employment-aware Bulk implementation active |
-| scim/postgres | W1 | v2_a51_scim_pg | Native employment profile 8f5138f8 and Reference ebe57152 public; Bulk completion active |
+| scim | W1 | — | Employment-aware Bulk root10be177 and earlier ordinary profile public; required CI pending |
+| scim/postgres | W1 | — | Employment-aware Bulk native9e0c6c6 and Referencea0c7219c public; required CI pending |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
 | oauth-server | W1 | — | Email claims update, phone guard and Reference composed |
 | oauth-server/oidc | W1 | v2_proxy_w2_close | Selected default-subject positive-age root7c5758a/oidc6abd18a public; pairwise immediate independently approved |
@@ -73,19 +73,16 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | oauth-server/postgres | W1 | v2_proxy_w2_close | Selected default-subject positive-age native23429385 and Reference5c66834a public; pairwise immediate independently approved |
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | OneTap signup, combined prompts, provider-bound SSO and admin key revoke composed on main |
-| identity/reference | W1 | primary | Ordinary SCIM employment profile ebe57152 public; additional reviewed consumer slices awaiting publication |
-| identity/identitytest | W1 | — | Typed native OTP-clear helper and exact purpose projection public4a6eeb77; consumer guidance5e77b8bf |
+| identity/reference | W1 | reference_diagnostic_review | SCIM Bulk a0c7219c, email export c57b8cd2 and key retirement f8f9e2c2 public; diagnostics review active |
+| identity/identitytest | W1 | — | Synthetic org/user data factories acf4d3a1/37708157 and name-saveef2d2ce7 public; deletion helpers await isolated cleanup authority |
 
 ## Running
 
 - primary → original session; integration, delivery, review and refill
-- v2_a34_otp_captcha → selected email OTP password reset
-- v2_a44_domain_verification → selected email lifecycle export composition
-- v2_a60_risk_captcha → selected risk lifecycle profile
-- v2_a68_identitytest → reviewed password-change publication assembly
-- v2_a51_scim_pg → employment-aware Bulk profile
+- reference_diagnostic_review → independent review of bounded redacted diagnostics profile
+- hibp_outbox_public_pin → reviewed configuration event adapter with actual upstream pins
 
-Linear bulk audit complete and independently refetched [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 347 issues, 67 canonical parents, 67 catalog and 67 qualification children; 137 Completed scopes, 94 Ready, 39 In Progress, 67 Blocked, 10 Deferred; zero completed unit parents. No missing or duplicate canonical goal scope. The latest ordinary SCIM consumer publication is not included in this count.
+Linear bulk audit complete and independently refetched [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 352 issues, 67 canonical parents, 67 catalog and 67 qualification children; 137 Completed scopes, 94 Ready, 44 In Progress, 67 Blocked, 10 Deferred; zero completed unit parents. New SCIM, fixture, email and key-retirement scopes remain open pending required CI. No missing or duplicate canonical goal scope.
 
 ## Ready
 
