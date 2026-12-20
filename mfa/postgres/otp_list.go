@@ -13,6 +13,8 @@ import (
 // no authentication, mutation or permission to omit another active method;
 // unsupported inventories fail the shared aggregate-count check. It owns no
 // pool, transaction, cache or goroutine and is safe for concurrent calls.
+// NewOTPTrustedDeviceListReader explicitly adds safe device metadata to that
+// same snapshot.
 type OTPListReader struct{ native *TOTPListReader }
 
 // NewOTPListReader borrows the actual native OTP enrollment owner without IO.
@@ -77,6 +79,23 @@ func NewOTPFactorManagementListReader(enrollment *OTPEnrollmentService, manageme
 		r.native.shared = &shared
 	}
 	return r, nil
+}
+
+// NewOTPTrustedDeviceListReader adds the selected native trusted-device
+// issuer's safe metadata to an existing OTP/TOTP inventory, including any
+// explicitly selected management labels. Both projections use one statement
+// and the earlier whole-read budget. Install the issuer's native history and
+// revocation active-scope index before use, as for NewTrustedDeviceListReader.
+// This does not select authentication, enrollment or device mutation.
+func NewOTPTrustedDeviceListReader(factors *OTPListReader, issuer *TrustedDeviceTOTPCompletionIssuer) (*OTPListReader, error) {
+	if factors == nil {
+		return nil, invalidAuthority()
+	}
+	native, err := NewTrustedDeviceListReader(factors.native, issuer)
+	if err != nil {
+		return nil, err
+	}
+	return &OTPListReader{native: native}, nil
 }
 
 // ReadFactors returns complete bounded safe metadata or no result. Unknown

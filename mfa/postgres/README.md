@@ -666,8 +666,13 @@ retained revoked factors and counts only unused codes in active sets belonging
 to confirmed factors of the matching method. No OTP destination or secret is
 selected. `NewOTPManagementListReader(otpEnrollment, totpManagement)` additionally
 reads the selected TOTP manager's stored labels; both owners must borrow the
-same primary pool. This does not add OTP rename/removal, trusted-device or
-security-key support. The existing TOTP-only selection remains unchanged.
+same primary pool. `NewOTPTrustedDeviceListReader(otpReader, issuer)` explicitly
+adds eligible safe native device IDs, expiries and versions to the selected
+OTP/TOTP snapshot using the same metadata statement. Install the native device
+issuance and revocation active-scope index first; the issuer and any selected
+management owners retain their existing budgets. This does not enable device
+authentication, OTP rename/removal or security-key inventory. The existing
+TOTP-only and OTP-only selections remain unchanged.
 
 ## Native authenticated step-up and recovery replacement
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Explicitly compose safe native trusted-device metadata into the selected
+  OTP/TOTP inventory in the same bounded primary statement.
+
 - Explicitly select confirmed email-OTP evidence for atomic whole-set recovery
   regeneration, preserving TOTP/default purpose profiles and reveal-once delivery.
   Install the additive OTP proof-use expansion and separate validation first.
