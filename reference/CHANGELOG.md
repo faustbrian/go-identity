@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Compose explicit canonical risk epoch publication through the existing
+  PostgreSQL/Valkey recovery owner. Require native migration readiness and
+  trusted worker attribution; audit and canonical outbox join the original
+  publication transaction before activation. Legacy confirmation stays default.
+
 - Expose the opt-in scoped team directory through its original native manager
   owner, preserving graph tenant/lifetime guards and existing raw team reads.
 

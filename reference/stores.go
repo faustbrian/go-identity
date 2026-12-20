@@ -596,14 +596,20 @@ type StoreConfiguration struct {
 // (reference default 100); MaxRecords is 1..100000. Bounds are explicit: zero
 // never silently enables defaults, retries or a healthy initial state.
 type VelocityStoreConfiguration struct {
-	Native          riskvalkey.VelocityRecoveryConfig
-	Schema          string
-	Tenants         []string
-	PrimaryTimeout  time.Duration
-	LeaseDuration   time.Duration
-	RecoveryTimeout time.Duration
-	Batch           int
-	MaxRecords      int
+	// PublicationLifecycle explicitly selects canonical native publication with
+	// trusted worker attribution. Omission preserves legacy confirmation.
+	PublicationLifecycle *VelocityPublicationLifecycleConfiguration
+	// RetainPublicationLifecycleHistory preserves the installed independent
+	// histories without enabling canonical publication at runtime.
+	RetainPublicationLifecycleHistory bool
+	Native                            riskvalkey.VelocityRecoveryConfig
+	Schema                            string
+	Tenants                           []string
+	PrimaryTimeout                    time.Duration
+	LeaseDuration                     time.Duration
+	RecoveryTimeout                   time.Duration
+	Batch                             int
+	MaxRecords                        int
 }
 
 // StoreSet is sealed deployment composition. Copies share one lifetime and
@@ -623,6 +629,7 @@ type storeState struct {
 	tenants                map[string]*tenantRecovery
 	native                 riskvalkey.VelocityRecovery
 	primary                riskpostgres.VelocityRecovery
+	velocityPublication    *velocityPublicationLifecycleState
 	config                 VelocityStoreConfiguration
 	policy                 risk.Policy
 	keys                   []risk.CounterDigestKey
@@ -903,6 +910,10 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	if err != nil {
 		return StoreSet{}, err
 	}
+	publicationProfile, err := newVelocityPublicationLifecycle(c)
+	if err != nil {
+		return StoreSet{}, err
+	}
 	if c.DurableAdmission != nil {
 		return composeDurableAdmission(c, d, migrationPolicy, httpRate, proxyAuthority, proxyRetirement, maintenance, profiles)
 	}
@@ -945,8 +956,8 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	close(drained)
 	// Resource owners already copied the sensitive configuration. Retain only
 	// traversal bounds; no caller TLS objects, secret slices or tenant slices.
-	retained := VelocityStoreConfiguration{Schema: v.Schema, Batch: v.Batch, MaxRecords: v.MaxRecords, RecoveryTimeout: v.RecoveryTimeout, PrimaryTimeout: v.PrimaryTimeout}
-	state := &storeState{pool: d.PostgreSQL, drained: drained, lifetime: lifetime, cancel: cancel, tenants: tenants, native: native, primary: primary, config: retained, policy: v.Native.Policy, keys: slices.Clone(v.Native.Keys), migrations: migrationPolicy, httpRate: httpRate, proxyPreviewAuthority: proxyAuthority, proxyPreviewRetirement: proxyRetirement, proxyMaintenance: maintenance}
+	retained := VelocityStoreConfiguration{Schema: v.Schema, Batch: v.Batch, MaxRecords: v.MaxRecords, RecoveryTimeout: v.RecoveryTimeout, PrimaryTimeout: v.PrimaryTimeout, RetainPublicationLifecycleHistory: v.RetainPublicationLifecycleHistory}
+	state := &storeState{pool: d.PostgreSQL, drained: drained, lifetime: lifetime, cancel: cancel, tenants: tenants, native: native, primary: primary, velocityPublication: publicationProfile, config: retained, policy: v.Native.Policy, keys: slices.Clone(v.Native.Keys), migrations: migrationPolicy, httpRate: httpRate, proxyPreviewAuthority: proxyAuthority, proxyPreviewRetirement: proxyRetirement, proxyMaintenance: maintenance}
 	if err := state.composeSelectedFeatureStores(c, d, profiles); err != nil {
 		cancel()
 		return StoreSet{}, err
@@ -1012,6 +1023,11 @@ func (s StoreSet) RecoverVelocity(ctx context.Context, tenant string) (store ris
 		stop()
 		cancel()
 	}()
+	if state.velocityPublication != nil {
+		if err := s.requireVelocityPublicationMigrations(bounded); err != nil {
+			return nil, err
+		}
+	}
 	var boot [16]byte
 	if _, err := rand.Read(boot[:]); err != nil || boot == [16]byte{} {
 		return nil, identity.UnavailableError{}
@@ -1076,7 +1092,7 @@ func (s StoreSet) RecoverVelocity(ctx context.Context, tenant string) (store ris
 	if err != nil {
 		return nil, err
 	}
-	if err := state.primary.ConfirmPublication(bounded, lease, owned, cut, exported, publication); err != nil {
+	if err := state.confirmVelocityPublication(bounded, lease, owned, cut, exported, publication); err != nil {
 		return nil, err
 	}
 	confirmation, err := state.primary.OwnedConfirmation(bounded, lease, owned, cut, exported, publication)
