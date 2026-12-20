@@ -323,6 +323,7 @@ func (s *CheckService) restoreSource(ctx context.Context, tenant identity.Tenant
 	if err != nil {
 		return bad(err)
 	}
+	native.risk = input.risk
 	return generated, custody, native, nil
 }
 

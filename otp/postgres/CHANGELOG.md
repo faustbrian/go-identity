@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Explicitly compose original-flow email OTP CAPTCHA admission, consuming
+  signed evidence atomically with OTP and session effects. Plain signin fails
+  closed on the selected owner; recovery remains code- and provider-free.
+
 - Let pre-authentication email sign-in Send use an explicitly negotiated
   delivery language. Empty selection preserves configured fallbacks.
   Exact retries reuse the original prepared delivery without rendering twice.

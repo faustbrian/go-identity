@@ -7,11 +7,17 @@ import (
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/risk"
+	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
 type signinProfile struct {
+	captcha           *riskpg.Repository
+	admission         risk.AuthenticationAdmission
+	admissionBinding  identity.CommandBinding
+	captchaUse        *kernel.CaptchaEvidencePlan
 	knownEmptyFactors bool
 	phone             bool
 	effect            *sessionpg.OTPSigninEffect
@@ -73,8 +79,11 @@ func newSigninContributor(base *Contributor, config sessionpg.Config, profile se
 
 func (p *Contributor) validateSigninCommand(command identity.Command, plan kernel.CommandPlan) error {
 	f, ok := command.Feature()
-	if p == nil || p.signin == nil || !ok || f.Operation != p.signin.operation(f.Operation.SubjectRequirement) || plan.Feature == nil || plan.Feature.Contributor != p.Descriptor() || plan.Feature.Operation != f.Operation || plan.OTP == nil || plan.OTP.Mode != kernel.OTPConsume || plan.SubjectType != "otp_signin" || plan.Lifecycle == nil || plan.Lifecycle.EventType != p.signin.lifecycleEvent() || plan.Lifecycle.BeforeVersion != 0 || plan.Lifecycle.AfterVersion != 0 || len(plan.Audits) != 1 || plan.Audits[0].EventType != p.signin.auditEvent() || plan.IdentifierAdmission != nil || plan.RiskEvidence != nil || plan.CommandCounters != nil || plan.CaptchaEvidence != nil || plan.CaptchaReplayReservation || plan.Capability != nil || plan.Delivery != nil || plan.CapabilityIssuance != nil {
+	if p == nil || p.signin == nil || !ok || f.Operation != p.signin.operation(f.Operation.SubjectRequirement) || plan.Feature == nil || plan.Feature.Contributor != p.Descriptor() || plan.Feature.Operation != f.Operation || plan.OTP == nil || plan.OTP.Mode != kernel.OTPConsume || plan.SubjectType != "otp_signin" || plan.Lifecycle == nil || plan.Lifecycle.EventType != p.signin.lifecycleEvent() || plan.Lifecycle.BeforeVersion != 0 || plan.Lifecycle.AfterVersion != 0 || len(plan.Audits) != 1 || plan.Audits[0].EventType != p.signin.auditEvent() || plan.IdentifierAdmission != nil || plan.RiskEvidence != nil || plan.CommandCounters != nil || plan.CaptchaReplayReservation || plan.Capability != nil || plan.Delivery != nil || plan.CapabilityIssuance != nil {
 		return ErrInvalidCommand
+	}
+	if err := p.validateSigninCaptcha(command, plan); err != nil {
+		return err
 	}
 	if err := p.ValidateOTPAttemptCommand(command, *plan.OTP); err != nil {
 		return err
@@ -150,6 +159,9 @@ func (p *Contributor) requireSigninRecipient(recipient kernel.RecipientRecord) e
 func (p *Contributor) applySignin(ctx context.Context, w kernel.Work, command identity.Command) (identity.FeatureReceipt, error) {
 	if ctx == nil || p == nil || p.signin == nil {
 		return identity.FeatureReceipt{}, ErrInvalidCommand
+	}
+	if err := p.checkSigninCaptchaAdmission(ctx, w, command); err != nil {
+		return identity.FeatureReceipt{}, err
 	}
 	checked, err := w.OTPConsumption(p)
 	if err != nil {

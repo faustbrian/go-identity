@@ -15,6 +15,7 @@ import (
 // Exactly one original variant is restored from authenticated custody. Session
 // state is read-only: unlike pre-auth it is never reserved or consumed by OTP.
 type nativeFlow struct {
+	risk    sendInitiationRisk
 	preauth session.PreAuthTransaction
 	session session.Session
 	// A consumed MFA primary never enters the ordinary pre-auth arm, so OTP

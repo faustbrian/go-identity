@@ -89,6 +89,9 @@ func (p *Contributor) ManagedEmailVerification(command identity.Command) (kernel
 }
 
 func (p *Contributor) CheckFeatureCommit(ctx context.Context, w kernel.Work, command identity.Command) error {
+	if p != nil && p.signin != nil {
+		return p.checkSigninCaptchaAdmission(ctx, w, command)
+	}
 	if p != nil && p.emailVerify != nil {
 		return p.emailVerify.require(ctx, w, command, false, true)
 	}

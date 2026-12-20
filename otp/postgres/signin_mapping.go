@@ -155,7 +155,7 @@ func (c *AttemptCodec) restoreSigninCustody(command identity.Command, plan kerne
 				return fail()
 			}
 			wire = field.Value.Bytes
-		case field.Name == "otp.attempt-custody", field.Name == "otp.digest-key-version", strings.HasPrefix(field.Name, "session.result."):
+		case field.Name == "otp.attempt-custody", field.Name == "otp.digest-key-version", strings.HasPrefix(field.Name, "session.result."), strings.HasPrefix(field.Name, "captcha."):
 		default:
 			return fail()
 		}

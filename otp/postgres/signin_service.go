@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,8 @@ import (
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/otp"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/risk"
+	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
@@ -53,16 +56,19 @@ type SigninConfig struct {
 // work. Each Signin is a new submission; only RecoverSignin recovers ambiguity.
 // MFA continuation is not implemented by this single-factor profile.
 type SigninService struct {
-	sender        *SendService
-	source        *CheckService
-	owner         *Contributor
-	registry      *kernel.ContributorRegistry
-	coordinator   *kernel.Coordinator
-	sessions      *sessionpg.Repository
-	issuer        *session.SessionIssuer
-	attemptIssuer otp.AttemptIssuer
-	policy        kernel.CommandQueryPolicy
-	queryPolicy   kernel.CommandQueryPolicy
+	config           SigninConfig
+	captcha          *SigninCaptchaConfig
+	admissionCustody risk.AuthenticationAdmissionCustody
+	sender           *SendService
+	source           *CheckService
+	owner            *Contributor
+	registry         *kernel.ContributorRegistry
+	coordinator      *kernel.Coordinator
+	sessions         *sessionpg.Repository
+	issuer           *session.SessionIssuer
+	attemptIssuer    otp.AttemptIssuer
+	policy           kernel.CommandQueryPolicy
+	queryPolicy      kernel.CommandQueryPolicy
 }
 
 // NewSigninService performs structural startup validation without IO or policy
@@ -71,12 +77,23 @@ type SigninService struct {
 // services must outlive calls; their immutable revision/key contracts survive
 // restart. This constructor enables no HTTP route or automatic migration.
 func NewSigninService(sender *SendService, c SigninConfig) (*SigninService, error) {
+	return newSigninService(sender, c, nil)
+}
+
+func newSigninService(sender *SendService, c SigninConfig, captcha *SigninCaptchaConfig) (*SigninService, error) {
 	if sender == nil || sender.owner == nil || sender.owner.store == nil || sender.owner.store.initiation == nil || c.Coordinator.QueryPolicy == nil || c.Issuer.MaximumDuration > sender.timeout || c.Session.MaximumDuration > sender.timeout {
 		return nil, ErrInvalidConfiguration
 	}
 	if c.Coordinator.AdmissionPolicy == nil {
 		policy := *c.Coordinator.QueryPolicy
 		c.Coordinator.AdmissionPolicy = &policy
+	}
+	queryPolicy, admissionPolicy := *c.Coordinator.QueryPolicy, *c.Coordinator.AdmissionPolicy
+	c.Coordinator.QueryPolicy, c.Coordinator.AdmissionPolicy = &queryPolicy, &admissionPolicy
+	c.Coordinator.RetainedFingerprintKeys = maps.Clone(c.Coordinator.RetainedFingerprintKeys)
+	if c.Coordinator.FinalAuthentication != nil {
+		final := *c.Coordinator.FinalAuthentication
+		c.Coordinator.FinalAuthentication = &final
 	}
 	source, err := NewCheckService(sender, CheckConfig{Coordinator: c.Coordinator, CurrentAttemptKeyVersion: c.CurrentAttemptKeyVersion})
 	if err != nil {
@@ -102,7 +119,15 @@ func NewSigninService(sender *SendService, c SigninConfig) (*SigninService, erro
 	if err != nil {
 		return nil, ErrInvalidConfiguration
 	}
-	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{repo, audits, lifecycle, owner})
+	participants := []kernel.Contributor{repo, audits, lifecycle, owner}
+	if captcha != nil {
+		if owner.signin.phone {
+			return nil, ErrInvalidConfiguration
+		}
+		owner.signin.captcha = captcha.Repository
+		participants = append(participants, captcha.Repository)
+	}
+	registry, err := kernel.NewContributorRegistry(participants)
 	if err != nil {
 		return nil, ErrInvalidConfiguration
 	}
@@ -115,6 +140,14 @@ func NewSigninService(sender *SendService, c SigninConfig) (*SigninService, erro
 		return nil, ErrInvalidConfiguration
 	}
 	s := &SigninService{sender: sender, source: source, owner: owner, registry: registry, coordinator: coordinator, sessions: sessions, attemptIssuer: source.issuer, policy: *c.Coordinator.AdmissionPolicy, queryPolicy: *c.Coordinator.QueryPolicy}
+	s.captcha = captcha
+	s.config = c
+	if captcha != nil {
+		s.admissionCustody, err = risk.NewAuthenticationAdmissionCustody(captcha.Risk)
+		if err != nil {
+			return nil, ErrInvalidConfiguration
+		}
+	}
 	s.issuer, err = session.NewOTPSessionIssuerWithCSRF(signinExecutor{s}, c.Issuer, c.CSRFKey)
 	if err != nil {
 		return nil, ErrInvalidConfiguration
@@ -128,6 +161,13 @@ func NewSigninService(sender *SendService, c SigninConfig) (*SigninService, erro
 // reveals credentials after exact new commitment. Wrong submissions are charged
 // once; ambiguous results retain code-free Recovery without any credential.
 func (s *SigninService) Signin(ctx context.Context, r otp.SigninRequest) (result otp.SigninResult, err error) {
+	if s != nil && s.captcha != nil {
+		return result, ErrInvalidCommand
+	}
+	return s.signin(ctx, r, nil)
+}
+
+func (s *SigninService) signin(ctx context.Context, r otp.SigninRequest, token []byte) (result otp.SigninResult, err error) {
 	if ctx == nil || s == nil || s.sender == nil {
 		return result, ErrInvalidCommand
 	}
@@ -171,6 +211,7 @@ func (s *SigninService) Signin(ctx context.Context, r otp.SigninRequest) (result
 	}
 	spec.Binding.CorrelationID = string(spec.Binding.CommandID)
 	spec.Fields = nil
+	var captchaUse risk.CaptchaEvidenceUse
 	q := checkQuery(spec.Binding, spec.Binding.CommandID, string(spec.Operation.OperationID), false)
 	caller := s.source.planCaller(r.Caller, q)
 	caller.PolicyRevision = authorization.Revision(s.policy.PolicyVersion)
@@ -190,6 +231,17 @@ func (s *SigninService) Signin(ctx context.Context, r otp.SigninRequest) (result
 	authority, err := s.authorizeRecipient(ctx, r.Caller, *custody.recipient, false)
 	if err != nil {
 		return result, err
+	}
+	if s.captcha != nil {
+		var admission risk.AuthenticationAdmission
+		captchaUse, admission, err = s.admitSigninCaptcha(ctx, r, spec.Binding, flow, token)
+		if err != nil {
+			return result, err
+		}
+		s, err = s.withSigninAdmission(admission, spec.Binding)
+		if err != nil {
+			return result, err
+		}
 	}
 	ds, _ := issued.Continuation.DigestScope()
 	scope, err := s.owner.codec.verifier.ScopeDigest(ds, issued.Digest.KeyVersion)
@@ -228,6 +280,14 @@ func (s *SigninService) Signin(ctx context.Context, r otp.SigninRequest) (result
 	command, _, err := s.owner.codec.mapSigninCommand(ctx, attempt, issued.Digest.KeyVersion, spec, cookie, custody, record, factorVersion)
 	if err != nil {
 		return result, err
+	}
+	if s.captcha != nil {
+		var captchaPlan kernel.CaptchaEvidencePlan
+		command, captchaPlan, err = riskpg.MapCaptchaUseOTPSignin(captchaUse, command)
+		if err != nil {
+			return result, err
+		}
+		s.owner.signin.captchaUse = &captchaPlan
 	}
 	prepared, err = s.issuer.BindOTP(prepared, command)
 	if err != nil {
@@ -389,6 +449,12 @@ func (e signinExecutor) ExecuteIssue(ctx context.Context, request session.IssueR
 	plan, err := otpFeaturePlan(s.registry, s.owner, command, attempt, "otp_signin", s.owner.signin.auditEvent(), s.owner.signin.lifecycleEvent())
 	if err != nil {
 		return session.IssueExecution{}, err
+	}
+	if s.captcha != nil {
+		if s.owner.signin.captchaUse == nil {
+			return session.IssueExecution{}, ErrInvalidCommand
+		}
+		plan.CaptchaEvidence = s.owner.signin.captchaUse
 	}
 	plan, err = s.coordinator.PrepareOTPReservationPlan(f.Binding, command, plan)
 	if err != nil {
