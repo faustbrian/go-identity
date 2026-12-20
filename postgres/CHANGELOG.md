@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the explicitly registered administrative existing-password transition
+  through the native credential owner, with a forward-only operation suffix.
+
 - Extend the existing signup domain with explicit original One Tap creation
   authority and a closed signed-unverified-mail refusal, never an ordinary
   callback alias or incumbent-mailbox account selector.

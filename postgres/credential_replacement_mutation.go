@@ -11,7 +11,7 @@ import (
 )
 
 func credentialReplacementOperation(op identity.FeatureOperation) bool {
-	return op.Owner == "identity/password" && op.OperationID == "identity.password.change"
+	return op.Owner == "identity/password" && op.OperationID == "identity.password.change" || op == identity.AdminPasswordSetOperation()
 }
 
 func prepareCredentialReplacement(ctx context.Context, w Work, command identity.Command) error {

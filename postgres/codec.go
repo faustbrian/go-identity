@@ -277,6 +277,15 @@ func prepareClaim(c identity.Command, key [32]byte) (claimRequest, error) {
 			}
 			payload["password_hash"] = cborBytes(digest)
 		}
+		if hash, ok := c.AdminPasswordSetHash(); ok {
+			secret := []byte(hash)
+			digest, err := commandSecret(key, "admin-password-set-hash", secret, 16384)
+			clear(secret)
+			if err != nil {
+				return claimRequest{}, codecError()
+			}
+			payload["admin_password_set_hash"] = cborBytes(digest)
+		}
 		if _, ok := c.PasswordChangeFeature(); ok {
 			if err := encodePasswordChangeCustody(c, key, payload); err != nil {
 				return claimRequest{}, err
@@ -424,6 +433,9 @@ func isUserAnonymize(c identity.Command) bool {
 // Select the explicit native variants whose protected values cannot be
 // represented or fingerprinted by the legacy feature projection.
 func commandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
+	if s, ok := c.AdminPasswordSetFeature(); ok {
+		return s, true
+	}
 	if s, ok := c.OAuthReauthenticationFeature(); ok {
 		return s, true
 	}
@@ -449,7 +461,7 @@ func commandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
 		return s, true
 	}
 	if s, ok := c.Feature(); ok {
-		if s.Operation.OperationID == "identity.password.set" || s.Operation.OperationID == identity.OAuthReauthenticationOperation().OperationID {
+		if s.Operation.OperationID == "identity.password.set" || s.Operation.OperationID == identity.AdminPasswordSetOperation().OperationID || s.Operation.OperationID == identity.OAuthReauthenticationOperation().OperationID {
 			return identity.FeatureCommandSpec{}, false
 		}
 		// Signin's scalar metadata alone cannot stand in for the paired

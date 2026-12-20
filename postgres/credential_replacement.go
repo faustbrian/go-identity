@@ -35,6 +35,15 @@ type CredentialReplacementContributor interface {
 	CredentialReplacement(identity.Command) (CredentialReplacementIntent, error)
 }
 
+// AdminPasswordSetContributor selects only the separate administrative existing-
+// password profile. Implementations must authenticate and authorize the current
+// actor independently from the target and revoke the configured target sessions
+// atomically. Ordinary self-change contributors do not acquire this transition.
+type AdminPasswordSetContributor interface {
+	CredentialReplacementContributor
+	AdminPasswordSet(identity.Command) (CredentialReplacementIntent, error)
+}
+
 // CredentialReplacementLifecycleContributor persists the staged lifecycle and
 // exact separate version successors in the existing outbox transaction. The
 // coordinator invokes this instead of PersistLifecycle, exactly once. It must
@@ -94,6 +103,17 @@ func replacementCommand(p CredentialReplacementContributor, c identity.Command, 
 	intent, err := decodeCredentialReplacement(s)
 	if err != nil {
 		return CredentialReplacementIntent{}, err
+	}
+	if s.Operation == identity.AdminPasswordSetOperation() {
+		admin, selected := p.(AdminPasswordSetContributor)
+		_, custody := c.AdminPasswordSetHash()
+		if !selected || !custody {
+			return CredentialReplacementIntent{}, invalidCredentialReplacement()
+		}
+		mapped, err := admin.AdminPasswordSet(c)
+		if err != nil || mapped != intent {
+			return CredentialReplacementIntent{}, invalidCredentialReplacement()
+		}
 	}
 	native, err := p.CredentialReplacement(c)
 	if err != nil || native != intent || s.Operation.RecordRequirement != identity.FeatureRecordRequired || plan.Lifecycle.EventType != "password.changed.v1" || plan.Lifecycle.BeforeVersion != intent.Credential.Version || plan.Lifecycle.AfterVersion != intent.Credential.Version+1 {
