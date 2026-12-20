@@ -89,6 +89,15 @@ Inspection does not consume a link. Recovery is credential-free and cannot
 redeliver a token. Required but unsupported MFA denies instead of falling back
 to a single-factor session.
 
+Authenticated expiry is separate historical metadata, never a usable grant.
+Both native consuming entry points return `magiclink.ExpiredError` only after
+the capability owner's opaque original-expiry reader, current result-access
+policy, original browser intent/cookie, full signed request reconstruction and
+current recipient binding agree. Prospective signup additionally authenticates
+the original encrypted preparation without authorizing mailbox possession or
+account creation. Superseded, foreign and mismatched originals stay forbidden.
+This read-only path does not reserve, consume, renew or generate credentials.
+
 ## Original primary metadata for MFA
 
 After authenticating the original child and stored continuation, use the

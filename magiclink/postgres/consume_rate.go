@@ -2,6 +2,7 @@ package magiclinkpostgres
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -48,32 +49,19 @@ func (s *ConsumeService) ConsumeRateSource(ctx context.Context, r magiclink.Cons
 	if !slices.Contains(c.Origins, r.Origin) || !slices.Contains(c.Callbacks, r.Callback) {
 		return "", "", 0, identity.ForbiddenError{}
 	}
-	policy := c.Coordinator.QueryPolicy
-	if policy == nil || policy.Authorization == nil || policy.Clock == nil {
-		return "", "", 0, identity.UnavailableError{}
-	}
-	dc := r.Caller.Clone()
-	expected := authorization.Resource{Type: "identity.anonymous-flow", ID: authorization.ResourceID(r.PreAuthID)}
-	if dc.Request.Resource.Type == "" && dc.Request.Resource.ID == "" {
-		dc.Request.Resource = expected
-	}
-	if dc.Request.Resource.Type != expected.Type || dc.Request.Resource.ID != expected.ID || dc.PolicyRevision != authorization.Revision(policy.PolicyVersion) || dc.Validate() != nil {
-		return "", "", 0, identity.ForbiddenError{}
-	}
-	now := policy.Clock.Now()
-	if now.IsZero() {
-		return "", "", 0, identity.UnavailableError{}
-	}
-	dc.Request.Environment.Time = now.UTC()
-	decision, e := policy.Authorization.Decide(ctx, dc)
-	if e != nil {
-		return "", "", 0, identity.UnavailableError{}
-	}
-	if decision.Outcome != authorization.Allow || decision.Revision != dc.PolicyRevision {
-		return "", "", 0, identity.ForbiddenError{}
+	if e := s.admitConsumeQuery(ctx, r); e != nil {
+		return "", "", 0, e
 	}
 	grant, origin, _, superseded, e := s.request.issuer.ReadMagicLinkOrigin(ctx, s.request.pool, r.Token)
 	if e != nil {
+		var denied identity.ForbiddenError
+		if errors.As(e, &denied) {
+			expired, cause := s.request.issuer.ReadExpiredMagicLinkOrigin(ctx, s.request.pool, r.Token)
+			e = cause
+			if e == nil {
+				e = s.classifyExpiredOriginal(ctx, r, expired)
+			}
+		}
 		return "", "", 0, e
 	}
 	flow, e := sessionpg.ReadPreAuth(ctx, s.request.pool.Raw(), c.Session, r.TenantID, r.PreAuthID)
@@ -111,4 +99,34 @@ func (s *ConsumeService) ConsumeRateSource(ctx context.Context, r magiclink.Cons
 		return "", "", 0, magiclink.SupersededError{}
 	}
 	return subject, payload.ID, payload.ExpiresAt.Sub(payload.IssuedAt), nil
+}
+
+// Reuse the existing original-flow query policy for both source admission and
+// direct native expired classification. It is not consuming/risk admission.
+func (s *ConsumeService) admitConsumeQuery(ctx context.Context, r magiclink.ConsumeRequest) error {
+	policy := s.request.config().Coordinator.QueryPolicy
+	if policy == nil || policy.Authorization == nil || policy.Clock == nil {
+		return identity.UnavailableError{}
+	}
+	dc := r.Caller.Clone()
+	expected := authorization.Resource{Type: "identity.anonymous-flow", ID: authorization.ResourceID(r.PreAuthID)}
+	if dc.Request.Resource.Type == "" && dc.Request.Resource.ID == "" {
+		dc.Request.Resource = expected
+	}
+	if dc.Request.Resource.Type != expected.Type || dc.Request.Resource.ID != expected.ID || dc.PolicyRevision != authorization.Revision(policy.PolicyVersion) || dc.Validate() != nil {
+		return identity.ForbiddenError{}
+	}
+	now := policy.Clock.Now()
+	if now.IsZero() {
+		return identity.UnavailableError{}
+	}
+	dc.Request.Environment.Time = now.UTC()
+	decision, err := policy.Authorization.Decide(ctx, dc)
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	if decision.Outcome != authorization.Allow || decision.Revision != dc.PolicyRevision {
+		return identity.ForbiddenError{}
+	}
+	return nil
 }

@@ -49,6 +49,24 @@ func prospectiveOutputAAD(b identity.CommandBinding, generation uint64, profile 
 // consumption owns a fresh, separately counted admission. No output is exposed,
 // regenerated, staged, consumed or given a new expiry here.
 func (s *RequestService) readProspectiveOrigin(ctx context.Context, r magiclink.ConsumeRequest, flow session.PreAuthTransaction, grant capability.Grant, origin identity.CommandID) (selection requestSelection, err error) {
+	p := &requestPhase{service: s, flow: flow, request: magiclink.RequestRequest{Intent: magiclink.SignupIfAllowed, Callback: r.Callback}}
+	selection, err = p.readProspectiveOriginal(ctx, r, grant.Payload(), origin)
+	if err != nil {
+		return requestSelection{}, err
+	}
+	spec, err := p.possessionSpec(selection)
+	if err != nil || s.config().Possession.Authorize(grant, spec, time.Now().UTC()) != nil {
+		return requestSelection{}, identity.ForbiddenError{}
+	}
+	return selection, nil
+}
+
+// Reconstruct historical request custody without treating its payload as a
+// possession proof. Live consumption separately authorizes its actual Grant;
+// authenticated expiry uses this solely to classify a credential-free refusal.
+func (p *requestPhase) readProspectiveOriginal(ctx context.Context, r magiclink.ConsumeRequest, actual capability.Payload, origin identity.CommandID) (selection requestSelection, err error) {
+	s := p.service
+	flow := p.flow
 	deny := func() (requestSelection, error) { return requestSelection{}, identity.ForbiddenError{} }
 	if ctx == nil || ctx.Err() != nil || s == nil || s.config == nil || s.registration == nil || s.config().Possession == nil || s.config().Signup == nil || origin == r.CommandID {
 		return deny()
@@ -58,7 +76,6 @@ func (s *RequestService) readProspectiveOrigin(ctx context.Context, r magiclink.
 		return deny()
 	}
 	q := identity.RecoveryQuery{CommandID: origin, TenantID: r.TenantID, AnonymousFlowID: string(r.PreAuthID), ActorID: identity.ActorID(r.Caller.Request.Subject.ID), ActorKind: r.Caller.Request.Subject.Kind, OperationID: requestOperation().OperationID}
-	p := &requestPhase{service: s, flow: flow, request: magiclink.RequestRequest{Intent: magiclink.SignupIfAllowed, Callback: r.Callback}}
 	coordinator, _, e := s.coordinator(p)
 	if e != nil {
 		return requestSelection{}, e
@@ -114,7 +131,6 @@ func (s *RequestService) readProspectiveOrigin(ctx context.Context, r magiclink.
 	query := kernel.RecipientQuery(out.Recipient.Query)
 	p.canonical = query.CanonicalValue
 	selection = requestSelection{recipient: kernel.RecipientRecord{Query: query, Suppressed: true}, prospective: &intent, global: out.Global, tenant: out.Tenant, issued: out.Issued, expires: out.Expires}
-	actual := grant.Payload()
 	expected, e := p.payload(selection)
 	if e != nil || actual.ID == "" {
 		return deny()
@@ -125,10 +141,6 @@ func (s *RequestService) readProspectiveOrigin(ctx context.Context, r magiclink.
 	}
 	binding, e := p.flowDigest()
 	if e != nil || binding != out.Flow {
-		return deny()
-	}
-	spec, e := p.possessionSpec(selection)
-	if e != nil || s.config().Possession.Authorize(grant, spec, time.Now().UTC()) != nil {
 		return deny()
 	}
 	return selection, nil

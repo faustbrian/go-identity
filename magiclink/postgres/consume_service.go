@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -169,6 +170,16 @@ func (s *ConsumeService) Consume(ctx context.Context, r magiclink.ConsumeRequest
 	}
 	grant, origin, replayVersion, superseded, err := s.request.issuer.ReadMagicLinkOrigin(ctx, s.request.pool, r.Token)
 	if err != nil {
+		var denied identity.ForbiddenError
+		if errors.As(err, &denied) {
+			expired, cause := s.request.issuer.ReadExpiredMagicLinkOrigin(ctx, s.request.pool, r.Token)
+			err = cause
+			if err == nil {
+				if err = s.admitConsumeQuery(ctx, r); err == nil {
+					err = s.classifyExpiredOriginal(ctx, r, expired)
+				}
+			}
+		}
 		return out, err
 	}
 	flow, err := sessionpg.ReadPreAuth(ctx, s.request.pool.Raw(), c.Session, r.TenantID, r.PreAuthID)

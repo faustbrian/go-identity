@@ -21,6 +21,17 @@ import (
 // session generation or renewal occurs. Current factor authority and cookie
 // possession must still be fenced separately in the consuming transaction.
 func (s *RequestService) validateConsumptionScope(r magiclink.ConsumeRequest, flow session.PreAuthTransaction, grant capability.Grant, origin identity.CommandID, recipient kernel.RecipientRecord, now time.Time) (requestSelection, error) {
+	actual := grant.Payload()
+	if now.IsZero() || now.Before(actual.IssuedAt) || !now.Before(actual.ExpiresAt) {
+		return requestSelection{}, identity.ForbiddenError{}
+	}
+	return s.validateConsumptionPayload(r, flow, actual, origin, recipient)
+}
+
+// Match the complete original request shape for either a live grant or opaque
+// authenticated historical expiry. This comparison alone authenticates neither
+// source and grants no permission to consume; each caller owns that distinction.
+func (s *RequestService) validateConsumptionPayload(r magiclink.ConsumeRequest, flow session.PreAuthTransaction, actual capability.Payload, origin identity.CommandID, recipient kernel.RecipientRecord) (requestSelection, error) {
 	deny := func() (requestSelection, error) { return requestSelection{}, identity.ForbiddenError{} }
 	if s == nil || s.config == nil || recipient.Validate() != nil || recipient.Suppressed || recipient.Query.TenantID != r.TenantID || recipient.Query.UserID != "" || recipient.Query.Kind != identity.IdentifierEmail || recipient.Query.Eligibility != kernel.RecipientVerified {
 		return deny()
@@ -35,9 +46,8 @@ func (s *RequestService) validateConsumptionScope(r magiclink.ConsumeRequest, fl
 	if err != nil || f.Binding.ID != r.PreAuthID || f.Binding.Intent.TenantID != r.TenantID || f.Binding.Intent.Action != "identity.magic-link.consume" || f.Binding.Intent.CallbackURL != r.Callback || f.Binding.Intent.Origin != r.Origin {
 		return deny()
 	}
-	actual := grant.Payload()
 	factor, err := strconv.ParseUint(actual.Caveats["magiclink.factor-version"], 10, 64)
-	if err != nil || factor == 0 || strconv.FormatUint(factor, 10) != actual.Caveats["magiclink.factor-version"] || actual.ID == "" || now.IsZero() || now.Before(actual.IssuedAt) || !now.Before(actual.ExpiresAt) || actual.IssuedAt.Before(f.Binding.IssuedAt.UTC().Truncate(time.Second)) {
+	if err != nil || factor == 0 || strconv.FormatUint(factor, 10) != actual.Caveats["magiclink.factor-version"] || actual.ID == "" || actual.IssuedAt.Before(f.Binding.IssuedAt.UTC().Truncate(time.Second)) {
 		return deny()
 	}
 	op := requestOperation()

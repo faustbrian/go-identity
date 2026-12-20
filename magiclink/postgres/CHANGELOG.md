@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Classify exact authenticated expired callbacks only after current policy and
+  original browser, tenant, recipient and callback admission. Reuse opaque
+  capability expiry provenance and original request reconstruction, without a
+  grant conversion, consumption, signup or session effects.
+
 - Add optional required CAPTCHA for native link requests through
   `NewRequestServiceWithCaptcha`. The original acknowledged preparation owns
   verification and encrypted signed use custody; final request/delivery consumes
