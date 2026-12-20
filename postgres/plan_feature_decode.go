@@ -15,6 +15,11 @@ func decodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, en
 }
 
 func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, encoded []byte, proofBase bool) (CommandPlan, error) {
+	// Bound the supplied scope before any specialized decoder or descriptor
+	// validation can allocate. Exact feature policy is still checked below.
+	if len(binding.CommandID) > 22 || len(binding.TenantID) > 128 || len(binding.UserID) > 128 || len(binding.AnonymousFlowID) > 128 || len(binding.ActorID) > 128 || len(binding.ActorKind) > 128 || len(binding.OperationID) > 128 || len(binding.RecordID) > 128 || len(binding.PolicyID) > 128 || len(binding.SchemaID) > 128 || len(binding.CorrelationID) > 128 {
+		return CommandPlan{}, identity.UnavailableError{}
+	}
 	bearer := sessionBearerRegistration(binding.OperationID, binding.SchemaID)
 	bearerAuthorize := bearer == SessionBearerAuthorizeRegistration()
 	bearerIssue := bearer == SessionBearerIssueRegistration()
@@ -98,11 +103,6 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	fail := func() (CommandPlan, error) { return CommandPlan{}, identity.UnavailableError{} }
 	if len(encoded) == 0 || len(encoded) > 65536 || fingerprint == ([32]byte{}) {
-		return fail()
-	}
-	// Supplied observation scope is also untrusted. Bound it before constructing
-	// the expected CBOR map; the exact feature policy is checked after decoding.
-	if len(binding.CommandID) > 22 || len(binding.TenantID) > 128 || len(binding.UserID) > 128 || len(binding.AnonymousFlowID) > 128 || len(binding.ActorID) > 128 || len(binding.ActorKind) > 128 || len(binding.OperationID) > 128 || len(binding.RecordID) > 128 || len(binding.PolicyID) > 128 || len(binding.SchemaID) > 128 || len(binding.CorrelationID) > 128 {
 		return fail()
 	}
 	r := planReader{attributeReader: attributeReader{data: encoded}, ok: true}
