@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Map signed one-use CAPTCHA evidence onto the exact anonymous OTP signin
+  command without losing its original opaque code or pre-auth cookie custody.
+
 - Recover an original durable admission result through
   `DurableCounterStore.Recover` without charging again, renewing timestamps or
   registering keys. Missing, changed or corrupt history remains unavailable;
