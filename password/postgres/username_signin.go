@@ -39,7 +39,7 @@ func (s *SigninService) canonicalSigninIdentifier(ctx context.Context, raw ident
 // Resolve both actual database records independently, and retain their complete
 // original epochs. The protected Work fences both before any commit.
 func (s *SigninService) resolveUsernameSignin(ctx context.Context, tenant identity.TenantID, canonical string) (kernel.UsernameRecord, kernel.RecipientRecord, error) {
-	query := kernel.UsernameQuery{TenantID: tenant, CanonicalValue: canonical, NormalizationProfile: string(username.ProfileID), NormalizationVersion: username.ProfileVersion}
+	query := kernel.UsernameQuery{TenantID: tenant, CanonicalValue: canonical, NormalizationProfile: string(s.c.Username.ProfileID()), NormalizationVersion: username.ProfileVersion}
 	name, err := s.domain.ResolveUsername(ctx, query)
 	if err != nil {
 		return name, kernel.RecipientRecord{}, err

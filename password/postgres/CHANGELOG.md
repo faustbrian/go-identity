@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use explicit configured username enrollment bounds for signup, availability
+  and rename. Retain the exact selected comparison profile during signin and
+  bind the configured enrollment policy to the original command.
+
 - Opt in to the admitted subject's saved language for the managed email
   change confirmation link to the new address. Freeze the rendered locale
   in the original delivery and leave the old-address notice unchanged.

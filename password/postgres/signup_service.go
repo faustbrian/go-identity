@@ -258,12 +258,23 @@ func NewSignupService(pool *database.Pool, c SignupConfig, keys *keyring.Provide
 			UsernameProfile                  string
 			UsernameVersion, ReservedVersion uint32
 			ReservedChecksum                 string
-		}{profile, string(username.ProfileID), username.ProfileVersion, c.Username.ReservedVersion(), c.Username.ReservedChecksum()})
+		}{profile, string(c.Username.ProfileID()), username.ProfileVersion, c.Username.ReservedVersion(), c.Username.ReservedChecksum()})
 		if err != nil {
 			return nil, password.ErrPasswordWork
 		}
 		profile = sha256.Sum256(frame)
 		clear(frame)
+		if c.Username.ProfileID() == username.BoundedProfileID {
+			frame, err = json.Marshal(struct {
+				Profile [32]byte
+				Bounds  username.EnrollmentBounds
+			}{profile, c.Username.EnrollmentBounds()})
+			if err != nil {
+				return nil, password.ErrPasswordWork
+			}
+			profile = sha256.Sum256(frame)
+			clear(frame)
+		}
 	}
 	profile, err = signupDeliveryLocaleProfile(profile, c.Delivery)
 	if err != nil {

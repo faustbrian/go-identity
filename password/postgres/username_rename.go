@@ -27,7 +27,7 @@ import (
 
 // UsernameRenameConfig selects the native password/known-empty-MFA profile.
 // ConfigurationID versions borrowed policy and validator semantics. Domain must
-// select the fixed username profile and the reference thirty-day cooldown.
+// select the policy's exact username profile and reference thirty-day cooldown.
 // RequestKeys, IntentKey, namespace, envelope keys and original configuration
 // must remain available while retained commands exist. IntentKey is dedicated,
 // independent of lookup, directory reuse, envelope and fingerprint material.
@@ -71,7 +71,7 @@ var _ username.RenameRateSource = (*UsernameRenameService)(nil)
 // Install identifier normalization/retirement, request-key/preparation, native
 // audit/outbox, protected counter/lockout and action-proof histories first.
 func NewUsernameRenameService(primary *ActionPrimarySource, p *username.Policy, c UsernameRenameConfig, keys *keyring.Provider) (*UsernameRenameService, error) {
-	if primary == nil || primary.primary == nil || primary.primary.source == nil || !primary.Matches("identity.username.update", primary.primary.config.Audience) || p == nil || p.ReservedVersion() == 0 || keys == nil || !c.Counters.EnforceLockouts || c.Counters.CommandCounters == nil || c.IntentKey == ([32]byte{}) || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute || !reauthenticationText(c.PolicyID, 128) || !reauthenticationText(c.ConfigurationID, 128) || !reauthenticationText(c.ActiveEnvelopeKeyID, 128) || c.Domain.NormalizationProfile != string(username.ProfileID) || c.Domain.NormalizationVersion != username.ProfileVersion || c.Domain.ReuseCooldown != 30*24*time.Hour {
+	if primary == nil || primary.primary == nil || primary.primary.source == nil || !primary.Matches("identity.username.update", primary.primary.config.Audience) || p == nil || p.ReservedVersion() == 0 || keys == nil || !c.Counters.EnforceLockouts || c.Counters.CommandCounters == nil || c.IntentKey == ([32]byte{}) || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute || !reauthenticationText(c.PolicyID, 128) || !reauthenticationText(c.ConfigurationID, 128) || !reauthenticationText(c.ActiveEnvelopeKeyID, 128) || c.Domain.NormalizationProfile != string(p.ProfileID()) || c.Domain.NormalizationVersion != username.ProfileVersion || c.Domain.ReuseCooldown != 30*24*time.Hour {
 		return nil, password.ErrPasswordWork
 	}
 	source := primary.primary.source
@@ -114,6 +114,15 @@ func NewUsernameRenameService(primary *ActionPrimarySource, p *username.Policy, 
 	}{"identity-username-rename-v1", c.ConfigurationID, c.PolicyID, primary.primary.config.Audience, c.RequestKeys.Namespace, c.Domain.NormalizationProfile, source.c.Issuer, source.c.Environment, c.Counters.Schema, c.Domain.NormalizationVersion, p.ReservedVersion(), c.RequestKeys.Policy.PolicyVersion, c.Counters.PolicyVersion, primary.primary.config.MaximumAge, c.MaximumDuration, c.Domain.ReuseCooldown, primary.primary.config.Transport})
 	if err != nil {
 		return nil, password.ErrPasswordWork
+	}
+	if p.ProfileID() == username.BoundedProfileID {
+		frame, err = json.Marshal(struct {
+			Profile [32]byte
+			Bounds  username.EnrollmentBounds
+		}{sha256.Sum256(frame), p.EnrollmentBounds()})
+		if err != nil {
+			return nil, password.ErrPasswordWork
+		}
 	}
 	snapshot := *p
 	// The native owner has copied its keys; do not retain borrowed mutable maps

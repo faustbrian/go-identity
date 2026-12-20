@@ -53,7 +53,7 @@ var _ username.AvailabilityService = (*UsernameAvailabilityService)(nil)
 // NewUsernameAvailabilityService validates and freezes native composition
 // without IO, callbacks or implicit feature selection. It owns no pool/shutdown.
 func NewUsernameAvailabilityService(pool *database.Pool, p *username.Policy, c UsernameAvailabilityConfig) (*UsernameAvailabilityService, error) {
-	if pool == nil || pool.Raw() == nil || p == nil || p.ReservedVersion() == 0 || c.Counters.Pool != pool || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute || c.RiskTimeout < time.Millisecond || c.RiskTimeout > c.MaximumDuration || c.OnAuditLoss == nil || c.Domain.NormalizationProfile != string(username.ProfileID) || c.Domain.NormalizationVersion != username.ProfileVersion {
+	if pool == nil || pool.Raw() == nil || p == nil || p.ReservedVersion() == 0 || c.Counters.Pool != pool || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute || c.RiskTimeout < time.Millisecond || c.RiskTimeout > c.MaximumDuration || c.OnAuditLoss == nil || c.Domain.NormalizationProfile != string(p.ProfileID()) || c.Domain.NormalizationVersion != username.ProfileVersion {
 		return nil, username.ErrPolicy
 	}
 	admission, err := c.Counters.Policy.Admit("identity.username.available")
