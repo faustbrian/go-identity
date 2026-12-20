@@ -370,6 +370,7 @@ type referenceSAMLIDPBrowserConsumer func(*testing.T, context.Context, *http.Cli
 	*reference.HTTPEnterpriseSAMLConfiguration, enterpriseProvisioned, referenceSAMLIdPFixture)
 
 type signupGraphExtensions struct {
+	sessionFreshness                               bool
 	ssoProviderDeletionOIDCCredential              bool
 	ssoProviderDeletionFinalization                bool
 	ssoProviderDeletionAuthorizationCacheLostReply bool
@@ -6087,6 +6088,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	} else if proof != nil && !extensions.anonymizeSessionCache {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proof.prove(t, ctx, c, deps, stores, features, client, network.URL, origin, user, cookies, csrf, fresh)
+		}
+	}
+	if extensions.sessionFreshness {
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proveReferenceSessionFreshness(t, ctx, features, cookies)
 		}
 	}
 	if proof := extensions.sessionEnrichment; proof != nil {

@@ -9,7 +9,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-// SessionService is this graph's narrow read/self-signout/recovery port. Calls
+// SessionService is this graph's narrow read/freshness/signout/recovery port. Calls
 // require initialized graph custody and an allowed tenant. Cookie signout
 // requires the selected native CSRF profile; bearer signout rejects CSRF and
 // never falls back to cookie authority. Recovery returns historical metadata,
@@ -17,6 +17,7 @@ import (
 // Implementations honor earlier deadlines and are concurrent-safe.
 type SessionService interface {
 	Get(context.Context, session.GetRequest) (session.GetResult, error)
+	RequireFresh(context.Context, session.GetRequest, session.FreshnessPolicy) (session.GetResult, error)
 	SignOut(context.Context, session.SignOutRequest, session.CSRFToken) (session.SignOutResult, error)
 	RecoverSignOut(context.Context, identity.RecoveryQuery, authorization.DecisionContext) (kernel.CommandRecord, error)
 }
@@ -54,6 +55,17 @@ func (f composedSession) Get(ctx context.Context, r session.GetRequest) (session
 	}
 	f.state.mu.Unlock()
 	return reader.Get(w, r)
+}
+
+// RequireFresh uses the selected primary reader, not the optional cache. Graph
+// initialization, tenant admission and Close guards are identical to Get.
+func (f composedSession) RequireFresh(ctx context.Context, r session.GetRequest, policy session.FreshnessPolicy) (session.GetResult, error) {
+	w, done, err := composedPasswordReset(f).enter(ctx, r.TenantID)
+	if err != nil {
+		return session.GetResult{}, err
+	}
+	defer done()
+	return f.state.features.session.reader.RequireFresh(w, r, policy)
 }
 
 func (f composedSession) SignOut(ctx context.Context, r session.SignOutRequest, csrf session.CSRFToken) (session.SignOutResult, error) {
