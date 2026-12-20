@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into standalone account selection on the existing authorization routes,
+  requiring original and target cookie custody plus independent synchronizers.
+
 - Keep both selected OIDC login/consent prompt orderings within the existing
   fresh-authentication HTTP profile and its protected native continuation.
 

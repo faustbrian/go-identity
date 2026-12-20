@@ -31,11 +31,13 @@ type HumanAuthorizationConfig struct {
 type PublicAuthorizationOptions struct {
 	Silent              bool
 	FreshAuthentication bool
+	AccountSelection    *AccountSelectionAuthorizationConfig
 }
 
 type humanAuthorizationProfile struct {
 	public, silent, fresh bool
 	humanCodeSource       bool
+	selection             *accountSelectionHTTPProfile
 }
 
 func (HumanAuthorizationConfig) Format(f fmt.State, _ rune) {
@@ -96,12 +98,17 @@ func NewFeatureWithPublicSilentAuthorization(ctx context.Context, c FeatureConfi
 // on a real new password session from the application and the original
 // protected native continuation, not a session created by OAuth.
 func NewFeatureWithPublicAuthorization(ctx context.Context, c FeatureConfig, selected HumanAuthorizationConfig, options PublicAuthorizationOptions) (identityhttp.Feature, error) {
+	selection, err := newAccountSelectionHTTPProfile(options.AccountSelection)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
 	feature, err := NewFeatureWithPublicCode(ctx, c)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
 	return newHumanAuthorizationFeature(ctx, c, selected, feature, humanAuthorizationProfile{
 		public: true, silent: options.Silent, fresh: options.FreshAuthentication,
+		selection: selection,
 	})
 }
 
@@ -258,21 +265,32 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 				humanCodeSource := profile.humanCodeSource && !openid
 				silent := profile.silent && request.Prompt == "none" && openid
 				fresh := profile.fresh && (request.Prompt == "login" || oauth.OIDCLoginConsentPrompt(request.Prompt)) && openid
-				if err != nil || request.Prompt != "consent" && !humanCodeSource && !silent && !fresh {
+				selection := profile.selection != nil && request.Prompt == "select_account" && openid && request.MaxAge == nil
+				if err != nil || request.Prompt != "consent" && !humanCodeSource && !silent && !fresh && !selection {
 					return in, oauth.ErrInvalidRequest
 				}
 				in.authorize = oauth.AuthorizeRequest{TenantID: facts.TenantID(), Session: bearer, Request: request, Network: facts.ClientIP().String()}
+				if selection {
+					in.authorize.AccountSelection, err = profile.selection.browser(r, facts, issuer)
+					if err != nil {
+						return in, err
+					}
+				}
 				return in, nil
 			}
 			token, _, err := identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)
 			if err != nil {
 				return in, err
 			}
-			body, err := decodeHumanContinuation(decoder, r)
+			body, err := decodeHumanContinuationSelected(decoder, r, profile.selection != nil)
 			if err != nil {
 				return in, err
 			}
 			in.resume = oauth.ContinueRequest{TenantID: facts.TenantID(), Session: bearer, CSRF: token, ClientID: body.ClientID, Continuation: body.Continuation, Origin: issuer, Network: facts.ClientIP().String(), Approve: *body.Approve, Scopes: body.Scopes}
+			in.resume.AccountSelection, err = profile.selection.choice(decoder, r, facts, issuer, body)
+			if err != nil {
+				return in, err
+			}
 			return in, nil
 		},
 		// Native Authorize/Continue performs current session admission and the
@@ -305,9 +323,15 @@ type humanContinuationBody struct {
 	ClientID, Continuation string
 	Approve                *bool
 	Scopes                 []string
+	SelectionSlot          *uint8
+	SelectionSessionID     string
 }
 
 func decodeHumanContinuation(decoder *identityhttp.RequestDecoder, r *http.Request) (humanContinuationBody, error) {
+	return decodeHumanContinuationSelected(decoder, r, false)
+}
+
+func decodeHumanContinuationSelected(decoder *identityhttp.RequestDecoder, r *http.Request, selection bool) (humanContinuationBody, error) {
 	var body humanContinuationBody
 	fields, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
 	if err != nil {
@@ -326,6 +350,16 @@ func decodeHumanContinuation(decoder *identityhttp.RequestDecoder, r *http.Reque
 			err = json.Unmarshal(raw, &body.Approve)
 		case "scopes":
 			err = json.Unmarshal(raw, &body.Scopes)
+		case "selection_slot":
+			if !selection {
+				return humanContinuationBody{}, oauth.ErrInvalidRequest
+			}
+			err = json.Unmarshal(raw, &body.SelectionSlot)
+		case "selection_session_id":
+			if !selection {
+				return humanContinuationBody{}, oauth.ErrInvalidRequest
+			}
+			err = json.Unmarshal(raw, &body.SelectionSessionID)
 		default:
 			return humanContinuationBody{}, oauth.ErrInvalidRequest
 		}
@@ -388,8 +422,9 @@ func writeHumanAuthorization(w http.ResponseWriter, r *http.Request, now time.Ti
 		return
 	}
 	freshLogin := profile.fresh && (out.Request.Prompt == "login" || oauth.OIDCLoginConsentPrompt(out.Request.Prompt)) && slices.Contains(out.Request.Scopes, "openid")
+	selection := profile.selection != nil && out.Request.Prompt == "select_account" && out.Request.MaxAge == nil && slices.Contains(out.Request.Scopes, "openid")
 	humanCodeSource := profile.humanCodeSource && len(out.Request.Scopes) > 0 && !slices.Contains(out.Request.Scopes, "openid") && out.Request.Prompt == "" && out.Request.Nonce == "" && out.Request.MaxAge == nil
-	if out.Request.Prompt != "consent" && !humanCodeSource && !freshLogin || freshLogin && initial && out.Outcome != oauth.FreshAuthenticationRequired {
+	if out.Request.Prompt != "consent" && !humanCodeSource && !freshLogin && !selection || freshLogin && initial && out.Outcome != oauth.FreshAuthenticationRequired || selection && initial && out.Outcome != oauth.AccountSelectionRequired {
 		rejectHumanAuthorization(w, r, method, oauth.ErrUnavailable)
 		return
 	}
@@ -398,7 +433,7 @@ func writeHumanAuthorization(w http.ResponseWriter, r *http.Request, now time.Ti
 		return
 	}
 	switch out.Outcome {
-	case oauth.ConsentRequired, oauth.FreshAuthenticationRequired:
+	case oauth.ConsentRequired, oauth.FreshAuthenticationRequired, oauth.AccountSelectionRequired:
 		if !now.Before(out.ExpiresAt) {
 			rejectHumanAuthorization(w, r, method, oauth.ErrUnavailable)
 			return
@@ -411,6 +446,9 @@ func writeHumanAuthorization(w http.ResponseWriter, r *http.Request, now time.Ti
 		outcome := "consent_required"
 		if out.Outcome == oauth.FreshAuthenticationRequired {
 			outcome = "fresh_authentication_required"
+		}
+		if out.Outcome == oauth.AccountSelectionRequired {
+			outcome = "account_selection_required"
 		}
 		transport.WriteJSON(w, http.StatusOK, struct {
 			Outcome      string `json:"outcome"`

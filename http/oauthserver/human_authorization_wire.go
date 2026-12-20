@@ -22,8 +22,12 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 	login := object([]string{"outcome"}, map[string]any{"outcome": map[string]any{"const": "login_required"}})
 	continuation := secret()
 	continuation["readOnly"] = true
+	outcomes := []string{"consent_required", "fresh_authentication_required"}
+	if profile.selection != nil {
+		outcomes = append(outcomes, "account_selection_required")
+	}
 	interaction := object([]string{"outcome", "continuation", "expires_at"}, map[string]any{
-		"outcome": map[string]any{"type": "string", "enum": []string{"consent_required", "fresh_authentication_required"}}, "continuation": continuation,
+		"outcome": map[string]any{"type": "string", "enum": outcomes}, "continuation": continuation,
 		"expires_at": map[string]any{"type": "string", "format": "date-time"},
 	})
 	success := any(interaction)
@@ -50,6 +54,10 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 		if profile.fresh {
 			prompts = append(prompts, "login", "login consent", "consent login")
 			promptDescription += " For prompt=login or the selected login/consent pair in either order, openid is mandatory and a current browser session receives the original native fresh-authentication continuation, not a code. The combined pair retains protected explicit approval."
+		}
+		if profile.selection != nil {
+			prompts = append(prompts, "select_account")
+			promptDescription += " Standalone select_account requires the original account-set browser cookie and ordinary session; it retains an account_selection_required continuation. Pairwise subjects, max_age and combined selection prompts are not selected."
 		}
 		if len(prompts) == 1 {
 			promptDescription = "Exactly prompt=consent is selected; absent/default/login/none prompts do not select cached approval. Missing or inactive current sessions return login_required."
@@ -79,10 +87,22 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 		definition["parameters"] = []any{parameter("Origin", "header", true, map[string]any{"const": issuer}), parameter("X-CSRF-Token", "header", true, csrf)}
 		inputContinuation := secret()
 		inputContinuation["writeOnly"] = true
-		definition["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": object([]string{"client_id", "continuation", "approve"}, map[string]any{
+		body := object([]string{"client_id", "continuation", "approve"}, map[string]any{
 			"client_id": text(128), "continuation": inputContinuation, "approve": map[string]any{"type": "boolean"},
 			"scopes": map[string]any{"type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": text(128)},
-		})}}}
+		})
+		var bodySchema any = body
+		if profile.selection != nil {
+			choice := object([]string{"client_id", "continuation", "approve", "selection_slot", "selection_session_id"}, map[string]any{
+				"client_id": text(128), "continuation": inputContinuation, "approve": map[string]any{"const": true},
+				"scopes":         map[string]any{"type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": text(128)},
+				"selection_slot": map[string]any{"type": "integer", "minimum": 1, "maximum": 8}, "selection_session_id": text(128),
+			})
+			bodySchema = map[string]any{"oneOf": []any{body, choice}}
+			definition["parameters"] = append(definition["parameters"].([]any), parameter("X-Account-Set-Target-CSRF", "header", false, csrf))
+			definition["description"] = definition["description"].(string) + " Selection additionally requires the exact original account-set browser cookie, the chosen existing slot cookie, its independent X-Account-Set-Target-CSRF and both selection locators. Locators are not identity or receipt authority. The native owner commits SelectActive with an original-flow server key and rechecks both members in the original one-use OAuth Work."
+		}
+		definition["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": bodySchema}}}
 	}
 	errorCodes := []string{"invalid_request", "invalid_client", "invalid_grant", "invalid_scope", "unsupported_grant_type", "temporarily_unavailable", "origin_or_csrf_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "unavailable"}
 	if profile.fresh && action == "continue" {
