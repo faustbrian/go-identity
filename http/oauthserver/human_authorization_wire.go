@@ -57,9 +57,9 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 		}
 		if profile.selection != nil {
 			prompts = append(prompts, "select_account")
-			promptDescription += " Standalone select_account requires the original account-set browser cookie and ordinary session; it retains an account_selection_required continuation. Pairwise subjects and combined selection prompts are not selected."
+			promptDescription += " Standalone select_account requires the original account-set browser cookie and ordinary session; it retains an account_selection_required continuation. Subject policy remains owned by the selected native issuer. Combined selection prompts are not selected."
 			if profile.selection.immediateFreshness {
-				promptDescription += " The selected default-subject max_age=0 combination additionally requires genuine new same-account authentication for the chosen member, without replacing the original actor."
+				promptDescription += " The selected max_age=0 combination additionally requires genuine new same-account authentication for the chosen member, without replacing the original actor."
 				if profile.selection.positiveMaximumAge {
 					promptDescription += " Positive max_age uses the actual selected member's original authentication while within its age, and requires genuine new same-account authentication only when expired. The original proof-derived deadline is rechecked in protected Work."
 				} else {

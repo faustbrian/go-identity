@@ -17,7 +17,8 @@ import (
 type AccountSelectionAuthorizationConfig struct {
 	Audience     string
 	BootstrapKey session.DigestKey
-	// ImmediateFreshness selects only default-subject select_account+max_age=0.
+	// ImmediateFreshness routes select_account+max_age=0 to the selected native
+	// subject profile. It does not enable pairwise or account authority by itself.
 	ImmediateFreshness bool
 	// PositiveMaximumAge also admits positive max_age for the selected member.
 	PositiveMaximumAge bool
