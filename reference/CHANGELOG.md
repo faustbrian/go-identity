@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to HIBP native configuration custody before cache/provider access and
+  after IO, binding actual immutable Clients rather than version labels and
+  preserving original provider observation and expiry.
+
 - Add direct, bounded Reference deployment diagnostics exposing only the
   selected profile, effective probe budget and startup lifecycle. Returned
   summaries are detached and contain no configuration secrets, endpoints or
