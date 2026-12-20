@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Document the selected native birth-tracked verification-history export;
+  current-only exports and delivery metadata remain separate profiles.
+
 - Add a separately selected original-confirmation deletion email checkpoint with atomic exact-set retirement, immutable retry evidence and no coordinator-finalization authority.
 
 - Add a storage-neutral email lifecycle checkpoint port and selected native exact-set anonymization with original-command retirement and atomic durable completion.
