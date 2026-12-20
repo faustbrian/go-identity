@@ -63,6 +63,15 @@ func validOAuthConsentProfile(b identity.CommandBinding, p CommandPlan) bool {
 		return false
 	}
 	op := identity.FeatureOperation{Owner: "oauth-server", OperationID: "identity.oauth-server.continue", SchemaID: "identity.oauth-server.continue.public-password-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	sameHuman := string(b.ActorID) == string(b.UserID)
+	if p.Feature.Operation == identity.OAuthAccountSelectionContinuationOperation() {
+		// A separate exact schema preserves ordinary same-human admission. Its
+		// registered owner must additionally declare the original/source scope;
+		// live native Work rechecks both humans and actual committed selection.
+		op = identity.OAuthAccountSelectionContinuationOperation()
+		_, err := identity.ParseCommandID(b.RecordID)
+		sameHuman = err == nil && b.ActorKind == authorization.SubjectUser
+	}
 	if p.Feature.Operation.OperationID == "identity.oauth-server.device-approve" {
 		// RFC8628 approval records the human's independent consent in the same
 		// Work as grant authorization; client polling is never a consent owner.
@@ -71,7 +80,7 @@ func validOAuthConsentProfile(b identity.CommandBinding, p CommandPlan) bool {
 		}
 		op = identity.FeatureOperation{Owner: "oauth-server/device", OperationID: "identity.oauth-server.device-approve", SchemaID: "identity.oauth-server.device-approve.native-device-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 	}
-	return p.Feature.Operation == op && p.Feature.Contributor == (ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1}) && b.ValidateFor(op) == nil && string(b.ActorID) == string(b.UserID) && p.SubjectType == "oauth_grant" && p.Lifecycle.EventIndex == 0 && p.Lifecycle.BeforeVersion > 0 && p.Lifecycle.BeforeVersion < ^uint64(0) && p.Lifecycle.AfterVersion == p.Lifecycle.BeforeVersion+1 && p.CommandCounters != nil && p.Capability == nil && p.CapabilityIssuance == nil && p.OTP == nil && p.Delivery == nil
+	return p.Feature.Operation == op && p.Feature.Contributor == (ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1}) && b.ValidateFor(op) == nil && sameHuman && p.SubjectType == "oauth_grant" && p.Lifecycle.EventIndex == 0 && p.Lifecycle.BeforeVersion > 0 && p.Lifecycle.BeforeVersion < ^uint64(0) && p.Lifecycle.AfterVersion == p.Lifecycle.BeforeVersion+1 && p.CommandCounters != nil && p.Capability == nil && p.CapabilityIssuance == nil && p.OTP == nil && p.Delivery == nil
 }
 
 // RecordOAuthConsent retains one mutation only during the exact native owner's

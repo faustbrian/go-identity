@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the dedicated OAuth account-selection owner only with exact original
+  and committed native source scopes; recheck both journals in the same Work.
+
 - Admit the opt-in native CAPTCHA site-disable owner without inventing a user
   subject. Retain its original event ID and canonical typed envelope in the same
   audited Work; reject legacy-only outbox composition before admission.

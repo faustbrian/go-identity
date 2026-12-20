@@ -236,6 +236,12 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 		return owner.ValidateAnonymousUpgradePreparation(command, cloneCapabilityIssuancePlan(plan.CapabilityIssuance))
 	}
 	if oauthConsentSelected(plan) {
+		if plan.Feature.Operation == identity.OAuthAccountSelectionContinuationOperation() {
+			spec, ok := command.Feature()
+			if !ok || !validOAuthAccountSelectionOwner(spec.Binding, phase) {
+				return invalidPlan()
+			}
+		}
 		owner, ok := phase.(OAuthConsentContributor)
 		if !ok {
 			return invalidPlan()
@@ -893,6 +899,9 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 		}
 	}
 	if oauthConsentSelected(p) {
+		if p.Feature.Operation == identity.OAuthAccountSelectionContinuationOperation() && !validOAuthAccountSelectionOwner(b, feature.contributor.(FeatureExecutionContributor)) {
+			return nil, invalidPlan()
+		}
 		if !validOAuthConsentProfile(b, p) {
 			return nil, invalidPlan()
 		}
