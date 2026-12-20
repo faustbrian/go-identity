@@ -178,6 +178,10 @@ func NewPasswordVerifier(c VerifierConfig) (*CredentialVerifier, error) {
 // wall-clock constant-time guarantee across storage or legacy hash algorithms.
 // No IO runs under Secret.Use and no match is persisted or consumed here.
 func (v *CredentialVerifier) VerifyPassword(ctx context.Context, request VerifyPasswordRequest) (result PasswordVerification, err error) {
+	return v.verifyPassword(ctx, request, 0)
+}
+
+func (v *CredentialVerifier) verifyPassword(ctx context.Context, request VerifyPasswordRequest, forcedGeneration uint64) (result PasswordVerification, err error) {
 	defer func() {
 		if recover() != nil {
 			result = PasswordVerification{}
@@ -228,7 +232,7 @@ func (v *CredentialVerifier) VerifyPassword(ctx context.Context, request VerifyP
 		return result, ErrPasswordWork
 	}
 	originalAuthority := original.Authority()
-	if !comparison.Match() || !known || !eligiblePasswordSnapshot(original, key, now) || (request.ExpectedVersion != 0 && request.ExpectedVersion != originalAuthority.Credential.Version) {
+	if !comparison.Match() || !known || !eligiblePasswordComparison(original, key, forcedGeneration, now) || (request.ExpectedVersion != 0 && request.ExpectedVersion != originalAuthority.Credential.Version) {
 		return result, nil
 	}
 	current, err := v.repository.ReadPasswordCredential(ctx, key)
@@ -249,7 +253,7 @@ func (v *CredentialVerifier) VerifyPassword(ctx context.Context, request VerifyP
 		return result, ErrPasswordWork
 	}
 	currentAuthority := current.Authority()
-	if !eligiblePasswordSnapshot(original, key, final) || !eligiblePasswordSnapshot(current, key, final) || currentAuthority.Credential != originalAuthority.Credential || currentAuthority.AuthorityVersion != originalAuthority.AuthorityVersion || current.EncodedHash().String() != original.EncodedHash().String() {
+	if !eligiblePasswordComparison(original, key, forcedGeneration, final) || !eligiblePasswordComparison(current, key, forcedGeneration, final) || currentAuthority.Credential != originalAuthority.Credential || currentAuthority.AuthorityVersion != originalAuthority.AuthorityVersion || current.EncodedHash().String() != original.EncodedHash().String() {
 		return result, nil
 	}
 	if request.Password.Len() == 0 {

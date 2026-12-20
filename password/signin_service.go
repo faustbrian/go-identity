@@ -142,6 +142,9 @@ type SigninResult struct {
 	CSRFToken session.CSRFToken
 	Recovery  SigninRecovery
 	Challenge MFAChallengeResult
+	// RequiredChange is the distinct change-only alternative for the selected
+	// forced-password profile, never an MFA continuation or authenticated session.
+	RequiredChange RequiredPasswordChangeResult
 }
 
 // MFAChallengeResult retains the original password-first continuation metadata.
@@ -184,6 +187,9 @@ func (r SigninResult) Validate() error {
 		return ErrPasswordWork
 	}
 	hasToken, hasCSRF := i.Token != (session.Token{}), r.CSRFToken != (session.CSRFToken{})
+	if r.RequiredChange != (RequiredPasswordChangeResult{}) {
+		return r.validateRequiredPasswordChangeResult(q, hasToken, hasCSRF)
+	}
 	if r.State == authproof.SignInStateChallengeRequired {
 		c := r.Challenge
 		if _, err := identity.ParseCommandID(string(c.ID)); err != nil || r.Transport != CookieSignin || i.CommitOutcome != identity.CommitOutcomeCommitted || r.SessionID != "" || i.Session != (session.Session{}) || hasToken || hasCSRF || !emptySigninCookie(i.Cookie) || c.Method != "totp" || c.ExpiresAt.IsZero() || !c.ExpiresAt.After(time.Unix(0, 0)) || c.ExpiresAt.Nanosecond() != 0 || i.Replayed && c.Proof != (capability.Proof{}) {

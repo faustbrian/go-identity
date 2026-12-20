@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Expose a distinct borrowed required-password-change completion port for
+  transports, with original proof/browser custody and receipt-only key retries.
+
+- Define immutable short change-only capability scope and a distinct committed
+  signin result without session authority. Add actual primitive comparison for
+  the exact pending generation, separate from ordinary password verification.
+
 - Add portable keyed non-forced administrative password replacement input and
   original credential/session-revocation result contracts.
 
