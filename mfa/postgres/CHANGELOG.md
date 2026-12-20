@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Initialize known-empty factors only for an exact new One Tap identity in its
+  original Work. Add a forward-only purpose expansion and separate validation;
+  existing-account factor admission and installed history remain unchanged.
+
 - Retain exact known-empty factor authority for generic direct-assertion One Tap
   accounts through their native Work. Missing, enrolled or stale authority denies;
   this does not initialize factors or bypass step-up requirements.
