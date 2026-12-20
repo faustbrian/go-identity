@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the opt-in current active-member read, using the original selected
+  session and native membership authority.
+
 - Share the existing administrative actor, tenant, and IP budgets with
   selected MFA recovery issuance. Rate admission does not authorize or issue
   a credential.

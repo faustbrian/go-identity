@@ -247,6 +247,21 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 				writeJSON(w, status, response)
 				return
 			}
+			if op == organization.ActiveMemberGet {
+				out, err := c.ActiveMember.GetActiveMember(r.Context(), organization.ActiveOrganizationReadRequest{Authentication: in.auth, CorrelationID: in.correlation})
+				if err != nil {
+					status, code := domainFailure(err)
+					reject(w, r, requestFailure{status: status, code: code})
+					return
+				}
+				response, err := activeMemberResponse(in, out)
+				if err != nil || r.Context().Err() != nil || in.observed.ValidateAt(c.Now()) != nil {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				writeJSON(w, http.StatusOK, response)
+				return
+			}
 			if op == organization.ActiveGet {
 				out, err := c.ActiveOrganization.GetActiveOrganization(r.Context(), organization.ActiveOrganizationReadRequest{Authentication: in.auth, CorrelationID: in.correlation})
 				if err != nil {

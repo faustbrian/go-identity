@@ -79,6 +79,12 @@ func operationWire(op organization.Operation) *identityhttp.WireOperation {
 	errorSchema := object([]string{"error"}, map[string]any{"error": errorCode})
 	failure := any(errorSchema)
 	success := object(readRequired, readFields)
+	if op == organization.ActiveMemberGet {
+		success = map[string]any{"oneOf": []any{
+			object([]string{"selected", "membership"}, map[string]any{"selected": map[string]any{"const": false}, "membership": map[string]any{"type": "null"}}),
+			object([]string{"selected", "membership"}, map[string]any{"selected": map[string]any{"const": true}, "membership": member}),
+		}}
+	}
 	if op == organization.ActiveGet {
 		success = map[string]any{"oneOf": []any{
 			object([]string{"selected", "organization"}, map[string]any{"selected": map[string]any{"const": false}, "organization": map[string]any{"type": "null"}}),
@@ -246,7 +252,7 @@ func operationWire(op organization.Operation) *identityhttp.WireOperation {
 		if op == organization.RemoveMember {
 			description += "Removal is naturally repeatable at exact organization/member versions, not keyed. Only an actual matching original durable effect and current-authorized native receipt prove a prior removal; absence or a tombstone alone is never success. Last-owner denial is distinct. "
 		}
-	} else if op == organization.ActiveGet {
+	} else if op == organization.ActiveGet || op == organization.ActiveMemberGet {
 		description += "Reads only the current authenticated password bearer's exact session under native selection policy. Explicit none is distinct from denied or unavailable authority. No caller-supplied selector. "
 	} else if op == organization.CheckPermission {
 		for _, name := range []string{"organizationID", "action", "resourceType", "resourceID"} {
