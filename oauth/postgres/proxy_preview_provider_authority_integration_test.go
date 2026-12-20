@@ -90,7 +90,7 @@ func TestProxyPreviewSharedProviderAuthorityControlsBoundHandoff(t *testing.T) {
 
 // Only the provider response is controlled; production and preview retain the
 // existing independently migrated native fixtures and their real participants.
-func newProxyPreviewProviderAuthorityHandoff(t *testing.T) (proxyStartIntegration, proxyPreviewSessionFixture, ProxyPreviewCallbackRequest, *ProviderAuthorityOperator, ProviderAuthorityKey) {
+func newProxyPreviewProviderAuthorityHandoff(t *testing.T, selections ...func(*proxyStartIntegration, *proxyPreviewSessionFixture, *ProviderAuthority)) (proxyStartIntegration, proxyPreviewSessionFixture, ProxyPreviewCallbackRequest, *ProviderAuthorityOperator, ProviderAuthorityKey) {
 	t.Helper()
 	const callbackURI = "https://production.example/oauth/callback"
 	const clientID = "proxy-test-client"
@@ -190,6 +190,9 @@ func newProxyPreviewProviderAuthorityHandoff(t *testing.T) (proxyStartIntegratio
 	preview.service, err = NewProxyPreviewServiceWithProviderAuthority(preview.completion, preview.config, authority)
 	if err != nil {
 		t.Fatal("construct live-authority preview on the shared production primary", err)
+	}
+	for _, selectProfile := range selections {
+		selectProfile(&production, &preview, authority)
 	}
 	flow, cookie := preview.issueBrowser(t, production.request.Remember)
 	production.request.TransactionID = flow

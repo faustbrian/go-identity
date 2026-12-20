@@ -82,6 +82,9 @@ func productionRetirementMutation(table string) string {
 func (p *proxyRetirementPhase) authenticateProductionCustody(ctx context.Context, w kernel.Work, scope kernel.OAuthProxyOriginRetirementScope, origin []byte, state proxyCustodyRetirementState) (proxyCustodyErasure, error) {
 	table := rpQuotedSchema(p.schema) + `.proxy_transactions`
 	provider := p.request.Disable.Key.ProviderID
+	if p.global != nil {
+		provider = p.global.pair.provider
+	}
 	args := []any{string(scope.TenantID), string(scope.FlowID), origin, p.production, provider}
 	var callback, digest, binding []byte
 	var callbackURI, profile string
@@ -105,7 +108,11 @@ func (p *proxyRetirementPhase) authenticateProductionCustody(ctx context.Context
 		CallbackCommand: identity.CommandID(base64.RawURLEncoding.EncodeToString(callback)), Production: p.production, Provider: provider,
 		CallbackURI: callbackURI, ProviderVersion: version, StateKeyVersion: uint32(stateKey), LookupDigest: [32]byte(digest), IssuedAt: issued.UTC(), ExpiresAt: expires.UTC()}
 	stored, err := openProxyOriginalBinding(ctx, p.envelopes, locator, binding)
-	if err != nil || !proxyProviderDisableCoversOriginal(p.request.Disable, stored.Evidence) {
+	covered := p.global == nil && proxyProviderDisableCoversOriginal(p.request.Disable, stored.Evidence)
+	if p.global != nil {
+		covered = p.global.covers(stored.Evidence, stored.GlobalVersion)
+	}
+	if err != nil || !covered {
 		clear(binding)
 		return proxyCustodyErasure{}, providerRetirementCustodyDenial(ctx)
 	}
@@ -151,8 +158,11 @@ func (p *proxyRetirementPhase) authenticatePreviewCustody(ctx context.Context, w
 	locator := proxyPreviewBindingLocator{Tenant: scope.TenantID, Flow: scope.FlowID, OriginCommand: scope.OriginCommandID,
 		CallbackCommand: identity.CommandID(base64.RawURLEncoding.EncodeToString(callback)), IssuedAt: issued.UTC(), ExpiresAt: expires.UTC()}
 	stored, _, err := openProxyPreviewBinding(ctx, p.envelopes, locator, binding)
-	if err != nil || stored.Evidence.ProductionDeployment != p.production || stored.Evidence.PreviewDeployment != p.preview ||
-		!proxyProviderDisableCoversOriginal(p.request.Disable, stored.Evidence) {
+	covered := p.global == nil && proxyProviderDisableCoversOriginal(p.request.Disable, stored.Evidence)
+	if p.global != nil {
+		covered = p.global.covers(stored.Evidence, stored.Evidence.ProductionGlobalVersion)
+	}
+	if err != nil || stored.Evidence.ProductionDeployment != p.production || stored.Evidence.PreviewDeployment != p.preview || !covered {
 		clear(binding)
 		return proxyCustodyErasure{}, providerRetirementCustodyDenial(ctx)
 	}

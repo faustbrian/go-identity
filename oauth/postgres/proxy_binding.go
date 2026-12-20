@@ -72,6 +72,8 @@ type proxyBindingRecord struct {
 	CallbackNonce                                             string
 	GlobalVersion, TenantVersion                              uint64
 	ProviderAuthorityEpoch                                    uint64 `json:",omitempty"`
+	ProductionGlobalAuthority                                 string `json:",omitempty"`
+	ProductionGlobalVersion                                   uint64 `json:",omitempty"`
 }
 
 func sealProxyOriginalBinding(ctx context.Context, service *secretenvelope.Service, keyRef string, l proxyBindingLocator, original proxyOriginalBinding) ([]byte, error) {
@@ -118,6 +120,9 @@ func freezeProxyEvidence(b oauth.ProxyOIDCEvidenceBinding) (proxyBindingRecord, 
 	if b.ProviderAuthorityEpoch != 0 {
 		version = 2
 	}
+	if b.ProductionGlobalVersion != 0 {
+		version = 3
+	}
 	return proxyBindingRecord{
 		Version: version, Tenant: string(b.TenantID), Transaction: string(b.TransactionID), Command: string(b.CommandID),
 		RequestFingerprint: b.RequestFingerprint, StateDigest: b.StateDigest, PKCEChallengeDigest: b.PKCEChallengeDigest,
@@ -125,6 +130,7 @@ func freezeProxyEvidence(b oauth.ProxyOIDCEvidenceBinding) (proxyBindingRecord, 
 		Client: b.ClientID, PreviewOrigin: b.PreviewOrigin, PreviewRedirect: b.PreviewRedirect, Recipient: b.Recipient,
 		ClaimsProfile: b.ClaimsProfile, ProviderVersion: b.ProviderVersion, ClaimsVersion: b.ClaimsVersion, Remember: remember,
 		IssuedAt: b.IssuedAt, ExpiresAt: b.ExpiresAt, ProviderAuthorityEpoch: b.ProviderAuthorityEpoch,
+		ProductionGlobalAuthority: b.ProductionGlobalAuthority, ProductionGlobalVersion: b.ProductionGlobalVersion,
 	}, nil
 }
 
@@ -197,6 +203,9 @@ func (r proxyBindingRecord) original(l proxyBindingLocator) (proxyOriginalBindin
 		!proxyBindingNonce(r.CallbackNonce) || r.GlobalVersion == 0 || r.TenantVersion == 0 {
 		return proxyOriginalBinding{}, errProxyBinding
 	}
+	if r.ProductionGlobalVersion != 0 && r.ProductionGlobalVersion != r.GlobalVersion {
+		return proxyOriginalBinding{}, errProxyBinding
+	}
 	b, err := r.evidence()
 	if err != nil {
 		return proxyOriginalBinding{}, err
@@ -205,7 +214,9 @@ func (r proxyBindingRecord) original(l proxyBindingLocator) (proxyOriginalBindin
 }
 
 func (r proxyBindingRecord) evidence() (oauth.ProxyOIDCEvidenceBinding, error) {
-	if !(r.Version == 1 && r.ProviderAuthorityEpoch == 0 || r.Version == 2 && r.ProviderAuthorityEpoch != 0) ||
+	legacy := r.ProductionGlobalAuthority == "" && r.ProductionGlobalVersion == 0
+	global := rpDirectoryID(r.ProductionGlobalAuthority) && r.ProductionGlobalVersion != 0
+	if !(r.Version == 1 && legacy && r.ProviderAuthorityEpoch == 0 || r.Version == 2 && legacy && r.ProviderAuthorityEpoch != 0 || r.Version == 3 && global) ||
 		r.RequestFingerprint == ([32]byte{}) || r.StateDigest == ([32]byte{}) || r.PKCEChallengeDigest == ([32]byte{}) ||
 		!rpProviderID(r.PreviewDeployment) || r.PreviewDeployment == r.ProductionDeployment ||
 		proxyBindingHTTPS(r.Issuer) == nil || !rpASCII(r.Client, 1, 1024) ||
@@ -220,8 +231,9 @@ func (r proxyBindingRecord) evidence() (oauth.ProxyOIDCEvidenceBinding, error) {
 		TenantID: identity.TenantID(r.Tenant), TransactionID: identity.PreAuthTransactionID(r.Transaction), CommandID: identity.CommandID(r.Command),
 		RequestFingerprint: r.RequestFingerprint, StateDigest: r.StateDigest, PKCEChallengeDigest: r.PKCEChallengeDigest,
 		ProductionDeployment: r.ProductionDeployment, PreviewDeployment: r.PreviewDeployment, ProviderID: r.Provider, ProviderVersion: r.ProviderVersion,
-		ProviderAuthorityEpoch: r.ProviderAuthorityEpoch,
-		Issuer:                 r.Issuer, ClientID: r.Client, PreviewOrigin: r.PreviewOrigin, PreviewRedirect: r.PreviewRedirect, Recipient: r.Recipient,
+		ProviderAuthorityEpoch:    r.ProviderAuthorityEpoch,
+		ProductionGlobalAuthority: r.ProductionGlobalAuthority, ProductionGlobalVersion: r.ProductionGlobalVersion,
+		Issuer: r.Issuer, ClientID: r.Client, PreviewOrigin: r.PreviewOrigin, PreviewRedirect: r.PreviewRedirect, Recipient: r.Recipient,
 		ClaimsProfile: r.ClaimsProfile, ClaimsVersion: r.ClaimsVersion, Remember: remember, IssuedAt: r.IssuedAt, ExpiresAt: r.ExpiresAt,
 	}, nil
 }

@@ -141,7 +141,7 @@ const (
 
 func (p *signinCallbackPhase) requireTransaction(ctx context.Context, w kernel.Work, stage signinRPStage) error {
 	if p.preview != nil {
-		if err := requireProxyProviderAuthority(ctx, p.preview.authority, p.preview.binding.Evidence); err != nil {
+		if err := p.preview.requireAuthorities(ctx); err != nil {
 			return err
 		}
 		return requireProxyPreviewRow(ctx, w, p.service.start.config.Schema, p.preview.row, stage == signinRPConsumed)

@@ -26,13 +26,17 @@ import (
 // pending starts can recover. StateLifetime is one to five whole minutes or
 // the whole seconds between those bounds.
 type ProxyStartConfig struct {
-	Preview                oauthproxy.PreviewInitiationConfig
-	Provider               *oauth.OIDCProvider
-	ClaimsProfile          string
-	ClaimsVersion          uint64
-	CurrentStateKeyVersion uint32
-	StateLifetime          time.Duration
-	CapabilityPreparation  capabilitypg.IssuancePreparationConfig
+	// BindProductionGlobalAuthority opts into the exact production directory
+	// snapshot in the authenticated handoff. Select a production-primary reader
+	// in the preview before enabling this writer; legacy previews must deny it.
+	BindProductionGlobalAuthority bool
+	Preview                       oauthproxy.PreviewInitiationConfig
+	Provider                      *oauth.OIDCProvider
+	ClaimsProfile                 string
+	ClaimsVersion                 uint64
+	CurrentStateKeyVersion        uint32
+	StateLifetime                 time.Duration
+	CapabilityPreparation         capabilitypg.IssuancePreparationConfig
 }
 
 // ProxyStartService issues one original production proxy transaction. It
@@ -51,6 +55,7 @@ type ProxyStartService struct {
 	stateKey      uint32
 	lifetime      time.Duration
 	custodyFence  bool
+	bindGlobal    bool
 }
 
 // NewProxyStartService validates and snapshots one trusted preview profile
@@ -78,7 +83,7 @@ func NewProxyStartService(forward *ProxyForwardService, c ProxyStartConfig) (*Pr
 	}
 	return &ProxyStartService{forward: forward, admission: admission, previewTenant: c.Preview.TenantID, previewTarget: c.Preview.Target,
 		provider: c.Provider, profile: profile, checkpoint: checkpoint,
-		claims: c.ClaimsProfile, version: c.ClaimsVersion, stateKey: c.CurrentStateKeyVersion, lifetime: c.StateLifetime}, nil
+		claims: c.ClaimsProfile, version: c.ClaimsVersion, stateKey: c.CurrentStateKeyVersion, lifetime: c.StateLifetime, bindGlobal: c.BindProductionGlobalAuthority}, nil
 }
 
 // NewProxyStartServiceWithCustodyFence selects the live production writer
@@ -199,6 +204,9 @@ func (s *ProxyStartService) phase(preview oauthproxy.InitiationBinding, authorit
 		fields[0] = "identity.oauth.proxy-start.v2"
 		fields = append(fields, providerEpoch)
 	}
+	if s.bindGlobal {
+		fields = append(fields, "production-global-authority-v1")
+	}
 	frame, err := json.Marshal(fields)
 	defer clear(frame)
 	if err != nil {
@@ -214,6 +222,10 @@ func (s *ProxyStartService) phase(preview oauthproxy.InitiationBinding, authorit
 				ProviderID: profile.ID, Issuer: profile.Issuer, ClientID: profile.ClientID, PreviewOrigin: t.Origin, PreviewRedirect: t.Redirect,
 				Recipient: t.Recipient, ProviderVersion: profile.Version, ProviderAuthorityEpoch: providerEpoch,
 				ClaimsProfile: s.claims, ClaimsVersion: s.version, Remember: preview.Remember}},
+	}
+	if s.bindGlobal {
+		p.original.Evidence.ProductionGlobalAuthority = c.GlobalAuthorityID
+		p.original.Evidence.ProductionGlobalVersion = authority.GlobalVersion
 	}
 	p.command, err = p.executionCommand([32]byte{})
 	return p, err

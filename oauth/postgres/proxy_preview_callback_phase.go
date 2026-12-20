@@ -11,11 +11,12 @@ import (
 )
 
 type proxyPreviewCallbackInput struct {
-	row       proxyPreviewRow
-	binding   proxyPreviewBinding
-	admission *oauthproxy.PreviewCompletionAdmission
-	request   oauthproxy.PreviewCompletionRequest
-	authority *ProviderAuthority
+	row                 proxyPreviewRow
+	binding             proxyPreviewBinding
+	admission           *oauthproxy.PreviewCompletionAdmission
+	request             oauthproxy.PreviewCompletionRequest
+	authority           *ProviderAuthority
+	productionAuthority *ProxyProductionAuthority
 }
 
 // Only the acknowledged native preparation path calls this after its counted
@@ -26,7 +27,7 @@ func (p *signinCallbackPhase) openProxyPreview(ctx context.Context) (oauth.Provi
 		return oauth.ProviderIdentity{}, time.Time{}, identity.ForbiddenError{}
 	}
 	preview := p.preview
-	if err := requireProxyProviderAuthority(ctx, preview.authority, preview.binding.Evidence); err != nil {
+	if err := preview.requireAuthorities(ctx); err != nil {
 		return oauth.ProviderIdentity{}, time.Time{}, err
 	}
 	evidence, err := preview.admission.Open(ctx, preview.binding.Evidence, p.flow.original, preview.request)

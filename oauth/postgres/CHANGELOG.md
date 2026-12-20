@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select live production-global binding and primary checks for preview handoffs.
+  Retire an admitted compromise's exact production/preview custody through the
+  existing bounded native drain and acknowledge only both exhausted origins.
+
 - Opt into generic OIDC first-account signup with verified email and native
   MFA initialization. A signed unverified email settles callback custody as a
   terminal denial without creating an identity or session.

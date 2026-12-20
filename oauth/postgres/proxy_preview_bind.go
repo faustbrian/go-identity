@@ -43,7 +43,7 @@ func (s *ProxyPreviewService) Bind(ctx context.Context, r ProxyPreviewBindReques
 	start := s.signin.start
 	ctx, stop := context.WithTimeout(ctx, start.config.MaximumDuration)
 	defer stop()
-	if err := requireProxyProviderAuthority(ctx, s.authority, r.Binding); err != nil {
+	if err := s.requireAuthorities(ctx, r.Binding); err != nil {
 		return err
 	}
 	p, err := s.bindPhase(ctx, r)
@@ -61,7 +61,7 @@ func (s *ProxyPreviewService) Bind(ctx context.Context, r ProxyPreviewBindReques
 	if receipt.Outcome != identity.CommitOutcomeCommitted || ctx.Err() != nil {
 		return oauthproxy.CompletionUnavailable
 	}
-	return requireProxyProviderAuthority(ctx, s.authority, r.Binding)
+	return s.requireAuthorities(ctx, r.Binding)
 }
 
 type proxyPreviewBindPhase struct {
@@ -206,7 +206,7 @@ func (p *proxyPreviewBindPhase) check(ctx context.Context, w kernel.Work, c iden
 	if c != p.command {
 		return identity.ForbiddenError{}
 	}
-	if err := requireProxyProviderAuthority(ctx, p.service.authority, p.expected.Evidence); err != nil {
+	if err := p.service.requireAuthorities(ctx, p.expected.Evidence); err != nil {
 		return err
 	}
 	s := p.service.signin.start

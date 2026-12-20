@@ -27,6 +27,7 @@ type ProxyRetirementDrainProgress struct {
 // ProxyRetirementDrain borrows one native origin with exact sealed authority.
 // Its progress is local to the actual custody database, not a second journal.
 type ProxyRetirementDrain struct {
+	global             *proxyGlobalOrigin
 	authority          *ProxyRetirementAuthority
 	pool               *database.Pool
 	schema, deployment string
@@ -78,11 +79,14 @@ func invalidProxyRetirementDrain() error {
 // interruption; a pending target uses the same command and kernel journal.
 // Any unacknowledged or failed target leaves its cursor in place.
 func (d *ProxyRetirementDrain) Step(ctx context.Context, scanLimit uint16) (ProxyRetirementDrainProgress, error) {
-	if d == nil || d.authority == nil || d.pool == nil || ctx == nil || scanLimit == 0 || scanLimit > proxyRetirementDiscoveryMaxScan {
+	if d == nil || d.authority == nil && d.global == nil || d.pool == nil || ctx == nil || scanLimit == 0 || scanLimit > proxyRetirementDiscoveryMaxScan {
 		return ProxyRetirementDrainProgress{}, invalidProxyRetirementDrain()
 	}
 	ctx, stop := context.WithTimeout(ctx, d.duration)
 	defer stop()
+	if d.global != nil {
+		return d.stepGlobal(ctx, scanLimit)
+	}
 	sealer := d.authority.sealer
 	source, err := sealer.authoritativeDisable(ctx, d.authority.source)
 	if err != nil {
@@ -92,6 +96,10 @@ func (d *ProxyRetirementDrain) Step(ctx context.Context, scanLimit uint16) (Prox
 		return ProxyRetirementDrainProgress{}, err
 	}
 	key := proxyRetirementDrainKey{source: source, kind: d.kind, deployment: d.deployment}
+	return d.step(ctx, scanLimit, key, source.Disable, source.Disable.Key.TenantID)
+}
+
+func (d *ProxyRetirementDrain) step(ctx context.Context, scanLimit uint16, key proxyRetirementDrainKey, disable ProviderAuthorityChange, tenant identity.TenantID) (ProxyRetirementDrainProgress, error) {
 	store := proxyRetirementDrainStore{pool: d.pool.Raw(), table: rpQuotedSchema(d.schema) + ".proxy_retirement_drains", key: key}
 	state, err := store.read(ctx)
 	if err != nil {
@@ -101,7 +109,7 @@ func (d *ProxyRetirementDrain) Step(ctx context.Context, scanLimit uint16) (Prox
 		return state.progress(), nil
 	}
 	if state.page == nil {
-		page, err := d.list(ctx, d.authority, ProxyRetirementDiscoveryRequest{Disable: source.Disable, AfterFlowID: state.after, ScanLimit: scanLimit})
+		page, err := d.list(ctx, d.authority, ProxyRetirementDiscoveryRequest{Disable: disable, AfterFlowID: state.after, ScanLimit: scanLimit})
 		if err != nil {
 			return ProxyRetirementDrainProgress{}, err
 		}
@@ -119,9 +127,9 @@ func (d *ProxyRetirementDrain) Step(ctx context.Context, scanLimit uint16) (Prox
 		}
 		target := state.page.Targets[state.confirmed]
 		result, err := d.retire(ctx, d.authority, ProxyOriginRetirementRequest{
-			CommandID: target.Command, OriginCommandID: target.Origin, FlowID: target.Flow, Disable: source.Disable,
+			CommandID: target.Command, OriginCommandID: target.Origin, FlowID: target.Flow, Disable: disable,
 		})
-		if !confirmedProxyRetirementDrainResult(result, err, source.Disable.Key.TenantID, target) {
+		if !confirmedProxyRetirementDrainResult(result, err, tenant, target) {
 			if err != nil {
 				return ProxyRetirementDrainProgress{}, err
 			}

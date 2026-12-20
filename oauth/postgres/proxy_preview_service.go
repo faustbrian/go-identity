@@ -22,6 +22,9 @@ import (
 // Codec, Clock and the existing signin service are borrowed. The preview must
 // install its own binding and ordinary OAuth signin histories before use.
 type ProxyPreviewConfig struct {
+	// ProductionAuthority selects live checks of the authenticated production
+	// snapshot. Nil accepts legacy bindings only, never globally bound evidence.
+	ProductionAuthority  *ProxyProductionAuthority
 	TenantID             identity.TenantID
 	ActorID              identity.ActorID
 	ProductionDeployment string
@@ -100,6 +103,12 @@ func newProxyPreviewService(signin *SigninCompletionService, c ProxyPreviewConfi
 		return nil, oauthproxy.CompletionInvalid
 	}
 	start := signin.start
+	if c.ProductionAuthority != nil && (c.ProductionAuthority.directory == nil ||
+		start.config.MaximumDuration > 20*time.Second ||
+		c.ProductionAuthority.pool.Raw() == start.pool.Raw() || c.ProductionAuthority.tenant != c.TenantID ||
+		c.ProductionAuthority.deployment != c.ProductionDeployment) {
+		return nil, oauthproxy.CompletionInvalid
+	}
 	if c.Target.Origin != start.config.Origin || start.config.Coordinator.AdmissionPolicy == nil {
 		return nil, oauthproxy.CompletionInvalid
 	}
@@ -170,7 +179,7 @@ func (s *ProxyPreviewService) Complete(ctx context.Context, r ProxyPreviewCallba
 	if !selected {
 		return out, oauthproxy.CompletionDenied
 	}
-	if err := requireProxyProviderAuthority(ctx, s.authority, binding.Evidence); err != nil {
+	if err := s.requireAuthorities(ctx, binding.Evidence); err != nil {
 		return out, err
 	}
 	flow, err := sessionpg.ReadPreAuth(ctx, start.pool.Raw(), start.config.Session, tenant, r.FlowID)
@@ -203,7 +212,7 @@ func (s *ProxyPreviewService) Complete(ctx context.Context, r ProxyPreviewCallba
 		flow: signinCallbackFlow{original: flow, statePlan: grant, loadedAt: readStarted,
 			binding: signinRPBinding{Provider: provider, IssuedAt: l.IssuedAt, ExpiresAt: l.ExpiresAt, CallbackCommandID: l.CallbackCommand,
 				Input: signinStartInput{Binding: rpStoredBinding(origin), Callback: s.config.Target.Redirect, GlobalVersion: binding.GlobalVersion, TenantVersion: binding.TenantVersion}}},
-		preview: &proxyPreviewCallbackInput{row: row, binding: binding, admission: s.admission, request: r.Handoff, authority: s.authority},
+		preview: &proxyPreviewCallbackInput{row: row, binding: binding, admission: s.admission, request: r.Handoff, authority: s.authority, productionAuthority: s.config.ProductionAuthority},
 	}
 	return s.complete(ctx, p)
 }
@@ -250,7 +259,7 @@ func (s *ProxyPreviewService) complete(ctx context.Context, p *signinCallbackPha
 	if p.prepared == (session.PreparedIssuance{}) || p.execution == nil {
 		return out, oauthproxy.CompletionDenied
 	}
-	if err := requireProxyProviderAuthority(ctx, s.authority, p.preview.binding.Evidence); err != nil {
+	if err := s.requireAuthorities(ctx, p.preview.binding.Evidence); err != nil {
 		return out, err
 	}
 	p.receipt, p.deliverable = receipt, true
@@ -275,7 +284,7 @@ func (s *ProxyPreviewService) complete(ctx context.Context, p *signinCallbackPha
 	if err != nil {
 		return out, oauthproxy.CompletionUnavailable
 	}
-	if err := requireProxyProviderAuthority(ctx, s.authority, p.preview.binding.Evidence); err != nil {
+	if err := s.requireAuthorities(ctx, p.preview.binding.Evidence); err != nil {
 		return out, err
 	}
 	if ctx.Err() != nil || !s.config.Clock.Now().Before(spec.Authentication.Proof.ExpiresAt) {

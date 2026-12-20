@@ -68,12 +68,25 @@ func (s proxyRetirementDrainState) progress() ProxyRetirementDrainProgress {
 
 type proxyRetirementDrainKey struct {
 	source     ProviderDisableAdmission
+	global     *kernel.OAuthProxyGlobalConsumerAdmission
+	tenant     identity.TenantID
+	provider   string
 	kind       kernel.OAuthProxyRetirementKind
 	deployment string
 }
 
 func (k proxyRetirementDrainKey) args() []any {
+	if k.global != nil {
+		return []any{string(k.tenant), string(k.global.Scope.CascadeID), int64(1), int16(k.kind), k.deployment}
+	}
 	return []any{string(k.source.Disable.Key.TenantID), string(k.source.CascadeID), generationArgument(k.source.Generation), int16(k.kind), k.deployment}
+}
+
+func (k proxyRetirementDrainKey) sourceValues() (identity.CommandID, string, uint64) {
+	if k.global != nil {
+		return k.global.Scope.SourceCommandID, k.provider, k.global.AfterVersion
+	}
+	return k.source.Disable.CommandID, k.source.Disable.Key.ProviderID, k.source.Disable.Next.Version
 }
 
 type proxyRetirementDrainStore struct {
@@ -112,8 +125,8 @@ func (s proxyRetirementDrainStore) read(ctx context.Context) (proxyRetirementDra
 	if err != nil || ctx.Err() != nil {
 		return proxyRetirementDrainState{}, providerAuthorityFailure(ctx)
 	}
-	change := s.key.source.Disable
-	if command != string(change.CommandID) || provider != change.Key.ProviderID || version != strconv.FormatUint(change.Next.Version, 10) {
+	sourceCommand, sourceProvider, sourceVersion := s.key.sourceValues()
+	if command != string(sourceCommand) || provider != sourceProvider || version != strconv.FormatUint(sourceVersion, 10) {
 		return proxyRetirementDrainState{}, identity.ConflictError{}
 	}
 	state.after = identity.PreAuthTransactionID(after)
@@ -147,8 +160,8 @@ func (s proxyRetirementDrainStore) save(ctx context.Context, state *proxyRetirem
 		}
 		page = wire
 	}
-	source := s.key.source.Disable
-	args := append(s.key.args(), string(source.CommandID), source.Key.ProviderID, providerAuthorityVersion(source.Next.Version))
+	sourceCommand, sourceProvider, sourceVersion := s.key.sourceValues()
+	args := append(s.key.args(), string(sourceCommand), sourceProvider, providerAuthorityVersion(sourceVersion))
 	statement := proxyRetirementDrainInsertSQL(s.table)
 	if state.revision != 0 {
 		statement = proxyRetirementDrainUpdateSQL(s.table)

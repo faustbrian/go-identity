@@ -76,6 +76,7 @@ func (s *ProxyPreviewService) RetireDisabledProviderOrigin(ctx context.Context, 
 }
 
 type proxyRetirementPhase struct {
+	global                      *proxyGlobalOrigin
 	kind                        kernel.OAuthProxyRetirementKind
 	schema, production, preview string
 	envelopes                   *envelope.Service
@@ -113,8 +114,14 @@ func (p *proxyRetirementPhase) execute(ctx context.Context, authority *ProxyReti
 	if err := authority.authenticate(ctx, pool, p.schema, p.kind, r.Disable); err != nil {
 		return identity.CommandResult{}, err
 	}
+	return p.executeCommand(ctx, pool, directory, config, command, binding, retention, authority.sealer != nil)
+}
+
+func (p *proxyRetirementPhase) executeCommand(ctx context.Context, pool *database.Pool, directory *kernel.Repository,
+	config kernel.CoordinatorConfig, command identity.Command, binding identity.CommandBinding, retention uint64, sealed bool) (identity.CommandResult, error) {
+	op := kernel.OAuthProxyOriginRetirementOperation()
 	p.command = command
-	p.sealed = authority.sealer != nil
+	p.sealed = sealed
 	auditPlan, err := proxyRetirementAudit(binding, retention)
 	if err != nil {
 		return identity.CommandResult{}, err
@@ -171,7 +178,11 @@ func (p *proxyRetirementPhase) ApplyFeature(ctx context.Context, w kernel.Work, 
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if scope.SourceCommandID != p.request.Disable.CommandID || scope.SourceVersion != p.request.Disable.Next.Version {
+	source, version := p.request.Disable.CommandID, p.request.Disable.Next.Version
+	if p.global != nil {
+		source, version = p.global.source.Scope.SourceCommandID, p.global.source.AfterVersion
+	}
+	if scope.SourceCommandID != source || scope.SourceVersion != version {
 		return identity.FeatureReceipt{}, identity.ForbiddenError{}
 	}
 	mutation, err := p.authenticateCustody(ctx, w, scope, proxyCustodyReadyToRetire)
