@@ -63,6 +63,9 @@ func (r *Repository) reserveCaptcha(ctx context.Context, w identitypostgres.Capt
 	spec, _ := owner.Command.Feature()
 	b, p := spec.Binding, issue.Prepared()
 	replay := p.Binding.Replay
+	if err := r.requireCaptchaSite(ctx, w, replay); err != nil {
+		return err
+	}
 	id, err := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
 	if err != nil || len(id) != 16 {
 		return identity.ConflictError{}

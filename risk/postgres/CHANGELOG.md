@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add explicit provisioned-site authority and a disable-only native command.
+  Selected issuance and current proof use consult the same primary revision;
+  audit and canonical outbox effects commit atomically. Legacy immutable
+  configurations remain unchanged. Install the separate schema/provisioning and
+  canonical outbox migrations before selecting this profile.
+
 - Opt in to canonical exhausted-window audit in the existing terminal-declaration
   transaction. Require committed counts above the original limit, preserve
   original receipt/command and exact duplicate recovery, and roll back audit,

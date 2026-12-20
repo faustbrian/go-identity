@@ -67,6 +67,10 @@ type Config struct {
 	// No provider callbacks
 	// are retained or invoked by this durable owner.
 	CaptchaCustody []risk.CaptchaEvidenceCustody
+	// CaptchaSiteAuthority explicitly selects the provisioned primary site
+	// authority for exactly one matching immutable custody profile. Nil retains
+	// the legacy immutable profile and never consults or creates a site row.
+	CaptchaSiteAuthority *CaptchaSiteAuthority
 	// RetainCaptchaOriginal keeps the signed issuance input encrypted with the
 	// original CAPTCHA reply, so PrepareUse can recover it after restart.
 	// Enable only once all readers of this store support the extended envelope.
@@ -107,6 +111,7 @@ type Repository struct {
 	lockouts              bool
 	lockoutMutation       *lockoutMutationState
 	captcha               []risk.CaptchaEvidenceCustody
+	captchaSite           *CaptchaSiteAuthority
 	retainCaptchaOriginal bool
 }
 
@@ -161,6 +166,17 @@ func NewRepository(c Config) (*Repository, error) {
 		}
 	}
 	r.captcha = append([]risk.CaptchaEvidenceCustody(nil), c.CaptchaCustody...)
+	if c.CaptchaSiteAuthority != nil {
+		a := c.CaptchaSiteAuthority
+		if len(r.captcha) != 1 || a.schema != r.schema || a.config.PolicyVersion != r.policy {
+			return nil, risk.ErrInvalidPolicy
+		}
+		profile, err := r.captcha[0].ReplayKeyCustody()
+		if err != nil || profile.Provider != a.config.Provider || profile.Site != a.config.Site || profile.APIProfile != a.config.APIProfile || profile.ConfigurationVersion != a.config.ConfigurationVersion {
+			return nil, risk.ErrInvalidPolicy
+		}
+		r.captchaSite = a
+	}
 	r.retainCaptchaOriginal = c.RetainCaptchaOriginal
 	if c.UseIssuer != nil {
 		issuer := *c.UseIssuer

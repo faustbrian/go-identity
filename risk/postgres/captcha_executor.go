@@ -90,6 +90,19 @@ func (e *CaptchaExecutor) Resolve(ctx context.Context, i risk.CaptchaEvidenceInt
 	bounded, cancel := context.WithTimeout(ctx, e.executor.timeout)
 	defer cancel()
 	a, err := e.executor.coordinator.ObserveCommandAdmission(bounded, q, e.executor.caller)
+	if err == nil && a.Validate() == nil && e.executor.repository.captchaSite != nil {
+		bindings := i.Bindings()
+		if len(bindings) == 0 {
+			return e.failure(i, risk.ErrEvidenceUnavailable)
+		}
+		enabled, readErr := e.executor.repository.captchaSite.primaryEnabled(bounded, e.executor.pool, bindings[0].Replay)
+		if readErr != nil {
+			return e.failure(i, readErr)
+		}
+		if !enabled {
+			return risk.NewCaptchaEvidenceExecution(i, risk.EvidenceDenied, risk.CaptchaEvidenceRecord{})
+		}
+	}
 	if a.Absent && err == nil && bounded.Err() == nil {
 		return risk.NewCaptchaEvidenceExecution(i, risk.EvidenceMissing, risk.CaptchaEvidenceRecord{})
 	}

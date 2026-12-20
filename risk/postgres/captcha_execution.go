@@ -50,6 +50,9 @@ func (r *Repository) applyCaptcha(ctx context.Context, w identitypostgres.Work, 
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
+	if err := r.requireCaptchaSite(ctx, w, issue.Prepared().Binding.Replay); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
 	owner, err := w.CaptchaReplayOwnership(r)
 	if err != nil {
 		return identity.FeatureReceipt{}, err

@@ -107,6 +107,9 @@ func (r *Repository) checkCaptchaUse(ctx context.Context, w captchaCurrentWork) 
 		return bad()
 	}
 	p := claim.Prepared()
+	if err := r.requireCaptchaSite(ctx, w, p.Original.Binding.Replay); err != nil {
+		return identitypostgres.CaptchaUseReservationBinding{}, nil, err
+	}
 	args, err := reservedCaptchaUseArgs(b, b.Generation)
 	if err != nil {
 		return bad()

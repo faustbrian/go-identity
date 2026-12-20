@@ -57,6 +57,9 @@ func (r *Repository) reserveCaptchaEvidence(ctx context.Context, w identitypostg
 		return identity.ConflictError{}
 	}
 	p := claim.Prepared()
+	if err := r.requireCaptchaSite(ctx, w, p.Original.Binding.Replay); err != nil {
+		return err
+	}
 	originalID, err := base64.RawURLEncoding.Strict().DecodeString(p.Original.Binding.CommandID)
 	if err != nil || len(originalID) != 16 {
 		return identity.ConflictError{}
