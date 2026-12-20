@@ -11,9 +11,9 @@ require (
 	github.com/faustbrian/go-identity/http/organization v0.0.0-20261216044152-90aad6fe4235
 	github.com/faustbrian/go-identity/http/session v0.0.0-20261220090203-997164988657
 	github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c
-	github.com/faustbrian/go-oauth-server v0.0.0-20261220093558-c25461093483
+	github.com/faustbrian/go-oauth-server v0.0.0-20261220100522-f080494f443e
 	github.com/faustbrian/go-oauth-server/device v0.0.0-20261109235233-d58912788557
-	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220093702-c60aa9e0f16b
+	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220101240-0d5228136807
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820
 	github.com/faustbrian/go-password/v2 v2.1.0
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1

@@ -265,7 +265,7 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 				humanCodeSource := profile.humanCodeSource && !openid
 				silent := profile.silent && request.Prompt == "none" && openid
 				fresh := profile.fresh && (request.Prompt == "login" || oauth.OIDCLoginConsentPrompt(request.Prompt)) && openid
-				selection := profile.selection != nil && request.Prompt == "select_account" && openid && request.MaxAge == nil
+				selection := profile.selection != nil && request.Prompt == "select_account" && openid && profile.selection.admitsAge(request.MaxAge)
 				if err != nil || request.Prompt != "consent" && !humanCodeSource && !silent && !fresh && !selection {
 					return in, oauth.ErrInvalidRequest
 				}
@@ -288,6 +288,10 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 			}
 			in.resume = oauth.ContinueRequest{TenantID: facts.TenantID(), Session: bearer, CSRF: token, ClientID: body.ClientID, Continuation: body.Continuation, Origin: issuer, Network: facts.ClientIP().String(), Approve: *body.Approve, Scopes: body.Scopes}
 			in.resume.AccountSelection, err = profile.selection.choice(decoder, r, facts, issuer, body)
+			if err != nil {
+				return in, err
+			}
+			in.resume.Session, err = profile.selection.freshChoice(decoder, r, bearer, in.resume.AccountSelection)
 			if err != nil {
 				return in, err
 			}
@@ -400,7 +404,7 @@ func writeHumanAuthorization(w http.ResponseWriter, r *http.Request, now time.Ti
 		method = http.MethodGet
 	}
 	if err != nil {
-		if profile.fresh && !initial && r.Context().Err() == nil && errors.Is(err, oauth.ErrLoginRequired) {
+		if (profile.fresh || profile.selection != nil && profile.selection.immediateFreshness) && !initial && r.Context().Err() == nil && errors.Is(err, oauth.ErrLoginRequired) {
 			// A still-current but older session cannot complete the original
 			// native interaction. No code, deadline or continuation is reissued.
 			transport.WriteJSON(w, http.StatusForbidden, struct {
@@ -422,7 +426,7 @@ func writeHumanAuthorization(w http.ResponseWriter, r *http.Request, now time.Ti
 		return
 	}
 	freshLogin := profile.fresh && (out.Request.Prompt == "login" || oauth.OIDCLoginConsentPrompt(out.Request.Prompt)) && slices.Contains(out.Request.Scopes, "openid")
-	selection := profile.selection != nil && out.Request.Prompt == "select_account" && out.Request.MaxAge == nil && slices.Contains(out.Request.Scopes, "openid")
+	selection := profile.selection != nil && out.Request.Prompt == "select_account" && profile.selection.admitsAge(out.Request.MaxAge) && slices.Contains(out.Request.Scopes, "openid")
 	humanCodeSource := profile.humanCodeSource && len(out.Request.Scopes) > 0 && !slices.Contains(out.Request.Scopes, "openid") && out.Request.Prompt == "" && out.Request.Nonce == "" && out.Request.MaxAge == nil
 	if out.Request.Prompt != "consent" && !humanCodeSource && !freshLogin && !selection || freshLogin && initial && out.Outcome != oauth.FreshAuthenticationRequired || selection && initial && out.Outcome != oauth.AccountSelectionRequired {
 		rejectHumanAuthorization(w, r, method, oauth.ErrUnavailable)

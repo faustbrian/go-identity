@@ -57,7 +57,12 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 		}
 		if profile.selection != nil {
 			prompts = append(prompts, "select_account")
-			promptDescription += " Standalone select_account requires the original account-set browser cookie and ordinary session; it retains an account_selection_required continuation. Pairwise subjects, max_age and combined selection prompts are not selected."
+			promptDescription += " Standalone select_account requires the original account-set browser cookie and ordinary session; it retains an account_selection_required continuation. Pairwise subjects and combined selection prompts are not selected."
+			if profile.selection.immediateFreshness {
+				promptDescription += " The selected default-subject max_age=0 combination additionally requires genuine new same-account authentication for the chosen member, without replacing the original actor. Positive age is not selected."
+			} else {
+				promptDescription += " Selection with max_age is not selected."
+			}
 		}
 		if len(prompts) == 1 {
 			promptDescription = "Exactly prompt=consent is selected; absent/default/login/none prompts do not select cached approval. Missing or inactive current sessions return login_required."
@@ -101,11 +106,17 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 			bodySchema = map[string]any{"oneOf": []any{body, choice}}
 			definition["parameters"] = append(definition["parameters"].([]any), parameter("X-Account-Set-Target-CSRF", "header", false, csrf))
 			definition["description"] = definition["description"].(string) + " Selection additionally requires the exact original account-set browser cookie, the chosen existing slot cookie, its independent X-Account-Set-Target-CSRF and both selection locators. Locators are not identity or receipt authority. The native owner commits SelectActive with an original-flow server key and rechecks both members in the original one-use OAuth Work."
+			if profile.selection.immediateFreshness {
+				definition["parameters"] = append(definition["parameters"].([]any),
+					parameter("X-Account-Set-Actor-Slot", "header", false, map[string]any{"type": "string", "pattern": "^[1-8]$"}),
+					parameter("X-Account-Set-Reauthentication-CSRF", "header", false, csrf))
+				definition["description"] = definition["description"].(string) + " For retained select_account+max_age=0, genuine password sign-in supplies a new same-account target host cookie. X-Account-Set-Actor-Slot routes the original actor's existing slot cookie, not an account ID or authority; X-CSRF-Token remains that original actor's synchronizer. X-Account-Set-Reauthentication-CSRF independently binds the new target session; the enrolled target slot and X-Account-Set-Target-CSRF remain mandatory. Missing or old new-authentication proof returns login_required without changing the pending grant."
+			}
 		}
 		definition["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": bodySchema}}}
 	}
 	errorCodes := []string{"invalid_request", "invalid_client", "invalid_grant", "invalid_scope", "unsupported_grant_type", "temporarily_unavailable", "origin_or_csrf_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "unavailable"}
-	if profile.fresh && action == "continue" {
+	if (profile.fresh || profile.selection != nil && profile.selection.immediateFreshness) && action == "continue" {
 		errorCodes = append(errorCodes, "login_required")
 	}
 	errorSchema := object([]string{"error"}, map[string]any{"error": map[string]any{"type": "string", "enum": errorCodes}})

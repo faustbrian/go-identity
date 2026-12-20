@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into selected default-subject `max_age=0` with original actor slot-cookie
+  routing and independent genuine selected-session reauthentication custody.
+
 - Opt into exact account choice for the existing confidential pairwise issuer,
   preserving both independent cookies/CSRF and original one-use continuation.
 
