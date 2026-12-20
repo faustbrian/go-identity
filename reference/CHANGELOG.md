@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Expose detached selected session lifetime and organization limit metadata,
+  retaining each owner's policy semantics and explicit absence.
+- Expose the selected domain-proof method and independent retained evidence
+  and challenge duration metadata.
+- Expose selected SCIM protocol limits as detached owner-specific metadata,
+  distinguishing retained Bulk selection from server validation.
+- Expose the retained router transport limits and configured handler timeout.
+
 - Compose the selected retained PostgreSQL pool and delivery worker metadata
   through the existing direct diagnostics summary without I/O.
 

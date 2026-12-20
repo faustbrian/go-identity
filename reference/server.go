@@ -131,13 +131,14 @@ type Readiness struct {
 // The current profile supports probes and selected original-flow initiation;
 // remaining OTP/browser routes and full lifecycle readiness remain in progress.
 type Server struct {
-	state          *storeState
-	handler        http.Handler
-	document       identityhttp.OpenAPIDocument
-	policies       identity.PolicySet
-	tenant         TenantResolver
-	budget         time.Duration
-	handlerTimeout time.Duration
+	state               *storeState
+	handler             http.Handler
+	document            identityhttp.OpenAPIDocument
+	policies            identity.PolicySet
+	tenant              TenantResolver
+	budget              time.Duration
+	handlerTimeout      time.Duration
+	httpTransportLimits identityhttp.Limits
 }
 
 // NewServer validates the selected graph, callbacks, deployment profile and
@@ -600,7 +601,18 @@ func assembleServer(c ReferenceConfig, f FeatureSet, localization passwordLocali
 		return nil, redactedRouterFailure(err)
 	}
 	server.handler, server.document = handler, document
-	// Retain the router-validated limit separately from the capped probe budget.
+	// Retain only the router-validated ordinary numeric limits. These are not
+	// the outer HTTP server's raw bounds or route-specific protocol limits.
+	limits := c.HTTP.Network.Limits
+	server.httpTransportLimits = identityhttp.Limits{
+		MaximumHeaderBytes:  limits.MaximumHeaderBytes,
+		MaximumURLBytes:     limits.MaximumURLBytes,
+		MaximumBodyBytes:    limits.MaximumBodyBytes,
+		MaximumDecodedBytes: limits.MaximumDecodedBytes,
+		MaximumFields:       limits.MaximumFields,
+		MaximumDepth:        limits.MaximumDepth,
+	}
+	// Retain the router deadline separately from the capped probe budget.
 	server.handlerTimeout = c.HTTP.HandlerTimeout
 	return server, nil
 }
