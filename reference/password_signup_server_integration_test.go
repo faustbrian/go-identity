@@ -569,6 +569,7 @@ type signupGraphExtensions struct {
 
 	scimBulk                              bool
 	scimBulkUserAddresses                 *referenceSCIMBulkUserAddressesWitness
+	scimBulkUserEmployment                *referenceSCIMBulkUserEmploymentWitness
 	scimManagedRead                       bool
 	scimManagedCreate                     bool
 	scimManagedTokenRevoke                bool
@@ -1616,6 +1617,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		scimBulkSource = &source
 		if extensions.scimBulkUserAddresses != nil {
 			c.SCIMBulk.UserAddresses = true
+		}
+		if extensions.scimBulkUserEmployment != nil {
+			c.SCIMBulk.UserEmployment = true
 		}
 		if !extensions.scimBulk {
 			c.SCIMBulk = nil
@@ -5538,6 +5542,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.scimManagedGroupsRead {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedGroupsReadTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
+			} else if extensions.scimBulkUserEmployment != nil {
+				extensions.scimBulkUserEmployment.prove(t, ctx, f, selectedConfig, deps, config, workerConfigs, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 			} else if extensions.scimBulkUserAddresses != nil {
 				extensions.scimBulkUserAddresses.prove(t, ctx, f, selectedConfig, deps, config, workerConfigs, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 			} else if extensions.scimBulk {

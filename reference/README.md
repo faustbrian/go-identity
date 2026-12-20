@@ -3309,9 +3309,14 @@ To enable fresh User addresses through that same Bulk route, set
 `SCIMBulk.UserAddresses = true` at trusted startup. It selects the native fixed
 address-aware Schema4 profile, not a request option or additional route. Upgrade
 all readers and adopt the matching SCIM root/native modules before enabling it.
-False retains Schema3; retained Schema1/2/3 requests keep their original plan,
+With both core flags false, Schema3 remains selected; retained Schema1/2/3
+requests keep their original plan,
 bound and results even under the selected executor. Older or unselected readers
 reject Schema4 rather than downgrading it. No storage migration is added.
+For fresh Bulk on ordinary Users with `title` or `userType`, select
+`SCIMBulk.UserEmployment = true` instead. It includes the fixed address core and
+uses Schema5; retained Schema1/2/3/4 requests keep their original meaning. Do not
+set both core flags. See the [employment-aware Bulk walkthrough](scim_bulk_user_employment.md).
 To turn it off after installation, clear `SCIMBulk`, retain the database
 history, and keep `HTTPRate.AtomicAdmission` set if no other selected feature
 requires the installed atomic quota schema. Do not roll back its DDL or clear

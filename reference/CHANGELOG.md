@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select fixed employment-aware native SCIM Bulk with
+  `SCIMBulk.UserEmployment`. Preserve current authority and original Schema1–4
+  results; fresh Schema5 requires selected readers and adds no migration.
+
 - Compose the SCIM User employment fields `title` and `userType` with the
   selected managed User profile and updated schema discovery.
 

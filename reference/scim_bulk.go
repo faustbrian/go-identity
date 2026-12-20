@@ -34,9 +34,14 @@ type SCIMBulkConfiguration struct {
 	RateNamespace       string
 	RateKey             [32]byte
 	// UserAddresses selects the fixed address-aware native Bulk core for fresh
-	// Schema4 admissions. False retains Schema3. Upgrade all readers first;
-	// historical preparations keep their original interpretation and results.
+	// Schema4 admissions. Both core flags false retain Schema3. Upgrade all readers
+	// before selecting a later core. Historical preparations keep their original
+	// interpretation and results.
 	UserAddresses bool
+	// UserEmployment selects the fixed address-and-employment core for fresh
+	// Schema5 admissions. It cannot be combined with UserAddresses. Existing
+	// Schema1/2/3/4 requests keep their original core, bounds and results.
+	UserEmployment bool
 }
 
 // Format redacts bearer digest and quota key custody.
@@ -65,6 +70,9 @@ func (s *storeState) composeSCIMBulk(c StoreConfiguration, d ReferenceDependenci
 	tenant := selected.Native.Scope.TenantID
 	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
 	invalid := identity.InvalidInputError{Field: "reference_scim_bulk"}
+	if selected.UserAddresses && selected.UserEmployment {
+		return nil, invalid
+	}
 	if !ok || keys == nil || s.tenants[string(tenant)] == nil || s.httpRate == nil ||
 		!validDirectorySelector(selected.RateNamespace) || selected.RateKey == ([32]byte{}) {
 		return nil, invalid
@@ -83,6 +91,8 @@ func (s *storeState) composeSCIMBulk(c StoreConfiguration, d ReferenceDependenci
 	}
 	if selected.UserAddresses {
 		bulk = bulk.WithUserAddresses()
+	} else if selected.UserEmployment {
+		bulk = bulk.WithUserEmployment()
 	}
 	return &scimBulkState{
 		native: native, executor: bulk.WithTypedValidation(), tenant: tenant, maximum: selected.Native.MaximumDuration,
