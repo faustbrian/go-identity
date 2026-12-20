@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose explicit invitation lifecycle status filtering and original native
+  pagination, preserving legacy raw IDs and selected continuation scope.
+
 - Compose the native member UserID search through the original organization
   lookup and preserve legacy raw continuation behavior.
 
