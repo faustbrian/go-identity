@@ -84,6 +84,7 @@ func TestTemplateAvailableLocalesRejectsInvalidOrCancelledQuery(t *testing.T) {
 			t.Fatal("invalid availability query accepted")
 		}
 	}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if got, err := renderer.AvailableLocales(nil, "verify", 1, delivery.ChannelEmail); !errors.Is(err, delivery.ErrInvalidInput) || got != nil {
 		t.Fatal("nil context accepted")
 	}
