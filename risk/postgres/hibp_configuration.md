@@ -1,0 +1,56 @@
+# Selected concrete HIBP configuration change
+
+The existing provisioned profile remains the only durable owner. A trusted host
+constructs the exact current and next real immutable HIBP Clients, obtains their
+issued `ConfigurationBinding` values and selects a strictly positive native
+configuration generation. This selected profile requires a different version,
+different actual settings and a changed `MaxCandidateBytes`; relabeling alone
+cannot become a configuration transition. No provider credential or candidate
+is retained in this configuration metadata.
+
+Prepare authenticates the current backend service policy/epoch and exact
+profile revision. Original command/event intent is allocated once. Execute uses
+the same native Work, current actor authority, expected revision/settings CAS,
+protected audit and canonical outbox as the reset profile. Failure rolls back
+the profile and domain effect together. There is no independent configuration
+registry, command journal or local authorization epoch.
+
+## Installation and compatibility
+
+Install the original reset schema and provision the original opaque profile
+first. `HIBPConfigurationMigrationSource` reserves four consecutive permanent
+versions: bounded additive metadata and NOT VALID constraints, followed by
+separate profile, stable-owner FK and closed effect-kind validation. Existing
+effect rows, physical table names, migration checksums and retained command
+bytes are not rewritten. Existing resets retain their original concrete
+configuration version; the FK refers to stable tenant/profile ownership.
+
+Next apply `HIBPConfigurationEnrollmentSource` at a separate permanent version
+with the actual current Client binding, generation 1 and exact expected native
+revision. This is explicit single-profile installation, not a traffic backfill
+or version-only label. Enrollment preserves aggregate revision and original
+command/event metadata. Failed preconditions must be resolved from the actual
+profile, not retried with fabricated versions. Bounded lock timeouts fail the
+installation rather than wait indefinitely.
+
+Only then select the new executor and managed Reference consumer. A traffic
+configuration change advances aggregate revision and durable configuration
+generation together. Reset advances aggregate revision but cannot advance
+configuration generation. Old reset commands still recover their historical
+metadata; their current clear admission fails after a configuration change.
+Old reset-only binaries must not be used to serve the new configuration after
+its transition. Rollback means stopping the selected consumer, not deleting
+retained history or running a destructive down migration.
+
+## Current custody
+
+`CurrentConfiguration` performs bounded current service authorization and actor
+epoch/primary profile reads. Its issued observation is not a lease or bearer
+proof. A consumer must authenticate exact actual Client binding, opaque scope
+and native generation before cache/provider access, and recheck aggregate and
+authority versions after IO. Old, foreign, unenrolled, unknown or unavailable
+state denies; retained historical recovery does not authorize current access.
+
+No observation timestamp, provider expiry, cached response or cache freshness
+is copied or renewed by a configuration transition. Tenant disablement and
+provider key lifecycle are not implemented by this selected profile.

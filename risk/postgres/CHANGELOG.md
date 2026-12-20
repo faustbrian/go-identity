@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add selected HIBP concrete configuration changes on the existing provisioned
+  profile, with current service custody, expected-version CAS, original Work,
+  required audit and canonical outbox. Separate forward schema/enrollment from
+  traffic and preserve original reset evidence and recovery.
+
 - Compose the actual CaptchaFox Free Client with the existing selected native
   credential rotation, required audit/outbox Work and retained replay custody.
   No operation, lifecycle arm, schema, driver or transaction owner is added.
