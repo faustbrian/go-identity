@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve distinct administrative password-set verifier custody while binding
+  its native protected counters; scalar-only administrative commands deny.
+
 - Opt in to canonical replay audit in the existing original applied-progress
   transaction. Retain one immutable event for duplicate and unknown-commit
   reconciliation; audit failure and fresh replay roll back. Ordinary defaults

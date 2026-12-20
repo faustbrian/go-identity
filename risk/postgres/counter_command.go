@@ -242,6 +242,8 @@ func (r *Repository) prepareCommandCounterProfile(c identity.Command, subject ri
 		// First-password custody is disjoint from password change and generic
 		// features; keep the original typed verifier, OTP and bearer together.
 		mapped, e = identity.NewFeaturePasswordFirstSetCommand(s, hash, code, bearer)
+	} else if hash, admin := c.AdminPasswordSetHash(); admin {
+		mapped, e = identity.NewFeatureAdminPasswordSetCommand(s, hash)
 	} else if hash, bearer, proof, authenticated := c.PasswordChangeCustody(); authenticated {
 		// Rebuild the disjoint variant without dropping or renewing any original
 		// custody. Counter preparation itself authenticates neither the bearer
@@ -275,6 +277,9 @@ func (r *Repository) prepareCommandCounterProfile(c identity.Command, subject ri
 // Select exact compound credential custody before considering generic feature
 // metadata; a caller must not restore a selected action from fewer originals.
 func counterCommandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
+	if s, ok := c.AdminPasswordSetFeature(); ok {
+		return s, true
+	}
 	if s, ok := c.OAuthFirstPasswordFeature(); ok {
 		return s, true
 	}
@@ -287,7 +292,7 @@ func counterCommandFeature(c identity.Command) (identity.FeatureCommandSpec, boo
 	if s, ok := c.Feature(); ok {
 		start := identitypostgres.OAuthRPReauthenticationStartOperation()
 		switch s.Operation.OperationID {
-		case "identity.password.set", identity.OAuthReauthenticationOperation().OperationID:
+		case "identity.password.set", identity.AdminPasswordSetOperation().OperationID, identity.OAuthReauthenticationOperation().OperationID:
 			return identity.FeatureCommandSpec{}, false
 		case start.OperationID:
 			_, bearer := c.SessionToken()
