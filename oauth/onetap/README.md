@@ -108,8 +108,41 @@ connections/frames and the documented GIS stylesheet URL for styles. Popup
 COOP requirements depend on FedCM: Google documents no adjustment with FedCM
 enabled and popup-compatible policy when it is disabled. These are consumer
 deployment requirements, not headers generated or browser behavior verified by
-this option contract. Embedded parent-origin policy, FedCM qualification and
-cancellation/dismissal signals remain part of the future complete browser seam.
+this option contract. Embedded parent-origin policy and FedCM qualification
+remain future boundaries. Cancellation/dismissal notification classification
+is described below; live browser/FedCM interoperability remains unqualified.
+
+### Typed prompt notifications
+
+`ClassifyPromptNotification` accepts a `PromptNotification` from the consumer's
+GIS moment listener. Select `PromptNotificationGIS` or `PromptNotificationFedCM`
+explicitly. Map a legacy display notification to `PromptMomentDisplayed` or
+`PromptMomentNotDisplayed`; otherwise use `PromptMomentSkipped` or
+`PromptMomentDismissed`. Pass the exact documented reason, without trimming,
+normalizing, or forwarding an error message. Unknown and incompatible values
+return zero status and a redacted `InvalidInput` error. Unvalidated input is
+redacted in diagnostics and refuses JSON/text export.
+
+The result distinguishes visible/unavailable/skipped UI from credential delivery,
+application cancellation, and flow restart. **No result authenticates a user.**
+In particular, `PromptCredentialReturned` still requires the separate callback's
+Google credential, original browser flow, CSRF, nonce, issuer and audience checks.
+`PromptCancelled` neither consumes the original flow nor signs out a session.
+No notification changes signup/link policy or permits email-based linking.
+
+For FedCM, omit the skipped reason and do not synthesize display notifications.
+Do not rely on every notification arriving, or infer rejection from silence.
+Detailed dismissal reasons are still accepted in either mode. This conservative
+seam follows Google's [FedCM migration contract](https://developers.google.com/identity/gsi/web/guides/fedcm-migration)
+rather than relying on legacy skip details. Google's [moment reference](https://developers.google.com/identity/gsi/web/reference/js-reference#PromptMomentNotification)
+defines the reason vocabulary; its [prompt guidance](https://developers.google.com/identity/gsi/web/reference/js-reference#google.accounts.id.prompt)
+says not to advance automatically to another identity provider on dismissal.
+The classifier reports observations, not an automatic fallback action.
+
+See the executable consumer walkthrough in
+[`identity/reference`](../../reference/ONETAP_PROMPT_STATUS.md). This is a
+read-only browser seam, not a new HTTP operation, event store, renderer or
+browser interoperability claim. These references were checked on 2026-12-20.
 
 ## Trusted composition
 
@@ -289,7 +322,7 @@ atomically reserve/apply/finalize, and recover before retrying unknown completio
 Never treat this result as active-state or local authentication authority.
 
 Durable redirect initiation, browser credential delivery and HTTP completion,
-browser initialization/execution, login hints, prompt dismissal/cancellation signals,
+browser initialization/execution, login hints, durable prompt cancellation,
 email verification/linking policy, HTTP parsing and
 live browser/FedCM interoperability are not implemented. No raw claim API or
 email/domain assertion is fabricated to cover those gaps. The selected origin

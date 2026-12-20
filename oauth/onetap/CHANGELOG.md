@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Classify typed GIS and FedCM prompt observations without authentication or
+  state changes. Distinguish cancellation, restart and credential-returned
+  dismissal from unavailable/skipped UI, accept reasonless FedCM skips, reject
+  contradictory signals, and redact unvalidated input. Credential-returned
+  notifications still require the original native callback verification.
 - Add a distinct immutable, redacted `BrowserRedirectStartRequest` with the
   existing bounded transport input shape and exact original bindings. Accept
   only selected redirect-button options, preserve retry and resolved Remember
