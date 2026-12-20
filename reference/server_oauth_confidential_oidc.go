@@ -42,6 +42,7 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		browserFeature = func(ctx context.Context, c oauthhttp.FeatureConfig, auth oauthhttp.HumanAuthorizationConfig) (identityhttp.Feature, error) {
 			return oauthhttp.NewFeatureWithPublicAuthorization(ctx, c, auth, oauthhttp.PublicAuthorizationOptions{
 				FreshAuthentication: n.fresh, Silent: n.silent,
+				AccountSelection: n.accountSelection,
 			})
 		}
 	}

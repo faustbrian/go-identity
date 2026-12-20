@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose explicit public OIDC browser account selection through the existing
+  native account-set owner and HTTPS authorization graph; leave defaults and
+  combined login/consent behavior unchanged.
+
 - Compose explicit invitation lifecycle status filtering and original native
   pagination, preserving legacy raw IDs and selected continuation scope.
 

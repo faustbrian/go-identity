@@ -11,6 +11,7 @@ import (
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	oauthhttp "github.com/faustbrian/go-identity/http/oauthserver"
 	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -91,6 +92,7 @@ type oauthConfidentialOIDCState struct {
 	public           bool
 	silent           bool
 	fresh            bool
+	accountSelection *oauthhttp.AccountSelectionAuthorizationConfig
 	humanExchange    bool
 	registration     *oauthDynamicRegistrationState
 	publicRate       *identityhttp.SafeRateLimiter
@@ -279,6 +281,10 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	httpConfig := c.HTTPOAuthConfidentialOIDC
 	invalid := identity.InvalidInputError{Field: "reference_oauth_confidential_oidc"}
 	public := c.OAuthPublicOIDC != nil
+	if profiles.oidcAccountSelection && (!public || profiles.oidcPublicEmail || profiles.oidcProfile != nil || profiles.oidcLogout != nil || profiles.oidcPairwise != nil || profiles.oidcEmail || profiles.oidcPhone || sessions == nil || sessions.accountSets == nil ||
+		c.HTTPOAuthPublicOIDC != nil && (c.HTTPPreAuth == nil || c.HTTPPreAuth.AccountSetBootstrapKey == nil)) {
+		return nil, identity.InvalidInputError{Field: "reference_oauth_public_oidc_account_selection"}
+	}
 	if profiles.oidcPublicEmail && (!public || profiles.oidcProfile != nil || profiles.oidcLogout != nil || profiles.oidcPublicSilent != 0 || profiles.oidcPublicFresh) {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_public_oidc_email"}
 	}
@@ -415,6 +421,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		postgresConfig.ProfileUserInfo = profiles.oidcProfile
 	}
 	store, err := newIssuerStore(d.PostgreSQL, postgresConfig, keys)
+	if profiles.oidcAccountSelection {
+		store, err = oauthpg.NewPublicAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
+	}
 	if err != nil {
 		if public {
 			return nil, identity.InvalidInputError{Field: "reference_oauth_public_oidc_store"}
@@ -456,7 +465,8 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	state := &oauthConfidentialOIDCState{core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
 		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration,
 		logout: logout, pairwise: pairwise, claims: claims, public: public, silent: profiles.oidcPublicSilent > 0, fresh: profiles.oidcPublicFresh,
-		humanExchange: profiles.oidcHumanExchangeClientNamespace != ""}
+		accountSelection: publicOIDCAccountSelectionHTTP(c, profiles.oidcAccountSelection),
+		humanExchange:    profiles.oidcHumanExchangeClientNamespace != ""}
 	if registration := profiles.oauthDynamicRegistration; registration != nil {
 		initial := registration.InitialAccessToken
 		state.registration = &oauthDynamicRegistrationState{

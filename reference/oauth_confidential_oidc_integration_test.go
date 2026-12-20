@@ -204,6 +204,7 @@ type referenceConfidentialOIDCTrial struct {
 	Prompt               string
 	MaxAge               *uint32
 	FreshSession         func() ([]*http.Cookie, string)
+	AccountSelection     *referenceOIDCAccountSelectionTrial
 }
 
 type referenceOIDCTrialAdministration interface {
@@ -367,6 +368,11 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	for _, cookie := range cookies {
 		start.AddCookie(cookie)
 	}
+	if trial.AccountSelection != nil {
+		for _, cookie := range trial.AccountSelection.cookies {
+			start.AddCookie(cookie)
+		}
+	}
 	wire, _ := call(start, http.StatusOK)
 	var interaction struct {
 		Outcome, Continuation string
@@ -376,14 +382,19 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	if trial.FreshSession != nil {
 		wantInteraction = "fresh_authentication_required"
 	}
+	if trial.AccountSelection != nil {
+		wantInteraction = "account_selection_required"
+	}
 	if err := json.Unmarshal(wire, &interaction); err != nil || interaction.Outcome != wantInteraction || interaction.Continuation == "" {
 		t.Fatal("ordinary signed-in browser did not receive closed native consent")
 	}
 	approval, err := json.Marshal(struct {
-		ClientID     string `json:"client_id"`
-		Continuation string `json:"continuation"`
-		Approve      bool   `json:"approve"`
-	}{clientID, interaction.Continuation, true})
+		ClientID           string `json:"client_id"`
+		Continuation       string `json:"continuation"`
+		Approve            bool   `json:"approve"`
+		SelectionSlot      *uint8 `json:"selection_slot,omitempty"`
+		SelectionSessionID string `json:"selection_session_id,omitempty"`
+	}{ClientID: clientID, Continuation: interaction.Continuation, Approve: true, SelectionSlot: referenceOIDCSelectionSlot(trial.AccountSelection), SelectionSessionID: referenceOIDCSelectionID(trial.AccountSelection)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,9 +405,38 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		for _, cookie := range cookies {
 			req.AddCookie(cookie)
 		}
+		if trial.AccountSelection != nil {
+			for _, cookie := range trial.AccountSelection.cookies {
+				req.AddCookie(cookie)
+			}
+			req.Header.Set("X-Account-Set-Target-CSRF", trial.AccountSelection.csrf)
+		}
 		return req
 	}
 	var authenticatedAt time.Time
+	if trial.AccountSelection != nil {
+		authenticatedAt = trial.AccountSelection.authenticatedAt
+		for _, variant := range []string{"missing target cookie", "wrong target synchronizer"} {
+			denied := continueRequest(cookies, wireCSRF)
+			if variant == "missing target cookie" {
+				denied.Header.Del("Cookie")
+				for _, cookie := range append(append([]*http.Cookie{}, cookies...), trial.AccountSelection.cookies...) {
+					if cookie.Name != "__Host-identity-account-slot-2" {
+						denied.AddCookie(cookie)
+					}
+				}
+			} else {
+				denied.Header.Set("X-Account-Set-Target-CSRF", wireCSRF)
+			}
+			wire, headers := call(denied, http.StatusBadRequest)
+			var failure struct {
+				Error string `json:"error"`
+			}
+			if json.Unmarshal(wire, &failure) != nil || failure.Error != "invalid_grant" || headers.Get("Location") != "" || headers.Get("Set-Cookie") != "" {
+				t.Fatal("selection denial disclosed original custody or redirected")
+			}
+		}
+	}
 	if trial.FreshSession != nil {
 		denial, headers := call(continueRequest(cookies, wireCSRF), http.StatusForbidden)
 		var failure struct {
@@ -412,6 +452,15 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		authenticatedAt = referenceOIDCSessionAuthenticationTime(t, ctx, features, cookies, attrs.Name, sessionWire)
 	}
 	wire, headers := call(continueRequest(cookies, wireCSRF), http.StatusSeeOther)
+	if trial.AccountSelection != nil {
+		denied, replayHeaders := call(continueRequest(cookies, wireCSRF), http.StatusBadRequest)
+		var failure struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(denied, &failure) != nil || failure.Error != "invalid_grant" || replayHeaders.Get("Location") != "" || replayHeaders.Get("Set-Cookie") != "" {
+			t.Fatal("selection continuation replay disclosed a second authorization")
+		}
+	}
 	location, err := url.Parse(headers.Get("Location"))
 	expectedRedirect, expectedErr := url.Parse(trial.Redirect)
 	if err != nil || expectedErr != nil || len(wire) != 0 || location.Host != expectedRedirect.Host || location.Scheme != expectedRedirect.Scheme || location.Path != expectedRedirect.Path ||

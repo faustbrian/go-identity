@@ -549,6 +549,7 @@ type signupGraphExtensions struct {
 	oauthPublicOIDCLogout              bool
 	oauthPublicOIDCSilent              bool
 	oauthPublicOIDCFresh               bool
+	oauthPublicOIDCAccountSelection    bool
 
 	directoryGroupTargetedPreview bool
 
@@ -1245,7 +1246,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
 	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
-	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCProfile || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh
+	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCProfile || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh || extensions.oauthPublicOIDCAccountSelection
 	updateClient := extensions.oauthOIDCClientUpdate != nil && extensions.oauthOIDCClientUpdate.selected
 	deleteClient := extensions.oauthOIDCClientDelete != nil && extensions.oauthOIDCClientDelete.selected
 	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCHumanExchange || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads || extensions.oauthOIDCAuthenticatedPublicClient || extensions.oauthOIDCClientCreate != nil || extensions.oauthOIDCClientUpdate != nil || extensions.oauthOIDCClientDelete != nil || extensions.oauthOIDCClientRotateSecret
@@ -1256,6 +1257,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			clientReads:  extensions.oauthConfidentialOIDCClientReads,
 			clientUpdate: updateClient, clientDelete: deleteClient, clientRotateSecret: extensions.oauthOIDCClientRotateSecret}
 		selectedAuthorization = oidcManager
+		if extensions.oauthPublicOIDCAccountSelection {
+			selectedAuthorization = referenceOIDCAccountSelectionPolicy{base: oidcManager}
+		}
 		if witness := extensions.oauthDynamicRegistration; witness != nil && witness.selected {
 			selectedAuthorization = referenceDynamicRegistrationPolicy{Service: oidcManager, platform: referenceOIDCOwner}
 		}
@@ -1728,7 +1732,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.bearerIssuance; fixture != nil {
 		fixture.configure(t, ctx, &c, &deps, f.pool)
 	}
-	if extensions.sessionAccountSets {
+	if extensions.sessionAccountSets || extensions.oauthPublicOIDCAccountSelection {
 		configureReferenceAccountSets(t, &c, origin)
 	}
 	if extensions.sessionSelfDeviceList {
@@ -3282,6 +3286,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = composeReferencePublicOIDCProfile(c, deps)
 	} else if extensions.oauthPublicOIDCLogout {
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCLogout(c, deps, oidcLogout)
+	} else if extensions.oauthPublicOIDCAccountSelection {
+		stores, err = reference.ComposeStoresWithOAuthPublicOIDCAccountSelection(c, deps, reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true})
 	} else if extensions.oauthPublicOIDCFresh {
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCBrowser(c, deps, publicBrowser)
 	} else if extensions.oauthPublicOIDCSilent {
@@ -3863,6 +3869,10 @@ END $$`); err != nil {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				return reference.ComposeStoresWithOAuthPublicOIDCLogout(c, d, oidcLogout)
 			}
+		} else if extensions.oauthPublicOIDCAccountSelection {
+			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
+				return reference.ComposeStoresWithOAuthPublicOIDCAccountSelection(c, d, reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true})
+			}
 		} else if extensions.oauthPublicOIDCFresh {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				return reference.ComposeStoresWithOAuthPublicOIDCBrowser(c, d, publicBrowser)
@@ -3969,7 +3979,7 @@ END $$`); err != nil {
 	if refreshConfigured {
 		wantOperations++
 	}
-	if seen["identity.session.select-active"] != extensions.sessionAccountSets {
+	if seen["identity.session.select-active"] != (extensions.sessionAccountSets || extensions.oauthPublicOIDCAccountSelection) {
 		t.Fatal("account-set selector OpenAPI selection differs from configured HTTP")
 	}
 	if seen["identity.session.list"] != extensions.sessionSelfDeviceList {
@@ -4007,7 +4017,7 @@ END $$`); err != nil {
 	if seen[identity.GlobalAuthorityAdvanceOperation] {
 		t.Fatal("private deployment operator appeared in the HTTP contract")
 	}
-	if extensions.sessionAccountSets {
+	if extensions.sessionAccountSets || extensions.oauthPublicOIDCAccountSelection {
 		wantOperations++
 	}
 	enrollmentSelected := c.HTTPSession != nil && c.HTTPSession.AccountEnrollment
@@ -6550,6 +6560,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.oauthPublicOIDCLogout {
 				proveReferencePublicRPLogoutHTTPS(t, ctx, c, oidcLogout, features, client, origin, cookies, csrf, fresh, readSession)
+				return
+			}
+			if extensions.oauthPublicOIDCAccountSelection {
+				proveReferencePublicOIDCAccountSelectionHTTPS(t, ctx, c, features, workers, client, network.URL, origin, cookies, csrf, messages)
 				return
 			}
 			if extensions.oauthPublicOIDCFresh {
