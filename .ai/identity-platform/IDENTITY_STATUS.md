@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 11/67 · W3: 0/67 · slots busy: 4/12
+# W1+: 67/67 · W2+: 12/67 · W3: 0/67 · slots busy: 5/12
 
-Overall launch-scope estimate: ~70–75%, not a measured percentage. Eleven units are W2. Public since the prior checkpoint: HIBP configuration and Reference (`71bdc385`, `8bc747d0`); provider-neutral SSO cache (`go-sso:d540d4a`, corrective `a89a6e0`, Reference `f0cb8d58`); selected pairwise freshness (`go-oauth-server:e6538057`, Reference `d752fa34`, `5d121dc0`); Reference operational metadata (`a7d6c2de`, `febe3314`, `4b343de1`); required-change prerequisites (`350b06ca`, `d64539cc`, `433a0b6f`, `64637a72`). Native risk outbox adapter `go-transactional-outbox:8b85df4` is public with Required green. These are bounded profiles, not whole-unit qualification; newest Identity and SSO CI still require readback. Slots are a live snapshot; completed workers are not counted.
+Overall launch-scope estimate: ~70–75%, not a measured percentage. Twelve units are functionally W2: independent current-source recheck confirms the standalone domain-verification leaf's missing observation telemetry is now composed (`go-sso:f1d165c`, `82b72ff`, Reference `d18605ef`). Exact SSO/Identity required CI and W3 remain open. Other newly public profiles: invitation status-filtered HTTP and Reference (`331330c6`, `f46ab425`); offline config validation (`fd4f76dd`); combined MFA inventory (`397ea05d`, `64b6e2e4`) with actual PG and measured exact synthetic query; test directory conformance (`f86b3f5a`); defensive CAPTCHA audit metadata (`e8dc0455`); required-change producer/HTTP prerequisites (`go-capability:4831273` Required green, `2cef95c4`, `5932da6d`, `f5de06c4`). These are bounded profiles, not whole-unit qualification. Slots are live snapshots, not a count of completed workers.
 
 ## Unit table
 
@@ -11,7 +11,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | primitive/authentication-identity-contracts | W2 | — | W3 after Phase 2 API review |
 | primitive/authorization-identity-contracts | W2 | — | Full typed root catalog, versioned statement98825b1 on main with Required green; W3 pending |
 | primitive/capability-identity-contracts | W2 | — | Proof.Destroy storage-local custody prerequisite f3d1226 Required green; W3 after Phase 2 |
-| primitive/capability-postgres-identity-contracts | W1 | capability_checked_length_ci_fix | Required-change carrier b21a955 failed a checked-conversion analyzer gate; correction active |
+| primitive/capability-postgres-identity-contracts | W1 | — | Reviewed required-change adapter 4831273 on public main, exact carrier Required green |
 | primitive/identifier-identity-contracts | W2 | — | W3 after Phase 2 API review |
 | primitive/password-secret-contracts | W2 | — | W3 after Phase 2 API review |
 | identity | W1 | — | Required-change root350b06ca published; selected consumer assembly pending |
@@ -22,16 +22,16 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/delivery | W1 | — | Original typed message purpose and exact OTP capture-clear public ec0e8a0f |
 | identity/delivery/postgres | W1 | — | Retained normalized policy metadata6de33ec4 public; Reference consumer pending |
 | identity/risk | W1 | — | Required-change risk action433a0b6f published |
-| identity/risk/postgres | W1 | — | Unavailable-event outbox adapter8b85df4 public Required green; native candidate compiles but selected runtime acceptance remains open |
+| identity/risk/postgres | W1 | — | Required-change counter2cef95c4 public; unavailable-event native runtime and managed lifecycle/denial audit owner still open |
 | identity/risk/valkey | W1 | — | Genuine TLS admission and configured pending-counter recovery public; remaining selected lifecycle outcomes open |
-| identity/risk/captcha | W1 | primary | Four selected credential rotation profiles reviewed; reCAPTCHA public with additional producer b33d790b, leaves f07582fa and native94aa282f |
+| identity/risk/captcha | W1 | — | Typed defensive replay audit metadatae8dc0455 public; successive managed lifecycle and native durable audit ownership remain open |
 | identity/risk/captcha/recaptcha | W2 | — | Exact classic Siteverify v3 policy and consumer composition confirmed; public-pin tests/vet pass |
 | identity/risk/captcha/turnstile | W2 | — | Exact v0/free policy complete; foreign-profile constructor correction public a361a304 |
 | identity/risk/captcha/hcaptcha | W2 | — | Exact Publisher/Pro Siteverify profile and Reference composition mapped at 7f164801; standalone tests/vet pass; W3 pending |
 | identity/risk/captcha/captchafox | W2 | — | Exact selected Free Siteverify profile and consumer composition confirmed; public-pin tests/vet pass |
 | identity/risk/hibp | W1 | — | Direct configuration and Reference public; full W2 waits on tenant and risk-policy owner contracts (DEVELOP-8493, DEVELOP-8492) |
 | identity/password | W1 | — | Required-change typed password outcome64637a72 public; native and Reference composition remain |
-| identity/password/postgres | W1 | — | Non-forced profile public; reviewed forced-change assembly awaits upstream pins |
+| identity/password/postgres | W1 | — | Required-change native composition still needs reviewed remaining upstream session participant and public-pin integration |
 | identity/username | W2 | — | Existing and configured username catalog composed; actual PG native/HTTPS passed, published 73aae354; W3 pending |
 | identity/email | W1 | — | Typed export Kernel73679dc7, email55585014 and Referencec57b8cd2 public; broader catalog open |
 | identity/magiclink | W1 | — | Authenticated expiry native/HTTP and Reference public af26f09d/014f6874/f225f6a5 |
@@ -40,8 +40,8 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/phone | W1 | v2_a41_organization_pg | Tracked history export native55dd2811, docs be955252, Reference9621481a public; passkey deletion primary trace active |
 | identity/anonymous | W1 | — | Explicit four-field KeepTarget native37cd5b43/HTTP323bbf58/Reference4ee2628a published with genuine PG/HTTPS review |
 | identity/anonymous/postgres | W1 | — | Four-field original collision journal suffix and retained rollback/replay native37cd5b43 public |
-| identity/mfa | W1 | — | Email-OTP recovery-code regeneration composed ca073595; remaining profiles open |
-| identity/mfa/postgres | W1 | — | Native OTP regeneration published and composed; neutral OneTap and admin actor fence public |
+| identity/mfa | W1 | — | Combined OTP/TOTP and trusted-device inventory composed on Reference64b6e2e4; remaining factor profiles open |
+| identity/mfa/postgres | W1 | — | Initial combined inventory397ea05d public; exact native query-gate evidence and independent review passed |
 | webauthn | W1 | — | Packed-self root d68f8af publicly delivered, exact Required green |
 | webauthn/postgres | W1 | — | Packed-self native three-algorithm PG, review and Required passed; public b9ef9a4 |
 | passkey | W1 | — | Packed-self native703b3d3 Required green, HTTP1304cbf7, Reference377a5c3b composed |
@@ -59,7 +59,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | organization | W1 | — | Selected typed static/dynamic role directory root f8e5a0a public; active-role and CRUD profiles open |
 | organization/postgres | W1 | — | Role directory native4f708dc and Reference7dea0f9c public; remaining profiles open |
 | sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
-| sso/domain-verification | W1 | — | Provider-bound selected proof native187d32c and Reference0a713c3f public |
+| sso/domain-verification | W2 | — | Standalone DNS/HTTPS and bounded method/result telemetry composed f1d165c/82b72ff/d18605ef; independent functional W2 recheck; exact latest CI and W3 pending |
 | sso/oidc | W1 | — | UserInfo composed440f5121; corrected domain CI at9c52734 Required green |
 | sso/oauth2 | W1 | — | Basic grant refresh/revoke SDK44f30798/native52dc3f4 public Required green |
 | sso/saml | W1 | — | SP/IdP logout profiles plus signed-context leaf c9030c5 and Reference aaed123b public |
@@ -72,18 +72,19 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | oauth-server/device | W1 | — | Device collision recovery public; exact native lint correction967be99 Required green |
 | oauth-server/postgres | W1 | — | Selected pairwise freshness native and Reference d752fa34/5d121dc0 public |
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
-| identity/http | W1 | — | OneTap signup, combined prompts, provider-bound SSO and admin key revoke composed on main |
-| identity/reference | W1 | primary | Migration and graph sender metadata4b343de1 public; configured PostgreSQL ceiling dd9a2c56 verified locally, publication pending; full effective manifest remains incomplete |
-| identity/identitytest | W1 | — | Synthetic org/user data factories acf4d3a1/37708157 and name-saveef2d2ce7 public; deletion helpers await isolated cleanup authority |
+| identity/http | W1 | — | Invitation status pages331330c6, required-change HTTP roots5932da6d/f5de06c4 public; broader native/Reference change composition pending |
+| identity/reference | W1 | primary | Offline validation fd4f76dd, combined MFA64b6e2e4, domain telemetryd18605ef and selected operational diagnostics315c357f verified; full effective manifest remains incomplete |
+| identity/identitytest | W1 | — | Directory read conformance f86b3f5a and numeric/UUID variants f312d9ba public; native PG/write/cleanup owner gaps remain |
 
 ## Running
 
 - primary → original session; integration, delivery, review and refill
-- organization_invitation_status_list_review → independent review of status-filtered invitation HTTP/Reference candidate; selected real PG HTTPS passed
-- mfa_inventory_combined_safe_projection → ordinary combined OTP/trusted-device inventory through existing read owner
-- capability_checked_length_ci_fix → exact failed carrier checker correction
+- delivery_no_success_reconciliation_review → final source review of selected ordinary notification reconciliation candidate
+- mfa_inventory_combined_query_gate → exact delivery representative query-gate evidence, separate from source
+- organization_recipient_invitation_safe_detail_profile → selected recipient detail scope via existing verified-recipient read owner
+- reference_session_lifetime_metadata → actual retained session policy scalar metadata, no runtime changes
 
-Linear bulk audit complete and freshly refetched [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 361 tickets (359 freshly recounted + 2 verified new scopes), 67 canonical parents, 67 catalog and 67 qualification children; 137 Completed scopes, 93 Ready, 51 In Progress, 70 Blocked, 10 Deferred; zero completed unit parents. No missing or duplicate canonical goal scope. Selected scopes DEVELOP-8494–8499 remain open pending CI or composition.
+Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 369 tickets (368 fresh paginated recount + verified DEVELOP-8507), 67 canonical parents, 67 catalog and 67 qualification children; 137 Completed scopes, 95 Ready, 57 In Progress, 70 Blocked, 10 Deferred; zero completed unit parents. No missing or duplicate canonical goal scope. SSO/domain-verification functional W2 is separate from pending exact CI and ticket completion.
 
 ## Ready
 
