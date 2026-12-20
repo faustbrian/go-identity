@@ -60,6 +60,11 @@ factory. The toolkit's transcript tests do not establish native database
 join or transaction conformance; a consumer must supply its real isolated
 fixture and run the profile against its own repositories.
 
+For the independent name-only profile-write conformance helper, see
+[profile-write conformance](PROFILE_WRITE_CONFORMANCE.md). It exercises a
+consumer-provided disposable fixture through the existing typed service, not
+an arbitrary transaction API.
+
 ## Reuse original native credential headers
 
 Use `IdentitytestAuthHeaders` with `IdentitytestAuthHeadersRequest.Fixture`

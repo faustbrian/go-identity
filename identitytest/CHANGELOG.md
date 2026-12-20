@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a disposable profile-write conformance helper for a name-only update,
+  exact replay, and stale-version refusal with unchanged primary state.
+
 - Add an opt-in directory/profile aggregate conformance profile with a
   separate consumer-owned disposable factory. Check consistent structural
   versions and exact name/image projections without changing the existing
