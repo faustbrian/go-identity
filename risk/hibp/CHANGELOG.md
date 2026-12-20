@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose immutable concrete Client configuration bindings without provider or
+  cache IO. Bind actual validated nonsecret settings separately from version
+  labels; no candidate, provider response or freshness is read or changed.
+
 - Expose bounded physical private-cache reset without closing the Client.
   Fence completed and cancellation-draining old fetches from publishing or
   returning current evidence; retain resource limits and provider freshness.
