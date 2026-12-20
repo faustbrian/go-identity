@@ -211,8 +211,13 @@ It owns no database, goroutines, sessions or verification tokens. The query
 port accepts a trusted current caller from authenticated composition; caller
 IDs, groups and resource attributes must never be decoded from public input.
 Storage implementations are platform-owned adapters, not missing application
-domain stores. Delivery of the selected PostgreSQL/reference consumer proof
-remains pending; these core contracts alone do not demonstrate that journey.
+domain stores. The [Reference composition](../reference/README.md) selects the
+native PostgreSQL repository through `Email.Addresses`. Its integration tests
+exercise the direct and composed self list/get APIs after native signup,
+verification and signin. Independently selected [HTTP reads](../http/email/README.md#authenticated-self-address-reads)
+also have Reference HTTPS integration tests and an isolated `identitytest`
+consumer fixture. These are selected-profile tests, not full email unit or
+release qualification.
 
 `AddressGet` and `AddressList` require exact action, tenant, target and policy
 scope before primary access and repeat policy against observed status and
@@ -240,14 +245,13 @@ policy and effective page size. A changed user/identifier-authority version
 returns a conflict: restart pagination rather than mixing snapshots. Cursors
 are not signed credentials and grant no authority; each page is separately
 authorized and read from primary storage. Diagnostics redact; implicit JSON/text
-export is refused. HTTP owns the eventual explicit wire representation.
+export is refused. HTTP owns the explicit wire representation.
 
 These read-only results report `CommitOutcomeNotCommitted` on success because
 there is no mutation to commit. A successful read is not a command receipt or
 proof of verification ownership. Cancellation, earlier deadlines and callback
-panics return no partial data. This checkpoint is not the full email lifecycle:
-add/resend/change/removal, their atomic effects and opt-in query HTTP composition
-remain in the active M04 implementation.
+panics return no partial data. This read profile does not establish completion
+of the separate add/resend/change/removal lifecycle or its atomic effects.
 
 ### Explicit confirmation input
 
