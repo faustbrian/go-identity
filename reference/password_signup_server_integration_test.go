@@ -673,6 +673,7 @@ type signupGraphExtensions struct {
 	enterpriseOAuth2Basic                 *referenceEnterpriseOAuth2BasicProof
 	enterpriseOAuth2Upgrade               bool
 	enterpriseSAML                        bool
+	enterpriseSAMLNoRelay                 *referenceSAMLNoRelayFixture
 	enterpriseSAMLIDPPins                 bool
 	enterpriseSAMLRoles                   bool
 	enterpriseSAMLIDP                     bool
@@ -1873,6 +1874,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var enterpriseSAMLReplacement referenceSAMLIdPFixture
 	if extensions.enterpriseSAML {
 		enterpriseSAMLIdP = configureReferenceEnterpriseSAML(t, &c, origin)
+		if fixture := extensions.enterpriseSAMLNoRelay; fixture != nil {
+			fixture.configure(&c)
+		}
 		if extensions.enterpriseSAMLIDPOrigin != "" {
 			c.HTTPEnterpriseSAML.IdentityProviderOrigin = identityhttp.Origin(extensions.enterpriseSAMLIDPOrigin)
 			c.HTTPEnterpriseSAML.AuthorizationEndpoint = extensions.enterpriseSAMLIDPOrigin + "/login"
@@ -4828,6 +4832,10 @@ END $$`); err != nil {
 		organizationHandler.Store(&handler)
 		if fixture := extensions.enterpriseSAMLNameID; fixture != nil {
 			fixture.prove(t, ctx, client, origin, features, deps, c.HTTPEnterpriseSAML, selected, installedIdP)
+			return
+		}
+		if fixture := extensions.enterpriseSAMLNoRelay; fixture != nil {
+			fixture.prove(t, ctx, client, origin, deps, c.HTTPEnterpriseSAML, selected, installedIdP)
 			return
 		}
 		if extensions.enterpriseSAMLIDPPins {

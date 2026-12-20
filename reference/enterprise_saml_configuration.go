@@ -32,6 +32,8 @@ type EnterpriseSAMLConfiguration struct {
 	Login   ssopg.ProviderLoginConfig
 	// Profile.NameIDPolicy is the immutable format allowlist for both SP and
 	// explicitly selected IdP login. Zero retains emailAddress and persistent.
+	// Profile.OmitRelayState explicitly selects the same no-wire-relay mode in
+	// native SP start/callback and the optional HTTP feature; default is unchanged.
 	Profile    ssopg.StaticSAMLLoginProfile
 	Completion ssopg.ProviderSAMLLoginCompletionConfig
 	ClockSkew  time.Duration

@@ -24,7 +24,8 @@ func (s *Server) enterpriseSAMLFeature(network identityhttp.NetworkConfig) (*ide
 	h := n.http
 	owner := enterpriseSAMLHTTP{native: n}
 	c := ssohttp.SAMLSigninConfig{Network: network, TenantID: n.tenant, Origin: identityhttp.Origin(n.origin), IdentityProviderOrigin: h.IdentityProviderOrigin,
-		ProviderID: string(n.profile.ProviderID), AuthorizationEndpoint: h.AuthorizationEndpoint, SuccessCallback: h.SuccessCallback, ErrorCallback: h.ErrorCallback,
+		OmitRelayState: n.profile.OmitRelayState,
+		ProviderID:     string(n.profile.ProviderID), AuthorizationEndpoint: h.AuthorizationEndpoint, SuccessCallback: h.SuccessCallback, ErrorCallback: h.ErrorCallback,
 		CallbackAllowlist: n.callbacks, Audience: n.audience, Cookie: f.session.config.Cookie, CSRFCookie: h.CSRFCookie,
 		Frontchannel: n.preauth, FlowSignalKey: h.FlowSignalKey, Lifetime: h.Lifetime,
 		Rate: s.state.httpRate.limiter, Now: time.Now, MaximumDuration: n.duration, Start: owner, Callback: owner}

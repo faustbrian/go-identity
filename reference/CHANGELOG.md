@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose the explicitly selected native SP SAML no-wire-RelayState profile
+  through the same HTTP option, original browser custody and one-use settlement.
+  Existing emitted-relay and IdP-initiated defaults remain unchanged.
+
 - Compose the selected native email deletion checkpoint with original
   confirmation authority, atomic retirement and retained retry evidence.
 
