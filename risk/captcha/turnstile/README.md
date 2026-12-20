@@ -97,3 +97,34 @@ production credential or live Cloudflare validation is used. These are protocol-
 derived fixture checks, not a claim of live provider interoperability. Canonical
 events, public-pin delivery, complete unit/release gates and reference integration
 remain pending until separately verified.
+
+## Explicit native provider-secret reload
+
+`client.SecretVerifier(existingEvidenceKey)` obtains an opaque same-owner handle
+for this actual immutable Client's credential and Observe method. Set it in
+`risk.CaptchaEvidenceIssuerConfig.SecretVerifier` and leave `Verify` nil. The
+closed core profile preserves exact Siteverify v0/free, hostname/action and
+optional cdata availability/value, with no score or remote-IP disclosure.
+
+Construct and validate the next Client independently. Derive Current/Next
+non-executable custodies and select the existing native
+`risk/postgres.NewCaptchaSiteSecretRotation` owner. Only the actual provider
+credential may differ; settings, cdata, evidence/replay keys, policy and namespace
+stay exact. Its original authorized Work atomically selects active revision 1
+to 2 with required audit and the existing `captcha.secret_rotated.v1` outbox event.
+No new schema, event parser, emitter or provider registry is needed.
+
+Binding borrows the bounded owned credential synchronously under its existing
+lifecycle lock for pure core projection; it performs no IO, invokes no callback,
+and exports no raw credential copy or public credential digest. Close rejects
+fresh binding and retains its existing cancellation/drain semantics. Keep Clients
+alive while selected issuers can run; drain old callers before closing the old
+Client and retain original non-executable custody/keys for recovery.
+
+Old/future/crossed native issuer composition and foreign cdata selection deny
+before provider IO. Native protected use repeats current selection checks.
+Replay tombstones/keys remain with the same authority: the existing native Work
+rejects a second grant for a replayed token even when provider verification runs
+before that reservation. This profile does not promise a pre-provider token-replay
+lookup, provision/revoke Cloudflare credentials, re-enable sites, enroll old rows,
+or establish live provider interoperability. Ordinary unmanaged startup is unchanged.

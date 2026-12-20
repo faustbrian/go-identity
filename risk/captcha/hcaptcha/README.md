@@ -132,3 +132,34 @@ An independently evidenced profile is required; no fallback is inferred.
 
 **Does Close close my supplied HTTP client?** No. Drain the adapter before
 closing host-owned resources.
+
+## Explicit native provider-secret reload
+
+`client.SecretVerifier(existingEvidenceKey)` obtains an opaque same-owner handle
+from this actual immutable Client's credential/profile and Observe method. Set
+it in `risk.CaptchaEvidenceIssuerConfig.SecretVerifier` and leave `Verify` nil.
+The selected Publisher/Pro profile retains hostname/challenge/site binding and
+absent action/score/cdata. The actual POST still sends only secret, response and
+configured sitekey; no idempotency field or remote address is introduced.
+
+Construct and validate the next Client independently. Derive Current/Next
+non-executable custodies and use the existing native
+`risk/postgres.NewCaptchaSiteSecretRotation` owner. Only the actual credential
+may differ; all verifier settings, evidence/replay keys, policy and namespace
+stay exact. Its original authorized Work atomically selects active revision 1
+to 2 with required audit and the existing `captcha.secret_rotated.v1` outbox event.
+No provider-specific schema, parser, emitter or registry is introduced.
+
+Binding borrows the bounded owned secret synchronously under its existing
+lifecycle mutex for pure core projection. No raw secret copy, callback or IO
+escapes that lock, and Close rejects fresh custody. Keep Clients alive while
+their selected issuers can run; drain old callers before closing the old Client,
+then retain original non-executable custody/keys for recovery.
+
+Old/future/crossed native issuer composition and foreign hostname selection
+deny before provider IO. Protected proof use repeats current primary selection.
+Required replay aliases/keys stay with the existing owner: native Work prevents
+a second grant for a replayed token even if verification precedes reservation.
+This profile does not promise a pre-provider token-replay lookup, provision or
+revoke provider credentials, re-enable sites, enroll old rows, repeat rotations,
+or establish live hCaptcha interoperability. Unmanaged startup remains unchanged.

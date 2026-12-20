@@ -125,3 +125,35 @@ selected profile requires exact configured hostname evidence for usable facts.
 
 **Does Close close my HTTP client?** No. Drain this adapter before shutting down
 host-owned resources.
+
+## Explicit native provider-secret reload
+
+`client.SecretVerifier(existingEvidenceKey)` obtains an opaque same-owner handle
+from this actual immutable Client's credential/profile and Observe method. Set
+it in `risk.CaptchaEvidenceIssuerConfig.SecretVerifier` and leave `Verify` nil.
+The existing Free profile keeps exact hostname/site and required challenge
+evidence; action, score, cdata, idempotency and remote-address fields stay absent.
+The actual POST still sends only secret, response and configured sitekey.
+
+Construct and validate the next Client independently. Derive Current/Next
+non-executable custodies and select the existing native
+`risk/postgres.NewCaptchaSiteSecretRotation` owner. Only the actual credential
+may differ; all verifier settings, evidence/replay keys, policy and namespace
+stay exact. Its original authorized Work atomically selects active revision 1
+to 2 with required audit and the existing shared `captcha.secret_rotated.v1`
+event. The leaf owns no event emitter, native transaction, registry or schema.
+
+Binding borrows the bounded owned secret synchronously under its existing
+lifecycle mutex for pure core projection. No raw secret copy, callback or IO
+escapes that lock, and Close rejects fresh custody. Keep Clients alive while
+their issuers can run; drain old callers before closing the old Client and
+retain original non-executable custody/keys for recovery.
+
+Old/future/crossed native issuer composition and foreign hostname selection
+deny before provider IO. Protected use repeats current primary selection.
+Required replay aliases/keys remain with the same owner; Work prevents another
+grant for a replayed token even if verification precedes reservation. This does
+not promise a pre-provider token-replay lookup, provision/revoke provider keys,
+re-enable sites, adopt old rows or repeat rotations. Challenge age remains an
+explicit bounded LOCAL policy, not a claimed numeric CaptchaFox TTL. Local TLS
+tests do not establish live-provider interoperability; unmanaged startup is unchanged.
