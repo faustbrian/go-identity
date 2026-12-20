@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the opt-in scoped unfiltered member directory through its original
+  native member/policy owner, preserving graph guards, raw and searched readers.
+
 - Opt in to canonical native HIBP cache reset on one configured tenant/profile.
   Stale, foreign and revoked control cannot clear the current cache; duplicate
   application preserves newly warmed provider evidence and original freshness.
