@@ -71,7 +71,7 @@ func (c *Coordinator) Begin(ctx context.Context, r Reservation) (Work, error) {
 		return Work{}, invalidWork()
 	}
 	plan := r.state.plan
-	if plan.capability != nil && plan.accountLink == nil && plan.accountUnlink == nil &&
+	if plan.capability != nil && plan.binding.OperationID != identity.DeletionConfirmOperation && plan.accountLink == nil && plan.accountUnlink == nil &&
 		(plan.feature == nil || !featureConsumesSingleCapability(plan.feature.Operation) && plan.mfaCompletion == nil) {
 		return Work{}, invalidWork()
 	}
@@ -413,6 +413,8 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 				return invalidWork()
 			}
 			before, after = plan.oauthAccountAccessTokenGeneration, plan.oauthAccountAccessTokenGeneration
+		} else if plan.binding.OperationID == identity.DeletionRequestOperation && w.state.deletion != nil && w.state.lifecycle == nil {
+			before, after = 0, 1
 		} else if plan.binding.OperationID == privacyExportRequestOperation && plan.capability != nil && w.state.lifecycle == nil {
 			// The protected audit describes the new export, not a lifecycle
 			// mutation of the user whose existing position was captured.
@@ -643,6 +645,14 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 		// positive timestamp. Check the original deadline while all writes are
 		// still provisional; Commit carries the original context bound through.
 		return requireUserAnonymizeFresh(w.state.ctx, w)
+	}
+	if plan.binding.OperationID == identity.DeletionRequestOperation || plan.binding.OperationID == identity.DeletionConfirmOperation {
+		if plan.binding.OperationID == identity.DeletionConfirmOperation {
+			if err := c.runCapabilityExecution(w.state.ctx, w, true); err != nil {
+				return err
+			}
+		}
+		return requireDeletionFresh(w.state.ctx, w)
 	}
 	return nil
 }

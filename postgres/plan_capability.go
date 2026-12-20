@@ -59,6 +59,10 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 		return invalidPlan()
 	}
 	switch binding.OperationID {
+	case identity.DeletionConfirmOperation:
+		if (identity.CommandResult{Binding: binding, Outcome: identity.CommitOutcomeUnknown}).Validate() != nil {
+			return invalidPlan()
+		}
 	case sessionBearerIssueID:
 		if !validSessionBearerBinding(binding, SessionBearerIssueRegistration()) {
 			return invalidPlan()

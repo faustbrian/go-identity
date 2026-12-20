@@ -361,6 +361,9 @@ func (c *Coordinator) prepare(binding identity.CommandBinding, command identity.
 // returns NotCommitted for the domain plus ForbiddenError, and grants no handle.
 // Matching terminal replay returns the recorded result without another charge.
 func (c *Coordinator) ReserveCommand(ctx context.Context, binding identity.CommandBinding, command identity.Command, plan CommandPlan) (Reservation, identity.CommandResult, error) {
+	if binding.OperationID == identity.DeletionRequestOperation || binding.OperationID == identity.DeletionConfirmOperation || isDeletion(command) {
+		return Reservation{}, identity.CommandResult{}, invalidPlan()
+	}
 	if ctx == nil {
 		return Reservation{}, identity.CommandResult{}, coordinatorError()
 	}

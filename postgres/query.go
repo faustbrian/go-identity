@@ -402,6 +402,12 @@ func commandReceipt(q identity.RecoveryQuery, observed commandObservation, err e
 		if result.GlobalAuthorityAdvance != nil && (plan.Lifecycle == nil || result.GlobalAuthorityAdvance.BeforeVersion != plan.Lifecycle.BeforeVersion || result.GlobalAuthorityAdvance.AfterVersion != plan.Lifecycle.AfterVersion) {
 			return identity.CommandResult{}, identity.UnavailableError{}
 		}
+		if result.DeletionRequest != nil && (!validDeletionRequestIssuance(binding, plan) || !result.DeletionRequest.ExpiresAt.Equal(plan.CapabilityIssuance.Grants[0].ExpiresAt)) {
+			return identity.CommandResult{}, identity.UnavailableError{}
+		}
+		if result.Deletion != nil && (plan.Lifecycle == nil || result.Deletion.PreviousUserVersion != plan.Lifecycle.BeforeVersion || result.Deletion.UserVersion != plan.Lifecycle.AfterVersion) {
+			return identity.CommandResult{}, identity.UnavailableError{}
+		}
 		if *observed.class != "committed" {
 			return identity.CommandResult{}, identity.UnavailableError{}
 		}

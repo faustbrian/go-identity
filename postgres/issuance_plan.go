@@ -183,7 +183,7 @@ func encodeIssuanceWrappedPlan(b identity.CommandBinding, fp [32]byte, p Command
 	breakGlassIssue := validSSOBreakGlassIssuePlan(b, p)
 	privacyDownloadIssue := validPrivacyDownloadIssuancePlan(b, p)
 	bearerAuthorize := validSessionBearerAuthorizePlan(b, p)
-	if !validCapabilityIssuancePlan(p.CapabilityIssuance) || !validRegistrationIssuance(b, p) || !validResetRecipientIssuance(b, p) || !validPhoneResetRequestIssuance(b, p) || !validMagicLinkRecipientIssuance(b, p) || !validMFAContinuationIssuance(b, p) || p.Lifecycle == nil && !breakGlassIssue && !privacyDownloadIssue && !bearerAuthorize || len(p.Contributors) == 0 || p.Contributors[len(p.Contributors)-1] != p.CapabilityIssuance.Contributor {
+	if !validCapabilityIssuancePlan(p.CapabilityIssuance) || !validRegistrationIssuance(b, p) || !validResetRecipientIssuance(b, p) || !validPhoneResetRequestIssuance(b, p) || !validMagicLinkRecipientIssuance(b, p) || !validMFAContinuationIssuance(b, p) || p.Lifecycle == nil && !breakGlassIssue && !privacyDownloadIssue && !bearerAuthorize && !validDeletionRequestIssuance(b, p) || len(p.Contributors) == 0 || p.Contributors[len(p.Contributors)-1] != p.CapabilityIssuance.Contributor {
 		return nil, invalidPlan()
 	}
 	for _, grant := range p.CapabilityIssuance.Grants {

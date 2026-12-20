@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit native identity deletion requests and one-use confirmations on the
+  original Work. Retain the suspended identity and generation-bound pending
+  consumers; exact acknowledgements do not terminalize deletion.
+
 - Add the closed native SSO domain-challenge preparation and retained issuance
   identity, bound to the original browser, claim and generation.
 

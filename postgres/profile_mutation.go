@@ -199,6 +199,14 @@ func cloneStoredProfile(p identity.UserProfile) identity.UserProfile {
 }
 
 func matchesDomainResult(w Work, result identity.CommandResult) bool {
+	if w.state.binding.OperationID == identity.DeletionRequestOperation {
+		p := w.state.deletion
+		return p != nil && p.admitted && p.request != nil && result.DeletionRequest != nil && *p.request == *result.DeletionRequest
+	}
+	if w.state.binding.OperationID == identity.DeletionConfirmOperation {
+		p := w.state.deletion
+		return p != nil && p.admitted && p.receipt != nil && result.Deletion != nil && *p.receipt == *result.Deletion
+	}
 	if w.state.binding.OperationID == privacyExportRequestOperation {
 		return matchesPrivacyExportCommit(w, result)
 	}

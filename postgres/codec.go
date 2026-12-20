@@ -28,6 +28,27 @@ func prepareClaim(c identity.Command, key [32]byte) (claimRequest, error) {
 	var attrs []identity.AttributeUpdate
 	attributeCommand := false
 	switch {
+	case isDeletion(c):
+		var request identity.DeletionRequestCommandSpec
+		if spec, ok := c.RequestDeletion(); ok {
+			binding, request = spec.Binding, spec
+		} else {
+			spec, _ := c.ConfirmDeletion()
+			binding, request = spec.Binding, spec.Request
+			proof, _ := c.DeletionConfirmationProof()
+			digest, err := proof.CommandDigest(key, "identity.deletion.confirm.proof", 4096)
+			if err != nil {
+				return claimRequest{}, codecError()
+			}
+			payload["proof"] = cborBytes(digest[:])
+			envelope := spec.Grant.EnvelopeDigest()
+			payload["proof_envelope"] = cborBytes(envelope[:])
+		}
+		digest, err := identity.DeletionIntentDigest(request)
+		if err != nil {
+			return claimRequest{}, codecError()
+		}
+		payload["deletion_intent"] = cborBytes(digest[:])
 	case isAccountLinkPreparation(c):
 		spec, _, _, _ := c.AccountLinkPreparationInput()
 		binding = spec.Binding
@@ -357,7 +378,12 @@ func commandSafeFields(b identity.CommandBinding, feature *identity.FeatureOpera
 	return cborMap(scope)
 }
 
-func isCreation(c identity.Command) bool    { _, ok := c.CreateUser(); return ok }
+func isCreation(c identity.Command) bool { _, ok := c.CreateUser(); return ok }
+func isDeletion(c identity.Command) bool {
+	_, request := c.RequestDeletion()
+	_, confirm := c.ConfirmDeletion()
+	return request || confirm
+}
 func isUpdate(c identity.Command) bool      { _, ok := c.UpdateUser(); return ok }
 func isProfile(c identity.Command) bool     { _, ok := c.UpdateProfile(); return ok }
 func isStatus(c identity.Command) bool      { _, ok := c.UserStatus(); return ok }

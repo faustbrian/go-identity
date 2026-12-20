@@ -465,6 +465,8 @@ func auditOutcomeReason(outcome audit.Outcome, reason string) bool {
 
 func kernelAuditAction(s string) bool {
 	switch s {
+	case identity.DeletionRequestOperation, identity.DeletionConfirmOperation:
+		return true
 	case identity.DirectoryUserImportOperation, identity.GlobalAuthorityAdvanceOperation:
 		return true
 	case "identity.user.create", "identity.user.update", "identity.user.suspend", "identity.user.restore", "identity.user.anonymize", "identity.user.delete", "identity.account.link", "identity.account.unlink", "identity.identifier.add", "identity.identifier.request_verification", "identity.identifier.verify", "identity.identifier.change", "identity.identifier.remove":

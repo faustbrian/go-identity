@@ -77,7 +77,7 @@ type lifecycleCascadeBinding struct {
 
 func validateLifecyclePlan(binding identity.CommandBinding, plan *LifecyclePlan) error {
 	if plan == nil {
-		if binding.OperationID == identity.GlobalAuthorityAdvanceOperation || binding.OperationID == identity.UserAnonymizeOperation {
+		if binding.OperationID == identity.GlobalAuthorityAdvanceOperation || binding.OperationID == identity.UserAnonymizeOperation || binding.OperationID == identity.DeletionConfirmOperation {
 			return invalidLifecycle()
 		}
 		return nil
@@ -193,6 +193,14 @@ func (w Work) bindLifecycleCascade(ctx context.Context, id identity.CascadeID, g
 
 func lifecycleCascadeForEvent(w Work) (identity.CascadeID, uint64, error) {
 	lifecycle := w.state.lifecycle
+	if w.state.binding.OperationID == identity.DeletionConfirmOperation {
+		p, bound := w.state.deletion, lifecycle.cascade
+		if p == nil || p.receipt == nil || bound == nil || bound.plan != lifecycle.plan || p.receipt.CascadeID != bound.id || p.receipt.Generation != bound.generation ||
+			p.receipt.PreviousUserVersion != lifecycle.plan.BeforeVersion || p.receipt.UserVersion != lifecycle.plan.AfterVersion || lifecycle.plan.EventType != deletionRequestedEvent {
+			return "", 0, invalidLifecycle()
+		}
+		return bound.id, bound.generation, nil
+	}
 	if w.state.binding.OperationID == identity.UserAnonymizeOperation {
 		p, bound := w.state.userAnonymize, lifecycle.cascade
 		if p == nil || bound == nil || bound.plan != lifecycle.plan || p.CascadeID != bound.id || p.Generation != 1 ||
@@ -351,6 +359,9 @@ func lifecycleAuditSubjectMatches(w Work, event *StagedLifecycle, record audit.R
 }
 
 func kernelLifecycleEvent(operation string) string {
+	if operation == identity.DeletionConfirmOperation {
+		return deletionRequestedEvent
+	}
 	switch kernelCommandAudit(operation) {
 	case identity.DirectoryUserImportOperation:
 		return "identity.directory-user-imported.v1"
