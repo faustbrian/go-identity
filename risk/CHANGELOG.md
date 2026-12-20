@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add explicit observed CAPTCHA issuance rejection using the canonical security
+  event builder and existing audit recorder, with trusted original-flow
+  attribution, fail-closed loss handoff and unchanged native success/recovery.
+  Durable terminal-denial receipts and site lifecycle remain unimplemented.
+
 - Explicitly select SSO domain-challenge issuance admission with the native
   claim-bound resource dimension. Default denial for this action is retained.
 

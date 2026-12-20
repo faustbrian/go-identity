@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -441,6 +442,10 @@ type CaptchaEvidenceExecutor interface {
 // Errors from providers never become positive facts. Executor ambiguity or late
 // acknowledgement returns Unknown with no bearer; use Recover, not a new intent.
 func (s CaptchaEvidenceIssuer) Issue(ctx context.Context, i CaptchaEvidenceIntent, token []byte) (CaptchaEvidenceResult, error) {
+	return s.issue(ctx, i, token, nil)
+}
+
+func (s CaptchaEvidenceIssuer) issue(ctx context.Context, i CaptchaEvidenceIntent, token []byte, rejected func(CaptchaObservation, error) error) (CaptchaEvidenceResult, error) {
 	if ctx == nil || s.state == nil || i.state == nil || i.state.owner != s.state || i.state.native != nil {
 		return CaptchaEvidenceResult{}, ErrInvalidEvidenceRequest
 	}
@@ -469,19 +474,25 @@ func (s CaptchaEvidenceIssuer) Issue(ctx context.Context, i CaptchaEvidenceInten
 	}
 	verifiedAt := now
 	facts, verifyErr := s.state.config.Verify(bounded, CaptchaVerificationRequest{CommandID: i.state.request.CommandID, Flow: i.state.request.Flow, Token: token})
+	deny := func(cause error) (CaptchaEvidenceResult, error) {
+		if rejected != nil {
+			cause = errors.Join(cause, rejected(facts, errors.Join(verifyErr, cause)))
+		}
+		return CaptchaEvidenceResult{Outcome: EvidenceDenied}, cause
+	}
 	now = s.state.config.Clock()
 	if err := bounded.Err(); err != nil {
-		return CaptchaEvidenceResult{Outcome: EvidenceDenied}, err
+		return deny(err)
 	}
 	if err := evaluationTime(now, verifiedAt, start, s.state.config.Timeout); err != nil {
-		return CaptchaEvidenceResult{Outcome: EvidenceDenied}, err
+		return deny(err)
 	}
 	if verifyErr != nil {
-		return CaptchaEvidenceResult{Outcome: EvidenceDenied}, nil
+		return deny(nil)
 	}
 	expires, ok := s.admitFacts(i, facts, verifiedAt, now)
 	if !ok {
-		return CaptchaEvidenceResult{Outcome: EvidenceDenied}, nil
+		return deny(nil)
 	}
 	preparedAt := now.UTC().Truncate(time.Microsecond)
 	if preparedAt.Before(now) {
@@ -489,7 +500,7 @@ func (s CaptchaEvidenceIssuer) Issue(ctx context.Context, i CaptchaEvidenceInten
 	}
 	expires = expires.UTC().Truncate(time.Microsecond)
 	if !preparedAt.Before(expires) {
-		return CaptchaEvidenceResult{Outcome: EvidenceDenied}, nil
+		return deny(nil)
 	}
 	state := &captchaEvidenceIssueState{intent: i, key: s.state.current, preparedAt: preparedAt, expiresAt: expires, proof: captchaProof(s.state.current, facts), hostname: facts.Hostname.Value}
 	_, _ = rand.Read(state.nonce[:])

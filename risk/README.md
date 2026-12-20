@@ -9,6 +9,52 @@ RiskEvidence/CaptchaEvidence issuance remain required implementation work.
 
 ## Adoption and API
 
+### Observed CAPTCHA issuance rejection
+
+`NewObservedCaptchaEvidenceIssuer(issuer, CaptchaObservationConfig)` explicitly
+adds canonical rejection audit to an existing `CaptchaEvidenceIssuer`. Prepare
+and recover through that same original issuer; call the observed owner's
+`Issue(ctx, intent, token, CaptchaAuditAttribution)` for verification. The
+neutral provider callback, replay fingerprint and native coordinator do not
+change. The four existing exact provider profiles are supported; generic origin
+profiles and impersonated actors are not selected here.
+
+Supply the real flow's actor, original correlation/causation and canonical
+policy ID/version. Command, tenant and subject derive only from the prepared
+intent. Pre-auth uses an anonymous actor, authenticated flow its exact subject,
+and administrative flow its separately verified actor. Invalid attribution
+rejects before provider or audit access; syntax checks do not authenticate it.
+
+Delivery must select the existing recorder's fail-closed or durable-buffer mode,
+leave its Redactor nil, and set AuditTimeout (1ms..5s) plus a bounded `OnLoss`
+operational handoff. RecoveryTimeout must fit AuditTimeout. Terminal rejection
+delivery and any loss handoff use separate cancellation-independent bounded
+contexts; total wall time can exceed the underlying issuer's provider budget by
+the preflight, terminal-delivery, recorder-recovery and loss-handoff budgets. Dependencies must obey
+context and be concurrency-safe; this owner starts no goroutines or stores.
+
+An actual verification after a proven Missing command emits exactly one
+`identity.captcha.reject` or `identity.captcha.detect_binding_mismatch` record,
+using the shared `IdentitySecurityEventV1` builder. Failed audit returns
+`ErrCaptchaAuditUnavailable` with `CaptchaAuditError.Record`, `CommandID` and
+`AppendOutcome` for the existing audit recovery protocol. Resubmit that unchanged
+record, not Issue, to recover audit delivery. Loss remains denied even if the
+operational callback fails or panics. Tokens, site/host/action values and provider
+diagnostics never enter the event or returned error.
+Provider-solved facts rejected by score policy or original expiry keep
+`provider.result=accepted` with `risk_denied` or `expired`; they are not rewritten
+as provider rejection.
+
+Success auditing stays inside native issuance. Committed, denied and unknown
+native resolutions perform no provider verification or rejection audit. This
+profile does not create a durable denial receipt: when no native command exists,
+a repeated rejected intent can verify again and receives a new per-attempt
+event. Exact-once denial/replay detection and site-disable/configuration-change/
+secret-rotation lifecycle ownership remain required product work, not W3 gates.
+See the [public neutral consumer](captcha/observed_issuer_consumer_test.go) for
+solved, binding-denied and rejected composition; its executor double does not
+establish PostgreSQL commit or one-use enforcement.
+
 ### OTP sign-in one-use CAPTCHA admission
 
 `Policy.WithOTPSigninCaptcha` opts in only the canonical
