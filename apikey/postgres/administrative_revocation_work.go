@@ -138,7 +138,7 @@ func (p *administrativeRevocationPhase) admit(ctx context.Context, w kernel.Work
 	if p.applied {
 		expected++
 	}
-	want, err := configurationDigest(p.service.issuanceConfiguration)
+	want, err := configurationDigest(p.service.config().Configuration)
 	if err != nil || !enabled || version != strconv.FormatUint(expected, 10) || !bytes.Equal(actual, want[:]) {
 		return apikey.ErrDenied
 	}

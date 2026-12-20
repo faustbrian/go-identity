@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Explicitly select administrator revocation of configured verify-only imported
+  USER keys through the existing Work and original receipt. Preserve digest and
+  historical ownership/lineage without broadening the modern administrator path.
+
+- Opt into exact pending-deletion USER-key tombstone batches through existing
+  Work, audit/outbox and command recovery. Persist authenticated progress and
+  acknowledge only the committed full set; preserve organization/neighbor keys.
+
 - Persist bounded organization creation metadata inside the original create
   Work and receipt, without a later update or new authority/schema. Preserve
   absent request fingerprints and deny this input on USER creation.

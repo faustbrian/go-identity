@@ -50,7 +50,17 @@ type administrativeRevocationPhase struct {
 // retains a terminal tombstone, epochs, audit, outbox and command effect. Matching
 // retries recover status only and never reapply, reveal or generate a credential.
 func (s *Service) RevokeForUser(ctx context.Context, r apikey.AdministrativeRevocation) (out identity.CommandResult, err error) {
+	if s == nil {
+		return out, apikey.ErrInvalid
+	}
+	return s.revokeForUserInConfiguration(ctx, r, s.issuanceConfiguration)
+}
+
+func (s *Service) revokeForUserInConfiguration(ctx context.Context, r apikey.AdministrativeRevocation, configuration apikey.Configuration) (out identity.CommandResult, err error) {
 	if s == nil || s.config == nil || ctx == nil || r.Validate() != nil || s.organizationID != "" {
+		return out, apikey.ErrInvalid
+	}
+	if configuration.Validate() != nil || configuration != s.issuanceConfiguration && configuration != s.config().LegacyConfiguration {
 		return out, apikey.ErrInvalid
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.config().MaximumDuration)
@@ -65,7 +75,7 @@ func (s *Service) RevokeForUser(ctx context.Context, r apikey.AdministrativeRevo
 			}
 		}
 	}()
-	p, err = s.administrativeRevocationAdmission(ctx, r)
+	p, err = s.withConfiguration(configuration).administrativeRevocationAdmission(ctx, r)
 	if err != nil {
 		return out, err
 	}
@@ -146,7 +156,7 @@ func (s *Service) administrativeRevocationAdmission(ctx context.Context, r apike
 	// This separate target resource cannot be satisfied by self/configuration
 	// permission alone. The sole coordinator additionally checks its native
 	// exact identity.user target policy for admission and original recovery.
-	for _, resource := range []struct{ kind, id string }{{"api-key-user", string(r.UserID)}, {"api-key", s.issuanceConfiguration.Spec().ID}} {
+	for _, resource := range []struct{ kind, id string }{{"api-key-user", string(r.UserID)}, {"api-key", s.config().Configuration.Spec().ID}} {
 		if err := s.allow(ctx, s.decision(r.Authentication.TenantID, actor.UserID, administrativeRevocationOperation().OperationID, resource.kind, resource.id, r.CorrelationID)); err != nil {
 			return nil, err
 		}
@@ -168,7 +178,7 @@ func (s *Service) administrativeRevocationAdmission(ctx context.Context, r apike
 		ExpectedVersion uint64
 		Configuration   apikey.ConfigurationSpec
 		Network         string
-	}{r.UserID, r.KeyID, r.ExpectedVersion, s.issuanceConfiguration.Spec(), r.Network})
+	}{r.UserID, r.KeyID, r.ExpectedVersion, s.config().Configuration.Spec(), r.Network})
 	if err != nil {
 		return nil, apikey.ErrInvalid
 	}
@@ -227,7 +237,7 @@ func (p *administrativeRevocationPhase) PrepareRequestKey(ctx context.Context, b
 	if err != nil {
 		return nil, err
 	}
-	if profile.Spec() != p.service.issuanceConfiguration.Spec() || profile.Spec().Algorithm != apikey.AlgorithmModernHMACSHA256 || record.Owner.Spec().Kind != apikey.OwnerUser || record.Owner.Spec().UserID != p.request.UserID {
+	if profile.Spec() != p.service.config().Configuration.Spec() || record.Owner.Spec().Kind != apikey.OwnerUser || record.Owner.Spec().UserID != p.request.UserID {
 		return nil, apikey.ErrDenied
 	}
 	if record.Version != p.request.ExpectedVersion {
