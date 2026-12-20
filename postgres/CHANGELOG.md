@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the selected user-key deletion checkpoint through the original bounded
+  lifecycle Work, preserving current acting authority and ownership.
+
 - Expose the selected redacted email delivery metadata read through the
   original bounded privacy-export transaction and retained history cut.
 
