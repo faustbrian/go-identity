@@ -437,6 +437,8 @@ github.com/faustbrian/go-organization v0.0.0-20261215190411-c2e400bc4f38 h1:lRXj
 github.com/faustbrian/go-organization v0.0.0-20261215190411-c2e400bc4f38/go.mod h1:ZDHsqr5Bjgu9NBTNPQju+BEVr6k5ULDFPzxF3yNuIAs=
 github.com/faustbrian/go-organization v0.0.0-20261220053502-48ff8a9042b6 h1:Jspv7cqeYyM80I7cPbEcn9ptXQhmSVZqz4N9steLOAU=
 github.com/faustbrian/go-organization v0.0.0-20261220053502-48ff8a9042b6/go.mod h1:ZDHsqr5Bjgu9NBTNPQju+BEVr6k5ULDFPzxF3yNuIAs=
+github.com/faustbrian/go-organization v0.0.0-20261220085156-ed04ce9076b3 h1:2/vuTod2UctI7QNix7wBO6mapaHSQAwVIjFed48uUX8=
+github.com/faustbrian/go-organization v0.0.0-20261220085156-ed04ce9076b3/go.mod h1:ZDHsqr5Bjgu9NBTNPQju+BEVr6k5ULDFPzxF3yNuIAs=
 github.com/faustbrian/go-organization/postgres v0.0.0-20261216165910-f99370c0510f h1:ykWdkZ+JGvvm3hPW5gwdZ4Z1htFa9B4X2TZ+QgKG+KA=
 github.com/faustbrian/go-organization/postgres v0.0.0-20261216165910-f99370c0510f/go.mod h1:bsxS4LTtluLMAfSZqNwO8dAcUInYWHdmIFikNDjrrOI=
 github.com/faustbrian/go-organization/postgres v0.0.0-20261217134233-ba67674a6a02 h1:jehPMyAcmZ+oK6OedanMFn+HhDhg5ZUH8j3PxWDYCf8=
@@ -447,6 +449,8 @@ github.com/faustbrian/go-organization/postgres v0.0.0-20261220060530-b01c11d8c27
 github.com/faustbrian/go-organization/postgres v0.0.0-20261220060530-b01c11d8c27b/go.mod h1:CN4ORWWBUt1SRAwlUM5YowsvZE1YC80fL9I2DNa89Ys=
 github.com/faustbrian/go-organization/postgres v0.0.0-20261220075934-a6c48643f12d h1:rrK9ELNNcnXIMuTa9Y25+hnqXSNWIW2CeNqtDQ10C+E=
 github.com/faustbrian/go-organization/postgres v0.0.0-20261220075934-a6c48643f12d/go.mod h1:CxXvbf97TuFaRC1if9pocE5fD1IocvjOlKZu746D/vc=
+github.com/faustbrian/go-organization/postgres v0.0.0-20261220085325-3dd6c8fcbf74 h1:Ht6rwEdM7jzsD7na6FamFU1IjaZ063dHM56tIfdIcy4=
+github.com/faustbrian/go-organization/postgres v0.0.0-20261220085325-3dd6c8fcbf74/go.mod h1:c0XNX5Dl57K6tv/FgLLPwzvZ/GUgYwmIhJ1XaRMa/E0=
 github.com/faustbrian/go-passkey v0.0.0-20261126062737-ca9ab84a0932 h1:S6PxZEGp+D75hhm7Ij5/cJlQ1kLrntBAv6OMbv0pY1w=
 github.com/faustbrian/go-passkey v0.0.0-20261126062737-ca9ab84a0932/go.mod h1:xo+sxfPGP2ieP7k8RDdziBimaw4ImeeVZYEQ/s99ICY=
 github.com/faustbrian/go-passkey/postgres v0.0.0-20261215151418-f23ca640528c h1:njPYZZB8p5bjGKFuOwBpTBBMb3LyEYQuaW0ENSZn1PE=

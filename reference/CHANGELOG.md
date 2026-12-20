@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose the native member UserID search through the original organization
+  lookup and preserve legacy raw continuation behavior.
+
 - Demonstrate explicitly selected ES256 packed self-attestation through the
   existing native Reference HTTPS signup/signin graph, preserving none defaults,
   original custody and credential-free retries without device-provenance trust.
