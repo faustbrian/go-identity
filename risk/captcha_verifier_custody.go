@@ -84,7 +84,18 @@ func (c CaptchaEvidenceCustody) ValidateVerifierIntent(intent CaptchaEvidenceInt
 	if c.state == nil || intent.state == nil || intent.state.owner == nil {
 		return ErrInvalidEvidenceExecution
 	}
-	incoming := CaptchaEvidenceCustody{state: intent.state.owner}
+	return c.ValidateIssuerCustody(CaptchaEvidenceCustody{state: intent.state.owner})
+}
+
+// ValidateIssuerCustody authenticates the complete immutable issuer selection,
+// including evidence signing keys and replay-key identities. A matching verifier
+// projection alone cannot authorize different replay custody under the same
+// labels. This local comparison performs no IO and grants no current site or
+// protected-use authority; the primary admission and restoration fences remain.
+func (c CaptchaEvidenceCustody) ValidateIssuerCustody(incoming CaptchaEvidenceCustody) error {
+	if c.state == nil || incoming.state == nil {
+		return ErrInvalidEvidenceExecution
+	}
 	config := incoming.state.config
 	if c.ValidateConfiguration(config.Replay.state.config.Policy.state.version, config.Keys) != nil {
 		return ErrInvalidEvidenceExecution

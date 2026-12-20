@@ -108,8 +108,11 @@ type CaptchaEvidenceIssuerConfig struct {
 	Timeout                   time.Duration
 	Clock                     func() time.Time
 	Verify                    func(context.Context, CaptchaVerificationRequest) (CaptchaObservation, error)
-	Keys                      []EvidenceKey
-	Executor                  CaptchaEvidenceExecutor
+	// SecretVerifier opts into one provider-owned immutable credential/Observe
+	// handle. Verify must be nil; default callback profiles remain unchanged.
+	SecretVerifier CaptchaSecretVerifier
+	Keys           []EvidenceKey
+	Executor       CaptchaEvidenceExecutor
 }
 
 // CaptchaEvidenceIssuer owns CAPTCHA issuance decisions through one injected
@@ -132,6 +135,16 @@ func NewCaptchaEvidenceIssuer(c CaptchaEvidenceIssuerConfig) (CaptchaEvidenceIss
 // Both executable composition and native custody use the same immutable
 // verifier/key policy. Only the executable issuer requires runtime callbacks.
 func newCaptchaEvidenceIssuer(c CaptchaEvidenceIssuerConfig, runtime bool) (CaptchaEvidenceIssuer, error) {
+	if c.SecretVerifier.state != nil {
+		if c.Verify != nil || !c.SecretVerifier.matches(c, runtime) {
+			return CaptchaEvidenceIssuer{}, ErrInvalidPolicy
+		}
+		if runtime {
+			c.Verify = c.SecretVerifier.state.observe
+		} else {
+			c.SecretVerifier = c.SecretVerifier.detached()
+		}
+	}
 	if c.Replay.state == nil || !captchaASCII(c.API, 64) || !captchaASCII(c.Version, 32) || !captchaASCII(c.Tier, 32) || runtime && (c.Clock == nil || c.Verify == nil || c.Executor == nil) || c.Lifetime < time.Second || c.Lifetime > 2*time.Minute || c.Timeout < time.Second || c.Timeout > 15*time.Second || len(c.Keys) < 1 || len(c.Keys) > 16 || len(c.Hostnames) > 32 || len(c.Origins) > 32 || (!c.Capabilities.Hostname && !c.Capabilities.Origin) {
 		return CaptchaEvidenceIssuer{}, ErrInvalidPolicy
 	}
@@ -278,6 +291,10 @@ func captchaVerifierFields(c CaptchaEvidenceIssuerConfig) []string {
 	fields = append(fields, c.Hostnames...)
 	fields = append(fields, strconv.Itoa(len(c.Origins)))
 	fields = append(fields, c.Origins...)
+	if c.SecretVerifier.state != nil {
+		credential := c.SecretVerifier.state.credential.state
+		fields = append(fields, "identity-captcha-bound-provider-secret-v1", strconv.FormatUint(uint64(credential.key.version), 10), base64.RawURLEncoding.EncodeToString(credential.binding[:]))
+	}
 	return fields
 }
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Bind managed reCAPTCHA-v3 verification to an opaque immutable provider owner.
+  Distinguish provider-secret rotation from configuration edits and replay-key
+  rotation; authenticate complete selected issuer custody before provider IO.
+  Unselected verifier configuration and historical digest bytes are unchanged.
+
 - Authenticate actual opaque issuer-intent verifier and retained-key custody
   before selected managed-site provider IO; equal replay labels cannot replace it.
 

@@ -1182,3 +1182,26 @@ these pure tests. The API is experimental and not released.
 No. Results are data and cannot substitute for the platform's one-use record.
 - Does a deny revoke sessions? No; authorized response coordination owns that.
 - Does this implement an ML engine or authorization service? No.
+
+### Selected provider-secret custody
+
+For native reCAPTCHA-v3 secret rotation, obtain `client.SecretVerifier(key)`
+from each validated immutable provider Client and set the returned handle in
+`CaptchaEvidenceIssuerConfig.SecretVerifier`, leaving `Verify` nil. The handle
+authenticates one actual copied provider credential/profile and its Observe
+owner together; no caller-supplied digest, version label or callback identity
+substitutes for credential custody. It performs no provider IO and serializes
+neither raw credentials nor their restricted keyed linkage.
+
+`ValidateProviderSecretRotation` permits only a different actual provider
+credential with unchanged provider settings, evidence/replay keys, policy and
+namespace. `ValidateSecretConfigurationSuccessor` prevents labeling that change
+as an ordinary configuration edit. `ValidateIssuerCustody` authenticates a
+complete original startup selection, including replay-key identities; the
+native pre-provider gate uses the same comparison for incoming intent custody.
+None of these local checks proves current primary authority or grants use.
+
+The optional native owner commits the current selection and canonical event
+in its existing Work. Old proofs cannot restore under new credential custody,
+and new issuance still requires current primary selection before provider IO.
+Default unbound profiles retain their historical digest and signed bytes.
