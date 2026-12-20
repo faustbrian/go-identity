@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to bounded approved-provider discovery configuration reuse through
+  the existing OIDC registration resolver, preserving uncached defaults and
+  native authorization, keyed retry snapshots and transport restrictions.
+
 - Opt in to HIBP native configuration custody before cache/provider access and
   after IO, binding actual immutable Clients rather than version labels and
   preserving original provider observation and expiry.

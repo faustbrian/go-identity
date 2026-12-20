@@ -42,6 +42,17 @@ type SSOProviderRegisterOIDCDiscoveryConfiguration struct {
 	Issuer       string
 	DiscoveryURL url.URL
 	Resolver     ssopg.ProviderRegistrationMetadataResolver
+	// Cache optionally reuses validated configuration for this exact approved
+	// pairing. Nil preserves uncached resolution and native keyed retry behavior.
+	Cache *SSOProviderRegisterOIDCDiscoveryCacheConfiguration
+}
+
+// SSOProviderRegisterOIDCDiscoveryCacheConfiguration selects one bounded metadata
+// snapshot, not registration authority or native retry custody. TTL zero selects
+// the catalog's one-hour default; explicit values must be five minutes..24 hours.
+// Each StoreSet owns one cache; no background refresh or stale fallback occurs.
+type SSOProviderRegisterOIDCDiscoveryCacheConfiguration struct {
+	TTL time.Duration
 }
 
 func (c SSOProviderRegisterOIDCDiscoveryConfiguration) registrationResolver() (ssopg.ProviderRegistrationMetadataResolver, error) {
@@ -49,13 +60,18 @@ func (c SSOProviderRegisterOIDCDiscoveryConfiguration) registrationResolver() (s
 	if err != nil {
 		return nil, err
 	}
-	if c.Resolver == nil {
-		return canonical, nil
-	}
-	if nilServerDependency(c.Resolver) {
+	resolver := c.Resolver
+	if resolver == nil {
+		resolver = canonical
+	} else if nilServerDependency(resolver) {
 		return nil, sso.ErrInvalidInput
 	}
-	return c.Resolver, nil
+	if c.Cache != nil {
+		return ssooidc.NewRegistrationMetadataCache(ssooidc.RegistrationMetadataCacheConfig{
+			Issuer: c.Issuer, DiscoveryURL: c.DiscoveryURL, Resolver: resolver, TTL: c.Cache.TTL,
+		})
+	}
+	return resolver, nil
 }
 
 // HTTPSSOProviderRegisterOIDCConfiguration separately exposes the browser
