@@ -259,9 +259,10 @@ func (p *adminMFARecoveryIssueApprovalCapturePhase) committedReference(ctx conte
 		}
 		p.capture = capture
 		return mfa.ParseAdminMFARecoveryIssueApprovalReference("mfa-recovery-issue-approval.v1." + string(p.binding.CommandID))
-	default:
-		return zero, identity.UnknownCommitError{CommandID: p.binding.CommandID}
+	case identity.CommitOutcomeInvalid, identity.CommitOutcomeUnknown, identity.CommitOutcomeConflict:
+		// These outcomes cannot establish committed native approval custody.
 	}
+	return zero, identity.UnknownCommitError{CommandID: p.binding.CommandID}
 }
 
 func (p *adminMFARecoveryIssueApprovalCapturePhase) commit(ctx context.Context, coordinator *kernel.Coordinator, reservation kernel.Reservation) (identity.CommandResult, error) {
@@ -269,6 +270,7 @@ func (p *adminMFARecoveryIssueApprovalCapturePhase) commit(ctx context.Context, 
 	if err != nil {
 		return identity.CommandResult{}, err
 	}
+	//glippy:ignore discarded-error -- safety net for panics; after Commit or the explicit Abort it only reports closed Work.
 	defer coordinator.Abort(w, identity.UnavailableError{})
 	provisional, err := coordinator.ApplyFeature(ctx, w, p.command)
 	if err != nil {

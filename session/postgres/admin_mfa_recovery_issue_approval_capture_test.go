@@ -133,7 +133,7 @@ func TestAdminMFARecoveryIssueCaptureCannotFabricateLocatorFromJournalOnly(t *te
 	if ref, err := p.committedReference(context.Background(), nil, result); err == nil || ref != (mfa.AdminMFARecoveryIssueApprovalReference{}) {
 		t.Fatal("journal-only result fabricated native locator")
 	}
-	for _, outcome := range []identity.CommitOutcome{identity.CommitOutcomeUnknown, identity.CommitOutcomeConflict, identity.CommitOutcomeInProgress, identity.CommitOutcomeNotCommitted} {
+	for _, outcome := range []identity.CommitOutcome{identity.CommitOutcomeInvalid, identity.CommitOutcomeUnknown, identity.CommitOutcomeConflict, identity.CommitOutcomeInProgress, identity.CommitOutcomeNotCommitted, identity.CommitOutcome(255)} {
 		result.Outcome = outcome
 		if ref, err := p.committedReference(context.Background(), nil, result); err == nil || ref != (mfa.AdminMFARecoveryIssueApprovalReference{}) {
 			t.Fatal("noncommitted result fabricated capture locator")
