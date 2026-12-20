@@ -113,9 +113,12 @@ Do not separately log tokens, cdata, remote addresses or provider bodies.
 
 ## Qualification boundary
 
-Canonical CAPTCHA security events are pending the shared identity-event owner
-prerequisite; this is not the complete canonical CAPTCHA service. No independent
-event builder or durability authority is substituted. Reference/HTTP selection,
+Canonical rejection and binding-mismatch events are available through the
+risk-owned `NewObservedCaptchaEvidenceIssuer` profile, using the shared identity
+event builder. Successful verification remains audited by native issuance; this
+stateless module emits no competing events. Durable terminal-denial/replay audit
+and site/configuration/secret lifecycle ownership remain unfinished product work.
+This is not the complete canonical CAPTCHA service. Reference/HTTP selection,
 durable consumer integration, live provider qualification, complete coverage and
 mutation/release gates remain separate work. Other providers, Enterprise,
 origin profiles, remote-IP disclosure, endpoint overrides and browser UI
