@@ -51,11 +51,13 @@ The response's quota field uses the public `QuotaMetadata` fields `Capacity`,
 `RefillAmount`, `RefillInterval` (nanoseconds), `Remaining` and `ObservedAt`.
 It is historical metadata, never fresh allowance or authentication authority.
 
-This opt-in rejects legacy, organization and positive-cache combinations at
-composition instead of silently downgrading. Cache-backed quota management,
-administrator quota mutation, capacity increases and refill-policy changes
-remain separate unsupported profiles. Ordinary cached behavior is unchanged.
+This opt-in rejects legacy and organization combinations at composition instead
+of silently downgrading. Modern USER positive metadata can be selected beside
+the same native owner; see [cached quota reduction](apikey_quota_cache.md).
+Administrator quota mutation, capacity increases and refill-policy changes
+remain unsupported. Ordinary cached behavior is unchanged.
 
 `TestReferencePostgresAPIKeyQuotaReductionHTTPS` proves genuine registration,
 bearer signin, explicit HTTPS selection, exact CAS/retry and native enforcement
-after the HTTP update, plus tenant/stale/owner-state and unsupported-cache denial.
+after the HTTP update, plus tenant/stale/owner-state, malformed cache and
+unsupported organization-cache denial.

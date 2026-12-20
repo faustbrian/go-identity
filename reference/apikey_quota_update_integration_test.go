@@ -138,8 +138,8 @@ func proveReferenceAPIKeyQuotaReduction(t *testing.T, ctx context.Context, f liv
 		_ = graph.Close(ctx)
 		t.Fatal("HTTP quota selection lacked explicit native owner selection")
 	}
-	// This opt-in must reject cache selection before transport acquisition, not
-	// silently downgrade it or let a projection preserve a configured allowance.
+	// Organization cache composition stays outside this USER profile. Modern
+	// USER cache selection must still validate its own exact transport contract.
 	for _, organization := range []bool{false, true} {
 		invalid := c
 		n := *c.APIKey
@@ -152,11 +152,15 @@ func proveReferenceAPIKeyQuotaReduction(t *testing.T, ctx context.Context, f liv
 		graph, err := reference.ComposeStores(invalid, deps)
 		if err == nil {
 			_ = graph.Close(ctx)
-			t.Fatal("quota override silently accepted unsupported cache authority")
+			t.Fatal("quota selection accepted an unsupported organization or malformed USER cache")
 		}
 		failure, ok := errors.AsType[identity.InvalidInputError](err)
-		if !ok || failure.Field != "reference_api_key" {
-			t.Fatal("quota opt-in fell through to cache transport/configuration instead of rejecting its native profile")
+		field := "reference_api_key_valkey"
+		if organization {
+			field = "reference_api_key"
+		}
+		if !ok || failure.Field != field {
+			t.Fatal("quota opt-in did not preserve the selected native/cache configuration boundary")
 		}
 	}
 	_, selected := composeReferenceAPIKeyGraph(t, c, deps, workerConfigs)

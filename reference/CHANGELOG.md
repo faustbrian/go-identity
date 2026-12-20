@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose explicit modern USER quota capacity reduction with the existing
+  native-first TLS Valkey positive projection. Retain native quota/authority,
+  original attempt and deadline fences; legacy and organization quotas stay out.
+
 - Extend selected anonymous password upgrade with the forward-only collision
   journal suffix and explicit target-preserving display-name/email/phone/
   username decisions. Keep existing no-transfer paths and opt-in flags.
@@ -25,7 +29,7 @@
   same-subject partial-fill provenance; defaults remain ID-token-only.
 
 - Select modern USER capacity reduction and its existing owned quota migration
-  explicitly. Reject cache, legacy and organization combinations without fallback.
+  explicitly. Reject legacy and organization combinations without fallback.
 
 - Expose the opt-in locale anonymization worker through the consumer-owned
   preference lifecycle contract without changing native acknowledgement ownership.

@@ -24,7 +24,8 @@ type HTTPAPIKeyConfiguration struct {
 	// the existing keyed secret-rate owner and never generates a credential.
 	Update bool
 	// QuotaReduction selects only explicit modern USER capacity reduction.
-	// Native APIKey.QuotaReduction must also be selected; caches are unsupported.
+	// Native APIKey.QuotaReduction must also be selected. Optional modern USER
+	// positive metadata still requires current native quota on every attempt.
 	QuotaReduction bool
 	Get, List      bool
 	// AdministrativeMetadata replaces the selected read routes with explicit
@@ -72,7 +73,7 @@ func composeAPIKeyHTTP(c StoreConfiguration, owner *apiKeyState, shared *httpRat
 	}
 	h := *c.HTTPAPIKey
 	invalid := identity.InvalidInputError{Field: "reference_http_api_key"}
-	if h.QuotaReduction && (!h.Update || h.Create || h.Rotate || h.Revoke || h.Get || h.List || h.OrganizationOwned || h.AdministrativeMetadata || owner == nil || !owner.quotaReduction || owner.valkey != nil) {
+	if h.QuotaReduction && (!h.Update || h.Create || h.Rotate || h.Revoke || h.Get || h.List || h.OrganizationOwned || h.AdministrativeMetadata || owner == nil || !owner.quotaReduction) {
 		return nil, invalid
 	}
 	mutations, reads := h.Create || h.Rotate || h.Revoke || h.Update, h.Get || h.List

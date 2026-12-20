@@ -120,7 +120,7 @@ func (a *APIKeyService) Update(ctx context.Context, r apikey.UpdateRequest) (api
 		return apikey.UpdateResult{}, err
 	}
 	defer done()
-	if r.QuotaCapacity != nil && (!n.quotaReduction || n.valkey != nil || n.organization || n.legacy) {
+	if r.QuotaCapacity != nil && (!n.quotaReduction || n.organization || n.legacy) {
 		return apikey.UpdateResult{}, apikey.ErrDenied
 	}
 	return n.native.Update(w, r)

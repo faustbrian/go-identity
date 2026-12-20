@@ -29,7 +29,8 @@ import (
 type APIKeyConfiguration struct {
 	// QuotaReduction selects the native modern USER capacity-reduction profile
 	// and its existing owned quota migration. It requires finite quota and no
-	// legacy, organization or positive-cache composition. Default stays unchanged.
+	// legacy or organization composition. Modern USER positive metadata remains
+	// native-first and cannot supply quota authority. Default stays unchanged.
 	QuotaReduction bool
 	// Valkey selects a modern USER positive projection for exactly one tenant.
 	// Nil retains native verification. Transport is acquired only by Initialize.
@@ -98,7 +99,7 @@ func composeAPIKey(c StoreConfiguration, pool *postgres.Pool, sessions *sessionS
 
 func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *postgres.Pool, sessions *sessionState, organizations *organizationState, policy risk.Policy, evaluation risk.Evaluator) (*apiKeyState, error) {
 	invalid := identity.InvalidInputError{Field: "reference_api_key"}
-	if n.QuotaReduction && (n.Configuration.Spec().Quota != apikey.QuotaTokenBucket || n.Valkey != nil || n.OrganizationValkey != nil || n.OrganizationOwned || n.LegacyConfiguration != (apikey.Configuration{})) {
+	if n.QuotaReduction && (n.Configuration.Spec().Quota != apikey.QuotaTokenBucket || n.OrganizationValkey != nil || n.OrganizationOwned || n.LegacyConfiguration != (apikey.Configuration{})) {
 		return nil, invalid
 	}
 	if n.OrganizationOwned && (organizations == nil || organizations.repository == nil) {
