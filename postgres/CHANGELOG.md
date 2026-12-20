@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the exact opaque canonical risk-epoch outbox projection with original
+  command, transport identity, epoch and revision metadata.
+
 - Admit the dedicated OAuth account-selection owner only with exact original
   and committed native source scopes; recheck both journals in the same Work.
 
