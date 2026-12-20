@@ -53,6 +53,7 @@ func newReferenceSAMLIdPFixture(t *testing.T, now time.Time) referenceSAMLIdPFix
 }
 
 type referenceSAMLResponseInput struct {
+	NameIDFormat                     string
 	RequestID, Issuer, Audience, ACS string
 	NameID, ResponseID, AssertionID  string
 	Now                              time.Time
@@ -110,7 +111,11 @@ func (f referenceSAMLIdPFixture) signPOSTResponse(t *testing.T, input referenceS
 	assertionExpiry := now.Add(4 * time.Minute).Format(time.RFC3339Nano)
 	issuer := `<a:Issuer>` + escape(input.Issuer) + `</a:Issuer>`
 	assertionOpen := fmt.Sprintf(`<a:Assertion xmlns:a="urn:oasis:names:tc:SAML:2.0:assertion" ID="%s" IssueInstant="%s" Version="2.0">`, escape(input.AssertionID), issued)
-	subject := `<a:Subject><a:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">` + escape(input.NameID) + `</a:NameID>` +
+	nameIDFormat := input.NameIDFormat
+	if nameIDFormat == "" {
+		nameIDFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
+	}
+	subject := `<a:Subject><a:NameID Format="` + escape(nameIDFormat) + `">` + escape(input.NameID) + `</a:NameID>` +
 		`<a:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">` +
 		fmt.Sprintf(`<a:SubjectConfirmationData%s NotOnOrAfter="%s" Recipient="%s"></a:SubjectConfirmationData>`, correlation, confirmationExpiry, escape(input.ACS)) +
 		`</a:SubjectConfirmation></a:Subject>`

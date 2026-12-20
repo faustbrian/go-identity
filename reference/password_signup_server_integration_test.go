@@ -674,6 +674,7 @@ type signupGraphExtensions struct {
 	enterpriseSAMLIDPLogout               bool
 	enterpriseSAMLSPLogout                string
 	enterpriseSAMLRemember                *referenceSAMLRememberFixture
+	enterpriseSAMLNameID                  *referenceSAMLNameIDFixture
 
 	enterpriseSAMLIDPOrigin   string
 	enterpriseSAMLIDPConsumer referenceSAMLIDPBrowserConsumer
@@ -1848,6 +1849,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if fixture := extensions.enterpriseSAMLRemember; fixture != nil {
 			fixture.configure(&c)
+		}
+		if fixture := extensions.enterpriseSAMLNameID; fixture != nil {
+			fixture.configure(t, &c)
 		}
 		if extensions.enterpriseSAMLIDPPins {
 			enterpriseSAMLReplacement = newReferenceSAMLIdPFixture(t, time.Now().UTC())
@@ -4761,6 +4765,10 @@ END $$`); err != nil {
 		restarted, features := startProvisionedEnterprise(t, ctx, c, deps, config, workerConfigs, nil)
 		handler := restarted.Handler()
 		organizationHandler.Store(&handler)
+		if fixture := extensions.enterpriseSAMLNameID; fixture != nil {
+			fixture.prove(t, ctx, client, origin, features, deps, c.HTTPEnterpriseSAML, selected, installedIdP)
+			return
+		}
 		if extensions.enterpriseSAMLIDPPins {
 			proveReferenceEnterpriseSAMLIDPPinRotation(t, ctx, client, origin, features, deps, c.HTTPEnterpriseSAML, selected, enterpriseSAMLIdP, enterpriseSAMLReplacement)
 			return

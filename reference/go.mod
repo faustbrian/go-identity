@@ -93,8 +93,8 @@ require (
 	github.com/faustbrian/go-sso v0.0.0-20261220074700-b59b31ddf742
 	github.com/faustbrian/go-sso/oauth2 v0.0.0-20261220055900-40fa84126735
 	github.com/faustbrian/go-sso/oidc v0.0.0-20261220053502-d93cda7d3a99
-	github.com/faustbrian/go-sso/postgres v0.0.0-20261220080101-187d32c25b8b
-	github.com/faustbrian/go-sso/saml v0.0.0-20261212090649-5a4015d76d44
+	github.com/faustbrian/go-sso/postgres v0.0.0-20261220081803-0005ef1b3af1
+	github.com/faustbrian/go-sso/saml v0.0.0-20261220081640-88f98a723517
 	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261220073339-d636e02b1f4d
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
 	github.com/faustbrian/go-webauthn v0.0.0-20261128045753-8003cc30c990

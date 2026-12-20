@@ -28,8 +28,10 @@ const enterpriseSAMLACSAction = "identity.sso.saml-acs"
 // Login.RequestKeys uses a dedicated namespace for canonical SAML starts,
 // never a password, OAuth2/OIDC, or provider-management request namespace.
 type EnterpriseSAMLConfiguration struct {
-	Routing    ssopg.ProviderRouterConfig
-	Login      ssopg.ProviderLoginConfig
+	Routing ssopg.ProviderRouterConfig
+	Login   ssopg.ProviderLoginConfig
+	// Profile.NameIDPolicy is the immutable format allowlist for both SP and
+	// explicitly selected IdP login. Zero retains emailAddress and persistent.
 	Profile    ssopg.StaticSAMLLoginProfile
 	Completion ssopg.ProviderSAMLLoginCompletionConfig
 	ClockSkew  time.Duration

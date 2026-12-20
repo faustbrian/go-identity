@@ -57,6 +57,10 @@ func verifyEnterpriseSAMLPOST(ctx context.Context, input ssopg.SAMLResponseVerif
 	if err != nil {
 		return saml.VerifiedPOSTResponse{}, err
 	}
+	profile, err = profile.WithNameIDFormatPolicy(input.NameIDPolicy)
+	if err != nil {
+		return saml.VerifiedPOSTResponse{}, err
+	}
 	return profile.Validate(ctx, saml.POSTResponseInput{SAMLResponse: input.SAMLResponse, RequestID: input.RequestID,
 		IssuedAt: input.IssuedAt, ExpiresAt: input.ExpiresAt, Now: input.Now})
 }

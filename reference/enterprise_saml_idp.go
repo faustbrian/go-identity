@@ -114,5 +114,9 @@ func verifyEnterpriseSAMLIDPPOST(ctx context.Context, input ssopg.SAMLIDPRespons
 	if err != nil {
 		return saml.VerifiedIDPInitiatedPOSTResponse{}, err
 	}
+	profile, err = profile.WithNameIDFormatPolicy(input.NameIDPolicy)
+	if err != nil {
+		return saml.VerifiedIDPInitiatedPOSTResponse{}, err
+	}
 	return profile.Validate(ctx, saml.IDPInitiatedPOSTResponseInput{SAMLResponse: input.SAMLResponse, Now: input.Now})
 }

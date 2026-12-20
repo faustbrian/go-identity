@@ -485,8 +485,12 @@ github.com/faustbrian/go-sso/postgres v0.0.0-20261220070123-318e222efb82 h1:N1al
 github.com/faustbrian/go-sso/postgres v0.0.0-20261220070123-318e222efb82/go.mod h1:tSd0tlyktYmes6Li05j1LwMqUUOadvU7y2pVcZfmjes=
 github.com/faustbrian/go-sso/postgres v0.0.0-20261220080101-187d32c25b8b h1:ui7iR4ChpnDAH3MeuiZlVsOMvvbF+dd3gnNhHWWKIL8=
 github.com/faustbrian/go-sso/postgres v0.0.0-20261220080101-187d32c25b8b/go.mod h1:Df7MGe0UP75t3N4w6smff2vneXzKwWgn+xvM+XbphG4=
+github.com/faustbrian/go-sso/postgres v0.0.0-20261220081803-0005ef1b3af1 h1:3x/aBGIFTwWmxq16MF3+varPXL54uT8rPE06VcKVvjw=
+github.com/faustbrian/go-sso/postgres v0.0.0-20261220081803-0005ef1b3af1/go.mod h1:uv0KwWJ+g9PzV+glddI4ofahoAHZonUaKT9WZX7xm0Q=
 github.com/faustbrian/go-sso/saml v0.0.0-20261212090649-5a4015d76d44 h1:0h44r20EgwbxaHl4VrY+MD8hHq5YT6PAPoid9ilOKMI=
 github.com/faustbrian/go-sso/saml v0.0.0-20261212090649-5a4015d76d44/go.mod h1:Cg0cd5R5+Br5bvLF92M79xdxpExH6ks/hxi5iwyDDu8=
+github.com/faustbrian/go-sso/saml v0.0.0-20261220081640-88f98a723517 h1:9qoXvY6LUOtOe9exonlsDfw4wWu8dk2wEd46rW6VCkE=
+github.com/faustbrian/go-sso/saml v0.0.0-20261220081640-88f98a723517/go.mod h1:Cg0cd5R5+Br5bvLF92M79xdxpExH6ks/hxi5iwyDDu8=
 github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261215113233-5ce9325acc1c h1:2u68epCxRU8YMj+hojBvvoZnBE/Br2WsJfPztoObmS0=
 github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261215113233-5ce9325acc1c/go.mod h1:JNxIX5HP/LTj8NyIFKiCSSTQT8rAXgyPIAqiG0tUGtg=
 github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261220073339-d636e02b1f4d h1:T1EXlUkAtZ/Szkqs6CAlLAET+/Al6hPQ9qrnpemM3hA=

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose the native SAML profile's immutable NameID-format allowlist for SP and
+  IdP responses. Leave the existing two-format default unchanged and preserve
+  the signed original subject and format through verified login/logout custody.
+
 - Select neutral One Tap first-account signup with `OneTap.Signup` only beside
   direct-assertion completion. Install the selected MFA expansion/validation
   after narrower histories; exercise native creation, denial and retry through
