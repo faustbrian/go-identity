@@ -49,6 +49,13 @@ func (p *configurableHTTPPort) Start(_ context.Context, input impersonationpg.Ke
 		Receipt: configurableHTTPReceipt(startOperation, configurableHTTPCommand, p.startBefore)}}, nil
 }
 
+func (p *configurableHTTPPort) StartWithAdmission(ctx context.Context, input impersonationpg.KeyedStartInput, admit func(context.Context, identity.UserID) error) (impersonationpg.StoppableActivationResult, error) {
+	if err := admit(ctx, "request-admin"); err != nil {
+		return impersonationpg.StoppableActivationResult{}, err
+	}
+	return p.Start(ctx, input)
+}
+
 func (p *configurableHTTPPort) PrepareStop(_ context.Context, input impersonationpg.StopInput) (impersonationpg.PreparedStop, error) {
 	p.calls++
 	p.stopInput = input
@@ -78,6 +85,9 @@ func (p *configurableHTTPPort) QuorumWithAdmission(ctx context.Context, _ impers
 }
 
 func (*configurableHTTPPort) Configured() bool { return true }
+func (p *configurableHTTPPort) AdmitImpersonationStart(context.Context, identityhttp.NetworkFacts, identity.UserID) (time.Duration, error) {
+	return 0, nil
+}
 func (p *configurableHTTPPort) AdmitImpersonationDeny(context.Context, identityhttp.NetworkFacts, identity.UserID) (time.Duration, error) {
 	p.rateCalls++
 	return 0, nil
@@ -92,7 +102,7 @@ func configurableHTTPConfig(p *configurableHTTPPort) (StartConfig, StopConfig, D
 		MaximumBodyBytes: 2048, MaximumDecodedBytes: 2048, MaximumFields: 32, MaximumDepth: 4},
 		MaximumForwardedHops: 1, TenantHosts: []identityhttp.TenantHost{{Host: "tenant.example", TenantID: "tenant-a"}}}
 	origins := []identityhttp.Origin{"https://tenant.example"}
-	return StartConfig{Network: network, TrustedOrigins: origins, OriginalCookieName: "__Host-identity_session", Native: p, MaximumDuration: time.Second},
+	return StartConfig{Network: network, TrustedOrigins: origins, OriginalCookieName: "__Host-identity_session", Native: p, Rate: p, MaximumDuration: time.Second},
 		StopConfig{Network: network, TrustedOrigins: origins, OriginalCookieName: "__Host-identity_session", Native: p, MaximumDuration: time.Second},
 		DenyConfig{Network: network, TrustedOrigins: origins, OriginalCookieName: "__Host-identity_session", Native: p, Rate: p, MaximumDuration: time.Second},
 		QuorumConfig{Network: network, OriginalCookieName: "__Host-identity_session", Native: p, Rate: p, MaximumDuration: time.Second}

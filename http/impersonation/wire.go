@@ -18,16 +18,20 @@ func startWireForVersion(originalCookie string, approvedVersion uint64) *identit
 		"started": map[string]any{"type": "boolean"}, "credentialIssued": map[string]any{"type": "boolean"},
 		"commandID": id, "grantID": id, "actorID": text, "targetID": text,
 		"commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "committed", "unknown", "not_committed", "conflict", "in_progress"}},
-		"error":         map[string]any{"type": "string", "enum": []string{"invalid_request", "denied", "conflict", "unavailable", "misdirected_request", "not_found", "method_not_allowed"}},
+		"error":         map[string]any{"type": "string", "enum": []string{"invalid_request", "denied", "conflict", "unavailable", "rate_limited", "misdirected_request", "not_found", "method_not_allowed"}},
 	}
 	response := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"started", "credentialIssued", "commitOutcome"}, "properties": responseFields}
 	payload := func(s any) map[string]any {
 		return map[string]any{"application/json": map[string]any{"schema": s}}
 	}
 	responses := map[string]any{}
-	for _, status := range []string{"200", "400", "403", "409", "421", "503"} {
+	for _, status := range []string{"200", "400", "403", "409", "421", "429", "503"} {
 		responses[status] = map[string]any{"description": "Credential-free Start outcome. Only the original acknowledged commit can set the paired child cookies.", "content": payload(response)}
 	}
+	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{
+		"description": "Audited shared administrative quota retry delay, in whole seconds.",
+		"schema":      map[string]any{"type": "integer", "minimum": 1, "maximum": 60},
+	}}
 	header := func(name string, schema map[string]any) map[string]any {
 		return map[string]any{"in": "header", "name": name, "required": true, "schema": schema}
 	}
@@ -36,7 +40,7 @@ func startWireForVersion(originalCookie string, approvedVersion uint64) *identit
 	}}
 	operation := map[string]any{
 		"operationId": startOperation.OperationID,
-		"description": "Start one independently approved grant using the original ordinary administrator cookie and its synchronizer. No child credential substitution. An exact keyed retry returns only the original metadata and does not replace any cookies.",
+		"description": "Start one independently approved grant using the original ordinary administrator cookie, its synchronizer and the shared audited administrative quota. Every attempt, including keyed replay, charges the authenticated actor before retained command lookup. No child credential substitution. An exact keyed retry returns only the original metadata and does not replace any cookies.",
 		"security":    []any{map[string]any{"ImpersonationOriginalCookie": []string{}}},
 		"parameters": []any{
 			header("Origin", map[string]any{"type": "string"}),

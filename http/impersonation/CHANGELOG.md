@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Require the shared audited administrative quota for approved-grant HTTP
+  Start, including keyed retries. Charge the authenticated original actor
+  before retained command lookup; quota denial reveals no correlation or cookies.
+
 - Add opt-in HTTPS direct Start for an explicit no-approval policy. It binds
   the exact target, private reason, duration and scope under one shared quota
   and idempotency key. Only the first acknowledged commit can issue the child

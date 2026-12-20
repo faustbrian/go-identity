@@ -3,7 +3,9 @@ package impersonationhttp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
@@ -21,10 +23,19 @@ var startOperation = identity.FeatureOperation{
 }
 
 // StartService owns keyed native grant activation and exactly-once credential
-// delivery for an independently approved grant. Supply the selected native
-// keyed service. It must honor context and support concurrent invocations.
+// delivery for an independently approved grant. It authenticates the original
+// ordinary session and authorizes the exact grant before calling admission
+// synchronously once, before any retained key or receipt lookup. It must honor
+// context and support concurrent invocations.
 type StartService interface {
-	Start(context.Context, impersonationpg.KeyedStartInput) (impersonationpg.StoppableActivationResult, error)
+	StartWithAdmission(context.Context, impersonationpg.KeyedStartInput, func(context.Context, identity.UserID) error) (impersonationpg.StoppableActivationResult, error)
+}
+
+// StartRate is the shared administrative quota. Successful admission has no
+// retry hint; only audited ErrRateLimited decisions return whole seconds 1..60.
+type StartRate interface {
+	Configured() bool
+	AdmitImpersonationStart(context.Context, identityhttp.NetworkFacts, identity.UserID) (time.Duration, error)
 }
 
 type StartConfig struct {
@@ -32,6 +43,7 @@ type StartConfig struct {
 	TrustedOrigins     []identityhttp.Origin
 	OriginalCookieName string
 	Native             StartService
+	Rate               StartRate
 	MaximumDuration    time.Duration
 }
 
@@ -61,7 +73,8 @@ func NewStartStopFeature(c StartConfig, stop StopService) (identityhttp.Feature,
 }
 
 // NewStartStopDenyFeature selects all three operations over the same HTTPS
-// ingress. Each remains owned by its native service and only Deny uses rate.
+// ingress. Each remains owned by its native service; Start and Deny require
+// the same shared administrative quota owner.
 func NewStartStopDenyFeature(c StartConfig, stop StopService, deny DenyService, rate DenyRate) (identityhttp.Feature, error) {
 	if missingOwner(stop) || missingOwner(deny) || missingOwner(rate) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
@@ -74,7 +87,7 @@ func newStartFeature(c StartConfig, stop StopService, deny DenyService, rate Den
 }
 
 func newStartFeatureForQuorum(c StartConfig, stop StopService, deny DenyService, rate DenyRate, requiredApprovals int) (identityhttp.Feature, error) {
-	if missingOwner(c.Native) {
+	if missingOwner(c.Native) || missingOwner(c.Rate) || !c.Rate.Configured() {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	ingress, err := newCookieIngress(c.Network, c.TrustedOrigins, c.OriginalCookieName, c.MaximumDuration)
@@ -82,7 +95,7 @@ func newStartFeatureForQuorum(c StartConfig, stop StopService, deny DenyService,
 		return identityhttp.Feature{}, err
 	}
 	approvedVersion := uint64(requiredApprovals) + 1
-	start, err := canonicalCookieOperation(startOperation.OperationID, startHandler{cookieIngress: ingress, native: c.Native, approvedVersion: approvedVersion})
+	start, err := canonicalCookieOperation(startOperation.OperationID, startHandler{cookieIngress: ingress, native: c.Native, rate: c.Rate, approvedVersion: approvedVersion})
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
@@ -108,6 +121,7 @@ func newStartFeatureForQuorum(c StartConfig, stop StopService, deny DenyService,
 type startHandler struct {
 	cookieIngress
 	native          StartService
+	rate            StartRate
 	approvedVersion uint64
 }
 
@@ -138,7 +152,7 @@ func (h startHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), h.duration)
 	defer cancel()
-	input, err := h.decodeStart(r.WithContext(ctx))
+	input, facts, err := h.decodeStart(r.WithContext(ctx))
 	if err != nil {
 		status, code := transportError(err)
 		writeJSON(w, status, startFailure(code))
@@ -148,48 +162,87 @@ func (h startHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, startFailure("unavailable"))
 		return
 	}
-	result, err := h.native.Start(ctx, input)
-	h.writeStart(ctx, w, input, result, err)
+	var attempted bool
+	var actor identity.UserID
+	var retry time.Duration
+	var admissionErr error
+	result, err := h.native.StartWithAdmission(ctx, input, func(bounded context.Context, authenticated identity.UserID) error {
+		if attempted || bounded == nil || bounded.Err() != nil || ctx.Err() != nil || !validQuorumUser(authenticated) {
+			attempted, retry, admissionErr = true, 0, identity.UnavailableError{}
+			return admissionErr
+		}
+		attempted, actor = true, authenticated
+		retry, admissionErr = h.rate.AdmitImpersonationStart(bounded, facts, actor)
+		if bounded.Err() != nil || ctx.Err() != nil {
+			retry, admissionErr = 0, identity.UnavailableError{}
+			return admissionErr
+		}
+		if errors.Is(admissionErr, identityhttp.ErrRateLimited) && retry >= time.Second && retry <= time.Minute && retry%time.Second == 0 {
+			return admissionErr
+		}
+		if admissionErr != nil || retry != 0 {
+			admissionErr = identity.UnavailableError{}
+		}
+		return admissionErr
+	})
+	switch {
+	case errors.Is(admissionErr, identityhttp.ErrRateLimited):
+		w.Header().Set("Retry-After", strconv.FormatInt(int64(retry/time.Second), 10))
+		writeJSON(w, http.StatusTooManyRequests, startFailure("rate_limited"))
+	case admissionErr != nil:
+		writeJSON(w, http.StatusServiceUnavailable, startFailure("unavailable"))
+	case !attempted:
+		status, code := http.StatusServiceUnavailable, "unavailable"
+		if err != nil && result.Receipt.Outcome == identity.CommitOutcomeInvalid {
+			status, code = transportError(err)
+		}
+		writeJSON(w, status, startFailure(code))
+	case result.Receipt.Outcome != identity.CommitOutcomeInvalid && identity.UserID(result.Receipt.Binding.ActorID) != actor:
+		writeJSON(w, http.StatusServiceUnavailable, startFailure("unavailable"))
+	default:
+		h.writeStart(ctx, w, input, result, err)
+	}
 }
 
-func (h startHandler) decodeStart(r *http.Request) (impersonationpg.KeyedStartInput, error) {
+func (h startHandler) decodeStart(r *http.Request) (impersonationpg.KeyedStartInput, identityhttp.NetworkFacts, error) {
 	var zero impersonationpg.KeyedStartInput
+	var empty identityhttp.NetworkFacts
 	if r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
-		return zero, identityhttp.DecodeError{}
+		return zero, empty, identityhttp.DecodeError{}
 	}
 	key, _, err := h.decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
 	if err != nil {
-		return zero, err
+		return zero, empty, err
 	}
 	facts, err := h.facts(r)
 	if err != nil {
-		return zero, err
+		return zero, empty, err
 	}
 	ordinary, _, err := h.decoder.CookieBearer(r, h.parentCookie, identityhttp.HeaderRequired)
 	if err != nil {
-		return zero, err
+		return zero, empty, err
 	}
 	fields, err := identityhttp.DecodeJSON[map[string]json.RawMessage](h.decoder, r)
 	if err != nil {
-		return zero, err
+		return zero, empty, err
 	}
 	var grantID string
 	var version uint64
 	if len(fields) != 2 || json.Unmarshal(fields["grantID"], &grantID) != nil ||
 		json.Unmarshal(fields["expectedVersion"], &version) != nil || version != h.approvedVersion {
-		return zero, identityhttp.DecodeError{}
+		return zero, empty, identityhttp.DecodeError{}
 	}
 	if _, err := identity.ParseCommandID(grantID); err != nil {
-		return zero, identityhttp.DecodeError{}
+		return zero, empty, identityhttp.DecodeError{}
 	}
 	csrf, _, err := identityhttp.DecodeCSRF(h.csrf, r, session.ParseCSRFToken)
 	if err != nil {
-		return zero, err
+		return zero, empty, err
 	}
 	return impersonationpg.KeyedStartInput{
 		Authentication: impersonationpg.Authentication{Tenant: facts.TenantID(), Bearer: ordinary, CSRF: csrf},
 		GrantID:        impersonation.GrantID(grantID), ExpectedVersion: version, Network: facts.ClientIP().String(), Key: key,
-	}, nil
+	}, facts, nil
 }
 
 func (h startHandler) writeStart(ctx context.Context, w http.ResponseWriter, input impersonationpg.KeyedStartInput, result impersonationpg.StoppableActivationResult, err error) {

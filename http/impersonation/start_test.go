@@ -82,6 +82,13 @@ func (p *startPort) Start(ctx context.Context, input impersonationpg.KeyedStartI
 	return impersonationpg.StoppableActivationResult{ActivationResult: impersonationpg.ActivationResult{Receipt: r}}, p.err
 }
 
+func (p *startPort) StartWithAdmission(ctx context.Context, input impersonationpg.KeyedStartInput, admit func(context.Context, identity.UserID) error) (impersonationpg.StoppableActivationResult, error) {
+	if err := admit(ctx, "request-admin"); err != nil {
+		return impersonationpg.StoppableActivationResult{}, err
+	}
+	return p.Start(ctx, input)
+}
+
 func startToken(value byte) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat(string([]byte{value}), 32)))
 }
@@ -94,7 +101,7 @@ func startConfig(p *startPort) impersonationhttp.StartConfig {
 			TenantHosts:          []identityhttp.TenantHost{{Host: "tenant.example", TenantID: "tenant-a"}},
 		},
 		TrustedOrigins:     []identityhttp.Origin{"https://tenant.example"},
-		OriginalCookieName: "__Host-identity_session", Native: p, MaximumDuration: time.Second,
+		OriginalCookieName: "__Host-identity_session", Native: p, Rate: &directStartRate{requestRate{configured: true}}, MaximumDuration: time.Second,
 	}
 }
 

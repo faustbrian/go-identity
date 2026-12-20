@@ -9,6 +9,15 @@ before composing native services for the selected routes. Select
 import this adapter. Select `NewDenyFeature` for denial alone or
 `NewStartStopDenyFeature` for all three on the same ingress.
 
+Approved Start requires `StartConfig.Rate` to select the same configured
+administrative quota as other privileged routes. Supply the native keyed
+owner's `StartWithAdmission` boundary: it authenticates the original
+administrator and authorizes the exact grant before charging each attempt,
+including metadata-only retries. A known audited limit returns `429` with
+`Retry-After` in whole seconds (1–60); unavailable admission fails closed.
+Neither response returns retained command correlation or changes cookies.
+Go-only native `Start` remains available without transport admission.
+
 ## Request a grant
 
 Select `NewRequestFeature` for the selected native positive approval count.
