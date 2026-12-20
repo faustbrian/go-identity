@@ -7,7 +7,7 @@ import (
 )
 
 // OneTapCallbackSessionFields freezes the complete prospective single-factor
-// session for an existing linked Google account. The representation is the
+// session for an existing linked provider account. The representation is the
 // existing provider session record; it creates no account, proof or session.
 // The One Tap native owner separately proves its original provider, browser
 // and one-use capability and includes these fields in the protected command.

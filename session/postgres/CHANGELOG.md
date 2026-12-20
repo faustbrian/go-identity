@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose explicitly selected generic direct-assertion One Tap browser staging
+  and existing-account sessions through the original transaction and exact
+  provider/issuer/account/factor fences. No new session or replay owner is added.
+
 - Select completed password/recovery-code rotation through the existing native
   owner, preserving consumed recovery provenance, current enrolled-factor
   authority, original lifetime and same-Work commit/recovery effects.

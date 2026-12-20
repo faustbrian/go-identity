@@ -21,6 +21,7 @@ import (
 type OneTapCallbackEffect struct {
 	base     *OAuthSigninEffect
 	provider session.PreAuthProviderBinding
+	issuer   string
 }
 
 // NewOneTapCallbackEffect selects one startup-configured Google profile and
@@ -30,12 +31,26 @@ func NewOneTapCallbackEffect(c Config, profile IdentifierAdmissionConfig, provid
 	if !oneTapPreAuthProvider(provider) || provider.ProviderVersion == 0 || len(provider.ClientID) > 1024 || !visibleAdmissionText(provider.ClientID) {
 		return nil, session.ErrInvalidSessionCommand
 	}
+	return newOneTapCallbackEffect(c, profile, provider, "https://accounts.google.com")
+}
+
+// NewAssertionOneTapCallbackEffect explicitly selects exact configured generic
+// provider/issuer account admission and the existing atomic One Tap effects.
+// It does not authenticate a credential, initialize MFA or map an email identity.
+func NewAssertionOneTapCallbackEffect(c Config, profile IdentifierAdmissionConfig, provider session.PreAuthProviderBinding, issuer string) (*OneTapCallbackEffect, error) {
+	if !assertionOneTapProvider(provider) || len(issuer) > 2048 || !strings.HasPrefix(issuer, "https://") || !visibleAdmissionText(issuer) {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	return newOneTapCallbackEffect(c, profile, provider, issuer)
+}
+
+func newOneTapCallbackEffect(c Config, profile IdentifierAdmissionConfig, provider session.PreAuthProviderBinding, issuer string) (*OneTapCallbackEffect, error) {
 	base, err := NewOAuthSigninEffect(c, profile)
 	if err != nil {
 		return nil, err
 	}
 	provider.ClientID = strings.Clone(provider.ClientID)
-	return &OneTapCallbackEffect{base: base, provider: provider}, nil
+	return &OneTapCallbackEffect{base: base, provider: provider, issuer: strings.Clone(issuer)}, nil
 }
 
 // Format redacts correlated runtime configuration.
@@ -94,7 +109,7 @@ func (e *OneTapCallbackEffect) Apply(ctx context.Context, w kernel.Work, owner k
 	if err := e.checkAuthority(bounded, w, owner, command, record); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if err := ReserveProviderPreAuth(bounded, w, e.base.config, preauth, e.provider, use); err != nil {
+	if err := reserveSelectedOneTapPreAuth(bounded, w, e.base.config, preauth, e.provider, use); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	if err := e.base.native.requireIssueFamily(bounded, w, spec, false); err != nil {
@@ -106,7 +121,7 @@ func (e *OneTapCallbackEffect) Apply(ctx context.Context, w kernel.Work, owner k
 	if err := e.base.native.writeIssuedSession(bounded, w, b, transition, record, spec); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if err := FinalizeProviderPreAuth(bounded, w, e.base.config, preauth, e.provider, use); err != nil {
+	if err := finalizeSelectedOneTapPreAuth(bounded, w, e.base.config, preauth, e.provider, use); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	if err := e.CheckCurrent(bounded, w, owner, command); err != nil {
@@ -138,7 +153,7 @@ func (e *OneTapCallbackEffect) CheckCurrent(ctx context.Context, w kernel.Work, 
 }
 
 func (e *OneTapCallbackEffect) checkAuthority(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, record session.Session) error {
-	account, err := kernel.OneTapCallbackAccount(command)
+	account, err := kernel.OneTapAssertionAccount(command, e.provider.ProviderID, e.issuer)
 	if err != nil {
 		return err
 	}
@@ -149,7 +164,7 @@ func (e *OneTapCallbackEffect) checkAuthority(ctx context.Context, w kernel.Work
 	if err := w.RequireActiveDirectoryAuthority(ctx, owner, directory); err != nil {
 		return err
 	}
-	if _, err := w.RequireOneTapCallbackAccount(ctx, owner, command); err != nil {
+	if _, err := w.RequireOneTapAssertionAccount(ctx, owner, command, e.provider.ProviderID, e.issuer); err != nil {
 		return err
 	}
 	if err := authority.RequireAuthority(ctx, w, policy.Scope, policy.Version, e.base.config.MaximumDuration); err != nil {
@@ -160,7 +175,7 @@ func (e *OneTapCallbackEffect) checkAuthority(ctx context.Context, w kernel.Work
 	}
 	spec, _ := record.Bindings()
 	vector, _ := spec.Authority.Bindings()
-	if _, err := mfapg.RequireOneTapCallbackFactors(ctx, w, owner, command, vector.Factor.Binding.Version); err != nil {
+	if _, err := mfapg.RequireOneTapAssertionFactors(ctx, w, owner, command, e.provider.ProviderID, e.issuer, vector.Factor.Binding.Version); err != nil {
 		return err
 	}
 	return requireProviderSigninIssueTime(ctx, w, record)
