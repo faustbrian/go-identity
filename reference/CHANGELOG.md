@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to the existing native replay audit transaction for configured
+  velocity recovery, preserving original progress and admission outcomes.
+
 - Compose selected redacted delivery metadata within the original privacy-export
   snapshot, using actual retained delivery history and current native pins.
 

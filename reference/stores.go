@@ -1072,7 +1072,7 @@ func (s StoreSet) RecoverVelocity(ctx context.Context, tenant string) (store ris
 			if err != nil {
 				return nil, err
 			}
-			if err := state.primary.RecordApplied(bounded, lease, owned, ack); err != nil {
+			if err := state.recordVelocityReplay(bounded, lease, owned, ack); err != nil {
 				return nil, err
 			}
 			count++

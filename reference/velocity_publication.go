@@ -20,6 +20,10 @@ import (
 type VelocityPublicationLifecycleConfiguration struct {
 	WorkerActorID identity.SubjectID
 	PolicyID      string
+	// ReplayAudit additionally selects per-record replay auditing with this
+	// same trusted worker/policy and existing canonical recovery readiness.
+	// False preserves the existing publication-only profile.
+	ReplayAudit bool
 }
 
 func (VelocityPublicationLifecycleConfiguration) Format(w fmt.State, _ rune) {
@@ -36,6 +40,7 @@ type velocityPublicationLifecycleState struct {
 	workerActor identity.SubjectID
 	policy      string
 	writer      *identityoutbox.Contributor
+	replayAudit bool
 }
 
 func newVelocityPublicationLifecycle(c StoreConfiguration) (*velocityPublicationLifecycleState, error) {
@@ -60,7 +65,7 @@ func newVelocityPublicationLifecycle(c StoreConfiguration) (*velocityPublication
 	if err != nil {
 		return nil, err
 	}
-	return &velocityPublicationLifecycleState{workerActor: selected.WorkerActorID, policy: selected.PolicyID, writer: writer}, nil
+	return &velocityPublicationLifecycleState{workerActor: selected.WorkerActorID, policy: selected.PolicyID, writer: writer, replayAudit: selected.ReplayAudit}, nil
 }
 
 func (s *storeState) confirmVelocityPublication(ctx context.Context, lease riskpg.VelocityRecoveryLease, owned risk.VelocityLease, cut riskpg.VelocityRecoveryClosure, exported risk.VelocityClosure, publication risk.VelocityPublication) error {
