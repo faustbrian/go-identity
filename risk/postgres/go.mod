@@ -24,7 +24,11 @@ require (
 )
 
 require (
+	github.com/faustbrian/go-circuit-breaker v1.0.1 // indirect
+	github.com/faustbrian/go-http-client/v2 v2.1.0 // indirect
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 // indirect
+	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848 // indirect
+	github.com/faustbrian/go-identity/risk/captcha/recaptcha v0.0.0-20261220103101-364606dcfc9d // indirect
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220105112-8d40366a04ac // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
@@ -35,6 +39,8 @@ require (
 	github.com/sethvargo/go-retry v0.4.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/oauth2 v0.37.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect

@@ -12,7 +12,7 @@ import (
 	database "github.com/faustbrian/go-postgres"
 )
 
-// The two closed commands reuse the original admission/receipt/recovery owner.
+// The closed site commands reuse the original admission/receipt/recovery owner.
 // Neither command can select an operation or event schema from request input.
 type captchaSiteCommandAuthority interface {
 	kernel.Contributor
@@ -35,12 +35,19 @@ func (c *CaptchaSiteConfigurationChange) prepareSiteCommand(b identity.CommandBi
 }
 
 func siteCommandEvent(reg kernel.FeatureRegistration) string {
+	if reg == kernel.CaptchaSiteSecretRotateRegistration() {
+		return string(identity.LifecycleCaptchaSecretRotatedV1)
+	}
 	if reg == kernel.CaptchaSiteConfigurationChangeRegistration() {
 		return string(identity.LifecycleCaptchaConfigurationChangedV1)
 	}
 	return string(identity.LifecycleCaptchaSiteDisabledV1)
 }
 func siteCommandLifecycleSupported(reg kernel.FeatureRegistration, lifecycle kernel.LifecycleContributor) bool {
+	if reg == kernel.CaptchaSiteSecretRotateRegistration() {
+		c, ok := lifecycle.(kernel.CanonicalCaptchaSecretLifecycleContributor)
+		return ok && c.CanonicalCaptchaSecretLifecycleSchema() == identity.LifecycleCaptchaSecretRotatedV1
+	}
 	if reg == kernel.CaptchaSiteConfigurationChangeRegistration() {
 		c, ok := lifecycle.(kernel.CanonicalCaptchaConfigurationLifecycleContributor)
 		return ok && c.CanonicalCaptchaConfigurationLifecycleSchema() == identity.LifecycleCaptchaConfigurationChangedV1

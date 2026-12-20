@@ -920,3 +920,42 @@ without another provider verification. Effect failures after actual writes roll
 back evidence and success effects. Recorded audit/outbox payloads exclude the
 provider token and opaque evidence bearer. Remote provider interoperability and
 complete protected login journeys remain separate, unfinished acceptance work.
+
+## Explicit reCAPTCHA-v3 provider-secret rotation
+
+Compose `NewCaptchaSiteSecretRotation` with one existing `CaptchaSiteAuthority`,
+the reviewed Current/Next non-executable `CaptchaEvidenceCustody`, and the same
+retained evidence key. Each custody must use a real reCAPTCHA Client's
+`SecretVerifier` handle. Only the provider credential may differ; verifier/risk
+settings, policy, evidence/replay keys and namespace must remain exact. Startup
+`NewRepository` authenticates its complete selected custody against that pair.
+
+For a NEW selected site, install the ordinary site and configuration schemas,
+then the append-only `CaptchaSiteSecretMigrationSource`, then the explicit
+`CaptchaSiteSecretProvisioningSource`. The latter inserts the current binding
+only and cannot adopt an existing row. Existing schema sources are unchanged;
+the expansion uses bounded metadata locks and NOT VALID constraints with no
+backfill. Install the existing canonical outbox migrations/index before writes.
+
+Select `Config.CaptchaSiteSecretRotation` with exactly one matching
+`CaptchaCustody`, not either sibling site/configuration selector. Build
+`NewCaptchaSiteSecretRotateExecutor` using current service-principal admission,
+the original Coordinator, real audit contributor, and an outbox contributor
+declaring `CanonicalCaptchaSecretLifecycleSchema`. Prepare a command once and
+retain it unchanged for Execute/recovery. The selected owner CASes active
+revision 1 to 2 in that same Work, alongside required audit and the typed
+`captcha.secret_rotated.v1` event. Only opaque site/revisions enter the event,
+not credentials, site keys, hostnames or reusable credential digests.
+
+Before provider IO, issuance authenticates both the incoming issuer custody
+and the selected current primary binding; old, future and crossed composition
+deny. Current proof consumption repeats that primary fence. Existing replay
+key identities, aliases and required tombstones are retained, so selecting a
+new credential does not make an old token reusable. Audit/outbox failure rolls
+back the selection. Exact positive, negative and busy original retries preserve
+their existing receipt/fingerprint fence and perform no new Work or provider IO.
+
+This finite opt-in profile performs one local credential selection only.
+Disabled sites stay terminal; it does not enroll old rows, re-enable a site,
+rotate replay keys, create/revoke credentials at Google, or enable an HTTP
+administration route. Default immutable profiles remain unchanged.

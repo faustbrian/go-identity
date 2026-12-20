@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add one explicitly provisioned reCAPTCHA-v3 provider-secret rotation from
+  active revision 1 to 2, with same-Work audit/outbox, retained original retries,
+  current verifier admission and unchanged replay-key/tombstone custody. Use
+  separate bounded forward schema and new-site provisioning sources; disabled
+  sites cannot be re-enabled and existing rows are not silently enrolled.
+
 - Add opt-in provisioned HIBP profile reset through original Coordinator Work,
   expected-version CAS, current service epoch, required audit and canonical
   outbox. Authenticate current selection separately from historical recovery;

@@ -312,7 +312,7 @@ func (a *CaptchaSiteAuthority) requireEnabled(ctx context.Context, w siteQueryWo
 }
 
 func (r *Repository) requireCaptchaSite(ctx context.Context, w siteQueryWork, b risk.CaptchaReplayBinding) error {
-	if r.captchaConfiguration != nil {
+	if r.managedCaptchaVerifierPair() != nil {
 		return r.requireConfiguredCaptchaSite(ctx, w, b)
 	}
 	if r.captchaSite == nil {

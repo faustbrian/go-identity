@@ -30,8 +30,14 @@ type CaptchaSiteConfigurationChangeConfig struct {
 // no pool, transaction, emitter or registry. Revision1 active→revision2 active
 // replaces an actual verifier binding; all disabled states remain terminal.
 type CaptchaSiteConfigurationChange struct {
+	captchaSiteVerifierPair
+}
+
+// The two closed active-verifier transitions share only immutable selection
+// and primary read knowledge; their commands/effects/recovery remain distinct.
+type captchaSiteVerifierPair struct {
 	site          *CaptchaSiteAuthority
-	current, next risk.CaptchaVerifierCustody
+	current, next risk.CaptchaEvidenceCustody
 	before, after risk.CaptchaVerifierIdentity
 }
 
@@ -39,6 +45,17 @@ type CaptchaSiteConfigurationChange struct {
 // their existing custody owner. Arbitrary caller-provided digest/version fields
 // are not accepted. Construction performs no IO, callbacks or registration.
 func NewCaptchaSiteConfigurationChange(c CaptchaSiteConfigurationChangeConfig) (*CaptchaSiteConfigurationChange, error) {
+	if c.Current.ValidateSecretConfigurationSuccessor(c.Next) != nil {
+		return nil, risk.ErrInvalidPolicy
+	}
+	pair, err := newCaptchaSiteVerifierPair(c)
+	if err != nil {
+		return nil, err
+	}
+	return &CaptchaSiteConfigurationChange{captchaSiteVerifierPair: *pair}, nil
+}
+
+func newCaptchaSiteVerifierPair(c CaptchaSiteConfigurationChangeConfig) (*captchaSiteVerifierPair, error) {
 	if c.Authority == nil || len(c.EvidenceKeys) != 1 || c.Current.ValidateConfiguration(c.Authority.config.PolicyVersion, c.EvidenceKeys) != nil || c.Next.ValidateConfiguration(c.Authority.config.PolicyVersion, c.EvidenceKeys) != nil {
 		return nil, risk.ErrInvalidPolicy
 	}
@@ -64,7 +81,7 @@ func NewCaptchaSiteConfigurationChange(c CaptchaSiteConfigurationChangeConfig) (
 	if len(before) != 1 || len(after) != 1 || before[0].Version != after[0].Version {
 		return nil, risk.ErrInvalidPolicy
 	}
-	return &CaptchaSiteConfigurationChange{site: c.Authority, current: current, next: next, before: before[0], after: after[0]}, nil
+	return &captchaSiteVerifierPair{site: c.Authority, current: c.Current, next: c.Next, before: before[0], after: after[0]}, nil
 }
 
 func (*CaptchaSiteConfigurationChange) Descriptor() kernel.ContributorDescriptor {
@@ -228,18 +245,18 @@ func (c *CaptchaSiteConfigurationChange) recover(ctx context.Context, w siteQuer
 	return kernel.RecoveryUnknown, risk.ErrEvidenceUnavailable
 }
 
-func (c *CaptchaSiteConfigurationChange) selectedIdentity(custody risk.CaptchaEvidenceCustody) (risk.CaptchaVerifierIdentity, error) {
-	if custody.ValidateVerifierCustody(c.current) == nil {
+func (c *captchaSiteVerifierPair) selectedIdentity(custody risk.CaptchaEvidenceCustody) (risk.CaptchaVerifierIdentity, error) {
+	if custody.ValidateIssuerCustody(c.current) == nil {
 		return c.before, nil
 	}
-	if custody.ValidateVerifierCustody(c.next) == nil {
+	if custody.ValidateIssuerCustody(c.next) == nil {
 		return c.after, nil
 	}
 	return risk.CaptchaVerifierIdentity{}, risk.ErrInvalidPolicy
 }
 
 func (r *Repository) configuredSiteArgs(b risk.CaptchaReplayBinding) ([]any, error) {
-	c := r.captchaConfiguration
+	c := r.managedCaptchaVerifierPair()
 	a := c.site.config
 	if b.Flow.Tenant != string(a.TenantID) || b.Provider != a.Provider || b.Site != a.Site || b.APIProfile != a.APIProfile || b.ConfigurationVersion != a.ConfigurationVersion {
 		return nil, identity.ConflictError{}
@@ -256,7 +273,7 @@ func (r *Repository) requireConfiguredCaptchaSite(ctx context.Context, w siteQue
 	if err != nil {
 		return err
 	}
-	rows, err := w.Query(ctx, `SELECT revision::text FROM `+r.captchaConfiguration.site.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 AND enabled AND revision IN(1,2) AND verifier_key_version=$7 AND verifier_binding=$8 FOR SHARE`, args...)
+	rows, err := w.Query(ctx, `SELECT revision::text FROM `+r.managedCaptchaVerifierPair().site.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 AND enabled AND revision IN(1,2) AND verifier_key_version=$7 AND verifier_binding=$8 FOR SHARE`, args...)
 	if err != nil {
 		return err
 	}
@@ -273,7 +290,7 @@ func (r *Repository) requireConfiguredCaptchaSite(ctx context.Context, w siteQue
 }
 
 func (r *Repository) primaryCaptchaSiteEnabled(ctx context.Context, pool *database.Pool, b risk.CaptchaReplayBinding) (bool, error) {
-	if r.captchaConfiguration == nil {
+	if r.managedCaptchaVerifierPair() == nil {
 		return r.captchaSite.primaryEnabled(ctx, pool, b)
 	}
 	args, err := r.configuredSiteArgs(b)
@@ -281,7 +298,7 @@ func (r *Repository) primaryCaptchaSiteEnabled(ctx context.Context, pool *databa
 		return false, nil
 	}
 	var revision string
-	err = pool.Raw().QueryRow(ctx, `SELECT revision::text FROM `+r.captchaConfiguration.site.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 AND enabled AND revision IN(1,2) AND verifier_key_version=$7 AND verifier_binding=$8`, args...).Scan(&revision)
+	err = pool.Raw().QueryRow(ctx, `SELECT revision::text FROM `+r.managedCaptchaVerifierPair().site.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 AND enabled AND revision IN(1,2) AND verifier_key_version=$7 AND verifier_binding=$8`, args...).Scan(&revision)
 	if err == pgx.ErrNoRows {
 		return false, nil
 	}

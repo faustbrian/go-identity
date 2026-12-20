@@ -75,6 +75,9 @@ type Config struct {
 	// custody on the same primary site authority. Mutually exclusive with the
 	// original disable-only selection; nil leaves existing profiles unchanged.
 	CaptchaSiteConfiguration *CaptchaSiteConfigurationChange
+	// CaptchaSiteSecretRotation selects one actual provider credential reload on
+	// the same authority, exclusively from other managed site selections.
+	CaptchaSiteSecretRotation *CaptchaSiteSecretRotation
 	// RetainCaptchaOriginal keeps the signed issuance input encrypted with the
 	// original CAPTCHA reply, so PrepareUse can recover it after restart.
 	// Enable only once all readers of this store support the extended envelope.
@@ -117,6 +120,7 @@ type Repository struct {
 	captcha               []risk.CaptchaEvidenceCustody
 	captchaSite           *CaptchaSiteAuthority
 	captchaConfiguration  *CaptchaSiteConfigurationChange
+	captchaSecretRotation *CaptchaSiteSecretRotation
 	retainCaptchaOriginal bool
 }
 
@@ -171,6 +175,16 @@ func NewRepository(c Config) (*Repository, error) {
 		}
 	}
 	r.captcha = append([]risk.CaptchaEvidenceCustody(nil), c.CaptchaCustody...)
+	if c.CaptchaSiteSecretRotation != nil {
+		rotation := c.CaptchaSiteSecretRotation
+		if c.CaptchaSiteAuthority != nil || c.CaptchaSiteConfiguration != nil || len(r.captcha) != 1 || rotation.site == nil || rotation.site.schema != r.schema || rotation.site.config.PolicyVersion != r.policy {
+			return nil, risk.ErrInvalidPolicy
+		}
+		if _, err := rotation.selectedIdentity(r.captcha[0]); err != nil {
+			return nil, err
+		}
+		r.captchaSecretRotation = rotation
+	}
 	if c.CaptchaSiteConfiguration != nil {
 		change := c.CaptchaSiteConfiguration
 		if c.CaptchaSiteAuthority != nil || len(r.captcha) != 1 || change.site == nil || change.site.schema != r.schema || change.site.config.PolicyVersion != r.policy {
