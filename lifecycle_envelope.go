@@ -86,6 +86,8 @@ type LifecycleEnvelopeSpecV1 struct {
 	EpochPublished LifecycleRiskEpochPublishedPayloadV1
 	// ConfigurationChanged is the distinct managed-verifier revision arm.
 	ConfigurationChanged LifecycleCaptchaConfigurationChangedPayloadV1
+	// CacheReset is the distinct native HIBP arm, without provider data.
+	CacheReset LifecycleHIBPCacheResetPayloadV1
 }
 
 // LifecycleEnvelopeV1 owns immutable canonical CBOR and scalar metadata. Zero is
@@ -118,7 +120,8 @@ func validLifecycleEnvelope(s LifecycleEnvelopeSpecV1) bool {
 	site := validCaptchaSiteDisabledEnvelope(s) && s.EpochPublished == (LifecycleRiskEpochPublishedPayloadV1{})
 	priorArm := (creation || site || validRiskEpochPublishedEnvelope(s)) && s.ConfigurationChanged == (LifecycleCaptchaConfigurationChangedPayloadV1{})
 	configuration := validCaptchaConfigurationChangedEnvelope(s) && s.SiteDisabled == (LifecycleCaptchaSiteDisabledPayloadV1{}) && s.EpochPublished == (LifecycleRiskEpochPublishedPayloadV1{})
-	return string(s.EventID) != string(s.CommandID) && (priorArm || configuration) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
+	existing := (priorArm || configuration) && s.CacheReset == (LifecycleHIBPCacheResetPayloadV1{})
+	return string(s.EventID) != string(s.CommandID) && (existing || validHIBPCacheResetEnvelope(s)) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
 		s.OccurredAtMicroseconds >= -62135596800000000 && s.OccurredAtMicroseconds <= 253402300799999999 &&
 		(s.Actor.Kind == authorization.SubjectUser || s.Actor.Kind == authorization.SubjectAPIKey || s.Actor.Kind == authorization.SubjectServiceAccount)
 }

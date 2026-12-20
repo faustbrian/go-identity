@@ -37,6 +37,9 @@ func lifecycleEnvelopeCBOR(s LifecycleEnvelopeSpecV1) []byte {
 	if s.Schema == LifecycleCaptchaConfigurationChangedV1 {
 		payload = lifecycleEnvelopeMap(map[string][]byte{"configuration_changed": {0xf5}, "before_version": number(s.ConfigurationChanged.BeforeVersion)})
 	}
+	if s.Schema == LifecycleHIBPCacheResetV1 {
+		payload = lifecycleEnvelopeMap(map[string][]byte{"cache_reset": {0xf5}, "before_version": number(s.CacheReset.BeforeVersion)})
+	}
 	if s.Schema == LifecycleCaptchaSiteDisabledV1 {
 		payload = lifecycleEnvelopeMap(map[string][]byte{"disabled": {0xf5}, "before_version": number(s.SiteDisabled.BeforeVersion)})
 	}
@@ -128,6 +131,8 @@ func ParseLifecycleEnvelopeV1(wire []byte) (LifecycleEnvelopeV1, error) {
 				s.SiteDisabled, extra = readLifecycleSiteDisabledPayload(&r)
 			} else if s.Schema == LifecycleCaptchaConfigurationChangedV1 {
 				s.ConfigurationChanged, extra = readLifecycleConfigurationChangedPayload(&r)
+			} else if s.Schema == LifecycleHIBPCacheResetV1 {
+				s.CacheReset, extra = readLifecycleHIBPCacheResetPayload(&r)
 			} else if s.Schema == LifecycleRiskEpochPublishedV1 {
 				s.EpochPublished, extra = readLifecycleEpochPublishedPayload(&r)
 			} else {
@@ -256,7 +261,7 @@ func readLifecycleCreationPayload(r *lifecycleAcknowledgementReader) (LifecycleI
 		case "status":
 			seen = true
 			payload.Status = Status(r.text(32))
-		case "disabled", "published", "before_version", "configuration_changed":
+		case "disabled", "published", "before_version", "configuration_changed", "cache_reset", "secret_rotated":
 			r.valid = false
 		default:
 			extra = true

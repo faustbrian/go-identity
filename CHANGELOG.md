@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add exact native HIBP cache-reset intent and its typed canonical lifecycle
+  arm. Preserve original causal versions and reject known reciprocal payload
+  markers at every minor, without provider or credential data.
+
 - Add the exact opt-in native CAPTCHA configuration-change descriptor and
   causal canonical lifecycle arm, preserving existing creation/site/epoch bytes
   and rejecting known reciprocal markers at every minor version.
