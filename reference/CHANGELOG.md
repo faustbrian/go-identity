@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve inbound signed IdP logout plural local-revocation results alongside
+  native typed errors and fresh signed response fields, without new wire data.
+
 - Prove selected native email verification-history export with genuine signup
   and managed-email transitions while retaining original staged ciphertext.
 

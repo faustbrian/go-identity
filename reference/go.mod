@@ -41,7 +41,7 @@ require (
 	github.com/faustbrian/go-identity/http/phone v0.0.0-20261215144937-fc4f60987e12
 	github.com/faustbrian/go-identity/http/scim v0.0.0-20261217142504-93dd3e3d8a50
 	github.com/faustbrian/go-identity/http/session v0.0.0-20261220090203-997164988657
-	github.com/faustbrian/go-identity/http/sso v0.0.0-20261220102314-0c7d3eef4855
+	github.com/faustbrian/go-identity/http/sso v0.0.0-20261220105402-49e9fcc2d613
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261220084503-174beed8032b
 	github.com/faustbrian/go-identity/impersonation v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261220051026-af0efcf3b1fa
@@ -93,8 +93,8 @@ require (
 	github.com/faustbrian/go-sso v0.0.0-20261220083648-32fd944fcc4a
 	github.com/faustbrian/go-sso/oauth2 v0.0.0-20261220055900-40fa84126735
 	github.com/faustbrian/go-sso/oidc v0.0.0-20261220084131-a7dbe74b1e10
-	github.com/faustbrian/go-sso/postgres v0.0.0-20261220102314-29aa2265713a
-	github.com/faustbrian/go-sso/saml v0.0.0-20261220102202-1010563269b3
+	github.com/faustbrian/go-sso/postgres v0.0.0-20261220105246-16e166def196
+	github.com/faustbrian/go-sso/saml v0.0.0-20261220105112-b20cfa3e8abe
 	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261220092531-367d26e01fd0
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
 	github.com/faustbrian/go-webauthn v0.0.0-20261220043835-d68f8af7b419

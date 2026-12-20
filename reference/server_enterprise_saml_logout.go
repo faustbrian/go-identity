@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"slices"
 
 	ssohttp "github.com/faustbrian/go-identity/http/sso"
 	"github.com/faustbrian/go-sso"
@@ -34,11 +35,16 @@ func (a enterpriseSAMLHTTP) HandleSAMLLogoutRequestWithRelayState(ctx context.Co
 	result, err := n.logout.requests.HandleRequestWithRelayState(ctx, ssopg.ProviderSAMLIDPLogoutRequest{
 		ProviderID: n.profile.ProviderID, SAMLRequest: []string{request.SAMLRequest},
 	}, values)
+	return projectEnterpriseSAMLIDPLogoutRequest(result, err)
+}
+
+func projectEnterpriseSAMLIDPLogoutRequest(result ssopg.ProviderSAMLIDPLogoutRelayResult, err error) (ssohttp.SAMLLogoutRequestRelayResult, error) {
+	out := ssohttp.SAMLLogoutRequestRelayResult{SAMLLogoutRequestResult: ssohttp.SAMLLogoutRequestResult{LocalRevocations: slices.Clone(result.LocalRevocations)}}
 	if err != nil {
 		return out, err
 	}
 	if fields, deliver := result.Response(); deliver {
-		out.SAMLLogoutRequestResult = ssohttp.SAMLLogoutRequestResult{Destination: fields.Destination, SAMLResponse: fields.SAMLResponse}
+		out.Destination, out.SAMLResponse = fields.Destination, fields.SAMLResponse
 		out.RelayState, _ = result.RelayState()
 	}
 	return out, nil
