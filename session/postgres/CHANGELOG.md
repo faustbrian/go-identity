@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Supply exact native administrative-password actor custody and bounded complete
+  target-session revocation in the original password transaction. The new effect
+  history is opt-in; unrelated administrator sessions remain unchanged.
+
 - Compose explicitly selected generic direct-assertion One Tap browser staging
   and existing-account sessions through the original transaction and exact
   provider/issuer/account/factor fences. No new session or replay owner is added.
