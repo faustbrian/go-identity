@@ -139,9 +139,18 @@ fresh target proof, both original cookie credentials and CSRF synchronizers, the
 actual anonymous subject in a typed `anonymous.MergePlan`, matching remember
 policy, trusted ingress and one idempotency key to `Upgrade`. This finite profile
 preserves an existing permanent target, including canonical ULIDs and historical
-authentication. It transfers no application resources. Only no-conflict or
-`profile.display_name`/`KeepTarget` plans are supported; resource-transfer,
-other conflict decisions and enrolled/unknown MFA fail closed.
+authentication. It transfers no application resources. No-conflict and explicit
+`KeepTarget` plans preserve the existing target.
+After installing `UpgradeCollisionMigrationSource` as a fresh forward suffix
+following `UpgradeMigrationSource`, a plan may name any subset of
+`profile.display_name`, `identifier.email`, `identifier.phone` and
+`identifier.username`, once each (at most four). Decisions are canonicalized
+and retained individually with their command-bound digest. Existing empty and
+single-display-name journals remain unchanged and replayable. This policy
+preserves existing field absence, contact verification and normalization
+provenance; it does not import, transfer or verify a guest's contact, claim a
+credential or touch provider accounts. Unknown fields, `KeepSource`, `Merge`,
+`Reject` and enrolled/unknown MFA fail closed before capability issuance.
 
 The first durable command issues the real one-use capability. The second consumes
 that original grant and target proof atomically with anonymous disposal, all

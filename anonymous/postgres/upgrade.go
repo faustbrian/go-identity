@@ -110,11 +110,24 @@ func ValidateUpgradePlan(command identity.Command, plan anonymous.MergePlan) err
 	return nil
 }
 
-// This finite profile preserves the target and transfers no application data or
-// credentials. Never silently ignore a requested transfer/reject decision. Full
-// resource-owner callbacks remain a separate unsupported profile, not a fallback.
+// This finite no-transfer profile explicitly preserves the permanent target's
+// display name and identifier owners. KeepTarget records a collision policy;
+// it never verifies a contact or imports the guest's data or credentials.
 func supportedUpgradePlan(p anonymous.MergePlan) bool {
-	return len(p.Conflicts) == 0 || len(p.Conflicts) == 1 && p.Conflicts[0] == (anonymous.Conflict{Field: "profile.display_name", Disposition: anonymous.KeepTarget})
+	if len(p.Conflicts) > 4 {
+		return false
+	}
+	for _, decision := range p.Conflicts {
+		if decision.Disposition != anonymous.KeepTarget {
+			return false
+		}
+		switch decision.Field {
+		case "profile.display_name", "identifier.email", "identifier.phone", "identifier.username":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func upgradeScope(w kernel.Work, owner kernel.AnonymousUpgradeContributor, command identity.Command, plan anonymous.MergePlan) (identity.CommandBinding, anonymous.SubjectSpec, error) {
@@ -138,6 +151,10 @@ func upgradeScope(w kernel.Work, owner kernel.AnonymousUpgradeContributor, comma
 func (r *Repository) StageUpgrade(ctx context.Context, w kernel.Work, owner kernel.AnonymousUpgradeContributor, command identity.Command, plan anonymous.MergePlan) error {
 	if ctx == nil || r == nil || r.pool == nil || r.maximum <= 0 {
 		return anonymous.ErrInvalidInput
+	}
+	plan, err := plan.Validated()
+	if err != nil {
+		return err
 	}
 	if err := w.RequireFeatureCommand(ctx, owner, command); err != nil {
 		return err
@@ -184,18 +201,23 @@ func (r *Repository) StageUpgrade(ctx context.Context, w kernel.Work, owner kern
 	if err != nil {
 		return err
 	}
-	// Work intentionally accepts only bounded scalar parameters/destinations,
-	// not driver array codecs. This selected no-transfer profile has at most one
-	// decision, so construct the schema's arrays from explicit scalar values.
-	field, disposition := "", int16(0)
-	if len(plan.Conflicts) == 1 {
-		field, disposition = plan.Conflicts[0].Field, int16(plan.Conflicts[0].Disposition)
-	}
 	id, err := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
 	if err != nil || len(id) != 16 {
 		return anonymous.ErrInvalidInput
 	}
-	n, err = w.Exec(bounded, `INSERT INTO `+r.schema+`.upgrades(tenant_id,purpose,command_id,user_id,target_user_id,before_version,after_version,cleanup,created_at,expires_at,merge_fields,merge_dispositions,merge_digest) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8,$9,$10,CASE WHEN $11::text='' THEN ARRAY[]::text[] ELSE ARRAY[$11::text] END,CASE WHEN $11::text='' THEN ARRAY[]::smallint[] ELSE ARRAY[$12::smallint] END,$13)`, string(b.TenantID), b.OperationID, id, b.RecordID, string(b.UserID), before, after, int16(expected.Cleanup), expected.CreatedAt, expected.ExpiresAt, field, disposition, digest[:])
+	// Work accepts bounded scalar parameters, not driver array codecs. Only
+	// placeholder indexes are generated; field names remain bound parameters.
+	args := []any{string(b.TenantID), b.OperationID, id, b.RecordID, string(b.UserID), before, after, int16(expected.Cleanup), expected.CreatedAt, expected.ExpiresAt}
+	var fields, dispositions []string
+	for _, decision := range plan.Conflicts {
+		fields = append(fields, "$"+strconv.Itoa(len(args)+1)+"::text")
+		args = append(args, decision.Field)
+		dispositions = append(dispositions, "$"+strconv.Itoa(len(args)+1)+"::smallint")
+		args = append(args, int16(decision.Disposition))
+	}
+	digestParameter := "$" + strconv.Itoa(len(args)+1)
+	args = append(args, digest[:])
+	n, err = w.Exec(bounded, `INSERT INTO `+r.schema+`.upgrades(tenant_id,purpose,command_id,user_id,target_user_id,before_version,after_version,cleanup,created_at,expires_at,merge_fields,merge_dispositions,merge_digest) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8,$9,$10,ARRAY[`+strings.Join(fields, ",")+`]::text[],ARRAY[`+strings.Join(dispositions, ",")+`]::smallint[],`+digestParameter+`)`, args...)
 	if err != nil {
 		return err
 	}
@@ -211,6 +233,10 @@ func (r *Repository) StageUpgrade(ctx context.Context, w kernel.Work, owner kern
 func (r *Repository) RequireUpgrade(ctx context.Context, w kernel.Work, owner kernel.AnonymousUpgradeContributor, command identity.Command, plan anonymous.MergePlan) error {
 	if ctx == nil || r == nil || r.pool == nil || r.maximum <= 0 {
 		return anonymous.ErrInvalidInput
+	}
+	plan, err := plan.Validated()
+	if err != nil {
+		return err
 	}
 	b, expected, err := upgradeScope(w, owner, command, plan)
 	if err != nil {
@@ -289,8 +315,10 @@ func (r *Repository) requireUpgradeRecord(ctx context.Context, query upgradeQuer
 	}
 	rows, err := query(ctx, `SELECT user_id,target_user_id,before_version::text,after_version::text,cleanup,created_at,expires_at,
  cardinality(merge_fields),cardinality(merge_dispositions),
- CASE WHEN cardinality(merge_fields)=1 AND octet_length(merge_fields[1])<=128 THEN merge_fields[1] ELSE ''::text END,
- CASE WHEN cardinality(merge_dispositions)=1 THEN merge_dispositions[1] ELSE 0::smallint END,
+ CASE WHEN octet_length(merge_fields[1])<=128 THEN merge_fields[1] ELSE ''::text END,coalesce(merge_dispositions[1],0::smallint),
+ CASE WHEN octet_length(merge_fields[2])<=128 THEN merge_fields[2] ELSE ''::text END,coalesce(merge_dispositions[2],0::smallint),
+ CASE WHEN octet_length(merge_fields[3])<=128 THEN merge_fields[3] ELSE ''::text END,coalesce(merge_dispositions[3],0::smallint),
+ CASE WHEN octet_length(merge_fields[4])<=128 THEN merge_fields[4] ELSE ''::text END,coalesce(merge_dispositions[4],0::smallint),
  CASE WHEN octet_length(merge_digest)=32 THEN merge_digest ELSE ''::bytea END
  FROM `+r.schema+`.upgrades WHERE tenant_id=$1 AND purpose=$2 AND command_id=$3`, string(b.TenantID), b.OperationID, id)
 	if err != nil {
@@ -304,19 +332,24 @@ func (r *Repository) requireUpgradeRecord(ctx context.Context, query upgradeQuer
 	var cleanup int16
 	var created, expires time.Time
 	var count, dispositionCount int
-	var field string
-	var disposition int16
+	var fields [4]string
+	var dispositions [4]int16
 	var digest []byte
-	if err := rows.Scan(&user, &target, &before, &after, &cleanup, &created, &expires, &count, &dispositionCount, &field, &disposition, &digest); err != nil {
+	if err := rows.Scan(&user, &target, &before, &after, &cleanup, &created, &expires, &count, &dispositionCount, &fields[0], &dispositions[0], &fields[1], &dispositions[1], &fields[2], &dispositions[2], &fields[3], &dispositions[3], &digest); err != nil {
 		return false, err
 	}
 	s, _ := plan.Source.Record()
 	want, err := upgradeMergeDigest(plan)
-	if err != nil || rows.Next() || rows.Err() != nil || user != b.RecordID || target != string(b.UserID) || before != strconv.FormatUint(s.Version, 10) || after != strconv.FormatUint(s.Version+1, 10) || cleanup != int16(s.Cleanup) || !created.Equal(s.CreatedAt) || !expires.Equal(s.ExpiresAt) || count != len(plan.Conflicts) || count > 1 || dispositionCount != count || count == 0 && (field != "" || disposition != 0) || !bytes.Equal(digest, want[:]) {
+	if err != nil || rows.Next() || rows.Err() != nil || user != b.RecordID || target != string(b.UserID) || before != strconv.FormatUint(s.Version, 10) || after != strconv.FormatUint(s.Version+1, 10) || cleanup != int16(s.Cleanup) || !created.Equal(s.CreatedAt) || !expires.Equal(s.ExpiresAt) || count != len(plan.Conflicts) || count > len(fields) || dispositionCount != count || !bytes.Equal(digest, want[:]) {
 		return false, identity.UnavailableError{}
 	}
-	for _, decision := range plan.Conflicts {
-		if field != decision.Field || disposition != int16(decision.Disposition) {
+	for index := range fields {
+		if index < len(plan.Conflicts) {
+			decision := plan.Conflicts[index]
+			if fields[index] != decision.Field || dispositions[index] != int16(decision.Disposition) {
+				return false, identity.UnavailableError{}
+			}
+		} else if fields[index] != "" || dispositions[index] != 0 {
 			return false, identity.UnavailableError{}
 		}
 	}

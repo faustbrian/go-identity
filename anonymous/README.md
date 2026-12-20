@@ -1,8 +1,9 @@
 # Anonymous identities
 
 Experimental anonymous lifecycle policy and workflow ports. The matching native
-adapter implements signin/recovery and authenticated self-deletion. Permanent
-upgrade and HTTP/reference composition remain in development.
+adapter implements signin/recovery, authenticated self-deletion and existing-
+password-account upgrade. HTTP/reference composition is explicitly opt-in;
+full anonymous-platform qualification remains separate.
 
 `SigninRequest` preserves the original pre-auth cookie, resolved remember policy
 and opaque retry key. It accepts no selected account or clock. `SigninRecovery`
@@ -36,6 +37,16 @@ values. Explicit record projection is sensitive; formatting and implicit
 serialization are redacted/rejected. Do not log projected identifiers.
 
 See the [module changelog](CHANGELOG.md) and [security policy](../SECURITY.md).
+
+For collision-safe upgrade, select a distinct authenticated permanent target
+and explicit `MergePlan.Conflicts`. The selected native/HTTP profile accepts
+up to four distinct `KeepTarget` decisions: `profile.display_name`,
+`identifier.email`, `identifier.phone` and `identifier.username`. Each preserves
+the permanent account's existing data and credentials; no anonymous contact or
+credential is adopted. The plan is canonical and retained with the original
+command; duplicates, unsupported resources and transfer/merge decisions deny.
+An empty plan and the original single display-name decision remain supported.
+See the [consumer walkthrough](../reference/ANONYMOUS_COLLISIONS.md).
 
 `Deleter.Delete` accepts only the original anonymous credential/CSRF, exact
 lifecycle version, registered reason, trusted ingress and retry key. It accepts

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Support explicit target-preserving collision decisions for display name and
+  email/phone/username identifiers. Append `UpgradeCollisionMigrationSource`
+  after the original upgrade history before selecting identifier decisions.
+  Canonical per-field journals retain original one-time/recovery semantics;
+  no contact verification, credential transfer or provider linking is added.
+
 - Select anonymous-cookie signin CAPTCHA with `NewSigninServiceWithCaptcha`
   and `SigninWithCaptcha`. The real original pre-auth flow binds provider
   evidence; existing encrypted generation retains its signed use, and the
