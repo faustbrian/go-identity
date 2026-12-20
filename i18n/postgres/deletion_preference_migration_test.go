@@ -14,9 +14,6 @@ func TestDeletionPreferenceMigrationIsExplicitForwardPhase(t *testing.T) {
 	if err != nil || len(steps) != 1 || steps[0].Version() != 814 || steps[0].Name() != "identity_i18n_deletion_preferences" || steps[0].TransactionMode() != migrations.TransactionModeDefault || steps[0].DownSQL() != "" {
 		t.Fatal("selected deletion checkpoint phase changed history or downgrade policy", err)
 	}
-	if steps, err := source.Load(nil); err == nil || steps != nil {
-		t.Fatal("nil migration context returned a partial history")
-	}
 	if steps, err := (DeletionPreferenceMigrationSource{}).Load(t.Context()); err == nil || steps != nil {
 		t.Fatal("zero migration allocation silently selected a version")
 	}

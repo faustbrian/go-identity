@@ -59,10 +59,14 @@ type AdministrativeMetadataService interface {
 }
 
 func (AdministrativeGetRequest) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "apikey.AdministrativeGetRequest(redacted)")
+	if _, err := io.WriteString(s, "apikey.AdministrativeGetRequest(redacted)"); err != nil {
+		return
+	}
 }
 func (AdministrativeGetRequest) MarshalJSON() ([]byte, error) { return nil, ErrDisclosure }
 func (AdministrativeListRequest) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "apikey.AdministrativeListRequest(redacted)")
+	if _, err := io.WriteString(s, "apikey.AdministrativeListRequest(redacted)"); err != nil {
+		return
+	}
 }
 func (AdministrativeListRequest) MarshalJSON() ([]byte, error) { return nil, ErrDisclosure }

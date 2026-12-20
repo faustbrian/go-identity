@@ -81,5 +81,9 @@ func (m Metadata) Validate() error {
 	return nil
 }
 
-func (Metadata) Format(s fmt.State, _ rune)   { io.WriteString(s, "apikey.Metadata(redacted)") }
+func (Metadata) Format(s fmt.State, _ rune) {
+	if _, err := io.WriteString(s, "apikey.Metadata(redacted)"); err != nil {
+		return
+	}
+}
 func (Metadata) MarshalJSON() ([]byte, error) { return nil, ErrDisclosure }

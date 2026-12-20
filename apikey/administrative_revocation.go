@@ -42,7 +42,9 @@ type AdministrativeRevoker interface {
 }
 
 func (AdministrativeRevocation) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "apikey.AdministrativeRevocation(redacted)")
+	if _, err := io.WriteString(s, "apikey.AdministrativeRevocation(redacted)"); err != nil {
+		return
+	}
 }
 func (AdministrativeRevocation) MarshalJSON() ([]byte, error) { return nil, ErrDisclosure }
 func (AdministrativeRevocation) MarshalText() ([]byte, error) { return nil, ErrDisclosure }

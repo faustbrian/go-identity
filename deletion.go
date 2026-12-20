@@ -221,6 +221,8 @@ func validDeletionResult(r CommandResult) bool {
 			return false
 		}
 		r.RetryAfter = 0
+	case CommitOutcomeInvalid:
+		return false
 	default:
 		return false
 	}

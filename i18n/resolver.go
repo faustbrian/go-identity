@@ -2,6 +2,7 @@ package i18n
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -341,7 +342,7 @@ func validateLocaleHeader(snapshot *catalogSnapshot, sources preparedLocaleSourc
 	// Validate header semantics even when a preference wins, without allowing
 	// a lower source's valid exclusions to change that preference's selection.
 	if _, err := (DefaultMatcher{}).Match(MatchInput{Requested: sources.header, Supported: snapshot.locales, Default: sources.fallback, Aliases: aliases}); err != nil {
-		if _, none := err.(NoAcceptableLocaleError); !none {
+		if _, none := errors.AsType[NoAcceptableLocaleError](err); !none {
 			return err
 		}
 	}
@@ -382,7 +383,7 @@ func selectMessageLocale(ctx context.Context, snapshot *catalogSnapshot, id Mess
 		if err == nil {
 			break
 		}
-		if _, none := err.(NoAcceptableLocaleError); !none {
+		if _, none := errors.AsType[NoAcceptableLocaleError](err); !none {
 			return "", err
 		}
 	}
@@ -455,8 +456,8 @@ func boundedMatch(ctx context.Context, matcher Matcher, input MatchInput) (local
 		return "", canceled
 	}
 	if err != nil {
-		if _, none := err.(NoAcceptableLocaleError); none {
-			return "", err
+		if none, ok := errors.AsType[NoAcceptableLocaleError](err); ok {
+			return "", none
 		}
 		return "", MatcherFailureError{}
 	}

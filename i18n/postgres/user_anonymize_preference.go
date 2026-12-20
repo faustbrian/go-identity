@@ -135,6 +135,7 @@ func (s *UserAnonymizePreferenceContributor) contributeLifecycle(ctx context.Con
 		return zero, preferenceAnonymizationFailure(call, err)
 	}
 	defer func() {
+		//glippy:ignore context/no-background -- bounded rollback must release this owned transaction after caller cancellation
 		release, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer stop()
 		_ = tx.Rollback(release)
@@ -156,12 +157,6 @@ func validPreferenceAnonymizationScope(ctx context.Context, scope kernel.UserAno
 	user := identity.User{TenantID: scope.TenantID, ID: scope.UserID, Status: identity.StatusActive, Version: 1}
 	_, err := identity.ParseCascadeID(string(scope.CascadeID))
 	return ctx != nil && scope.Generation != 0 && err == nil && user.Validate(scope.TenantID) == nil
-}
-
-// stage is deliberately private: its acknowledgement is provisional and must
-// never escape an uncommitted caller transaction as completed evidence.
-func (s *UserAnonymizePreferenceContributor) stage(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int) (PreferenceAnonymizationResult, error) {
-	return s.stageLifecycle(ctx, tx, scope, limit, nil)
 }
 
 func (s *UserAnonymizePreferenceContributor) stageLifecycle(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int, binding *i18n.PreferenceLifecycleCommand) (PreferenceAnonymizationResult, error) {

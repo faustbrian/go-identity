@@ -109,13 +109,24 @@ func (s *Service) RevokeForUser(ctx context.Context, r apikey.AdministrativeRevo
 	if err != nil {
 		return out, identity.UnknownCommitError{CommandID: original.CommandID}
 	}
-	defer p.coordinator.Abort(w, identity.UnavailableError{})
+	// Each terminal owner handles its own cleanup, including unknown outcomes.
+	// The fallback is only for an exceptional exit before that owner returns.
+	finalized := false
+	defer func() {
+		if finalized {
+			return
+		}
+		out, err = p.coordinator.Abort(w, identity.UnavailableError{})
+		err = nativeError(ctx, err)
+	}()
 	provisional, err := p.coordinator.ApplyFeature(ctx, w, p.command)
 	if err != nil {
 		out, err = p.coordinator.Abort(w, err)
+		finalized = true
 		return out, nativeError(ctx, err)
 	}
 	out, err = p.coordinator.Commit(w, provisional)
+	finalized = true
 	return out, nativeError(ctx, err)
 }
 

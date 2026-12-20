@@ -85,6 +85,7 @@ func (p *DeletionCheckpointContributor) ContributeLifecycle(ctx context.Context,
 		return zero, checkpointFailure(ctx, err)
 	}
 	defer func() {
+		//glippy:ignore context/no-background -- bounded rollback must release this owned transaction after caller cancellation
 		release, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer stop()
 		_ = tx.Rollback(release)

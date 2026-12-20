@@ -69,6 +69,8 @@ func validCaptchaSecurityInput(i SecurityEventInput) bool {
 		if p.Profile != SecurityCaptchaCaptchaFoxFree {
 			return false
 		}
+	case SecurityProviderHIBP:
+		return false
 	default:
 		return false
 	}
@@ -91,6 +93,8 @@ func validCaptchaSecurityInput(i SecurityEventInput) bool {
 		return i.Outcome == audit.OutcomeFailed && (i.Reason == SecurityProviderUnavailable || i.Reason == SecurityCancelled)
 	case SecurityProviderMalformed, SecurityProviderAmbiguous:
 		return i.Outcome == audit.OutcomeFailed && i.Reason == SecurityProviderUnavailable
+	case SecurityProviderBindingMismatch, SecurityProviderReplayed:
+		return false
 	default:
 		return false
 	}

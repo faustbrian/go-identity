@@ -59,9 +59,20 @@ func checkpointFailure(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	switch err.(type) {
-	case identity.InvalidInputError, identity.ConflictError, identity.UnavailableError, identity.CancelledError, identity.DeadlineExceededError:
-		return err
+	if typed, ok := errors.AsType[identity.InvalidInputError](err); ok {
+		return typed
+	}
+	if typed, ok := errors.AsType[identity.ConflictError](err); ok {
+		return typed
+	}
+	if typed, ok := errors.AsType[identity.UnavailableError](err); ok {
+		return typed
+	}
+	if typed, ok := errors.AsType[identity.CancelledError](err); ok {
+		return typed
+	}
+	if typed, ok := errors.AsType[identity.DeadlineExceededError](err); ok {
+		return typed
 	}
 	return identity.UnavailableError{}
 }
@@ -102,6 +113,7 @@ func (p *LifecycleCheckpointContributor) ContributeLifecycle(ctx context.Context
 		return zero, checkpointFailure(ctx, err)
 	}
 	defer func() {
+		//glippy:ignore context/no-background -- bounded rollback must release this owned transaction after caller cancellation
 		release, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer stop()
 		_ = tx.Rollback(release)
