@@ -42,6 +42,7 @@ func configureReferenceImpersonationConfigurable(t *testing.T, c *reference.Stor
 		t.Fatal(err)
 	}
 	c.Impersonation.Policy, c.Impersonation.Denial = policy, true
+	c.HTTPImpersonation.AdminNamespace, c.HTTPImpersonation.AdminKey, c.HTTPImpersonation.Denied = "", [32]byte{}, nil
 	c.HTTPImpersonationQuorum = &reference.HTTPImpersonationQuorumConfiguration{
 		AdminNamespace: "reference-impersonation-configurable", AdminKey: [32]byte{0xd7},
 		Denied: func(ctx context.Context, _ organizationhttp.AdminRateEvent) error {

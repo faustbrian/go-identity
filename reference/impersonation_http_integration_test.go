@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -70,13 +71,28 @@ func configureReferenceImpersonation(t *testing.T, c *reference.StoreConfigurati
 	c.Impersonation = &reference.ImpersonationConfiguration{
 		Policy: policy, Activation: impersonationpg.ActivationConfig{LookupKey: lookup}, EnvelopeKey: "issue-envelope",
 	}
-	c.HTTPImpersonation = &reference.HTTPImpersonationConfiguration{
+	var denied atomic.Int32
+	approvedHTTP := &reference.HTTPImpersonationConfiguration{
 		TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)},
 		KeyedStart: impersonationpg.KeyedStartCustody{
 			ConfigurationID: "reference-impersonation-v1", ActiveKey: "support-intent",
 			Keys: map[string][]byte{"support-intent": bytes.Repeat([]byte{0xcb}, 32)},
 		},
+		AdminNamespace: "reference-impersonation-approved-start", AdminKey: [32]byte{0xd8},
+		Denied: func(ctx context.Context, event organizationhttp.AdminRateEvent) error {
+			if string(event.Operation) != "identity.impersonation.start" || event.Reason != "limited" {
+				t.Error("approved Start quota emitted a foreign denial audit")
+			}
+			denied.Add(1)
+			return ctx.Err()
+		},
 	}
+	c.HTTPImpersonation = approvedHTTP
+	t.Cleanup(func() {
+		if c.HTTPImpersonation == approvedHTTP && approvedHTTP.Denied != nil && denied.Load() != 1 {
+			t.Error("approved Start did not invoke exactly one synchronous denial audit")
+		}
+	})
 }
 
 // This fixture authorizes only the selected test scope and supported actions.
@@ -340,6 +356,25 @@ func proveReferenceImpersonationHTTP(t *testing.T, ctx context.Context, native *
 		t.Fatal("same-key HTTP Start retry changed original committed metadata")
 	}
 	assertSecretFree(data)
+	if !direct {
+		// Both initial Start and metadata replay consumed one actor attempt.
+		// Exhaust the same owner's remaining 28 attempts without new effects.
+		for range 28 {
+			response, data = invoke(http.MethodPost, "/v1/impersonation/start", body, requesterCookies, requesterCSRF, origin, key)
+			var retained startMetadata
+			if response.StatusCode != http.StatusOK || json.Unmarshal(data, &retained) != nil || retained != expectedReplay || len(response.Cookies()) != 0 {
+				t.Fatal("admitted Start replay changed original effect or cookie custody", response.StatusCode)
+			}
+		}
+		response, data = invoke(http.MethodPost, "/v1/impersonation/start", body, requesterCookies, requesterCSRF, origin, key)
+		var limited startMetadata
+		seconds, parseErr := time.ParseDuration(response.Header.Get("Retry-After") + "s")
+		if response.StatusCode != http.StatusTooManyRequests || parseErr != nil || seconds < time.Second || seconds > time.Minute || json.Unmarshal(data, &limited) != nil || limited.Started || limited.CredentialIssued || limited.CommitOutcome != "none" || limited.CommandID != "" || limited.GrantID != "" || limited.ActorID != "" || limited.TargetID != "" || limited.Error != "rate_limited" || len(response.Cookies()) != 0 {
+			t.Fatal("approved Start quota failed closed admission or disclosed retained command custody", response.StatusCode)
+		}
+		assertSecretFree(data)
+		assertActiveUse()
+	}
 	if direct {
 		body["durationSeconds"] = 121
 		conflict, body := invoke(http.MethodPost, "/v1/impersonation/start", body, requesterCookies, requesterCSRF, origin, key)

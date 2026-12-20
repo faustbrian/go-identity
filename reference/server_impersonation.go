@@ -106,6 +106,7 @@ func (s *Server) singleApprovalImpersonationOperations(network identityhttp.Netw
 	start := impersonationhttp.StartConfig{
 		Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
 		Native: n.keyed, MaximumDuration: s.budget,
+		Rate: n.admin,
 	}
 	var feature identityhttp.Feature
 	var err error
@@ -141,7 +142,7 @@ func (s *Server) configurableImpersonationOperations(network identityhttp.Networ
 	if n.httpStart {
 		start, err := impersonationhttp.NewConfigurableStartFeature(impersonationhttp.StartConfig{
 			Network: network, TrustedOrigins: n.origins, OriginalCookieName: n.cookie,
-			Native: n.keyed, MaximumDuration: s.budget,
+			Native: n.keyed, Rate: n.admin, MaximumDuration: s.budget,
 		}, n.requiredApprovals)
 		if err != nil {
 			return nil, err

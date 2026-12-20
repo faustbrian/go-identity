@@ -1719,7 +1719,15 @@ history. Do not interchange those histories after installing either one.
 To expose Start and Stop, also select `HTTPImpersonation` with exact trusted
 origins and independent, retained keyed-Start envelope keys. Start requires
 the original ordinary cookie and CSRF proof, the approved grant and version,
-and an `Idempotency-Key`. Only the first committed Start issues the child
+and an `Idempotency-Key`. Select `HTTPRate` and reuse the configured shared
+administrative quota. If no earlier administrative selection supplies it, set
+`HTTPImpersonation.AdminNamespace`, `AdminKey`, and `Denied`; the callback must
+durably audit rejected admission. Leave those fields unset when another
+selected administrative route owns the same quota. Every authorized Start
+attempt, including a metadata-only retry, charges the original actor's shared
+budget before retained command lookup. Known audited exhaustion returns `429`
+with a bounded `Retry-After`, no command correlation and no cookies.
+Only the first committed Start issues the child
 credentials; exact retries return metadata. Stop requires the child cookie
 and its own synchronizer and clears only the child cookies. Direct Go
 request and approval do not add HTTP routes; leaving HTTP unselected adds

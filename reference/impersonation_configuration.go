@@ -91,9 +91,13 @@ func (ImpersonationTypedConfiguration) MarshalText() ([]byte, error) {
 // HTTPImpersonationConfiguration opts into paired HTTPS Start and Stop with
 // exact allowed origins. The original cookie name comes from the login owner.
 // KeyedStart supplies separate retained request-intent envelope keys.
+// Reuse a selected administrative quota or supply all three quota fields.
 type HTTPImpersonationConfiguration struct {
 	TrustedOrigins []identityhttp.Origin
 	KeyedStart     impersonationpg.KeyedStartCustody
+	AdminNamespace string
+	AdminKey       [32]byte
+	Denied         func(context.Context, organizationhttp.AdminRateEvent) error
 }
 
 func (HTTPImpersonationConfiguration) Format(w fmt.State, _ rune) {
@@ -286,6 +290,9 @@ func validateImpersonationSelection(c StoreConfiguration) error {
 	if c.HTTPImpersonationDirect != nil && (!direct || c.HTTPRate == nil) {
 		return identity.InvalidInputError{Field: "reference_http_impersonation_direct"}
 	}
+	if c.HTTPImpersonation != nil && c.HTTPRate == nil {
+		return identity.InvalidInputError{Field: "reference_http_impersonation"}
+	}
 	if c.HTTPImpersonationDenial != nil && (!c.Impersonation.Denial || c.HTTPRate == nil) {
 		return identity.InvalidInputError{Field: "reference_http_impersonation_denial"}
 	}
@@ -443,12 +450,15 @@ func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationSta
 	revoke, request := c.HTTPImpersonationRevocation, c.HTTPImpersonationRequest
 	approval := c.HTTPImpersonationApproval
 	directStart := owner != nil && owner.direct && owner.httpStart
-	if !directStart && deny == nil && quorum == nil && revoke == nil && request == nil && approval == nil {
+	approvedStart := owner != nil && !owner.direct && owner.httpStart
+	if !directStart && !approvedStart && deny == nil && quorum == nil && revoke == nil && request == nil && approval == nil {
 		return nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_http_impersonation_denial"}
 	if directStart {
 		invalid.Field = "reference_http_impersonation_direct"
+	} else if approvedStart {
+		invalid.Field = "reference_http_impersonation"
 	} else if deny == nil && quorum != nil {
 		invalid.Field = "reference_http_impersonation_quorum"
 	} else if deny == nil && revoke != nil {
@@ -465,6 +475,9 @@ func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationSta
 	if directStart {
 		start := c.HTTPImpersonationDirect
 		options.Namespace, options.Key, options.Denied = start.AdminNamespace, start.AdminKey, start.Denied
+	} else if approvedStart {
+		start := c.HTTPImpersonation
+		options.Namespace, options.Key, options.Denied = start.AdminNamespace, start.AdminKey, start.Denied
 	}
 	quotaSupplied := func() bool { return options.Namespace != "" || options.Key != ([32]byte{}) || options.Denied != nil }
 	if deny != nil {
@@ -476,7 +489,11 @@ func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationSta
 		} else if len(deny.TrustedOrigins) != 0 {
 			return invalid
 		}
-		options.Namespace, options.Key, options.Denied = deny.AdminNamespace, deny.AdminKey, deny.Denied
+		if !quotaSupplied() {
+			options.Namespace, options.Key, options.Denied = deny.AdminNamespace, deny.AdminKey, deny.Denied
+		} else if deny.AdminNamespace != "" || deny.AdminKey != ([32]byte{}) || deny.Denied != nil {
+			return invalid
+		}
 	}
 	if quorum != nil {
 		if deny == nil && !quotaSupplied() {
@@ -514,7 +531,7 @@ func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationSta
 		} else if len(request.TrustedOrigins) != 0 {
 			return requestInvalid
 		}
-		if deny == nil && quorum == nil && revoke == nil {
+		if deny == nil && quorum == nil && revoke == nil && !quotaSupplied() {
 			options.Namespace, options.Key, options.Denied = request.AdminNamespace, request.AdminKey, request.Denied
 		} else if request.AdminNamespace != "" || request.AdminKey != ([32]byte{}) || request.Denied != nil {
 			return requestInvalid
@@ -533,7 +550,7 @@ func composeImpersonationAdminHTTP(c StoreConfiguration, owner *impersonationSta
 		} else if len(approval.TrustedOrigins) != 0 {
 			return approvalInvalid
 		}
-		if deny == nil && quorum == nil && revoke == nil && request == nil {
+		if deny == nil && quorum == nil && revoke == nil && request == nil && !quotaSupplied() {
 			options.Namespace, options.Key, options.Denied = approval.AdminNamespace, approval.AdminKey, approval.Denied
 		} else if approval.AdminNamespace != "" || approval.AdminKey != ([32]byte{}) || approval.Denied != nil {
 			return approvalInvalid

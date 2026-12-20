@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Require the shared audited administrative quota when opting into approved
+  HTTP impersonation Start. Reuse an existing selected quota or configure its
+  namespace, key and denial auditor on `HTTPImpersonation`; metadata-only
+  retries consume the original actor's quota without issuing credentials.
+
 - Opt into the original-session keyed self-profile update over HTTPS, using
   selected field policy, stored CSRF and native Work authority fencing.
 

@@ -36,6 +36,7 @@ func TestReferencePostgresImpersonationRevocationHTTPS(t *testing.T) {
 func configureReferenceImpersonationRevocation(t *testing.T, c *reference.StoreConfiguration, origin string) {
 	t.Helper()
 	configureReferenceImpersonation(t, c, origin)
+	c.HTTPImpersonation.AdminNamespace, c.HTTPImpersonation.AdminKey, c.HTTPImpersonation.Denied = "", [32]byte{}, nil
 	c.HTTPImpersonationRevocation = &reference.HTTPImpersonationRevocationConfiguration{
 		AdminNamespace: "reference-impersonation-revocation", AdminKey: [32]byte{0xd3},
 		Denied: func(ctx context.Context, _ organizationhttp.AdminRateEvent) error {
