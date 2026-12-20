@@ -40,6 +40,12 @@ func (s StoreSet) apiKeyMigrationCatalog(ctx context.Context, catalog []migratio
 		return nil, err
 	}
 	catalog = append(catalog, migrationHistory{namespace: "identity_api_keys", history: steps, owners: owners, guards: guards})
+	if owner.quotaReduction {
+		catalog, err = apiKeyQuotaReductionMigrationCatalog(ctx, catalog)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if owner.metadataPaging {
 		catalog, err = apiKeyMetadataMigrationCatalog(ctx, catalog, false)
 		if err != nil {

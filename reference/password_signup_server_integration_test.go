@@ -736,6 +736,7 @@ type signupGraphExtensions struct {
 	apiKeyMetadata                     bool
 	apiKeyAdministratorMetadata        bool
 	apiKeyAdministrativeRevocation     bool
+	apiKeyQuotaReduction               bool
 	apiKeyUpdate                       bool
 	oauthUserAPIKeyExchange            bool
 	organization                       bool
@@ -1525,6 +1526,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.apiKey && !extensions.apiKeyUpgrade {
 		configureReferenceAPIKey(t, &c, origin)
+		if extensions.apiKeyQuotaReduction {
+			configureReferenceAPIKeyQuotaReduction(t, &c)
+		}
 		if extensions.apiKeyValkeyProjection {
 			configureReferenceAPIKeyValkeyQuota(t, &c)
 		}
@@ -5569,6 +5573,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.apiKey {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if extensions.apiKeyQuotaReduction {
+				proveReferenceAPIKeyQuotaReduction(t, ctx, f, c, deps, workerConfigs, config, origin, user)
+				return
+			}
 			if extensions.apiKeyAdministrativeRevocation {
 				proveReferenceAPIKeyAdministrativeRevocation(t, ctx, f, c, deps, workerConfigs, config, features, workers, client, origin, user, messages, apiKeyAdministrativeRevocationPolicy)
 				return

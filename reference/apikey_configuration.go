@@ -27,6 +27,10 @@ import (
 // envelope and risk key history must be retained for original pending commands.
 // Construction copies custody; MaximumDuration is positive and at most5s.
 type APIKeyConfiguration struct {
+	// QuotaReduction selects the native modern USER capacity-reduction profile
+	// and its existing owned quota migration. It requires finite quota and no
+	// legacy, organization or positive-cache composition. Default stays unchanged.
+	QuotaReduction bool
 	// Valkey selects a modern USER positive projection for exactly one tenant.
 	// Nil retains native verification. Transport is acquired only by Initialize.
 	Valkey *APIKeyValkeyConfiguration
@@ -58,6 +62,7 @@ type APIKeyConfiguration struct {
 }
 
 type apiKeyState struct {
+	quotaReduction bool
 	native         *apikeypg.Service
 	selfOnly       *apikeypg.Service
 	configuration  apikey.Configuration
@@ -93,6 +98,9 @@ func composeAPIKey(c StoreConfiguration, pool *postgres.Pool, sessions *sessionS
 
 func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *postgres.Pool, sessions *sessionState, organizations *organizationState, policy risk.Policy, evaluation risk.Evaluator) (*apiKeyState, error) {
 	invalid := identity.InvalidInputError{Field: "reference_api_key"}
+	if n.QuotaReduction && (n.Configuration.Spec().Quota != apikey.QuotaTokenBucket || n.Valkey != nil || n.OrganizationValkey != nil || n.OrganizationOwned || n.LegacyConfiguration != (apikey.Configuration{})) {
+		return nil, invalid
+	}
 	if n.OrganizationOwned && (organizations == nil || organizations.repository == nil) {
 		return nil, identity.InvalidInputError{Field: "reference_api_key_organization"}
 	}
@@ -141,7 +149,7 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	}
 	// Both immutable views borrow the same native owners/pool. HTTP selection
 	// must narrow authority before mutation, not merely suppress its response.
-	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection}, nil
+	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction}, nil
 }
 
 func (APIKeyConfiguration) Format(s fmt.State, _ rune) {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select modern USER capacity reduction and its existing owned quota migration
+  explicitly. Reject cache, legacy and organization combinations without fallback.
+
 - Expose the opt-in locale anonymization worker through the consumer-owned
   preference lifecycle contract without changing native acknowledgement ownership.
 
