@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the opt-in typed organization role directory with separate static
+  policy provenance and exact dynamic-role statements.
+
 - Opt in to the existing native replay audit transaction for configured
   velocity recovery, preserving original progress and admission outcomes.
 

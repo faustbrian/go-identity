@@ -79,8 +79,8 @@ require (
 	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220111247-6abd18a437be
 	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261220115139-23429385cc5c
 	github.com/faustbrian/go-openapi/v2 v2.1.0
-	github.com/faustbrian/go-organization v0.0.0-20261220110402-a930f9389c87
-	github.com/faustbrian/go-organization/postgres v0.0.0-20261220110626-044dc0ed0d3e
+	github.com/faustbrian/go-organization v0.0.0-20261220121319-f8e5a0acb878
+	github.com/faustbrian/go-organization/postgres v0.0.0-20261220121429-4f708dcf159d
 	github.com/faustbrian/go-passkey v0.0.0-20261126062737-ca9ab84a0932
 	github.com/faustbrian/go-passkey/postgres v0.0.0-20261220083648-703b3d38b52b
 	github.com/faustbrian/go-password/v2 v2.1.0
