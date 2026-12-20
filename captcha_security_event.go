@@ -6,11 +6,13 @@ import (
 	"github.com/faustbrian/go-audit"
 )
 
-// CAPTCHA rejection actions describe discarded verification facts, not a
-// successful issuance or a durable replay decision. Those retain native owners.
+// CAPTCHA denial actions describe classified verification facts, not a
+// successful issuance or proof of a durable native replay decision. Those
+// retain native owners.
 const (
 	SecurityCaptchaReject          SecurityAction = "identity.captcha.reject"
 	SecurityCaptchaBindingMismatch SecurityAction = "identity.captcha.detect_binding_mismatch"
+	SecurityCaptchaReplay          SecurityAction = "identity.captcha.detect_replay"
 )
 
 // CAPTCHA provider kinds contain no endpoint, site, token or account identity.
@@ -76,6 +78,9 @@ func validCaptchaSecurityInput(i SecurityEventInput) bool {
 	}
 	if p.Result == SecurityProviderBindingMismatch {
 		return i.Action == SecurityCaptchaBindingMismatch && i.Outcome == audit.OutcomeDenied && i.Reason == SecurityProviderDenied
+	}
+	if p.Result == SecurityProviderReplayed {
+		return i.Action == SecurityCaptchaReplay && i.Outcome == audit.OutcomeDenied && i.Reason == SecurityReplayed
 	}
 	if i.Action != SecurityCaptchaReject {
 		return false

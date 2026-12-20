@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Define canonical redacted CAPTCHA replay-denial audit metadata without
+  adding provider operations, decision authority or durable emission.
+
 - Add user-wide forced-password eligibility anchored to the creating password
   successor, exact change-only structural admission and dedicated original
   password/capability/browser custody. Ordinary credential eligibility remains
