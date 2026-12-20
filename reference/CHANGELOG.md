@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Prove selected typed email lifecycle export through genuine signup and
+  managed-email history, with exact original policy/snapshot binding and
+  unchanged encrypted fragment custody.
+
 - Select fixed employment-aware native SCIM Bulk with
   `SCIMBulk.UserEmployment`. Preserve current authority and original Schema1–4
   results; fresh Schema5 requires selected readers and adds no migration.

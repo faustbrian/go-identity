@@ -21,10 +21,11 @@ func TestReferencePostgresEmailVerificationHistoryExport(t *testing.T) {
 }
 
 type referenceEmailHistoryPrivacyExportFixture struct {
-	staged     referenceStagedPrivacyExport
-	fragment   identity.PrivacyExportFragmentV1
-	content    []byte
-	ciphertext [32]byte
+	staged      referenceStagedPrivacyExport
+	fragment    identity.PrivacyExportFragmentV1
+	content     []byte
+	ciphertext  [32]byte
+	projections func(*testing.T) []kernel.Contributor
 }
 
 func (*referenceEmailHistoryPrivacyExportFixture) configure(t *testing.T, c *reference.StoreConfiguration) {
@@ -83,7 +84,7 @@ func emailHistoryReferenceProjections() []kernel.Contributor {
 	return projections
 }
 
-func (*referenceEmailHistoryPrivacyExportFixture) capture(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrf string) (referenceStagedPrivacyExport, identity.PrivacyExportFragmentV1, []byte, referenceEmailHistoryProjection) {
+func (p *referenceEmailHistoryPrivacyExportFixture) capture(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrf string) (referenceStagedPrivacyExport, identity.PrivacyExportFragmentV1, []byte, referenceEmailHistoryProjection) {
 	t.Helper()
 	sessions, err := features.Sessions()
 	if err != nil {
@@ -97,7 +98,11 @@ func (*referenceEmailHistoryPrivacyExportFixture) capture(t *testing.T, ctx cont
 	if err != nil {
 		t.Fatal(err)
 	}
-	staged := prepareReferenceStagedPrivacyExport(t, ctx, f, features, c, target, time.Hour, "synthetic-registration-password", []identity.PrivacyExportEvidenceKey{key}, emailHistoryReferenceProjections())
+	projections := emailHistoryReferenceProjections()
+	if p.projections != nil {
+		projections = p.projections(t)
+	}
+	staged := prepareReferenceStagedPrivacyExport(t, ctx, f, features, c, target, time.Hour, "synthetic-registration-password", []identity.PrivacyExportEvidenceKey{key}, projections)
 	var content bytes.Buffer
 	fragment, err := staged.Reader.ReadStaged(ctx, staged.Lease, "identity/email", 1<<20, &content)
 	if err != nil || fragment.ContributorID != "identity/email" || fragment.Classification != identity.PrivacyExportFragmentData || fragment.ContentLength != uint64(content.Len()) || fragment.ContentDigest != sha256.Sum256(content.Bytes()) {
