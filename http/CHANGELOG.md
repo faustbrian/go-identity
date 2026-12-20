@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit the selected password-change capability profile to the existing shared
+  secret IP budget before its native proof-bound counter owner; no claimed user
+  or retry key grants free unauthenticated admission.
+
 - Recognize the opt-in self-profile update operation with its stored-session
   synchronizer and original request key.
 

@@ -9,7 +9,7 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
-// Risk plan: select only actual password-change bearer/stored-token variants;
+// Risk plan: select only actual password-change bearer/stored-token/change-only variants;
 // preserve canonical owner/key/rate/schema bindings and do not broaden other
 // password/secret rows. Handler enforcement belongs to the optional factory,
 // whose native composition is independently tested; metadata grants no authority.
@@ -17,8 +17,10 @@ func TestPasswordChangeAllowsExplicitCredentialProfiles(t *testing.T) {
 	for _, policy := range []identityhttp.CSRFPolicy{
 		{Mode: identityhttp.CSRFNone},
 		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
+		{Mode: identityhttp.CSRFBoundOrigin, RefererFallback: identityhttp.RefererFallbackDeny},
 	} {
-		c := identityhttp.CanonicalOperationConfig{Owner: "identity/password", OperationID: "identity.password.change", Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), CSRF: policy, MaximumSerializedBytes: 16384}
+		calls := 0
+		c := identityhttp.CanonicalOperationConfig{Owner: "identity/password", OperationID: "identity.password.change", Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls++; w.WriteHeader(http.StatusAccepted) }), CSRF: policy, MaximumSerializedBytes: 16384}
 		op, err := identityhttp.NewCanonicalOperation(c)
 		if err != nil {
 			t.Fatalf("explicit password credential profile rejected: %v", err)
@@ -26,16 +28,37 @@ func TestPasswordChangeAllowsExplicitCredentialProfiles(t *testing.T) {
 		if op.Record.Idempotency != "keyed" || op.Record.RatePolicy != "rate.secret" || op.Record.CSRFOrigin != policy || op.Record.RequestSchema.Digest == ([32]byte{}) {
 			t.Fatal("canonical mutation contract changed")
 		}
-		if _, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: c.Owner, Operations: []identityhttp.OperationDescriptor{op}}); err != nil {
+		feature, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: c.Owner, Operations: []identityhttp.OperationDescriptor{op}})
+		if err != nil {
 			t.Fatal(err)
 		}
-		for _, id := range []string{"identity.password.set", "identity.password.reset-complete"} {
-			if id == "identity.password.set" && policy.Mode == identityhttp.CSRFNone {
-				// Its distinct original Email OTP bearer profile has dedicated coverage.
-				continue
+		if policy.Mode == identityhttp.CSRFBoundOrigin {
+			h, err := identityhttp.NewSelectedHandler(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+			if err != nil {
+				t.Fatal(err)
 			}
+			for _, route := range []struct {
+				method, path string
+				status       int
+			}{{http.MethodPost, "/v1/password/change", http.StatusAccepted}, {http.MethodPost, "/v1/password/set", http.StatusNotFound}, {http.MethodPost, "/v1/password/reset-complete", http.StatusNotFound}, {http.MethodGet, "/v1/password/change", http.StatusMethodNotAllowed}} {
+				out := httptest.NewRecorder()
+				h.ServeHTTP(out, httptest.NewRequest(route.method, route.path, nil))
+				if out.Code != route.status || calls != 1 {
+					t.Fatal("change-only selection dispatched another route or method", route.path, out.Code)
+				}
+			}
+		}
+		for _, id := range []string{"identity.password.set", "identity.password.reset-complete"} {
 			invalid := c
 			invalid.OperationID = id
+			if id == "identity.password.set" && (policy.Mode == identityhttp.CSRFNone || policy.Mode == identityhttp.CSRFSessionState) {
+				// Published Email OTP bearer and OAuth stored-synchronizer
+				// first-set profiles remain distinct from change-only custody.
+				if _, err := identityhttp.NewCanonicalOperation(invalid); err != nil {
+					t.Fatal("existing first-set profile was removed", err)
+				}
+				continue
+			}
 			if _, err := identityhttp.NewCanonicalOperation(invalid); err == nil {
 				t.Fatalf("profile silently broadened %s", id)
 			}
@@ -50,6 +73,8 @@ func TestPasswordChangeAllowsExplicitCredentialProfiles(t *testing.T) {
 		{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny},
 		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", TokenMaximumAge: time.Minute, RefererFallback: identityhttp.RefererFallbackDeny},
 		{Mode: identityhttp.CSRFSessionState, RefererFallback: identityhttp.RefererFallbackDeny},
+		{Mode: identityhttp.CSRFBoundOrigin, RefererFallback: identityhttp.RefererFallbackSameOriginHTTPS},
+		{Mode: identityhttp.CSRFBoundOrigin, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny},
 	} {
 		if _, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/password", OperationID: "identity.password.change", Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), CSRF: policy, MaximumSerializedBytes: 16384}); err == nil {
 			t.Fatal("unsupported password protection admitted")

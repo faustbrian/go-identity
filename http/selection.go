@@ -510,10 +510,16 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			csrfMatches = true
 		}
 		// These owned operations select explicit bearer or stored-synchronizer
-		// cookie profiles. Password change still requires an active session;
+		// cookie profiles. Self password change still requires an active session;
 		// only self-signout admits absent/inactive origin-only success. Neither
 		// stored-token profile claims an independent token-age bound.
 		if (r.OperationID == "identity.session.signout" || r.OperationID == "identity.password.change") && (r.CSRFOrigin.Mode == CSRFNone || r.CSRFOrigin.Mode == CSRFSessionState) {
+			csrfMatches = true
+		}
+		// The distinct required-change profile has no ordinary session. Its
+		// owning handler requires exact HTTPS Origin and the original native
+		// capability/browser binding; it cannot use self-change or MFA custody.
+		if r.OperationID == "identity.password.change" && r.CSRFOrigin == (CSRFPolicy{Mode: CSRFBoundOrigin, RefererFallback: RefererFallbackDeny}) {
 			csrfMatches = true
 		}
 		// The explicit first-password factories use distinct sources: Email
