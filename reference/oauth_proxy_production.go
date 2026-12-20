@@ -30,6 +30,8 @@ type OAuthProxyProductionConfiguration struct {
 	Clock              oauth.Clock
 	RevocationEndpoint string
 	HTTP               *HTTPOAuthProxyProductionConfiguration
+	// Initiation separately opts into the authenticated server-to-server POST.
+	Initiation *HTTPOAuthProxyInitiationConfiguration
 }
 
 // HTTPOAuthProxyProductionConfiguration opts into the canonical provider GET.
@@ -49,6 +51,7 @@ type OAuthProxyProduction struct {
 	start                *oauthpg.ProxyStartService
 	forward              *oauthpg.ProxyForwardService
 	handler              http.Handler
+	initiationHandler    http.Handler
 	document             identityhttp.OpenAPIDocument
 	pool                 *database.Pool
 	provider             oauth.ProviderProfile
@@ -141,6 +144,12 @@ func newOAuthProxyProduction(pool *database.Pool, c OAuthProxyProductionConfigur
 	result := &OAuthProxyProduction{start: start, forward: forward, pool: pool, provider: exchange.Profile(),
 		productionDeployment: c.Native.ProductionDeployment, previewTarget: target, tenant: c.Start.Preview.TenantID,
 		providerAuthority: a, retirement: retirement}
+	if c.Initiation != nil {
+		result.initiationHandler, err = result.newInitiationHandler(c.Initiation.Endpoint, c.Native.MaximumDuration)
+		if err != nil {
+			return nil, invalid
+		}
+	}
 	if fenced {
 		result.maintenanceSchema = c.Native.Schema
 	}

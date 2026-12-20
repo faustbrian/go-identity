@@ -154,6 +154,54 @@ func (f FeatureSet) StartOAuthProxyPreview(ctx context.Context, production *OAut
 	return authorization, nil
 }
 
+// StartOAuthProxyPreviewRemote initiates through one enrolled HTTPS production
+// peer, then commits the original browser binding in the preview database before
+// releasing the provider authorization. It never sends browser credentials,
+// network or device information to production and never retries a failed or
+// ambiguous network call. The native Bind owner still checks current authority.
+func (f FeatureSet) StartOAuthProxyPreviewRemote(ctx context.Context, production *OAuthProxyRemote, request OAuthProxyPreviewStartRequest) (oauth.AuthorizationRequest, error) {
+	if f.state == nil || production == nil || production.config.Endpoint == "" {
+		return oauth.AuthorizationRequest{}, oauthproxy.CompletionInvalid
+	}
+	work, done, err := f.state.enterFeature(ctx, true)
+	if err != nil {
+		return oauth.AuthorizationRequest{}, oauthproxy.CompletionUnavailable
+	}
+	defer done()
+	preview := f.state.features.oauthProxyPreview
+	c := production.config
+	if preview == nil || preview.config.TenantID != c.TenantID || preview.config.ProductionDeployment != c.ProductionDeployment ||
+		preview.config.Target != c.Target || preview.provider.ID != c.Provider.ID || preview.provider.Version != c.Provider.Version ||
+		preview.provider.Issuer != c.Provider.Issuer || preview.provider.ClientID != c.Provider.ClientID {
+		return oauth.AuthorizationRequest{}, oauthproxy.CompletionDenied
+	}
+	peer, peerErr := netip.ParseAddr(request.Network)
+	if peerErr != nil || peer.Zone() != "" || peer.IsUnspecified() || peer.IsMulticast() || peer.Unmap().String() != request.Network ||
+		len(request.Device) == 0 || len(request.Device) > 128 || strings.IndexFunc(request.Device, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
+		return oauth.AuthorizationRequest{}, oauthproxy.CompletionInvalid
+	}
+	if _, err := session.ParseToken(request.FlowCookie.Token()); err != nil {
+		return oauth.AuthorizationRequest{}, oauthproxy.CompletionInvalid
+	}
+	authorization, binding, err := production.Start(work, request.Initiation)
+	if err != nil {
+		return oauth.AuthorizationRequest{}, err
+	}
+	if err := preview.owner.Bind(work, oauthpg.ProxyPreviewBindRequest{
+		Binding: binding, FlowCookie: request.FlowCookie, Origin: preview.config.Target.Origin,
+		Network: request.Network, Device: request.Device,
+	}); err != nil {
+		if work.Err() != nil {
+			return oauth.AuthorizationRequest{}, oauthproxy.CompletionUnavailable
+		}
+		return oauth.AuthorizationRequest{}, err
+	}
+	if work.Err() != nil || !preview.config.Clock.Now().Before(binding.ExpiresAt) {
+		return oauth.AuthorizationRequest{}, oauthproxy.CompletionUnavailable
+	}
+	return authorization, nil
+}
+
 // RetireDisabledOAuthProxyPreviewOrigin retires one original preview binding
 // using the selected shared disable evidence. It opens no production work and
 // creates or revokes no session. A committed result acknowledges this origin

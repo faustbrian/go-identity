@@ -62,6 +62,7 @@ type referenceOAuthProxyPreviewProof struct {
 	operator          *oauthpg.ProviderAuthorityOperator
 	retirement        *oauthpg.ProxyRetirementAuthority
 	maintenance       bool
+	remote            bool
 	readerRole        string
 	epoch             uint64
 }
@@ -273,6 +274,9 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 		f = newLiveStoresProfile(t, ctx, true, true)
 	}
 	productionConfig := p.production
+	if p.remote {
+		productionConfig.Initiation = &reference.HTTPOAuthProxyInitiationConfiguration{Endpoint: "https://production.example" + reference.OAuthProxyInitiationPath}
+	}
 	installOAuthProxyProductionFixture(t, ctx, f, productionConfig, true)
 	if p.authority != nil {
 		// This database was created before the preview graph's audit cleanup
@@ -304,6 +308,28 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 	}
 	if err != nil {
 		t.Fatal("construct the public production proxy owner", err)
+	}
+	startPreview := func(ctx context.Context, request reference.OAuthProxyPreviewStartRequest) (oauth.AuthorizationRequest, error) {
+		return features.StartOAuthProxyPreview(ctx, production, request)
+	}
+	var remoteProduction *reference.OAuthProxyRemote
+	if p.remote {
+		control := httptest.NewTLSServer(production.InitiationHandler())
+		t.Cleanup(control.Close)
+		remote, err := reference.NewOAuthProxyRemote(reference.OAuthProxyRemoteConfiguration{
+			Endpoint: productionConfig.Initiation.Endpoint, TenantID: productionConfig.Start.Preview.TenantID,
+			ProductionDeployment: productionConfig.Native.ProductionDeployment, Target: productionConfig.Start.Preview.Target,
+			Provider: productionConfig.Start.Provider.Profile(), ClaimsProfile: productionConfig.Start.ClaimsProfile,
+			ClaimsVersion: productionConfig.Start.ClaimsVersion, Clock: productionConfig.Clock,
+			MaximumDuration: 5 * time.Second, HTTPClient: oauthProxyRemoteTLSClient(t, control),
+		})
+		if err != nil {
+			t.Fatal("construct the enrolled remote production peer", err)
+		}
+		remoteProduction = remote
+		startPreview = func(ctx context.Context, request reference.OAuthProxyPreviewStartRequest) (oauth.AuthorizationRequest, error) {
+			return features.StartOAuthProxyPreviewRemote(ctx, remote, request)
+		}
 	}
 	productionServer := httptest.NewTLSServer(production.Handler())
 	t.Cleanup(productionServer.Close)
@@ -457,6 +483,19 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 		},
 		FlowCookie: flowCookie, Network: "127.0.0.1", Device: deviceID,
 	}
+	if p.remote {
+		denied := startRequest
+		denied.Initiation.Credential = authentication.NewBearerCredential("synthetic-unregistered-preview")
+		withheld, err := features.StartOAuthProxyPreviewRemote(ctx, remoteProduction, denied)
+		if !errors.Is(err, oauthproxy.InitiationDenied) || withheld.URL() != "" {
+			t.Fatal("an unauthenticated remote deployment received provider authorization", err)
+		}
+		var noOriginal bool
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM synthetic_oauth.proxy_transactions WHERE tenant_id=$1 AND transaction_id=$2)`,
+			otpTenant, string(flow)).Scan(&noOriginal); err != nil || !noOriginal {
+			t.Fatal("a denied remote deployment consumed the original Start input", err)
+		}
+	}
 	if p.authority != nil {
 		static, err := reference.NewOAuthProxyProduction(runtimePool, productionConfig)
 		if err != nil {
@@ -472,7 +511,7 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 			t.Fatal("mismatched bridge mode consumed the original live Start input", err)
 		}
 	}
-	authorization, err := features.StartOAuthProxyPreview(ctx, production, startRequest)
+	authorization, err := startPreview(ctx, startRequest)
 	if err != nil {
 		t.Fatal("the public preview owner did not acknowledge both native origin bindings", err)
 	}
@@ -667,7 +706,7 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 	if err != nil || foreignDevice == "" {
 		t.Fatal("prepare the second real browser's Start", err)
 	}
-	withheld, err := features.StartOAuthProxyPreview(ctx, production, reference.OAuthProxyPreviewStartRequest{
+	withheld, err := startPreview(ctx, reference.OAuthProxyPreviewStartRequest{
 		Initiation: oauthproxy.InitiationRequest{
 			Credential: authentication.NewBearerCredential("synthetic-production-preview-invocation"),
 			CommandID:  failedCommand, TransactionID: foreignFlow, RequestFingerprint: sha256.Sum256([]byte("reference-preview-wrong-original")), Remember: remember,
@@ -716,7 +755,7 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 		if err != nil || credential.Token() == "" || device == "" {
 			t.Fatal("prepare a fresh live-provider original browser", err)
 		}
-		authorization, err := features.StartOAuthProxyPreview(ctx, production, reference.OAuthProxyPreviewStartRequest{
+		authorization, err := startPreview(ctx, reference.OAuthProxyPreviewStartRequest{
 			Initiation: oauthproxy.InitiationRequest{
 				Credential: authentication.NewBearerCredential("synthetic-production-preview-invocation"),
 				CommandID:  command, TransactionID: flow, RequestFingerprint: sha256.Sum256([]byte(label)), Remember: remember,
