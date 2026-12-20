@@ -324,6 +324,14 @@ recover a bearer or synchronizer. Reusing a key for a different grant
 conflicts; a retained mapping without an execution claim returns Unknown
 with the original command ID and never starts the grant again.
 
+Transports with a shared administrator quota use `StartWithAdmission` instead.
+Its required callback receives the authenticated original actor and a bounded
+context once per attempt, including retained-key replay. It runs only after
+the stored grant's requester, version, selected policy and exact target/scope
+authorization match, before any retained key or receipt lookup. A denied quota
+returns no receipt or secrets and retains no new mapping or native effects.
+The original `Start` method remains available for direct-Go callers.
+
 ## Opt in to terminal reason retention
 
 Install `ReasonRetentionMigrationSource{}` (unchanged v1–v12 plus v13) and

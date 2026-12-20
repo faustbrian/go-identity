@@ -287,9 +287,18 @@ func proveM24ConfigurableKeyedStart(t *testing.T, ctx context.Context, pool *dat
 	start := m24Must(NewKeyedStartService(service, keys, custody))
 	input := KeyedStartInput{Authentication: requester, GrantID: grant, ExpectedVersion: 3, Network: "192.0.2.11",
 		Key: m24Must(identity.NewIdempotencyKey([]byte("m24-positive-quorum-original-start")))}
-	issued, err := start.Start(ctx, input)
+	quotaCalls := 0
+	admit := func(bounded context.Context, actor identity.UserID) error {
+		quotaCalls++
+		if _, ok := bounded.Deadline(); !ok || actor != "request-admin" || policy.activation.startChecks == 0 || policy.keyed.admissionChecks != 0 {
+			t.Fatal("configurable Start quota ran before original actor and exact stored scope authorization or after key admission")
+		}
+		return nil
+	}
+	policy.activation.startChecks, policy.keyed.admissionChecks = 0, 0
+	issued, err := start.StartWithAdmission(ctx, input, admit)
 	if err != nil || issued.Receipt.Outcome != identity.CommitOutcomeCommitted || issued.Receipt.Feature == nil ||
-		issued.Receipt.Feature.BeforeVersion != 3 || issued.Receipt.Feature.AfterVersion != 4 {
+		issued.Receipt.Feature.BeforeVersion != 3 || issued.Receipt.Feature.AfterVersion != 4 || quotaCalls != 1 {
 		t.Fatal("keyed configurable Start did not commit the exact confirmed version", err)
 	}
 	if _, err := issued.Credential.Reveal(); err != nil {
@@ -302,8 +311,9 @@ func proveM24ConfigurableKeyedStart(t *testing.T, ctx context.Context, pool *dat
 	restarted := m24Must(NewServiceWithConfigurableQuorum(pool, cfg, activation))
 	resumed := m24Must(NewKeyedStartService(restarted, keys, custody))
 	before := m24KeyedStartEffects(t, ctx, pool)
-	replayed, err := resumed.Start(ctx, input)
-	if err != nil || !reflect.DeepEqual(replayed.Receipt, issued.Receipt) {
+	quotaCalls, policy.activation.startChecks, policy.keyed.admissionChecks = 0, 0, 0
+	replayed, err := resumed.StartWithAdmission(ctx, input, admit)
+	if err != nil || !reflect.DeepEqual(replayed.Receipt, issued.Receipt) || quotaCalls != 1 {
 		t.Fatal("keyed configurable Start did not recover the original receipt after restart", err)
 	}
 	assertM24KeyedStartNoSecrets(t, replayed)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in approved Start admission after original-session, stored-grant
+  and exact target/scope authorization, before retained-key or receipt reads
+  on both first attempts and retries. Existing direct-Go Start is unchanged.
+
 - Add explicit versioned terminal reason retention with bounded tenant scans,
   native participant legal holds, atomic one-way custody erasure and preserved
   safe lineage, approval-quorum projections and original command receipts.

@@ -74,7 +74,20 @@ func TestImpersonationKeyedStartOneTimeIssuanceAndRestartPostgres(t *testing.T) 
 		Network: "192.0.2.11", Key: m24Must(identity.NewIdempotencyKey([]byte(rawKey))),
 	}
 	before := m24KeyedStartEffects(t, ctx, pool)
-	for _, invalid := range []string{"actor", "csrf", "tenant", "start-policy", "admission-policy"} {
+	beforeAdmission := snapshotM24KeyedRequestEffects(t, ctx, pool)
+	gateCalls := 0
+	gate := func(bounded context.Context, actor identity.UserID) error {
+		gateCalls++
+		if _, ok := bounded.Deadline(); !ok || actor != "request-admin" || policy.activation.startChecks == 0 || policy.admissionChecks != 0 {
+			t.Fatal("Start quota did not follow bounded original actor and exact stored target/scope authorization before key admission")
+		}
+		return nil
+	}
+	if denied, err := service.StartWithAdmission(ctx, input, nil); !errors.Is(err, impersonation.ErrInvalidInput) || !reflect.DeepEqual(denied, StoppableActivationResult{}) {
+		t.Fatal("missing Start quota did not fail closed")
+	}
+	for _, invalid := range []string{"actor", "csrf", "tenant", "grant", "start-policy", "admission-policy"} {
+		gateCalls, policy.admissionChecks, policy.activation.startChecks = 0, 0, 0
 		wrong := input
 		switch invalid {
 		case "actor":
@@ -83,13 +96,22 @@ func TestImpersonationKeyedStartOneTimeIssuanceAndRestartPostgres(t *testing.T) 
 			wrong.Authentication.CSRF = approver.CSRF
 		case "tenant":
 			wrong.Authentication.Tenant = "foreign-tenant"
+		case "grant":
+			wrong.GrantID = impersonation.GrantID(m24Must(identity.NewCommandID()))
 		case "start-policy":
 			policy.denyStart = true
 		case "admission-policy":
 			policy.denyAdmission = true
 		}
-		denied, err := service.Start(ctx, wrong)
+		denied, err := service.StartWithAdmission(ctx, wrong, gate)
 		policy.denyStart, policy.denyAdmission = false, false
+		wantCalls := 0
+		if invalid == "admission-policy" {
+			wantCalls = 1
+		}
+		if gateCalls != wantCalls {
+			t.Fatal("invalid current authority reached Start quota", invalid, gateCalls)
+		}
 		if !errors.Is(err, identity.ForbiddenError{}) || denied.Receipt.Outcome == identity.CommitOutcomeCommitted || denied.Receipt.Binding.CommandID != "" {
 			t.Fatal("keyed Start accepted invalid current authority or disclosed original metadata", invalid)
 		}
@@ -98,8 +120,30 @@ func TestImpersonationKeyedStartOneTimeIssuanceAndRestartPostgres(t *testing.T) 
 			t.Fatal("denied keyed Start changed native effects", invalid, effects, before)
 		}
 	}
-	policy.admissionChecks, policy.activation.startChecks = 0, 0
-	issued := m24Must(service.Start(ctx, input))
+	mismatched := cfg
+	mismatched.Policy = m24Must(impersonation.NewPolicy("another-selected-policy", cfg.Policy.Version()))
+	mismatchedNative := m24Must(NewServiceWithSelfStop(pool, mismatched, ActivationConfig{LookupKey: lookupKey}))
+	mismatchedService := m24Must(NewKeyedStartService(mismatchedNative, keys, custody))
+	gateCalls, policy.admissionChecks, policy.activation.startChecks = 0, 0, 0
+	if denied, err := mismatchedService.StartWithAdmission(ctx, input, gate); !errors.Is(err, identity.ForbiddenError{}) || !reflect.DeepEqual(denied, StoppableActivationResult{}) || gateCalls != 0 {
+		t.Fatal("another selected policy reached Start quota or disclosed a result", err)
+	}
+	gateCalls, policy.admissionChecks, policy.activation.startChecks = 0, 0, 0
+	rateDenied := errors.New("Start admission denied")
+	if denied, err := service.StartWithAdmission(ctx, input, func(bounded context.Context, actor identity.UserID) error {
+		_ = gate(bounded, actor)
+		return rateDenied
+	}); !errors.Is(err, rateDenied) || !reflect.DeepEqual(denied, StoppableActivationResult{}) || gateCalls != 1 {
+		t.Fatal("rate-denied Start disclosed or changed a result", err)
+	}
+	if after := snapshotM24KeyedRequestEffects(t, ctx, pool); !reflect.DeepEqual(after, beforeAdmission) {
+		t.Fatal("denied Start retained a key mapping, receipt, activation or charged attempt")
+	}
+	gateCalls, policy.admissionChecks, policy.activation.startChecks = 0, 0, 0
+	issued := m24Must(service.StartWithAdmission(ctx, input, gate))
+	if gateCalls != 1 {
+		t.Fatal("successful Start did not run its quota once")
+	}
 	receipt := issued.Receipt
 	if receipt.Outcome != identity.CommitOutcomeCommitted || receipt.Binding.TenantID != requester.Tenant || receipt.Binding.ActorID != "request-admin" || receipt.Binding.UserID != "target-user" || receipt.Binding.RecordID != string(grant) || receipt.Binding.OperationID != startAction || receipt.Binding.PolicyVersion != cfg.Policy.Version() || receipt.Feature == nil || receipt.Feature.BeforeVersion != 2 || receipt.Feature.AfterVersion != 3 {
 		t.Fatal("keyed Start did not commit the exact approved grant under its named policy")
@@ -139,6 +183,19 @@ func TestImpersonationKeyedStartOneTimeIssuanceAndRestartPostgres(t *testing.T) 
 		}
 		assertM24KeyedStartNoSecrets(t, replayed)
 	}
+	gateCalls, policy.admissionChecks, policy.activation.startChecks = 0, 0, 0
+	if denied, err := restarted.StartWithAdmission(ctx, input, func(bounded context.Context, actor identity.UserID) error {
+		_ = gate(bounded, actor)
+		return rateDenied
+	}); !errors.Is(err, rateDenied) || !reflect.DeepEqual(denied, StoppableActivationResult{}) || gateCalls != 1 {
+		t.Fatal("rate-denied replay disclosed its retained receipt", err)
+	}
+	gateCalls, policy.admissionChecks, policy.activation.startChecks = 0, 0, 0
+	replayed := m24Must(restarted.StartWithAdmission(ctx, input, gate))
+	if !reflect.DeepEqual(replayed.Receipt, receipt) || gateCalls != 1 {
+		t.Fatal("admitted restart replay changed its receipt or skipped quota")
+	}
+	assertM24KeyedStartNoSecrets(t, replayed)
 	changed := input
 	changed.GrantID = otherGrant
 	conflicted, err := restarted.Start(ctx, changed)
@@ -147,18 +204,28 @@ func TestImpersonationKeyedStartOneTimeIssuanceAndRestartPostgres(t *testing.T) 
 		t.Fatal("same key with another approved grant did not conflict without disclosing the original receipt")
 	}
 	assertM24KeyedStartNoSecrets(t, conflicted)
-	for _, invalid := range []string{"csrf", "admission-policy", "recovery-policy"} {
+	for _, invalid := range []string{"csrf", "start-policy", "admission-policy", "recovery-policy"} {
+		gateCalls, policy.admissionChecks, policy.activation.startChecks = 0, 0, 0
 		wrong := input
 		switch invalid {
 		case "csrf":
 			wrong.Authentication.CSRF = approver.CSRF
+		case "start-policy":
+			policy.denyStart = true
 		case "admission-policy":
 			policy.denyAdmission = true
 		case "recovery-policy":
 			policy.denyRecovery = true
 		}
-		denied, err := restarted.Start(ctx, wrong)
-		policy.denyAdmission, policy.denyRecovery = false, false
+		denied, err := restarted.StartWithAdmission(ctx, wrong, gate)
+		policy.denyStart, policy.denyAdmission, policy.denyRecovery = false, false, false
+		wantCalls := 1
+		if invalid == "csrf" || invalid == "start-policy" {
+			wantCalls = 0
+		}
+		if gateCalls != wantCalls {
+			t.Fatal("retained Start quota did not follow current authority", invalid, gateCalls)
+		}
 		if !errors.Is(err, identity.ForbiddenError{}) || denied.Receipt.Binding.CommandID != "" {
 			t.Fatal("retained key bypassed exact current authentication or policy", invalid)
 		}
@@ -194,10 +261,11 @@ func TestImpersonationKeyedStartOneTimeIssuanceAndRestartPostgres(t *testing.T) 
 	original := m24Must(phase.RestoreRequestKey(ctx, admitted, wire))
 	clear(wire)
 	policy.activation.legacy.recovery[string(original.CommandID)] = original
-	unknown, err := restarted.Start(ctx, lost)
+	gateCalls, policy.admissionChecks, policy.activation.startChecks = 0, 0, 0
+	unknown, err := restarted.StartWithAdmission(ctx, lost, gate)
 	var ambiguous identity.UnknownCommitError
 	if !errors.As(err, &ambiguous) || ambiguous.CommandID != original.CommandID ||
-		unknown.Receipt.Outcome != identity.CommitOutcomeUnknown || unknown.Receipt.Binding != original {
+		unknown.Receipt.Outcome != identity.CommitOutcomeUnknown || unknown.Receipt.Binding != original || gateCalls != 1 {
 		t.Fatal("preparation without execution became a fresh issuance or a fabricated rollback", unknown.Receipt.Outcome, err)
 	}
 	assertM24KeyedStartNoSecrets(t, unknown)

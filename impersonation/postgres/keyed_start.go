@@ -96,6 +96,21 @@ type keyedStartInvocation struct {
 // and disclose the resulting secrets. A retained request never re-prepares or
 // reissues: it recovers only the original command's observed result.
 func (s *KeyedStartService) Start(ctx context.Context, input KeyedStartInput) (StoppableActivationResult, error) {
+	return s.start(ctx, input, nil)
+}
+
+// StartWithAdmission calls the transport quota once for the current original
+// requester after exact stored target, scope and selected-policy authorization,
+// before any retained key or receipt lookup, including on replay. The callback
+// must honor the bounded context and must not retain its inputs.
+func (s *KeyedStartService) StartWithAdmission(ctx context.Context, input KeyedStartInput, admit func(context.Context, identity.UserID) error) (StoppableActivationResult, error) {
+	if admit == nil || input.Key == (identity.IdempotencyKey{}) {
+		return StoppableActivationResult{}, impersonation.ErrInvalidInput
+	}
+	return s.start(ctx, input, admit)
+}
+
+func (s *KeyedStartService) start(ctx context.Context, input KeyedStartInput, admit func(context.Context, identity.UserID) error) (StoppableActivationResult, error) {
 	var zero StoppableActivationResult
 	if s == nil || s.native == nil || s.native.quorumMode == directStartStorage || ctx == nil || input.ExpectedVersion != policyApprovals(s.native.config.Policy)+1 {
 		return zero, impersonation.ErrInvalidInput
@@ -117,6 +132,21 @@ func (s *KeyedStartService) Start(ctx context.Context, input KeyedStartInput) (S
 	scope := kernel.RequestKeyScope{
 		TenantID: spec.TenantID, ActorID: identity.ActorID(spec.UserID), ActorKind: authorization.SubjectUser,
 		Method: "POST", RouteID: startAction,
+	}
+	if admit != nil {
+		if err := s.authorizeStartAdmission(bounded, scope, input); err != nil {
+			return zero, err
+		}
+		if err := actor.requireFresh(n.config.Session.Validation.Clock.Now()); err != nil {
+			return zero, err
+		}
+		admissionErr := checkImpersonationAdmission(bounded, spec.UserID, admit)
+		if err := bounded.Err(); err != nil {
+			return zero, err
+		}
+		if admissionErr != nil {
+			return zero, admissionErr
+		}
 	}
 	phase, err := s.startInvocation(scope, input)
 	if err != nil {
@@ -145,6 +175,38 @@ func (s *KeyedStartService) Start(ctx context.Context, input KeyedStartInput) (S
 		return n.ExecuteStoppableStart(bounded, p.local)
 	}
 	return s.recoverStart(bounded, coordinator, phase, original, input.Authentication)
+}
+
+func (s *KeyedStartService) authorizeStartAdmission(ctx context.Context, scope kernel.RequestKeyScope, input KeyedStartInput) error {
+	n := s.native
+	var grant grantRecord
+	var err error
+	if n.quorumMode == configurableApprovalStorage {
+		selected, readErr := observeConfigurableGrant(ctx, n.pool, scope.TenantID, input.GrantID)
+		err = readErr
+		if err == nil && (selected.status != impersonation.StatusApproved || selected.requiredApprovals != n.config.Policy.RequiredApprovals()) {
+			return identity.ForbiddenError{}
+		}
+		grant = selected.grantRecord
+	} else {
+		grant, err = observeGrant(ctx, n.pool, scope.TenantID, input.GrantID)
+	}
+	if errors.Is(err, impersonation.ErrConflict) {
+		return identity.ForbiddenError{}
+	}
+	if err != nil {
+		return err
+	}
+	if grant.requester != identity.UserID(scope.ActorID) || grant.version != input.ExpectedVersion {
+		return identity.ForbiddenError{}
+	}
+	original, err := openRequest(ctx, n.config.Envelopes, grant.tenant, grant.id, grant.requester, grant.target, grant.digest, grant.payload)
+	if err != nil || original.request.Policy() != n.config.Policy {
+		return identity.ForbiddenError{}
+	}
+	caller := n.startCaller(scope, "identity.user", string(grant.target), string(grant.id))
+	caller.Request.Attributes = authorization.Attributes{scopeAttribute: authorization.StringSetValue(original.request.Scope().Permissions())}
+	return n.authorizeDecision(ctx, caller)
 }
 
 func startAuthenticationError(err error) error {
