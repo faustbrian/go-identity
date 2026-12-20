@@ -1,6 +1,6 @@
 # W1+: 67/67 · W2+: 11/67 · W3: 0/67 · slots busy: 12/12
 
-Overall launch-scope estimate: ~70–75%, not a measured percentage. Authorization, four CAPTCHA leaves and i18n are W2. Selected distinct-account and pairwise OAuth, invitation status, anonymous upgrade, SCIM Bulk, USER-key quota, organization creation metadata, packed-self passkey, keyed non-forced admin password, configured HIBP screening, CAPTCHA configuration and email anonymization are publicly composed. SSO UserInfo/Basic and OAuth issuer Required CI green; Identity cumulative CI qualification, shared lifecycle and W3 remain substantial.
+Overall launch-scope estimate: ~70–75%, not a measured percentage. Eleven units are W2. Recent public profiles include canonical risk publication, phone history export, immediate OAuth account freshness, scoped roster/team/own-team directories, optional SP SAML RelayState and exact email deletion checkpoint. The optional-relay SSO and immediate-freshness OAuth native commits have exact green CI; aggregate Identity remains pending. Shared lifecycle, remaining catalog composition and W3 are substantial.
 
 ## Unit table
 
@@ -22,8 +22,8 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/delivery | W1 | — | Original typed message purpose and exact OTP capture-clear public ec0e8a0f |
 | identity/delivery/postgres | W1 | — | Authenticated native attempt-purpose projection public 4a6eeb77 |
 | identity/risk | W1 | — | M35 exact OTP CAPTCHA admission and audited denial pushed 42ca4fe8 |
-| identity/risk/postgres | W1 | v2_a60_risk_captcha | Canonical native1970f413 + real TLS activation proof f2f14544 public; selected Reference recovery composition active |
-| identity/risk/valkey | W1 | v2_a60_risk_captcha | Genuine TLS confirmation and healthy admission with actual invalidation/replay proof public; Reference opt-in active |
+| identity/risk/postgres | W1 | v2_a60_risk_captcha | Canonical native1970f413, actual TLS activation and selected Reference publication 60843e97 public; pending-known-commit recovery active |
+| identity/risk/valkey | W1 | v2_a60_risk_captcha | Genuine TLS confirmation, healthy admission and selected Reference publication public; native pending-known-commit recovery active |
 | identity/risk/captcha | W1 | v2_username_w2_close | Config root2dcd10a8/core763956fd/Kernel cc8abfc7/outbox db21c4b Required green/native b72e4e61 public, crossed custody fixed; provider-secret rotation active |
 | identity/risk/captcha/recaptcha | W2 | — | Exact classic Siteverify v3 policy and consumer composition confirmed; public-pin tests/vet pass |
 | identity/risk/captcha/turnstile | W2 | — | Exact v0/free policy complete; foreign-profile constructor correction public a361a304 |
@@ -33,11 +33,11 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/password | W1 | v2_a68_identitytest | Explicit non-forced admin native public69a9dfe8; forced generation binding active |
 | identity/password/postgres | W1 | v2_a68_identitytest | Non-forced keyed admin root067fc68e/native c974aae6/HTTP75eabdfc/Reference c14a6735 public; forced-change active |
 | identity/username | W2 | — | Existing and configured username catalog composed; actual PG native/HTTPS passed, published 73aae354; W3 pending |
-| identity/email | W1 | v2_a44_domain_verification | Exact selected two-address anonymization native6251f35e/email0e1460df/Reference e4f09819 public; deletion checkpoint active |
+| identity/email | W1 | v2_a44_domain_verification | Two-address anonymization and confirmed deletion checkpoint b6251ae8/2ab048e7/3c5800d7 public; tracked email-history PG and query proof pass, review next; zero-email producer missing |
 | identity/magiclink | W1 | — | Authenticated expiry native/HTTP and Reference public af26f09d/014f6874/f225f6a5 |
 | identity/otp | W1 | v2_a34_otp_captcha | Atomic CAPTCHA signin771b9a95 public; email-code reset selected root/purpose implementation active |
 | identity/otp/postgres | W1 | v2_a34_otp_captcha | Selected exact original OTP/capability/preauth reset composition active |
-| identity/phone | W1 | v2_a41_organization_pg | Ordinary eight operations composed; tracked verification-history export passes native and Reference PG, review pending |
+| identity/phone | W1 | v2_a41_organization_pg | Tracked history export native55dd2811, docs be955252, Reference9621481a public; passkey deletion primary trace active |
 | identity/anonymous | W1 | — | Explicit four-field KeepTarget native37cd5b43/HTTP323bbf58/Reference4ee2628a published with genuine PG/HTTPS review |
 | identity/anonymous/postgres | W1 | — | Four-field original collision journal suffix and retained rollback/replay native37cd5b43 public |
 | identity/mfa | W1 | — | Email-OTP recovery-code regeneration composed ca073595; remaining profiles open |
@@ -56,42 +56,42 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
-| organization | W1 | v2_a44_capability_consumer | Scoped team roster root69d7e6f public; scoped team-list pagination active |
-| organization/postgres | W1 | v2_a44_capability_consumer | Scoped team roster native5aaf457 public; team-list paging active |
+| organization | W1 | v2_a44_capability_consumer | Scoped roster, team and own-team directory public; empty-search member.list active |
+| organization/postgres | W1 | v2_a44_capability_consumer | Scoped own-team root ed54956/native2f0925b/Reference055a9e01; empty-search member.list active |
 | sso | W1 | — | Opt-in discovery actual PG/HTTPS passed and Reference composed |
 | sso/domain-verification | W1 | — | Provider-bound selected proof native187d32c and Reference0a713c3f public |
 | sso/oidc | W1 | — | UserInfo composed440f5121; corrected domain CI at9c52734 Required green |
 | sso/oauth2 | W1 | — | Basic grant refresh/revoke SDK44f30798/native52dc3f4 public Required green |
-| sso/saml | W1 | v2_a56_oauth_server_device | Optional RelayState SP selected actual PG/HTTPS green, independent review next |
-| sso/postgres | W1 | v2_a56_oauth_server_device | Domain remediation and Basic grant Required green; optional RelayState separate |
+| sso/saml | W1 | v2_a56_oauth_server_device | Selected optional RelayState leaf c31e78f/native baa3d75 CI green, Reference52c77791 public; SP logout error projection PG/HTTPS pass, review next |
+| sso/postgres | W1 | v2_a56_oauth_server_device | Selected optional RelayState native publicly composed; SP typed logout projection active |
 | scim | W1 | — | Fresh address-aware Schema4 root5b25bae and composed Reference ba4c2a7b public |
 | scim/postgres | W1 | — | Schema4 composed; broader Group reconciliation requires actual producer mapping |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
 | oauth-server | W1 | — | Email claims update, phone guard and Reference composed |
-| oauth-server/oidc | W1 | v2_proxy_w2_close | Nonpairwise6d83dd9 and pairwise d0482dd Required green; Reference3a5fcd79 public; max_age=0 selected active |
+| oauth-server/oidc | W1 | v2_proxy_w2_close | Nonpairwise and standalone pairwise public; immediate freshness root f080494/oidc0d52281/native a422e85/Reference40f0fbc2 public; positive age active |
 | oauth-server/device | W1 | — | Device collision recovery public; exact native lint correction967be99 Required green |
-| oauth-server/postgres | W1 | v2_proxy_w2_close | Original selected distinct-account and pairwise main d0482dd Required green; max_age=0 independent lane |
+| oauth-server/postgres | W1 | v2_proxy_w2_close | Immediate freshness native a422e85 CI green; selected positive-age deadline handoff and genuine retry PG pass, completion active |
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | OneTap signup, combined prompts, provider-bound SSO and admin key revoke composed on main |
-| identity/reference | W1 | primary | Keyed admin, HIBP, pairwise OAuth, email anonymization, org creation metadata delivered; scoped team roster e401837f |
+| identity/reference | W1 | primary | Selected immediate OAuth freshness40f0fbc2, team directorycec02a22, canonical risk60843e97, tracked phone history9621481a, email deletion3c5800d7 and optional SAML RelayState52c77791 public |
 | identity/identitytest | W1 | — | Typed native OTP-clear helper and exact purpose projection public4a6eeb77; consumer guidance5e77b8bf |
 
 ## Running
 
 - primary → original session; integration, delivery, review and refill
 - v2_a34_otp_captcha → selected email OTP password reset
-- v2_a44_domain_verification → exact email-owned deletion checkpoint
-- v2_a44_capability_consumer → scoped team-list pagination
-- v2_a56_oauth_server_device → optional SP RelayState SAML profile
+- v2_a44_domain_verification → tracked email verification-history export
+- v2_a44_capability_consumer → scoped empty-search member.list pagination
+- v2_a56_oauth_server_device → typed SP SAML logout-error local revocation
 - v2_a68_identitytest → forced-change credential-authority anchor
-- v2_a60_risk_captcha → canonical Reference risk epoch publication opt-in
-- v2_a41_organization_pg → tracked phone verification-history export
+- v2_a60_risk_captcha → existing journal pending-known-commit recovery
+- v2_a41_organization_pg → identity-owned deletion proof prerequisite for fresh UV
 - v2_username_w2_close → selected reCAPTCHA provider-secret rotation
 - v2_auth_fixture_compat → exact HIBP cache reset lifecycle
 - v2_m37_deletion_core → selected user-key durable deletion revoke
-- v2_proxy_w2_close → selected select_account + max_age=0
+- v2_proxy_w2_close → positive-age exact selected handoff/deadline profile
 
-Linear backfill complete and independently refetched: [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues), 317 issues, 67 canonical parents; 109 Completed scopes, 94 Ready, 39 In Progress, 65 Blocked, 10 Deferred; zero completed unit parents. Incremental updates continue.
+Linear backfill complete and independently refetched: [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues), 331 issues, 67 canonical parents, 67 catalog and 67 qualification children; 121 Completed scopes, 94 Ready, 39 In Progress, 67 Blocked, 10 Deferred; zero completed unit parents. No missing canonical goal scope. Incremental updates continue with delivery.
 
 ## Ready
 
