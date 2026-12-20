@@ -10,7 +10,7 @@ require (
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
 	github.com/faustbrian/go-clock v1.2.0
-	github.com/faustbrian/go-identity v0.0.0-20261220075729-6e3544b95e0f
+	github.com/faustbrian/go-identity v0.0.0-20261220080547-c28623b2f04c
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261215145415-b4ea0a6efe5f
 	github.com/faustbrian/go-identity/risk v0.0.0-20261220053950-42ca4fe85661
 	github.com/faustbrian/go-migrations/v3 v3.2.2

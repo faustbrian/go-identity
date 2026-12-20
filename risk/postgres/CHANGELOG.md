@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to canonical replay audit in the existing original applied-progress
+  transaction. Retain one immutable event for duplicate and unknown-commit
+  reconciliation; audit failure and fresh replay roll back. Ordinary defaults
+  and lifecycle delivery are unchanged.
+
 - Opt in to canonical publish-epoch audit in the existing primary publication
   confirmation transaction. Retain the immutable event for exact replay and
   unknown-commit reconciliation; audit failure and fresh replay roll back.

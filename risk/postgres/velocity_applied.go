@@ -19,6 +19,10 @@ import (
 // Install VelocityAppliedMigrationSource before calling this method. All SQL
 // locks are scoped to bounded primary work and never span native IO.
 func (r VelocityRecovery) RecordApplied(ctx context.Context, lease VelocityRecoveryLease, owned risk.VelocityLease, ack risk.VelocityAcknowledgement) error {
+	return r.recordApplied(ctx, lease, owned, ack, nil)
+}
+
+func (r VelocityRecovery) recordApplied(ctx context.Context, lease VelocityRecoveryLease, owned risk.VelocityLease, ack risk.VelocityAcknowledgement, originalAudit *velocityReplayAudit) error {
 	if r.state == nil || lease.state == nil || lease.state.owner != r.state {
 		return identity.InvalidInputError{Field: "velocity_applied"}
 	}
@@ -86,14 +90,26 @@ func (r VelocityRecovery) RecordApplied(ctx context.Context, lease VelocityRecov
 		if err := tx.QueryRow(bounded, `SELECT min(replay_position) FROM `+s.journal.schema+`.velocity_attempts WHERE tenant_id=$1 AND namespace_digest=$2 AND replay_position>$3`, l.tenant, s.journal.namespace, position).Scan(&next); err != nil || next == nil || *next != b.Position {
 			return identity.UnavailableError{}
 		}
+		if originalAudit != nil {
+			if err := stageVelocityReplayAudit(bounded, tx, originalAudit, true); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(bounded, `UPDATE `+s.journal.schema+`.velocity_epochs SET applied_generation=$4::numeric,applied_position=$5,applied_seal=$6 WHERE tenant_id=$1 AND namespace_digest=$2 AND epoch=$3`, l.tenant, s.journal.namespace, l.epoch[:], strconv.FormatUint(l.generation, 10), b.Position, s.appliedSeal(l, b.Position)); err != nil {
 			return identity.UnavailableError{}
+		}
+	} else if originalAudit != nil {
+		if err := stageVelocityReplayAudit(bounded, tx, originalAudit, false); err != nil {
+			return err
 		}
 	}
 	if _, err := s.liveLease(bounded, tx, l); err != nil {
 		return err
 	}
 	if err := tx.Commit(bounded); err != nil {
+		if originalAudit != nil {
+			return errors.Join(identity.UnknownCommitError{CommandID: originalAudit.command}, bounded.Err())
+		}
 		return identity.UnavailableError{}
 	}
 	return nil
