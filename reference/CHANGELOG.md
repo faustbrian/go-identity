@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose offline `ValidateConfig` with deterministic redacted validation codes
+  and the existing selected graph construction checks, without starting services.
+
 - Compose the selected status-filtered organization invitation HTTP listing
   with native stable continuation and existing disclosure rules.
 

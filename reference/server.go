@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"slices"
 	"time"
-	"unicode/utf8"
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -164,39 +163,15 @@ type passwordLocalizationSelection struct {
 
 func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localization passwordLocalizationSelection) (*Server, error) {
 	invalid := identity.InvalidInputError{Field: "reference_server"}
+	if len(validateServerInputs(c, d, f)) != 0 || len(validateServerBindings(c, f)) != 0 {
+		return nil, invalid
+	}
+	return assembleServer(c, f, localization)
+}
+
+func assembleServer(c ReferenceConfig, f FeatureSet, localization passwordLocalizationSelection) (*Server, error) {
+	invalid := identity.InvalidInputError{Field: "reference_server"}
 	s := f.state
-	if s == nil || d.PostgreSQL == nil || d.PostgreSQL != s.pool || !matchingProfile(c.Profile, s.durable) || c.Bootstrap.Enabled || c.Migration.ApplyOnStartup || c.Migration.LockTimeout < time.Millisecond || c.Migration.LockTimeout > 5*time.Minute || c.Migration.CommandRetention < time.Hour || c.Migration.CommandRetention > 87600*time.Hour || c.Workers.MaxConcurrency < 1 || c.Workers.MaxConcurrency > 1024 || c.Workers.LeaseDuration < time.Second || c.Workers.LeaseDuration > time.Hour || c.Workers.DrainTimeout < time.Second || c.Workers.DrainTimeout > time.Hour || nilServerDependency(c.Tenant.Resolver) || len(c.ProviderConfiguration) > 64 {
-		return nil, invalid
-	}
-	for i, p := range c.ProviderConfiguration {
-		if !utf8.ValidString(p.Name) || len(p.Name) < 1 || len(p.Name) > 128 || !utf8.ValidString(p.Issuer) || len(p.Issuer) > 2048 || !utf8.ValidString(p.SecretReference) || len(p.SecretReference) > 4096 || p.Enabled {
-			return nil, invalid
-		}
-		for _, previous := range c.ProviderConfiguration[:i] {
-			if p.Name == previous.Name {
-				return nil, invalid
-			}
-		}
-	}
-	// The upstream evaluator performs the exact complete-member validation
-	// without invoking or replacing any policy callback.
-	if _, err := identity.NewPolicyEvaluator(c.Policies, identity.PolicyEvaluatorConfig{PolicyID: "reference-composition", PolicyVersion: 1, Reasons: []identity.PolicyReason{"composition"}, MaximumDuration: time.Second}); err != nil {
-		return nil, invalid
-	}
-	s.mu.Lock()
-	valid := !s.closed && s.features != nil && s.features.composed
-	if valid {
-		valid = sameServerAuthorization(c.Policies.Authorize, s.features.authorize)
-	}
-	for _, host := range c.HTTP.Network.TenantHosts {
-		if s.tenants[string(host.TenantID)] == nil {
-			valid = false
-		}
-	}
-	s.mu.Unlock()
-	if !valid {
-		return nil, invalid
-	}
 	server := &Server{state: s, policies: c.Policies, tenant: c.Tenant.Resolver, budget: min(c.HTTP.HandlerTimeout, 2*time.Second)}
 	c.HTTP.CORS = append(slices.Clone(c.HTTP.CORS), server.sessionBearerIssuanceCORS()...)
 	probe, err := identityhttp.NewProbeFeature(identityhttp.ProbeConfig{State: server.lifecycle, Timeout: server.budget, Readiness: identityhttp.ReadinessProvider{Check: func(ctx context.Context) (identityhttp.ReadinessSnapshot, error) {
