@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add direct, bounded Reference deployment diagnostics exposing only the
+  selected profile, effective probe budget and startup lifecycle. Returned
+  summaries are detached and contain no configuration secrets, endpoints or
+  identifiers. This adds no readiness probe or transport.
+
 - Opt into imported USER administrator revocation through a separate native
   handle and exclusive existing delete route; ordinary modern selection stays
   unchanged and caller-supplied profile/digest overrides remain unsupported.
