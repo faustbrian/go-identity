@@ -118,6 +118,21 @@ func signinWireProfileSelected(c SigninConfig, profile signinProfile, localized 
 	if c.MFAContinuation {
 		responses["200"].(map[string]any)["headers"].(map[string]any)["X-MFA-Token"] = map[string]any{"description": "Reveal-once original continuation proof only for fresh challenge-only commitment; never with session cookie/CSRF.", "schema": text(4096)}
 	}
+	if c.RequiredPasswordChange {
+		selected := responses["200"].(map[string]any)
+		content := selected["content"].(map[string]any)["application/json"].(map[string]any)
+		ordinary := content["schema"].(map[string]any)
+		required := object([]string{"signedIn", "commandID", "commitOutcome", "recovery", "passwordChangeRequired", "passwordChangeID", "passwordChangeExpiresAt"}, map[string]any{
+			"signedIn": map[string]any{"const": false}, "commandID": id, "commitOutcome": map[string]any{"const": "committed"}, "recovery": recovery,
+			"passwordChangeRequired": map[string]any{"const": true}, "passwordChangeID": id, "passwordChangeExpiresAt": map[string]any{"type": "string", "format": "date-time"},
+		})
+		if union, ok := ordinary["oneOf"].([]any); ok {
+			ordinary["oneOf"] = append(union, required)
+		} else {
+			content["schema"] = map[string]any{"oneOf": []any{ordinary, required}}
+		}
+		selected["headers"].(map[string]any)["X-Password-Change-Token"] = map[string]any{"description": "Original reveal-once browser-bound password-change capability only for fresh required-change commitment; never with session, CSRF, MFA token or JSON proof.", "schema": text(16384)}
+	}
 	for _, status := range []string{"409", "429"} {
 		responses[status].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Known bounded whole seconds; does not authorize resubmitting secrets after ambiguity.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	}
@@ -184,6 +199,9 @@ func signinWireProfileSelected(c SigninConfig, profile signinProfile, localized 
 			headers["Content-Language"] = map[string]any{"description": "Language of the optional public error message.", "schema": text(128)}
 			headers["Vary"] = map[string]any{"description": "Includes Accept-Language for localized JSON attempts.", "schema": map[string]any{"type": "string"}}
 		}
+	}
+	if c.RequiredPasswordChange {
+		definition["description"] = definition["description"].(string) + " Explicit required-password-change selection additionally admits the distinct native change-only child after real password comparison and configured policy. Only X-Password-Change-Token carries its original browser-bound capability; no session, synchronizer or MFA proof accompanies it. The original password.change owner consumes it and clears exactly its pending generation. Ordinary/MFA authority remains native and unchanged for users without a pending generation."
 	}
 	data, _ := json.Marshal(definition)
 	wire := &identityhttp.WireOperation{Definition: data}

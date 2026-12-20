@@ -27,6 +27,8 @@ type signinAttempt struct {
 	lastLoginMethod     string
 	ctx                 context.Context
 	child               capability.Proof
+	requiredChild       capability.Proof
+	requiredChange      string
 	challenge           string
 	deliveryFresh       func() bool
 	commitTrustedDevice func() (string, bool)
@@ -140,7 +142,9 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.secret.Destroy()
 		clear(a.captcha)
 		_ = a.child.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
+		_ = a.requiredChild.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
 		a.challenge = ""
+		a.requiredChange = ""
 	}()
 	r = r.WithContext(context.WithValue(r.Context(), signinAttemptKey{}, a))
 	servePasswordPipelineWithCustody(w, r, p.pipeline, func() passwordResponseCustody {
@@ -149,6 +153,9 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if a.out.ChallengeRequired && a.ctx != nil && a.ctx.Err() == nil {
 			return passwordResponseCustody{challenge: a.challenge}
+		}
+		if a.out.PasswordChangeRequired && a.ctx != nil && a.ctx.Err() == nil {
+			return passwordResponseCustody{requiredChange: a.requiredChange}
 		}
 		return passwordResponseCustody{}
 	}, func(status int) int {
@@ -168,6 +175,15 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			a.challenge = ""
 			a.out.ChallengeRequired = false
 			a.out.ChallengeID, a.out.ChallengeMethod, a.out.ChallengeExpiresAt = "", "", ""
+			a.out.Error = "unavailable"
+			if status == http.StatusOK {
+				return http.StatusServiceUnavailable
+			}
+		}
+		if a.out.PasswordChangeRequired && (status != http.StatusOK || a.ctx == nil || a.ctx.Err() != nil || a.deliveryFresh == nil || !a.deliveryFresh()) {
+			a.requiredChange = ""
+			a.out.PasswordChangeRequired = false
+			a.out.PasswordChangeID, a.out.PasswordChangeExpiresAt = "", ""
 			a.out.Error = "unavailable"
 			if status == http.StatusOK {
 				return http.StatusServiceUnavailable

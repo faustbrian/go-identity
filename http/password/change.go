@@ -544,7 +544,7 @@ func servePasswordPipelineWithDelivery(w http.ResponseWriter, r *http.Request, p
 	}, nil)
 }
 
-type passwordResponseCustody struct{ cookie, csrf, csrfCookie, challenge, lastLoginMethod, trustedDevice string }
+type passwordResponseCustody struct{ cookie, csrf, csrfCookie, challenge, requiredChange, lastLoginMethod, trustedDevice string }
 
 // Password credential output has one commitment owner. Challenge custody is
 // disjoint from session/CSRF custody; informational output and middleware
@@ -554,7 +554,7 @@ func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pi
 	var delivered passwordResponseCustody
 	protect := func() {
 		for name := range w.Header() {
-			if strings.HasPrefix(name, http.TrailerPrefix) || strings.EqualFold(name, "Trailer") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "X-MFA-Token") || strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Location") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") {
+			if strings.HasPrefix(name, http.TrailerPrefix) || strings.EqualFold(name, "Trailer") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "X-MFA-Token") || strings.EqualFold(name, "X-Password-Change-Token") || strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Location") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") {
 				delete(w.Header(), name)
 			}
 		}
@@ -562,7 +562,7 @@ func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pi
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		cookie, csrf, challenge := delivered.cookie, delivered.csrf, delivered.challenge
-		if cookie != "" && csrf != "" && challenge == "" {
+		if cookie != "" && csrf != "" && challenge == "" && delivered.requiredChange == "" {
 			w.Header().Set("Set-Cookie", cookie)
 			if delivered.csrfCookie != "" {
 				w.Header().Add("Set-Cookie", delivered.csrfCookie)
@@ -575,8 +575,11 @@ func servePasswordPipelineWithCustody(w http.ResponseWriter, r *http.Request, pi
 			}
 			w.Header().Set("X-CSRF-Token", csrf)
 		}
-		if challenge != "" && cookie == "" && csrf == "" {
+		if challenge != "" && cookie == "" && csrf == "" && delivered.requiredChange == "" {
 			w.Header().Set("X-MFA-Token", challenge)
+		}
+		if delivered.requiredChange != "" && cookie == "" && csrf == "" && challenge == "" {
+			w.Header().Set("X-Password-Change-Token", delivered.requiredChange)
 		}
 	}
 	commit := func(status int) int {

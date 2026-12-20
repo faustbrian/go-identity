@@ -58,6 +58,9 @@ type SigninConfig struct {
 	// MFAContinuation explicitly permits challenge-only native results. It
 	// does not authenticate a factor or enable a TOTP completion route.
 	MFAContinuation bool
+	// RequiredPasswordChange explicitly permits the native browser-bound
+	// change-only result. It never authenticates an MFA factor or a session.
+	RequiredPasswordChange bool
 	// LastLoginMethod optionally records the advisory password hint after a new
 	// direct email-password signin commits and delivers its original cookies.
 	// A selected notice must already have been presented. It is not auth state.
@@ -94,16 +97,19 @@ type SigninRecovery struct {
 // SignedIn means fresh delivery, not current authorization. Known command
 // history survives delivery errors; none does not establish rollback.
 type SigninResponse struct {
-	SignedIn           bool               `json:"signedIn"`
-	CommandID          identity.CommandID `json:"commandID,omitempty"`
-	SessionID          string             `json:"sessionID,omitempty"`
-	CommitOutcome      string             `json:"commitOutcome"`
-	Recovery           *SigninRecovery    `json:"recovery,omitempty"`
-	Error              string             `json:"error,omitempty"`
-	ChallengeRequired  bool               `json:"challengeRequired,omitempty"`
-	ChallengeID        identity.CommandID `json:"challengeID,omitempty"`
-	ChallengeMethod    string             `json:"challengeMethod,omitempty"`
-	ChallengeExpiresAt string             `json:"challengeExpiresAt,omitempty"`
+	SignedIn                bool               `json:"signedIn"`
+	CommandID               identity.CommandID `json:"commandID,omitempty"`
+	SessionID               string             `json:"sessionID,omitempty"`
+	CommitOutcome           string             `json:"commitOutcome"`
+	Recovery                *SigninRecovery    `json:"recovery,omitempty"`
+	Error                   string             `json:"error,omitempty"`
+	ChallengeRequired       bool               `json:"challengeRequired,omitempty"`
+	ChallengeID             identity.CommandID `json:"challengeID,omitempty"`
+	ChallengeMethod         string             `json:"challengeMethod,omitempty"`
+	ChallengeExpiresAt      string             `json:"challengeExpiresAt,omitempty"`
+	PasswordChangeRequired  bool               `json:"passwordChangeRequired,omitempty"`
+	PasswordChangeID        identity.CommandID `json:"passwordChangeID,omitempty"`
+	PasswordChangeExpiresAt string             `json:"passwordChangeExpiresAt,omitempty"`
 }
 
 // NewSigninHandler selects only POST /v1/password/signin. Closed JSON requires
@@ -141,6 +147,9 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 		return nil, identityhttp.ErrInvalidInput
 	}
 	trustedDevice := selectedTrustedDeviceSignin(c.Service)
+	if c.RequiredPasswordChange && (profile != emailSigninProfile || captcha != nil || trustedDevice != nil) {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	if trustedDevice != nil && (profile != emailSigninProfile || !c.MFAContinuation) {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -234,6 +243,9 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 		a.cookie, a.csrf, a.lastLoginMethod = "", "", ""
 		a.csrfCookie = ""
 		a.challenge, a.deliveryFresh = "", nil
+		a.requiredChange = ""
+		a.out.PasswordChangeRequired = false
+		a.out.PasswordChangeID, a.out.PasswordChangeExpiresAt = "", ""
 		a.out.ChallengeRequired = false
 		a.out.ChallengeID, a.out.ChallengeMethod, a.out.ChallengeExpiresAt = "", "", ""
 		a.out.SignedIn = false
@@ -415,6 +427,7 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				result, err = c.Service.Signin(r.Context(), s.request)
 			}
 			a.child = result.Challenge.Proof
+			a.requiredChild = result.RequiredChange.Proof
 			if result.Validate() != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
@@ -455,6 +468,14 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				return
 			}
 			if result.State == auth.SignInStateChallengeRequired {
+				if result.RequiredChange.ID != "" {
+					if err := prepareRequiredPasswordChangeDelivery(r.Context(), c, result.RequiredChange, a); err != nil {
+						reject(w, r, err)
+						return
+					}
+					writeSigninResponse(w, http.StatusOK, &a.out)
+					return
+				}
 				challenge, now := result.Challenge, c.Now()
 				if !c.MFAContinuation || challenge.ID == result.Issuance.CommandID || challenge.Method != "totp" || now.IsZero() || !now.Before(challenge.ExpiresAt) || challenge.ExpiresAt.After(now.Add(5*time.Minute)) {
 					reject(w, r, identityhttp.ErrUnavailable)

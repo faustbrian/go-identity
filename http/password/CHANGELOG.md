@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add explicitly selected browser-bound required-password-change signin output
+  and keyed completion at the existing password.change route. Preserve original
+  proof custody, native generation/policy/counters and ordinary/MFA paths; issue
+  no session or synchronizer before a later ordinary signin.
+
 - Add opt-in keyed administrative password replacement with genuine native
   password/TOTP/CSRF authority, explicit non-forced revoke-all input and
   metadata-only original receipts. No forced-change support is implied.
