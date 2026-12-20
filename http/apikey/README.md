@@ -1,5 +1,17 @@
 # Opt-in API-key HTTP
 
+## Explicit administrator metadata selection
+
+`NewAdministrativeMetadataFeature` independently selects canonical GET
+`/v1/apikey/get` and `/v1/apikey/list` using their existing metadata parameters
+plus exactly one required `userID`. Mount it instead of the self/organization
+read feature for those routes. `AdministrativeMetadataFeatureConfig` borrows the
+real native administrator metadata port, Sessions and shared SafeRate; it selects
+no mutation or organization route. The real strict bearer remains the actor.
+Native exact target/configuration policy and active owner checks are mandatory.
+Responses keep the existing safe, bounded no-store projection; no key, digest,
+verification, quota debit or durable session is returned or performed.
+
 Development profile for Go1.27. This optional module composes the public
 `identity/apikey` native ports with the existing HTTP decoder, network resolver,
 session owner and shared rate limiters. It owns no API-key store,

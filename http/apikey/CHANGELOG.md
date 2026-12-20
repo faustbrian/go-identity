@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt in to separately selected administrator metadata Get/List with mandatory
+  userID targets and strict bearer custody. Self/organization routes stay unchanged.
+
 - Add bounded flat metadata replacement to the existing keyed update. Omission
   preserves fields, an explicit empty object clears them, and exact replay
   preserves the original safe snapshot without changing credential authority.

@@ -74,7 +74,7 @@ func (s *OTPMetadataService) Get(ctx context.Context, r apikey.GetRequest) (out 
 	if err != nil {
 		return out, err
 	}
-	out, err = selected.getMetadata(bounded, r, user)
+	out, err = selected.getMetadata(bounded, r, user, user)
 	if err != nil {
 		return apikey.GetResult{}, err
 	}
@@ -109,7 +109,7 @@ func (s *OTPMetadataService) List(ctx context.Context, r apikey.ListRequest) (ou
 	if err != nil {
 		return out, err
 	}
-	out, err = selected.listMetadata(bounded, r, user)
+	out, err = selected.listMetadata(bounded, r, user, user)
 	if err != nil {
 		return apikey.ListResult{}, err
 	}

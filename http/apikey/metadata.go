@@ -23,11 +23,12 @@ import (
 const maximumMetadataResponseBytes = 16 << 20
 
 type metadataInput struct {
-	facts    identityhttp.NetworkFacts
-	get      apikey.GetRequest
-	list     apikey.ListRequest
-	actor    identity.UserID
-	observed session.GetResult
+	facts      identityhttp.NetworkFacts
+	get        apikey.GetRequest
+	list       apikey.ListRequest
+	actor      identity.UserID
+	targetUser identity.UserID
+	observed   session.GetResult
 }
 type metadataState struct{ input func() *metadataInput }
 
@@ -45,6 +46,10 @@ func (metadataState) LogValue() slog.Value {
 }
 
 func newMetadataHandler(c Config, action string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, organizations bool) (http.Handler, error) {
+	return newSelectedMetadataHandler(c, action, network, decoder, organizations, nil)
+}
+
+func newSelectedMetadataHandler(c Config, action string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, organizations bool, administrator apikey.AdministrativeMetadataService) (http.Handler, error) {
 	path := "/v1/apikey/" + action
 	operation := "identity.apikey." + action
 	pipeline, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[metadataState]{MaximumDuration: c.MaximumDuration,
@@ -84,11 +89,17 @@ func newMetadataHandler(c Config, action string, network *identityhttp.NetworkRe
 				return zero, identityhttp.ErrInvalidInput
 			}
 			for name := range query {
+				if administrator != nil && name == "userID" {
+					continue
+				}
 				if name != "organizationID" && (action == "get" && name != "keyID" || action == "list" && name != "configurationIDs" && name != "cursor" && name != "limit") {
 					return zero, identityhttp.ErrInvalidInput
 				}
 			}
 			in := &metadataInput{facts: facts, get: apikey.GetRequest{Authentication: apikey.Authentication{TenantID: facts.TenantID(), Bearer: bearer}, KeyID: apikey.KeyID(query.Get("keyID"))}}
+			if administrator != nil {
+				in.targetUser = identity.UserID(query.Get("userID"))
+			}
 			if values, present := query["organizationID"]; present {
 				if !organizations || values[0] == "" {
 					return zero, identityhttp.ErrInvalidInput
@@ -97,6 +108,9 @@ func newMetadataHandler(c Config, action string, network *identityhttp.NetworkRe
 			}
 			if action == "get" {
 				if in.get.Validate() != nil {
+					return zero, identityhttp.ErrInvalidInput
+				}
+				if administrator != nil && (apikey.AdministrativeGetRequest{Authentication: in.get.Authentication, UserID: in.targetUser, KeyID: in.get.KeyID}).Validate() != nil {
 					return zero, identityhttp.ErrInvalidInput
 				}
 			} else {
@@ -113,6 +127,9 @@ func newMetadataHandler(c Config, action string, network *identityhttp.NetworkRe
 					}
 				}
 				if _, present := query["cursor"]; present && !metadataCursor(in.list.Cursor) || in.list.Validate() != nil {
+					return zero, identityhttp.ErrInvalidInput
+				}
+				if administrator != nil && (apikey.AdministrativeListRequest{Authentication: in.list.Authentication, UserID: in.targetUser, ConfigurationIDs: in.list.ConfigurationIDs, Cursor: in.list.Cursor, Limit: in.list.Limit}).Validate() != nil {
 					return zero, identityhttp.ErrInvalidInput
 				}
 			}
@@ -160,7 +177,11 @@ func newMetadataHandler(c Config, action string, network *identityhttp.NetworkRe
 			}
 			if action == "get" {
 				var out apikey.GetResult
-				out, err = c.Getter.Get(r.Context(), in.get)
+				if administrator != nil {
+					out, err = administrator.GetForUser(r.Context(), apikey.AdministrativeGetRequest{Authentication: in.get.Authentication, UserID: in.targetUser, KeyID: in.get.KeyID, CorrelationID: in.get.CorrelationID})
+				} else {
+					out, err = c.Getter.Get(r.Context(), in.get)
+				}
 				if err == nil {
 					var view metadataKeyView
 					view, err = metadataView(in, out.Record)
@@ -173,7 +194,11 @@ func newMetadataHandler(c Config, action string, network *identityhttp.NetworkRe
 				}
 			} else {
 				var out apikey.ListResult
-				out, err = c.Lister.List(r.Context(), in.list)
+				if administrator != nil {
+					out, err = administrator.ListForUser(r.Context(), apikey.AdministrativeListRequest{Authentication: in.list.Authentication, UserID: in.targetUser, ConfigurationIDs: in.list.ConfigurationIDs, Cursor: in.list.Cursor, Limit: in.list.Limit, CorrelationID: in.list.CorrelationID})
+				} else {
+					out, err = c.Lister.List(r.Context(), in.list)
+				}
 				if err == nil {
 					response, err = metadataPage(in, out)
 				}
@@ -249,7 +274,11 @@ type metadataListResponse struct {
 func metadataView(in *metadataInput, r apikey.Record) (metadataKeyView, error) {
 	var zero metadataKeyView
 	owner := r.Owner.Spec()
-	if r.Owner.Validate() != nil || owner.TenantID != in.get.Authentication.TenantID || in.get.OrganizationID == "" && (owner.Kind != apikey.OwnerUser || owner.UserID != in.actor) || in.get.OrganizationID != "" && (owner.Kind != apikey.OwnerOrganization || owner.OrganizationID != in.get.OrganizationID) {
+	expectedUser := in.actor
+	if in.targetUser != "" {
+		expectedUser = in.targetUser
+	}
+	if r.Owner.Validate() != nil || owner.TenantID != in.get.Authentication.TenantID || in.get.OrganizationID == "" && (owner.Kind != apikey.OwnerUser || owner.UserID != expectedUser) || in.get.OrganizationID != "" && (owner.Kind != apikey.OwnerOrganization || owner.OrganizationID != in.get.OrganizationID) {
 		return zero, identityhttp.ErrUnavailable
 	}
 	if _, err := apikey.ParseKeyID(string(r.ID)); err != nil {

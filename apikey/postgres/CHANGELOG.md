@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit explicit administrator metadata Get/List for an active same-tenant
+  target under current human, exact target and configuration permissions.
+  Reuse indexed reads without verification, quota or credential mutations.
+
 - Persist bounded immutable metadata replacements through keyed user and
   organization Update. Nil preserves metadata; present-empty clears it. Get/List
   and exact replay retain authorized copied snapshots without advancing security

@@ -38,10 +38,10 @@ func (s *Service) Get(ctx context.Context, r apikey.GetRequest) (out apikey.GetR
 	if err != nil {
 		return out, err
 	}
-	return selected.getMetadata(ctx, r, user)
+	return selected.getMetadata(ctx, r, user, user)
 }
 
-func (selected *Service) getMetadata(ctx context.Context, r apikey.GetRequest, user identity.UserID) (out apikey.GetResult, err error) {
+func (selected *Service) getMetadata(ctx context.Context, r apikey.GetRequest, user, actor identity.UserID) (out apikey.GetResult, err error) {
 	ids := selected.metadataConfigurationIDs()
 	query := `SELECT configuration_id,record FROM identity_api_keys.keys WHERE tenant_id=$1 AND user_id=$2 AND key_id=$3 AND configuration_id=ANY($4::text[]) LIMIT 2`
 	ownerID := string(user)
@@ -69,7 +69,7 @@ func (selected *Service) getMetadata(ctx context.Context, r apikey.GetRequest, u
 		return out, identity.UnavailableError{}
 	}
 	rows.Close() // Release the pool connection before current-profile I/O.
-	configuration, err := selected.metadataProfile(ctx, r.Authentication.TenantID, user, id, "identity.apikey.get", r.CorrelationID)
+	configuration, err := selected.metadataProfile(ctx, r.Authentication.TenantID, actor, id, "identity.apikey.get", r.CorrelationID)
 	if err != nil {
 		return out, err
 	}
@@ -101,23 +101,24 @@ func (s *Service) List(ctx context.Context, r apikey.ListRequest) (out apikey.Li
 	if err != nil {
 		return out, err
 	}
-	return selected.listMetadata(ctx, r, user)
+	return selected.listMetadata(ctx, r, user, user)
 }
 
-func (selected *Service) listMetadata(ctx context.Context, r apikey.ListRequest, user identity.UserID) (out apikey.ListResult, err error) {
+func (selected *Service) listMetadata(ctx context.Context, r apikey.ListRequest, user, actor identity.UserID) (out apikey.ListResult, err error) {
 	ids := slices.Clone(r.ConfigurationIDs)
 	if len(ids) == 0 {
 		ids = selected.metadataConfigurationIDs()
 	}
 	configurations := make([]apikey.Configuration, 0, len(ids))
 	for _, id := range ids {
-		configuration, err := selected.metadataProfile(ctx, r.Authentication.TenantID, user, id, "identity.apikey.list", r.CorrelationID)
+		configuration, err := selected.metadataProfile(ctx, r.Authentication.TenantID, actor, id, "identity.apikey.list", r.CorrelationID)
 		if err != nil {
 			return out, err
 		}
 		configurations = append(configurations, configuration)
 	}
 	scope := metadataCursorScope(r.Authentication.TenantID, user, r.OrganizationID, configurations)
+	scope = metadataActorCursorScope(scope, user, actor)
 	after, err := decodeMetadataCursor(r.Cursor, scope)
 	if err != nil {
 		return out, err

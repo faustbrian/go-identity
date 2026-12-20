@@ -1,5 +1,22 @@
 # Native PostgreSQL API keys
 
+## Explicit administrator metadata
+
+The existing genuine native `Service` also implements
+`apikey.AdministrativeMetadataService`. Call `GetForUser` or `ListForUser` with
+the real human bearer and exact active same-tenant target. Authorize the real
+human for `identity.apikey.get` / `identity.apikey.list` on resource type
+`api-key-user` with that target's exact user ID, independently of the existing
+`api-key` configuration permission. A self/configuration permission alone grants
+no administrative target access. Missing, inactive and unauthorized targets deny;
+dependency failures remain unavailable rather than becoming an empty page.
+
+These are safe reads only. The original owner-constrained indexed SQL and paging
+migration are reused. Pagination binds actual administrator, target and selected
+configuration revisions; each page repeats all current checks. No target owner,
+credential, grant, quota, audit journal or lifecycle state changes. Existing
+self/organization and OTP reads retain their selected behavior and cursor bytes.
+
 `github.com/faustbrian/go-identity/apikey/postgres` implements the selected
 human-owned and explicitly selected organization-owned modern and legacy
 API-key workflows. Modern quotas are unlimited by default or explicitly finite;
