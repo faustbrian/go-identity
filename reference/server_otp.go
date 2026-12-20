@@ -122,6 +122,12 @@ func (s *Server) emailSigninFeature(network identityhttp.NetworkConfig, f Featur
 		}
 	}
 	finish := otphttp.SigninConfig{Network: network, Service: signin, Source: source, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, SessionCookie: h.sessionCookie, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: timeout}
+	if s.state.features.otpSigninCaptcha {
+		finish.Captcha, err = f.OTPSigninCaptcha()
+		if err != nil {
+			return nil, err
+		}
+	}
 	recovery := otphttp.SigninRecoveryConfig{Network: network, Service: signin, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, MaximumDuration: timeout}
 	var feature identityhttp.Feature
 	if localization != nil {

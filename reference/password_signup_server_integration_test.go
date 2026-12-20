@@ -485,6 +485,7 @@ type signupGraphExtensions struct {
 	organizationMagicLinkRead *referenceOrganizationMagicLinkReadFixture
 	resetCaptcha              *referenceResetCaptchaJourney
 	signinCaptcha             *referenceSigninCaptchaJourney
+	otpSigninCaptcha          *referenceOTPSigninCaptchaHTTPSJourney
 
 	localePreferenceMagicLinkRead     *referenceLocalePreferenceMagicLinkReadFixture
 	localePreferenceTrustedDeviceRead *referenceLocalePreferenceTrustedDeviceReadFixture
@@ -1152,6 +1153,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.signinCaptcha != nil {
 		selectedAuthorization = referenceSigninCaptchaPolicy{checks: &extensions.signinCaptcha.checks}
+	}
+	if extensions.otpSigninCaptcha != nil {
+		selectedAuthorization = referenceOTPSigninCaptchaHTTPSPolicy{}
 	}
 	if extensions.sessionSelfDeviceList {
 		selectedAuthorization = referenceSelfSessionListPolicy{}
@@ -3273,6 +3277,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOrganizationCookieReads(c, deps, organizationCookieReadHTTP.selection())
 	} else if journey := extensions.passkeySigninCaptcha; journey != nil {
 		stores, err = reference.ComposeStoresWithPasskeySigninCaptcha(c, deps, journey.configure(t, &c))
+	} else if extensions.otpSigninCaptcha != nil {
+		stores, err = reference.ComposeStoresWithOTPSigninCaptcha(c, deps, extensions.otpSigninCaptcha.configure(t, c))
 	} else if extensions.signinCaptcha != nil {
 		captcha := extensions.signinCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, captcha)
@@ -4661,6 +4667,10 @@ END $$`); err != nil {
 	}
 	if extensions.mfaOTPReplacement != nil {
 		proveReferenceOTPReplacementLateDisable(t, ctx, c, deps, workerConfigs)
+	}
+	if extensions.otpSigninCaptcha != nil {
+		extensions.otpSigninCaptcha.prove(t, ctx, f, features, workers, client, network.URL, origin, messages, server)
+		return
 	}
 	if extensions.signinCaptcha != nil {
 		assertReferenceSigninCaptchaWire(t, server, extensions.signinCaptcha.localized)

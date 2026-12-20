@@ -703,6 +703,7 @@ func ComposeStoresWithOAuthProxyPreviewMaintenance(c StoreConfiguration, d Refer
 }
 
 type referenceWorkflowProfiles struct {
+	otpSigninCaptcha                        *OTPSigninCaptchaConfiguration
 	ssoProviderCredentialsOAuth2            bool
 	ssoProviderCredentialsSAMLTrustedOrigin identityhttp.Origin
 	managedSCIMTokenRevokeCookieOrigins     []identityhttp.Origin
@@ -826,6 +827,12 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 		originalCounterPolicy = c.DurableAdmission.Policy
 	}
 	var err error
+	if profiles.otpSigninCaptcha != nil {
+		c, err = selectOTPSigninCaptchaRisk(c)
+		if err != nil {
+			return StoreSet{}, err
+		}
+	}
 	c, err = selectPasswordSignupCaptchaRisk(c)
 	if err != nil {
 		return StoreSet{}, err

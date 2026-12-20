@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into native email OTP CAPTCHA signin and its selected HTTP token wire.
+  The original OTP, CAPTCHA and session use the same protected transaction;
+  original-flow possession, graph lifetime and outcome-only recovery remain.
+
 - Opt into one native cookie-refresh owner for completed password/TOTP and
   verified-email OTP sessions. Preserve each original method's authority and
   lifetime without widening the default or other selected profiles.

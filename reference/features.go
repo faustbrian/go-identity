@@ -188,6 +188,7 @@ type featureState struct {
 	migrations                            featureMigrationConfig
 	otp                                   *otppg.SendService
 	signin                                *otppg.SigninService
+	otpSigninCaptcha                      bool
 	reset                                 *passwordpg.ResetService
 	magicRequest                          *magicpg.RequestService
 	magicLinkCaptcha                      bool
@@ -787,7 +788,23 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			signinConfig.RequireKnownEmptyFactors = true
 		}
 		migrationConfig.otpSigninFactors = signinConfig.RequireKnownEmptyFactors || firstPasswordOwner != nil
-		signinOwner, err = otppg.NewSigninService(otpOwner, signinConfig)
+		if profiles.otpSigninCaptcha != nil {
+			profile := profiles.otpSigninCaptcha
+			selected, e := PasswordSigninCaptchaConfiguration(*profile).composeForAction(s.policy, nil, "identity.otp.signin")
+			if e != nil {
+				return e
+			}
+			if migrationConfig.captchaSchema != "" && migrationConfig.captchaSchema != profile.Schema {
+				return identity.InvalidInputError{Field: "reference_otp_signin_captcha"}
+			}
+			migrationConfig.captchaSchema = profile.Schema
+			if e := migrationConfig.validateNamespaces(c.Velocity.Schema); e != nil {
+				return e
+			}
+			signinOwner, err = otppg.NewSigninServiceWithCaptcha(otpOwner, signinConfig, otppg.SigninCaptchaConfig{ConfigurationID: selected.ConfigurationID, Repository: selected.Repository, Issuer: selected.Issuer, Risk: otpConfig.Risk})
+		} else {
+			signinOwner, err = otppg.NewSigninService(otpOwner, signinConfig)
+		}
 		if err != nil {
 			return err
 		}
@@ -1997,6 +2014,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.phonePasswordReset = phonePasswordResetOwner
 	s.features.resetCaptcha = resetCaptcha != nil
 	s.features.signinCaptcha = signinCaptcha != nil
+	s.features.otpSigninCaptcha = profiles.otpSigninCaptcha != nil
 	s.features.httpPhonePasswordReset = httpPhonePasswordReset
 	phoneResetRetained = true
 	s.features.httpPhoneRemoval = httpPhoneRemoval
