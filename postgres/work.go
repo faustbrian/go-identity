@@ -67,6 +67,7 @@ type workState struct {
 	magicLinkFinalized                 bool
 	oauthSigninStage                   oauthSigninConsumptionStage
 	ssoOIDCJITCreation                 *ssoOIDCJITCreation
+	oauthSignupCreation                *oauthSignupCreation
 	ssoOIDCExplicitLink                *ssoOIDCExplicitLinkProgress
 	invitationConsumed                 bool
 	invitationFinalized                bool

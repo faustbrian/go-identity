@@ -55,6 +55,14 @@ func (c *Coordinator) finishProviderPreparationRefusal(ctx context.Context, orig
 	var cleanup func(context.Context, Work) error
 	var descriptor ContributorDescriptor
 	switch {
+	case oauthSignupCallbackClaim(q):
+		refusalOwner, ok := participant.(OAuthSignupPreparationRefusalContributor)
+		if !ok {
+			return identity.CommandResult{}, false, nil
+		}
+		restore = refusalOwner.RestoreOAuthSignupPreparationRefusal
+		cleanup = refusalOwner.CleanupOAuthSignupPreparationRefusal
+		descriptor = ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.signin", Version: 1}
 	case ssoOIDCCallbackClaim(q):
 		refusalOwner, ok := participant.(SSOOIDCPreparationRefusalContributor)
 		if !ok {

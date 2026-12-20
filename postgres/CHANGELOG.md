@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bind opt-in generic OIDC first-account creation and signed unverified-email
+  refusal to the original native signup Work and callback custody.
+
 - Allow selected native self-profile admission on the original Work transaction.
   Recheck authority before commit without exposing the transaction to consumers.
 
