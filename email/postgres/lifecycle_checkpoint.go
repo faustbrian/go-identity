@@ -2,10 +2,8 @@ package postgres
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
-	"math"
 	"strconv"
 	"time"
 
@@ -78,16 +76,9 @@ func NewLifecycleCheckpointContributor(pool *database.Pool, c LifecycleCheckpoin
 	if err != nil {
 		return nil, err
 	}
-	keys := make(map[uint32]identity.LifecycleAcknowledgementEvidenceKey, len(c.RetainedEvidenceKeys))
-	for version, key := range c.RetainedEvidenceKeys {
-		sample, err := identity.SealLifecycleAcknowledgementV1(identity.LifecycleAcknowledgementSpecV1{CascadeID: "AQEBAQEBAQEBAQEBAQEBAQ", Generation: 1, ConsumerID: "identity/email", ContractVersion: 1, EventProfile: identity.LifecycleEventCanonicalEnvelopeV1, EventID: "AgICAgICAgICAgICAgICAg", EventSchemaMajor: 1, Status: identity.LifecycleAcknowledgementPending, LimitationCode: identity.LifecycleLimitationDependencyUnavailable}, key)
-		if err != nil || version == 0 || sample.Record().EvidenceKeyVersion != version {
-			return nil, email.InvalidLifecycleCheckpointError{}
-		}
-		keys[version] = key
-	}
-	if _, ok := keys[c.CurrentEvidenceKeyVersion]; !ok {
-		return nil, email.InvalidLifecycleCheckpointError{}
+	keys, err := copyEmailCheckpointEvidenceKeys(c.CurrentEvidenceKeyVersion, c.RetainedEvidenceKeys)
+	if err != nil {
+		return nil, err
 	}
 	c.RetainedEvidenceKeys = keys
 	// Native domain has copied the directory keys; never retain a mutable caller map.
@@ -101,7 +92,7 @@ func NewLifecycleCheckpointContributor(pool *database.Pool, c LifecycleCheckpoin
 // retry authenticates retained evidence before observing the now-empty directory.
 func (p *LifecycleCheckpointContributor) ContributeLifecycle(ctx context.Context, c email.LifecycleCheckpointCommand) (email.LifecycleCheckpointResult, error) {
 	var zero email.LifecycleCheckpointResult
-	if p == nil || ctx == nil || c.Validate() != nil || c.PolicyVersion != p.config.Retirement.RetentionPolicyVersion || c.ContributorVersion != p.config.Retirement.ConsumerContract.Version {
+	if p == nil || ctx == nil || c.Operation != email.LifecycleCheckpointAnonymize || c.Validate() != nil || c.PolicyVersion != p.config.Retirement.RetentionPolicyVersion || c.ContributorVersion != p.config.Retirement.ConsumerContract.Version {
 		return zero, email.InvalidLifecycleCheckpointError{}
 	}
 	call, cancel := context.WithTimeout(ctx, p.config.MaximumDuration)
@@ -166,40 +157,7 @@ func (p *LifecycleCheckpointContributor) ContributeLifecycle(ctx context.Context
 }
 
 func (p *LifecycleCheckpointContributor) read(ctx context.Context, tx pgx.Tx, c email.LifecycleCheckpointCommand, event string) (email.LifecycleCheckpointResult, error) {
-	var zero email.LifecycleCheckpointResult
-	var command, version, epoch, policy, outcome string
-	var contributor, keyVersion, count int64
-	var fingerprint, digest, wire []byte
-	var occurred time.Time
-	err := tx.QueryRow(ctx, `SELECT command_id,user_version::text,privacy_epoch::text,policy_version::text,contributor_version,contract_fingerprint,content_digest,retired_count,outcome,occurred_at,key_version,acknowledgement
- FROM identity_email.lifecycle_checkpoints WHERE tenant_id=$1 AND subject_id=$2 AND snapshot_id=$3 AND generation=$4::text::numeric`, string(c.TenantID), string(c.SubjectID), string(c.SnapshotID), strconv.FormatUint(c.Generation, 10)).Scan(&command, &version, &epoch, &policy, &contributor, &fingerprint, &digest, &count, &outcome, &occurred, &keyVersion, &wire)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return zero, ErrLifecycleCheckpointAbsent
-	}
-	if err != nil {
-		return zero, checkpointFailure(ctx, err)
-	}
-	expectedFingerprint := p.config.Retirement.ConsumerContract.Fingerprint
-	if command != string(c.CommandID) || version != strconv.FormatUint(c.ExpectedVersion, 10) || epoch != strconv.FormatUint(c.PrivacyEpoch, 10) || policy != strconv.FormatUint(c.PolicyVersion, 10) || contributor != int64(c.ContributorVersion) || subtle.ConstantTimeCompare(fingerprint, expectedFingerprint[:]) != 1 || len(digest) != 32 || count < 0 || count > 128 || keyVersion < 1 || keyVersion > math.MaxUint32 {
-		return zero, identity.ConflictError{}
-	}
-	key, ok := p.config.RetainedEvidenceKeys[uint32(keyVersion)]
-	if !ok {
-		return zero, identity.UnavailableError{}
-	}
-	ack, err := identity.ParseLifecycleAcknowledgementV1(wire, key)
-	if err != nil {
-		return zero, identity.UnavailableError{}
-	}
-	record := ack.Record()
-	expected := email.LifecycleCheckpointApplied
-	if count == 0 {
-		expected = email.LifecycleCheckpointNotApplicable
-	}
-	if outcome != string(expected) || record.CascadeID != c.SnapshotID || record.Generation != c.Generation || record.ConsumerID != "identity/email" || record.ContractVersion != c.ContributorVersion || record.EventProfile != identity.LifecycleEventKernelLifecycleSHA256V1 || record.EventID != event || record.EventSchemaMajor != 1 || record.EventSchemaMinor != 0 || record.CheckpointVersion != 1 || record.MutationVersion != 1 || string(record.Status) != outcome || record.OccurredAtMicroseconds != occurred.UnixMicro() || record.EvidenceKeyVersion != uint32(keyVersion) {
-		return zero, identity.UnavailableError{}
-	}
-	result := email.LifecycleCheckpointResult{Command: c, Outcome: expected, RetiredCount: uint32(count), Acknowledgement: ack}
-	copy(result.ContentDigest[:], digest)
-	return result, nil
+	row := tx.QueryRow(ctx, `SELECT command_id,user_version::text,privacy_epoch::text,policy_version::text,contributor_version,contract_fingerprint,content_digest,retired_count,outcome,occurred_at,key_version,acknowledgement
+ FROM identity_email.lifecycle_checkpoints WHERE tenant_id=$1 AND subject_id=$2 AND snapshot_id=$3 AND generation=$4::text::numeric`, string(c.TenantID), string(c.SubjectID), string(c.SnapshotID), strconv.FormatUint(c.Generation, 10))
+	return readEmailCheckpointEvidence(ctx, row, c, event, p.config.Retirement.ConsumerContract.Fingerprint, p.config.RetainedEvidenceKeys)
 }

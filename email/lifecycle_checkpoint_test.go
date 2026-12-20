@@ -7,7 +7,7 @@ func TestLifecycleCheckpointCommandRequiresExactOriginalAnonymization(t *testing
 	if c.Validate() != nil {
 		t.Fatal("complete original scope rejected")
 	}
-	for _, edit := range []func(*LifecycleCheckpointCommand){func(c *LifecycleCheckpointCommand) { c.CommandID = "" }, func(c *LifecycleCheckpointCommand) { c.Generation = 0 }, func(c *LifecycleCheckpointCommand) { c.PrivacyEpoch = 0 }, func(c *LifecycleCheckpointCommand) { c.ExpectedVersion = 0 }, func(c *LifecycleCheckpointCommand) { c.PolicyVersion = 0 }, func(c *LifecycleCheckpointCommand) { c.ContributorVersion = 0 }, func(c *LifecycleCheckpointCommand) { c.Operation = "delete" }} {
+	for _, edit := range []func(*LifecycleCheckpointCommand){func(c *LifecycleCheckpointCommand) { c.CommandID = "" }, func(c *LifecycleCheckpointCommand) { c.Generation = 0 }, func(c *LifecycleCheckpointCommand) { c.PrivacyEpoch = 0 }, func(c *LifecycleCheckpointCommand) { c.ExpectedVersion = 0 }, func(c *LifecycleCheckpointCommand) { c.PolicyVersion = 0 }, func(c *LifecycleCheckpointCommand) { c.ContributorVersion = 0 }, func(c *LifecycleCheckpointCommand) { c.Operation = "export" }} {
 		changed := c
 		edit(&changed)
 		if changed.Validate() == nil {

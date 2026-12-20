@@ -2,8 +2,8 @@
 
 `LifecycleCheckpointContributor.ContributeLifecycle` is the injected,
 storage-neutral email lifecycle port. This first native profile supports
-`LifecycleCheckpointAnonymize`. Export and deletion are separate unfinished
-profiles, not aliases or completion claims for this path.
+`LifecycleCheckpointAnonymize`. The separately selected [deletion checkpoint](deletion-checkpoints.md)
+is not an alias or completion claim for this path. Export remains separate.
 
 The command binds the original tenant, subject, cascade snapshot, generation,
 command, frozen post-admission user version, privacy epoch, retention policy and
@@ -80,6 +80,6 @@ altered original scope, deferred-commit rollback, retry and reconstruction,
 leaving phone/neighbor controls unchanged.
 
 Current email export supplies contact identifiers and current verification
-metadata only. Historical verification/redacted delivery export, deletion and
+metadata only. Historical verification/redacted delivery export and
 identity-owner acknowledgement application remain separate unit gaps. This
 checkpoint does not establish full email W2 or W3 qualification.

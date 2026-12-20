@@ -14,6 +14,10 @@ type LifecycleCheckpointOperation string
 // Export and deletion are separate profiles, not aliases for anonymization.
 const LifecycleCheckpointAnonymize LifecycleCheckpointOperation = "anonymize"
 
+// LifecycleCheckpointDelete selects only the original pending deletion owner,
+// never a prior anonymization command or identity closure authority.
+const LifecycleCheckpointDelete LifecycleCheckpointOperation = "delete"
+
 // LifecycleCheckpointCommand binds original admitted lifecycle metadata, not
 // permission to read or erase addresses. SnapshotID is the original cascade ID;
 // ExpectedVersion is its frozen post-admission user version. PolicyVersion and
@@ -42,7 +46,7 @@ func (InvalidLifecycleCheckpointError) Error() string {
 // Validate checks the supported closed shape, never original owner authority.
 func (c LifecycleCheckpointCommand) Validate() error {
 	invalid := InvalidLifecycleCheckpointError{}
-	if c.Operation != LifecycleCheckpointAnonymize || c.Generation == 0 || c.ExpectedVersion == 0 || c.PrivacyEpoch == 0 || c.PolicyVersion == 0 || c.ContributorVersion == 0 {
+	if (c.Operation != LifecycleCheckpointAnonymize && c.Operation != LifecycleCheckpointDelete) || c.Generation == 0 || c.ExpectedVersion == 0 || c.PrivacyEpoch == 0 || c.PolicyVersion == 0 || c.ContributorVersion == 0 {
 		return invalid
 	}
 	if (identity.User{TenantID: c.TenantID, ID: c.SubjectID, Status: identity.StatusActive, Version: 1}).Validate(c.TenantID) != nil {
