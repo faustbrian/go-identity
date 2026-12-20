@@ -296,6 +296,16 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 		}
 	}
 	prepareTarget := prepareReauthentication(prepare(targetProfile), targetPassword, 2, &targetReauth)
+	if selectedReferenceEmailLifecycleCheckpoint(t) {
+		originalPreparation := prepareTarget
+		prepareTarget = func(human *organizationTestHuman) {
+			if originalPreparation != nil {
+				originalPreparation(human)
+			}
+			prepareReferenceEmailLifecycleCheckpoint(t, ctx, f, features, c, *human, targetPassword, origin)
+			renewReferenceEmailLifecycleCheckpointSession(t, ctx, f, features, c, &targetTransport, url, origin, targetProfile+"@example.invalid", targetPassword, human)
+		}
+	}
 	targetCookies, targetWire := referenceAdminThroughMFAObserved(t, ctx, &targetTransport, url, origin, features, workers, messages, targetProfile, targetPassword,
 		prepareTarget, nil, observeSignin != nil, f.anonymizeNativeTrustedDeviceOutput || f.anonymizeGenuineMFAEstate != nil, observeEnrollment, observeSignin, func(first organizationTestHuman) {
 			if estate := f.anonymizeGenuineMFAEstate; estate != nil {
@@ -513,6 +523,9 @@ WHERE p.tenant_id=$1 AND p.user_id=$2 AND c.state='committed'`, otpTenant, strin
 	}
 	if withArchive {
 		proveReferenceAnonymizedExportErasure(t, ctx, f, features, c.PrivacyArchiveHoldAdministration.ArchiveRoot, archive, result)
+	}
+	if selectedReferenceEmailLifecycleCheckpoint(t) {
+		proveReferenceEmailLifecycleCheckpoint(t, ctx, f, features, c, result)
 	}
 	if c.UserAnonymization.LocalePreferences != nil {
 		locale.prove(t, ctx, f, features, result, c.UserAnonymization.LocalePreferences.RetainedKeys[referenceLocaleAnonymizationKeyVersion], localeAbsent)

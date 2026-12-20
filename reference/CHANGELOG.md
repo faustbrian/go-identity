@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose the selected native email anonymization checkpoint with genuine
+  two-address retirement, retained original scope and atomic rollback/retry.
+
 - Compose explicit confidential pairwise account selection through the existing
   native subject/account owners and actual HTTPS graph, without changing defaults.
 

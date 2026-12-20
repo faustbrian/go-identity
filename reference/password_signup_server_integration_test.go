@@ -2606,14 +2606,19 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	managedEmailLinkLocale := extensions.emailChangeCase == managedEmailLinkLocaleMode
 	if managedEmailLinkLocale || managedEmailChangeLocale || extensions.emailRemoval || extensions.emailChangeCase == "graph" || extensions.emailChangeCase == "graph-upgrade" || extensions.emailChangeCase == "shared-http" || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "totp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-verification") {
 		var retainedTargets []passwordpg.ReauthenticationTarget
-		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") {
+		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") || selectedReferenceEmailLifecycleCheckpoint(t) {
 			retainedTargets = append(retainedTargets, c.PasswordVerification.Native.Targets...)
 		}
 		calls = configureReferenceEmailGraph(t, &c, origin, extensions.emailManagementChange)
-		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") {
+		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") || selectedReferenceEmailLifecycleCheckpoint(t) {
 			// Email graph supplies its own proof configuration. Add the genuine
 			// enrollment target to that final configuration, not its predecessor.
 			c.PasswordVerification.Native.Targets = append(c.PasswordVerification.Native.Targets, retainedTargets...)
+		}
+		if selectedReferenceEmailLifecycleCheckpoint(t) {
+			configureReferenceEmailLifecycleCheckpointCounters(t, &c)
+		}
+		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") {
 			// This selected graph has one durable risk policy. MFA counters must
 			// bind that policy too, not the superseded velocity-only fixture.
 			counter := *c.PasswordSignup.Counters.CommandCounters
@@ -2845,7 +2850,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		var input identity.InvalidInputError
 		if !errors.As(err, &input) || input.Field != "reference_session" {
-			t.Fatal("missing common passkey owner did not reach its selection guard")
+			t.Fatal("missing common passkey owner did not reach its selection guard", input.Field, err)
 		}
 	}
 	if extensions.passkeyHTTP {
