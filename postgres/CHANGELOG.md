@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Retain the selected OAuth continuation's original positive freshness deadline
+  through the native preparation history and authenticated current outcome.
+
 - Carry the selected canonical CAPTCHA provider-secret-rotation event through
   the original retained command and Work, requiring its exact outbox capability
   before admission. Preserve existing site/configuration and legacy profiles.

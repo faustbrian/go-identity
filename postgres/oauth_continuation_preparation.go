@@ -79,10 +79,14 @@ func oauthContinuationOperation() identity.FeatureOperation {
 }
 
 func oauthReauthenticationOperation(op identity.FeatureOperation) bool {
-	if op == oauthContinuationOperation() {
+	if oauthContinuationHandoffOperation(op) {
 		return true
 	}
 	return op == (identity.FeatureOperation{Owner: "oauth-server", OperationID: "identity.oauth-server.authorize", SchemaID: "identity.oauth-server.authorize.public-password-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired})
+}
+
+func oauthContinuationHandoffOperation(op identity.FeatureOperation) bool {
+	return op == oauthContinuationOperation() || op == identity.OAuthAccountSelectionContinuationOperation()
 }
 
 func oauthReauthenticationFeature(feature *FeatureRegistration) bool {
@@ -91,7 +95,16 @@ func oauthReauthenticationFeature(feature *FeatureRegistration) bool {
 
 func oauthContinuationHandoffScope(current, previous identity.CommandBinding) bool {
 	op := oauthContinuationOperation()
-	if current.ValidateFor(op) != nil || previous.ValidateFor(op) != nil || current.CommandID == previous.CommandID || current.UserID == "" || current.AnonymousFlowID != "" || previous.AnonymousFlowID != "" || current.ActorKind != authorization.SubjectUser || previous.ActorKind != authorization.SubjectUser || current.ActorID != identity.ActorID(current.UserID) || previous.ActorID != identity.ActorID(previous.UserID) || current.CorrelationID != string(current.CommandID) || previous.CorrelationID != string(previous.CommandID) {
+	selected := identity.OAuthAccountSelectionContinuationOperation()
+	if current.SchemaID == selected.SchemaID {
+		op = selected
+	}
+	if current.ValidateFor(op) != nil || previous.ValidateFor(op) != nil || current.CommandID == previous.CommandID || current.UserID == "" || current.AnonymousFlowID != "" || previous.AnonymousFlowID != "" || current.ActorKind != authorization.SubjectUser || previous.ActorKind != authorization.SubjectUser || current.CorrelationID != string(current.CommandID) || previous.CorrelationID != string(previous.CommandID) {
+		return false
+	}
+	// Only the already registered selected schema retains distinct A actor/B
+	// target custody. Ordinary continuation remains strictly same-human.
+	if op != selected && (current.ActorID != identity.ActorID(current.UserID) || previous.ActorID != identity.ActorID(previous.UserID)) {
 		return false
 	}
 	return current.TenantID == previous.TenantID && current.UserID == previous.UserID && current.ActorID == previous.ActorID && current.RecordID == previous.RecordID && current.PolicyID == previous.PolicyID && current.PolicyVersion == previous.PolicyVersion && current.LinkMode == previous.LinkMode
@@ -109,7 +122,7 @@ func (c *Coordinator) advanceOAuthContinuationPreparation(ctx context.Context, t
 	if !requested {
 		return nil
 	}
-	if external || p.feature == nil || p.feature.Operation != oauthContinuationOperation() || p.feature.Contributor != (ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1}) || p.binding.CommandID == previous {
+	if external || p.feature == nil || !oauthContinuationHandoffOperation(p.feature.Operation) || p.feature.Contributor != (ContributorDescriptor{Owner: "oauth-server/postgres", ContractID: "identity.oauth-server", Version: 1}) || p.binding.CommandID == previous {
 		return invalidPreparation()
 	}
 	if _, err := identity.ParseCommandID(string(previous)); err != nil {
