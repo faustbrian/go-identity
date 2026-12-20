@@ -16,7 +16,7 @@ require (
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820
 	github.com/faustbrian/go-passkey v0.0.0-20261025074150-30bf01583c86
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
-	github.com/faustbrian/go-webauthn v0.0.0-20261020074004-ed89b240ab20
+	github.com/faustbrian/go-webauthn v0.0.0-20261220043835-d68f8af7b419
 )
 
 require (

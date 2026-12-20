@@ -183,6 +183,14 @@ requests and outlive the handlers.
 
 ## Composition and custody
 
+`FeatureConfig.RegistrationAttestation` is trusted response-schema metadata
+copied from the borrowed native services' frozen `Protocol.Attestation`, shared
+by all selected registration groups. Zero retains exact `attestation:"none"`;
+`webauthn.PackedSelfAttestation` documents exact `attestation:"direct"`. Unknown
+policies, or selected metadata without a registration group, deny construction.
+It is not a request option and does not change native verification policy. The
+Reference graph projects its existing native selection automatically.
+
 `RegistrationConfig` borrows the real session reader, committed signed proof
 lookup and native enrollment/source owner. Supply the original secure session
 cookie, retained version-distinct synchronizer keys, signed device profile,

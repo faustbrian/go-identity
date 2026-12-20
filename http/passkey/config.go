@@ -263,7 +263,13 @@ type InventoryConfig struct {
 // profile and shares the same strict selection rules with Signup. At least one
 // group is required; no browser UI or MFA fallback is selected.
 type FeatureConfig struct {
-	Registration *RegistrationConfig
+	// RegistrationAttestation projects the frozen native registration policy
+	// into response documentation only. All selected registration groups must
+	// share that policy. Zero retains none; PackedSelfAttestation documents
+	// direct. This is trusted startup metadata, never a request option or an
+	// authority to change the borrowed native verifier's policy.
+	RegistrationAttestation webauthn.AttestationPolicy
+	Registration            *RegistrationConfig
 	// SessionEnrollment selects current-session genuine-UV additional-key
 	// enrollment instead of the legacy password-proof Registration profile.
 	SessionEnrollment *SessionEnrollmentConfig

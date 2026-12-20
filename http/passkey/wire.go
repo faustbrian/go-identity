@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	webauthn "github.com/faustbrian/go-webauthn"
 )
 
 func wireObject(required []string, properties map[string]any) map[string]any {
@@ -121,16 +122,16 @@ func passkeyWire(c FeatureConfig, name string) *identityhttp.WireOperation {
 			success = sessionUpdateResultWire(fresh, replay)
 		}
 	case options:
-		var browserOptions any = protocolOptionsWire(registration)
+		var browserOptions any = protocolOptionsWire(registration, c.RegistrationAttestation)
 		if registration && c.SessionEnrollment != nil {
-			assertion := protocolOptionsWire(false)
+			assertion := protocolOptionsWire(false, webauthn.NoneAttestation)
 			key := assertion["properties"].(map[string]any)["publicKey"].(map[string]any)
 			key["properties"].(map[string]any)["allowCredentials"] = map[string]any{"type": "array", "minItems": 1, "maxItems": 1, "items": wireObject([]string{"type", "id"}, map[string]any{"type": map[string]any{"const": "public-key"}, "id": wireText(1366)})}
 			key["required"] = append(key["required"].([]string), "allowCredentials")
 			browserOptions = map[string]any{"oneOf": []any{assertion, browserOptions}}
 		}
 		if !registration && c.Signin.Conditional {
-			conditional := protocolOptionsWire(false)
+			conditional := protocolOptionsWire(false, webauthn.NoneAttestation)
 			conditional["required"] = []string{"publicKey", "mediation"}
 			conditional["properties"].(map[string]any)["mediation"] = map[string]any{"const": "conditional"}
 			if c.Signin.DiscoverableOnly {
@@ -335,7 +336,7 @@ func sessionUpdateResultWire(fresh, replay map[string]any) any {
 }
 
 func sessionAssertionOptionsWire() map[string]any {
-	options := protocolOptionsWire(false)
+	options := protocolOptionsWire(false, webauthn.NoneAttestation)
 	key := options["properties"].(map[string]any)["publicKey"].(map[string]any)
 	key["properties"].(map[string]any)["allowCredentials"] = map[string]any{"type": "array", "minItems": 1, "maxItems": 1, "items": wireObject([]string{"type", "id"}, map[string]any{"type": map[string]any{"const": "public-key"}, "id": map[string]any{"type": "string", "minLength": 1, "maxLength": 1366, "pattern": "^[A-Za-z0-9_-]+$"}})}
 	key["required"] = append(key["required"].([]string), "allowCredentials")
@@ -386,7 +387,7 @@ func browserResponseWire(registration bool) any {
 	return wireObject([]string{"id", "rawId", "type", "response"}, map[string]any{"id": encoded, "rawId": encoded, "type": map[string]any{"const": "public-key"}, "response": wireObject(required, fields), "clientExtensionResults": map[string]any{"type": "object", "maxProperties": 16}})
 }
 
-func protocolOptionsWire(registration bool) map[string]any {
+func protocolOptionsWire(registration bool, policy webauthn.AttestationPolicy) map[string]any {
 	challenge := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"}
 	fields := map[string]any{"challenge": challenge, "timeout": map[string]any{"const": 300000}, "userVerification": map[string]any{"const": "required"}}
 	required := []string{"challenge", "timeout", "userVerification"}
@@ -394,7 +395,11 @@ func protocolOptionsWire(registration bool) map[string]any {
 		fields["rp"] = wireObject([]string{"id", "name"}, map[string]any{"id": wireText(253), "name": wireText(256)})
 		fields["user"] = wireObject([]string{"id", "name", "displayName"}, map[string]any{"id": challenge, "name": challenge, "displayName": challenge})
 		fields["pubKeyCredParams"] = map[string]any{"type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true, "items": wireObject([]string{"type", "alg"}, map[string]any{"type": map[string]any{"const": "public-key"}, "alg": map[string]any{"type": "integer", "enum": []int{-7, -8}}})}
-		fields["attestation"] = map[string]any{"const": "none"}
+		attestation := "none"
+		if policy == webauthn.PackedSelfAttestation {
+			attestation = "direct"
+		}
+		fields["attestation"] = map[string]any{"const": attestation}
 		fields["authenticatorSelection"] = wireObject([]string{"userVerification", "residentKey", "requireResidentKey"}, map[string]any{"userVerification": map[string]any{"const": "required"}, "residentKey": map[string]any{"const": "required"}, "requireResidentKey": map[string]any{"const": true}})
 		fields["excludeCredentials"] = map[string]any{"type": "array", "maxItems": 100, "items": wireObject([]string{"type", "id"}, map[string]any{"type": map[string]any{"const": "public-key"}, "id": map[string]any{"type": "string", "minLength": 1, "maxLength": 1366, "pattern": "^[A-Za-z0-9_-]+$"}})}
 		fields["extensions"] = wireObject(nil, map[string]any{"credProps": map[string]any{"const": true}, "credentialProtectionPolicy": map[string]any{"type": "string", "enum": []string{"userVerificationOptional", "userVerificationOptionalWithCredentialIDList", "userVerificationRequired"}}, "enforceCredentialProtectionPolicy": map[string]any{"type": "boolean"}})

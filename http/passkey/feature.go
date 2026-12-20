@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
+	webauthn "github.com/faustbrian/go-webauthn"
 )
 
 // NewFeature contributes only explicitly selected operation groups and their
@@ -20,6 +21,12 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // credential response custody. This non-streaming JSON profile buffers bounded
 // responses until all synchronous hooks return; no goroutine owns delivery.
 func NewFeatureWithMiddleware(c FeatureConfig, middleware []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
+	if c.RegistrationAttestation != webauthn.NoneAttestation && c.RegistrationAttestation != webauthn.PackedSelfAttestation {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	if c.RegistrationAttestation != webauthn.NoneAttestation && c.Registration == nil && c.SessionEnrollment == nil && c.Signup == nil {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
 	if c.Update != nil && c.SessionUpdate != nil || c.Registration != nil && c.SessionEnrollment != nil || c.Delete != nil && c.SessionDeletion != nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}

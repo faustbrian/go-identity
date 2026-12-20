@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Project the trusted native registration attestation policy into the response
+  schema: default none remains exact, while selected packed-self advertises
+  direct. Unknown policies and selected metadata without a registration route
+  fail construction; browser requests cannot select the protocol policy.
+
 - Offer an explicit CAPTCHA signin-verification handler that requires the
   same native owner and retains the original browser and rate admission.
   Default verification and signin options do not accept a CAPTCHA token.
