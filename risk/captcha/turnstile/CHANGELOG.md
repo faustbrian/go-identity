@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reject another provider's neutral profile at construction, before it can
+  use the fixed Cloudflare transport. Existing Turnstile v0/free selection
+  and neutral replay ownership are unchanged.
+
 - Add the fixed Siteverify v0/free provider with bounded private form requests,
   strict complete JSON, exact configured hostname/action/cdata checks, conserved
   challenge validity and typed native/transport failures. Omit remote IP and

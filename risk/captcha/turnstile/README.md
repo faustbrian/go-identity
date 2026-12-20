@@ -8,6 +8,8 @@ never allow/deny decisions, replay authority or a durable evidence reference.
 ## Use and ownership
 
 `New(Config, *httpclient.Client, clock.Clock)` constructs a concurrent `*Client`.
+Only a Turnstile profile is accepted; another valid neutral provider profile is
+a configuration error, not an implicit transport selection or fallback.
 Set the exact endpoint, non-secret User-Agent, provider secret bytes, response
 budget and neutral profile. The supplied clock becomes the profile clock.
 `Verify(ctx, request)` returns private native/normalized facts; `Observe` is directly
