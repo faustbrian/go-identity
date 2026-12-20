@@ -738,6 +738,7 @@ type signupGraphExtensions struct {
 	organizationKeyMetadata            bool
 	organizationKeyUpdate              bool
 	organizationKeyCreationMetadata    bool
+	apiKeyUserDeletion                 *referenceAPIKeyUserDeletionFixture
 	apiKey                             bool
 	apiKeyUpgrade                      bool
 	apiKeyRequestAuthentication        bool
@@ -748,6 +749,7 @@ type signupGraphExtensions struct {
 	apiKeyMetadata                     bool
 	apiKeyAdministratorMetadata        bool
 	apiKeyAdministrativeRevocation     bool
+	apiKeyLegacyAdministrator          *referenceLegacyAdministratorFixture
 	apiKeyQuotaReduction               bool
 	apiKeyQuotaCacheReduction          bool
 	apiKeyUpdate                       bool
@@ -1331,6 +1333,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			apiKeyAdministrativeRevocationPolicy = &referenceAPIKeyAdministrativeRevocationPolicy{}
 			selectedAuthorization = apiKeyAdministrativeRevocationPolicy
 		}
+		if proof := extensions.apiKeyLegacyAdministrator; proof != nil {
+			selectedAuthorization = proof.policy
+		}
 	}
 	if extensions.oauthUserAPIKeyExchange {
 		selectedAuthorization = referenceOAuthUserAPIKeyExchangePolicy{}
@@ -1393,6 +1398,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.organizationKey {
 		selectedAuthorization = referenceOrganizationKeyPolicy{}
+	}
+	if fixture := extensions.apiKeyUserDeletion; fixture != nil {
+		selectedAuthorization = fixture.policy
 	}
 	if extensions.oauthOrganizationAPIKeyExchange {
 		selectedAuthorization = referenceOAuthOrganizationAPIKeyExchangePolicy{}
@@ -5709,6 +5717,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.apiKey {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if proof := extensions.apiKeyLegacyAdministrator; proof != nil {
+				proof.prove(t, ctx, f, c, deps, workerConfigs, config, features, workers, client, origin, user, messages)
+				return
+			}
 			if extensions.apiKeyQuotaCacheReduction {
 				proveReferenceAPIKeyCachedQuotaReduction(t, ctx, f, c, deps, workerConfigs, config, origin, user)
 				return
@@ -5970,7 +5982,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if extensions.organizationKey {
-		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if fixture := extensions.apiKeyUserDeletion; fixture != nil {
+				fixture.originalFeatures, fixture.originalConfig, fixture.cookies, fixture.csrf = features, c, cookies, csrf
+			}
 			if extensions.organizationAPIKeyValkeyProjection {
 				proveReferenceOrganizationAPIKeyValkeyConsumer(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user)
 				return
@@ -5979,7 +5994,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceOAuthOrganizationAPIKeyExchange(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user)
 				return
 			}
-			proveReferenceOrganizationKey(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user, extensions.organizationKeyUpgrade, extensions.organizationKeyMetadata, extensions.organizationKeyUpdate, extensions.organizationKeyCreationMetadata)
+			proveReferenceOrganizationKey(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user, extensions.organizationKeyUpgrade, extensions.organizationKeyMetadata, extensions.organizationKeyUpdate, extensions.organizationKeyCreationMetadata, extensions.apiKeyUserDeletion)
 		}
 	}
 	passkeyAuditExport := extensions.passkeyTOTP && extensions.auditExportHTTPS
@@ -6443,7 +6458,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceDurableLastLogin(t, ctx, c, features, user, cookies, csrf, fresh)
 		}
 	}
-	if extensions.localePreferences && extensions.localePasswordTOTPWrite == nil && extensions.localePreferenceReadOnly == nil && extensions.localePreferenceMagicLinkRead == nil && extensions.localePreferenceTrustedDeviceRead == nil && extensions.localePreferenceOTPWrite == nil &&
+	if extensions.localePreferences && extensions.apiKeyUserDeletion == nil && extensions.localePasswordTOTPWrite == nil && extensions.localePreferenceReadOnly == nil && extensions.localePreferenceMagicLinkRead == nil && extensions.localePreferenceTrustedDeviceRead == nil && extensions.localePreferenceOTPWrite == nil &&
 		extensions.localePasskeyWrite == nil && extensions.localeMagicLinkWrite == nil && extensions.passwordChangeLocalization == nil && !managedEmailLinkLocale && !managedEmailChangeLocale &&
 		extensions.emailChangeCase != localizedEmailOTPMode && extensions.emailChangeCase != localizedEmailOTPChangeMode &&
 		extensions.phoneVerificationLocale == nil && extensions.phoneChangeLocale == nil &&

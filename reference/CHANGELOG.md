@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Opt into imported USER administrator revocation through a separate native
+  handle and exclusive existing delete route; ordinary modern selection stays
+  unchanged and caller-supplied profile/digest overrides remain unsupported.
+- Explicitly select native USER-key deletion checkpoints, additive migration and
+  readiness through the API-key graph without a new HTTP or terminal deletion path.
+
 - Prove selected typed email lifecycle export through genuine signup and
   managed-email history, with exact original policy/snapshot binding and
   unchanged encrypted fragment custody.

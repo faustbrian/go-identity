@@ -38,6 +38,10 @@ type HTTPAPIKeyConfiguration struct {
 	// AdministrativeRevocation selects only explicit administrator-to-user
 	// revocation. It cannot coexist with self, organization or metadata routes.
 	AdministrativeRevocation bool
+	// LegacyAdministrativeRevocation additionally fixes that exclusive route to
+	// the explicitly selected native imported USER profile. It never changes
+	// ordinary modern administrative or self/organization management authority.
+	LegacyAdministrativeRevocation bool
 	// OrganizationOwned separately selects organization management on HTTP.
 	// Native organization support alone must not expand transport authority.
 	OrganizationOwned bool
@@ -87,6 +91,9 @@ func composeAPIKeyHTTP(c StoreConfiguration, owner *apiKeyState, shared *httpRat
 		return nil, invalid
 	}
 	if h.AdministrativeRevocation && (!h.Revoke || h.Create || h.Rotate || h.Update || reads || h.OrganizationOwned || h.AdministrativeMetadata) {
+		return nil, invalid
+	}
+	if h.LegacyAdministrativeRevocation && (!h.AdministrativeRevocation || owner == nil || owner.legacyAdministrator == nil) {
 		return nil, invalid
 	}
 	if owner == nil || shared == nil || c.HTTPRate == nil || !mutations && !reads || h.OrganizationOwned && !owner.organization || h.List && !owner.metadataPaging || !reads && h.StandaloneRate != nil {
@@ -200,7 +207,11 @@ func (s *Server) apiKeyManagementFeature(network identityhttp.NetworkConfig) (*i
 	var feature identityhttp.Feature
 	var err error
 	if h.config.AdministrativeRevocation {
-		feature, err = apikeyhttp.NewAdministrativeRevocationFeature(apikeyhttp.AdministrativeRevocationFeatureConfig{Config: apikeyhttp.Config{Network: network, Sessions: f.session.reader, SecretRate: h.limiter, Now: time.Now, MaximumDuration: n.maximum}, Revoker: n.selfOnly})
+		var revoker apikey.AdministrativeRevoker = n.selfOnly
+		if h.config.LegacyAdministrativeRevocation {
+			revoker = n.legacyAdministrator
+		}
+		feature, err = apikeyhttp.NewAdministrativeRevocationFeature(apikeyhttp.AdministrativeRevocationFeatureConfig{Config: apikeyhttp.Config{Network: network, Sessions: f.session.reader, SecretRate: h.limiter, Now: time.Now, MaximumDuration: n.maximum}, Revoker: revoker})
 	} else if h.config.AdministrativeMetadata {
 		feature, err = apikeyhttp.NewAdministrativeMetadataFeature(apikeyhttp.AdministrativeMetadataFeatureConfig{Config: apikeyhttp.Config{Network: network, Sessions: f.session.reader, SafeRate: h.safe, Now: time.Now, MaximumDuration: n.maximum}, Metadata: n.selfOnly, Get: h.config.Get, List: h.config.List})
 	} else {

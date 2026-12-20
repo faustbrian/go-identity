@@ -73,7 +73,7 @@ func configureReferenceOrganizationKey(t *testing.T, c *reference.StoreConfigura
 // The existing genuine baseline supplies registered/verified humans. Only
 // deployment policy and sender/provider seams are configured; all domain
 // stores, migration plans, session issuance and handlers remain public owners.
-func proveReferenceOrganizationKey(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, baseline reference.FeatureSet, workers reference.WorkerSet, workerConfigs []deliverypg.WorkerConfig, config reference.ReferenceConfig, client *http.Client, base, origin string, messages <-chan string, user identity.UserID, upgrade, metadataRead, update, creationMetadata bool) {
+func proveReferenceOrganizationKey(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, baseline reference.FeatureSet, workers reference.WorkerSet, workerConfigs []deliverypg.WorkerConfig, config reference.ReferenceConfig, client *http.Client, base, origin string, messages <-chan string, user identity.UserID, upgrade, metadataRead, update, creationMetadata bool, deletion *referenceAPIKeyUserDeletionFixture) {
 	t.Helper()
 	recipient := registerReferenceOrganizationHuman(t, ctx, client, base, origin, baseline, workers, messages)
 	var retainedSelf apikey.Record
@@ -112,6 +112,13 @@ func proveReferenceOrganizationKey(t *testing.T, ctx context.Context, f liveStor
 	if metadataRead {
 		c.APIKey.MetadataPaging = true
 		c.HTTPAPIKey.Get, c.HTTPAPIKey.List = true, true
+	}
+	if deletion != nil {
+		// Locale schema belongs to the retained original cookie graph. This
+		// separate bearer graph manages keys, not cookie-bound preferences.
+		c.LocalePreferences, c.HTTPLocalePreferences = nil, nil
+		c.PasswordVerification, c.HTTPPasswordVerification = nil, nil
+		c.PasswordChange, c.HTTPPasswordChange = nil, nil
 	}
 	signin := *c.PasswordSignin
 	signin.Native.Transport, signin.Native.CSRFKey, signin.Native.Issuance.Cookie = password.BearerSignin, session.CSRFKey{}, session.CookiePolicy{}
@@ -172,6 +179,10 @@ func proveReferenceOrganizationKey(t *testing.T, ctx context.Context, f liveStor
 	added, err := orgs.AddMember(ctx, organization.AddMemberOperationRequest{Authentication: orgAuth(creator), IdempotencyKey: key("org-key-second-owner"), OrganizationID: orgID, UserID: recipient.user, Role: organization.RoleOwner, OrganizationVersion: 1, CorrelationID: "org-key-second-owner"}, "127.0.0.1")
 	if err != nil || added.Receipt.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("genuine second-owner admission", err)
+	}
+	if deletion != nil {
+		deletion.prove(t, ctx, f, c, deps, workerConfigs, features, orgID, creator, second)
+		return
 	}
 	if creationMetadata {
 		proveReferenceOrganizationKeyCreationMetadata(t, ctx, f, c, deps, workerConfigs, config, features, orgID, user, creator, second)

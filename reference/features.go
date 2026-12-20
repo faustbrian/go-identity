@@ -2605,6 +2605,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 		}
 	}
 	if owner := s.features.apiKeyStorage(); owner != nil {
+		if owner.deletion != nil {
+			if err := owner.deletion.CheckSchema(w); err != nil {
+				return err
+			}
+		}
 		for _, tenant := range s.features.migrations.tenants {
 			if err := owner.native.InitializeConfiguration(w, tenant); err != nil {
 				var conflict identity.ConflictError

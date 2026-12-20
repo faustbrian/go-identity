@@ -19,15 +19,15 @@ require (
 	github.com/faustbrian/go-identity v0.0.0-20261220104252-7c818e63d73d
 	github.com/faustbrian/go-identity/anonymous v0.0.0-20261215102931-77a925e406d0
 	github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261220091244-37cd5b4303ef
-	github.com/faustbrian/go-identity/apikey v0.0.0-20261220093533-0069568441bb
-	github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261220093857-a1b518f281da
+	github.com/faustbrian/go-identity/apikey v0.0.0-20261220121849-01124c95ce87
+	github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261220125043-b73c319fe202
 	github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261220061606-fdb9220d183d
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261220120838-e300bed1a269
 	github.com/faustbrian/go-identity/email v0.0.0-20261220125255-55585014826c
 	github.com/faustbrian/go-identity/http v0.0.0-20261220051243-0e5e359a1782
 	github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261220091245-323bbf587510
-	github.com/faustbrian/go-identity/http/apikey v0.0.0-20261220093857-cd8431ea80ec
+	github.com/faustbrian/go-identity/http/apikey v0.0.0-20261220124926-5f9e8c704af9
 	github.com/faustbrian/go-identity/http/email v0.0.0-20261204101515-94eae9137e3f
 	github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261220052738-bbbd61764745
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261220072011-014f68746bd4

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/faustbrian/go-clock"
@@ -27,6 +28,13 @@ import (
 // envelope and risk key history must be retained for original pending commands.
 // Construction copies custody; MaximumDuration is positive and at most5s.
 type APIKeyConfiguration struct {
+	// LegacyAdministrativeRevocation separately selects trusted administrator
+	// revocation of this configured verify-only imported USER profile.
+	// Ordinary RevokeForUser remains modern-only; LegacyConfiguration is required.
+	LegacyAdministrativeRevocation bool
+	// Deletion selects the exact native pending USER-key revocation checkpoint.
+	// It mounts no human mutation route or account terminalizer.
+	Deletion *apikeypg.DeletionConfig
 	// QuotaReduction selects the native modern USER capacity-reduction profile
 	// and its existing owned quota migration. It requires finite quota and no
 	// legacy or organization composition. Modern USER positive metadata remains
@@ -63,15 +71,17 @@ type APIKeyConfiguration struct {
 }
 
 type apiKeyState struct {
-	quotaReduction bool
-	native         *apikeypg.Service
-	selfOnly       *apikeypg.Service
-	configuration  apikey.Configuration
-	maximum        time.Duration
-	legacy         bool
-	organization   bool
-	metadataPaging bool
-	valkey         *apiKeyValkeyState
+	legacyAdministrator *apikeypg.LegacyAdministrativeRevoker
+	deletion            *apikeypg.DeletionContributor
+	quotaReduction      bool
+	native              *apikeypg.Service
+	selfOnly            *apikeypg.Service
+	configuration       apikey.Configuration
+	maximum             time.Duration
+	legacy              bool
+	organization        bool
+	metadataPaging      bool
+	valkey              *apiKeyValkeyState
 }
 
 func (f *featureState) apiKeyStorage() *apiKeyState {
@@ -148,9 +158,30 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	if err != nil {
 		return nil, err
 	}
+	var legacyAdministrator *apikeypg.LegacyAdministrativeRevoker
+	if n.LegacyAdministrativeRevocation {
+		legacyAdministrator, err = apikeypg.NewLegacyAdministrativeRevoker(selfOnly)
+		if err != nil {
+			return nil, invalid
+		}
+	}
+	var deletion *apikeypg.DeletionContributor
+	if n.Deletion != nil {
+		tenants := c.Velocity.Tenants
+		if c.DurableAdmission != nil {
+			tenants = c.DurableAdmission.Tenants
+		}
+		if !slices.Contains(tenants, string(n.Deletion.TenantID)) {
+			return nil, invalid
+		}
+		deletion, err = apikeypg.NewDeletionContributor(native, *n.Deletion)
+		if err != nil {
+			return nil, invalid
+		}
+	}
 	// Both immutable views borrow the same native owners/pool. HTTP selection
 	// must narrow authority before mutation, not merely suppress its response.
-	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction}, nil
+	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction, deletion: deletion, legacyAdministrator: legacyAdministrator}, nil
 }
 
 func (APIKeyConfiguration) Format(s fmt.State, _ rune) {
