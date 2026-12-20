@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Accept bounded explicit target-preserving collision plans for display name,
+  email, phone and username during the existing opt-in password upgrade.
+  Duplicate/unsupported decisions deny before native reads; no credentials or
+  resources transfer. Publish the exact closed wire schema.
+
 - Add explicit `NewFeatureWithSigninCaptcha` selection for the existing
   anonymous signin route and configured native owner. The selected closed
   JSON/OpenAPI requires a bounded write-only provider response with borrowed

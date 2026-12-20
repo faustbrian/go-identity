@@ -123,7 +123,7 @@ func anonymousWire(id string, cookies []string, captcha bool) *identityhttp.Wire
 		request = object([]string{"expectedVersion", "reason"}, map[string]any{"expectedVersion": map[string]any{"type": "integer", "minimum": 1}, "reason": text(64)})
 	} else {
 		flag = "upgraded"
-		request = object([]string{"guestID", "expectedVersion", "proofID", "conflicts"}, map[string]any{"guestID": text(22), "expectedVersion": map[string]any{"type": "integer", "minimum": 1}, "proofID": text(128), "conflicts": map[string]any{"type": "array", "maxItems": 1, "items": object([]string{"field", "disposition"}, map[string]any{"field": map[string]any{"const": "profile.display_name"}, "disposition": map[string]any{"const": "keep_target"}})}})
+		request = object([]string{"guestID", "expectedVersion", "proofID", "conflicts"}, map[string]any{"guestID": text(22), "expectedVersion": map[string]any{"type": "integer", "minimum": 1}, "proofID": text(128), "conflicts": map[string]any{"type": "array", "maxItems": 4, "uniqueItems": true, "items": object([]string{"field", "disposition"}, map[string]any{"field": map[string]any{"enum": []string{"identifier.email", "identifier.phone", "identifier.username", "profile.display_name"}}, "disposition": map[string]any{"const": "keep_target"}})}})
 	}
 	props[flag] = map[string]any{"type": "boolean"}
 	if id == "upgrade" {

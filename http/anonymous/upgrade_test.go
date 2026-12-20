@@ -209,6 +209,54 @@ func TestUpgradeRequiresExactRetryKeyAndBothOriginalBrowserCustodies(t *testing.
 	}
 }
 
+func TestUpgradePreservesPermanentCollisionDecisions(t *testing.T) {
+	c, owner, _, request := upgradeFixture(t)
+	h, err := anonymoushttp.NewUpgradeHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := replaceBody(request(), `{"guestID":"AgICAgICAgICAgICAgICAg","expectedVersion":1,"proofID":"AQEBAQEBAQEBAQEBAQEBAQ","conflicts":[{"field":"profile.display_name","disposition":"keep_target"},{"field":"identifier.username","disposition":"keep_target"},{"field":"identifier.email","disposition":"keep_target"},{"field":"identifier.phone","disposition":"keep_target"}]}`)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || owner.calls != 1 {
+		t.Fatalf("explicit target-preserving collision plan denied: status=%d calls=%d", w.Code, owner.calls)
+	}
+	want := []string{"identifier.email", "identifier.phone", "identifier.username", "profile.display_name"}
+	if len(owner.request.Plan.Conflicts) != len(want) {
+		t.Fatal("collision decisions were omitted")
+	}
+	for i, decision := range owner.request.Plan.Conflicts {
+		if decision.Field != want[i] || decision.Disposition != anonymous.KeepTarget {
+			t.Fatal("collision decisions were changed or not canonicalized")
+		}
+	}
+}
+
+func TestUpgradeRejectsUnsupportedCollisionPlanBeforeNativeReads(t *testing.T) {
+	for name, conflicts := range map[string]string{
+		"duplicate":           `[{"field":"identifier.email","disposition":"keep_target"},{"field":"identifier.email","disposition":"keep_target"}]`,
+		"credential-transfer": `[{"field":"identifier.email","disposition":"keep_source"}]`,
+		"implicit-merge":      `[{"field":"identifier.phone","disposition":"merge"}]`,
+		"rejected-plan":       `[{"field":"identifier.username","disposition":"reject"}]`,
+		"unknown-resource":    `[{"field":"application.cart","disposition":"keep_target"}]`,
+		"too-many":            `[{"field":"identifier.email","disposition":"keep_target"},{"field":"identifier.phone","disposition":"keep_target"},{"field":"identifier.username","disposition":"keep_target"},{"field":"profile.display_name","disposition":"keep_target"},{"field":"identifier.email","disposition":"keep_target"}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, owner, sources, request := upgradeFixture(t)
+			h, err := anonymoushttp.NewUpgradeHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := replaceBody(request(), `{"guestID":"AgICAgICAgICAgICAgICAg","expectedVersion":1,"proofID":"AQEBAQEBAQEBAQEBAQEBAQ","conflicts":`+conflicts+`}`)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusBadRequest || owner.calls != 0 || sources.reads != 0 || sources.proofs != 0 {
+				t.Fatalf("unsupported collision reached an owner: status=%d calls=%d reads=%d proofs=%d", w.Code, owner.calls, sources.reads, sources.proofs)
+			}
+		})
+	}
+}
+
 func TestUpgradeTransportKeepsStableNativeIntentAcrossRealRetries(t *testing.T) {
 	c, owner, _, request := upgradeFixture(t)
 	now := c.Now()

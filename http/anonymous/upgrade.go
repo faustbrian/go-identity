@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -76,7 +77,8 @@ type upgradeState struct {
 // proof/capability consumption. X-CSRF-Token belongs to the guest and the sole
 // X-Target-CSRF-Token belongs to the permanent cookie. Neither is accepted in
 // JSON/query/Authorization. Closed JSON contains guestID, expectedVersion,
-// proofID and conflicts (empty or profile.display_name/keep_target only).
+// proofID and conflicts (up to four target-preserving decisions for display
+// name, email, phone and username). Credential/resource transfer is unsupported.
 // Locators select no authority: native original signed proof, both possessions,
 // current owners and exact protected intent decide the transition atomically.
 // Fresh commit alone issues the permanent cookie/CSRF and clears the guest
@@ -224,18 +226,26 @@ func NewUpgradeHandler(c UpgradeConfig) (http.Handler, error) {
 			}
 			conflictDecoder := json.NewDecoder(bytes.NewReader(body["conflicts"]))
 			conflictDecoder.DisallowUnknownFields()
-			if json.Unmarshal(body["guestID"], &id) != nil || json.Unmarshal(body["expectedVersion"], &version) != nil || json.Unmarshal(body["proofID"], &proof) != nil || conflictDecoder.Decode(&conflicts) != nil || version == 0 || version == ^uint64(0) || !visible(proof, 128) || len(proof) < 22 || len(conflicts) > 1 {
+			if json.Unmarshal(body["guestID"], &id) != nil || json.Unmarshal(body["expectedVersion"], &version) != nil || json.Unmarshal(body["proofID"], &proof) != nil || conflictDecoder.Decode(&conflicts) != nil || version == 0 || version == ^uint64(0) || !visible(proof, 128) || len(proof) < 22 || len(conflicts) > 4 {
 				return s, identityhttp.ErrInvalidInput
 			}
 			if _, err := identity.ParseSubjectID(id); err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			if len(conflicts) == 1 {
-				if conflicts[0].Field != "profile.display_name" || conflicts[0].Disposition != "keep_target" {
+			seen := make(map[string]bool, len(conflicts))
+			for _, conflict := range conflicts {
+				switch conflict.Field {
+				case "profile.display_name", "identifier.email", "identifier.phone", "identifier.username":
+				default:
 					return s, identityhttp.ErrInvalidInput
 				}
-				s.conflicts = []anonymous.Conflict{{Field: conflicts[0].Field, Disposition: anonymous.KeepTarget}}
+				if conflict.Disposition != "keep_target" || seen[conflict.Field] {
+					return s, identityhttp.ErrInvalidInput
+				}
+				seen[conflict.Field] = true
+				s.conflicts = append(s.conflicts, anonymous.Conflict{Field: conflict.Field, Disposition: anonymous.KeepTarget})
 			}
+			slices.SortFunc(s.conflicts, func(a, b anonymous.Conflict) int { return strings.Compare(a.Field, b.Field) })
 			s.facts, s.guestID, s.version, s.proofID = facts, identity.UserID(id), version, auth.ProofID(proof)
 			s.request = anonymous.UpgradeRequest{TenantID: facts.TenantID(), TargetSession: targetBearer, TargetCSRF: targetCSRF, Guest: guestCredential, GuestCSRF: guestCSRF, Origin: string(c.Origin), Network: facts.ClientIP().String(), Device: s.device.DeviceID(), IdempotencyKey: key}
 			return s, nil

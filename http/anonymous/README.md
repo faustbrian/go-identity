@@ -39,8 +39,20 @@ Upgrade selects an existing single-factor password target. Obtain a genuine
 fresh `identity.password.verify` proof whose action is
 `identity.anonymous.upgrade` and whose audience matches the configured profile.
 `proofID` only locates its original signed native record; it is not proof of
-ownership. `conflicts` is either empty or exactly
-`[{"field":"profile.display_name","disposition":"keep_target"}]`.
+ownership. `conflicts` is empty or contains up to four distinct `keep_target`
+decisions for `profile.display_name`, `identifier.email`, `identifier.phone`
+and `identifier.username`. Order is canonicalized before native admission;
+duplicate fields and unsupported names deny. For example:
+
+```json
+{"guestID":"AgICAgICAgICAgICAgICAg","expectedVersion":1,"proofID":"AQEBAQEBAQEBAQEBAQEBAQ","conflicts":[{"field":"profile.display_name","disposition":"keep_target"},{"field":"identifier.email","disposition":"keep_target"}]}
+```
+
+These decisions preserve the authenticated permanent account unchanged; they
+do not link or verify an anonymous placeholder, claim another account, or copy
+credentials. Apply the native `UpgradeCollisionMigrationSource` suffix after
+the original upgrade history before accepting multi-field plans. Existing
+empty and single-display-name plans remain supported.
 Resource transfer, other conflict decisions and enrolled MFA deny rather than
 fall back. Both original remember policies must agree.
 
