@@ -9,24 +9,37 @@ Reference does not depend on this module.
 ## Run directory store conformance
 
 In each disposable repository test, call `IdentitytestStoreConformance` with
-the owning `testing.TB`, its context, the explicit
-`StoreConformanceDirectoryReads` capability and a `StoreConformanceFactory`.
+the owning `testing.TB`, its context, one explicitly supported capability and
+a `StoreConformanceFactory`.
 The factory provisions the supplied pair of synthetic active users in a new
 isolated store using its existing supported fixture setup, registers cleanup
 of each acquired resource immediately with the supplied owner, and returns
 the native `identity.UserDirectoryRepository`. Cleanup has its own bounded
 lifetime; it must not rely on the profile context still being active.
 
+| Capability | Synthetic user IDs |
+| --- | --- |
+| `StoreConformanceDirectoryReads` | Independently generated canonical SubjectIDs, unchanged from the original profile. |
+| `StoreConformanceNumericIDs` | Decimal IDs `9` and `10`; directory pages must place `10` before `9` under bytewise ordering. |
+| `StoreConformanceUUIDs` | Two fixed canonical lowercase UUIDv4 IDs, which must be preserved unchanged in queries and results. |
+
+Select the numeric or UUID profile only if your native fixture's canonical
+ID policy supports its exact representation. All calls receive an independent
+synthetic tenant; the numeric and UUID user IDs deliberately recur, so those
+fixtures must own independent store namespaces rather than reuse a store that
+already contains the IDs. The toolkit does not alter ID policies or normalize
+any user ID.
+
 The profile checks exact structural `Get` snapshots and ordered, one-row
 `List` pages with the original continuation and terminal cursor. It does not
 open a connection, construct authority, write directory users or reset data.
 Use only a factory whose store and snapshot cleanup are entirely test-owned;
-the helper cannot validate a caller's store isolation. Each call generates
-independent fixture IDs for parallel tests. Fail the owning test on any error.
-The compiling `ExampleIdentitytestStoreConformance` shows composition with
-an existing fixture constructor. The toolkit's own transcript tests do not
-qualify a PostgreSQL store. CRUD writes, join, identifier, ID-format and
-transaction coverage are outside this first profile.
+the helper cannot validate a caller's store isolation. Fail the owning test
+on any error. The compiling `ExampleIdentitytestStoreConformance` and
+`ExampleIdentitytestStoreConformance_idFormats` examples show composition with
+individually owned fixture constructors. The toolkit's own transcript tests
+do not qualify a PostgreSQL store. CRUD writes, joins, identifier lookup and
+transaction coverage remain outside these directory profiles.
 
 ## Reuse original native credential headers
 

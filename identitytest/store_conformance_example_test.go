@@ -25,3 +25,22 @@ func ExampleIdentitytestStoreConformance() {
 	}
 	_ = checkDirectory
 }
+
+func ExampleIdentitytestStoreConformance_idFormats() {
+	// Each fixture must explicitly support its selected canonical ID policy
+	// and create a new isolated store, even though its synthetic IDs recur.
+	checkNumericAndUUID := func(t *testing.T, numeric, uuid identitytest.StoreConformanceFactory) {
+		t.Helper()
+		t.Run("numeric IDs", func(t *testing.T) {
+			if err := identitytest.IdentitytestStoreConformance(t, t.Context(), identitytest.StoreConformanceNumericIDs, numeric); err != nil {
+				t.Fatal(err)
+			}
+		})
+		t.Run("UUIDs", func(t *testing.T) {
+			if err := identitytest.IdentitytestStoreConformance(t, t.Context(), identitytest.StoreConformanceUUIDs, uuid); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	_ = checkNumericAndUUID
+}

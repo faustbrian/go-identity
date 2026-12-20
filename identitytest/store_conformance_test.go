@@ -34,7 +34,7 @@ func directoryReadTranscript(t testing.TB, seed identitytest.StoreConformanceSee
 		t.Fatal("seed must contain two independent users in reverse directory order")
 	}
 	for _, u := range seed.Users {
-		if _, err := identity.ParseSubjectID(string(u.ID)); err != nil || u.Status != identity.StatusActive || u.Version != 1 {
+		if u.Validate(seed.TenantID) != nil || u.Status != identity.StatusActive || u.Version != 1 {
 			t.Fatal("invalid synthetic directory fixture")
 		}
 	}
@@ -95,6 +95,11 @@ func TestIdentitytestStoreConformanceParallelFactoryOwnership(t *testing.T) {
 					}
 					if _, bounded := ctx.Deadline(); !bounded {
 						t.Fatal("factory context has no deadline")
+					}
+					for _, user := range seed.Users {
+						if _, err := identity.ParseSubjectID(string(user.ID)); err != nil {
+							t.Fatal("default capability changed its canonical SubjectID seed")
+						}
 					}
 					owner.Cleanup(func() { cleaned <- seed.TenantID })
 					seeds <- seed

@@ -19,12 +19,25 @@ const (
 	// and List ports, including ordered, two-page continuation. It does not
 	// exercise authorization, mutations, joins or identifier lookup.
 	StoreConformanceDirectoryReads StoreConformanceCapability = 1
+
+	// StoreConformanceNumericIDs checks the same directory ports with the
+	// canonical decimal user IDs 9 and 10. Only select it for a consumer whose
+	// ID policy supports these IDs. Directory ordering is bytewise, not numeric.
+	StoreConformanceNumericIDs StoreConformanceCapability = 2
+
+	// StoreConformanceUUIDs checks the same ports with two fixed canonical
+	// lowercase UUIDv4 user IDs. Only select it when the consumer's ID policy
+	// supports that representation unchanged.
+	StoreConformanceUUIDs StoreConformanceCapability = 3
 )
 
 // StoreConformanceSeed is the exact disposable directory data to provision.
 // Users contains two distinct active users at version one in the same tenant,
-// in reverse bytewise ID order. All three IDs are independently generated for
-// this call. The seed contains no credentials or authorization context.
+// in reverse bytewise ID order. A tenant ID is generated for each call. The
+// directory-read capability also generates both user IDs independently; the
+// numeric and UUID capabilities use fixed IDs to test exact representation.
+// Each call requires its own disposable store namespace, including when those
+// fixed IDs recur. The seed contains no credentials or authorization context.
 type StoreConformanceSeed struct {
 	TenantID identity.TenantID
 	Users    [2]identity.User
@@ -43,9 +56,10 @@ type StoreConformanceFactory func(owner testing.TB, ctx context.Context, seed St
 // IdentitytestStoreConformance runs one explicitly declared contract against a
 // fresh consumer-owned fixture and returns a fixed diagnostic on a mismatch.
 // The caller should fail its test on any error. Each call invokes the factory
-// once with independently allocated synthetic data and a context bounded to
-// one minute or an earlier caller deadline. Only factory-owned test cleanup
-// removes resources, including the directory snapshots materialized by List.
+// once with an independent synthetic tenant, the selected ID profile, and a
+// context bounded to one minute or an earlier caller deadline. The factory's
+// own test cleanup removes resources, including directory snapshots
+// materialized by List.
 // This function requires a testing owner and never opens a database, constructs
 // authority, mutates directory users or takes custody of cleanup.
 func IdentitytestStoreConformance(owner testing.TB, ctx context.Context, capability StoreConformanceCapability, factory StoreConformanceFactory) error {
@@ -53,7 +67,12 @@ func IdentitytestStoreConformance(owner testing.TB, ctx context.Context, capabil
 		return identity.InvalidInputError{Field: "owner"}
 	}
 	owner.Helper()
-	if storeConformanceNil(ctx) || capability != StoreConformanceDirectoryReads || factory == nil {
+	if storeConformanceNil(ctx) || factory == nil {
+		return identity.InvalidInputError{Field: "store_conformance_configuration"}
+	}
+	switch capability {
+	case StoreConformanceDirectoryReads, StoreConformanceNumericIDs, StoreConformanceUUIDs:
+	default:
 		return identity.InvalidInputError{Field: "store_conformance_configuration"}
 	}
 	ownerContext := owner.Context()
@@ -67,7 +86,7 @@ func IdentitytestStoreConformance(owner testing.TB, ctx context.Context, capabil
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	seed, err := newStoreConformanceSeed()
+	seed, err := newStoreConformanceSeed(capability)
 	if err != nil {
 		return err
 	}
@@ -81,20 +100,16 @@ func IdentitytestStoreConformance(owner testing.TB, ctx context.Context, capabil
 	return checkStoreConformanceDirectoryReads(ctx, repo, seed)
 }
 
-func newStoreConformanceSeed() (StoreConformanceSeed, error) {
+func newStoreConformanceSeed(capability StoreConformanceCapability) (StoreConformanceSeed, error) {
 	tenant, err := identity.NewSubjectID()
 	if err != nil {
 		return StoreConformanceSeed{}, err
 	}
-	first, err := identity.NewSubjectID()
+	first, second, err := storeConformanceUserIDs(capability)
 	if err != nil {
 		return StoreConformanceSeed{}, err
 	}
-	second, err := identity.NewSubjectID()
-	if err != nil {
-		return StoreConformanceSeed{}, err
-	}
-	if tenant == first || tenant == second || first == second {
+	if identity.UserID(tenant) == first || identity.UserID(tenant) == second || first == second {
 		return StoreConformanceSeed{}, errors.New("identitytest: store conformance seed collision")
 	}
 	if first < second {
@@ -102,10 +117,33 @@ func newStoreConformanceSeed() (StoreConformanceSeed, error) {
 	}
 	seed := StoreConformanceSeed{TenantID: identity.TenantID(tenant)}
 	seed.Users = [2]identity.User{
-		{ID: identity.UserID(first), TenantID: seed.TenantID, Status: identity.StatusActive, Version: 1},
-		{ID: identity.UserID(second), TenantID: seed.TenantID, Status: identity.StatusActive, Version: 1},
+		{ID: first, TenantID: seed.TenantID, Status: identity.StatusActive, Version: 1},
+		{ID: second, TenantID: seed.TenantID, Status: identity.StatusActive, Version: 1},
 	}
 	return seed, nil
+}
+
+func storeConformanceUserIDs(capability StoreConformanceCapability) (identity.UserID, identity.UserID, error) {
+	switch capability {
+	case StoreConformanceDirectoryReads:
+		first, err := identity.NewSubjectID()
+		if err != nil {
+			return "", "", err
+		}
+		second, err := identity.NewSubjectID()
+		if err != nil {
+			return "", "", err
+		}
+		return identity.UserID(first), identity.UserID(second), nil
+	case StoreConformanceNumericIDs:
+		return "9", "10", nil
+	case StoreConformanceUUIDs:
+		// Both fixed UUIDv4 values retain lowercase hex and hyphens; the
+		// second's leading zeros make lossy representation changes visible.
+		return "f47ac10b-58cc-4372-a567-0e02b2c3d479", "00112233-4455-4677-8899-aabbccddeeff", nil
+	default:
+		return "", "", identity.InvalidInputError{Field: "store_conformance_configuration"}
+	}
 }
 
 func checkStoreConformanceDirectoryReads(ctx context.Context, repo identity.UserDirectoryRepository, seed StoreConformanceSeed) error {

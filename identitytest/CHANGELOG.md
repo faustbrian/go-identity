@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicitly selected numeric-ID and lowercase UUIDv4 directory
+  conformance profiles. Preserve exact user ID representation and bytewise
+  page order in independent consumer-owned disposable fixtures.
+
 - Add an explicitly selected directory store conformance profile using a
   consumer-owned disposable factory, isolated synthetic data, exact structural
   reads and ordered continuation checks. Leave resource cleanup with the
