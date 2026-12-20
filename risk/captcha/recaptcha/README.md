@@ -122,3 +122,23 @@ reviewed profile rather than silently approximating a different protocol.
 
 **Does Close close my transport?** No. Stop callers, drain the adapter, then
 close host-owned HTTP/transport resources.
+
+## Explicit native provider-secret reload
+
+`Client.SecretVerifier(existingEvidenceKey)` derives an opaque verifier handle
+from this Client's owned immutable credential and profile, paired with its own
+Observe method. Put that handle in `risk.CaptchaEvidenceIssuerConfig.SecretVerifier`
+and leave `Verify` nil. Construct and validate the next Client independently;
+the native `CaptchaSiteSecretRotation` owner authenticates the exact old/new
+pair and commits its selection atomically with audit and outbox effects.
+
+Binding performs no provider IO, does not expose a credential digest, and cannot
+acquire fresh custody after Close begins. Keep Clients alive while their selected
+issuers can run; drain old callers before closing the old Client, then retain
+the required non-executable custody/keys for original recovery. Close keeps its
+existing ownership and does not close host transports.
+
+This is the selected local reCAPTCHA-v3 credential reload, not provider-account
+credential creation/revocation or live-provider qualification. Replay HMAC keys
+and tombstones are separate and unchanged. Ordinary Verify and default startup
+configuration remain unchanged.
