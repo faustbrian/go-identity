@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the opt-in scoped team directory through its original native manager
+  owner, preserving graph tenant/lifetime guards and existing raw team reads.
+
 - Compose the explicitly selected native SP SAML no-wire-RelayState profile
   through the same HTTP option, original browser custody and one-use settlement.
   Existing emitted-relay and IdP-initiated defaults remain unchanged.

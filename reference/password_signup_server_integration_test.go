@@ -752,6 +752,7 @@ type signupGraphExtensions struct {
 	organizationInvitationStatuses     bool
 	organizationMemberSearch           bool
 	organizationTeamRoster             bool
+	organizationTeamDirectory          bool
 	organizationActiveTeamToolkit      *referenceOrganizationActiveTeamToolkit
 	organizationUpgrade                bool
 	organizationTransfer               bool
@@ -5624,6 +5625,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceOrganizationMemberSearch(t, ctx, selected, workers, client, network.URL, origin, messages, cookies, csrf)
 			} else if extensions.organizationTeamRoster {
 				proveReferenceOrganizationTeamRoster(t, ctx, selected, workers, client, network.URL, origin, messages, cookies, csrf)
+			} else if extensions.organizationTeamDirectory {
+				proveReferenceOrganizationTeamDirectory(t, ctx, selected, workers, client, network.URL, origin, messages, cookies, csrf)
 			} else if extensions.organizationTeams {
 				proveReferenceOrganizationTeams(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh)
 			} else if extensions.organizationLifecycle {
