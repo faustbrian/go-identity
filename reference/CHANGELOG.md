@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Return authenticated exact MagicLink expiry as HTTP 410 without exposing an
+  expiry oracle, consuming a foreign flow, or issuing another credential.
+- Select native device-code collision recovery only for known noncommit.
+
+- Select administrator-to-user API-key metadata reads independently of self and
+  organization management, retaining the native target policy and owner status.
+
 - Compose the globally bound OAuth proxy and its selected two-origin compromise
   consumer. Keep legacy remote initiation unchanged; use control protocol v2
   only for the explicit production-global binding.

@@ -215,7 +215,7 @@ func newLiveStoresAuthenticationWindow(t *testing.T, ctx context.Context, instal
 		return value
 	}
 	password := ""
-	if !durable {
+	if !durable || os.Getenv("IDENTITY_REFERENCE_PASSWORD_FILE") != "" {
 		password = strings.TrimSpace(string(read("IDENTITY_REFERENCE_PASSWORD_FILE")))
 		if len(password) != 44 || strings.ContainsAny(password, "'\\\n\r") {
 			t.Fatal("generated base64 fixture credential required")

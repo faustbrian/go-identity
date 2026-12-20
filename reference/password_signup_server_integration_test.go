@@ -521,6 +521,7 @@ type signupGraphExtensions struct {
 	passwordSignupLocalization     bool
 	emailSigninLocalization        *referenceEmailOTPSigninLocalizationFixture
 	magicLinkErrorLocale           *referenceMagicLinkErrorLocaleFixture
+	magicLinkExpiry                *referenceMagicLinkExpiryFixture
 	emailOTPSendDelivery           *referenceEmailOTPSendDeliveryFixture
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
@@ -726,6 +727,7 @@ type signupGraphExtensions struct {
 	apiKeyLegacy                       bool
 	apiKeyLegacyNoExpiry               bool
 	apiKeyMetadata                     bool
+	apiKeyAdministratorMetadata        bool
 	apiKeyUpdate                       bool
 	oauthUserAPIKeyExchange            bool
 	organization                       bool
@@ -928,6 +930,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if fixture := extensions.magicLinkErrorLocale; fixture != nil {
 		ctx = context.WithValue(ctx, referenceMagicLinkErrorLocaleContextKey{}, fixture)
+	}
+	if fixture := extensions.magicLinkExpiry; fixture != nil {
+		ctx = context.WithValue(ctx, referenceMagicLinkExpiryContextKey{}, fixture)
 	}
 	if witness := extensions.passwordOTPRotation; witness != nil {
 		ctx = context.WithValue(ctx, referencePasswordOTPRotationContextKey{}, witness)
@@ -1258,8 +1263,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if oneTapSelected {
 		selectedAuthorization = referenceOneTapPopupPolicy{}
 	}
+	var apiKeyAdministratorPolicy *referenceAPIKeyAdministratorPolicy
 	if extensions.apiKey {
 		selectedAuthorization = referenceAPIKeyPolicy{}
+		if extensions.apiKeyAdministratorMetadata {
+			apiKeyAdministratorPolicy = &referenceAPIKeyAdministratorPolicy{}
+			selectedAuthorization = apiKeyAdministratorPolicy
+		}
 	}
 	if extensions.oauthUserAPIKeyExchange {
 		selectedAuthorization = referenceOAuthUserAPIKeyExchangePolicy{}
@@ -2393,6 +2403,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	magic := len(protected) > 1 && protected[1]
 	if magic {
 		configureReferenceMagicLink(t, &c, origin)
+		if fixture := extensions.magicLinkExpiry; fixture != nil {
+			fixture.configureStore(&c)
+		}
 		if extensions.magicLinkLocale != nil {
 			configureReferenceMagicLinkDeliveryLocale(t, &c)
 		}
@@ -5499,6 +5512,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.apiKey {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if extensions.apiKeyAdministratorMetadata {
+				proveReferenceAPIKeyAdministratorMetadata(t, ctx, f, c, deps, workerConfigs, config, features, workers, client, origin, user, messages, apiKeyAdministratorPolicy)
+				return
+			}
 			if extensions.apiKeyVerifyHTTPS {
 				proveReferenceAPIKeyVerifyHTTPS(t, ctx, f, c, deps, workerConfigs, config, origin, user)
 				return

@@ -63,7 +63,7 @@ func referenceMagicLinkErrorLocale(ctx context.Context) *referenceMagicLinkError
 func (f *referenceMagicLinkErrorLocaleFixture) configure(t *testing.T, config *reference.ReferenceConfig) {
 	t.Helper()
 	requestCodes := []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress"}
-	consumeCodes := append(append([]string(nil), requestCodes...), "replay", "superseded")
+	consumeCodes := append(append([]string(nil), requestCodes...), "replay", "superseded", "expired")
 	catalogs := func(operation string, codes []string) []i18n.Catalog {
 		t.Helper()
 		var english []i18n.Message

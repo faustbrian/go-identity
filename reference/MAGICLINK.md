@@ -94,6 +94,16 @@ from a desired login policy. Missing or incompatible live history denies serving
    Superseded, wrong-browser, invalid or expired custody denies without creating
    an account/session or consuming a different link.
 
+The original browser receives HTTP 410 `expired` for an exactly authenticated
+expired original only after native policy, tenant/recipient, callback, flow and
+supersession admission. A foreign browser or mismatched/invalid/superseded
+expired link receives HTTP 403 `denied`, not an expiry oracle. Both outcomes
+carry no credentials and leave capability, signup and session effects unchanged.
+`TestReferencePostgresMagicLinkExpiryHTTPS` selects this genuine PostgreSQL and
+verified loopback HTTPS profile for signin and prospective signup; it waits for
+the original three-second lifetime using real clocks, without editing rows or
+manufacturing expiry metadata. Its fresh profile retains normal signin/replay.
+
 Inspecting signatures with the native `magiclink.NewInspector` is not permission
 to authenticate. It is explicitly non-consuming and cannot establish current
 database authority. Native consumption owns one-use reservation/finalization

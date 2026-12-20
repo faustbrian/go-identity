@@ -278,6 +278,10 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		t.Fatal("magic-link landing custody")
 	}
 	token := strings.TrimPrefix(u.Fragment, "token=")
+	if fixture := referenceMagicLinkExpiry(ctx); fixture != nil {
+		fixture.prove(t, ctx, f, features, config, invoke, flow, browser, request, token, ack.CommandID)
+		return
+	}
 	before := func() (int, int) {
 		var sessions, remaining int
 		if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM session_store.sessions),max_uses-uses FROM capability_identity_one_use WHERE origin_command_id=$1`, string(ack.CommandID)).Scan(&sessions, &remaining); err != nil {
