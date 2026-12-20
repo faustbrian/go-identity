@@ -69,6 +69,11 @@ an uncomposed worker graph from a graph composed with delivery disabled. This is
 configuration metadata, not worker readiness, slot occupancy, or the effective
 limits of individual delivery policies.
 
+`StoreSet.PostgreSQLMetadata()` reports the actual retained pool's configured
+open-connection ceiling when it is within the Reference bounds. It does not
+report connection occupancy, idle limits or timeouts, acquire a connection,
+or establish database readiness.
+
 This profile does not validate or export the complete effective configuration,
 compute a configuration fingerprint, inspect migration history, or establish
 dependency or application readiness. Use the existing migration check and

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the retained PostgreSQL pool's configured open-connection ceiling
+  through detached StoreSet metadata without acquiring a connection.
+
 - Expose immutable migration execution limits and explicit offline Apply
   selection through opt-in Reference diagnostics without executing migrations.
 - Expose detached delivery worker selection and the actual graph-wide sender
