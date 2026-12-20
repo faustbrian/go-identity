@@ -167,6 +167,9 @@ func (r *Repository) prepareCommandCounterProfile(c identity.Command, subject ri
 	if !ok || r == nil || r.counters == nil {
 		return fail()
 	}
+	if s.Operation == identity.RequiredPasswordChangeOperation() && capabilityID == "" || capabilityID != "" && s.Operation.OperationID == "identity.password.change" && s.Operation != identity.RequiredPasswordChangeOperation() {
+		return fail()
+	}
 	for _, f := range s.Fields {
 		if strings.HasPrefix(f.Name, "counter.") {
 			return fail()
@@ -234,6 +237,10 @@ func (r *Repository) prepareCommandCounterProfile(c identity.Command, subject ri
 			recovery, _ := c.RecoveryCode()
 			mapped, e = identity.NewFeatureRecoveryCodePreAuthCommand(s, recovery, cookie)
 		}
+	} else if password, proof, cookie, input := c.RequiredPasswordChangeInputCustody(); input {
+		mapped, e = identity.NewFeatureRequiredPasswordChangeInputCommand(s, password, proof, cookie)
+	} else if hash, proof, cookie, generated := c.RequiredPasswordChangeCustody(); generated {
+		mapped, e = identity.NewFeatureRequiredPasswordChangeCommand(s, hash, proof, cookie)
 	} else if hash, cookie, proof, firstSet := c.OAuthFirstPasswordCustody(); firstSet {
 		// Keep the dedicated OAuth first-password verifier, original cookie and
 		// proof together without selecting OTP or callback reauthentication.
@@ -277,6 +284,12 @@ func (r *Repository) prepareCommandCounterProfile(c identity.Command, subject ri
 // Select exact compound credential custody before considering generic feature
 // metadata; a caller must not restore a selected action from fewer originals.
 func counterCommandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
+	if s, ok := c.RequiredPasswordChangeInputFeature(); ok {
+		return s, true
+	}
+	if s, ok := c.RequiredPasswordChangeFeature(); ok {
+		return s, true
+	}
 	if s, ok := c.AdminPasswordSetFeature(); ok {
 		return s, true
 	}
@@ -290,6 +303,9 @@ func counterCommandFeature(c identity.Command) (identity.FeatureCommandSpec, boo
 		return s, true
 	}
 	if s, ok := c.Feature(); ok {
+		if s.Operation == identity.RequiredPasswordChangeOperation() {
+			return identity.FeatureCommandSpec{}, false
+		}
 		start := identitypostgres.OAuthRPReauthenticationStartOperation()
 		switch s.Operation.OperationID {
 		case "identity.password.set", identity.AdminPasswordSetOperation().OperationID, identity.OAuthReauthenticationOperation().OperationID:
@@ -325,6 +341,9 @@ type restoredCounter struct {
 
 func prepareNativeCounter(p risk.CommandCounterPolicy, scope risk.Context, subject risk.Subject, capabilityID string, at time.Time) (risk.CounterCommand, error) {
 	if capabilityID != "" {
+		if scope.Operation == "identity.password.change" {
+			return p.PrepareRequiredPasswordChange(scope, subject, capabilityID, at)
+		}
 		if nativePasskeySignupCounterAction(scope.Operation) {
 			return p.PreparePasskeySignup(scope, subject, capabilityID, at)
 		}
@@ -344,6 +363,9 @@ func prepareNativeCounter(p risk.CommandCounterPolicy, scope risk.Context, subje
 
 func (n restoredCounter) validateAt(at time.Time) error {
 	if n.capabilityID != "" {
+		if n.scope.Operation == "identity.password.change" {
+			return n.policy.ValidateRequiredPasswordChange(n.command, n.scope, n.subject, n.capabilityID, at)
+		}
 		if nativePasskeySignupCounterAction(n.scope.Operation) {
 			return n.policy.ValidatePasskeySignup(n.command, n.scope, n.subject, n.capabilityID, at)
 		}
@@ -448,7 +470,7 @@ func (r *Repository) restoreCounter(c identity.Command, p identitypostgres.Comma
 			}
 			subject.Device = f.Value.Text
 		case "counter.capability":
-			if f.Value.Kind != identity.FeatureText || f.Value.Text == "" || s.Operation.Owner != "identity/email" && !anonymousMFACounter(s) {
+			if f.Value.Kind != identity.FeatureText || f.Value.Text == "" || s.Operation.Owner != "identity/email" && !anonymousMFACounter(s) && s.Operation != identity.RequiredPasswordChangeOperation() {
 				return fail()
 			}
 			capabilityID = f.Value.Text
@@ -472,6 +494,9 @@ func (r *Repository) restoreCounter(c identity.Command, p identitypostgres.Comma
 		}
 	}
 	expectedCount := 4
+	if s.Operation == identity.RequiredPasswordChangeOperation() && capabilityID == "" || capabilityID != "" && s.Operation.OperationID == "identity.password.change" && s.Operation != identity.RequiredPasswordChangeOperation() {
+		return fail()
+	}
 	if capabilityID != "" {
 		expectedCount = 5
 	}

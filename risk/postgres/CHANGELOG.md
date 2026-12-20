@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve dedicated required-password input/generated custody in the exact
+  capability-bound counter profile. Add two forward-only short-lock CHECK
+  expansions without scanning or changing existing counter rows and allowances.
+
 - Add selected HIBP concrete configuration changes on the existing provisioned
   profile, with current service custody, expected-version CAS, original Work,
   required audit and canonical outbox. Separate forward schema/enrollment from
