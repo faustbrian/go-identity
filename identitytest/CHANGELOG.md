@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add an opt-in directory/profile aggregate conformance profile with a
+  separate consumer-owned disposable factory. Check consistent structural
+  versions and exact name/image projections without changing the existing
+  directory-only factory API.
+
 - Add explicitly selected numeric-ID and lowercase UUIDv4 directory
   conformance profiles. Preserve exact user ID representation and bytewise
   page order in independent consumer-owned disposable fixtures.

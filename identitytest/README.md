@@ -38,8 +38,27 @@ the helper cannot validate a caller's store isolation. Fail the owning test
 on any error. The compiling `ExampleIdentitytestStoreConformance` and
 `ExampleIdentitytestStoreConformance_idFormats` examples show composition with
 individually owned fixture constructors. The toolkit's own transcript tests
-do not qualify a PostgreSQL store. CRUD writes, joins, identifier lookup and
+do not qualify a PostgreSQL store. CRUD writes, identifier lookup and
 transaction coverage remain outside these directory profiles.
+
+For user/profile aggregate consistency, select `StoreConformanceProfileJoin`
+with `IdentitytestStoreProfileConformance` and a
+`StoreConformanceProfileFactory`. This separate factory is responsible for a
+fresh aggregate with the supplied synthetic active user at version two,
+name and inert `example.invalid` image URI. The directory and profile
+repository ports must observe the same disposable store, and the factory
+registers each resource's cleanup on the owning test as in the other profiles.
+The image URI is stored data; the helper never requests it.
+
+The join profile checks the structural directory lookup and single-user page
+against the seeded aggregate, then checks two `GetProfile` projections. The
+first explicitly selects name and image; the second selects only name and must
+omit the previously observed image. Both must preserve the same user, tenant
+and aggregate version. The compiling
+`ExampleIdentitytestStoreProfileConformance` shows use of the separate
+factory. The toolkit's transcript tests do not establish native database
+join or transaction conformance; a consumer must supply its real isolated
+fixture and run the profile against its own repositories.
 
 ## Reuse original native credential headers
 

@@ -29,6 +29,11 @@ const (
 	// lowercase UUIDv4 user IDs. Only select it when the consumer's ID policy
 	// supports that representation unchanged.
 	StoreConformanceUUIDs StoreConformanceCapability = 3
+
+	// StoreConformanceProfileJoin checks the directory and profile aggregate
+	// reads through IdentitytestStoreProfileConformance and its separate
+	// profile factory. It is not a directory-only capability.
+	StoreConformanceProfileJoin StoreConformanceCapability = 4
 )
 
 // StoreConformanceSeed is the exact disposable directory data to provision.
