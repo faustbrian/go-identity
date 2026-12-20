@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Project the selected native HIBP configuration transition through original
+  Work and its exact canonical writer capability, preserving original causal
+  identity, service actor and retained recovery metadata.
+
 - Dispatch the selected birth-tracked email projection through a closed typed
   lifecycle invocation bound to the original sealed snapshot and staged Work,
   without another store, transaction or contributor rebinding.

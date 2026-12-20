@@ -26,6 +26,9 @@ func canonicalLifecycleCommandMatches(command identity.Command, plan CommandPlan
 	}
 	spec, creation := command.CreateUser()
 	if !creation {
+		if spec, ok := command.Feature(); ok && spec.Operation == identity.HIBPConfigurationChangeOperation() {
+			return selected != "" && selected == canonicalHIBPConfigurationEventID(command)
+		}
 		if spec, ok := command.Feature(); ok && spec.Operation == identity.HIBPCacheResetOperation() {
 			return selected != "" && selected == canonicalHIBPCacheResetEventID(command)
 		}

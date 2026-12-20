@@ -185,7 +185,9 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 	l.record = &StagedLifecycle{ID: lifecycleEventID(b.CommandID, index), CommandID: b.CommandID, TenantID: b.TenantID, UserID: eventUser, OperationID: b.OperationID, EventType: plan.EventType, EventIndex: index, SubjectType: kind, SubjectID: target, BeforeVersion: plan.BeforeVersion, AfterVersion: plan.AfterVersion, OccurredAt: occurredAt}
 	if plan.CanonicalEventID != "" {
 		var canonical identity.LifecycleEnvelopeV1
-		if w.state.feature != nil && *w.state.feature == HIBPCacheResetRegistration() {
+		if w.state.feature != nil && *w.state.feature == HIBPConfigurationChangeRegistration() {
+			canonical, err = canonicalHIBPConfigurationLifecycle(w, plan, occurredAt)
+		} else if w.state.feature != nil && *w.state.feature == HIBPCacheResetRegistration() {
 			canonical, err = canonicalHIBPCacheResetLifecycle(w, plan, occurredAt)
 		} else if w.state.feature != nil && *w.state.feature == CaptchaSiteSecretRotateRegistration() {
 			canonical, err = canonicalSecretLifecycle(w, plan, occurredAt)
