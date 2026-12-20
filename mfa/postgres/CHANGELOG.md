@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Initialize the selected native MFA authority inside generic OIDC first-account
+  creation on its original Work and migration owner.
+
 - Supply the original authenticated session subject to the exact native
   active-TOTP preparation selector without reading ciphertext. This metadata
   grants no authority, replaces no native admission and attributes no historical
