@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the opt-in scoped team roster through its current native owner,
+  preserving graph tenant/lifetime guards and existing raw team reads.
+
 - Select original organization API-key creation metadata explicitly through
   the native create Work and HTTPS route, with current manager/owner separation
   and original retry/reveal custody. Keep ordinary USER creation unchanged.
