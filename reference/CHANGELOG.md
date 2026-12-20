@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve native SP logout response local-revocation projections alongside
+  typed errors, independently of provider navigation and remote completion.
+
 - Expose the opt-in scoped own-team directory through its original native
   current-binding owner, preserving graph guards and legacy raw team reads.
 

@@ -6,6 +6,7 @@ import (
 	ssohttp "github.com/faustbrian/go-identity/http/sso"
 	"github.com/faustbrian/go-sso"
 	ssopg "github.com/faustbrian/go-sso/postgres"
+	"github.com/faustbrian/go-sso/saml"
 )
 
 var _ ssohttp.SAMLLogoutRequestOwner = enterpriseSAMLHTTP{}
@@ -69,7 +70,7 @@ func (a enterpriseSAMLHTTP) SettleSAMLLogoutResponse(ctx context.Context, reques
 
 func (a enterpriseSAMLHTTP) SettleSAMLLogoutResponseWithRelayState(ctx context.Context, request ssohttp.SAMLLogoutResponseRequest, relay string) (ssohttp.SAMLLogoutResponseResult, error) {
 	if relay == "" {
-		return ssohttp.SAMLLogoutResponseResult{}, sso.ErrInvalidInput
+		return ssohttp.SAMLLogoutResponseResult{}, saml.InvalidLogoutRequestError{}
 	}
 	return a.settleSAMLLogoutResponse(ctx, request, relay)
 }
@@ -94,6 +95,12 @@ func (a enterpriseSAMLHTTP) settleSAMLLogoutResponse(ctx context.Context, reques
 	} else {
 		result, err = n.logoutStart.remote.SettleResponse(ctx, input)
 	}
+	return projectEnterpriseSAMLLogoutResponse(result, err)
+}
+
+func projectEnterpriseSAMLLogoutResponse(result ssopg.ProviderSAMLLogoutResponseResult, err error) (ssohttp.SAMLLogoutResponseResult, error) {
+	var out ssohttp.SAMLLogoutResponseResult
+	out.LocalRevocation = result.LocalRevocation
 	if err != nil {
 		return out, err
 	}
