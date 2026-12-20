@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Explicitly recover complete original native commits after durable retention
+  rollback using the original activated primary connection. Read-only receipt
+  lookup shares current marker/time/continuity authority and cannot resend,
+  refresh expiry or promote missing, pending, foreign or explicit Unknown state.
+
+- Explicitly recover complete original native commits after durable retention
+  rollback using the original activated primary connection. Read-only receipt
+  lookup shares current marker/time/continuity authority and cannot resend,
+  refresh expiry or promote missing, pending, foreign or explicit Unknown state.
+
 - Restore missing configured counter roots from acknowledged original journal
   snapshots during fenced recovery even when aliases survive. Conflicting
   aliases still deny; replay, counts and original expiry are not renewed.

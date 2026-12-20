@@ -5,6 +5,38 @@ Go 1.27. The owned Authentication risk prerequisite and public OTP Send are not
 complete. An owned journal-fenced store is available; there is no healthy default.
 Joint real PostgreSQL/native recovery and full release verification remain pending.
 
+## Explicit pending known-commit recovery
+
+If native mutation commits but primary result retention fails, preserve the
+original `CounterCommand` and known result. Ordinary `Mutate` still refuses
+pending history and never resends. While the same owner, activated journal and
+exact native receipt remain current, explicitly call
+`native.RecoverPendingCounter(ctx, connection, originalCommand)`. Pass the same
+opaque connection from the PostgreSQL owner's `OwnedJournal`; applications
+cannot supply a result, marker, replacement epoch or recovery callback.
+
+The native owner reads only the original complete committed replay, using its
+exact current confirmed marker, server time and transport continuity. The
+primary authenticates the original sealed intent and retains through that same
+row's existing `RecordResult` transition. No lock spans native IO. Repeating an
+acknowledged recovery is exact and idempotent while native history survives;
+ordinary authenticated terminal replay remains the normal subsequent path.
+
+Missing/pending native history, missing primary intent, mismatched fingerprint,
+foreign owner or invalidated/expired custody deny. Explicit primary Unknown and
+noncommit remain immutable. Absence is never proof of noncommit or resend
+permission. Neither counters, native replay TTL nor original snapshot times are
+renewed. A known result accompanying a later error must be preserved, but that
+error denies use. Success is historical result retention, not credential or
+freshness authority; the core must consume the original post-state and freshness.
+One configured native Timeout bounds the entire crossing, with original caller
+cancellation/deadline retained. Existing `Close` and primary pool ownership apply.
+
+The selected integration proof uses real PostgreSQL and standalone TLS Valkey,
+including actual terminal-write rollback, same-row recovery and original replay
+without another debit. Other topology/loss profiles and complete W2 qualification
+are separate; this operation does not resurrect health after loss or restart.
+
 ## Owned public composition
 
 `NewCredential` copies bounded native authentication input. Construct

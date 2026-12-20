@@ -12,7 +12,10 @@ import (
 //go:embed current_check.lua
 var currentCheckScriptBody string
 
-var currentCheckScript = publicationProfileScript + currentCheckScriptBody
+//go:embed current_marker.lua
+var currentMarkerScript string
+
+var currentCheckScript = publicationProfileScript + currentMarkerScript + currentCheckScriptBody
 
 // checkCurrent is the read-only native half of current admission, including
 // primary terminal replay which must never redispatch a pending/unknown attempt.
