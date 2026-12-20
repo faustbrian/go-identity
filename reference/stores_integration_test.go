@@ -128,6 +128,7 @@ type liveStores struct {
 	beforePasswordTOTP                 func([]*http.Cookie, string)
 	afterPasswordTOTP                  func(mfa.FactorID, []byte, []*http.Cookie, string)
 	beforeMFAEnrollment                func()
+	identitytestTOTPEnrollment         bool
 	afterEmailFactorHTTP               func(auth.ProofID)
 	disable                            bool
 	disableAll                         bool

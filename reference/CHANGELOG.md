@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Opt into one native cookie-refresh owner for completed password/TOTP and
+  verified-email OTP sessions. Preserve each original method's authority and
+  lifetime without widening the default or other selected profiles.
+
+- Demonstrate independent Reference session-cache graphs retaining the original
+  membership admission cutoff after native removal and readmission.
+
+- Exercise native TOTP enrollment through the optional external identitytest
+  consumer without promoting its original ordinary session.
+
+- Independently select Go-only pending device issuance bound to existing native
+  consent and the genuine session subject. Missing consent denies without
+  fallback; the existing optional HTTP approval and polling routes are unchanged.
+
+- Add a generic enterprise OAuth2 Basic consumer walkthrough and PostgreSQL/HTTPS
+  happy and terminal-denial proof using the existing opt-in SSO composition.
+
 - Opt into the confidential email issuer's client-update HTTPS operation with
   existing fresh-session, CSRF, native management and shared rate admission.
 

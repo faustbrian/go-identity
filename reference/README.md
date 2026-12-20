@@ -584,6 +584,10 @@ its context and must not return credential or private authorization material.
 
 ## Opt-in browser session refresh
 
+The [unified refresh profile](session_refresh_unified.md) separately selects one
+native owner for completed password/TOTP and verified-email OTP sessions,
+retaining each original method and lifetime.
+
 With the native cookie password-login profile selected, set
 `HTTPSession.Refresh` to the retained lookup key, current retained CSRF key
 and readable CSRF cookie policy. Use the existing Reference migration
@@ -2066,6 +2070,10 @@ or finalizer selection.
 
 ## Optional session cache
 
+The [independent-graph membership consumer](session_cache_membership.md)
+demonstrates the original admission cutoff across separately composed graphs
+after native membership removal and readmission.
+
 Set `Session.Cache` to `SessionCacheConfiguration{Codec: ..., Valkey: ...}` to
 select the standalone-TLS encrypted positive cache for `FeatureSet.Sessions().Get`
 and the independently selected session GET route. Supply the same positive
@@ -2451,6 +2459,9 @@ index history on the same primary. HTTP uses the same routes and cookies. No
 extra public capability is advertised.
 
 ## Optional enterprise OAuth2 sign-in
+
+The [generic client-secret Basic profile](enterprise_oauth2_basic.md) selects the
+installed provider's exact authentication method without a Post fallback.
 
 Select `EnterpriseOAuth2` for an existing linked member of one installed
 static provider. Pin the verified domain, organization, provider version,
@@ -3101,6 +3112,10 @@ cookie/CSRF private HTTP routes remain a separate opt-in profile. Disabling
 the member profile is the code rollback; retain its append-only sidecar.
 
 ## Optional OAuth device authorization
+
+The [consent-bound device companion](oauth_device_consent_bound.md) separately
+selects Go-only pending issuance from existing exact consent and the genuine
+session subject, without implicitly approving a device or mounting a route.
 
 The [device walkthrough](OAUTH_DEVICE.md) shows how to enable the native
 PostgreSQL profile and independently expose approval and token routes over the
@@ -5123,6 +5138,10 @@ reconcile history. Neither that recovery nor matching native retries redeliver
 codes. A real PostgreSQL/TLS-Valkey journey proves HTTP step-up, lifecycle rollback,
 replacement, old-code denial, new-code login/logout, competing requests and lost
 commit acknowledgement. This is slice evidence, not full platform release proof.
+
+The [external TOTP enrollment consumer](identitytest_totp_enrollment.md) uses
+the optional identitytest helpers with the original session, synchronizer and
+genuinely pending enrollment, without promoting that session.
 
 Select pending enrollment separately with `StoreConfiguration.MFAEnrollment`
 and `HTTPMFAEnrollment`. The latter requires the real session, password

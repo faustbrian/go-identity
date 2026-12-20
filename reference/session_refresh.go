@@ -17,6 +17,7 @@ const (
 	phoneOTPSessionRefreshProfile
 	passwordTOTPSessionRefreshProfile
 	passwordOTPSessionRefreshProfile
+	unifiedSessionRefreshProfile
 )
 
 type sessionRefreshState struct {
@@ -87,6 +88,8 @@ func composeSessionRefresh(c StoreConfiguration, d ReferenceDependencies, reader
 	var executor *sessionpg.RotationExecutor
 	var err error
 	switch {
+	case profile == unifiedSessionRefreshProfile:
+		executor, err = sessionpg.NewPasswordTOTPAndOTPRotationExecutor(d.PostgreSQL, config, *admission.OTP)
 	case profile == passwordOTPSessionRefreshProfile:
 		executor, err = sessionpg.NewPasswordOTPRotationExecutor(d.PostgreSQL, config)
 	case profile == passwordTOTPSessionRefreshProfile:

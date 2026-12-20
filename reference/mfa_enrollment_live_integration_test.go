@@ -222,6 +222,10 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 	if err != nil {
 		t.Fatal(err)
 	}
+	if f.identitytestTOTPEnrollment {
+		proveReferenceIdentitytestTOTPEnrollment(t, ctx, features, client, base, origin, cookies[0], csrfWire, string(pending.Enrollment.ID))
+		return
+	}
 	var verifiedEmails, primaryEmails int64
 	wantVerified, wantPrimary := int64(1), int64(0)
 	if f.emailTOTPChange {

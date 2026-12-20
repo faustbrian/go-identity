@@ -371,6 +371,7 @@ type referenceSAMLIDPBrowserConsumer func(*testing.T, context.Context, *http.Cli
 
 type signupGraphExtensions struct {
 	socialOIDCSignup                               string
+	identitytestTOTPEnrollment                     bool
 	profileUpdateHTTP                              bool
 	sessionFreshness                               bool
 	ssoProviderDeletionOIDCCredential              bool
@@ -599,6 +600,7 @@ type signupGraphExtensions struct {
 	directorySourcePassRetainedWithdrawal bool
 	directoryMixedRecovery                referenceDirectoryMixedRecovery
 	sessionCache                          *referenceSessionCacheProof
+	sessionCacheMembership                bool
 	sessionEnrichment                     *referenceSessionEnrichmentProof
 	sessionLastLoginMethod                *referenceLastLoginMethodProof
 	sessionDurableLastLogin               bool
@@ -616,6 +618,7 @@ type signupGraphExtensions struct {
 	localeEmailDenial                     bool
 	localeEmailHints                      bool
 	sessionRefresh                        bool
+	sessionRefreshComposer                func(reference.StoreConfiguration, reference.ReferenceDependencies) (reference.StoreSet, error)
 	magicLinkSessionRefresh               bool
 	magicLinkPersistentSession            bool
 	emailOTPSessionRefresh                bool
@@ -639,6 +642,7 @@ type signupGraphExtensions struct {
 	oauthDevice                           bool
 	oauthDeviceTiming                     bool
 	oauthDeviceSubjectBound               bool
+	oauthDeviceConsentBound               bool
 	oauthDeviceConfidential               bool
 	oauthDeviceBasicToolkit               bool
 	oauthDeviceBaseInstalled              bool
@@ -655,6 +659,7 @@ type signupGraphExtensions struct {
 	enterpriseOIDCLink                    bool
 	enterpriseOIDCLogout                  bool
 	enterpriseOAuth2                      bool
+	enterpriseOAuth2Basic                 *referenceEnterpriseOAuth2BasicProof
 	enterpriseOAuth2Upgrade               bool
 	enterpriseSAML                        bool
 	enterpriseSAMLIDPPins                 bool
@@ -885,7 +890,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if refreshConfigured || extensions.passwordOTPRotation != nil {
 		budget = 120 * time.Second
 	}
-	if extensions.magicLinkSessionRefresh && extensions.emailOTPSessionRefresh {
+	if extensions.magicLinkSessionRefresh && extensions.emailOTPSessionRefresh || extensions.sessionRefreshComposer != nil {
 		budget = 190 * time.Second // Two original one-minute native refresh windows.
 	}
 	if extensions.socialOIDCFailure == socialAttachedRPExpiry {
@@ -1708,6 +1713,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.oauthDevice {
 		configureReferenceDevice(t, &c, origin)
 		c.OAuthDevice.SubjectBoundSessions = extensions.oauthDeviceSubjectBound
+		c.OAuthDevice.ConsentBoundSessions = extensions.oauthDeviceConsentBound
 		if extensions.oauthDeviceConfidential {
 			oauthDeviceSecret = configureReferenceConfidentialDevice(t, &c)
 		}
@@ -1793,6 +1799,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var enterpriseOAuth2Issuer *referenceEnterpriseIssuer
 	if extensions.enterpriseOAuth2 {
 		enterpriseOAuth2Issuer = configureReferenceEnterpriseOAuth2(t, &c, origin)
+		if proof := extensions.enterpriseOAuth2Basic; proof != nil {
+			proof.configure(&c, enterpriseOAuth2Issuer)
+		}
 	}
 	var enterpriseSAMLIdP referenceSAMLIdPFixture
 	var enterpriseSAMLReplacement referenceSAMLIdPFixture
@@ -1939,6 +1948,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.mfaEnrollment || extensions.passkeyTOTP {
 		configureReferenceMFAEnrollment(t, &c, origin)
+		f.identitytestTOTPEnrollment = extensions.identitytestTOTPEnrollment
 	}
 	if extensions.passkeyTOTP {
 		configureReferencePasskeyTOTP(t, &c)
@@ -3232,6 +3242,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCClientReads(c, deps)
 	} else if extensions.oauthSessionAccess {
 		stores, err = reference.ComposeStoresWithOAuthSessionAccess(c, deps, privateSessionAccess)
+	} else if extensions.sessionRefreshComposer != nil {
+		stores, err = extensions.sessionRefreshComposer(c, deps)
 	} else if extensions.phoneOTPSessionRefresh {
 		stores, err = reference.ComposeStoresWithPhoneOTPSessionRefresh(c, deps)
 	} else if extensions.passwordTOTPSessionRefresh {
@@ -5099,6 +5111,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.organization {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if extensions.sessionCacheMembership {
+				proveReferenceSessionCacheMembership(t, ctx, c, deps, workerConfigs, config, features, workers, client, network.URL, origin, messages, cookies, csrf)
+				return
+			}
 			if extensions.organizationActiveSelection {
 				proveReferenceOrganizationActiveSelection(t, ctx, c, deps, workerConfigs, config, origin, user)
 				return
@@ -6315,6 +6331,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.oauthDeviceSubjectBound {
 				proveReferenceDeviceSubjectBoundSessionHTTPS(t, ctx, features, f.pool, user, client, network.URL, origin, cookies, csrf)
+				return
+			}
+			if extensions.oauthDeviceConsentBound {
+				proveReferenceDeviceConsentBoundSessionHTTPS(t, ctx, features, f.pool, user, client, network.URL, origin, cookies, csrf)
 				return
 			}
 			if extensions.oauthDeviceConfidential {

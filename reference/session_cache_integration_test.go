@@ -29,6 +29,7 @@ type referenceSessionCacheProof struct {
 	configuration reference.SessionCacheConfiguration
 	fixture       string
 	reads         atomic.Int64
+	readStarted   atomic.Int64
 }
 
 func TestReferenceSessionValkey(t *testing.T) {
@@ -75,6 +76,7 @@ func newReferenceSessionCacheProof(t *testing.T) *referenceSessionCacheProof {
 func (p *referenceSessionCacheProof) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	// Observe the unchanged native primary lookup, not SQL parameters or secrets.
 	if strings.HasPrefix(data.SQL, "SELECT ") && strings.Contains(data.SQL, ".sessions s JOIN ") {
+		p.readStarted.CompareAndSwap(0, time.Now().UnixNano())
 		p.reads.Add(1)
 	}
 	return ctx

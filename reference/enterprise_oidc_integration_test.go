@@ -183,6 +183,8 @@ type referenceEnterpriseIssuer struct {
 	posts          atomic.Int32
 	identities     atomic.Int32
 	oauth2         bool
+	oauth2Basic    bool
+	basicPosts     atomic.Int32
 	unlinkedOAuth2 atomic.Bool
 	accessToken    string
 	roleClaim      string
@@ -281,8 +283,16 @@ func (p *referenceEnterpriseIssuer) tokenResponse(w http.ResponseWriter, r *http
 	}
 	clientID, escaped, authenticated := r.BasicAuth()
 	secret, parseErr := url.QueryUnescape(escaped)
-	if p.oauth2 {
+	if p.oauth2 && !p.oauth2Basic {
 		clientID, secret, parseErr, authenticated = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret"), nil, r.Header.Get("Authorization") == ""
+	}
+	if p.oauth2Basic {
+		clientID, parseErr = url.QueryUnescape(clientID)
+		if r.PostForm.Has("client_id") || r.PostForm.Has("client_secret") || r.URL.RawQuery != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		p.basicPosts.Add(1)
 	}
 	if !authenticated || clientID != enterpriseProviderClient || parseErr != nil || !bytes.Equal([]byte(secret), p.secret) ||
 		r.PostForm.Get("grant_type") != "authorization_code" || r.PostForm.Get("redirect_uri") != p.returnURI {

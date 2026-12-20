@@ -130,6 +130,7 @@ func provisionReferenceEnterprise(t *testing.T, ctx context.Context, c reference
 			OrganizationID: string(created.OrganizationID), CommandID: enterpriseCommand(t),
 			AuthorizationEndpoint: endpoint("/authorize"), TokenEndpoint: endpoint("/token"), IdentityEndpoint: endpoint("/identity"),
 			IdentityProofPolicy: proof, Mapping: mapping, Domains: []string{providerDomain}, IdempotencyKey: enterpriseKey(t, "enterprise-register"),
+			ClientAuthentication: sso.OAuthClientAuthentication(c.EnterpriseOAuth2.Exchange.Profile.ClientAuthentication),
 		})
 		if err != nil || registered.Provider.ID == "" || registered.Provider.Version != 1 || registered.Provider.Enabled {
 			t.Fatal("native OAuth2 provider registration did not commit disabled version", err)

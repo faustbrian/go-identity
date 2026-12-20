@@ -45,6 +45,10 @@ type OAuthDeviceConfiguration struct {
 	// from an original current password session. It selects no HTTP route,
 	// approval or consent; the registered device client must still authenticate.
 	SubjectBoundSessions bool
+	// ConsentBoundSessions independently selects pending issuance bound to an
+	// existing exact native consent and the genuine original session subject.
+	// Missing consent denies; no HTTP route or silent approval is selected.
+	ConsentBoundSessions bool
 }
 
 // HTTPOAuthDeviceConfiguration enables the device authorization and consent
@@ -67,6 +71,7 @@ type oauthDeviceState struct {
 	transport            *HTTPOAuthDeviceConfiguration
 	rateBudget           time.Duration
 	subjectBoundSessions bool
+	consentBoundSessions bool
 }
 
 func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState) (*oauthDeviceState, error) {
@@ -158,7 +163,7 @@ func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDepende
 	state := &oauthDeviceState{core: core, native: service, directory: directory, cookie: selected.Cookie, crypto: crypto,
 		scope:  kernel.DirectoryAuthorityQuery{GlobalAuthorityID: profile.Profile.GlobalAuthorityID, TenantID: p.Device.Policy.TenantID},
 		keyRef: p.ActiveEnvelopeKeyID, schema: p.Schema, issuer: protocol.Issuer.String(), maximum: protocol.MaximumDuration,
-		subjectBoundSessions: p.SubjectBoundSessions}
+		subjectBoundSessions: p.SubjectBoundSessions, consentBoundSessions: p.ConsentBoundSessions}
 	if c.HTTPOAuthDevice != nil {
 		if s.httpRate == nil || c.HTTPRate == nil || c.HTTPOAuthDevice.Namespace == "" || !protocol.Discovery.Enabled {
 			return nil, identity.InvalidInputError{Field: "reference_http_oauth_device"}
