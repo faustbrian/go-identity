@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose the SCIM User employment fields `title` and `userType` with the
+  selected managed User profile and updated schema discovery.
+
 - Expose the opt-in typed organization role directory with separate static
   policy provenance and exact dynamic-role statements.
 

@@ -583,6 +583,7 @@ type signupGraphExtensions struct {
 	scimManagedUsersReplace               bool
 	scimManagedUsersSearch                bool
 	scimPhoneNumbers                      *referenceSCIMPhoneNumbersWitness
+	scimEmployment                        *referenceSCIMEmploymentWitness
 	scimManagedGroupsRead                 bool
 	scimManagedGroupBulk                  bool
 	scimManagedBulkUserDelete             bool
@@ -5550,6 +5551,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.scimManagedCreate {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedCreateHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
+			} else if extensions.scimEmployment != nil {
+				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
+				extensions.scimEmployment.prove(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 			} else if extensions.scimPhoneNumbers != nil {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				extensions.scimPhoneNumbers.prove(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
