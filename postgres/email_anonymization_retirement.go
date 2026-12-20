@@ -99,16 +99,30 @@ func (d *EmailAnonymizationRetirementDomain) Retire(ctx context.Context, tx pgx.
 	if admission.Held {
 		return EmailAnonymizationRetirementEffect{Held: true}, nil
 	}
+	return retireExactEmailSet(ctx, tx, d.policy, emailRetirementScope{tenant: i.Scope.TenantID, subject: i.Scope.UserID, command: i.CommandID})
+}
+
+// This private storage body is shared only after the closed native owners have
+// independently locked their original pending admission and current hold.
+// It exposes no public generic erase, transaction authority or acknowledgement.
+type emailRetirementScope struct {
+	tenant  identity.TenantID
+	subject identity.UserID
+	command identity.CommandID
+}
+
+func retireExactEmailSet(ctx context.Context, tx pgx.Tx, policy identifierMutationPolicy, scope emailRetirementScope) (EmailAnonymizationRetirementEffect, error) {
+	var zero EmailAnonymizationRetirementEffect
 	var now time.Time
 	if err := tx.QueryRow(ctx, `SELECT pg_catalog.clock_timestamp()`).Scan(&now); err != nil {
 		return zero, readFailure(ctx, err)
 	}
-	until := now.Add(d.policy.reuseCooldown)
+	until := now.Add(policy.reuseCooldown)
 	if !postgresExactTime(now) || !postgresExactTime(until) {
 		return zero, identity.UnavailableError{}
 	}
 	rows, err := tx.Query(ctx, `SELECT identifier_id,canonical_value,version::text,verification_version::text
- FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND kind='email' ORDER BY identifier_id LIMIT 129 FOR UPDATE`, string(i.Scope.TenantID), string(i.Scope.UserID))
+ FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND kind='email' ORDER BY identifier_id LIMIT 129 FOR UPDATE`, string(scope.tenant), string(scope.subject))
 	if err != nil {
 		return zero, readFailure(ctx, err)
 	}
@@ -134,7 +148,7 @@ func (d *EmailAnonymizationRetirementDomain) Retire(ctx context.Context, tx pgx.
 			rows.Close()
 			return zero, identity.UnavailableError{}
 		}
-		e.ValueDigest = identifierReuseDigest(d.policy.keys[d.policy.currentKeyVersion], i.Scope.TenantID, identity.IdentifierEmail, canonical)
+		e.ValueDigest = identifierReuseDigest(policy.keys[policy.currentKeyVersion], scope.tenant, identity.IdentifierEmail, canonical)
 		entries = append(entries, e)
 	}
 	err = rows.Err()
@@ -144,14 +158,14 @@ func (d *EmailAnonymizationRetirementDomain) Retire(ctx context.Context, tx pgx.
 	}
 	for _, e := range entries {
 		tag, err := tx.Exec(ctx, `INSERT INTO identity.identifier_retirements(tenant_id,user_id,identifier_id,kind,record_version,verification_version,removed,command_id,key_version,value_digest,retired_at,reuse_until)
- VALUES($1,$2,$3,'email',$4::text::numeric,$5::text::numeric,true,$6,$7,$8,$9,$10)`, string(i.Scope.TenantID), string(i.Scope.UserID), e.IdentifierID, strconv.FormatUint(e.RecordVersion, 10), strconv.FormatUint(e.VerificationVersion, 10), string(i.CommandID), d.policy.currentKeyVersion, e.ValueDigest[:], now, until)
+ VALUES($1,$2,$3,'email',$4::text::numeric,$5::text::numeric,true,$6,$7,$8,$9,$10)`, string(scope.tenant), string(scope.subject), e.IdentifierID, strconv.FormatUint(e.RecordVersion, 10), strconv.FormatUint(e.VerificationVersion, 10), string(scope.command), policy.currentKeyVersion, e.ValueDigest[:], now, until)
 		if err != nil {
 			return zero, readFailure(ctx, err)
 		}
 		if tag.RowsAffected() != 1 {
 			return zero, identity.ConflictError{}
 		}
-		tag, err = tx.Exec(ctx, `DELETE FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$3 AND kind='email' AND version=$4::text::numeric AND verification_version=$5::text::numeric`, string(i.Scope.TenantID), string(i.Scope.UserID), e.IdentifierID, strconv.FormatUint(e.RecordVersion, 10), strconv.FormatUint(e.VerificationVersion, 10))
+		tag, err = tx.Exec(ctx, `DELETE FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$3 AND kind='email' AND version=$4::text::numeric AND verification_version=$5::text::numeric`, string(scope.tenant), string(scope.subject), e.IdentifierID, strconv.FormatUint(e.RecordVersion, 10), strconv.FormatUint(e.VerificationVersion, 10))
 		if err != nil {
 			return zero, readFailure(ctx, err)
 		}

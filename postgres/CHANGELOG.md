@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add closed native email deletion retirement for the original confirmed
+  cascade, while preserving the separately admitted anonymization profile.
+
 - Add selected exact-set email anonymization retirement under the original
   cascade admission, with forward-only keyed history uniqueness expansion.
 
