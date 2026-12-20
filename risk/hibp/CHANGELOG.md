@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose bounded physical private-cache reset without closing the Client.
+  Fence completed and cancellation-draining old fetches from publishing or
+  returning current evidence; retain resource limits and provider freshness.
+
 - Bind observed screening audit attribution to its original replay command.
   Reject a different audit command before provider IO or event submission for
   password signup, reset and change; correlation and causation stay independent.

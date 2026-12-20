@@ -145,13 +145,18 @@ type cachedRange struct {
 	bytes  int64
 }
 type flight struct {
-	done    chan struct{}
-	cancel  context.CancelFunc
-	waiters int
-	data    rangeData
-	at      time.Time
-	err     error
+	done       chan struct{}
+	cancel     context.CancelFunc
+	waiters    int
+	data       rangeData
+	at         time.Time
+	err        error
+	generation *cacheGeneration
 }
+
+// Nonzero size gives each live cache generation a distinct identity. This is
+// publication ownership only, never persisted version or reset authorization.
+type cacheGeneration [1]byte
 
 // Client owns request goroutines and private cache. mu is the sole synchronization
 // owner; no clock callback, network operation or body parsing runs while held.
@@ -167,6 +172,7 @@ type Client struct {
 	cache      map[[5]byte]*list.Element
 	lru        list.List
 	cacheBytes int64
+	generation *cacheGeneration
 	lastNow    time.Time
 	callers    uint32
 	running    int
@@ -190,7 +196,7 @@ func New(config Config, transport *httpclient.Client, wall clock.Clock) (Checker
 	}
 	h.HTTPClient().CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{config: config, http: h, clock: wall, slots: make(chan struct{}, config.OutboundConcurrency),
-		flights: make(map[[5]byte]*flight), cache: make(map[[5]byte]*list.Element), drained: make(chan struct{})}, nil
+		flights: make(map[[5]byte]*flight), cache: make(map[[5]byte]*list.Element), generation: new(cacheGeneration), drained: make(chan struct{})}, nil
 }
 
 func ascii(s string, max int, canonical bool) bool {
@@ -299,10 +305,17 @@ func (c *Client) Check(ctx context.Context, request CheckRequest) (CheckResult, 
 	if element := c.cache[derived.prefix]; element != nil {
 		cached := element.Value.(cachedRange)
 		if c.lastNow.Before(cached.at.Add(c.config.CacheTTL)) && !now.Before(cached.at) {
+			generation := c.generation
 			c.lru.MoveToFront(element)
 			c.mu.Unlock()
 			if e := ctx.Err(); e != nil {
 				return failure(r, e)
+			}
+			c.mu.Lock()
+			current := !c.closed && generation == c.generation
+			c.mu.Unlock()
+			if !current {
+				return failure(r, ErrProviderUnavailable)
 			}
 			r.CheckedAt = cached.at
 			r.ProviderValidUntil = cached.at.Add(c.config.CacheTTL)
@@ -319,7 +332,7 @@ func (c *Client) Check(ctx context.Context, request CheckRequest) (CheckResult, 
 			return failure(r, ErrOverloaded)
 		}
 		shared, cancel := context.WithTimeout(context.Background(), c.config.Timeout)
-		f = &flight{done: make(chan struct{}), cancel: cancel, at: now}
+		f = &flight{done: make(chan struct{}), cancel: cancel, at: now, generation: c.generation}
 		c.flights[derived.prefix] = f
 		c.running++
 		go c.fetch(shared, derived.prefix, f)
@@ -339,7 +352,7 @@ func (c *Client) Check(ctx context.Context, request CheckRequest) (CheckResult, 
 		}
 		now, valid = c.observe()
 		c.mu.Lock()
-		fresh := valid && !now.Before(f.at) && c.lastNow.Before(f.at.Add(c.config.CacheTTL))
+		fresh := valid && !c.closed && f.generation == c.generation && !now.Before(f.at) && c.lastNow.Before(f.at.Add(c.config.CacheTTL))
 		c.mu.Unlock()
 		if e := ctx.Err(); e != nil {
 			return failure(r, e)
@@ -413,7 +426,7 @@ func (c *Client) fetch(ctx context.Context, prefix [5]byte, f *flight) {
 	c.mu.Lock()
 	// Overlapping callbacks may complete out of order. Expiry uses the greatest
 	// trusted observation under the publication lock, not an older valid sample.
-	if err == nil && (!clockValid || !c.lastNow.Before(f.at.Add(c.config.CacheTTL))) {
+	if err == nil && (!clockValid || f.generation != c.generation || !c.lastNow.Before(f.at.Add(c.config.CacheTTL))) {
 		data, err = rangeData{}, ErrProviderUnavailable
 	}
 	// read includes deferred body cleanup; expiry there or while awaiting mu
