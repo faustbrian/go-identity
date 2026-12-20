@@ -129,7 +129,7 @@ func (r VelocityRecovery) invalidateHealthy(ctx context.Context, healthy Velocit
 	if err != nil {
 		return velocityPublicationError(bounded, identity.UnavailableError{})
 	}
-	defer velocityRollback(tx)
+	defer velocityRollbackContext(bounded, tx)
 	if err := s.lock(bounded, tx, h.lease.tenant); err != nil {
 		return velocityPublicationError(bounded, err)
 	}

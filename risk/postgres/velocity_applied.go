@@ -50,7 +50,7 @@ func (r VelocityRecovery) recordApplied(ctx context.Context, lease VelocityRecov
 	if err != nil {
 		return identity.UnavailableError{}
 	}
-	defer velocityRollback(tx)
+	defer velocityRollbackContext(bounded, tx)
 	if err := s.lock(bounded, tx, l.tenant); err != nil {
 		return err
 	}

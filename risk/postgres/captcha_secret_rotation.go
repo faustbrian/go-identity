@@ -38,7 +38,7 @@ func NewCaptchaSiteSecretRotation(c CaptchaSiteSecretRotationConfig) (*CaptchaSi
 	if c.Current.ValidateProviderSecretRotation(c.Next) != nil {
 		return nil, risk.ErrInvalidPolicy
 	}
-	pair, err := newCaptchaSiteVerifierPair(CaptchaSiteConfigurationChangeConfig{Authority: c.Authority, Current: c.Current, Next: c.Next, EvidenceKeys: c.EvidenceKeys})
+	pair, err := newCaptchaSiteVerifierPair(CaptchaSiteConfigurationChangeConfig(c))
 	if err != nil {
 		return nil, err
 	}

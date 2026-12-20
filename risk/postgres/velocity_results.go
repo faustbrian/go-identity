@@ -60,7 +60,7 @@ func (j VelocityJournal) recordResult(ctx context.Context, a VelocityAttempt, ou
 	if err != nil {
 		return identity.UnavailableError{}
 	}
-	defer velocityRollback(tx)
+	defer velocityRollbackContext(bounded, tx)
 	if err := s.scopeLock(bounded, tx, b.Tenant, true); err != nil {
 		return err
 	}
@@ -157,7 +157,11 @@ func (j VelocityJournal) ReadResult(ctx context.Context, c risk.CounterCommand) 
 }
 
 func velocityRollback(tx pgx.Tx) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	velocityRollbackContext(context.Background(), tx)
+}
+
+func velocityRollbackContext(ctx context.Context, tx pgx.Tx) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	_ = tx.Rollback(ctx)
 }

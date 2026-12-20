@@ -30,7 +30,7 @@ func (j VelocityJournal) originalRecoverableAttempt(ctx context.Context, c risk.
 	if err != nil {
 		return velocity.Attempt{}, identity.UnavailableError{}
 	}
-	defer velocityRollback(tx)
+	defer velocityRollbackContext(bounded, tx)
 	if err := s.scopeLock(bounded, tx, c.Bindings().Tenant, true); err != nil {
 		return velocity.Attempt{}, err
 	}

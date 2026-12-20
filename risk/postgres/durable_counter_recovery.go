@@ -52,7 +52,7 @@ func (s DurableCounterStore) Recover(ctx context.Context, command risk.CounterCo
 	if err != nil {
 		return risk.CounterResult{}, identity.UnavailableError{}
 	}
-	defer velocityRollback(tx)
+	defer velocityRollbackContext(bounded, tx)
 	var marker, originalFingerprint, payload, seal []byte
 	var records int64
 	err = tx.QueryRow(bounded, `SELECT s.key_marker,s.records,a.fingerprint,a.snapshots,a.seal FROM `+p.schema+`.durable_counter_scopes s JOIN `+p.schema+`.durable_counter_attempts a USING(namespace,tenant_id) WHERE s.namespace=$1 AND s.tenant_id=$2 AND a.attempt_digest=$3`, p.config.Namespace, b.Tenant, attempt[:]).Scan(&marker, &records, &originalFingerprint, &payload, &seal)

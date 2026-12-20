@@ -290,7 +290,8 @@ func (r *Repository) requireConfiguredCaptchaSite(ctx context.Context, w siteQue
 }
 
 func (r *Repository) primaryCaptchaSiteEnabled(ctx context.Context, pool *database.Pool, b risk.CaptchaReplayBinding) (bool, error) {
-	if r.managedCaptchaVerifierPair() == nil {
+	c := r.managedCaptchaVerifierPair()
+	if c == nil {
 		return r.captchaSite.primaryEnabled(ctx, pool, b)
 	}
 	args, err := r.configuredSiteArgs(b)
@@ -298,7 +299,7 @@ func (r *Repository) primaryCaptchaSiteEnabled(ctx context.Context, pool *databa
 		return false, nil
 	}
 	var revision string
-	err = pool.Raw().QueryRow(ctx, `SELECT revision::text FROM `+r.managedCaptchaVerifierPair().site.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 AND enabled AND revision IN(1,2) AND verifier_key_version=$7 AND verifier_binding=$8`, args...).Scan(&revision)
+	err = pool.Raw().QueryRow(ctx, `SELECT revision::text FROM `+c.site.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 AND enabled AND revision IN(1,2) AND verifier_key_version=$7 AND verifier_binding=$8`, args...).Scan(&revision)
 	if err == pgx.ErrNoRows {
 		return false, nil
 	}
