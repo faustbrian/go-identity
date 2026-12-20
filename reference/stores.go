@@ -1117,7 +1117,12 @@ func (s StoreSet) RecoverVelocity(ctx context.Context, tenant string) (store ris
 		// Capture the inferred opaque journal without exporting its internal
 		// type or accepting a caller-supplied checker. Its original custody and
 		// native transport remain the same ones used by this counter owner.
-		health = &velocityHealth{check: func(ctx context.Context) error { return state.native.CheckCurrent(ctx, journal) }}
+		health = &velocityHealth{
+			check: func(ctx context.Context) error { return state.native.CheckCurrent(ctx, journal) },
+			recoverPending: func(ctx context.Context, command risk.CounterCommand) (risk.CounterResult, error) {
+				return state.native.RecoverPendingCounter(ctx, journal, command)
+			},
+		}
 	}
 	return store, err
 }

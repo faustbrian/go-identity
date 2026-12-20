@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose explicit recovery of an original pending velocity counter through
+  the configured activated journal without renewing current authority.
+
 - Expose the opt-in scoped unfiltered member directory through its original
   native member/policy owner, preserving graph guards, raw and searched readers.
 

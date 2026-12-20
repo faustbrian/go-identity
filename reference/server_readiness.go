@@ -5,13 +5,17 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/faustbrian/go-identity/risk"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
 // Only successful native recovery creates this immutable original-journal
-// checker. Publication/invalidation share storeState.mu with the counter owner.
+// connection. Publication/invalidation share storeState.mu with the counter owner.
 // Pointer identity detects replacement while a probe is outside the graph lock.
-type velocityHealth struct{ check func(context.Context) error }
+type velocityHealth struct {
+	check          func(context.Context) error
+	recoverPending func(context.Context, risk.CounterCommand) (risk.CounterResult, error)
+}
 
 type readinessTenant struct {
 	tenant *tenantRecovery
