@@ -19,6 +19,7 @@ func newEnterpriseOIDCCallbackAdapter(config ssopg.OIDCCallbackAdapterConfig) (s
 		Profile:              config.Profile,
 		Mapping:              config.Mapping,
 		Authorization:        config.Authorization,
+		UserInfo:             config.UserInfo,
 		CapabilityExpiresAt:  config.CapabilityExpiresAt,
 		Clock:                config.Clock,
 		HTTPClient:           config.HTTPClient,
@@ -48,6 +49,7 @@ func newEnterpriseOIDCStartAdapter(config ssopg.OIDCStartAdapterConfig) (sso.Pro
 		Mapping:              config.Mapping,
 		Authorization:        config.Authorization,
 		AuthorizationOptions: config.AuthorizationOptions,
+		UserInfo:             config.UserInfo,
 		CapabilityExpiresAt:  config.CapabilityExpiresAt,
 		Clock:                config.Clock,
 	})

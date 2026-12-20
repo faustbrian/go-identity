@@ -90,10 +90,10 @@ require (
 	github.com/faustbrian/go-scim/organization v0.0.0-20261220063108-be418ef769e3
 	github.com/faustbrian/go-scim/postgres v0.0.0-20261220082906-31d863c79ada
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.3
-	github.com/faustbrian/go-sso v0.0.0-20261220074700-b59b31ddf742
+	github.com/faustbrian/go-sso v0.0.0-20261220083648-32fd944fcc4a
 	github.com/faustbrian/go-sso/oauth2 v0.0.0-20261220055900-40fa84126735
-	github.com/faustbrian/go-sso/oidc v0.0.0-20261220053502-d93cda7d3a99
-	github.com/faustbrian/go-sso/postgres v0.0.0-20261220081803-0005ef1b3af1
+	github.com/faustbrian/go-sso/oidc v0.0.0-20261220084131-a7dbe74b1e10
+	github.com/faustbrian/go-sso/postgres v0.0.0-20261220084316-6e7a5254ccc6
 	github.com/faustbrian/go-sso/saml v0.0.0-20261220081640-88f98a723517
 	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261220073339-d636e02b1f4d
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2

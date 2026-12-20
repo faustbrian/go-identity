@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Forward the native original optional OIDC UserInfo policy through the selected
+  start/callback adapter. Preserve signed mapped observations and distinct
+  same-subject partial-fill provenance; defaults remain ID-token-only.
+
 - Select modern USER capacity reduction and its existing owned quota migration
   explicitly. Reject cache, legacy and organization combinations without fallback.
 
