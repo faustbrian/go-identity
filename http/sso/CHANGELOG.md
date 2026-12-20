@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in initial provider-bound DNS challenge and keyed verification routes
+  with original cookie/CSRF custody. Challenge uses shared administrative
+  admission; verification uses the actual configured provider/IP budget and
+  returns only the native committed original proof snapshot.
+
 - Opt into browser SSO break-glass consumption with the original grant and
   isolated preauth cookie. Charge shared admin limits for the observed native
   recipient and deliver only the bounded recovery credential pair.
