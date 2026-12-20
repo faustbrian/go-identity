@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind observed screening audit attribution to its original replay command.
+  Reject a different audit command before provider IO or event submission for
+  password signup, reset and change; correlation and causation stay independent.
+
 - Reject shared-flight evidence when the trusted clock regresses or reaches
   the original provider expiry during IO or before a waiter returns. Keep the
   original observation and prevent invalid provider data from entering the cache.

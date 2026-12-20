@@ -138,6 +138,11 @@ the original exact-byte borrowed request, validates all seven result bindings,
 and maps its ReplayID exactly to the risk attempt identity. Unsupported or
 unselected operations reject before provider work.
 
+Observed screening requires `SecurityAttribution.CommandID` to equal the
+request's `ReplayID`, so evidence cannot be audited against a different command.
+A mismatch rejects before candidate/provider work or audit submission. Correlation
+and causation retain their independent original workflow identities.
+
 The adapter returns clean, positive or unavailable facts; `risk.Policy.Assess`
 owns the decision. It discards success-looking data alongside errors, retains
 only bounded failure classifications and never exposes upstream diagnostics.

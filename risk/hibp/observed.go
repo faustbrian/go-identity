@@ -21,6 +21,8 @@ var ErrAuditUnavailable = errors.New("hibp: security audit unavailable")
 // it does not assert that an issuer challenge has a pre-authentication row.
 // PolicyVersion is the numeric audit-policy
 // version, distinct from the checker's provider configuration version string.
+// CommandID must equal CheckRequest.ReplayID, the original screening command.
+// CorrelationID and CausationID remain independent workflow attribution.
 // Caller owns the actor/delegation input and must not mutate it during Check.
 type SecurityAttribution struct {
 	CommandID, CorrelationID, CausationID identity.CommandID
@@ -132,7 +134,7 @@ func (o *ObservedChecker) Check(ctx context.Context, request CheckRequest) (Chec
 	if o == nil || o.client == nil || o.builder == nil || o.admission == nil {
 		return failure(resultFor(request), ErrInvalidConfiguration)
 	}
-	if ctx == nil || request.Attribution == nil {
+	if ctx == nil || request.Attribution == nil || request.Attribution.CommandID != request.ReplayID {
 		return failure(resultFor(request), ErrInvalidRequest)
 	}
 	select {
