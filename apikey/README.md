@@ -299,3 +299,24 @@ the same fixed native Store. It unwraps `identity.UnknownCommitError`, not a
 successful mutation. Keep the exact original decision for retry too: a query
 cannot reconstruct missing pre-Apply history, prove noncommit or select a new
 command. Recovery metadata is historical, never a fresh permission principal.
+
+## Bounded metadata replacement
+
+`UpdateRequest.Metadata` is optional: nil preserves existing metadata, a present
+`Metadata{}` clears it, and any other present value replaces the entire object.
+Existing mandatory name, sorted permissions, original idempotency key and exact
+record version remain mandatory. Construct fields using
+`NewMetadata(map[string]string{"label": "nightly automation"})`; read the copied
+fields with `Record.Metadata.Fields()` only after an authorized management read.
+
+This explicit profile accepts at most 16 flat string fields. Keys are 1–64 ASCII
+letters, digits, underscores, dots or hyphens; values are at most 256 UTF-8 bytes
+without control characters. The canonical JSON object is limited to 4096 bytes.
+Nested objects, arrays and non-string values are unsupported. Metadata is private
+management data, never a credential, permission, scope or authentication claim;
+do not put secrets in it or log its fields. Implicit serialization is denied.
+
+Metadata-only updates advance the optimistic record version, not credential,
+root or configuration authority. The native transaction keeps current human and
+owner authorization, atomic audit and original command/recovery custody. They do
+not change key ownership, grant, secret, configuration, lineage or expiry.

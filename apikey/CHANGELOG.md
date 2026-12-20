@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add bounded flat metadata replacement to the existing keyed update. Omission
+  preserves fields, an explicit empty object clears them, and exact replay
+  preserves the original safe snapshot without changing credential authority.
+
 - Define an additive keyed administrator port for bounded expired-key cleanup.
   Continuations retain the original cutoff and exact replay returns the
   original tombstone count without changing existing service interfaces.

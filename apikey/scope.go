@@ -24,6 +24,7 @@ const (
 // equals its current AuthorityVersion. PreviousID records replacement/audit
 // lineage, not an authorization dependency on a now-revoked predecessor. No raw
 // key, authenticated human actor or OAuth delegation is inferred from them.
+// Metadata is private management data, never part of a permission decision.
 type Record struct {
 	ID      KeyID
 	Owner   Owner
@@ -34,6 +35,7 @@ type Record struct {
 	ConfigurationID               string
 	ConfigurationRevision         uint64
 	Name                          string
+	Metadata                      Metadata
 	Status                        KeyStatus
 	Grant                         []string
 	CreatedAt, ExpiresAt          time.Time
@@ -60,7 +62,7 @@ func (r Record) Validate(c Configuration) error {
 	// fit today's issuance ceiling. Absent expiry needs its own trusted legacy
 	// selection rather than an invented far-future time; modern bounds remain.
 	expiryValid := r.ExpiresAt.After(r.CreatedAt) || r.ExpiresAt.IsZero() && c.spec.Algorithm == AlgorithmLegacySHA256V1 && c.spec.AllowLegacyNoExpiry
-	if c.Validate() != nil || r.Owner.Validate() != nil || r.Version == 0 || r.AuthorityVersion == 0 || r.RootID != r.ID || r.RootVersion != r.AuthorityVersion || r.ConfigurationID != c.spec.ID || r.ConfigurationRevision != c.spec.Revision || r.Issuer != c.spec.Issuer || r.Environment != c.spec.Environment || r.Audience != c.spec.Audience || r.Status < KeyActive || r.Status > KeyRevoked || !validPermissions(r.Grant) || len(r.Name) > 128 || r.CreatedAt.IsZero() || !expiryValid || c.spec.Algorithm == AlgorithmModernHMACSHA256 && r.ExpiresAt.Sub(r.CreatedAt) > c.spec.MaximumLifetime {
+	if r.Metadata.Validate() != nil || c.Validate() != nil || r.Owner.Validate() != nil || r.Version == 0 || r.AuthorityVersion == 0 || r.RootID != r.ID || r.RootVersion != r.AuthorityVersion || r.ConfigurationID != c.spec.ID || r.ConfigurationRevision != c.spec.Revision || r.Issuer != c.spec.Issuer || r.Environment != c.spec.Environment || r.Audience != c.spec.Audience || r.Status < KeyActive || r.Status > KeyRevoked || !validPermissions(r.Grant) || len(r.Name) > 128 || r.CreatedAt.IsZero() || !expiryValid || c.spec.Algorithm == AlgorithmModernHMACSHA256 && r.ExpiresAt.Sub(r.CreatedAt) > c.spec.MaximumLifetime {
 		return ErrInvalid
 	}
 	return nil

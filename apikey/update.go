@@ -11,7 +11,7 @@ import (
 )
 
 // UpdateRequest is one exact keyed replacement of a key's name and permission
-// ceiling. Name is mandatory, 1..128 UTF-8 bytes. Permissions must be nonnil,
+// ceiling, with optional bounded metadata replacement. Name is mandatory, 1..128 UTF-8 bytes. Permissions must be nonnil,
 // bytewise sorted and duplicate-free, with at most 64 entries: an explicit empty
 // slice removes every permission, while nil is invalid rather than inheritance.
 // To rename only, supply the unchanged grant. Native current authority must
@@ -29,6 +29,9 @@ import (
 // selected or changed here. Revoked or expired keys cannot be updated. Network
 // has CreateRequest's trusted canonical transport provenance, not a body claim.
 type UpdateRequest struct {
+	// Metadata nil preserves existing fields. A present value atomically replaces
+	// them; present zero clears them. This never changes credential authority.
+	Metadata        *Metadata
 	Authentication  Authentication
 	OrganizationID  OrganizationID
 	IdempotencyKey  identity.IdempotencyKey
@@ -46,7 +49,7 @@ type UpdateRequest struct {
 // is a copied original post-update metadata snapshot, not fresh authentication
 // or effective current authority; use MetadataService for a current safe read.
 //
-// A name-only update advances Record.Version for optimistic concurrency but
+// A name/metadata-only update advances Record.Version for optimistic concurrency but
 // does not advance the credential AuthorityVersion, RootVersion or shared
 // configuration authority. Permission narrowing advances those existing
 // security dimensions exactly once; it creates no new key, credential root or
@@ -65,7 +68,7 @@ type UpdateResult struct {
 	ConfigurationAuthority *ConfigurationAuthorityBinding
 }
 
-// Updater is the optional finite native name/permission-management extension.
+// Updater is the optional finite native name/permission/metadata extension.
 // Service remains source-compatible. Calls require a bounded context, current
 // fresh real human authority and one stable nonzero idempotency key. Applications
 // supply configuration and bounded policy, never missing stores or a separate
@@ -76,6 +79,9 @@ type Updater interface {
 
 // Validate checks bounded request shape, never current human/owner authority.
 func (r UpdateRequest) Validate() error {
+	if r.Metadata != nil && r.Metadata.Validate() != nil {
+		return ErrInvalid
+	}
 	if r.Authentication.Validate() != nil || r.IdempotencyKey == (identity.IdempotencyKey{}) || r.ExpectedVersion == 0 || r.ExpectedVersion == ^uint64(0) || len(r.Name) == 0 || len(r.Name) > 128 || !utf8.ValidString(r.Name) || r.Permissions == nil || !validPermissions(r.Permissions) || r.OrganizationID != "" && !scope(string(r.OrganizationID), 128) || len(r.CorrelationID) > 128 || !canonicalNetwork(r.Network) {
 		return ErrInvalid
 	}
