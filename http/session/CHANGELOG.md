@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in current-subject profile reads over the original HTTPS cookie and shared safe quota, with explicit redacted fields and lossless versions.
+
 - Add opt-in privacy export requests for the original password browser.
   Borrow the password only for native reauthentication and return an
   opaque queued job only after the native owner confirms commit.
