@@ -7,6 +7,10 @@
 
 ### Added
 
+- Exact version/channel template locale availability through the immutable
+  renderer, returning sorted caller-owned metadata without rendering or locale
+  negotiation. Missing profiles return `ErrNotFound`.
+
 - Explicit command-bound Queue composition: owned adapters authorize and resolve
   recipients before rendering, carry original mutation/status/step fences and
   signed callback evidence, and validate retained worker policy. Legacy capture

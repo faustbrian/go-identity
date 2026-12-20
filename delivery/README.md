@@ -159,6 +159,14 @@ a version or channel. Each template supplies `RequiredVariables` and an equal
 `VariableSchema` declaring exact names, kinds and sensitivity flags. Missing,
 extra or mismatched variables fail, even if a substitution does not use them.
 
+`TemplateRenderer.AvailableLocales(ctx, templateID, version, channel)` returns a
+sorted caller-owned list of locale tags for that exact immutable catalog profile.
+It exposes no template source, recipient or variable values. Unknown profiles
+return `ErrNotFound`; invalid queries and uninitialized renderers return
+`ErrInvalidInput`. Availability is metadata, not permission to enqueue and not a
+locale negotiation policy: the caller still supplies its ordered `LocaleChain`,
+and `Render` still validates the complete message, schema and allowed origins.
+
 The current closed language accepts literal text and `{{.name}}` only, parsed
 by the standard library. Functions, loops, nested lookups and template invocation
 are rejected. Plain-text substitutions preserve characters rather than HTML
