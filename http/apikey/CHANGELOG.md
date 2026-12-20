@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into strict-bearer quota capacity reduction separately from ordinary
+  Update. Keep original key/CAS admission and return safe historical quota only.
+
 - Select explicit administrator-to-user single-key revocation independently,
   preserving strict bearer custody, original keyed intent and safe receipts.
 

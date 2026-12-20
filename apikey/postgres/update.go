@@ -26,6 +26,15 @@ func (s *Service) Update(ctx context.Context, r apikey.UpdateRequest) (apikey.Up
 	if s == nil || s.config == nil || ctx == nil || r.Validate() != nil {
 		return apikey.UpdateResult{}, apikey.ErrInvalid
 	}
+	ctx, cancel := context.WithTimeout(ctx, s.config().MaximumDuration)
+	defer cancel()
+	if r.QuotaCapacity != nil {
+		capacity := *r.QuotaCapacity
+		r.QuotaCapacity = &capacity
+		if s.organization != nil || s.config().LegacyConfiguration != (apikey.Configuration{}) || s.config().Configuration.Spec().Quota != apikey.QuotaTokenBucket {
+			return apikey.UpdateResult{}, apikey.ErrDenied
+		}
+	}
 	r.Permissions = slices.Clone(r.Permissions)
 	if r.Metadata != nil {
 		metadata := *r.Metadata
@@ -43,6 +52,16 @@ func (s *Service) Update(ctx context.Context, r apikey.UpdateRequest) (apikey.Up
 		return apikey.UpdateResult{}, executionErr
 	}
 	result := apikey.UpdateResult{Receipt: out.receipt, Record: out.record, ConfigurationAuthority: out.configurationAuthority}
+	if r.QuotaCapacity != nil && out.receipt.Outcome == identity.CommitOutcomeCommitted {
+		quota, err := selected.originalQuotaUpdate(ctx, out.receipt.Binding)
+		if err != nil {
+			return apikey.UpdateResult{Receipt: out.receipt}, err
+		}
+		if quota.Capacity != *r.QuotaCapacity {
+			return apikey.UpdateResult{Receipt: out.receipt}, identity.UnavailableError{}
+		}
+		result.Quota = &quota
+	}
 	configuration := s.config().Configuration
 	if result.Record != nil {
 		var err error
@@ -60,7 +79,7 @@ func (s *Service) Update(ctx context.Context, r apikey.UpdateRequest) (apikey.Up
 func (p *creationPhase) updating() bool { return p.service.update != nil }
 
 func (p *creationPhase) advancesAuthority() bool {
-	return p.mutation != nil && (!p.updating() || p.input.PreviousRecord != nil && !slices.Equal(p.input.PreviousRecord.Grant, p.input.Record.Grant))
+	return p.mutation != nil && (!p.updating() || p.input.QuotaReduction != nil || p.input.PreviousRecord != nil && !slices.Equal(p.input.PreviousRecord.Grant, p.input.Record.Grant))
 }
 
 func updatedRecord(prior apikey.Record, name string, grant []string, metadata *apikey.Metadata) (apikey.Record, error) {
@@ -108,7 +127,8 @@ func (s *Service) updateIntent(r apikey.UpdateRequest) (identity.RequestIntent, 
 		PolicyVersion   uint64
 		Network         string
 		Metadata        *map[string]string `json:",omitempty"`
-	}{r.KeyID, r.ExpectedVersion, r.OrganizationID, r.Name, r.Permissions, s.config().Configuration.Spec(), s.config().PolicyID, s.config().PolicyVersion, r.Network, metadata})
+		QuotaCapacity   *uint64            `json:",omitempty"`
+	}{r.KeyID, r.ExpectedVersion, r.OrganizationID, r.Name, r.Permissions, s.config().Configuration.Spec(), s.config().PolicyID, s.config().PolicyVersion, r.Network, metadata, r.QuotaCapacity})
 	if err != nil {
 		return identity.RequestIntent{}, apikey.ErrInvalid
 	}
@@ -123,6 +143,7 @@ type updateSnapshot struct {
 	Schema               uint16
 	Record               []byte
 	ConfigurationVersion uint64
+	Quota                *apikey.QuotaMetadata `json:",omitempty"`
 }
 
 func (p *creationPhase) effectRecord(record []byte) ([]byte, error) {
@@ -133,7 +154,7 @@ func (p *creationPhase) effectRecord(record []byte) ([]byte, error) {
 	if p.advancesAuthority() {
 		version++
 	}
-	return json.Marshal(updateSnapshot{Schema: 1, Record: record, ConfigurationVersion: version})
+	return json.Marshal(updateSnapshot{Schema: 1, Record: record, ConfigurationVersion: version, Quota: p.quotaResult})
 }
 
 func decodeEffectRecord(wire []byte, c apikey.Configuration, operation string) (apikey.Record, *apikey.ConfigurationAuthorityBinding, error) {
@@ -143,6 +164,9 @@ func decodeEffectRecord(wire []byte, c apikey.Configuration, operation string) (
 	}
 	var snapshot updateSnapshot
 	if len(wire) > maximumCommandEffectBytes || decodeCanonical(wire, &snapshot) != nil || snapshot.Schema != 1 || snapshot.ConfigurationVersion == 0 {
+		return apikey.Record{}, nil, identity.UnavailableError{}
+	}
+	if snapshot.Quota != nil && (snapshot.Quota.Validate() != nil || !quotaPolicyWithinCeiling(snapshot.Quota.TokenBucketPolicy, c.Spec())) {
 		return apikey.Record{}, nil, identity.UnavailableError{}
 	}
 	r, err := decodeRecord(snapshot.Record, c)
@@ -159,5 +183,8 @@ func validUpdateProjection(x creationInput, prior apikey.Record) bool {
 	}
 	prior.Owner = x.Record.Owner
 	want, err := updatedRecord(prior, x.Record.Name, x.Record.Grant, &x.Record.Metadata)
+	if err == nil && x.QuotaReduction != nil {
+		want, err = quotaUpdatedRecord(prior, want, x.Configuration, *x.QuotaReduction)
+	}
 	return err == nil && reflect.DeepEqual(want, x.Record) && (want.AuthorityVersion == prior.AuthorityVersion || x.ConfigurationAuthority.Version != ^uint64(0))
 }

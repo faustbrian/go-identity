@@ -47,6 +47,7 @@ type creationPhase struct {
 	imported      *apikey.ImportRequest
 	revocation    bool
 	applied       bool
+	quotaResult   *apikey.QuotaMetadata
 }
 
 func (p *creationPhase) operation() identity.FeatureOperation {
@@ -82,7 +83,7 @@ func (p *creationPhase) action() string {
 func (p *creationPhase) lifecycle() kernel.LifecyclePlan {
 	if p.updating() {
 		event := "api_key.updated.v1"
-		if p.advancesAuthority() {
+		if p.advancesAuthority() && p.input.QuotaReduction == nil {
 			event = "api_key.permissions_changed.v1"
 		}
 		return kernel.LifecyclePlan{EventType: event, BeforeVersion: p.input.Record.Version - 1, AfterVersion: p.input.Record.Version}
@@ -275,6 +276,9 @@ func (p *creationPhase) prepare(ctx context.Context, b kernel.RequestKeyPreparat
 	}
 	p.input.PreviousRecord = previous
 	p.input.PreviousConfiguration, p.input.PreviousConfigurationAuthority, p.input.Import = previousConfiguration, previousAuthority, imported
+	if err := p.prepareQuotaReduction(ctx); err != nil {
+		return err
+	}
 	command, err := mapCreation(p.input)
 	if err != nil {
 		return err
@@ -442,6 +446,9 @@ func (p *creationPhase) admit(ctx context.Context, w kernel.Work, c identity.Com
 		return err
 	}
 	if err := p.requireImportTarget(ctx, w); err != nil {
+		return err
+	}
+	if err := p.requireQuotaReduction(ctx, w); err != nil {
 		return err
 	}
 	at, err := w.DatabaseTime(ctx)
@@ -747,6 +754,9 @@ func (p *creationPhase) ApplyFeature(ctx context.Context, w kernel.Work, c ident
 		}
 	}
 	if err := p.persistImport(ctx, w); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	if err := p.applyQuotaReduction(ctx, w); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	bound, err := json.Marshal(storedBinding(b))

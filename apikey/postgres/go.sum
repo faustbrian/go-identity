@@ -93,6 +93,8 @@ github.com/faustbrian/go-identity/apikey v0.0.0-20261220072337-7f16480136c4 h1:K
 github.com/faustbrian/go-identity/apikey v0.0.0-20261220072337-7f16480136c4/go.mod h1:D9PJXqfFnfKLsZAKppKtg1HU5YtafHodJBXazGq5bXY=
 github.com/faustbrian/go-identity/apikey v0.0.0-20261220075433-8bf6f27e6f49 h1:hWoLL4uQV08CESG6uVRtOfDCLyQ+ITKPmJyJJhsX2LQ=
 github.com/faustbrian/go-identity/apikey v0.0.0-20261220075433-8bf6f27e6f49/go.mod h1:D9PJXqfFnfKLsZAKppKtg1HU5YtafHodJBXazGq5bXY=
+github.com/faustbrian/go-identity/apikey v0.0.0-20261220083058-0ea0505ffbd8 h1:ij6R1cQ8lgauqGHysxw5r5UA8lmm3BSK3JCy3y2ZYeQ=
+github.com/faustbrian/go-identity/apikey v0.0.0-20261220083058-0ea0505ffbd8/go.mod h1:D9PJXqfFnfKLsZAKppKtg1HU5YtafHodJBXazGq5bXY=
 github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261114073828-edc2a6e33a3e h1:pn7SAvUQ7M+LD33+YC+nGkgJmHLvpPvR4G+J/mbRuLU=
 github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261114073828-edc2a6e33a3e/go.mod h1:PiFL/8rz9/6c4ajOrveAqOah7RWTHTvw4siFDPG449c=
 github.com/faustbrian/go-identity/delivery v0.0.0-20261205082907-133b39edc2dd h1:KPqD3r8Ki7iIzIDVTgyu9QMTPA5d9o15prbw6Kxbg74=

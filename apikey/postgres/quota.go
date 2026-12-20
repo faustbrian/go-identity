@@ -15,7 +15,10 @@ import (
 // Numeric arithmetic is exact: interval microseconds are the denominator, so
 // elapsed microseconds accrue integer numerator units without losing fractions.
 func (p *verificationPhase) debitQuota(ctx context.Context, w kernel.Work, record apikey.Record) (*apikey.QuotaMetadata, bool, error) {
-	policy := p.service.config().Configuration.Spec().TokenBucket
+	policy, err := readQuotaPolicy(ctx, w, record, p.service.config().Configuration.Spec())
+	if err != nil {
+		return nil, false, err
+	}
 	at, err := w.DatabaseTime(ctx)
 	at = at.UTC()
 	if err != nil || policy.Validate() != nil || at.IsZero() || at.Year() < 1 || at.Year() > 9999 || at != at.Truncate(time.Microsecond) {

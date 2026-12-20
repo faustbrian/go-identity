@@ -174,6 +174,12 @@ func newSelectedMutationHandler(c Config, action string, network *identityhttp.N
 				}
 			} else if action == "update" {
 				fields := 4
+				if c.QuotaReduction {
+					if field("quotaCapacity", &in.update.QuotaCapacity) != nil || in.update.QuotaCapacity == nil {
+						return nil, identityhttp.ErrInvalidInput
+					}
+					fields++
+				}
 				if _, present := body["metadata"]; present {
 					var rawFields map[string]json.RawMessage
 					if field("metadata", &rawFields) != nil || rawFields == nil || len(rawFields) > 16 {

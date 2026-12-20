@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reduce a modern USER key's token-bucket capacity through the original Update
+  Work. Clamp actual native allowance without reset, retain original refill and
+  replay snapshots, and make every debit consume the applied per-key ceiling.
+
 - Admit exact modern USER administrator revocation with original native bearer,
   current actor and target/configuration policy. Atomically retain the deny-all
   tombstone, epochs, audit, lifecycle and command; keyed retries are receipt-only.

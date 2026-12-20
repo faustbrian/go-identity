@@ -464,7 +464,7 @@ func (s *Service) verificationEffect(ctx context.Context, out apikey.AtomicVerif
 		return s.unreadableVerification(out)
 	}
 	if effect.Quota != nil {
-		if effect.Quota.Validate() != nil || effect.Quota.TokenBucketPolicy != s.config().Configuration.Spec().TokenBucket || effect.Quota.ObservedAt.Before(effect.Snapshot.Verified) || !effect.Quota.ObservedAt.Before(effect.Snapshot.Until) {
+		if effect.Quota.Validate() != nil || !quotaPolicyWithinCeiling(effect.Quota.TokenBucketPolicy, s.config().Configuration.Spec()) || effect.Quota.ObservedAt.Before(effect.Snapshot.Verified) || !effect.Quota.ObservedAt.Before(effect.Snapshot.Until) {
 			return s.unreadableVerification(out)
 		}
 		out.Quota = effect.Quota

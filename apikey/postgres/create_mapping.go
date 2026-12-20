@@ -96,9 +96,13 @@ type creationInput struct {
 	ReadStartedAt, VerifiedAt, ValidUntil time.Time
 	Network                               string
 	Organization                          *organization.CredentialAuthorityObservation
+	QuotaReduction                        *quotaCapacityChange
 }
 
 func (x creationInput) validate() error {
+	if x.QuotaReduction != nil && (x.Binding.OperationID != "identity.apikey.update" || x.Organization != nil || x.PreviousConfiguration != nil) {
+		return apikey.ErrInvalid
+	}
 	// This finite profile accepts genuine token-only bearer issuance. Reusing a
 	// browser session's opaque token must not bypass its synchronizer protection.
 	if x.Session.CSRFState() != (session.CSRFState{}) {
@@ -238,7 +242,8 @@ func (x creationInput) commitment() ([32]byte, error) {
 		PreviousAuthority                     uint64                                       `json:",omitempty"`
 		Import                                *legacyImportBinding                         `json:",omitempty"`
 		Organization                          *organization.CredentialAuthorityObservation `json:",omitempty"`
-	}{x.Binding.OperationID, record, previous, x.Configuration.Spec(), x.OwnerStatus.User.Version, x.OwnerStatus.AuthorityVersion, a.TenantID, a.ConfigurationID, a.Version, x.ReadStartedAt.UTC(), x.VerifiedAt.UTC(), x.ValidUntil.UTC(), x.Network, previousConfiguration, previousAuthority, x.Import, x.Organization})
+		QuotaReduction                        *quotaCapacityChange                         `json:",omitempty"`
+	}{x.Binding.OperationID, record, previous, x.Configuration.Spec(), x.OwnerStatus.User.Version, x.OwnerStatus.AuthorityVersion, a.TenantID, a.ConfigurationID, a.Version, x.ReadStartedAt.UTC(), x.VerifiedAt.UTC(), x.ValidUntil.UTC(), x.Network, previousConfiguration, previousAuthority, x.Import, x.Organization, x.QuotaReduction})
 	if err != nil {
 		return [32]byte{}, apikey.ErrInvalid
 	}
