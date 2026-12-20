@@ -351,6 +351,13 @@ func configureReferenceAPIKeyValkeyQuota(t *testing.T, c *reference.StoreConfigu
 }
 
 func selectReferenceAPIKeyValkeyProjection(t *testing.T, c *reference.StoreConfiguration, f liveStores, user identity.UserID) referenceAPIKeyValkeyProjectionObserver {
+	observe, _ := selectReferenceAPIKeyValkeyProjectionControl(t, c, f, user)
+	return observe
+}
+
+// The eviction witness shares exact-address selection and authenticated TLS
+// plumbing with read-only observers. DEL is confined to that frozen owned key.
+func selectReferenceAPIKeyValkeyProjectionControl(t *testing.T, c *reference.StoreConfiguration, f liveStores, user identity.UserID) (referenceAPIKeyValkeyProjectionObserver, func(context.Context, apikey.VerificationResult) error) {
 	t.Helper()
 	read := func(path string, maximum int64) []byte {
 		t.Helper()
@@ -366,7 +373,7 @@ func selectReferenceAPIKeyValkeyProjection(t *testing.T, c *reference.StoreConfi
 		return value
 	}
 	endpoint, err := url.Parse(os.Getenv("APIKEY_VALKEY_ENDPOINT"))
-	if err != nil || endpoint.Scheme != "rediss" || endpoint.Hostname() != "127.0.0.1" || endpoint.User != nil || endpoint.Path != "" || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+	if err != nil || endpoint.Scheme != "rediss" || (endpoint.Hostname() != "127.0.0.1" && endpoint.Hostname() != "localhost") || endpoint.User != nil || endpoint.Path != "" || endpoint.RawQuery != "" || endpoint.Fragment != "" {
 		t.Fatal("explicit owned loopback API-key TLS endpoint required")
 	}
 	trust := read(os.Getenv("APIKEY_VALKEY_CA_FILE"), 65536)
@@ -405,7 +412,7 @@ func selectReferenceAPIKeyValkeyProjection(t *testing.T, c *reference.StoreConfi
 	selection := c.Session.Native.Execution.Profile
 	var exactKey string
 	var exactRecord apikey.KeyID
-	return func(ctx context.Context, result apikey.VerificationResult) (time.Time, error) {
+	operate := func(ctx context.Context, result apikey.VerificationResult, operation string) (time.Time, error) {
 		if result.Owner.Spec().Kind != apikey.OwnerUser || result.Owner.Spec().UserID != user || result.Owner.Spec().TenantID != otpTenant || result.Record.ConfigurationID != selected.Configuration.Spec().ID {
 			return time.Time{}, apikey.ErrInvalid
 		}
@@ -481,11 +488,17 @@ func selectReferenceAPIKeyValkeyProjection(t *testing.T, c *reference.StoreConfi
 		if reply, err := command([]byte("AUTH"), []byte("default"), password); err != nil || string(reply) != "+OK" {
 			return time.Time{}, identity.UnavailableError{}
 		}
-		reply, err := command([]byte("PEXPIRETIME"), []byte(exactKey))
+		reply, err := command([]byte(operation), []byte(exactKey))
 		if err != nil || len(reply) < 2 || reply[0] != ':' {
 			return time.Time{}, identity.UnavailableError{}
 		}
 		expires, err := strconv.ParseInt(string(reply[1:]), 10, 64)
+		if operation == "DEL" {
+			if err != nil || expires != 1 {
+				return time.Time{}, identity.UnavailableError{}
+			}
+			return time.Time{}, nil
+		}
 		if err != nil || expires == -1 {
 			return time.Time{}, identity.UnavailableError{}
 		}
@@ -497,4 +510,12 @@ func selectReferenceAPIKeyValkeyProjection(t *testing.T, c *reference.StoreConfi
 		}
 		return time.UnixMilli(expires).UTC(), nil
 	}
+	observe := func(ctx context.Context, result apikey.VerificationResult) (time.Time, error) {
+		return operate(ctx, result, "PEXPIRETIME")
+	}
+	evict := func(ctx context.Context, result apikey.VerificationResult) error {
+		_, err := operate(ctx, result, "DEL")
+		return err
+	}
+	return observe, evict
 }

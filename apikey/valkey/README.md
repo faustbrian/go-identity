@@ -87,6 +87,33 @@ Close is idempotent, rejects new operations, cancels/waits for owned clients and
 releases borrowed references without closing primary/crypto/clock. No performance
 advantage is claimed: the native source still does all authentication/quota work.
 
+## Eviction and recovery walkthrough
+
+A cold verification calls the native source and publishes its positive metadata.
+A later warm attempt still makes its own native verification and quota decision;
+the existing projection may only narrow that result and its original deadline.
+If Valkey evicts the entry, the next attempt is cold again: it uses the one
+current source result and may publish that result's own absolute deadline. It
+does not reuse the discarded attempt's quota or require the application to retry
+with a new attempt ID. An exact retry retains the original ID and native debit
+custody. Revoked source authority returns its denial, even when the entry is
+absent, and publishes no positive result.
+
+The real standalone-TLS test
+`TestRealValkeyUserProjectionEvictionRepublishesOnlyCurrentSourceResult` removes
+only its task-owned exact projection, observes its absence and recovery, checks
+the physical absolute expiry, then repeats eviction under source revocation.
+Its independent public source contract checks delegation and known-quota
+projection. The separate Reference test
+`TestReferencePostgresAPIKeyValkeyProjectionEviction` composes the opt-in
+PostgreSQL-plus-Valkey graph with a genuinely registered owner and issued key.
+It checks native persisted debits through cold/warm use, exact-key deletion,
+original-attempt replay without renewed source timestamps or another debit,
+and a new current-source recovery. After native revocation, another cold
+attempt retains the primary's uncertain-debit denial and publishes nothing.
+No scan, global flush, administrative invalidation API or source-free fallback
+is needed.
+
 ## Qualification and retained exclusions
 
 The selected real service is official Valkey 9.1.0 Alpine, immutable image
