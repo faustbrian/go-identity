@@ -8,6 +8,9 @@ import "github.com/faustbrian/go-identity/apikey"
 // configuration and service-actor authority are fenced by the existing Work.
 // Construction performs no I/O; the borrowed primary must outlive the Store.
 func NewLegacyPermissionReductionStore(primary *Service, c PermissionReductionStoreConfig) (*PermissionReductionStore, error) {
+	if primary == nil {
+		return nil, apikey.ErrInvalid
+	}
 	store, err := NewPermissionReductionStore(primary, c)
 	if err != nil {
 		return nil, err
