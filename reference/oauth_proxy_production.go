@@ -61,6 +61,7 @@ type OAuthProxyProduction struct {
 	providerAuthority    *oauthpg.ProviderAuthority
 	retirement           *oauthpg.ProxyRetirementAuthority
 	maintenanceSchema    string
+	globalAuthority      string
 }
 
 // NewOAuthProxyProduction assembles native Start and the acknowledged command
@@ -144,6 +145,9 @@ func newOAuthProxyProduction(pool *database.Pool, c OAuthProxyProductionConfigur
 	result := &OAuthProxyProduction{start: start, forward: forward, pool: pool, provider: exchange.Profile(),
 		productionDeployment: c.Native.ProductionDeployment, previewTarget: target, tenant: c.Start.Preview.TenantID,
 		providerAuthority: a, retirement: retirement}
+	if c.Start.BindProductionGlobalAuthority {
+		result.globalAuthority = c.Native.GlobalAuthorityID
+	}
 	if c.Initiation != nil {
 		result.initiationHandler, err = result.newInitiationHandler(c.Initiation.Endpoint, c.Native.MaximumDuration)
 		if err != nil {

@@ -19,6 +19,7 @@ import (
 	oauthhttp "github.com/faustbrian/go-identity/http/oauth"
 	"github.com/faustbrian/go-identity/oauth"
 	oauthproxy "github.com/faustbrian/go-identity/oauth/proxy"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
 
@@ -40,16 +41,20 @@ type HTTPOAuthProxyInitiationConfiguration struct{ Endpoint string }
 // honor context cancellation and support concurrent calls. No retry is made.
 // Clock and the transport are borrowed for the owner's lifetime.
 type OAuthProxyRemoteConfiguration struct {
-	Endpoint             string
-	TenantID             identity.TenantID
-	ProductionDeployment string
-	Target               oauthproxy.PreviewTarget
-	Provider             oauth.ProviderProfile
-	ClaimsProfile        string
-	ClaimsVersion        uint64
-	Clock                oauth.Clock
-	MaximumDuration      time.Duration
-	HTTPClient           *http.Client
+	// ProductionGlobalAuthority selects the globally bound production profile.
+	// Empty accepts the legacy profile only. The preview separately checks this
+	// exact authority against its configured production-primary reader.
+	ProductionGlobalAuthority string
+	Endpoint                  string
+	TenantID                  identity.TenantID
+	ProductionDeployment      string
+	Target                    oauthproxy.PreviewTarget
+	Provider                  oauth.ProviderProfile
+	ClaimsProfile             string
+	ClaimsVersion             uint64
+	Clock                     oauth.Clock
+	MaximumDuration           time.Duration
+	HTTPClient                *http.Client
 }
 
 // OAuthProxyRemote is one immutable server-to-server initiation peer. It owns
@@ -67,6 +72,9 @@ func NewOAuthProxyRemote(c OAuthProxyRemoteConfiguration) (*OAuthProxyRemote, er
 		c.Provider.RedirectURI != endpoint.Scheme+"://"+endpoint.Host+oauthhttp.ProxyForwardPath ||
 		!remoteProxyName(c.ProductionDeployment) || !remoteProxyName(c.Target.Deployment) || c.ProductionDeployment == c.Target.Deployment ||
 		!remoteProxyName(c.Target.Recipient) || !remoteProxyName(c.ClaimsProfile) || c.ClaimsVersion == 0 {
+		return nil, oauthproxy.InitiationInvalid
+	}
+	if c.ProductionGlobalAuthority != "" && (kernel.DirectoryAuthorityQuery{TenantID: c.TenantID, GlobalAuthorityID: c.ProductionGlobalAuthority}).Validate() != nil {
 		return nil, oauthproxy.InitiationInvalid
 	}
 	if _, err := identity.ParseIdentifierID(string(c.TenantID)); err != nil {
@@ -134,7 +142,7 @@ func (p *OAuthProxyProduction) newInitiationHandler(raw string, duration time.Du
 			return
 		}
 		var input proxyInitiationRequest
-		if err := decodeProxyInitiation(r.Body, &input); err != nil || input.Version != 1 {
+		if err := decodeProxyInitiation(r.Body, &input); err != nil || input.Version != proxyInitiationVersion(p.globalAuthority) {
 			proxyInitiationReject(w, oauthproxy.InitiationInvalid)
 			return
 		}
@@ -166,7 +174,7 @@ func (p *OAuthProxyProduction) newInitiationHandler(raw string, duration time.Du
 		}
 		query := parsed.Query()
 		projection := proxyInitiationBinding(binding)
-		wire, err := json.Marshal(proxyInitiationResponse{Version: 1, State: query.Get("state"), Nonce: query.Get("nonce"), Challenge: query.Get("code_challenge"), proxyInitiationBinding: projection, Remember: input.Remember})
+		wire, err := json.Marshal(proxyInitiationResponse{Version: input.Version, State: query.Get("state"), Nonce: query.Get("nonce"), Challenge: query.Get("code_challenge"), proxyInitiationBinding: projection, Remember: input.Remember})
 		defer clear(wire)
 		if err != nil || len(wire) > proxyInitiationWireLimit || ctx.Err() != nil || !time.Now().Before(binding.ExpiresAt) {
 			proxyInitiationReject(w, oauthproxy.InitiationUnavailable)
@@ -201,7 +209,7 @@ func (p *OAuthProxyRemote) Start(ctx context.Context, request oauthproxy.Initiat
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.config.MaximumDuration)
 	defer cancel()
-	body, err := json.Marshal(proxyInitiationRequest{1, request.CommandID, request.TransactionID, request.RequestFingerprint, remember})
+	body, err := json.Marshal(proxyInitiationRequest{proxyInitiationVersion(p.config.ProductionGlobalAuthority), request.CommandID, request.TransactionID, request.RequestFingerprint, remember})
 	defer clear(body)
 	if err != nil {
 		return empty, noBinding, oauthproxy.InitiationInvalid
@@ -224,7 +232,7 @@ func (p *OAuthProxyRemote) Start(ctx context.Context, request oauthproxy.Initiat
 		return empty, noBinding, oauthproxy.InitiationUnavailable
 	}
 	var output proxyInitiationResponse
-	if response.Header.Get("Content-Type") != "application/json" || response.Header.Get("Location") != "" || len(response.Cookies()) != 0 || decodeProxyInitiation(response.Body, &output) != nil || output.Version != 1 {
+	if response.Header.Get("Content-Type") != "application/json" || response.Header.Get("Location") != "" || len(response.Cookies()) != 0 || decodeProxyInitiation(response.Body, &output) != nil || output.Version != proxyInitiationVersion(p.config.ProductionGlobalAuthority) {
 		return empty, noBinding, oauthproxy.InitiationUnavailable
 	}
 	binding := oauth.ProxyOIDCEvidenceBinding(output.proxyInitiationBinding)
@@ -239,8 +247,19 @@ func (p *OAuthProxyRemote) Start(ctx context.Context, request oauthproxy.Initiat
 	return authorization, binding, nil
 }
 
+func proxyInitiationVersion(authority string) uint8 {
+	if authority != "" {
+		return 2
+	}
+	return 1
+}
+
 func (p *OAuthProxyRemote) matches(b oauth.ProxyOIDCEvidenceBinding, r oauthproxy.InitiationRequest, wire proxyInitiationResponse) bool {
 	c, now := p.config, p.config.Clock.Now()
+	if b.ProductionGlobalAuthority != c.ProductionGlobalAuthority ||
+		(c.ProductionGlobalAuthority == "") != (b.ProductionGlobalVersion == 0) {
+		return false
+	}
 	return b.TenantID == c.TenantID && b.CommandID == r.CommandID && b.TransactionID == r.TransactionID && b.RequestFingerprint == r.RequestFingerprint &&
 		b.ProductionDeployment == c.ProductionDeployment && b.PreviewDeployment == c.Target.Deployment && b.PreviewOrigin == c.Target.Origin && b.PreviewRedirect == c.Target.Redirect && b.Recipient == c.Target.Recipient &&
 		b.ProviderID == c.Provider.ID && b.ProviderVersion == c.Provider.Version && b.Issuer == c.Provider.Issuer && b.ClientID == c.Provider.ClientID &&

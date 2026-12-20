@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Compose the globally bound OAuth proxy and its selected two-origin compromise
+  consumer. Keep legacy remote initiation unchanged; use control protocol v2
+  only for the explicit production-global binding.
+
+- Select the published native SAML logout-start denial projection, preserving
+  the exact selected session without representing revocation as committed.
+
 - Opt into the existing cookie-refresh route for completed password/recovery
   sessions, retaining historical recovery evidence, current enrolled-factor
   authority, original lifetime and credential-free recovery.

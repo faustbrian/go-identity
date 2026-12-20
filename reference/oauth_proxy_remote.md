@@ -83,3 +83,8 @@ whether to begin a fresh browser flow.
 control path, denied deployment authentication without consumption, and the
 existing two-database sign-in and wrong-original-browser denial. Its issuer is
 local; this is not live-provider interoperability evidence.
+
+For a globally bound production peer, select the matching
+`ProductionGlobalAuthority` and the preview's production-primary reader as
+described in [production-global compromise](oauth_proxy_global.md). This selects
+control version 2; version 1 remains the unchanged legacy profile.

@@ -175,6 +175,9 @@ func (f FeatureSet) StartOAuthProxyPreviewRemote(ctx context.Context, production
 		preview.provider.Issuer != c.Provider.Issuer || preview.provider.ClientID != c.Provider.ClientID {
 		return oauth.AuthorizationRequest{}, oauthproxy.CompletionDenied
 	}
+	if !matchingProxyGlobalAuthority(preview.config.ProductionAuthority, c.TenantID, c.ProductionDeployment, c.ProductionGlobalAuthority) {
+		return oauth.AuthorizationRequest{}, oauthproxy.CompletionDenied
+	}
 	peer, peerErr := netip.ParseAddr(request.Network)
 	if peerErr != nil || peer.Zone() != "" || peer.IsUnspecified() || peer.IsMulticast() || peer.Unmap().String() != request.Network ||
 		len(request.Device) == 0 || len(request.Device) > 128 || strings.IndexFunc(request.Device, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
@@ -235,8 +238,16 @@ func matchingProxyProduction(preview *oauthProxyPreviewState, production *OAuthP
 	// This is an in-process bridge: reject mismatched live mode or readers
 	// before either deployment consumes Start. Static pairs both use nil.
 	return production.providerAuthority == preview.authority && production.productionDeployment == preview.config.ProductionDeployment &&
+		matchingProxyGlobalAuthority(preview.config.ProductionAuthority, production.tenant, production.productionDeployment, production.globalAuthority) &&
 		production.previewTarget == preview.config.Target &&
 		production.tenant == preview.config.TenantID && p.ID == n.ID && p.Version == n.Version && p.Issuer == n.Issuer && p.ClientID == n.ClientID
+}
+
+func matchingProxyGlobalAuthority(reader *oauthpg.ProxyProductionAuthority, tenant identity.TenantID, deployment, authority string) bool {
+	if authority == "" {
+		return reader == nil
+	}
+	return reader.Matches(tenant, deployment, authority)
 }
 
 func (s *Server) oauthProxyPreviewHandler(network *identityhttp.NetworkResolver) (http.Handler, error) {

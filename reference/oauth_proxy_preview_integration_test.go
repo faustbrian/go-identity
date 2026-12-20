@@ -63,6 +63,7 @@ type referenceOAuthProxyPreviewProof struct {
 	retirement        *oauthpg.ProxyRetirementAuthority
 	maintenance       bool
 	remote            bool
+	globalCompromise  bool
 	readerRole        string
 	epoch             uint64
 }
@@ -258,7 +259,11 @@ func configureReferenceOAuthProxyPreview(t *testing.T, c *reference.StoreConfigu
 		},
 		HTTP: &reference.HTTPOAuthProxyPreviewConfiguration{SuccessURL: origin + "/social/complete"},
 	}
-	return &referenceOAuthProxyPreviewProof{production: production, provider: p}
+	proof := &referenceOAuthProxyPreviewProof{production: production, provider: p}
+	if strings.HasPrefix(t.Name(), referenceProxyGlobalTest) {
+		proof.configureGlobalProfile(t, c)
+	}
+	return proof
 }
 
 // The existing fixture has created, verified and password-authenticated the
@@ -316,12 +321,17 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 	if p.remote {
 		control := httptest.NewTLSServer(production.InitiationHandler())
 		t.Cleanup(control.Close)
+		globalAuthority := ""
+		if productionConfig.Start.BindProductionGlobalAuthority {
+			globalAuthority = productionConfig.Native.GlobalAuthorityID
+		}
 		remote, err := reference.NewOAuthProxyRemote(reference.OAuthProxyRemoteConfiguration{
 			Endpoint: productionConfig.Initiation.Endpoint, TenantID: productionConfig.Start.Preview.TenantID,
 			ProductionDeployment: productionConfig.Native.ProductionDeployment, Target: productionConfig.Start.Preview.Target,
 			Provider: productionConfig.Start.Provider.Profile(), ClaimsProfile: productionConfig.Start.ClaimsProfile,
 			ClaimsVersion: productionConfig.Start.ClaimsVersion, Clock: productionConfig.Clock,
 			MaximumDuration: 5 * time.Second, HTTPClient: oauthProxyRemoteTLSClient(t, control),
+			ProductionGlobalAuthority: globalAuthority,
 		})
 		if err != nil {
 			t.Fatal("construct the enrolled remote production peer", err)
@@ -606,6 +616,12 @@ func (p *referenceOAuthProxyPreviewProof) prove(t *testing.T, ctx context.Contex
 	readSession(foreign, false)
 	if readSessionCount() != beforeSessions {
 		t.Fatal("initiation, relay GET or another browser created a native session")
+	}
+	if p.globalCompromise {
+		p.proveGlobalCompromise(t, ctx, f, runtimePool, c, features, production, flow, func() (*http.Response, []byte) {
+			return call(browser, http.MethodPost, reference.OAuthProxyPreviewPath, string(payload), "")
+		}, readSessionCount, beforeSessions)
+		return
 	}
 	var completed *http.Response
 	var completeBody []byte
