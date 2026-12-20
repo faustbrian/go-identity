@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into the original-session keyed self-profile update over HTTPS, using
+  selected field policy, stored CSRF and native Work authority fencing.
+
 - Expose the selected session owner's primary-read freshness gate through the
   initialized Go graph, bypassing optional cached admission.
 

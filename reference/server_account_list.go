@@ -117,7 +117,15 @@ func (s *Server) coreAccountHTTPFeature(network identityhttp.NetworkConfig) (*id
 	if err != nil {
 		return nil, err
 	}
-	return combineCoreAccountHTTPFeatures(core, anonymization)
+	core, err = combineCoreAccountHTTPFeatures(core, anonymization)
+	if err != nil {
+		return nil, err
+	}
+	profileUpdate, err := s.profileUpdateHTTPFeature(network)
+	if err != nil {
+		return nil, err
+	}
+	return combineCoreAccountHTTPFeatures(core, profileUpdate)
 }
 
 func combineCoreAccountHTTPFeatures(accounts, status *identityhttp.Feature) (*identityhttp.Feature, error) {

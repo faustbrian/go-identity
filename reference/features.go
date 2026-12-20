@@ -109,6 +109,7 @@ type featureState struct {
 	socialOAuth                           *socialOAuthState
 	oauthFirstPassword                    *oauthFirstPasswordState
 	httpAccountList                       *accountListHTTPState
+	httpProfileUpdate                     *profileUpdateHTTPState
 	oauthProxyPreview                     *oauthProxyPreviewState
 	oneTap                                *oneTapState
 	enterpriseOIDC                        *enterpriseOIDCState
@@ -1809,6 +1810,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	httpProfileUpdate, err := composeProfileUpdateHTTP(c, d, sessionOwner, httpSession)
+	if err != nil {
+		return err
+	}
 	httpMFAList, err := composeMFAListHTTP(c, mfaListingOwner, sessionOwner, httpSession, s.httpRate)
 	if err != nil {
 		return err
@@ -2025,6 +2030,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.socialOAuth = socialOAuthOwner
 	s.features.oauthFirstPassword = oauthFirstPassword
 	s.features.httpAccountList = httpAccountList
+	s.features.httpProfileUpdate = httpProfileUpdate
 	s.features.oauthProxyPreview = oauthProxyPreview
 	s.features.oneTap = oneTapOwner
 	s.features.enterpriseOIDC = enterpriseOIDCOwner

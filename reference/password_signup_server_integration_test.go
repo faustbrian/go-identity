@@ -370,6 +370,7 @@ type referenceSAMLIDPBrowserConsumer func(*testing.T, context.Context, *http.Cli
 	*reference.HTTPEnterpriseSAMLConfiguration, enterpriseProvisioned, referenceSAMLIdPFixture)
 
 type signupGraphExtensions struct {
+	profileUpdateHTTP                              bool
 	sessionFreshness                               bool
 	ssoProviderDeletionOIDCCredential              bool
 	ssoProviderDeletionFinalization                bool
@@ -1398,7 +1399,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = impersonationTypedPolicy
 	}
 	field := "name"
-	if extensions.oauthConfidentialOIDCProfile || extensions.oauthPublicOIDCProfile {
+	if extensions.oauthConfidentialOIDCProfile || extensions.oauthPublicOIDCProfile || extensions.profileUpdateHTTP {
 		field = "display_tag" // The native profile reserves the canonical name field.
 	}
 	if fixture := extensions.trustedDeviceUse; fixture != nil {
@@ -1420,6 +1421,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if organizationCookieReadHTTP != nil {
 		selectedAuthorization = organizationCookieReadHTTP.authorize(selectedAuthorization)
+	}
+	if extensions.profileUpdateHTTP {
+		selectedAuthorization = referenceProfileUpdatePolicy{base: selectedAuthorization}
 	}
 	calls := configureReferenceRegistrationWithField(t, &c, origin, field, selectedAuthorization)
 	var organizationSelectionConfig *reference.StoreConfiguration
@@ -1855,6 +1859,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.linkedAccountList {
 		configureReferenceLinkedAccountList(&c)
+	}
+	if extensions.profileUpdateHTTP {
+		configureReferenceProfileUpdate(&c)
 	}
 	if extensions.organizationTransfer {
 		configureReferenceOrganizationTransfer(t, &c, origin)
@@ -3807,6 +3814,12 @@ END $$`); err != nil {
 	}
 	if seen["identity.account.list"] != extensions.linkedAccountList {
 		t.Fatal("linked account list OpenAPI differs from explicit HTTP selection")
+	}
+	if seen["identity.profile.update"] != extensions.profileUpdateHTTP {
+		t.Fatal("profile update OpenAPI differs from explicit selection")
+	}
+	if extensions.profileUpdateHTTP {
+		wantOperations++
 	}
 	if extensions.linkedAccountList {
 		wantOperations++
@@ -6789,6 +6802,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		f.afterPasswordTOTP = func(factor mfa.FactorID, secret []byte, cookies []*http.Cookie, csrf string) {
 			fixture.prove(t, ctx, f, features, c, client, network.URL, origin, factor, secret, cookies, csrf)
+		}
+	}
+	if extensions.profileUpdateHTTP {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			proveReferenceProfileUpdate(t, ctx, client, network.URL, origin, cookies, csrf, user, c, deps, fresh, readSession)
 		}
 	}
 	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.passwordChangeLocalization, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.mfaOTPReplacement, extensions.organizationMFAInvitationMine != nil, extensions.passwordRecovery)

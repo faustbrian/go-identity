@@ -151,6 +151,8 @@ type StoreConfiguration struct {
 	OAuthFirstPassword *OAuthFirstPasswordConfiguration
 	// HTTPAccountList independently selects the current browser user's linked accounts.
 	HTTPAccountList *HTTPAccountListConfiguration
+	// HTTPProfileUpdate independently selects protected browser profile updates.
+	HTTPProfileUpdate *HTTPProfileUpdateConfiguration
 	// OAuthProxyPreview selects native binding and completion on the preview
 	// database; the nested HTTP selection is independent.
 	OAuthProxyPreview *OAuthProxyPreviewConfiguration
