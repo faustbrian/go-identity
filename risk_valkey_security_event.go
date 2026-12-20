@@ -32,6 +32,10 @@ type RiskValkeyUnavailableEventInput struct {
 // Nil/zero owners and unsafe attribution reject without a record; cancellation
 // retains its identity. Clock and concurrency ownership follow IdentitySecurityEventV1.
 func (b *IdentitySecurityEventV1) BuildRiskValkeyUnavailable(ctx context.Context, i RiskValkeyUnavailableEventInput) (audit.Record, error) {
+	return b.buildRiskValkeyEpoch(ctx, "identity.risk_valkey.mark_unavailable", i)
+}
+
+func (b *IdentitySecurityEventV1) buildRiskValkeyEpoch(ctx context.Context, action string, i RiskValkeyUnavailableEventInput) (audit.Record, error) {
 	if ctx == nil || b == nil || b.builder == nil || b.redactor == nil {
 		return audit.Record{}, ErrInvalidSecurityEvent
 	}
@@ -42,7 +46,7 @@ func (b *IdentitySecurityEventV1) BuildRiskValkeyUnavailable(ctx context.Context
 		return audit.Record{}, ErrInvalidSecurityEvent
 	}
 	r, err := b.builder.Build(audit.RecordInput{
-		OccurredAt: i.OccurredAt, Action: "identity.risk_valkey.mark_unavailable", Outcome: audit.OutcomeSucceeded, ReasonCode: string(SecurityCompleted),
+		OccurredAt: i.OccurredAt, Action: action, Outcome: audit.OutcomeSucceeded, ReasonCode: string(SecurityCompleted),
 		Actor: audit.ActorInput{Kind: audit.ActorSystem, ID: string(i.WorkerActorID)}, Subject: audit.SubjectInput{Type: "risk_velocity_epoch", ID: string(i.EpochID)},
 		Context: audit.ContextInput{TenantID: string(i.TenantID), CorrelationID: string(i.CorrelationID), CausationID: string(i.CommandID)},
 		Policy:  audit.PolicyMetadata{PolicyID: i.PolicyID, Version: strconv.FormatUint(i.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{Redacted: true},

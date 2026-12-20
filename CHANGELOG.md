@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the typed risk-Valkey publish-epoch security audit profile without
+  admitting native diagnostics or asserting healthy/lifecycle publication.
+
 - Extend the canonical security event with the risk-Valkey unavailable profile,
   retaining original epoch and command attribution without diagnostics.
 
