@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in provisioned HIBP profile reset through original Coordinator Work,
+  expected-version CAS, current service epoch, required audit and canonical
+  outbox. Authenticate current selection separately from historical recovery;
+  failed effects roll back together without touching the provider/cache.
+
 - Export original authenticated pending/committed retention custody only through
   the activated journal's internal native-recovery connection. Reuse the same
   sealed attempt and terminal writer; missing or immutable Unknown/noncommit rows
