@@ -1,0 +1,251 @@
+package postgres
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"strconv"
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+)
+
+// EmailDeliveryMetadataReadWork borrows only the selected email export's scope
+// and fixed retained delivery reads. It cannot execute caller SQL, start/finish
+// a transaction, expose Work or read recipient/ciphertext/provider diagnostics.
+// The trusted native delivery source validates original binding metadata before
+// projecting it. Use serially and never retain this invocation.
+type EmailDeliveryMetadataReadWork struct {
+	state *emailDeliveryMetadataReadState
+}
+type emailDeliveryMetadataReadState struct {
+	cut         *PrivacyExportCutWork
+	fragment    *PrivacyExportFragmentWork
+	participant PrivacyExportStagedContributor
+	deployment  string
+	intents     map[string]struct{}
+}
+
+func (EmailDeliveryMetadataReadWork) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("postgres.EmailDeliveryMetadataReadWork(redacted)"))
+}
+func (EmailDeliveryMetadataReadWork) MarshalJSON() ([]byte, error) { return nil, invalidWork() }
+func (EmailDeliveryMetadataReadWork) MarshalText() ([]byte, error) { return nil, invalidWork() }
+
+func (w EmailDeliveryMetadataReadWork) access() (Work, identity.TenantID, identity.UserID, error) {
+	if w.state == nil || nilQueryDependency(w.state.participant) {
+		return Work{}, "", "", invalidWork()
+	}
+	if w.state.cut != nil {
+		t, u, _, err := w.state.cut.Scope(w.state.participant)
+		if err != nil {
+			return Work{}, "", "", err
+		}
+		return w.state.cut.state.work, t, u, nil
+	}
+	if w.state.fragment != nil {
+		t, u, _, err := w.state.fragment.Scope(w.state.participant)
+		if err != nil {
+			return Work{}, "", "", err
+		}
+		return w.state.fragment.state.access.state.work, t, u, nil
+	}
+	return Work{}, "", "", invalidWork()
+}
+
+// Scope is the authenticated original tenant/subject, never caller assertions.
+func (w EmailDeliveryMetadataReadWork) Scope() (identity.TenantID, identity.UserID, error) {
+	_, t, u, err := w.access()
+	return t, u, err
+}
+
+// EmailDeliveryMetadataIntentRead is borrowed native scope evidence, not export
+// content. BindingAAD contains no recipient/body/ciphertext and is supplied only
+// for the delivery owner's existing closed binding decoder. Never serialize it.
+type EmailDeliveryMetadataIntentRead struct {
+	IntentID, CommandPurpose, Purpose, SubjectID, LocalState string
+	CommandKey, BindingAAD                                   []byte
+	EffectIndex                                              int32
+	StatusVersion                                            uint64
+	CreatedAt, ExpiresAt                                     time.Time
+	BirthCommand                                             identity.CommandID
+	RegistrationUserID                                       *string
+	RegistrationAcceptedOnly                                 *bool
+	CommandState                                             *string
+}
+
+func (EmailDeliveryMetadataIntentRead) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("postgres.EmailDeliveryMetadataIntentRead(redacted)"))
+}
+func (EmailDeliveryMetadataIntentRead) MarshalJSON() ([]byte, error) { return nil, invalidWork() }
+func (EmailDeliveryMetadataIntentRead) MarshalText() ([]byte, error) { return nil, invalidWork() }
+
+// EmailDeliveryMetadataAttemptRead is only the existing original attempt's
+// bounded local generation/outcome/timestamps, with no worker or provider data.
+type EmailDeliveryMetadataAttemptRead struct {
+	Generation  uint32
+	Number      uint8
+	StartedAt   time.Time
+	CompletedAt *time.Time
+	Outcome     *int16
+}
+
+const emailDeliveryMetadataIndexReadySQL = `SELECT EXISTS(
+ SELECT 1 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
+ JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname='identity' AND c.relname='identity_delivery_email_metadata_scope'
+ AND i.indrelid=pg_catalog.to_regclass('identity.delivery_intents')
+ AND i.indisvalid AND i.indisready AND i.indislive
+ ) AND EXISTS(SELECT 1 FROM pg_catalog.pg_trigger t
+ WHERE t.tgrelid=pg_catalog.to_regclass('identity.delivery_intents')
+ AND t.tgname='identity_delivery_status_version' AND t.tgenabled<>'D')`
+
+// Candidate membership is independent of nullable registration correlation:
+// birth-command intents stay visible and fail validation if that correlation
+// disappears. The immutable intent keys/purposes/subjects and no-delete trigger
+// keep the selected retained set nondecreasing. No state/ciphertext filter can
+// make terminal, expired or anonymization-erased payloads silently disappear.
+const emailDeliveryMetadataIntentsSQL = `WITH direct AS MATERIALIZED (
+ SELECT effect_id FROM identity.delivery_intents
+ WHERE deployment=$1 AND tenant_id=$2 AND subject_id=$3 AND NOT no_op
+ AND purpose IN ('identity.email.verification-request','identity.email.change-notification')
+ AND command_purpose IN ('identity.password.signup','identity.username.signup','identity.email.verification-send','identity.email.change-request','identity.email.change-confirm')
+ ORDER BY effect_id LIMIT 129
+ ), birth AS MATERIALIZED (
+ SELECT effect_id FROM identity.delivery_intents
+ WHERE deployment=$1 AND tenant_id=$2 AND command_id=$4 AND effect_index=0 AND NOT no_op
+ AND purpose='identity.email.verification-request'
+ AND command_purpose IN ('identity.password.signup','identity.username.signup')
+ ), candidates AS (SELECT effect_id FROM direct UNION SELECT effect_id FROM birth)
+ SELECT i.effect_id,i.command_purpose,i.purpose,i.subject_id,i.state,i.command_id,i.binding_aad,i.effect_index,i.status_version::text,i.created_at,i.expires_at,r.user_id,r.accepted_only::text,c.state
+ FROM candidates x JOIN identity.delivery_intents i ON i.deployment=$1 AND i.tenant_id=$2 AND i.effect_id=x.effect_id
+ LEFT JOIN identity.registration_bindings r ON r.tenant_id=i.tenant_id AND r.purpose=i.command_purpose AND r.command_id=i.command_id
+ LEFT JOIN identity.commands c ON c.tenant_id=i.tenant_id AND c.purpose=i.command_purpose AND c.command_id=i.command_id
+ ORDER BY i.effect_id LIMIT 129 FOR SHARE OF i`
+
+// ReadIntents locks at most one overflow sentinel beyond the closed profile.
+// These row locks are an explicit capability of this typed wrapper, never
+// smuggled through PrivacyExportCutWork's generic read-only Query contract.
+func (w EmailDeliveryMetadataReadWork) ReadIntents(ctx context.Context, deployment string) ([]EmailDeliveryMetadataIntentRead, error) {
+	work, t, u, err := w.access()
+	if err != nil {
+		return nil, err
+	}
+	if ctx == nil || !queryScopeText(deployment) || w.state.deployment != "" && w.state.deployment != deployment {
+		return nil, work.fail(work.state.ctx, invalidWork())
+	}
+	rows, err := work.Query(ctx, emailDeliveryMetadataIndexReadySQL)
+	if err != nil {
+		return nil, err
+	}
+	var ready bool
+	ok := rows.Next() && rows.Scan(&ready) == nil && !rows.Next() && rows.Err() == nil
+	rows.Close()
+	if !ok || !ready {
+		return nil, work.fail(ctx, identity.UnavailableError{})
+	}
+	rows, err = work.Query(ctx, `SELECT command_id FROM identity.email_verification_tracking WHERE tenant_id=$1 AND user_id=$2 FOR SHARE`, string(t), string(u))
+	if err != nil {
+		return nil, err
+	}
+	var birth string
+	ok = rows.Next() && rows.Scan(&birth) == nil && !rows.Next() && rows.Err() == nil
+	rows.Close()
+	key, parse := base64.RawURLEncoding.DecodeString(birth)
+	if !ok || parse != nil || len(key) != 16 || base64.RawURLEncoding.EncodeToString(key) != birth {
+		return nil, work.fail(ctx, identity.UnavailableError{})
+	}
+	rows, err = work.Query(ctx, emailDeliveryMetadataIntentsSQL, deployment, string(t), string(u), key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make([]EmailDeliveryMetadataIntentRead, 0)
+	allowed := make(map[string]struct{})
+	for rows.Next() {
+		if len(result) == MaximumEmailDeliveryMetadataIntents {
+			return nil, work.fail(ctx, identity.UnavailableError{})
+		}
+		var row EmailDeliveryMetadataIntentRead
+		var version string
+		var accepted *string
+		if err := rows.Scan(&row.IntentID, &row.CommandPurpose, &row.Purpose, &row.SubjectID, &row.LocalState, &row.CommandKey, &row.BindingAAD, &row.EffectIndex, &version, &row.CreatedAt, &row.ExpiresAt, &row.RegistrationUserID, &accepted, &row.CommandState); err != nil {
+			return nil, work.fail(ctx, identity.UnavailableError{})
+		}
+		if accepted != nil {
+			if *accepted != "true" && *accepted != "false" {
+				return nil, work.fail(ctx, identity.UnavailableError{})
+			}
+			value := *accepted == "true"
+			row.RegistrationAcceptedOnly = &value
+		}
+		value, err := strconv.ParseUint(version, 10, 64)
+		if err != nil || value == 0 || strconv.FormatUint(value, 10) != version {
+			return nil, work.fail(ctx, identity.UnavailableError{})
+		}
+		row.StatusVersion = value
+		row.BirthCommand = identity.CommandID(birth)
+		row.CreatedAt = row.CreatedAt.UTC()
+		row.ExpiresAt = row.ExpiresAt.UTC()
+		result = append(result, row)
+		allowed[row.IntentID] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	w.state.deployment, w.state.intents = deployment, allowed
+	return result, nil
+}
+
+const emailDeliveryMetadataAttemptsSQL = `SELECT generation,attempt_number,started_at,completed_at,outcome::bigint
+ FROM identity.delivery_attempt_history WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3
+ ORDER BY generation LIMIT 11`
+
+// ReadAttempts accepts only an intent returned by this invocation's fixed
+// scoped read. The owning intent SHARE lock fences async claim/completion and
+// payload-retention updates until the original export transaction completes.
+func (w EmailDeliveryMetadataReadWork) ReadAttempts(ctx context.Context, intent string) ([]EmailDeliveryMetadataAttemptRead, error) {
+	work, t, _, err := w.access()
+	if err != nil {
+		return nil, err
+	}
+	if ctx == nil || w.state.deployment == "" {
+		return nil, work.fail(work.state.ctx, invalidWork())
+	}
+	if _, ok := w.state.intents[intent]; !ok {
+		return nil, work.fail(ctx, identity.ForbiddenError{})
+	}
+	rows, err := work.Query(ctx, emailDeliveryMetadataAttemptsSQL, w.state.deployment, string(t), intent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []EmailDeliveryMetadataAttemptRead
+	for rows.Next() {
+		if len(result) == 10 {
+			return nil, work.fail(ctx, identity.UnavailableError{})
+		}
+		var row EmailDeliveryMetadataAttemptRead
+		var gen int64
+		var number int16
+		var outcome *int64
+		if err := rows.Scan(&gen, &number, &row.StartedAt, &row.CompletedAt, &outcome); err != nil || gen < 1 || gen > 4294967295 || number < 1 || number > 10 {
+			return nil, work.fail(ctx, identity.UnavailableError{})
+		}
+		if outcome != nil {
+			if *outcome < 1 || *outcome > 12 || *outcome == 2 {
+				return nil, work.fail(ctx, identity.UnavailableError{})
+			}
+			value := int16(*outcome)
+			row.Outcome = &value
+		}
+		row.Generation, row.Number = uint32(gen), uint8(number)
+		row.StartedAt = row.StartedAt.UTC()
+		if row.CompletedAt != nil {
+			v := row.CompletedAt.UTC()
+			row.CompletedAt = &v
+		}
+		result = append(result, row)
+	}
+	return result, rows.Err()
+}

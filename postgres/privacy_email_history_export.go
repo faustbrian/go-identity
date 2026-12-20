@@ -86,30 +86,7 @@ func (p privacyEmailHistoryExportContributor) CapturePrivacyExportFragment(ctx c
 	if err != nil {
 		return zero, err
 	}
-	coverage, err := w.Query(ctx, p, emailVerificationCoverageSQL, string(tenant), string(subject))
-	if err != nil {
-		return zero, err
-	}
-	if err := requireEmailVerificationCoverage(coverage); err != nil {
-		return zero, err
-	}
-	rows, err := w.Query(ctx, p, emailHistoryIdentifiersSQL, string(tenant), string(subject), maximumPrivacyExportIdentifiers+1)
-	if err != nil {
-		return zero, err
-	}
-	identifiers, err := readEmailHistoryIdentifiers(rows)
-	if err != nil {
-		return zero, err
-	}
-	rows, err = w.Query(ctx, p, emailVerificationHistoryExportSQL, string(tenant), string(subject), maximumEmailVerificationHistoryExport+1)
-	if err != nil {
-		return zero, err
-	}
-	history, err := readEmailVerificationHistory(rows)
-	if err != nil {
-		return zero, err
-	}
-	content, err := encodeEmailHistoryExport(identifiers, history)
+	content, err := captureEmailHistoryContent(ctx, w, p, tenant, subject)
 	if err != nil {
 		return zero, err
 	}
@@ -121,6 +98,36 @@ func (p privacyEmailHistoryExportContributor) CapturePrivacyExportFragment(ctx c
 		return zero, err
 	}
 	return PrivacyExportFragmentCapture{Position: position, Classification: identity.PrivacyExportFragmentData}, nil
+}
+
+// Only the already authenticated owner's projection read/encoding is shared.
+// Each selected factory independently authenticates its own exact native cut;
+// no plaintext getter or new storage authority is exposed outside this package.
+func captureEmailHistoryContent(ctx context.Context, w PrivacyExportFragmentWork, p PrivacyExportStagedContributor, tenant identity.TenantID, subject identity.UserID) ([]byte, error) {
+	coverage, err := w.Query(ctx, p, emailVerificationCoverageSQL, string(tenant), string(subject))
+	if err != nil {
+		return nil, err
+	}
+	if err := requireEmailVerificationCoverage(coverage); err != nil {
+		return nil, err
+	}
+	rows, err := w.Query(ctx, p, emailHistoryIdentifiersSQL, string(tenant), string(subject), maximumPrivacyExportIdentifiers+1)
+	if err != nil {
+		return nil, err
+	}
+	identifiers, err := readEmailHistoryIdentifiers(rows)
+	if err != nil {
+		return nil, err
+	}
+	rows, err = w.Query(ctx, p, emailVerificationHistoryExportSQL, string(tenant), string(subject), maximumEmailVerificationHistoryExport+1)
+	if err != nil {
+		return nil, err
+	}
+	history, err := readEmailVerificationHistory(rows)
+	if err != nil {
+		return nil, err
+	}
+	return encodeEmailHistoryExport(identifiers, history)
 }
 
 type emailHistoryIdentifier struct {

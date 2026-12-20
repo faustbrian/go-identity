@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the selected redacted email delivery metadata read through the
+  original bounded privacy-export transaction and retained history cut.
+
 - Retain the selected OAuth continuation's original positive freshness deadline
   through the native preparation history and authenticated current outcome.
 
