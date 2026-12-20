@@ -45,7 +45,7 @@ func NewMFAActiveIssuer(c MFAActiveIssuerConfig) (*MFAActiveIssuer, error) {
 }
 
 // NewMFAActiveIssuerForPurposes explicitly selects a closed set of factor-update
-// and/or disable actions. Empty preserves NewMFAActiveIssuer's original profile
+// disable and/or recovery-regenerate actions. Empty preserves NewMFAActiveIssuer's original profile
 // and identity. This owns only challenge custody; MFA must authenticate the
 // selected action and enforce recovery and session effects in its protected Work.
 // Invalid/duplicate selections fail without IO. Input slices are copied.
@@ -53,13 +53,13 @@ func NewMFAActiveIssuerForPurposes(c MFAActiveIssuerConfig, purposes []auth.Purp
 	if len(purposes) == 0 {
 		return NewMFAActiveIssuer(c)
 	}
-	if len(purposes) > 2 {
+	if len(purposes) > 3 {
 		return nil, ErrInvalidConfiguration
 	}
 	purposes = slices.Clone(purposes)
 	slices.Sort(purposes)
 	for i, p := range purposes {
-		if p != "identity.mfa.factor-update" && p != "identity.mfa.disable" || i > 0 && p == purposes[i-1] {
+		if p != "identity.mfa.factor-update" && p != "identity.mfa.disable" && p != "identity.mfa.recovery-regenerate" || i > 0 && p == purposes[i-1] {
 			return nil, ErrInvalidConfiguration
 		}
 	}

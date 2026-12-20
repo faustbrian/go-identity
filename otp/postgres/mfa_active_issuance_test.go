@@ -20,6 +20,10 @@ func TestMFAActiveIssuerRetainsSelectedDisableChallenge(t *testing.T) {
 	proveMFAActiveIssuerPurpose(t, "identity.mfa.disable")
 }
 
+func TestMFAActiveIssuerRetainsSelectedRecoveryRegenerationChallenge(t *testing.T) {
+	proveMFAActiveIssuerPurpose(t, "identity.mfa.recovery-regenerate")
+}
+
 func proveMFAActiveIssuerPurpose(t *testing.T, purpose auth.Purpose) {
 	t.Helper()
 	codec, old, spec, bearer, authority := mfaEnrollmentIssuanceFixture(t)
@@ -47,7 +51,7 @@ func proveMFAActiveIssuerPurpose(t *testing.T, purpose auth.Purpose) {
 	config := MFAActiveIssuerConfig{Store: native.ContributorConfig, Session: *native.Session, Delivery: owner,
 		Policy: policy, TemplateID: "otp-code", TemplateVersion: 1, ProviderVersion: 1, LocaleChain: []string{"en"}, Templates: preparedSendTemplates("{{.code}}")}
 	issuer, err := NewMFAActiveIssuer(config)
-	if purpose == "identity.mfa.disable" {
+	if purpose != "identity.mfa.factor-update" {
 		issuer, err = NewMFAActiveIssuerForPurposes(config, []auth.Purpose{purpose})
 	}
 	if err != nil {

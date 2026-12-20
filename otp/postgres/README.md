@@ -51,8 +51,9 @@ unchanged. Retained retries restore their original code and language without
 looking up today's preference. Unselected issuers retain their existing policy;
 this selection does not enable SMS, pending enrollment, replacement or login.
 
-`NewMFAActiveIssuerForPurposes` explicitly selects one or both closed actions:
-`identity.mfa.factor-update` and `identity.mfa.disable`. Empty selection preserves
+`NewMFAActiveIssuerForPurposes` explicitly selects a closed subset of
+`identity.mfa.factor-update`, `identity.mfa.disable` and
+`identity.mfa.recovery-regenerate`. Empty selection preserves
 the original factor-update-only issuer and composition identity. Duplicate or
 unsupported actions fail before IO. Selection contributes to immutable owner
 identity; an existing prepared MFA command cannot be restored under a different

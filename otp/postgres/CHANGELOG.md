@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Allow explicitly selected recovery-regenerate active email-OTP challenges.
+  Empty purpose selection remains factor-update only; original consuming
+  challenge custody and all unrelated purpose restrictions remain unchanged.
+
 - Explicitly compose original-flow email OTP CAPTCHA admission, consuming
   signed evidence atomically with OTP and session effects. Plain signin fails
   closed on the selected owner; recovery remains code- and provider-free.
