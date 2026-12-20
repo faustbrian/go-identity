@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add an explicitly selected directory store conformance profile using a
+  consumer-owned disposable factory, isolated synthetic data, exact structural
+  reads and ordered continuation checks. Leave resource cleanup with the
+  individual owning test.
+
 - Save a disposable test user's display name through the native self-profile
   service while preserving its existing authorization, exact command key and
   version, and native commit result.
