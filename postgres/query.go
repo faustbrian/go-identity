@@ -659,7 +659,7 @@ func authorizeCommandObservation(ctx context.Context, q identity.RecoveryQuery, 
 		}
 		return authorizeCommandResource(ctx, q, caller, policy, admission, HIBPConfigurationResource, q.RecordID)
 	}
-	if q.OperationID == identity.CaptchaSiteDisableOperation().OperationID || q.OperationID == identity.CaptchaSiteConfigurationChangeOperation().OperationID {
+	if q.OperationID == identity.CaptchaSiteDisableOperation().OperationID || q.OperationID == identity.CaptchaSiteConfigurationChangeOperation().OperationID || q.OperationID == identity.CaptchaSiteSecretRotateOperation().OperationID {
 		if !validQuerySubject(q) {
 			return false, nil
 		}
@@ -725,7 +725,7 @@ func validQuerySubject(q identity.RecoveryQuery) bool {
 	if q.OperationID == identity.HIBPCacheResetOperation().OperationID {
 		return q.UserID == "" && q.AnonymousFlowID == "" && q.ActorKind == authorization.SubjectServiceAccount && q.LinkMode == 0 && queryScopeText(q.RecordID)
 	}
-	if q.OperationID == identity.CaptchaSiteDisableOperation().OperationID || q.OperationID == identity.CaptchaSiteConfigurationChangeOperation().OperationID {
+	if q.OperationID == identity.CaptchaSiteDisableOperation().OperationID || q.OperationID == identity.CaptchaSiteConfigurationChangeOperation().OperationID || q.OperationID == identity.CaptchaSiteSecretRotateOperation().OperationID {
 		return q.UserID == "" && q.AnonymousFlowID == "" && q.ActorKind == authorization.SubjectServiceAccount && q.LinkMode == 0 && queryScopeText(q.RecordID)
 	}
 	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID || q.OperationID == identity.SSODirectorySyncSourcePassAdvanceOperation().OperationID {

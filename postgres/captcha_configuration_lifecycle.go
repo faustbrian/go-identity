@@ -19,7 +19,7 @@ type CanonicalCaptchaConfigurationLifecycleContributor interface {
 }
 
 func canonicalCaptchaSiteRegistration(reg FeatureRegistration) bool {
-	return reg == CaptchaSiteDisableRegistration() || reg == CaptchaSiteConfigurationChangeRegistration()
+	return reg == CaptchaSiteDisableRegistration() || reg == CaptchaSiteConfigurationChangeRegistration() || reg == CaptchaSiteSecretRotateRegistration()
 }
 
 func canonicalConfigurationLifecycle(w Work, p LifecyclePlan, at time.Time) (identity.LifecycleEnvelopeV1, error) {

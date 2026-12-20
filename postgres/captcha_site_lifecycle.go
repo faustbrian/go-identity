@@ -28,6 +28,9 @@ func recordFeatureEvent(reg FeatureRegistration) string {
 	if reg == HIBPCacheResetRegistration() {
 		return string(identity.LifecycleHIBPCacheResetV1)
 	}
+	if reg == CaptchaSiteSecretRotateRegistration() {
+		return string(identity.LifecycleCaptchaSecretRotatedV1)
+	}
 	if reg == CaptchaSiteConfigurationChangeRegistration() {
 		return string(identity.LifecycleCaptchaConfigurationChangedV1)
 	}
@@ -52,7 +55,7 @@ func recordFeatureSubject(reg FeatureRegistration) string {
 
 func canonicalSiteEventID(command identity.Command) identity.LifecycleEventID {
 	s, ok := command.Feature()
-	if !ok || s.Operation != identity.CaptchaSiteDisableOperation() && s.Operation != identity.CaptchaSiteConfigurationChangeOperation() {
+	if !ok || s.Operation != identity.CaptchaSiteDisableOperation() && s.Operation != identity.CaptchaSiteConfigurationChangeOperation() && s.Operation != identity.CaptchaSiteSecretRotateOperation() {
 		return ""
 	}
 	var id identity.LifecycleEventID
@@ -77,6 +80,10 @@ func canonicalContributorSupports(c Contributor, p CommandPlan) bool {
 	if p.Feature != nil && *p.Feature == HIBPCacheResetRegistration() {
 		owner, ok := c.(CanonicalHIBPCacheResetLifecycleContributor)
 		return ok && owner.CanonicalHIBPCacheResetLifecycleSchema() == identity.LifecycleHIBPCacheResetV1
+	}
+	if p.Feature != nil && *p.Feature == CaptchaSiteSecretRotateRegistration() {
+		owner, ok := c.(CanonicalCaptchaSecretLifecycleContributor)
+		return ok && owner.CanonicalCaptchaSecretLifecycleSchema() == identity.LifecycleCaptchaSecretRotatedV1
 	}
 	if p.Feature != nil && *p.Feature == CaptchaSiteConfigurationChangeRegistration() {
 		owner, ok := c.(CanonicalCaptchaConfigurationLifecycleContributor)

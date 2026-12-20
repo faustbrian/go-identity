@@ -29,7 +29,7 @@ func canonicalLifecycleCommandMatches(command identity.Command, plan CommandPlan
 		if spec, ok := command.Feature(); ok && spec.Operation == identity.HIBPCacheResetOperation() {
 			return selected != "" && selected == canonicalHIBPCacheResetEventID(command)
 		}
-		if spec, ok := command.Feature(); ok && (spec.Operation == identity.CaptchaSiteDisableOperation() || spec.Operation == identity.CaptchaSiteConfigurationChangeOperation()) {
+		if spec, ok := command.Feature(); ok && (spec.Operation == identity.CaptchaSiteDisableOperation() || spec.Operation == identity.CaptchaSiteConfigurationChangeOperation() || spec.Operation == identity.CaptchaSiteSecretRotateOperation()) {
 			return selected != "" && selected == canonicalSiteEventID(command)
 		}
 		return selected == ""

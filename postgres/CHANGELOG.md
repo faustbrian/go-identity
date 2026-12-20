@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Carry the selected canonical CAPTCHA provider-secret-rotation event through
+  the original retained command and Work, requiring its exact outbox capability
+  before admission. Preserve existing site/configuration and legacy profiles.
+
 - Admit exact service-owned HIBP configuration cache resets through existing
   Work and canonical outbox capability. Project the actual native receipt and
   original event; metadata alone grants no cache or mutation authority.

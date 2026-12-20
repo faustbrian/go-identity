@@ -187,6 +187,8 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 		var canonical identity.LifecycleEnvelopeV1
 		if w.state.feature != nil && *w.state.feature == HIBPCacheResetRegistration() {
 			canonical, err = canonicalHIBPCacheResetLifecycle(w, plan, occurredAt)
+		} else if w.state.feature != nil && *w.state.feature == CaptchaSiteSecretRotateRegistration() {
+			canonical, err = canonicalSecretLifecycle(w, plan, occurredAt)
 		} else if w.state.feature != nil && *w.state.feature == CaptchaSiteConfigurationChangeRegistration() {
 			canonical, err = canonicalConfigurationLifecycle(w, plan, occurredAt)
 		} else if w.state.feature != nil && *w.state.feature == CaptchaSiteDisableRegistration() {
