@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Authenticate the selected production global-authority ID and original epoch
+  in proxy OIDC evidence, retaining legacy envelope contexts when unselected.
+
 - Support explicit client-secret Basic in the generic shared-redirect enterprise
   OAuth2 profile, using form-escaped header credentials with no form duplication
   or fallback. Distinct-route/social profiles remain Post-only.

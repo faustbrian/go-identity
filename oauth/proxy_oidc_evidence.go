@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
@@ -21,6 +22,7 @@ import (
 const (
 	proxyOIDCContext       = "identity.oauth.proxy-oidc-evidence.v1"
 	proxyOIDCAuthorityV2   = "identity.oauth.proxy-oidc-evidence.v2"
+	proxyOIDCGlobalV3      = "identity.oauth.proxy-oidc-evidence.v3"
 	proxyOIDCMaximumWire   = 8192
 	proxyOIDCMaximumRecord = 2048
 	proxyOIDCLifetime      = 5 * time.Minute
@@ -45,8 +47,14 @@ type ProxyOIDCEvidenceBinding struct {
 	// Only a caller that requires a nonzero current epoch may rely on this field
 	// as part of live authority; successful decoding grants no authority itself.
 	ProviderAuthorityEpoch uint64
-	Remember               session.RememberPolicy
-	IssuedAt, ExpiresAt    time.Time
+	// ProductionGlobalAuthority and ProductionGlobalVersion identify the original
+	// production directory snapshot. Both are absent in the legacy profile. A
+	// selected preview must check this exact authority on the production primary;
+	// its independent local directory epoch cannot substitute for that check.
+	ProductionGlobalAuthority string `json:",omitempty"`
+	ProductionGlobalVersion   uint64 `json:",omitempty"`
+	Remember                  session.RememberPolicy
+	IssuedAt, ExpiresAt       time.Time
 }
 
 // Format redacts original browser and transaction metadata.
@@ -211,6 +219,10 @@ func (c *ProxyOIDCEvidenceCodec) begin(ctx context.Context, b ProxyOIDCEvidenceB
 }
 
 func (b ProxyOIDCEvidenceBinding) valid() bool {
+	if (b.ProductionGlobalAuthority == "") != (b.ProductionGlobalVersion == 0) ||
+		b.ProductionGlobalAuthority != "" && !proxyOIDCGlobalAuthority(b.ProductionGlobalAuthority) {
+		return false
+	}
 	if !identifier(b.ProductionDeployment) || !identifier(b.PreviewDeployment) || b.ProductionDeployment == b.PreviewDeployment ||
 		!identifier(b.ProviderID) || b.ProviderVersion == 0 || !httpsURL(b.Issuer) || !visible(b.ClientID, 1, 1024) ||
 		!identifier(b.Recipient) || !identifier(b.ClaimsProfile) || b.ClaimsVersion == 0 || !proxyOIDCPreviewTarget(b.PreviewOrigin, b.PreviewRedirect) ||
@@ -223,6 +235,20 @@ func (b ProxyOIDCEvidenceBinding) valid() bool {
 	_, transaction := identity.ParsePreAuthTransactionID(string(b.TransactionID))
 	_, remember := b.Remember.Bindings()
 	return tenant == nil && command == nil && transaction == nil && remember == nil
+}
+
+// Match the native directory authority's bounded, exact opaque-ID policy; it
+// is not a DNS/provider name and must not be lowercased or normalized.
+func proxyOIDCGlobalAuthority(raw string) bool {
+	if len(raw) == 0 || len(raw) > 128 || !utf8.ValidString(raw) {
+		return false
+	}
+	for _, r := range raw {
+		if r <= ' ' || r == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 // Only registered canonical HTTPS DNS endpoints are accepted here, not paths
@@ -264,12 +290,18 @@ func (b ProxyOIDCEvidenceBinding) context(key string) (secretenvelope.Context, e
 	if b.ProviderAuthorityEpoch != 0 {
 		purpose = proxyOIDCAuthorityV2
 	}
+	if b.ProductionGlobalVersion != 0 {
+		purpose = proxyOIDCGlobalV3
+	}
 	fields := []any{purpose, "verified-oidc", b.TenantID, b.CommandID, b.TransactionID,
 		b.RequestFingerprint, b.StateDigest, b.PKCEChallengeDigest, b.ProductionDeployment, b.PreviewDeployment,
 		b.ProviderID, b.ProviderVersion, b.Issuer, b.ClientID, b.PreviewOrigin, b.PreviewRedirect, b.Recipient,
 		b.ClaimsProfile, b.ClaimsVersion, remember, b.IssuedAt.UTC(), b.ExpiresAt.UTC(), key}
 	if b.ProviderAuthorityEpoch != 0 {
 		fields = append(fields, b.ProviderAuthorityEpoch)
+	}
+	if b.ProductionGlobalVersion != 0 {
+		fields = append(fields, b.ProductionGlobalAuthority, b.ProductionGlobalVersion)
 	}
 	frame, err := json.Marshal(fields)
 	defer clear(frame)
