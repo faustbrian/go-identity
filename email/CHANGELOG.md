@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add typed original-snapshot email lifecycle export commands/results and a
+  native callback-bound contributor, preserving existing erasure admission,
+  serialization and original encrypted fragment authority.
+
 - Document the separate native combined email delivery metadata export profile,
   its original-scope correlation, bounds and retained status cut.
 
