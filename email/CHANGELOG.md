@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Document the separate native combined email delivery metadata export profile,
+  its original-scope correlation, bounds and retained status cut.
+
 - Document the selected native birth-tracked verification-history export;
   current-only exports and delivery metadata remain separate profiles.
 

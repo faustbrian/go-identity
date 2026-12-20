@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose selected redacted delivery metadata within the original privacy-export
+  snapshot, using actual retained delivery history and current native pins.
+
 - Compose the explicitly selected signed SAML authentication-context profile
   through the native SP and IdP consumer paths.
 

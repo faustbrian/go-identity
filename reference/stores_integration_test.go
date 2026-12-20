@@ -114,6 +114,7 @@ type liveStores struct {
 	verificationMFAHook                *verificationMFAEnrollmentTrace
 	adminEmailGrant                    *administrativeEmailGrant
 	afterManagedPending                func(capability.Proof, identity.IdentifierID, []*http.Cookie, string, string)
+	beforeManagedDelivery              func(context.Context, identity.UserID, []*http.Cookie, string)
 	afterEmailRemovalPreparation       func(capability.Proof, identity.IdentifierID, passwordpg.EmailManagementRequest, []*http.Cookie, string)
 	emailRemovalMode                   string
 	afterManagedConfirmation           func(email.VerificationConfirmRequest, identity.IdentifierID)

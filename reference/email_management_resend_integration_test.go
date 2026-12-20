@@ -259,6 +259,10 @@ func proveReferenceEmailManagementResend(t *testing.T, ctx context.Context, f li
 			return capability.Proof{}
 		}
 	}
+	if f.beforeManagedDelivery != nil {
+		current, currentCSRF := freshLogin()
+		f.beforeManagedDelivery(ctx, user, current, currentCSRF)
+	}
 	old := capture()
 	if f.afterManagedPending != nil {
 		cookies, csrfWire = freshLogin()
