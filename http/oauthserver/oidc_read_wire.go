@@ -14,6 +14,7 @@ const (
 	oidcSubjectOnly oidcUserInfoClaims = iota
 	oidcEmailClaims
 	oidcNameClaim
+	oidcPhoneClaims
 )
 
 func oidcReadWire(action string, metadata oidc.Discovery, claims oidcUserInfoClaims) *identityhttp.WireOperation {
@@ -45,6 +46,11 @@ func oidcReadWire(action string, metadata oidc.Discovery, claims oidcUserInfoCla
 		case oidcNameClaim:
 			withName := object([]string{"sub", "name"}, map[string]any{"sub": text(), "name": text()})
 			success = map[string]any{"oneOf": []any{success, withName}}
+		case oidcPhoneClaims:
+			withPhone := object([]string{"sub", "phone_number", "phone_number_verified"}, map[string]any{
+				"sub": text(), "phone_number": text(), "phone_number_verified": map[string]any{"type": "boolean", "const": true},
+			})
+			success = map[string]any{"oneOf": []any{success, withPhone}}
 		}
 	}
 	errorSchema := object([]string{"error"}, map[string]any{"error": map[string]any{"type": "string", "enum": []string{"invalid_request", "invalid_token", "insufficient_scope", "temporarily_unavailable", "https_required", "not_found", "method_not_allowed", "misdirected_request", "unavailable"}}})
@@ -74,6 +80,8 @@ func oidcReadWire(action string, metadata oidc.Discovery, claims oidcUserInfoCla
 			description += " The selected native email profile may also disclose the consented email and its verification status."
 		case claims == oidcNameClaim:
 			description += " The selected native profile may also disclose the current display name when present and consented."
+		case claims == oidcPhoneClaims:
+			description += " The selected native phone profile may disclose only the consented verified phone number and a true verification flag."
 		case slices.Contains(metadata.SubjectTypesSupported, "pairwise"):
 			description += " Only the selected native public or pairwise openid projection is exposed."
 		default:

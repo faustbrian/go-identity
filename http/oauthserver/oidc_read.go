@@ -151,6 +151,11 @@ func newOIDCReadWithGrants(ctx context.Context, c OIDCReadFeatureConfig, subject
 	}
 	claims := oidcSubjectOnly
 	switch {
+	case slices.Contains(profileScopes, "phone"):
+		if !slices.Contains(metadata.ScopesSupported, "phone") || !slices.Contains(metadata.ClaimsSupported, "phone_number") || !slices.Contains(metadata.ClaimsSupported, "phone_number_verified") || metadata.EndSessionEndpoint != "" {
+			return identityhttp.Feature{}, invalid
+		}
+		claims = oidcPhoneClaims
 	case slices.Contains(profileScopes, "email"):
 		if !slices.Contains(metadata.ScopesSupported, "email") || !slices.Contains(metadata.ClaimsSupported, "email") ||
 			!slices.Contains(metadata.ClaimsSupported, "email_verified") || metadata.EndSessionEndpoint != "" {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into exact confidential `openid phone` discovery and bearer UserInfo
+  with `NewPhoneOIDCReadFeature`, including native verified-phone wire variants.
+
 - Opt into managed OAuth client-secret rotation with explicit overlap, the
   original fresh password session, stored synchronizer, and operation key.
   Keep native rotation and replay authority; reveal the successor secret
