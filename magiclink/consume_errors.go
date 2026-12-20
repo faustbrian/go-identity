@@ -9,3 +9,13 @@ type SupersededError struct{}
 
 // Error returns a stable redacted classification without correlated metadata.
 func (SupersededError) Error() string { return "magiclink: link superseded" }
+
+// ExpiredError denotes an authenticated expired original link only after its
+// retained issuance, current result-access policy and complete original browser,
+// tenant, recipient and callback binding have been admitted. Invalid, foreign,
+// superseded or mismatched links remain forbidden. This credential-free result
+// conveys no account existence, permission to consume, retry or create a session.
+type ExpiredError struct{}
+
+// Error returns a stable classification without historical or correlated data.
+func (ExpiredError) Error() string { return "magiclink: link expired" }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add credential-free `ExpiredError` for native exact original-expiry admission.
+  Invalid, foreign, superseded or mismatched links remain forbidden; this
+  historical classification grants no permission to consume or authenticate.
+
 - Add bounded opaque `CaptchaRequest` and the explicitly selected
   `CaptchaRequester` port for native action-bound request protection. Ordinary
   request inputs, enumeration-safe acknowledgements and consumption are unchanged.
