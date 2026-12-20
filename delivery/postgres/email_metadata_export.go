@@ -1,0 +1,150 @@
+package postgres
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"fmt"
+
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/delivery"
+	kernel "github.com/faustbrian/go-identity/postgres"
+)
+
+type emailDeliveryMetadataSource struct{ deployment string }
+
+var _ kernel.EmailDeliveryMetadataSource = (*emailDeliveryMetadataSource)(nil)
+
+// NewEmailDeliveryMetadataSource selects only the two native email-link/notice
+// purposes in this immutable deployment. It starts no work and borrows no pool:
+// all reads use the original export transaction's closed metadata capability.
+// Install EmailMetadataExportIndexMigrationSource and the native status history
+// first. It neither decrypts custody nor grants send/status/retention authority.
+func NewEmailDeliveryMetadataSource(deployment string) (*emailDeliveryMetadataSource, error) {
+	if !safeID(deployment, false) {
+		return nil, delivery.ErrInvalidInput
+	}
+	return &emailDeliveryMetadataSource{deployment: deployment}, nil
+}
+func (*emailDeliveryMetadataSource) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("postgres.emailDeliveryMetadataSource(redacted)"))
+}
+
+func (s *emailDeliveryMetadataSource) CaptureEmailDeliveryMetadata(ctx context.Context, w kernel.EmailDeliveryMetadataReadWork) (kernel.EmailDeliveryMetadata, error) {
+	var zero kernel.EmailDeliveryMetadata
+	if s == nil || ctx == nil {
+		return zero, delivery.ErrInvalidInput
+	}
+	tenant, user, err := w.Scope()
+	if err != nil {
+		return zero, err
+	}
+	rows, err := w.ReadIntents(ctx, s.deployment)
+	if err != nil {
+		return zero, err
+	}
+	result := kernel.EmailDeliveryMetadata{TenantID: tenant, SubjectID: user, Intents: make([]kernel.EmailDeliveryIntentMetadata, 0, len(rows))}
+	total := 0
+	for _, row := range rows {
+		binding, err := validateEmailMetadataIntent(s.deployment, tenant, user, row)
+		clear(row.BindingAAD)
+		if err != nil {
+			return zero, err
+		}
+		attempts, err := w.ReadAttempts(ctx, row.IntentID)
+		if err != nil {
+			return zero, err
+		}
+		item := kernel.EmailDeliveryIntentMetadata{IntentID: row.IntentID, CommandID: binding.Command.CommandID, Purpose: row.Purpose, LocalState: row.LocalState, StatusVersion: row.StatusVersion, CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, Attempts: make([]kernel.EmailDeliveryAttemptMetadata, 0, len(attempts))}
+		for _, attempt := range attempts {
+			total++
+			if total > kernel.MaximumEmailDeliveryMetadataAttempts {
+				return zero, delivery.ErrUnavailable
+			}
+			outcome := "in-progress"
+			if attempt.Outcome != nil {
+				outcome, err = emailMetadataAttemptOutcome(*attempt.Outcome)
+				if err != nil {
+					return zero, err
+				}
+			}
+			if (attempt.Outcome == nil) != (attempt.CompletedAt == nil) {
+				return zero, delivery.ErrUnavailable
+			}
+			item.Attempts = append(item.Attempts, kernel.EmailDeliveryAttemptMetadata{Generation: attempt.Generation, Number: attempt.Number, StartedAt: attempt.StartedAt, CompletedAt: attempt.CompletedAt, Outcome: outcome})
+		}
+		result.Intents = append(result.Intents, item)
+	}
+	return result, nil
+}
+
+// Like the native public metadata/status reader, this validates retained
+// immutable binding metadata without reopening an erased payload. The original
+// command FK/commit and row-immutability rules remain the durable authority.
+// Exact owned operations below hard-code Email channel at original production;
+// arbitrary delivery.enqueue purposes are not treated as email-unit workflows.
+func validateEmailMetadataIntent(deployment string, tenant identity.TenantID, user identity.UserID, row kernel.EmailDeliveryMetadataIntentRead) (payloadBinding, error) {
+	var zero payloadBinding
+	b, err := decodeBinding(row.BindingAAD)
+	if err != nil || b.Deployment != deployment || b.Command.TenantID != tenant || b.Intent.EffectID != row.IntentID || b.Intent.Purpose != row.Purpose || b.Intent.SubjectID != row.SubjectID || b.Command.OperationID != row.CommandPurpose || int32(b.Intent.EffectIndex) != row.EffectIndex || !b.Intent.ExpiresAt.Equal(row.ExpiresAt) || b.NoOpEquivalent || row.StatusVersion == 0 || row.CommandState == nil || *row.CommandState != "committed" {
+		return zero, delivery.ErrUnavailable
+	}
+	key, err := base64.RawURLEncoding.DecodeString(string(b.Command.CommandID))
+	if err != nil || len(key) != 16 || !bytes.Equal(key, row.CommandKey) {
+		return zero, delivery.ErrUnavailable
+	}
+	if b.Command.AnonymousFlowID != "" {
+		if b.Command.UserID != "" || b.Intent.SubjectID != b.Command.AnonymousFlowID || b.Intent.EffectIndex != 0 || b.Intent.Purpose != "identity.email.verification-request" || b.Command.CommandID != row.BirthCommand || row.RegistrationUserID == nil || *row.RegistrationUserID != string(user) || row.RegistrationAcceptedOnly == nil || *row.RegistrationAcceptedOnly {
+			return zero, delivery.ErrUnavailable
+		}
+		if b.Command.OperationID != "identity.password.signup" && b.Command.OperationID != "identity.username.signup" {
+			return zero, delivery.ErrUnavailable
+		}
+		return b, nil
+	}
+	if b.Command.UserID != user || b.Intent.SubjectID != string(user) {
+		return zero, delivery.ErrNotFound
+	}
+	switch b.Intent.Purpose {
+	case "identity.email.verification-request":
+		if b.Command.OperationID != "identity.email.verification-send" && b.Command.OperationID != "identity.email.change-request" {
+			return zero, delivery.ErrUnavailable
+		}
+	case "identity.email.change-notification":
+		if b.Command.OperationID != "identity.email.change-confirm" {
+			return zero, delivery.ErrUnavailable
+		}
+	default:
+		return zero, delivery.ErrUnavailable
+	}
+	return b, nil
+}
+
+func emailMetadataAttemptOutcome(value int16) (string, error) {
+	switch delivery.DeliveryState(value) {
+	case delivery.StateQueued:
+		return "queued", nil
+	case delivery.StateAccepted:
+		return "accepted", nil
+	case delivery.StateDelivered:
+		return "delivered", nil
+	case delivery.StateRejected:
+		return "rejected", nil
+	case delivery.StateBounced:
+		return "bounced", nil
+	case delivery.StateCancelled:
+		return "cancelled", nil
+	case delivery.StateOutcomeUnknown:
+		return "outcome-unknown", nil
+	case delivery.StateRetryWait:
+		return "retry-wait", nil
+	case delivery.StateExpired:
+		return "expired", nil
+	case delivery.StateExhausted:
+		return "exhausted", nil
+	case delivery.StateSuperseded:
+		return "superseded", nil
+	default:
+		return "", delivery.ErrUnavailable
+	}
+}

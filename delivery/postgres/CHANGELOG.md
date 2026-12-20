@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an explicit bounded redacted email delivery metadata source over original
+  retained intents/attempts and a separate concurrent subject-prefix index.
+  Reuse the privacy owner's closed borrowed Work; no send or store is added.
+
 - Project the authenticated message purpose when claiming native delivery work.
 
 - Add explicit native `Worker.Resubmit` and `Queue.Resubmit` for unknown effects
