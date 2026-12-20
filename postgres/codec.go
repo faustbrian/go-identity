@@ -105,6 +105,9 @@ func prepareClaim(c identity.Command, key [32]byte) (claimRequest, error) {
 		attrs = s.Attributes
 		attributeCommand = true
 		payload["status"] = cborText(string(s.Status))
+		if s.LifecycleEventID != "" {
+			payload["lifecycle_event_id"] = cborText(string(s.LifecycleEventID))
+		}
 	case isUpdate(c):
 		s, _ := c.UpdateUser()
 		binding = s.Binding

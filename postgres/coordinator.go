@@ -222,6 +222,9 @@ func (c *Coordinator) prepare(binding identity.CommandBinding, command identity.
 	if c == nil || c.registry == nil || c.registry.state == nil || c.keys.current == 0 {
 		return claimRequest{}, CommandPlan{}, nil, coordinatorError()
 	}
+	if !canonicalLifecycleCommandMatches(command, plan) {
+		return claimRequest{}, CommandPlan{}, nil, invalidPlan()
+	}
 	// Original password custody is only generation input. Ordinary reservation
 	// must never turn it into domain authority before a verifier is generated.
 	if _, ok := command.PasswordSignupInputFeature(); ok {

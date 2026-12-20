@@ -76,7 +76,10 @@ func decodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, enc
 	plan := CommandPlan{Audits: []AuditPlan{audit}}
 	if fields >= 6 {
 		r.key("lifecycle")
-		r.expect(5, 4)
+		members, valid := r.head(5)
+		if !valid || members != 4 && members != 5 {
+			return fail()
+		}
 		p := &LifecyclePlan{}
 		r.key("event_type")
 		p.EventType = r.string(128)
@@ -86,6 +89,10 @@ func decodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, enc
 		p.AfterVersion = r.number(math.MaxUint64)
 		r.key("before_version")
 		p.BeforeVersion = r.number(math.MaxUint64)
+		if members == 5 {
+			r.key("canonical_event_id")
+			p.CanonicalEventID = identity.LifecycleEventID(r.string(22))
+		}
 		plan.Lifecycle = p
 	}
 	if fields >= 7 {

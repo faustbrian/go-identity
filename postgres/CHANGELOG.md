@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to canonical identity-created lifecycle publication through the same
+  audited Work. Retain the distinct original event ID in command preparation
+  and reject legacy-only outbox composition instead of falling back.
+
 - Add an opt-in global proxy consumer suffix and exact committed-compromise
   admission/acknowledgement hooks. Retain the original global authority owner
   and all other pending consumers; no epoch transition is added.

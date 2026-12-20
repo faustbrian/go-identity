@@ -37,6 +37,9 @@ type LifecyclePlan struct {
 	EventIndex    uint16
 	BeforeVersion uint64
 	AfterVersion  uint64
+	// CanonicalEventID selects only native identity.created.v1 index zero.
+	// Original command preparation owns this random ID; retries cannot renew it.
+	CanonicalEventID identity.LifecycleEventID
 }
 
 // StagedLifecycle is an owned, scalar-only safe outbox record. It intentionally
@@ -61,6 +64,9 @@ type StagedLifecycle struct {
 	// consumer acknowledgement. Both fields are omitted for non-cascade events.
 	CascadeID         identity.CascadeID `json:",omitempty"`
 	CascadeGeneration uint64             `json:",omitempty"`
+	// CanonicalEnvelope is an optional closed payload, never another outbox
+	// authority. ID above remains the existing retained transport-effect ID.
+	CanonicalEnvelope identity.LifecycleEnvelopeV1 `json:"-"`
 }
 
 type workLifecycle struct {
@@ -81,6 +87,9 @@ func validateLifecyclePlan(binding identity.CommandBinding, plan *LifecyclePlan)
 			return invalidLifecycle()
 		}
 		return nil
+	}
+	if plan.CanonicalEventID != "" && (binding.OperationID != "identity.user.create" || plan.EventIndex != 0 || plan.BeforeVersion != 0 || plan.AfterVersion != 1 || !validCanonicalLifecycleID(plan.CanonicalEventID, binding.CommandID)) {
+		return invalidLifecycle()
 	}
 	probe := identity.CommandResult{Binding: binding, Outcome: identity.CommitOutcomeInProgress, RetryAfter: time.Microsecond}
 	creating := binding.OperationID == "identity.user.create" || binding.OperationID == "identity.identifier.attach" || binding.OperationID == identity.DirectoryUserImportOperation
@@ -174,6 +183,13 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 		return w.fail(w.state.ctx, err)
 	}
 	l.record = &StagedLifecycle{ID: lifecycleEventID(b.CommandID, index), CommandID: b.CommandID, TenantID: b.TenantID, UserID: eventUser, OperationID: b.OperationID, EventType: plan.EventType, EventIndex: index, SubjectType: kind, SubjectID: target, BeforeVersion: plan.BeforeVersion, AfterVersion: plan.AfterVersion, OccurredAt: occurredAt}
+	if plan.CanonicalEventID != "" {
+		canonical, err := canonicalCreationLifecycle(w, plan, occurredAt)
+		if err != nil {
+			return w.fail(w.state.ctx, err)
+		}
+		l.record.CanonicalEnvelope = canonical
+	}
 	if cascadeID != "" {
 		l.record.CascadeID, l.record.CascadeGeneration = cascadeID, cascadeGeneration
 	}

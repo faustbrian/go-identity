@@ -18,6 +18,10 @@ import (
 // use the same retention input without selecting creation-only alerts.
 type CreationUnitOfWorkConfig struct {
 	RetentionPolicyVersion uint64
+	// CanonicalLifecycle explicitly selects the initial canonical creation
+	// envelope. Admission must retain a distinct original LifecycleEventID.
+	// Other kernel operation profiles remain unchanged.
+	CanonicalLifecycle bool
 	// RecoveryDeadline selects creation-only overdue recovery alerts. It does
 	// not change field-update or status recovery and starts no background work.
 	RecoveryDeadline *CreationRecoveryDeadlineConfig
@@ -33,13 +37,14 @@ type CreationUnitOfWorkConfig struct {
 // recovery phase. Deadline alerting is an opt-in creation-only profile; other
 // recovery profiles and automatic reconciliation scheduling remain separate.
 type CreationUnitOfWork struct {
-	coordinator      *Coordinator
-	repository       *Repository
-	retention        uint64
-	contributors     []ContributorDescriptor
-	status           *statusOwnerPolicy
-	recoveryDeadline *CreationRecoveryDeadlineConfig
-	profileAdmission ProfileAdmission
+	coordinator        *Coordinator
+	repository         *Repository
+	retention          uint64
+	contributors       []ContributorDescriptor
+	status             *statusOwnerPolicy
+	recoveryDeadline   *CreationRecoveryDeadlineConfig
+	profileAdmission   ProfileAdmission
+	canonicalLifecycle bool
 }
 
 var _ identity.UnitOfWork = (*CreationUnitOfWork)(nil)
@@ -51,7 +56,7 @@ func NewCreationUnitOfWork(c *Coordinator, r *Repository, config CreationUnitOfW
 	if c == nil || c.pool == nil || c.pool.Raw() == nil || c.registry == nil || c.registry.state == nil || r == nil || r.read == nil || config.RetentionPolicyVersion == 0 {
 		return nil, coordinatorError()
 	}
-	owner := &CreationUnitOfWork{coordinator: c, repository: r, retention: config.RetentionPolicyVersion}
+	owner := &CreationUnitOfWork{coordinator: c, repository: r, retention: config.RetentionPolicyVersion, canonicalLifecycle: config.CanonicalLifecycle}
 	if config.RecoveryDeadline != nil {
 		if !validCreationRecoveryDeadline(*config.RecoveryDeadline) {
 			return nil, coordinatorError()
@@ -75,6 +80,12 @@ func NewCreationUnitOfWork(c *Coordinator, r *Repository, config CreationUnitOfW
 		case "outbox/postgres":
 			if _, ok := entry.contributor.(LifecycleContributor); !ok || entry.descriptor.ContractID != "identity.lifecycle" || entry.descriptor.Version != 1 {
 				return nil, coordinatorError()
+			}
+			if config.CanonicalLifecycle {
+				canonical, ok := entry.contributor.(CanonicalCreationLifecycleContributor)
+				if !ok || canonical.CanonicalLifecycleSchema() != identity.LifecycleIdentityCreatedV1 {
+					return nil, coordinatorError()
+				}
 			}
 			lifecycle++
 		default:
@@ -121,6 +132,9 @@ func (o *CreationUnitOfWork) execute(ctx context.Context, command identity.Comma
 		return result, identity.InvalidInputError{Field: "creation_command"}
 	}
 	binding, before := spec.Binding, uint64(0)
+	if ok && (o.canonicalLifecycle != (spec.LifecycleEventID != "")) {
+		return result, identity.InvalidInputError{Field: "canonical_lifecycle"}
+	}
 	if updating {
 		binding, before = profile.Binding, profile.ExpectedVersion
 		if _, _, e := o.repository.prepareProfileAttributes(profile); e != nil {
@@ -149,7 +163,7 @@ func (o *CreationUnitOfWork) execute(ctx context.Context, command identity.Comma
 	if e != nil {
 		return result, e
 	}
-	plan, e := c.PrepareCommandPlan(binding, command, CommandPlan{Contributors: o.contributors, Audits: []AuditPlan{{EventType: kernelCommandAudit(binding.OperationID), SchemaVersion: 1, BindingDigest: digest, RetentionPolicyVersion: o.retention, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}, Lifecycle: &LifecyclePlan{EventType: kernelLifecycleEvent(binding.OperationID), BeforeVersion: before, AfterVersion: before + 1}})
+	plan, e := c.PrepareCommandPlan(binding, command, CommandPlan{Contributors: o.contributors, Audits: []AuditPlan{{EventType: kernelCommandAudit(binding.OperationID), SchemaVersion: 1, BindingDigest: digest, RetentionPolicyVersion: o.retention, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}, Lifecycle: &LifecyclePlan{EventType: kernelLifecycleEvent(binding.OperationID), BeforeVersion: before, AfterVersion: before + 1, CanonicalEventID: spec.LifecycleEventID}})
 	if e != nil {
 		return result, e
 	}

@@ -273,7 +273,11 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 	}
 	fields := map[string][]byte{"profile": cborText("identity-kernel-plan-v1"), "binding": cborMap(commandScope(binding)), "fingerprint": cborBytes(fingerprint[:]), "contributors": cborArray(contributors), "audits": cborArray(events)}
 	if p := plan.Lifecycle; p != nil {
-		fields["lifecycle"] = cborMap(map[string][]byte{"event_type": cborText(p.EventType), "event_index": cborUint(uint64(p.EventIndex)), "before_version": cborUint(p.BeforeVersion), "after_version": cborUint(p.AfterVersion)})
+		lifecycle := map[string][]byte{"event_type": cborText(p.EventType), "event_index": cborUint(uint64(p.EventIndex)), "before_version": cborUint(p.BeforeVersion), "after_version": cborUint(p.AfterVersion)}
+		if p.CanonicalEventID != "" {
+			lifecycle["canonical_event_id"] = cborText(string(p.CanonicalEventID))
+		}
+		fields["lifecycle"] = cborMap(lifecycle)
 	}
 	if plan.Capability != nil {
 		fields["capability"] = encodeCapabilityPlan(plan.Capability)
@@ -370,6 +374,12 @@ func (r *ContributorRegistry) admitKernelPlanMode(binding identity.CommandBindin
 		if entry.descriptor.Owner == "outbox/postgres" {
 			if _, ok := entry.contributor.(LifecycleContributor); !ok {
 				return nil, invalidPlan()
+			}
+			if p.Lifecycle != nil && p.Lifecycle.CanonicalEventID != "" {
+				canonical, ok := entry.contributor.(CanonicalCreationLifecycleContributor)
+				if !ok || canonical.CanonicalLifecycleSchema() != identity.LifecycleIdentityCreatedV1 {
+					return nil, invalidPlan()
+				}
 			}
 		}
 		if entry.descriptor.Owner == "capability/postgres" && entry.descriptor.ContractID == "capability.one-use" {
