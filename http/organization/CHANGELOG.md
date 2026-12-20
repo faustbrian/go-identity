@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the exact administrative password replacement operation through the
+  existing shared administrative budgets without widening sibling methods.
+
 - Admit the explicitly selected native SSO domain-challenge operation through
   the existing shared administrative rate owner without widening other actions.
 
