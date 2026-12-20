@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"encoding/hex"
@@ -196,22 +195,7 @@ func (s *durableCounterState) mutate(ctx context.Context, tx pgx.Tx, command ris
 	var oldFingerprint, payload, seal []byte
 	err := tx.QueryRow(ctx, `SELECT fingerprint,snapshots,seal FROM `+s.schema+`.durable_counter_attempts WHERE namespace=$1 AND tenant_id=$2 AND attempt_digest=$3`, ns, b.Tenant, attempt).Scan(&oldFingerprint, &payload, &seal)
 	if err == nil {
-		if !hmac.Equal(fingerprint, oldFingerprint) {
-			return risk.CounterResult{}, risk.ErrInvalidCounterCommand
-		}
-		if len(payload) > 4096 || !hmac.Equal(seal, s.seal(b.Tenant, attempt, fingerprint, payload)) {
-			return fail()
-		}
-		var snapshot []risk.Counter
-		decoder := json.NewDecoder(bytes.NewReader(payload))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&snapshot); err != nil || len(snapshot) != len(b.Targets) {
-			return fail()
-		}
-		if err := decoder.Decode(new(any)); err != io.EOF || !velocitySnapshotsValid(b, snapshot) {
-			return fail()
-		}
-		return risk.NewCounterResult(command, risk.CounterCommitted, snapshot)
+		return s.retainedResult(command, attempt, fingerprint, oldFingerprint, payload, seal)
 	}
 	if err != pgx.ErrNoRows || records >= s.config.MaximumRecords {
 		return fail()
@@ -268,28 +252,9 @@ func (s *durableCounterState) checkKeys(ctx context.Context, tx pgx.Tx, b risk.C
 		return risk.ErrInvalidCounterCommand
 	}
 	args := []any{s.config.Namespace, b.Tenant, string(b.Operation), string(b.Phase)}
-	rows, err := tx.Query(ctx, `SELECT key_version,key_id FROM `+s.schema+`.durable_counter_keys WHERE namespace=$1 AND tenant_id=$2 AND operation=$3 AND phase=$4 ORDER BY key_version DESC LIMIT 5`, args...)
+	known, maximum, err := s.retainedKeys(ctx, tx, b)
 	if err != nil {
-		return identity.UnavailableError{}
-	}
-	known := make(map[uint32]string, 4)
-	var maximum uint32
-	for rows.Next() {
-		var version uint32
-		var id string
-		if rows.Scan(&version, &id) != nil || len(known) == 4 {
-			rows.Close()
-			return identity.UnavailableError{}
-		}
-		known[version] = id
-		if version > maximum {
-			maximum = version
-		}
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return identity.UnavailableError{}
+		return err
 	}
 	for version, id := range known {
 		matched := false

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Recover an original durable admission result through
+  `DurableCounterStore.Recover` without charging again, renewing timestamps or
+  registering keys. Missing, changed or corrupt history remains unavailable;
+  both allowed and denied attempts preserve their committed original charge.
+
 - Judge a durable counter command's PreparedAt on the application clock that
   stamped it, not the database clock. A database clock trailing the
   application clock by a few milliseconds rejected fresh commands with
