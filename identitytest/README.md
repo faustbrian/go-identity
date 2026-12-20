@@ -6,6 +6,27 @@ sign-in response. A separate password-only driver performs the public baseline
 preauth and sign-in dialog; it never creates or signs a credential itself.
 Reference does not depend on this module.
 
+## Reuse original native credential headers
+
+Use `IdentitytestAuthHeaders` with `IdentitytestAuthHeadersRequest.Fixture`
+containing `AuthFixtureSession` and the original session token, or
+`AuthFixtureAPIKey` and the original modern `idk_` key. The result contains
+exactly one bearer header; native authorization remains the server's decision.
+`IdentitytestCookieCreate` and `IdentitytestCookieHeaders` take the original
+`SessionToken` and a closed `CookieProfileReferenceDefault` or
+`CookieProfileBrowserSession`. The former returns a native-attribute browser
+cookie; the latter returns only its request header. Neither issues, signs or
+renews a credential. Domain widening and persistent/companion profiles are
+not selected.
+
+All three helpers take a test owner and context, return independent collections
+and clear their own results at cleanup. Do not log raw collections or share
+them with concurrent mutation or cleanup. Caller-made copies remain your
+responsibility. Raw headers have no automatic origin fence: use only the exact
+trusted fixture origin with redirects disabled. See the
+[native consumer walkthrough](../reference/toolkit_header_fixtures.md) for
+the selected profiles, genuine consumer checks and remaining W2 scope.
+
 ## Switch the active account in a two-account test browser
 
 Use `IdentitytestSessionAccountSetSelect` with the original sealed browser

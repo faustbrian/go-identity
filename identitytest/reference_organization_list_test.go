@@ -44,6 +44,7 @@ func TestReferenceOrganizationListLoopback(t *testing.T) {
 	client := &http.Client{Transport: transport, Timeout: 8 * time.Second}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
+	assertReferenceToolkitAuthHeaders(t, ctx, client, origin.String(), fixture.OwnerBearer)
 
 	read := func(bearer, cursor string, status int) map[string]json.RawMessage {
 		t.Helper()

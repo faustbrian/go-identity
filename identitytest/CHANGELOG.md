@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Provide test-owned authorization headers, browser-cookie records and request
+  cookie headers from original native credentials, without issuing authority.
+  Preserve closed secure host-only profiles and clear owned results at cleanup.
+
 - Drive pending TOTP URI disclosure and enrollment confirmation over verified
   loopback HTTPS using original cookie, CSRF and command custody. Preserve
   native one-time delivery, denials and explicit same-input recovery.

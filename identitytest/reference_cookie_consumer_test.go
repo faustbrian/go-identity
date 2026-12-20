@@ -223,6 +223,7 @@ func assertReferenceCookieConsumer(t testing.TB, ctx context.Context, in referen
 	if !current.Authenticated || current.Principal == nil || current.Session == nil || current.Principal.TenantID != in.ExpectedTenantID || current.Principal.UserID != in.ExpectedUserID || current.Session.ID != signed.SessionID {
 		t.Fatal("adopted original cookie did not authenticate the exact expected session and principal")
 	}
+	assertReferenceToolkitCookieHeaders(t, bounded, in.Client, "https://"+origin.Host, response.Cookies()[0].Value, signed.SessionID, in.ExpectedUserID)
 
 	assertReferenceCookieNotDeliveredToAnotherOrigin(t, bounded, result.Jar, origin)
 	if err := logout(bounded); err != nil {
