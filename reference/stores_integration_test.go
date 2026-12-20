@@ -77,6 +77,8 @@ type liveStores struct {
 	passwordTOTPRefreshCheck           bool
 	passwordTOTPSessionRefresh         bool
 	passwordTOTPPersistent             bool
+	passwordRecoveryRotation           *referencePasswordRecoveryRotationWitness
+	passwordRecoveryRefresh            *referencePasswordRecoveryRefreshWitness
 	mfaOTPDisable                      bool
 	mfaOTPDisableAll                   bool
 	mfaOTPRemoval                      bool

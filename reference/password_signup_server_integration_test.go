@@ -629,6 +629,8 @@ type signupGraphExtensions struct {
 	passwordTOTPSessionRefresh            bool
 	passwordTOTPPersistent                bool
 	passwordOTPRotation                   *referencePasswordOTPRotationWitness
+	passwordRecoveryRotation              *referencePasswordRecoveryRotationWitness
+	passwordRecoveryRefresh               *referencePasswordRecoveryRefreshWitness
 	passwordOTPRefresh                    *referencePasswordOTPRefreshWitness
 	sessionSelfDeviceList                 bool
 	sessionSelfRevoke                     bool
@@ -882,13 +884,13 @@ func (p referenceOAuthProxyPreviewConsumerTransport) RoundTrip(r *http.Request) 
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
 	refreshConfigured := extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
-		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRefresh != nil
+		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRefresh != nil || extensions.passwordRecoveryRefresh != nil
 	budget := 60 * time.Second
 	if extensions.mfaOTPNonissuedInput != nil {
 		// Three ordinary resend intervals; native deadlines stay intact.
 		budget = 4 * time.Minute
 	}
-	if refreshConfigured || extensions.passwordOTPRotation != nil {
+	if refreshConfigured || extensions.passwordOTPRotation != nil || extensions.passwordRecoveryRotation != nil {
 		budget = 120 * time.Second
 	}
 	if extensions.magicLinkSessionRefresh && extensions.emailOTPSessionRefresh || extensions.sessionRefreshComposer != nil {
@@ -981,6 +983,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.passwordTOTPRefreshCheck = extensions.passwordTOTPRefreshCheck
 	f.passwordTOTPSessionRefresh = extensions.passwordTOTPSessionRefresh
 	f.passwordTOTPPersistent = extensions.passwordTOTPPersistent
+	f.passwordRecoveryRotation = extensions.passwordRecoveryRotation
+	f.passwordRecoveryRefresh = extensions.passwordRecoveryRefresh
 	f.disable, f.disableAll = extensions.disable, extensions.disableAll
 	f.disablePending = extensions.disablePending
 	f.disableHTTP = extensions.disableHTTP
@@ -1420,7 +1424,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.trustedDeviceUse; fixture != nil {
 		selectedAuthorization = referenceTrustedDeviceUsePolicy{base: selectedAuthorization, fixture: fixture}
 	}
-	if extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRotation != nil || extensions.passwordOTPRefresh != nil {
+	if extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRotation != nil || extensions.passwordOTPRefresh != nil || extensions.passwordRecoveryRotation != nil || extensions.passwordRecoveryRefresh != nil {
 		// Signin and cookie refresh require independent authorization.
 		// Preserve the genuine signin policy when adding refresh.
 		selectedAuthorization = referenceSessionRefreshPolicy{fallback: selectedAuthorization}
@@ -1662,7 +1666,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.removalSignin = signin
 	c.Session = &reference.SessionConfiguration{Native: sessionpg.SignOutServiceConfig{Execution: sessionpg.IssueExecutorConfig{Repository: signin.Session, Profile: sessionpg.IssueAdmissionConfig(signin.Profile), Coordinator: signin.Coordinator, Authorization: c.OTP.RequestKeys.Policy.Authorization, Clock: clock.System{}, PolicyID: "session-signout", PolicyVersion: 9, AuditRetentionVersion: 1}, Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: signin.Profile.Audience, MaximumDuration: 2 * time.Second, ClockUncertainty: time.Millisecond, LookupKeys: []session.DigestKey{signin.Issuance.LookupKey}}, Cookie: signin.Issuance.Cookie, MaximumDuration: 3 * time.Second}, CSRFKeys: []session.CSRFKey{signin.CSRFKey}}
 	configureReferenceOrganizationPrivacyExport(t, &c)
-	if extensions.passwordOTPRotation != nil {
+	if extensions.passwordOTPRotation != nil || extensions.passwordRecoveryRotation != nil {
 		c.Session.RotationHistory = true
 	}
 	c.HTTPSession = &reference.HTTPSessionConfiguration{Transport: session.CredentialCookie, TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)}, RateNamespace: "reference-session", EmergencyMaximumKeys: 128, Degraded: func(context.Context, identityhttp.SafeRateEvent) error {
@@ -6165,7 +6169,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		proveReferenceUsername(t, ctx, f, features, workers, client, network.URL, origin, messages, extensions.usernameSigninCaptcha)
 		return
 	}
-	if extensions.phoneTOTP || extensions.mfaOTPEnrollment {
+	if extensions.phoneTOTP || extensions.mfaOTPEnrollment || extensions.passwordRecoveryRotation != nil || extensions.passwordRecoveryRefresh != nil {
 		f.config = c
 	}
 	if proof := extensions.sessionCache; proof != nil && extensions.sessionRefreshValkey {

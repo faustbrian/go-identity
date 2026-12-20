@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into the existing cookie-refresh route for completed password/recovery
+  sessions, retaining historical recovery evidence, current enrolled-factor
+  authority, original lifetime and credential-free recovery.
+
 - Require the Reference device verification URI to name the registered inspect
   endpoint. Returned complete URLs now follow that route; navigation remains
   read-only until explicit approval, and HTTP opt-out keeps the route absent.

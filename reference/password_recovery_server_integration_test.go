@@ -266,6 +266,13 @@ func proveReferencePasswordRecoveryHTTP(t *testing.T, ctx context.Context, f liv
 	if err != nil || history.Outcome != identity.CommitOutcomeCommitted || history.Session.Token != (session.Token{}) || history.CSRFToken != (session.CSRFToken{}) {
 		t.Fatal("recovery history lost or redelivered", err)
 	}
+	if witness := f.passwordRecoveryRotation; witness != nil {
+		completed, csrf = witness.prove(t, ctx, f, admitted, credential, completed, csrf)
+	}
+	if witness := f.passwordRecoveryRefresh; witness != nil {
+		witness.prove(t, ctx, f, features, client, base, origin, admitted, completed, csrf)
+		return
+	}
 	proveRegistrationSessionLogout(t, ctx, client, base, origin, completed, csrf, result.SessionID, f, features)
 }
 
