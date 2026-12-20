@@ -17,8 +17,10 @@ import (
 
 const oneTapReferenceField = "reference_onetap"
 
-// OneTapConfiguration opts into native Google initiation and, when Completion
-// is set, sign-in for existing linked accounts. Redirect explicitly selects
+// OneTapConfiguration opts into native One Tap initiation and, when Completion
+// is set, sign-in for existing linked accounts by default. DirectAssertion may
+// separately select Signup; nil preserves existing-account behavior.
+// Redirect explicitly selects
 // the registered redirect-button profile instead of the default popup. Start uses the
 // Reference graph's original PostgreSQL session repository, authoritative
 // clock, risk evaluator and keys, capability preparation and audit retention.
@@ -30,6 +32,9 @@ type OneTapConfiguration struct {
 	// DirectAssertion selects the strict generic OIDC callback profile instead
 	// of Google. It cannot combine with Redirect or signed hosted-domain policy.
 	DirectAssertion bool
+	// Signup explicitly selects first-account creation, only with direct
+	// assertion completion. Nil retains existing-linked-account behavior.
+	Signup *OneTapSignupConfiguration
 }
 
 // HTTPOneTapConfiguration selects the native owner's exact Start and/or
@@ -55,6 +60,7 @@ type oneTapState struct {
 	duration        time.Duration
 	redirect        bool
 	directAssertion bool
+	signup          bool
 	http            HTTPOneTapConfiguration
 }
 
@@ -70,6 +76,9 @@ func validateOneTapSelection(c StoreConfiguration) error {
 	}
 	if c.OTP == nil || c.PasswordSignup == nil || c.PasswordSignin == nil || c.Session == nil ||
 		c.ProviderDiscovery != nil || c.OAuthWorkload != nil || c.Passkey != nil && c.Passkey.Standalone != nil {
+		return invalid
+	}
+	if c.OneTap.Signup != nil && (!c.OneTap.DirectAssertion || c.OneTap.Redirect || c.OneTap.Completion == nil || c.OneTap.Signup.PolicyVersion == 0) {
 		return invalid
 	}
 	if c.HTTPOneTap != nil && c.OTP.PreAuth == nil {
@@ -114,11 +123,21 @@ func composeOneTap(c StoreConfiguration, d ReferenceDependencies, selectedSessio
 	} else if n.DirectAssertion {
 		newStart, newCompletion = oauthpg.NewAssertionOneTapStartService, oauthpg.NewAssertionOneTapCompletionService
 	}
-	service, err := newStart(d.PostgreSQL, start)
+	var service *oauthpg.OneTapStartService
+	var complete *oauthpg.OneTapCompletionService
+	var err error
+	if n.Signup != nil {
+		if !n.DirectAssertion || n.Redirect || n.Completion == nil {
+			return nil, invalid
+		}
+		service, complete, err = composeOneTapSignup(c, d, start, *n.Completion)
+	} else {
+		service, err = newStart(d.PostgreSQL, start)
+	}
 	if err != nil {
 		return nil, err
 	}
-	state := &oneTapState{start: service, profile: start.Provider.Profile(), issuance: start.Issuance,
+	state := &oneTapState{start: service, complete: complete, profile: start.Provider.Profile(), issuance: start.Issuance, signup: n.Signup != nil,
 		schema: start.Schema, session: execution.Repository, tenant: start.TenantID, audience: execution.Profile.Audience, duration: start.MaximumDuration, redirect: n.Redirect, directAssertion: n.DirectAssertion}
 	if n.Completion != nil {
 		completion := *n.Completion
@@ -126,9 +145,11 @@ func composeOneTap(c StoreConfiguration, d ReferenceDependencies, selectedSessio
 			!sessionIssuanceMatches(*c.Session, completion.Issuer, completion.CSRF) || !oneTapFlowKeyRetained(start.Issuance.LookupKey, completion.FlowKeys) {
 			return nil, invalid
 		}
-		state.complete, err = newCompletion(service, completion)
-		if err != nil {
-			return nil, err
+		if n.Signup == nil {
+			state.complete, err = newCompletion(service, completion)
+			if err != nil {
+				return nil, err
+			}
 		}
 		state.finalCookie = completion.Issuer.Cookie
 	}

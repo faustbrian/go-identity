@@ -716,6 +716,8 @@ type signupGraphExtensions struct {
 	socialProviderUnlinkRemote         string
 	oneTapPopup                        bool
 	oneTapAssertion                    bool
+	oneTapSignup                       bool
+	oneTapSignupReadiness              bool
 	oneTapRedirect                     bool
 	organizationKey                    bool
 	organizationAPIKeyValkeyProjection bool
@@ -1263,7 +1265,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		socialPolicy = &referenceSocialOIDCPolicy{}
 		selectedAuthorization = socialPolicy
 	}
-	oneTapSelected := extensions.oneTapPopup || extensions.oneTapRedirect || extensions.oneTapAssertion
+	oneTapSelected := extensions.oneTapPopup || extensions.oneTapRedirect || extensions.oneTapAssertion || extensions.oneTapSignup
 	if oneTapSelected {
 		selectedAuthorization = referenceOneTapPopupPolicy{}
 	}
@@ -2905,6 +2907,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var oneTapSigning *rsa.PrivateKey
 	if extensions.oneTapRedirect {
 		oneTapSigning = configureReferenceOneTapRedirect(t, &c, origin)
+	} else if extensions.oneTapSignup {
+		oneTapSigning = configureReferenceOneTapSignup(t, &c, origin, extensions.oneTapSignupReadiness)
 	} else if extensions.oneTapAssertion {
 		oneTapSigning = configureReferenceOneTapAssertion(t, &c, origin)
 	} else if extensions.oneTapPopup {
@@ -3818,6 +3822,13 @@ END $$`); err != nil {
 				errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), errors.Is(err, identityhttp.ErrInvalidInput))
 		}
 		t.Fatal("registration HTTP server", err)
+	}
+	if extensions.oneTapSignupReadiness {
+		if err := features.Initialize(ctx); err != nil {
+			t.Fatal("initialize co-enabled native signup graph", err)
+		}
+		proveReferenceOneTapSignupMigratedReadiness(t, ctx, server, deps.PostgreSQL)
+		return
 	}
 	if extensions.oauthDevice || issuerOIDCSelected {
 		composeNativeIssuer := reference.ComposeStores
@@ -5091,6 +5102,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if oneTapSelected {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, _ []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if extensions.oneTapSignup {
+				proveReferenceOneTapSignupTLS(t, ctx, c, deps, client, network.URL, origin, oneTapSigning)
+				return
+			}
 			if extensions.oneTapRedirect {
 				proveReferenceOneTapRedirectTLS(t, ctx, c, deps, client, network.URL, origin, oneTapSigning)
 				return

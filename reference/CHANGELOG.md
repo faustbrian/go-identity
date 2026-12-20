@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select neutral One Tap first-account signup with `OneTap.Signup` only beside
+  direct-assertion completion. Install the selected MFA expansion/validation
+  after narrower histories; exercise native creation, denial and retry through
+  the real HTTPS handlers and shared session getter.
+
 - Opt into exact-user administrative API-key revocation separately from all
   self, organization and metadata management routes, with native actor authority.
 

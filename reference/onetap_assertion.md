@@ -39,3 +39,6 @@ factor authority. No external provider or browser is needed for this proof.
 First-account creation, explicit linking and step-up continuation are separate
 profiles, not implicit fallback. This slice does not claim complete One Tap W2,
 named-provider interoperability or W3 qualification.
+
+The separate [first-account signup profile](onetap_signup.md) is explicitly
+selected with `OneTap.Signup`; it does not broaden this linked-account default.

@@ -569,6 +569,7 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 			}
 		}
 	}
+	guards = oneTapSignupReadinessGuards(state, guards)
 	issuanceSchema, issuanceConstraint, oneTapSchema, transferSchema := "", "", "", ""
 	if f := state.features; f != nil {
 		if f.session != nil && f.session.transferHistory != nil {
