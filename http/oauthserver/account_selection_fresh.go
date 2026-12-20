@@ -12,7 +12,7 @@ import (
 )
 
 func (p *accountSelectionHTTPProfile) admitsAge(age *uint32) bool {
-	return age == nil || p != nil && p.immediateFreshness && *age == 0
+	return age == nil || p != nil && (p.immediateFreshness && *age == 0 || p.positiveMaximumAge && *age > 0)
 }
 
 // Slot is routing only. The original cookie and synchronizer still pass the

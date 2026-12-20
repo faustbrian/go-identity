@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into the selected default-subject positive-age account-selection profile,
+  preserving original consumer custody and the installed freshness deadline.
+
 - Opt into selected default-subject `max_age=0` with original actor slot-cookie
   routing and independent genuine selected-session reauthentication custody.
 

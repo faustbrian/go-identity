@@ -59,7 +59,12 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 			prompts = append(prompts, "select_account")
 			promptDescription += " Standalone select_account requires the original account-set browser cookie and ordinary session; it retains an account_selection_required continuation. Pairwise subjects and combined selection prompts are not selected."
 			if profile.selection.immediateFreshness {
-				promptDescription += " The selected default-subject max_age=0 combination additionally requires genuine new same-account authentication for the chosen member, without replacing the original actor. Positive age is not selected."
+				promptDescription += " The selected default-subject max_age=0 combination additionally requires genuine new same-account authentication for the chosen member, without replacing the original actor."
+				if profile.selection.positiveMaximumAge {
+					promptDescription += " Positive max_age uses the actual selected member's original authentication while within its age, and requires genuine new same-account authentication only when expired. The original proof-derived deadline is rechecked in protected Work."
+				} else {
+					promptDescription += " Positive age is not selected."
+				}
 			} else {
 				promptDescription += " Selection with max_age is not selected."
 			}
@@ -111,6 +116,9 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 					parameter("X-Account-Set-Actor-Slot", "header", false, map[string]any{"type": "string", "pattern": "^[1-8]$"}),
 					parameter("X-Account-Set-Reauthentication-CSRF", "header", false, csrf))
 				definition["description"] = definition["description"].(string) + " For retained select_account+max_age=0, genuine password sign-in supplies a new same-account target host cookie. X-Account-Set-Actor-Slot routes the original actor's existing slot cookie, not an account ID or authority; X-CSRF-Token remains that original actor's synchronizer. X-Account-Set-Reauthentication-CSRF independently binds the new target session; the enrolled target slot and X-Account-Set-Target-CSRF remain mandatory. Missing or old new-authentication proof returns login_required without changing the pending grant."
+				if profile.selection.positiveMaximumAge {
+					definition["description"] = definition["description"].(string) + " For selected positive max_age, an enrolled member within its original proof-derived age needs no new sign-in or reauthentication headers. Only expired selected authentication requires the same genuine new-session custody; neither A's age nor a new token/session issuance renews the selected proof's deadline."
+				}
 			}
 		}
 		definition["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": bodySchema}}}

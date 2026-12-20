@@ -19,6 +19,8 @@ type AccountSelectionAuthorizationConfig struct {
 	BootstrapKey session.DigestKey
 	// ImmediateFreshness selects only default-subject select_account+max_age=0.
 	ImmediateFreshness bool
+	// PositiveMaximumAge also admits positive max_age for the selected member.
+	PositiveMaximumAge bool
 }
 
 func (AccountSelectionAuthorizationConfig) Format(s fmt.State, _ rune) {
@@ -35,6 +37,7 @@ type accountSelectionHTTPProfile struct {
 	audience           string
 	codec              *sessionhttp.AccountSetBrowserCookieCodec
 	immediateFreshness bool
+	positiveMaximumAge bool
 }
 
 func newAccountSelectionHTTPProfile(c *AccountSelectionAuthorizationConfig) (*accountSelectionHTTPProfile, error) {
@@ -48,7 +51,10 @@ func newAccountSelectionHTTPProfile(c *AccountSelectionAuthorizationConfig) (*ac
 	if err != nil {
 		return nil, err
 	}
-	return &accountSelectionHTTPProfile{audience: c.Audience, codec: codec, immediateFreshness: c.ImmediateFreshness}, nil
+	if c.PositiveMaximumAge && !c.ImmediateFreshness {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	return &accountSelectionHTTPProfile{audience: c.Audience, codec: codec, immediateFreshness: c.ImmediateFreshness, positiveMaximumAge: c.PositiveMaximumAge}, nil
 }
 
 func (p *accountSelectionHTTPProfile) browser(r *http.Request, facts identityhttp.NetworkFacts, issuer string) (*oauth.AccountSelectionBrowser, error) {
