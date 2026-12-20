@@ -219,6 +219,8 @@ github.com/faustbrian/go-identity/password v0.0.0-20261214040717-6156b5a5efa4 h1
 github.com/faustbrian/go-identity/password v0.0.0-20261214040717-6156b5a5efa4/go.mod h1:heuzmfHvokdPFLFQ6/jhYRF4mnOnTFuyGjp4qaPpT+c=
 github.com/faustbrian/go-identity/password/postgres v0.0.0-20261214082947-000f79c3345a h1:96GnYwCFMmW/LWe59FAgOqQPvcNQhUDroXmYdbcb5/0=
 github.com/faustbrian/go-identity/password/postgres v0.0.0-20261214082947-000f79c3345a/go.mod h1:bjpxnpASf8vRXumhs2b0cmoGvERjXfH7WuHJqEktvwY=
+github.com/faustbrian/go-identity/password/postgres v0.0.0-20261220062311-a777931a8557 h1:sErwy8TTL+fo2ShnpE1lstfhDfeNPn9o75gfh+XnuwI=
+github.com/faustbrian/go-identity/password/postgres v0.0.0-20261220062311-a777931a8557/go.mod h1:KNpSTpYmNp46A3s1i8NM6F/yegm1sFU8q9sJy3tGZlY=
 github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d h1:6CQow7Y1+gX9xfI5SVUpfe2mHzYYHzrTa3WOIRfdmAg=
 github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d/go.mod h1:fce6lT1atV1aymL141JOU00EU1YqSBpHPgpfugY5d4g=
 github.com/faustbrian/go-identity/postgres v0.0.0-20261216215918-c579a7f82da9 h1:sYOv2SM5GLm5T2+MTuf4SPd6nHomYK3jgDHFJUlvWBM=
@@ -273,6 +275,8 @@ github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a0
 github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a057a/go.mod h1:m5iGN+4zqhV9hYSgCav4n20xEowxnm/wrfMGvyDz5Y0=
 github.com/faustbrian/go-identity/username v0.0.0-20261130091526-b13c306ed19c h1:UXYUa8DBtRuX3J2iHoOA3VgtyWX9CxtR/IqB7O1dkR4=
 github.com/faustbrian/go-identity/username v0.0.0-20261130091526-b13c306ed19c/go.mod h1:b/H6JBco7cgZ/0NyyTLBKW1+SRvUwXClFgdr+oJJzgY=
+github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be h1:EL1Bd6WvdV8dpxzu/llqviZ01ZCXMrNtXdAK7ezzKLw=
+github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be/go.mod h1:b/H6JBco7cgZ/0NyyTLBKW1+SRvUwXClFgdr+oJJzgY=
 github.com/faustbrian/go-json-schema/v2 v2.0.2 h1:hP1Nag0eydZTRYQ88vMnsQ48qbc3qD8EdEtRuDFgLDM=
 github.com/faustbrian/go-json-schema/v2 v2.0.2/go.mod h1:ikxluAloOz0MuH7up4K9tIpKVGO/Y8z72wQ/hpvwHn4=
 github.com/faustbrian/go-jsonrpc v1.1.1 h1:vxUzoj5o2CvlXtQDRKbyb8aP9FXvE+j937jEWMARORc=

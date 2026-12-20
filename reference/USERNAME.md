@@ -37,6 +37,17 @@ Its configured counter schema is installed independently of the graph's selected
 counter lane. Availability and rename install the native identifier cooldown
 history even when signup and managed email are unselected.
 
+For configured lengths, construct `Username.Policy` with
+`username.NewPolicyWithEnrollmentBounds(username.ReferencePolicySpec(),
+username.EnrollmentBounds{MinimumCodepoints: 4, MaximumCodepoints: 40})` and set
+both availability/rename domains' `NormalizationProfile` to
+`string(policy.ProfileID())`, retaining `username.ProfileVersion`. No route or
+workflow is implicitly selected. This bounded profile has a distinct persisted
+identity but the same canonical bytes; migration from an existing Latin-v1
+tenant must be explicit and collision-aware. Narrowing enrollment within the
+bounded profile preserves existing name lookup. New registration and rename
+still apply the current before/after-normalization enrollment limits.
+
 ## Select transport independently
 
 Set `StoreConfiguration.HTTPUsername` only for the desired routes:

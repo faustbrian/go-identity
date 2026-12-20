@@ -21,6 +21,9 @@ import (
 // Availability and Rename supply native configuration, not consumer stores.
 // The graph supplies its pool, counted evaluator and original proof source.
 // Borrowed callbacks must be bounded/concurrent-safe and outlive graph calls.
+// An explicitly configured enrollment policy retains its exact ProfileID;
+// availability/rename domains must select it too. Existing Latin-v1 data is not
+// migrated or retried under another profile by changing this configuration.
 type UsernameConfiguration struct {
 	Policy         *username.Policy
 	Signup, Signin bool

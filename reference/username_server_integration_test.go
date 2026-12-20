@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,10 +68,13 @@ func configureReferenceUsername(t *testing.T, c *reference.StoreConfiguration, o
 		return emailScreen(ctx, scope, secret)
 	}
 	p, err := username.NewPolicy(username.ReferencePolicySpec())
+	if referenceUsernameBoundsSelected(t) {
+		p, err = username.NewPolicyWithEnrollmentBounds(username.ReferencePolicySpec(), username.EnrollmentBounds{MinimumCodepoints: 4, MaximumCodepoints: 40})
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	domain := kernel.UsernameRenameDomainConfig{NormalizationProfile: string(username.ProfileID), NormalizationVersion: username.ProfileVersion, CurrentIdentifierKeyVersion: 1, RetainedIdentifierKeys: map[uint32][32]byte{1: {122}}, ReuseCooldown: 30 * 24 * time.Hour}
+	domain := kernel.UsernameRenameDomainConfig{NormalizationProfile: string(p.ProfileID()), NormalizationVersion: username.ProfileVersion, CurrentIdentifierKeyVersion: 1, RetainedIdentifierKeys: map[uint32][32]byte{1: {122}}, ReuseCooldown: 30 * 24 * time.Hour}
 	key, err := risk.NewCounterDigestKey(1, bytes.Repeat([]byte{203}, 32))
 	if err != nil {
 		t.Fatal(err)
@@ -138,6 +142,11 @@ func TestReferencePostgresUsernameTOTPWithdrawalsHTTPS(t *testing.T) {
 // Only external HIBP IO and the application's email sender are controlled.
 func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, captcha *referenceUsernameSigninCaptchaJourney) {
 	t.Helper()
+	initialName, canonicalName, renamedName := "Straße", "STRASSE", "renamed-name"
+	if referenceUsernameBoundsSelected(t) {
+		initialName, renamedName = strings.Repeat("a", 39)+"B", strings.Repeat("r", 39)+"S"
+		canonicalName = strings.ToUpper(initialName)
+	}
 	call := func(method, path string, body any, key, csrf string, cookies []*http.Cookie) (*http.Response, []byte) {
 		t.Helper()
 		var input []byte
@@ -226,16 +235,29 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 	if emailResponse.StatusCode != 200 || json.Unmarshal(emailData, &emailConfirmed) != nil || !emailConfirmed.Confirmed || emailConfirmed.Address == nil || len(emailResponse.Cookies()) != 0 {
 		t.Fatal("shared username graph lost email confirmation", emailResponse.StatusCode)
 	}
-	available("Straße", true)
+	available(initialName, true)
+	if referenceUsernameBoundsSelected(t) {
+		for i, candidate := range []string{"abc", strings.Repeat("a", 41)} {
+			advisory, _ := call("GET", "/v1/username/available?username="+url.QueryEscape(candidate), nil, "", "", nil)
+			if advisory.StatusCode == 200 {
+				t.Fatal("configured advisory bounds bypassed")
+			}
+			flow, cookies := issue("username-signup")
+			r, _ := call("POST", "/v1/username/signup", map[string]any{"flowID": string(flow.FlowID), "email": "denied-bounds@example.invalid", "username": candidate, "password": "synthetic-registration-password", "callbackURL": origin + "/confirm"}, []string{"bounds-min-denial", "bounds-max-denial"}[i], "", cookies)
+			if r.StatusCode == 200 || len(r.Cookies()) != 0 {
+				t.Fatal("configured signup bounds bypassed", r.StatusCode)
+			}
+		}
+	}
 	flow, cookies := issue("username-signup")
-	body := map[string]any{"flowID": string(flow.FlowID), "email": "username@example.invalid", "username": "Straße", "password": "synthetic-registration-password", "callbackURL": origin + "/confirm"}
+	body := map[string]any{"flowID": string(flow.FlowID), "email": "username@example.invalid", "username": initialName, "password": "synthetic-registration-password", "callbackURL": origin + "/confirm"}
 	r, data := call("POST", "/v1/username/signup", body, "username-registration-original", "", cookies)
 	var signup passwordhttp.SignupResponse
 	decodeErr := json.Unmarshal(data, &signup)
 	if r.StatusCode != 200 || decodeErr != nil || !signup.VerificationRequired || signup.CommitOutcome != "committed" || len(r.Cookies()) != 0 {
 		t.Fatal("username signup", r.StatusCode, signup.Error, "decode", decodeErr, "type", r.Header.Get("Content-Type"), "bytes", len(data), "outcome", signup.CommitOutcome, "correlated", signup.CommandID != "")
 	}
-	available("STRASSE", false)
+	available(canonicalName, false)
 	login := func(name string, want bool) (*http.Response, passwordhttp.SigninResponse, []*http.Cookie) {
 		t.Helper()
 		flow, cookies := issue("username")
@@ -253,7 +275,7 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 		return r, out, browser
 	}
 	if captcha == nil {
-		login("STRASSE", false)
+		login(canonicalName, false)
 	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("username actual encrypted delivery", err)
@@ -282,7 +304,7 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 		captcha.prove(t, ctx, f, features, client, base, origin, verified.Address.UserID, original, cookies)
 		return
 	}
-	r, signed, browser := login("STRASSE", true)
+	r, signed, browser := login(canonicalName, true)
 	originalSignin := r
 	currentCookies, currentCSRF := append(browser, r.Cookies()...), r.Header.Get("X-CSRF-Token")
 	if f.usernameTOTP {
@@ -332,10 +354,19 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 		t.Fatal("public native username metadata absent")
 	}
 	const renameKey = "username-rename-original"
-	rename := map[string]any{"proofID": proof.Proof.ProofID, "identifierID": identifier, "expectedIdentifierVersion": version, "expectedVerificationVersion": verification, "username": "renamed-name"}
+	rename := map[string]any{"proofID": proof.Proof.ProofID, "identifierID": identifier, "expectedIdentifierVersion": version, "expectedVerificationVersion": verification, "username": renamedName}
 	r, _ = call("POST", "/v1/username/update", rename, renameKey, "", currentCookies)
 	if r.StatusCode != 403 {
 		t.Fatal("username rename bypassed CSRF", r.StatusCode)
+	}
+	if referenceUsernameBoundsSelected(t) {
+		for i, candidate := range []string{"abc", strings.Repeat("r", 41)} {
+			denied := map[string]any{"proofID": proof.Proof.ProofID, "identifierID": identifier, "expectedIdentifierVersion": version, "expectedVerificationVersion": verification, "username": candidate}
+			r, _ := call("POST", "/v1/username/update", denied, []string{"rename-bounds-min", "rename-bounds-max"}[i], currentCSRF, currentCookies)
+			if r.StatusCode == 200 || len(r.Cookies()) != 0 {
+				t.Fatal("configured rename bounds bypassed", r.StatusCode)
+			}
+		}
 	}
 	if binary := os.Getenv("IDENTITYTEST_REFERENCE_USERNAME_RENAME_BINARY"); binary != "" {
 		// Transfer only the original ordinary cookie from genuine username
@@ -378,12 +409,12 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 	if r.StatusCode != 200 || json.Unmarshal(data, &replay) != nil || !replay.Changed || replay.CommandID != changed.CommandID || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" {
 		t.Fatal("username original rename recovery", r.StatusCode, replay.Error)
 	}
-	available("STRASSE", false)
-	login("STRASSE", false)
+	available(canonicalName, false)
+	login(canonicalName, false)
 	if t.Name() == referenceUsernamePrivacyExportTest {
 		proveReferenceUsernamePrivacyExport(t, ctx, f, features, client, base, origin, verified.Address.UserID, identifier, call)
 		return
 	}
-	r, signed, browser = login("RENAMED-NAME", true)
+	r, signed, browser = login(strings.ToUpper(renamedName), true)
 	proveRegistrationSessionLogout(t, ctx, client, base, origin, append(browser, r.Cookies()...), r.Header.Get("X-CSRF-Token"), signed.SessionID, f, features)
 }

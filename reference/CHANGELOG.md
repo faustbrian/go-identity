@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into configurable username enrollment bounds while retaining the stored
+  comparison profile for existing users. Native signup, availability, signin
+  and rename use the same explicitly selected profile.
+
 - Preserve optional native verification of digest-only imported legacy API
   keys beside modern API-key Valkey metadata. Do not cache legacy authority.
 

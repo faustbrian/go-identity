@@ -5,7 +5,9 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +27,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	"github.com/faustbrian/go-identity/username"
 	primitive "github.com/faustbrian/go-password/v2"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Availability has its own counter owner. Neither the graph's counter schema
@@ -112,6 +115,10 @@ func TestReferenceUsernameAvailabilityIndependent(t *testing.T) {
 }
 
 func TestReferenceUsernameNativeRegistration(t *testing.T) {
+	testReferenceUsernameNativeRegistration(t)
+}
+
+func testReferenceUsernameNativeRegistration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false, true)
@@ -124,6 +131,10 @@ func TestReferenceUsernameNativeRegistration(t *testing.T) {
 	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, 3, true)
 	configureReferenceRegistration(t, &c, origin, referenceUsernamePolicy{})
 	configureReferenceUsername(t, &c, origin)
+	name := "NativeName"
+	if referenceUsernameBoundsSelected(t) {
+		name = strings.Repeat("n", 39) + "E"
+	}
 	c.Username.Availability, c.Username.Rename = nil, nil
 	c.PasswordVerification = nil
 	c.HTTPUsername, c.HTTPPreAuth, c.HTTPPasswordSignup, c.HTTPPasswordSignin = nil, nil, nil, nil
@@ -217,7 +228,8 @@ func TestReferenceUsernameNativeRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, err := signup.Signup(ctx, password.SignupRequest{TenantID: otpTenant, PreAuthID: flow, Cookie: cookie, Email: "native-username@example.invalid", Username: "NativeName", Password: secret, RememberPolicy: remember, Origin: origin, CallbackURL: origin + "/confirm", Caller: caller("identity.username.signup", "identity.request-admission"), Network: "127.0.0.1", Device: "native-device", IdempotencyKey: key})
+	originalSignup := password.SignupRequest{TenantID: otpTenant, PreAuthID: flow, Cookie: cookie, Email: "native-username@example.invalid", Username: name, Password: secret, RememberPolicy: remember, Origin: origin, CallbackURL: origin + "/confirm", Caller: caller("identity.username.signup", "identity.request-admission"), Network: "127.0.0.1", Device: "native-device", IdempotencyKey: key}
+	created, err := signup.Signup(ctx, originalSignup)
 	if err != nil || created.Outcome != identity.CommitOutcomeCommitted || !created.VerificationRequired {
 		t.Fatal("native username signup", err)
 	}
@@ -258,7 +270,7 @@ func TestReferenceUsernameNativeRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	flow, cookie = issue(loginFlow)
-	identifier, err := identifier.NewInput("NATIVENAME")
+	identifier, err := identifier.NewInput(strings.ToUpper(name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,5 +281,72 @@ func TestReferenceUsernameNativeRegistration(t *testing.T) {
 	logged, err := signin.Signin(ctx, password.SigninRequest{TenantID: otpTenant, PreAuthID: flow, Cookie: cookie, Identifier: identifier, Password: secret, Remember: remember, Origin: origin, CallbackURL: c.PasswordSignin.PreAuth.CallbackURL, Caller: caller("identity.username.signin", "identity.request-admission"), Network: "127.0.0.1", Device: "native-device"})
 	if err != nil || logged.State != proofauth.SignInStateAuthenticated || logged.SessionID == "" || logged.Issuance.CommitOutcome != identity.CommitOutcomeCommitted {
 		t.Fatal("native-only verified username session", err)
+	}
+	if referenceUsernameBoundsSelected(t) {
+		directory, err := kernel.NewRepository(f.pool, kernel.Config{MaximumDuration: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		query := kernel.UsernameQuery{TenantID: otpTenant, CanonicalValue: strings.ToLower(name), NormalizationProfile: string(username.BoundedProfileID), NormalizationVersion: username.ProfileVersion}
+		current, err := directory.ResolveUsername(ctx, query)
+		if err != nil || current.Suppressed {
+			t.Fatal("configured native lookup lost exact persisted identity", err)
+		}
+		foreign := query
+		foreign.TenantID = "other-tenant"
+		if out, err := directory.ResolveUsername(ctx, foreign); err != nil || !out.Suppressed {
+			t.Fatal("configured name escaped tenant scope", err)
+		}
+		foreign = query
+		foreign.NormalizationProfile = string(username.ProfileID)
+		if out, err := directory.ResolveUsername(ctx, foreign); err != nil || !out.Suppressed {
+			t.Fatal("legacy lookup fell back to configured profile", err)
+		}
+		_, duplicate := f.pool.Raw().Exec(ctx, `INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,display_value,version,verification_state,verification_version,normalization_profile,normalization_version)
+ SELECT tenant_id,user_id,'cross-profile-duplicate',kind,canonical_value,display_value,1,1,1,$3,1
+ FROM identity.identifiers WHERE tenant_id=$1 AND identifier_id=$2`, string(current.User.TenantID), string(current.Identifier.ID), string(username.ProfileID))
+		var collision *pgconn.PgError
+		if !errors.As(duplicate, &collision) || collision.Code != "23505" {
+			t.Fatal("another comparison profile bypassed canonical database uniqueness")
+		}
+		narrow, err := username.NewPolicyWithEnrollmentBounds(username.ReferencePolicySpec(), username.EnrollmentBounds{MinimumCodepoints: 6, MaximumCodepoints: 12})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Username.Policy = narrow
+		restarted := composeUsernameBoundsFeatures(t, ctx, c, deps, worker)
+		newSignupFlow, err := restarted.UsernameSignupPreAuth()
+		if err != nil {
+			t.Fatal(err)
+		}
+		flow, cookie = issue(newSignupFlow)
+		newSignup, err := restarted.UsernameSignup()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if replayed, err := newSignup.Signup(ctx, originalSignup); err == nil || replayed.Replayed {
+			t.Fatal("changed bounds silently reinterpreted original keyed signup", err)
+		}
+		newKey, err := identity.NewIdempotencyKey([]byte("narrowed-username-denial"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		denied, err := newSignup.Signup(ctx, password.SignupRequest{TenantID: otpTenant, PreAuthID: flow, Cookie: cookie, Email: "narrowed-username@example.invalid", Username: strings.Repeat("q", 40), Password: secret, RememberPolicy: remember, Origin: origin, CallbackURL: origin + "/confirm", Caller: caller("identity.username.signup", "identity.request-admission"), Network: "127.0.0.1", Device: "native-device", IdempotencyKey: newKey})
+		if err == nil || denied.SessionID != "" {
+			t.Fatal("narrowed native enrollment accepted a new long name", err)
+		}
+		newSigninFlow, err := restarted.UsernameSigninPreAuth()
+		if err != nil {
+			t.Fatal(err)
+		}
+		flow, cookie = issue(newSigninFlow)
+		newSignin, err := restarted.UsernameSignin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		retained, err := newSignin.Signin(ctx, password.SigninRequest{TenantID: otpTenant, PreAuthID: flow, Cookie: cookie, Identifier: identifier, Password: secret, Remember: remember, Origin: origin, CallbackURL: c.PasswordSignin.PreAuth.CallbackURL, Caller: caller("identity.username.signin", "identity.request-admission"), Network: "127.0.0.1", Device: "native-device"})
+		if err != nil || retained.State != proofauth.SignInStateAuthenticated || retained.SessionID == "" || retained.Issuance.CommitOutcome != identity.CommitOutcomeCommitted {
+			t.Fatal("narrowed enrollment stranded a genuinely registered existing name", err)
+		}
 	}
 }
