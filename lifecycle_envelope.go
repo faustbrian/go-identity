@@ -91,6 +91,8 @@ type LifecycleEnvelopeSpecV1 struct {
 	CacheReset LifecycleHIBPCacheResetPayloadV1
 	// HIBPConfigurationChanged is the distinct actual provider configuration arm.
 	HIBPConfigurationChanged LifecycleHIBPConfigurationChangedPayloadV1
+	// EpochUnavailable is the distinct withdrawal of native primary eligibility.
+	EpochUnavailable LifecycleRiskEpochUnavailablePayloadV1
 }
 
 // LifecycleEnvelopeV1 owns immutable canonical CBOR and scalar metadata. Zero is
@@ -127,7 +129,8 @@ func validLifecycleEnvelope(s LifecycleEnvelopeSpecV1) bool {
 	secret := validCaptchaSecretRotatedEnvelope(s) && s.SiteDisabled == (LifecycleCaptchaSiteDisabledPayloadV1{}) && s.ConfigurationChanged == (LifecycleCaptchaConfigurationChangedPayloadV1{}) && s.EpochPublished == (LifecycleRiskEpochPublishedPayloadV1{}) && s.CacheReset == (LifecycleHIBPCacheResetPayloadV1{})
 	cache := validHIBPCacheResetEnvelope(s) && s.SecretRotated == (LifecycleCaptchaSecretRotatedPayloadV1{})
 	prior := (existingArm || secret || cache) && s.HIBPConfigurationChanged == (LifecycleHIBPConfigurationChangedPayloadV1{})
-	return string(s.EventID) != string(s.CommandID) && (prior || validHIBPConfigurationChangedEnvelope(s)) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
+	known := (prior || validHIBPConfigurationChangedEnvelope(s)) && s.EpochUnavailable == (LifecycleRiskEpochUnavailablePayloadV1{})
+	return string(s.EventID) != string(s.CommandID) && (known || validRiskEpochUnavailableEnvelope(s)) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
 		s.OccurredAtMicroseconds >= -62135596800000000 && s.OccurredAtMicroseconds <= 253402300799999999 &&
 		(s.Actor.Kind == authorization.SubjectUser || s.Actor.Kind == authorization.SubjectAPIKey || s.Actor.Kind == authorization.SubjectServiceAccount)
 }

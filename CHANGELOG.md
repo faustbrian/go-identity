@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the canonical risk epoch-unavailable audit metadata contract while
+  preserving existing lifecycle envelope profiles and retained bytes.
+
 - Add exact native HIBP configuration-change intent and the closed canonical
   `hibp.configuration_changed.v1` envelope. Keep settings, candidates and
   provider data out of events and reject reciprocal payload markers at every minor.
