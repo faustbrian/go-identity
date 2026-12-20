@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose the selected status-filtered organization invitation HTTP listing
+  with native stable continuation and existing disclosure rules.
+
 - Expose the retained PostgreSQL pool's configured open-connection ceiling
   through detached StoreSet metadata without acquiring a connection.
 

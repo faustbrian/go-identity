@@ -4,13 +4,17 @@ package reference_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"net/url"
 	"reflect"
 	"sort"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
+	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	"github.com/faustbrian/go-identity/reference"
 	organization "github.com/faustbrian/go-organization"
 )
@@ -114,4 +118,50 @@ func proveReferenceOrganizationInvitationStatuses(t *testing.T, ctx context.Cont
 	if err != nil || len(legacy.Invitations) != 4 || legacy.NextCursor != "" {
 		t.Fatal("legacy nil-filter Reference listing changed", err)
 	}
+	proveReferenceOrganizationInvitationStatusHTTPS(t, ctx, client, base, owner, recipient, org, pending, cancelled, rejected)
+}
+
+func proveReferenceOrganizationInvitationStatusHTTPS(t *testing.T, ctx context.Context, client *http.Client, base string, owner, recipient organizationTestHuman, org organization.ID, pending []organization.ID, cancelled, rejected organization.ID) {
+	t.Helper()
+	list := func(human organizationTestHuman, query url.Values, want int) organizationhttp.InvitationListResponse {
+		t.Helper()
+		query.Set("organizationID", string(org))
+		r, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/organization/invitation/list?"+query.Encode(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+human.auth.Bearer.Token())
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal("selected organization HTTPS list", err)
+		}
+		payload, readErr := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
+		closeErr := response.Body.Close()
+		if readErr != nil || closeErr != nil || len(payload) > 1<<20 || response.StatusCode != want || response.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("selected organization HTTPS status page", response.StatusCode)
+		}
+		var page organizationhttp.InvitationListResponse
+		if json.Unmarshal(payload, &page) != nil || want != http.StatusOK && (len(page.Invitations) != 0 || page.NextCursor != "") {
+			t.Fatal("selected organization HTTPS page projection")
+		}
+		return page
+	}
+	query := url.Values{"limit": {"1"}, "status": {"pending"}}
+	first := list(owner, query, http.StatusOK)
+	if len(first.Invitations) != 1 || first.Invitations[0].ID != pending[0] || first.Invitations[0].Status != "pending" || first.NextCursor == "" {
+		t.Fatal("first selected HTTPS page lost the native result")
+	}
+	query.Set("cursor", string(first.NextCursor))
+	second := list(owner, query, http.StatusOK)
+	if len(second.Invitations) != 1 || second.Invitations[0].ID != pending[1] || second.Invitations[0].Status != "pending" || second.NextCursor != "" {
+		t.Fatal("second selected HTTPS page lost the native continuation")
+	}
+	query = url.Values{"limit": {"200"}, "status": {"cancelled,rejected"}}
+	terminal := list(owner, query, http.StatusOK)
+	wantIDs := []organization.ID{cancelled, rejected}
+	sort.Slice(wantIDs, func(i, j int) bool { return wantIDs[i] < wantIDs[j] })
+	if len(terminal.Invitations) != 2 || terminal.Invitations[0].ID != wantIDs[0] || terminal.Invitations[1].ID != wantIDs[1] || terminal.NextCursor != "" {
+		t.Fatal("selected HTTPS terminal states lost the native filtered page")
+	}
+	list(recipient, query, http.StatusForbidden)
 }

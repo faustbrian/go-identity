@@ -490,11 +490,21 @@ Select native `Organization.Invitations`, then independently opt into
 No administrator/secret limiter is needed for list-only HTTP selection.
 `GET /v1/organization/invitation/list?organizationID=ID&limit=20` requires one
 strict bearer session at the mapped HTTPS tenant. The only query fields are
-organization ID, required canonical decimal limit1..100 and optional exclusive
-invitation-ID cursor1..128 bytes. This cursor differs from `ListMine`'s opaque
-recipient cursor. Pages use current bytewise invitation-ID order, not snapshots;
-restart to see earlier additions. Return `nextCursor` unchanged with the same
-organization. Empty pages contain `invitations: []`.
+`organizationID`, `limit`, optional `cursor` and optional `status`. Without
+`status`, the required canonical decimal limit is 1–100 and the cursor is the
+exclusive last invitation ID (1–128 bytes), as before.
+
+For example, `/v1/organization/invitation/list?organizationID=ID&limit=20&status=pending,expired`
+selects one or more distinct lifecycle states using a single comma-separated
+`status` value: `pending`, `accepted`, `expired`, `cancelled`, `rejected`.
+With a status selection the limit is 1–200 and `nextCursor` is the native
+opaque continuation (up to 512 bytes). URL-encode it unchanged and maintain the
+same organization and status set on the next request. The native owner
+applies the status selection before pagination and projects natural expiry at
+the selected primary-read cutoff. This cursor is not a recipient `ListMine`
+cursor. Both list variants use current bytewise invitation-ID order, not
+snapshots; restart to see earlier additions. Empty pages contain
+`invitations: []`.
 
 Native current owner/session and configured action policy must allow
 `identity.organization.invitation.list`; knowing an invitation, being its
@@ -509,6 +519,10 @@ in full. Disabled selection exposes neither route nor metadata.
 owner policy. Retained handles preserve initialization, tenant, cancellation,
 drain and closed-graph guards. Existing invitation migrations suffice; this
 selection adds no schema or alternate store.
+
+`TestReferencePostgresOrganizationInvitationStatusList` exercises both direct
+and selected HTTPS status paging against the real native invitation owner and
+PostgreSQL, including denial for a genuine recipient without owner authority.
 
 ## Self-leave and original-outcome recovery
 
