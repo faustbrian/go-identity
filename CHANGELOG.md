@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the opt-in record-scoped CAPTCHA provider-secret-rotation operation and
+  canonical `captcha.secret_rotated.v1` envelope, with exact causal revision and
+  closed payload exclusivity. Existing lifecycle wire profiles are unchanged.
+
 - Add exact native HIBP cache-reset intent and its typed canonical lifecycle
   arm. Preserve original causal versions and reject known reciprocal payload
   markers at every minor, without provider or credential data.

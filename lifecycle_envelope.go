@@ -57,8 +57,7 @@ type LifecycleActorV1 struct {
 // carry user attributes, direct identifiers, credentials or arbitrary reasons.
 type LifecycleIdentityCreatedPayloadV1 struct{ Status Status }
 
-// LifecycleEnvelopeSpecV1 is construction input for the closed creation and
-// site-disable arms.
+// LifecycleEnvelopeSpecV1 is construction input for the closed supported arms.
 // All IDs are canonical nonzero 128-bit values. The native owner supplies actor,
 // policy, version and PostgreSQL UTC occurrence time; structural construction
 // cannot attest their provenance, authorization or commit. This arm has no
@@ -86,6 +85,8 @@ type LifecycleEnvelopeSpecV1 struct {
 	EpochPublished LifecycleRiskEpochPublishedPayloadV1
 	// ConfigurationChanged is the distinct managed-verifier revision arm.
 	ConfigurationChanged LifecycleCaptchaConfigurationChangedPayloadV1
+	// SecretRotated selects actual provider-credential custody, not replay keys.
+	SecretRotated LifecycleCaptchaSecretRotatedPayloadV1
 	// CacheReset is the distinct native HIBP arm, without provider data.
 	CacheReset LifecycleHIBPCacheResetPayloadV1
 }
@@ -120,8 +121,10 @@ func validLifecycleEnvelope(s LifecycleEnvelopeSpecV1) bool {
 	site := validCaptchaSiteDisabledEnvelope(s) && s.EpochPublished == (LifecycleRiskEpochPublishedPayloadV1{})
 	priorArm := (creation || site || validRiskEpochPublishedEnvelope(s)) && s.ConfigurationChanged == (LifecycleCaptchaConfigurationChangedPayloadV1{})
 	configuration := validCaptchaConfigurationChangedEnvelope(s) && s.SiteDisabled == (LifecycleCaptchaSiteDisabledPayloadV1{}) && s.EpochPublished == (LifecycleRiskEpochPublishedPayloadV1{})
-	existing := (priorArm || configuration) && s.CacheReset == (LifecycleHIBPCacheResetPayloadV1{})
-	return string(s.EventID) != string(s.CommandID) && (existing || validHIBPCacheResetEnvelope(s)) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
+	existingArm := (priorArm || configuration) && s.SecretRotated == (LifecycleCaptchaSecretRotatedPayloadV1{}) && s.CacheReset == (LifecycleHIBPCacheResetPayloadV1{})
+	secret := validCaptchaSecretRotatedEnvelope(s) && s.SiteDisabled == (LifecycleCaptchaSiteDisabledPayloadV1{}) && s.ConfigurationChanged == (LifecycleCaptchaConfigurationChangedPayloadV1{}) && s.EpochPublished == (LifecycleRiskEpochPublishedPayloadV1{}) && s.CacheReset == (LifecycleHIBPCacheResetPayloadV1{})
+	cache := validHIBPCacheResetEnvelope(s) && s.SecretRotated == (LifecycleCaptchaSecretRotatedPayloadV1{})
+	return string(s.EventID) != string(s.CommandID) && (existingArm || secret || cache) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
 		s.OccurredAtMicroseconds >= -62135596800000000 && s.OccurredAtMicroseconds <= 253402300799999999 &&
 		(s.Actor.Kind == authorization.SubjectUser || s.Actor.Kind == authorization.SubjectAPIKey || s.Actor.Kind == authorization.SubjectServiceAccount)
 }

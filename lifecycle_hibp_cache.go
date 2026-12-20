@@ -24,7 +24,8 @@ func validHIBPCacheResetEnvelope(s LifecycleEnvelopeSpecV1) bool {
 		s.CacheReset.BeforeVersion > 0 && s.CacheReset.BeforeVersion < ^uint64(0) &&
 		s.AggregateVersion == s.CacheReset.BeforeVersion+1 && s.Actor.Kind == authorization.SubjectServiceAccount &&
 		s.Payload == (LifecycleIdentityCreatedPayloadV1{}) && s.SiteDisabled == (LifecycleCaptchaSiteDisabledPayloadV1{}) &&
-		s.EpochPublished == (LifecycleRiskEpochPublishedPayloadV1{}) && s.ConfigurationChanged == (LifecycleCaptchaConfigurationChangedPayloadV1{})
+		s.EpochPublished == (LifecycleRiskEpochPublishedPayloadV1{}) && s.ConfigurationChanged == (LifecycleCaptchaConfigurationChangedPayloadV1{}) &&
+		s.SecretRotated == (LifecycleCaptchaSecretRotatedPayloadV1{})
 }
 
 func readLifecycleHIBPCacheResetPayload(r *lifecycleAcknowledgementReader) (LifecycleHIBPCacheResetPayloadV1, bool) {
