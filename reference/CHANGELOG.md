@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the opt-in scoped own-team directory through its original native
+  current-binding owner, preserving graph guards and legacy raw team reads.
+
 - Compose opt-in default-subject `select_account` with `max_age=0` using original
   actor custody, genuine selected-account password reauthentication and native
   current-session/CSRF fences; positive-age and pairwise variants remain closed.
