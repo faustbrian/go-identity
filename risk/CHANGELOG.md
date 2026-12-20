@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Authenticate actual opaque issuer-intent verifier and retained-key custody
+  before selected managed-site provider IO; equal replay labels cannot replace it.
+
+- Project restricted native-only keyed immutable verifier custody for managed
+  site configuration changes; existing per-command configuration commitments,
+  signatures and replay identities remain byte-for-byte unchanged.
+
 - Add explicit observed CAPTCHA issuance rejection using the canonical security
   event builder and existing audit recorder, with trusted original-flow
   attribution, fail-closed loss handoff and unchanged native success/recovery.

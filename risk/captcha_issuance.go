@@ -260,7 +260,14 @@ func captchaIntentDigest(i CaptchaEvidenceIntent, key EvidenceKey) [32]byte {
 func captchaIntentFields(s *captchaEvidenceIntentState) []string {
 	c := s.owner.config
 	b, flow := s.replay.state.binding, s.request.Flow.state.input
-	fields := []string{s.request.CommandID, string(flow.Kind), flow.Tenant, string(flow.Operation), flow.Subject, flow.AnonymousFlow, flow.PreAuthTransaction, flow.Session, flow.Actor, flow.ChallengeID, flow.RequestFingerprint, b.Provider, b.Site, b.APIProfile, b.ConfigurationVersion, c.API, c.Version, c.Tier, strconv.FormatUint(c.Replay.state.config.Policy.state.version, 10), c.ExpectedAction, strconv.FormatInt(int64(c.Lifetime), 10), strconv.FormatInt(int64(c.ChallengeMaxAge), 10), strconv.FormatBool(c.Capabilities.Hostname), strconv.FormatBool(c.Capabilities.Origin), strconv.FormatBool(c.Capabilities.Action), strconv.FormatBool(c.Capabilities.Score), strconv.FormatBool(c.Capabilities.ChallengeTime)}
+	fields := []string{s.request.CommandID, string(flow.Kind), flow.Tenant, string(flow.Operation), flow.Subject, flow.AnonymousFlow, flow.PreAuthTransaction, flow.Session, flow.Actor, flow.ChallengeID, flow.RequestFingerprint, b.Provider, b.Site, b.APIProfile, b.ConfigurationVersion}
+	return append(fields, captchaVerifierFields(c)...)
+}
+
+// Keep the original signed configuration field order unchanged. The native
+// site authority uses this same owner projection, never a parallel parser.
+func captchaVerifierFields(c CaptchaEvidenceIssuerConfig) []string {
+	fields := []string{c.API, c.Version, c.Tier, strconv.FormatUint(c.Replay.state.config.Policy.state.version, 10), c.ExpectedAction, strconv.FormatInt(int64(c.Lifetime), 10), strconv.FormatInt(int64(c.ChallengeMaxAge), 10), strconv.FormatBool(c.Capabilities.Hostname), strconv.FormatBool(c.Capabilities.Origin), strconv.FormatBool(c.Capabilities.Action), strconv.FormatBool(c.Capabilities.Score), strconv.FormatBool(c.Capabilities.ChallengeTime)}
 	if c.ScoreThreshold == nil {
 		fields = append(fields, "no-score-policy")
 	} else {
