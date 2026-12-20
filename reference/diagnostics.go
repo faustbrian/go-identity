@@ -27,23 +27,47 @@ const (
 	// DiagnosticDeliveryWorkers selects retained delivery selection and the
 	// graph-wide sender ceiling, not individual delivery policy limits.
 	DiagnosticDeliveryWorkers
+	// DiagnosticHTTPTransportLimits selects the constructed router's ordinary
+	// parsed-request and handler bounds, not raw server or protocol limits.
+	DiagnosticHTTPTransportLimits
+	// DiagnosticOrganizationLimits selects retained organization limits and
+	// optional profile selections, not current usage or permissions.
+	DiagnosticOrganizationLimits
+	// DiagnosticHTTPPreAuthSessionLifetime selects only the configured lifetime
+	// of HTTP pre-auth's eventual session, before remember-policy resolution.
+	DiagnosticHTTPPreAuthSessionLifetime
+	// DiagnosticHTTPEnterpriseSAMLSessionLifetime selects the independent HTTP
+	// SAML session policy, not pre-auth or native-only issuance.
+	DiagnosticHTTPEnterpriseSAMLSessionLifetime
+	// DiagnosticSCIMProtocolLimits selects ordinary resource and Bulk metadata,
+	// not connection administration limits or provisioning authority.
+	DiagnosticSCIMProtocolLimits
+	// DiagnosticDomainProofPolicy selects retained initial domain policy
+	// metadata, not domain evidence or verification results.
+	DiagnosticDomainProofPolicy
 )
 
 // DiagnosticsContext is an immutable selection of safe sections. Zero is
 // invalid. It carries no free-form selectors, configuration or credentials.
 type DiagnosticsContext struct {
-	deployment      bool
-	lifecycle       bool
-	migration       bool
-	postgresql      bool
-	deliveryWorkers bool
+	deployment                        bool
+	lifecycle                         bool
+	migration                         bool
+	postgresql                        bool
+	deliveryWorkers                   bool
+	httpTransportLimits               bool
+	organizationLimits                bool
+	httpPreAuthSessionLifetime        bool
+	httpEnterpriseSAMLSessionLifetime bool
+	scimProtocolLimits                bool
+	domainProofPolicy                 bool
 }
 
 // NewDiagnosticsContext accepts any nonempty subset of known selectors, without
 // duplicates. Unknown or absent selections are invalid; input order is immaterial.
 func NewDiagnosticsContext(selectors ...DiagnosticsSelector) (DiagnosticsContext, error) {
 	invalid := identity.InvalidInputError{Field: "reference_diagnostics_context"}
-	if len(selectors) < 1 || len(selectors) > 5 {
+	if len(selectors) < 1 || len(selectors) > 11 {
 		return DiagnosticsContext{}, invalid
 	}
 	var selected DiagnosticsContext
@@ -74,6 +98,36 @@ func NewDiagnosticsContext(selectors ...DiagnosticsSelector) (DiagnosticsContext
 				return DiagnosticsContext{}, invalid
 			}
 			selected.deliveryWorkers = true
+		case DiagnosticHTTPTransportLimits:
+			if selected.httpTransportLimits {
+				return DiagnosticsContext{}, invalid
+			}
+			selected.httpTransportLimits = true
+		case DiagnosticOrganizationLimits:
+			if selected.organizationLimits {
+				return DiagnosticsContext{}, invalid
+			}
+			selected.organizationLimits = true
+		case DiagnosticHTTPPreAuthSessionLifetime:
+			if selected.httpPreAuthSessionLifetime {
+				return DiagnosticsContext{}, invalid
+			}
+			selected.httpPreAuthSessionLifetime = true
+		case DiagnosticHTTPEnterpriseSAMLSessionLifetime:
+			if selected.httpEnterpriseSAMLSessionLifetime {
+				return DiagnosticsContext{}, invalid
+			}
+			selected.httpEnterpriseSAMLSessionLifetime = true
+		case DiagnosticSCIMProtocolLimits:
+			if selected.scimProtocolLimits {
+				return DiagnosticsContext{}, invalid
+			}
+			selected.scimProtocolLimits = true
+		case DiagnosticDomainProofPolicy:
+			if selected.domainProofPolicy {
+				return DiagnosticsContext{}, invalid
+			}
+			selected.domainProofPolicy = true
 		default:
 			return DiagnosticsContext{}, invalid
 		}
@@ -107,13 +161,25 @@ const (
 // DiagnosticsSummary contains only the requested, detached safe sections.
 // Its zero value represents no observation. Copies are safe for concurrent reads.
 type DiagnosticsSummary struct {
-	deployment         DeploymentDiagnostics
-	lifecycle          DiagnosticsStartupState
-	migration          MigrationDiagnostics
-	postgresql         PostgreSQLMetadata
-	hasPostgreSQL      bool
-	deliveryWorkers    DeliveryWorkerMetadata
-	hasDeliveryWorkers bool
+	deployment                           DeploymentDiagnostics
+	lifecycle                            DiagnosticsStartupState
+	migration                            MigrationDiagnostics
+	postgresql                           PostgreSQLMetadata
+	hasPostgreSQL                        bool
+	deliveryWorkers                      DeliveryWorkerMetadata
+	hasDeliveryWorkers                   bool
+	httpTransportLimits                  HTTPTransportLimitsMetadata
+	hasHTTPTransportLimits               bool
+	organizationLimits                   OrganizationLimitMetadata
+	hasOrganizationLimits                bool
+	httpPreAuthSessionLifetime           SessionLifetimeMetadata
+	hasHTTPPreAuthSessionLifetime        bool
+	httpEnterpriseSAMLSessionLifetime    SessionLifetimeMetadata
+	hasHTTPEnterpriseSAMLSessionLifetime bool
+	scimProtocolLimits                   SCIMProtocolLimitsMetadata
+	hasSCIMProtocolLimits                bool
+	domainProofPolicy                    DomainProofPolicyMetadata
+	hasDomainProofPolicy                 bool
 }
 
 // Deployment returns the selected immutable deployment metadata, if present.
@@ -152,10 +218,9 @@ type ReferenceDiagnosticsRequest struct{ Context DiagnosticsContext }
 type ReferenceDiagnosticsResult struct{ Summary DiagnosticsSummary }
 
 // ReferenceDiagnostics is a bounded direct read on a constructed server. It
-// uses the retained deployment, migration, PostgreSQL and delivery worker
-// metadata and existing startup lifecycle without native probes, callbacks,
-// network I/O, or mutation. Only the operator who already owns the server
-// handle invokes it; no transport is introduced.
+// uses the selected retained owner metadata and existing startup lifecycle
+// without native probes, callbacks, network I/O, or mutation. Only the operator
+// who already owns the server handle invokes it; no transport is introduced.
 // A closed server can still report stopped and detached immutable metadata.
 // Nil/zero server, nil context or absent selection are invalid. Cancellation
 // and deadlines return no partial summary. The result is not readiness, a
@@ -186,6 +251,29 @@ func (s *Server) ReferenceDiagnostics(ctx context.Context, req ReferenceDiagnost
 	if req.Context.deliveryWorkers {
 		workers := WorkerSet{state: s.state}
 		summary.deliveryWorkers, summary.hasDeliveryWorkers = workers.DeliveryMetadata()
+	}
+	if req.Context.httpTransportLimits {
+		summary.httpTransportLimits, summary.hasHTTPTransportLimits = s.HTTPTransportLimitsMetadata()
+	}
+	if req.Context.organizationLimits {
+		stores := StoreSet{state: s.state}
+		summary.organizationLimits, summary.hasOrganizationLimits = stores.OrganizationLimitMetadata()
+	}
+	if req.Context.httpPreAuthSessionLifetime {
+		stores := StoreSet{state: s.state}
+		summary.httpPreAuthSessionLifetime, summary.hasHTTPPreAuthSessionLifetime = stores.HTTPPreAuthSessionLifetimeMetadata()
+	}
+	if req.Context.httpEnterpriseSAMLSessionLifetime {
+		stores := StoreSet{state: s.state}
+		summary.httpEnterpriseSAMLSessionLifetime, summary.hasHTTPEnterpriseSAMLSessionLifetime = stores.HTTPEnterpriseSAMLSessionLifetimeMetadata()
+	}
+	if req.Context.scimProtocolLimits {
+		stores := StoreSet{state: s.state}
+		summary.scimProtocolLimits, summary.hasSCIMProtocolLimits = stores.SCIMProtocolLimitsMetadata()
+	}
+	if req.Context.domainProofPolicy {
+		features := FeatureSet{state: s.state}
+		summary.domainProofPolicy, summary.hasDomainProofPolicy = features.DomainProofPolicyMetadata()
 	}
 	if req.Context.lifecycle {
 		// Reference's lifecycle is a graph state; its Running value does not

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select six retained configuration metadata sections through the existing
+  diagnostics summary, preserving owner-specific absence and detached copies.
+
 - Expose detached selected session lifetime and organization limit metadata,
   retaining each owner's policy semantics and explicit absence.
 - Expose the selected domain-proof method and independent retained evidence
