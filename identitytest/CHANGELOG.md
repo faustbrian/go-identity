@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a test-owned synthetic user data factory with independently generated
+  test-domain addresses and explicit reproducible overrides.
+
 - Construct synthetic organization names and independently generated slugs for
   parallel test fixtures, with exact explicit overrides and no server-side
   effects or cleanup ownership change.

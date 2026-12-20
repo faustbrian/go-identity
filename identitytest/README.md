@@ -620,6 +620,14 @@ sign-in, never follows redirects or retries, and returns the final response
 untouched. A nil error does not mean the server accepted the code. Do not log
 the response request because its body may contain the code.
 
+## Generate synthetic user data
+
+Use `NewUserFixtureData(t, UserFixtureOptions{})` to generate a synthetic
+display name and fresh `example.invalid` email address. Supply `Name` and
+`EmailLocalPart` explicitly for reproducible values; the caller owns the
+uniqueness of explicit addresses. This helper returns data only, creates no
+account, and leaves persisted-record cleanup with the disposable fixture owner.
+
 ## Create a verified disposable user
 
 Run the selected Reference baseline's real signup and email confirmation over
