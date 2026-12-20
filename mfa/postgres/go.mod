@@ -14,7 +14,7 @@ require (
 	github.com/faustbrian/go-identity v0.0.0-20261220081112-a88e238bc56b
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261214020623-6dd2a7cfe758
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261217112448-497bdc3a145e
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261220081957-1eef5724f4d1
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261220081236-bc822cb905fc
 	github.com/faustbrian/go-identity/risk v0.0.0-20261212140937-229fbe7314ab
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261015104034-f16881100907

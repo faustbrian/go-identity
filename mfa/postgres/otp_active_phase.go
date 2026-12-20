@@ -445,6 +445,9 @@ func (p *otpActivePhase) persistProof(ctx context.Context, w kernel.Work, now ti
 		return err
 	}
 	p.record = factorVerificationRecord{Schema: 2, Original: signed, FactorAuthorityVersion: i.Factor.FactorAuthorityVersion}
+	if i.Action == "identity.mfa.recovery-regenerate" {
+		p.record.Schema = 3
+	}
 	wire, err := encodeOTPFactorVerificationRecord(p.record)
 	if err != nil {
 		return err

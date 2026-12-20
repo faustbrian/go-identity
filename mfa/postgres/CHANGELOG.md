@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Explicitly select confirmed email-OTP evidence for atomic whole-set recovery
+  regeneration, preserving TOTP/default purpose profiles and reveal-once delivery.
+  Install the additive OTP proof-use expansion and separate validation first.
+
 - Fence the original completed administrator TOTP only for the exact registered
   administrative password-set operation; existing MFA-reset fences stay closed.
 

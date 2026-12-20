@@ -16,6 +16,10 @@ func TestOTPActivePurposeSelectionDoesNotWidenDefault(t *testing.T) {
 	if !state.allows("identity.mfa.disable") || state.allows("identity.mfa.factor-update") || state.allows("identity.mfa.recovery-regenerate") {
 		t.Fatal("explicit disable selection admitted another action")
 	}
+	state.config.AllowedPurposes = []auth.Purpose{"identity.mfa.recovery-regenerate"}
+	if !state.allows("identity.mfa.recovery-regenerate") || state.allows("identity.mfa.factor-update") || state.allows("identity.mfa.disable") {
+		t.Fatal("explicit regeneration selection admitted another action")
+	}
 }
 
 func TestOTPActiveStepUpRequiresActualNativeOwners(t *testing.T) {

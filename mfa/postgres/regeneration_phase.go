@@ -122,7 +122,7 @@ func (p *recoveryRegenerationPhase) load(ctx context.Context) error {
 		return identity.ForbiddenError{}
 	}
 	proof := auth.ReauthenticationProof{Proof: p.request.FactorProof, SessionID: s.SessionID, SessionVersion: s.Version, Action: "identity.mfa.recovery-regenerate"}
-	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: "identity.mfa.recovery-regenerate", Audience: p.state.stepup.config.Audience}, SessionID: s.SessionID, SessionVersion: s.Version, Action: "identity.mfa.recovery-regenerate", MaximumAge: p.state.config.MaximumAge}
+	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: "identity.mfa.recovery-regenerate", Audience: p.state.evidenceProfile().audience}, SessionID: s.SessionID, SessionVersion: s.Version, Action: "identity.mfa.recovery-regenerate", MaximumAge: p.state.config.MaximumAge}
 	if err := p.state.validator.ValidateReauthenticationProof(ctx, proof, use); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -161,7 +161,7 @@ func (p *recoveryRegenerationPhase) buildCommand() error {
 	}
 	i := p.input
 	b := i.Binding
-	proofWire, err := encodeFactorVerificationRecord(i.Record)
+	proofWire, err := p.state.encodeRecord(i.Record)
 	if err != nil {
 		return err
 	}
@@ -229,7 +229,7 @@ func (p *recoveryRegenerationPhase) lockProof(ctx context.Context, w kernel.Work
 	i := p.input
 	b := i.Binding
 	record := i.Record
-	if err := lockFactorVerificationUse(ctx, w, record, b, used); err != nil {
+	if err := lockNativeFactorVerificationUse(ctx, w, record, b, used, p.state.otp != nil); err != nil {
 		return err
 	}
 	now, err := w.DatabaseTime(ctx)
@@ -237,7 +237,7 @@ func (p *recoveryRegenerationPhase) lockProof(ctx context.Context, w kernel.Work
 		return err
 	}
 	proof := record.Original.Proof
-	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(b.TenantID), Subject: string(b.UserID), Purpose: "identity.mfa.recovery-regenerate", Audience: p.state.stepup.config.Audience, Now: now}, SessionID: proof.SessionID, SessionVersion: proof.SessionVersion, Action: b.OperationID, MaximumAge: p.state.config.MaximumAge}
+	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(b.TenantID), Subject: string(b.UserID), Purpose: "identity.mfa.recovery-regenerate", Audience: p.state.evidenceProfile().audience, Now: now}, SessionID: proof.SessionID, SessionVersion: proof.SessionVersion, Action: b.OperationID, MaximumAge: p.state.config.MaximumAge}
 	if proof.Validate(use) != nil || !now.Before(i.Until) {
 		return identity.ForbiddenError{}
 	}
@@ -247,10 +247,15 @@ func (p *recoveryRegenerationPhase) lockProof(ctx context.Context, w kernel.Work
 // The existing MFA evidence owner supplies the same exclusive original-record
 // and use-marker fence to its explicitly registered protected consumers.
 func lockFactorVerificationUse(ctx context.Context, w kernel.Work, record factorVerificationRecord, b identity.CommandBinding, used bool) error {
-	rows, err := w.Query(ctx, `SELECT v.record,v.used_command_id,v.used_purpose FROM identity_mfa.factor_verifications v
-JOIN identity.commands j ON j.tenant_id=v.tenant_id AND j.command_id=v.command_id AND j.purpose=v.purpose
-JOIN identity.identity_command_id_claims c ON c.command_id=j.command_id AND c.tenant_id=j.tenant_id AND c.purpose=j.purpose
-WHERE v.tenant_id=$1 AND v.user_id=$2 AND v.proof_id=$3 AND v.factor_id=$4 AND v.enrollment_version=$5::numeric AND v.factor_authority_version=$6::numeric AND j.state='committed' AND NOT c.retired AND octet_length(v.record) BETWEEN 1 AND 32768 FOR UPDATE OF v`, string(b.TenantID), string(b.UserID), string(record.Original.Proof.Proof.ID), record.Original.CredentialID, strconv.FormatUint(record.Original.CredentialVersion, 10), strconv.FormatUint(record.FactorAuthorityVersion, 10))
+	return lockNativeFactorVerificationUse(ctx, w, record, b, used, false)
+}
+
+func lockNativeFactorVerificationUse(ctx context.Context, w kernel.Work, record factorVerificationRecord, b identity.CommandBinding, used, otp bool) error {
+	table, encode := "identity_mfa.factor_verifications", encodeFactorVerificationRecord
+	if otp {
+		table, encode = "identity_mfa.otp_factor_verifications", encodeOTPFactorVerificationRecord
+	}
+	rows, err := w.Query(ctx, factorVerificationUseProjectionSQL+table+factorVerificationUsePredicateSQL, string(b.TenantID), string(b.UserID), string(record.Original.Proof.Proof.ID), record.Original.CredentialID, strconv.FormatUint(record.Original.CredentialVersion, 10), strconv.FormatUint(record.FactorAuthorityVersion, 10))
 	if err != nil {
 		return err
 	}
@@ -269,7 +274,7 @@ WHERE v.tenant_id=$1 AND v.user_id=$2 AND v.proof_id=$3 AND v.factor_id=$4 AND v
 	rowErr := rows.Err()
 	rows.Close()
 	defer clear(wire)
-	want, encodeErr := encodeFactorVerificationRecord(record)
+	want, encodeErr := encode(record)
 	defer clear(want)
 	if err != nil || extra || rowErr != nil || encodeErr != nil {
 		return identity.UnavailableError{}
@@ -286,6 +291,13 @@ WHERE v.tenant_id=$1 AND v.user_id=$2 AND v.proof_id=$3 AND v.factor_id=$4 AND v
 	}
 	return nil
 }
+
+const factorVerificationUseProjectionSQL = `SELECT v.record,v.used_command_id,v.used_purpose FROM `
+const factorVerificationUsePredicateSQL = ` v
+JOIN identity.commands j ON j.tenant_id=v.tenant_id AND j.command_id=v.command_id AND j.purpose=v.purpose
+JOIN identity.identity_command_id_claims c ON c.command_id=j.command_id AND c.tenant_id=j.tenant_id AND c.purpose=j.purpose
+WHERE v.tenant_id=$1 AND v.user_id=$2 AND v.proof_id=$3 AND v.factor_id=$4 AND v.enrollment_version=$5::numeric AND v.factor_authority_version=$6::numeric AND j.state='committed' AND NOT c.retired AND octet_length(v.record) BETWEEN 1 AND 32768 FOR UPDATE OF v`
+
 func (p *recoveryRegenerationPhase) admit(ctx context.Context, w kernel.Work, c identity.Command, preparation bool) error {
 	if p == nil || p.input == nil || c != p.command {
 		return invalidAuthority()
@@ -300,7 +312,7 @@ func (p *recoveryRegenerationPhase) admit(ctx context.Context, w kernel.Work, c 
 		return err
 	}
 	r := p.input.Record
-	if err := RequireTOTPSessionFactor(ctx, w, p, p.input.Binding.UserID, r.Original.CredentialID, TOTPSessionFactorState{EnrollmentVersion: r.Original.CredentialVersion, AuthorityVersion: r.FactorAuthorityVersion}); err != nil {
+	if err := p.state.requireFactor(ctx, w, p, p.input.Binding.UserID, r, false); err != nil {
 		return err
 	}
 	return p.lockProof(ctx, w, false)
@@ -432,7 +444,7 @@ func (p *recoveryRegenerationPhase) restoreOutput(ctx context.Context, generatio
 	if err != nil || !hmac.Equal(digest[:], i.Intent[:]) || b.ValidateFor(recoveryRegenerationOperation()) != nil || b.CommandID != p.request.CommandID || b.TenantID != p.request.TenantID || b.UserID != identity.UserID(p.request.Caller.Request.Subject.ID) || b.ActorID != identity.ActorID(p.request.Caller.Request.Subject.ID) || b.ActorKind != authorization.SubjectUser || b.PolicyID != p.state.shared.config.PolicyID || b.PolicyVersion != p.state.shared.config.Coordinator.AdmissionPolicy.PolicyVersion || b.CorrelationID != string(b.CommandID) || i.Record.FactorAuthorityVersion == 0 || i.Record.FactorAuthorityVersion == math.MaxUint64 || len(i.Primary) < 1 || len(i.Primary) > 32768 || i.CreatedAt.IsZero() || i.CreatedAt.Nanosecond()%1000 != 0 || i.Until.IsZero() {
 		return identity.ForbiddenError{}
 	}
-	if _, err := encodeFactorVerificationRecord(i.Record); err != nil {
+	if _, err := p.state.encodeRecord(i.Record); err != nil {
 		return err
 	}
 	primary, err := p.state.config.Primary.RestoreRegeneration(ctx, p.request, i.Primary)
@@ -457,7 +469,8 @@ func (p *recoveryRegenerationPhase) restoreOutput(ctx context.Context, generatio
 	if !until.Equal(i.Until) {
 		return identity.ForbiddenError{}
 	}
-	if i.Record.Original.Issuer != p.state.stepup.config.Issuer || i.Record.Original.Environment != p.state.stepup.config.Environment || i.Record.Original.Proof.Proof.ID != p.request.FactorProof.ID {
+	evidence := p.state.evidenceProfile()
+	if i.Record.Original.Issuer != evidence.issuer || i.Record.Original.Environment != evidence.environment || i.Record.Original.Proof.Proof.ID != p.request.FactorProof.ID {
 		return identity.ForbiddenError{}
 	}
 	p.input, p.primary = &i, primary
@@ -573,7 +586,14 @@ func (p *recoveryRegenerationPhase) ApplyFeature(ctx context.Context, w kernel.W
 			return identity.FeatureReceipt{}, identity.ConflictError{}
 		}
 	}
-	n, err := w.Exec(ctx, `INSERT INTO identity_mfa.recovery_sets(tenant_id,user_id,set_id,factor_id,set_version,row_version,state,code_count,key_version,created_command_id,created_purpose,created_at) VALUES($1,$2,$3,$4,$5::numeric,1,2,$6,$7,$8,$9,$10)`, string(b.TenantID), string(b.UserID), m.SetID, m.FactorID, strconv.FormatUint(m.SetVersion, 10), int(m.CodeCount), int64(m.KeyVersion), id, b.OperationID, now)
+	insert := `INSERT INTO identity_mfa.recovery_sets(tenant_id,user_id,set_id,factor_id,set_version,row_version,state,code_count,key_version,created_command_id,created_purpose,created_at) VALUES($1,$2,$3,$4,$5::numeric,1,2,$6,$7,$8,$9,$10)`
+	if p.state.otp != nil {
+		// The original TOTP graph may predate factor references. Only the
+		// explicitly selected OTP graph requires that additive schema and must
+		// identify its actual factor instead of taking the legacy TOTP default.
+		insert = `INSERT INTO identity_mfa.recovery_sets(tenant_id,user_id,set_id,factor_id,factor_method,set_version,row_version,state,code_count,key_version,created_command_id,created_purpose,created_at) VALUES($1,$2,$3,$4,'otp',$5::numeric,1,2,$6,$7,$8,$9,$10)`
+	}
+	n, err := w.Exec(ctx, insert, string(b.TenantID), string(b.UserID), m.SetID, m.FactorID, strconv.FormatUint(m.SetVersion, 10), int(m.CodeCount), int64(m.KeyVersion), id, b.OperationID, now)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -589,7 +609,7 @@ func (p *recoveryRegenerationPhase) ApplyFeature(ctx context.Context, w kernel.W
 			return identity.FeatureReceipt{}, identity.ConflictError{}
 		}
 	}
-	n, err = w.Exec(ctx, `UPDATE identity_mfa.factor_verifications SET used_command_id=$4,used_purpose=$5,used_at=$6 WHERE tenant_id=$1 AND user_id=$2 AND proof_id=$3 AND used_command_id IS NULL AND used_purpose IS NULL AND used_at IS NULL`, string(b.TenantID), string(b.UserID), string(i.Record.Original.Proof.Proof.ID), id, b.OperationID, now)
+	n, err = w.Exec(ctx, `UPDATE `+p.state.proofTable()+factorVerificationUseUpdateSQL, string(b.TenantID), string(b.UserID), string(i.Record.Original.Proof.Proof.ID), id, b.OperationID, now)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -618,11 +638,10 @@ func (p *recoveryRegenerationPhase) CheckFeatureCommit(ctx context.Context, w ke
 		return invalidAuthority()
 	}
 	b := p.input.Binding
-	m := p.setMetadata()
 	if err := p.lockProof(ctx, w, true); err != nil {
 		return err
 	}
-	if err := RequireTOTPSessionFactor(ctx, w, p, b.UserID, m.FactorID, TOTPSessionFactorState{EnrollmentVersion: m.FactorEnrollmentVersion, AuthorityVersion: m.SetVersion}); err != nil {
+	if err := p.state.requireFactor(ctx, w, p, b.UserID, p.input.Record, true); err != nil {
 		return err
 	}
 	if err := p.state.config.Sessions.Check(ctx, w, p, c); err != nil {
@@ -648,7 +667,7 @@ func (p *recoveryRegenerationPhase) RecoverParticipant(ctx context.Context, w ke
 		return kernel.RecoveryUnknown, err
 	}
 	id, _ := base64.RawURLEncoding.DecodeString(string(b.CommandID))
-	rows, err := w.Query(ctx, `SELECT r.set_id,r.set_version::text,r.code_count,r.user_id,v.used_purpose,(SELECT count(*) FROM identity_mfa.recovery_codes c WHERE c.tenant_id=r.tenant_id AND c.set_id=r.set_id) FROM identity_mfa.recovery_sets r JOIN identity_mfa.factor_verifications v ON v.tenant_id=r.tenant_id AND v.user_id=r.user_id AND v.used_command_id=r.created_command_id WHERE r.tenant_id=$1 AND r.user_id=$2 AND r.created_command_id=$3 AND r.created_purpose=$4`, string(b.TenantID), string(b.UserID), id, b.OperationID)
+	rows, err := w.Query(ctx, recoveryRegenerationHistoryProjectionSQL+p.state.proofTable()+recoveryRegenerationHistoryPredicateSQL, string(b.TenantID), string(b.UserID), id, b.OperationID)
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}
@@ -670,6 +689,11 @@ func (p *recoveryRegenerationPhase) RecoverParticipant(ctx context.Context, w ke
 	}
 	return kernel.RecoveryCommitted, nil
 }
+
+const factorVerificationUseUpdateSQL = ` SET used_command_id=$4,used_purpose=$5,used_at=$6 WHERE tenant_id=$1 AND user_id=$2 AND proof_id=$3 AND used_command_id IS NULL AND used_purpose IS NULL AND used_at IS NULL`
+const recoveryRegenerationHistoryProjectionSQL = `SELECT r.set_id,r.set_version::text,r.code_count,r.user_id,v.used_purpose,(SELECT count(*) FROM identity_mfa.recovery_codes c WHERE c.tenant_id=r.tenant_id AND c.set_id=r.set_id) FROM identity_mfa.recovery_sets r JOIN `
+const recoveryRegenerationHistoryPredicateSQL = ` v ON v.tenant_id=r.tenant_id AND v.user_id=r.user_id AND v.used_command_id=r.created_command_id WHERE r.tenant_id=$1 AND r.user_id=$2 AND r.created_command_id=$3 AND r.created_purpose=$4`
+
 func (p *recoveryRegenerationPhase) delivery(ctx context.Context) (mfa.RevealOnceCodes, error) {
 	if ctx == nil || p == nil || !p.applied || p.output == nil || p.input == nil || !time.Now().Before(p.input.Until) {
 		return mfa.RevealOnceCodes{}, identity.ForbiddenError{}

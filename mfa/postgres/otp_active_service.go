@@ -29,8 +29,8 @@ import (
 // lifetime at 1s..5min; the OTP policy and original session may impose earlier
 // limits. Origins are exact HTTPS origins. Owners are borrowed and immutable.
 type OTPActiveStepUpConfig struct {
-	// AllowedPurposes is a closed explicit selection of factor-update and/or
-	// disable. Empty preserves the original factor-update-only profile and its
+	// AllowedPurposes is a closed explicit selection of factor-update, disable
+	// and/or recovery-regenerate. Empty preserves the original factor-update-only profile and its
 	// configuration identity. Selection grants no proof or recovery authority.
 	AllowedPurposes               []auth.Purpose
 	Primary                       OTPActivePrimarySource
@@ -95,13 +95,13 @@ func newOTPActiveStepUpService(enrollment *OTPEnrollmentService, c OTPActiveStep
 	if enrollment == nil || enrollment.engine == nil || enrollment.engine.state == nil || nilEnrollmentPrimary(c.Primary) || nilEnrollmentPrimary(c.Issuance) || c.AttemptKeyVersion == 0 || c.SigningKey.sign == nil || c.SigningKey.public == nil || c.TTL < time.Second || c.TTL > 5*time.Minute || c.TTL%time.Microsecond != 0 || len(c.AllowedOrigins) < 1 || len(c.AllowedOrigins) > 16 || len(c.VerificationKeys) < 1 || len(c.VerificationKeys) > 64 {
 		return nil, invalidAuthority()
 	}
-	if len(c.AllowedPurposes) > 2 {
+	if len(c.AllowedPurposes) > 3 {
 		return nil, invalidAuthority()
 	}
 	c.AllowedPurposes = slices.Clone(c.AllowedPurposes)
 	slices.Sort(c.AllowedPurposes)
 	for i, purpose := range c.AllowedPurposes {
-		if purpose != "identity.mfa.factor-update" && purpose != "identity.mfa.disable" || i > 0 && purpose == c.AllowedPurposes[i-1] {
+		if purpose != "identity.mfa.factor-update" && purpose != "identity.mfa.disable" && purpose != "identity.mfa.recovery-regenerate" || i > 0 && purpose == c.AllowedPurposes[i-1] {
 			return nil, invalidAuthority()
 		}
 	}

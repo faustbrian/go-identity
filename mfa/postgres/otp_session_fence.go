@@ -29,7 +29,7 @@ func RequireOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.Fe
 	if err != nil {
 		return invalidAuthority()
 	}
-	nativeOwner := nativeOTPSessionFactorConsumer(b, f) || nativeOTPReplacementSessionFactorConsumer(owner, b, f, user, factorID, expected)
+	nativeOwner := nativeOTPSessionFactorConsumer(b, f) || nativeOTPReplacementSessionFactorConsumer(owner, b, f, user, factorID, expected) || nativeOTPRegenerationSessionFactorConsumer(owner, b, f, user, factorID, expected)
 	auditExportOwner := auditExportSessionFactorConsumer(b, f, life)
 	if !nativeOwner && !auditExportOwner || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) {
 		return invalidAuthority()

@@ -671,6 +671,15 @@ security-key support. The existing TOTP-only selection remains unchanged.
 
 ## Native authenticated step-up and recovery replacement
 
+The explicit confirmed email-OTP variant uses
+`NewOTPRecoveryRegenerationService` with the original OTP enrollment/step-up
+owners and an explicitly allowed `identity.mfa.recovery-regenerate` purpose.
+Install `OTPRecoveryRegenerationMigrationSource` after the immutable OTP proof
+and disable schema prefix; commit expansion and validation separately before use.
+This shares the existing whole-set replacement transaction, not TOTP evidence or
+an alternate verifier. See the [opt-in Reference profile](../../reference/MFA_OTP_RECOVERY_REGENERATION.md)
+for composition, migration order and reveal-once ownership.
+
 Compose `NewTOTPActiveStepUpService` over the actual selected enrollment graph
 with the native current-session primary owner, exact allowed origins, fixed
 comparison key/version and original-evidence Ed25519 signing/retained public

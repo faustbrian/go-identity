@@ -100,6 +100,15 @@ func FuzzOTPFactorVerificationRecord(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Add(disableWire)
+	recovery := r
+	recovery.Schema = 3
+	recovery.Original.Proof.Proof.Purpose = "identity.mfa.recovery-regenerate"
+	recovery.Original.Proof.Action = "identity.mfa.recovery-regenerate"
+	recoveryWire, err := encodeOTPFactorVerificationRecord(recovery)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(recoveryWire)
 	f.Add([]byte(`{}`))
 	f.Add([]byte(`{"Schema":2,"Schema":2}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
@@ -108,7 +117,9 @@ func FuzzOTPFactorVerificationRecord(f *testing.F) {
 			return
 		}
 		canonical, err := encodeOTPFactorVerificationRecord(got)
-		if err != nil || !bytes.Equal(canonical, data) || got.Schema != 2 || got.Original.Proof.Proof.Method != "otp" || got.Original.Proof.Action != "identity.mfa.factor-update" && got.Original.Proof.Action != "identity.mfa.disable" || len(data) > maximumFactorVerificationRecordBytes {
+		legacy := got.Schema == 2 && (got.Original.Proof.Action == "identity.mfa.factor-update" || got.Original.Proof.Action == "identity.mfa.disable")
+		recovery := got.Schema == 3 && got.Original.Proof.Action == "identity.mfa.recovery-regenerate"
+		if err != nil || !bytes.Equal(canonical, data) || !legacy && !recovery || got.Original.Proof.Proof.Method != "otp" || len(data) > maximumFactorVerificationRecordBytes {
 			t.Fatal("OTP decoder accepted noncanonical or foreign-profile evidence")
 		}
 	})

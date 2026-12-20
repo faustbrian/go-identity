@@ -42,16 +42,22 @@ func encodeFactorVerificationRecord(r factorVerificationRecord) ([]byte, error) 
 // The explicit OTP profile has different storage/issuance ownership. Its
 // schema discriminator prevents existing TOTP readers from reinterpreting it.
 func encodeOTPFactorVerificationRecord(r factorVerificationRecord) ([]byte, error) {
+	if r.Original.Proof.Proof.Purpose == "identity.mfa.recovery-regenerate" {
+		return encodeNativeFactorVerificationRecord(r, 3, "otp")
+	}
 	return encodeNativeFactorVerificationRecord(r, 2, "otp")
 }
 
 func encodeNativeFactorVerificationRecord(r factorVerificationRecord, schema uint32, method string) ([]byte, error) {
 	bad := func() ([]byte, error) { return nil, invalidAuthority() }
 	p := r.Original.Proof
-	profile := schema == 1 && method == "totp" || schema == 2 && method == "otp"
+	profile := schema == 1 && method == "totp" || (schema == 2 || schema == 3) && method == "otp"
 	purpose := nativeFactorEvidencePurpose(p.Proof.Purpose)
 	if method == "otp" {
 		purpose = p.Proof.Purpose == "identity.mfa.factor-update" || p.Proof.Purpose == "identity.mfa.disable"
+		if schema == 3 {
+			purpose = p.Proof.Purpose == "identity.mfa.recovery-regenerate"
+		}
 	}
 	if !profile || r.Schema != schema || r.FactorAuthorityVersion == 0 || p.Proof.Method != method || p.Proof.Assurance != auth.AssuranceMultiFactor || !purpose || p.Action != string(p.Proof.Purpose) || p.Proof.ExpiresAt.Sub(p.Proof.IssuedAt) > 5*time.Minute || r.Original.ProofVersion != 1 || len(r.Original.Signature) != ed25519.SignatureSize {
 		return bad()
@@ -94,7 +100,11 @@ func decodeFactorVerificationRecord(id auth.ProofID, tenant, user string, wire [
 }
 
 func decodeOTPFactorVerificationRecord(id auth.ProofID, tenant, user string, wire []byte) (factorVerificationRecord, error) {
-	return decodeNativeFactorVerificationRecord(id, tenant, user, wire, 2, "otp")
+	r, err := decodeNativeFactorVerificationRecord(id, tenant, user, wire, 2, "otp")
+	if err == nil {
+		return r, nil
+	}
+	return decodeNativeFactorVerificationRecord(id, tenant, user, wire, 3, "otp")
 }
 
 func decodeNativeFactorVerificationRecord(id auth.ProofID, tenant, user string, wire []byte, schema uint32, method string) (factorVerificationRecord, error) {

@@ -61,6 +61,7 @@ type RecoveryRegenerationService struct {
 type recoveryRegenerationState struct {
 	shared    *totpEnrollmentState
 	stepup    *activeStepUpState
+	otp       *otpActiveState
 	config    RecoveryRegenerationConfig
 	source    *FactorVerificationSource
 	validator *auth.AuthorityAuthenticator
@@ -84,23 +85,35 @@ func (factorReauthenticationOnlySource) PermanentAuthentication(context.Context,
 // IO or entropy. The selected signing-trust ring must fit authentication's
 // 32-key bound. Install the factor evidence and selected session-effect histories.
 func NewRecoveryRegenerationService(enrollment *TOTPEnrollmentService, stepup *TOTPActiveStepUpService, c RecoveryRegenerationConfig) (*RecoveryRegenerationService, error) {
-	if enrollment == nil || enrollment.state == nil || stepup == nil || stepup.state == nil || nilEnrollmentPrimary(c.Primary) || nilEnrollmentPrimary(c.Sessions) || c.CodeCount < 1 || c.CodeCount > 64 || c.MaximumAge <= 0 || c.MaximumAge > 5*time.Minute {
+	if enrollment == nil || enrollment.state == nil || stepup == nil || stepup.state == nil || !validRecoveryRegenerationConfig(c) {
 		return nil, invalidAuthority()
 	}
 	s := &recoveryRegenerationState{shared: enrollment.state(), stepup: stepup.state(), config: c}
 	if s.stepup.shared != s.shared || len(s.stepup.config.VerificationKeys) > 32 {
 		return nil, invalidAuthority()
 	}
+	return configureRecoveryRegeneration(s)
+}
+
+func configureRecoveryRegeneration(s *recoveryRegenerationState) (*RecoveryRegenerationService, error) {
+	c := s.config
+	if !validRecoveryRegenerationConfig(c) {
+		return nil, invalidAuthority()
+	}
+	evidence := s.evidenceProfile()
 	var err error
 	s.source, err = NewFactorVerificationSource(s.shared.pool, s.shared.config.MaximumDuration)
+	if s.otp != nil {
+		s.source, err = NewOTPFactorVerificationSource(s.shared.pool, s.shared.config.MaximumDuration)
+	}
 	if err != nil {
 		return nil, err
 	}
-	keys := make([]auth.AuthorityKey, 0, len(s.stepup.config.VerificationKeys))
-	for id, key := range s.stepup.config.VerificationKeys {
+	keys := make([]auth.AuthorityKey, 0, len(evidence.keys))
+	for id, key := range evidence.keys {
 		keys = append(keys, auth.AuthorityKey{ID: id, PublicKey: key})
 	}
-	s.validator, err = auth.NewAuthorityAuthenticator(auth.AuthorityConfig{Issuer: s.stepup.config.Issuer, Environment: s.stepup.config.Environment, Audience: s.stepup.config.Audience, Algorithm: "EdDSA", Profile: "shared-issuer-v1", AccessKeys: keys, EvidenceKeys: keys, Source: factorReauthenticationOnlySource{s.source}, Clock: s.shared.config.Coordinator.QueryPolicy.Clock, ReadTimeout: s.shared.config.MaximumDuration, ClockUncertainty: time.Millisecond, MaximumDelegationDepth: 1})
+	s.validator, err = auth.NewAuthorityAuthenticator(auth.AuthorityConfig{Issuer: evidence.issuer, Environment: evidence.environment, Audience: evidence.audience, Algorithm: "EdDSA", Profile: "shared-issuer-v1", AccessKeys: keys, EvidenceKeys: keys, Source: factorReauthenticationOnlySource{s.source}, Clock: s.shared.config.Coordinator.QueryPolicy.Clock, ReadTimeout: s.shared.config.MaximumDuration, ClockUncertainty: time.Millisecond, MaximumDelegationDepth: 1})
 	if err != nil {
 		return nil, invalidAuthority()
 	}
@@ -112,13 +125,17 @@ func NewRecoveryRegenerationService(enrollment *TOTPEnrollmentService, stepup *T
 		Shared, StepUp [32]byte
 		Count          uint32
 		Age            time.Duration
-	}{s.shared.identity, s.stepup.identity, c.CodeCount, c.MaximumAge})
+	}{s.shared.identity, evidence.identity, c.CodeCount, c.MaximumAge})
 	if err != nil {
 		return nil, invalidAuthority()
 	}
 	s.identity = sha256.Sum256(frame)
 	clear(frame)
 	return &RecoveryRegenerationService{state: func() *recoveryRegenerationState { return s }}, nil
+}
+
+func validRecoveryRegenerationConfig(c RecoveryRegenerationConfig) bool {
+	return !nilEnrollmentPrimary(c.Primary) && !nilEnrollmentPrimary(c.Sessions) && c.CodeCount >= 1 && c.CodeCount <= 64 && c.MaximumAge > 0 && c.MaximumAge <= 5*time.Minute
 }
 
 func recoveryRegenerationOperation() identity.FeatureOperation {
@@ -156,7 +173,7 @@ func (s *RecoveryRegenerationService) RecoveryRegenerate(ctx context.Context, r 
 	}
 	out.CommandID = r.CommandID
 	state := s.state()
-	if !slices.Contains(state.stepup.config.AllowedOrigins, r.Origin) || r.FactorProof.Method != "totp" {
+	if !slices.Contains(state.evidenceProfile().origins, r.Origin) || r.FactorProof.Method != state.method() {
 		return out, identity.ForbiddenError{}
 	}
 	ctx, stop := context.WithTimeout(ctx, state.shared.config.MaximumDuration)
