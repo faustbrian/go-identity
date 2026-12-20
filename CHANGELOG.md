@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Name a dedicated OAuth continuation schema for actual committed browser
+  account selection without changing ordinary same-human continuation rules.
+
 - Add the exact record-scoped native CAPTCHA site-disable descriptor and typed
   canonical site-disabled lifecycle arm. Creation payloads and wire bytes remain
   unchanged; the site arm carries only opaque scope and causal revisions.
