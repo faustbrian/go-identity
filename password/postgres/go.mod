@@ -8,13 +8,13 @@ require (
 	github.com/faustbrian/go-authentication/v2 v2.1.0
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.1.0
-	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261212095855-1b3bbfba42af
-	github.com/faustbrian/go-capability/v2 v2.1.0
+	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261220065421-c8fb13e820c8
+	github.com/faustbrian/go-capability/v2 v2.1.1-0.20261220064427-add80efc27d3
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0
-	github.com/faustbrian/go-identity v0.0.0-20261214031402-db6f68983222
-	github.com/faustbrian/go-identity/delivery v0.0.0-20261205082907-133b39edc2dd
-	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261212084845-5927c59d50d6
+	github.com/faustbrian/go-identity v0.0.0-20261220064808-c5ac6a0508d3
+	github.com/faustbrian/go-identity/delivery v0.0.0-20261214020623-6dd2a7cfe758
+	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758
 	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c
 	github.com/faustbrian/go-identity/http v0.0.0-20261019082356-e97faf1a4604
 	github.com/faustbrian/go-identity/http/email v0.0.0-20261130095311-3747b08ccf1d
@@ -26,7 +26,7 @@ require (
 	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261213124331-48b5f7a00922
 	github.com/faustbrian/go-identity/password v0.0.0-20261214040717-6156b5a5efa4
 	github.com/faustbrian/go-identity/phone v0.0.0-20261212115503-7ae52a5fdc68
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261214034500-4cfb541b904c
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261220065114-c38decfa0cf4
 	github.com/faustbrian/go-identity/risk v0.0.0-20261214012133-490baf365a18
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261214032958-984ada2b1e24
 	github.com/faustbrian/go-identity/session v0.0.0-20261213053704-a6bbc3d696e3
@@ -57,10 +57,10 @@ require (
 	github.com/pressly/goose/v3 v3.30.2 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.60.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )

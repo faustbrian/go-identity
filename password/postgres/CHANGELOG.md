@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bridge native password-cookie proof and session authority into the selected
+  deletion request and confirmation profile, with opt-in consumption migrations.
+
 - Use explicit configured username enrollment bounds for signup, availability
   and rename. Retain the exact selected comparison profile during signin and
   bind the configured enrollment policy to the original command.
