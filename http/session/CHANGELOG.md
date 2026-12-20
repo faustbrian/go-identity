@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose bounded reading of the existing exact account-slot cookie for explicit
+  account-set-aware transports without changing default session routing.
+
 - Mount opt-in keyed browser self-profile updates with original-cookie,
   stored-session CSRF and versioned, explicitly selected field policy.
 
