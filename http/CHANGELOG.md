@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recognize the opt-in self-profile update operation with its stored-session
+  synchronizer and original request key.
+
 - Allow explicitly selected public metadata in the router’s exact OpenAPI snapshot,
   with the existing rate and network transport policy.
 

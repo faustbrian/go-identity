@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow selected native self-profile admission on the original Work transaction.
+  Recheck authority before commit without exposing the transaction to consumers.
+
 - Add opt-in creation recovery deadline alerts from the original primary journal,
   retaining unresolved custody and failing closed after escalation.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Define keyed self-profile update input bound to the original session and CSRF.
+
 - Add explicit primary-read freshness checks with a stricter operation window,
   without renewing authentication or revoking ordinary session access.
 

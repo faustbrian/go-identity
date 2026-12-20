@@ -39,6 +39,7 @@ type CreationUnitOfWork struct {
 	contributors     []ContributorDescriptor
 	status           *statusOwnerPolicy
 	recoveryDeadline *CreationRecoveryDeadlineConfig
+	profileAdmission ProfileAdmission
 }
 
 var _ identity.UnitOfWork = (*CreationUnitOfWork)(nil)
@@ -181,6 +182,11 @@ func (o *CreationUnitOfWork) execute(ctx context.Context, command identity.Comma
 	work, err = c.Begin(bounded, reservation)
 	if err != nil {
 		return result, err
+	}
+	if updating && o.profileAdmission != nil {
+		if e := beginProfileAdmission(bounded, work, profile, o.profileAdmission); e != nil {
+			return c.Abort(work, e)
+		}
 	}
 	now, e := work.DatabaseTime(bounded)
 	if e != nil {

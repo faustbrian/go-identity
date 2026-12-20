@@ -31,6 +31,23 @@ func NewProfileUnitOfWork(c *Coordinator, r *Repository, config CreationUnitOfWo
 	return &ProfileUnitOfWork{owner: owner}, nil
 }
 
+// NewSessionProfileUnitOfWork additionally requires a trusted native admission
+// owner on the original mutation Work, before writes and at final commit. The
+// borrowed admission must freeze one original authenticated session invocation;
+// it must not be shared mutable request state or a consumer policy callback.
+// Admission performs no durable effects and is not consulted during recovery.
+func NewSessionProfileUnitOfWork(c *Coordinator, r *Repository, config CreationUnitOfWorkConfig, admission ProfileAdmission) (*ProfileUnitOfWork, error) {
+	if admission == nil {
+		return nil, coordinatorError()
+	}
+	uow, err := NewProfileUnitOfWork(c, r, config)
+	if err != nil {
+		return nil, err
+	}
+	uow.owner.profileAdmission = admission
+	return uow, nil
+}
+
 // Execute persists an admitted self-profile mutation, audit, lifecycle and
 // immutable receipt together. Replay resolves before current-state CAS. Empty
 // name/image are omitted; additional values replace individual named fields.

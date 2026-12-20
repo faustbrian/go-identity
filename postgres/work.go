@@ -22,6 +22,7 @@ import (
 type Work struct{ state *workState }
 
 type workState struct {
+	profileAdmission                   *profileAdmissionState
 	tx                                 pgx.Tx
 	ctx                                context.Context
 	cancel                             context.CancelFunc

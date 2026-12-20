@@ -530,6 +530,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == "identity.session.refresh" || r.OperationID == "identity.session.update" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
+		// Self-profile updates fence the original session synchronizer on the
+		// mutation Work; they do not issue an independently aged transport token.
+		if r.OperationID == "identity.profile.update" {
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+		}
 		// Owned-session revocation uses the current session's original stored
 		// synchronizer, not an independently aged token or bearer authority.
 		if r.OperationID == "identity.session.revoke-one" || r.OperationID == "identity.session.revoke-other" || r.OperationID == "identity.session.revoke-all" {

@@ -567,6 +567,9 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 	if err := c.finalizeIdentifierCapability(w); err != nil {
 		return err
 	}
+	if err := finalizeProfileAdmission(w); err != nil {
+		return err
+	}
 	if err := c.finalizeEmailVerification(w); err != nil {
 		return err
 	}
