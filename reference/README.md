@@ -1,5 +1,25 @@
 # Identity reference composition
 
+## Quick start
+
+Run the [B1 clean-consumer walkthrough](examples/b1/README.md) to build the
+ordinary `identity-baseline` command from a pinned public module, generate
+private local configuration, apply native migrations to disposable PostgreSQL,
+and serve the opt-in password/email/session graph over loopback HTTPS.
+
+Its `exercise` operation registers an account, reads the captured verification
+email, verifies the address, signs in, reads the authenticated session and logs
+out. It also requires denial before verification, denial for a wrong password,
+CSRF protection on logout and rejection of the saved session after logout.
+Only the selected local sender captures mail; no account or credential is
+pre-seeded. Valkey is not required for this PostgreSQL-only profile.
+
+The walkthrough includes commands and the focused real-PostgreSQL
+clean-consumer test. The complete configuration remains in
+[`cmd/identity-baseline/graph.go`](cmd/identity-baseline/graph.go), which composes
+public native owners through `ComposeStores`, `ComposeFeatures` and `NewServer`.
+Other feature families remain opt-in.
+
 ## Select an active organization for one session
 
 Use the ordinary single-factor password bearer profile and enable
@@ -5397,7 +5417,7 @@ Pending kernel prerequisites must be explicitly selected; installed compatible
 prerequisites are reused. Existing accounts are not implicitly assigned empty
 factor authority: unreconciled authority continues to fail closed.
 
-## Quick start
+## Optional Valkey velocity composition
 
 Supply a caller-owned `go-postgres` pool and one
 `VelocityStoreConfiguration`, then construct the sealed graph:
