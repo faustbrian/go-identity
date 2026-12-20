@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add distinct opaque verifier custody for non-forced administrative password
+  set. Existing self-change/reset accessors cannot admit that operation.
+
 - Add the typed risk-Valkey per-record replay security audit profile without
   exposing journal/native diagnostics or asserting recovery completion.
 
