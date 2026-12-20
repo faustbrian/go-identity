@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the explicitly selected native SSO domain-challenge operation through
+  the existing shared administrative rate owner without widening other actions.
+
 - Expose the opt-in current active-member read, using the original selected
   session and native membership authority.
 
