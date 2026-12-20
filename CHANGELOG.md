@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add typed canonical risk epoch publication with original causal revision and
+  reject known foreign payload markers while retaining genuinely unknown minor
+  fields and original wire bytes.
+
 - Name a dedicated OAuth continuation schema for actual committed browser
   account selection without changing ordinary same-human continuation rules.
 

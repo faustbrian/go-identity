@@ -48,6 +48,8 @@ func readLifecycleSiteDisabledPayload(r *lifecycleAcknowledgementReader) (Lifecy
 		case "before_version":
 			seen |= 2
 			payload.BeforeVersion = r.unsigned()
+		case "published", "status":
+			r.valid = false
 		default:
 			extra = true
 			skipLifecycleMinorValue(r, 0)

@@ -37,6 +37,9 @@ func lifecycleEnvelopeCBOR(s LifecycleEnvelopeSpecV1) []byte {
 	if s.Schema == LifecycleCaptchaSiteDisabledV1 {
 		payload = lifecycleEnvelopeMap(map[string][]byte{"disabled": {0xf5}, "before_version": number(s.SiteDisabled.BeforeVersion)})
 	}
+	if s.Schema == LifecycleRiskEpochPublishedV1 {
+		payload = lifecycleEnvelopeMap(map[string][]byte{"published": {0xf5}, "before_version": number(s.EpochPublished.BeforeVersion)})
+	}
 	return lifecycleEnvelopeMap(map[string][]byte{
 		"event_id": text(string(s.EventID)), "schema": text(string(s.Schema)), "schema_major": number(uint64(s.SchemaMajor)), "schema_minor": number(uint64(s.SchemaMinor)),
 		"aggregate_kind": text(string(s.AggregateKind)), "aggregate_id": text(string(s.AggregateID)), "aggregate_version": number(s.AggregateVersion),
@@ -49,7 +52,8 @@ func lifecycleEnvelopeCBOR(s LifecycleEnvelopeSpecV1) []byte {
 // ParseLifecycleEnvelopeV1 accepts bounded canonical CBOR only. Duplicate or
 // unordered keys, non-shortest values, unsupported schema/major, trailing bytes
 // and invalid union arms fail before a caller can apply anything. Future minor
-// fields are bounded, ignored semantically and retained byte-for-byte.
+// fields are bounded, ignored semantically and retained byte-for-byte. Known
+// foreign payload markers are not future fields and reject at every minor.
 func ParseLifecycleEnvelopeV1(wire []byte) (LifecycleEnvelopeV1, error) {
 	if len(wire) == 0 || len(wire) > 4096 {
 		return LifecycleEnvelopeV1{}, ErrInvalidLifecycleEnvelope
@@ -119,6 +123,8 @@ func ParseLifecycleEnvelopeV1(wire []byte) (LifecycleEnvelopeV1, error) {
 			var extra bool
 			if s.Schema == LifecycleCaptchaSiteDisabledV1 {
 				s.SiteDisabled, extra = readLifecycleSiteDisabledPayload(&r)
+			} else if s.Schema == LifecycleRiskEpochPublishedV1 {
+				s.EpochPublished, extra = readLifecycleEpochPublishedPayload(&r)
 			} else {
 				s.Payload, extra = readLifecycleCreationPayload(&r)
 			}
@@ -241,10 +247,13 @@ func readLifecycleCreationPayload(r *lifecycleAcknowledgementReader) (LifecycleI
 			break
 		}
 		previous = encoded
-		if key == "status" {
+		switch key {
+		case "status":
 			seen = true
 			payload.Status = Status(r.text(32))
-		} else {
+		case "disabled", "published", "before_version":
+			r.valid = false
+		default:
 			extra = true
 			skipLifecycleMinorValue(r, 0)
 		}
