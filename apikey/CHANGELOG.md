@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a separate exact-user administrative revocation request and port. Retain
+  the real human actor separately from the target, including suspended owners.
+
 - Add separate administrator-to-user safe metadata request and read contracts.
   The explicit target never replaces the authenticated human actor.
 
