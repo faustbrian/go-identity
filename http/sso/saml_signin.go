@@ -91,6 +91,9 @@ type SAMLSigninCallbackOwner interface {
 // must select this exact SAML ACS; FlowSignalKey is dedicated rate/risk
 // correlation for the short-lived flow, not a device or authentication key.
 type SAMLSigninConfig struct {
+	// OmitRelayState selects the matching native SP wire mode. It forbids a
+	// RelayState form member, but keeps exact original frontchannel custody.
+	OmitRelayState                 bool
 	Network                        identityhttp.NetworkConfig
 	TenantID                       identity.TenantID
 	Origin, IdentityProviderOrigin identityhttp.Origin
@@ -152,12 +155,16 @@ func newSAMLSigninFeature(c SAMLSigninConfig, metadata *samlMetadataSelection) (
 		return identityhttp.Feature{}, err
 	}
 	const owner = "sso/saml"
+	acsWire := samlACSWire()
+	if c.OmitRelayState {
+		acsWire = samlNoRelayACSWire()
+	}
 	var operations []identityhttp.OperationDescriptor
 	for _, endpoint := range []struct {
 		id      string
 		handler http.Handler
 		wire    *identityhttp.WireOperation
-	}{{samlStartOperation, start, samlStartWire()}, {samlACSOperation, acs, samlACSWire()}} {
+	}{{samlStartOperation, start, samlStartWire()}, {samlACSOperation, acs, acsWire}} {
 		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 			Owner: owner, OperationID: endpoint.id, Handler: endpoint.handler, ProviderPathIDs: []string{c.ProviderID},
 			CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 8192,
@@ -458,10 +465,22 @@ func (p samlSigninProfile) validStartResult(out sso.SigninStartResult, flow iden
 		return false
 	}
 	q, err := url.ParseQuery(redirect.RawQuery)
-	if err != nil || len(q) != 4 || !validSAMLRelay(q.Get("RelayState")) {
+	if err != nil {
 		return false
 	}
-	for _, key := range []string{"SAMLRequest", "RelayState", "SigAlg", "Signature"} {
+	expectedFields := 4
+	if p.c.OmitRelayState {
+		expectedFields = 3
+		if q.Has("RelayState") {
+			return false
+		}
+	} else if !validSAMLRelay(q.Get("RelayState")) || len(q["RelayState"]) != 1 {
+		return false
+	}
+	if len(q) != expectedFields {
+		return false
+	}
+	for _, key := range []string{"SAMLRequest", "SigAlg", "Signature"} {
 		if len(q[key]) != 1 || q[key][0] == "" {
 			return false
 		}
@@ -490,7 +509,9 @@ func (p samlSigninProfile) acsHandler() (http.Handler, error) {
 				return s, err
 			}
 			rateInput := s.request
-			rateInput.SAMLResponse = ""
+			if !p.c.OmitRelayState {
+				rateInput.SAMLResponse = ""
+			}
 			source, err := p.c.Callback.SAMLCallbackRateSource(ctx, rateInput)
 			if err != nil {
 				return s, err
@@ -567,7 +588,11 @@ func (p samlSigninProfile) decodeACS(r *http.Request) (s samlACSState, err error
 		return s, samlDecodeError(err)
 	}
 	relay, response := form.Get("RelayState"), form.Get("SAMLResponse")
-	if len(form) != 2 || !validSAMLRelay(relay) || response == "" {
+	validRelay := len(form) == 2 && validSAMLRelay(relay)
+	if p.c.OmitRelayState {
+		validRelay = len(form) == 1 && !form.Has("RelayState")
+	}
+	if !validRelay || response == "" {
 		return s, identityhttp.ErrInvalidInput
 	}
 	s.request = SAMLSigninCallbackRequest{TenantID: s.facts.TenantID(), ProviderID: p.c.ProviderID,

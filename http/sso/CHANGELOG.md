@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit SP SAML no-wire-RelayState transport matching the selected native
+  profile. Keep original frontchannel cookies and IP/transaction admission;
+  default flows still require their exact relay value.
+
 - Add opt-in initial provider-bound DNS challenge and keyed verification routes
   with original cookie/CSRF custody. Challenge uses shared administrative
   admission; verification uses the actual configured provider/IP budget and

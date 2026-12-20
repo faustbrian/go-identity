@@ -57,6 +57,11 @@ func (p samlMetadataProbe) ReadSAMLMetadata(ctx context.Context, tenant identity
 }
 
 func TestSAMLHTTPSelectedFlowUsesOnlyExactFrontchannelAndNativeReceipt(t *testing.T) {
+	proveSAMLHTTPSelectedFlow(t, false)
+}
+
+func proveSAMLHTTPSelectedFlow(t *testing.T, omitRelay bool) {
+	t.Helper()
 	const spOrigin = "https://tenant.example"
 	const idpOrigin = "https://idp.example"
 	const provider = "-installed"
@@ -91,12 +96,17 @@ func TestSAMLHTTPSelectedFlowUsesOnlyExactFrontchannelAndNativeReceipt(t *testin
 		CallbackAllowlist: []string{finish}, Audience: "enterprise-app", Cookie: auth, CSRFCookie: csrf, Frontchannel: issuer,
 		FlowSignalKey: signal, Lifetime: lifetime, Rate: discovery.Rate, Now: discovery.Now, MaximumDuration: time.Second}
 	config.Network.TenantHosts = append(config.Network.TenantHosts, identityhttp.TenantHost{Host: "alias.example", TenantID: testTenant})
+	config.OmitRelayState = omitRelay
 	startOp := identity.FeatureOperation{Owner: "sso", OperationID: "identity.sso.saml-start", SchemaID: "identity.sso.saml-start.v1", SchemaVersion: 1,
 		SubjectRequirement: identity.FeatureSubjectAnonymousFlow, RecordRequirement: identity.FeatureRecordRequired}
 	acsOp := identity.FeatureOperation{Owner: "sso/saml", OperationID: "identity.sso.saml-acs", SchemaID: "sso-enterprise-saml-acs-v1", SchemaVersion: 1,
 		SubjectRequirement: identity.FeatureSubjectAnonymousFlow, RecordRequirement: identity.FeatureRecordRequired}
 	command, _ := identity.NewCommandID()
 	state := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	wireRelay := state
+	if omitRelay {
+		wireRelay = ""
+	}
 	assertion := base64.StdEncoding.EncodeToString([]byte("<signed-by-native-test-owner/>"))
 	var started, sourceCalls, completeCalls int
 	var initialBrowser SigninBrowser
@@ -115,14 +125,26 @@ func TestSAMLHTTPSelectedFlowUsesOnlyExactFrontchannelAndNativeReceipt(t *testin
 			id, _ := identity.NewCommandID()
 			b := identity.CommandBinding{CommandID: id, TenantID: testTenant, AnonymousFlowID: string(stored.Binding.ID), ActorID: "sso-login", ActorKind: authorization.SubjectServiceAccount,
 				OperationID: startOp.OperationID, SchemaID: startOp.SchemaID, SchemaVersion: 1, PolicyID: "signin-policy", PolicyVersion: 1, CorrelationID: "start", RecordID: string(id)}
-			u, _ := url.Parse(idpOrigin + "/login?SAMLRequest=YQ%3D%3D&RelayState=" + state + "&SigAlg=fixture&Signature=YQ%3D%3D")
+			u, err := url.Parse(idpOrigin + "/login?SAMLRequest=YQ%3D%3D&RelayState=" + state + "&SigAlg=fixture&Signature=YQ%3D%3D")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if omitRelay {
+				query := u.Query()
+				query.Del("RelayState")
+				u.RawQuery = query.Encode()
+			}
 			return sso.SigninStartResult{ProviderID: provider, Protocol: "saml", TransactionID: string(id), RedirectURI: *u,
 				Completion: identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeCommitted, AuditEventID: "start", Feature: &identity.FeatureReceipt{Operation: startOp, AfterVersion: 1}}}, nil
 		},
 		source: func(r SAMLSigninCallbackRequest) (SigninCallbackRateContext, error) {
 			sourceCalls++
+			expectedPayload := ""
+			if omitRelay {
+				expectedPayload = assertion
+			}
 			if r.TenantID != testTenant || r.ProviderID != provider || r.Browser.FlowID != "" || r.Browser.FlowCookie.Token() != initialBrowser.FlowCookie.Token() ||
-				r.Browser.Device != initialBrowser.Device || r.RelayState != state || r.ReceivedAssertionConsumerURL != spOrigin+acsPath || r.SAMLResponse != "" {
+				r.Browser.Device != initialBrowser.Device || r.RelayState != wireRelay || r.ReceivedAssertionConsumerURL != spOrigin+acsPath || r.SAMLResponse != expectedPayload {
 				t.Fatal("callback did not retain exact original transport custody")
 			}
 			if !allowSource {
@@ -168,7 +190,7 @@ func TestSAMLHTTPSelectedFlowUsesOnlyExactFrontchannelAndNativeReceipt(t *testin
 		if payload != "" {
 			body = strings.NewReader(payload)
 		}
-		r := httptest.NewRequest(method, spOrigin+path, body)
+		r := httptest.NewRequestWithContext(t.Context(), method, spOrigin+path, body)
 		r.RequestURI = r.URL.RequestURI()
 		r.RemoteAddr = "192.0.2.17:32000"
 		if origin != "" {
@@ -185,7 +207,7 @@ func TestSAMLHTTPSelectedFlowUsesOnlyExactFrontchannelAndNativeReceipt(t *testin
 		return w
 	}
 	navigate := func(site string, origin string, duplicateSite bool) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodGet, spOrigin+startPath, nil)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, spOrigin+startPath, nil)
 		r.RequestURI = r.URL.RequestURI()
 		r.RemoteAddr = "192.0.2.17:32000"
 		if origin != "" {
@@ -208,24 +230,27 @@ func TestSAMLHTTPSelectedFlowUsesOnlyExactFrontchannelAndNativeReceipt(t *testin
 		duplicate    bool
 	}{{"", "", false}, {"same-site", "", false}, {"cross-site", "", false}, {"none", "", false}, {"same-origin", "null", false}, {"same-origin", "", true}} {
 		w := navigate(tc.site, tc.origin, tc.duplicate)
-		if w.Code != 403 || w.Header().Get("Location") != "" || len(w.Result().Cookies()) != 0 {
+		if w.Code != http.StatusForbidden || w.Header().Get("Location") != "" || len(w.Result().Cookies()) != 0 {
 			t.Fatalf("unproven browser navigation reached SAML start: site %q, status %d", tc.site, w.Code)
 		}
 	}
 	login := navigate("same-origin", "", false)
 	cookies := login.Result().Cookies()
-	if login.Code != 303 || started != 1 || !strings.HasPrefix(login.Header().Get("Location"), idpOrigin+"/login?") || len(cookies) != 1 ||
+	if login.Code != http.StatusSeeOther || started != 1 || !strings.HasPrefix(login.Header().Get("Location"), idpOrigin+"/login?") || len(cookies) != 1 ||
 		cookies[0].Name != "__Secure-identity_frontchannel" || cookies[0].Path != acsPath || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteNoneMode || cookies[0].MaxAge > 300 {
 		t.Fatal("successful start did not emit only exact path-scoped correlation", login.Code)
 	}
 	payload := url.Values{"RelayState": {state}, "SAMLResponse": {assertion}}.Encode()
+	if omitRelay {
+		payload = url.Values{"SAMLResponse": {assertion}}.Encode()
+	}
 	deny := func(w *httptest.ResponseRecorder, status int) {
 		t.Helper()
 		if w.Code != status || w.Header().Get("Location") != "" || w.Header().Get("Set-Cookie") != "" || w.Header().Get("Access-Control-Allow-Origin") != "" || strings.Contains(w.Body.String(), assertion) {
 			t.Fatalf("denied SAML operation disclosed custody or returned %d instead of %d", w.Code, status)
 		}
 	}
-	preflight := httptest.NewRequest(http.MethodOptions, spOrigin+acsPath, nil)
+	preflight := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, spOrigin+acsPath, nil)
 	preflight.RequestURI = preflight.URL.RequestURI()
 	preflight.RemoteAddr = "192.0.2.17:32000"
 	preflight.Header.Set("Origin", idpOrigin)
@@ -239,13 +264,19 @@ func TestSAMLHTTPSelectedFlowUsesOnlyExactFrontchannelAndNativeReceipt(t *testin
 	deny(serve(http.MethodPost, acsPath+"?RelayState="+state, idpOrigin, payload, cookies[0]), 400)
 	deny(serve(http.MethodPost, acsPath, idpOrigin, payload+"&relaystate="+state, cookies[0]), 400)
 	deny(serve(http.MethodPost, acsPath, idpOrigin, payload+"&FlowID=foreign", cookies[0]), 400)
+	if omitRelay {
+		deny(serve(http.MethodPost, acsPath, idpOrigin, payload+"&RelayState=", cookies[0]), 400)
+		deny(serve(http.MethodPost, acsPath, idpOrigin, payload+"&RelayState="+state, cookies[0]), 400)
+	} else {
+		deny(serve(http.MethodPost, acsPath, idpOrigin, url.Values{"SAMLResponse": {assertion}}.Encode(), cookies[0]), 400)
+	}
 	deny(serve(http.MethodPost, acsPath, idpOrigin, payload, cookies[0], cookies[0]), 403)
 	if sourceCalls != 0 || completeCalls != 0 {
 		t.Fatal("untrusted origin, form or cookie reached the native locator")
 	}
 	callback := serve(http.MethodPost, acsPath, idpOrigin, payload, cookies[0])
 	issued := callback.Result().Cookies()
-	if callback.Code != 303 || callback.Header().Get("Location") != finish || callback.Header().Get("Access-Control-Allow-Origin") != "" || callback.Header().Get("Access-Control-Allow-Credentials") != "" || len(issued) != 3 ||
+	if callback.Code != http.StatusSeeOther || callback.Header().Get("Location") != finish || callback.Header().Get("Access-Control-Allow-Origin") != "" || callback.Header().Get("Access-Control-Allow-Credentials") != "" || len(issued) != 3 ||
 		issued[0].Name != "__Host-identity_session" || issued[0].SameSite != http.SameSiteLaxMode || issued[0].Value == "" ||
 		issued[1].Name != "__Host-identity_csrf" || issued[1].Value == "" || issued[2].Name != cookies[0].Name || issued[2].Path != acsPath || issued[2].MaxAge >= 0 ||
 		sourceCalls != 1 || completeCalls != 1 {
@@ -255,6 +286,9 @@ func TestSAMLHTTPSelectedFlowUsesOnlyExactFrontchannelAndNativeReceipt(t *testin
 	deny(serve(http.MethodPost, acsPath, idpOrigin, payload, cookies[0]), 403)
 	if completeCalls != 1 {
 		t.Fatal("terminal callback ran protected completion")
+	}
+	if omitRelay {
+		return
 	}
 	t.Run("public SP metadata requires separate selection and fresh owner result", func(t *testing.T) {
 		const metadataPath = "/saml2/" + provider + "/metadata"
@@ -302,7 +336,7 @@ func TestSAMLHTTPSelectedFlowUsesOnlyExactFrontchannelAndNativeReceipt(t *testin
 		deny(serve(http.MethodGet, "/saml2/unknown/metadata", "", ""), 404)
 		deny(serve(http.MethodGet, metadataPath+"?provider=other", "", ""), 400)
 		for _, host := range []string{"other.example", "alias.example"} {
-			r := httptest.NewRequest(http.MethodGet, "https://"+host+metadataPath, nil)
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+host+metadataPath, nil)
 			r.RequestURI = r.URL.RequestURI()
 			r.RemoteAddr = "192.0.2.17:32000"
 			w := httptest.NewRecorder()
