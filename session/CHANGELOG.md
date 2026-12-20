@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add explicit opaque revoke-all policy selection for the administrative
+  password replacement profile; a zero policy grants no selection.
+
 - Add explicit generic-provider One Tap start issuance using the original
   provider-bound nonce/browser flow and commit-gated cookie owner. Existing
   Google-only constructors and original lifetimes remain unchanged.
