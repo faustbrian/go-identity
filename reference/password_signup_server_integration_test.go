@@ -609,6 +609,7 @@ type signupGraphExtensions struct {
 	sessionDurableLastLoginHTTP           bool
 	localePreferences                     bool
 	localePreferencesHTTP                 bool
+	localePreferenceDeletion              *referenceLocalePreferenceDeletionFixture
 	localePreferenceReadOnly              *referenceLocalePreferenceReadOnlyFixture
 	localePreferenceOTPWrite              *referenceLocalePreferenceOTPWriteFixture
 	localePasskeyWrite                    *referencePasskeyLocaleWriteFixture
@@ -2913,6 +2914,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.localePreferences {
 		configureReferenceLocalePreferences(t, &c)
+		if fixture := extensions.localePreferenceDeletion; fixture != nil {
+			fixture.configure(t, &c)
+		}
 		if fixture := extensions.localePreferenceReadOnly; fixture != nil {
 			fixture.configure(t, &c)
 		}
@@ -6258,6 +6262,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if fixture := extensions.localePreferenceMagicLinkRead; fixture != nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			fixture.prepare(t, ctx, features, user, cookies, csrf, client, network.URL)
+		}
+	}
+	if fixture := extensions.localePreferenceDeletion; fixture != nil {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			fixture.prove(t, ctx, f, features, c, user, cookies, csrf, readSession)
 		}
 	}
 	if fixture := extensions.localeMagicLinkWrite; fixture != nil {
