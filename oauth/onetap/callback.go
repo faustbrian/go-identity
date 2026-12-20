@@ -1,4 +1,5 @@
-// Package onetap validates the selected Google One Tap browser credential seam.
+// Package onetap validates explicitly selected One Tap browser credentials:
+// the retained Google profile or a separate strict generic direct assertion.
 // Validation is read-only provider evidence, not local authentication or durable
 // state admission. See README.md for the deliberately unsupported boundaries.
 package onetap

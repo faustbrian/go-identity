@@ -1,11 +1,23 @@
 # One Tap browser-option and callback-validation prerequisites
 
-This independently versioned module provides **typed non-secret browser options
-and read-only callback or explicitly selected redirect validation**, not a
-complete One Tap login operation or a qualified M19 browser integration. It consumes the published generic OAuth
-Google credential validator and the existing opaque session pre-auth transaction.
-It adds no session, store, nonce generator, transaction reservation or claim
-parsing authority.
+This independently versioned module provides typed non-secret browser options
+and read-only callback or explicitly selected redirect validation, not a local
+login operation or qualified browser integration. It consumes the selected
+strict OAuth credential validator and existing opaque session pre-auth custody;
+it adds no session, store, nonce generator, transaction or claim parser.
+
+## Explicit provider-neutral direct assertions
+
+`NewAssertionValidator(AssertionConfig{...})` separately selects strict generic
+OIDC credentials from a configured `oauth.OIDCProvider`. Supply the exact trusted
+tenant, HTTPS origin, policy/version and clock. Pass `AssertionCallback` with the
+original provider-bound browser transaction/cookie and every double-submit CSRF
+occurrence. Its distinct `oauth.SignedAssertion` is not a Google credential.
+The provider's exact issuer/client, signature/time policy and original nonce
+remain authoritative; no endpoint exchange, email identity lookup or named
+provider driver is introduced. This is read-only evidence, not one-use or session
+authority. Existing Google-only constructors and redirect behavior are unchanged.
+See the [opt-in native/HTTP walkthrough](../../reference/onetap_assertion.md).
 
 ## Closed browser-start option choice
 

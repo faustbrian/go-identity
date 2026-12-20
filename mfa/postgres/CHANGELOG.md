@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Retain exact known-empty factor authority for generic direct-assertion One Tap
+  accounts through their native Work. Missing, enrolled or stale authority denies;
+  this does not initialize factors or bypass step-up requirements.
+
 - Initialize the selected native MFA authority inside generic OIDC first-account
   creation on its original Work and migration owner.
 

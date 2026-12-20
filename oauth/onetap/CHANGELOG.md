@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a separate provider-neutral direct-assertion validator preserving the
+  original provider/client/browser/nonce/Remember binding and mandatory
+  double-submit CSRF. Existing Google constructors and redirect policy are unchanged.
+
 - Classify typed GIS and FedCM prompt observations without authentication or
   state changes. Distinguish cancellation, restart and credential-returned
   dismissal from unavailable/skipped UI, accept reasonless FedCM skips, reject
