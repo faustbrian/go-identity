@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add explicit self-owned modern quota capacity reduction to keyed Update.
+  Preserve the immutable refill policy and original historical quota snapshot.
+
 - Add a separate exact-user administrative revocation request and port. Retain
   the real human actor separately from the target, including suspended owners.
 

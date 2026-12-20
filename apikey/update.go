@@ -29,6 +29,11 @@ import (
 // selected or changed here. Revoked or expired keys cannot be updated. Network
 // has CreateRequest's trusted canonical transport provenance, not a body claim.
 type UpdateRequest struct {
+	// QuotaCapacity explicitly selects a modern uncached USER self-only capacity
+	// reduction. Preserve Name/Permissions and omit Metadata. The native owner
+	// retains the original refill policy, clamps actual allowance atomically and
+	// never resets a bucket. Nil leaves all quota state unchanged.
+	QuotaCapacity *uint64
 	// Metadata nil preserves existing fields. A present value atomically replaces
 	// them; present zero clears them. This never changes credential authority.
 	Metadata        *Metadata
@@ -63,6 +68,9 @@ type UpdateRequest struct {
 // original recovery binding and cannot execute another intent, reveal material
 // or manufacture a committed snapshot. No result carries a key secret/digest.
 type UpdateResult struct {
+	// Quota is the original committed capacity/allowance observation for an
+	// explicit reduction, not fresh authority or a refill on replay.
+	Quota                  *QuotaMetadata
 	Receipt                identity.CommandResult
 	Record                 *Record
 	ConfigurationAuthority *ConfigurationAuthorityBinding
@@ -79,6 +87,9 @@ type Updater interface {
 
 // Validate checks bounded request shape, never current human/owner authority.
 func (r UpdateRequest) Validate() error {
+	if r.QuotaCapacity != nil && (*r.QuotaCapacity == 0 || *r.QuotaCapacity > 1_000_000 || r.OrganizationID != "" || r.Metadata != nil) {
+		return ErrInvalid
+	}
 	if r.Metadata != nil && r.Metadata.Validate() != nil {
 		return ErrInvalid
 	}
@@ -104,7 +115,7 @@ func (r UpdateResult) Validate(c Configuration) error {
 		return ErrInvalid
 	}
 	if r.Receipt.Outcome != identity.CommitOutcomeCommitted {
-		if r.Record != nil || r.ConfigurationAuthority != nil {
+		if r.Record != nil || r.ConfigurationAuthority != nil || r.Quota != nil {
 			return ErrInvalid
 		}
 		return nil
@@ -114,6 +125,9 @@ func (r UpdateResult) Validate(c Configuration) error {
 	}
 	record := r.Record
 	owner := record.Owner.spec
+	if r.Quota != nil && (r.Quota.Validate() != nil || c.spec.Quota != QuotaTokenBucket || owner.Kind != OwnerUser || r.Quota.Capacity > c.spec.TokenBucket.Capacity || r.Quota.RefillAmount != c.spec.TokenBucket.RefillAmount || r.Quota.RefillInterval != c.spec.TokenBucket.RefillInterval) {
+		return ErrInvalid
+	}
 	if record.Validate(c) != nil || record.ID != KeyID(b.RecordID) || record.Version != f.AfterVersion || record.Status != KeyActive || len(record.Name) == 0 || !utf8.ValidString(record.Name) || owner.TenantID != b.TenantID || r.ConfigurationAuthority.Validate(b.TenantID, c.spec.ID) != nil {
 		return ErrInvalid
 	}
