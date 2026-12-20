@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add closed required-password-change counter mapping that replaces only the
+  ordinary session dimension with its authenticated original capability. Keep
+  credential-mutation limits, network/user/tenant scope and default policy intact.
+
 - Add one closed CaptchaFox Siteverify Free credential-custody profile with
   absent action/score/cdata, exact hostname/site binding and explicit bounded
   local challenge-age policy. Preserve all prior provider commitment bytes.
