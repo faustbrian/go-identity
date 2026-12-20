@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Document the selected native reCAPTCHA-v3 provider-secret rotation and its
+  same-owner core/leaf/native composition, separate from replay-key rotation.
+
 - Preserve the caller's original command and flow on rejected or cancelled
   verification when the provider returns foreign scope, without retaining any
   usable expiry or changing native fact attribution.

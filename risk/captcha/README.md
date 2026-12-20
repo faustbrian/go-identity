@@ -131,3 +131,23 @@ The historical planning constructor requiring a neutral transaction coordinator
 and caller-visible replay fingerprint is not implemented: current ownership puts
 those concerns in identity/risk and identity/risk/postgres. This module preserves
 their actual public callback rather than introducing another issuance engine.
+
+## Managed reCAPTCHA provider-secret rotation
+
+An explicit native profile composes the actual reCAPTCHA Client's
+`SecretVerifier` with `risk.CaptchaEvidenceIssuerConfig.SecretVerifier` and
+`risk/postgres.NewCaptchaSiteSecretRotation`. It selects the provider credential
+named by `captcha.<id>.secret` in the reference configuration catalog, not the
+separate replay HMAC key. The neutral `Verify` API and unmanaged startup profile
+remain unchanged; there is no new HTTP administration route or global registry.
+
+This finite profile atomically changes a newly provisioned site's active native
+revision 1 to active revision 2 under current service-principal authorization.
+Old/crossed verifier composition and proof use fail closed; audit and canonical
+`captcha.secret_rotated.v1` outbox persistence share the original Work. Existing
+replay keys, namespace and required tombstones are retained. The native adapter
+documents schema/provisioning order and exact retry/recovery custody.
+
+The profile validates and selects local immutable credential custody. It does
+not create or revoke credentials at Google, prove live provider acceptance,
+re-enable disabled sites, enroll old rows, or support repeated rotations.
