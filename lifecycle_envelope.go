@@ -57,7 +57,8 @@ type LifecycleActorV1 struct {
 // carry user attributes, direct identifiers, credentials or arbitrary reasons.
 type LifecycleIdentityCreatedPayloadV1 struct{ Status Status }
 
-// LifecycleEnvelopeSpecV1 is construction input for the initial creation arm.
+// LifecycleEnvelopeSpecV1 is construction input for the closed creation and
+// site-disable arms.
 // All IDs are canonical nonzero 128-bit values. The native owner supplies actor,
 // policy, version and PostgreSQL UTC occurrence time; structural construction
 // cannot attest their provenance, authorization or commit. This arm has no
@@ -77,6 +78,9 @@ type LifecycleEnvelopeSpecV1 struct {
 	Actor                    LifecycleActorV1
 	CorrelationID            CommandID
 	Payload                  LifecycleIdentityCreatedPayloadV1
+	// SiteDisabled is the distinct site-disable union arm. Exactly the arm
+	// selected by Schema is populated; the legacy creation payload is unchanged.
+	SiteDisabled LifecycleCaptchaSiteDisabledPayloadV1
 }
 
 // LifecycleEnvelopeV1 owns immutable canonical CBOR and scalar metadata. Zero is
@@ -89,7 +93,7 @@ type lifecycleEnvelopeState struct {
 	wire   []byte
 }
 
-// NewLifecycleEnvelopeV1 validates and copies the implemented catalog arm.
+// NewLifecycleEnvelopeV1 validates and copies the selected implemented catalog arm.
 // It performs no IO, clock reads, authority checks or implicit ID allocation.
 func NewLifecycleEnvelopeV1(spec LifecycleEnvelopeSpecV1) (LifecycleEnvelopeV1, error) {
 	if !validLifecycleEnvelope(spec) {
@@ -104,10 +108,11 @@ func validLifecycleEnvelope(s LifecycleEnvelopeSpecV1) bool {
 			return false
 		}
 	}
-	return string(s.EventID) != string(s.CommandID) && s.Schema == LifecycleIdentityCreatedV1 && s.SchemaMajor == 1 &&
-		s.AggregateKind == LifecycleAggregateIdentityV1 && s.AggregateVersion == 1 && s.PolicyVersion > 0 &&
+	creation := s.Schema == LifecycleIdentityCreatedV1 && s.AggregateKind == LifecycleAggregateIdentityV1 && s.AggregateVersion == 1 &&
+		s.Payload.Status == StatusActive && s.SiteDisabled == (LifecycleCaptchaSiteDisabledPayloadV1{})
+	return string(s.EventID) != string(s.CommandID) && (creation || validCaptchaSiteDisabledEnvelope(s)) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
 		s.OccurredAtMicroseconds >= -62135596800000000 && s.OccurredAtMicroseconds <= 253402300799999999 &&
-		(s.Actor.Kind == authorization.SubjectUser || s.Actor.Kind == authorization.SubjectAPIKey || s.Actor.Kind == authorization.SubjectServiceAccount) && s.Payload.Status == StatusActive
+		(s.Actor.Kind == authorization.SubjectUser || s.Actor.Kind == authorization.SubjectAPIKey || s.Actor.Kind == authorization.SubjectServiceAccount)
 }
 
 // Valid reports structural construction/parsing, not authoritative publication.

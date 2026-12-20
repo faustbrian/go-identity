@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the exact record-scoped native CAPTCHA site-disable descriptor and typed
+  canonical site-disabled lifecycle arm. Creation payloads and wire bytes remain
+  unchanged; the site arm carries only opaque scope and causal revisions.
+
 - Add the typed risk-Valkey exhausted-window declaration security audit with
   original native attempt/command attribution and no native diagnostics.
 

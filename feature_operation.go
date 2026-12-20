@@ -27,8 +27,8 @@ const (
 	// The actor remains a separately verified user, API key or service account.
 	FeatureSubjectAnonymousFlow
 	// FeatureSubjectRecord targets an exact RecordID with a separate service
-	// account and no UserID or AnonymousFlowID. Only the native SSO source-pass
-	// advance and finish operations currently support this subject.
+	// account and no UserID or AnonymousFlowID. Only exact registered SSO
+	// source-pass and CAPTCHA site-disable operations support this subject.
 	FeatureSubjectRecord
 )
 
@@ -116,9 +116,10 @@ func (d FeatureOperation) Validate() error {
 		return InvalidInputError{Field: "feature_operation"}
 	}
 	claimsRecordOperation := d.SubjectRequirement == FeatureSubjectRecord ||
+		d.OperationID == CaptchaSiteDisableOperation().OperationID || d.SchemaID == CaptchaSiteDisableOperation().SchemaID ||
 		d.OperationID == ssoDirectorySourcePassFinishID || d.SchemaID == ssoDirectorySourcePassFinishSchema ||
 		d.OperationID == ssoDirectorySourcePassAdvanceID || d.SchemaID == ssoDirectorySourcePassAdvanceSchema
-	nativeRecordOperation := d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation()
+	nativeRecordOperation := d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation()
 	if claimsRecordOperation && !nativeRecordOperation {
 		return InvalidInputError{Field: "feature_operation"}
 	}

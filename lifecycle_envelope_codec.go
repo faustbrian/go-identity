@@ -33,12 +33,16 @@ func lifecycleEnvelopeCBOR(s LifecycleEnvelopeSpecV1) []byte {
 	if s.OccurredAtMicroseconds < 0 {
 		instant = privacyCBORHead(nil, 1, uint64(-(s.OccurredAtMicroseconds + 1)))
 	}
+	payload := lifecycleEnvelopeMap(map[string][]byte{"status": text(string(s.Payload.Status))})
+	if s.Schema == LifecycleCaptchaSiteDisabledV1 {
+		payload = lifecycleEnvelopeMap(map[string][]byte{"disabled": {0xf5}, "before_version": number(s.SiteDisabled.BeforeVersion)})
+	}
 	return lifecycleEnvelopeMap(map[string][]byte{
 		"event_id": text(string(s.EventID)), "schema": text(string(s.Schema)), "schema_major": number(uint64(s.SchemaMajor)), "schema_minor": number(uint64(s.SchemaMinor)),
 		"aggregate_kind": text(string(s.AggregateKind)), "aggregate_id": text(string(s.AggregateID)), "aggregate_version": number(s.AggregateVersion),
 		"tenant_id": text(string(s.TenantID)), "command_id": text(string(s.CommandID)), "occurred_at": instant, "policy_version": number(s.PolicyVersion),
 		"actor":          lifecycleEnvelopeMap(map[string][]byte{"kind": text(string(s.Actor.Kind)), "id": text(string(s.Actor.ID))}),
-		"correlation_id": text(string(s.CorrelationID)), "payload": lifecycleEnvelopeMap(map[string][]byte{"status": text(string(s.Payload.Status))}),
+		"correlation_id": text(string(s.CorrelationID)), "payload": payload,
 	})
 }
 
@@ -113,7 +117,11 @@ func ParseLifecycleEnvelopeV1(wire []byte) (LifecycleEnvelopeV1, error) {
 		case "payload":
 			field = 1 << 13
 			var extra bool
-			s.Payload, extra = readLifecycleCreationPayload(&r)
+			if s.Schema == LifecycleCaptchaSiteDisabledV1 {
+				s.SiteDisabled, extra = readLifecycleSiteDisabledPayload(&r)
+			} else {
+				s.Payload, extra = readLifecycleCreationPayload(&r)
+			}
 			unknown = unknown || extra
 		default:
 			unknown = true
