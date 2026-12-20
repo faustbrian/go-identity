@@ -116,10 +116,11 @@ func (d FeatureOperation) Validate() error {
 		return InvalidInputError{Field: "feature_operation"}
 	}
 	claimsRecordOperation := d.SubjectRequirement == FeatureSubjectRecord ||
+		d.OperationID == CaptchaSiteConfigurationChangeOperation().OperationID || d.SchemaID == CaptchaSiteConfigurationChangeOperation().SchemaID ||
 		d.OperationID == CaptchaSiteDisableOperation().OperationID || d.SchemaID == CaptchaSiteDisableOperation().SchemaID ||
 		d.OperationID == ssoDirectorySourcePassFinishID || d.SchemaID == ssoDirectorySourcePassFinishSchema ||
 		d.OperationID == ssoDirectorySourcePassAdvanceID || d.SchemaID == ssoDirectorySourcePassAdvanceSchema
-	nativeRecordOperation := d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation()
+	nativeRecordOperation := d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation() || d == CaptchaSiteConfigurationChangeOperation()
 	if claimsRecordOperation && !nativeRecordOperation {
 		return InvalidInputError{Field: "feature_operation"}
 	}

@@ -84,6 +84,8 @@ type LifecycleEnvelopeSpecV1 struct {
 	// EpochPublished is the distinct native publication union arm. Its original
 	// before revision may be zero; no other active payload is permitted with it.
 	EpochPublished LifecycleRiskEpochPublishedPayloadV1
+	// ConfigurationChanged is the distinct managed-verifier revision arm.
+	ConfigurationChanged LifecycleCaptchaConfigurationChangedPayloadV1
 }
 
 // LifecycleEnvelopeV1 owns immutable canonical CBOR and scalar metadata. Zero is
@@ -114,7 +116,9 @@ func validLifecycleEnvelope(s LifecycleEnvelopeSpecV1) bool {
 	creation := s.Schema == LifecycleIdentityCreatedV1 && s.AggregateKind == LifecycleAggregateIdentityV1 && s.AggregateVersion == 1 &&
 		s.Payload.Status == StatusActive && s.SiteDisabled == (LifecycleCaptchaSiteDisabledPayloadV1{}) && s.EpochPublished == (LifecycleRiskEpochPublishedPayloadV1{})
 	site := validCaptchaSiteDisabledEnvelope(s) && s.EpochPublished == (LifecycleRiskEpochPublishedPayloadV1{})
-	return string(s.EventID) != string(s.CommandID) && (creation || site || validRiskEpochPublishedEnvelope(s)) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
+	priorArm := (creation || site || validRiskEpochPublishedEnvelope(s)) && s.ConfigurationChanged == (LifecycleCaptchaConfigurationChangedPayloadV1{})
+	configuration := validCaptchaConfigurationChangedEnvelope(s) && s.SiteDisabled == (LifecycleCaptchaSiteDisabledPayloadV1{}) && s.EpochPublished == (LifecycleRiskEpochPublishedPayloadV1{})
+	return string(s.EventID) != string(s.CommandID) && (priorArm || configuration) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
 		s.OccurredAtMicroseconds >= -62135596800000000 && s.OccurredAtMicroseconds <= 253402300799999999 &&
 		(s.Actor.Kind == authorization.SubjectUser || s.Actor.Kind == authorization.SubjectAPIKey || s.Actor.Kind == authorization.SubjectServiceAccount)
 }

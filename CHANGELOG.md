@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the exact opt-in native CAPTCHA configuration-change descriptor and
+  causal canonical lifecycle arm, preserving existing creation/site/epoch bytes
+  and rejecting known reciprocal markers at every minor version.
+
 - Add typed canonical risk epoch publication with original causal revision and
   reject known foreign payload markers while retaining genuinely unknown minor
   fields and original wire bytes.
