@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Carry every native IdP LogoutRequest local-revocation outcome in the owner
+  result without adding session data to SLO wire, replay replies or errors.
+
 - Carry the native local revocation in SP logout response results while retaining
   existing SLO wire, navigation and error behavior. Implicit result diagnostics
   and serialization cannot disclose selected session custody.

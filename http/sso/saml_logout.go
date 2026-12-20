@@ -60,8 +60,13 @@ func (SAMLLogoutResponseRequest) MarshalText() ([]byte, error) {
 
 // SAMLLogoutRequestResult contains the native signed response for the exact
 // IdP destination after known fresh local commit. Both empty means no wire
-// should be delivered, such as one already-settled exact replay.
-type SAMLLogoutRequestResult struct{ Destination, SAMLResponse string }
+// should be delivered, such as one already-settled exact replay. LocalRevocations
+// retains the native owner's complete selected set even alongside an error;
+// transport never serializes it or uses it to select or revoke sessions.
+type SAMLLogoutRequestResult struct {
+	LocalRevocations          []saml.LocalRevocation
+	Destination, SAMLResponse string
+}
 
 func (SAMLLogoutRequestResult) Format(w fmt.State, _ rune) {
 	_, _ = fmt.Fprint(w, "ssohttp.SAMLLogoutRequestResult(redacted)")
@@ -430,7 +435,8 @@ func (p samlLogoutProfile) handle(w http.ResponseWriter, r *http.Request, s saml
 			writeSigninError(w, r, ctx.Err())
 			return
 		}
-		if result == (SAMLLogoutRequestRelayResult{}) {
+		// A retained local projection is not permission to generate protocol wire.
+		if result.Destination == "" && result.SAMLResponse == "" && result.RelayState == "" {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
