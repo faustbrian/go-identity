@@ -45,6 +45,8 @@ func TestAdminPasswordSetInputBoundsPrecedeOwners(t *testing.T) {
 		func(r *AdminPasswordSetRequest) { r.ForcedChange = true },
 		func(r *AdminPasswordSetRequest) { r.ExpectedUserVersion = 0 },
 		func(r *AdminPasswordSetRequest) { r.CommandID = "invalid" },
+		func(r *AdminPasswordSetRequest) { r.Reason = strings.Repeat("r", 1025) },
+		func(r *AdminPasswordSetRequest) { r.Reason = "\xff" },
 	} {
 		copy := r
 		mutate(&copy)

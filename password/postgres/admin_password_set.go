@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	bearer "github.com/faustbrian/go-authentication/v2"
@@ -59,6 +60,9 @@ type AdminPasswordSetRequest struct {
 	ForcedChange                                                             bool
 	Caller                                                                   authorization.DecisionContext
 	Origin, Network                                                          string
+	// Reason is optional only for the legacy explicit-command profile. The
+	// keyed catalog profile requires a nonempty immutable audit reason.
+	Reason string
 }
 
 func (AdminPasswordSetRequest) Format(w fmt.State, _ rune) {
@@ -77,6 +81,7 @@ type AdminPasswordSetResult struct {
 	CommandID         identity.CommandID
 	Outcome           identity.CommitOutcome
 	CredentialVersion uint64
+	AuthorityVersion  uint64
 	SessionsRevoked   bool
 }
 
@@ -157,7 +162,7 @@ func NewAdminPasswordSetService(pool *database.Pool, c AdminPasswordSetConfig) (
 	return s, nil
 }
 
-func (s *AdminPasswordSetService) coordinator(phase *adminPasswordSetPhase) (*kernel.Coordinator, *kernel.ContributorRegistry, error) {
+func (s *AdminPasswordSetService) coordinator(phase kernel.AdminPasswordSetContributor) (*kernel.Coordinator, *kernel.ContributorRegistry, error) {
 	directory, err := kernel.NewRepository(s.pool, kernel.Config{MaximumDuration: s.c.Repository.MaximumDuration})
 	if err != nil {
 		return nil, nil, err
@@ -231,6 +236,7 @@ func (s *AdminPasswordSetService) Set(ctx context.Context, r AdminPasswordSetReq
 		}
 		if err != nil {
 			out.CredentialVersion = 0
+			out.AuthorityVersion = 0
 			out.SessionsRevoked = false
 		}
 	}()
@@ -320,6 +326,13 @@ func (s *AdminPasswordSetService) Set(ctx context.Context, r AdminPasswordSetReq
 		return out, err
 	}
 	fields = append(fields, sourceFields...)
+	if r.Reason != "" {
+		fields = append(fields,
+			identity.FeatureField{Name: "admin.reason", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.Reason}},
+			identity.FeatureField{Name: "admin.force-change", Value: identity.FeatureValue{Kind: identity.FeatureBool}},
+			identity.FeatureField{Name: "admin.session-disposition", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: "revoke-all"}},
+		)
+	}
 	command, err := identity.NewFeatureAdminPasswordSetCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields}, hash.String())
 	if err != nil {
 		return out, err
@@ -366,12 +379,16 @@ func (s *AdminPasswordSetService) Set(ctx context.Context, r AdminPasswordSetReq
 	out.Outcome = receipt.Outcome
 	if err == nil && receipt.Outcome == identity.CommitOutcomeCommitted && receipt.Feature != nil {
 		out.CredentialVersion = receipt.Feature.AfterVersion
+		out.AuthorityVersion = phase.intent.ExpectedAuthorityVersion + 1
 		out.SessionsRevoked = true
 	}
 	return out, err
 }
 
 func validateAdminPasswordSetInput(r AdminPasswordSetRequest, c AdminPasswordSetConfig) error {
+	if len(r.Reason) > 1024 || !utf8.ValidString(r.Reason) {
+		return password.ErrPasswordWork
+	}
 	if r.ForcedChange || r.Origin != c.Origin || !reauthenticationText(string(r.TenantID), 128) || !reauthenticationText(string(r.UserID), 128) || !reauthenticationText(r.Network, 128) {
 		return password.ErrPasswordWork
 	}
@@ -413,6 +430,7 @@ func (s *AdminPasswordSetService) Recover(ctx context.Context, q identity.Recove
 		}
 		if err != nil {
 			out.CredentialVersion, out.SessionsRevoked = 0, false
+			out.AuthorityVersion = 0
 		}
 	}()
 	coordinator, _, err := s.coordinator(&adminPasswordSetPhase{service: s})
@@ -432,11 +450,15 @@ func (s *AdminPasswordSetService) Recover(ctx context.Context, q identity.Recove
 	if err != nil {
 		return out, password.ErrPasswordWork
 	}
-	var version string
-	if err := s.pool.Raw().QueryRow(ctx, `SELECT after_version::text FROM identity_password.replacements WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3 AND command_id=$4 AND purpose=$5`, string(q.TenantID), string(q.UserID), q.RecordID, key, q.OperationID).Scan(&version); err != nil {
+	var version, authority string
+	if err := s.pool.Raw().QueryRow(ctx, `SELECT p.after_version::text,c.after_authority_version::text FROM identity_password.replacements p JOIN identity.credential_replacements c ON c.tenant_id=p.tenant_id AND c.user_id=p.user_id AND c.credential_id=p.credential_id AND c.operation=p.purpose AND c.command_key=p.command_id WHERE p.tenant_id=$1 AND p.user_id=$2 AND p.credential_id=$3 AND p.command_id=$4 AND p.purpose=$5 AND c.command_id=$6`, string(q.TenantID), string(q.UserID), q.RecordID, key, q.OperationID, string(q.CommandID)).Scan(&version, &authority); err != nil {
 		return out, readerFailure(ctx)
 	}
 	out.CredentialVersion, err = canonicalVersion(version)
+	if err != nil {
+		return out, err
+	}
+	out.AuthorityVersion, err = canonicalVersion(authority)
 	if err == nil {
 		out.SessionsRevoked = true
 	}

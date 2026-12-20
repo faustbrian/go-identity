@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add original-key administrative password replacement with frozen target
+  predecessors, immutable audit reason and receipt-only retries. Required
+  forced-change enforcement remains a separate unselected profile.
+
 - Add native explicit-command administrative replacement for active existing
   password targets using recent genuine password/TOTP/CSRF administrator custody,
   HIBP, exact predecessor checks and atomic complete session revocation. Forced
