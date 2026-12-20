@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve the original bounded reason in committed administrative password
+  audits, with exact immutable-command staging checks and unchanged legacy audit
+  profiles.
+
 - Expose the exact opaque canonical risk-epoch outbox projection with original
   command, transport identity, epoch and revision metadata.
 

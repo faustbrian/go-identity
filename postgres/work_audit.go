@@ -323,6 +323,9 @@ func (w Work) StageAudit(index uint16, record audit.Record) error {
 	if record.Action() != p.EventType || !validRecord {
 		return deny()
 	}
+	if reason, present := record.Attributes()["admin.reason"]; present && !validAdminPasswordSetStagedReason(w, reason) {
+		return deny()
+	}
 	digest, err := AuditBindingDigest(w.state.binding, record)
 	if w.state.feature != nil {
 		digest, err = FeatureAuditBindingDigest(w.state.binding, w.state.feature.Operation, w.state.subjectType, record)
@@ -384,6 +387,10 @@ func validSecurityAuditRecord(r audit.Record, featureSubject string) bool {
 	privacyExport := r.Action() == privacyExportRequestAuditAction && r.Subject().Type() == privacyExportAuditSubject && featureSubject == privacyExportAuditSubject
 	for key, value := range attrs {
 		switch key {
+		case "admin.reason":
+			if !validAdminPasswordSetAuditAttribute(r, featureSubject, value) {
+				return false
+			}
 		case "authentication.recovery_path":
 			matched := value == "email_verification_otp" && r.Action() == "identity.otp.email-verify" || value == "email_change_otp" && r.Action() == "identity.otp.email-change-confirm"
 			if !matched || attrs["retention.class"] != "protected" || r.Subject().Type() != "identifier" {

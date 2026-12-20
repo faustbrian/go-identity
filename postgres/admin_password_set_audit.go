@@ -1,0 +1,112 @@
+package postgres
+
+import (
+	"context"
+	"strconv"
+	"time"
+	"unicode/utf8"
+
+	"github.com/faustbrian/go-audit"
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+)
+
+// Only this registered committed administrative profile may project the
+// catalog's immutable bounded reason. The source is the original admitted
+// command, never caller attributes or a reconstructed current request. Legacy
+// explicit commands without the field keep their existing canonical audit.
+func adminPasswordSetSuccessAudit(ctx context.Context, p *admittedKernelPlan, command identity.Command, now time.Time) ([]audit.Record, bool, error) {
+	op := identity.AdminPasswordSetOperation()
+	if p == nil || p.feature == nil || p.feature.Operation != op {
+		return nil, false, nil
+	}
+	spec, ok := command.AdminPasswordSetFeature()
+	if !ok || spec.Binding != p.binding {
+		return nil, true, invalidAudit()
+	}
+	reason, present, err := adminPasswordSetCommandReason(command)
+	if err != nil {
+		return nil, true, err
+	}
+	if !present {
+		return nil, false, nil
+	}
+	if p.binding.ActorKind != authorization.SubjectUser || p.subjectType != "credential" || p.lifecycle == nil || p.lifecycle.EventType != "password.changed.v1" || len(p.audits) != 1 || p.audits[0].EventType != op.OperationID || p.audits[0].RetentionClass != "protected" {
+		return nil, true, invalidAudit()
+	}
+	b := p.binding
+	return buildAdminPasswordSetSuccessAudit(ctx, b, *p.lifecycle, now, reason)
+}
+
+func adminPasswordSetCommandReason(command identity.Command) (string, bool, error) {
+	spec, ok := command.AdminPasswordSetFeature()
+	if !ok {
+		return "", false, invalidAudit()
+	}
+	var reason, disposition string
+	var hasReason, hasForce, hasDisposition bool
+	for _, field := range spec.Fields {
+		switch field.Name {
+		case "admin.reason":
+			if hasReason || field.Value.Kind != identity.FeatureText {
+				return "", true, invalidAudit()
+			}
+			reason, hasReason = field.Value.Text, true
+		case "admin.force-change":
+			if hasForce || field.Value.Kind != identity.FeatureBool || field.Value.Bool {
+				return "", true, invalidAudit()
+			}
+			hasForce = true
+		case "admin.session-disposition":
+			if hasDisposition || field.Value.Kind != identity.FeatureText {
+				return "", true, invalidAudit()
+			}
+			disposition, hasDisposition = field.Value.Text, true
+		}
+	}
+	if !hasReason && !hasForce && !hasDisposition {
+		return "", false, nil
+	}
+	if !hasReason || !hasForce || !hasDisposition || len(reason) == 0 || len(reason) > 1024 || !utf8.ValidString(reason) || disposition != "revoke-all" {
+		return "", true, invalidAudit()
+	}
+	return reason, true, nil
+}
+
+func buildAdminPasswordSetSuccessAudit(ctx context.Context, b identity.CommandBinding, lifecycle LifecyclePlan, now time.Time, reason string) ([]audit.Record, bool, error) {
+	attributes := map[string]string{"identity.profile": "identity.security.v1", "command.id": string(b.CommandID), "retention.class": "protected", "aggregate.type": "credential", "aggregate.id": b.RecordID, "aggregate.before_version": strconv.FormatUint(lifecycle.BeforeVersion, 10), "aggregate.after_version": strconv.FormatUint(lifecycle.AfterVersion, 10), "admin.reason": reason}
+	builder, err := audit.NewBuilder(audit.BuilderConfig{Limits: securityAuditLimits(), IDGenerator: func() (string, error) { id, err := identity.NewSubjectID(); return string(id), err }})
+	if err != nil {
+		return nil, true, invalidAudit()
+	}
+	record, err := builder.Build(audit.RecordInput{OccurredAt: now, Action: identity.AdminPasswordSetOperation().OperationID, Outcome: audit.OutcomeSucceeded, ReasonCode: "completed", Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: "credential", ID: b.RecordID}, Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{Redacted: true}, Attributes: attributes})
+	if err != nil {
+		return nil, true, invalidAudit()
+	}
+	redactor, err := audit.NewRedactor(audit.RedactionRules{DropDescription: true, DropNetworkOrigin: true, DropUserAgent: true, AllowedAttributes: []string{"identity.profile", "command.id", "retention.class", "aggregate.type", "aggregate.id", "aggregate.before_version", "aggregate.after_version", "admin.reason"}})
+	if err != nil {
+		return nil, true, invalidAudit()
+	}
+	record, err = redactor.Redact(ctx, record)
+	if err != nil {
+		return nil, true, readFailure(ctx, err)
+	}
+	return []audit.Record{record}, true, nil
+}
+
+func validAdminPasswordSetAuditAttribute(r audit.Record, subject, reason string) bool {
+	return r.Action() == identity.AdminPasswordSetOperation().OperationID && r.Outcome() == audit.OutcomeSucceeded && r.ReasonCode() == "completed" && subject == "credential" && r.Subject().Type() == subject && r.Attributes()["retention.class"] == "protected" && len(reason) > 0 && len(reason) <= 1024 && utf8.ValidString(reason)
+}
+
+func validAdminPasswordSetStagedReason(w Work, reason string) bool {
+	if w.state == nil || w.state.feature == nil || w.state.feature.Operation != identity.AdminPasswordSetOperation() || w.state.counterCommand == nil {
+		return false
+	}
+	command := *w.state.counterCommand
+	spec, ok := command.AdminPasswordSetFeature()
+	if !ok || spec.Binding != w.state.binding {
+		return false
+	}
+	original, present, err := adminPasswordSetCommandReason(command)
+	return err == nil && present && original == reason
+}

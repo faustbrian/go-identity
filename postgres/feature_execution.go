@@ -1456,7 +1456,11 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 				success = []audit.Record{record}
 			}
 		} else {
-			success, e = featureMutationAudits(ctx, p, now, "committed")
+			var selected bool
+			success, selected, e = adminPasswordSetSuccessAudit(ctx, p, command, now)
+			if !selected {
+				success, e = featureMutationAudits(ctx, p, now, "committed")
+			}
 		}
 		if e != nil {
 			return result, w.fail(ctx, e)
