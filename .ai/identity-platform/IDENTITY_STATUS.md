@@ -1,6 +1,6 @@
 # W1+: 67/67 · W2+: 10/67 · W3: 0/67 · slots busy: 12/12
 
-Overall launch-scope estimate: ~70–75%, not a measured percentage. The four CAPTCHA leaves and i18n are W2. SCIM's selected address-aware Bulk profile is composed at ba4c2a7b; SSO UserInfo and invitation status are published through their native producers; remaining Reference publication, shared lifecycle and W3 work are substantial.
+Overall launch-scope estimate: ~70–75%, not a measured percentage. The four CAPTCHA leaves and i18n are W2. Selected SCIM Bulk, USER-key quota, packed-self passkey, OIDC UserInfo, CAPTCHA site disablement and member search have been composed or published. SSO Required CI has a known domain-verification lint blocker under correction; shared lifecycle and W3 remain substantial.
 
 ## Unit table
 
@@ -9,7 +9,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | Unit | Level | Owner | Next step |
 |---|---|---|---|
 | primitive/authentication-identity-contracts | W2 | — | W3 after Phase 2 API review |
-| primitive/authorization-identity-contracts | W1 | v2_auth_fixture_compat | Admin contract approved, exact 7f233b4 CI carrier; versioned statement work active |
+| primitive/authorization-identity-contracts | W1 | primary | Admin7f233b4 main Required green; final versioned statement98825b1 approved and protected CI carrier74 |
 | primitive/capability-identity-contracts | W2 | — | W3 after Phase 2 API review |
 | primitive/capability-postgres-identity-contracts | W1 | — | Exact provider-bound SSO adapter be7d744 main Required green; consumer composed |
 | primitive/identifier-identity-contracts | W2 | — | W3 after Phase 2 API review |
@@ -24,7 +24,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/risk | W1 | — | M35 exact OTP CAPTCHA admission and audited denial pushed 42ca4fe8 |
 | identity/risk/postgres | W1 | v2_a60_risk_captcha | Strict exhaustion audit public4c4ee67d; canonical risk epoch owner active; dedicated outbox adapter PG RED/GREEN |
 | identity/risk/valkey | W1 | — | M35 missing configured root restore passed real TLS Valkey and pushed 9615b06e |
-| identity/risk/captcha | W1 | v2_username_w2_close | Site-disable root/Kernel public; exact native replacement reviewed, outbox CI; selected configuration change active |
+| identity/risk/captcha | W1 | v2_username_w2_close | Site-disable root328f35c6/Kernel8baac335/outbox55e5240/native5c8f7a58/docs5ac14809 public; selected configure-change active |
 | identity/risk/captcha/recaptcha | W2 | — | Exact classic Siteverify v3 policy and consumer composition confirmed; public-pin tests/vet pass |
 | identity/risk/captcha/turnstile | W2 | — | Exact v0/free policy complete; foreign-profile constructor correction public a361a304 |
 | identity/risk/captcha/hcaptcha | W2 | — | Exact Publisher/Pro Siteverify profile and Reference composition mapped at 7f164801; standalone tests/vet pass; W3 pending |
@@ -44,26 +44,26 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/mfa/postgres | W1 | — | Native OTP regeneration published and composed; neutral OneTap and admin actor fence public |
 | webauthn | W1 | — | Packed-self root d68f8af publicly delivered, exact Required green |
 | webauthn/postgres | W1 | — | Packed-self native three-algorithm PG, review and Required passed; public b9ef9a4 |
-| passkey | W1 | primary | Packed-self native/HTTP/Reference genuine PG and review; native protected CI carrier22 |
-| passkey/postgres | W1 | primary | Keyed-options 6f15359 main Required green; packed-self 703b3d3 CI |
+| passkey | W1 | — | Packed-self native703b3d3 Required green, HTTP1304cbf7, Reference377a5c3b composed |
+| passkey/postgres | W1 | — | Keyed-options6f15359 and packed-self703b3d3 main Required green |
 | identity/oauth | W1 | — | Generic OAuth2 and OIDC Reference delivered; native fixture corrected 81217fdb |
 | identity/oauth/postgres | W1 | — | Generic OIDC first-account and terminal refusal composed on main |
 | identity/oauth/providers | W1 | — | Named third-party drivers deferred until explicitly requested; A28 Apple work preserved |
 | identity/oauth/onetap | W1 | — | Neutral linked and first-account signup/co-enabled MFA readiness composed on main98370c83; other catalog lifecycle scopes remain |
 | identity/oauth/proxy | W1 | — | Production-global binding and exact two-origin ack native/Reference public cac6ed18 |
-| identity/apikey | W1 | v2_m37_deletion_core | Modern uncached USER quota root/native/HTTP3f78abde published; Reference public-pin prep approved |
+| identity/apikey | W1 | v2_m37_deletion_core | Modern uncached USER quota root/native/HTTP3f78abde and Reference f2a9b45c public |
 | identity/apikey/postgres | W1 | v2_m37_deletion_core | Native quota clamp/debit/old-reader fail-closed profile published |
 | identity/apikey/valkey | W1 | v2_m37_deletion_core | Bare SHA-256/modern coexistence public; selected cache-backed quota profile active |
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
-| organization | W1 | v2_a44_capability_consumer | Invitation status root791ee02 public; member-search legacy cursor collision correction active |
-| organization/postgres | W1 | v2_a44_capability_consumer | Invitation native4ae4e42 public, Reference queued; member search correction active |
+| organization | W1 | v2_a44_capability_consumer | Member search root ed04ce9 public; invitation custom-ID correction tested and under focused review |
+| organization/postgres | W1 | v2_a44_capability_consumer | Member native3dd6c8f and Reference bc209ef8 public; invitation cursor fix tracked as DEVELOP-8437 |
 | sso | W1 | — | Opt-in discovery actual PG/HTTPS passed and Reference composed |
 | sso/domain-verification | W1 | — | Provider-bound selected proof native187d32c and Reference0a713c3f public |
-| sso/oidc | W1 | v2_a56_oauth_server_device | Optional bounded same-subject UserInfo root32fd944/leaf a7dbe74 public; Reference preparation active |
-| sso/oauth2 | W1 | primary | Basic grant refresh/revoke native actual PG and independent approval; public-pin integration pending |
+| sso/oidc | W1 | v2_a56_oauth_server_device | Optional bounded same-subject UserInfo root32fd944/leaf a7dbe74/native6e7a525/Reference440f5121 public; SSO Required red on prior domain lint |
+| sso/oauth2 | W1 | primary | Basic grant refresh/revoke native actual PG and approval, publication-ready exact patches |
 | sso/saml | W1 | — | Exact selected NameID policy leaf88f98a7/native0005ef1/Reference546c5d66 public |
-| sso/postgres | W1 | v2_a56_oauth_server_device | UserInfo native6e7a525 public; Reference preparation active; Basic grant approved |
+| sso/postgres | W1 | v2_a56_oauth_server_device | UserInfo native6e7a525 public; domain-verification CI remediation isolated; Basic grant approved |
 | scim | W1 | — | Fresh address-aware Schema4 root5b25bae and composed Reference ba4c2a7b public |
 | scim/postgres | W1 | — | Schema4 native31d863c and approved actual PG/HTTPS Reference public |
 | scim/organization | W1 | — | Group-role exact observation actual PG passed/reviewed; native be418ef and Reference d8c56ad7 pushed |
@@ -73,7 +73,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | oauth-server/postgres | W1 | v2_proxy_w2_close | Combined prompts and Required green967be99; selected distinct-account bridge active |
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | OneTap signup, combined prompts, provider-bound SSO and admin key revoke composed on main |
-| identity/reference | W1 | primary | Selected SCIM Schema4 and i18n lifecycle public92a4506b; quota, SSO and invitation publication next |
+| identity/reference | W1 | primary | Selected SCIM Schema4, i18n, USER quota, UserInfo, passkey and member-search composition public bc209ef8 |
 | identity/identitytest | W1 | — | Typed native OTP-clear helper and exact purpose projection public4a6eeb77; consumer guidance5e77b8bf |
 
 ## Running
@@ -81,17 +81,17 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 - primary → original session; integration, delivery, review and refill
 - v2_a34_otp_captcha → approved keyed admin password profile integration
 - v2_a44_domain_verification → exact email-owned anonymization checkpoint
-- v2_a44_capability_consumer → member-search cursor correction
-- v2_a56_oauth_server_device → SSO UserInfo Reference public-pin prep
+- v2_a44_capability_consumer → invitation cursor compatibility correction
+- v2_a56_oauth_server_device → concrete SSO native CI blocker repair
 - v2_a68_identitytest → forced-change credential-authority anchor
 - v2_a60_risk_captcha → canonical risk epoch publication lifecycle
 - v2_a41_organization_pg → dedicated canonical risk epoch outbox persistence
 - v2_username_w2_close → selected CAPTCHA configuration-change lifecycle
-- v2_auth_fixture_compat → versioned authorization statement contract
+- v2_a44_review → focused invitation cursor correction review
 - v2_m37_deletion_core → selected cache-backed USER-key quota reduction
-- v2_proxy_w2_close → OIDC select_account native bridge
+- v2_proxy_w2_close → pairwise select_account native profile
 
-Linear backfill complete and independently refetched: [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues), 302 issues, 67 canonical parents; 89 Completed scopes, 96 Ready, 41 In Progress, 66 Blocked, 10 Deferred; zero completed unit parents. Incremental delivery updates continue.
+Linear backfill complete and independently refetched: [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues), 304 issues, 67 canonical parents; 91 Completed scopes, 95 Ready, 43 In Progress, 65 Blocked, 10 Deferred; zero completed unit parents. Batch08 incremental update active.
 
 ## Ready
 
