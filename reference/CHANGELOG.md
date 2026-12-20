@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose the selected retained PostgreSQL pool and delivery worker metadata
+  through the existing direct diagnostics summary without I/O.
+
 - Opt into borrowed domain observation counters through the existing native
   domain verification selection without altering proof outcomes.
 

@@ -21,21 +21,29 @@ const (
 	// DiagnosticMigration selects only immutable migration execution bounds
 	// and the explicit Apply selection, not history or execution authority.
 	DiagnosticMigration
+	// DiagnosticPostgreSQL selects the primary pool's configured open-connection
+	// ceiling, not connection activity or readiness.
+	DiagnosticPostgreSQL
+	// DiagnosticDeliveryWorkers selects retained delivery selection and the
+	// graph-wide sender ceiling, not individual delivery policy limits.
+	DiagnosticDeliveryWorkers
 )
 
 // DiagnosticsContext is an immutable selection of safe sections. Zero is
 // invalid. It carries no free-form selectors, configuration or credentials.
 type DiagnosticsContext struct {
-	deployment bool
-	lifecycle  bool
-	migration  bool
+	deployment      bool
+	lifecycle       bool
+	migration       bool
+	postgresql      bool
+	deliveryWorkers bool
 }
 
 // NewDiagnosticsContext accepts any nonempty subset of known selectors, without
 // duplicates. Unknown or absent selections are invalid; input order is immaterial.
 func NewDiagnosticsContext(selectors ...DiagnosticsSelector) (DiagnosticsContext, error) {
 	invalid := identity.InvalidInputError{Field: "reference_diagnostics_context"}
-	if len(selectors) < 1 || len(selectors) > 3 {
+	if len(selectors) < 1 || len(selectors) > 5 {
 		return DiagnosticsContext{}, invalid
 	}
 	var selected DiagnosticsContext
@@ -56,6 +64,16 @@ func NewDiagnosticsContext(selectors ...DiagnosticsSelector) (DiagnosticsContext
 				return DiagnosticsContext{}, invalid
 			}
 			selected.migration = true
+		case DiagnosticPostgreSQL:
+			if selected.postgresql {
+				return DiagnosticsContext{}, invalid
+			}
+			selected.postgresql = true
+		case DiagnosticDeliveryWorkers:
+			if selected.deliveryWorkers {
+				return DiagnosticsContext{}, invalid
+			}
+			selected.deliveryWorkers = true
 		default:
 			return DiagnosticsContext{}, invalid
 		}
@@ -89,9 +107,13 @@ const (
 // DiagnosticsSummary contains only the requested, detached safe sections.
 // Its zero value represents no observation. Copies are safe for concurrent reads.
 type DiagnosticsSummary struct {
-	deployment DeploymentDiagnostics
-	lifecycle  DiagnosticsStartupState
-	migration  MigrationDiagnostics
+	deployment         DeploymentDiagnostics
+	lifecycle          DiagnosticsStartupState
+	migration          MigrationDiagnostics
+	postgresql         PostgreSQLMetadata
+	hasPostgreSQL      bool
+	deliveryWorkers    DeliveryWorkerMetadata
+	hasDeliveryWorkers bool
 }
 
 // Deployment returns the selected immutable deployment metadata, if present.
@@ -109,6 +131,19 @@ func (summary DiagnosticsSummary) Migration() (MigrationDiagnostics, bool) {
 	return summary.migration, summary.migration.StartupMode != ""
 }
 
+// PostgreSQL returns selected metadata from the borrowed pool, if available.
+// A false result means it was unselected or the pool metadata was unavailable.
+func (summary DiagnosticsSummary) PostgreSQL() (PostgreSQLMetadata, bool) {
+	return summary.postgresql, summary.hasPostgreSQL
+}
+
+// DeliveryWorkers returns selected metadata of the composed worker graph, if
+// available. A composed graph with delivery disabled returns zero metadata and
+// true; unselected, absent or incomplete graph metadata returns false.
+func (summary DiagnosticsSummary) DeliveryWorkers() (DeliveryWorkerMetadata, bool) {
+	return summary.deliveryWorkers, summary.hasDeliveryWorkers
+}
+
 // ReferenceDiagnosticsRequest selects the safe diagnostic context. No
 // additional configuration, authority or caller-supplied values are accepted.
 type ReferenceDiagnosticsRequest struct{ Context DiagnosticsContext }
@@ -117,10 +152,10 @@ type ReferenceDiagnosticsRequest struct{ Context DiagnosticsContext }
 type ReferenceDiagnosticsResult struct{ Summary DiagnosticsSummary }
 
 // ReferenceDiagnostics is a bounded direct read on a constructed server. It
-// uses the retained deployment and migration metadata and existing startup
-// lifecycle without native probes, callbacks, network I/O, or mutation. Only
-// the operator who already owns the server handle invokes it; no transport is
-// introduced.
+// uses the retained deployment, migration, PostgreSQL and delivery worker
+// metadata and existing startup lifecycle without native probes, callbacks,
+// network I/O, or mutation. Only the operator who already owns the server
+// handle invokes it; no transport is introduced.
 // A closed server can still report stopped and detached immutable metadata.
 // Nil/zero server, nil context or absent selection are invalid. Cancellation
 // and deadlines return no partial summary. The result is not readiness, a
@@ -143,6 +178,14 @@ func (s *Server) ReferenceDiagnostics(ctx context.Context, req ReferenceDiagnost
 	}
 	if req.Context.migration {
 		summary.migration = s.state.migrationDiagnostics()
+	}
+	if req.Context.postgresql {
+		stores := StoreSet{state: s.state}
+		summary.postgresql, summary.hasPostgreSQL = stores.PostgreSQLMetadata()
+	}
+	if req.Context.deliveryWorkers {
+		workers := WorkerSet{state: s.state}
+		summary.deliveryWorkers, summary.hasDeliveryWorkers = workers.DeliveryMetadata()
 	}
 	if req.Context.lifecycle {
 		// Reference's lifecycle is a graph state; its Running value does not
