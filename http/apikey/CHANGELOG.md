@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Describe administrator deletion as a native server-selected USER profile,
+  including explicit imported-legacy composition, without changing its request,
+  strict bearer authority or handler defaults.
+
 - Explicitly select organization creation metadata with the existing keyed
   create route. Bound and validate fields before authority, retain original
   metadata/reveal custody and leave absent/default USER wire unchanged.
