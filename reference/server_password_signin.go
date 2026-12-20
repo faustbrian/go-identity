@@ -159,7 +159,18 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	if err != nil {
 		return nil, err
 	}
+	adminPasswordSet, err := s.adminPasswordSetFeature(network, f)
+	if err != nil {
+		return nil, err
+	}
 	if config.ResetRequest == nil && config.ResetComplete == nil && config.Signin == nil && config.Signup == nil && config.Change == nil && config.CookieVerification == nil && config.BrowserDeviceBearerVerification == nil {
+		if firstPassword == nil {
+			return adminPasswordSet, nil
+		}
+		if adminPasswordSet != nil {
+			combined, combineErr := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/password", Operations: append(firstPassword.Operations(), adminPasswordSet.Operations()...)})
+			return &combined, combineErr
+		}
 		return firstPassword, nil
 	}
 	var feature identityhttp.Feature
@@ -227,6 +238,9 @@ func (s *Server) passwordFeature(network identityhttp.NetworkConfig, f FeatureSe
 	}
 	if firstPassword != nil {
 		ops = append(ops, firstPassword.Operations()...)
+	}
+	if adminPasswordSet != nil {
+		ops = append(ops, adminPasswordSet.Operations()...)
 	}
 	feature, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/password", Operations: ops})
 	return &feature, err

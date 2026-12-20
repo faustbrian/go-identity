@@ -149,6 +149,9 @@ type StoreConfiguration struct {
 	// OAuthFirstPassword independently selects reauthentication and first-
 	// password creation from an original OAuth session. It mounts no route.
 	OAuthFirstPassword *OAuthFirstPasswordConfiguration
+	// AdminPasswordSet independently selects keyed non-forced administrative
+	// replacement; its nested HTTP option controls only the canonical route.
+	AdminPasswordSet *AdminPasswordSetConfiguration
 	// HTTPAccountList independently selects the current browser user's linked accounts.
 	HTTPAccountList *HTTPAccountListConfiguration
 	// HTTPProfileUpdate independently selects protected browser profile updates.
@@ -1189,6 +1192,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpAdminMFARecoveryIssue.close()
 		state.features.adminSessionList.close()
 		state.features.adminSessionRevokeAll.close()
+		state.features.adminPasswordSet.close()
 		state.features.adminSessionRevoke.close()
 		state.features.apiKeyDeleteExpired.close()
 	}

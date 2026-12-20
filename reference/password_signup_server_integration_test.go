@@ -759,6 +759,8 @@ type signupGraphExtensions struct {
 	organizationBindings               bool
 	organizationTeamBindings           bool
 	userStatusAdministration           bool
+	adminPasswordSet                   bool
+	adminPasswordSetHTTP               *referenceAdminPasswordSetHTTPFixture
 	userAnonymization                  bool
 	userAnonymizationHTTP              bool
 	userAnonymizationPayloads          bool
@@ -1227,6 +1229,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.userStatusAdministration {
 		userStatusPolicy = &referenceUserStatusAdministrationPolicy{}
 		selectedAuthorization = userStatusPolicy
+	}
+	var adminPasswordSetPolicy *referenceAdminPasswordSetPolicy
+	if extensions.adminPasswordSet || extensions.adminPasswordSetHTTP != nil {
+		adminPasswordSetPolicy = &referenceAdminPasswordSetPolicy{keyed: extensions.adminPasswordSetHTTP != nil}
+		selectedAuthorization = adminPasswordSetPolicy
 	}
 	var userAnonymizationPolicy *referenceUserAnonymizationPolicy
 	if extensions.userAnonymization {
@@ -2261,6 +2268,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.adminSessionListHTTP {
 		configureReferenceAdminSessionListHTTP(t, &c)
+	}
+	if fixture := extensions.adminPasswordSetHTTP; fixture != nil {
+		fixture.configure(t, &c)
 	}
 	if extensions.adminSessionRevokeHTTP {
 		configureReferenceAdminSessionRevokeHTTP(t, &c)
@@ -4059,6 +4069,13 @@ END $$`); err != nil {
 		t.Fatal("administrator session revoke-all OpenAPI selection differs from configured HTTP")
 	}
 	if c.HTTPAdminSessionRevokeAll != nil {
+		wantOperations++
+	}
+	adminPasswordSetSelected := c.AdminPasswordSet != nil && c.AdminPasswordSet.HTTP != nil
+	if seen["identity.admin.user-password-set"] != adminPasswordSetSelected {
+		t.Fatal("administrative password replacement selection mismatch")
+	}
+	if adminPasswordSetSelected {
 		wantOperations++
 	}
 	if seen["identity.audit-retention.policy.update"] != extensions.auditRetentionPolicyHTTP {
@@ -6714,6 +6731,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if apiKeyDeleteExpiredPolicy != nil {
 		proveReferenceAPIKeyDeleteExpiredHTTPS(t, ctx, f, features, workers, c, deps, workerConfigs, server, client, network.URL, origin, messages, apiKeyDeleteExpiredPolicy)
+		return
+	}
+	if fixture := extensions.adminPasswordSetHTTP; fixture != nil {
+		fixture.prove(t, ctx, f, features, workers, c, adminPasswordSetPolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.adminPasswordSet {
+		proveReferenceAdminPasswordSetNative(t, ctx, f, features, workers, c, adminPasswordSetPolicy, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.userStatusAdministration {

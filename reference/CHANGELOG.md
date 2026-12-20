@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Compose opt-in keyed non-forced administrative password replacement, its
+  native migration/readiness suffixes and independent HTTPS route over genuine
+  password/TOTP/CSRF ownership. Preserve original receipt retries and bounded
+  immutable audit reasons; forced-change enforcement remains unselected.
+
 - Compose explicit modern USER quota capacity reduction with the existing
   native-first TLS Valkey positive projection. Retain native quota/authority,
   original attempt and deadline fences; legacy and organization quotas stay out.
