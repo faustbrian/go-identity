@@ -1,5 +1,26 @@
 # Canonical configured HIBP screening
 
+## Opt in to canonical cache reset
+
+`NewHIBPCacheScreening` composes the same configured screening with an explicitly
+provisioned `risk/postgres.HIBPCacheResetExecutor`. Its immutable provider
+`PolicyVersion` must match that exact native profile. The instance accepts only
+its configured tenant; default Reference graphs and endpoints are unchanged.
+
+Pass the original committed reset command ID to `ResetCache`. It freshly checks
+native current query permission, exact original effect/current revision and
+service epoch before touching cache. Stale/foreign/unavailable control leaves
+cache unchanged. Duplicate current application does not discard warmed data;
+an applied newer selection excludes a late older observation. This is snapshot
+admission, not a database lease. No caller-supplied receipt grants authority.
+
+Client reset cancels/fences abandoned fetches and clears bounded private cache,
+without renewing provider freshness or closing borrowed dependencies. It emits
+no second event and adds no journal, checkpoint, runner or provider request.
+Stop and join callers before bounded `Close`; retain existing sink/transport
+ownership. Native schema, provisioning and Work semantics are documented in
+[the native profile](../risk/postgres/hibp_cache_reset.md).
+
 `NewHIBPScreening` explicitly composes the existing HIBP client, observed checker
 and neutral risk provider. It does not change existing graphs or the baseline
 command, mount an HTTP endpoint, decide password acceptance, or introduce a

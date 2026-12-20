@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to canonical native HIBP cache reset on one configured tenant/profile.
+  Stale, foreign and revoked control cannot clear the current cache; duplicate
+  application preserves newly warmed provider evidence and original freshness.
+
 - Preserve inbound signed IdP logout plural local-revocation results alongside
   native typed errors and fresh signed response fields, without new wire data.
 
