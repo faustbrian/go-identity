@@ -1071,7 +1071,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		deps.PostgreSQL = traced
 	}
 	if extensions.completionCommitFault {
-		f.completionFault = &completionCommitFault{factorProof: extensions.activeStepUp, regeneration: extensions.regeneration, factorManagement: extensions.factorManagement || extensions.disable || extensions.mfaOTPManage, replacementConfirmation: extensions.factorReplacementConfirmationFault, emailRemoval: extensions.emailRemoval}
+		f.completionFault = &completionCommitFault{factorProof: extensions.activeStepUp, regeneration: extensions.regeneration || extensions.mfaOTPActiveCase == "recovery-regeneration", factorManagement: extensions.factorManagement || extensions.disable || extensions.mfaOTPManage, replacementConfirmation: extensions.factorReplacementConfirmationFault, emailRemoval: extensions.emailRemoval}
 		f.completionFault.auditExport = extensions.auditExport
 		f.completionFault.apiKeyExpiry = extensions.apiKeyDeleteExpiredHTTPS
 		f.completionFault.phoneRemoval = extensions.phoneRemoval != ""
@@ -2051,6 +2051,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.MFAOTPEnrollment.Listing = extensions.mfaOTPListing
 		if extensions.mfaOTPActive {
 			configureReferenceMFAOTPActive(t, &c, origin)
+			if strings.HasPrefix(extensions.mfaOTPActiveCase, "recovery-regeneration") {
+				configureReferenceMFAOTPRegeneration(&c)
+			}
 			if extensions.mfaOTPActiveCase == "stored-locale" {
 				configureReferenceMFAOTPActiveStoredLocale(&c)
 			}

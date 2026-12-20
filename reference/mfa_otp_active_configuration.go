@@ -41,6 +41,11 @@ type MFAOTPActiveStepUpConfiguration struct {
 	// owners. Email recovery and selected password reset are required. No HTTP
 	// route or factor-update capability is selected by this field.
 	Disable *mfapg.DisableConfig
+	// RecoveryRegeneration selects fresh email-OTP whole-set replacement and
+	// session revocation. AllowedPurposes must explicitly include its purpose.
+	// Primary and Sessions must be absent; the graph supplies actual owners.
+	// This field adds no route, factor management or recovery fallback.
+	RecoveryRegeneration *mfapg.RecoveryRegenerationConfig
 }
 
 func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, state *mfaOTPEnrollmentState, enrollment otppg.MFAEnrollmentIssuerConfig, enrollmentPrimary *passwordpg.MFAEnablePrimarySource, reset *passwordpg.ResetService, locales *localePreferenceState) error {
@@ -99,6 +104,21 @@ func composeMFAOTPActiveStepUp(c StoreConfiguration, d ReferenceDependencies, st
 		return err
 	}
 	state.activeIssuer = issuer
+	if selected := p.ActiveStepUp.RecoveryRegeneration; selected != nil {
+		if selected.Primary != nil || selected.Sessions != nil {
+			return invalid
+		}
+		effects, e := sessionpg.NewMFARecoverySessionEffect(c.PasswordVerification.Native.Session, c.PasswordVerification.Native.Profile)
+		if e != nil {
+			return e
+		}
+		regeneration := *selected
+		regeneration.Primary, regeneration.Sessions = primary, effects
+		state.regenerate, err = mfapg.NewOTPRecoveryRegenerationService(state.enable, state.active, regeneration)
+		if err != nil {
+			return err
+		}
+	}
 	if selected := p.ActiveStepUp.FactorManagement; selected != nil {
 		if selected.Primary != nil || selected.Sessions != nil || selected.RemovalRecovery != nil ||
 			selected.RemovalRecoveryPath != 0 && selected.RemovalRecoveryPath != auth.RecoveryPathEmail {

@@ -60,6 +60,7 @@ type mfaOTPEnrollmentState struct {
 	activeIssuer *otppg.MFAActiveIssuer
 	manage       *mfapg.FactorUpdateService
 	disable      *mfapg.DisableService
+	regenerate   *mfapg.RecoveryRegenerationService
 	replacement  *mfaOTPReplacementState
 }
 

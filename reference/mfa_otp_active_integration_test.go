@@ -159,6 +159,9 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 	if f.mfaOTPDisable {
 		custody.Purpose = "identity.mfa.disable"
 	}
+	if strings.HasPrefix(f.mfaOTPActiveCase, "recovery-regeneration") && f.mfaOTPActiveCase != "recovery-regeneration-wrong-purpose" {
+		custody.Purpose = "identity.mfa.recovery-regenerate"
+	}
 	r := mfa.OtpSendRequest{TenantID: otpTenant, FactorID: factor, Channel: delivery.ChannelEmail, Caller: caller, Origin: origin, Network: "127.0.0.1", IdempotencyKey: key, StepUp: &custody}
 	sent, err := service.OtpSend(ctx, r)
 	if err != nil || sent.Outcome != identity.CommitOutcomeCommitted || sent.CommandID == "" || sent.DeliveryState != delivery.StateQueued {
@@ -269,6 +272,10 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 	}
 	if f.mfaOTPDisable {
 		proveReferenceOTPDisable(t, ctx, f, features, bearer, csrf, origin, factor, user, proof)
+		return ""
+	}
+	if strings.HasPrefix(f.mfaOTPActiveCase, "recovery-regeneration") {
+		proveReferenceOTPRecoveryRegeneration(t, ctx, f, features, bearer, csrf, origin, user, proof, previous)
 		return ""
 	}
 	if f.config.MFAOTPEnrollment.ActiveStepUp.FactorManagement != nil {

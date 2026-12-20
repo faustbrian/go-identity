@@ -468,6 +468,11 @@ func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f l
 			}
 		}
 		label := proveReferenceMFAOTPActive(t, ctx, f, features, workers, issued[0].Value, csrf, origin, factor, binding.UserID, messages, previous, replace)
+		if f.mfaOTPActiveCase == "recovery-regeneration" {
+			// The dedicated witness proved intentional whole-set replacement and
+			// source-session revocation; that source must not enter ordinary logout.
+			return
+		}
 		if replaced {
 			return
 		}

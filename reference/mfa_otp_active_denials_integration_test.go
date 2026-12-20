@@ -80,7 +80,12 @@ func proveOTPActiveCustodyDenials(t *testing.T, ctx context.Context, f liveStore
 		},
 		"wrong-csrf":     func(r *mfa.OtpVerifyRequest) { r.StepUp.CSRFToken, _ = session.NewCSRFToken() },
 		"foreign-origin": func(r *mfa.OtpVerifyRequest) { r.Origin = "https://other.invalid" },
-		"wrong-purpose":  func(r *mfa.OtpVerifyRequest) { r.StepUp.Purpose = "identity.mfa.recovery-regenerate" },
+		"wrong-purpose": func(r *mfa.OtpVerifyRequest) {
+			r.StepUp.Purpose = "identity.mfa.recovery-regenerate"
+			if original.StepUp.Purpose == "identity.mfa.recovery-regenerate" {
+				r.StepUp.Purpose = "identity.mfa.factor-update"
+			}
+		},
 		"other-selected-purpose": func(r *mfa.OtpVerifyRequest) {
 			r.StepUp.Purpose = "identity.mfa.disable"
 			if original.StepUp.Purpose == "identity.mfa.disable" {

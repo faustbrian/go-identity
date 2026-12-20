@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to fresh email-OTP recovery-code regeneration through the native MFA
+  graph, with original proof consumption, whole-set replacement and session
+  revocation. Select no default behavior or HTTP route.
+
 - Compose the native SAML profile's immutable NameID-format allowlist for SP and
   IdP responses. Leave the existing two-format default unchanged and preserve
   the signed original subject and format through verified login/logout custody.
