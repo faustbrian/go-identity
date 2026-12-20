@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fence the original completed administrator TOTP only for the exact registered
+  administrative password-set operation; existing MFA-reset fences stay closed.
+
 - Initialize known-empty factors only for an exact new One Tap identity in its
   original Work. Add a forward-only purpose expansion and separate validation;
   existing-account factor admission and installed history remain unchanged.
