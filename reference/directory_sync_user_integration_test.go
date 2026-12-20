@@ -192,6 +192,7 @@ func proveReferenceMappedUserApply(t *testing.T, ctx context.Context, f liveStor
 		t.Fatal("separate inventory permission did not discover public-created Users without supplied IDs", err)
 	}
 	assertInventory(missingInventory, scimorganization.DirectoryMembershipDriftMissingSourceGrant)
+	proveReferenceDirectoryUserMappingObservation(t, mapping, missingInventory)
 	assertUnchanged(beforeAdmission)
 	if bindPreview != nil {
 		proveReferenceDirectoryUserInventoryPages(t, ctx, source, inventoryRequest, inventoryApply,

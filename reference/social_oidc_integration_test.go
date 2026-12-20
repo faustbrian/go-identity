@@ -514,19 +514,21 @@ func newReferenceSocialRollbackClockPool(t *testing.T, ctx context.Context, sour
 }
 
 type referenceSocialOIDCIssuer struct {
-	server            *httptest.Server
-	key               *ecdsa.PrivateKey
-	redirect          string
-	proxyRedirect     string
-	proxyRevocations  atomic.Int32
-	mu                sync.Mutex
-	grants            map[string]referenceSocialOIDCGrant
-	exchanges         atomic.Int64
-	failExchange      atomic.Bool
-	refuseExchange    atomic.Bool
-	denyAuthorization atomic.Bool
-	formCredentials   bool
-	gate              atomic.Pointer[referenceSocialExchangeGate]
+	signupEmail         string
+	signupEmailVerified bool
+	server              *httptest.Server
+	key                 *ecdsa.PrivateKey
+	redirect            string
+	proxyRedirect       string
+	proxyRevocations    atomic.Int32
+	mu                  sync.Mutex
+	grants              map[string]referenceSocialOIDCGrant
+	exchanges           atomic.Int64
+	failExchange        atomic.Bool
+	refuseExchange      atomic.Bool
+	denyAuthorization   atomic.Bool
+	formCredentials     bool
+	gate                atomic.Pointer[referenceSocialExchangeGate]
 }
 
 func configureReferenceSocialOIDC(t *testing.T, c *reference.StoreConfiguration, origin string, linkOnly, postAuthentication bool, proxyRedirect ...string) *referenceSocialOIDCIssuer {
@@ -663,7 +665,11 @@ func (p *referenceSocialOIDCIssuer) serve(w http.ResponseWriter, r *http.Request
 		}
 	}
 	now := time.Now().UTC()
-	claims, err := json.Marshal(map[string]any{"iss": p.server.URL, "aud": "reference-social-client", "sub": grant.subject, "nonce": grant.nonce, "iat": now.Unix(), "auth_time": now.Unix(), "exp": now.Add(5 * time.Minute).Unix()})
+	values := map[string]any{"iss": p.server.URL, "aud": "reference-social-client", "sub": grant.subject, "nonce": grant.nonce, "iat": now.Unix(), "auth_time": now.Unix(), "exp": now.Add(5 * time.Minute).Unix()}
+	if p.signupEmail != "" {
+		values["email"], values["email_verified"] = p.signupEmail, p.signupEmailVerified
+	}
+	claims, err := json.Marshal(values)
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return

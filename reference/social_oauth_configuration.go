@@ -18,7 +18,7 @@ import (
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
-// SocialOAuthConfiguration selects native explicit-self OIDC account linking.
+// SocialOAuthConfiguration selects native explicit-self provider account linking.
 // The existing verified password/session graph supplies current user, factor,
 // session and issuance-preparation authority, never an application-authored
 // workflow. Schema is a dedicated RP namespace. ConfigurationID and IntentKey
@@ -77,6 +77,7 @@ type socialOAuthState struct {
 	owner                   *oauthpg.LinkService
 	schema, origin          string
 	profile                 oauth.ProviderProfile
+	oauth2                  *oauth.OAuth2UserInfoDetails
 	callbacks               []string
 	version                 authorization.Revision
 	duration                time.Duration
@@ -168,6 +169,14 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 		s.profile = n.Providers[0].Profile()
 		s.profile.Scopes = slices.Clone(s.profile.Scopes)
 		s.profile.Algorithms = slices.Clone(s.profile.Algorithms)
+		if facts, ok := n.Providers[0].(oauth.OAuth2UserInfoFacts); ok && (h.LinkStart || h.Callback || h.SigninStart) {
+			profile := facts.OAuth2Profile()
+			if oauth.ProviderOAuth2TokenPolicy(n.Providers[0]) != "" || profile.Validate() != nil {
+				return nil, invalid
+			}
+			details := profile.Details
+			s.oauth2 = &details
+		}
 	}
 	return s, nil
 }

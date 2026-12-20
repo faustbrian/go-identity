@@ -195,6 +195,7 @@ type referenceConfidentialOIDCTrial struct {
 	PublicEmail          bool
 	PublicProfile        bool
 	EmailUserInfo        bool
+	PhoneUserInfo        bool
 	SetDisplayName       func(string)
 	KeepLiveGrant        func(referenceConsentDeleteGrant)
 	ContinueAfterCapture bool
@@ -293,6 +294,9 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	scopes := []string{"openid"}
 	if trial.EmailUserInfo {
 		scopes = append(scopes, "email")
+	}
+	if trial.PhoneUserInfo {
+		scopes = append(scopes, "phone")
 	}
 	if trial.SetDisplayName != nil {
 		scopes = append(scopes, "profile")
@@ -451,7 +455,7 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 			t.Fatal("signed auth_time did not match the newly authenticated password session")
 		}
 	}
-	for _, name := range []string{"email", "email_verified", "name"} {
+	for _, name := range []string{"email", "email_verified", "name", "phone_number", "phone_number_verified"} {
 		if _, present := idClaims[name]; present {
 			t.Fatal("independently verified ID token disclosed an optional UserInfo claim", name)
 		}
@@ -466,7 +470,7 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 			t.Fatal("decode bearer-only HTTPS UserInfo claims")
 		}
 		if status != http.StatusOK {
-			for _, name := range []string{"sub", "email", "email_verified", "name"} {
+			for _, name := range []string{"sub", "email", "email_verified", "name", "phone_number", "phone_number_verified"} {
 				if _, present := claims[name]; present {
 					t.Fatal("denied bearer UserInfo disclosed account claims")
 				}
@@ -486,6 +490,9 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	if trial.EmailUserInfo {
 		expected = map[string]any{"email": "registered@example.invalid", "email_verified": true}
 	}
+	if trial.PhoneUserInfo {
+		expected = map[string]any{"phone_number": "+12025550123", "phone_number_verified": true}
+	}
 	userInfo(issued.Access, http.StatusOK, expected)
 	if trial.KeepLiveGrant != nil {
 		if issued.ExpiresIn <= 0 || issued.ExpiresIn > int64(protocol.AccessTTL/time.Second) {
@@ -504,7 +511,7 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		}
 	}
 	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {issued.Refresh}}
-	narrowed := trial.EmailUserInfo || trial.SetDisplayName != nil
+	narrowed := trial.EmailUserInfo || trial.PhoneUserInfo || trial.SetDisplayName != nil
 	if narrowed {
 		refresh.Set("scope", "openid")
 	}

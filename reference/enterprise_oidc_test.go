@@ -16,6 +16,7 @@ func TestReferenceEnterpriseOIDCIsOptIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, route := range []struct{ operation, method, path string }{
+		{"identity.sso.discover", http.MethodGet, "/v1/sso/discover?emailOrDomain=enterprise.example"},
 		{"identity.sso.signin-start", http.MethodPost, "/v1/sso/signin-start"},
 		{"identity.sso.oidc-callback", http.MethodGet, "/sso/oidc/callback"},
 	} {

@@ -77,6 +77,10 @@ func (s *Server) enterpriseOIDCFeatures(network identityhttp.NetworkConfig) ([]i
 			return nil, err
 		}
 	}
+	start, err = s.appendEnterpriseSSODiscovery(start, network)
+	if err != nil {
+		return nil, err
+	}
 	features := []identityhttp.Feature{start, callback}
 	if oauth2 != nil && oauth2.preauth != nil {
 		plain, err := s.enterpriseOAuth2HTTPCallback(network)

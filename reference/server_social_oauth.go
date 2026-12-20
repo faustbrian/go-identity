@@ -18,11 +18,15 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 		return nil, identity.InvalidInputError{Field: "reference_http_social_oauth"}
 	}
 	config := oauthhttp.Config{Network: network, Provider: n.profile, Start: n.owner, Callback: n.owner, Sessions: f.session.reader, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, PolicyRevision: n.version, Now: time.Now, MaximumDuration: n.duration}
+	config.OAuth2 = n.oauth2
 	if n.signin != nil && n.http.Callback {
 		if f.httpPreAuth == nil || f.httpPreAuth.device == nil {
 			return nil, identity.InvalidInputError{Field: "reference_http_social_signin"}
 		}
 		config.Signin = &oauthhttp.SigninCallbackConfig{Operations: n.owner, Source: n.signin.start, Complete: n.signin.complete, FlowCookie: n.signin.flowCookie, Device: *f.httpPreAuth.device, CSRFCookie: n.signin.csrfCookie, Audience: n.signin.audience}
+		if n.signin.signup != nil {
+			config.Signin.Source, config.Signin.Complete = n.signin.signup, n.signin.signup
+		}
 	}
 	var selection oauthhttp.FeatureConfig
 	if n.http.LinkStart {
@@ -35,7 +39,10 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 		if n.signin == nil || f.httpPreAuth == nil || f.httpPreAuth.device == nil {
 			return nil, identity.InvalidInputError{Field: "reference_http_social_signin"}
 		}
-		selection.SigninStart = &oauthhttp.SigninStartConfig{Network: network, Provider: n.profile, Start: n.signin.start, Rate: s.state.httpRate.limiter, FlowCookie: n.signin.flowCookie, Device: *f.httpPreAuth.device, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Lifetime: f.httpPreAuth.lifetime, ActorID: n.signin.actor, PolicyRevision: n.version, Now: time.Now, MaximumDuration: n.duration}
+		selection.SigninStart = &oauthhttp.SigninStartConfig{Network: network, Provider: n.profile, OAuth2: n.oauth2, Start: n.signin.start, Rate: s.state.httpRate.limiter, FlowCookie: n.signin.flowCookie, Device: *f.httpPreAuth.device, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Lifetime: f.httpPreAuth.lifetime, ActorID: n.signin.actor, PolicyRevision: n.version, Now: time.Now, MaximumDuration: n.duration}
+		if n.signin.signup != nil {
+			selection.SigninStart.Start = n.signin.signup
+		}
 	}
 	if n.http.Refresh {
 		if n.refresh == nil || n.sessionNow == nil {

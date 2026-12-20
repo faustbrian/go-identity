@@ -57,7 +57,7 @@ func (referenceOrganizationPolicy) Decide(ctx context.Context, c authorization.D
 		if c.Request.Action == authorization.Action(organization.ListOrganizations) && c.Request.Resource.Type == "organization" {
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
-		if (c.Request.Action == authorization.Action(organization.ActiveSet) || c.Request.Action == authorization.Action(organization.ActiveGet)) && c.Request.Resource.Type == "organization" {
+		if (c.Request.Action == authorization.Action(organization.ActiveSet) || c.Request.Action == authorization.Action(organization.ActiveGet) || c.Request.Action == authorization.Action(organization.ActiveMemberGet)) && c.Request.Resource.Type == "organization" {
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
 		if c.Request.Action == authorization.Action(organization.ActiveSet) &&

@@ -731,6 +731,7 @@ type referenceWorkflowProfiles struct {
 	oidcEmail                         bool
 	oidcPublicEmail                   bool
 	oidcProfile                       *oauthserverpg.ProfileUserInfoConfig
+	oidcPhone                         bool
 	oidcClientReads                   bool
 	oidcClientCreate                  *OAuthOIDCClientCreateConfiguration
 	oidcClientMutations               *OAuthOIDCClientMutationsConfiguration

@@ -370,6 +370,7 @@ type referenceSAMLIDPBrowserConsumer func(*testing.T, context.Context, *http.Cli
 	*reference.HTTPEnterpriseSAMLConfiguration, enterpriseProvisioned, referenceSAMLIdPFixture)
 
 type signupGraphExtensions struct {
+	socialOIDCSignup                               string
 	profileUpdateHTTP                              bool
 	sessionFreshness                               bool
 	ssoProviderDeletionOIDCCredential              bool
@@ -571,6 +572,7 @@ type signupGraphExtensions struct {
 	scimManagedUsersPatch                 bool
 	scimManagedUsersReplace               bool
 	scimManagedUsersSearch                bool
+	scimPhoneNumbers                      *referenceSCIMPhoneNumbersWitness
 	scimManagedGroupsRead                 bool
 	scimManagedGroupBulk                  bool
 	scimManagedBulkUserDelete             bool
@@ -643,6 +645,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDC                 bool
 	oauthConfidentialOIDCHumanExchange    bool
 	oauthConfidentialOIDCEmail            bool
+	oauthConfidentialOIDCPhone            bool
 	oauthConfidentialOIDCLogout           bool
 	oauthSessionAccess                    bool
 	oauthSessionAccessToolkit             bool
@@ -666,8 +669,10 @@ type signupGraphExtensions struct {
 
 	enterpriseSAMLSignedAudienceRestrictions bool
 	enterpriseOIDCAuthorizationOptions       *referenceEnterpriseOIDCAuthorizationOptionsProof
+	enterpriseSSODiscovery                   *referenceEnterpriseSSODiscoveryProof
 
 	socialNativeTokenOptionalExpiry bool
+	socialOAuth2HTTP                *referenceSocialOAuth2HTTPFixture
 
 	socialOIDC                         bool
 	socialDiscord                      *referenceSocialDiscordFixture
@@ -1214,6 +1219,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	updateClient := extensions.oauthOIDCClientUpdate != nil && extensions.oauthOIDCClientUpdate.selected
 	deleteClient := extensions.oauthOIDCClientDelete != nil && extensions.oauthOIDCClientDelete.selected
 	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCHumanExchange || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads || extensions.oauthOIDCAuthenticatedPublicClient || extensions.oauthOIDCClientCreate != nil || extensions.oauthOIDCClientUpdate != nil || extensions.oauthOIDCClientDelete != nil || extensions.oauthOIDCClientRotateSecret
+	issuerOIDCSelected = issuerOIDCSelected || extensions.oauthConfidentialOIDCPhone
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile || extensions.oauthPublicOIDCProfile, consentReads: consentReadsSelected,
 			consentDelete: extensions.oauthConfidentialOIDCConsentDelete, consentUpdate: extensions.oauthConfidentialOIDCConsentUpdate,
@@ -1463,6 +1469,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if fixture := extensions.socialDiscord; fixture != nil {
 			configureReferenceSocialDiscord(t, &c, socialOrigin, fixture)
+		}
+		if fixture := extensions.socialOAuth2HTTP; fixture != nil {
+			fixture.configure(t, &c, socialOrigin)
 		}
 		if socialRollbackClock != nil {
 			c.SocialOAuth.Issuer.Crypto.Clock = socialRollbackClock.now
@@ -1731,6 +1740,14 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.OAuthConfidentialOIDC.Protocol.OIDCScopes = scopes
 			c.OAuthConfidentialOIDC.Protocol.ManagedClients.ConfidentialOIDCScopes = scopes.Scopes()
 		}
+		if extensions.oauthConfidentialOIDCPhone {
+			scopes, err := oauth.NewOIDCScopeCatalog([]string{"openid", "phone"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.OAuthConfidentialOIDC.Protocol.OIDCScopes = scopes
+			c.OAuthConfidentialOIDC.Protocol.ManagedClients.ConfidentialOIDCScopes = scopes.Scopes()
+		}
 		if extensions.oauthConfidentialOIDCProfile {
 			scopes, err := oauth.NewOIDCScopeCatalog([]string{"openid", "profile"})
 			if err != nil {
@@ -1760,6 +1777,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var enterpriseLogoutRequests *atomic.Int32
 	if extensions.enterpriseOIDC {
 		enterpriseIssuer = configureReferenceEnterpriseOIDC(t, &c, origin)
+		if discovery := extensions.enterpriseSSODiscovery; discovery != nil {
+			discovery.configure(t, &c)
+		}
 		if selected := extensions.enterpriseOIDCAuthorizationOptions; selected != nil {
 			selected.configure(t, &c, enterpriseIssuer)
 		}
@@ -2821,6 +2841,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.socialOIDCHTTPSignin || extensions.oauthProxyPreview {
 		configureReferenceSocialSigninHTTP(t, &c)
 	}
+	if extensions.socialOIDCSignup != "" {
+		configureReferenceSocialSignup(t, &c, socialIssuer, extensions.socialOIDCSignup)
+	}
 	var proxyPreview *referenceOAuthProxyPreviewProof
 	if extensions.oauthProxyPreview {
 		proxyPreview = configureReferenceOAuthProxyPreview(t, &c, origin, socialIssuer)
@@ -3132,6 +3155,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = witness.compose(c, deps)
 	} else if extensions.oauthOIDCClientRotateSecret {
 		stores, err = reference.ComposeStoresWithOAuthOIDCClientRotation(c, deps, reference.OAuthOIDCClientRotationConfiguration{Enable: true})
+	} else if updateClient && extensions.oauthConfidentialOIDCEmail {
+		stores, err = reference.ComposeStoresWithOAuthServerConfidentialEmailClientUpdates(c, deps, reference.OAuthOIDCClientCreateConfiguration{
+			AdminNamespace: "reference-oidc-client-mutations", AdminKey: [32]byte{0xa6},
+			Denied: func(context.Context, organizationhttp.AdminRateEvent) error { return identity.UnavailableError{} },
+		})
 	} else if updateClient || deleteClient {
 		stores, err = reference.ComposeStoresWithOAuthOIDCClientMutations(c, deps, reference.OAuthOIDCClientMutationsConfiguration{
 			OAuthOIDCClientCreateConfiguration: reference.OAuthOIDCClientCreateConfiguration{
@@ -3188,6 +3216,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCLogout(c, deps, oidcLogout)
 	} else if extensions.oauthConfidentialOIDCPairwise {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, deps, oidcPairwise)
+	} else if extensions.oauthConfidentialOIDCPhone {
+		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCPhone(c, deps)
 	} else if extensions.oauthConfidentialOIDCEmail {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCEmail(c, deps)
 	} else if extensions.oauthConfidentialOIDCProfile {
@@ -3760,6 +3790,8 @@ END $$`); err != nil {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				return reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, d, oidcPairwise)
 			}
+		} else if extensions.oauthConfidentialOIDCPhone {
+			composeNativeIssuer = reference.ComposeStoresWithOAuthConfidentialOIDCPhone
 		} else if extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCConsentUpdate {
 			composeNativeIssuer = reference.ComposeStoresWithOAuthConfidentialOIDCEmail
 		} else if extensions.oauthConfidentialOIDCProfile {
@@ -4348,6 +4380,7 @@ END $$`); err != nil {
 		{"identity.oauth.onetap-start", c.HTTPOneTap != nil && c.HTTPOneTap.EnableStart},
 		{"identity.oauth.onetap-callback", c.HTTPOneTap != nil && c.HTTPOneTap.EnableCallback},
 		{"identity.sso.signin-start", c.HTTPEnterpriseOIDC != nil || c.HTTPEnterpriseOAuth2 != nil},
+		{"identity.sso.discover", c.HTTPEnterpriseOIDC != nil && c.HTTPEnterpriseOIDC.Discovery},
 		{"identity.sso.oidc-callback", c.HTTPEnterpriseOIDC != nil},
 		{"identity.sso.oidc-logout", c.HTTPEnterpriseOIDC != nil && c.HTTPEnterpriseOIDC.ProviderLogout},
 		{"identity.sso.oidc-logout-complete", c.HTTPEnterpriseOIDC != nil && c.HTTPEnterpriseOIDC.ProviderLogout},
@@ -4805,6 +4838,10 @@ END $$`); err != nil {
 		restarted, features := selectProvisionedEnterprise(t, ctx, c, deps, config, selected, workerConfigs, nil)
 		handler := restarted.Handler()
 		organizationHandler.Store(&handler)
+		if discovery := extensions.enterpriseSSODiscovery; discovery != nil {
+			discovery.prove(t, ctx, client, origin, features, selected, c)
+			return
+		}
 		if extensions.enterpriseOIDCRoles {
 			proveReferenceEnterpriseRoleSyncJourney(t, ctx, client, origin, enterpriseIssuer, selected, roleEpoch)
 			return
@@ -4834,6 +4871,10 @@ END $$`); err != nil {
 	}
 	if extensions.socialOIDCNativeStart != "" {
 		proveNativeSocialSigninStart(t, ctx, c, deps, origin, extensions.socialOIDCNativeStart)
+		return
+	}
+	if extensions.socialOIDCSignup != "" {
+		proveReferenceSocialSignup(t, ctx, client, network.URL, origin, deps, extensions.socialOIDCSignup)
 		return
 	}
 	if extensions.socialOIDCFailure == socialVaultRollback || extensions.socialOIDCFailure == socialExpiredCleanup {
@@ -5293,6 +5334,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.scimManagedCreate {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedCreateHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource, server.OpenAPI().JSON())
+			} else if extensions.scimPhoneNumbers != nil {
+				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
+				extensions.scimPhoneNumbers.prove(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 			} else if extensions.scimManagedUsersDelete {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMUsersDeleteHTTPS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
@@ -5478,6 +5522,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.socialOIDC {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			if fixture := extensions.socialOAuth2HTTP; fixture != nil {
+				fixture.prove(t, ctx, client, network.URL, origin, user, cookies, csrf)
+				return
+			}
 			if witness := extensions.socialNativeWitness; witness != nil {
 				witness(t, ctx, c, deps, origin, user, cookies, csrf)
 				return
@@ -6422,6 +6470,15 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						t.Fatal("withdrawing own-consent read policy must leave the genuine password session active")
 					}
 				})
+				return
+			}
+			if extensions.oauthConfidentialOIDCPhone {
+				proveReferencePhoneHTTPS(t, ctx, f, features, workers, messages, client, network.URL, origin, server, user, cookies, csrf, fresh, readSession, func() {
+					current, proof := fresh()
+					proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, client, origin, current, proof, referenceConfidentialOIDCTrial{
+						Label: "phone", Redirect: referenceOIDCRedirect, InitializeSigning: true, PhoneUserInfo: true,
+					})
+				}, nil)
 				return
 			}
 			if extensions.oauthConfidentialOIDCEmail {

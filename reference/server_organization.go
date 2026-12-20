@@ -33,6 +33,7 @@ type HTTPOrganizationConfiguration struct {
 	SlugAvailable                                     bool
 	List                                              bool
 	ActiveSet, ActiveGet                              bool
+	MemberActiveGet                                   bool
 	// ActiveTeamSet additionally requires native ActiveTeamSelection and the
 	// existing ordinary-cookie HTTPSession origins, never account-slot fallback.
 	ActiveTeamSet                                         bool
@@ -100,7 +101,7 @@ func composeOrganizationHTTP(c StoreConfiguration, owner *organizationState, sha
 	invalid := identity.InvalidInputError{Field: "reference_http_organization"}
 	roleRead := h.RoleGet || h.RoleList || h.PermissionCheck
 	roleWrite := h.RoleCreate || h.RoleUpdate || h.RoleDelete
-	activeSelection := h.ActiveSet || h.ActiveGet
+	activeSelection := h.ActiveSet || h.ActiveGet || h.MemberActiveGet
 	if activeSelection && (owner == nil || !owner.activeSelection) {
 		return nil, invalid
 	}
@@ -162,6 +163,10 @@ func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*ident
 	}
 	selected := h.config
 	featureConfig := organizationhttp.FeatureConfig{Config: organizationhttp.Config{Network: network, Sessions: f.session.reader, Service: n.operations, SlugAvailability: n.operations, OrganizationLister: n.operations, MemberLeaver: n.operations, TeamMemberAdder: n.operations, TeamMemberRemover: n.operations, MyTeamLister: n.operations, TeamMemberLister: n.operations, TeamCreator: n.operations, TeamUpdater: n.operations, TeamDeleter: n.operations, TeamLister: n.teamsNative, RoleCreator: n.operations, RoleUpdater: n.operations, RoleDeleter: n.operations, RoleGetter: n.operations, RoleLister: n.operations, PermissionChecker: n, OwnerTransferer: n.operations, OwnerTransferProofs: n.transferProofs, OwnerTransferAudience: n.transferAudience, Archiver: n.operations, Restorer: n.operations, LifecycleProofs: n.lifecycleProofs, LifecycleAudience: n.lifecycleAudience, MetadataUpdater: n.operations, MemberUpdater: n.operations, Invitations: n.invitations, InvitationLister: n.invitations, InvitationSender: n.sender, InvitationResender: n.sender, InvitationCanceller: n.invitations, InvitationExpirer: n.invitations, InvitationRejecter: n.invitations, InvitationAccepter: n.invitations, InvitationProofLimits: n.limits, SafeRate: h.safe, AdminRate: h.admin, SecretRate: h.secret, Now: time.Now, MaximumDuration: n.maximum}, Create: selected.Create, Update: selected.Update, Get: selected.Get, MemberList: selected.MemberList, MemberAdd: selected.MemberAdd, MemberUpdate: selected.MemberUpdate, MemberRemove: selected.MemberRemove, MemberLeave: selected.MemberLeave, OwnerTransfer: selected.OwnerTransfer, Archive: selected.Archive, Restore: selected.Restore, TeamMemberAdd: selected.TeamMemberAdd, TeamMemberRemove: selected.TeamMemberRemove, TeamListMine: selected.TeamListMine, TeamMemberList: selected.TeamMemberList, TeamCreate: selected.TeamCreate, TeamUpdate: selected.TeamUpdate, TeamDelete: selected.TeamDelete, TeamList: selected.TeamList, RoleCreate: selected.RoleCreate, RoleUpdate: selected.RoleUpdate, RoleDelete: selected.RoleDelete, RoleGet: selected.RoleGet, RoleList: selected.RoleList, PermissionCheck: selected.PermissionCheck, InvitationGet: selected.InvitationGet, InvitationListMine: selected.InvitationListMine, InvitationList: selected.InvitationList, InvitationSend: selected.InvitationSend, InvitationAccept: selected.InvitationAccept, InvitationResend: selected.InvitationResend, InvitationCancel: selected.InvitationCancel, InvitationExpire: selected.InvitationExpire, InvitationReject: selected.InvitationReject, SlugAvailable: selected.SlugAvailable, List: selected.List}
+	if selected.MemberActiveGet {
+		featureConfig.Config.ActiveMember = n.operations
+		featureConfig.MemberActiveGet = true
+	}
 	if selected.ActiveSet || selected.ActiveGet {
 		featureConfig.Config.ActiveOrganization = n.operations
 		featureConfig.ActiveSet, featureConfig.ActiveGet = selected.ActiveSet, selected.ActiveGet
@@ -190,7 +195,7 @@ func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*ident
 
 func organizationBearerHTTPSelected(h HTTPOrganizationConfiguration) bool {
 	return h.Create || h.Update || h.Get || h.MemberList || h.MemberAdd || h.MemberUpdate || h.MemberRemove || h.MemberLeave ||
-		h.OwnerTransfer || h.Archive || h.Restore || h.ActiveSet || h.ActiveGet || h.SlugAvailable || h.List ||
+		h.OwnerTransfer || h.Archive || h.Restore || h.ActiveSet || h.ActiveGet || h.MemberActiveGet || h.SlugAvailable || h.List ||
 		h.InvitationGet || h.InvitationListMine || h.InvitationList || h.InvitationSend || h.InvitationAccept || h.InvitationResend || h.InvitationCancel || h.InvitationExpire || h.InvitationReject ||
 		h.TeamMemberAdd || h.TeamMemberRemove || h.TeamListMine || h.TeamMemberList || h.TeamCreate || h.TeamUpdate || h.TeamDelete || h.TeamList ||
 		h.RoleCreate || h.RoleUpdate || h.RoleDelete || h.RoleGet || h.RoleList || h.PermissionCheck

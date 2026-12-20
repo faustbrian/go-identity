@@ -22,6 +22,9 @@ import (
 // CSRFCookie is needed only by the selected same-origin HTTP callback profile.
 // Callers must not mutate borrowed configuration during construction.
 type SocialOAuthSigninConfiguration struct {
+	// Signup explicitly replaces existing-account signin with generic OIDC
+	// first-account creation. Nil preserves existing-account-only behavior.
+	Signup              *SocialOAuthSignupConfiguration
 	ActorID             identity.ActorID
 	CallbackURL         string
 	FlowKeyIndex        uint32
@@ -34,6 +37,7 @@ type SocialOAuthSigninConfiguration struct {
 }
 
 type socialSigninState struct {
+	signup        *oauthpg.SignupService
 	start         *oauthpg.SigninService
 	complete      *oauthpg.SigninCompletionService
 	preauth       *session.PreAuthIssuer
@@ -54,6 +58,9 @@ func composeSocialSignin(c StoreConfiguration, d ReferenceDependencies, evaluati
 		return nil, invalid
 	}
 	n, p := c.SocialOAuth, *c.SocialOAuth.Signin
+	if p.Signup != nil && c.OAuthProxyPreview != nil {
+		return nil, invalid
+	}
 	sessions, password := c.Session.Native.Execution, c.PasswordSignin.Native
 	if uint64(p.FlowKeyIndex) >= uint64(len(password.FlowKeys)) || !slices.Contains(n.CallbackAllowlist, p.CallbackURL) || password.Session != sessions.Repository {
 		return nil, invalid
@@ -62,7 +69,7 @@ func composeSocialSignin(c StoreConfiguration, d ReferenceDependencies, evaluati
 	if completion.PolicyNamespace != sessions.Profile.PolicyNamespace || completion.Audience != sessions.Profile.Audience || !sessionIssuanceMatches(*c.Session, completion.Issuer, completion.CSRF) {
 		return nil, invalid
 	}
-	start, err := oauthpg.NewSigninService(d.PostgreSQL, oauthpg.SigninServiceConfig{
+	startConfig := oauthpg.SigninServiceConfig{
 		Schema: n.Schema, ConfigurationID: n.ConfigurationID, PolicyID: n.PolicyID, Origin: n.Origin,
 		GlobalAuthorityID: sessions.Profile.GlobalAuthorityID, Providers: n.Providers, CallbackAllowlist: n.CallbackAllowlist,
 		Session: sessions.Repository, FlowKeys: password.FlowKeys,
@@ -72,13 +79,21 @@ func composeSocialSignin(c StoreConfiguration, d ReferenceDependencies, evaluati
 		IntentKey: n.IntentKey, CurrentStateKeyVersion: n.CurrentStateKeyVersion, StateKeys: n.StateKeys,
 		CurrentPKCEKeyVersion: n.CurrentPKCEKeyVersion, PKCECommitmentKeys: n.PKCECommitmentKeys,
 		CurrentEnvelopeKey: n.CurrentEnvelopeKey, EnvelopeKeys: n.EnvelopeKeys,
-	})
+	}
+	start, err := oauthpg.NewSigninService(d.PostgreSQL, startConfig)
 	if err != nil {
 		return nil, err
 	}
 	complete, err := oauthpg.NewSigninCompletionService(start, completion)
 	if err != nil {
 		return nil, err
+	}
+	var signup *oauthpg.SignupService
+	if p.Signup != nil {
+		signup, err = composeSocialSignup(c, d, startConfig, completion)
+		if err != nil {
+			return nil, err
+		}
 	}
 	const action = "identity.oauth.callback"
 	version := n.Coordinator.AdmissionPolicy.PolicyVersion
@@ -103,7 +118,7 @@ func composeSocialSignin(c StoreConfiguration, d ReferenceDependencies, evaluati
 			return nil, invalid
 		}
 	}
-	return &socialSigninState{start: start, complete: complete, preauth: preauth, actor: p.ActorID, callback: p.CallbackURL, flowCookie: p.FlowCookie, csrfCookie: p.CSRFCookie, audience: completion.Audience, sessionSchema: sessions.Repository.Schema}, nil
+	return &socialSigninState{start: start, complete: complete, signup: signup, preauth: preauth, actor: p.ActorID, callback: p.CallbackURL, flowCookie: p.FlowCookie, csrfCookie: p.CSRFCookie, audience: completion.Audience, sessionSchema: sessions.Repository.Schema}, nil
 }
 
 // Format redacts native configuration and borrowed secret custody.

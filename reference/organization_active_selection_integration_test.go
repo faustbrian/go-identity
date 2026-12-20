@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	auth "github.com/faustbrian/go-authentication/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -37,7 +38,7 @@ func proveReferenceOrganizationActiveSelection(t *testing.T, ctx context.Context
 	org.ActiveSelection = true
 	httpSession := *c.HTTPSession
 	c.HTTPOrganization = &reference.HTTPOrganizationConfiguration{
-		ActiveSet: true, ActiveGet: true, SafeNamespace: "reference-organization-selection",
+		ActiveSet: true, ActiveGet: true, MemberActiveGet: true, SafeNamespace: "reference-organization-selection",
 		EmergencyMaximumKeys: httpSession.EmergencyMaximumKeys, Degraded: httpSession.Degraded,
 	}
 	httpSession.Transport, httpSession.TrustedOrigins = session.CredentialBearer, nil
@@ -125,6 +126,15 @@ func proveReferenceOrganizationActiveSelection(t *testing.T, ctx context.Context
 		if want == "" && (out.Selected || out.Organization != nil) || want != "" && (!out.Selected || out.Organization == nil || out.Organization.ID != want) {
 			t.Fatal("read returned a different session selection")
 		}
+		var member organizationhttp.ActiveMemberResponse
+		call(token, http.MethodGet, "/v1/organization/member/active-get", "", "", http.StatusOK, &member)
+		if want == "" && (member.Selected || member.Membership != nil) || want != "" && (!member.Selected || member.Membership == nil || member.Membership.UserID != user || member.Membership.Role != organization.RoleOwner) {
+			t.Fatal("active membership did not follow only this session")
+		}
+		memberNative, err := owner.GetActiveMember(ctx, organization.ActiveOrganizationReadRequest{Authentication: organization.Authentication{TenantID: otpTenant, Bearer: auth.NewBearerCredential(token)}, CorrelationID: "member-native-current"})
+		if err != nil || memberNative.Selected != member.Selected || member.Selected && memberNative.Member.OrganizationID != want {
+			t.Fatal("native active membership differs from HTTPS", err)
+		}
 	}
 	if binary := os.Getenv("IDENTITYTEST_REFERENCE_ORGANIZATION_ACTIVE_SELECTION_BINARY"); binary != "" {
 		if api.Certificate() == nil || !referenceAdminInventoryLoopbackOrigin(api.URL) {
@@ -184,5 +194,6 @@ func proveReferenceOrganizationActiveSelection(t *testing.T, ctx context.Context
 		t.Fatal("selected bearer session did not sign out")
 	}
 	call(b, http.MethodGet, "/v1/organization/active-get", "", "", http.StatusForbidden, nil)
+	call(b, http.MethodGet, "/v1/organization/member/active-get", "", "", http.StatusForbidden, nil)
 	expect(a, "")
 }

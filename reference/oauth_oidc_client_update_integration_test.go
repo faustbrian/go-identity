@@ -22,7 +22,7 @@ import (
 
 const referenceOIDCReplacementRedirect = "https://rp.example/replaced-callback"
 
-type referenceOIDCClientUpdateWitness struct{ selected bool }
+type referenceOIDCClientUpdateWitness struct{ selected, email bool }
 
 func TestReferencePostgresManagedOIDCClientUpdateHTTPS(t *testing.T) {
 	for _, profile := range []struct {
@@ -61,6 +61,7 @@ func (w *referenceOIDCClientUpdateWitness) configure(t *testing.T, c *reference.
 		policy.PublicOIDCUpdates = w.selected
 	} else {
 		policy.ConfidentialOIDCUpdates = w.selected
+		policy.ConfidentialOIDCClaimsUpdates = w.selected && w.email
 	}
 	policy.Redirects = []string{referenceOIDCRedirect, referenceOIDCReplacementRedirect}
 }
@@ -73,6 +74,7 @@ func referenceOIDCClientUpdateNativeBaseline(c reference.StoreConfiguration) ref
 		if issuer.Protocol.ManagedClients != nil {
 			policy := *issuer.Protocol.ManagedClients
 			policy.ConfidentialOIDCUpdates = false
+			policy.ConfidentialOIDCClaimsUpdates = false
 			issuer.Protocol.ManagedClients = &policy
 		}
 		c.OAuthConfidentialOIDC = &issuer
@@ -129,11 +131,15 @@ func (w *referenceOIDCClientUpdateWitness) prove(t *testing.T, ctx context.Conte
 		}
 		return value
 	}
+	initialScopes := []string{"openid"}
+	if w.email {
+		initialScopes = []string{"email", "openid"}
+	}
 	created, err := admin.CreateClient(ctx, oauth.ClientManagementRequest{
 		Owner: protocol.ManagedClients.Owner, TenantID: otpTenant, Public: public,
 		Session: auth.NewBearerCredential(credential.Value), CSRF: csrf,
 		Origin: origin, Network: "127.0.0.1", RequestKey: key("reference-client-update-registration"),
-		Redirects: []string{referenceOIDCRedirect, referenceOIDCReplacementRedirect}, Scopes: []string{"openid"}, PostLogoutRedirects: []string{},
+		Redirects: []string{referenceOIDCRedirect, referenceOIDCReplacementRedirect}, Scopes: initialScopes, PostLogoutRedirects: []string{},
 	})
 	method := "client_secret_basic"
 	if public {
@@ -142,7 +148,7 @@ func (w *referenceOIDCClientUpdateWitness) prove(t *testing.T, ctx context.Conte
 	if err != nil || created.Completion.Outcome != identity.CommitOutcomeCommitted || created.Completion.Replayed || created.Completion.CommandID == "" || !strings.HasPrefix(created.Client.ID, oauth.ManagedClientPrefix) || created.Client.Version != 1 || created.Client.Owner != protocol.ManagedClients.Owner || created.Client.Public != public || created.Client.AuthenticationMethod != method || created.Client.Resource != protocol.Resource || created.Client.DeviceAuthorization || created.Client.SubjectRegistration != nil || created.Client.Workload != nil {
 		t.Fatal("replacement fixture did not create an eligible genuine managed OIDC client")
 	}
-	if !slices.Equal(created.Client.Redirects, []string{referenceOIDCRedirect, referenceOIDCReplacementRedirect}) || !slices.Equal(created.Client.Scopes, []string{"openid"}) || len(created.Client.PostLogoutRedirects) != 0 || created.Client.HumanCodeExchange || created.Client.APIKeyExchange {
+	if !slices.Equal(created.Client.Redirects, []string{referenceOIDCRedirect, referenceOIDCReplacementRedirect}) || !slices.Equal(created.Client.Scopes, initialScopes) || len(created.Client.PostLogoutRedirects) != 0 || created.Client.HumanCodeExchange || created.Client.APIKeyExchange {
 		t.Fatal("native registration did not preserve the exact selected M30 metadata")
 	}
 	forbidden := []string{credential.Value, wireCSRF, "reference-client-update-registration"}

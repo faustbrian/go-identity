@@ -51,6 +51,9 @@ type EnterpriseOIDCConfiguration struct {
 	// Logout selects the native provider logout service and its forward-only
 	// histories. The browser routes require separate HTTP selection.
 	Logout *EnterpriseOIDCLogoutConfiguration
+	// Discovery advertises only this selected provider after its native
+	// verified-domain route succeeds. Nil keeps public discovery unselected.
+	Discovery *EnterpriseSSODiscoveryConfiguration
 }
 
 // EnterpriseOIDCJITConfiguration selects an explicit first-login policy and
@@ -107,6 +110,9 @@ type HTTPEnterpriseOIDCConfiguration struct {
 	// ProviderLogout exposes the selected provider's exact logout routes only
 	// when EnterpriseOIDCConfiguration.Logout is configured.
 	ProviderLogout bool
+	// Discovery exposes the native configured-provider discovery route. It
+	// requires EnterpriseOIDCConfiguration.Discovery and the existing device policy.
+	Discovery bool
 }
 
 type enterpriseOIDCState struct {
@@ -129,6 +135,8 @@ type enterpriseOIDCState struct {
 	memberLink         bool
 	standaloneCallback bool
 	logout             *enterpriseOIDCLogoutState
+	discovery          *ssopg.ProviderDiscovery
+	exposeDiscovery    bool
 }
 
 func validateEnterpriseOIDCSelection(c StoreConfiguration) error {
@@ -143,6 +151,9 @@ func validateEnterpriseOIDCSelection(c StoreConfiguration) error {
 		return invalid
 	}
 	if c.EnterpriseOIDC.RoleSync != nil && c.Organization.Core.DynamicRoles.Version == 0 {
+		return invalid
+	}
+	if c.HTTPEnterpriseOIDC != nil && c.HTTPEnterpriseOIDC.Discovery && c.EnterpriseOIDC.Discovery == nil {
 		return invalid
 	}
 	if c.EnterpriseOIDC.Logout != nil && len(c.Session.CSRFKeys) == 0 || c.HTTPEnterpriseOIDC != nil && c.HTTPEnterpriseOIDC.ProviderLogout && c.EnterpriseOIDC.Logout == nil {
@@ -272,10 +283,15 @@ func composeEnterpriseOIDC(c StoreConfiguration, d ReferenceDependencies, evalua
 	if err != nil {
 		return nil, err
 	}
+	state.discovery, err = composeEnterpriseSSODiscovery(n.Discovery, router, evaluator, n.Login.TenantID, profile)
+	if err != nil {
+		return nil, err
+	}
 	if c.HTTPEnterpriseOIDC == nil {
 		return state, nil
 	}
 	h, flow := c.HTTPEnterpriseOIDC, c.OTP.PreAuth
+	state.exposeDiscovery = h.Discovery
 	if uint64(h.FlowKeyIndex) >= uint64(len(n.Login.FlowKeys)) || flow.FlowTTL != 5*time.Minute || flow.Origin != n.Login.Origin ||
 		profile.ProtocolRedirectURI != n.Login.Origin+"/sso/oidc/callback" || !slices.Contains(c.HTTPSession.TrustedOrigins, identityhttp.Origin(n.Login.Origin)) ||
 		!slices.Contains(n.Login.CallbackAllowlist, h.SuccessCallback) || h.SuccessCallback == profile.ProtocolRedirectURI {

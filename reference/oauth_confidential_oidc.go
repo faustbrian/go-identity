@@ -107,6 +107,7 @@ const (
 	confidentialOIDCSubjectOnly confidentialOIDCClaims = iota
 	confidentialOIDCEmail
 	confidentialOIDCName
+	confidentialOIDCPhone
 )
 
 // OAuthConfidentialOIDCLogoutConfiguration selects the original readable Lax
@@ -341,6 +342,10 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	pairwiseSelected := profiles.oidcPairwise != nil
 	claims := confidentialOIDCSubjectOnly
 	switch {
+	case profiles.oidcPhone && (public || profiles.oidcEmail || profiles.oidcProfile != nil):
+		return nil, invalid
+	case profiles.oidcPhone:
+		claims = confidentialOIDCPhone
 	case profiles.oidcEmail && profiles.oidcProfile != nil:
 		return nil, invalid
 	case profiles.oidcEmail || profiles.oidcPublicEmail:
@@ -403,6 +408,8 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		newIssuerStore = oauthpg.NewPairwiseBearerUserInfoStore
 	} else if claims == confidentialOIDCEmail {
 		newIssuerStore = oauthpg.NewEmailBearerUserInfoStore
+	} else if claims == confidentialOIDCPhone {
+		newIssuerStore = oauthpg.NewPhoneBearerUserInfoStore
 	} else if claims == confidentialOIDCName {
 		newIssuerStore = oauthpg.NewProfileBearerUserInfoStore
 		postgresConfig.ProfileUserInfo = profiles.oidcProfile
@@ -430,7 +437,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	providerConfig := oidc.Config{Issuer: protocol.Issuer, JWKSURI: issuer + "/.well-known/jwks.json",
 		UserInfoEndpoint: issuer + "/oauth2/userinfo", Signing: signing, SubjectKey: p.SubjectKey,
 		Clock: protocol.Clock, MaximumDuration: protocol.MaximumDuration,
-		EmailUserInfo: claims == confidentialOIDCEmail, ProfileUserInfo: claims == confidentialOIDCName}
+		EmailUserInfo: claims == confidentialOIDCEmail, ProfileUserInfo: claims == confidentialOIDCName, PhoneUserInfo: claims == confidentialOIDCPhone}
 	if pairwise != nil {
 		providerConfig.SubjectPolicy = pairwise.policy
 		pairwise.store = store
@@ -532,10 +539,15 @@ func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Dur
 	case confidentialOIDCName:
 		oidcScopes = []string{"openid", "profile"}
 		confidentialScopes = oidcScopes
+	case confidentialOIDCPhone:
+		oidcScopes = []string{"openid", "phone"}
+		confidentialScopes = oidcScopes
 	}
 	if _, ok := p.Clock.(clock.System); !ok || p.MaximumDuration > graphBudget || m == nil || !m.ConfidentialOIDC ||
 		!slices.Equal(p.OIDCScopes.Scopes(), oidcScopes) || !slices.Equal(m.ConfidentialOIDCScopes, confidentialScopes) ||
-		m.ConfidentialOIDCUpdates != updateSelected || updateSelected && (pairwise || claims != confidentialOIDCSubjectOnly || humanExchange) ||
+		m.ConfidentialOIDCUpdates != updateSelected || updateSelected && (pairwise || humanExchange) ||
+		m.ConfidentialOIDCClaimsUpdates != (updateSelected && claims == confidentialOIDCEmail) ||
+		updateSelected && claims != confidentialOIDCSubjectOnly && claims != confidentialOIDCEmail ||
 		pairwise && claims != confidentialOIDCSubjectOnly ||
 		m.PublicClients || m.DynamicRegistration != nil || m.DeviceAuthorization || len(m.Workloads) != 0 ||
 		pairwise != (len(m.PairwiseRegistrations) != 0) || len(p.SectorRegistrations) != 0 ||
@@ -560,7 +572,7 @@ func validReferenceConfidentialOIDCProtocol(p oauth.Config, graphBudget time.Dur
 	for _, client := range p.Clients {
 		if client.Public || client.AuthenticationMethod != "client_secret_basic" || client.Workload != nil ||
 			client.DeviceAuthorization || client.SubjectRegistration != nil || slices.Contains(client.Scopes, "openid") ||
-			claims == confidentialOIDCEmail && slices.Contains(client.Scopes, "email") || claims == confidentialOIDCName && slices.Contains(client.Scopes, "profile") {
+			claims == confidentialOIDCEmail && slices.Contains(client.Scopes, "email") || claims == confidentialOIDCName && slices.Contains(client.Scopes, "profile") || claims == confidentialOIDCPhone && slices.Contains(client.Scopes, "phone") {
 			return false
 		}
 		if client.HumanCodeExchange && client.Resource != p.Resource {

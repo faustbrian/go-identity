@@ -22,6 +22,10 @@ Other feature families remain opt-in.
 
 ## Select an active organization for one session
 
+The [active-member read](organization_active_member.md) separately selects the
+current session's membership projection without accepting a caller-selected
+organization or user.
+
 Use the ordinary single-factor password bearer profile and enable
 `StoreConfiguration.Organization.ActiveSelection`. Apply the native
 `identity/session/postgres` selection migration after the identity and
@@ -2086,6 +2090,11 @@ its owned idle cache; it never closes the supplied pool or key provider. Nil
 
 ## Optional OIDC account linking
 
+For strict generic OAuth2 UserInfo rather than OIDC, use the
+[generic OAuth2 walkthrough](OAUTH2.md). The same opt-in linking and signin
+routes derive the exact configured generic provider facts; no named integration
+driver or vendor token policy is selected.
+
 `SocialOAuth` composes configured explicit-self linking with the real password,
 session, capability, risk, audit and PostgreSQL owners. Select
 `HTTPSocialOAuth.LinkStart` and `HTTPSocialOAuth.Callback` independently. This
@@ -2143,6 +2152,10 @@ semantics. Full social OAuth and platform qualification remain unfinished.
 
 ## Optional existing-account OIDC signin
 
+For explicit generic OIDC first-account creation instead of existing-account
+signin, use the [first-account profile](SOCIAL_SIGNUP.md). The selection does
+not fall back between modes; nil keeps the existing-account-only default.
+
 Add `SocialOAuth.Signin` to the configured linking graph to select the native
 existing-account signin owners. Supply the fixed service actor, allowlisted
 callback, original flow-key index/TTL/token size/cookie, authentication-risk
@@ -2196,6 +2209,10 @@ provider ID, enabled version, credential generation and mapping version. The
 provider, verified domain and existing member link remain native authorities.
 Linked-member sign-in is the default. Apply the selected Reference migration
 plan before initialization.
+
+The [enterprise SSO discovery profile](SSO_DISCOVERY.md) separately opts the
+selected provider into native and HTTPS discovery using its current verified
+domain, existing browser-device policy and shared abuse controls.
 
 Select `SSOProviderRegisterOIDC` with the native registration authorization
 owner for one configured tenant and organization. Apply the Reference
@@ -2872,6 +2889,10 @@ feature does not provide RFC 7592 client management.
 
 ## Optional managed OAuth client update and deletion
 
+The [confidential email client-update profile](oauth_server_confidential_claims_update.md)
+separately selects the email issuer's update operation and matching native
+claims-update policy.
+
 Use `ComposeStoresWithOAuthOIDCClientMutations` with one managed Basic or
 public HTTPS issuer using its default subject policy. Select `Update` and
 `Delete` independently to mount `POST /v1/oauth-server/client-update` or
@@ -2891,6 +2912,10 @@ serving the selected routes. Reuse an existing shared admin quota owner or
 supply the namespace, key and durable denial auditor together.
 
 ## Optional managed confidential OIDC issuer
+
+The [confidential phone profile](OAUTH_OIDC_PHONE.md) separately selects verified
+phone UserInfo without adding phone claims to ID tokens or enabling client
+claims updates.
 
 Select `OAuthConfidentialOIDC` over the primary password-session and durable
 admission graph. Supply the trusted issuer, managed client policy, an existing
@@ -3272,6 +3297,9 @@ installed history.
 
 ## Optional managed SCIM Users
 
+The [phone-numbers consumer](scim_phone_numbers.md) uses the same selected User
+routes for connection-local directory data, not verified sign-in authority.
+
 Select `StoreConfiguration.HTTPManagedSCIMUsersSearch` independently for
 `POST /scim/v2/Users/.search`. Send a managed connection bearer and an
 `application/scim+json` SearchRequest body. Native scope, filter, sort,
@@ -3440,6 +3468,10 @@ its ETag and canonical HTTPS Location. It accepts no client idempotency key;
 Group Replace, Patch and Delete remain unselected.
 
 ## Optional directory administration
+
+The [directory User mapping observation](directory_sync_user_mapping_observation.md)
+selects configured local User targets from genuine inventory without applying
+changes or advancing a checkpoint.
 
 Select `StoreConfiguration.DirectorySync` with the configured tenant,
 organization, source connection, and native write-authorization owner. The

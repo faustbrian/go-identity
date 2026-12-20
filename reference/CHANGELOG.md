@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- Opt into the confidential email issuer's client-update HTTPS operation with
+  existing fresh-session, CSRF, native management and shared rate admission.
+
+- Opt into confidential `openid phone` UserInfo through
+  `ComposeStoresWithOAuthConfidentialOIDCPhone`; native verified phone claims
+  stay out of ID tokens and disappear on scope narrowing.
+
+- Mount a configured strict generic OAuth2 UserInfo provider through the
+  existing opt-in linking and signin routes, preserving native browser/state
+  custody and one-time exchange without a named provider driver.
+
+- Explicitly select generic OIDC first-account creation at the existing
+  signin endpoints. Keep existing-account mode as the default and reject
+  unverified email without creating local identity or session authority.
+
+- Expose the current session's active organization member through the
+  separately selected native and bearer HTTPS read, retaining current
+  membership and session authority.
+
+- Opt the selected enterprise OIDC provider into native and HTTPS discovery.
+  Reuse current organization domain proof, native counted and audited risk,
+  protected browser-device custody and the shared authentication IP limiter.
+
+- Demonstrate managed SCIM User phone numbers through the existing selected
+  HTTPS routes without granting verified phone or sign-in authority.
+
+- Select configured directory User targets from genuine inventory
+  observations without advancing checkpoints or applying changes.
+
 - Demonstrate managed API-key metadata replacement, preservation and explicit
   clearing through the selected native HTTPS management graph.
 
