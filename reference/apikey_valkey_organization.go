@@ -37,10 +37,14 @@ func composeOrganizationAPIKeyValkey(c StoreConfiguration, n APIKeyConfiguration
 	if c.DurableAdmission != nil {
 		tenants = c.DurableAdmission.Tenants
 	}
-	if primary == nil || !n.OrganizationOwned || n.Valkey != nil || n.LegacyConfiguration != (apikey.Configuration{}) || !slices.Contains(tenants, string(selected.PermissionReduction.TenantID)) || selected.Valkey.MaximumDuration > n.MaximumDuration || len(n.RetainedEnvelopeKeys[selected.KeyReference]) != 32 {
+	if primary == nil || !n.OrganizationOwned || n.Valkey != nil || !slices.Contains(tenants, string(selected.PermissionReduction.TenantID)) || selected.Valkey.MaximumDuration > n.MaximumDuration || len(n.RetainedEnvelopeKeys[selected.KeyReference]) != 32 {
 		return nil, invalid
 	}
 	transport := selected.Valkey
+	if transport.LegacyConfiguration != (apikey.Configuration{}) && transport.LegacyConfiguration != n.LegacyConfiguration {
+		return nil, invalid
+	}
+	transport.LegacyConfiguration = n.LegacyConfiguration
 	transport.TrustPEM = slices.Clone(transport.TrustPEM)
 	if transport.Validate() != nil {
 		return nil, invalid

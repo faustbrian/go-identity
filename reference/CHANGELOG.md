@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve optional native verification of digest-only imported legacy API
+  keys beside modern API-key Valkey metadata. Do not cache legacy authority.
+
 - Opt into native email OTP CAPTCHA signin and its selected HTTP token wire.
   The original OTP, CAPTCHA and session use the same protected transaction;
   original-flow possession, graph lifetime and outcome-only recovery remain.

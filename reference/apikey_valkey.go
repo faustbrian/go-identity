@@ -18,7 +18,8 @@ import (
 // for one modern USER tenant. PermissionReduction fixes the native maintenance
 // owner and separate service actor; it cannot select a verification principal.
 // Its actor policy must be independently provisioned before maintenance use.
-// Organization and legacy profiles are not supported by this selection.
+// Organization metadata uses its separate selection. Explicit native legacy
+// verification passes through unchanged without legacy cache storage.
 // Namespace, DeploymentEpoch and KeyReference scope encrypted metadata; the key
 // reference must exist in APIKeyConfiguration.RetainedEnvelopeKeys. Valkey's
 // duration cannot exceed the native API-key operation bound. Construction has
@@ -54,10 +55,14 @@ func composeAPIKeyValkey(c StoreConfiguration, n APIKeyConfiguration, primary *a
 	if c.DurableAdmission != nil {
 		tenants = c.DurableAdmission.Tenants
 	}
-	if primary == nil || n.OrganizationOwned || n.LegacyConfiguration != (apikey.Configuration{}) || !slices.Contains(tenants, string(selected.PermissionReduction.TenantID)) || selected.Valkey.MaximumDuration > n.MaximumDuration || len(n.RetainedEnvelopeKeys[selected.KeyReference]) != 32 {
+	if primary == nil || n.OrganizationOwned || !slices.Contains(tenants, string(selected.PermissionReduction.TenantID)) || selected.Valkey.MaximumDuration > n.MaximumDuration || len(n.RetainedEnvelopeKeys[selected.KeyReference]) != 32 {
 		return nil, invalid
 	}
 	transport := selected.Valkey
+	if transport.LegacyConfiguration != (apikey.Configuration{}) && transport.LegacyConfiguration != n.LegacyConfiguration {
+		return nil, invalid
+	}
+	transport.LegacyConfiguration = n.LegacyConfiguration
 	transport.TrustPEM = slices.Clone(transport.TrustPEM)
 	if transport.Validate() != nil {
 		return nil, invalid
