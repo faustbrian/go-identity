@@ -48,6 +48,10 @@ func (r *Repository) checkPasswordTOTPRotationCommit(ctx context.Context, w kern
 	if !r.rotationPasswordTOTP {
 		return nil
 	}
+	return r.checkPasswordMFARotationCommit(ctx, w, command)
+}
+
+func (r *Repository) checkPasswordMFARotationCommit(ctx context.Context, w kernel.Work, command identity.Command) error {
 	projection, ok := command.Feature()
 	if !ok {
 		return session.ErrInvalidSessionCommand
@@ -82,7 +86,7 @@ func (r *Repository) checkPasswordTOTPRotationCommit(ctx context.Context, w kern
 		return err
 	}
 	// Like the passkey rotation final check, recheck current credential expiry
-	// after factor/session waits. Historical password/TOTP times are not renewed.
+	// after factor/session waits. Historical password/MFA times are not renewed.
 	if _, err := w.RequireActiveCredential(bounded, r, *admission.credential); err != nil {
 		return err
 	}

@@ -137,7 +137,10 @@ func (r *Repository) requireRotationAuthority(ctx context.Context, w kernel.Work
 		// Match native password/MFA completion and revocation: directory,
 		// password and policy precede factor enrollment, then family/session CAS.
 		switch admission.factor.Method {
-		case "totp":
+		case "totp", "recovery-code":
+			// Recovery consumption is historical. Like the native MFA reader and
+			// revoker, retain the original confirmed TOTP enrollment/generation;
+			// rotation must never reconsume a recovery code or advance its set.
 			return mfapg.RequireTOTPSessionFactor(ctx, w, r, b.UserID, admission.factor.FactorID, mfapg.TOTPSessionFactorState{EnrollmentVersion: admission.factor.EnrollmentVersion, AuthorityVersion: admission.factor.FactorAuthorityVersion})
 		case "otp":
 			return mfapg.RequirePasswordOTPSessionRefreshFactor(ctx, w, r, record)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select completed password/recovery-code rotation through the existing native
+  owner, preserving consumed recovery provenance, current enrolled-factor
+  authority, original lifetime and same-Work commit/recovery effects.
+
 - Compose password/TOTP and verified-email OTP rotation in one explicitly
   selected native owner, retaining each method's existing authority fences,
   digest retirement and commit-gated credential delivery.

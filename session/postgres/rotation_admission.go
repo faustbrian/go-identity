@@ -28,7 +28,17 @@ func (r *Repository) rotationRecordAdmission(record session.Session, b identity.
 	if s.Authentication.Kind == session.AuthenticationVerified {
 		if record.MFAAuthentication() != (session.MFAAuthentication{}) {
 			factor, factorErr := record.MFAAuthentication().Bindings()
-			factorSelected := factorErr == nil && (r.rotationPasswordTOTP && factor.Method == "totp" || r.rotationPasswordOTP && factor.Method == "otp")
+			factorSelected := false
+			if factorErr == nil {
+				switch factor.Method {
+				case "totp":
+					factorSelected = r.rotationPasswordTOTP
+				case "otp":
+					factorSelected = r.rotationPasswordOTP
+				case "recovery-code":
+					factorSelected = r.rotationPasswordRecovery
+				}
+			}
 			if !factorSelected {
 				return deny()
 			}

@@ -57,6 +57,7 @@ type Repository struct {
 	rotationPasskey             *passkeySessionSelection
 	rotationPasswordTOTP        bool
 	rotationPasswordOTP         bool
+	rotationPasswordRecovery    bool
 	cleanupBatch                uint32
 	preAuthIssue                *preAuthIssueProfile
 	cookieRevoke                *revokeCSRFInput

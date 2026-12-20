@@ -1,5 +1,28 @@
 # PostgreSQL session storage
 
+## Completed password/recovery-code rotation
+
+`NewPasswordRecoveryRotationExecutor(pool, RotationExecutorConfig)` explicitly
+selects sessions created by the genuine password plus recovery-code completion
+owner. Supply the same primary `SessionService` that authenticates the original
+MFA record and the matching native password admission profile. Compose it with
+the existing `session.SessionRotator`; no root API, private store or transaction
+is added. Existing default, TOTP and secondary-OTP selections remain unchanged
+and do not admit recovery-code provenance implicitly.
+
+Rotation preserves the original primary authentication, consumed recovery set,
+confirmed factor enrollment, remember choice, absolute expiry and family. It
+does not verify another recovery code, clear consumed state or renew login
+freshness. Native current password/directory/policy, confirmed TOTP enrollment
+and account-wide factor authority are fenced with source CAS, digest retirement,
+audit, lifecycle and the receipt in the same Work. The final credential/deadline
+checks run again after factor/session waits. Existing MFA and rotation histories
+are required; no new migration is needed.
+
+Only a newly committed result can reveal the successor token and version-bound
+synchronizer. Original replay/recovery never delivers a credential or changes
+the historical proof. See the [native consumer walkthrough](../../reference/session_password_recovery_rotation.md).
+
 ## Active-team preference prerequisites
 
 Install `TeamSelectionMigrationSource` through the same session migration
