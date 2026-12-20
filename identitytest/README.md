@@ -698,9 +698,15 @@ a current disposable native session bearer. Cookie custody is not required
 and is never used by this helper:
 
 ```go
+data, err := identitytest.NewOrganizationFixtureData(t, identitytest.OrganizationFixtureOptions{
+    Name: "Test organization",
+})
+if err != nil {
+    t.Fatal("could not construct synthetic organization data")
+}
 response, err := identitytest.IdentitytestOrganizationCreate(t, ctx, identitytest.OrganizationCreateRequest{
     Client: fixtureHTTPSClient, Origin: referenceOrigin, Bearer: fixtureBearer,
-    Name: "Test organization", Slug: uniqueSlug, RequestKey: uniqueCreateKey,
+    Name: data.Name, Slug: data.Slug, RequestKey: uniqueCreateKey,
 })
 if err != nil {
     t.Fatal("organization create did not return a response")
@@ -712,6 +718,12 @@ defer response.Body.Close()
 The helper sends one request, does not mint a bearer, and does not retry an
 unknown outcome. Keep the exact key and inputs if the test intentionally
 exercises a replay. Do not log the response request or its bearer.
+
+`NewOrganizationFixtureData` supplies a valid default name and fresh slug.
+It needs no shared fixture state and may be used in parallel tests. Supply
+an exact `Slug` when a reproducible value is required; you then own its
+uniqueness. This data-only helper creates no server records and owns no
+external resources. Keep server cleanup with the existing disposable fixture.
 
 ## Update an organization at a known version
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Construct synthetic organization names and independently generated slugs for
+  parallel test fixtures, with exact explicit overrides and no server-side
+  effects or cleanup ownership change.
+
 - Clear selected OTP messages from a test-owned native capture without touching
   other messages, queue state or authentication challenges.
 
