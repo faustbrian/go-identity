@@ -35,7 +35,7 @@ type SessionReader interface {
 	Get(context.Context, session.GetRequest) (session.GetResult, error)
 }
 
-// Config selects one explicitly configured OIDC/query provider at its exact
+// Config selects one explicitly configured query provider at its exact
 // callback URL, not a provider selected by inbound issuer/host. This finite
 // profile supports cookie explicit-self linking, with existing-account signin
 // callback only when Signin is explicitly configured. Popup, direct-token,
@@ -43,8 +43,13 @@ type SessionReader interface {
 // explicitly with NewFeature. All services/clock/limiter are borrowed and must
 // be prompt, bounded and concurrency-safe. Construction performs no IO.
 type Config struct {
-	Network           identityhttp.NetworkConfig
-	Provider          oauth.ProviderProfile
+	Network  identityhttp.NetworkConfig
+	Provider oauth.ProviderProfile
+	// OAuth2 explicitly selects strict same-origin UserInfo code/query/S256
+	// instead of OIDC. Nil retains nonce and RFC9207 issuer requirements.
+	// Facts are copied and must match the native owner's authenticated profile.
+	// No vendor token policy, discovery or provider inference is enabled.
+	OAuth2            *oauth.OAuth2UserInfoDetails
 	Start             oauth.LinkStarter
 	Callback          CallbackService
 	Sessions          SessionReader
@@ -220,9 +225,11 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 	if err != nil || redirect.String() != string(c.Origin)+"/v1/oauth/callback" || c.Provider.ID == "" {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	if err := c.Provider.ValidateQueryCallback(); err != nil {
+	selectedOAuth2, err := snapshotQueryProfile(c.Provider, c.OAuth2)
+	if err != nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	c.OAuth2 = selectedOAuth2
 	path, action := "/v1/account/link-start", "identity.account.link-start"
 	if callback {
 		path, action = "/v1/oauth/callback", "identity.oauth.callback"
@@ -289,7 +296,7 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 						return s, identity.ForbiddenError{}
 					}
 				}
-				parsed, err := oauth.ParseQueryCallback(r.Context(), r.URL.RawQuery, c.Provider)
+				parsed, err := parseSelectedQueryCallback(r.Context(), r.URL.RawQuery, c.Provider, c.OAuth2)
 				if err != nil {
 					return s, err
 				}

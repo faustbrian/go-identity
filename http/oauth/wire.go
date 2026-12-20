@@ -35,7 +35,11 @@ func wireOperation(c Config, callback bool) *identityhttp.WireOperation {
 		state["writeOnly"] = true
 		code := text(1, c.Provider.MaxCodeBytes)
 		code["writeOnly"] = true
-		definition["parameters"] = []any{parameter("state", "query", true, state), parameter("iss", "query", true, map[string]any{"const": c.Provider.Issuer}), parameter("code", "query", false, code), parameter("error", "query", false, text(1, 256)), parameter("error_description", "query", false, text(0, 1024)), parameter("error_uri", "query", false, text(1, 2048))}
+		parameters := []any{parameter("state", "query", true, state)}
+		if c.OAuth2 == nil {
+			parameters = append(parameters, parameter("iss", "query", true, map[string]any{"const": c.Provider.Issuer}))
+		}
+		definition["parameters"] = append(parameters, parameter("code", "query", false, code), parameter("error", "query", false, text(1, 256)), parameter("error_description", "query", false, text(0, 1024)), parameter("error_uri", "query", false, text(1, 2048)))
 		responses["303"] = map[string]any{"description": "Committed linking redirects to the original allowlisted success callback; terminal provider refusal redirects to the original allowlisted error callback without an identity. No session cookie is issued.", "headers": map[string]any{"Location": map[string]any{"required": true, "schema": text(1, 2048)}}}
 		if c.Signin != nil {
 			responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Known provider/IP or original-transaction denial: bounded ceiling seconds, not permission to re-exchange a code.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
@@ -58,6 +62,9 @@ func wireOperation(c Config, callback bool) *identityhttp.WireOperation {
 				"Set-Cookie": map[string]any{"description": "Two separate fields only for new exact committed signin: HttpOnly session and browser-readable synchronizer token. Both Secure, host-only, Path=/, explicit SameSite and original expiry; never combine fields or expose tokens in URLs.", "schema": text(1, 8192)},
 			}}
 		}
+		if c.OAuth2 != nil {
+			definition["description"] = "Explicitly configured generic OAuth2 code/query/S256 callback. The sole configured provider's exact distinct callback and same-origin UserInfo facts bind native state; inbound data never selects a provider. The iss parameter is forbidden. Original browser, one-use state and native link/signin admission remain required. Only fresh committed signin delivers credentials; replay and denial emit none."
+		}
 	} else {
 		definition["description"] = "Selected cookie/fresh-self linking initiation. Requires exact Origin, X-CSRF-Token, Idempotency-Key and configured provider/scopes. Native admission rechecks original session/credential/factor/policy in its protected transaction. No implicit linking, signup or signin is selected."
 		definition["parameters"] = []any{parameter("Origin", "header", true, map[string]any{"const": string(c.Origin)}), parameter("X-CSRF-Token", "header", true, text(43, 43)), parameter("Idempotency-Key", "header", true, text(1, 256))}
@@ -75,12 +82,15 @@ func wireOperation(c Config, callback bool) *identityhttp.WireOperation {
 }
 
 func wireSigninStart(c SigninStartConfig) *identityhttp.WireOperation {
-	base := wireOperation(Config{Provider: c.Provider, Origin: c.Origin, Cookie: c.FlowCookie, CallbackAllowlist: c.CallbackAllowlist}, false)
+	base := wireOperation(Config{Provider: c.Provider, OAuth2: c.OAuth2, Origin: c.Origin, Cookie: c.FlowCookie, CallbackAllowlist: c.CallbackAllowlist}, false)
 	var definition map[string]any
 	_ = json.Unmarshal(base.Definition, &definition)
 	definition["operationId"] = "identity.oauth.signin-start"
 	definition["responses"].(map[string]any)["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Known provider/IP denial: bounded ceiling seconds. Retry the original flow and request key.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	definition["description"] = "Explicit existing-account query/S256 OIDC initiation. Reuse the original OAuth preauth flow ID, flow/device cookies and resolved Remember policy for keyed retries. Exact Origin and Idempotency-Key; no current user/session lookup, CSRF alternate, implicit signup or factor fallback. Native state authority authenticates the original browser and configuration before issuing one durable authorization transaction. This response creates no session."
+	if c.OAuth2 != nil {
+		definition["description"] = "Explicit existing-account generic OAuth2 code/query/S256 initiation. The configured distinct callback and strict same-origin UserInfo profile bind original flow/device custody, scopes and Remember policy. No OIDC nonce, implicit signup or session authority is inferred. Native admission owns one durable authorization transaction; this response issues no session."
+	}
 	definition["security"] = []any{map[string]any{"SocialSigninStartFlow": []string{}, "SocialSigninStartDevice": []string{}}}
 	definition["parameters"] = []any{
 		map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"const": string(c.Origin)}},

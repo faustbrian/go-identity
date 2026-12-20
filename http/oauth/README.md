@@ -7,6 +7,27 @@ exact selected `LinkStart`, `SigninStart` and/or `Callback` configuration and
 contribute it to `identity/http` composition. Native owners supply persistence,
 protocol and authentication; these handlers supply transport, not new engines.
 
+## Generic OAuth2 UserInfo query transport
+
+For `oauth.NewOAuth2UserInfoProvider`, copy its immutable
+`provider.OAuth2Profile().Details` into `Config.OAuth2` and
+`SigninStartConfig.OAuth2`, and pass the same `provider.Profile()` used by the
+native owner. This explicitly selects its strict same-origin HTTPS
+authorization/token/UserInfo profile: confidential `client_secret_post`,
+code/query/S256, positive integer subject and positive token expiry. No OIDC
+nonce, ID token, vendor token policy or endpoint exception is inferred.
+
+The configured `<origin>/v1/oauth/callback` must be distinct from all other
+configured providers' redirects. Callback `iss` is forbidden for this profile;
+the exact trusted route and original native state bind the provider instead.
+Link initiation still needs the current cookie, synchronizer and exact Origin.
+Signin still needs the original preauth flow/device cookies and Remember
+policy. Only fresh committed signin delivers session credentials; denial and
+replay never do. A nil `OAuth2` field retains the existing strict OIDC profile.
+
+The Reference [generic OAuth2 walkthrough](../../reference/OAUTH2.md) composes
+these selections from one configured provider and the existing opt-in flags.
+
 ## Two-origin OAuth preview signin
 
 On production, explicitly select `NewProxyForwardFeature` for the one exact

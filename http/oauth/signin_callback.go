@@ -91,7 +91,9 @@ func newSigninCallbackHandler(c Config) (http.Handler, error) {
 	}
 	c.Provider.Scopes, c.Provider.Algorithms = slices.Clone(c.Provider.Scopes), slices.Clone(c.Provider.Algorithms)
 	c.CallbackAllowlist = slices.Clone(c.CallbackAllowlist)
-	if c.Provider.ValidateQueryCallback() != nil || c.Provider.RedirectURI != string(c.Origin)+"/v1/oauth/callback" || len(c.CallbackAllowlist) == 0 {
+	selectedOAuth2, profileErr := snapshotQueryProfile(c.Provider, c.OAuth2)
+	c.OAuth2 = selectedOAuth2
+	if profileErr != nil || c.Provider.RedirectURI != string(c.Origin)+"/v1/oauth/callback" || len(c.CallbackAllowlist) == 0 {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	for _, callback := range c.CallbackAllowlist {
@@ -186,7 +188,7 @@ func newSigninCallbackHandler(c Config) (http.Handler, error) {
 					return s, identity.ForbiddenError{}
 				}
 			}
-			s.parsed, err = oauth.ParseQueryCallback(r.Context(), r.URL.RawQuery, c.Provider)
+			s.parsed, err = parseSelectedQueryCallback(r.Context(), r.URL.RawQuery, c.Provider, c.OAuth2)
 			r.Context().Value(sharedCallbackKey{}).(*sharedCallbackDelivery).parsed = s.parsed
 			return s, err
 		},

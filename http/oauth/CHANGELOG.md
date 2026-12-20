@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Explicitly select strict generic OAuth2 code/query/S256 UserInfo transport
+  for linking and existing-account signin. Keep OIDC defaults unchanged and
+  reject issuer injection without inferring a vendor token policy.
+
 - Opt in to stored access-token disclosure over HTTPS. Require original
   cookie/CSRF, one request key and one shared provider admission; return
   an access-only, no-store response.

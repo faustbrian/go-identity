@@ -18,7 +18,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
-// SigninStartConfig selects native existing-account OIDC initiation, not account
+// SigninStartConfig selects native existing-account query initiation, not account
 // linking or signup. Start and Rate are borrowed concurrency-safe owners and
 // must honor bounded contexts. Construction performs no IO and snapshots slices.
 // FlowCookie and Device must match original preauth initialization and use Lax
@@ -27,8 +27,12 @@ import (
 // PolicyRevision identify the trusted login service, never an inbound user.
 // No current-session reader, provider engine or state store is required.
 type SigninStartConfig struct {
-	Network           identityhttp.NetworkConfig
-	Provider          oauth.ProviderProfile
+	Network  identityhttp.NetworkConfig
+	Provider oauth.ProviderProfile
+	// OAuth2 selects strict same-origin UserInfo code/query/S256, not OIDC.
+	// Nil retains the existing nonce/RFC9207 profile. Facts are copied and must
+	// match the native owner's authenticated profile; no vendor policy is inferred.
+	OAuth2            *oauth.OAuth2UserInfoDetails
 	Start             oauth.SigninStarter
 	Rate              *identityhttp.AuthRateLimiter
 	FlowCookie        session.CookiePolicy
@@ -68,7 +72,9 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 	}
 	c.Provider.Scopes, c.Provider.Algorithms = slices.Clone(c.Provider.Scopes), slices.Clone(c.Provider.Algorithms)
 	c.CallbackAllowlist = slices.Clone(c.CallbackAllowlist)
-	if c.Provider.ValidateQueryCallback() != nil || c.Provider.RedirectURI != string(c.Origin)+"/v1/oauth/callback" || len(c.CallbackAllowlist) == 0 {
+	selectedOAuth2, profileErr := snapshotQueryProfile(c.Provider, c.OAuth2)
+	c.OAuth2 = selectedOAuth2
+	if profileErr != nil || c.Provider.RedirectURI != string(c.Origin)+"/v1/oauth/callback" || len(c.CallbackAllowlist) == 0 {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	if _, err := oauth.NewValidatedCallbackURL(c.CallbackAllowlist[0], c.CallbackAllowlist); err != nil {
@@ -286,7 +292,11 @@ func validSigninStartProjection(out oauth.SigninStartResult, profile oauth.Provi
 		return false
 	}
 	query, err := url.ParseQuery(u.RawQuery)
-	if err != nil || len(query) != 9 {
+	expectedFields := 8
+	if profile.NonceRequired {
+		expectedFields = 9
+	}
+	if err != nil || len(query) != expectedFields {
 		return false
 	}
 	for name, values := range query {
@@ -294,7 +304,11 @@ func validSigninStartProjection(out oauth.SigninStartResult, profile oauth.Provi
 			return false
 		}
 		switch name {
-		case "response_type", "response_mode", "client_id", "redirect_uri", "scope", "state", "nonce", "code_challenge", "code_challenge_method":
+		case "nonce":
+			if !profile.NonceRequired {
+				return false
+			}
+		case "response_type", "response_mode", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method":
 		default:
 			return false
 		}
