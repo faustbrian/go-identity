@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit the opt-in native CAPTCHA site-disable owner without inventing a user
+  subject. Retain its original event ID and canonical typed envelope in the same
+  audited Work; reject legacy-only outbox composition before admission.
+
 - Admit the explicitly registered administrative existing-password transition
   through the native credential owner, with a forward-only operation suffix.
 

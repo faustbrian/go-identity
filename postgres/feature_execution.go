@@ -91,7 +91,7 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	}
 	if spec, ok := command.Feature(); ok && spec.Operation.SubjectRequirement == identity.FeatureSubjectRecord {
 		_, final := phase.(FeatureCommitContributor)
-		if !final || plan.Feature == nil || ssoDirectorySyncRecordEvent(*plan.Feature) == "" {
+		if !final || plan.Feature == nil || recordFeatureEvent(*plan.Feature) == "" {
 			return invalidPlan()
 		}
 	}
@@ -1004,6 +1004,9 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			if _, ok := entry.contributor.(LifecycleContributor); !ok {
 				return nil, invalidPlan()
 			}
+			if !canonicalContributorSupports(entry.contributor, p) {
+				return nil, invalidPlan()
+			}
 		case "identity/risk/postgres":
 			if p.CaptchaEvidence != nil {
 				if _, ok := captchaUseReservationParticipant(entry.contributor); !ok {
@@ -1347,6 +1350,12 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 	}
 	if w.state.rows != nil || receipt.Operation != p.feature.Operation || receipt.BeforeVersion != before || receipt.AfterVersion != after {
 		return result, w.fail(ctx, identity.InvalidInputError{Field: "feature_receipt"})
+	}
+	if *p.feature == CaptchaSiteDisableRegistration() {
+		// Canonical site staging projects this actual, validated native CAS
+		// receipt, not a declaration of a mutation that has not occurred.
+		stored, original := receipt, command
+		w.state.featureReceipt, w.state.featureCommitCommand = &stored, &original
 	}
 	if initialPasswordOperation(p.feature.Operation) && (w.state.firstPassword == nil || !w.state.firstPassword.created) {
 		return result, w.fail(ctx, invalidFirstPassword())

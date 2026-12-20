@@ -144,7 +144,7 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 		return op == withdrawal.Operation && d == withdrawal.Contributor
 	}
 	if op.SubjectRequirement == identity.FeatureSubjectRecord {
-		return ssoDirectorySyncRecordEvent(FeatureRegistration{Operation: op, Contributor: d}) != ""
+		return recordFeatureEvent(FeatureRegistration{Operation: op, Contributor: d}) != ""
 	}
 	if r := sessionBearerRegistration(op.OperationID, op.SchemaID); r != (FeatureRegistration{}) ||
 		d == SessionBearerAuthorizeRegistration().Contributor || d == SessionBearerIssueRegistration().Contributor {

@@ -272,7 +272,11 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		p.SCIMBulkDenial = FeatureFailureCode(r.number(math.MaxUint8))
 	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation && !auditExport && !scimDryRun && !scimWithdrawal && !scimApply && !oauthTokenAccess && !bearerAuthorize && !bearerIssue {
 		r.key("lifecycle")
-		r.expect(5, 4)
+		lifeFields := uint64(4)
+		if f.Operation == identity.CaptchaSiteDisableOperation() {
+			lifeFields = 5
+		}
+		r.expect(5, lifeFields)
 		l := &LifecyclePlan{}
 		r.key("event_type")
 		l.EventType = r.string(128)
@@ -282,6 +286,10 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		l.AfterVersion = r.number(math.MaxUint64)
 		r.key("before_version")
 		l.BeforeVersion = r.number(math.MaxUint64)
+		if lifeFields == 5 {
+			r.key("canonical_event_id")
+			l.CanonicalEventID = identity.LifecycleEventID(r.string(22))
+		}
 		p.Lifecycle = l
 	}
 	if scimWithdrawal {

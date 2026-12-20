@@ -35,7 +35,7 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
-	if p.Lifecycle != nil && p.Lifecycle.CanonicalEventID != "" {
+	if p.Lifecycle != nil && p.Lifecycle.CanonicalEventID != "" && !validCanonicalSitePlan(binding, p) {
 		return nil, invalidPlan()
 	}
 	scimApply := scimManagedReconcileApplyClaimed(binding.OperationID, binding.SchemaID)
@@ -258,7 +258,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	}
 	l := p.Lifecycle
 	if p.Feature.Operation.SubjectRequirement == identity.FeatureSubjectRecord &&
-		(p.SubjectType != ssoDirectorySyncGenerationSubject || l == nil || l.EventType != ssoDirectorySyncRecordEvent(*p.Feature) ||
+		(p.SubjectType != recordFeatureSubject(*p.Feature) || l == nil || l.EventType != recordFeatureEvent(*p.Feature) ||
 			len(p.Audits) != 1 || p.Audits[0].EventType != binding.OperationID) {
 		return nil, invalidPlan()
 	}
@@ -405,7 +405,11 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		fields["denial_code"] = cborUint(uint64(p.SCIMBulkDenial))
 		return cborMap(fields), nil
 	}
-	fields["lifecycle"] = cborMap(map[string][]byte{"event_type": cborText(l.EventType), "event_index": cborUint(uint64(l.EventIndex)), "before_version": cborUint(l.BeforeVersion), "after_version": cborUint(l.AfterVersion)})
+	lifecycle := map[string][]byte{"event_type": cborText(l.EventType), "event_index": cborUint(uint64(l.EventIndex)), "before_version": cborUint(l.BeforeVersion), "after_version": cborUint(l.AfterVersion)}
+	if l.CanonicalEventID != "" {
+		lifecycle["canonical_event_id"] = cborText(string(l.CanonicalEventID))
+	}
+	fields["lifecycle"] = cborMap(lifecycle)
 	if p.SubjectType != "" {
 		fields["profile"] = cborText("identity-feature-plan-v2")
 		fields["subject_type"] = cborText(p.SubjectType)
@@ -484,6 +488,9 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 		}
 		if entry.descriptor.Owner == "outbox/postgres" {
 			if _, ok := entry.contributor.(LifecycleContributor); !ok {
+				return fail()
+			}
+			if !canonicalContributorSupports(entry.contributor, p) {
 				return fail()
 			}
 		}

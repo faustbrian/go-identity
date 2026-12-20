@@ -1,0 +1,96 @@
+package postgres
+
+import (
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+)
+
+// CaptchaSiteResource is the exact current-authorization resource for the
+// provisioned site. A user or anonymous-flow resource cannot substitute for it.
+const CaptchaSiteResource = "identity.captcha-site"
+
+// CaptchaSiteDisableRegistration identifies only the selected native site owner.
+// Registration is not provisioning, current authority or permission to mutate.
+func CaptchaSiteDisableRegistration() FeatureRegistration {
+	return FeatureRegistration{Operation: identity.CaptchaSiteDisableOperation(), Contributor: ContributorDescriptor{Owner: "identity/risk/postgres", ContractID: "identity.risk.captcha-site", Version: 1}}
+}
+
+// CanonicalCaptchaSiteLifecycleContributor selects canonical site-disabled
+// publication through the existing outbox phase. Legacy-only adapters cannot
+// satisfy this capability and must reject before any admission or mutation.
+type CanonicalCaptchaSiteLifecycleContributor interface {
+	LifecycleContributor
+	CanonicalCaptchaSiteLifecycleSchema() identity.LifecycleEventSchemaV1
+}
+
+func recordFeatureEvent(reg FeatureRegistration) string {
+	if reg == CaptchaSiteDisableRegistration() {
+		return string(identity.LifecycleCaptchaSiteDisabledV1)
+	}
+	return ssoDirectorySyncRecordEvent(reg)
+}
+
+func recordFeatureSubject(reg FeatureRegistration) string {
+	if reg == CaptchaSiteDisableRegistration() {
+		return "captcha_site"
+	}
+	if ssoDirectorySyncRecordEvent(reg) != "" {
+		return ssoDirectorySyncGenerationSubject
+	}
+	return ""
+}
+
+func canonicalSiteEventID(command identity.Command) identity.LifecycleEventID {
+	s, ok := command.Feature()
+	if !ok || s.Operation != identity.CaptchaSiteDisableOperation() {
+		return ""
+	}
+	var id identity.LifecycleEventID
+	for _, f := range s.Fields {
+		if f.Name == "site.event-id" {
+			if id != "" || f.Value.Kind != identity.FeatureText {
+				return ""
+			}
+			id = identity.LifecycleEventID(f.Value.Text)
+		}
+	}
+	if !validCanonicalLifecycleID(id, s.Binding.CommandID) {
+		return ""
+	}
+	return id
+}
+
+func canonicalContributorSupports(c Contributor, p CommandPlan) bool {
+	if p.Lifecycle == nil || p.Lifecycle.CanonicalEventID == "" {
+		return true
+	}
+	if p.Feature != nil && *p.Feature == CaptchaSiteDisableRegistration() {
+		owner, ok := c.(CanonicalCaptchaSiteLifecycleContributor)
+		return ok && owner.CanonicalCaptchaSiteLifecycleSchema() == identity.LifecycleCaptchaSiteDisabledV1
+	}
+	owner, ok := c.(CanonicalCreationLifecycleContributor)
+	return ok && owner.CanonicalLifecycleSchema() == identity.LifecycleIdentityCreatedV1
+}
+
+func validCanonicalSitePlan(b identity.CommandBinding, p CommandPlan) bool {
+	return p.Feature != nil && *p.Feature == CaptchaSiteDisableRegistration() && p.SubjectType == "captcha_site" &&
+		p.Lifecycle != nil && p.Lifecycle.EventType == string(identity.LifecycleCaptchaSiteDisabledV1) && p.Lifecycle.EventIndex == 0 &&
+		p.Lifecycle.BeforeVersion == 1 && p.Lifecycle.AfterVersion == 2 && validCanonicalLifecycleID(p.Lifecycle.CanonicalEventID, b.CommandID)
+}
+
+func canonicalSiteLifecycle(w Work, p LifecyclePlan, at time.Time) (identity.LifecycleEnvelopeV1, error) {
+	b := w.state.binding
+	if w.state.feature == nil || *w.state.feature != CaptchaSiteDisableRegistration() || w.state.featureReceipt == nil ||
+		w.state.featureReceipt.Operation != identity.CaptchaSiteDisableOperation() || w.state.featureReceipt.BeforeVersion != p.BeforeVersion ||
+		w.state.featureReceipt.AfterVersion != p.AfterVersion || w.state.featureCommitCommand == nil || canonicalSiteEventID(*w.state.featureCommitCommand) != p.CanonicalEventID {
+		return identity.LifecycleEnvelopeV1{}, invalidLifecycle()
+	}
+	return identity.NewLifecycleEnvelopeV1(identity.LifecycleEnvelopeSpecV1{
+		EventID: p.CanonicalEventID, Schema: identity.LifecycleCaptchaSiteDisabledV1, SchemaMajor: 1,
+		AggregateKind: identity.LifecycleAggregateCaptchaSiteV1, AggregateID: identity.SubjectID(b.RecordID), AggregateVersion: p.AfterVersion,
+		TenantID: b.TenantID, CommandID: b.CommandID, OccurredAtMicroseconds: at.UnixMicro(), PolicyVersion: b.PolicyVersion,
+		Actor: identity.LifecycleActorV1{Kind: b.ActorKind, ID: identity.SubjectID(b.ActorID)}, CorrelationID: identity.CommandID(b.CorrelationID),
+		SiteDisabled: identity.LifecycleCaptchaSiteDisabledPayloadV1{BeforeVersion: p.BeforeVersion},
+	})
+}

@@ -26,6 +26,9 @@ func canonicalLifecycleCommandMatches(command identity.Command, plan CommandPlan
 	}
 	spec, creation := command.CreateUser()
 	if !creation {
+		if spec, ok := command.Feature(); ok && spec.Operation == identity.CaptchaSiteDisableOperation() {
+			return selected != "" && selected == canonicalSiteEventID(command)
+		}
 		return selected == ""
 	}
 	return spec.LifecycleEventID == selected

@@ -376,8 +376,7 @@ func (r *ContributorRegistry) admitKernelPlanMode(binding identity.CommandBindin
 				return nil, invalidPlan()
 			}
 			if p.Lifecycle != nil && p.Lifecycle.CanonicalEventID != "" {
-				canonical, ok := entry.contributor.(CanonicalCreationLifecycleContributor)
-				if !ok || canonical.CanonicalLifecycleSchema() != identity.LifecycleIdentityCreatedV1 {
+				if !canonicalContributorSupports(entry.contributor, p) {
 					return nil, invalidPlan()
 				}
 			}
