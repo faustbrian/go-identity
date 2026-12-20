@@ -532,6 +532,7 @@ type signupGraphExtensions struct {
 	oauthProxyMaintenance          bool
 
 	oauthConfidentialOIDCPairwise      bool
+	oauthPairwiseAccountSelection      bool
 	oauthConfidentialOIDCProfile       bool
 	oauthConfidentialOIDCConsentReads  bool
 	oauthConfidentialOIDCClientReads   bool
@@ -1265,7 +1266,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			clientReads:  extensions.oauthConfidentialOIDCClientReads,
 			clientUpdate: updateClient, clientDelete: deleteClient, clientRotateSecret: extensions.oauthOIDCClientRotateSecret}
 		selectedAuthorization = oidcManager
-		if extensions.oauthPublicOIDCAccountSelection {
+		if extensions.oauthPublicOIDCAccountSelection || extensions.oauthPairwiseAccountSelection {
 			selectedAuthorization = referenceOIDCAccountSelectionPolicy{base: oidcManager}
 		}
 		if witness := extensions.oauthDynamicRegistration; witness != nil && witness.selected {
@@ -1740,7 +1741,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.bearerIssuance; fixture != nil {
 		fixture.configure(t, ctx, &c, &deps, f.pool)
 	}
-	if extensions.sessionAccountSets || extensions.oauthPublicOIDCAccountSelection {
+	if extensions.sessionAccountSets || extensions.oauthPublicOIDCAccountSelection || extensions.oauthPairwiseAccountSelection {
 		configureReferenceAccountSets(t, &c, origin)
 	}
 	if extensions.sessionSelfDeviceList {
@@ -3308,7 +3309,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	} else if extensions.oauthConfidentialOIDCLogout {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCLogout(c, deps, oidcLogout)
 	} else if extensions.oauthConfidentialOIDCPairwise {
-		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, deps, oidcPairwise)
+		if extensions.oauthPairwiseAccountSelection {
+			stores, err = reference.ComposeStoresWithOAuthPairwiseAccountSelection(c, deps, oidcPairwise)
+		} else {
+			stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, deps, oidcPairwise)
+		}
 	} else if extensions.oauthConfidentialOIDCPhone {
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCPhone(c, deps)
 	} else if extensions.oauthConfidentialOIDCEmail {
@@ -3896,6 +3901,9 @@ END $$`); err != nil {
 			composeNativeIssuer = composeReferenceConfidentialOIDCHumanExchange
 		} else if extensions.oauthConfidentialOIDCPairwise {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
+				if extensions.oauthPairwiseAccountSelection {
+					return reference.ComposeStoresWithOAuthPairwiseAccountSelection(c, d, oidcPairwise)
+				}
 				return reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, d, oidcPairwise)
 			}
 		} else if extensions.oauthConfidentialOIDCPhone {
@@ -3990,7 +3998,7 @@ END $$`); err != nil {
 	if refreshConfigured {
 		wantOperations++
 	}
-	if seen["identity.session.select-active"] != (extensions.sessionAccountSets || extensions.oauthPublicOIDCAccountSelection) {
+	if seen["identity.session.select-active"] != (extensions.sessionAccountSets || extensions.oauthPublicOIDCAccountSelection || extensions.oauthPairwiseAccountSelection) {
 		t.Fatal("account-set selector OpenAPI selection differs from configured HTTP")
 	}
 	if seen["identity.session.list"] != extensions.sessionSelfDeviceList {
@@ -4028,7 +4036,7 @@ END $$`); err != nil {
 	if seen[identity.GlobalAuthorityAdvanceOperation] {
 		t.Fatal("private deployment operator appeared in the HTTP contract")
 	}
-	if extensions.sessionAccountSets || extensions.oauthPublicOIDCAccountSelection {
+	if extensions.sessionAccountSets || extensions.oauthPublicOIDCAccountSelection || extensions.oauthPairwiseAccountSelection {
 		wantOperations++
 	}
 	enrollmentSelected := c.HTTPSession != nil && c.HTTPSession.AccountEnrollment
@@ -6670,6 +6678,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			if extensions.oauthConfidentialOIDCPairwise {
+				if extensions.oauthPairwiseAccountSelection {
+					proveReferencePairwiseAccountSelectionHTTPS(t, ctx, c, features, workers, client, network.URL, origin, cookies, csrf, messages)
+					return
+				}
 				proveReferenceConfidentialOIDCPairwiseHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
 				return
 			}

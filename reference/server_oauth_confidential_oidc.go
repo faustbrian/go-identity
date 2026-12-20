@@ -38,6 +38,10 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 	browserFeature := oauthhttp.NewFeatureWithHumanAuthorization
 	if n.humanExchange {
 		browserFeature = oauthhttp.NewFeatureWithHumanAuthorizationAndExchange
+	} else if !n.public && n.accountSelection != nil {
+		browserFeature = func(ctx context.Context, c oauthhttp.FeatureConfig, auth oauthhttp.HumanAuthorizationConfig) (identityhttp.Feature, error) {
+			return oauthhttp.NewFeatureWithPairwiseAccountSelection(ctx, c, auth, *n.accountSelection)
+		}
 	} else if n.public {
 		browserFeature = func(ctx context.Context, c oauthhttp.FeatureConfig, auth oauthhttp.HumanAuthorizationConfig) (identityhttp.Feature, error) {
 			return oauthhttp.NewFeatureWithPublicAuthorization(ctx, c, auth, oauthhttp.PublicAuthorizationOptions{

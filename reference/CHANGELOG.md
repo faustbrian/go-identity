@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose explicit confidential pairwise account selection through the existing
+  native subject/account owners and actual HTTPS graph, without changing defaults.
+
 - Add opt-in canonical HIBP screening with the prescribed User-Agent, padded
   bounded memory cache, observed audit/telemetry and existing neutral risk
   provider. Adopt public original-command audit binding; password acceptance

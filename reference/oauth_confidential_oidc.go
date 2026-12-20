@@ -281,6 +281,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	httpConfig := c.HTTPOAuthConfidentialOIDC
 	invalid := identity.InvalidInputError{Field: "reference_oauth_confidential_oidc"}
 	public := c.OAuthPublicOIDC != nil
+	if profiles.oidcPairwiseAccountSelection && (public || profiles.oidcPairwise == nil || profiles.oidcAccountSelection || profiles.oidcLogout != nil || profiles.oidcProfile != nil || profiles.oidcEmail || profiles.oidcPhone || profiles.oidcPublicFresh || profiles.oidcPublicSilent != 0 || sessions == nil || sessions.accountSets == nil) {
+		return nil, identity.InvalidInputError{Field: "reference_oauth_pairwise_account_selection"}
+	}
 	if profiles.oidcAccountSelection && (!public || profiles.oidcPublicEmail || profiles.oidcProfile != nil || profiles.oidcLogout != nil || profiles.oidcPairwise != nil || profiles.oidcEmail || profiles.oidcPhone || sessions == nil || sessions.accountSets == nil ||
 		c.HTTPOAuthPublicOIDC != nil && (c.HTTPPreAuth == nil || c.HTTPPreAuth.AccountSetBootstrapKey == nil)) {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_public_oidc_account_selection"}
@@ -423,6 +426,8 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	store, err := newIssuerStore(d.PostgreSQL, postgresConfig, keys)
 	if profiles.oidcAccountSelection {
 		store, err = oauthpg.NewPublicAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
+	} else if profiles.oidcPairwiseAccountSelection {
+		store, err = oauthpg.NewPairwiseAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
 	}
 	if err != nil {
 		if public {
@@ -467,6 +472,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		logout: logout, pairwise: pairwise, claims: claims, public: public, silent: profiles.oidcPublicSilent > 0, fresh: profiles.oidcPublicFresh,
 		accountSelection: publicOIDCAccountSelectionHTTP(c, profiles.oidcAccountSelection),
 		humanExchange:    profiles.oidcHumanExchangeClientNamespace != ""}
+	if profiles.oidcPairwiseAccountSelection {
+		state.accountSelection = pairwiseAccountSelectionHTTP(c, true)
+	}
 	if registration := profiles.oauthDynamicRegistration; registration != nil {
 		initial := registration.InitialAccessToken
 		state.registration = &oauthDynamicRegistrationState{
