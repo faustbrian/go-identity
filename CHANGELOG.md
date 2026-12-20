@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the typed risk-Valkey per-record replay security audit profile without
+  exposing journal/native diagnostics or asserting recovery completion.
+
 - Add the typed risk-Valkey publish-epoch security audit profile without
   admitting native diagnostics or asserting healthy/lifecycle publication.
 
