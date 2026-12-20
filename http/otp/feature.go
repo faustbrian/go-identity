@@ -26,6 +26,6 @@ func newSigninFeature(c SigninConfig, middleware []identityhttp.MiddlewareDescri
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = signinWireSelected(localization != nil)
+	op.Wire = signinWireSelected(localization != nil, c.Captcha != nil)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/otp", Operations: []identityhttp.OperationDescriptor{op}})
 }

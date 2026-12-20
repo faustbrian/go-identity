@@ -10,7 +10,7 @@ func signinWire() *identityhttp.WireOperation {
 	return signinWireSelected(false)
 }
 
-func signinWireSelected(localized bool) *identityhttp.WireOperation {
+func signinWireSelected(localized bool, captcha ...bool) *identityhttp.WireOperation {
 	text := func(max int) any { return map[string]any{"type": "string", "minLength": 1, "maxLength": max} }
 	object := func(required []string, fields map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
@@ -59,6 +59,11 @@ func signinWireSelected(localized bool) *identityhttp.WireOperation {
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": object([]string{"flowID", "sendCommandID", "code"}, map[string]any{
 			"flowID": id, "sendCommandID": id, "code": map[string]any{"type": "string", "pattern": "^[!-~]{4,128}$", "writeOnly": true},
 		})}}}, "responses": responses,
+	}
+	if len(captcha) == 1 && captcha[0] {
+		schema := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+		schema["required"] = append(schema["required"].([]string), "captchaToken")
+		schema["properties"].(map[string]any)["captchaToken"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 8192, "writeOnly": true}
 	}
 	if localized {
 		failedAttempt["properties"].(map[string]any)["message"] = text(8192)

@@ -29,10 +29,11 @@ type signinAttemptKey struct{}
 // a session. Do not retain this value beyond its request; middleware can observe
 // detached credential-free attempt metadata but cannot replace private input.
 type SigninState struct {
-	facts      identityhttp.NetworkFacts
-	request    otp.SigninRequest
-	identifier string
-	attempt    *signinAttempt
+	captchaToken []byte
+	facts        identityhttp.NetworkFacts
+	request      otp.SigninRequest
+	identifier   string
+	attempt      *signinAttempt
 }
 
 // Attempt returns detached original metadata. True means Handle entered, not

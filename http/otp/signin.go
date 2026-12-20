@@ -33,6 +33,9 @@ import (
 // Audience must match the selected issuer. Now is a trusted prompt clock and
 // MaximumDuration is 1ms..30s, never extending an inbound deadline.
 type SigninConfig struct {
+	// Captcha explicitly selects token-required native signin. Nil preserves
+	// ordinary signin; when selected no error falls back to Service.Signin.
+	Captcha                   SigninCaptchaService
 	Network                   identityhttp.NetworkConfig
 	Service                   otp.SigninService
 	Source                    otp.SigninSourceService
@@ -44,6 +47,12 @@ type SigninConfig struct {
 	Audience                  string
 	Now                       func() time.Time
 	MaximumDuration           time.Duration
+}
+
+// SigninCaptchaService is the selected native one-use OTP/CAPTCHA consumer.
+// Implementations must preserve the original request and bound all work by ctx.
+type SigninCaptchaService interface {
+	SigninWithCaptcha(context.Context, otp.SigninRequest, []byte) (otp.SigninResult, error)
 }
 
 // Format prevents implicit traversal of runtime composition and borrowed owners.
@@ -136,6 +145,9 @@ func newSigninHandler(c SigninConfig, middleware []identityhttp.MiddlewareDescri
 }
 
 func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, phone bool, localization *signinLocalization) (http.Handler, error) {
+	if c.Captcha != nil && (phone || nilOwner(c.Captcha)) {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	if nilOwner(c.Service) || nilOwner(c.Source) || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.Audience == "" {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -228,10 +240,22 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				}
 				return s, identityhttp.ErrInvalidInput
 			}
-			if len(input) != 3 {
+			requiredFields := 3
+			if c.Captcha != nil {
+				requiredFields++
+			}
+			if len(input) != requiredFields {
 				return s, signinFailure{status: 400, code: "invalid_request"}
 			}
 			var flowID, commandID, code string
+			if c.Captcha != nil {
+				var token string
+				raw, ok := input["captchaToken"]
+				if !ok || json.Unmarshal(raw, &token) != nil || len(token) == 0 || len(token) > 8192 {
+					return s, identityhttp.ErrInvalidInput
+				}
+				s.captchaToken = []byte(token)
+			}
 			for key, dst := range map[string]*string{"flowID": &flowID, "sendCommandID": &commandID, "code": &code} {
 				raw, ok := input[key]
 				if !ok || string(raw) == "null" || json.Unmarshal(raw, dst) != nil {
@@ -292,7 +316,14 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				localization.writeError(w, r, a, status, code)
 			}
 			out.CommitOutcome = "unknown"
-			result, err := c.Service.Signin(ctx, request)
+			var result otp.SigninResult
+			var err error
+			if c.Captcha != nil {
+				defer clear(s.captchaToken)
+				result, err = c.Captcha.SigninWithCaptcha(ctx, request, s.captchaToken)
+			} else {
+				result, err = c.Service.Signin(ctx, request)
+			}
 			if _, e := identity.ParseCommandID(string(result.Issuance.CommandID)); e == nil {
 				out.CommandID = result.Issuance.CommandID
 				out.CommitOutcome = outcome(result.Issuance.CommitOutcome)

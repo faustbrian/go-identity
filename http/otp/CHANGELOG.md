@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Require a bounded write-only CAPTCHA token when the native OTP CAPTCHA
+  consumer is explicitly selected. Preserve origin, rate and credential guards
+  without fallback to ordinary signin, and describe the selected OpenAPI wire.
+
 - Opt in to localized phone OTP sign-in completion errors with matching
   OpenAPI. Preserve machine outcomes, credential delivery, default handlers,
   Send, recovery and SMS delivery.
