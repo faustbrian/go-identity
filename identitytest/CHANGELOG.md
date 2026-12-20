@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Drive pending TOTP URI disclosure and enrollment confirmation over verified
+  loopback HTTPS using original cookie, CSRF and command custody. Preserve
+  native one-time delivery, denials and explicit same-input recovery.
+
 - Drive two-account active selection over verified Reference HTTPS using the
   original container and account slots. Leave the native response and any
   exact-request retry with the caller.

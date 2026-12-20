@@ -974,6 +974,32 @@ command; the server still checks current authority, so a session revoked by
 the deletion cannot use it to recover the result. None of the helpers changes
 the adopted session or silently retries a response.
 
+## Reveal and confirm a pending TOTP enrollment
+
+Use `IdentitytestMFATOTPURI` with `MFATOTPURIRequest` after the native enable
+workflow has created a genuine pending enrollment. Supply the original adopted
+ordinary `Session`, native `CSRF`, a distinct original `CommandID` and the
+native `EnrollmentID`, together with the verified loopback TLS `Client` and
+exact `Origin`. The native server owns one-time disclosure; the helper returns
+the response unread and does not parse, retain separately or log its URI.
+
+The caller's disposable authenticator may consume the successful URI and pass
+its original six- or eight-digit observation to `IdentitytestMFATOTPConfirm`
+in `MFATOTPConfirmRequest.Code`. Supply a separate confirmation `CommandID`,
+the pending `FactorID`, and the same original session and synchronizer. This
+helper selects only `X-MFA-Variant: enrollment`; it creates no code, factor,
+proof or session. Native comparison, authorization, replay and atomic activation
+remain server decisions. Confirmation does not promote the ordinary session.
+
+Both helpers send one request without retries, redirects, body replay or use of
+the caller's cookie jar. A nil error means HTTP completion, not a commit.
+Inspect and promptly close each response, including denials and uncertain
+outcomes; never log or serialize it. Earlier caller/client deadlines win over
+the shared eight-second bound. Test cleanup closes responses and cloned idle
+connections and cancels IO without changing the caller's client or native state.
+An intentional retry must preserve original intent; URI retry does not repeat
+the secret. See the [native Reference consumer walkthrough](../reference/identitytest_totp_enrollment.md).
+
 ## Read the current user's MFA inventory
 
 Select MFA listing on a disposable Reference HTTPS runtime. Pass the original
