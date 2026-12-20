@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 12/67 · W3: 0/67 · slots busy: 5/12
+# W1+: 67/67 · W2+: 12/67 · W3: 0/67 · slots busy: 3/12
 
-Overall launch-scope estimate: ~70–75%, not a measured percentage. Twelve units are functionally W2: independent current-source recheck confirms the standalone domain-verification leaf's missing observation telemetry is now composed (`go-sso:f1d165c`, `82b72ff`, Reference `d18605ef`). Exact SSO/Identity required CI and W3 remain open. Other newly public profiles: invitation status-filtered HTTP and Reference (`331330c6`, `f46ab425`); offline config validation (`fd4f76dd`); combined MFA inventory (`397ea05d`, `64b6e2e4`) with actual PG and measured exact synthetic query; test directory conformance (`f86b3f5a`); defensive CAPTCHA audit metadata (`e8dc0455`); required-change producer/HTTP prerequisites (`go-capability:4831273` Required green, `2cef95c4`, `5932da6d`, `f5de06c4`). These are bounded profiles, not whole-unit qualification. Slots are live snapshots, not a count of completed workers.
+Overall launch-scope estimate: ~70–75%, not a measured percentage. Twelve units are functionally W2. Reviewed delivery checkpoint includes configuration limits (`6ccd0b43`), profile join (`9e54a22c`), profile-write conformance (`2f7fa8f7`), unified configuration diagnostics (`4bf1beb1`), HTTP test-context corrections (`bac9f838`), explicit legacy nil validation (`08a63926`), and equivalent risk cleanup/local-value corrections (`7f50b2a4`). Focused checks/reviews passed for their stated scopes; aggregate Required CI remains open. Remaining lint issues include intentionally invalid-input tests and cleanup ownership requiring explicit semantic decisions. No W3 or additional whole-unit completion claimed.
 
 ## Unit table
 
@@ -73,18 +73,16 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | oauth-server/postgres | W1 | — | Selected pairwise freshness native and Reference d752fa34/5d121dc0 public |
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | Invitation status pages331330c6, required-change HTTP roots5932da6d/f5de06c4 public; broader native/Reference change composition pending |
-| identity/reference | W1 | primary | Offline validation fd4f76dd, combined MFA64b6e2e4, domain telemetryd18605ef and selected operational diagnostics315c357f verified; full effective manifest remains incomplete |
-| identity/identitytest | W1 | — | Directory read conformance f86b3f5a and numeric/UUID variants f312d9ba public; native PG/write/cleanup owner gaps remain |
+| identity/reference | W1 | — | Unified six-section configuration diagnostics 4bf1beb1 public, focused checks/review pass; full effective manifest remains incomplete |
+| identity/identitytest | W1 | — | Profile join 9e54a22c and write conformance 2f7fa8f7 public; native disposable join candidate passes locally, independent delivery review remains open |
 
 ## Running
 
 - primary → original session; integration, delivery, review and refill
-- delivery_no_success_reconciliation_review → final source review of selected ordinary notification reconciliation candidate
-- mfa_inventory_combined_query_gate → exact delivery representative query-gate evidence, separate from source
-- organization_recipient_invitation_safe_detail_profile → selected recipient detail scope via existing verified-recipient read owner
-- reference_session_lifetime_metadata → actual retained session policy scalar metadata, no runtime changes
+- sso_oauth2_w2_completion_recheck → standalone catalog/source completion boundary
+- oauth_server_device_w2_completion_recheck → optional device catalog/source completion boundary
 
-Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 369 tickets (368 fresh paginated recount + verified DEVELOP-8507), 67 canonical parents, 67 catalog and 67 qualification children; 137 Completed scopes, 95 Ready, 57 In Progress, 70 Blocked, 10 Deferred; zero completed unit parents. No missing or duplicate canonical goal scope. SSO/domain-verification functional W2 is separate from pending exact CI and ticket completion.
+Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): latest fresh pagination 371 unique tickets, 67 canonical parents, 67 catalog and 67 qualification children; 137 Completed scopes, 95 Ready, 59 In Progress, 70 Blocked, 10 Deferred. Zero completed unit parents. Catalog progress comments verified on DEVELOP-8334 and DEVELOP-8338.
 
 ## Ready
 
