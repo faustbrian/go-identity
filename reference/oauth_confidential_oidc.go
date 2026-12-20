@@ -426,6 +426,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	store, err := newIssuerStore(d.PostgreSQL, postgresConfig, keys)
 	if profiles.oidcAccountSelection {
 		store, err = oauthpg.NewPublicAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
+		if profiles.oidcSelectedImmediateFreshness {
+			store, err = oauthpg.NewPublicFreshAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
+		}
 	} else if profiles.oidcPairwiseAccountSelection {
 		store, err = oauthpg.NewPairwiseAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
 	}
@@ -474,6 +477,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		humanExchange:    profiles.oidcHumanExchangeClientNamespace != ""}
 	if profiles.oidcPairwiseAccountSelection {
 		state.accountSelection = pairwiseAccountSelectionHTTP(c, true)
+	}
+	if state.accountSelection != nil {
+		state.accountSelection.ImmediateFreshness = profiles.oidcSelectedImmediateFreshness
 	}
 	if registration := profiles.oauthDynamicRegistration; registration != nil {
 		initial := registration.InitialAccessToken

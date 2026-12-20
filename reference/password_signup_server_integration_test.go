@@ -551,6 +551,7 @@ type signupGraphExtensions struct {
 	oauthPublicOIDCSilent              bool
 	oauthPublicOIDCFresh               bool
 	oauthPublicOIDCAccountSelection    bool
+	oauthPublicOIDCSelectedFreshZero   bool
 
 	directoryGroupTargetedPreview bool
 
@@ -908,6 +909,11 @@ func (p referenceOAuthProxyPreviewConsumerTransport) RoundTrip(r *http.Request) 
 
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
+	selectionComposer := reference.ComposeStoresWithOAuthPublicOIDCAccountSelection
+	if extensions.oauthPublicOIDCSelectedFreshZero {
+		extensions.oauthPublicOIDCAccountSelection = true
+		selectionComposer = reference.ComposeStoresWithOAuthPublicOIDCFreshAccountSelection
+	}
 	refreshConfigured := extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
 		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRefresh != nil || extensions.passwordRecoveryRefresh != nil
 	budget := 60 * time.Second
@@ -3316,7 +3322,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	} else if extensions.oauthPublicOIDCLogout {
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCLogout(c, deps, oidcLogout)
 	} else if extensions.oauthPublicOIDCAccountSelection {
-		stores, err = reference.ComposeStoresWithOAuthPublicOIDCAccountSelection(c, deps, reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true})
+		stores, err = selectionComposer(c, deps, reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true})
 	} else if extensions.oauthPublicOIDCFresh {
 		stores, err = reference.ComposeStoresWithOAuthPublicOIDCBrowser(c, deps, publicBrowser)
 	} else if extensions.oauthPublicOIDCSilent {
@@ -3904,7 +3910,7 @@ END $$`); err != nil {
 			}
 		} else if extensions.oauthPublicOIDCAccountSelection {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
-				return reference.ComposeStoresWithOAuthPublicOIDCAccountSelection(c, d, reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true})
+				return selectionComposer(c, d, reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true})
 			}
 		} else if extensions.oauthPublicOIDCFresh {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
@@ -6645,6 +6651,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			if extensions.oauthPublicOIDCAccountSelection {
+				if extensions.oauthPublicOIDCSelectedFreshZero {
+					proveReferencePublicOIDCSelectedFreshZeroHTTPS(t, ctx, c, features, workers, client, network.URL, origin, cookies, csrf, messages, fresh)
+					return
+				}
 				proveReferencePublicOIDCAccountSelectionHTTPS(t, ctx, c, features, workers, client, network.URL, origin, cookies, csrf, messages)
 				return
 			}

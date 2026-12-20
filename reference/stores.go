@@ -759,6 +759,7 @@ type referenceWorkflowProfiles struct {
 	oidcPublicSilent                  time.Duration
 	oidcPublicFresh                   bool
 	oidcAccountSelection              bool
+	oidcSelectedImmediateFreshness    bool
 	oidcPairwiseAccountSelection      bool
 	oidcHumanExchangeClientNamespace  string
 	oauthDynamicRegistration          *OAuthDynamicRegistrationConfiguration

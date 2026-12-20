@@ -398,6 +398,7 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	if err != nil {
 		t.Fatal(err)
 	}
+	var selectedFreshCSRF string
 	continueRequest := func(cookies []*http.Cookie, csrf string) *http.Request {
 		req := request(http.MethodPost, "/oauth2/continue", "application/json", string(approval))
 		req.Header.Set("Origin", origin)
@@ -410,6 +411,10 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 				req.AddCookie(cookie)
 			}
 			req.Header.Set("X-Account-Set-Target-CSRF", trial.AccountSelection.csrf)
+			if selectedFreshCSRF != "" {
+				req.Header.Set("X-Account-Set-Actor-Slot", "1")
+				req.Header.Set("X-Account-Set-Reauthentication-CSRF", selectedFreshCSRF)
+			}
 		}
 		return req
 	}
@@ -417,6 +422,9 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	if trial.AccountSelection != nil {
 		authenticatedAt = trial.AccountSelection.authenticatedAt
 		for _, variant := range []string{"missing target cookie", "wrong target synchronizer"} {
+			if variant == "wrong target synchronizer" && trial.AccountSelection.freshSession != nil {
+				continue // Reaches native target admission only after genuine B2 below.
+			}
 			denied := continueRequest(cookies, wireCSRF)
 			if variant == "missing target cookie" {
 				denied.Header.Del("Cookie")
@@ -450,6 +458,35 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 			t.Fatal("fresh login did not complete inside the original protected deadline")
 		}
 		authenticatedAt = referenceOIDCSessionAuthenticationTime(t, ctx, features, cookies, attrs.Name, sessionWire)
+	}
+	if choice := trial.AccountSelection; choice != nil && choice.freshSession != nil {
+		denied, denialHeaders := call(continueRequest(cookies, wireCSRF), http.StatusForbidden)
+		var failure struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(denied, &failure) != nil || failure.Error != "login_required" || denialHeaders.Get("Location") != "" || denialHeaders.Get("Set-Cookie") != "" {
+			t.Fatal("selected enrolled B did not require genuine new authentication")
+		}
+		cookies, selectedFreshCSRF = choice.freshSession()
+		if selectedFreshCSRF == "" || !time.Now().Before(interaction.ExpiresAt) {
+			t.Fatal("selected genuine B2 did not retain original interaction deadline")
+		}
+		authenticatedAt = referenceOIDCSessionAuthenticationTime(t, ctx, features, cookies, attrs.Name, sessionWire)
+		for _, variant := range []string{"old B synchronizer", "wrong target synchronizer", "wrong original slot"} {
+			wrong := continueRequest(cookies, wireCSRF)
+			switch variant {
+			case "old B synchronizer":
+				wrong.Header.Set("X-Account-Set-Reauthentication-CSRF", choice.csrf)
+			case "wrong target synchronizer":
+				wrong.Header.Set("X-Account-Set-Target-CSRF", wireCSRF)
+			case "wrong original slot":
+				wrong.Header.Set("X-Account-Set-Actor-Slot", "2")
+			}
+			denied, denialHeaders = call(wrong, http.StatusBadRequest)
+			if json.Unmarshal(denied, &failure) != nil || failure.Error != "invalid_grant" || denialHeaders.Get("Location") != "" || denialHeaders.Get("Set-Cookie") != "" {
+				t.Fatal("selected fresh proof lost independent original/target custody", variant)
+			}
+		}
 	}
 	wire, headers := call(continueRequest(cookies, wireCSRF), http.StatusSeeOther)
 	if trial.AccountSelection != nil {

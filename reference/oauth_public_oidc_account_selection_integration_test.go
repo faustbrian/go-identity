@@ -38,6 +38,7 @@ type referenceOIDCAccountSelectionTrial struct {
 	sessionID, csrf string
 	viewSlot        uint8
 	authenticatedAt time.Time
+	freshSession    func() ([]*http.Cookie, string)
 }
 
 func referenceOIDCSelectionSlot(trial *referenceOIDCAccountSelectionTrial) *uint8 {

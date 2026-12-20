@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose opt-in default-subject `select_account` with `max_age=0` using original
+  actor custody, genuine selected-account password reauthentication and native
+  current-session/CSRF fences; positive-age and pairwise variants remain closed.
+
 - Prove selected native phone verification-history export through genuine
   signup, phone verification, replacement/removal and original staged custody;
   leave production routes and default graphs unchanged.

@@ -2757,6 +2757,26 @@ current-authority checks and shutdown; consumers do not implement domain stores
 or handlers. No human login, OTP, delivery or device bootstrap is selected.
 See the [selected profile and operator walkthrough](OAUTH_WORKLOAD.md).
 
+## Optional selected-account immediate reauthentication
+
+`ComposeStoresWithOAuthPublicOIDCFreshAccountSelection` adds the default-subject
+`prompt=select_account&max_age=0` profile to the existing native account-selection
+composition. It retains the original A session, pending command, protocol values
+and deadline while requiring actual native selection of enrolled B and genuine
+new password authentication of that same B account. It does not create sessions
+or a sign-in UI. Positive-age, pairwise and other selection combinations are not
+enabled by this constructor.
+
+After genuine B sign-in changes the ordinary host cookie to B2, POST the original
+continuation and existing selection locators to `/oauth2/continue`. Retain the
+original account-set container and both enrolled slot cookies. Send
+`X-Account-Set-Actor-Slot` with A's original slot (1–8), `X-CSRF-Token` with A's
+original synchronizer, `X-Account-Set-Target-CSRF` with enrolled B's synchronizer,
+and `X-Account-Set-Reauthentication-CSRF` with B2's new synchronizer. The slot is
+only routing: the native owner independently checks original A, enrolled B and
+B2 in the original protected Work. Missing or old new-authentication proof
+returns `login_required` without replacing the pending grant.
+
 ## Optional managed public OIDC issuer
 
 Select `OAuthPublicOIDC` in place of the confidential issuer on the primary
