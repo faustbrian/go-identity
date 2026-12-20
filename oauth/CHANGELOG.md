@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Support explicit client-secret Basic in the generic shared-redirect enterprise
+  OAuth2 profile, using form-escaped header credentials with no form duplication
+  or fallback. Distinct-route/social profiles remain Post-only.
+
 - Add explicit stored-only access-token request validation and access-only owned
   result custody with canonical detached scopes, required trusted-clock expiry
   checks, redacted diagnostics and alias-safe destruction. Native ownership,

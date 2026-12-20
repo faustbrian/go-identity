@@ -45,10 +45,20 @@ func NewSharedOAuth2UserInfoProvider(c OAuth2UserInfoConfig, claimNames []string
 
 func sharedOAuth2UserInfoProfileValid(facts OAuth2UserInfoProfile) bool {
 	p, d := facts.Profile, facts.Details
-	return oauth2QueryProfileValid(p) && sameOAuth2Origin(p.Issuer, d.UserInfoEndpoint) &&
+	return sharedOAuth2QueryProfileValid(p) && sameOAuth2Origin(p.Issuer, d.UserInfoEndpoint) &&
 		len(d.SubjectClaim) <= 64 && oauth2UserInfoClaimName(d.SubjectClaim) &&
 		(d.SubjectEncoding == OAuth2StringSubject || d.SubjectEncoding == OAuth2PositiveIntegerSubject) &&
 		d.ProofLifetime >= time.Second && d.ProofLifetime <= 20*time.Second
+}
+
+func sharedOAuth2QueryProfileValid(profile ProviderProfile) bool {
+	if profile.ClientAuthentication != ClientSecretPost && profile.ClientAuthentication != ClientSecretBasic {
+		return false
+	}
+	// Only this explicit enterprise profile broadens client authentication;
+	// distinct-route/social OAuth2 keeps its existing Post-only contract.
+	profile.ClientAuthentication = ClientSecretPost
+	return oauth2QueryProfileValid(profile)
 }
 
 // SharedOAuth2Authorization validates secret-free shared-redirect profile facts

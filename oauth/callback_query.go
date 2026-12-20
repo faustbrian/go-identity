@@ -76,7 +76,8 @@ func ParseQueryCallback(ctx context.Context, rawQuery string, profile ProviderPr
 // receivedRedirect must be the exact trusted transport route without a query,
 // and profile must come from the native transaction/configuration, never from
 // callback-selected issuer, Host or redirect data. The selected profile requires
-// same-issuer-origin HTTPS authorization/token endpoints, client_secret_post,
+// same-issuer-origin HTTPS authorization/token endpoints, an explicit
+// client_secret_post or client_secret_basic selection,
 // no openid scope or signing algorithms, and the existing OAuth2 query bounds.
 //
 // The same bounded form parser, exact decoded issuer comparison and shared
@@ -138,7 +139,7 @@ func parseQueryCallback(ctx context.Context, rawQuery string, profile ProviderPr
 	case queryCallbackDistinctOAuth2:
 		profileValid = details != nil && oauth2QueryProfileValid(profile) && receivedRedirect == profile.RedirectURI
 	case queryCallbackSharedOAuth2:
-		profileValid = details == nil && oauth2QueryProfileValid(profile) && receivedRedirect == profile.RedirectURI
+		profileValid = details == nil && sharedOAuth2QueryProfileValid(profile) && receivedRedirect == profile.RedirectURI
 	}
 	if ctx == nil || !profileValid {
 		return QueryCallback{}, failure(InvalidInput, ctx)

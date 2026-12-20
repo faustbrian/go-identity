@@ -156,7 +156,7 @@ func newOAuth2UserInfoProvider(c OAuth2UserInfoConfig, policy OAuth2TokenPolicy,
 	case queryCallbackSharedOAuth2:
 		valid = policy == "" && sharedOAuth2UserInfoProfileValid(facts)
 	}
-	if !valid || c.ClientAuthentication != ClientSecretPost || !visible(string(c.ClientSecret), 1, 4096) {
+	if !valid || !visible(string(c.ClientSecret), 1, 4096) {
 		return nil, failure(InvalidInput, nil)
 	}
 	shared := OIDCConfig{ID: c.ID, Version: c.Version, Issuer: c.Issuer, ClientID: c.ClientID, AuthorizationEndpoint: c.AuthorizationEndpoint, TokenEndpoint: c.TokenEndpoint, RedirectURI: c.RedirectURI, ClientAuthentication: c.ClientAuthentication, Scopes: slices.Clone(c.Scopes), Clock: c.Clock, HTTPClient: c.HTTPClient, Timeout: c.Timeout, MaxResponseBytes: c.MaxResponseBytes, MaxTokenBytes: c.MaxTokenBytes, MaxCodeBytes: c.MaxCodeBytes}
@@ -355,7 +355,11 @@ func (p *OAuth2UserInfoProvider) Exchange(ctx context.Context, input identity.OA
 
 func (p *OAuth2UserInfoProvider) exchangeUserInfo(ctx context.Context, code, verifier, secret []byte, attempted *bool) (ExchangeResult, error) {
 	c := p.config
-	q := url.Values{"grant_type": {"authorization_code"}, "code": {string(code)}, "code_verifier": {string(verifier)}, "redirect_uri": {c.RedirectURI}, "client_id": {c.ClientID}, "client_secret": {string(secret)}}
+	q := url.Values{"grant_type": {"authorization_code"}, "code": {string(code)}, "code_verifier": {string(verifier)}, "redirect_uri": {c.RedirectURI}}
+	if c.ClientAuthentication == ClientSecretPost {
+		q.Set("client_id", c.ClientID)
+		q.Set("client_secret", string(secret))
+	}
 	body := newTokenRequestBody([]byte(q.Encode()))
 	defer body.Close()
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, c.TokenEndpoint, body)
@@ -364,6 +368,11 @@ func (p *OAuth2UserInfoProvider) exchangeUserInfo(ctx context.Context, code, ver
 	}
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Accept", "application/json")
+	if c.ClientAuthentication == ClientSecretBasic {
+		// RFC 6749 section 2.3.1 requires form-encoding each credential before
+		// Basic encoding and forbids using two authentication methods together.
+		r.SetBasicAuth(url.QueryEscape(c.ClientID), url.QueryEscape(string(secret)))
+	}
 	if p.policy == OAuth2DiscordOAuthAppPolicy {
 		r.Header.Set("User-Agent", discordOAuthUserAgent)
 	}
