@@ -132,12 +132,13 @@ type Readiness struct {
 // The current profile supports probes and selected original-flow initiation;
 // remaining OTP/browser routes and full lifecycle readiness remain in progress.
 type Server struct {
-	state    *storeState
-	handler  http.Handler
-	document identityhttp.OpenAPIDocument
-	policies identity.PolicySet
-	tenant   TenantResolver
-	budget   time.Duration
+	state          *storeState
+	handler        http.Handler
+	document       identityhttp.OpenAPIDocument
+	policies       identity.PolicySet
+	tenant         TenantResolver
+	budget         time.Duration
+	handlerTimeout time.Duration
 }
 
 // NewServer validates the selected graph, callbacks, deployment profile and
@@ -624,6 +625,8 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 		return nil, redactedRouterFailure(err)
 	}
 	server.handler, server.document = handler, document
+	// Retain the router-validated limit separately from the capped probe budget.
+	server.handlerTimeout = c.HTTP.HandlerTimeout
 	return server, nil
 }
 

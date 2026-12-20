@@ -32,15 +32,60 @@ func TestReferenceDiagnosticsReportsSelectedDeployment(t *testing.T) {
 				t.Fatal(err)
 			}
 			metadata, ok := result.Summary.Deployment()
-			if !ok || metadata.Profile != profile || metadata.ProbeBudget != 2*time.Second {
+			if !ok || metadata.Profile != profile || metadata.ProbeBudget != 2*time.Second || metadata.HandlerTimeout != 5*time.Second {
 				t.Fatalf("incorrect effective deployment metadata: %+v, present=%t", metadata, ok)
 			}
 			if _, present := result.Summary.Lifecycle(); present {
 				t.Fatal("unselected lifecycle metadata appeared")
 			}
 			metadata.ProbeBudget = time.Hour
-			if next, _ := result.Summary.Deployment(); next.ProbeBudget != 2*time.Second {
+			metadata.HandlerTimeout = time.Hour
+			if next, _ := result.Summary.Deployment(); next.ProbeBudget != 2*time.Second || next.HandlerTimeout != 5*time.Second {
 				t.Fatal("caller modified summary custody")
+			}
+		})
+	}
+}
+
+func TestReferenceDiagnosticsPreservesHandlerTimeoutBeyondProbeCap(t *testing.T) {
+	selection, err := NewDiagnosticsContext(DiagnosticDeployment, DiagnosticStartupLifecycle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, timeout := range []time.Duration{time.Second, 5 * time.Second, 15 * time.Second} {
+		t.Run(timeout.String(), func(t *testing.T) {
+			config, dependencies, features := serverFixture(t)
+			config.HTTP.HandlerTimeout = timeout
+			server, err := NewServer(config, dependencies, features)
+			if err != nil {
+				t.Fatal(err)
+			}
+			config.HTTP.HandlerTimeout = 30 * time.Second
+			result, err := server.ReferenceDiagnostics(t.Context(), ReferenceDiagnosticsRequest{Context: selection})
+			if err != nil {
+				t.Fatal(err)
+			}
+			metadata, present := result.Summary.Deployment()
+			if !present || metadata.ProbeBudget != min(timeout, 2*time.Second) {
+				t.Fatalf("incorrect probe metadata: %+v, present=%t", metadata, present)
+			}
+			payload, err := json.Marshal(metadata)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var projection struct{ HandlerTimeout time.Duration }
+			if err := json.Unmarshal(payload, &projection); err != nil {
+				t.Fatal(err)
+			}
+			if projection.HandlerTimeout != timeout {
+				t.Errorf("handler timeout = %s, want %s", projection.HandlerTimeout, timeout)
+			}
+			if lifecycle, present := result.Summary.Lifecycle(); !present || lifecycle != DiagnosticsStarting {
+				t.Fatal("diagnostics changed startup lifecycle")
+			}
+			readiness := server.Readiness(t.Context())
+			if readiness.Ready || len(readiness.Failures) != 1 || readiness.Failures[0] != "not_initialized" {
+				t.Fatal("diagnostics altered early readiness denial")
 			}
 		})
 	}

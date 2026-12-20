@@ -8,7 +8,7 @@ Choose one or both diagnostic selectors with `NewDiagnosticsContext`:
 
 | Selector | Detached metadata |
 | --- | --- |
-| `DiagnosticDeployment` | Selected PostgreSQL-only or PostgreSQL-with-Valkey profile, and the effective probe time budget. |
+| `DiagnosticDeployment` | Selected PostgreSQL-only or PostgreSQL-with-Valkey profile, validated HTTP handler timeout and effective probe time budget. |
 | `DiagnosticStartupLifecycle` | Starting, initialized or stopped; this is the existing server startup state, not native readiness or evidence that a listener is bound. |
 
 Use the typed accessors on the returned summary. Unselected sections are
@@ -29,12 +29,17 @@ if err != nil {
     return err
 }
 if deployment, present := result.Summary.Deployment(); present {
-    logger.Info("reference deployment", "profile", deployment.Profile, "probe_budget", deployment.ProbeBudget)
+    logger.Info("reference deployment", "profile", deployment.Profile,
+        "handler_timeout", deployment.HandlerTimeout, "probe_budget", deployment.ProbeBudget)
 }
 if lifecycle, present := result.Summary.Lifecycle(); present {
     logger.Info("reference startup lifecycle", "state", lifecycle)
 }
 ```
+
+The handler timeout reports the configured, validated HTTP router limit; the
+separate probe budget remains capped at two seconds. A shorter inbound deadline
+can still bound an individual request.
 
 The snapshot contains no endpoint, connection string, tenant/provider
 identifier, credential, policy internals, secret handle or free-form value.

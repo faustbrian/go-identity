@@ -13,7 +13,8 @@ import (
 type DiagnosticsSelector uint8
 
 const (
-	// DiagnosticDeployment selects only the deployment profile and probe budget.
+	// DiagnosticDeployment selects only the deployment profile, HTTP handler
+	// timeout and probe budget.
 	DiagnosticDeployment DiagnosticsSelector = iota + 1
 	// DiagnosticStartupLifecycle selects the in-memory startup observation.
 	DiagnosticStartupLifecycle
@@ -58,6 +59,9 @@ func NewDiagnosticsContext(selectors ...DiagnosticsSelector) (DiagnosticsContext
 type DeploymentDiagnostics struct {
 	Profile     DeploymentProfile
 	ProbeBudget time.Duration
+	// HandlerTimeout is the validated HTTP router limit, not the capped probe
+	// budget or a guarantee of how long an individual request may run.
+	HandlerTimeout time.Duration
 }
 
 // DiagnosticsStartupState is a detached, in-memory startup observation. It
@@ -98,7 +102,7 @@ type ReferenceDiagnosticsRequest struct{ Context DiagnosticsContext }
 type ReferenceDiagnosticsResult struct{ Summary DiagnosticsSummary }
 
 // ReferenceDiagnostics is a bounded direct read on a constructed server. It
-// uses the retained deployment profile and existing startup lifecycle without
+// uses the retained deployment metadata and existing startup lifecycle without
 // native probes, callbacks, network I/O, or mutation. Only the operator who
 // already owns the server handle invokes it; no transport is introduced.
 // A closed server can still report stopped and detached immutable metadata.
@@ -114,12 +118,12 @@ func (s *Server) ReferenceDiagnostics(ctx context.Context, req ReferenceDiagnost
 	}
 	var summary DiagnosticsSummary
 	if req.Context.deployment {
-		// Both fields come from immutable composition, not the original configuration.
+		// All fields come from immutable composition, not the original configuration.
 		profile := PostgresWithValkey
 		if s.state.durable {
 			profile = PostgresOnly
 		}
-		summary.deployment = DeploymentDiagnostics{Profile: profile, ProbeBudget: s.budget}
+		summary.deployment = DeploymentDiagnostics{Profile: profile, ProbeBudget: s.budget, HandlerTimeout: s.handlerTimeout}
 	}
 	if req.Context.lifecycle {
 		// Reference's lifecycle is a graph state; its Running value does not
