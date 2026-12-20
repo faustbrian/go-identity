@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose the explicitly selected signed SAML authentication-context profile
+  through the native SP and IdP consumer paths.
+
 - Compose selected default-subject positive-age account selection and native
   migration readiness, retaining the original freshness deadline.
 

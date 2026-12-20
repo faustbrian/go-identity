@@ -59,6 +59,7 @@ type referenceSAMLResponseInput struct {
 	Now                              time.Time
 	RoleClaim                        *bool
 	MultipleAudienceRestrictions     bool
+	AuthenticationContextClassRef    *string
 }
 
 // signedPOSTResponse follows go-sso/saml's released POST response fixture:
@@ -126,8 +127,16 @@ func (f referenceSAMLIdPFixture) signPOSTResponse(t *testing.T, input referenceS
 			`<a:AudienceRestriction>` + audience + `<a:Audience>https://secondary.example/sp</a:Audience></a:AudienceRestriction>`
 	}
 	conditions := fmt.Sprintf(`<a:Conditions NotBefore="%s" NotOnOrAfter="%s">%s</a:Conditions>`, issued, assertionExpiry, restrictions)
+	classRef := "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport"
+	if input.AuthenticationContextClassRef != nil {
+		classRef = *input.AuthenticationContextClassRef
+	}
+	context := ""
+	if classRef != "" {
+		context = `<a:AuthnContextClassRef>` + escape(classRef) + `</a:AuthnContextClassRef>`
+	}
 	authentication := fmt.Sprintf(`<a:AuthnStatement AuthnInstant="%s" SessionIndex="%s">`, issued, escape(input.AssertionID)) +
-		`<a:AuthnContext><a:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</a:AuthnContextClassRef></a:AuthnContext></a:AuthnStatement>`
+		`<a:AuthnContext>` + context + `</a:AuthnContext></a:AuthnStatement>`
 	var attributes string
 	if input.RoleClaim != nil {
 		attributes = `<a:AttributeStatement><a:Attribute Name="` + referenceSAMLRoleClaim + `">` +

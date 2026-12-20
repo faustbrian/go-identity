@@ -34,6 +34,8 @@ type EnterpriseSAMLConfiguration struct {
 	// explicitly selected IdP login. Zero retains emailAddress and persistent.
 	// Profile.OmitRelayState explicitly selects the same no-wire-relay mode in
 	// native SP start/callback and the optional HTTP feature; default is unchanged.
+	// Profile.RequiredAuthenticationContext optionally requires one exact signed
+	// class in both selected SP and IdP callbacks; empty retains the default.
 	Profile    ssopg.StaticSAMLLoginProfile
 	Completion ssopg.ProviderSAMLLoginCompletionConfig
 	ClockSkew  time.Duration

@@ -684,6 +684,7 @@ type signupGraphExtensions struct {
 	enterpriseSAMLSPLogout                string
 	enterpriseSAMLRemember                *referenceSAMLRememberFixture
 	enterpriseSAMLNameID                  *referenceSAMLNameIDFixture
+	enterpriseSAMLAuthenticationContext   *referenceSAMLAuthenticationContextFixture
 
 	enterpriseSAMLIDPOrigin   string
 	enterpriseSAMLIDPConsumer referenceSAMLIDPBrowserConsumer
@@ -1908,6 +1909,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		if fixture := extensions.enterpriseSAMLNameID; fixture != nil {
 			fixture.configure(t, &c)
+		}
+		if fixture := extensions.enterpriseSAMLAuthenticationContext; fixture != nil {
+			fixture.configure(&c)
 		}
 		if extensions.enterpriseSAMLIDPPins {
 			enterpriseSAMLReplacement = newReferenceSAMLIdPFixture(t, time.Now().UTC())
@@ -4865,6 +4869,10 @@ END $$`); err != nil {
 		handler := restarted.Handler()
 		organizationHandler.Store(&handler)
 		if fixture := extensions.enterpriseSAMLNameID; fixture != nil {
+			fixture.prove(t, ctx, client, origin, features, deps, c.HTTPEnterpriseSAML, selected, installedIdP)
+			return
+		}
+		if fixture := extensions.enterpriseSAMLAuthenticationContext; fixture != nil {
 			fixture.prove(t, ctx, client, origin, features, deps, c.HTTPEnterpriseSAML, selected, installedIdP)
 			return
 		}
