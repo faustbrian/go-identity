@@ -18,6 +18,9 @@ const (
 	DiagnosticDeployment DiagnosticsSelector = iota + 1
 	// DiagnosticStartupLifecycle selects the in-memory startup observation.
 	DiagnosticStartupLifecycle
+	// DiagnosticMigration selects only immutable migration execution bounds
+	// and the explicit Apply selection, not history or execution authority.
+	DiagnosticMigration
 )
 
 // DiagnosticsContext is an immutable selection of safe sections. Zero is
@@ -25,13 +28,14 @@ const (
 type DiagnosticsContext struct {
 	deployment bool
 	lifecycle  bool
+	migration  bool
 }
 
-// NewDiagnosticsContext accepts one or both known selectors, without
+// NewDiagnosticsContext accepts any nonempty subset of known selectors, without
 // duplicates. Unknown or absent selections are invalid; input order is immaterial.
 func NewDiagnosticsContext(selectors ...DiagnosticsSelector) (DiagnosticsContext, error) {
 	invalid := identity.InvalidInputError{Field: "reference_diagnostics_context"}
-	if len(selectors) < 1 || len(selectors) > 2 {
+	if len(selectors) < 1 || len(selectors) > 3 {
 		return DiagnosticsContext{}, invalid
 	}
 	var selected DiagnosticsContext
@@ -47,6 +51,11 @@ func NewDiagnosticsContext(selectors ...DiagnosticsSelector) (DiagnosticsContext
 				return DiagnosticsContext{}, invalid
 			}
 			selected.lifecycle = true
+		case DiagnosticMigration:
+			if selected.migration {
+				return DiagnosticsContext{}, invalid
+			}
+			selected.migration = true
 		default:
 			return DiagnosticsContext{}, invalid
 		}
@@ -82,6 +91,7 @@ const (
 type DiagnosticsSummary struct {
 	deployment DeploymentDiagnostics
 	lifecycle  DiagnosticsStartupState
+	migration  MigrationDiagnostics
 }
 
 // Deployment returns the selected immutable deployment metadata, if present.
@@ -94,6 +104,11 @@ func (summary DiagnosticsSummary) Lifecycle() (DiagnosticsStartupState, bool) {
 	return summary.lifecycle, summary.lifecycle != ""
 }
 
+// Migration returns the selected immutable migration metadata, if present.
+func (summary DiagnosticsSummary) Migration() (MigrationDiagnostics, bool) {
+	return summary.migration, summary.migration.StartupMode != ""
+}
+
 // ReferenceDiagnosticsRequest selects the safe diagnostic context. No
 // additional configuration, authority or caller-supplied values are accepted.
 type ReferenceDiagnosticsRequest struct{ Context DiagnosticsContext }
@@ -102,9 +117,10 @@ type ReferenceDiagnosticsRequest struct{ Context DiagnosticsContext }
 type ReferenceDiagnosticsResult struct{ Summary DiagnosticsSummary }
 
 // ReferenceDiagnostics is a bounded direct read on a constructed server. It
-// uses the retained deployment metadata and existing startup lifecycle without
-// native probes, callbacks, network I/O, or mutation. Only the operator who
-// already owns the server handle invokes it; no transport is introduced.
+// uses the retained deployment and migration metadata and existing startup
+// lifecycle without native probes, callbacks, network I/O, or mutation. Only
+// the operator who already owns the server handle invokes it; no transport is
+// introduced.
 // A closed server can still report stopped and detached immutable metadata.
 // Nil/zero server, nil context or absent selection are invalid. Cancellation
 // and deadlines return no partial summary. The result is not readiness, a
@@ -124,6 +140,9 @@ func (s *Server) ReferenceDiagnostics(ctx context.Context, req ReferenceDiagnost
 			profile = PostgresOnly
 		}
 		summary.deployment = DeploymentDiagnostics{Profile: profile, ProbeBudget: s.budget, HandlerTimeout: s.handlerTimeout}
+	}
+	if req.Context.migration {
+		summary.migration = s.state.migrationDiagnostics()
 	}
 	if req.Context.lifecycle {
 		// Reference's lifecycle is a graph state; its Running value does not

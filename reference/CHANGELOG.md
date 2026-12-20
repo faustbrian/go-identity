@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Expose immutable migration execution limits and explicit offline Apply
+  selection through opt-in Reference diagnostics without executing migrations.
+- Expose detached delivery worker selection and the actual graph-wide sender
+  ceiling without claiming readiness or individual policy concurrency.
+
 - Compose registered pairwise selected positive authentication age through the
   existing native owner, stable sector binding and original deadline/retry custody.
 
