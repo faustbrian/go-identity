@@ -27,6 +27,9 @@ type OneTapConfiguration struct {
 	Start      oauthpg.OneTapStartConfig
 	Completion *oauthpg.OneTapCompletionConfig
 	Redirect   bool
+	// DirectAssertion selects the strict generic OIDC callback profile instead
+	// of Google. It cannot combine with Redirect or signed hosted-domain policy.
+	DirectAssertion bool
 }
 
 // HTTPOneTapConfiguration selects the native owner's exact Start and/or
@@ -39,19 +42,20 @@ type HTTPOneTapConfiguration struct {
 }
 
 type oneTapState struct {
-	start       *oauthpg.OneTapStartService
-	complete    *oauthpg.OneTapCompletionService
-	profile     oauth.ProviderProfile
-	issuance    session.PreAuthIssuerConfig
-	finalCookie session.CookiePolicy
-	csrfCookie  session.CSRFCookiePolicy
-	schema      string
-	session     sessionpg.Config
-	tenant      identity.TenantID
-	audience    string
-	duration    time.Duration
-	redirect    bool
-	http        HTTPOneTapConfiguration
+	start           *oauthpg.OneTapStartService
+	complete        *oauthpg.OneTapCompletionService
+	profile         oauth.ProviderProfile
+	issuance        session.PreAuthIssuerConfig
+	finalCookie     session.CookiePolicy
+	csrfCookie      session.CSRFCookiePolicy
+	schema          string
+	session         sessionpg.Config
+	tenant          identity.TenantID
+	audience        string
+	duration        time.Duration
+	redirect        bool
+	directAssertion bool
+	http            HTTPOneTapConfiguration
 }
 
 const oneTapCallbackPath = "/v1/oauth/onetap-callback"
@@ -83,6 +87,9 @@ func composeOneTap(c StoreConfiguration, d ReferenceDependencies, selectedSessio
 		return nil, invalid
 	}
 	n := *c.OneTap
+	if n.DirectAssertion && (n.Redirect || n.Completion != nil && n.Completion.HostedDomain != "") {
+		return nil, invalid
+	}
 	start, execution := n.Start, c.Session.Native.Execution
 	if !slices.Contains(c.PasswordSignin.Native.Origins, start.Issuance.Origin) || start.MaximumDuration > c.OTP.Timeout ||
 		(c.SocialOAuth != nil && start.Schema == c.SocialOAuth.Schema) ||
@@ -104,13 +111,15 @@ func composeOneTap(c StoreConfiguration, d ReferenceDependencies, selectedSessio
 	newStart, newCompletion := oauthpg.NewOneTapStartService, oauthpg.NewOneTapCompletionService
 	if n.Redirect {
 		newStart, newCompletion = oauthpg.NewOneTapRedirectStartService, oauthpg.NewOneTapRedirectCompletionService
+	} else if n.DirectAssertion {
+		newStart, newCompletion = oauthpg.NewAssertionOneTapStartService, oauthpg.NewAssertionOneTapCompletionService
 	}
 	service, err := newStart(d.PostgreSQL, start)
 	if err != nil {
 		return nil, err
 	}
 	state := &oneTapState{start: service, profile: start.Provider.Profile(), issuance: start.Issuance,
-		schema: start.Schema, session: execution.Repository, tenant: start.TenantID, audience: execution.Profile.Audience, duration: start.MaximumDuration, redirect: n.Redirect}
+		schema: start.Schema, session: execution.Repository, tenant: start.TenantID, audience: execution.Profile.Audience, duration: start.MaximumDuration, redirect: n.Redirect, directAssertion: n.DirectAssertion}
 	if n.Completion != nil {
 		completion := *n.Completion
 		if completion.PolicyNamespace != execution.Profile.PolicyNamespace || completion.Audience != execution.Profile.Audience ||

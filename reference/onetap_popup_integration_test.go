@@ -49,6 +49,10 @@ func (referenceOneTapPopupPolicy) Decide(ctx context.Context, c authorization.De
 }
 
 func configureReferenceOneTapPopup(t *testing.T, c *reference.StoreConfiguration, origin string) *rsa.PrivateKey {
+	return configureReferenceOneTapProfile(t, c, origin, false)
+}
+
+func configureReferenceOneTapProfile(t *testing.T, c *reference.StoreConfiguration, origin string, assertion bool) *rsa.PrivateKey {
 	t.Helper()
 	pc := registrationRiskPolicyConfig(3, false)
 	for i, operation := range []risk.Action{"identity.password.signin", "identity.password.change", "identity.oauth-server.client-create", "identity.session.get"} {
@@ -68,7 +72,7 @@ func configureReferenceOneTapPopup(t *testing.T, c *reference.StoreConfiguration
 	if err != nil {
 		t.Fatal("create controlled Google signing key", err)
 	}
-	provider, err := oauth.NewGoogleAccountsProvider(oauth.OIDCConfig{
+	providerConfig := oauth.OIDCConfig{
 		ID: "google", Version: 7, Issuer: "https://accounts.google.com",
 		AuthorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth", TokenEndpoint: "https://oauth2.googleapis.com/token",
 		RedirectURI: origin + "/google/callback", ClientID: "reference-onetap-client",
@@ -76,7 +80,15 @@ func configureReferenceOneTapPopup(t *testing.T, c *reference.StoreConfiguration
 		Scopes: []string{"openid", "email", "profile"}, Algorithms: []string{"RS256"},
 		Clock: c.Session.Native.Execution.Clock, Timeout: time.Second,
 		KeySet: &coreoidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&signing.PublicKey}},
-	})
+	}
+	newProvider := oauth.NewGoogleAccountsProvider
+	if assertion {
+		providerConfig.ID, providerConfig.Issuer = "reference-test-issuer", "https://issuer.example"
+		providerConfig.AuthorizationEndpoint, providerConfig.TokenEndpoint = "https://issuer.example/authorize", "https://issuer.example/token"
+		providerConfig.RedirectURI = origin + "/assertion/callback"
+		newProvider = oauth.NewOIDCProvider
+	}
+	provider, err := newProvider(providerConfig)
 	if err != nil {
 		t.Fatal("configure controlled Google profile", err)
 	}
@@ -96,6 +108,7 @@ func configureReferenceOneTapPopup(t *testing.T, c *reference.StoreConfiguration
 		t.Fatal(err)
 	}
 	c.OneTap = &reference.OneTapConfiguration{
+		DirectAssertion: assertion,
 		Start: oauthpg.OneTapStartConfig{
 			Schema: "identity_onetap", ConfigurationID: "reference-onetap-start-v1", TenantID: otpTenant, Provider: provider,
 			Issuance: session.PreAuthIssuerConfig{ActorID: p.ActorID, Action: "identity.oauth.onetap-start", Origin: origin,
@@ -134,7 +147,8 @@ type referenceOneTapPopupStart struct {
 func proveReferenceOneTapPopupTLS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, baseClient *http.Client, endpoint, origin string, signing *rsa.PrivateKey) {
 	t.Helper()
 	user, _ := seedEnterpriseAdministrator(t, ctx, deps.PostgreSQL, c)
-	seedEnterpriseLinkedAccount(t, ctx, deps.PostgreSQL, user, "google", "https://accounts.google.com")
+	profile := c.OneTap.Start.Provider.Profile()
+	seedEnterpriseLinkedAccount(t, ctx, deps.PostgreSQL, user, profile.ID, profile.Issuer)
 	execEnterpriseFixture(t, ctx, deps.PostgreSQL, `UPDATE identity.credential_references SET owner='identity/oauth' WHERE tenant_id=$1 AND user_id=$2 AND credential_id='enterprise-fixture-provider'`, otpTenant, string(user))
 	client := *baseClient
 	client.Jar = nil
@@ -216,7 +230,7 @@ func proveReferenceOneTapPopupTLS(t *testing.T, ctx context.Context, c reference
 	}
 	flow, original := start("reference-onetap-original")
 	foreignFlow, foreign := start("reference-onetap-foreign")
-	credential := referenceOneTapPopupCredential(t, signing, flow)
+	credential := referenceOneTapCredentialForIssuer(t, signing, flow, profile.Issuer)
 	google := &http.Cookie{Name: "g_csrf_token", Value: "reference-google-double-submit", Path: "/", Secure: true}
 	body := map[string]string{"flowId": flow.FlowID, "credential": credential, "g_csrf_token": google.Value, "client_id": flow.ClientID}
 	deny := func(cookies []*http.Cookie, input map[string]string) {
@@ -238,7 +252,7 @@ func proveReferenceOneTapPopupTLS(t *testing.T, ctx context.Context, c reference
 	// The first admitted callback command fixes the signed credential intent
 	// for that flow. Verify signature rejection on a separate started flow;
 	// submitting a different credential is not a retry of that command.
-	invalid := map[string]string{"flowId": foreignFlow.FlowID, "credential": referenceOneTapPopupCredential(t, foreignSigning, foreignFlow), "g_csrf_token": google.Value, "client_id": foreignFlow.ClientID}
+	invalid := map[string]string{"flowId": foreignFlow.FlowID, "credential": referenceOneTapCredentialForIssuer(t, foreignSigning, foreignFlow, profile.Issuer), "g_csrf_token": google.Value, "client_id": foreignFlow.ClientID}
 	deny([]*http.Cookie{device, foreign, google}, invalid)
 	readSession([]*http.Cookie{device}, false)
 	response, payload := call(http.MethodPost, "/v1/oauth/onetap-callback", body, "", "", []*http.Cookie{device, original, google})
@@ -289,9 +303,13 @@ func proveReferenceOneTapPopupTLS(t *testing.T, ctx context.Context, c reference
 }
 
 func referenceOneTapPopupCredential(t *testing.T, signing *rsa.PrivateKey, flow referenceOneTapPopupStart) string {
+	return referenceOneTapCredentialForIssuer(t, signing, flow, "https://accounts.google.com")
+}
+
+func referenceOneTapCredentialForIssuer(t *testing.T, signing *rsa.PrivateKey, flow referenceOneTapPopupStart, issuer string) string {
 	t.Helper()
 	now := time.Now().UTC()
-	claims, err := json.Marshal(map[string]any{"iss": "https://accounts.google.com", "sub": enterpriseProviderSubject,
+	claims, err := json.Marshal(map[string]any{"iss": issuer, "sub": enterpriseProviderSubject,
 		"aud": flow.ClientID, "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "nonce": flow.Nonce})
 	if err != nil {
 		t.Fatal(err)

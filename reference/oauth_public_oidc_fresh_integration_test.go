@@ -29,6 +29,14 @@ func proveReferencePublicOIDCFreshHTTPS(t *testing.T, ctx context.Context, c ref
 			Label: "public-fresh-max-age-zero", Redirect: referenceOIDCRedirect, Public: true,
 			Prompt: "consent", MaxAge: new(uint32(0)),
 		},
+		{
+			Label: "public-login-consent", Redirect: referenceOIDCRedirect, Public: true,
+			Prompt: "login consent",
+		},
+		{
+			Label: "public-consent-login", Redirect: referenceOIDCRedirect, Public: true,
+			Prompt: "consent login",
+		},
 	} {
 		freshCalls := 0
 		trial.FreshSession = func() ([]*http.Cookie, string) {

@@ -52,7 +52,7 @@ func (s *Server) oneTapFeature(network identityhttp.NetworkConfig) (*identityhtt
 		}
 		operations = append(operations, feature.Operations()...)
 	}
-	if !n.redirect && n.http.EnableCallback {
+	if !n.redirect && !n.directAssertion && n.http.EnableCallback {
 		if n.complete == nil {
 			return nil, nil, identity.InvalidInputError{Field: oneTapReferenceField}
 		}
@@ -65,6 +65,13 @@ func (s *Server) oneTapFeature(network identityhttp.NetworkConfig) (*identityhtt
 			Complete: complete, Rate: s.state.httpRate.limiter, Cookie: n.finalCookie, FlowCookie: n.issuance.Cookie,
 			Device: *f.httpPreAuth.device, CSRFCookie: n.csrfCookie, Origin: origin, TenantID: n.tenant, Audience: n.audience,
 			Now: n.issuance.Clock.Now, MaximumDuration: n.duration})
+		if err != nil {
+			return nil, nil, err
+		}
+		operations = append(operations, feature.Operations()...)
+	}
+	if n.directAssertion && n.http.EnableCallback {
+		feature, err := s.oneTapAssertionCallbackFeature(network, n)
 		if err != nil {
 			return nil, nil, err
 		}

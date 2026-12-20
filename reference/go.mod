@@ -16,14 +16,14 @@ require (
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identifier/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261220071608-d7eae711d225
+	github.com/faustbrian/go-identity v0.0.0-20261220074124-a3c49baa63cc
 	github.com/faustbrian/go-identity/anonymous v0.0.0-20261215102931-77a925e406d0
 	github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261215110759-4dc41f2a1dd4
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261220072337-7f16480136c4
 	github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261220072819-313eb0d07fbd
 	github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261220061606-fdb9220d183d
-	github.com/faustbrian/go-identity/delivery v0.0.0-20261214020623-6dd2a7cfe758
-	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758
+	github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838
+	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261220073827-4a6eeb77e34a
 	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c
 	github.com/faustbrian/go-identity/http v0.0.0-20261220051243-0e5e359a1782
 	github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261215103406-e8b4d34e62ec
@@ -32,8 +32,8 @@ require (
 	github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261220052738-bbbd61764745
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261220072011-014f68746bd4
 	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261217131114-6192a82e8fbd
-	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261220054256-50f4c0bd56c0
-	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261220054930-9b3ed00daa5c
+	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261220074510-9b94be974115
+	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261220074510-68f233e39526
 	github.com/faustbrian/go-identity/http/organization v0.0.0-20261220054716-fcd39176c922
 	github.com/faustbrian/go-identity/http/otp v0.0.0-20261220061159-9aa073cf4576
 	github.com/faustbrian/go-identity/http/passkey v0.0.0-20261215134846-9f47a91ac698
@@ -48,10 +48,10 @@ require (
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261220071239-ea4923544f3d
 	github.com/faustbrian/go-identity/magiclink/postgres v0.0.0-20261220072011-af26f09d3773
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261217112448-497bdc3a145e
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261220054534-9a893dbd04e6
-	github.com/faustbrian/go-identity/oauth v0.0.0-20261220065721-1a555827b2f8
-	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220050503-9cf6bf2426e7
-	github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261220070311-3c76d717d5a0
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261220074124-181bb82df2ca
+	github.com/faustbrian/go-identity/oauth v0.0.0-20261220073837-51a21f851e5c
+	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca
+	github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261220074510-9b94be974115
 	github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261213150137-541ccc9fdf83
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261220065924-0c3a68526b66
 	github.com/faustbrian/go-identity/otp v0.0.0-20261214104406-7f39799deeed
@@ -59,25 +59,25 @@ require (
 	github.com/faustbrian/go-identity/password v0.0.0-20261214040717-6156b5a5efa4
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261220062311-a777931a8557
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261220071114-b832a8b1f727
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261220074700-10cff8c7ecb7
 	github.com/faustbrian/go-identity/risk v0.0.0-20261220060228-0938c5bf38b8
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
 	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261018053946-911f26167e09
 	github.com/faustbrian/go-identity/risk/captcha/hcaptcha v0.0.0-20261018045605-cb04798ac2bf
 	github.com/faustbrian/go-identity/risk/captcha/recaptcha v0.0.0-20261018041037-21458eea2245
-	github.com/faustbrian/go-identity/risk/captcha/turnstile v0.0.0-20261018035337-d10a829f89b5
+	github.com/faustbrian/go-identity/risk/captcha/turnstile v0.0.0-20261220074124-a361a3044fab
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261129232516-f70d32512680
-	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261220061159-3c1003b3b436
+	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261220074327-0bd30826ddd2
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261130022610-bd61ce6a057a
-	github.com/faustbrian/go-identity/session v0.0.0-20261220051623-b2cb5e778c8c
-	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261220065328-139d8dc1bbe1
+	github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c
+	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261220074326-d0d2c7e7b38f
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
 	github.com/faustbrian/go-migrations/v3 v3.2.2
-	github.com/faustbrian/go-oauth-server v0.0.0-20261220071553-6f3349ab74e3
-	github.com/faustbrian/go-oauth-server/device v0.0.0-20261220071718-3127bc27d043
-	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261204173851-800afb292d23
-	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261220071921-e3ca79bb64a5
+	github.com/faustbrian/go-oauth-server v0.0.0-20261220073952-ad9a39478a40
+	github.com/faustbrian/go-oauth-server/device v0.0.0-20261220073952-213e7af88969
+	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220074124-09b0aa227fec
+	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261220074326-117e51b4a3ea
 	github.com/faustbrian/go-openapi/v2 v2.1.0
 	github.com/faustbrian/go-organization v0.0.0-20261220053502-48ff8a9042b6
 	github.com/faustbrian/go-organization/postgres v0.0.0-20261220060530-b01c11d8c27b

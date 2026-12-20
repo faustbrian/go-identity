@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Opt into generic OIDC One Tap direct assertions with `OneTap.DirectAssertion`.
+  Existing-linked-account callbacks retain original browser/grant/session custody;
+  no named driver, exchange, signup, linking or MFA bypass is selected.
+
+- Exercise both combined OIDC login/consent prompt orderings through genuine
+  password reauthentication, protected consent and the existing HTTPS issuer.
+
+- Document the test-only OTP capture clear helper and native purpose projection.
+
 - Return authenticated exact MagicLink expiry as HTTP 410 without exposing an
   expiry oracle, consuming a foreign flow, or issuing another credential.
 - Select native device-code collision recovery only for known noncommit.

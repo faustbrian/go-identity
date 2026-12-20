@@ -713,6 +713,7 @@ type signupGraphExtensions struct {
 	socialProviderInfoHTTPS            bool
 	socialProviderUnlinkRemote         string
 	oneTapPopup                        bool
+	oneTapAssertion                    bool
 	oneTapRedirect                     bool
 	organizationKey                    bool
 	organizationAPIKeyValkeyProjection bool
@@ -1259,7 +1260,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		socialPolicy = &referenceSocialOIDCPolicy{}
 		selectedAuthorization = socialPolicy
 	}
-	oneTapSelected := extensions.oneTapPopup || extensions.oneTapRedirect
+	oneTapSelected := extensions.oneTapPopup || extensions.oneTapRedirect || extensions.oneTapAssertion
 	if oneTapSelected {
 		selectedAuthorization = referenceOneTapPopupPolicy{}
 	}
@@ -2890,6 +2891,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var oneTapSigning *rsa.PrivateKey
 	if extensions.oneTapRedirect {
 		oneTapSigning = configureReferenceOneTapRedirect(t, &c, origin)
+	} else if extensions.oneTapAssertion {
+		oneTapSigning = configureReferenceOneTapAssertion(t, &c, origin)
 	} else if extensions.oneTapPopup {
 		oneTapSigning = configureReferenceOneTapPopup(t, &c, origin)
 	}
