@@ -3,6 +3,24 @@
 Experimental, Go 1.27. This module is being built as the durable owner of risk
 evidence and decisions. It is **not yet an executable durable risk service**.
 
+## Pending native result retention recovery
+
+The activated `OwnedJournal` connection includes owner-only access to the
+original sealed pending intent for explicit native known-commit recovery. Pass
+that inferred opaque connection and original command to the configured Valkey
+owner's `RecoverPendingCounter`; there is no public primary result-promotion API.
+The existing scope lock, exact fingerprint/targets/aliases and row seal are
+authenticated, then the read transaction closes before native IO. Complete
+original native committed history is retained through the original attempt's
+existing `RecordResult` transaction. No new schema, command, journal, replay
+position authority, expiry or audit workflow is introduced.
+
+Unknown/noncommit terminal rows cannot become committed. A committed row accepts
+only identical snapshots, and pending or missing native state never resolves a
+primary intent. Ordinary pending replay still denies. Current primary/native
+custody is rechecked around native readback and retention; original snapshots
+remain historical, never new freshness or permission to issue credentials.
+
 ## Selected canonical unavailable audit
 
 For durable epoch invalidation with audit, keep the genuine `VelocityHealthy`

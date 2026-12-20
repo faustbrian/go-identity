@@ -108,8 +108,12 @@ github.com/faustbrian/go-identity/risk v0.0.0-20261220053950-42ca4fe85661 h1:oR3
 github.com/faustbrian/go-identity/risk v0.0.0-20261220053950-42ca4fe85661/go.mod h1:KjGzKeEuF/7N9/h3fO9sVKLIW8lxWbcYBZrUrnh2w1w=
 github.com/faustbrian/go-identity/risk v0.0.0-20261220093223-763956fd0349 h1:15O4zk6FxiqY+09rCNoMlbXL8HZwoUuP2qllWCNLmeI=
 github.com/faustbrian/go-identity/risk v0.0.0-20261220093223-763956fd0349/go.mod h1:EjDk3sCRITjLhPru7dZPgy4PQB7uP9JsTCkP2STRMKI=
+github.com/faustbrian/go-identity/risk v0.0.0-20261220105004-e41dab72ced7 h1:tJM3cAvNfNElf3aGHlDVwe3aspMoXpqhx09ucX6/LyU=
+github.com/faustbrian/go-identity/risk v0.0.0-20261220105004-e41dab72ced7/go.mod h1:EjDk3sCRITjLhPru7dZPgy4PQB7uP9JsTCkP2STRMKI=
 github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220053530-9615b06ebf2e h1:XwaG8MNsDfX76kyysjwNfiqMYDMDmvrZGOEOJchEriQ=
 github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220053530-9615b06ebf2e/go.mod h1:Dr+TKiY24feF9p9vYuWnsDaRE+Bnxlx7earFFjKNOLE=
+github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220105112-8d40366a04ac h1:V1iJ0+3TNkgcfyshxhWFZjVUB0FwrazwxE+ov7cjqhY=
+github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220105112-8d40366a04ac/go.mod h1:yt5t5fhFc7TSq6tkHlcHqHXx8ebRhUdFHfLrn149tZ0=
 github.com/faustbrian/go-jsonrpc v1.1.1 h1:vxUzoj5o2CvlXtQDRKbyb8aP9FXvE+j937jEWMARORc=
 github.com/faustbrian/go-jsonrpc v1.1.1/go.mod h1:thOSBE3KGGNbPHY/OcreIcDPwusQ273v61n6TlmJdxE=
 github.com/faustbrian/go-migrations/v2 v2.0.0 h1:ipOKc3CA0p8vL5GPVh6xISQUfLiPCBfD6nT8stuWfUo=

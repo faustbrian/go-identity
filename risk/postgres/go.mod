@@ -12,7 +12,7 @@ require (
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-identity v0.0.0-20261220093022-2dcd10a84892
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261220093223-cc8abfc7103d
-	github.com/faustbrian/go-identity/risk v0.0.0-20261220093223-763956fd0349
+	github.com/faustbrian/go-identity/risk v0.0.0-20261220105004-e41dab72ced7
 	github.com/faustbrian/go-migrations/v3 v3.2.2
 	github.com/faustbrian/go-password/v2 v2.1.0
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
@@ -25,7 +25,7 @@ require (
 
 require (
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 // indirect
-	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220053530-9615b06ebf2e // indirect
+	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220105112-8d40366a04ac // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect

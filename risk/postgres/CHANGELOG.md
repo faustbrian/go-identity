@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Export original authenticated pending/committed retention custody only through
+  the activated journal's internal native-recovery connection. Reuse the same
+  sealed attempt and terminal writer; missing or immutable Unknown/noncommit rows
+  deny, with no new intent, schema or default admission change.
+
+- Export original authenticated pending/committed retention custody only through
+  the activated journal's internal native-recovery connection. Reuse the same
+  sealed attempt and terminal writer; missing or immutable Unknown/noncommit rows
+  deny, with no new intent, schema or default admission change.
+
 - Deny crossed current/next immutable verifier composition before provider IO
   in the selected managed configuration profile, retaining later native fences.
 

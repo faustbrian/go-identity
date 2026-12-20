@@ -63,5 +63,9 @@ func (r VelocityRecovery) OwnedJournal(ctx context.Context, healthy VelocityHeal
 	if err != nil {
 		return velocity.Journal{}, err
 	}
+	bound, err = velocity.BindPendingRecovery(bound, j.originalRecoverableAttempt)
+	if err != nil {
+		return velocity.Journal{}, err
+	}
 	return velocity.BindCurrentJournal(bounded, bound, r.state.journalReader, r.state.nativeVerifier, chain)
 }
