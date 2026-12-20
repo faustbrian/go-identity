@@ -14,9 +14,11 @@ import (
 	"time"
 )
 
-// CaptchaSecretVerifierProfile is the provider-owned immutable reCAPTCHA-v3
-// transport/verifier snapshot. It contains no credential and is never an event
-// payload. The provider adapter alone projects its actual configured fields.
+// CaptchaSecretVerifierProfile is the provider-owned immutable transport/verifier
+// snapshot for the closed reCAPTCHA-v3, Turnstile-v0, hCaptcha Publisher/Pro or
+// CaptchaFox Free profile. It contains no credential and is never an event
+// payload. The actual provider adapter projects its configured fields;
+// Turnstile cdata is restricted binding metadata.
 type CaptchaSecretVerifierProfile struct {
 	Provider, Site, APIProfile, ConfigurationVersion string
 	API, Version, Tier                               string
@@ -24,33 +26,83 @@ type CaptchaSecretVerifierProfile struct {
 	ResponseBytes                                    int64
 	Hostnames                                        []string
 	ExpectedAction                                   string
-	MaxTokenBytes, MaxConcurrent                     int
-	Lifetime, ChallengeMaxAge, Timeout               time.Duration
+	// ExpectedCData belongs only to Turnstile. Absent and present-empty differ.
+	ExpectedCData                      CaptchaString
+	MaxTokenBytes, MaxConcurrent       int
+	Lifetime, ChallengeMaxAge, Timeout time.Duration
 }
 
 func (p CaptchaSecretVerifierProfile) valid() bool {
-	if p.Provider != "recaptcha" || p.API != "classic_siteverify" || p.Version != "v3" || p.Tier != "standard" || p.APIProfile != "classic_siteverify/v3" {
+	switch p.Provider {
+	case "recaptcha":
+		if p.API != "classic_siteverify" || p.Version != "v3" || p.Tier != "standard" || p.APIProfile != "classic_siteverify/v3" || p.Endpoint != "https://www.google.com/recaptcha/api/siteverify" || p.ChallengeMaxAge > 2*time.Minute || p.ExpectedCData != (CaptchaString{}) {
+			return false
+		}
+	case "turnstile":
+		if p.API != "siteverify" || p.Version != "v0" || p.Tier != "free" || p.APIProfile != "siteverify/v0" || p.Endpoint != "https://challenges.cloudflare.com/turnstile/v0/siteverify" || len(p.ExpectedAction) < 1 || !secretVerifierWidgetData(p.ExpectedAction, 32) {
+			return false
+		}
+		if !p.ExpectedCData.Available && p.ExpectedCData.Value != "" || p.ExpectedCData.Available && !secretVerifierWidgetData(p.ExpectedCData.Value, 255) {
+			return false
+		}
+	case "hcaptcha":
+		if p.API != "siteverify" || p.Version != "2026-08-11" || p.Tier != "publisher_pro" || p.APIProfile != "siteverify/publisher_pro" || p.Endpoint != "https://api.hcaptcha.com/siteverify" {
+			return false
+		}
+		if p.ExpectedAction != "" || p.ExpectedCData != (CaptchaString{}) || p.ChallengeMaxAge > 2*time.Minute {
+			return false
+		}
+	case "captchafox":
+		if p.API != "siteverify" || p.Version != "2026-08-11" || p.Tier != "free" || p.APIProfile != "siteverify/free" || p.Endpoint != "https://api.captchafox.com/siteverify" || p.ExpectedAction != "" || p.ExpectedCData != (CaptchaString{}) {
+			return false
+		}
+		// Match the existing Free leaf: challenge age is bounded LOCAL policy;
+		// the provider does not document a numeric TTL to infer here.
+	default:
 		return false
 	}
-	if p.Endpoint != "https://www.google.com/recaptcha/api/siteverify" || !secretVerifierUserAgent(p.UserAgent) || p.ResponseBytes < 1024 || p.ResponseBytes > 64<<10 {
+	if !secretVerifierUserAgent(p.UserAgent) || p.ResponseBytes < 1024 || p.ResponseBytes > 64<<10 {
 		return false
 	}
-	if !captchaASCII(p.Site, 512) || !scopeID(p.ConfigurationVersion) || len(p.ConfigurationVersion) > 64 || len(p.Hostnames) < 1 || len(p.Hostnames) > 32 || !captchaASCII(p.ExpectedAction, 64) {
+	if !captchaASCII(p.Site, 512) || !scopeID(p.ConfigurationVersion) || len(p.ConfigurationVersion) > 64 || len(p.Hostnames) < 1 || len(p.Hostnames) > 32 {
+		return false
+	}
+	actionSupported := p.Provider == "recaptcha" || p.Provider == "turnstile"
+	if actionSupported && !captchaASCII(p.ExpectedAction, 64) {
 		return false
 	}
 	if p.MaxTokenBytes < 1 || p.MaxTokenBytes > 8192 || p.MaxConcurrent < 1 || p.MaxConcurrent > 256 {
 		return false
 	}
-	if p.Lifetime < time.Second || p.Lifetime > 2*time.Minute || p.ChallengeMaxAge < time.Second || p.ChallengeMaxAge > 2*time.Minute || p.Timeout < time.Second || p.Timeout > 15*time.Second {
+	if p.Lifetime < time.Second || p.Lifetime > 2*time.Minute || p.ChallengeMaxAge < time.Second || p.ChallengeMaxAge > 5*time.Minute || p.Timeout < time.Second || p.Timeout > 15*time.Second {
 		return false
 	}
+	// Match the existing Publisher/Pro leaf: suppressed hostname reporting is
+	// not a positive hostname binding, even if its sentinel looks like DNS.
 	for i, host := range p.Hostnames {
-		if !captchaHostname(host) || slices.Contains(p.Hostnames[:i], host) {
+		if !captchaHostname(host) || slices.Contains(p.Hostnames[:i], host) || p.Provider == "hcaptcha" && host == "not-provided" {
 			return false
 		}
 	}
-	for _, b := range []byte(p.ExpectedAction) {
-		if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '/' || b == '_') {
+	if p.Provider == "recaptcha" {
+		for _, b := range []byte(p.ExpectedAction) {
+			if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '/' || b == '_') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// The existing Turnstile leaf validates this same documented widget alphabet
+// for action (32 bytes) and optional cdata (255 bytes). Core custody preserves
+// that exact selected binding, rather than broadening the provider profile.
+func secretVerifierWidgetData(value string, maximum int) bool {
+	if len(value) > maximum {
+		return false
+	}
+	for _, b := range []byte(value) {
+		if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-') {
 			return false
 		}
 	}
@@ -70,7 +122,12 @@ func secretVerifierUserAgent(value string) bool {
 }
 func (p CaptchaSecretVerifierProfile) fields() []string {
 	fields := []string{p.Provider, p.Site, p.APIProfile, p.ConfigurationVersion, p.API, p.Version, p.Tier, p.Endpoint, p.UserAgent, strconv.FormatInt(p.ResponseBytes, 10), p.ExpectedAction, strconv.Itoa(p.MaxTokenBytes), strconv.Itoa(p.MaxConcurrent), strconv.FormatInt(int64(p.Lifetime), 10), strconv.FormatInt(int64(p.ChallengeMaxAge), 10), strconv.FormatInt(int64(p.Timeout), 10), strconv.Itoa(len(p.Hostnames))}
-	return append(fields, p.Hostnames...)
+	fields = append(fields, p.Hostnames...)
+	// Existing selected reCAPTCHA commitments retain their exact field bytes.
+	if p.Provider == "turnstile" {
+		fields = append(fields, strconv.FormatBool(p.ExpectedCData.Available), p.ExpectedCData.Value)
+	}
+	return fields
 }
 
 // CaptchaProviderCredential is opaque restricted native credential custody.
@@ -172,7 +229,7 @@ func (s CaptchaSecretVerifier) matches(c CaptchaEvidenceIssuerConfig, runtime bo
 	if p.MaxTokenBytes != r.MaxTokenBytes || p.Lifetime != c.Lifetime || p.ChallengeMaxAge != c.ChallengeMaxAge || p.Timeout != c.Timeout {
 		return false
 	}
-	return c.Capabilities == (CaptchaCapabilities{Hostname: true, Action: true, Score: true, ChallengeTime: true})
+	return c.Capabilities == (CaptchaCapabilities{Hostname: true, Action: p.Provider == "recaptcha" || p.Provider == "turnstile", Score: p.Provider == "recaptcha", ChallengeTime: true})
 }
 func (s CaptchaSecretVerifier) detached() CaptchaSecretVerifier {
 	if s.state == nil {

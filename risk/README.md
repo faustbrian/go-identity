@@ -1185,7 +1185,8 @@ No. Results are data and cannot substitute for the platform's one-use record.
 
 ### Selected provider-secret custody
 
-For native reCAPTCHA-v3 secret rotation, obtain `client.SecretVerifier(key)`
+For native reCAPTCHA-v3, Turnstile-v0, hCaptcha Publisher/Pro or CaptchaFox Free secret rotation,
+obtain `client.SecretVerifier(key)`
 from each validated immutable provider Client and set the returned handle in
 `CaptchaEvidenceIssuerConfig.SecretVerifier`, leaving `Verify` nil. The handle
 authenticates one actual copied provider credential/profile and its Observe
@@ -1205,3 +1206,25 @@ The optional native owner commits the current selection and canonical event
 in its existing Work. Old proofs cannot restore under new credential custody,
 and new issuance still requires current primary selection before provider IO.
 Default unbound profiles retain their historical digest and signed bytes.
+
+The closed Turnstile profile selects only Siteverify v0/free at its fixed
+Cloudflare endpoint. It has hostname/action/challenge support and no score.
+Its actual Client's optional cdata availability/value enters only that profile's
+opaque verifier binding; changing action/cdata cannot impersonate credential-only
+rotation or the originally selected issuer. Existing reCAPTCHA field order and
+commitment bytes are unchanged. Neither profile provisions provider credentials
+or rotates replay HMAC keys.
+
+The closed hCaptcha profile selects only Siteverify Publisher/Pro version
+`2026-08-11` at the existing fixed endpoint. Hostname/challenge are supported;
+action, score and cdata remain unavailable, never fabricated. The existing
+`not-provided` hostname sentinel cannot establish binding. Adding this profile
+does not change reCAPTCHA or Turnstile verifier field encodings, replay scope,
+retained keys or default unmanaged configuration.
+
+The fourth closed profile selects CaptchaFox Siteverify Free version
+`2026-08-11` at its existing fixed endpoint. Hostname/site/challenge bindings
+remain required; action/score/cdata are unavailable. ChallengeMaxAge is explicit
+bounded local policy, not an inferred provider TTL. This selection uses the same
+opaque credential owner and native rotation without changing earlier field
+encodings, replay scope/keys or unmanaged defaults.

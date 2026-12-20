@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Add one closed CaptchaFox Siteverify Free credential-custody profile with
+  absent action/score/cdata, exact hostname/site binding and explicit bounded
+  local challenge-age policy. Preserve all prior provider commitment bytes.
+
+- Add one closed Turnstile Siteverify v0/free provider-secret custody profile,
+  preserving no-score and exact hostname/action/optional-cdata bindings. Reuse
+  the existing native rotation contract and unchanged reCAPTCHA commitment bytes.
+
+- Add one closed hCaptcha Siteverify Publisher/Pro credential-custody profile,
+  preserving absent action/score/cdata, exact hostname/challenge binding and
+  prior provider commitment bytes. Reuse the existing native rotation owner.
+
 - Connect owner-only recovery of an original pending velocity intent to complete
   native terminal readback and the same durable receipt. No resend, caller result
   promotion, freshness renewal or immutable Unknown replacement is permitted.
