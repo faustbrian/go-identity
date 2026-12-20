@@ -57,7 +57,7 @@ func listHandler(t testing.TB, feature identityhttp.Feature) http.Handler {
 	return h
 }
 func TestInvitationListClosedQuery(t *testing.T) {
-	for _, query := range []string{"", "organizationID=organization-a", "limit=1", "organizationID=organization-a&limit=0", "organizationID=organization-a&limit=101", "organizationID=organization-a&limit=01", "organizationID=organization-a&limit=1e1", "organizationID=organization-a&limit=1&limit=2", "organizationID=organization-a&limit=1&cursor=", "organizationID=organization-a&limit=1&cursor=" + strings.Repeat("a", 129), "organizationID=organization-a&limit=1&cursor=%00", "organizationID=organization-a&limit=1&actorID=other", "organizationID=organization-a&limit=1&invitationID=invitation-a", "organizationID=organization-a&organizationID=other&limit=1"} {
+	for _, query := range []string{"", "organizationID=organization-a", "limit=1", "organizationID=organization-a&limit=0", "organizationID=organization-a&limit=101", "organizationID=organization-a&limit=01", "organizationID=organization-a&limit=1e1", "organizationID=organization-a&limit=1&limit=2", "organizationID=organization-a&limit=1&cursor=", "organizationID=organization-a&limit=1&cursor=" + strings.Repeat("a", 129), "organizationID=organization-a&limit=1&cursor=%00", "organizationID=organization-a&limit=1&actorID=other", "organizationID=organization-a&limit=1&invitationID=invitation-a", "organizationID=organization-a&organizationID=other&limit=1", "organizationID=organization-a&limit=1&status=", "organizationID=organization-a&limit=1&status=pending,pending", "organizationID=organization-a&limit=1&status=unknown", "organizationID=organization-a&limit=201&status=pending"} {
 		t.Run(query, func(t *testing.T) {
 			f, p, feature := ownerListFixture(t)
 			w := serve(t, listHandler(t, feature), request(f, "/v1/organization/invitation/list?"+query, "", false))
@@ -192,14 +192,39 @@ func FuzzInvitationListClosedQuery(f *testing.F) {
 		if p.calls != 0 {
 			q, err := url.ParseQuery(raw)
 			n, e := strconv.ParseUint(q.Get("limit"), 10, 32)
-			if err != nil || e != nil || n < 1 || n > 100 || strconv.FormatUint(n, 10) != q.Get("limit") || p.request.Limit != uint32(n) || p.request.OrganizationID != organization.ID(q.Get("organizationID")) {
+			maximum := uint64(100)
+			if _, present := q["status"]; present {
+				maximum = 200
+				want := strings.Split(q.Get("status"), ",")
+				known := map[string]organization.InvitationStatus{"pending": organization.InvitationPending, "expired": organization.InvitationExpired, "accepted": organization.InvitationAccepted, "cancelled": organization.InvitationCancelled, "rejected": organization.InvitationRejected}
+				seen := make(map[string]bool)
+				if len(want) < 1 || len(want) > 5 || len(want) != len(p.request.Statuses) {
+					t.Fatal("invalid status selection reached owner")
+				}
+				for i, status := range want {
+					if seen[status] || known[status] == 0 || p.request.Statuses[i] != known[status] {
+						t.Fatal("invalid status selection reached owner")
+					}
+					seen[status] = true
+				}
+			}
+			if err != nil || e != nil || n < 1 || n > maximum || strconv.FormatUint(n, 10) != q.Get("limit") || p.request.Limit != uint32(n) || p.request.OrganizationID != organization.ID(q.Get("organizationID")) {
 				t.Fatal("hostile bound reached owner")
 			}
 			for k, vs := range q {
-				if len(vs) != 1 || k != "organizationID" && k != "cursor" && k != "limit" {
+				if len(vs) != 1 || k != "organizationID" && k != "cursor" && k != "limit" && k != "status" {
 					t.Fatal("alternate selector reached owner")
 				}
-				if k != "limit" {
+				if k == "cursor" && len(p.request.Statuses) != 0 {
+					if len(vs[0]) < 1 || len(vs[0]) > 512 || p.request.Cursor != organization.ID(vs[0]) {
+						t.Fatal("unbounded or changed selected cursor")
+					}
+					for _, b := range []byte(vs[0]) {
+						if b < ' ' || b > '~' {
+							t.Fatal("non-printable selected cursor")
+						}
+					}
+				} else if k == "organizationID" || k == "cursor" {
 					v := vs[0]
 					if len(v) < 1 || len(v) > 128 || !utf8.ValidString(v) {
 						t.Fatal("unbounded ID")

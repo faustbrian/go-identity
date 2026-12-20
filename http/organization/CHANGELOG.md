@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Allow opt-in organization invitation HTTP lists to select lifecycle states
+  with native filtered paging while preserving the legacy unfiltered limit
+  and existing owner disclosure.
+
 - Admit the exact administrative password replacement operation through the
   existing shared administrative budgets without widening sibling methods.
 

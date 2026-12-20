@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
@@ -33,8 +35,9 @@ type InvitationLister interface {
 }
 
 // InvitationListResponse contains safe organization-scoped invitation metadata.
-// NextCursor is the last returned ID when more rows exist; reuse it unchanged
-// with the same organization. Every request rechecks current owner authority.
+// For unfiltered pages NextCursor is the last returned ID. For status-selected
+// pages it is the native opaque continuation; reuse it unchanged with the same
+// organization and status set. Every request rechecks current owner authority.
 type InvitationListResponse struct {
 	Invitations []InvitationView `json:"invitations"`
 	NextCursor  organization.ID  `json:"nextCursor,omitempty"`
@@ -71,6 +74,7 @@ type invitationInput struct {
 	org, id     organization.ID
 	cursor      organization.InvitationCursor
 	limit       uint32
+	statuses    []organization.InvitationStatus
 	correlation string
 }
 type invitationState struct{ input func() *invitationInput }
@@ -163,7 +167,7 @@ func newInvitationHandler(c Config, op organization.Operation, m []identityhttp.
 			}
 			in := &invitationInput{facts: facts, auth: organization.Authentication{TenantID: facts.TenantID(), Bearer: bearer}}
 			for k := range query {
-				if op == organization.InvitationGet && k != "organizationID" && k != "invitationID" || op == organization.InvitationListMine && k != "cursor" && k != "limit" || op == organization.InvitationList && k != "organizationID" && k != "cursor" && k != "limit" {
+				if op == organization.InvitationGet && k != "organizationID" && k != "invitationID" || op == organization.InvitationListMine && k != "cursor" && k != "limit" || op == organization.InvitationList && k != "organizationID" && k != "cursor" && k != "limit" && k != "status" {
 					return zero, identityhttp.ErrInvalidInput
 				}
 			}
@@ -175,11 +179,19 @@ func newInvitationHandler(c Config, op organization.Operation, m []identityhttp.
 			} else if op == organization.InvitationList {
 				in.org = organization.ID(query.Get("organizationID"))
 				in.cursor = organization.InvitationCursor(query.Get("cursor"))
+				maximum := uint64(100)
+				if _, present := query["status"]; present {
+					in.statuses, err = decodeInvitationListStatuses(query.Get("status"))
+					if err != nil {
+						return zero, err
+					}
+					maximum = 200
+				}
 				n, e := strconv.ParseUint(query.Get("limit"), 10, 32)
-				if !boundedID(string(in.org)) || e != nil || n < 1 || n > 100 || strconv.FormatUint(n, 10) != query.Get("limit") {
+				if !boundedID(string(in.org)) || e != nil || n < 1 || n > maximum || strconv.FormatUint(n, 10) != query.Get("limit") {
 					return zero, identityhttp.ErrInvalidInput
 				}
-				if _, present := query["cursor"]; present && !boundedID(string(in.cursor)) {
+				if _, present := query["cursor"]; present && !boundedOwnerInvitationCursor(in, string(in.cursor)) {
 					return zero, identityhttp.ErrInvalidInput
 				}
 				in.limit = uint32(n)
@@ -257,7 +269,7 @@ func newInvitationHandler(c Config, op organization.Operation, m []identityhttp.
 				}
 			} else if op == organization.InvitationList {
 				var out organization.InvitationPage
-				out, err = c.InvitationLister.List(r.Context(), organization.InvitationReadRequest{Authentication: in.auth, OrganizationID: in.org, Cursor: organization.ID(in.cursor), Limit: in.limit, CorrelationID: in.correlation})
+				out, err = c.InvitationLister.List(r.Context(), organization.InvitationReadRequest{Authentication: in.auth, OrganizationID: in.org, Cursor: organization.ID(in.cursor), Limit: in.limit, Statuses: slices.Clone(in.statuses), CorrelationID: in.correlation})
 				if err == nil {
 					response, err = ownerInvitationPage(in, out)
 				}
@@ -290,6 +302,57 @@ func newInvitationHandler(c Config, op organization.Operation, m []identityhttp.
 	}
 	return &protectedPipeline{pipeline: pipeline}, nil
 }
+
+func decodeInvitationListStatuses(value string) ([]organization.InvitationStatus, error) {
+	// The shared decoder accepts one value per query key. A comma-separated
+	// selection carries the native set without weakening that rule.
+	names := strings.Split(value, ",")
+	if len(names) > 5 {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	statuses := make([]organization.InvitationStatus, 0, len(names))
+	for _, name := range names {
+		var status organization.InvitationStatus
+		switch name {
+		case "pending":
+			status = organization.InvitationPending
+		case "accepted":
+			status = organization.InvitationAccepted
+		case "expired":
+			status = organization.InvitationExpired
+		case "cancelled":
+			status = organization.InvitationCancelled
+		case "rejected":
+			status = organization.InvitationRejected
+		default:
+			return nil, identityhttp.ErrInvalidInput
+		}
+		if slices.Contains(statuses, status) {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		statuses = append(statuses, status)
+	}
+	return statuses, nil
+}
+
+func boundedOwnerInvitationCursor(in *invitationInput, value string) bool {
+	if len(in.statuses) == 0 {
+		return boundedID(value)
+	}
+	// The native status-selected cursor is an opaque printable locator, can
+	// contain a space and is bounded to 512 bytes. Only the native read owner
+	// interprets its position and checks its selection/owner scope.
+	if value == "" || len(value) > 512 {
+		return false
+	}
+	for _, b := range []byte(value) {
+		if b < ' ' || b > '~' {
+			return false
+		}
+	}
+	return true
+}
+
 func boundedInvitationCursor(value string) bool {
 	if value == "" || len(value) > 512 {
 		return false
@@ -356,9 +419,15 @@ func ownerInvitationPage(in *invitationInput, page organization.InvitationPage) 
 		return zero, organization.ErrUnavailable
 	}
 	views := make([]InvitationView, len(page.Invitations))
-	previous := organization.ID(in.cursor)
+	var previous organization.ID
+	if len(in.statuses) == 0 {
+		previous = organization.ID(in.cursor)
+	}
 	for n, item := range page.Invitations {
 		if item.Invitation.ID <= previous {
+			return zero, organization.ErrUnavailable
+		}
+		if len(in.statuses) != 0 && !slices.Contains(in.statuses, item.Invitation.Status) {
 			return zero, organization.ErrUnavailable
 		}
 		scoped := *in
@@ -369,8 +438,17 @@ func ownerInvitationPage(in *invitationInput, page organization.InvitationPage) 
 		}
 		views[n], previous = view, item.Invitation.ID
 	}
-	if page.NextCursor != "" && (len(views) != int(in.limit) || page.NextCursor != previous) {
-		return zero, organization.ErrUnavailable
+	if page.NextCursor != "" {
+		if len(views) != int(in.limit) {
+			return zero, organization.ErrUnavailable
+		}
+		if len(in.statuses) == 0 {
+			if page.NextCursor != previous {
+				return zero, organization.ErrUnavailable
+			}
+		} else if !boundedOwnerInvitationCursor(in, string(page.NextCursor)) || page.NextCursor == organization.ID(in.cursor) || page.NextCursor == previous {
+			return zero, organization.ErrUnavailable
+		}
 	}
 	return InvitationListResponse{Invitations: views, NextCursor: page.NextCursor}, nil
 }
