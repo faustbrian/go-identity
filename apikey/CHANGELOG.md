@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add separate administrator-to-user safe metadata request and read contracts.
+  The explicit target never replaces the authenticated human actor.
+
 - Add bounded flat metadata replacement to the existing keyed update. Omission
   preserves fields, an explicit empty object clears them, and exact replay
   preserves the original safe snapshot without changing credential authority.

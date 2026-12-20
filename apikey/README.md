@@ -1,5 +1,15 @@
 # API keys
 
+## Explicit administrator metadata reads
+
+`AdministrativeMetadataService` adds `GetForUser` and `ListForUser` with separate
+typed requests. Supply the actual administrator bearer and an explicit same-tenant
+`UserID`; the target never becomes the actor. Native current human, active target,
+exact administrative target permission and configuration permission are required
+on every call. Existing self/organization methods cannot select a target user.
+Results are copied stored metadata, not credential verification or effective
+authority. No secret, digest, quota debit or mutation belongs to this profile.
+
 ## Explicit organization positive metadata
 
 `NewOrganizationPositiveProjectionCodec(config, organizationReader)` selects only
