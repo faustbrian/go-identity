@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Document the explicitly selected native canonical-phone and verification-
+  history privacy projection, its new-user cohort and unchanged legacy format.
+
 - Add portable, separately selected phone-signup verification and code-free
   source contracts without a persistence-adapter dependency. Source custody
   retains separate original pre-auth, Send and challenge identities with exact
