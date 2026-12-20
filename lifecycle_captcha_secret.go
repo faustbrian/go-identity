@@ -45,7 +45,7 @@ func readLifecycleSecretRotatedPayload(r *lifecycleAcknowledgementReader) (Lifec
 		case "before_version":
 			seen |= 2
 			payload.BeforeVersion = r.unsigned()
-		case "status", "disabled", "published", "configuration_changed", "cache_reset":
+		case "status", "disabled", "published", "configuration_changed", "cache_reset", "hibp_configured":
 			r.valid = false
 		default:
 			extra = true

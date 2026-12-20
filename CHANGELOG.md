@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add exact native HIBP configuration-change intent and the closed canonical
+  `hibp.configuration_changed.v1` envelope. Keep settings, candidates and
+  provider data out of events and reject reciprocal payload markers at every minor.
+
 - Add the opt-in record-scoped CAPTCHA provider-secret-rotation operation and
   canonical `captcha.secret_rotated.v1` envelope, with exact causal revision and
   closed payload exclusivity. Existing lifecycle wire profiles are unchanged.
