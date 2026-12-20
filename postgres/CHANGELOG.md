@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add selected exact-set email anonymization retirement under the original
+  cascade admission, with forward-only keyed history uniqueness expansion.
+
 - Admit the closed service-record CAPTCHA verifier configuration transition
   through the existing Work and exact canonical outbox capability, without
   legacy fallback or another lifecycle owner.
