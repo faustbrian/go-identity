@@ -628,6 +628,12 @@ display name and fresh `example.invalid` email address. Supply `Name` and
 uniqueness of explicit addresses. This helper returns data only, creates no
 account, and leaves persisted-record cleanup with the disposable fixture owner.
 
+`IdentitytestUserSave` saves the current test subject's display name through the
+fixture's existing native `*identity.ProfileService`. Supply the original
+command ID, caller context, schema and observed aggregate version. The native
+result and error are returned unchanged; this helper does not grant authority,
+modify other fields, choose a new version, retry or own cleanup.
+
 ## Create a verified disposable user
 
 Run the selected Reference baseline's real signup and email confirmation over

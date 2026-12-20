@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Save a disposable test user's display name through the native self-profile
+  service while preserving its existing authorization, exact command key and
+  version, and native commit result.
+
 - Add a test-owned synthetic user data factory with independently generated
   test-domain addresses and explicit reproducible overrides.
 
