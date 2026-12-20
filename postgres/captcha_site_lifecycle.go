@@ -25,6 +25,9 @@ type CanonicalCaptchaSiteLifecycleContributor interface {
 }
 
 func recordFeatureEvent(reg FeatureRegistration) string {
+	if reg == CaptchaSiteConfigurationChangeRegistration() {
+		return string(identity.LifecycleCaptchaConfigurationChangedV1)
+	}
 	if reg == CaptchaSiteDisableRegistration() {
 		return string(identity.LifecycleCaptchaSiteDisabledV1)
 	}
@@ -32,7 +35,7 @@ func recordFeatureEvent(reg FeatureRegistration) string {
 }
 
 func recordFeatureSubject(reg FeatureRegistration) string {
-	if reg == CaptchaSiteDisableRegistration() {
+	if canonicalCaptchaSiteRegistration(reg) {
 		return "captcha_site"
 	}
 	if ssoDirectorySyncRecordEvent(reg) != "" {
@@ -43,7 +46,7 @@ func recordFeatureSubject(reg FeatureRegistration) string {
 
 func canonicalSiteEventID(command identity.Command) identity.LifecycleEventID {
 	s, ok := command.Feature()
-	if !ok || s.Operation != identity.CaptchaSiteDisableOperation() {
+	if !ok || s.Operation != identity.CaptchaSiteDisableOperation() && s.Operation != identity.CaptchaSiteConfigurationChangeOperation() {
 		return ""
 	}
 	var id identity.LifecycleEventID
@@ -65,6 +68,10 @@ func canonicalContributorSupports(c Contributor, p CommandPlan) bool {
 	if p.Lifecycle == nil || p.Lifecycle.CanonicalEventID == "" {
 		return true
 	}
+	if p.Feature != nil && *p.Feature == CaptchaSiteConfigurationChangeRegistration() {
+		owner, ok := c.(CanonicalCaptchaConfigurationLifecycleContributor)
+		return ok && owner.CanonicalCaptchaConfigurationLifecycleSchema() == identity.LifecycleCaptchaConfigurationChangedV1
+	}
 	if p.Feature != nil && *p.Feature == CaptchaSiteDisableRegistration() {
 		owner, ok := c.(CanonicalCaptchaSiteLifecycleContributor)
 		return ok && owner.CanonicalCaptchaSiteLifecycleSchema() == identity.LifecycleCaptchaSiteDisabledV1
@@ -74,8 +81,8 @@ func canonicalContributorSupports(c Contributor, p CommandPlan) bool {
 }
 
 func validCanonicalSitePlan(b identity.CommandBinding, p CommandPlan) bool {
-	return p.Feature != nil && *p.Feature == CaptchaSiteDisableRegistration() && p.SubjectType == "captcha_site" &&
-		p.Lifecycle != nil && p.Lifecycle.EventType == string(identity.LifecycleCaptchaSiteDisabledV1) && p.Lifecycle.EventIndex == 0 &&
+	return p.Feature != nil && canonicalCaptchaSiteRegistration(*p.Feature) && p.SubjectType == "captcha_site" &&
+		p.Lifecycle != nil && p.Lifecycle.EventType == recordFeatureEvent(*p.Feature) && p.Lifecycle.EventIndex == 0 &&
 		p.Lifecycle.BeforeVersion == 1 && p.Lifecycle.AfterVersion == 2 && validCanonicalLifecycleID(p.Lifecycle.CanonicalEventID, b.CommandID)
 }
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit the closed service-record CAPTCHA verifier configuration transition
+  through the existing Work and exact canonical outbox capability, without
+  legacy fallback or another lifecycle owner.
+
 - Preserve the original bounded reason in committed administrative password
   audits, with exact immutable-command staging checks and unchanged legacy audit
   profiles.
