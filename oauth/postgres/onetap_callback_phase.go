@@ -42,6 +42,7 @@ type oneTapCallbackPhase struct {
 }
 
 type oneTapCallbackExecution struct {
+	signup      *kernel.OAuthSignupIntent
 	record      session.Session
 	admission   risk.AuthenticationAdmission
 	readStarted time.Time
@@ -257,6 +258,11 @@ func (p *oneTapCallbackPhase) ApplyFeature(ctx context.Context, w kernel.Work, c
 	if err := p.checkCurrent(ctx, w); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
+	if p.execution.signup != nil {
+		if err := p.applyOneTapSignup(ctx, w, c); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+	}
 	receipt, err := p.service.effect.Apply(ctx, w, p, c, p.browser)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
@@ -285,6 +291,11 @@ func (p *oneTapCallbackPhase) CheckFeatureCommit(ctx context.Context, w kernel.W
 	}
 	if err := p.checkCurrent(ctx, w); err != nil {
 		return err
+	}
+	if p.execution.signup != nil {
+		if _, err := w.OneTapSignupUser(ctx, p, c); err != nil {
+			return err
+		}
 	}
 	return p.service.effect.CheckCurrent(ctx, w, p, c)
 }

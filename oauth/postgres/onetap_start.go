@@ -68,6 +68,7 @@ type OneTapStartService struct {
 	requestKey        kernel.RequestKeyConfig
 	redirectValidator *onetap.ProviderBoundValidator
 	credentialProfile oneTapCredentialProfile
+	signup            *signupState
 }
 
 // NewOneTapStartService validates trusted startup inputs without I/O or flow

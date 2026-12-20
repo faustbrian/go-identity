@@ -34,7 +34,7 @@ func NewAssertionOneTapStartService(pool *database.Pool, c OneTapStartConfig) (*
 // exact existing-linked-account profile. It does not select signup, account
 // linking, redirect, mailbox identity mapping or an MFA bypass.
 func NewAssertionOneTapCompletionService(start *OneTapStartService, c OneTapCompletionConfig) (*OneTapCompletionService, error) {
-	if start == nil || start.credentialProfile != oneTapSignedAssertion || c.HostedDomain != "" {
+	if start == nil || start.credentialProfile != oneTapSignedAssertion || start.signup != nil || c.HostedDomain != "" {
 		return nil, identity.InvalidInputError{Field: "oauth_onetap_completion"}
 	}
 	return newOneTapCompletionService(start, c, session.PreAuthProviderCallback)

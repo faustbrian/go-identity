@@ -45,6 +45,7 @@ type OneTapCompletionService struct {
 	validator oneTapCallbackValidator
 	policy    *authoritypg.AuthorityStore
 	effect    *sessionpg.OneTapCallbackEffect
+	signup    *signupState
 }
 
 // NewOneTapCompletionService freezes trusted callback policy without IO,

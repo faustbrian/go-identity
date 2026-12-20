@@ -703,6 +703,38 @@ never grants a second provider attempt or renews the original session and
 deadline; a current owning session may read an already committed receipt.
 Neither successful nor uncertain results expose access or refresh tokens.
 
+## Neutral One Tap first-account signup
+
+Use `NewAssertionOneTapSignupServices` with `OneTapSignupConfig` to construct
+an explicitly paired Start and Completion. Its private profile commitment
+separates first-account flow custody from existing-linked-account One Tap.
+The ordinary assertion-completion constructor rejects this signup Start.
+
+Configure the strict generic provider with `NewOIDCProviderWithClaims` selecting
+exact `email` and `email_verified` claims. Both must be present in the original
+valid signed assertion, with a nonempty mailbox and boolean verification true.
+The original nonce, issuer, subject, audience, tenant, browser cookie, Origin and
+double-submit proof remain mandatory. No code exchange or provider driver is
+used. The configured address parser owns normalization; email equality never
+selects or links an existing account.
+
+Install directory account/credential/identifier-normalization/retirement and
+retired-provider-subject history, One Tap session history, and both steps of
+`mfa/postgres.OneTapSignupMigrationSource` after every selected narrower MFA
+signup suffix before enabling traffic. The new source is forward-only. Leave
+the expansion installed when rolling back code; do not install an earlier
+narrowing signup CHECK after activation.
+
+Start and complete through the existing One Tap operations. The exact original
+callback creates the user, verified mailbox, provider account/credential,
+known-empty MFA and authorization generation, then issues its session and
+consumes original browser/grant with audit/lifecycle in the same Work. Pending,
+occupied or retired mailbox/subject denies; no incumbent signin fallback occurs.
+A signed explicitly false email verification settles terminal denial and erases
+original grant ciphertext without creating identity or session authority.
+Only a fresh committed callback releases bearer/CSRF. Retry/recovery is
+credential-free and never creates another identity, factor row or session.
+
 ## Storage ownership
 
 `MigrationSource{Schema: "identity_oauth", Version: allocatedVersion}` supplies

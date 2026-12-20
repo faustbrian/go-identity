@@ -26,6 +26,14 @@ func (p *signinCallbackPhase) prospectiveSignup(verified oauth.ProviderIdentity,
 	if p.service.signup == nil || p.preview != nil {
 		return deny()
 	}
+	return prospectiveSignupIdentity(p.service.signup, p.request.TenantID, verified, until)
+}
+
+func prospectiveSignupIdentity(selected *signupState, tenant identity.TenantID, verified oauth.ProviderIdentity, until time.Time) (kernel.OAuthSignupIntent, error) {
+	deny := func() (kernel.OAuthSignupIntent, error) { return kernel.OAuthSignupIntent{}, identity.ForbiddenError{} }
+	if selected == nil {
+		return deny()
+	}
 	var mailbox string
 	var emailVerified bool
 	var verificationPresent bool
@@ -52,7 +60,7 @@ func (p *signinCallbackPhase) prospectiveSignup(verified oauth.ProviderIdentity,
 	if mailbox == "" || !emailVerified {
 		return deny()
 	}
-	address, err := p.service.signup.address.Parse(email.AddressInput(mailbox))
+	address, err := selected.address.Parse(email.AddressInput(mailbox))
 	if err != nil {
 		return deny()
 	}
@@ -72,7 +80,6 @@ func (p *signinCallbackPhase) prospectiveSignup(verified oauth.ProviderIdentity,
 	if err != nil {
 		return kernel.OAuthSignupIntent{}, err
 	}
-	tenant := p.request.TenantID
 	canonical := address.Canonical().Record()
 	result := kernel.OAuthSignupIntent{
 		Account: kernel.ProviderAccountAdmission{
@@ -80,7 +87,7 @@ func (p *signinCallbackPhase) prospectiveSignup(verified oauth.ProviderIdentity,
 			Credential: kernel.CredentialAdmission{Credential: identity.CredentialRef{ID: identity.CredentialID(credential), TenantID: tenant, UserID: identity.UserID(user), Kind: identity.CredentialProvider, Owner: "identity/oauth", Version: 1}, UserAuthorityVersion: 1, IdentifierAuthorityVersion: 1, CredentialAuthorityVersion: 1},
 		},
 		Email:             identity.Identifier{ID: identity.IdentifierID(identifier), UserID: identity.UserID(user), Kind: identity.IdentifierEmail, CanonicalValue: canonical.Value, DisplayValue: address.Display(), Verified: true, Version: 1, NormalizationProfile: string(canonical.ProfileID), NormalizationVersion: canonical.ProfileVersion},
-		ComparisonProfile: p.service.signup.comparison, PolicyVersion: p.service.signup.policy, ValidUntil: until,
+		ComparisonProfile: selected.comparison, PolicyVersion: selected.policy, ValidUntil: until,
 	}
 	if _, err := kernel.OAuthSignupIntentField(result); err != nil {
 		return deny()
@@ -97,18 +104,22 @@ func storeSignupIdentity(intent *kernel.OAuthSignupIntent) *signupStoredIdentity
 }
 
 func (p *signinCallbackPhase) restoreSignup(account kernel.ProviderAccountAdmission, stored *signupStoredIdentity) (*kernel.OAuthSignupIntent, error) {
+	return restoreSignupIdentity(p.service.signup, account, stored)
+}
+
+func restoreSignupIdentity(selected *signupState, account kernel.ProviderAccountAdmission, stored *signupStoredIdentity) (*kernel.OAuthSignupIntent, error) {
 	if stored == nil {
-		if p.service.signup != nil {
+		if selected != nil {
 			return nil, identity.ForbiddenError{}
 		}
 		return nil, nil
 	}
-	if p.service.signup == nil {
+	if selected == nil {
 		return nil, identity.ForbiddenError{}
 	}
 	result := &kernel.OAuthSignupIntent{Account: account,
 		Email:             identity.Identifier{ID: identity.IdentifierID(stored.EmailID), UserID: account.Account.UserID, Kind: identity.IdentifierEmail, CanonicalValue: stored.Canonical, DisplayValue: stored.Display, Verified: true, Version: 1, NormalizationProfile: stored.Normalization, NormalizationVersion: stored.NormalizationVersion},
-		ComparisonProfile: p.service.signup.comparison, PolicyVersion: p.service.signup.policy, ValidUntil: stored.ValidUntil,
+		ComparisonProfile: selected.comparison, PolicyVersion: selected.policy, ValidUntil: stored.ValidUntil,
 	}
 	if _, err := kernel.OAuthSignupIntentField(*result); err != nil {
 		return nil, err

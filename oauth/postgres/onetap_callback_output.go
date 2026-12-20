@@ -26,6 +26,7 @@ type oneTapCallbackOutput struct {
 	Fields                         []identity.FeatureField
 	ProviderExpiresAt, ReadStarted time.Time
 	Admission                      signinStoredAdmission
+	Signup                         *signupStoredIdentity
 }
 
 func (p *oneTapCallbackPhase) outputAAD(generation uint64) (envelope.Context, error) {
@@ -69,19 +70,36 @@ func (p *oneTapCallbackPhase) generate(ctx context.Context, generation uint64, a
 	if err != nil || retained != p.browserSpec || i.ProviderID() != start.selected.ProviderID || i.Issuer() != c.Provider.Profile().Issuer || i.Subject() == "" {
 		return nil, identity.ForbiddenError{}
 	}
-	account, err := start.directory.GetProviderSigninAccount(ctx, kernel.ProviderSigninAccountQuery{TenantID: b.TenantID, Provider: i.ProviderID(), Issuer: i.Issuer(), Subject: i.Subject()})
-	if err != nil {
-		return nil, err
-	}
-	// The factor reader caps its own primary read at five seconds. A longer
-	// valid callback budget must not bypass or disable that authority check.
-	factors, err := mfapg.ReadOAuthSigninFactors(ctx, start.pool, b.TenantID, account.Account.UserID, min(c.MaximumDuration, 5*time.Second))
-	if err != nil {
-		return nil, err
-	}
-	policy, err := p.service.policy.Get(ctx, authoritypg.AuthorityScope{TenantID: authorization.TenantID(b.TenantID), SubjectID: authorization.SubjectID(account.Account.UserID), PolicyNamespace: p.service.config.PolicyNamespace})
-	if err != nil {
-		return nil, err
+	until := p.validUntil(i.EvidenceExpiresAt(), p.readStarted)
+	var signup *kernel.OAuthSignupIntent
+	var account kernel.ProviderAccountAdmission
+	var factorVersion, policyVersion uint64
+	if p.service.signup != nil {
+		intent, err := prospectiveSignupIdentity(p.service.signup, b.TenantID, i, until)
+		if err != nil {
+			var unverified signupUnverifiedEmailError
+			if errors.As(err, &unverified) {
+				return p.sealOneTapSignupRefusal(ctx, generation)
+			}
+			return nil, err
+		}
+		signup, account, factorVersion, policyVersion = &intent, intent.Account, 1, 1
+	} else {
+		account, err = start.directory.GetProviderSigninAccount(ctx, kernel.ProviderSigninAccountQuery{TenantID: b.TenantID, Provider: i.ProviderID(), Issuer: i.Issuer(), Subject: i.Subject()})
+		if err != nil {
+			return nil, err
+		}
+		// The factor reader caps its own primary read at five seconds. A longer
+		// valid callback budget must not bypass or disable that authority check.
+		factors, err := mfapg.ReadOAuthSigninFactors(ctx, start.pool, b.TenantID, account.Account.UserID, min(c.MaximumDuration, 5*time.Second))
+		if err != nil {
+			return nil, err
+		}
+		policy, err := p.service.policy.Get(ctx, authoritypg.AuthorityScope{TenantID: authorization.TenantID(b.TenantID), SubjectID: authorization.SubjectID(account.Account.UserID), PolicyNamespace: p.service.config.PolicyNamespace})
+		if err != nil {
+			return nil, err
+		}
+		factorVersion, policyVersion = factors.Version(), policy.Version
 	}
 	now := c.Issuance.Clock.Now().UTC()
 	if err := p.checkBrowser(now, p.readStarted); err != nil {
@@ -90,7 +108,6 @@ func (p *oneTapCallbackPhase) generate(ctx context.Context, generation uint64, a
 	if err := admission.CheckAt(ctx, now); err != nil {
 		return nil, err
 	}
-	until := p.validUntil(i.EvidenceExpiresAt(), p.readStarted)
 	if !until.After(now) {
 		return nil, identity.ForbiddenError{}
 	}
@@ -102,7 +119,7 @@ func (p *oneTapCallbackPhase) generate(ctx context.Context, generation uint64, a
 	if err != nil {
 		return nil, err
 	}
-	vector, err := oauthSigninAuthority(p.directory, p.service.config.PolicyNamespace, account, factors.Version(), policy.Version, string(id), string(family))
+	vector, err := oauthSigninAuthority(p.directory, p.service.config.PolicyNamespace, account, factorVersion, policyVersion, string(id), string(family))
 	if err != nil {
 		return nil, err
 	}
@@ -120,12 +137,12 @@ func (p *oneTapCallbackPhase) generate(ctx context.Context, generation uint64, a
 	if !ok {
 		return nil, identity.UnavailableError{}
 	}
-	fields, err := oneTapCallbackFields(record, account)
+	fields, err := oneTapCallbackSignupFields(record, account, signup)
 	if err != nil {
 		return nil, err
 	}
 	wire, err := start.sealOneTap(ctx, aad, oneTapCallbackOutput{Schema: 1, Fields: fields, ProviderExpiresAt: i.EvidenceExpiresAt(),
-		ReadStarted: p.readStarted, Admission: signinStoredAdmission(admission.Prepared())}, 128<<10)
+		ReadStarted: p.readStarted, Admission: signinStoredAdmission(admission.Prepared()), Signup: storeSignupIdentity(signup)}, 128<<10)
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +161,10 @@ func (p *oneTapCallbackPhase) validUntil(provider, observed time.Time) time.Time
 }
 
 func oneTapCallbackFields(record session.Session, account kernel.ProviderAccountAdmission) ([]identity.FeatureField, error) {
+	return oneTapCallbackSignupFields(record, account, nil)
+}
+
+func oneTapCallbackSignupFields(record session.Session, account kernel.ProviderAccountAdmission, signup *kernel.OAuthSignupIntent) ([]identity.FeatureField, error) {
 	fields, err := sessionpg.OneTapCallbackSessionFields(record)
 	if err != nil {
 		return nil, err
@@ -152,7 +173,15 @@ func oneTapCallbackFields(record session.Session, account kernel.ProviderAccount
 	if err != nil {
 		return nil, err
 	}
-	return append(fields, accountFields...), nil
+	fields = append(fields, accountFields...)
+	if signup != nil {
+		field, err := kernel.OAuthSignupIntentField(*signup)
+		if err != nil {
+			return nil, err
+		}
+		fields = append(fields, field)
+	}
+	return fields, nil
 }
 
 func (p *oneTapCallbackPhase) restore(ctx context.Context, generation uint64, wire []byte) (*oneTapCallbackExecution, identity.Command, error) {
@@ -184,7 +213,11 @@ func (p *oneTapCallbackPhase) restore(ctx context.Context, generation uint64, wi
 	if err != nil {
 		return deny()
 	}
-	fields, err := oneTapCallbackFields(record, account)
+	signup, err := restoreSignupIdentity(p.service.signup, account, stored.Signup)
+	if err != nil {
+		return deny()
+	}
+	fields, err := oneTapCallbackSignupFields(record, account, signup)
 	if err != nil || !sameRPFields(fields, stored.Fields) {
 		return deny()
 	}
@@ -193,6 +226,9 @@ func (p *oneTapCallbackPhase) restore(ctx context.Context, generation uint64, wi
 		return deny()
 	}
 	proof := spec.Authentication.Proof
+	if signup != nil && !signup.ValidUntil.Equal(proof.ExpiresAt) {
+		return deny()
+	}
 	if spec.IssuedAt.Before(stored.ReadStarted) || !proof.ExpiresAt.Equal(p.validUntil(stored.ProviderExpiresAt, stored.ReadStarted)) ||
 		spec.TenantID != p.binding.TenantID || spec.UserID != account.Account.UserID || spec.Audience != p.service.config.Audience ||
 		account.Account.Provider != p.service.start.selected.ProviderID || account.Account.Issuer != p.service.start.config().Provider.Profile().Issuer ||
@@ -202,6 +238,9 @@ func (p *oneTapCallbackPhase) restore(ctx context.Context, generation uint64, wi
 	}
 	vector, err := spec.Authority.Bindings()
 	if err != nil {
+		return deny()
+	}
+	if signup != nil && (vector.Factor.Binding.Version != 1 || vector.Authorization.Version != 1) {
 		return deny()
 	}
 	expected, err := oauthSigninAuthority(p.directory, p.service.config.PolicyNamespace, account, vector.Factor.Binding.Version, vector.Authorization.Version, spec.SessionID, spec.FamilyID)
@@ -222,10 +261,10 @@ func (p *oneTapCallbackPhase) restore(ctx context.Context, generation uint64, wi
 		if !ok || p.generated != generation {
 			return deny()
 		}
-		originalFields, err := oneTapCallbackFields(original, account)
+		originalFields, err := oneTapCallbackSignupFields(original, account, signup)
 		if err != nil || !sameRPFields(originalFields, fields) {
 			return deny()
 		}
 	}
-	return &oneTapCallbackExecution{record: record, admission: admission, readStarted: stored.ReadStarted, generation: generation, digest: sha256.Sum256(wire)}, command, nil
+	return &oneTapCallbackExecution{record: record, admission: admission, signup: signup, readStarted: stored.ReadStarted, generation: generation, digest: sha256.Sum256(wire)}, command, nil
 }

@@ -207,6 +207,11 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION onetap_sessions.reje
 }
 
 func oneTapNativeCallbackFixture(t *testing.T, assertionProfile ...bool) (context.Context, *database.Pool, *OneTapStartService, *OneTapCompletionService, OneTapCompletionConfig, *rsa.PrivateKey) {
+	ctx, pool, start, completion, config, signing, _ := oneTapNativeCallbackFixtureWithStart(t, assertionProfile...)
+	return ctx, pool, start, completion, config, signing
+}
+
+func oneTapNativeCallbackFixtureWithStart(t *testing.T, assertionProfile ...bool) (context.Context, *database.Pool, *OneTapStartService, *OneTapCompletionService, OneTapCompletionConfig, *rsa.PrivateKey, OneTapStartConfig) {
 	t.Helper()
 	if len(assertionProfile) > 1 {
 		t.Fatal("ambiguous assertion fixture")
@@ -311,7 +316,7 @@ INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ctx, pool, start, completion, config, signing
+	return ctx, pool, start, completion, config, signing, c
 }
 
 func oneTapNativeCallbackRequest(t *testing.T, ctx context.Context, start *OneTapStartService, signing *rsa.PrivateKey, key string) (OneTapBrowserStart, OneTapCallbackRequest) {

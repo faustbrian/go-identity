@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into neutral direct-assertion One Tap first-account signup with signed
+  verified mail, original browser/command custody and atomic directory, MFA,
+  policy and session effects. Pending mail denies without incumbent fallback;
+  signed unverified mail settles a credential-free terminal refusal.
+
 - Explicitly select generic OIDC direct assertions for existing-linked-account
   One Tap callbacks. Reuse original start, grant, counted risk, account/MFA fences,
   session and receipt-only recovery owners; no exchange, signup or email mapping.

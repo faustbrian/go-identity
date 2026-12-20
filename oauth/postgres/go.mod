@@ -13,13 +13,13 @@ require (
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-identity v0.0.0-20261220070641-d5178363bd45
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261220074124-181bb82df2ca
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261220080432-82da17252489
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261220073837-51a21f851e5c
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261220065924-0c3a68526b66
 	github.com/faustbrian/go-identity/password v0.0.0-20261213155159-04e80d5130fb
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261214040550-066e9eb48562
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261220073837-51a21f851e5c
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261220075729-073762ad3840
 	github.com/faustbrian/go-identity/risk v0.0.0-20261215212901-fbc3670f3126
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261214032958-984ada2b1e24
 	github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c
