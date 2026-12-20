@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicitly selected configurable username enrollment bounds with a
+  distinct persisted comparison profile. Narrowing enrollment preserves
+  existing configured-profile lookup; the default Latin-v1 policy is unchanged.
+
 - Use Authentication v3 reauthentication proofs for username rename; the
   existing bearer credential and original freshness policy are unchanged.
 

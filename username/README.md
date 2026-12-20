@@ -67,6 +67,32 @@ can remain distinct, and fullwidth Latin letters are not compatibility-folded.
 Changing script/syntax/normalization requires a new profile and collision-aware
 migration, not a compiler upgrade or reinterpretation of stored bytes.
 
+## Explicit configurable enrollment bounds
+
+`NewPolicy` retains the exact 3..32-codepoint Latin-v1 contract above. To select
+the catalog's configurable enrollment profile, use
+`NewPolicyWithEnrollmentBounds(spec, EnrollmentBounds{MinimumCodepoints: 4,
+MaximumCodepoints: 40})`. Minimum accepts 1..32, maximum accepts 3..64 and must be
+at least minimum. Both original display and normalized output must satisfy these
+enrollment bounds, in addition to the unchanged 128-byte limit and Latin syntax.
+
+This explicitly selects `identity.username.latin-bounded-v1`, version 1. Its
+normalization algorithm and resulting canonical bytes are unchanged, but its
+persisted profile identity is distinct from Latin-v1. Lookup and `Restore` always
+retain the fixed 1..64-codepoint bounded domain; narrowing enrollment later
+denies new out-of-range names without stranding existing signins. Reserved and
+custom enrollment validators remain independent of lookup.
+
+Pass `policy.ProfileID()` and `ProfileVersion` to native availability/rename
+domain configuration. Native signup persists that exact profile; native signin
+requires it and never retries another comparison profile. Tenant/kind/canonical
+uniqueness remains independent of profile, so selecting another policy cannot
+claim an existing canonical name. Switching an existing tenant between Latin-v1
+and the bounded profile requires an explicit collision-aware data migration;
+changing configuration alone neither migrates nor authorizes old records.
+Retain the original enrollment configuration while keyed commands are pending;
+signup/rename fingerprints include the selected bounds.
+
 ## Enrollment and persistence
 
 Startup requires an explicit reserved manifest version and checksum. Reference

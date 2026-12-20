@@ -61,7 +61,10 @@ func (n Name) Record() Record {
 // that display canonicalizes to the stored identity. It does not reapply today's
 // reserved/custom enrollment decisions or establish database ownership.
 func (p *Policy) Restore(ctx context.Context, record Record) (Name, error) {
-	if record.ProfileID != ProfileID || record.ProfileVersion != ProfileVersion {
+	if p == nil || p.ProfileID() == "" {
+		return Name{}, ErrPolicy
+	}
+	if record.ProfileID != p.ProfileID() || record.ProfileVersion != ProfileVersion {
 		return Name{}, ErrInvalid
 	}
 	n, err := p.Canonicalize(ctx, record.Display)
