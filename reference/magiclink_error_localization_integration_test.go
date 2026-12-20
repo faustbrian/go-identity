@@ -48,6 +48,8 @@ func TestReferencePostgresMagicLinkPublicErrorLocaleHTTPS(t *testing.T) {
 type referenceMagicLinkErrorLocaleContextKey struct{}
 
 type referenceMagicLinkErrorLocaleFixture struct {
+	requireNativeDenial                                      bool
+	nativeDenials                                            int
 	request, consume, excludeConsume                         bool
 	neutralRequests                                          int
 	requestConflict, superseded, freshConsume, consumeReplay bool
@@ -191,10 +193,15 @@ func (f *referenceMagicLinkErrorLocaleFixture) observe(t *testing.T, response *h
 		f.requestConflict = true
 		return
 	}
-	// The existing fixture also probes foreign-browser denial. Its original
-	// assertions retain custody; only the real superseded/replay outcomes below
-	// establish this slice's translated consume contract.
+	// The existing foreign-browser probe retains its original custody assertions.
+	// The native-denial profile also requires its closed HTTP classification.
 	if code != "superseded" && code != "replay" {
+		if f.requireNativeDenial {
+			if response.StatusCode != http.StatusForbidden || code != "denied" {
+				t.Fatal("native browser denial was reported as an outage", response.StatusCode, code)
+			}
+			f.nativeDenials++
+		}
 		return
 	}
 	var out magichttp.ConsumeResponse

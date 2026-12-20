@@ -124,7 +124,7 @@ func TestReferenceOAuthDeviceLoopback(t *testing.T) {
 		decoder.DisallowUnknownFields()
 		if len(fields) != 6 || decoder.Decode(&issued) != nil || decoder.Decode(new(any)) != io.EOF ||
 			!referenceDeviceConsumerCanonicalSecret(issued.DeviceCode) || len(issued.UserCode) != 9 || issued.UserCode[4] != '-' ||
-			issued.VerificationURI != fixture.ReferenceOrigin+"/device" || issued.VerificationURIComplete != issued.VerificationURI+"?"+(url.Values{"user_code": {issued.UserCode}}).Encode() ||
+			issued.VerificationURI != fixture.ReferenceOrigin+"/v1/oauth-server/device-inspect" || issued.VerificationURIComplete != issued.VerificationURI+"?"+(url.Values{"user_code": {issued.UserCode}}).Encode() ||
 			issued.ExpiresIn < 1 || issued.ExpiresIn > 60 || issued.Interval != 5 {
 			t.Fatal("original device issuance changed its exact native code, URI or timing projection")
 		}

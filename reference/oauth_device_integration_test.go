@@ -115,7 +115,7 @@ func configureReferenceDevice(t *testing.T, c *reference.StoreConfiguration, ori
 		Clients:   []oauth.Client{{ID: referenceDeviceClient, Owner: owner, Version: 1, Public: true, AuthenticationMethod: "none", DeviceAuthorization: true, Redirects: []string{"https://client.example/callback"}, Scopes: scopes.Scopes(), Resource: "https://resource.example"}},
 		Discovery: oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: origin + "/oauth2/authorize", TokenEndpoint: origin + "/oauth2/token", RevocationEndpoint: origin + "/oauth2/revoke"},
 		Clock:     clock.System{}, MaximumDuration: c.OTP.Timeout, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}
-	policy := device.Config{Enabled: true, TenantID: otpTenant, VerificationURI: origin + "/device", TokenEndpoint: origin + "/oauth2/token", AuthorizationEndpoint: origin + "/oauth2/device_authorization", TTL: time.Minute, PollInterval: 5 * time.Second, VerificationURICompleteBytes: 512, LookupLimit: 32}
+	policy := device.Config{Enabled: true, TenantID: otpTenant, VerificationURI: origin + "/v1/oauth-server/device-inspect", TokenEndpoint: origin + "/oauth2/token", AuthorizationEndpoint: origin + "/oauth2/device_authorization", TTL: time.Minute, PollInterval: 5 * time.Second, VerificationURICompleteBytes: 512, LookupLimit: 32}
 	c.OAuthDevice = &reference.OAuthDeviceConfiguration{Protocol: protocol, Schema: "oauth_store", TokenKeys: []oauth.TokenDigestKey{tokenKey}, ActiveTokenKeyVersion: 1, IntentKey: intent, ActiveEnvelopeKeyID: "issue-envelope", Coordinator: c.PasswordSignup.Native.Coordinator, RequestKeys: requestKeys, PolicyID: "reference-device", Counters: counters, Device: devicepg.Config{Policy: policy, LookupKeys: []oauth.TokenDigestKey{lookupKey}, ActiveLookupKeyVersion: 1}}
 	c.HTTPOAuthDevice = &reference.HTTPOAuthDeviceConfiguration{Namespace: "reference-device-http"}
 }
@@ -299,6 +299,23 @@ func proveReferenceIssuerWithoutHTTP(t *testing.T, ctx context.Context, c refere
 			t.Fatal("native-only selection advertised an issuer operation", op.Record.OperationID)
 		}
 	}
+	if c.OAuthDevice != nil {
+		verificationURI := c.OAuthDevice.Device.Policy.VerificationURI
+		for _, target := range []string{verificationURI, verificationURI + "?user_code=BCDF-GHJK"} {
+			parsed, err := url.Parse(target)
+			if err != nil {
+				t.Fatal("parse the configured device verification URI", err)
+			}
+			out := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, parsed.RequestURI(), nil)
+			req.Host = parsed.Host
+			req.TLS, req.RemoteAddr = &tls.ConnectionState{}, "127.0.0.1:12345"
+			server.Handler().ServeHTTP(out, req)
+			if out.Code != http.StatusNotFound {
+				t.Fatal("native-only selection exposed its configured device verification URI", out.Code)
+			}
+		}
+	}
 	if oidc {
 		issuer, err := url.Parse(origin)
 		if err != nil {
@@ -328,7 +345,11 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 	}
 	call := func(method, path, contentType, body, selectedOrigin, selectedCSRF string, selectedCookies []*http.Cookie, status int) map[string]json.RawMessage {
 		t.Helper()
-		r, err := http.NewRequestWithContext(ctx, method, base+path, strings.NewReader(body))
+		target := base + path
+		if strings.HasPrefix(path, origin+"/") {
+			target = path
+		}
+		r, err := http.NewRequestWithContext(ctx, method, target, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -388,8 +409,8 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 		}
 	}
 	type issuedDevice struct {
-		code, user string
-		interval   time.Duration
+		code, user, verificationURI, verificationURIComplete string
+		interval                                             time.Duration
 	}
 	readIssued := func(out map[string]json.RawMessage) issuedDevice {
 		t.Helper()
@@ -399,10 +420,10 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 		if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != code || len(out) != 6 || len(user) != 9 || user[4] != '-' {
 			t.Fatal("device issuance lost canonical code or closed response shape")
 		}
-		if text(out, "verification_uri") != origin+"/device" || text(out, "verification_uri_complete") != origin+"/device?"+(url.Values{"user_code": {user}}).Encode() || json.Unmarshal(out["interval"], &interval) != nil || interval != 5 || json.Unmarshal(out["expires_in"], &lifetime) != nil || lifetime < 1 || lifetime > 60 {
+		if text(out, "verification_uri") != origin+"/v1/oauth-server/device-inspect" || text(out, "verification_uri_complete") != origin+"/v1/oauth-server/device-inspect?"+(url.Values{"user_code": {user}}).Encode() || json.Unmarshal(out["interval"], &interval) != nil || interval != 5 || json.Unmarshal(out["expires_in"], &lifetime) != nil || lifetime < 1 || lifetime > 60 {
 			t.Fatal("device issuance changed selected URI, lifetime or poll interval")
 		}
-		return issuedDevice{code: code, user: user, interval: time.Duration(interval) * time.Second}
+		return issuedDevice{code: code, user: user, verificationURI: text(out, "verification_uri"), verificationURIComplete: text(out, "verification_uri_complete"), interval: time.Duration(interval) * time.Second}
 	}
 	issue := func() issuedDevice {
 		t.Helper()
@@ -433,9 +454,16 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 	// Both live polling cases become eligible in one real-clock wait, while
 	// approval/denial and their rejected attempts run inside that interval.
 	pollAt := time.Now().Add(pending.interval)
-	inspectPath := "/v1/oauth-server/device-inspect?" + (url.Values{"user_code": {strings.ToLower(approved.user)}}).Encode()
-	requireError(call(http.MethodGet, inspectPath, "", "", "", "", nil, 400), "invalid_request")
-	prompt := call(http.MethodGet, inspectPath, "", "", "", "", cookies, 200)
+	requireError(call(http.MethodGet, approved.verificationURI, "", "", "", "", cookies, 400), "invalid_request")
+	requireError(call(http.MethodGet, approved.verificationURIComplete, "", "", "", "", nil, 400), "invalid_request")
+	call(http.MethodPost, approved.verificationURIComplete, "", "", origin, "", cookies, http.StatusMethodNotAllowed)
+	requireError(call(http.MethodGet, approved.verificationURI, "application/x-www-form-urlencoded", "user_code="+approved.user, "", "", cookies, 400), "invalid_request")
+	prompt := call(http.MethodGet, approved.verificationURIComplete, "", "", "", "", cookies, 200)
+	enteredCodeURI := approved.verificationURI + "?" + (url.Values{"user_code": {strings.ToLower(approved.user)}}).Encode()
+	enteredPrompt := call(http.MethodGet, enteredCodeURI, "", "", "", "", cookies, 200)
+	if text(enteredPrompt, "canonical_user_code") != approved.user {
+		t.Fatal("entering the code at the advertised verification URI lost canonicalization")
+	}
 	var scopes, resources []string
 	var expiry time.Time
 	if len(prompt) != 5 || text(prompt, "canonical_user_code") != approved.user || text(prompt, "client_display_name") != referenceDeviceClient || json.Unmarshal(prompt["scopes"], &scopes) != nil || !slices.Equal(scopes, []string{"identity:read"}) || json.Unmarshal(prompt["resources"], &resources) != nil || !slices.Equal(resources, []string{"https://resource.example"}) || json.Unmarshal(prompt["expires_at"], &expiry) != nil || !expiry.After(pollAt) {
@@ -451,6 +479,15 @@ func proveReferenceDeviceHTTP(t *testing.T, ctx context.Context, client *http.Cl
 	}
 	requireError(mutate("approve", approval, origin, wrongCSRF, 400), "access_denied")
 	mutate("approve", approval, "https://other.example", csrf, 403)
+	verificationTimer := time.NewTimer(time.Until(pollAt))
+	defer verificationTimer.Stop()
+	select {
+	case <-ctx.Done():
+		t.Fatal("device verification exceeded its original poll interval")
+	case <-verificationTimer.C:
+	}
+	requireError(poll(approved, 400), "authorization_pending")
+	pollAt = time.Now().Add(approved.interval)
 	if out := mutate("approve", approval, origin, csrf, 200); len(out) != 2 || text(out, "state") != "approved" {
 		t.Fatal("explicit authenticated code match did not approve")
 	}
@@ -596,7 +633,7 @@ func proveReferenceConfidentialDeviceAuthorizationToolkitHTTP(t *testing.T, ctx 
 	if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != deviceCode || len(issued) != 6 || len(userCode) != 9 || userCode[4] != '-' {
 		t.Fatal("confidential device issuance lost canonical codes or closed response shape")
 	}
-	if text(issued, "verification_uri") != origin+"/device" || text(issued, "verification_uri_complete") != origin+"/device?"+(url.Values{"user_code": {userCode}}).Encode() || json.Unmarshal(issued["interval"], &interval) != nil || interval != 5 || json.Unmarshal(issued["expires_in"], &lifetime) != nil || lifetime < 1 || lifetime > 60 {
+	if text(issued, "verification_uri") != origin+"/v1/oauth-server/device-inspect" || text(issued, "verification_uri_complete") != origin+"/v1/oauth-server/device-inspect?"+(url.Values{"user_code": {userCode}}).Encode() || json.Unmarshal(issued["interval"], &interval) != nil || interval != 5 || json.Unmarshal(issued["expires_in"], &lifetime) != nil || lifetime < 1 || lifetime > 60 {
 		t.Fatal("confidential device issuance changed URI, lifetime or poll interval")
 	}
 	pollAt := time.Now().Add(time.Duration(interval) * time.Second)

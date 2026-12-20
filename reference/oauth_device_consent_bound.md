@@ -38,5 +38,9 @@ enable `SubjectBoundSessions`. Select `HTTPOAuthDevice` separately to use the
 existing inspect/approve/deny and standard device-grant token routes. Base OAuth
 PostgreSQL remains device-free when this feature is not selected.
 
+The configured verification URI must be the canonical registered
+[`/v1/oauth-server/device-inspect` endpoint](oauth_device_verification.md), not a
+separate unmounted UI path.
+
 The executable PostgreSQL/HTTPS consumer is
 [`TestReferencePostgresOAuthDeviceConsentBoundSessionHTTPS`](oauth_device_consent_bound_integration_test.go).

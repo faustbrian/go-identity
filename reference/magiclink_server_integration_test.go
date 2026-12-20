@@ -342,7 +342,16 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 	}
 	consumeID, _ := identity.NewCommandID()
 	body := map[string]string{"commandID": string(consumeID), "preAuthID": string(flow.FlowID), "token": token, "callbackURL": callback}
-	r, payload = invoke("/v1/magic-link/consume", body, nil, "")
+	var foreignBrowser []*http.Cookie
+	if fixture := referenceMagicLinkErrorLocale(ctx); fixture != nil && fixture.requireNativeDenial {
+		foreignResponse, foreignPayload := invoke("/v1/session/preauth-issue", preAuth, nil, "")
+		var foreignFlow sessionhttp.PreAuthResponse
+		if foreignResponse.StatusCode != http.StatusOK || json.Unmarshal(foreignPayload, &foreignFlow) != nil || !foreignFlow.Issued || foreignFlow.FlowID == flow.FlowID {
+			t.Fatal("foreign browser did not receive independent native intent")
+		}
+		foreignBrowser = foreignResponse.Cookies()
+	}
+	r, payload = invoke("/v1/magic-link/consume", body, foreignBrowser, "")
 	if r.StatusCode == 200 || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" {
 		t.Fatal("foreign browser authenticated")
 	}

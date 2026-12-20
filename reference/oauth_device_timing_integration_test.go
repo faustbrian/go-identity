@@ -90,7 +90,7 @@ func proveReferenceDeviceTimingHTTPS(t *testing.T, ctx context.Context, client *
 		if err != nil || len(code) != 32 || base64.RawURLEncoding.EncodeToString(code) != issued.DeviceCode || len(issued.UserCode) != 9 || issued.UserCode[4] != '-' {
 			t.Fatal("native device timing issuance lost canonical code custody")
 		}
-		if issued.VerificationURI != origin+"/device" || issued.VerificationURIComplete != origin+"/device?"+(url.Values{"user_code": {issued.UserCode}}).Encode() || issued.Interval != 5 || issued.ExpiresIn < 1 || issued.ExpiresIn > 60 {
+		if issued.VerificationURI != origin+"/v1/oauth-server/device-inspect" || issued.VerificationURIComplete != origin+"/v1/oauth-server/device-inspect?"+(url.Values{"user_code": {issued.UserCode}}).Encode() || issued.Interval != 5 || issued.ExpiresIn < 1 || issued.ExpiresIn > 60 {
 			t.Fatal("native device timing issuance changed configured URI, interval or lifetime")
 		}
 		return issued, received

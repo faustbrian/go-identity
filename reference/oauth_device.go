@@ -180,7 +180,10 @@ func validReferenceDeviceProtocol(p oauth.Config, policy oauth.DevicePolicy, gra
 		len(p.OIDCScopes.Scopes()) != 0 || len(p.SectorRegistrations) != 0 {
 		return false
 	}
-	if !policy.Enabled || policy.AuthorizationEndpoint != p.Issuer.String()+"/oauth2/device_authorization" ||
+	// Reference has no separate verification UI. Advertising another path would
+	// send the device user to an endpoint this backend never registers.
+	if !policy.Enabled || policy.VerificationURI != p.Issuer.String()+"/v1/oauth-server/device-inspect" ||
+		policy.AuthorizationEndpoint != p.Issuer.String()+"/oauth2/device_authorization" ||
 		policy.TokenEndpoint != p.Issuer.String()+"/oauth2/token" {
 		return false
 	}

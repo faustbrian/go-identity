@@ -255,6 +255,7 @@ func proveReferenceDirectoryGroupRoleJourney(t *testing.T, ctx context.Context, 
 		}
 	}
 	beforePreview := observeState()
+	proveReferenceSCIMOrganizationRoleMapping(t, ctx, source, mapping)
 	if beforePreview.attribution.Membership.Source || beforePreview.attribution.Membership.Local || beforePreview.attribution.RetainedGrantVersion != 0 {
 		t.Fatal("live mapped role must begin without its exact retained role or team membership")
 	}

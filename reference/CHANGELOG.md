@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Require the Reference device verification URI to name the registered inspect
+  endpoint. Returned complete URLs now follow that route; navigation remains
+  read-only until explicit approval, and HTTP opt-out keeps the route absent.
+
+- Exercise native MagicLink browser denial, preserving original proof and
+  session custody on rejected foreign browser flow.
+
+- Select configured SCIM Group roles from exact native Group and member
+  observations without mutating directory or organization state.
+
+- Demonstrate genuine native cookie-session and bearer-organization consumers
+  using the public credential header and cookie fixture helpers.
+
 - Opt into configurable username enrollment bounds while retaining the stored
   comparison profile for existing users. Native signup, availability, signin
   and rename use the same explicitly selected profile.

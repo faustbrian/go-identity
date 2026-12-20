@@ -66,7 +66,7 @@ func proveReferenceDeviceSubjectBoundSessionHTTPS(t *testing.T, ctx context.Cont
 	if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != deviceCode || len(issued.UserCode) != 9 || issued.UserCode[4] != '-' {
 		t.Fatal("subject-bound issuance lost native canonical code custody")
 	}
-	if issued.VerificationURI != origin+"/device" || issued.VerificationURIComplete != origin+"/device?"+(url.Values{"user_code": {issued.UserCode}}).Encode() || issued.Interval != 5*time.Second || !issued.ExpiresAt.After(time.Now()) {
+	if issued.VerificationURI != origin+"/v1/oauth-server/device-inspect" || issued.VerificationURIComplete != origin+"/v1/oauth-server/device-inspect?"+(url.Values{"user_code": {issued.UserCode}}).Encode() || issued.Interval != 5*time.Second || !issued.ExpiresAt.After(time.Now()) {
 		t.Fatal("subject-bound issuance changed selected URI, expiry or polling policy")
 	}
 	call := func(method, path, contentType, body string, human bool, status int) map[string]json.RawMessage {

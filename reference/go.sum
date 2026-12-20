@@ -129,6 +129,8 @@ github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261220052738-bbbd6
 github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261220052738-bbbd61764745/go.mod h1:Aqj6qdoGOzkH+QlpWkfsByKWldkVfvU1/P66c0OpMcM=
 github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261216113219-cc1df05475cb h1:dNjsmbRwpsZnICoRFE2moyshoCa7/RIHiy/holPBuZY=
 github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261216113219-cc1df05475cb/go.mod h1:Ay7MuO2j87qvJ/OvWoN2e1O4zeZ4uuw/2HdOxu0xmew=
+github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261220063304-e5fa5e2d84fd h1:auHanzW/FdsaiCA09TCOvIgYq/Q2aKbNmpCUKMH0Iu8=
+github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261220063304-e5fa5e2d84fd/go.mod h1:Ay7MuO2j87qvJ/OvWoN2e1O4zeZ4uuw/2HdOxu0xmew=
 github.com/faustbrian/go-identity/http/mfa v0.0.0-20261212133117-c71cd88cad45 h1:kOmomCY04DyVfEg50P+eXjUf2Y8AU4pXgvM5NyIju1w=
 github.com/faustbrian/go-identity/http/mfa v0.0.0-20261212133117-c71cd88cad45/go.mod h1:HOEPghN6dvomoEIiCO8cixz5jrW/qVTQptQMM/GRzJE=
 github.com/faustbrian/go-identity/http/mfa v0.0.0-20261217131114-6192a82e8fbd h1:AEYcgZx/vA2PhK0HdQgASvftgGlJodxtwrBQR6r4sw8=
@@ -331,6 +333,8 @@ github.com/faustbrian/go-scim/organization v0.0.0-20261213014213-10b656a85436 h1
 github.com/faustbrian/go-scim/organization v0.0.0-20261213014213-10b656a85436/go.mod h1:EPvdGlNzPsqsk/QTYfowu4Gy9jzXylsElZGqj9XlaSE=
 github.com/faustbrian/go-scim/organization v0.0.0-20261220053503-e665fc7f7406 h1:9HTT5ioUE+RiiWXKrJJeoOAP708Y1mJr69L9csrL2/o=
 github.com/faustbrian/go-scim/organization v0.0.0-20261220053503-e665fc7f7406/go.mod h1:EPvdGlNzPsqsk/QTYfowu4Gy9jzXylsElZGqj9XlaSE=
+github.com/faustbrian/go-scim/organization v0.0.0-20261220063108-be418ef769e3 h1:MjlWkcph13b1s8M6NaTef0yjwUorUl35YQbhBqAbDsM=
+github.com/faustbrian/go-scim/organization v0.0.0-20261220063108-be418ef769e3/go.mod h1:EPvdGlNzPsqsk/QTYfowu4Gy9jzXylsElZGqj9XlaSE=
 github.com/faustbrian/go-scim/postgres v0.0.0-20261216134755-1360d91dd6fe h1:3AzRpGYblYmudhcyFO3//yQ7UapR6uKJhBIS3BI4ZiM=
 github.com/faustbrian/go-scim/postgres v0.0.0-20261216134755-1360d91dd6fe/go.mod h1:tKmGcL+pAHZKnWnvqXJUeqWsuF7qmvIW8bEZYNSRlGM=
 github.com/faustbrian/go-scim/postgres v0.0.0-20261217140156-c8d0e9df4e4a h1:pqFZ68OvSXmbTzJSMOEfavrMWfPaFTfiLgKOh3yh9VY=
