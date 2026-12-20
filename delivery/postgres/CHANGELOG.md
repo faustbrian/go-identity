@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose detached local delivery policy versions and limits, including the
+  normalized optional callback body budget, via `ConfigurationMetadata` without
+  IO, credentials, or an implied readiness claim.
+
 - Add an explicit bounded redacted email delivery metadata source over original
   retained intents/attempts and a separate concurrent subject-prefix index.
   Reuse the privacy owner's closed borrowed Work; no send or store is added.

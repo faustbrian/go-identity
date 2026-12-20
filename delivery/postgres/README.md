@@ -52,6 +52,18 @@ attempts return unavailable without waiting. Successful repeat calls do no IO;
 they are not ongoing health checks. The existing `NewEnqueueService(ctx, ...)`
 continues to initialize before returning a usable service.
 
+`service.ConfigurationMetadata()` reports the locally retained deployment
+configuration, including before `Initialize`. It returns each retained delivery
+policy in ascending numeric policy-version order with its exact attempt limit,
+sender timeout and concurrency, backoff ceilings and dedupe TTL. Sender
+concurrency is a per-sender-instance policy limit, not a graph-wide ceiling.
+`ProviderReceiptBytes` reports the normalized callback body limit, or zero when
+signed receipts are not selected (receipt-history tracking alone does not enable
+callbacks). The projection is detached and contains no credentials, provider or
+deployment names, or runtime dependency handles. An absent service returns false.
+This is not evidence that policy registration has succeeded, a provider is
+selected, or the database or workers are ready.
+
 Select `StateTracking`, `Cancellation`, `Receipts` and `Reconciliation` on
 `EnqueueConfig`, with all corresponding forward migrations installed. Construct
 the existing `NewEnqueueService` with the owned PostgreSQL primary pool, envelope,
