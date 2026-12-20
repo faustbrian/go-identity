@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Persist the opt-in canonical risk epoch publication through the original
+  confirmation transaction, retaining exact revision, audit/outbox custody and
+  replay. Exercise the real TLS Valkey acknowledgement consumer separately.
+
 - Add explicit provisioned-site authority and a disable-only native command.
   Selected issuance and current proof use consult the same primary revision;
   audit and canonical outbox effects commit atomically. Legacy immutable

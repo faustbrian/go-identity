@@ -12,11 +12,12 @@ import (
 )
 
 type velocityPublicationCheck struct {
-	cut      *velocityRecoveryClosure
-	id       [32]byte
-	persist  bool
-	activate bool
-	audit    *velocityPublicationAudit
+	cut       *velocityRecoveryClosure
+	id        [32]byte
+	persist   bool
+	activate  bool
+	audit     *velocityPublicationAudit
+	lifecycle *velocityPublicationLifecycle
 }
 
 // ConfirmPublication durably records the configured native owner's exact
@@ -69,6 +70,10 @@ func (r VelocityRecovery) OwnedConfirmation(ctx context.Context, lease VelocityR
 }
 
 func (r VelocityRecovery) publication(ctx context.Context, lease VelocityRecoveryLease, owned risk.VelocityLease, cut VelocityRecoveryClosure, exported risk.VelocityClosure, publication risk.VelocityPublication, persist bool, original *velocityPublicationAudit) error {
+	return r.publicationLifecycle(ctx, lease, owned, cut, exported, publication, persist, original, nil)
+}
+
+func (r VelocityRecovery) publicationLifecycle(ctx context.Context, lease VelocityRecoveryLease, owned risk.VelocityLease, cut VelocityRecoveryClosure, exported risk.VelocityClosure, publication risk.VelocityPublication, persist bool, original *velocityPublicationAudit, lifecycle *velocityPublicationLifecycle) error {
 	if r.state == nil || r.state.journalIssuer == (risk.VelocityJournalIssuer{}) || lease.state == nil || lease.state.owner != r.state || cut.state == nil || cut.state.lease != lease.state || cut.state.started.IsZero() {
 		return identity.InvalidInputError{Field: "velocity_publication"}
 	}
@@ -89,7 +94,7 @@ func (r VelocityRecovery) publication(ctx context.Context, lease VelocityRecover
 	if b != s.closureBinding(l, cut.state) {
 		return identity.InvalidInputError{Field: "velocity_publication"}
 	}
-	_, err = r.primaryPublicationClosure(bounded, lease, false, true, &velocityPublicationCheck{cut: cut.state, id: b.ID, persist: persist, audit: original})
+	_, err = r.primaryPublicationClosure(bounded, lease, false, true, &velocityPublicationCheck{cut: cut.state, id: b.ID, persist: persist, audit: original, lifecycle: lifecycle})
 	if original != nil {
 		if unknown, ok := errors.AsType[identity.UnknownCommitError](err); ok {
 			return errors.Join(unknown, bounded.Err())
@@ -128,7 +133,12 @@ func (s *velocityRecovery) confirmPublication(ctx context.Context, tx pgx.Tx, l 
 			return identity.UnavailableError{}
 		}
 		if check.audit != nil {
-			return stageVelocityPublicationAudit(ctx, tx, check.audit, false)
+			if err := stageVelocityPublicationAudit(ctx, tx, check.audit, false); err != nil {
+				return err
+			}
+		}
+		if check.lifecycle != nil {
+			return s.persistPublicationLifecycle(ctx, tx, l, check.lifecycle, *confirmed, false)
 		}
 		return nil
 	}
@@ -137,6 +147,11 @@ func (s *velocityRecovery) confirmPublication(ctx context.Context, tx pgx.Tx, l 
 	}
 	if check.audit != nil {
 		if err := stageVelocityPublicationAudit(ctx, tx, check.audit, true); err != nil {
+			return err
+		}
+	}
+	if check.lifecycle != nil {
+		if err := s.persistPublicationLifecycle(ctx, tx, l, check.lifecycle, now, true); err != nil {
 			return err
 		}
 	}
