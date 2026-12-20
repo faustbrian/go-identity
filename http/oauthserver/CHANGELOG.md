@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep both selected OIDC login/consent prompt orderings within the existing
+  fresh-authentication HTTP profile and its protected native continuation.
+
 - Opt into exact confidential `openid phone` discovery and bearer UserInfo
   with `NewPhoneOIDCReadFeature`, including native verified-phone wire variants.
 

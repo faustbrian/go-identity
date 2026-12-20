@@ -98,7 +98,9 @@ Unknown outcomes do not redirect. `prompt=consent` still uses the original
 interaction and protected continuation.
 
 Select `NewFeatureWithPublicAuthorization` with `FreshAuthentication: true`
-to admit `prompt=login` for `openid`. The application signs the user in
+to admit `prompt=login` and the selected `login consent`/`consent login` set for
+`openid`. The combined set also retains protected explicit approval; no new
+route or account-selection authority is added. The application signs the user in
 again through its password flow, then submits the original continuation with
 the new session cookie and its `X-CSRF-Token`. A still-current session that
 does not satisfy the original freshness requirement gets a JSON 403

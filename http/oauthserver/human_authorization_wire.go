@@ -48,8 +48,8 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 			promptDescription += " For prompt=none openid is mandatory; the native owner can return only an empty redirect with a fresh code or login_required/consent_required. No interaction is issued and approval is not renewed."
 		}
 		if profile.fresh {
-			prompts = append(prompts, "login")
-			promptDescription += " For prompt=login openid is mandatory and a current browser session receives the original native fresh-authentication continuation, not a code."
+			prompts = append(prompts, "login", "login consent", "consent login")
+			promptDescription += " For prompt=login or the selected login/consent pair in either order, openid is mandatory and a current browser session receives the original native fresh-authentication continuation, not a code. The combined pair retains protected explicit approval."
 		}
 		if len(prompts) == 1 {
 			promptDescription = "Exactly prompt=consent is selected; absent/default/login/none prompts do not select cached approval. Missing or inactive current sessions return login_required."

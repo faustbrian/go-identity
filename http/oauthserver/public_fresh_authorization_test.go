@@ -1,9 +1,11 @@
 package oauthserverhttp
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -40,6 +42,8 @@ func TestPublicFreshAuthorizationHTTPMissingSessionReturnsLoginRequiredAndPreser
 		location string
 	}{
 		{prompt: "login", status: http.StatusOK, body: `{"outcome":"login_required"}`},
+		{prompt: "login consent", status: http.StatusOK, body: `{"outcome":"login_required"}`},
+		{prompt: "consent login", status: http.StatusOK, body: `{"outcome":"login_required"}`},
 		{prompt: "none", status: http.StatusSeeOther, location: wantSilentLocation},
 	} {
 		t.Run(tc.prompt, func(t *testing.T) {
@@ -62,11 +66,31 @@ func TestPublicFreshAuthorizationHTTPMissingSessionReturnsLoginRequiredAndPreser
 			if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Pragma") != "no-cache" {
 				t.Fatal("missing-session authorization outcome must not be cached")
 			}
-			if tc.prompt == "login" {
+			if tc.prompt != "none" {
 				assertHumanAuthorizationInteractionSchema(t, doc, w)
 			} else if w.Header().Get("Content-Type") != "" {
 				t.Fatal("silent login_required redirect must not render an interaction")
 			}
 		})
+	}
+	var document struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct {
+				Name   string
+				Schema struct{ Enum []string }
+			}
+		}
+	}
+	if json.Unmarshal(doc.JSON(), &document) != nil {
+		t.Fatal("fresh authorization metadata is not valid JSON")
+	}
+	var prompts []string
+	for _, parameter := range document.Paths["/oauth2/authorize"]["get"].Parameters {
+		if parameter.Name == "prompt" {
+			prompts = parameter.Schema.Enum
+		}
+	}
+	if !slices.Equal(prompts, []string{"consent", "none", "login", "login consent", "consent login"}) {
+		t.Fatal("fresh authorization metadata does not advertise the exact selected prompt set")
 	}
 }

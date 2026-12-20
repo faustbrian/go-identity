@@ -257,7 +257,7 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 				openid := slices.Contains(request.Scopes, "openid")
 				humanCodeSource := profile.humanCodeSource && !openid
 				silent := profile.silent && request.Prompt == "none" && openid
-				fresh := profile.fresh && request.Prompt == "login" && openid
+				fresh := profile.fresh && (request.Prompt == "login" || oauth.OIDCLoginConsentPrompt(request.Prompt)) && openid
 				if err != nil || request.Prompt != "consent" && !humanCodeSource && !silent && !fresh {
 					return in, oauth.ErrInvalidRequest
 				}
@@ -387,7 +387,7 @@ func writeHumanAuthorization(w http.ResponseWriter, r *http.Request, now time.Ti
 		}{"login_required"})
 		return
 	}
-	freshLogin := profile.fresh && out.Request.Prompt == "login" && slices.Contains(out.Request.Scopes, "openid")
+	freshLogin := profile.fresh && (out.Request.Prompt == "login" || oauth.OIDCLoginConsentPrompt(out.Request.Prompt)) && slices.Contains(out.Request.Scopes, "openid")
 	humanCodeSource := profile.humanCodeSource && len(out.Request.Scopes) > 0 && !slices.Contains(out.Request.Scopes, "openid") && out.Request.Prompt == "" && out.Request.Nonce == "" && out.Request.MaxAge == nil
 	if out.Request.Prompt != "consent" && !humanCodeSource && !freshLogin || freshLogin && initial && out.Outcome != oauth.FreshAuthenticationRequired {
 		rejectHumanAuthorization(w, r, method, oauth.ErrUnavailable)
