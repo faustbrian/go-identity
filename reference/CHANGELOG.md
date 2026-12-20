@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Prove selected native phone verification-history export through genuine
+  signup, phone verification, replacement/removal and original staged custody;
+  leave production routes and default graphs unchanged.
+
 - Compose explicit canonical risk epoch publication through the existing
   PostgreSQL/Valkey recovery owner. Require native migration readiness and
   trusted worker attribution; audit and canonical outbox join the original

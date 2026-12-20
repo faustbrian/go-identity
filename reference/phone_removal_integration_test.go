@@ -93,8 +93,11 @@ func configureReferencePhoneRemoval(t *testing.T, c *reference.StoreConfiguratio
 	return calls
 }
 
-func proveReferencePhoneRemoval(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, c reference.StoreConfiguration, user identity.UserID, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool, mode string, rebuild func() *reference.PhoneRemovalService, toolkit *referencePhoneRemovalToolkit) {
+func proveReferencePhoneRemoval(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, c reference.StoreConfiguration, user identity.UserID, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool, mode string, rebuild func() *reference.PhoneRemovalService, toolkit *referencePhoneRemovalToolkit, afterRemoval ...func()) {
 	t.Helper()
+	if len(afterRemoval) > 1 {
+		t.Fatal("ambiguous selected post-removal witness")
+	}
 	owner, err := features.PhoneRemoval()
 	if err != nil {
 		t.Fatal("selected native removal unavailable", err)
@@ -539,6 +542,9 @@ FROM identity.users u WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user
 	current, _ := fresh()
 	if !readSession(current) {
 		t.Fatal("retained verified-email signin unavailable")
+	}
+	if len(afterRemoval) == 1 && afterRemoval[0] != nil {
+		afterRemoval[0]()
 	}
 	proveReferenceEmailResetAfterRemoval(t, ctx, f, features, workers, client, base, origin, current, messages, user, "registered@example.invalid")
 }

@@ -780,6 +780,7 @@ type signupGraphExtensions struct {
 	privacyArchiveInitialExpiry        bool
 	webauthnDevicePrivacyExport        bool
 	contactPrivacyExport               *referenceContactPrivacyExportFixture
+	phoneHistoryPrivacyExport          *referencePhoneHistoryPrivacyExportFixture
 	auditRetentionPolicyAdmin          bool
 	auditRetentionPolicyHTTP           bool
 	auditGet                           bool
@@ -2554,6 +2555,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.phoneEnrollment {
 		configureReferencePhone(t, &c, origin)
 		if fixture := extensions.contactPrivacyExport; fixture != nil {
+			fixture.configure(t, &c)
+		}
+		if fixture := extensions.phoneHistoryPrivacyExport; fixture != nil {
 			fixture.configure(t, &c)
 		}
 		if extensions.phoneVerificationLocale != nil {
@@ -4771,6 +4775,9 @@ END $$`); err != nil {
 	if fixture := extensions.contactPrivacyExport; fixture != nil {
 		fixture.install(t, ctx, f)
 	}
+	if fixture := extensions.phoneHistoryPrivacyExport; fixture != nil {
+		fixture.install(t, ctx, f)
+	}
 	if fixture := extensions.passwordChangePreparationRecovery; fixture != nil && fixture.eraseAfterAdmission {
 		installReferenceAbortedPasswordChangeCustodyHistory(t, ctx, f, stores, features, fixture.discoverAfterAdmission)
 	}
@@ -6087,6 +6094,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			if fixture := extensions.contactPrivacyExport; fixture != nil {
 				fixture.prove(t, ctx, f, features, c, user, fresh)
 			}
+			if fixture := extensions.phoneHistoryPrivacyExport; fixture != nil {
+				fixture.prove(t, ctx, f, features, c, user, fresh)
+			}
 			if fixture := extensions.mfaOTPEnrollmentLocale; fixture != nil && fixture.sms {
 				fixture.proveVerifiedPhone(t, ctx, f, features, workers, client, network.URL, origin, user, fresh, messages)
 			}
@@ -6166,7 +6176,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					return owner
 				}
 				toolkit := selectReferencePhoneRemovalToolkit(t, extensions.phoneRemoval, network.Certificate())
-				proveReferencePhoneRemoval(t, ctx, f, removalFeatures, workers, messages, client, network.URL, origin, removalConfig, user, fresh, readSession, extensions.phoneRemoval, rebuild, toolkit)
+				var afterRemoval func()
+				if fixture := extensions.phoneHistoryPrivacyExport; fixture != nil {
+					afterRemoval = func() { fixture.terminal(t, ctx, f, removalFeatures, removalConfig, user, fresh) }
+				}
+				proveReferencePhoneRemoval(t, ctx, f, removalFeatures, workers, messages, client, network.URL, origin, removalConfig, user, fresh, readSession, extensions.phoneRemoval, rebuild, toolkit, afterRemoval)
+			}
+			if fixture := extensions.phoneHistoryPrivacyExport; fixture != nil && extensions.phoneRemoval == "" {
+				fixture.terminal(t, ctx, f, features, c, user, fresh)
 			}
 		}
 	}
