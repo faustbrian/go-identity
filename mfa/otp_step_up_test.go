@@ -43,6 +43,18 @@ func TestAuthenticatedOTPDisablePurposeReachesSelectedOwner(t *testing.T) {
 	}
 }
 
+func TestAuthenticatedOTPRecoveryRegenerationReachesSelectedOwner(t *testing.T) {
+	send, verify := authenticatedOTPRequests(t)
+	send.StepUp.Purpose = "identity.mfa.recovery-regenerate"
+	verify.StepUp.Purpose = "identity.mfa.recovery-regenerate"
+	if err := send.Validate(); err != nil {
+		t.Fatal("recovery-purpose send cannot reach selected native owner", err)
+	}
+	if err := verify.Validate(); err != nil {
+		t.Fatal("recovery-purpose verification cannot reach selected native owner", err)
+	}
+}
+
 // These are intrinsic public input checks, not proof of delivery, ownership,
 // signature validation, current authority or atomic OTP/proof consumption.
 func TestAuthenticatedOTPStepUpIsDisjointFromLoginAndEnrollment(t *testing.T) {

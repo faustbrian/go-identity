@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Accept the distinct recovery-regenerate purpose in authenticated OTP input.
+  Native selection, original proof custody and atomic effects remain required.
+
 - Define separate, immutable administrative recovery issuance intent and
   purpose-bound capability scope. These contracts grant no approval, issuance,
   delivery, sign-in or session authority.
