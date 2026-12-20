@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -64,10 +65,11 @@ type referenceUpdateReply struct {
 	Recovery      identity.RecoveryQuery `json:"recovery"`
 	Key           struct {
 		referenceMetadataKey
-		Version          uint64 `json:"version"`
-		Name             string `json:"name"`
-		AuthorityVersion uint64 `json:"authorityVersion"`
-		RootVersion      uint64 `json:"rootVersion"`
+		Version          uint64            `json:"version"`
+		Name             string            `json:"name"`
+		Metadata         map[string]string `json:"metadata"`
+		AuthorityVersion uint64            `json:"authorityVersion"`
+		RootVersion      uint64            `json:"rootVersion"`
 	} `json:"key"`
 	Error string `json:"error"`
 }
@@ -146,7 +148,8 @@ func proveReferenceKeyUpdate(t *testing.T, ctx context.Context, f liveStores, c 
 		}
 		return response.StatusCode, out
 	}
-	body := map[string]any{"keyID": id, "expectedVersion": before.Record.Version, "name": "renamed through HTTPS", "permissions": before.Record.Grant}
+	metadata := map[string]string{"label": "nightly automation", "cost_center": "engineering"}
+	body := map[string]any{"keyID": id, "expectedVersion": before.Record.Version, "name": "renamed through HTTPS", "permissions": before.Record.Grant, "metadata": metadata}
 	if organization != "" {
 		body["organizationID"] = organization
 	}
@@ -170,7 +173,7 @@ func proveReferenceKeyUpdate(t *testing.T, ctx context.Context, f liveStores, c 
 		}
 	}
 	status, renamed := call(api, "reference-update-name-original", body, caller)
-	if status != 200 || !renamed.Committed || renamed.Key.ID != id || renamed.Key.Version != before.Record.Version+1 || renamed.Key.Name != "renamed through HTTPS" || renamed.Key.AuthorityVersion != before.Record.AuthorityVersion || renamed.Key.RootVersion != before.Record.RootVersion || !slices.Equal(renamed.Key.Permissions, before.Record.Grant) || (renamed.Key.ExpiresAt == nil) != before.Record.ExpiresAt.IsZero() || renamed.Key.ExpiresAt != nil && !renamed.Key.ExpiresAt.Equal(before.Record.ExpiresAt) {
+	if status != 200 || !renamed.Committed || renamed.Key.ID != id || renamed.Key.Version != before.Record.Version+1 || renamed.Key.Name != "renamed through HTTPS" || !maps.Equal(renamed.Key.Metadata, metadata) || renamed.Key.AuthorityVersion != before.Record.AuthorityVersion || renamed.Key.RootVersion != before.Record.RootVersion || !slices.Equal(renamed.Key.Permissions, before.Record.Grant) || (renamed.Key.ExpiresAt == nil) != before.Record.ExpiresAt.IsZero() || renamed.Key.ExpiresAt != nil && !renamed.Key.ExpiresAt.Equal(before.Record.ExpiresAt) {
 		t.Fatal("HTTPS name update changed credential authority/expiry", status, renamed.Error)
 	}
 	verify := func(allowed bool) {
@@ -190,6 +193,18 @@ func proveReferenceKeyUpdate(t *testing.T, ctx context.Context, f liveStores, c 
 		}
 	}
 	verify(true)
+	currentVersion := proveReferenceAPIKeyMetadataReplacement(t,
+		func(key string, body map[string]any, auth apikey.Authentication) (int, referenceUpdateReply) {
+			return call(api, key, body, auth)
+		},
+		func() apikey.Record {
+			current, err := owner.Get(ctx, apikey.GetRequest{Authentication: caller, OrganizationID: organization, KeyID: id})
+			if err != nil {
+				t.Fatal("metadata read through genuine native owner", err)
+			}
+			return current.Record
+		}, caller, before.Record, body, renamed)
+	verify(true)
 	// Reconstruct both native and HTTP owners, preserving original command and
 	// actual database state rather than executing a replacement intent.
 	nextStores, next := composeReferenceAPIKeyGraph(t, c, deps, workers)
@@ -205,20 +220,21 @@ func proveReferenceKeyUpdate(t *testing.T, ctx context.Context, f liveStores, c 
 		t.Fatal(err)
 	}
 	api = newServer(current)
-	if status, replay := call(api, "reference-update-name-original", body, caller); status != 200 || !replay.Committed || replay.CommandID != renamed.CommandID || replay.Key.Version != renamed.Key.Version {
+	if status, replay := call(api, "reference-update-name-original", body, caller); status != 200 || !replay.Committed || replay.CommandID != renamed.CommandID || replay.Key.Version != renamed.Key.Version || !maps.Equal(replay.Key.Metadata, metadata) {
 		t.Fatal("restart lost original update snapshot", status)
 	}
 	if status, out := call(api, "stale-update-version", body, caller); status != 409 || out.Committed {
 		t.Fatal("stale CAS update was admitted", status)
 	}
-	body["expectedVersion"] = renamed.Key.Version
+	delete(body, "metadata")
+	body["expectedVersion"] = currentVersion
 	body["permissions"] = []string{"invoice.read", "invoice.write"}
-	if status, out := call(api, "expanding-update-grant", body, caller); status < 400 || out.Committed || out.Key.ID != "" {
+	if status, out := call(api, "expanding-update-grant", body, caller); status != 403 || out.Committed || out.Key.ID != "" {
 		t.Fatal("update expanded current grant", status)
 	}
 	body["permissions"] = []string{}
 	status, narrowed := call(api, "reference-update-narrow-original", body, caller)
-	if status != 200 || !narrowed.Committed || narrowed.Key.Version != renamed.Key.Version+1 || narrowed.Key.AuthorityVersion != renamed.Key.AuthorityVersion+1 || len(narrowed.Key.Permissions) != 0 || narrowed.Key.RootVersion != renamed.Key.RootVersion+1 {
+	if status != 200 || !narrowed.Committed || narrowed.Key.Version != currentVersion+1 || narrowed.Key.AuthorityVersion != renamed.Key.AuthorityVersion+1 || len(narrowed.Key.Permissions) != 0 || len(narrowed.Key.Metadata) != 0 || narrowed.Key.RootVersion != renamed.Key.RootVersion+1 {
 		t.Fatal("HTTPS narrowing lost exact security transition", status, narrowed.Error)
 	}
 	verify(false)

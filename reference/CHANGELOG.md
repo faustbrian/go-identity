@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Demonstrate managed API-key metadata replacement, preservation and explicit
+  clearing through the selected native HTTPS management graph.
+
 - Require the shared audited administrative quota when opting into approved
   HTTP impersonation Start. Reuse an existing selected quota or configure its
   namespace, key and denial auditor on `HTTPImpersonation`; metadata-only
