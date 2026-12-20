@@ -2,6 +2,7 @@ package identity_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -10,6 +11,59 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 )
+
+func TestOptionalLifecycleEventIDPreservesLegacyCreationJSON(t *testing.T) {
+	event, err := identity.NewLifecycleEventID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyCommand := struct {
+		Binding    identity.CommandBinding
+		Status     identity.Status
+		Attributes []identity.AttributeUpdate
+	}{}
+	legacyRequest := struct {
+		CommandID     identity.CommandID
+		TenantID      identity.TenantID
+		UserID        identity.UserID
+		SchemaVersion uint32
+		Fields        []identity.AttributeUpdate
+		ActorScope    authorization.DecisionContext
+		CorrelationID string
+	}{}
+	for _, test := range []struct {
+		name     string
+		legacy   any
+		defaultV any
+		selected any
+	}{
+		{"command", legacyCommand, identity.CreateUserCommand{}, identity.CreateUserCommand{LifecycleEventID: event}},
+		{"request", legacyRequest, identity.UserCreateRequest{}, identity.UserCreateRequest{LifecycleEventID: event}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			want, err := json.Marshal(test.legacy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := json.Marshal(test.defaultV)
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatal("zero canonical selection changed retained legacy JSON", err)
+			}
+			selected, err := json.Marshal(test.selected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(selected, &fields); err != nil {
+				t.Fatal(err)
+			}
+			var retained identity.LifecycleEventID
+			if err := json.Unmarshal(fields["LifecycleEventID"], &retained); err != nil || retained != event {
+				t.Fatal("selected original event identity was not serialized", err)
+			}
+		})
+	}
+}
 
 func canonicalLifecycleFixture(t testing.TB) identity.LifecycleEnvelopeSpecV1 {
 	t.Helper()

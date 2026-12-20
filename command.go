@@ -91,7 +91,7 @@ type CreateUserCommand struct {
 	Attributes []AttributeUpdate
 	// LifecycleEventID binds explicit canonical-event preparation to the same
 	// immutable command. Zero preserves the existing legacy lifecycle profile.
-	LifecycleEventID LifecycleEventID
+	LifecycleEventID LifecycleEventID `json:",omitempty"`
 }
 
 // Command is a closed immutable storage-neutral mutation. Its zero value is

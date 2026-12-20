@@ -55,7 +55,7 @@ type UserCreateRequest struct {
 	// LifecycleEventID is optional trusted admission metadata, never HTTP input.
 	// Selected canonical lifecycle creation requires its independently allocated
 	// random ID; every retry must retain the original value alongside CommandID.
-	LifecycleEventID LifecycleEventID
+	LifecycleEventID LifecycleEventID `json:",omitempty"`
 	TenantID         TenantID
 	UserID           UserID
 	SchemaVersion    uint32
