@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into borrowed domain observation counters through the existing native
+  domain verification selection without altering proof outcomes.
+
 - Allow selected OTP/TOTP MFA listing and trusted-device metadata to share
   the existing authenticated inventory, preserving native mutation gates.
 

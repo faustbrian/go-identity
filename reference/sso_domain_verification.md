@@ -28,11 +28,19 @@ Supply these `SSODomainVerificationConfiguration` values:
 | `KeyReference`, `Issuer`, `Preparation` | Existing native envelope, signed one-use issuer and retained original-output preparation keys; retain them for recovery. |
 | `Engine` | Concrete `go-sso/domain-verification` bounded DNS engine with a trusted numeric resolver endpoint. It observes publication, not authority. |
 | `ObservationPolicy`, `ObservationKey` | Fail-closed bounded admission on this graph's shared rate backend, keyed by the exact tenant, organization, domain and network. |
+| `ObservationCounters` | Optional deployment-owned `sso.DomainObservationCounters`; retains only method/result-class aggregate counts of returned engine observations. |
 | `ChallengeTTL` | Initial challenge lifetime, 15 minutes to 24 hours in whole seconds. |
 
 `FeatureSet.SSODomains()` returns the graph-lifetime native service. Calls
 require the original cookie, CSRF synchronizer and trusted resolved network.
 It has no raw capability, ciphertext or historical secret getter.
+
+When selected, the optional counter set is borrowed for the graph's lifetime
+and can be read concurrently by its deployment owner with `Count(method, result)`.
+No identifiers or raw diagnostics are retained, and the graph invokes no
+telemetry callback or exporter. These process-local counts do not record
+pre-observation rejections or recoveries that skip the engine. A matching
+publication is not a committed proof; Organization still owns the durable audit.
 
 Before use, apply the selected Reference migration plan and initialize the
 graph. It retains the existing Organization credential/domain, static provider,

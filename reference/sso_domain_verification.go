@@ -44,6 +44,10 @@ type SSODomainVerificationConfiguration struct {
 	ObservationPolicy          ratelimit.Policy
 	ObservationKey             [32]byte
 	ChallengeTTL               time.Duration
+
+	// ObservationCounters optionally retains redacted engine result telemetry.
+	// The deployment owns this zero-value-ready, concurrent-safe counter set.
+	ObservationCounters *sso.DomainObservationCounters
 }
 
 // HTTPSSODomainVerificationConfiguration separately selects the exact canonical
@@ -181,7 +185,7 @@ func composeSSODomainVerification(c StoreConfiguration, d ReferenceDependencies,
 	}
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = &query, &query
 	native := &ssoDomainVerificationState{scope: scope, pool: d.PostgreSQL, organizations: org.operations, csrf: slices.Clone(c.Session.CSRFKeys), providerRate: rate.limiter, provider: ssopg.ProviderServiceConfig{Clock: execution.Clock, MaximumDuration: min(5*time.Second, org.maximum, c.Session.Native.MaximumDuration), Sessions: sessions.reader, Session: execution.Repository, Profile: c.PasswordSignin.Native.Profile, LookupKeys: lookup, Organizations: org.repository, Authorization: execution.Authorization, PolicyID: scope.PolicyID, PolicyVersion: execution.PolicyVersion, Counters: counters, RequestKeys: c.OTP.RequestKeys, Coordinator: coordinator, Envelope: crypto, KeyReference: scope.KeyReference}}
-	native.observation = sso.DomainObservationRateConfig{Clock: execution.Clock, MaximumDuration: native.provider.MaximumDuration, Rate: observations, Policy: scope.ObservationPolicy}
+	native.observation = sso.DomainObservationRateConfig{Clock: execution.Clock, MaximumDuration: native.provider.MaximumDuration, Rate: observations, Policy: scope.ObservationPolicy, ObservationCounters: scope.ObservationCounters}
 	if h := c.HTTPSSODomainVerification; h != nil {
 		native.origins = slices.Clone(h.Origins)
 		native.admin, native.ownsAdmin, err = selectReferenceAdminRate(organizationhttp.AdminRateConfig{Shared: rate.backend, Namespace: h.AdminNamespace, Key: h.AdminKey, Denied: h.Denied, Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration}, candidates)
