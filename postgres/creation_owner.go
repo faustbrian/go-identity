@@ -13,9 +13,15 @@ import (
 )
 
 // CreationUnitOfWorkConfig fixes the positive audit retention policy revision
-// before admission. It is immutable copied configuration, not a callback or
-// participant factory. Field-update compositions use the same retention input.
-type CreationUnitOfWorkConfig struct{ RetentionPolicyVersion uint64 }
+// before admission and optionally selects creation recovery escalation. It is
+// copied configuration, not a participant factory. Field-update compositions
+// use the same retention input without selecting creation-only alerts.
+type CreationUnitOfWorkConfig struct {
+	RetentionPolicyVersion uint64
+	// RecoveryDeadline selects creation-only overdue recovery alerts. It does
+	// not change field-update or status recovery and starts no background work.
+	RecoveryDeadline *CreationRecoveryDeadlineConfig
+}
 
 // CreationUnitOfWork is the owned creation-only implementation of the core
 // durable command seam. Use it only behind UserCreationService, which supplies
@@ -24,13 +30,15 @@ type CreationUnitOfWorkConfig struct{ RetentionPolicyVersion uint64 }
 // with typed audit/outbox adapters in Coordinator. It starts no background work
 // and owns no pool; immutable composition supports concurrent service calls.
 // Zero is invalid. Creation recovery requires every frozen participant's typed
-// recovery phase; other profiles/deadline alerting remain under development.
+// recovery phase. Deadline alerting is an opt-in creation-only profile; other
+// recovery profiles and automatic reconciliation scheduling remain separate.
 type CreationUnitOfWork struct {
-	coordinator  *Coordinator
-	repository   *Repository
-	retention    uint64
-	contributors []ContributorDescriptor
-	status       *statusOwnerPolicy
+	coordinator      *Coordinator
+	repository       *Repository
+	retention        uint64
+	contributors     []ContributorDescriptor
+	status           *statusOwnerPolicy
+	recoveryDeadline *CreationRecoveryDeadlineConfig
 }
 
 var _ identity.UnitOfWork = (*CreationUnitOfWork)(nil)
@@ -43,6 +51,13 @@ func NewCreationUnitOfWork(c *Coordinator, r *Repository, config CreationUnitOfW
 		return nil, coordinatorError()
 	}
 	owner := &CreationUnitOfWork{coordinator: c, repository: r, retention: config.RetentionPolicyVersion}
+	if config.RecoveryDeadline != nil {
+		if !validCreationRecoveryDeadline(*config.RecoveryDeadline) {
+			return nil, coordinatorError()
+		}
+		frozen := *config.RecoveryDeadline
+		owner.recoveryDeadline = &frozen
+	}
 	domain, auditing, lifecycle := 0, 0, 0
 	for _, entry := range c.registry.state.entries {
 		switch entry.descriptor.Owner {
@@ -256,7 +271,11 @@ func (o *CreationUnitOfWork) recover(ctx context.Context, q identity.RecoveryQue
 		return identity.CommandResult{}, readFailure(bounded, e)
 	}
 	result, e := c.recoverCommandReceipt(bounded, q)
-	return coreCreationReceipt(result, e)
+	result, e = coreCreationReceipt(result, e)
+	if e == nil && operation == "identity.user.create" && result.Outcome == identity.CommitOutcomeInProgress && o.recoveryDeadline != nil {
+		return o.checkCreationRecoveryDeadline(bounded, result)
+	}
+	return result, e
 }
 
 func creationRecoveryQuery(b identity.CommandBinding) identity.RecoveryQuery {

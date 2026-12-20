@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in creation recovery deadline alerts from the original primary journal,
+  retaining unresolved custody and failing closed after escalation.
+
 - Let the native SSO owner recheck the original OIDC token-custody lineage
   during local erasure and before commit. Require the exact retained start
   and callback; this does not authorize remote revocation or settlement.

@@ -3865,10 +3865,45 @@ returns InProgress without changing ownership. Expired creation can take a new
 generation and atomically abort with failure auditing only when every exact
 frozen contributor supplies `RecoveryContributor` and proves non-commit.
 Missing, unknown or conflicting evidence remains pending. Existing users never
-become reconstructed success receipts. Other command profiles, recovery-deadline
-alerting and transaction retry policy remain unfinished. Existing test SQL
+become reconstructed success receipts. Other command profiles and transaction
+retry policy remain unfinished. Existing test SQL
 contributors prove coordinator atomicity, not production audit/outbox adapter
 interoperability; that composition remains required before package completion.
+
+Creation recovery can opt into a finite operator escalation policy:
+
+```go
+owner, err := postgres.NewCreationUnitOfWork(coordinator, repository,
+    postgres.CreationUnitOfWorkConfig{
+        RetentionPolicyVersion: revision,
+        RecoveryDeadline: &postgres.CreationRecoveryDeadlineConfig{
+            MaximumAge: 15 * time.Minute,
+            Alert: func(ctx context.Context, alert postgres.CreationRecoveryAlert) error {
+                return operatorAlerts.CreationRecoveryDeadline(ctx,
+                    alert.CommandID, alert.TenantID, alert.Deadline)
+            },
+        },
+    })
+```
+
+`operatorAlerts` is the application's bounded operator-notification sink, not a
+transaction participant. Supply a concurrent-safe callback that honors its
+context; composition copies the policy and starts no worker. Invoke recovery
+through the core service's current authorization. A still-pending creation at
+or beyond its original journal creation time plus `MaximumAge` triggers the
+callback **after** the recovery transaction closes. Both timestamps come from
+the primary, and lease renewal or restart never restarts the deadline. The
+callback receives only command/tenant correlation and timestamps, not payloads,
+credentials, actor data or Work. Ordinary formatting redacts that correlation.
+
+Overdue recovery retains InProgress metadata and returns a redacted
+`identity.UnavailableError`, so the core service fails closed. Alert failure or
+panic also fails closed without changing command state. An alert does not prove
+rollback, release a reservation or authorize another command. Terminal and
+foreign-scope requests never alert; repeated overdue recovery repeats the alert,
+so the sink owns deduplication. Nil configuration preserves existing behavior.
+Only this owned creation-recovery profile selects the deadline; generic command,
+feature, field-update and status recovery are unchanged. No migration is needed.
 
 `RecoverCommand(ctx, query, caller)` uses current `QueryPolicy` authorization
 and returns metadata only; owned core recovery uses the trusted storage seam
