@@ -163,6 +163,10 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 		if errors.Is(e, identityhttp.ErrInvalidInput) {
 			f = failure{status: 400, code: "invalid_request"}
 		}
+		var denied identity.ForbiddenError
+		if r.Context().Err() == nil && errors.As(e, &denied) {
+			f = failure{status: http.StatusForbidden, code: "denied"}
+		}
 		var specific failure
 		if errors.As(e, &specific) {
 			f = specific

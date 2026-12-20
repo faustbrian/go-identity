@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Return credential-free HTTP 403 `denied` for typed native callback denials
+  during original-source admission or consumption. Preserve the original
+  commit outcome; unavailable and cancelled work remains unavailable.
+
 - Opt into parameter-free public Request and Consume error messages separately
   through their `Localization` configurations. Supported `Accept-Language`
   selection adds only an optional message and language headers; machine codes,

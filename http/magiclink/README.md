@@ -132,6 +132,11 @@ is not rewritten as rollback. Native proof-free recovery does not redeliver.
 Owned ingress proof custody is cleared after every pipeline exit; this local
 cleanup is not durable one-time consumption.
 
+Typed native proof, browser or policy denials return HTTP 403 `denied` without
+credentials, including denials during original-source admission. This does not
+infer rollback or classify expiry: original outcomes remain unchanged, and
+unavailable or cancelled work remains HTTP 503 `unavailable`.
+
 Set `ConsumeConfig.MFAContinuation` only with the native consumer's explicit
 MFA profile. An enrolled TOTP account then receives challenge-only JSON
 (`challengeRequired`, `challengeID`, `challengeMethod`, `challengeExpiresAt`)
