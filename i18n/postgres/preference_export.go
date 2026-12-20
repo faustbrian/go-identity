@@ -72,21 +72,16 @@ func (p *PreferenceExportCutContributor) ReadPrivacyExportJournal(ctx context.Co
 	if p == nil || !p.initialized || ctx == nil {
 		return zero, i18n.PreferenceInputError{}
 	}
-	snapshot, maximum, err := w.Scope(p)
+	snapshot, _, err := w.Scope(p)
 	if err != nil {
 		return zero, err
 	}
-	fragment, content, err := readPreferenceExportFragment(ctx, preferenceExportJournalQuery{w, p}, snapshot, maximum)
+	invocation := &preferenceExportLifecycleInvocation{owner: p, work: w}
+	result, err := invocation.ContributePreferenceLifecycle(ctx, i18n.PreferenceLifecycleCommand{Operation: i18n.PreferenceLifecycleExport, Snapshot: snapshot})
 	if err != nil {
 		return zero, err
 	}
-	defer clear(content)
-	if fragment.Classification == identity.PrivacyExportFragmentData {
-		if err := w.Stage(ctx, p, content); err != nil {
-			return zero, err
-		}
-	}
-	return kernel.PrivacyExportFragmentCapture{Position: fragment.ObservedCheckpoint.Position, Classification: fragment.Classification}, nil
+	return kernel.PrivacyExportFragmentCapture{Position: result.Fragment.ObservedCheckpoint.Position, Classification: result.Fragment.Classification}, nil
 }
 
 type preferenceExportJournalQuery struct {

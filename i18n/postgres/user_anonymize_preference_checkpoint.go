@@ -89,6 +89,10 @@ type storedPreferenceAnonymization struct {
 }
 
 func (s *UserAnonymizePreferenceContributor) read(ctx context.Context, reader preferenceAnonymizationReader, scope kernel.UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
+	return s.readLifecycle(ctx, reader, scope, nil)
+}
+
+func (s *UserAnonymizePreferenceContributor) readLifecycle(ctx context.Context, reader preferenceAnonymizationReader, scope kernel.UserAnonymizeCascadeScope, binding *i18n.PreferenceLifecycleCommand) (identity.LifecycleAcknowledgementV1, error) {
 	var row storedPreferenceAnonymization
 	err := reader.QueryRow(ctx, readUserAnonymizePreferenceCheckpointSQL, string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10),
 		string(scope.UserID), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10)).Scan(
@@ -103,7 +107,18 @@ func (s *UserAnonymizePreferenceContributor) read(ctx context.Context, reader pr
 	if err != nil {
 		return identity.LifecycleAcknowledgementV1{}, preferenceAnonymizationFailure(ctx, err)
 	}
-	return s.verify(scope, row)
+	ack, err := s.verify(scope, row)
+	if err != nil {
+		return identity.LifecycleAcknowledgementV1{}, err
+	}
+	prior, err := strconv.ParseUint(row.prior, 10, 64)
+	if err != nil {
+		return identity.LifecycleAcknowledgementV1{}, i18n.PreferenceUnavailableError{}
+	}
+	if err := validatePreferenceLifecycleCut(binding, prior); err != nil {
+		return identity.LifecycleAcknowledgementV1{}, err
+	}
+	return ack, nil
 }
 
 func (s *UserAnonymizePreferenceContributor) verify(scope kernel.UserAnonymizeCascadeScope, row storedPreferenceAnonymization) (identity.LifecycleAcknowledgementV1, error) {

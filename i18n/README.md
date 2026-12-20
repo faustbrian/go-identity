@@ -7,6 +7,9 @@ The opt-in `i18n/postgres` package adds authenticated durable preferences,
 native export/anonymization and the [M37 locale deletion consumer](deletion-preferences.md).
 These finite profiles do not certify complete identity lifecycle settlement.
 
+The storage-neutral [preference lifecycle port](preference-lifecycle.md) binds
+typed export, anonymization and deletion commands to those existing owners.
+
 ```go
 locale, err := (i18n.DefaultMatcher{}).Match(i18n.MatchInput{
     Requested: []string{"fi-FI", "en;q=0.8"},

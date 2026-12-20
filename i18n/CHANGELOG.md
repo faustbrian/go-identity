@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the storage-neutral preference lifecycle contributor with exact typed export and erase-all binding through the existing native owners.
+
 - Add the opt-in native M37 locale deletion consumer. Erase retained locale
   payloads in bounded original-generation transactions and retain one signed
   applied or proved-absence checkpoint without settling the identity.

@@ -120,6 +120,10 @@ func NewDeletionPreferenceContributor(pool *database.Pool, config DeletionPrefer
 // the same transaction. Exact retries return original authenticated evidence.
 // Unknown commit results disclose no acknowledgement and require reconciliation.
 func (s *DeletionPreferenceContributor) Contribute(ctx context.Context, scope kernel.DeletionCascadeScope, limit int) (PreferenceDeletionResult, error) {
+	return s.contributeLifecycle(ctx, scope, limit, nil)
+}
+
+func (s *DeletionPreferenceContributor) contributeLifecycle(ctx context.Context, scope kernel.DeletionCascadeScope, limit int, binding *i18n.PreferenceLifecycleCommand) (PreferenceDeletionResult, error) {
 	var zero PreferenceDeletionResult
 	if s == nil || s.pool == nil || !validPreferenceDeletionScope(ctx, scope) || limit < 1 || limit > 1024 {
 		return zero, i18n.PreferenceInputError{}
@@ -135,7 +139,7 @@ func (s *DeletionPreferenceContributor) Contribute(ctx context.Context, scope ke
 		defer stop()
 		_ = tx.Rollback(release)
 	}()
-	result, err := s.stage(call, tx, scope, limit)
+	result, err := s.stageLifecycle(call, tx, scope, limit, binding)
 	if err != nil {
 		return zero, err
 	}
@@ -157,15 +161,22 @@ func validPreferenceDeletionScope(ctx context.Context, scope kernel.DeletionCasc
 // stage is deliberately private: its acknowledgement is provisional and must
 // never escape an uncommitted caller transaction as completed evidence.
 func (s *DeletionPreferenceContributor) stage(ctx context.Context, tx pgx.Tx, scope kernel.DeletionCascadeScope, limit int) (PreferenceDeletionResult, error) {
+	return s.stageLifecycle(ctx, tx, scope, limit, nil)
+}
+
+func (s *DeletionPreferenceContributor) stageLifecycle(ctx context.Context, tx pgx.Tx, scope kernel.DeletionCascadeScope, limit int, binding *i18n.PreferenceLifecycleCommand) (PreferenceDeletionResult, error) {
 	var zero PreferenceDeletionResult
 	admission, err := kernel.LockDeletionConsumerAdmission(ctx, tx, scope, s.selection)
 	if err != nil {
 		return zero, err
 	}
+	if err := validatePreferenceLifecycleAdmission(binding, admission.CommandID, "identity-lifecycle-consumers-v1", admission.PrivacyEpoch); err != nil {
+		return zero, err
+	}
 	if admission.Held {
 		return PreferenceDeletionResult{State: PreferenceDeletionPending, Held: true}, nil
 	}
-	prior, err := s.read(ctx, tx, scope)
+	prior, err := s.readLifecycle(ctx, tx, scope, binding)
 	if err == nil {
 		return preferenceDeletionCompletedResult(prior), nil
 	}
@@ -174,6 +185,9 @@ func (s *DeletionPreferenceContributor) stage(ctx context.Context, tx pgx.Tx, sc
 	}
 	progress, err := s.lockProgress(ctx, tx, scope, admission)
 	if err != nil {
+		return zero, err
+	}
+	if err := validatePreferenceLifecycleCut(binding, progress.priorVersion); err != nil {
 		return zero, err
 	}
 	progress, err = s.eraseBatch(ctx, tx, scope, progress, limit)

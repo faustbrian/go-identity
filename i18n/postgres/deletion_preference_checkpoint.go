@@ -89,6 +89,10 @@ type storedPreferenceDeletion struct {
 }
 
 func (s *DeletionPreferenceContributor) read(ctx context.Context, reader preferenceDeletionReader, scope kernel.DeletionCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
+	return s.readLifecycle(ctx, reader, scope, nil)
+}
+
+func (s *DeletionPreferenceContributor) readLifecycle(ctx context.Context, reader preferenceDeletionReader, scope kernel.DeletionCascadeScope, binding *i18n.PreferenceLifecycleCommand) (identity.LifecycleAcknowledgementV1, error) {
 	var row storedPreferenceDeletion
 	err := reader.QueryRow(ctx, readDeletionPreferenceCheckpointSQL, string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10),
 		string(scope.UserID), strconv.FormatUint(s.selection.RetentionPolicyVersion, 10)).Scan(
@@ -103,7 +107,18 @@ func (s *DeletionPreferenceContributor) read(ctx context.Context, reader prefere
 	if err != nil {
 		return identity.LifecycleAcknowledgementV1{}, preferenceDeletionFailure(ctx, err)
 	}
-	return s.verify(scope, row)
+	ack, err := s.verify(scope, row)
+	if err != nil {
+		return identity.LifecycleAcknowledgementV1{}, err
+	}
+	prior, err := strconv.ParseUint(row.prior, 10, 64)
+	if err != nil {
+		return identity.LifecycleAcknowledgementV1{}, i18n.PreferenceUnavailableError{}
+	}
+	if err := validatePreferenceLifecycleCut(binding, prior); err != nil {
+		return identity.LifecycleAcknowledgementV1{}, err
+	}
+	return ack, nil
 }
 
 func (s *DeletionPreferenceContributor) verify(scope kernel.DeletionCascadeScope, row storedPreferenceDeletion) (identity.LifecycleAcknowledgementV1, error) {
