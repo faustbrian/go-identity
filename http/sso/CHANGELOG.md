@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Carry the native local revocation in SP logout response results while retaining
+  existing SLO wire, navigation and error behavior. Implicit result diagnostics
+  and serialization cannot disclose selected session custody.
+
 - Add explicit SP SAML no-wire-RelayState transport matching the selected native
   profile. Keep original frontchannel cookies and IP/transaction admission;
   default flows still require their exact relay value.

@@ -13,6 +13,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/session"
+	"github.com/faustbrian/go-sso/saml"
 )
 
 const samlLogoutOperation = "identity.sso.saml-slo"
@@ -90,8 +91,27 @@ func (SAMLLogoutRequestRelayResult) LogValue() slog.Value {
 }
 
 // SAMLLogoutResponseResult contains the original, native-authorized application
-// continuation after fresh successful settlement. Empty means no redirect.
-type SAMLLogoutResponseResult struct{ FinalRedirect string }
+// continuation after fresh successful settlement, independently of the exact
+// locally selected revocation. LocalRevocation must survive owner errors; an
+// empty FinalRedirect means no navigation. Transport never serializes this
+// projection into the SLO wire response or treats it as fresh authority.
+type SAMLLogoutResponseResult struct {
+	LocalRevocation saml.LocalRevocation
+	FinalRedirect   string
+}
+
+func (SAMLLogoutResponseResult) Format(w fmt.State, _ rune) {
+	_, _ = fmt.Fprint(w, "ssohttp.SAMLLogoutResponseResult(redacted)")
+}
+func (SAMLLogoutResponseResult) LogValue() slog.Value {
+	return slog.StringValue("ssohttp.SAMLLogoutResponseResult(redacted)")
+}
+func (SAMLLogoutResponseResult) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (SAMLLogoutResponseResult) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
 
 // SAMLLogoutRequestOwner handles a signed IdP-initiated request without an
 // SP-initiated response-settlement dependency. It has the same native

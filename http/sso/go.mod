@@ -16,7 +16,7 @@ require (
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1
 	github.com/faustbrian/go-sso v0.0.0-20261220074700-b59b31ddf742
 	github.com/faustbrian/go-sso/oidc v0.0.0-20261123000546-023dd34bb0c7
-	github.com/faustbrian/go-sso/saml v0.0.0-20261124050240-ba56864140ba
+	github.com/faustbrian/go-sso/saml v0.0.0-20261220102202-1010563269b3
 	github.com/felixge/httpsnoop v1.1.0
 )
 
