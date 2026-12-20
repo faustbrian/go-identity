@@ -30,13 +30,26 @@ type TransportPolicy struct {
 	CORS           []CORSRoutePolicy
 	HandlerTimeout time.Duration
 	Document       DocumentConfig
+	// PublicMetadata explicitly selects public GET /openapi.json from this
+	// router's exact snapshot, including the metadata operation itself. Nil
+	// leaves it disabled. The borrowed configured rate.safe owner must be
+	// shared with other safe routes and outlive requests. Network and timeout
+	// use this router's policy; cookies grant no authority and Authorization
+	// is rejected. Like other opaque handlers, metadata rejects nonempty
+	// operation middleware rather than inventing authentication phases.
+	//
+	// To publish the same selected snapshot as a reference server, set
+	// config.HTTP.PublicMetadata = sharedSafeLimiter before NewServer.
+	// Do not mount a separately generated document beside the selected router.
+	PublicMetadata *SafeRateLimiter
 }
 
 // NewRouter validates and freezes exact selected routing, shared transport
 // policy, feature-owned middleware phases and matching OpenAPI 3.1.1. Obtain
 // operations from NewOperationDescriptors, which validates selected feature
 // dependencies; this constructor revalidates every descriptor and collision.
-// Empty selection exposes nothing. Invalid policy/wire/metadata or unsupported
+// Empty selection exposes nothing unless PublicMetadata is explicitly selected.
+// Invalid policy/wire/metadata or unsupported
 // middleware binding returns no handler/document. No request, authentication,
 // readiness, store or network work occurs during construction. Trusted wrapper
 // factories may run once per operation only after static validation/document
@@ -90,6 +103,18 @@ func NewRouterWithOAuthPreview(policy TransportPolicy, operations []OperationDes
 func newRouter(policy TransportPolicy, operations []OperationDescriptor, middleware []MiddlewareDescriptor, preview http.Handler) (http.Handler, OpenAPIDocument, error) {
 	if policy.HandlerTimeout < time.Millisecond || policy.HandlerTimeout > 30*time.Second || len(operations) > 1024 || !validMiddleware(middleware) {
 		return nil, OpenAPIDocument{}, ErrInvalidInput
+	}
+	var metadataDocument OpenAPIDocument
+	if policy.PublicMetadata != nil {
+		if len(operations) == 1024 {
+			return nil, OpenAPIDocument{}, ErrInvalidInput
+		}
+		op, err := newMetadataOperation(MetadataConfig{Public: true, Network: policy.Network,
+			Rate: policy.PublicMetadata, MaximumDuration: policy.HandlerTimeout}, &metadataDocument)
+		if err != nil {
+			return nil, OpenAPIDocument{}, err
+		}
+		operations = append(slices.Clone(operations), op)
 	}
 	network, err := NewNetworkResolver(policy.Network)
 	if err != nil {
@@ -178,6 +203,7 @@ func newRouter(policy TransportPolicy, operations []OperationDescriptor, middlew
 	if err != nil {
 		return nil, OpenAPIDocument{}, err
 	}
+	metadataDocument = document
 	for i := range ops {
 		ops[i].Handler, err = WithOperationMiddleware(ops[i].Handler, middleware)
 		if err != nil {

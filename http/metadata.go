@@ -72,20 +72,41 @@ type MetadataConfig struct {
 // wire paths/components contain only selected operations. This remains a
 // selected public profile, not the complete NewRouter/security composition.
 func NewDocumentedMetadataHandler(ctx context.Context, config DocumentConfig, metadata MetadataConfig, services FeatureServices) (http.Handler, OpenAPIDocument, error) {
-	if !metadata.Public || !metadata.Rate.Configured() || metadata.MaximumDuration < time.Millisecond || metadata.MaximumDuration > 30*time.Second || len(services.Features) >= 64 {
+	if len(services.Features) >= 64 {
 		return nil, OpenAPIDocument{}, ErrInvalidInput
+	}
+	var document OpenAPIDocument
+	op, err := newMetadataOperation(metadata, &document)
+	if err != nil {
+		return nil, OpenAPIDocument{}, err
+	}
+	feature, err := NewFeature(FeatureConfig{ID: "identity/http", Operations: []OperationDescriptor{op}})
+	if err != nil {
+		return nil, OpenAPIDocument{}, err
+	}
+	selected := FeatureServices{Features: append(append([]Feature(nil), services.Features...), feature)}
+	dispatch, snapshot, err := NewDocumentedHandler(ctx, config, selected)
+	if err != nil {
+		return nil, OpenAPIDocument{}, err
+	}
+	document = snapshot
+	return dispatch, snapshot, nil
+}
+
+// The snapshot is assigned before publishing the dispatcher. Both constructors
+// use this factory so the public route retains one parser/rate/wire contract.
+func newMetadataOperation(metadata MetadataConfig, document *OpenAPIDocument) (OperationDescriptor, error) {
+	if !metadata.Public || !metadata.Rate.Configured() || metadata.MaximumDuration < time.Millisecond || metadata.MaximumDuration > 30*time.Second {
+		return OperationDescriptor{}, ErrInvalidInput
 	}
 	network, err := NewNetworkResolver(metadata.Network)
 	if err != nil {
-		return nil, OpenAPIDocument{}, err
+		return OperationDescriptor{}, err
 	}
 	decoder, err := NewRequestDecoder(metadata.Network.Limits)
 	if err != nil {
-		return nil, OpenAPIDocument{}, err
+		return OperationDescriptor{}, err
 	}
-	// The closure is published only after complete construction and snapshot
-	// assignment. No feature callback can observe an incomplete document.
-	var document OpenAPIDocument
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !probeRequest(w, r, "/openapi.json") {
 			return
@@ -131,24 +152,15 @@ func NewDocumentedMetadataHandler(ctx context.Context, config DocumentConfig, me
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		//glippy:ignore discarded-error -- A failed final response write cannot be retried after headers.
 		w.Write(document.data)
 	})
 	op, err := NewCanonicalOperation(CanonicalOperationConfig{Owner: "identity/http", OperationID: "identity.openapi.document", Handler: handler, CSRF: CSRFPolicy{Mode: CSRFNone}, MaximumSerializedBytes: 16 << 20})
 	if err != nil {
-		return nil, OpenAPIDocument{}, err
+		return OperationDescriptor{}, err
 	}
 	op.Wire = metadataWire()
-	feature, err := NewFeature(FeatureConfig{ID: "identity/http", Operations: []OperationDescriptor{op}})
-	if err != nil {
-		return nil, OpenAPIDocument{}, err
-	}
-	selected := FeatureServices{Features: append(append([]Feature(nil), services.Features...), feature)}
-	dispatch, snapshot, err := NewDocumentedHandler(ctx, config, selected)
-	if err != nil {
-		return nil, OpenAPIDocument{}, err
-	}
-	document = snapshot
-	return dispatch, snapshot, nil
+	return op, nil
 }
 
 func metadataWire() *WireOperation {
@@ -156,9 +168,9 @@ func metadataWire() *WireOperation {
 		return map[string]any{"description": "Fixed public metadata projection; no-store and nosniff.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
 	}
 	success := map[string]any{"type": "object", "required": []string{"openapi", "info", "paths"}, "properties": map[string]any{"openapi": map[string]any{"const": "3.1.1"}, "info": map[string]any{"type": "object"}, "paths": map[string]any{"type": "object"}}}
-	errorSchema := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error"}, "properties": map[string]any{"error": map[string]any{"type": "string", "enum": []string{"invalid_request", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable"}}}}
+	errorSchema := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error"}, "properties": map[string]any{"error": map[string]any{"type": "string", "enum": []string{"invalid_request", "not_found", "method_not_allowed", "misdirected_request", "https_required", "rate_limited", "unavailable"}}}}
 	responses := map[string]any{"200": response(success)}
-	for _, status := range []string{"400", "404", "405", "421", "429", "503"} {
+	for _, status := range []string{"400", "403", "404", "405", "421", "429", "503"} {
 		responses[status] = response(errorSchema)
 	}
 	data, _ := json.Marshal(map[string]any{"operationId": "identity.openapi.document", "description": "Explicit public HTTPS GET on an allowlisted host; shared rate.safe. No body, query, trailers, retry key or Authorization. Exact immutable OpenAPI JSON; coverage inventory exported separately, never as enabled capability.", "security": []any{}, "responses": responses})

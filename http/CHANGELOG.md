@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow explicitly selected public metadata in the router’s exact OpenAPI snapshot,
+  with the existing rate and network transport policy.
+
 - Require the exact stored-session synchronizer policy when selecting the
   administrative MFA recovery-issuance operation. Existing selections are
   unchanged.
