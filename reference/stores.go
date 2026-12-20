@@ -760,6 +760,7 @@ type referenceWorkflowProfiles struct {
 	oidcPublicFresh                   bool
 	oidcAccountSelection              bool
 	oidcSelectedImmediateFreshness    bool
+	oidcSelectedMaximumAge            bool
 	oidcPairwiseAccountSelection      bool
 	oidcHumanExchangeClientNamespace  string
 	oauthDynamicRegistration          *OAuthDynamicRegistrationConfiguration

@@ -2757,6 +2757,27 @@ current-authority checks and shutdown; consumers do not implement domain stores
 or handlers. No human login, OTP, delivery or device bootstrap is selected.
 See the [selected profile and operator walkthrough](OAUTH_WORKLOAD.md).
 
+## Optional selected-account positive authentication age
+
+`ComposeStoresWithOAuthPublicOIDCMaxAgeAccountSelection` adds default-subject
+`prompt=select_account` with positive `max_age`, while preserving the explicit
+zero-age and absent-age paths. Authentication age is measured from the selected
+member B's actual original password proof, never from actor A or a refreshed
+session timestamp. Current B completes with the existing enrolled cookie and
+target synchronizer; no new sign-in is required. Expired B returns
+`login_required` without changing the pending grant and uses the same genuine
+B2 sign-in and independent custody headers described below.
+
+The original proof-derived age deadline is checked again after protected waits.
+A classified noncommitted age-expiry attempt may resume only the same original
+A/B continuation with genuine B2, through the existing durable reauthentication
+handoff. This requires the native Kernel's selected-continuation guard support,
+not a new schema or authority. The selected Reference migration catalog appends
+the existing Kernel v1701 terminal allowance in its counted-preparation history;
+readiness checks the actual terminal CHECK literal as well as the recorded
+history. Ordinary profiles retain their installed migration bytes. Pairwise
+selected age remains closed.
+
 ## Optional selected-account immediate reauthentication
 
 `ComposeStoresWithOAuthPublicOIDCFreshAccountSelection` adds the default-subject

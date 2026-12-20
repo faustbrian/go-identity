@@ -224,9 +224,11 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 			if _, selected := history.owners[guard.version]; !selected {
 				continue
 			}
-			if history.namespace == adminSessionRevokeHistory || history.namespace == enterpriseOIDCLogoutSessionHistory && guard.constraintValue != "" {
+			selectedOAuthTerminal := guard.version == oauthSelectedMaximumAgeMigrationVersion && guard.schema == "identity" && slices.Contains(guard.constraints, "commands.identity_command_terminal_shape")
+			if history.namespace == adminSessionRevokeHistory || history.namespace == enterpriseOIDCLogoutSessionHistory && guard.constraintValue != "" || selectedOAuthTerminal {
 				// These purpose checks are mutually exclusive successors on the
-				// same journal, not a list of objects that must coexist.
+				// same journal, not a list of objects that must coexist. The selected
+				// OAuth terminal suffix also replaces an existing CHECK in place.
 				present, err := guard.exists(ctx, state)
 				if err != nil || !present {
 					return false, err

@@ -67,35 +67,36 @@ type HTTPOAuthConfidentialOIDCConfiguration struct {
 }
 
 type oauthConfidentialOIDCState struct {
-	core             *oauth.Service
-	provider         *oidc.Service
-	signing          *oauth.SigningService
-	issuer           oauth.Issuer
-	tenant           identity.TenantID
-	schema           string
-	sessionSchema    string
-	cookie           session.CookiePolicy
-	maximum          time.Duration
-	transport        *HTTPOAuthConfidentialOIDCConfiguration
-	rateBudget       time.Duration
-	logout           *oauthConfidentialOIDCLogoutState
-	pairwise         *oauthConfidentialOIDCPairwiseState
-	claims           confidentialOIDCClaims
-	clientReads      *oauthConfidentialOIDCClientReadState
-	clientMutations  *oauthOIDCClientMutationsState
-	clientRotation   *oauthOIDCClientRotationState
-	publicClientRead *session.SessionService
-	consentReads     *session.SessionService
-	consentRate      *identityhttp.KeyedSecretRateLimiter
-	consentDelete    bool
-	consentUpdate    bool
-	public           bool
-	silent           bool
-	fresh            bool
-	accountSelection *oauthhttp.AccountSelectionAuthorizationConfig
-	humanExchange    bool
-	registration     *oauthDynamicRegistrationState
-	publicRate       *identityhttp.SafeRateLimiter
+	core               *oauth.Service
+	provider           *oidc.Service
+	signing            *oauth.SigningService
+	issuer             oauth.Issuer
+	tenant             identity.TenantID
+	schema             string
+	sessionSchema      string
+	cookie             session.CookiePolicy
+	maximum            time.Duration
+	transport          *HTTPOAuthConfidentialOIDCConfiguration
+	rateBudget         time.Duration
+	logout             *oauthConfidentialOIDCLogoutState
+	pairwise           *oauthConfidentialOIDCPairwiseState
+	claims             confidentialOIDCClaims
+	clientReads        *oauthConfidentialOIDCClientReadState
+	clientMutations    *oauthOIDCClientMutationsState
+	clientRotation     *oauthOIDCClientRotationState
+	publicClientRead   *session.SessionService
+	consentReads       *session.SessionService
+	consentRate        *identityhttp.KeyedSecretRateLimiter
+	consentDelete      bool
+	consentUpdate      bool
+	public             bool
+	silent             bool
+	fresh              bool
+	selectedMaximumAge bool
+	accountSelection   *oauthhttp.AccountSelectionAuthorizationConfig
+	humanExchange      bool
+	registration       *oauthDynamicRegistrationState
+	publicRate         *identityhttp.SafeRateLimiter
 }
 
 type oauthConfidentialOIDCClientReadState struct {
@@ -429,6 +430,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		if profiles.oidcSelectedImmediateFreshness {
 			store, err = oauthpg.NewPublicFreshAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
 		}
+		if profiles.oidcSelectedMaximumAge {
+			store, err = oauthpg.NewPublicMaxAgeAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
+		}
 	} else if profiles.oidcPairwiseAccountSelection {
 		store, err = oauthpg.NewPairwiseAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
 	}
@@ -473,13 +477,15 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	state := &oauthConfidentialOIDCState{core: composed, provider: provider, signing: signing, issuer: protocol.Issuer,
 		tenant: tenant, schema: p.Schema, sessionSchema: selected.Execution.Repository.Schema, cookie: selected.Cookie, maximum: protocol.MaximumDuration,
 		logout: logout, pairwise: pairwise, claims: claims, public: public, silent: profiles.oidcPublicSilent > 0, fresh: profiles.oidcPublicFresh,
-		accountSelection: publicOIDCAccountSelectionHTTP(c, profiles.oidcAccountSelection),
-		humanExchange:    profiles.oidcHumanExchangeClientNamespace != ""}
+		selectedMaximumAge: profiles.oidcSelectedMaximumAge,
+		accountSelection:   publicOIDCAccountSelectionHTTP(c, profiles.oidcAccountSelection),
+		humanExchange:      profiles.oidcHumanExchangeClientNamespace != ""}
 	if profiles.oidcPairwiseAccountSelection {
 		state.accountSelection = pairwiseAccountSelectionHTTP(c, true)
 	}
 	if state.accountSelection != nil {
 		state.accountSelection.ImmediateFreshness = profiles.oidcSelectedImmediateFreshness
+		state.accountSelection.PositiveMaximumAge = profiles.oidcSelectedMaximumAge
 	}
 	if registration := profiles.oauthDynamicRegistration; registration != nil {
 		initial := registration.InitialAccessToken

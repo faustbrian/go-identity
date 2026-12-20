@@ -552,6 +552,8 @@ type signupGraphExtensions struct {
 	oauthPublicOIDCFresh               bool
 	oauthPublicOIDCAccountSelection    bool
 	oauthPublicOIDCSelectedFreshZero   bool
+	oauthPublicOIDCSelectedPositiveAge bool
+	oauthSelectedAgeWait               *referenceOIDCSelectedAgeWaitFixture
 
 	directoryGroupTargetedPreview bool
 
@@ -912,8 +914,14 @@ func (p referenceOAuthProxyPreviewConsumerTransport) RoundTrip(r *http.Request) 
 
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
+	if extensions.oauthSelectedAgeWait != nil {
+		extensions.oauthPublicOIDCSelectedPositiveAge = true
+	}
 	selectionComposer := reference.ComposeStoresWithOAuthPublicOIDCAccountSelection
-	if extensions.oauthPublicOIDCSelectedFreshZero {
+	if extensions.oauthPublicOIDCSelectedPositiveAge {
+		extensions.oauthPublicOIDCAccountSelection = true
+		selectionComposer = reference.ComposeStoresWithOAuthPublicOIDCMaxAgeAccountSelection
+	} else if extensions.oauthPublicOIDCSelectedFreshZero {
 		extensions.oauthPublicOIDCAccountSelection = true
 		selectionComposer = reference.ComposeStoresWithOAuthPublicOIDCFreshAccountSelection
 	}
@@ -1048,6 +1056,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.mfaListRecheck = extensions.mfaListRecheck
 	c, deps, worker := otpGraphConfiguration(t, f.config)
 	deps.PostgreSQL = f.pool
+	if witness := extensions.oauthSelectedAgeWait; witness != nil {
+		deps.PostgreSQL = witness.primary(t, ctx, f.pool)
+	}
 	if fixture := extensions.passwordChangePreparationRecovery; fixture != nil {
 		deps.PostgreSQL = fixture.tracePrimary(t, ctx, f.pool)
 		ctx = context.WithValue(ctx, referencePasswordChangePreparationRecoveryContextKey{}, fixture)
@@ -6676,6 +6687,14 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			if extensions.oauthPublicOIDCAccountSelection {
+				if extensions.oauthPublicOIDCSelectedPositiveAge {
+					if witness := extensions.oauthSelectedAgeWait; witness != nil {
+						witness.prove(t, ctx, c, features, workers, client, network.URL, origin, cookies, csrf, messages, fresh, func() bool { return server.Readiness(ctx).Ready })
+						return
+					}
+					proveReferencePublicOIDCSelectedPositiveAgeHTTPS(t, ctx, c, features, workers, client, network.URL, origin, cookies, csrf, messages, fresh)
+					return
+				}
 				if extensions.oauthPublicOIDCSelectedFreshZero {
 					proveReferencePublicOIDCSelectedFreshZeroHTTPS(t, ctx, c, features, workers, client, network.URL, origin, cookies, csrf, messages, fresh)
 					return

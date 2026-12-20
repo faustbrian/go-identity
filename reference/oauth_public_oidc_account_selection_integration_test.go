@@ -34,11 +34,12 @@ func (p referenceOIDCAccountSelectionPolicy) Decide(ctx context.Context, c autho
 }
 
 type referenceOIDCAccountSelectionTrial struct {
-	cookies         []*http.Cookie
-	sessionID, csrf string
-	viewSlot        uint8
-	authenticatedAt time.Time
-	freshSession    func() ([]*http.Cookie, string)
+	cookies               []*http.Cookie
+	sessionID, csrf       string
+	viewSlot              uint8
+	authenticatedAt       time.Time
+	freshSession          func() ([]*http.Cookie, string)
+	expireInProtectedWork func(func())
 }
 
 func referenceOIDCSelectionSlot(trial *referenceOIDCAccountSelectionTrial) *uint8 {

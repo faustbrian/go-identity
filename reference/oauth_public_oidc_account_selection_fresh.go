@@ -6,5 +6,5 @@ package reference
 // session and enrolled account-container choice. No session or UI is created
 // by OAuth; positive age, pairwise and other prompt combinations stay closed.
 func ComposeStoresWithOAuthPublicOIDCFreshAccountSelection(c StoreConfiguration, d ReferenceDependencies, browser OAuthPublicOIDCBrowserConfiguration) (StoreSet, error) {
-	return composePublicOIDCAccountSelection(c, d, browser, true)
+	return composePublicOIDCAccountSelection(c, d, browser, selectedAccountImmediate)
 }

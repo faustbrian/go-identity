@@ -205,6 +205,12 @@ func (s StoreSet) oauthConfidentialOIDCMigrationCatalog(ctx context.Context, cat
 	if err != nil {
 		return nil, err
 	}
+	if f.oauthConfidentialOIDC.selectedMaximumAge {
+		catalog, err = oauthSelectedMaximumAgeMigrationCatalog(ctx, catalog)
+		if err != nil {
+			return nil, err
+		}
+	}
 	history, err := oauthConfidentialOIDCSelectedMigrationHistory(ctx, f.oauthConfidentialOIDC)
 	if err != nil {
 		return nil, err
@@ -247,6 +253,9 @@ func (s StoreSet) oauthConfidentialOIDCMigrationCatalog(ctx context.Context, cat
 func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) error {
 	selected := s.state.features.oauthConfidentialOIDC
 	modules := []ModuleID{"oauth-server/postgres"}
+	if selected.selectedMaximumAge {
+		modules = append(modules, "identity/postgres")
+	}
 	version := uint64(oauthConfidentialOIDCMigrationVersion)
 	if selected.humanExchange {
 		version = oauthConfidentialOIDCHumanExchangeMigrationVersion
@@ -292,6 +301,21 @@ func (s StoreSet) requireOAuthConfidentialOIDCMigrations(ctx context.Context) er
 		return err
 	}
 	required := []migrationHistory{history}
+	if selected.selectedMaximumAge {
+		catalog, err := s.migrationCatalog(ctx)
+		if err != nil {
+			return err
+		}
+		index := slices.IndexFunc(catalog, func(h migrationHistory) bool {
+			return slices.ContainsFunc(h.history, func(step migrations.Migration) bool {
+				return step.Version() == oauthSelectedMaximumAgeMigrationVersion && step.Name() == "identity_oauth_reauthentication"
+			})
+		})
+		if index < 0 {
+			return identity.UnavailableError{}
+		}
+		required = append(required, catalog[index])
+	}
 	if selected.registration != nil {
 		registration, err := oauthDynamicRegistrationMigrationHistory(ctx, history, selected.schema)
 		if err != nil {

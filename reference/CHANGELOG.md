@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose selected default-subject positive-age account selection and native
+  migration readiness, retaining the original freshness deadline.
+
 - Expose explicit recovery of an original pending velocity counter through
   the configured activated journal without renewing current authority.
 

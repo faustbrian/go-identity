@@ -460,7 +460,14 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		authenticatedAt = referenceOIDCSessionAuthenticationTime(t, ctx, features, cookies, attrs.Name, sessionWire)
 	}
 	if choice := trial.AccountSelection; choice != nil && choice.freshSession != nil {
-		denied, denialHeaders := call(continueRequest(cookies, wireCSRF), http.StatusForbidden)
+		var denied []byte
+		var denialHeaders http.Header
+		denyOldAuthentication := func() { denied, denialHeaders = call(continueRequest(cookies, wireCSRF), http.StatusForbidden) }
+		if choice.expireInProtectedWork != nil {
+			choice.expireInProtectedWork(denyOldAuthentication)
+		} else {
+			denyOldAuthentication()
+		}
 		var failure struct {
 			Error string `json:"error"`
 		}
