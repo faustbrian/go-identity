@@ -184,6 +184,11 @@ type StoreConfiguration struct {
 	// SSOProviderUpdate selects disabled static OIDC/OAuth2 update custody and
 	// its installed native histories without exposing an HTTP operation.
 	SSOProviderUpdate *SSOProviderUpdateConfiguration
+	// SSODomainVerification selects one installed provider's native initial DNS
+	// challenge and keyed Organization proof composition, without HTTP routes.
+	SSODomainVerification *SSODomainVerificationConfiguration
+	// HTTPSSODomainVerification separately selects the two canonical operations.
+	HTTPSSODomainVerification *HTTPSSODomainVerificationConfiguration
 	// HTTPSSOProviderUpdate independently selects only the keyed update route.
 	HTTPSSOProviderUpdate *HTTPSSOProviderUpdateConfiguration
 	// SSOProviderCredentials selects native disabled static OIDC credential rotation.
@@ -1153,6 +1158,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.httpAPIKey.close()
 		state.features.directorySync.close()
 		state.features.ssoProviderUpdate.close()
+		state.features.ssoDomainVerification.close()
 		state.features.httpSSOProviderCredentials.close()
 		state.features.httpSSOProviderDeletion.close()
 		state.features.ssoProviderEnable.close()

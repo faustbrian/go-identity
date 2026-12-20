@@ -223,6 +223,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.ssoDomainVerificationMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.ssoProviderCredentialsMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
@@ -423,6 +427,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 		if f := s.state.features; f != nil {
 			retainAtomic = retainAtomic || f.adminSessionList != nil || f.adminSessionRevoke != nil || f.adminSessionRevokeAll != nil || f.apiKeyDeleteExpired != nil ||
 				f.ssoProviderUpdate != nil && f.ssoProviderUpdate.admin != nil ||
+				f.ssoDomainVerification != nil && f.ssoDomainVerification.admin != nil ||
 				f.httpSSOProviderCredentials != nil || f.httpSSOProviderDeletion != nil ||
 				f.ssoProviderDisable != nil && f.ssoProviderDisable.admin != nil ||
 				f.ssoProviderEnable != nil && f.ssoProviderEnable.admin != nil ||

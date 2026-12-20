@@ -389,6 +389,7 @@ type signupGraphExtensions struct {
 	oauthMemberSessionWarm                  *referenceOAuthMemberSessionWarmWitness
 	ssoProviderInventoryHTTPS               bool
 	ssoProviderUpdateHTTPS                  bool
+	ssoDomainVerificationHTTPS              bool
 	ssoProviderCredentialsHTTPS             bool
 	ssoProviderCredentialsOAuth2HTTPS       bool
 	ssoProviderCredentialsSAMLHTTPS         bool
@@ -730,6 +731,7 @@ type signupGraphExtensions struct {
 	apiKeyLegacyNoExpiry               bool
 	apiKeyMetadata                     bool
 	apiKeyAdministratorMetadata        bool
+	apiKeyAdministrativeRevocation     bool
 	apiKeyUpdate                       bool
 	oauthUserAPIKeyExchange            bool
 	organization                       bool
@@ -1266,11 +1268,16 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectedAuthorization = referenceOneTapPopupPolicy{}
 	}
 	var apiKeyAdministratorPolicy *referenceAPIKeyAdministratorPolicy
+	var apiKeyAdministrativeRevocationPolicy *referenceAPIKeyAdministrativeRevocationPolicy
 	if extensions.apiKey {
 		selectedAuthorization = referenceAPIKeyPolicy{}
 		if extensions.apiKeyAdministratorMetadata {
 			apiKeyAdministratorPolicy = &referenceAPIKeyAdministratorPolicy{}
 			selectedAuthorization = apiKeyAdministratorPolicy
+		}
+		if extensions.apiKeyAdministrativeRevocation {
+			apiKeyAdministrativeRevocationPolicy = &referenceAPIKeyAdministrativeRevocationPolicy{}
+			selectedAuthorization = apiKeyAdministrativeRevocationPolicy
 		}
 	}
 	if extensions.oauthUserAPIKeyExchange {
@@ -1287,6 +1294,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.ssoProviderUpdateHTTPS {
 		selectedAuthorization = referenceSSOProviderUpdateSetupPolicy{}
+	}
+	if extensions.ssoDomainVerificationHTTPS {
+		selectedAuthorization = referenceSSODomainSetupPolicy{}
 	}
 	if extensions.ssoProviderCredentialsHTTPS || extensions.ssoProviderCredentialsOAuth2HTTPS || extensions.ssoProviderCredentialsSAMLHTTPS {
 		selectedAuthorization = referenceEnterpriseOIDCPolicy{
@@ -1541,6 +1551,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Organization.Core.DynamicRoles = referenceAuthorizationCacheRoles()
 	}
 	if extensions.ssoProviderInventoryHTTPS {
+		c.Organization = referenceOrganizationCore(t, c)
+	}
+	if extensions.ssoDomainVerificationHTTPS {
 		c.Organization = referenceOrganizationCore(t, c)
 	}
 	var scimBulkSource *referenceDirectorySCIMSource
@@ -5090,6 +5103,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceSSOProviderUpdateHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf)
 		}
 	}
+	if extensions.ssoDomainVerificationHTTPS {
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			proveReferenceSSODomainVerificationHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf)
+		}
+	}
 	if extensions.ssoProviderCredentialsHTTPS {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			proveReferenceSSOProviderCredentialsHTTPS(t, ctx, f, c, deps, config, features, workerConfigs, client, network.URL, origin, cookies, csrf)
@@ -5519,6 +5537,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.apiKey {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if extensions.apiKeyAdministrativeRevocation {
+				proveReferenceAPIKeyAdministrativeRevocation(t, ctx, f, c, deps, workerConfigs, config, features, workers, client, origin, user, messages, apiKeyAdministrativeRevocationPolicy)
+				return
+			}
 			if extensions.apiKeyAdministratorMetadata {
 				proveReferenceAPIKeyAdministratorMetadata(t, ctx, f, c, deps, workerConfigs, config, features, workers, client, origin, user, messages, apiKeyAdministratorPolicy)
 				return

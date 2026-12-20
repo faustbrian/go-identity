@@ -120,6 +120,7 @@ type featureState struct {
 	directoryProviderSourceAdoptionSchema DirectoryRoleInventorySchema
 	directoryUserPreviewSchema            DirectoryUserPreviewSchema
 	ssoProviderUpdate                     *ssoProviderUpdateState
+	ssoDomainVerification                 *ssoDomainVerificationState
 	ssoProviderCredentials                *ssoProviderCredentialsState
 	httpSSOProviderCredentials            *httpSSOProviderCredentialsState
 	ssoProviderDeletion                   *ssoProviderDeletionState
@@ -362,6 +363,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return identity.InvalidInputError{Field: "reference_http_session_refresh"}
 	}
 	if err := validateSSOProviderUpdateSelection(c); err != nil {
+		return err
+	}
+	if err := validateSSODomainVerificationSelection(c); err != nil {
 		return err
 	}
 	if err := validateSSOProviderCredentialsSelection(c); err != nil {
@@ -1222,6 +1226,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if managedSCIMReconcile != nil {
 		adminCandidates = append(adminCandidates, managedSCIMReconcile.admin)
 	}
+	ssoDomainVerification, err := composeSSODomainVerification(c, d, crypto, sessionOwner, organizationOwner, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			ssoDomainVerification.close()
+		}
+	}()
+	if ssoDomainVerification != nil && ssoDomainVerification.admin != nil {
+		adminCandidates = append(adminCandidates, ssoDomainVerification.admin)
+	}
 	ssoProviderUpdate, err := composeSSOProviderUpdate(c, d, crypto, sessionOwner, organizationOwner, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -2059,6 +2075,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.directoryProviderSourceAdoption = providerSourceAdoption
 	s.features.directoryProviderSourceAdoptionSchema = profiles.directoryProviderSourceAdoption
 	s.features.ssoProviderUpdate = ssoProviderUpdate
+	s.features.ssoDomainVerification = ssoDomainVerification
 	s.features.ssoProviderCredentials = ssoProviderCredentials
 	s.features.httpSSOProviderCredentials = httpSSOProviderCredentials
 	s.features.ssoProviderDeletion = ssoProviderDeletion

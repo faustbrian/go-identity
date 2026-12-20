@@ -28,6 +28,9 @@ type HTTPAPIKeyConfiguration struct {
 	// administrator-to-user reads. It cannot coexist with mutation or organization
 	// selection; native exact target/configuration policy is still mandatory.
 	AdministrativeMetadata bool
+	// AdministrativeRevocation selects only explicit administrator-to-user
+	// revocation. It cannot coexist with self, organization or metadata routes.
+	AdministrativeRevocation bool
 	// OrganizationOwned separately selects organization management on HTTP.
 	// Native organization support alone must not expand transport authority.
 	OrganizationOwned bool
@@ -68,6 +71,9 @@ func composeAPIKeyHTTP(c StoreConfiguration, owner *apiKeyState, shared *httpRat
 	invalid := identity.InvalidInputError{Field: "reference_http_api_key"}
 	mutations, reads := h.Create || h.Rotate || h.Revoke || h.Update, h.Get || h.List
 	if h.AdministrativeMetadata && (!reads || mutations || h.OrganizationOwned) {
+		return nil, invalid
+	}
+	if h.AdministrativeRevocation && (!h.Revoke || h.Create || h.Rotate || h.Update || reads || h.OrganizationOwned || h.AdministrativeMetadata) {
 		return nil, invalid
 	}
 	if owner == nil || shared == nil || c.HTTPRate == nil || !mutations && !reads || h.OrganizationOwned && !owner.organization || h.List && !owner.metadataPaging || !reads && h.StandaloneRate != nil {
@@ -180,7 +186,9 @@ func (s *Server) apiKeyManagementFeature(network identityhttp.NetworkConfig) (*i
 	}
 	var feature identityhttp.Feature
 	var err error
-	if h.config.AdministrativeMetadata {
+	if h.config.AdministrativeRevocation {
+		feature, err = apikeyhttp.NewAdministrativeRevocationFeature(apikeyhttp.AdministrativeRevocationFeatureConfig{Config: apikeyhttp.Config{Network: network, Sessions: f.session.reader, SecretRate: h.limiter, Now: time.Now, MaximumDuration: n.maximum}, Revoker: n.selfOnly})
+	} else if h.config.AdministrativeMetadata {
 		feature, err = apikeyhttp.NewAdministrativeMetadataFeature(apikeyhttp.AdministrativeMetadataFeatureConfig{Config: apikeyhttp.Config{Network: network, Sessions: f.session.reader, SafeRate: h.safe, Now: time.Now, MaximumDuration: n.maximum}, Metadata: n.selfOnly, Get: h.config.Get, List: h.config.List})
 	} else {
 		feature, err = apikeyhttp.NewFeature(apikeyhttp.FeatureConfig{Config: apikeyhttp.Config{Network: network, Sessions: f.session.reader, Creator: native, OrganizationCreator: organizationCreator, Rotator: native, Revoker: native, Updater: native, Getter: native, Lister: native, SecretRate: h.limiter, SafeRate: h.safe, Now: time.Now, MaximumDuration: n.maximum}, Create: h.config.Create, Rotate: h.config.Rotate, Revoke: h.config.Revoke, Update: h.config.Update, Get: h.config.Get, List: h.config.List, OrganizationOwned: h.config.OrganizationOwned})

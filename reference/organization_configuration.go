@@ -192,7 +192,10 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	if n.TeamRoleBindings && n.Core.DynamicRoles.TeamBindingsVersion != 1 {
 		return nil, invalid
 	}
-	if c.OTP == nil || c.PasswordSignin == nil || sessions == nil || d.PostgreSQL == nil || c.Delivery == nil || queue == nil || n.Core.Clock != nil || n.Core.PolicyVersion != c.OTP.RequestKeys.Policy.PolicyVersion || n.Counters.PolicyVersion != n.Core.PolicyVersion || n.Counters.Schema != c.Velocity.Schema || n.Counters.CommandCounters == nil || !n.Counters.EnforceLockouts || n.Repository.MaximumDuration > n.Core.MaximumDuration || n.Core.Teams.Validate() != nil || n.Core.Domains.MaximumClaims != 0 || n.Core.DynamicRoles.Validate() != nil || n.Core.DynamicRoles.TeamBindingsVersion != 0 && n.Core.Teams.LifecycleVersion != 1 || n.Core.Lifecycle != (organization.LifecycleConfig{}) || n.Core.OwnerTransferAudience != "" {
+	if n.Core.Domains.Validate() != nil || n.Core.Domains != (organization.DomainConfig{}) && c.SSODomainVerification == nil {
+		return nil, invalid
+	}
+	if c.OTP == nil || c.PasswordSignin == nil || sessions == nil || d.PostgreSQL == nil || c.Delivery == nil || queue == nil || n.Core.Clock != nil || n.Core.PolicyVersion != c.OTP.RequestKeys.Policy.PolicyVersion || n.Counters.PolicyVersion != n.Core.PolicyVersion || n.Counters.Schema != c.Velocity.Schema || n.Counters.CommandCounters == nil || !n.Counters.EnforceLockouts || n.Repository.MaximumDuration > n.Core.MaximumDuration || n.Core.Teams.Validate() != nil || n.Core.DynamicRoles.Validate() != nil || n.Core.DynamicRoles.TeamBindingsVersion != 0 && n.Core.Teams.LifecycleVersion != 1 || n.Core.Lifecycle != (organization.LifecycleConfig{}) || n.Core.OwnerTransferAudience != "" {
 		return nil, invalid
 	}
 	// The native organization contributor currently admits this exact profile;
@@ -221,6 +224,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	admission := organizationpg.ContributorConfig{Session: e.Repository, Profile: *selection.Verified, LookupKeys: lookup, PolicyID: n.Core.PolicyID, PolicyVersion: n.Core.PolicyVersion, MaximumMembers: n.Core.MaximumMembers, MaximumPerUser: n.Core.MaximumPerUser, MaximumPerTenant: n.Core.MaximumPerTenant}
 	admission.ActiveOrganization = n.ActiveSelection
 	admission.Teams = n.Core.Teams
+	admission.Domains = n.Core.Domains
 	admission.DynamicRoles = n.Core.DynamicRoles
 	teamSessions, teamAdmission, err := composeOrganizationActiveTeam(c, d, *selection.Verified)
 	if err != nil {

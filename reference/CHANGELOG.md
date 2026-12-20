@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Opt into exact-user administrative API-key revocation separately from all
+  self, organization and metadata management routes, with native actor authority.
+
+- Explicitly select provider-bound native initial DNS challenge and canonical
+  HTTPS verification. Keep Organization as the proof owner, consume the original
+  signed grant in that proof Work, and recover the original keyed result without
+  repeated DNS. Domain policy remains disabled without this selection.
+
 - Opt into generic OIDC One Tap direct assertions with `OneTap.DirectAssertion`.
   Existing-linked-account callbacks retain original browser/grant/session custody;
   no named driver, exchange, signup, linking or MFA bypass is selected.

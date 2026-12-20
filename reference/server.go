@@ -251,6 +251,10 @@ func newServer(c ReferenceConfig, d ReferenceDependencies, f FeatureSet, localiz
 	if err != nil {
 		return nil, err
 	}
+	contributions, err = server.appendSSODomainVerificationFeature(contributions, c.HTTP.Network)
+	if err != nil {
+		return nil, err
+	}
 	contributions, err = server.appendSSOProviderCredentialsFeature(contributions, c.HTTP.Network)
 	if err != nil {
 		return nil, err
