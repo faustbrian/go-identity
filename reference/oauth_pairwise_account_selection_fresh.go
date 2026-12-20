@@ -9,5 +9,5 @@ import oidc "github.com/faustbrian/go-oauth-server/oidc"
 // OAuth Work. Existing histories and independent HTTP selection are retained.
 // Positive max_age, public pairwise and prompt combinations remain unavailable.
 func ComposeStoresWithOAuthPairwiseFreshAccountSelection(c StoreConfiguration, d ReferenceDependencies, policy oidc.SubjectPolicyConfig) (StoreSet, error) {
-	return composePairwiseAccountSelection(c, d, policy, true)
+	return composePairwiseAccountSelection(c, d, policy, selectedAccountImmediate)
 }

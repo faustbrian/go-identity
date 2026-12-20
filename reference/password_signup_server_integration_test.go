@@ -534,6 +534,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCPairwise      bool
 	oauthPairwiseAccountSelection      bool
 	oauthPairwiseSelectedFreshZero     bool
+	oauthPairwiseSelectedAge           *referencePairwiseSelectedAgeFixture
 	oauthConfidentialOIDCProfile       bool
 	oauthConfidentialOIDCConsentReads  bool
 	oauthConfidentialOIDCClientReads   bool
@@ -925,9 +926,15 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.oauthPairwiseSelectedFreshZero {
 		extensions.oauthConfidentialOIDCPairwise, extensions.oauthPairwiseAccountSelection = true, true
 	}
+	if extensions.oauthPairwiseSelectedAge != nil {
+		extensions.oauthConfidentialOIDCPairwise, extensions.oauthPairwiseAccountSelection = true, true
+	}
 	pairwiseSelectionComposer := reference.ComposeStoresWithOAuthPairwiseAccountSelection
 	if extensions.oauthPairwiseSelectedFreshZero {
 		pairwiseSelectionComposer = reference.ComposeStoresWithOAuthPairwiseFreshAccountSelection
+	}
+	if extensions.oauthPairwiseSelectedAge != nil {
+		pairwiseSelectionComposer = reference.ComposeStoresWithOAuthPairwiseMaxAgeAccountSelection
 	}
 	if extensions.oauthSelectedAgeWait != nil {
 		extensions.oauthPublicOIDCSelectedPositiveAge = true
@@ -1071,6 +1078,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.mfaListRecheck = extensions.mfaListRecheck
 	c, deps, worker := otpGraphConfiguration(t, f.config)
 	deps.PostgreSQL = f.pool
+	if witness := extensions.oauthPairwiseSelectedAge; witness != nil {
+		deps.PostgreSQL = witness.primary(t, ctx, f.pool)
+	}
 	if witness := extensions.oauthSelectedAgeWait; witness != nil {
 		deps.PostgreSQL = witness.primary(t, ctx, f.pool)
 	}
@@ -6844,6 +6854,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.oauthConfidentialOIDCPairwise {
 				if extensions.oauthPairwiseAccountSelection {
+					if witness := extensions.oauthPairwiseSelectedAge; witness != nil {
+						witness.prove(t, ctx, c, features, workers, client, network.URL, origin, cookies, csrf, messages, fresh, func() bool { return server.Readiness(ctx).Ready })
+						return
+					}
 					if extensions.oauthPairwiseSelectedFreshZero {
 						proveReferencePairwiseFreshAccountSelectionHTTPS(t, ctx, c, features, workers, client, network.URL, origin, cookies, csrf, messages, fresh)
 						return

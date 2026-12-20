@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose registered pairwise selected positive authentication age through the
+  existing native owner, stable sector binding and original deadline/retry custody.
+
 - Compose registered pairwise account selection with explicit immediate
   same-account reauthentication while retaining original actor and stable subject.
 

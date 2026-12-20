@@ -2775,8 +2775,30 @@ handoff. This requires the native Kernel's selected-continuation guard support,
 not a new schema or authority. The selected Reference migration catalog appends
 the existing Kernel v1701 terminal allowance in its counted-preparation history;
 readiness checks the actual terminal CHECK literal as well as the recorded
-history. Ordinary profiles retain their installed migration bytes. Pairwise
-selected age remains closed.
+history. Ordinary profiles retain their installed migration bytes. This
+constructor remains default-subject; pairwise age is selected separately below.
+
+## Optional pairwise selected-account authentication age
+
+`ComposeStoresWithOAuthPairwiseMaxAgeAccountSelection` selects positive
+`max_age` for the confidential registered-sector account-choice graph. It
+reuses the existing native selected-age owner: current B uses its original
+authentication without another sign-in; expired B requires genuine same-account
+B2 under original A custody. Explicit zero and absent age keep their existing
+semantics. No sign-in UI, provider, session or alternate workflow is created.
+
+Original client/sector, tenant, nonce/state, redirect, PKCE/scopes and one-use
+continuation deadline stay bound. Only successful original Work binds B's stable
+mapping, never a new A mapping or a replacement for an already-bound grant.
+The original proof-derived age deadline is rechecked after protected waits;
+definitive NotCommitted/login_required retains the original continuation for
+genuine B2, without extending expiry. Signed `auth_time` is the actual selected
+proof's time, and ID-token/UserInfo subjects agree.
+
+Reuse the existing selected-age suffix/readiness and independent confidential
+HTTP configuration, including native-only nil HTTP composition. The original
+standalone/default-subject constructors and their routing remain unchanged.
+See the [real current, expired and post-start HTTPS journey](oauth_pairwise_account_selection_max_age_integration_test.go).
 
 ## Optional selected-account immediate reauthentication
 

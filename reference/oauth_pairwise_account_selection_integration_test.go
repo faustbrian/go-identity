@@ -19,7 +19,7 @@ func proveReferencePairwiseAccountSelectionHTTPS(t *testing.T, ctx context.Conte
 	proveReferencePairwiseAccountSelectionProfileHTTPS(t, ctx, c, features, workers, client, base, origin, cookies, csrf, messages, nil)
 }
 
-func proveReferencePairwiseAccountSelectionProfileHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, messages <-chan string, fresh func(...string) ([]*http.Cookie, string)) {
+func proveReferencePairwiseAccountSelectionProfileHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, messages <-chan string, fresh func(...string) ([]*http.Cookie, string), positive ...*referencePairwiseSelectedAgeFixture) {
 	t.Helper()
 	transport := *client
 	transport.Jar = nil
@@ -75,6 +75,9 @@ func proveReferencePairwiseAccountSelectionProfileHTTPS(t *testing.T, ctx contex
 			}
 			return cookies, csrf
 		}
+	}
+	if len(positive) == 1 {
+		positive[0].prepareChoice(t, ctx, c, &trial, choice, string(first.user), string(second.user))
 	}
 	selectedSubject := proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, &transport, origin, cookies, csrf, trial)
 	if selectedSubject == originalSubject || selectedSubject != existingSubject {
