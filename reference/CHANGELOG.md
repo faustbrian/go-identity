@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Extend selected anonymous password upgrade with the forward-only collision
+  journal suffix and explicit target-preserving display-name/email/phone/
+  username decisions. Keep existing no-transfer paths and opt-in flags.
+
 - Compose explicit public OIDC browser account selection through the existing
   native account-set owner and HTTPS authorization graph; leave defaults and
   combined login/consent behavior unchanged.

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -128,7 +129,7 @@ func proveReferenceAnonymousHTTP(t *testing.T, upgrade, nativeOnly bool, cleanup
 	proveReferenceAnonymousHTTPSelected(t, upgrade, nativeOnly, len(cleanupSelected) == 1 && cleanupSelected[0], nil)
 }
 
-func proveReferenceAnonymousHTTPSelected(t *testing.T, upgrade, nativeOnly, cleanup bool, captcha *referenceAnonymousCaptchaJourney) {
+func proveReferenceAnonymousHTTPSelected(t *testing.T, upgrade, nativeOnly, cleanup bool, captcha *referenceAnonymousCaptchaJourney, conflicts ...anonymous.Conflict) {
 	t.Helper()
 	ctx, stop := context.WithTimeout(t.Context(), 60*time.Second)
 	defer stop()
@@ -592,7 +593,18 @@ END $$`); err != nil {
 	if response.StatusCode != 200 || json.Unmarshal(wire, &verified) != nil || !verified.Verified || verified.Proof == nil {
 		t.Fatal("upgrade target action-bound proof", response.StatusCode, verified.Error)
 	}
-	upgradeBody, _ := json.Marshal(map[string]any{"guestID": guestID, "expectedVersion": 1, "proofID": verified.Proof.ProofID, "conflicts": []any{}})
+	conflictBody := make([]map[string]string, 0, len(conflicts))
+	for _, conflict := range conflicts {
+		conflictBody = append(conflictBody, map[string]string{"field": conflict.Field, "disposition": "keep_target"})
+	}
+	var targetID, targetBefore string
+	if len(conflicts) != 0 {
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT user_id FROM session_store.sessions WHERE tenant_id=$1 AND session_id=$2`, otpTenant, targetLogin.SessionID).Scan(&targetID); err != nil {
+			t.Fatal("original target session identity", err)
+		}
+		targetBefore = anonymousUpgradeTargetSnapshot(t, ctx, f.pool, targetID)
+	}
+	upgradeBody, _ := json.Marshal(map[string]any{"guestID": guestID, "expectedVersion": 1, "proofID": verified.Proof.ProofID, "conflicts": conflictBody})
 	request, err := http.NewRequestWithContext(ctx, "POST", network.URL+"/v1/anonymous/upgrade", bytes.NewReader(upgradeBody))
 	if err != nil {
 		t.Fatal(err)
@@ -671,6 +683,26 @@ CREATE TRIGGER anonymous_upgrade_fixture_fail BEFORE INSERT ON public.outbox_mes
 	response, upgraded := upgradeCall("reference-guest-upgrade", targetCSRF)
 	if response.StatusCode != 200 || !upgraded.Upgraded || upgraded.CommitOutcome != "committed" || upgraded.Recovery == nil || upgraded.Preparation == nil {
 		t.Fatal("guest upgrade HTTP", response.StatusCode, upgraded.Error, upgraded.CommitOutcome)
+	}
+	if len(conflicts) != 0 {
+		if anonymousUpgradeTargetSnapshot(t, ctx, f.pool, targetID) != targetBefore {
+			t.Fatal("anonymous collision upgrade changed permanent identity or identifiers")
+		}
+		var fields []string
+		var dispositions []int16
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT merge_fields,merge_dispositions FROM anonymous_store.upgrades WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(guestID)).Scan(&fields, &dispositions); err != nil || len(fields) != len(conflicts) || len(dispositions) != len(conflicts) {
+			t.Fatal("complete retained collision plan", err)
+		}
+		wantFields := make([]string, len(conflicts))
+		for i, conflict := range conflicts {
+			wantFields[i] = conflict.Field
+		}
+		slices.Sort(wantFields)
+		for i, field := range wantFields {
+			if fields[i] != field || dispositions[i] != int16(anonymous.KeepTarget) {
+				t.Fatal("collision decisions changed in retained journal")
+			}
+		}
 	}
 	var permanent []*http.Cookie
 	for _, cookie := range response.Cookies() {

@@ -119,6 +119,9 @@ func (s StoreSet) anonymousMigrationCatalog(ctx context.Context, catalog []migra
 		if err := appendSource("identity_anonymous_upgrade", "identity/anonymous/postgres", anonymouspg.UpgradeMigrationSource{Schema: a.repository.Schema, Version: 1}, migrationGuard{version: 1, schema: a.repository.Schema, tables: []string{"upgrades"}}); err != nil {
 			return nil, err
 		}
+		if err := appendSource("identity_anonymous_upgrade_collisions", "identity/anonymous/postgres", anonymouspg.UpgradeCollisionMigrationSource{Schema: a.repository.Schema, Version: 1}, migrationGuard{version: 1, schema: a.repository.Schema, constraints: []string{"upgrades.upgrades_collision_scope_v1", "upgrades.upgrades_collision_count_v1", "upgrades.upgrades_collision_order_v1"}}); err != nil {
+			return nil, err
+		}
 	}
 	if a.cleanup != nil {
 		if err := appendSource("identity_anonymous_expiry_kernel", "identity/postgres", kernel.AnonymousExpiryDisposalMigrationSource{Base: fixedMigrationSource(owned("identity/postgres")), Version: 2003}, migrationGuard{version: 2003, schema: "identity", constraints: []string{"anonymous_disposals.anonymous_disposals_purpose_check"}, constraintValue: "identity.anonymous.expire"}); err != nil {
