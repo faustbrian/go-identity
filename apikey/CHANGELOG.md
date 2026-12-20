@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expose the selected storage-neutral user-key deletion checkpoint contract.
+
 - Bind optional immutable private metadata to original organization creation.
   Absent metadata retains historical creation intent; ownership and secret
   custody remain separate from the human manager.
