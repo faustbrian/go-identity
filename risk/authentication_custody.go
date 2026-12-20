@@ -297,6 +297,11 @@ func authenticationSignature(k EvidenceKey, p PreparedAuthenticationAdmission) [
 
 func (s *authenticationCustody) authenticationConfiguration(k EvidenceKey, operation Action) [32]byte {
 	configuration := s.configuration(k)
+	if operation == otpSigninCaptchaAction && s.evaluation.state.policy.state.otpSigninCaptcha {
+		// Generic normalized facts cannot establish original-flow one-use
+		// custody after selecting this stricter OTP signin profile.
+		return evidenceMAC(k.digest, "identity-risk-otp-signin-captcha-configuration-v1", []string{string(configuration[:])})
+	}
 	if operation != passkeySigninCaptchaAction || !s.evaluation.state.policy.state.passkeySigninCaptcha {
 		return configuration
 	}

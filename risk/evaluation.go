@@ -341,6 +341,7 @@ func (e Evaluator) evaluateWithScopedCaptcha(ctx context.Context, request Evalua
 	}
 	signals := make([]Signal, 0, len(a.Profile.RequiredSignals))
 	denied := false
+	var scopedCaptchaRejection error
 	for _, name := range a.Profile.RequiredSignals {
 		if err := bounded.Err(); err != nil {
 			return evaluationFailure(err)
@@ -409,7 +410,14 @@ func (e Evaluator) evaluateWithScopedCaptcha(ctx context.Context, request Evalua
 		} else if name == "captcha" && captcha != nil {
 			signal, err = scopedCaptchaSignal(use, c, e.state.policy.state.version)
 			if err != nil {
-				return evaluationFailure(err)
+				if e.state.audit == nil {
+					return evaluationFailure(err)
+				}
+				// Counter charging may already have committed. Keep this scoped
+				// proof rejection attributable while completing its required deny
+				// audit; malformed generic source facts still reject below.
+				scopedCaptchaRejection = err
+				signal = Signal{Tenant: c.Tenant, Operation: c.Operation, Attempt: c.Attempt, Name: name, State: SignalUnavailable, Trust: ServerVerified}
 			}
 		}
 		if signal.Name != name || !validSignal(signal, c, a.Profile, e.state.policy.state.limits, ttl) {
@@ -456,9 +464,13 @@ func (e Evaluator) evaluateWithScopedCaptcha(ctx context.Context, request Evalua
 	result.provenance = &evaluationProvenance{owner: e.state, context: c, signals: signals, protectedProviders: protected}
 	if !protected && e.state.audit != nil {
 		result.counter = counted
-		return e.finishDecisionAudit(bounded, request, result, now, start)
+		result, err = e.finishDecisionAudit(bounded, request, result, now, start)
 	}
-	return result, nil
+	if scopedCaptchaRejection != nil {
+		result.provenance = nil
+		return result, &EvaluateError{cause: errors.Join(scopedCaptchaRejection, err)}
+	}
+	return result, err
 }
 
 func safeEvaluation(a Assessment) EvaluateResult {

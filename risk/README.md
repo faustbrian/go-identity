@@ -9,6 +9,29 @@ RiskEvidence/CaptchaEvidence issuance remain required implementation work.
 
 ## Adoption and API
 
+### OTP sign-in one-use CAPTCHA admission
+
+`Policy.WithOTPSigninCaptcha` opts in only the canonical
+`identity.otp.signin` operation. Construct both the counter coordinator and
+evaluator from the same returned immutable policy, and call
+`Evaluator.EvaluateOTPSigninWithCaptcha` with the original authenticated
+anonymous `FlowContext` and bounded native `CaptchaEvidenceUse` reader.
+Ordinary evaluation cannot replace that proof with a generic CAPTCHA signal.
+Unknown counters, exhausted budgets, failed audit, foreign proof and original
+exclusive expiry retain their existing fail-closed behavior. Selection does
+not reset counter identity or invalidate unrelated retained admissions.
+With required auditing configured, an opaque scoped use that fails command or
+original-expiry validation after counting retains `ErrInvalidSignal`, its
+terminal deny and audit delivery. An audit failure also remains attributable;
+unaudited and invalid generic-source paths retain their existing rejection.
+
+The evaluator verifies use custody; it does not consume CAPTCHA or OTP state,
+authenticate an account or issue a session. The existing native OTP sign-in
+owner does not yet support CAPTCHA-bearing command plans, so this core profile
+enables no Reference flag or HTTP route. The remaining composition and exact
+PostgreSQL consumer are described in
+[the integration walkthrough](../reference/admission_otp_captcha.md).
+
 ### Anonymous passkey signup admission
 
 `CommandCounterPolicy.PreparePasskeySignup` selects only the two canonical

@@ -163,6 +163,7 @@ type policyState struct {
 	phonePasswordSigninCaptcha    bool
 	usernamePasswordSigninCaptcha bool
 	passkeySigninCaptcha          bool
+	otpSigninCaptcha              bool
 }
 
 type profileBounds struct {
@@ -200,6 +201,7 @@ const (
 	phonePasswordSigninCaptchaAction    Action = "identity.phone.password-signin"
 	usernamePasswordSigninCaptchaAction Action = "identity.username.signin"
 	passkeySigninCaptchaAction          Action = "identity.passkey.signin-verify"
+	otpSigninCaptchaAction              Action = "identity.otp.signin"
 )
 
 // WithOAuthProxyForward selects the exact production proxy callback profile.
@@ -319,6 +321,15 @@ func (p Policy) WithPasskeySigninCaptcha() (Policy, error) {
 	return p.withAnonymousCaptcha(passkeySigninCaptchaAction)
 }
 
+// WithOTPSigninCaptcha requires authenticated one-use CAPTCHA for exactly
+// identity.otp.signin. Use the same returned immutable policy for counters and
+// evaluation, and call EvaluateOTPSigninWithCaptcha with the original pre-auth
+// flow. OTP send, check, email verification and phone signin remain unchanged.
+// This selects abuse admission only, not OTP proof or session authority.
+func (p Policy) WithOTPSigninCaptcha() (Policy, error) {
+	return p.withAnonymousCaptcha(otpSigninCaptchaAction)
+}
+
 func (p Policy) withAnonymousCaptcha(action Action) (Policy, error) {
 	if p.state == nil {
 		return Policy{}, ErrInvalidPolicy
@@ -351,6 +362,8 @@ func (p Policy) withAnonymousCaptcha(action Action) (Policy, error) {
 		selected.usernamePasswordSigninCaptcha = true
 	case passkeySigninCaptchaAction:
 		selected.passkeySigninCaptcha = true
+	case otpSigninCaptchaAction:
+		selected.otpSigninCaptcha = true
 	default:
 		return Policy{}, ErrInvalidPolicy
 	}
@@ -366,7 +379,8 @@ func (p *policyState) ownsAnonymousCaptcha(action Action) bool {
 		action == passwordSigninCaptchaAction && p.passwordSigninCaptcha ||
 		action == phonePasswordSigninCaptchaAction && p.phonePasswordSigninCaptcha ||
 		action == usernamePasswordSigninCaptchaAction && p.usernamePasswordSigninCaptcha ||
-		action == passkeySigninCaptchaAction && p.passkeySigninCaptcha
+		action == passkeySigninCaptchaAction && p.passkeySigninCaptcha ||
+		action == otpSigninCaptchaAction && p.otpSigninCaptcha
 }
 
 func newPolicy(c PolicyConfig, ssoDiscovery bool) (Policy, error) {

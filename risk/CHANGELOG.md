@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Opt in to exact original-flow one-use CAPTCHA admission for OTP sign-in,
+  preserving counter/audit ownership and rejecting generic retained admissions
+  for that selected action. Native OTP CAPTCHA consumption is not enabled.
+
+- Finish required denial auditing when scoped CAPTCHA use is rejected after
+  counting. Preserve its typed rejection, original counter outcome and any
+  audit-delivery failure without changing malformed generic-source handling.
+
 - Select protected command admission for exact session bearer authorization
   and issuance. Reuse the privileged actor, resource and network counters;
   other actions keep their existing classifications.
