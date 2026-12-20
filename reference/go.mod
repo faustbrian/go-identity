@@ -42,7 +42,7 @@ require (
 	github.com/faustbrian/go-identity/http/scim v0.0.0-20261217142504-93dd3e3d8a50
 	github.com/faustbrian/go-identity/http/session v0.0.0-20261220051623-b2cb5e778c8c
 	github.com/faustbrian/go-identity/http/sso v0.0.0-20261220074932-50d0eb7cca50
-	github.com/faustbrian/go-identity/i18n v0.0.0-20261220074931-2b9b2f5a8430
+	github.com/faustbrian/go-identity/i18n v0.0.0-20261220084503-174beed8032b
 	github.com/faustbrian/go-identity/impersonation v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/impersonation/postgres v0.0.0-20261220051026-af0efcf3b1fa
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261220071239-ea4923544f3d

@@ -107,10 +107,12 @@ func (w *referenceLocalePreferenceDeletionFixture) prove(t *testing.T, ctx conte
 	}
 	config := i18npg.DeletionPreferenceConfig{MaximumDuration: 2 * time.Second, ConsumerContract: contracts["identity/i18n"], RetentionPolicyVersion: 1,
 		CurrentKeyVersion: 5, RetainedKeys: map[uint32]identity.LifecycleAcknowledgementEvidenceKey{5: evidence}}
-	consumer, err := i18npg.NewDeletionPreferenceContributor(f.pool, config)
+	nativeConsumer, err := i18npg.NewDeletionPreferenceContributor(f.pool, config)
 	if err != nil {
 		t.Fatal(err)
 	}
+	command := referencePreferenceLifecycleDeletionCommand(t, ctx, f, scope, uint64(len(originals)))
+	consumer := referencePreferenceLifecycleDeletion{DeletionPreferenceContributor: nativeConsumer, command: command, t: t}
 	application, err := kernel.NewDeletionConsumerApplication(f.pool, kernel.DeletionConsumerApplicationConfig{Selection: kernel.DeletionConsumerSelection{ID: "identity/i18n", Contract: config.ConsumerContract, RetentionPolicyVersion: 1}, Completion: consumer, MaximumDuration: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +145,7 @@ func (w *referenceLocalePreferenceDeletionFixture) prove(t *testing.T, ctx conte
 			t.Fatal("unadmitted deletion scope erased or acknowledged preference", kind)
 		}
 	}
+	provePreferenceLifecycleBindingDenials(t, ctx, nativeConsumer, command)
 	for _, edit := range []func(*i18npg.DeletionPreferenceConfig){
 		func(c *i18npg.DeletionPreferenceConfig) { c.ConsumerContract.Version++ },
 		func(c *i18npg.DeletionPreferenceConfig) { c.ConsumerContract.Fingerprint[0]++ },
@@ -193,6 +196,7 @@ func (w *referenceLocalePreferenceDeletionFixture) prove(t *testing.T, ctx conte
 	if replay, err := consumer.Contribute(ctx, scope, 1); err != nil || replay.State != want || replay.Acknowledgement.Record() != first.Acknowledgement.Record() {
 		t.Fatal("locale retry changed original completion", err)
 	}
+	provePreferenceLifecycleBindingDenials(t, ctx, nativeConsumer, command)
 	rotated, _ := identity.NewLifecycleAcknowledgementEvidenceKey(6, [32]byte{0x76})
 	config.CurrentKeyVersion = 6
 	config.RetainedKeys[6] = rotated

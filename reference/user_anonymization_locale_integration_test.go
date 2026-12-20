@@ -165,10 +165,16 @@ func (l referenceLocaleAnonymization) prove(t *testing.T, ctx context.Context, f
 	t.Helper()
 	r := admitted.UserAnonymize
 	scope := kernel.UserAnonymizeCascadeScope{TenantID: admitted.Binding.TenantID, UserID: admitted.Binding.UserID, CascadeID: r.CascadeID, Generation: r.Generation}
-	worker, err := features.UserAnonymizationLocalePreferences()
+	nativeWorker, err := features.UserAnonymizationLocalePreferences()
 	if err != nil {
 		t.Fatal("initialized Reference locale contributor", err)
 	}
+	priorVersion := uint64(len(l.changes))
+	if absent {
+		priorVersion = 0
+	}
+	lifecycleCommand := i18n.PreferenceLifecycleCommand{Operation: i18n.PreferenceLifecycleAnonymize, Key: i18n.PreferenceKey{TenantID: scope.TenantID, SubjectID: scope.UserID}, CommandID: admitted.Binding.CommandID, CascadeID: scope.CascadeID, Generation: scope.Generation, ManifestVersion: "identity-lifecycle-consumers-v1", PrivacyEpoch: r.PrivacyEpoch, ExpectedVersion: priorVersion, Limit: 1}
+	worker := referencePreferenceLifecycleAnonymize{UserAnonymizationLocalePreferenceWorker: nativeWorker, command: lifecycleCommand, t: t}
 	if got, err := worker.Contribute(ctx, scope, 1); err != nil || got.State != i18npg.PreferenceAnonymizationPending || !got.Held || got.Acknowledgement.Valid() {
 		t.Fatal("held target must not generate a native locale acknowledgement", err)
 	}
@@ -205,6 +211,7 @@ func (l referenceLocaleAnonymization) prove(t *testing.T, ctx context.Context, f
 	}
 	if absent {
 		assertCannotApply()
+		provePreferenceLifecycleBindingDenials(t, ctx, nativeWorker, lifecycleCommand)
 		result, err := worker.Contribute(ctx, scope, 1)
 		record := result.Acknowledgement.Record()
 		if err != nil || result.State != i18npg.PreferenceAnonymizationNotApplicable || record.Status != identity.LifecycleAcknowledgementNotApplicable ||
@@ -215,6 +222,7 @@ func (l referenceLocaleAnonymization) prove(t *testing.T, ctx context.Context, f
 		proveReferenceLocaleOwnerApplication(t, ctx, f, features, scope, record)
 		return
 	}
+	provePreferenceLifecycleBindingDenials(t, ctx, nativeWorker, lifecycleCommand)
 	if got, err := worker.Contribute(ctx, scope, 1); err != nil || got.State != i18npg.PreferenceAnonymizationPending || got.Held || got.Acknowledgement.Valid() {
 		t.Fatal("one of two historical updates must be partial with no acknowledgement", err)
 	}
@@ -258,7 +266,8 @@ func (l referenceLocaleAnonymization) prove(t *testing.T, ctx context.Context, f
 	if err != nil || status.Record() != record {
 		t.Fatal("reopened Reference handle did not read the original acknowledgement", err)
 	}
-	retry, err := reopened.Contribute(ctx, scope, 1)
+	reopenedTyped := referencePreferenceLifecycleAnonymize{UserAnonymizationLocalePreferenceWorker: reopened, command: lifecycleCommand, t: t}
+	retry, err := reopenedTyped.Contribute(ctx, scope, 1)
 	if err != nil || retry.State != final.State {
 		t.Fatal("exact retry did not recover successfully", err)
 	}
@@ -267,6 +276,7 @@ func (l referenceLocaleAnonymization) prove(t *testing.T, ctx context.Context, f
 		t.Fatal("exact retry did not return the original wire receipt", err)
 	}
 	assertUnapplied()
+	provePreferenceLifecycleBindingDenials(t, ctx, reopened, lifecycleCommand)
 	proveReferenceLocaleOwnerApplication(t, ctx, f, features, scope, record)
 	scope.Generation++
 	if got, err := reopened.AcknowledgementStatus(ctx, scope); err == nil || got.Valid() {

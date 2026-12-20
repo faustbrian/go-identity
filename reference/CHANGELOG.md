@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the opt-in locale anonymization worker through the consumer-owned
+  preference lifecycle contract without changing native acknowledgement ownership.
+
 - Opt into the native fixed address-aware Bulk profile with trusted startup
   `SCIMBulk.UserAddresses`. Preserve default Schema3 and exact retained older
   requests through the same HTTPS routes, authority and transaction owners.
