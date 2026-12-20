@@ -98,8 +98,8 @@ type SecurityProvider struct {
 // hashes, breach counts, raw claims or provider diagnostics. IDs must be stable
 // canonical internal IDs, never credentials or raw user identifiers. Actor
 // delegation is copied synchronously; callers must not mutate it during Build.
-// Initial support is the HIBP action contract with a real authentication attempt
-// subject and protected retention. Other action contracts fail closed.
+// Supported contracts are HIBP and CAPTCHA rejection with protected retention.
+// CAPTCHA also permits a known internal user subject. Other actions fail closed.
 // Command and correlation use command IDs. Causation additionally admits a
 // canonical existing audit event ID carried unchanged in the named string type.
 type SecurityEventInput struct {
@@ -177,6 +177,9 @@ func (b *IdentitySecurityEventV1) Build(ctx context.Context, input SecurityEvent
 }
 
 func validSecurityInput(i SecurityEventInput) bool {
+	if i.Action == SecurityCaptchaReject || i.Action == SecurityCaptchaBindingMismatch {
+		return validCaptchaSecurityInput(i)
+	}
 	if i.Action != SecurityHIBPQueryRange && i.Action != SecurityHIBPDetectMatch && i.Action != SecurityHIBPRejectRange {
 		return false
 	}

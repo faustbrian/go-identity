@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Extend `IdentitySecurityEventV1` with closed canonical CAPTCHA rejection and
+  binding-mismatch profiles; provider success and durable replay retain their
+  existing owners. No raw CAPTCHA values or diagnostics enter these events.
+
 - Run CI with this repository's own `scripts/check.sh` and standard tools
   pinned in `tools/go.mod`: `go vet`, tests, glippy, govulncheck, gosec,
   gitleaks and a fuzz smoke, sharded across jobs, with PostgreSQL as a
