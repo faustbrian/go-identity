@@ -50,7 +50,7 @@ const (
 var consumePublicErrorCodes = []string{
 	"invalid_request", "origin_denied", "https_required", "not_found",
 	"method_not_allowed", "misdirected_request", "rate_limited", "denied",
-	"unavailable", "conflict", "in_progress", "replay", "superseded",
+	"unavailable", "conflict", "in_progress", "replay", "superseded", "expired",
 }
 
 // The final public classification alone enters translation. Native errors,

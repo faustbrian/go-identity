@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Return credential-free HTTP 410 `expired` for the native authenticated original
+  expiry classification. Foreign, invalid and binding/supersession denials stay
+  HTTP 403; cancellation and unavailable work stay HTTP 503.
+
 - Return credential-free HTTP 403 `denied` for typed native callback denials
   during original-source admission or consumption. Preserve the original
   commit outcome; unavailable and cancelled work remains unavailable.

@@ -175,6 +175,10 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 		if r.Context().Err() == nil && errors.As(e, &superseded) {
 			f = failure{status: http.StatusConflict, code: "superseded"}
 		}
+		var expired magiclink.ExpiredError
+		if r.Context().Err() == nil && !errors.As(e, &denied) && errors.As(e, &expired) {
+			f = failure{status: http.StatusGone, code: "expired"}
+		}
 		if f.status == 405 {
 			w.Header().Set("Allow", http.MethodPost)
 		}

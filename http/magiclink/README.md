@@ -74,6 +74,9 @@ error code under `identity.magic-link.request.<code>` or
 parameters. Catalogs are frozen at construction; other locales may omit messages
 and use the configured fallback.
 
+Consumption catalogs must include `identity.magic-link.consume.expired` for the
+authenticated original-expiry outcome, alongside the other public codes.
+
 Only a bounded `Accept-Language` header selects public error text. Missing,
 malformed, oversized or repeated fields use the default. Explicit exclusions
 are honored; no acceptable locale, cancellation or an oversized final JSON
@@ -134,8 +137,12 @@ cleanup is not durable one-time consumption.
 
 Typed native proof, browser or policy denials return HTTP 403 `denied` without
 credentials, including denials during original-source admission. This does not
-infer rollback or classify expiry: original outcomes remain unchanged, and
-unavailable or cancelled work remains HTTP 503 `unavailable`.
+infer rollback. An exact authenticated expired original returns HTTP 410
+`expired` only after native current result-access and original browser, tenant,
+recipient, callback and supersession checks. Foreign, invalid, superseded or
+mismatched expired custody remains HTTP 403 `denied`; no capability use,
+signup, session, continuation or retry authority is produced. Unavailable or
+cancelled work remains HTTP 503 `unavailable`.
 
 Set `ConsumeConfig.MFAContinuation` only with the native consumer's explicit
 MFA profile. An enrolled TOTP account then receives challenge-only JSON

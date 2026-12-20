@@ -24,7 +24,7 @@ func consumeErrorLocalization(t *testing.T) *magiclinkhttp.ConsumeLocalizationCo
 	config := &magiclinkhttp.ConsumeLocalizationConfig{DefaultLocale: "en"}
 	for _, locale := range []string{"en", "fi"} {
 		var messages []i18n.Message
-		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress", "replay", "superseded"} {
+		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "unavailable", "conflict", "in_progress", "replay", "superseded", "expired"} {
 			messages = append(messages, i18n.Message{ID: i18n.MessageID("identity.magic-link.consume." + code), Template: locale + ": " + code})
 		}
 		catalog, err := i18n.NewCatalog(locale, messages)
