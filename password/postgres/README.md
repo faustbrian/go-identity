@@ -1,5 +1,9 @@
 # Password PostgreSQL adapter
 
+The opt-in [native administrative password-set profile](ADMIN_PASSWORD_SET.md)
+supports explicit-command replacement and complete target-session revocation.
+Forced change and keyed/HTTP composition remain required, unselected profiles.
+
 For username signup with CAPTCHA, select both `SignupConfig.Username` and
 `SignupConfig.Captcha`, and apply `risk.Policy.WithUsernameSignupCaptcha` to
 the risk admission and password screening policies. Use the original username

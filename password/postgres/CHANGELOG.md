@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add native explicit-command administrative replacement for active existing
+  password targets using recent genuine password/TOTP/CSRF administrator custody,
+  HIBP, exact predecessor checks and atomic complete session revocation. Forced
+  change remains rejected; no keyed or HTTP endpoint is enabled.
+
 - Bridge native password-cookie proof and session authority into the selected
   deletion request and confirmation profile, with opt-in consumption migrations.
 
