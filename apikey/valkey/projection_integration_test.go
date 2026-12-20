@@ -30,11 +30,14 @@ type projectionSource struct {
 	createdAt, expiresAt                 time.Time
 	calls, observations, reconciliations int
 	remaining                            uint64
-	clockReads, expireOnClockRead        int
-	lastDeadline                         time.Time
-	failure                              error
-	revoked                              bool
-	attempts                             map[apikey.VerificationAttemptID]apikey.AtomicVerificationResult
+	// These optional source-owned fields model a committed capacity reduction.
+	// Zero preserves every existing immutable-configuration fixture profile.
+	quotaCapacity, quotaEpoch     uint64
+	clockReads, expireOnClockRead int
+	lastDeadline                  time.Time
+	failure                       error
+	revoked                       bool
+	attempts                      map[apikey.VerificationAttemptID]apikey.AtomicVerificationResult
 }
 
 func (s *projectionSource) Now() time.Time {
@@ -74,9 +77,13 @@ func (s *projectionSource) VerifyAndConsume(_ context.Context, request apikey.At
 	s.remaining--
 	owner, record := s.current()
 	config := s.configuration.Spec()
+	policy := config.TokenBucket
+	if s.quotaCapacity != 0 {
+		policy.Capacity = s.quotaCapacity
+	}
 	out.State = apikey.VerificationAttemptDebited
-	out.Quota = &apikey.QuotaMetadata{TokenBucketPolicy: config.TokenBucket, Remaining: s.remaining, ObservedAt: s.now}
-	out.Result = &apikey.VerificationResult{Record: record, Owner: owner, Grant: slices.Clone(record.Grant), PolicyVersion: 4, ConfigurationAuthority: apikey.ConfigurationAuthorityBinding{TenantID: request.TenantID, ConfigurationID: config.ID, Version: 7}, ReadStartedAt: s.now.Add(-time.Millisecond), VerifiedAt: s.now, ValidUntil: s.now.Add(18*time.Second - time.Millisecond)}
+	out.Quota = &apikey.QuotaMetadata{TokenBucketPolicy: policy, Remaining: s.remaining, ObservedAt: s.now}
+	out.Result = &apikey.VerificationResult{Record: record, Owner: owner, Grant: slices.Clone(record.Grant), PolicyVersion: 4, ConfigurationAuthority: apikey.ConfigurationAuthorityBinding{TenantID: request.TenantID, ConfigurationID: config.ID, Version: 7 + s.quotaEpoch}, ReadStartedAt: s.now.Add(-time.Millisecond), VerifiedAt: s.now, ValidUntil: s.now.Add(18*time.Second - time.Millisecond)}
 	s.lastDeadline = out.Result.ValidUntil
 	s.attempts[request.AttemptID] = out
 	return out, nil
@@ -84,7 +91,7 @@ func (s *projectionSource) VerifyAndConsume(_ context.Context, request apikey.At
 func (s *projectionSource) current() (apikey.Owner, apikey.Record) {
 	config := s.configuration.Spec()
 	owner, _ := apikey.NewOwner(apikey.OwnerSpec{TenantID: "tenant-a", Kind: apikey.OwnerUser, UserID: "user-a", Version: 2})
-	return owner, apikey.Record{ID: "key-a", Owner: owner, Version: 3, AuthorityVersion: 2, RootID: "key-a", RootVersion: 2, ConfigurationID: config.ID, ConfigurationRevision: config.Revision, Status: apikey.KeyActive, Grant: []string{"invoice.read", "invoice.write"}, CreatedAt: s.createdAt, ExpiresAt: s.expiresAt, Issuer: config.Issuer, Environment: config.Environment, Audience: config.Audience}
+	return owner, apikey.Record{ID: "key-a", Owner: owner, Version: 3 + s.quotaEpoch, AuthorityVersion: 2 + s.quotaEpoch, RootID: "key-a", RootVersion: 2 + s.quotaEpoch, ConfigurationID: config.ID, ConfigurationRevision: config.Revision, Status: apikey.KeyActive, Grant: []string{"invoice.read", "invoice.write"}, CreatedAt: s.createdAt, ExpiresAt: s.expiresAt, Issuer: config.Issuer, Environment: config.Environment, Audience: config.Audience}
 }
 func (s *projectionSource) ObserveSourceAuthority(_ context.Context, binding apikey.SourceAuthorityBinding) (apikey.SourceAuthorityObservation, error) {
 	s.mu.Lock()

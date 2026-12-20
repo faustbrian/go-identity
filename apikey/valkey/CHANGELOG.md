@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify source-owned modern USER capacity reduction through warm TLS metadata:
+  old quota/authority cannot replace current native outcomes or renew deadlines.
+  No new cache quota authority or invalidation mechanism is introduced.
+
 - Allow one explicit native verify-only legacy configuration alongside modern
   USER or organization projections. Exact legacy attempts, results and errors
   pass through once without cache storage or modern-to-legacy fallback;

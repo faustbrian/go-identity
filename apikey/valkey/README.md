@@ -74,6 +74,13 @@ cannot be ignored as an optional miss. Known native debit/history survives a
 later denial without a principal. Cache failure never causes another source
 attempt, refill or debit.
 
+Modern USER per-key capacity reduction uses this same contract. The native
+owner retains the applied ceiling and advances key/root and configuration
+authority. Old addresses may remain warm but cannot restore old quota. The
+Reference [cached quota walkthrough](../../reference/apikey_quota_cache.md)
+selects the quota-aware native owner and tests the actual PostgreSQL/TLS graph;
+no cache configuration or runtime quota authority is added here.
+
 `possible-debit` and source errors pass through unchanged and publish nothing.
 Retain the same original attempt and any disclosed query. Reconciliation delegates
 only that original query; it does not verify, debit, refill, promote or renew.
