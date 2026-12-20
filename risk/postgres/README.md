@@ -959,3 +959,48 @@ This finite opt-in profile performs one local credential selection only.
 Disabled sites stay terminal; it does not enroll old rows, re-enable a site,
 rotate replay keys, create/revoke credentials at Google, or enable an HTTP
 administration route. Default immutable profiles remain unchanged.
+
+The same opt-in owner supports the closed CaptchaFox Siteverify Free
+`2026-08-11` pair obtained from each actual Client's `SecretVerifier`. Required
+hostname/site and bounded local challenge-age settings stay exact; action,
+score, cdata, provider idempotency and remote-address disclosure remain absent.
+Use the same schema/provisioning order, authority, operation, canonical event,
+audit/outbox contributors and retained replay keys. No provider-specific SQL,
+driver or duplicate lifecycle workflow is introduced.
+
+The dedicated CaptchaFox consumer composes actual local TLS protocol Clients,
+current native authorization and the public canonical outbox contributor. It
+proves old/current/next and crossed hostname admission before IO, old/new
+protected proof use, retained original replay aliases, no second grant for a
+replayed token, exact original retry/fingerprint and actual audit/outbox rollback.
+Replay reservation remains in original Work after verification, not a new
+pre-provider replay lookup. The configured local age bound is not provider TTL.
+
+The same opt-in owner supports a closed hCaptcha Siteverify Publisher/Pro
+`2026-08-11` pair obtained from each actual Client's `SecretVerifier`. Hostname,
+site and challenge bounds stay exact; action/score/cdata/idempotency remain
+unsupported. Use the same schema/provisioning order, authority, operation,
+canonical event, audit/outbox contributors and retained replay keys. No
+provider-specific SQL or duplicate lifecycle workflow is introduced.
+
+The selected hCaptcha consumer test composes actual local TLS protocol Clients,
+current native authorization and the public canonical outbox contributor. It
+proves old/current/next and crossed hostname admission before IO, old/new
+protected proof use, retained original replay aliases, no second grant for a
+replayed token, exact original retry/fingerprint and real audit/outbox rollback.
+Replay reservation is enforced in Work after provider verification under the
+existing protocol, not a new pre-provider replay lookup guarantee.
+
+The same opt-in owner also supports the closed Turnstile Siteverify v0/free
+credential pair obtained from each actual Turnstile Client's `SecretVerifier`.
+Its no-score profile and exact hostname/action/optional-cdata binding must remain
+unchanged across rotation. Use the same schema/provisioning order, authority,
+operation, canonical event, audit/outbox contributors and retained replay keys.
+No provider-specific SQL or duplicate lifecycle workflow is introduced.
+
+The selected Turnstile consumer test uses actual local TLS protocol Clients and
+the native owner to prove current/next and crossed-cdata admission before IO,
+old/new protected proof use, retained original replay aliases, no second grant
+for a replayed token, original retry/fingerprint and real audit/outbox rollback.
+Replay reservation is enforced in Work after provider verification under the
+existing protocol; this is not a new pre-provider replay lookup guarantee.

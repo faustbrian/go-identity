@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Compose the actual CaptchaFox Free Client with the existing selected native
+  credential rotation, required audit/outbox Work and retained replay custody.
+  No operation, lifecycle arm, schema, driver or transaction owner is added.
+
+- Compose the actual Turnstile-v0 Client with the existing selected native
+  provider-secret rotation, original audit/outbox Work and replay retention.
+  No new operation, lifecycle arm, schema or transaction owner is introduced.
+
+- Compose the actual hCaptcha Publisher/Pro Client with the existing selected
+  native provider-secret rotation, original audit/outbox Work and replay
+  retention. No new operation, lifecycle arm, schema or transaction is added.
+
 - Add one explicitly provisioned reCAPTCHA-v3 provider-secret rotation from
   active revision 1 to 2, with same-Work audit/outbox, retained original retries,
   current verifier admission and unchanged replay-key/tombstone custody. Use

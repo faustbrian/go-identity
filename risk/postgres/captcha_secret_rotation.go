@@ -14,8 +14,8 @@ import (
 
 // CaptchaSiteSecretRotationConfig explicitly selects one reviewed old/new
 // immutable provider-credential pair for the existing site authority. This
-// finite profile changes only the reCAPTCHA-v3 provider secret, retaining policy,
-// evidence/replay keys and provider/site/API/configuration scope. It cannot
+// finite profile changes only the selected closed provider secret, retaining
+// policy, evidence/replay keys and provider/site/API/configuration scope. It cannot
 // rotate replay keys, relabel a version, provision credentials at the provider
 // or re-enable a disabled site.
 type CaptchaSiteSecretRotationConfig struct {
