@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add portable keyed non-forced administrative password replacement input and
+  original credential/session-revocation result contracts.
+
 - Add the portable keyed OAuth first-password port. Carry the original
   browser credential and proof without changing the existing Email OTP
   port or granting authentication, screening or persistence authority.
