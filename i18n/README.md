@@ -101,6 +101,37 @@ See the compiled `ExampleErrorRegistry_Resolve` for an external-package example.
 
 ## Catalog authoring and publication
 
+### Ordinary public messages
+
+`CatalogStore.ResolveMessage(ctx, MessageResolveInput)` selects and renders a
+public message directly, without wrapping it in an error or registering a fake
+machine identity. Pass its exact `MessageID`, typed `Parameters`, and the same
+bounded locale sources used for error resolution. Selection is explicit
+preference, authenticated session preference, trusted cookie, `Accept-Language`,
+then the configured default. Unsupported preferences fall through; malformed
+sources fail even when a higher-priority source would win. All-excluded locales,
+missing messages and invalid parameters return typed errors and no partial text.
+
+Only configured catalog locales containing that message can be selected.
+`Default` must be a canonical configured locale. Optional `Fallbacks` declares
+up to 16 distinct canonical configured locales, including `Default`; if Default
+has no translation, the first available translation in that chain supplies the
+fallback. With no chain, Default must have the message. This chain orders
+fallbacks, not an allowlist for explicit preferences: use a catalog store with
+only the deployment's allowed locales. Header exclusions still apply to implicit
+fallbacks and cannot override a higher-priority supported preference.
+
+Each call negotiates and renders from one immutable snapshot. The existing
+`RenderedMessage` retains the raw typed parameters and output-context parts;
+its `Message` is an unescaped preview, not trusted HTML. The final transport or
+delivery renderer must escape for its actual output context exactly once.
+Selection does not authenticate sources, persist a fallback, send a message or
+change error semantics. `Render` remains exact-locale only. See the executable
+`ExampleCatalogStore_ResolveMessage` for selection, fallback, denial and final
+HTML text-node escaping.
+
+### Catalog construction
+
 `NewCatalogStore([]Catalog)` validates and freezes a snapshot of 1..256 canonical
 locales, all with one positive version. Each locale has 1..10000 unique messages;
 the whole snapshot permits at most 10000 messages and 8 MiB template source.

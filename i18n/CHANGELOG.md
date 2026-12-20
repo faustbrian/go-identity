@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Resolve ordinary public catalog messages with the existing supported-locale
+  precedence and bounded fallback chain, without fabricating a domain error.
+  Keep exact typed parameters, one-snapshot rendering and exclusion denials;
+  existing error identity and exact-locale rendering remain unchanged.
+
 - Opt in to reading a saved language from an original OAuth session.
   Keep the original account authority and deadline, including for absence.
 
