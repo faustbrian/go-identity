@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Extend the canonical security event with the risk-Valkey unavailable profile,
+  retaining original epoch and command attribution without diagnostics.
+
 - Add the immutable canonical creation lifecycle envelope and a distinct random
   event ID retained by the original creation command. Default creation IDs,
   command bytes and lifecycle payloads are unchanged.
