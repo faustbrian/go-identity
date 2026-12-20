@@ -88,5 +88,5 @@ func (c Command) isOAuthReauthentication() bool {
 		c.privacy == nil && c.privacyProof == nil && c.directoryUserImport == nil && c.globalAuthorityAdvance == nil && c.userAnonymize == nil &&
 		f.code == nil && f.recovery == nil && f.preAuthCookie == nil && f.sessionToken == nil && f.passwordHash == nil && f.passwordChange == nil &&
 		f.passwordReset == nil && f.passwordResetInput == nil && f.passwordSignin == nil && f.passwordSignup == nil &&
-		f.passwordSignupInput == nil && f.phonePasswordReset == nil && f.passwordFirstSet == nil && f.samlIDPConfirmation == nil
+		f.passwordSignupInput == nil && f.phonePasswordReset == nil && f.passwordFirstSet == nil && f.samlIDPConfirmation == nil && f.requiredPasswordChange == nil
 }

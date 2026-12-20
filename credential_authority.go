@@ -45,6 +45,16 @@ type CredentialAuthorityRecord struct {
 	Credential       CredentialRef
 	Enabled          bool
 	ExpiresAt        time.Time
+	// ForcedChangeGeneration is zero for ordinary credential eligibility. A
+	// positive value and ForcedChangeCredentialID anchor the exact password
+	// generation that this user must replace before ANY ordinary credential use.
+	// It is not a disabled credential, session epoch, proof or separate counter.
+	// Readers preserve both from the same primary user authority snapshot.
+	ForcedChangeGeneration uint64
+	// ForcedChangeCredentialID is empty exactly when the generation is zero.
+	// Other credential methods retain this same user-wide password requirement;
+	// they cannot satisfy or bypass it using their own credential version.
+	ForcedChangeCredentialID CredentialID
 }
 
 // Format keeps scope and credential metadata out of ordinary diagnostics.
@@ -75,6 +85,24 @@ type CredentialAuthorityRepository interface {
 // refresh. Success cannot replace current global/tenant/user/identifier/factor/
 // provider checks, verified original proof provenance or atomic finalization.
 func CheckCredentialAuthority(current CredentialAuthorityRecord, expected CredentialRef, expectedAuthorityVersion uint64, now time.Time) error {
+	if current.ForcedChangeGeneration != 0 || current.ForcedChangeCredentialID != "" {
+		return ErrCredentialAuthority
+	}
+	return checkCredentialPredecessor(current, expected, expectedAuthorityVersion, true, now)
+}
+
+// CheckForcedPasswordChangeAuthority checks only the exact pending password
+// predecessor for a change-only operation. expectedGeneration must come from
+// the original authenticated continuation, never request policy or current-state
+// substitution. A zero, cleared, stale, disabled or different generation denies.
+// Success grants no authentication/session authority: native original proof,
+// browser/tenant binding, freshness, one-use and same-Work CAS remain mandatory.
+// No lookup, mutation or renewal occurs. Ordinary CheckCredentialAuthority
+// always rejects this pending state, including when record/epoch versions match.
+func CheckForcedPasswordChangeAuthority(current CredentialAuthorityRecord, expected CredentialRef, expectedAuthorityVersion, expectedGeneration uint64, now time.Time) error {
+	if expectedGeneration == 0 || current.ForcedChangeGeneration != expectedGeneration || current.ForcedChangeCredentialID != expected.ID || expected.Kind != CredentialPassword || expected.Owner != "identity/password" {
+		return ErrCredentialAuthority
+	}
 	return checkCredentialPredecessor(current, expected, expectedAuthorityVersion, true, now)
 }
 
@@ -87,13 +115,21 @@ func CheckCredentialAuthority(current CredentialAuthorityRecord, expected Creden
 // mutation remain mandatory. No IO, renewal, metadata substitution or mutation
 // occurs; CheckCredentialAuthority continues to reject disabled references.
 func CheckPasswordRecoveryAuthority(current CredentialAuthorityRecord, expected CredentialRef, expectedAuthorityVersion uint64, expectedEnabled bool, now time.Time) error {
-	if expected.Kind != CredentialPassword || expected.Owner != "identity/password" {
+	if expected.Kind != CredentialPassword || expected.Owner != "identity/password" || current.ForcedChangeGeneration != 0 && current.ForcedChangeCredentialID != expected.ID {
 		return ErrCredentialAuthority
 	}
 	return checkCredentialPredecessor(current, expected, expectedAuthorityVersion, expectedEnabled, now)
 }
 
 func checkCredentialPredecessor(current CredentialAuthorityRecord, expected CredentialRef, expectedAuthorityVersion uint64, expectedEnabled bool, now time.Time) error {
+	if current.ForcedChangeGeneration == 0 && current.ForcedChangeCredentialID != "" || current.ForcedChangeGeneration != 0 && !validDirectoryID(string(current.ForcedChangeCredentialID)) {
+		return ErrCredentialAuthority
+	}
+	// Native compromise can advance the password reference while retaining its
+	// original requirement. Other credentials keep their independent versions.
+	if current.ForcedChangeGeneration != 0 && current.Credential.ID == current.ForcedChangeCredentialID && (current.Credential.Kind != CredentialPassword || current.Credential.Owner != "identity/password" || current.ForcedChangeGeneration > current.Credential.Version) {
+		return ErrCredentialAuthority
+	}
 	if now.IsZero() || now.UTC().Year() < 1 || now.UTC().Year() > 9999 || expected.Validate(expected.TenantID, expected.UserID) != nil || current.User.Validate(expected.TenantID) != nil || current.User.ID != expected.UserID || !current.User.Status.AllowsAuthentication() || current.Credential.Validate(expected.TenantID, expected.UserID) != nil || current.Credential != expected || current.Enabled != expectedEnabled || expectedAuthorityVersion == 0 || current.AuthorityVersion != expectedAuthorityVersion {
 		return ErrCredentialAuthority
 	}

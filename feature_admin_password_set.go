@@ -6,8 +6,9 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 )
 
-// AdminPasswordSetOperation is the explicit non-forced administrative existing-
-// password transition. Forced-change and preservation profiles are not implied.
+// AdminPasswordSetOperation is the explicit administrative existing-password
+// transition. Forced-change enforcement and preservation profiles are not
+// implied by this structural operation; native selection remains mandatory.
 func AdminPasswordSetOperation() FeatureOperation {
 	return FeatureOperation{Owner: "identity/password", OperationID: "identity.admin.user-password-set", SchemaID: "admin-password-set", SchemaVersion: 1, SubjectRequirement: FeatureSubjectUser, RecordRequirement: FeatureRecordRequired}
 }

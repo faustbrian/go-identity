@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add user-wide forced-password eligibility anchored to the creating password
+  successor, exact change-only structural admission and dedicated original
+  password/capability/browser custody. Ordinary credential eligibility remains
+  closed while the requirement is present; these contracts issue no authority.
+
 - Add the canonical risk epoch-unavailable audit metadata contract while
   preserving existing lifecycle envelope profiles and retained bytes.
 
