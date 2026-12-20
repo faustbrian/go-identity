@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select imported USER verify-only permission maintenance through the original
+  Store and native Work, preserving ordinary modern selection and existing
+  ownership, grant-reduction and reconciliation semantics.
+
 - Explicitly select administrator revocation of configured verify-only imported
   USER keys through the existing Work and original receipt. Preserve digest and
   historical ownership/lineage without broadening the modern administrator path.
