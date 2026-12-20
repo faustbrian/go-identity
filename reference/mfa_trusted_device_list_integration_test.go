@@ -37,10 +37,25 @@ func TestReferenceTrustedDeviceListingFromRealPasswordTOTP(t *testing.T) {
 	}
 }
 
+func TestReferenceCombinedOTPTrustedDeviceListing(t *testing.T) {
+	fixture := &referenceTrustedDeviceListingFixture{selected: true, combinedOTP: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, activeStepUp: true,
+		trustedDeviceRevokeStepUp: true, passwordMFA: true,
+		passwordTOTPTrustedDevice: &referencePasswordTOTPTrustedDeviceFixture{trustRequested: true},
+		trustedDeviceRevocation:   &referenceTrustedDeviceRevokeFixture{},
+		trustedDeviceListing:      fixture,
+	}, true)
+	if fixture.observations == 0 {
+		t.Fatal("combined inventory was never checked")
+	}
+}
+
 type referenceTrustedDeviceListingContextKey struct{}
 
 type referenceTrustedDeviceListingFixture struct {
 	selected     bool
+	combinedOTP  bool
 	observations int
 }
 
@@ -51,6 +66,10 @@ func (f *referenceTrustedDeviceListingFixture) configure(t *testing.T, c *refere
 	}
 	c.MFAEnrollment.Listing = true
 	c.MFAEnrollment.TrustedDeviceListing = f.selected
+	if f.combinedOTP {
+		c.MFAOTPEnrollment = referenceMFAOTPEnrollmentConfig(t, c, 3)
+		c.MFAOTPEnrollment.Listing = true
+	}
 }
 
 func (f *referenceTrustedDeviceListingFixture) prove(t *testing.T, ctx context.Context, stores liveStores, features reference.FeatureSet, client *http.Client, base, origin string, factor mfa.FactorID, secret []byte, bearer string) {
@@ -98,6 +117,11 @@ func (f *referenceTrustedDeviceListingFixture) prove(t *testing.T, ctx context.C
 	} else if len(listed.TrustedDevices) != 0 {
 		t.Fatal("default factor listing silently enabled native device inventory")
 	}
+	if f.combinedOTP {
+		proveReferenceCombinedOTPTrustedDeviceListing(t, ctx, stores, listing, request, listed, owner.UserID, factor)
+		f.observations++
+		return
+	}
 	request.TenantID = "AAAAAAAAAAAAAAAAAAAAAg"
 	foreign, err := listing.List(ctx, request)
 	var unavailable identity.UnavailableError
@@ -105,4 +129,57 @@ func (f *referenceTrustedDeviceListingFixture) prove(t *testing.T, ctx context.C
 		t.Fatal("foreign tenant disclosed device or factor metadata", err)
 	}
 	f.observations++
+}
+
+// The selected mutation owners still enroll one active factor. Use a retained
+// revoked OTP metadata fixture alongside genuine TOTP/device state, without
+// manufacturing any additional authenticator or changing the factor generation.
+func proveReferenceCombinedOTPTrustedDeviceListing(t *testing.T, ctx context.Context, stores liveStores, listing mfa.FactorListingService, request mfa.ListRequest, original mfa.ListResult, user identity.UserID, factor mfa.FactorID) {
+	t.Helper()
+	otpID, err := identity.NewSubjectID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inserted, err := stores.pool.Raw().Exec(ctx, `INSERT INTO identity_mfa.otp_factors
+ (tenant_id,user_id,factor_id,state,enrollment_version,row_version,channel,created_command_id,created_purpose,created_at,enrollment_expires_at)
+ SELECT tenant_id,user_id,$4,3,1,1,'email',created_command_id,created_purpose,created_at,enrollment_expires_at
+ FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3`, otpTenant, string(user), string(factor), string(otpID))
+	if err != nil || inserted.RowsAffected() != 1 {
+		t.Fatal("retained OTP metadata fixture", err)
+	}
+	defer func() {
+		if _, err := stores.pool.Raw().Exec(ctx, `DELETE FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND factor_id=$2`, otpTenant, string(otpID)); err != nil {
+			t.Error("retained OTP metadata cleanup", err)
+		}
+		if _, err := stores.pool.Raw().Exec(ctx, `DELETE FROM identity_mfa.factor_references WHERE tenant_id=$1 AND factor_id=$2`, otpTenant, string(otpID)); err != nil {
+			t.Error("retained OTP reference cleanup", err)
+		}
+	}()
+	combined, err := listing.List(ctx, request)
+	if err != nil || len(combined.Factors) != 2 || len(combined.TrustedDevices) != 1 || combined.RecoveryCodeCount != original.RecoveryCodeCount {
+		t.Fatal("selected combined inventory lost factor, device, or recovery metadata", err)
+	}
+	if combined.TrustedDevices[0] != original.TrustedDevices[0] {
+		t.Fatal("combined inventory changed safe device metadata")
+	}
+	seenTOTP, seenOTP := false, false
+	for _, item := range combined.Factors {
+		switch item.ID {
+		case factor:
+			if seenTOTP || item != original.Factors[0] {
+				t.Fatal("combined inventory changed safe TOTP metadata")
+			}
+			seenTOTP = true
+		case mfa.FactorID(otpID):
+			if seenOTP || item.Method != "otp" || item.State != mfa.FactorRevoked || item.Version != 1 || item.Label != "" || !item.LastUsedAt.IsZero() {
+				t.Fatal("combined inventory lost retained OTP metadata")
+			}
+			seenOTP = true
+		default:
+			t.Fatal("combined inventory returned an unexpected factor")
+		}
+	}
+	if !seenOTP || !seenTOTP {
+		t.Fatal("combined inventory omitted a selected factor")
+	}
 }

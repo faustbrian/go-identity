@@ -36,9 +36,9 @@ func composeMFAListing(c StoreConfiguration, owner *mfaEnrollmentState, otp *mfa
 	invalid := identity.InvalidInputError{Field: "reference_mfa_list"}
 	var deviceIssuer *mfapg.TrustedDeviceTOTPCompletionIssuer
 	if selectedDevices {
-		// The native reader supports the indexed TOTP profile only. Reuse its
-		// selected revoke owner's initialization gate instead of adding storage.
-		if !selectedTOTP || selectedOTP || owner == nil || owner.revoke == nil || passwordTOTP == nil || passwordTOTP.state == nil {
+		// Reuse the existing selected revoke owner's initialization gate for
+		// the device projection, regardless of which factor reader is selected.
+		if !selectedTOTP || owner == nil || owner.revoke == nil || passwordTOTP == nil || passwordTOTP.state == nil {
 			return nil, invalid
 		}
 		completion := passwordTOTP.state()
@@ -56,17 +56,22 @@ func composeMFAListing(c StoreConfiguration, owner *mfaEnrollmentState, otp *mfa
 	var reader mfa.FactorListReader
 	var err error
 	if selectedOTP {
-		reader, err = mfapg.NewOTPListReader(otp.enable)
+		var native *mfapg.OTPListReader
+		native, err = mfapg.NewOTPListReader(otp.enable)
 		if owner != nil && owner.manage != nil {
-			reader, err = mfapg.NewOTPManagementListReader(otp.enable, owner.manage)
+			native, err = mfapg.NewOTPManagementListReader(otp.enable, owner.manage)
 		}
 		if otp.manage != nil {
 			var totp *mfapg.FactorUpdateService
 			if owner != nil {
 				totp = owner.manage
 			}
-			reader, err = mfapg.NewOTPFactorManagementListReader(otp.enable, otp.manage, totp)
+			native, err = mfapg.NewOTPFactorManagementListReader(otp.enable, otp.manage, totp)
 		}
+		if err == nil && selectedDevices {
+			native, err = mfapg.NewOTPTrustedDeviceListReader(native, deviceIssuer)
+		}
+		reader = native
 	} else {
 		var totp *mfapg.TOTPListReader
 		totp, err = mfapg.NewTOTPListReader(owner.enable)

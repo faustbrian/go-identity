@@ -59,7 +59,7 @@ type MFAEnrollmentConfiguration struct {
 	// TrustedDeviceListing adds safe native device metadata to Listing. It
 	// requires password/TOTP device issuance and TrustedDeviceRevoke, whose
 	// selected storage history and active-scope index also gate initialization.
-	// OTP listing cannot be combined with this profile. No HTTP route or
+	// It may be combined with MFAOTPEnrollment.Listing. No HTTP route or
 	// remembered-device authentication is selected by this field.
 	TrustedDeviceListing bool
 }

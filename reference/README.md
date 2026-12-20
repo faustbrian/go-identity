@@ -5033,9 +5033,8 @@ safe device IDs, expiry and versions in that same inventory. This bounded profil
 requires the graph's actual password/TOTP trusted-device issuance and selected
 `TrustedDeviceRevoke` storage, including its native active-scope index before
 initialization. It preserves any selected TOTP management labels, uses one native
-metadata snapshot and adds no HTTP route or device authentication. Combining this
-selection with OTP listing is rejected; other MFA methods remain outside this
-profile. No device credential, digest or fingerprint is disclosed.
+metadata snapshot and adds no HTTP route or device authentication. No device
+credential, digest or fingerprint is disclosed.
 
 For a graph selecting `MFAOTPEnrollment`, set its `Listing = true` to compose
 the coherent native OTP/TOTP reader instead. The same public handle returns
@@ -5043,7 +5042,11 @@ unexpired pending, confirmed and retained revoked metadata plus unused recovery
 counts. Recipient destinations and credentials are never returned. This remains
 independent of OTP login, HTTP and factor mutation. If TOTP management is also
 selected, its safe labels are included; unsupported factor authority fails
-closed rather than returning a partial inventory.
+closed rather than returning a partial inventory. Combining both listing flags
+and `TrustedDeviceListing` adds eligible native device metadata to the same
+bounded snapshot, not an independent second read. The existing OTP and TOTP
+enrollment and device issuance policies remain unchanged; this does not select
+multi-factor enrollment, additional login methods or security-key inventory.
 
 Set `StoreConfiguration.HTTPMFAList = &HTTPMFAListConfiguration{}` to select
 `GET /v1/mfa/list` when HTTP session routes already exist. Both borrow the exact

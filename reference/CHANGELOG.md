@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow selected OTP/TOTP MFA listing and trusted-device metadata to share
+  the existing authenticated inventory, preserving native mutation gates.
+
 - Expose offline `ValidateConfig` with deterministic redacted validation codes
   and the existing selected graph construction checks, without starting services.
 

@@ -43,6 +43,25 @@ func configureReferenceMFAOTPEnrollment(t *testing.T, c *reference.StoreConfigur
 	t.Helper()
 	configureReferencePasswordMFA(t, c, origin)
 	configureReferenceMFAEnrollment(t, c, origin)
+	c.MFAOTPEnrollment = referenceMFAOTPEnrollmentConfig(t, c, maximumSends)
+	n, policy := c.MFAOTPEnrollment.Native, c.MFAOTPEnrollment.Policy
+	loginKeys, err := kernel.NewRequestKeyConfig("reference-secondary-otp", [32]byte{214}, c.OTP.RequestKeys.Policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.PasswordSignin.OTP = &reference.PasswordOTPConfiguration{MaximumDuration: n.MaximumDuration, ConfigurationID: "reference-secondary-otp-v1", CompletionConfigurationID: "reference-secondary-otp-completion-v1", PolicyID: "password-otp", RequestKeys: loginKeys, IntentKey: [32]byte{215}, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID, Counters: n.Counters, RiskKeys: n.Risk.Keys, Policy: policy, AttemptKeyVersion: 7, TemplateID: c.OTP.TemplateID, TemplateVersion: c.OTP.TemplateVersion, LocaleChain: c.OTP.LocaleChain}
+	c.PasswordSignin.MFA.AllowedMethods = []string{"otp"}
+	c.PasswordSignin.TOTP = nil
+	c.MFAEnrollment, c.HTTPMFAEnrollment = nil, nil
+	c.HTTPMFA.PasswordTOTPVerify = false
+	c.HTTPMFA.PasswordOTPVerify, c.HTTPMFA.PasswordOTPSend = true, true
+	if standalone {
+		c.PasswordSignin.OTP, c.PasswordSignin.MFA, c.HTTPMFA = nil, nil, nil
+	}
+}
+
+func referenceMFAOTPEnrollmentConfig(t *testing.T, c *reference.StoreConfiguration, maximumSends uint32) *reference.MFAOTPEnrollmentConfiguration {
+	t.Helper()
 	shared := c.MFAEnrollment
 	requestKeys, err := kernel.NewRequestKeyConfig("reference-mfa-otp-enable", [32]byte{211}, c.OTP.RequestKeys.Policy)
 	if err != nil {
@@ -64,20 +83,7 @@ func configureReferenceMFAOTPEnrollment(t *testing.T, c *reference.StoreConfigur
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.MFAOTPEnrollment = &reference.MFAOTPEnrollmentConfiguration{Native: n, Primary: shared.Primary, CSRFKeys: shared.CSRFKeys, AllowedOrigins: shared.AllowedOrigins, SessionKeys: map[uint32][]byte{11: bytes.Repeat([]byte{0x79}, 32)}, FreshnessLimit: 5 * time.Minute, Policy: policy, AttemptKeyVersion: 7, TemplateID: c.OTP.TemplateID, TemplateVersion: c.OTP.TemplateVersion, LocaleChain: c.OTP.LocaleChain}
-	loginKeys, err := kernel.NewRequestKeyConfig("reference-secondary-otp", [32]byte{214}, c.OTP.RequestKeys.Policy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.PasswordSignin.OTP = &reference.PasswordOTPConfiguration{MaximumDuration: n.MaximumDuration, ConfigurationID: "reference-secondary-otp-v1", CompletionConfigurationID: "reference-secondary-otp-completion-v1", PolicyID: "password-otp", RequestKeys: loginKeys, IntentKey: [32]byte{215}, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID, Counters: n.Counters, RiskKeys: n.Risk.Keys, Policy: policy, AttemptKeyVersion: 7, TemplateID: c.OTP.TemplateID, TemplateVersion: c.OTP.TemplateVersion, LocaleChain: c.OTP.LocaleChain}
-	c.PasswordSignin.MFA.AllowedMethods = []string{"otp"}
-	c.PasswordSignin.TOTP = nil
-	c.MFAEnrollment, c.HTTPMFAEnrollment = nil, nil
-	c.HTTPMFA.PasswordTOTPVerify = false
-	c.HTTPMFA.PasswordOTPVerify, c.HTTPMFA.PasswordOTPSend = true, true
-	if standalone {
-		c.PasswordSignin.OTP, c.PasswordSignin.MFA, c.HTTPMFA = nil, nil, nil
-	}
+	return &reference.MFAOTPEnrollmentConfiguration{Native: n, Primary: shared.Primary, CSRFKeys: shared.CSRFKeys, AllowedOrigins: shared.AllowedOrigins, SessionKeys: map[uint32][]byte{11: bytes.Repeat([]byte{0x79}, 32)}, FreshnessLimit: 5 * time.Minute, Policy: policy, AttemptKeyVersion: 7, TemplateID: c.OTP.TemplateID, TemplateVersion: c.OTP.TemplateVersion, LocaleChain: c.OTP.LocaleChain}
 }
 
 // All identity, session, primary proof and factor state comes from public
