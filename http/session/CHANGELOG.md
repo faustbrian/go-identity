@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Mount opt-in keyed browser self-profile updates with original-cookie,
+  stored-session CSRF and versioned, explicitly selected field policy.
+
 - Add opt-in current-subject profile reads over the original HTTPS cookie and shared safe quota, with explicit redacted fields and lossless versions.
 
 - Add opt-in privacy export requests for the original password browser.

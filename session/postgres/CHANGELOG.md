@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the native keyed self-profile update owner for the selected ordinary
+  password cookie, rechecking original authority and CSRF on the same Work.
+
 - Add opt-in independently approved recovery-capability issuance after a
   committed administrative MFA reset. Preserve keyed replay, rotate the
   predecessor and queue encrypted verified-channel delivery atomically.
