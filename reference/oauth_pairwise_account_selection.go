@@ -13,13 +13,17 @@ import (
 // Work remain authoritative. Defaults, public profiles, max_age and other
 // prompt combinations are unchanged. HTTP remains independently selected.
 func ComposeStoresWithOAuthPairwiseAccountSelection(c StoreConfiguration, d ReferenceDependencies, policy oidc.SubjectPolicyConfig) (StoreSet, error) {
+	return composePairwiseAccountSelection(c, d, policy, false)
+}
+
+func composePairwiseAccountSelection(c StoreConfiguration, d ReferenceDependencies, policy oidc.SubjectPolicyConfig, immediateFreshness bool) (StoreSet, error) {
 	if c.OAuthConfidentialOIDC == nil || c.OAuthPublicOIDC != nil || c.Session == nil || c.Session.AccountSets == nil || !c.Session.AccountSetHistory {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_pairwise_account_selection"}
 	}
 	if c.HTTPOAuthConfidentialOIDC != nil && (c.HTTPPreAuth == nil || c.HTTPPreAuth.AccountSetBootstrapKey == nil || c.HTTPSession == nil || !c.HTTPSession.AccountEnrollment || c.HTTPPasswordSignin == nil) {
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_pairwise_account_selection_http"}
 	}
-	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcPairwise: &policy, oidcPairwiseAccountSelection: true})
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcPairwise: &policy, oidcPairwiseAccountSelection: true, oidcSelectedImmediateFreshness: immediateFreshness})
 }
 
 func pairwiseAccountSelectionHTTP(c StoreConfiguration, selected bool) *oauthhttp.AccountSelectionAuthorizationConfig {

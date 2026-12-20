@@ -16,6 +16,11 @@ func TestReferencePostgresPairwiseAccountSelectionHTTPS(t *testing.T) {
 
 func proveReferencePairwiseAccountSelectionHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, messages <-chan string) {
 	t.Helper()
+	proveReferencePairwiseAccountSelectionProfileHTTPS(t, ctx, c, features, workers, client, base, origin, cookies, csrf, messages, nil)
+}
+
+func proveReferencePairwiseAccountSelectionProfileHTTPS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, workers reference.WorkerSet, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, messages <-chan string, fresh func(...string) ([]*http.Cookie, string)) {
+	t.Helper()
 	transport := *client
 	transport.Jar = nil
 	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -57,9 +62,21 @@ func proveReferencePairwiseAccountSelectionHTTPS(t *testing.T, ctx context.Conte
 	}
 	choice := &referenceOIDCAccountSelectionTrial{cookies: []*http.Cookie{container, firstSlot, secondSlot}, sessionID: second.sessionID, csrf: second.csrf, viewSlot: 2,
 		authenticatedAt: referenceOIDCSessionAuthenticationTime(t, ctx, features, second.cookies, attrs.Name, cookies[0].Value)}
-	selectedSubject := proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, &transport, origin, cookies, csrf, referenceConfidentialOIDCTrial{
+	trial := referenceConfidentialOIDCTrial{
 		Label: "pairwise-selected-b", Redirect: referenceOIDCRedirect, SubjectRegistration: &registration, ExistingClient: &registered, Prompt: "select_account", AccountSelection: choice,
-	})
+	}
+	if fresh != nil {
+		trial.MaxAge = new(uint32(0))
+		choice.freshSession = func() ([]*http.Cookie, string) {
+			cookies, csrf := fresh("pairwise-selection-second@example.invalid")
+			actual := organizationHumanFromSession(t, ctx, sessions, cookies, csrf)
+			if actual.user != second.user || actual.sessionID == second.sessionID {
+				t.Fatal("pairwise fresh selection requires genuine same-account B2")
+			}
+			return cookies, csrf
+		}
+	}
+	selectedSubject := proveReferenceConfidentialOIDCTrialHTTPS(t, ctx, c, features, &transport, origin, cookies, csrf, trial)
 	if selectedSubject == originalSubject || selectedSubject != existingSubject {
 		t.Fatal("actual selected B did not retain its existing registered-sector identity")
 	}

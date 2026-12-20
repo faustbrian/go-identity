@@ -2798,6 +2798,26 @@ only routing: the native owner independently checks original A, enrolled B and
 B2 in the original protected Work. Missing or old new-authentication proof
 returns `login_required` without replacing the pending grant.
 
+## Optional pairwise selected-account immediate reauthentication
+
+`ComposeStoresWithOAuthPairwiseFreshAccountSelection` adds only explicit
+`prompt=select_account&max_age=0` to the existing confidential registered-sector
+pairwise account-selection graph. Reuse its exact subject policy, installed
+histories and key activation. HTTP remains independently selected.
+
+The original A session and protocol continuation remain authoritative. Actual
+native choice authenticates enrolled B1; genuine same-account B2 sign-in after
+that continuation was created supplies immediate authentication. Use the same
+independent actor-slot, original/target synchronizers and B2 synchronizer
+described above. Missing/old B proof, fresh A or the wrong synchronizer cannot
+complete the pending grant. Only successful original Work binds B's stable
+registered-sector subject; B2 does not replace an existing mapping or renew the
+deadline. ID-token `auth_time` is B2's actual signed password authentication time.
+See the [real selected HTTPS journey](oauth_pairwise_account_selection_fresh_integration_test.go).
+The original standalone pairwise constructor, nonpairwise freshness, absent age
+and ordinary routes remain unchanged. Positive selected pairwise age is not
+enabled by this constructor; no new migration, Kernel or session owner is added.
+
 ## Optional managed public OIDC issuer
 
 Select `OAuthPublicOIDC` in place of the confidential issuer on the primary

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose registered pairwise account selection with explicit immediate
+  same-account reauthentication while retaining original actor and stable subject.
+
 - Opt in to bounded approved-provider discovery configuration reuse through
   the existing OIDC registration resolver, preserving uncached defaults and
   native authorization, keyed retry snapshots and transport restrictions.

@@ -533,6 +533,7 @@ type signupGraphExtensions struct {
 
 	oauthConfidentialOIDCPairwise      bool
 	oauthPairwiseAccountSelection      bool
+	oauthPairwiseSelectedFreshZero     bool
 	oauthConfidentialOIDCProfile       bool
 	oauthConfidentialOIDCConsentReads  bool
 	oauthConfidentialOIDCClientReads   bool
@@ -921,6 +922,13 @@ func (p referenceOAuthProxyPreviewConsumerTransport) RoundTrip(r *http.Request) 
 
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
+	if extensions.oauthPairwiseSelectedFreshZero {
+		extensions.oauthConfidentialOIDCPairwise, extensions.oauthPairwiseAccountSelection = true, true
+	}
+	pairwiseSelectionComposer := reference.ComposeStoresWithOAuthPairwiseAccountSelection
+	if extensions.oauthPairwiseSelectedFreshZero {
+		pairwiseSelectionComposer = reference.ComposeStoresWithOAuthPairwiseFreshAccountSelection
+	}
 	if extensions.oauthSelectedAgeWait != nil {
 		extensions.oauthPublicOIDCSelectedPositiveAge = true
 	}
@@ -3372,7 +3380,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCLogout(c, deps, oidcLogout)
 	} else if extensions.oauthConfidentialOIDCPairwise {
 		if extensions.oauthPairwiseAccountSelection {
-			stores, err = reference.ComposeStoresWithOAuthPairwiseAccountSelection(c, deps, oidcPairwise)
+			stores, err = pairwiseSelectionComposer(c, deps, oidcPairwise)
 		} else {
 			stores, err = reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, deps, oidcPairwise)
 		}
@@ -3964,7 +3972,7 @@ END $$`); err != nil {
 		} else if extensions.oauthConfidentialOIDCPairwise {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				if extensions.oauthPairwiseAccountSelection {
-					return reference.ComposeStoresWithOAuthPairwiseAccountSelection(c, d, oidcPairwise)
+					return pairwiseSelectionComposer(c, d, oidcPairwise)
 				}
 				return reference.ComposeStoresWithOAuthConfidentialOIDCPairwise(c, d, oidcPairwise)
 			}
@@ -6836,6 +6844,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.oauthConfidentialOIDCPairwise {
 				if extensions.oauthPairwiseAccountSelection {
+					if extensions.oauthPairwiseSelectedFreshZero {
+						proveReferencePairwiseFreshAccountSelectionHTTPS(t, ctx, c, features, workers, client, network.URL, origin, cookies, csrf, messages, fresh)
+						return
+					}
 					proveReferencePairwiseAccountSelectionHTTPS(t, ctx, c, features, workers, client, network.URL, origin, cookies, csrf, messages)
 					return
 				}

@@ -435,6 +435,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		}
 	} else if profiles.oidcPairwiseAccountSelection {
 		store, err = oauthpg.NewPairwiseAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
+		if profiles.oidcSelectedImmediateFreshness {
+			store, err = oauthpg.NewPairwiseFreshAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
+		}
 	}
 	if err != nil {
 		if public {
