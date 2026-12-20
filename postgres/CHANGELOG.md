@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the closed native SSO domain-challenge preparation and retained issuance
+  identity, bound to the original browser, claim and generation.
+
 - Bind opt-in generic OIDC first-account creation and signed unverified-email
   refusal to the original native signup Work and callback custody.
 

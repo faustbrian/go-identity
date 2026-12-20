@@ -420,6 +420,9 @@ func (c *Coordinator) prepareFeaturePreparation(original identity.Command, p Com
 	if !ok || !sameParticipant(phase, phase) {
 		return q, nil, nil, invalidPreparation()
 	}
+	if ssoDomainChallengePreparationClaimed(s.Binding, p, p) && !c.validSSODomainChallengePreparationOwner(original, p, phase) {
+		return q, nil, nil, invalidPreparation()
+	}
 	if p.SignupCaptchaRequired {
 		input, hasInput := original.PasswordSignupInputFeature()
 		_, hasIssuance := signupCaptchaOriginalIssuance(input)
@@ -569,6 +572,9 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 }
 
 func preparationFinalDeclaration(b identity.CommandBinding, original, final CommandPlan) bool {
+	if ssoDomainChallengePreparationClaimed(b, original, final) {
+		return ssoDomainChallengePreparationFinal(b, original, final)
+	}
 	if adminMFARecoveryIssueClaimed(b) {
 		return adminMFARecoveryIssuePreparationFinal(b, original, final)
 	}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Explicitly select SSO domain-challenge issuance admission with the native
+  claim-bound resource dimension. Default denial for this action is retained.
+
 - Opt in to exact original-flow one-use CAPTCHA admission for OTP sign-in,
   preserving counter/audit ownership and rejecting generic retained admissions
   for that selected action. Native OTP CAPTCHA consumption is not enabled.

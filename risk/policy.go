@@ -152,6 +152,7 @@ type policyState struct {
 	passkeyDiscovery              bool
 	oauthDiscovery                bool
 	ssoDiscovery                  bool
+	ssoDomainChallenge            bool
 	oauthProxyForward             bool
 	oauthReauthentication         bool
 	passwordSignupCaptcha         bool
@@ -186,6 +187,26 @@ func NewPolicy(c PolicyConfig) (Policy, error) {
 // rules as NewPolicy. Use this same policy value for the counter and evaluator.
 func NewSSODiscoveryPolicy(c PolicyConfig) (Policy, error) {
 	return newPolicy(c, true)
+}
+
+// WithSSODomainChallenge selects protected challenge issuance admission only.
+// Use the returned immutable policy for counters and evaluation. Selection
+// preserves the configured Privileged signals, tenant/actor/claim/network
+// dimensions and reserve-with-command phase. The native caller must supply the
+// current trusted actor, immutable claim ID and trusted network; request
+// assertions cannot establish them. The original policy and every other action
+// are unchanged. Selection grants no organization permission, domain proof or
+// challenge authority, and does not select domain verification.
+func (p Policy) WithSSODomainChallenge() (Policy, error) {
+	if p.state == nil {
+		return Policy{}, ErrInvalidPolicy
+	}
+	if p.state.ssoDomainChallenge {
+		return p, nil
+	}
+	selected := *p.state
+	selected.ssoDomainChallenge = true
+	return Policy{state: &selected}, nil
 }
 
 const (
@@ -477,6 +498,9 @@ func (p Policy) Admit(action Action) (Admission, error) {
 		return Admission{}, ErrInvalidAction
 	}
 	a := Admission{Operation: action, PolicyVersion: p.state.version}
+	if action == "identity.sso.domain-challenge" && p.state.ssoDomainChallenge {
+		class = Privileged
+	}
 	if class == DefaultDeny || action == ssoDiscoveryAction && !p.state.ssoDiscovery ||
 		(action == oauthReauthenticationStartAction || action == oauthReauthenticationAction) && !p.state.oauthReauthentication {
 		a.Preflight = Deny
