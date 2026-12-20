@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose the selected native email deletion checkpoint with original
+  confirmation authority, atomic retirement and retained retry evidence.
+
 - Expose the opt-in scoped team roster through its current native owner,
   preserving graph tenant/lifetime guards and existing raw team reads.
 
