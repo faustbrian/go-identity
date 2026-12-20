@@ -312,6 +312,13 @@ command. Recovery metadata is historical, never a fresh permission principal.
 
 ## Bounded metadata replacement
 
+Organization issuance may bind `CreateRequest.Metadata` inside its original
+`OrganizationCreateRequest`; use the same immutable `NewMetadata` value below.
+Nil preserves historical creation intent, while present `{}` explicitly binds
+empty metadata. The native USER creation profile does not select this input.
+Creation never requires a later Update or changes reveal-once custody. See the
+[organization creation walkthrough](../reference/apikey_organization_create_metadata.md).
+
 `UpdateRequest.Metadata` is optional: nil preserves existing metadata, a present
 `Metadata{}` clears it, and any other present value replaces the entire object.
 Existing mandatory name, sorted permissions, original idempotency key and exact

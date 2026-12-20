@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind optional immutable private metadata to original organization creation.
+  Absent metadata retains historical creation intent; ownership and secret
+  custody remain separate from the human manager.
+
 - Add explicit self-owned modern quota capacity reduction to keyed Update.
   Preserve the immutable refill policy and original historical quota snapshot.
 

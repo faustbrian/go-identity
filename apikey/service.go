@@ -42,6 +42,10 @@ func (a Authentication) Validate() error {
 // issuance must independently authorize every permission against current policy.
 // Absolute expiry and original intent are never renewed on retry or recovery.
 type CreateRequest struct {
+	// Metadata optionally binds bounded private fields to original organization
+	// issuance. Nil retains the historical request; native USER creation does
+	// not select this profile. A present empty value explicitly binds {}.
+	Metadata       *Metadata
 	Authentication Authentication
 	IdempotencyKey identity.IdempotencyKey
 	Name           string
@@ -54,6 +58,9 @@ type CreateRequest struct {
 }
 
 func (r CreateRequest) Validate() error {
+	if r.Metadata != nil && r.Metadata.Validate() != nil {
+		return ErrInvalid
+	}
 	if r.Authentication.Validate() != nil || r.IdempotencyKey == (identity.IdempotencyKey{}) || len(r.Name) == 0 || len(r.Name) > 128 || !utf8.ValidString(r.Name) || !validPermissions(r.Permissions) || r.ExpiresAt.IsZero() || r.ExpiresAt.Year() < 1 || r.ExpiresAt.Year() > 9999 || r.ExpiresAt.Nanosecond()%1000 != 0 || len(r.CorrelationID) > 128 || !canonicalNetwork(r.Network) {
 		return ErrInvalid
 	}
