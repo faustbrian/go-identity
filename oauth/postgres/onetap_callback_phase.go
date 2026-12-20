@@ -24,7 +24,7 @@ const (
 type oneTapCallbackPhase struct {
 	service                      *OneTapCompletionService
 	registry                     *kernel.ContributorRegistry
-	request                      OneTapCallbackRequest
+	request                      oneTapCallbackRequest
 	original, command            identity.Command
 	binding                      identity.CommandBinding
 	browser                      session.PreAuthTransaction
@@ -140,7 +140,7 @@ func (p *oneTapCallbackPhase) AdmitFeaturePreparation(ctx context.Context, w ker
 		return err
 	}
 	start := p.service.start
-	if err := sessionpg.RequireProviderPreAuth(ctx, w, start.config().Session, p.browser, start.selected); err != nil {
+	if err := start.requirePreAuth(ctx, w, p.browser); err != nil {
 		return err
 	}
 	now, err := w.DatabaseTime(ctx)

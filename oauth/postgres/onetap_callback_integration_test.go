@@ -206,8 +206,12 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION onetap_sessions.reje
 	oneTapNativeCallbackState(t, ctx, pool, flow.FlowID, grant.Grant.CapabilityID, result.Session.CommandID, false)
 }
 
-func oneTapNativeCallbackFixture(t *testing.T) (context.Context, *database.Pool, *OneTapStartService, *OneTapCompletionService, OneTapCompletionConfig, *rsa.PrivateKey) {
+func oneTapNativeCallbackFixture(t *testing.T, assertionProfile ...bool) (context.Context, *database.Pool, *OneTapStartService, *OneTapCompletionService, OneTapCompletionConfig, *rsa.PrivateKey) {
 	t.Helper()
+	if len(assertionProfile) > 1 {
+		t.Fatal("ambiguous assertion fixture")
+	}
+	assertion := len(assertionProfile) == 1 && assertionProfile[0]
 	ctx, pool, c, _ := oneTapStartIntegrationFixture(t)
 	// A valid overall callback budget can exceed the independent MFA reader's
 	// limit. The callback must bound that sub-read without rejecting the flow.
@@ -267,17 +271,24 @@ INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider, err := oauth.NewGoogleAccountsProvider(oauth.OIDCConfig{ID: "google", Version: 7, Issuer: "https://accounts.google.com",
+	providerConfig := oauth.OIDCConfig{ID: "google", Version: 7, Issuer: "https://accounts.google.com",
 		AuthorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth", TokenEndpoint: "https://oauth2.googleapis.com/token", RedirectURI: oneTapStartOrigin + "/google/callback",
 		ClientID: "onetap-original-client", ClientSecret: []byte("test-only-client-secret"), ClientAuthentication: oauth.ClientSecretPost,
 		Scopes: []string{"openid", "email", "profile"}, Algorithms: []string{"RS256"}, Clock: c.Issuance.Clock, Timeout: time.Second,
-		KeySet: &coreoidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&signing.PublicKey}}})
+		KeySet: &coreoidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&signing.PublicKey}}}
+	newProvider, newStart, newCompletion := oauth.NewGoogleAccountsProvider, NewOneTapStartService, NewOneTapCompletionService
+	if assertion {
+		providerConfig.ID, providerConfig.Issuer = "test-issuer", "https://issuer.example"
+		providerConfig.AuthorizationEndpoint, providerConfig.TokenEndpoint = "https://issuer.example/authorize", "https://issuer.example/token"
+		newProvider, newStart, newCompletion = oauth.NewOIDCProvider, NewAssertionOneTapStartService, NewAssertionOneTapCompletionService
+	}
+	provider, err := newProvider(providerConfig)
 	if err != nil {
 		t.Fatal("configure locally signed Google profile", err)
 	}
 	t.Cleanup(provider.Close)
 	c.Provider = provider
-	start, err := NewOneTapStartService(pool, c)
+	start, err := newStart(pool, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +307,7 @@ INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account
 	config := OneTapCompletionConfig{ConfigurationID: "onetap-completion-v1", PolicyNamespace: "users", Audience: "identity",
 		FlowKeys: map[uint32]session.DigestKey{1: c.Issuance.LookupKey}, CSRF: csrf,
 		Issuer: session.IssuerConfig{Clock: c.Issuance.Clock, MaximumDuration: time.Second, LookupKey: lookup, TokenSize: 32, Cookie: cookie}}
-	completion, err := NewOneTapCompletionService(start, config)
+	completion, err := newCompletion(start, config)
 	if err != nil {
 		t.Fatal(err)
 	}

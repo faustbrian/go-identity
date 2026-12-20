@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Explicitly expose generic direct-assertion One Tap callbacks with original
+  HTTPS browser/device/CSRF admission and fresh-commit-only credential delivery.
+  The existing Google-only constructor and wire remain unchanged.
+
 - Explicitly select strict generic OAuth2 code/query/S256 UserInfo transport
   for linking and existing-account signin. Keep OIDC defaults unchanged and
   reject issuer injection without inferring a vendor token policy.

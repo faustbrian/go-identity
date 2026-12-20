@@ -113,7 +113,7 @@ func (OneTapCallbackHTTPResult) MarshalText() ([]byte, error) {
 
 type oneTapCallbackState struct {
 	facts  identityhttp.NetworkFacts
-	input  OneTapCallbackHTTPInput
+	input  OneTapAssertionHTTPInput
 	device session.BrowserDevice
 }
 
@@ -141,7 +141,17 @@ func NewOneTapCallbackFeature(c OneTapCallbackConfig) (identityhttp.Feature, err
 // Only fresh accepted cookie emission returns 200 {status:"signed_in"}; every
 // nondelivery is redacted, no-store and fail-closed, without redirects/tokens.
 func NewOneTapCallbackHandler(c OneTapCallbackConfig) (http.Handler, error) {
-	if c.Complete == nil || !c.Rate.Configured() || c.Now == nil || c.TenantID == "" || c.Audience == "" || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.Provider.ID != "google" || !c.Provider.GoogleAccounts || c.Provider.Version == 0 || c.Provider.Issuer != "https://accounts.google.com" || c.Provider.ClientID == "" || c.Provider.MaxTokenBytes < 1 || c.Provider.MaxTokenBytes > 1<<20 {
+	if c.Complete == nil || c.Provider.ID != "google" || !c.Provider.GoogleAccounts || c.Provider.Issuer != "https://accounts.google.com" {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	complete := func(ctx context.Context, in OneTapAssertionHTTPInput) (OneTapCallbackHTTPResult, error) {
+		return c.Complete(ctx, OneTapCallbackHTTPInput{FlowID: in.FlowID, FlowCookie: in.FlowCookie, Network: in.Network, Device: in.Device, Callback: onetap.Callback{Origin: in.Callback.Origin, CSRFCookies: in.Callback.CSRFCookies, CSRFBody: in.Callback.CSRFBody, Credential: oauth.GoogleCredential{IDToken: in.Callback.Assertion.IDToken}}})
+	}
+	return newOneTapCallbackHandler(c, complete)
+}
+
+func newOneTapCallbackHandler(c OneTapCallbackConfig, complete func(context.Context, OneTapAssertionHTTPInput) (OneTapCallbackHTTPResult, error)) (http.Handler, error) {
+	if complete == nil || !c.Rate.Configured() || c.Now == nil || c.TenantID == "" || c.Audience == "" || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.Provider.ID == "" || c.Provider.Issuer == "" || c.Provider.Version == 0 || c.Provider.ClientID == "" || c.Provider.MaxTokenBytes < 1 || c.Provider.MaxTokenBytes > 1<<20 {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	c.Provider.Scopes, c.Provider.Algorithms = slices.Clone(c.Provider.Scopes), slices.Clone(c.Provider.Algorithms)
@@ -228,7 +238,7 @@ func NewOneTapCallbackHandler(c OneTapCallbackConfig) (http.Handler, error) {
 			if err != nil {
 				return s, err
 			}
-			r.Context().Value(oneTapCallbackKey{}).(*oneTapCallbackDelivery).credential = s.input.Callback.Credential.IDToken
+			r.Context().Value(oneTapCallbackKey{}).(*oneTapCallbackDelivery).credential = s.input.Callback.Assertion.IDToken
 			s.input.FlowCookie, s.input.Network, s.input.Device = bearer, s.facts.ClientIP(), s.device.DeviceID()
 			s.input.Callback.Origin = string(c.Origin)
 			return s, nil
@@ -253,7 +263,7 @@ func NewOneTapCallbackHandler(c OneTapCallbackConfig) (http.Handler, error) {
 				oneTapCallbackReject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			out, err := c.Complete(r.Context(), s.input)
+			out, err := complete(r.Context(), s.input)
 			if err != nil {
 				oneTapCallbackReject(w, r, err)
 				return
@@ -281,8 +291,8 @@ func NewOneTapCallbackHandler(c OneTapCallbackConfig) (http.Handler, error) {
 	return &oneTapCallbackHandler{pipeline: pipeline}, nil
 }
 
-func oneTapCallbackJSON(decoder *identityhttp.RequestDecoder, r *http.Request, p oauth.ProviderProfile, cookie string) (OneTapCallbackHTTPInput, error) {
-	var in OneTapCallbackHTTPInput
+func oneTapCallbackJSON(decoder *identityhttp.RequestDecoder, r *http.Request, p oauth.ProviderProfile, cookie string) (OneTapAssertionHTTPInput, error) {
+	var in OneTapAssertionHTTPInput
 	fields, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
 	defer func() {
 		for _, raw := range fields {
@@ -335,7 +345,7 @@ func oneTapCallbackJSON(decoder *identityhttp.RequestDecoder, r *http.Request, p
 		return in, identity.ForbiddenError{}
 	}
 	in.FlowID = identity.PreAuthTransactionID(flow)
-	in.Callback = onetap.Callback{CSRFCookies: []string{cookie}, CSRFBody: []string{csrf}, Credential: oauth.GoogleCredential{IDToken: []byte(credential)}}
+	in.Callback = onetap.AssertionCallback{CSRFCookies: []string{cookie}, CSRFBody: []string{csrf}, Assertion: oauth.SignedAssertion{IDToken: []byte(credential)}}
 	return in, nil
 }
 

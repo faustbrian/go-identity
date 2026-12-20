@@ -54,7 +54,7 @@ func (p *oneTapCallbackPhase) generate(ctx context.Context, generation uint64, a
 	}
 	start, b := p.service.start, p.binding
 	c := start.config()
-	verified, err := p.service.validator.Validate(ctx, onetap.ProviderBoundAdapterBinding{
+	verified, err := p.service.validator.validate(ctx, onetap.ProviderBoundAdapterBinding{
 		Transaction: p.browser, Expected: p.browserSpec.Transaction.Binding, Cookie: p.cookie,
 	}, p.request.Callback)
 	if err != nil {
@@ -180,7 +180,7 @@ func (p *oneTapCallbackPhase) restore(ctx context.Context, generation uint64, wi
 	if err != nil {
 		return deny()
 	}
-	account, err := kernel.OneTapCallbackAccount(command)
+	account, err := kernel.OneTapAssertionAccount(command, p.service.start.selected.ProviderID, p.service.start.config().Provider.Profile().Issuer)
 	if err != nil {
 		return deny()
 	}

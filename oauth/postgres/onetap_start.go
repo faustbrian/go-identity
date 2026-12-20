@@ -31,7 +31,7 @@ type oneTapSecondClock struct{ session.IssuerClock }
 
 func (c oneTapSecondClock) Now() time.Time { return c.IssuerClock.Now().UTC().Truncate(time.Second) }
 
-// OneTapStartConfig selects one trusted tenant, Google provider and
+// OneTapStartConfig selects one trusted tenant, explicit provider and
 // deployment policy. Install the kernel, session, capability and OAuth One Tap
 // migrations before use. Dependencies are borrowed for bounded requests; the
 // service starts no goroutines and owns no provider HTTP endpoint or session.
@@ -67,6 +67,7 @@ type OneTapStartService struct {
 	envelopes         *envelope.Service
 	requestKey        kernel.RequestKeyConfig
 	redirectValidator *onetap.ProviderBoundValidator
+	credentialProfile oneTapCredentialProfile
 }
 
 // NewOneTapStartService validates trusted startup inputs without I/O or flow
@@ -86,6 +87,10 @@ func NewOneTapRedirectStartService(pool *database.Pool, c OneTapStartConfig) (*O
 }
 
 func newOneTapStartService(pool *database.Pool, c OneTapStartConfig, mode session.PreAuthProviderMode) (*OneTapStartService, error) {
+	return newSelectedOneTapStartService(pool, c, mode, oneTapGoogleCredential)
+}
+
+func newSelectedOneTapStartService(pool *database.Pool, c OneTapStartConfig, mode session.PreAuthProviderMode, credentialProfile oneTapCredentialProfile) (*OneTapStartService, error) {
 	invalid := identity.InvalidInputError{Field: "oauth_onetap_start_configuration"}
 	if pool == nil || pool.Raw() == nil || !rpSchemaName(c.Schema) || !rpASCII(c.ConfigurationID, 1, 96) || c.Provider == nil ||
 		c.AuditRetentionPolicyVersion == 0 || c.IntentKey == ([32]byte{}) || c.Issuance.Action != oneTapStartOperationID {
@@ -106,7 +111,12 @@ func newOneTapStartService(pool *database.Pool, c OneTapStartConfig, mode sessio
 	}
 	var redirectValidator *onetap.ProviderBoundValidator
 	var err error
-	if mode == session.PreAuthProviderRedirect {
+	if credentialProfile == oneTapSignedAssertion {
+		if mode != session.PreAuthProviderCallback {
+			return nil, invalid
+		}
+		_, err = onetap.NewAssertionValidator(onetap.AssertionConfig{Provider: c.Provider, TenantID: c.TenantID, Origin: c.Issuance.Origin, PolicyID: c.Issuance.PolicyID, PolicyVersion: c.Issuance.PolicyVersion, Clock: c.Issuance.Clock})
+	} else if mode == session.PreAuthProviderRedirect {
 		redirectValidator, err = onetap.NewProviderBoundRedirectValidator(validation, c.Issuance.CallbackURL)
 	} else {
 		_, err = onetap.NewProviderBoundValidator(validation)
@@ -176,6 +186,12 @@ func newOneTapStartService(pool *database.Pool, c OneTapStartConfig, mode sessio
 	}
 	defer clear(frame)
 	profileDigest := sha256.Sum256(frame)
+	if credentialProfile == oneTapSignedAssertion {
+		digest := sha256.New()
+		_, _ = digest.Write([]byte("identity-oauth-onetap-signed-assertion-profile-v1\x00"))
+		_, _ = digest.Write(frame)
+		profileDigest = [32]byte(digest.Sum(nil))
+	}
 	if mode == session.PreAuthProviderRedirect {
 		// The deployed popup frame above is unchanged. Redirect intent and sealed
 		// custody use a separate domain and retain the exact mode and login URI.
@@ -198,7 +214,7 @@ func newOneTapStartService(pool *database.Pool, c OneTapStartConfig, mode sessio
 	c.EnvelopeKeys, c.Capability.RetainedReplayKeys = nil, nil
 	c.CapabilityPreparation = capabilitypg.IssuancePreparationConfig{}
 	s := &OneTapStartService{pool: pool, directory: directory, config: func() OneTapStartConfig { return c }, selected: selected,
-		profile: profileDigest, issuer: issuer, checkpoint: checkpoint, custody: custody, envelopes: envelopes, requestKey: requestKey, redirectValidator: redirectValidator}
+		profile: profileDigest, issuer: issuer, checkpoint: checkpoint, custody: custody, envelopes: envelopes, requestKey: requestKey, redirectValidator: redirectValidator, credentialProfile: credentialProfile}
 	p := &oneTapStartPhase{service: s}
 	if _, err := s.newSessionIssuer(p); err != nil {
 		return nil, invalid
@@ -210,6 +226,9 @@ func newOneTapStartService(pool *database.Pool, c OneTapStartConfig, mode sessio
 }
 
 func (s *OneTapStartService) newSessionIssuer(p *oneTapStartPhase) (*session.PreAuthIssuer, error) {
+	if s.credentialProfile == oneTapSignedAssertion {
+		return session.NewAssertionOneTapStartPreAuthIssuer(p, s.sessionIssuance(), s.selected)
+	}
 	if s.selected.Mode == session.PreAuthProviderRedirect {
 		return session.NewOneTapRedirectStartPreAuthIssuer(p, s.sessionIssuance(), s.selected)
 	}

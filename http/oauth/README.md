@@ -97,6 +97,17 @@ cookie and a separate synchronizer cookie. No credentials are returned in
 JSON or on replay; unknown outcomes require native receipt recovery. These
 routes do not select redirect mode, signup, or account linking.
 
+## Provider-neutral direct assertion callback
+
+For callback-only generic OIDC direct assertions, retain `NewOneTapStartFeature`
+and select `NewAssertionOneTapCallbackFeature(OneTapAssertionCallbackConfig{...})`
+with the matching neutral native owner. The closed JSON and opaque
+`g_csrf_token` cookie/body name are retained; they select no vendor semantics.
+Exact configured issuer/client, original nonce/browser and current account/MFA
+authority remain native. No code exchange, email identity mapping, signup,
+linking, redirect or MFA bypass is selected. Existing Google constructors reject
+generic providers. See [the complete selected walkthrough](../../reference/onetap_assertion.md).
+
 ## Public configured-provider catalog
 
 `NewProviderListFeature(ProviderListConfig{Network: network, Catalog: catalog,

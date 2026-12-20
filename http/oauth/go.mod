@@ -11,12 +11,12 @@ require (
 	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
 	github.com/faustbrian/go-identity/http v0.0.0-20261215173202-e96267df05b5
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e
-	github.com/faustbrian/go-identity/oauth v0.0.0-20261215165534-db9a7f8bd3f3
-	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261127001245-ba11059f5f13
+	github.com/faustbrian/go-identity/oauth v0.0.0-20261220073837-51a21f851e5c
+	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca
 	github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261126135002-a348d77d3a7d
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261127040344-2e5e19bf1b03
 	github.com/faustbrian/go-identity/risk v0.0.0-20261127040723-3a4a2d7617d4
-	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
+	github.com/faustbrian/go-identity/session v0.0.0-20261220051623-b2cb5e778c8c
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1
 	github.com/felixge/httpsnoop v1.1.0

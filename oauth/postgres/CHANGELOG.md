@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Explicitly select generic OIDC direct assertions for existing-linked-account
+  One Tap callbacks. Reuse original start, grant, counted risk, account/MFA fences,
+  session and receipt-only recovery owners; no exchange, signup or email mapping.
+
 - Select live production-global binding and primary checks for preview handoffs.
   Retire an admitted compromise's exact production/preview custody through the
   existing bounded native drain and acknowledge only both exhausted origins.

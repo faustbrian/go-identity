@@ -13,7 +13,6 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
-	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
 const oneTapSubject = "preauth_transaction"
@@ -148,8 +147,7 @@ func (p *oneTapStartPhase) ApplyFeature(ctx context.Context, w kernel.Work, comm
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	c := p.service.config()
-	if err := sessionpg.StageOneTapStartPreAuth(ctx, w, p, command, c.Session, record, p.service.selected); err != nil {
+	if err := p.service.stagePreAuth(ctx, w, p, command, record); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	if err := p.service.issuer.Stage(ctx, w, grant); err != nil {

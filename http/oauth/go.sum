@@ -36,8 +36,12 @@ github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e h1:f0H
 github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e/go.mod h1:zzEa62EXtyMG/mVtF0gaBX8GyUAzgKcor2lp5xuuouw=
 github.com/faustbrian/go-identity/oauth v0.0.0-20261215165534-db9a7f8bd3f3 h1:ralfFhbBZpmptEdSPg/nuEXVEGJPtxPSVVlxouzQShs=
 github.com/faustbrian/go-identity/oauth v0.0.0-20261215165534-db9a7f8bd3f3/go.mod h1:/s2y3YI+rRLF0r2NvSjjNffRyCo3YKfl2cGUpevyqnU=
+github.com/faustbrian/go-identity/oauth v0.0.0-20261220073837-51a21f851e5c h1:QVU0Ewyfl+IzSghk1Eif4gk/KB19EpqTThC2UGXJrI8=
+github.com/faustbrian/go-identity/oauth v0.0.0-20261220073837-51a21f851e5c/go.mod h1:Ci/RHgiF3R0ZQBYfvSc3ZaLP4BFVan7aqVPpy+VZ+is=
 github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261127001245-ba11059f5f13 h1:eYz0iIKW2ubv9gNy+lJmsl9SejZQfYcon87bLwCPBds=
 github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261127001245-ba11059f5f13/go.mod h1:C1CSA6cV2fLAxvvz5wFAoGqiy+W2yXKt2hZLV5yQysk=
+github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca h1:q72STNHTk5ahQC3K6yADgsjv2h+7+sKI3/YugHmHpX4=
+github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca/go.mod h1:bwUoGynva8cfi1bl3HyQJkZLtdNBphMHHVEOHM2vSsE=
 github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261126135002-a348d77d3a7d h1:uvXELTmqPm4UL6u/VufQpLRO9lHsMSdRVSsHLHOdJ68=
 github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261126135002-a348d77d3a7d/go.mod h1:cvLFPOaYPG+Wi8i49c/vc/g1La47QYi27So/Y6lDWa0=
 github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261127040344-2e5e19bf1b03 h1:zQm/x8yZHh/jhQAMCght72O6engl8Sa/2bR+GxK8Fw0=
@@ -46,6 +50,8 @@ github.com/faustbrian/go-identity/risk v0.0.0-20261127040723-3a4a2d7617d4 h1:9pu
 github.com/faustbrian/go-identity/risk v0.0.0-20261127040723-3a4a2d7617d4/go.mod h1:zgNZ4X6AUlAWF12+6VIXijPginf0xGML8wBYVkv+FvY=
 github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2 h1:DCU+mh/FgcFd/lxqi97mK9PR+JI3jE23W1qIFcnPtFk=
 github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2/go.mod h1:apLRTgaEWBS0mxBdCpAHgmz57xcRBrafE3Q8F+IDT7M=
+github.com/faustbrian/go-identity/session v0.0.0-20261220051623-b2cb5e778c8c h1:u5TRInPGyiII6/sVOcaPpwqNNARXcID8fBDoqgm89RQ=
+github.com/faustbrian/go-identity/session v0.0.0-20261220051623-b2cb5e778c8c/go.mod h1:apLRTgaEWBS0mxBdCpAHgmz57xcRBrafE3Q8F+IDT7M=
 github.com/faustbrian/go-json-schema/v2 v2.0.0 h1:88kzwDCcP8Xo3SaDyUzc6oWtl83id9P6uY/gjgyQ/74=
 github.com/faustbrian/go-json-schema/v2 v2.0.0/go.mod h1:ikxluAloOz0MuH7up4K9tIpKVGO/Y8z72wQ/hpvwHn4=
 github.com/faustbrian/go-jsonrpc v1.1.1 h1:vxUzoj5o2CvlXtQDRKbyb8aP9FXvE+j937jEWMARORc=

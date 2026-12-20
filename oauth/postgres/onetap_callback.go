@@ -23,10 +23,11 @@ import (
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
-// OneTapCompletionConfig selects existing-linked-account Google One Tap with
+// OneTapCompletionConfig selects existing-linked-account native One Tap with
 // opaque cookie sessions. FlowKeys is the bounded versioned set of retained
 // browser-flow keys. The issuer uses the start owner's authoritative clock.
-// HostedDomain is a trusted signed-claim restriction, never a client option.
+// HostedDomain is a trusted Google signed-claim restriction, never a client
+// option; the separate generic direct-assertion constructor rejects it.
 type OneTapCompletionConfig struct {
 	ConfigurationID, PolicyNamespace, Audience, HostedDomain string
 	FlowKeys                                                 map[uint32]session.DigestKey
@@ -41,7 +42,7 @@ type OneTapCompletionService struct {
 	start     *OneTapStartService
 	config    OneTapCompletionConfig
 	profile   [32]byte
-	validator *onetap.ProviderBoundValidator
+	validator oneTapCallbackValidator
 	policy    *authoritypg.AuthorityStore
 	effect    *sessionpg.OneTapCallbackEffect
 }
@@ -49,6 +50,9 @@ type OneTapCompletionService struct {
 // NewOneTapCompletionService freezes trusted callback policy without IO,
 // entropy or migration. It does not select link, signup, or MFA bypass.
 func NewOneTapCompletionService(start *OneTapStartService, c OneTapCompletionConfig) (*OneTapCompletionService, error) {
+	if start != nil && start.credentialProfile != oneTapGoogleCredential {
+		return nil, identity.InvalidInputError{Field: "oauth_onetap_completion"}
+	}
 	return newOneTapCompletionService(start, c, session.PreAuthProviderCallback)
 }
 
@@ -80,19 +84,32 @@ func newOneTapCompletionService(start *OneTapStartService, c OneTapCompletionCon
 	}
 	validation := onetap.ProviderBoundConfig{Provider: base.Provider, TenantID: base.TenantID,
 		Origin: base.Issuance.Origin, PolicyID: base.Issuance.PolicyID, PolicyVersion: base.Issuance.PolicyVersion, Clock: base.Issuance.Clock, HostedDomain: c.HostedDomain}
-	var validator *onetap.ProviderBoundValidator
+	var validator oneTapCallbackValidator
 	var err error
-	if mode == session.PreAuthProviderRedirect {
-		validator, err = onetap.NewProviderBoundRedirectValidator(validation, base.Issuance.CallbackURL)
+	if start.credentialProfile == oneTapSignedAssertion {
+		var selected *onetap.AssertionValidator
+		selected, err = onetap.NewAssertionValidator(onetap.AssertionConfig{Provider: base.Provider, TenantID: base.TenantID, Origin: base.Issuance.Origin, PolicyID: base.Issuance.PolicyID, PolicyVersion: base.Issuance.PolicyVersion, Clock: base.Issuance.Clock})
+		validator = oneTapAssertionValidator{selected}
 	} else {
-		validator, err = onetap.NewProviderBoundValidator(validation)
+		var selected *onetap.ProviderBoundValidator
+		if mode == session.PreAuthProviderRedirect {
+			selected, err = onetap.NewProviderBoundRedirectValidator(validation, base.Issuance.CallbackURL)
+		} else {
+			selected, err = onetap.NewProviderBoundValidator(validation)
+		}
+		validator = oneTapGoogleValidator{selected}
 	}
 	if err != nil {
 		return nil, invalid
 	}
 	// #nosec G101 -- credential kind and owner labels, not credentials.
-	effect, err := sessionpg.NewOneTapCallbackEffect(base.Session, sessionpg.IdentifierAdmissionConfig{GlobalAuthorityID: base.GlobalAuthorityID,
-		PolicyNamespace: c.PolicyNamespace, Audience: c.Audience, AuthenticationMethod: "oauth", CredentialKind: identity.CredentialProvider, CredentialOwner: "identity/oauth"}, start.selected)
+	profile := sessionpg.IdentifierAdmissionConfig{GlobalAuthorityID: base.GlobalAuthorityID, PolicyNamespace: c.PolicyNamespace, Audience: c.Audience, AuthenticationMethod: "oauth", CredentialKind: identity.CredentialProvider, CredentialOwner: "identity/oauth"}
+	var effect *sessionpg.OneTapCallbackEffect
+	if start.credentialProfile == oneTapSignedAssertion {
+		effect, err = sessionpg.NewAssertionOneTapCallbackEffect(base.Session, profile, start.selected, base.Provider.Profile().Issuer)
+	} else {
+		effect, err = sessionpg.NewOneTapCallbackEffect(base.Session, profile, start.selected)
+	}
 	if err != nil {
 		return nil, invalid
 	}
@@ -167,10 +184,10 @@ func (s *OneTapCompletionService) coordinator(p *oneTapCallbackPhase) (*kernel.C
 // atomically. A browser retry cannot deliver credentials again. Use authorised
 // receipt-only recovery after an unknown outcome, not another callback.
 func (s *OneTapCompletionService) Callback(ctx context.Context, r OneTapCallbackRequest) (out OneTapCallbackResult, err error) {
-	if s == nil || s.start == nil || s.start.selected.Mode != session.PreAuthProviderCallback {
+	if s == nil || s.start == nil || s.start.selected.Mode != session.PreAuthProviderCallback || s.start.credentialProfile != oneTapGoogleCredential {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_callback"}
 	}
-	return s.callback(ctx, r)
+	return s.callback(ctx, oneTapLegacyRequest(r))
 }
 
 // RedirectCallback completes only the explicitly selected redirect profile.
@@ -186,10 +203,10 @@ func (s *OneTapCompletionService) RedirectCallback(ctx context.Context, r OneTap
 	if !r.Network.IsValid() || r.Network.Zone() != "" || r.Network.IsUnspecified() || r.Network.IsMulticast() {
 		return out, identity.ForbiddenError{}
 	}
-	return s.callback(ctx, OneTapCallbackRequest{FlowID: r.FlowID, FlowCookie: r.FlowCookie, Callback: r.Callback, Network: r.Network})
+	return s.callback(ctx, oneTapCallbackRequest{FlowID: r.FlowID, FlowCookie: r.FlowCookie, Callback: oneTapLegacySubmission(r.Callback), Network: r.Network})
 }
 
-func (s *OneTapCompletionService) callback(ctx context.Context, r OneTapCallbackRequest) (out OneTapCallbackResult, err error) {
+func (s *OneTapCompletionService) callback(ctx context.Context, r oneTapCallbackRequest) (out OneTapCallbackResult, err error) {
 	if ctx == nil {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_callback"}
 	}
@@ -251,9 +268,9 @@ func (s *OneTapCompletionService) callback(ctx context.Context, r OneTapCallback
 	if !directory.Enabled {
 		return out, identity.ForbiddenError{}
 	}
-	intent := oneTapCallbackIntent(c.IntentKey, digest, x)
+	intent := oneTapSubmittedCallbackIntent(c.IntentKey, digest, x)
 	if s.start.selected.Mode == session.PreAuthProviderRedirect {
-		intent = oneTapRedirectCallbackIntent(c.IntentKey, digest, x)
+		intent = oneTapSubmittedRedirectIntent(c.IntentKey, digest, x)
 	}
 	cmd, err := identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: kernel.OneTapCallbackOperation(), Fields: []identity.FeatureField{
 		{Name: "onetap.callback.intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: intent[:]}},

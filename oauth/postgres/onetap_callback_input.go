@@ -54,7 +54,11 @@ func oneTapRedirectCSRFValue(value string) bool {
 // Keep the deployed popup intent frame unchanged. Redirect has a separate
 // domain and length-framed exact registered endpoint in addition to that frame.
 func oneTapRedirectCallbackIntent(key [32]byte, browser session.TokenDigest, c onetap.Callback) [32]byte {
-	original := oneTapCallbackIntent(key, browser, c)
+	return oneTapSubmittedRedirectIntent(key, browser, oneTapLegacySubmission(c))
+}
+
+func oneTapSubmittedRedirectIntent(key [32]byte, browser session.TokenDigest, c oneTapSubmittedCallback) [32]byte {
+	original := oneTapSubmittedCallbackIntent(key, browser, c)
 	mac := hmac.New(sha256.New, key[:])
 	_, _ = mac.Write([]byte("identity-oauth-onetap-redirect-callback-intent-v1\x00"))
 	_, _ = mac.Write(original[:])
@@ -71,6 +75,10 @@ func oneTapRedirectCallbackIntent(key [32]byte, browser session.TokenDigest, c o
 // CSRF material must never enter the journal. Browser and network admission keep
 // separate owners, and the original persisted cookie digest proves possession.
 func oneTapCallbackIntent(key [32]byte, browser session.TokenDigest, c onetap.Callback) [32]byte {
+	return oneTapSubmittedCallbackIntent(key, browser, oneTapLegacySubmission(c))
+}
+
+func oneTapSubmittedCallbackIntent(key [32]byte, browser session.TokenDigest, c oneTapSubmittedCallback) [32]byte {
 	mac := hmac.New(sha256.New, key[:])
 	_, _ = mac.Write([]byte("identity-oauth-onetap-callback-intent-v1\x00"))
 	writeField := func(value []byte) {

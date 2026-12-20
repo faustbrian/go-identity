@@ -14,7 +14,6 @@ import (
 	"github.com/faustbrian/go-identity/oauth/onetap"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
-	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 )
 
@@ -177,7 +176,7 @@ func (p *oneTapStartPhase) command(record *session.PreAuthTransaction) (identity
 	digest := sha256.Sum256(frame)
 	fields := []identity.FeatureField{{Name: "onetap.start.input", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest[:]}}}
 	if record != nil {
-		commitment, err := sessionpg.OneTapStartPreAuthField(*record)
+		commitment, err := p.service.preAuthCommitment(*record)
 		if err != nil {
 			return identity.Command{}, err
 		}
