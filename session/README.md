@@ -818,9 +818,11 @@ cancellation and `Recover(ctx, originalRequest)` never return a credential.
 Known commitment remains observable even when ancillary metadata is unavailable;
 recovery observes the historical command under the adapter's current exact
 result-access policy rather than executing again or renewing caller authority.
-The storage-neutral core is available; native PostgreSQL atomic digest retirement,
-reuse-family revocation and durable rotation recovery remain pending. Do not
-replace those missing effects with an application-written store or journal.
+The native PostgreSQL rotation owner provides atomic digest retirement,
+reuse-family revocation and durable recovery. Select its supported original
+authentication profiles explicitly; do not replace it with an application-written
+store or journal. The fixed [Reference multi-method profile](../reference/session_refresh_unified.md)
+composes completed password/TOTP and verified-email OTP on one cookie endpoint.
 
 ### Authenticated session listing
 

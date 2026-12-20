@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose password/TOTP and verified-email OTP rotation in one explicitly
+  selected native owner, retaining each method's existing authority fences,
+  digest retirement and commit-gated credential delivery.
+
 - Add the native keyed self-profile update owner for the selected ordinary
   password cookie, rechecking original authority and CSRF on the same Work.
 

@@ -1380,6 +1380,19 @@ policy and request key parsing belong to the explicit HTTP composition.
 
 ### Owned source-bound rotation
 
+For one application admitting both completed password/TOTP and single-factor
+verified-email OTP sessions, select
+`NewPasswordTOTPAndOTPRotationExecutor(pool, config, otpProfile)`. Its password
+primary and OTP profile must share the deployment, policy namespace and audience
+of the exact primary reader. It reuses each original method's current-owner
+fences and the existing TOTP final check in one native Work; neither method can
+borrow the other's proof or renew authentication, remember choice or absolute
+expiry. Ordinary password rotation remains available. Phone OTP, magic-link,
+passkey, secondary OTP and recovery remain unselected. The default and the
+individual-method constructors are unchanged. See the
+[Reference consumer walkthrough](../../reference/session_refresh_unified.md)
+for the fixed opt-in HTTP composition.
+
 For verified-email single-factor magic-link sessions, explicitly select
 `NewMagicLinkRotationExecutor(pool, config, magicLinkProfile)` with the matching
 `NewMagicLinkSessionService` reader. The configured deployment, authority
