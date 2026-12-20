@@ -155,8 +155,10 @@ func (*DeletionConsumerApplication) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("postgres.DeletionConsumerApplication(redacted)"))
 }
 
-// Apply records only the selected reader's authenticated original applied
-// acknowledgement for the exact generation/event/contract. Pending, unknown,
+// Apply records the selected reader's authenticated original applied
+// acknowledgement for the exact generation/event/contract. The identity/i18n
+// reader may additionally prove its persisted absent-preference checkpoint as
+// not-applicable. Other owners retain applied-only selection. Pending, unknown,
 // limited and unproven not-applicable observations cannot acknowledge cleanup.
 // The manifest row retains the original digest on exact retry; mismatch denies.
 func (s *DeletionConsumerApplication) Apply(ctx context.Context, scope DeletionCascadeScope) (result identity.LifecycleAcknowledgementRecordV1, err error) {
@@ -195,7 +197,7 @@ func (s *DeletionConsumerApplication) Apply(ctx context.Context, scope DeletionC
 	r := ack.Record()
 	if !ack.Valid() || r.CascadeID != scope.CascadeID || r.Generation != scope.Generation || r.ConsumerID != s.config.Selection.ID || r.ContractVersion != s.config.Selection.Contract.Version ||
 		r.EventProfile != identity.LifecycleEventKernelLifecycleSHA256V1 || r.EventID != admission.EventID || r.EventSchemaMajor != 1 || r.EventSchemaMinor != 0 ||
-		r.Status != identity.LifecycleAcknowledgementApplied || r.CheckpointVersion == 0 || r.MutationVersion == 0 ||
+		!deletionCompletionStatusAllowed(s.config.Selection.ID, r.Status) || r.CheckpointVersion == 0 || r.MutationVersion == 0 ||
 		r.OccurredAtMicroseconds < admission.RequestedAt.UnixMicro() || r.OccurredAtMicroseconds > admission.ObservedAt.UnixMicro() {
 		return zero, identity.ConflictError{}
 	}
@@ -213,4 +215,10 @@ func (s *DeletionConsumerApplication) Apply(ctx context.Context, scope DeletionC
 		return zero, identity.UnknownCommitError{CommandID: admission.CommandID}
 	}
 	return r, nil
+}
+
+// Only the existing trusted locale completion source has a selected durable
+// absence policy. This does not widen other consumers' applicability authority.
+func deletionCompletionStatusAllowed(owner string, status identity.LifecycleAcknowledgementStatus) bool {
+	return status == identity.LifecycleAcknowledgementApplied || owner == "identity/i18n" && status == identity.LifecycleAcknowledgementNotApplicable
 }

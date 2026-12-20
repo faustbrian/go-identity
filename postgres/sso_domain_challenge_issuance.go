@@ -98,10 +98,20 @@ func validSSODomainChallengeIssuanceSelection(s SSODomainChallengeIssuanceSelect
 // The primary receipt, exact plan/registration/fingerprint and retained-key/output
 // generation are checked before the native owner authenticates retained ciphertext.
 // No ciphertext or capability is returned, and no secret is regenerated or revealed.
-func (c *Coordinator) ObserveSSODomainChallengeIssuance(ctx context.Context, selected SSODomainChallengeIssuanceSelection, owner SSODomainChallengeIssuanceContributor) (out SSODomainChallengeIssuance, err error) {
+func (c *Coordinator) ObserveSSODomainChallengeIssuance(ctx context.Context, selected SSODomainChallengeIssuanceSelection, owner SSODomainChallengeIssuanceContributor) (SSODomainChallengeIssuance, error) {
+	out, err := c.observeSSODomainChallengeIssuance(ctx, selected, owner, nil)
+	return out.issuance, err
+}
+
+type domainIssuancePreparation struct {
+	issuance SSODomainChallengeIssuance
+	plan     CapabilityPlan
+}
+
+func (c *Coordinator) observeSSODomainChallengeIssuance(ctx context.Context, selected SSODomainChallengeIssuanceSelection, owner SSODomainChallengeIssuanceContributor, consuming *identity.CommandBinding) (out domainIssuancePreparation, err error) {
 	defer func() {
 		if recover() != nil {
-			out, err = SSODomainChallengeIssuance{}, identity.UnavailableError{}
+			out, err = domainIssuancePreparation{}, identity.UnavailableError{}
 		}
 	}()
 	if ctx == nil || c == nil || c.registry == nil || c.commandRead == nil || c.maximumDuration <= 0 || c.maximumDuration > time.Minute || !validSSODomainChallengeIssuanceSelection(selected) {
@@ -154,10 +164,25 @@ func (c *Coordinator) ObserveSSODomainChallengeIssuance(ctx context.Context, sel
 	if err := authenticateSSODomainChallengeIssuance(ctx, owner, binding, selected, retained); err != nil {
 		return out, err
 	}
+	if consuming != nil {
+		native, ok := owner.(SSODomainChallengeConsumptionPreparer)
+		if !ok {
+			return out, identity.ForbiddenError{}
+		}
+		prepared, prepareErr := native.PrepareSSODomainChallengeConsumption(ctx, binding, *consuming, selected, retained)
+		if ctx.Err() != nil {
+			return out, readFailure(ctx, ctx.Err())
+		}
+		if prepareErr != nil || !validSSODomainConsumptionPreparedPlan(*consuming, selected, plan, prepared) {
+			return out, identity.ForbiddenError{}
+		}
+		out.plan = prepared
+	}
 	if ctx.Err() != nil {
 		return out, readFailure(ctx, ctx.Err())
 	}
-	return SSODomainChallengeIssuance{state: &ssoDomainChallengeIssuance{binding: binding, selected: selected}}, nil
+	out.issuance = SSODomainChallengeIssuance{state: &ssoDomainChallengeIssuance{binding: binding, selected: selected}}
+	return out, nil
 }
 
 func authenticateSSODomainChallengeIssuance(ctx context.Context, owner SSODomainChallengeIssuanceContributor, binding identity.CommandBinding, selected SSODomainChallengeIssuanceSelection, wire []byte) (err error) {

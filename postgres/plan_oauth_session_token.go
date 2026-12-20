@@ -42,6 +42,9 @@ func validProtectedSingleProofPlan(b identity.CommandBinding, p CommandPlan) boo
 // Fixed profiles wrap an exact nonrecursive native declaration.
 // Select the discriminant from the closed binding, never from untrusted wire.
 func protectedSingleProofProfile(b identity.CommandBinding) (string, bool) {
+	if validSSODomainEvidenceBinding(b) {
+		return "identity-sso-domain-evidence-proof-v1", true
+	}
 	if validSessionBearerBinding(b, SessionBearerIssueRegistration()) {
 		return sessionBearerIssueProofProfile, true
 	}
@@ -59,7 +62,7 @@ func protectedSingleProofProfile(b identity.CommandBinding) (string, bool) {
 
 func encodeProtectedSingleProofPlan(b identity.CommandBinding, fp [32]byte, p CommandPlan) ([]byte, error) {
 	profile, ok := protectedSingleProofProfile(b)
-	if !ok || !validOAuthSessionTokenPlan(b, p) && !validSessionTransferConsumePlan(b, p) && !validPrivacyDownloadConsumptionPlan(b, p) && !validSessionBearerIssuePlan(b, p) {
+	if !ok || !validOAuthSessionTokenPlan(b, p) && !validSessionTransferConsumePlan(b, p) && !validPrivacyDownloadConsumptionPlan(b, p) && !validSessionBearerIssuePlan(b, p) && !validSSODomainEvidencePlan(b, p) {
 		return nil, invalidPlan()
 	}
 	ownerIndex := 5
@@ -117,6 +120,9 @@ func decodeProtectedSingleProofPlan(b identity.CommandBinding, fp [32]byte, data
 	r.key("capability")
 	r.expect(5, 7)
 	p := &CapabilityPlan{Purpose: capability.Purpose(b.OperationID)}
+	if profile == "identity-sso-domain-evidence-proof-v1" {
+		p.Purpose = "identity.sso.domain-verify"
+	}
 	r.key("purpose")
 	r.consume(cborText(string(p.Purpose)))
 	r.key("max_uses")

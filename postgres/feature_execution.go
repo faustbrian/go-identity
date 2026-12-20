@@ -325,6 +325,9 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 		return validateMFAContinuation(phase, command, plan)
 	}
 	if plan.Capability != nil {
+		if plan.Feature != nil && plan.Feature.Operation == ssoDomainEvidenceOperation() {
+			return validateSSODomainEvidenceConsumption(phase, command, plan)
+		}
 		if plan.Feature != nil && providerSigninConsumptionOperation(plan.Feature.Operation) {
 			return validateProviderSigninConsumption(phase, command, plan)
 		}
@@ -401,13 +404,13 @@ func featureConsumesSingleCapability(op identity.FeatureOperation) bool {
 	return op == SessionBearerIssueRegistration().Operation || op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || providerSigninConsumptionOperation(op) ||
 		op == SSOSAMLLogoutRelaySettlementOperation() || op == SSOBreakGlassConsumeOperation() || op == registrationEmailVerificationOperation() ||
 		managedEmailConfirmationOperation(op) || credentialResetSelected(op) || op == magicLinkConsumeOperation() ||
-		op == organizationInvitationAcceptOperation() || op == anonymousUpgradeOperation() || op == PrivacyExportDownloadOperation()
+		op == organizationInvitationAcceptOperation() || op == anonymousUpgradeOperation() || op == PrivacyExportDownloadOperation() || op == ssoDomainEvidenceOperation()
 }
 
 // These features use the existing capability participant directly. Other
 // consumers have typed extra effects or additional capability slots.
 func usesStandardCapabilityExecution(op identity.FeatureOperation) bool {
-	return op == SessionBearerIssueRegistration().Operation || op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || op == PrivacyExportDownloadOperation()
+	return op == SessionBearerIssueRegistration().Operation || op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || op == PrivacyExportDownloadOperation() || op == ssoDomainEvidenceOperation()
 }
 
 func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fingerprint [32]byte, p CommandPlan, preparation bool) (*admittedKernelPlan, error) {
@@ -780,6 +783,10 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 			}
 		} else if breakGlassConsumeSelected(p.Feature) {
 			if _, ok := feature.contributor.(SSOBreakGlassConsumptionContributor); !ok || preparation {
+				return nil, invalidPlan()
+			}
+		} else if p.Feature.Operation == ssoDomainEvidenceOperation() {
+			if _, ok := feature.contributor.(SSODomainEvidenceConsumptionContributor); !ok || preparation {
 				return nil, invalidPlan()
 			}
 		} else if usesStandardCapabilityExecution(p.Feature.Operation) {

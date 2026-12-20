@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add closed selected-generation SSO domain proof consumption preparation and
+  exact optional installed provider/version binding. Preserve original command
+  custody, one-use execution and domain-only legacy intent bytes.
+
+- Accept the native locale consumer's original authenticated proved-absence
+  checkpoint for deletion, preserving every event/generation/contract/time
+  binding and all other consumers' applied-only interpretation.
+
 - Add exact startup-selected provider/issuer account projection and current
   authority fencing for native direct-assertion One Tap callbacks. The original
   Google-only decoder and operation/command custody remain unchanged.

@@ -195,6 +195,9 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if p.Feature != nil && p.Feature.Operation == organizationInvitationAcceptOperation() && !proofBase {
 		return encodeOrganizationInvitationConsumptionPlan(binding, fingerprint, p)
 	}
+	if p.Feature != nil && p.Feature.Operation == ssoDomainEvidenceOperation() && p.Capability != nil && !proofBase {
+		return encodeProtectedSingleProofPlan(binding, fingerprint, p)
+	}
 	if p.Feature != nil && p.Feature.Operation.OperationID == "identity.anonymous.upgrade" && !proofBase && !anonymousUpgradePreparationSelected(p) {
 		return encodeAnonymousUpgradePlan(binding, fingerprint, p)
 	}

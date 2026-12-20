@@ -40,6 +40,11 @@ type SSODomainChallengeIntent struct {
 	OwnershipVersion, ClaimVersion  uint64
 	Method                          string
 	Generation                      uint64
+	// This explicit optional profile binds an actual installed disabled
+	// provider snapshot. Empty/zero preserves the domain-only original bytes;
+	// the native SSO owner must fence the provider, not trust these scalars.
+	ProviderID      string `json:",omitempty"`
+	ProviderVersion uint64 `json:",omitempty"`
 }
 
 // SSODomainChallengeFields encodes only the closed first-order intent. Native
@@ -51,18 +56,25 @@ func SSODomainChallengeFields(i SSODomainChallengeIntent) ([]identity.FeatureFie
 		i.OwnershipVersion == 0 || i.ClaimVersion == 0 || i.Generation == 0 || i.Method != "dns" && i.Method != "https" {
 		return nil, invalidPlan()
 	}
+	if (i.ProviderID == "") != (i.ProviderVersion == 0) || i.ProviderID != "" && !queryScopeText(i.ProviderID) {
+		return nil, invalidPlan()
+	}
 	text := func(name, value string) identity.FeatureField {
 		return identity.FeatureField{Name: name, Value: identity.FeatureValue{Kind: identity.FeatureText, Text: value}}
 	}
 	number := func(name string, value uint64) identity.FeatureField {
 		return identity.FeatureField{Name: name, Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: value}}
 	}
-	return []identity.FeatureField{
+	fields := []identity.FeatureField{
 		text("sso.domain-canonical", i.Domain), number("sso.domain-challenge-generation", i.Generation),
 		text("sso.domain-claim", i.ClaimID), number("sso.domain-claim-version", i.ClaimVersion),
 		text("sso.domain-organization", i.OrganizationID), number("sso.domain-ownership-version", i.OwnershipVersion),
 		text("sso.domain-proof-method", i.Method),
-	}, nil
+	}
+	if i.ProviderID != "" {
+		fields = append(fields, text("sso.domain-provider", i.ProviderID), number("sso.domain-provider-version", i.ProviderVersion))
+	}
+	return fields, nil
 }
 
 // Match organization.CanonicalDomain's exact lowercase ASCII output, without
@@ -98,7 +110,8 @@ func canonicalSSODomain(domain string) bool {
 // present, only risk/postgres's complete four-field privileged projection is
 // accepted. Parsing it grants no policy selection, reservation or allowance; the
 // final native plan still requires the exact original risk counter owner.
-// No provider ID, request key, alternate credential or additional intent is allowed.
+// Only the explicit complete provider ID/version pair is additionally accepted;
+// neither it nor ordinary intent permits request keys or alternate credentials.
 func SSODomainChallengeCommandIntent(command identity.Command) (SSODomainChallengeIntent, bool) {
 	spec, ok := command.Feature()
 	_, token := command.SessionToken()
@@ -135,6 +148,10 @@ func SSODomainChallengeCommandIntent(command identity.Command) (SSODomainChallen
 			i.Method = field.Value.Text
 		case "sso.domain-challenge-generation":
 			i.Generation = field.Value.Uint64
+		case "sso.domain-provider":
+			i.ProviderID = field.Value.Text
+		case "sso.domain-provider-version":
+			i.ProviderVersion = field.Value.Uint64
 		default:
 			return SSODomainChallengeIntent{}, false
 		}

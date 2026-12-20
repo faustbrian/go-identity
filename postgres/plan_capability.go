@@ -47,6 +47,12 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 	if plan == nil {
 		return nil
 	}
+	if binding.OperationID == ssoDomainEvidenceOperation().OperationID {
+		if !validSSODomainEvidenceBinding(binding) || plan.Purpose != "identity.sso.domain-verify" || !validCapabilityConsumptionInput(*plan) || plan.ExpiresAt.Location() != time.UTC || plan.ExpiresAt.Nanosecond() != 0 {
+			return invalidPlan()
+		}
+		return nil
+	}
 	if op := identity.OAuthReauthenticationOperation(); binding.OperationID == op.OperationID {
 		if !validProviderConsumptionBinding(binding, op) || plan.Purpose != OAuthReauthenticationCallbackPurpose || !validCapabilityConsumptionInput(*plan) ||
 			plan.ExpiresAt.Location() != time.UTC || plan.ExpiresAt.Nanosecond() != 0 {
