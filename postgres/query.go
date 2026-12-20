@@ -653,6 +653,12 @@ func (c *Coordinator) authorizeCommandQuery(ctx context.Context, q identity.Reco
 }
 
 func authorizeCommandObservation(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext, policy *CommandQueryPolicy, admission bool) (bool, error) {
+	if q.OperationID == identity.HIBPCacheResetOperation().OperationID {
+		if !validQuerySubject(q) {
+			return false, nil
+		}
+		return authorizeCommandResource(ctx, q, caller, policy, admission, HIBPConfigurationResource, q.RecordID)
+	}
 	if q.OperationID == identity.CaptchaSiteDisableOperation().OperationID || q.OperationID == identity.CaptchaSiteConfigurationChangeOperation().OperationID {
 		if !validQuerySubject(q) {
 			return false, nil
@@ -716,6 +722,9 @@ func authorizeCommandResource(ctx context.Context, q identity.RecoveryQuery, cal
 }
 
 func validQuerySubject(q identity.RecoveryQuery) bool {
+	if q.OperationID == identity.HIBPCacheResetOperation().OperationID {
+		return q.UserID == "" && q.AnonymousFlowID == "" && q.ActorKind == authorization.SubjectServiceAccount && q.LinkMode == 0 && queryScopeText(q.RecordID)
+	}
 	if q.OperationID == identity.CaptchaSiteDisableOperation().OperationID || q.OperationID == identity.CaptchaSiteConfigurationChangeOperation().OperationID {
 		return q.UserID == "" && q.AnonymousFlowID == "" && q.ActorKind == authorization.SubjectServiceAccount && q.LinkMode == 0 && queryScopeText(q.RecordID)
 	}

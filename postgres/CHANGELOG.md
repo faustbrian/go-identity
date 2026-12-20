@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit exact service-owned HIBP configuration cache resets through existing
+  Work and canonical outbox capability. Project the actual native receipt and
+  original event; metadata alone grants no cache or mutation authority.
+
 - Add opt-in birth-tracked email verification metadata and a separate staged
   history-export profile, preserving original writer authority and legacy
   current-contact exports.
