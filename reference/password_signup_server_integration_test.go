@@ -729,6 +729,7 @@ type signupGraphExtensions struct {
 	organizationKeyUpgrade             bool
 	organizationKeyMetadata            bool
 	organizationKeyUpdate              bool
+	organizationKeyCreationMetadata    bool
 	apiKey                             bool
 	apiKeyUpgrade                      bool
 	apiKeyRequestAuthentication        bool
@@ -5898,7 +5899,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceOAuthOrganizationAPIKeyExchange(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user)
 				return
 			}
-			proveReferenceOrganizationKey(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user, extensions.organizationKeyUpgrade, extensions.organizationKeyMetadata, extensions.organizationKeyUpdate)
+			proveReferenceOrganizationKey(t, ctx, f, c, deps, features, workers, workerConfigs, config, client, network.URL, origin, messages, user, extensions.organizationKeyUpgrade, extensions.organizationKeyMetadata, extensions.organizationKeyUpdate, extensions.organizationKeyCreationMetadata)
 		}
 	}
 	passkeyAuditExport := extensions.passkeyTOTP && extensions.auditExportHTTPS

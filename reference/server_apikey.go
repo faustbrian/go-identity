@@ -19,7 +19,10 @@ import (
 // Reads borrow the existing session/MFA/email/passkey safe limiter. Supply
 // StandaloneRate only when none exists; parallel emergency budgets are rejected.
 type HTTPAPIKeyConfiguration struct {
-	Create, Rotate, Revoke bool
+	// OrganizationCreateMetadata admits bounded metadata in original organization
+	// issuance only. Create and OrganizationOwned must both be explicit.
+	OrganizationCreateMetadata bool
+	Create, Rotate, Revoke     bool
 	// Update independently selects exact name/permission replacement. It uses
 	// the existing keyed secret-rate owner and never generates a credential.
 	Update bool
@@ -73,6 +76,9 @@ func composeAPIKeyHTTP(c StoreConfiguration, owner *apiKeyState, shared *httpRat
 	}
 	h := *c.HTTPAPIKey
 	invalid := identity.InvalidInputError{Field: "reference_http_api_key"}
+	if h.OrganizationCreateMetadata && (!h.Create || !h.OrganizationOwned) {
+		return nil, invalid
+	}
 	if h.QuotaReduction && (!h.Update || h.Create || h.Rotate || h.Revoke || h.Get || h.List || h.OrganizationOwned || h.AdministrativeMetadata || owner == nil || !owner.quotaReduction) {
 		return nil, invalid
 	}
@@ -198,7 +204,7 @@ func (s *Server) apiKeyManagementFeature(network identityhttp.NetworkConfig) (*i
 	} else if h.config.AdministrativeMetadata {
 		feature, err = apikeyhttp.NewAdministrativeMetadataFeature(apikeyhttp.AdministrativeMetadataFeatureConfig{Config: apikeyhttp.Config{Network: network, Sessions: f.session.reader, SafeRate: h.safe, Now: time.Now, MaximumDuration: n.maximum}, Metadata: n.selfOnly, Get: h.config.Get, List: h.config.List})
 	} else {
-		feature, err = apikeyhttp.NewFeature(apikeyhttp.FeatureConfig{Config: apikeyhttp.Config{Network: network, Sessions: f.session.reader, Creator: native, OrganizationCreator: organizationCreator, Rotator: native, Revoker: native, Updater: native, Getter: native, Lister: native, SecretRate: h.limiter, SafeRate: h.safe, Now: time.Now, MaximumDuration: n.maximum, QuotaReduction: h.config.QuotaReduction}, Create: h.config.Create, Rotate: h.config.Rotate, Revoke: h.config.Revoke, Update: h.config.Update, Get: h.config.Get, List: h.config.List, OrganizationOwned: h.config.OrganizationOwned})
+		feature, err = apikeyhttp.NewFeature(apikeyhttp.FeatureConfig{Config: apikeyhttp.Config{Network: network, Sessions: f.session.reader, Creator: native, OrganizationCreator: organizationCreator, Rotator: native, Revoker: native, Updater: native, Getter: native, Lister: native, SecretRate: h.limiter, SafeRate: h.safe, Now: time.Now, MaximumDuration: n.maximum, QuotaReduction: h.config.QuotaReduction, OrganizationCreateMetadata: h.config.OrganizationCreateMetadata}, Create: h.config.Create, Rotate: h.config.Rotate, Revoke: h.config.Revoke, Update: h.config.Update, Get: h.config.Get, List: h.config.List, OrganizationOwned: h.config.OrganizationOwned})
 	}
 	if err != nil {
 		return nil, err

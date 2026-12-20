@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select original organization API-key creation metadata explicitly through
+  the native create Work and HTTPS route, with current manager/owner separation
+  and original retry/reveal custody. Keep ordinary USER creation unchanged.
+
 - Compose the selected native email anonymization checkpoint with genuine
   two-address retirement, retained original scope and atomic rollback/retry.
 
