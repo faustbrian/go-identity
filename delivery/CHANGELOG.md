@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve authenticated delivery purpose in capture and clear only selected
+  OTP messages from test-owned capture without removing unrelated messages.
+
 - Adopt authorization v3 and the matching identity kernel. Callers providing
   authorization scopes must use the v3 types; delivery behavior is unchanged.
 

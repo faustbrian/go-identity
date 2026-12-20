@@ -85,8 +85,11 @@ func (c Config) Validate() error {
 // for Send; Sender must not retain it, discover recipients or orchestrate retries.
 // Validation proves shape only, not a lease, authorization or durable admission.
 type Attempt struct {
-	TenantID       TenantID
-	IntentID       IntentID
+	TenantID TenantID
+	IntentID IntentID
+	// MessagePurpose is optional immutable provenance from the admitted native
+	// intent. Empty means legacy/unclassified, never an inferred OTP purpose.
+	MessagePurpose MessagePurpose
 	Generation     uint32
 	Channel        Channel
 	Recipient      string
@@ -100,6 +103,9 @@ type Attempt struct {
 // Validate rejects zero identity/generation, header/address controls, unsupported
 // channel/content type, invalid UTC expiry and unbounded transport content.
 func (a Attempt) Validate() error {
+	if a.MessagePurpose != "" && !purposeName(string(a.MessagePurpose)) {
+		return ErrInvalidInput
+	}
 	if !printableASCII(string(a.TenantID), 1, 128) || !printableASCII(string(a.IntentID), 16, 128) || a.Generation == 0 || !validChannel(a.Channel) || !boundedText(a.Recipient, 1, 320) || !boundedText(a.Subject, 0, 998) || !boundedText(a.Body, 1, 262144) || (a.ContentType != "text/plain" && a.ContentType != "text/html") || a.Channel == ChannelSMS && (a.Subject != "" || a.ContentType != "text/plain") || !printableASCII(a.IdempotencyKey, 16, 128) || !validUTCTime(a.ValidUntil) {
 		return ErrInvalidInput
 	}

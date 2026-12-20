@@ -85,7 +85,7 @@ func (s *CaptureSender) Send(ctx context.Context, a Attempt) (DeliveryResult, er
 		return DeliveryResult{}, ErrExpired
 	}
 	// Attempt validation bounds every addend before arithmetic or allocation.
-	n := uint32(len(a.TenantID) + len(a.IntentID) + len(a.Recipient) + len(a.Subject) + len(a.Body) + len(a.ContentType) + len(a.IdempotencyKey))
+	n := capturedAttemptBytes(a)
 	if len(s.attempts) >= int(s.config.MaxAttempts) || n > s.config.MaxBytes-s.bytes {
 		return DeliveryResult{}, ErrUnavailable
 	}
@@ -93,6 +93,7 @@ func (s *CaptureSender) Send(ctx context.Context, a Attempt) (DeliveryResult, er
 	// allocation. Snapshots may share these owned immutable bytes, not the slice.
 	a.TenantID = TenantID(strings.Clone(string(a.TenantID)))
 	a.IntentID = IntentID(strings.Clone(string(a.IntentID)))
+	a.MessagePurpose = MessagePurpose(strings.Clone(string(a.MessagePurpose)))
 	a.Recipient = strings.Clone(a.Recipient)
 	a.Subject = strings.Clone(a.Subject)
 	a.Body = strings.Clone(a.Body)
