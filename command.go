@@ -89,6 +89,9 @@ type CreateUserCommand struct {
 	Binding    CommandBinding
 	Status     Status
 	Attributes []AttributeUpdate
+	// LifecycleEventID binds explicit canonical-event preparation to the same
+	// immutable command. Zero preserves the existing legacy lifecycle profile.
+	LifecycleEventID LifecycleEventID
 }
 
 // Command is a closed immutable storage-neutral mutation. Its zero value is
@@ -125,6 +128,11 @@ type Command struct {
 // It does NOT authorize, canonicalize directory IDs or validate a field schema.
 // Trusted composition uses UserCreationService before crossing UnitOfWork.
 func NewUserCreationCommand(spec CreateUserCommand) (Command, error) {
+	if spec.LifecycleEventID != "" {
+		if _, err := ParseLifecycleEventID(string(spec.LifecycleEventID)); err != nil || string(spec.LifecycleEventID) == string(spec.Binding.CommandID) {
+			return Command{}, InvalidInputError{Field: "lifecycle_event_id"}
+		}
+	}
 	if !validCommandBinding(spec.Binding) || spec.Binding.OperationID != "identity.user.create" || spec.Status != StatusActive || len(spec.Attributes) > 128 {
 		return Command{}, InvalidInputError{Field: "creation_command"}
 	}

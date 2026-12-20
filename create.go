@@ -51,13 +51,17 @@ func (InProgressError) Error() string { return "identity: in progress" }
 // most 64 explicit values; defaults may expand the prepared command to 128.
 // ActorScope comes from trusted authentication composition, never client JSON.
 type UserCreateRequest struct {
-	CommandID     CommandID
-	TenantID      TenantID
-	UserID        UserID
-	SchemaVersion uint32
-	Fields        []AttributeUpdate
-	ActorScope    authorization.DecisionContext
-	CorrelationID string
+	CommandID CommandID
+	// LifecycleEventID is optional trusted admission metadata, never HTTP input.
+	// Selected canonical lifecycle creation requires its independently allocated
+	// random ID; every retry must retain the original value alongside CommandID.
+	LifecycleEventID LifecycleEventID
+	TenantID         TenantID
+	UserID           UserID
+	SchemaVersion    uint32
+	Fields           []AttributeUpdate
+	ActorScope       authorization.DecisionContext
+	CorrelationID    string
 }
 
 // UserCreateRecoveryRequest cannot replace inputs or allocate a new command.
@@ -172,7 +176,7 @@ func (s *UserCreationService) UserCreate(ctx context.Context, req UserCreateRequ
 		return result, e
 	}
 	binding := CommandBinding{CommandID: req.CommandID, TenantID: req.TenantID, UserID: req.UserID, ActorID: ActorID(req.ActorScope.Request.Subject.ID), ActorKind: req.ActorScope.Request.Subject.Kind, OperationID: "identity.user.create", PolicyID: s.policy.config.PolicyID, PolicyVersion: s.policy.config.PolicyVersion, SchemaID: s.attributes.schema.ID, SchemaVersion: req.SchemaVersion, CorrelationID: req.CorrelationID}
-	command, e := NewUserCreationCommand(CreateUserCommand{Binding: binding, Status: StatusActive, Attributes: fields})
+	command, e := NewUserCreationCommand(CreateUserCommand{Binding: binding, Status: StatusActive, Attributes: fields, LifecycleEventID: req.LifecycleEventID})
 	if e != nil {
 		return result, e
 	}

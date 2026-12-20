@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the immutable canonical creation lifecycle envelope and a distinct random
+  event ID retained by the original creation command. Default creation IDs,
+  command bytes and lifecycle payloads are unchanged.
+
 - Define generation-bound identity deletion request and confirmation commands,
   an exact pending consumer manifest and pending-only receipts.
 
