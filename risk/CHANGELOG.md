@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Connect owner-only recovery of an original pending velocity intent to complete
+  native terminal readback and the same durable receipt. No resend, caller result
+  promotion, freshness renewal or immutable Unknown replacement is permitted.
+
 - Bind managed reCAPTCHA-v3 verification to an opaque immutable provider owner.
   Distinguish provider-secret rotation from configuration edits and replay-key
   rotation; authenticate complete selected issuer custody before provider IO.

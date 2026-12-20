@@ -19,12 +19,13 @@ import (
 // replay returns authenticated terminal history and never grants resend rights.
 type Journal struct{ state *journal }
 type journal struct {
-	namespace [32]byte
-	current   *currentChain
-	validate  func(risk.CounterCommand) error
-	check     func(context.Context, risk.CounterCommand) error
-	record    func(context.Context, risk.CounterCommand) (Attempt, error)
-	replay    func(context.Context, risk.CounterCommand) (risk.CounterResult, error)
+	namespace      [32]byte
+	current        *currentChain
+	validate       func(risk.CounterCommand) error
+	check          func(context.Context, risk.CounterCommand) error
+	record         func(context.Context, risk.CounterCommand) (Attempt, error)
+	replay         func(context.Context, risk.CounterCommand) (risk.CounterResult, error)
+	recoverAttempt func(context.Context, risk.CounterCommand) (Attempt, error)
 }
 
 // Native binds the concrete ephemeral owner. check must verify current primary
