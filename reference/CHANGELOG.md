@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in canonical HIBP screening with the prescribed User-Agent, padded
+  bounded memory cache, observed audit/telemetry and existing neutral risk
+  provider. Adopt public original-command audit binding; password acceptance
+  and durable configuration/cache-reset lifecycle remain with their owners.
+
 - Compose opt-in keyed non-forced administrative password replacement, its
   native migration/readiness suffixes and independent HTTPS route over genuine
   password/TOTP/CSRF ownership. Preserve original receipt retries and bounded
