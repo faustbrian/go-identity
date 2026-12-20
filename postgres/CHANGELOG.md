@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add exact startup-selected provider/issuer account projection and current
+  authority fencing for native direct-assertion One Tap callbacks. The original
+  Google-only decoder and operation/command custody remain unchanged.
+
 - Opt in to canonical identity-created lifecycle publication through the same
   audited Work. Retain the distinct original event ID in command preparation
   and reject legacy-only outbox composition instead of falling back.

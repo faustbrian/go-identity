@@ -2,7 +2,7 @@ package session
 
 import identity "github.com/faustbrian/go-identity"
 
-// NewOneTapSessionIssuerWithCSRF selects existing-account Google One Tap
+// NewOneTapSessionIssuerWithCSRF selects existing-account native One Tap
 // cookie issuance. The synchronous native executor authenticates the original
 // provider and browser, and atomically commits the one-use capability, browser,
 // session and required audit/lifecycle effects. Authority must be nil: this

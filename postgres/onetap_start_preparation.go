@@ -13,7 +13,7 @@ const (
 	oneTapCallbackPurpose = "identity.oauth.onetap-callback"
 )
 
-// OneTapStartOperation selects only the prepared Google One Tap start. It
+// OneTapStartOperation selects only the prepared native One Tap start. It
 // grants no browser, credential, callback or final-session authority.
 func OneTapStartOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{
@@ -23,7 +23,7 @@ func OneTapStartOperation() identity.FeatureOperation {
 	}
 }
 
-// OneTapCallbackOperation selects consumption of the original Google One Tap
+// OneTapCallbackOperation selects consumption of the original native One Tap
 // flow in the native callback. It grants no browser, proof or session authority.
 func OneTapCallbackOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{

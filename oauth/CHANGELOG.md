@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit generic OIDC direct signed-assertion validation with original
+  nonce, strict issuer/client/time/signature checks and no exchange or token
+  custody. Existing Google-only credential validation remains unchanged.
+
 - Authenticate the selected production global-authority ID and original epoch
   in proxy OIDC evidence, retaining legacy envelope contexts when unselected.
 

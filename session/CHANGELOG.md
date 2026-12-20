@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit generic-provider One Tap start issuance using the original
+  provider-bound nonce/browser flow and commit-gated cookie owner. Existing
+  Google-only constructors and original lifetimes remain unchanged.
+
 - Define keyed self-profile update input bound to the original session and CSRF.
 
 - Add explicit primary-read freshness checks with a stricter operation window,
