@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in keyed administrative password replacement with genuine native
+  password/TOTP/CSRF authority, explicit non-forced revoke-all input and
+  metadata-only original receipts. No forced-change support is implied.
+
 - Select `NewFeatureWithSigninCaptchaAndLocalization` for native CAPTCHA-backed
   browser email signin and localized final public errors together. Preserve
   machine codes, status, original credentials and standalone profiles.
