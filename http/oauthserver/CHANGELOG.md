@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into exact account choice for the existing confidential pairwise issuer,
+  preserving both independent cookies/CSRF and original one-use continuation.
+
 - Opt into standalone account selection on the existing authorization routes,
   requiring original and target cookie custody plus independent synchronizers.
 
