@@ -587,6 +587,9 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 	if err := c.finalizeCredentialReset(w); err != nil {
 		return err
 	}
+	if err := c.finalizeRequiredPasswordChange(w); err != nil {
+		return err
+	}
 	if err := c.finalizeMagicLinkConsumption(w); err != nil {
 		return err
 	}

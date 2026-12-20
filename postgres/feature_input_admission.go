@@ -76,6 +76,9 @@ func (c *Coordinator) invokeFeatureInputAdmission(ctx context.Context, w Work, c
 	if err = admitResetInputCredential(ctx, w, command, p); err != nil {
 		return w.fail(ctx, err)
 	}
+	if err = admitRequiredPasswordChangeInput(ctx, w, command, p); err != nil {
+		return w.fail(ctx, err)
+	}
 	if err = phase.AdmitFeaturePreparation(ctx, w, command); err != nil {
 		switch err.(type) {
 		case identity.ForbiddenError:

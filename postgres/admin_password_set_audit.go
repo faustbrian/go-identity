@@ -24,7 +24,7 @@ func adminPasswordSetSuccessAudit(ctx context.Context, p *admittedKernelPlan, co
 	if !ok || spec.Binding != p.binding {
 		return nil, true, invalidAudit()
 	}
-	reason, present, err := adminPasswordSetCommandReason(command)
+	reason, present, err := selectedAdminPasswordSetCommandReason(p.contributors, p.feature, command)
 	if err != nil {
 		return nil, true, err
 	}
@@ -107,6 +107,10 @@ func validAdminPasswordSetStagedReason(w Work, reason string) bool {
 	if !ok || spec.Binding != w.state.binding {
 		return false
 	}
-	original, present, err := adminPasswordSetCommandReason(command)
+	var entries []registeredContributor
+	if w.state.registry != nil {
+		entries = w.state.registry.entries
+	}
+	original, present, err := selectedAdminPasswordSetCommandReason(entries, w.state.feature, command)
 	return err == nil && present && original == reason
 }

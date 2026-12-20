@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add forward-only user credential requirement storage and exact-generation
+  forced administration/change-only transitions in the original Work. Preserve
+  ordinary admission denial, original input preparation, one-use consumption,
+  audit reason custody and atomic clearing by an eligible exact password reset.
+
 - Expose the selected risk epoch-unavailable audit metadata through the
   existing canonical lifecycle projection.
 

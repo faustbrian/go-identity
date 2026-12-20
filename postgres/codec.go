@@ -311,6 +311,15 @@ func prepareClaim(c identity.Command, key [32]byte) (claimRequest, error) {
 				return claimRequest{}, err
 			}
 		}
+		if _, input := c.RequiredPasswordChangeInputFeature(); input {
+			if err := encodeRequiredPasswordChangeCustody(c, key, payload, true); err != nil {
+				return claimRequest{}, err
+			}
+		} else if _, generated := c.RequiredPasswordChangeFeature(); generated {
+			if err := encodeRequiredPasswordChangeCustody(c, key, payload, false); err != nil {
+				return claimRequest{}, err
+			}
+		}
 		if _, input := c.PhonePasswordResetInputFeature(); input {
 			if err := encodePhonePasswordResetCustody(c, key, payload, true); err != nil {
 				return claimRequest{}, err
@@ -433,6 +442,12 @@ func isUserAnonymize(c identity.Command) bool {
 // Select the explicit native variants whose protected values cannot be
 // represented or fingerprinted by the legacy feature projection.
 func commandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
+	if s, ok := c.RequiredPasswordChangeInputFeature(); ok {
+		return s, true
+	}
+	if s, ok := c.RequiredPasswordChangeFeature(); ok {
+		return s, true
+	}
 	if s, ok := c.AdminPasswordSetFeature(); ok {
 		return s, true
 	}
@@ -484,7 +499,7 @@ func commandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
 		return s, true
 	}
 	s, ok := c.PasswordHashFeature()
-	if !ok || !credentialReplacementOperation(s.Operation) {
+	if !ok || !credentialReplacementOperation(s.Operation) || s.Operation == identity.RequiredPasswordChangeOperation() {
 		return identity.FeatureCommandSpec{}, false
 	}
 	return s, true

@@ -330,7 +330,19 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 	if plan.MFAContinuation != nil && (passwordMFAOperation(plan) || emailVerificationMFAOperation(plan) || passkeyMFAOperation(plan)) {
 		return validateMFAContinuation(phase, command, plan)
 	}
+	if requiredPasswordChangeIssuanceSelected(plan) {
+		_, err := validateRequiredPasswordChangeIssuance(phase, command, plan)
+		return err
+	}
 	if plan.Capability != nil {
+		if plan.Feature != nil && plan.Feature.Operation == identity.RequiredPasswordChangeOperation() {
+			p, ok := phase.(RequiredPasswordChangeContributor)
+			if !ok {
+				return invalidCredentialReplacement()
+			}
+			_, err := replacementCommand(p, command, plan)
+			return err
+		}
 		if plan.Feature != nil && plan.Feature.Operation == ssoDomainEvidenceOperation() {
 			return validateSSODomainEvidenceConsumption(phase, command, plan)
 		}
@@ -409,7 +421,7 @@ func (r *ContributorRegistry) admitFeaturePlan(b identity.CommandBinding, finger
 func featureConsumesSingleCapability(op identity.FeatureOperation) bool {
 	return op == SessionBearerIssueRegistration().Operation || op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || providerSigninConsumptionOperation(op) ||
 		op == SSOSAMLLogoutRelaySettlementOperation() || op == SSOBreakGlassConsumeOperation() || op == registrationEmailVerificationOperation() ||
-		managedEmailConfirmationOperation(op) || credentialResetSelected(op) || op == magicLinkConsumeOperation() ||
+		managedEmailConfirmationOperation(op) || credentialResetSelected(op) || op == identity.RequiredPasswordChangeOperation() || op == magicLinkConsumeOperation() ||
 		op == organizationInvitationAcceptOperation() || op == anonymousUpgradeOperation() || op == PrivacyExportDownloadOperation() || op == ssoDomainEvidenceOperation()
 }
 
@@ -794,6 +806,15 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 		} else if p.Feature.Operation == ssoDomainEvidenceOperation() {
 			if _, ok := feature.contributor.(SSODomainEvidenceConsumptionContributor); !ok || preparation {
 				return nil, invalidPlan()
+			}
+		} else if p.Feature.Operation == identity.RequiredPasswordChangeOperation() {
+			if _, ok := feature.contributor.(RequiredPasswordChangeContributor); !ok {
+				return nil, invalidPlan()
+			}
+			if preparation {
+				if _, ok := feature.contributor.(RequiredPasswordChangePreparationContributor); !ok {
+					return nil, invalidPlan()
+				}
 			}
 		} else if usesStandardCapabilityExecution(p.Feature.Operation) {
 			if _, ok := feature.contributor.(FeatureCommitContributor); !ok {
@@ -1269,6 +1290,12 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 		} else if credentialResetSelected(p.feature.Operation) {
 			if e := prepareCredentialReset(ctx, w, command); e != nil {
 				return result, e
+			}
+		} else if p.feature.Operation == identity.RequiredPasswordChangeOperation() {
+			// The exact replacement preparation above already locked the pending
+			// generation. Its one-use owner finalizes with the successor below.
+			if w.state.requiredPasswordChangeIntent == nil {
+				return result, w.fail(ctx, invalidCredentialReplacement())
 			}
 		} else if managedEmailConfirmationOperation(p.feature.Operation) {
 			if e := prepareManagedEmailVerification(ctx, w, command); e != nil {

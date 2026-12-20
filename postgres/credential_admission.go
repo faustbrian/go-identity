@@ -134,6 +134,10 @@ func (w Work) requireActiveCredentialLock(ctx context.Context, b identity.Comman
 }
 
 func (w Work) requireCredentialLock(ctx context.Context, b identity.CommandBinding, expected CredentialAdmission, exclusive bool, aggregate uint64, expectedEnabled bool) (time.Time, error) {
+	return w.requireCredentialLockProfile(ctx, b, expected, exclusive, aggregate, expectedEnabled, 0)
+}
+
+func (w Work) requireCredentialLockProfile(ctx context.Context, b identity.CommandBinding, expected CredentialAdmission, exclusive bool, aggregate uint64, expectedEnabled bool, requiredGeneration uint64) (time.Time, error) {
 	c := expected.Credential
 	if c.Validate(b.TenantID, b.UserID) != nil || expected.UserAuthorityVersion == 0 || expected.IdentifierAuthorityVersion == 0 || expected.CredentialAuthorityVersion == 0 {
 		return time.Time{}, w.fail(ctx, invalidWork())
@@ -142,7 +146,7 @@ func (w Work) requireCredentialLock(ctx context.Context, b identity.CommandBindi
 	if exclusive {
 		lock = " FOR UPDATE OF u,c"
 	}
-	rows, err := w.Query(ctx, `SELECT u.tenant_id,u.user_id,u.status,u.version::text,u.credential_version::text,c.credential_id,c.kind,c.owner,c.version::text,c.enabled,c.expires_at,u.authority_version::text,u.identifier_version::text
+	rows, err := w.Query(ctx, `SELECT u.tenant_id,u.user_id,u.status,u.version::text,u.credential_version::text,c.credential_id,c.kind,c.owner,c.version::text,c.enabled,c.expires_at,COALESCE((to_jsonb(u)->'forced_change_generation')::text,'0'),CASE WHEN to_jsonb(u) ? 'forced_change_credential_id' THEN to_jsonb(u)->>'forced_change_credential_id' ELSE '' END,u.authority_version::text,u.identifier_version::text
  FROM identity.users u JOIN identity.credential_references c ON c.tenant_id=u.tenant_id AND c.user_id=u.user_id
  WHERE u.tenant_id=$1 AND u.user_id=$2 AND c.credential_id=$3`+lock, string(b.TenantID), string(b.UserID), string(c.ID))
 	if err != nil {
@@ -159,7 +163,7 @@ func (w Work) requireCredentialLock(ctx context.Context, b identity.CommandBindi
 		}
 		return time.Time{}, w.fail(ctx, identity.ForbiddenError{})
 	}
-	err = rows.Scan(&row.tenant, &row.user, &row.status, &row.userVersion, &row.authority, &row.id, &row.kind, &row.owner, &row.version, &row.enabled, &expiry, &userEpoch, &identifierEpoch)
+	err = rows.Scan(&row.tenant, &row.user, &row.status, &row.userVersion, &row.authority, &row.id, &row.kind, &row.owner, &row.version, &row.enabled, &expiry, &row.forcedChangeGeneration, &row.forcedChangeCredentialID, &userEpoch, &identifierEpoch)
 	if err != nil {
 		rows.Close()
 		return time.Time{}, err
@@ -193,8 +197,10 @@ func (w Work) requireCredentialLock(ctx context.Context, b identity.CommandBindi
 		return time.Time{}, err
 	}
 	admission := identity.CheckCredentialAuthority(current, c, expected.CredentialAuthorityVersion, now)
-	if !expectedEnabled {
-		admission = identity.CheckPasswordRecoveryAuthority(current, c, expected.CredentialAuthorityVersion, false, now)
+	if requiredGeneration != 0 {
+		admission = identity.CheckForcedPasswordChangeAuthority(current, c, expected.CredentialAuthorityVersion, requiredGeneration, now)
+	} else if !expectedEnabled || w.state.feature != nil && passwordResetRequestOperation(w.state.feature.Operation) && w.state.feature.Contributor == (ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}) {
+		admission = identity.CheckPasswordRecoveryAuthority(current, c, expected.CredentialAuthorityVersion, expectedEnabled, now)
 	}
 	if aggregate != 0 && current.User.Version != aggregate || userVersion != expected.UserAuthorityVersion || identifierVersion != expected.IdentifierAuthorityVersion || admission != nil {
 		return time.Time{}, w.fail(ctx, identity.ForbiddenError{})

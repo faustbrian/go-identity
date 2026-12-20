@@ -14,7 +14,7 @@ import (
 )
 
 func credentialStoredFixture() credentialStorageRow {
-	return credentialStorageRow{tenant: "tenant", user: "user", status: "active", userVersion: "7", authority: "11", id: "credential", kind: 1, owner: "identity/password", version: "13", enabled: true}
+	return credentialStorageRow{tenant: "tenant", user: "user", status: "active", userVersion: "7", authority: "11", id: "credential", kind: 1, owner: "identity/password", version: "13", enabled: true, forcedChangeGeneration: "0"}
 }
 
 func TestCredentialPrimaryDecodeKeepsIndependentVersions(t *testing.T) {

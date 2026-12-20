@@ -55,6 +55,11 @@ type CapabilityIssuancePlan struct {
 	// the same native Apply invocation. It cannot be combined with other targets
 	// and permits one identity.mfa.complete grant, never session authentication.
 	MFAContinuationUserID identity.UserID
+	// RequiredPasswordChangeUserID selects only the existing user's restricted
+	// password-change child of the original anonymous password signin. It is
+	// exclusive with all other recipient overrides and requires this invocation's
+	// exact pending-generation primary fence; it never grants session authority.
+	RequiredPasswordChangeUserID identity.UserID
 }
 
 func cloneCapabilityIssuancePlan(p *CapabilityIssuancePlan) *CapabilityIssuancePlan {
@@ -84,6 +89,9 @@ func validCapabilityIssuancePlan(p *CapabilityIssuancePlan) bool {
 		return false
 	}
 	if p.MFAContinuationUserID != "" && (p.RegistrationUserID != "" || p.ResetRecipientUserID != "" || p.MagicLinkRecipientUserID != "" || (identity.User{ID: p.MFAContinuationUserID, TenantID: "validation", Status: identity.StatusActive, Version: 1}).Validate("validation") != nil) {
+		return false
+	}
+	if p.RequiredPasswordChangeUserID != "" && (p.RegistrationUserID != "" || p.ResetRecipientUserID != "" || p.MagicLinkRecipientUserID != "" || p.MFAContinuationUserID != "" || (identity.User{ID: p.RequiredPasswordChangeUserID, TenantID: "validation", Status: identity.StatusActive, Version: 1}).Validate("validation") != nil) {
 		return false
 	}
 	for i, v := range p.Grants {
@@ -180,6 +188,9 @@ func validMFAContinuationIssuance(b identity.CommandBinding, p CommandPlan) bool
 // delivery envelope. Delivery remains outermost; a nested issuer envelope is
 // forbidden. No second journal or alternative history authority is introduced.
 func encodeIssuanceWrappedPlan(b identity.CommandBinding, fp [32]byte, p CommandPlan, encode func(identity.CommandBinding, [32]byte, CommandPlan) ([]byte, error)) ([]byte, error) {
+	if !validRequiredPasswordChangeIssuance(b, p) {
+		return nil, invalidPlan()
+	}
 	breakGlassIssue := validSSOBreakGlassIssuePlan(b, p)
 	privacyDownloadIssue := validPrivacyDownloadIssuancePlan(b, p)
 	bearerAuthorize := validSessionBearerAuthorizePlan(b, p)
@@ -218,6 +229,9 @@ func encodeIssuanceWrappedPlan(b identity.CommandBinding, fp [32]byte, p Command
 	}
 	if p.CapabilityIssuance.MFAContinuationUserID != "" {
 		fields["mfa_continuation_user_id"] = cborText(string(p.CapabilityIssuance.MFAContinuationUserID))
+	}
+	if p.CapabilityIssuance.RequiredPasswordChangeUserID != "" {
+		fields["required_password_change_user_id"] = cborText(string(p.CapabilityIssuance.RequiredPasswordChangeUserID))
 	}
 	issuance := cborMap(fields)
 	result := cborMap(map[string][]byte{"base": cborBytes(wire), "profile": cborText("identity-capability-issuance-v1"), "issuance": issuance, "version": cborUint(1)})
@@ -295,6 +309,8 @@ func decodeIssuanceWrappedPlan(b identity.CommandBinding, fp [32]byte, data []by
 			p.MagicLinkRecipientUserID = identity.UserID(r.string(128))
 		case "mfa_continuation_user_id":
 			p.MFAContinuationUserID = identity.UserID(r.string(128))
+		case "required_password_change_user_id":
+			p.RequiredPasswordChangeUserID = identity.UserID(r.string(128))
 		default:
 			return fail()
 		}

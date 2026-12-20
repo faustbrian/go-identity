@@ -35,6 +35,14 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
+	if requiredPasswordChangeBinding(binding) {
+		if !proofBase {
+			return encodeProtectedSingleProofPlan(binding, fingerprint, p)
+		}
+		if !validRequiredPasswordChangeBase(p) {
+			return nil, invalidPlan()
+		}
+	}
 	if p.Lifecycle != nil && p.Lifecycle.CanonicalEventID != "" && !validCanonicalSitePlan(binding, p) && !validCanonicalHIBPCacheResetPlan(binding, p) && !validCanonicalHIBPConfigurationPlan(binding, p) {
 		return nil, invalidPlan()
 	}

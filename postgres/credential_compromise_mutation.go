@@ -34,7 +34,7 @@ func prepareCredentialCompromise(ctx context.Context, w Work, command identity.C
 		return w.fail(ctx, err)
 	}
 	q := identity.CredentialAuthorityQuery{TenantID: intent.Credential.TenantID, UserID: intent.Credential.UserID, CredentialID: intent.Credential.ID}
-	rows, err := w.Query(ctx, `SELECT u.tenant_id,u.user_id,u.status,u.version::text,u.credential_version::text,c.credential_id,c.kind,c.owner,c.version::text,c.enabled,c.expires_at
+	rows, err := w.Query(ctx, `SELECT u.tenant_id,u.user_id,u.status,u.version::text,u.credential_version::text,c.credential_id,c.kind,c.owner,c.version::text,c.enabled,c.expires_at,COALESCE((to_jsonb(u)->'forced_change_generation')::text,'0'),CASE WHEN to_jsonb(u) ? 'forced_change_credential_id' THEN to_jsonb(u)->>'forced_change_credential_id' ELSE '' END
  FROM identity.users u JOIN identity.credential_references c ON c.tenant_id=u.tenant_id AND c.user_id=u.user_id
  WHERE u.tenant_id=$1 AND u.user_id=$2 AND c.credential_id=$3 FOR UPDATE OF u,c`, string(q.TenantID), string(q.UserID), string(q.CredentialID))
 	if err != nil {
@@ -50,7 +50,7 @@ func prepareCredentialCompromise(ctx context.Context, w Work, command identity.C
 		}
 		return w.fail(ctx, identity.ConflictError{})
 	}
-	err = rows.Scan(&row.tenant, &row.user, &row.status, &row.userVersion, &row.authority, &row.id, &row.kind, &row.owner, &row.version, &row.enabled, &expiry)
+	err = rows.Scan(&row.tenant, &row.user, &row.status, &row.userVersion, &row.authority, &row.id, &row.kind, &row.owner, &row.version, &row.enabled, &expiry, &row.forcedChangeGeneration, &row.forcedChangeCredentialID)
 	if err != nil {
 		rows.Close()
 		return err

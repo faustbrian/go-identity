@@ -258,6 +258,13 @@ func (w Work) StageCapabilityIssuanceFor(p CapabilityIssuanceContributor, index 
 		}
 		subject = string(selected)
 	}
+	if d.plan.RequiredPasswordChangeUserID != "" {
+		selected, err := requiredPasswordChangeIssuanceSubject(w, payload)
+		if err != nil {
+			return w.fail(w.state.ctx, err)
+		}
+		subject = string(selected)
+	}
 	if payload.ID != v.CapabilityID || payload.Operation != string(v.Purpose) || payload.Tenant != string(w.state.binding.TenantID) || payload.Subject != subject || payload.Subject == "" || payload.Bearer || payload.MaxUses != v.MaxUses || payload.ExpiresAt != v.ExpiresAt {
 		return w.fail(w.state.ctx, invalidWork())
 	}

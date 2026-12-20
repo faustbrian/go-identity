@@ -33,15 +33,42 @@ func prepareCredentialReplacement(ctx context.Context, w Work, command identity.
 	if err != nil {
 		return w.fail(ctx, err)
 	}
-	return lockCredentialReplacement(ctx, w, repo, intent, nil)
+	if w.state.binding.SchemaID == identity.RequiredPasswordChangeOperation().SchemaID {
+		required, err := requiredPasswordChangeCommand(native, command, plan.snapshot(), intent)
+		if err != nil {
+			return w.fail(ctx, err)
+		}
+		if err := lockCredentialReplacementProfile(ctx, w, repo, intent, nil, required.Generation); err != nil {
+			return err
+		}
+		w.state.requiredPasswordChangeIntent = &required
+		return nil
+	}
+	if err := lockCredentialReplacement(ctx, w, repo, intent, nil); err != nil {
+		return err
+	}
+	if w.state.binding.OperationID == identity.AdminPasswordSetOperation().OperationID {
+		forced, err := adminForcesPasswordChange(command)
+		if err != nil {
+			return w.fail(ctx, err)
+		}
+		if forced {
+			w.state.credentialForcedChange = &credentialForcedChangeTransition{afterGeneration: intent.Credential.Version + 1, afterCredentialID: intent.Credential.ID}
+		}
+	}
+	return nil
 }
 
 func lockCredentialReplacement(ctx context.Context, w Work, repo *Repository, intent CredentialReplacementIntent, reset *CredentialResetIntent) error {
+	return lockCredentialReplacementProfile(ctx, w, repo, intent, reset, 0)
+}
+
+func lockCredentialReplacementProfile(ctx context.Context, w Work, repo *Repository, intent CredentialReplacementIntent, reset *CredentialResetIntent, requiredGeneration uint64) error {
 	if repo == nil || repo.read == nil || w.state.replacementIntent != nil {
 		return w.fail(ctx, invalidCredentialReplacement())
 	}
 	c := intent.Credential
-	rows, err := w.Query(ctx, `SELECT u.tenant_id,u.user_id,u.status,u.version::text,u.credential_version::text,c.credential_id,c.kind,c.owner,c.version::text,c.enabled,c.expires_at
+	rows, err := w.Query(ctx, `SELECT u.tenant_id,u.user_id,u.status,u.version::text,u.credential_version::text,c.credential_id,c.kind,c.owner,c.version::text,c.enabled,c.expires_at,COALESCE((to_jsonb(u)->'forced_change_generation')::text,'0'),CASE WHEN to_jsonb(u) ? 'forced_change_credential_id' THEN to_jsonb(u)->>'forced_change_credential_id' ELSE '' END
  FROM identity.users u JOIN identity.credential_references c ON c.tenant_id=u.tenant_id AND c.user_id=u.user_id
  WHERE u.tenant_id=$1 AND u.user_id=$2 AND c.credential_id=$3 FOR UPDATE OF u,c`, string(c.TenantID), string(c.UserID), string(c.ID))
 	if err != nil {
@@ -57,7 +84,7 @@ func lockCredentialReplacement(ctx context.Context, w Work, repo *Repository, in
 		}
 		return w.fail(ctx, identity.ForbiddenError{})
 	}
-	err = rows.Scan(&row.tenant, &row.user, &row.status, &row.userVersion, &row.authority, &row.id, &row.kind, &row.owner, &row.version, &row.enabled, &expiry)
+	err = rows.Scan(&row.tenant, &row.user, &row.status, &row.userVersion, &row.authority, &row.id, &row.kind, &row.owner, &row.version, &row.enabled, &expiry, &row.forcedChangeGeneration, &row.forcedChangeCredentialID)
 	if err != nil {
 		rows.Close()
 		return err
@@ -84,23 +111,30 @@ func lockCredentialReplacement(ctx context.Context, w Work, repo *Repository, in
 	if err != nil {
 		return err
 	}
-	if reset != nil {
-		if current.Enabled != reset.ExpectedEnabled {
-			return w.fail(ctx, identity.ForbiddenError{})
-		}
-		// Reset's separately admitted recovery profile may restore a disabled
-		// reference. The existing exact authority check still owns every other
-		// scope/status/version/expiry bound; authenticated change is unchanged.
-		current.Enabled = true
+	eligibility := identity.CheckCredentialAuthority(current, c, intent.ExpectedAuthorityVersion, now)
+	if requiredGeneration != 0 {
+		eligibility = identity.CheckForcedPasswordChangeAuthority(current, c, intent.ExpectedAuthorityVersion, requiredGeneration, now)
+	} else if reset != nil {
+		// The signed original reset already binds exact credential ID, record
+		// version and credential epoch. A later administrative forced generation
+		// advances both versions and cannot borrow that earlier reset. Retain the
+		// currently locked valid pair only for exact same-Work CAS clearing.
+		eligibility = identity.CheckPasswordRecoveryAuthority(current, c, intent.ExpectedAuthorityVersion, reset.ExpectedEnabled, now)
 	}
-	if current.User.Version != intent.ExpectedUserVersion || identity.CheckCredentialAuthority(current, c, intent.ExpectedAuthorityVersion, now) != nil {
+	if current.User.Version != intent.ExpectedUserVersion || eligibility != nil {
 		return w.fail(ctx, identity.ForbiddenError{})
 	}
 	copy := intent
 	w.state.replacementIntent = &copy
+	if requiredGeneration != 0 {
+		w.state.credentialForcedChange = &credentialForcedChangeTransition{beforeGeneration: requiredGeneration, beforeCredentialID: c.ID}
+	}
 	if reset != nil {
 		copy := *reset
 		w.state.resetIntent = &copy
+		if current.ForcedChangeGeneration != 0 {
+			w.state.credentialForcedChange = &credentialForcedChangeTransition{beforeGeneration: current.ForcedChangeGeneration, beforeCredentialID: current.ForcedChangeCredentialID}
+		}
 	}
 	return nil
 }
@@ -121,7 +155,21 @@ func applyCredentialReplacement(ctx context.Context, w Work) error {
 			return err
 		}
 	}
-	n, err := w.Exec(ctx, `UPDATE identity.users SET version=version+1,credential_version=credential_version+1 WHERE tenant_id=$1 AND user_id=$2 AND version=$3::numeric AND credential_version=$4::numeric AND status='active'`, string(c.TenantID), string(c.UserID), strconv.FormatUint(s.ExpectedUserVersion, 10), strconv.FormatUint(s.ExpectedAuthorityVersion, 10))
+	if w.state.requiredPasswordChangeIntent != nil {
+		if w.state.resetIntent != nil || w.state.credentialForcedChange == nil {
+			return w.fail(ctx, invalidCredentialReplacement())
+		}
+		if err := w.state.execution.coordinator.runCapabilityExecution(ctx, w, false); err != nil {
+			return err
+		}
+	}
+	var n int64
+	var err error
+	if marker := w.state.credentialForcedChange; marker != nil {
+		n, err = w.Exec(ctx, `UPDATE identity.users SET version=version+1,credential_version=credential_version+1,forced_change_generation=$5::numeric,forced_change_credential_id=$6 WHERE tenant_id=$1 AND user_id=$2 AND version=$3::numeric AND credential_version=$4::numeric AND status='active' AND forced_change_generation=$7::numeric AND forced_change_credential_id=$8`, string(c.TenantID), string(c.UserID), strconv.FormatUint(s.ExpectedUserVersion, 10), strconv.FormatUint(s.ExpectedAuthorityVersion, 10), strconv.FormatUint(marker.afterGeneration, 10), string(marker.afterCredentialID), strconv.FormatUint(marker.beforeGeneration, 10), string(marker.beforeCredentialID))
+	} else {
+		n, err = w.Exec(ctx, `UPDATE identity.users SET version=version+1,credential_version=credential_version+1 WHERE tenant_id=$1 AND user_id=$2 AND version=$3::numeric AND credential_version=$4::numeric AND status='active'`, string(c.TenantID), string(c.UserID), strconv.FormatUint(s.ExpectedUserVersion, 10), strconv.FormatUint(s.ExpectedAuthorityVersion, 10))
+	}
 	if err != nil {
 		return err
 	}
@@ -152,6 +200,9 @@ func applyCredentialReplacement(ctx context.Context, w Work) error {
 	w.state.replacementReceipt = &CredentialReplacementReceipt{Credential: c, BeforeUserVersion: s.ExpectedUserVersion, AfterUserVersion: s.ExpectedUserVersion + 1, BeforeAuthorityVersion: s.ExpectedAuthorityVersion, AfterAuthorityVersion: s.ExpectedAuthorityVersion + 1, BeforeCredentialVersion: before}
 	if w.state.resetIntent != nil {
 		w.state.resetApplied = true
+	}
+	if w.state.requiredPasswordChangeIntent != nil {
+		w.state.requiredPasswordChangeApplied = true
 	}
 	return nil
 }

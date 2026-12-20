@@ -291,6 +291,9 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 		magicLinkRequestCaptchaSelected(final) && !sameMagicLinkRequestCaptchaIntent(original, generated) {
 		return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
 	}
+	if _, required := original.RequiredPasswordChangeInputFeature(); required && !sameRequiredPasswordChangeCustody(original, generated, c.keys.retained[c.keys.current]) {
+		return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
+	}
 	if ssoSAMLIDPConfirmationClaim(q) && !sameSSOSAMLIDPConfirmationCustody(original, generated) {
 		return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
 	}
@@ -548,6 +551,9 @@ func resetAuthenticationPreparation(p CommandPlan) bool {
 // material, never introduce or replace its authentication input. The closed
 // plan codec and native owner still validate the complete envelope.
 func consumptionAuthenticationPreparation(p CommandPlan) bool {
+	if p.Feature != nil && p.Feature.Operation == identity.RequiredPasswordChangeOperation() {
+		return p.Capability != nil && p.Capability.Purpose == "identity.password.change" && p.Capability.MaxUses == 1 && p.CommandCounters != nil
+	}
 	if p.Feature != nil && *p.Feature == SessionBearerIssueRegistration() {
 		return p.Capability != nil && p.Capability.Purpose == sessionBearerIssueID && p.Capability.MaxUses == 1 && p.CommandCounters != nil
 	}

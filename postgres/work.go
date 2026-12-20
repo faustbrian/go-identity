@@ -111,11 +111,16 @@ type workState struct {
 	firstPassword                      *firstPasswordProgress
 	delivery                           *workDelivery
 	issuance                           *workIssuance
+	passwordRequiredChange             *passwordRequiredChangeAdmission
 	credentialIntent                   *CredentialCompromiseIntent
 	credentialReceipt                  *CredentialCompromiseReceipt
 	passkeyRemoval                     *passkeyCredentialRemovalProgress
 	replacementIntent                  *CredentialReplacementIntent
 	replacementReceipt                 *CredentialReplacementReceipt
+	credentialForcedChange             *credentialForcedChangeTransition
+	requiredPasswordChangeIntent       *RequiredPasswordChangeIntent
+	requiredPasswordChangeApplied      bool
+	requiredPasswordChangeFinalized    bool
 	resetIntent                        *CredentialResetIntent
 	resetApplied                       bool
 	resetFinalized                     bool

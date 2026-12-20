@@ -42,6 +42,9 @@ func validProtectedSingleProofPlan(b identity.CommandBinding, p CommandPlan) boo
 // Fixed profiles wrap an exact nonrecursive native declaration.
 // Select the discriminant from the closed binding, never from untrusted wire.
 func protectedSingleProofProfile(b identity.CommandBinding) (string, bool) {
+	if requiredPasswordChangeBinding(b) {
+		return "identity-password-required-change-proof-v1", true
+	}
 	if validSSODomainEvidenceBinding(b) {
 		return "identity-sso-domain-evidence-proof-v1", true
 	}
@@ -62,7 +65,7 @@ func protectedSingleProofProfile(b identity.CommandBinding) (string, bool) {
 
 func encodeProtectedSingleProofPlan(b identity.CommandBinding, fp [32]byte, p CommandPlan) ([]byte, error) {
 	profile, ok := protectedSingleProofProfile(b)
-	if !ok || !validOAuthSessionTokenPlan(b, p) && !validSessionTransferConsumePlan(b, p) && !validPrivacyDownloadConsumptionPlan(b, p) && !validSessionBearerIssuePlan(b, p) && !validSSODomainEvidencePlan(b, p) {
+	if !ok || !validOAuthSessionTokenPlan(b, p) && !validSessionTransferConsumePlan(b, p) && !validPrivacyDownloadConsumptionPlan(b, p) && !validSessionBearerIssuePlan(b, p) && !validSSODomainEvidencePlan(b, p) && !validRequiredPasswordChangePlan(b, p) {
 		return nil, invalidPlan()
 	}
 	ownerIndex := 5

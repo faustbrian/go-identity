@@ -97,12 +97,18 @@ func decodeCredentialReplacement(s identity.FeatureCommandSpec) (CredentialRepla
 
 func replacementCommand(p CredentialReplacementContributor, c identity.Command, plan CommandPlan) (CredentialReplacementIntent, error) {
 	s, ok := commandFeature(c)
-	if !ok || plan.Feature == nil || plan.Feature.Operation != s.Operation || plan.SubjectType != "credential" || plan.Capability != nil || plan.Lifecycle == nil || !credentialReplacementOperation(s.Operation) {
+	required := s.Operation == identity.RequiredPasswordChangeOperation()
+	if !ok || plan.Feature == nil || plan.Feature.Operation != s.Operation || plan.SubjectType != "credential" || !required && plan.Capability != nil || required && plan.Capability == nil || plan.Lifecycle == nil || !credentialReplacementOperation(s.Operation) {
 		return CredentialReplacementIntent{}, invalidCredentialReplacement()
 	}
 	intent, err := decodeCredentialReplacement(s)
 	if err != nil {
 		return CredentialReplacementIntent{}, err
+	}
+	if required {
+		if _, err := requiredPasswordChangeCommand(p, c, plan, intent); err != nil {
+			return CredentialReplacementIntent{}, err
+		}
 	}
 	if s.Operation == identity.AdminPasswordSetOperation() {
 		admin, selected := p.(AdminPasswordSetContributor)
@@ -113,6 +119,9 @@ func replacementCommand(p CredentialReplacementContributor, c identity.Command, 
 		mapped, err := admin.AdminPasswordSet(c)
 		if err != nil || mapped != intent {
 			return CredentialReplacementIntent{}, invalidCredentialReplacement()
+		}
+		if err := validateAdminForcedPasswordSet(p, c, intent); err != nil {
+			return CredentialReplacementIntent{}, err
 		}
 	}
 	native, err := p.CredentialReplacement(c)
