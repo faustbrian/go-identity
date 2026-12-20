@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Define generation-bound identity deletion request and confirmation commands,
+  an exact pending consumer manifest and pending-only receipts.
+
 - Extend `IdentitySecurityEventV1` with closed canonical CAPTCHA rejection and
   binding-mismatch profiles; provider success and durable replay retain their
   existing owners. No raw CAPTCHA values or diagnostics enter these events.

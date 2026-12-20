@@ -117,6 +117,8 @@ type Command struct {
 	directoryUserImport    *DirectoryUserImportCommand
 	globalAuthorityAdvance *GlobalAuthorityAdvanceCommandSpec
 	userAnonymize          *UserAnonymizeCommandSpec
+	deletionRequest        *DeletionRequestCommandSpec
+	deletionConfirm        *deletionConfirmCommand
 }
 
 // NewUserCreationCommand validates and snapshots a creation's structural input.
@@ -215,6 +217,10 @@ type CommandResult struct {
 	// UserAnonymize is present only on committed administrative admission.
 	// The pending receipt does not acknowledge cleanup or grant authority.
 	UserAnonymize *UserAnonymizeReceipt `json:",omitempty"`
+	// DeletionRequest records confirmation issuance without bearer redelivery.
+	DeletionRequest *DeletionRequestReceipt `json:",omitempty"`
+	// Deletion is the exact pending identity_delete admission, not completion.
+	Deletion *DeletionReceipt `json:",omitempty"`
 }
 
 // Validate checks the closed receipt shape, immutable operation binding,
@@ -251,6 +257,12 @@ type RecoveryQuery struct {
 }
 
 func validCommandBinding(b CommandBinding) bool {
+	if b.OperationID == DeletionRequestOperation {
+		return validDeletionRequestBinding(b)
+	}
+	if b.OperationID == DeletionConfirmOperation {
+		return validDeletionConfirmBinding(b)
+	}
 	if b.OperationID == UserAnonymizeOperation {
 		return validUserAnonymizeBinding(b)
 	}
@@ -283,6 +295,9 @@ func cloneUpdates(updates []AttributeUpdate) []AttributeUpdate {
 }
 
 func (r CommandResult) valid() bool {
+	if r.DeletionRequest != nil || r.Deletion != nil || r.Binding.OperationID == DeletionRequestOperation || r.Binding.OperationID == DeletionConfirmOperation {
+		return validDeletionResult(r)
+	}
 	if r.UserAnonymize != nil || r.Binding.OperationID == UserAnonymizeOperation {
 		return validUserAnonymizeResult(r)
 	}

@@ -216,5 +216,8 @@ func validFeatureName(s string, separator byte) bool {
 }
 
 func kernelOperationID(op string) bool {
+	if op == DeletionRequestOperation || op == DeletionConfirmOperation {
+		return true
+	}
 	return op == "identity.user.create" || op == "identity.user.update-admin" || op == "identity.profile.update" || op == "identity.account.unlink" || op == "identity.account.link-token" || op == privacyExportRequestOperation || op == DirectoryUserImportOperation || op == GlobalAuthorityAdvanceOperation || op == UserAnonymizeOperation || statusTarget(op).Valid() || identifierAction(op) != 0
 }
