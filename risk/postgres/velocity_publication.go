@@ -16,6 +16,7 @@ type velocityPublicationCheck struct {
 	id       [32]byte
 	persist  bool
 	activate bool
+	audit    *velocityPublicationAudit
 }
 
 // ConfirmPublication durably records the configured native owner's exact
@@ -28,7 +29,7 @@ type velocityPublicationCheck struct {
 // confirm present native continuity or authorize traffic. SQL locks never span
 // native IO. Cancellation is preserved; other failures are redacted.
 func (r VelocityRecovery) ConfirmPublication(ctx context.Context, lease VelocityRecoveryLease, owned risk.VelocityLease, cut VelocityRecoveryClosure, exported risk.VelocityClosure, publication risk.VelocityPublication) error {
-	return r.publication(ctx, lease, owned, cut, exported, publication, true)
+	return r.publication(ctx, lease, owned, cut, exported, publication, true, nil)
 }
 
 // CheckPublication rechecks the same recorded confirmation and original live
@@ -36,7 +37,7 @@ func (r VelocityRecovery) ConfirmPublication(ctx context.Context, lease Velocity
 // missing, foreign, altered, expired or superseded confirmation denies. This is
 // primary confirmation only, not evidence that the native projection is intact.
 func (r VelocityRecovery) CheckPublication(ctx context.Context, lease VelocityRecoveryLease, owned risk.VelocityLease, cut VelocityRecoveryClosure, exported risk.VelocityClosure, publication risk.VelocityPublication) error {
-	return r.publication(ctx, lease, owned, cut, exported, publication, false)
+	return r.publication(ctx, lease, owned, cut, exported, publication, false, nil)
 }
 
 // OwnedConfirmation exports only an already recorded primary confirmation into
@@ -67,7 +68,7 @@ func (r VelocityRecovery) OwnedConfirmation(ctx context.Context, lease VelocityR
 	return result, nil
 }
 
-func (r VelocityRecovery) publication(ctx context.Context, lease VelocityRecoveryLease, owned risk.VelocityLease, cut VelocityRecoveryClosure, exported risk.VelocityClosure, publication risk.VelocityPublication, persist bool) error {
+func (r VelocityRecovery) publication(ctx context.Context, lease VelocityRecoveryLease, owned risk.VelocityLease, cut VelocityRecoveryClosure, exported risk.VelocityClosure, publication risk.VelocityPublication, persist bool, original *velocityPublicationAudit) error {
 	if r.state == nil || r.state.journalIssuer == (risk.VelocityJournalIssuer{}) || lease.state == nil || lease.state.owner != r.state || cut.state == nil || cut.state.lease != lease.state || cut.state.started.IsZero() {
 		return identity.InvalidInputError{Field: "velocity_publication"}
 	}
@@ -88,7 +89,12 @@ func (r VelocityRecovery) publication(ctx context.Context, lease VelocityRecover
 	if b != s.closureBinding(l, cut.state) {
 		return identity.InvalidInputError{Field: "velocity_publication"}
 	}
-	_, err = r.primaryPublicationClosure(bounded, lease, false, true, &velocityPublicationCheck{cut: cut.state, id: b.ID, persist: persist})
+	_, err = r.primaryPublicationClosure(bounded, lease, false, true, &velocityPublicationCheck{cut: cut.state, id: b.ID, persist: persist, audit: original})
+	if original != nil {
+		if unknown, ok := errors.AsType[identity.UnknownCommitError](err); ok {
+			return errors.Join(unknown, bounded.Err())
+		}
+	}
 	return velocityPublicationError(bounded, err)
 }
 
@@ -121,10 +127,18 @@ func (s *velocityRecovery) confirmPublication(ctx context.Context, tx pgx.Tx, l 
 		if confirmed == nil || !hmac.Equal(id, check.id[:]) || confirmed.Before(current.through) || !confirmed.Before(l.expires) || confirmed.After(now) {
 			return identity.UnavailableError{}
 		}
+		if check.audit != nil {
+			return stageVelocityPublicationAudit(ctx, tx, check.audit, false)
+		}
 		return nil
 	}
 	if !check.persist {
 		return identity.UnavailableError{}
+	}
+	if check.audit != nil {
+		if err := stageVelocityPublicationAudit(ctx, tx, check.audit, true); err != nil {
+			return err
+		}
 	}
 	_, err := tx.Exec(ctx, `UPDATE `+s.journal.schema+`.velocity_epochs SET publication_id=$4,publication_confirmed_at=$5 WHERE tenant_id=$1 AND namespace_digest=$2 AND epoch=$3`, l.tenant, s.journal.namespace, l.epoch[:], check.id[:], now)
 	if err != nil {

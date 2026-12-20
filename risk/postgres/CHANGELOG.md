@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt in to canonical publish-epoch audit in the existing primary publication
+  confirmation transaction. Retain the immutable event for exact replay and
+  unknown-commit reconciliation; audit failure and fresh replay roll back.
+  Healthy admission, lifecycle delivery and existing defaults are unchanged.
+
 - Explicitly attach the canonical risk-Valkey unavailable audit to the original
   native health invalidation transaction. Retain one immutable event across
   ambiguity and exact replay; failed audit stages roll back invalidation and

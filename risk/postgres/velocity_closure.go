@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"crypto/hmac"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -204,6 +205,9 @@ func (r VelocityRecovery) primaryPublicationClosure(ctx context.Context, lease V
 		}
 	}
 	if err := tx.Commit(bounded); err != nil {
+		if confirmation != nil && confirmation.audit != nil {
+			return VelocityRecoveryClosure{}, errors.Join(identity.UnknownCommitError{CommandID: confirmation.audit.command}, bounded.Err())
+		}
 		return VelocityRecoveryClosure{}, identity.UnavailableError{}
 	}
 	return VelocityRecoveryClosure{state: result}, nil

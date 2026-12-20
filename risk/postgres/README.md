@@ -551,6 +551,26 @@ requires no additional migration.
   expiry. Replay rows and confirmations are not promoted. Coordinate all
   participants before relying on joint admission; old experimental binaries
   that bypass current primary eligibility are not a supported mixed profile.
+
+For the explicit publication audit profile, call `PreparePublicationAudit` with
+the original primary lease, owned lease, covered cut, exported cut, native
+publication and trusted `VelocityPublicationAuditInput`. Retain its opaque
+`VelocityPublicationAudit`, then call `ConfirmPublicationAudited` with that same
+value on every retry. It stages exactly `identity.risk_valkey.publish_epoch`
+through the existing `audit/postgres` TxWriter in the sole native confirmation
+transaction. The audit schema must already be installed on the same primary.
+Only the original record's exact duplicate may reconcile an already-confirmed
+publication. A fresh event or an existing unaudited confirmation cannot be
+retroactively treated as the selected audited transition. Failure rolls back
+both writes; `UnknownCommitError` retains the original command and requires
+the same intent, not another native publication or event. Epoch, lease expiry,
+generation and original confirmation time do not change on matching replay.
+
+This profile does not select `Activate`, grant traffic admission or emit
+`risk_valkey.epoch_published.v1`. That lifecycle event still requires its exact
+canonical lifecycle schema/dispatcher owner; an audit record is not a lifecycle
+envelope. Ordinary `ConfirmPublication` and `Activate` retain their defaults.
+
 - `Activate` requires the original lease/covered cut and exact configured
   primary/publication/native-confirmation custody. It drains journal writers,
   reauthenticates primary progress/history/coverage and recorded confirmation,
