@@ -31,7 +31,28 @@ type refreshTokenOwner struct {
 // This validates shape only; it does not authenticate storage or authorize use.
 // The caller owns clearing its source bytes. Zero/destroyed custody is invalid.
 func NewRefreshToken(value []byte, storedProfile ProviderProfile, grantedScopes []string) (RefreshToken, error) {
-	if storedProfile.ValidateOAuth2Callback() != nil || !visible(string(value), 1, storedProfile.MaxTokenBytes) || !validScopes(grantedScopes) {
+	if storedProfile.ValidateOAuth2Callback() != nil {
+		return RefreshToken{}, failure(InvalidInput, nil)
+	}
+	return newRefreshToken(value, storedProfile, grantedScopes)
+}
+
+// NewSharedOAuth2RefreshToken selects the existing temporary custody owner for
+// an explicit issuer-bound shared OAuth2 profile, including configured Basic
+// authentication. It does not broaden ordinary/distinct OAuth2 profiles or
+// authorize an attempt. Native storage must authenticate the exact persisted
+// provider/client/method/scopes before construction; transport compares the
+// complete immutable profile again before use. Source clearing and Destroy
+// responsibilities are identical to NewRefreshToken.
+func NewSharedOAuth2RefreshToken(value []byte, storedProfile ProviderProfile, grantedScopes []string) (RefreshToken, error) {
+	if !sharedOAuth2QueryProfileValid(storedProfile) {
+		return RefreshToken{}, failure(InvalidInput, nil)
+	}
+	return newRefreshToken(value, storedProfile, grantedScopes)
+}
+
+func newRefreshToken(value []byte, storedProfile ProviderProfile, grantedScopes []string) (RefreshToken, error) {
+	if !visible(string(value), 1, storedProfile.MaxTokenBytes) || !validScopes(grantedScopes) {
 		return RefreshToken{}, failure(InvalidInput, nil)
 	}
 	for _, scope := range grantedScopes {

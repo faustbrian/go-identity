@@ -343,6 +343,18 @@ and destroy inputs, tokens, and provider-owned credentials when finished.
 
 ## Explicit OAuth2 refresh
 
+The explicit shared-redirect enterprise profile can select
+`NewSharedOAuth2RefreshProvider` / `NewSharedOAuth2RefreshRevocationProvider` and
+`NewSharedOAuth2RefreshToken(secret, originalStoredProfile, storedGrantScopes)`.
+Its exact configured `ClientSecretBasic` method uses form-escaped Basic header
+credentials only; `ClientSecretPost` keeps its original form behavior. No method
+fallback, credential query or duplicate form/header authentication is allowed.
+The native owner must authenticate the stored provider/client/method, serialize
+the original grant, encrypt any successor, and recover unknown outcomes without
+resending. Shared custody has the same owner/destruction as ordinary custody;
+it is not storage or authorization. The ordinary `NewRefreshToken` constructor
+and distinct/social profiles remain Post-only.
+
 `NewOAuth2RefreshProvider(provider)` separately selects refresh for an existing
 ordinary `OAuth2UserInfoProvider` with zero token policy or the exact closed
 `OAuth2DiscordOAuthAppPolicy`. It does not add refresh to `Provider`, existing

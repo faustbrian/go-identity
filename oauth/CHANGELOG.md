@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add explicit shared OAuth2 refresh-token custody and honor the original Basic
+  method for refresh/revocation with encoded header-only credentials. Ordinary
+  Post-only custody, existing transport, closed outcomes and no-retry behavior
+  remain unchanged.
+
 - Add explicit generic OIDC direct signed-assertion validation with original
   nonce, strict issuer/client/time/signature checks and no exchange or token
   custody. Existing Google-only credential validation remains unchanged.

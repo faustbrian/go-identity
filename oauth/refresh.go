@@ -90,6 +90,8 @@ func NewOAuth2RefreshProvider(provider *OAuth2UserInfoProvider) (*OAuth2RefreshP
 // subject profile. It preserves that provider's exact original profile and
 // borrows its credentials, transport and lifetime without I/O or a secret copy.
 // Native grant admission, storage and recovery remain the caller's responsibility.
+// Explicit shared Basic uses its encoded Authorization header only; shared Post
+// retains form credentials. Neither changes ordinary/distinct provider policy.
 func NewSharedOAuth2RefreshProvider(provider *SharedOAuth2UserInfoProvider) (*OAuth2RefreshProvider, error) {
 	if provider == nil || provider.provider == nil {
 		return nil, failure(InvalidInput, nil)
@@ -182,7 +184,11 @@ func (p *OAuth2UserInfoProvider) refreshTokens(ctx context.Context, token, secre
 	// selection, or the original grant when request scope is absent. Neither
 	// path may infer scope from the provider's current configuration.
 	c.Scopes = scopes
-	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {string(token)}, "client_id": {c.ClientID}, "client_secret": {string(secret)}}
+	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {string(token)}}
+	if c.ClientAuthentication == ClientSecretPost {
+		form.Set("client_id", c.ClientID)
+		form.Set("client_secret", string(secret))
+	}
 	if explicitScope != "" {
 		form.Set("scope", explicitScope)
 	}
@@ -194,6 +200,11 @@ func (p *OAuth2UserInfoProvider) refreshTokens(ctx context.Context, token, secre
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Accept", "application/json")
+	if c.ClientAuthentication == ClientSecretBasic {
+		// Match the existing shared exchange's RFC6749 section2.3.1 encoding;
+		// a request must never use header and form authentication together.
+		request.SetBasicAuth(url.QueryEscape(c.ClientID), url.QueryEscape(string(secret)))
+	}
 	if p.policy == OAuth2DiscordOAuthAppPolicy {
 		request.Header.Set("User-Agent", discordOAuthUserAgent)
 	}

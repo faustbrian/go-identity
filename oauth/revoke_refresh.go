@@ -42,7 +42,9 @@ func NewOAuth2RefreshRevocationProvider(provider *OAuth2UserInfoProvider, endpoi
 // for an existing shared-redirect issuer-bound OAuth2 provider, including its
 // string-subject profile. It preserves that provider's exact original profile;
 // no distinct-route identity profile or new issuer is synthesized. Endpoint,
-// authentication and borrowed lifetime requirements match the ordinary constructor.
+// borrowed lifetime requirements match the ordinary constructor. The explicit
+// shared profile preserves its configured Post or header-only Basic method;
+// ordinary/distinct Post-only behavior is unchanged.
 func NewSharedOAuth2RefreshRevocationProvider(provider *SharedOAuth2UserInfoProvider, endpoint string) (*OAuth2RefreshRevocationProvider, error) {
 	if provider == nil || provider.provider == nil || !sharedOAuth2UserInfoProfileValid(provider.provider.profile) {
 		return nil, failure(InvalidInput, nil)
@@ -127,7 +129,11 @@ func (p *OAuth2RefreshRevocationProvider) Revoke(ctx context.Context, input Refr
 
 func (p *OAuth2RefreshRevocationProvider) revoke(ctx context.Context, token, secret []byte, attempted *bool) error {
 	provider := p.provider
-	form := url.Values{"token": {string(token)}, "token_type_hint": {"refresh_token"}, "client_id": {provider.config.ClientID}, "client_secret": {string(secret)}}
+	form := url.Values{"token": {string(token)}, "token_type_hint": {"refresh_token"}}
+	if provider.config.ClientAuthentication == ClientSecretPost {
+		form.Set("client_id", provider.config.ClientID)
+		form.Set("client_secret", string(secret))
+	}
 	body := newTokenRequestBody([]byte(form.Encode()))
 	defer body.Close()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint, body)
@@ -136,6 +142,11 @@ func (p *OAuth2RefreshRevocationProvider) revoke(ctx context.Context, token, sec
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("Accept", "application/json")
+	if provider.config.ClientAuthentication == ClientSecretBasic {
+		// RFC6749 section2.3.1 encoding is identical to the existing shared
+		// code exchange; RFC7009 section2.1 requires its client authentication.
+		request.SetBasicAuth(url.QueryEscape(provider.config.ClientID), url.QueryEscape(string(secret)))
+	}
 	if ctx.Err() != nil {
 		return failure(Unavailable, ctx)
 	}
