@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prove selected native email verification-history export with genuine signup
+  and managed-email transitions while retaining original staged ciphertext.
+
 - Preserve native SP logout response local-revocation projections alongside
   typed errors, independently of provider navigation and remote completion.
 

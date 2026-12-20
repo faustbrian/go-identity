@@ -782,6 +782,7 @@ type signupGraphExtensions struct {
 	privacyArchiveInitialExpiry        bool
 	webauthnDevicePrivacyExport        bool
 	contactPrivacyExport               *referenceContactPrivacyExportFixture
+	emailHistoryPrivacyExport          *referenceEmailHistoryPrivacyExportFixture
 	phoneHistoryPrivacyExport          *referencePhoneHistoryPrivacyExportFixture
 	auditRetentionPolicyAdmin          bool
 	auditRetentionPolicyHTTP           bool
@@ -2625,17 +2626,20 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	managedEmailLinkLocale := extensions.emailChangeCase == managedEmailLinkLocaleMode
 	if managedEmailLinkLocale || managedEmailChangeLocale || extensions.emailRemoval || extensions.emailChangeCase == "graph" || extensions.emailChangeCase == "graph-upgrade" || extensions.emailChangeCase == "shared-http" || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "totp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-verification") {
 		var retainedTargets []passwordpg.ReauthenticationTarget
-		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") || selectedReferenceEmailLifecycleCheckpoint(t) || extensions.emailLifecycleDeletion != nil {
+		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") || selectedReferenceEmailLifecycleCheckpoint(t) || extensions.emailLifecycleDeletion != nil || extensions.emailHistoryPrivacyExport != nil {
 			retainedTargets = append(retainedTargets, c.PasswordVerification.Native.Targets...)
 		}
 		calls = configureReferenceEmailGraph(t, &c, origin, extensions.emailManagementChange)
-		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") || selectedReferenceEmailLifecycleCheckpoint(t) || extensions.emailLifecycleDeletion != nil {
+		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") || selectedReferenceEmailLifecycleCheckpoint(t) || extensions.emailLifecycleDeletion != nil || extensions.emailHistoryPrivacyExport != nil {
 			// Email graph supplies its own proof configuration. Add the genuine
 			// enrollment target to that final configuration, not its predecessor.
 			c.PasswordVerification.Native.Targets = append(c.PasswordVerification.Native.Targets, retainedTargets...)
 		}
 		if selectedReferenceEmailLifecycleCheckpoint(t) {
 			configureReferenceEmailLifecycleCheckpointCounters(t, &c)
+		}
+		if fixture := extensions.emailHistoryPrivacyExport; fixture != nil {
+			fixture.configure(t, &c)
 		}
 		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") {
 			// This selected graph has one durable risk policy. MFA counters must
@@ -4782,6 +4786,9 @@ END $$`); err != nil {
 	if fixture := extensions.contactPrivacyExport; fixture != nil {
 		fixture.install(t, ctx, f)
 	}
+	if fixture := extensions.emailHistoryPrivacyExport; fixture != nil {
+		fixture.install(t, ctx, f)
+	}
 	if fixture := extensions.phoneHistoryPrivacyExport; fixture != nil {
 		fixture.install(t, ctx, f)
 	}
@@ -6430,6 +6437,18 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	if fixture := extensions.localePreferenceDeletion; fixture != nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			fixture.prove(t, ctx, f, features, c, user, cookies, csrf, readSession)
+		}
+	}
+	if fixture := extensions.emailHistoryPrivacyExport; fixture != nil {
+		managed := f.afterEmailSignin
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			if managed == nil {
+				t.Fatal("email history requires the genuine managed-email journey")
+			}
+			fixture.before(t, ctx, f, features, c, user, cookies, csrf)
+			managed(ctx, user, cookies, csrf, fresh, readSession)
+			cookies, csrf = fresh()
+			fixture.after(t, ctx, f, features, c, user, cookies, csrf)
 		}
 	}
 	if fixture := extensions.emailLifecycleDeletion; fixture != nil {
