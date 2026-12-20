@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the opt-in native M37 locale deletion consumer. Erase retained locale
+  payloads in bounded original-generation transactions and retain one signed
+  applied or proved-absence checkpoint without settling the identity.
+
 - Resolve ordinary public catalog messages with the existing supported-locale
   precedence and bounded fallback chain, without fabricating a domain error.
   Keep exact typed parameters, one-snapshot rendering and exclusion denials;

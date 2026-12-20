@@ -3,8 +3,9 @@
 Go 1.27 transport-neutral locale negotiation. This experimental module currently
 implements matching, typed error registration, catalog rendering and original-error
 resolution with locale precedence, configured fallbacks and preference policy.
-The opt-in `i18n/postgres` package adds an authenticated durable preference
-profile. Lifecycle export/deletion and HTTP composition remain unimplemented.
+The opt-in `i18n/postgres` package adds authenticated durable preferences,
+native export/anonymization and the [M37 locale deletion consumer](deletion-preferences.md).
+These finite profiles do not certify complete identity lifecycle settlement.
 
 ```go
 locale, err := (i18n.DefaultMatcher{}).Match(i18n.MatchInput{
