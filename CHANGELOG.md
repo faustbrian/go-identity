@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the typed risk-Valkey exhausted-window declaration security audit with
+  original native attempt/command attribution and no native diagnostics.
+
 - Add distinct opaque verifier custody for non-forced administrative password
   set. Existing self-change/reset accessors cannot admit that operation.
 
