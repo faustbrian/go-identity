@@ -34,6 +34,7 @@ type CaptchaSiteDisableExecutorConfig struct {
 type CaptchaSiteDisableExecutor struct {
 	pool        *database.Pool
 	site        *CaptchaSiteAuthority
+	owner       captchaSiteCommandAuthority
 	coordinator *kernel.Coordinator
 	registry    *kernel.ContributorRegistry
 	actor       *authority.AuthorityStore
@@ -45,19 +46,23 @@ type CaptchaSiteDisableExecutor struct {
 // NewCaptchaSiteDisableExecutor performs no IO. Canonical support of the same
 // outbox owner is mandatory; a legacy-only contributor cannot silently downgrade.
 func NewCaptchaSiteDisableExecutor(c CaptchaSiteDisableExecutorConfig) (*CaptchaSiteDisableExecutor, error) {
+	return newCaptchaSiteCommandExecutor(c, c.Authority)
+}
+
+func newCaptchaSiteCommandExecutor(c CaptchaSiteDisableExecutorConfig, owner captchaSiteCommandAuthority) (*CaptchaSiteDisableExecutor, error) {
 	if c.Pool == nil || c.Pool.Raw() == nil || c.Authority == nil || c.Authority.schema == "" || c.RetentionPolicyVersion == 0 || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil {
 		return nil, risk.ErrInvalidPolicy
 	}
 	a := c.Authority.config
 	r := c.Caller.Request
-	if r.Subject.Kind != authorization.SubjectServiceAccount || r.Tenant != authorization.TenantID(a.TenantID) || r.Action != authorization.Action(identity.CaptchaSiteDisableOperation().OperationID) || r.Resource.Type != kernel.CaptchaSiteResource || r.Resource.ID != authorization.ResourceID(a.SiteID) || uint64(c.Caller.PolicyRevision) != a.PolicyVersion || c.Coordinator.QueryPolicy.PolicyVersion != a.PolicyVersion || c.Coordinator.AdmissionPolicy.PolicyVersion != a.PolicyVersion {
+	op := owner.siteRegistration().Operation
+	if r.Subject.Kind != authorization.SubjectServiceAccount || r.Tenant != authorization.TenantID(a.TenantID) || r.Action != authorization.Action(op.OperationID) || r.Resource.Type != kernel.CaptchaSiteResource || r.Resource.ID != authorization.ResourceID(a.SiteID) || uint64(c.Caller.PolicyRevision) != a.PolicyVersion || c.Coordinator.QueryPolicy.PolicyVersion != a.PolicyVersion || c.Coordinator.AdmissionPolicy.PolicyVersion != a.PolicyVersion {
 		return nil, risk.ErrInvalidPolicy
 	}
 	if _, err := identity.ParseSubjectID(string(r.Subject.ID)); err != nil {
 		return nil, risk.ErrInvalidPolicy
 	}
-	canonical, ok := c.Lifecycle.(kernel.CanonicalCaptchaSiteLifecycleContributor)
-	if !ok || canonical.CanonicalCaptchaSiteLifecycleSchema() != identity.LifecycleCaptchaSiteDisabledV1 {
+	if !siteCommandLifecycleSupported(owner.siteRegistration(), c.Lifecycle) {
 		return nil, risk.ErrInvalidPolicy
 	}
 	if _, ok := c.Audit.(kernel.RecoveryContributor); !ok {
@@ -70,7 +75,7 @@ func NewCaptchaSiteDisableExecutor(c CaptchaSiteDisableExecutorConfig) (*Captcha
 	if err != nil {
 		return nil, err
 	}
-	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{domain, c.Authority, c.Audit, c.Lifecycle})
+	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{domain, owner, c.Audit, c.Lifecycle})
 	if err != nil {
 		return nil, err
 	}
@@ -82,11 +87,11 @@ func NewCaptchaSiteDisableExecutor(c CaptchaSiteDisableExecutorConfig) (*Captcha
 	if err != nil {
 		return nil, err
 	}
-	return &CaptchaSiteDisableExecutor{pool: c.Pool, site: c.Authority, coordinator: coord, registry: registry, actor: actor, caller: c.Caller.Clone(), retention: c.RetentionPolicyVersion, timeout: c.Coordinator.MaximumDuration}, nil
+	return &CaptchaSiteDisableExecutor{pool: c.Pool, site: c.Authority, owner: owner, coordinator: coord, registry: registry, actor: actor, caller: c.Caller.Clone(), retention: c.RetentionPolicyVersion, timeout: c.Coordinator.MaximumDuration}, nil
 }
 
 func (e *CaptchaSiteDisableExecutor) binding(id identity.CommandID) identity.CommandBinding {
-	op := identity.CaptchaSiteDisableOperation()
+	op := e.owner.siteRegistration().Operation
 	a := e.site.config
 	r := e.caller.Request
 	return identity.CommandBinding{CommandID: id, TenantID: a.TenantID, ActorID: identity.ActorID(r.Subject.ID), ActorKind: r.Subject.Kind, RecordID: string(a.SiteID), OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: a.PolicyID, PolicyVersion: a.PolicyVersion, CorrelationID: string(id)}
@@ -117,7 +122,7 @@ func (e *CaptchaSiteDisableExecutor) Prepare(ctx context.Context, id identity.Co
 	if err != nil {
 		return identity.Command{}, err
 	}
-	return e.site.PrepareDisable(b, actor.Version)
+	return e.owner.prepareSiteCommand(b, actor.Version)
 }
 
 // Execute submits exactly the retained prepared command. Every call compares
@@ -127,7 +132,7 @@ func (e *CaptchaSiteDisableExecutor) Execute(ctx context.Context, c identity.Com
 	if ctx == nil || e == nil || e.coordinator == nil {
 		return identity.CommandResult{}, risk.ErrInvalidEvidenceExecution
 	}
-	s, _, _, err := e.site.decode(c)
+	s, _, _, err := e.owner.decode(c)
 	if err != nil || s.Binding != e.binding(s.Binding.CommandID) {
 		return identity.CommandResult{}, risk.ErrInvalidEvidenceExecution
 	}
@@ -180,7 +185,7 @@ func (e *CaptchaSiteDisableExecutor) Recover(ctx context.Context, id identity.Co
 }
 
 func (e *CaptchaSiteDisableExecutor) plan(c identity.Command) (kernel.CommandPlan, error) {
-	s, event, _, err := e.site.decode(c)
+	s, event, _, err := e.owner.decode(c)
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
@@ -199,6 +204,6 @@ func (e *CaptchaSiteDisableExecutor) plan(c identity.Command) (kernel.CommandPla
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
-	reg := kernel.CaptchaSiteDisableRegistration()
-	return e.coordinator.PrepareCommandPlan(b, c, kernel.CommandPlan{Contributors: e.registry.Descriptors(), SubjectType: "captcha_site", Feature: &reg, Lifecycle: &kernel.LifecyclePlan{EventType: string(identity.LifecycleCaptchaSiteDisabledV1), BeforeVersion: 1, AfterVersion: 2, CanonicalEventID: event}, Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: e.retention, RetentionClass: "protected", BindingDigest: digest}}})
+	reg := e.owner.siteRegistration()
+	return e.coordinator.PrepareCommandPlan(b, c, kernel.CommandPlan{Contributors: e.registry.Descriptors(), SubjectType: "captcha_site", Feature: &reg, Lifecycle: &kernel.LifecyclePlan{EventType: siteCommandEvent(reg), BeforeVersion: 1, AfterVersion: 2, CanonicalEventID: event}, Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: e.retention, RetentionClass: "protected", BindingDigest: digest}}})
 }

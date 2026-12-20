@@ -83,6 +83,7 @@ state remains unknown. Historical command results are not current permission.
 Replay tombstones, original evidence timestamps and key custody are unchanged.
 Cleanup/release remains available without positive current site authority.
 The site row and disable linkage are retained permanently in this finite
-profile; deletion, configuration changes, secret rotation and their canonical
-events require separate owner profiles. No whole-unit W2 or live-provider
+profile; [the selected configuration-change profile](configuration-change.md)
+is separate. Deletion, secret rotation and other canonical lifecycle profiles
+remain unsupported. No whole-unit W2 or live-provider
 qualification follows from this selected native path.

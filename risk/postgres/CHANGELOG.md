@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Deny crossed current/next immutable verifier composition before provider IO
+  in the selected managed configuration profile, retaining later native fences.
+
+- Opt in to one actual reviewed verifier configuration change on the existing
+  native site authority. Fence old/current custody at issuance and protected
+  use; atomically retain original command/event, audit and canonical outbox.
+  Explicit forward schema/genesis and disabled terminal state are preserved.
+
 - Persist the opt-in canonical risk epoch publication through the original
   confirmation transaction, retaining exact revision, audit/outbox custody and
   replay. Exercise the real TLS Valkey acknowledgement consumer separately.

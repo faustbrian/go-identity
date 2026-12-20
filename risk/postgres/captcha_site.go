@@ -100,7 +100,11 @@ func (a *CaptchaSiteAuthority) PrepareDisable(b identity.CommandBinding, actorEp
 }
 
 func (a *CaptchaSiteAuthority) binding(b identity.CommandBinding) bool {
-	if a == nil || b.ValidateFor(identity.CaptchaSiteDisableOperation()) != nil || b.TenantID != a.config.TenantID || b.RecordID != string(a.config.SiteID) || b.PolicyID != a.config.PolicyID || b.PolicyVersion != a.config.PolicyVersion || b.CorrelationID != string(b.CommandID) {
+	return a.bindingFor(b, identity.CaptchaSiteDisableOperation())
+}
+
+func (a *CaptchaSiteAuthority) bindingFor(b identity.CommandBinding, op identity.FeatureOperation) bool {
+	if a == nil || b.ValidateFor(op) != nil || b.TenantID != a.config.TenantID || b.RecordID != string(a.config.SiteID) || b.PolicyID != a.config.PolicyID || b.PolicyVersion != a.config.PolicyVersion || b.CorrelationID != string(b.CommandID) {
 		return false
 	}
 	_, err := identity.ParseSubjectID(string(b.ActorID))
@@ -308,6 +312,9 @@ func (a *CaptchaSiteAuthority) requireEnabled(ctx context.Context, w siteQueryWo
 }
 
 func (r *Repository) requireCaptchaSite(ctx context.Context, w siteQueryWork, b risk.CaptchaReplayBinding) error {
+	if r.captchaConfiguration != nil {
+		return r.requireConfiguredCaptchaSite(ctx, w, b)
+	}
 	if r.captchaSite == nil {
 		return nil
 	}

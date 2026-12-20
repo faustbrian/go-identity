@@ -90,12 +90,19 @@ func (e *CaptchaExecutor) Resolve(ctx context.Context, i risk.CaptchaEvidenceInt
 	bounded, cancel := context.WithTimeout(ctx, e.executor.timeout)
 	defer cancel()
 	a, err := e.executor.coordinator.ObserveCommandAdmission(bounded, q, e.executor.caller)
-	if err == nil && a.Validate() == nil && e.executor.repository.captchaSite != nil {
+	if err == nil && a.Validate() == nil && (e.executor.repository.captchaSite != nil || e.executor.repository.captchaConfiguration != nil) {
+		repository := e.executor.repository
+		if repository.captchaConfiguration != nil && repository.captcha[0].ValidateVerifierIntent(i) != nil {
+			// A crossed issuer can share all replay labels with this repository.
+			// Authenticate its real immutable custody before granting provider IO;
+			// the later signed native restore is still the final commit fence.
+			return risk.NewCaptchaEvidenceExecution(i, risk.EvidenceDenied, risk.CaptchaEvidenceRecord{})
+		}
 		bindings := i.Bindings()
 		if len(bindings) == 0 {
 			return e.failure(i, risk.ErrEvidenceUnavailable)
 		}
-		enabled, readErr := e.executor.repository.captchaSite.primaryEnabled(bounded, e.executor.pool, bindings[0].Replay)
+		enabled, readErr := e.executor.repository.primaryCaptchaSiteEnabled(bounded, e.executor.pool, bindings[0].Replay)
 		if readErr != nil {
 			return e.failure(i, readErr)
 		}

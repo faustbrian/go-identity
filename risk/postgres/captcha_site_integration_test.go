@@ -97,6 +97,10 @@ func (p siteFixturePolicy) Decide(_ context.Context, dc authorization.DecisionCo
 }
 
 func siteFixture(t *testing.T, ctx context.Context, production bool) (*database.Pool, CaptchaSiteAuthorityConfig) {
+	return siteFixtureWithProvisioning(t, ctx, production, nil)
+}
+
+func siteFixtureWithProvisioning(t *testing.T, ctx context.Context, production bool, provisioning []migrations.Source) (*database.Pool, CaptchaSiteAuthorityConfig) {
 	t.Helper()
 	dsn := os.Getenv("IDENTITY_RISK_POSTGRES_TEST_DSN")
 	cfg, err := pgx.ParseConfig(dsn)
@@ -134,7 +138,11 @@ func siteFixture(t *testing.T, ctx context.Context, production bool) (*database.
 	})
 	a := siteAuthorityConfig()
 	a.PolicyVersion = 3
-	sources := []migrations.Source{kernel.MigrationSource{}, MigrationSource{Schema: a.Schema, Version: 20}, CaptchaMigrationSource{Schema: a.Schema, Version: 40}, CaptchaScopeMigrationSource{Schema: a.Schema, Version: 41}, CaptchaUseMigrationSource{Schema: a.Schema, Version: 42}, CaptchaSiteAuthorityMigrationSource{Schema: a.Schema, Version: 50}, CaptchaSiteProvisioningSource{Config: a, Version: 51}}
+	sources := []migrations.Source{kernel.MigrationSource{}, MigrationSource{Schema: a.Schema, Version: 20}, CaptchaMigrationSource{Schema: a.Schema, Version: 40}, CaptchaScopeMigrationSource{Schema: a.Schema, Version: 41}, CaptchaUseMigrationSource{Schema: a.Schema, Version: 42}, CaptchaSiteAuthorityMigrationSource{Schema: a.Schema, Version: 50}}
+	if provisioning == nil {
+		provisioning = []migrations.Source{CaptchaSiteProvisioningSource{Config: a, Version: 51}}
+	}
+	sources = append(sources, provisioning...)
 	for _, source := range sources {
 		ms, err := source.Load(ctx)
 		if err != nil {
