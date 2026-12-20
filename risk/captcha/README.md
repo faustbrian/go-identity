@@ -98,6 +98,9 @@ during response cleanup or normalization cannot produce solved evidence.
 Typed `VerifyError` and stable `errors.Is` causes distinguish rejected token,
 binding mismatch, unavailable, malformed, throttled, cancelled, ambiguous,
 unsupported and overloaded outcomes. Every failure has zero usable expiry.
+Results retain the caller's original command and flow even when the provider
+returns foreign scope or cancellation wins. Foreign scope still fails with a
+binding mismatch; restoring caller attribution does not make evidence usable.
 Bounded native facts remain attributable on supported failure paths, but raw
 provider errors, unknown fields and response bodies never become diagnostics.
 Provider-claimed match flags are replaced by local configured comparisons.

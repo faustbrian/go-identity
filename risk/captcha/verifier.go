@@ -97,6 +97,11 @@ func (c *Client) Verify(ctx context.Context, request VerifyRequest) (ProviderRes
 		return failed(result, OutcomeMalformed, ErrMalformedResponse)
 	}
 	result = cloneResult(result)
+	// Retain the provider comparison before restoring trusted caller custody.
+	// Even unusable or cancelled native facts belong to the original request,
+	// never a command or tenant flow supplied by the provider callback.
+	callerBindingMatches := result.CommandID == request.CommandID && result.Flow == request.Flow
+	result.CommandID, result.Flow = request.CommandID, request.Flow
 	if cancelErr := bounded.Err(); cancelErr != nil {
 		return failed(result, OutcomeCancelled, cancelErr)
 	}
@@ -108,7 +113,7 @@ func (c *Client) Verify(ctx context.Context, request VerifyRequest) (ProviderRes
 	if now.IsZero() || now.Before(start) {
 		return failed(result, OutcomeUnavailable, ErrProviderUnavailable)
 	}
-	if result.CommandID != request.CommandID || result.Flow != request.Flow || !c.sameProfile(result.Evidence) {
+	if !callerBindingMatches || !c.sameProfile(result.Evidence) {
 		return failed(result, OutcomeBindingMismatch, ErrBindingMismatch)
 	}
 	result.Evidence.HostnameMatched = result.Evidence.Hostname.Available && slices.Contains(c.config.Hostnames, result.Evidence.Hostname.Value)

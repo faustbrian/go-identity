@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve the caller's original command and flow on rejected or cancelled
+  verification when the provider returns foreign scope, without retaining any
+  usable expiry or changing native fact attribution.
+
 - Require `golang.org/x/sys` and record its `go.sum` entries so the module
   builds for linux/amd64 in readonly module mode, where `golang.org/x/crypto`
   imports `golang.org/x/sys/cpu`. Behavior is unchanged.
