@@ -3,6 +3,39 @@
 Experimental, Go 1.27. This module is being built as the durable owner of risk
 evidence and decisions. It is **not yet an executable durable risk service**.
 
+## Selected canonical unavailable audit
+
+For durable epoch invalidation with audit, keep the genuine `VelocityHealthy`
+receipt from this exact recovery owner. Call `PrepareUnavailableAudit` with the
+original command/correlation and trusted canonical worker/policy IDs, then pass
+its returned `VelocityUnavailableAudit` to `InvalidateHealthyAudited`. Preparation
+samples bounded primary UTC and derives tenant, epoch and policy version from
+the native owner; it constructs the canonical `identity.security.v1` record
+outside a transaction. It neither checks current health nor grants mutation.
+
+Execution rechecks original activation/generation under the existing native
+scope lock and stages `identity.risk_valkey.mark_unavailable` through the
+production audit `TxWriter` in that same transaction. The caller-owned pool must
+have the existing native risk and audit writer privileges and installed audit
+migrations. A failed stage rolls back native invalidation. The event has protected
+retention, redacted changes and no provider, counter, namespace, lease or
+credential diagnostics. Invalidation does not advance the recovery generation;
+no fabricated aggregate-version increment is recorded.
+
+Retain the exact prepared value through an unknown acknowledgement. A selected
+commit failure returns `UnknownCommitError` bound to its original command,
+preserving caller cancellation. Reconciliation may stage only the same immutable
+record: an already-unavailable epoch accepts a byte-identical duplicate, while a
+fresh event is rolled back as conflict. `EventID` exposes safe correlation only,
+not proof of commit. No additional event table, journal, replay store or native
+IO is introduced. Ordinary `InvalidateHealthy` remains unchanged.
+
+This profile does not emit `risk_valkey.epoch_unavailable.v1`. The shared
+creation-only lifecycle envelope does not define that schema or its epoch
+aggregate-version semantics; that exact later union arm remains a dependency.
+It also does not select replay/publication/exhaustion audit arms or close full
+risk/Valkey W2 qualification.
+
 ## Canonical account-link counters
 
 `PrepareAccountLinkCommandCounters` accepts a bare explicit self-user identity

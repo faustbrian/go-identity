@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Explicitly attach the canonical risk-Valkey unavailable audit to the original
+  native health invalidation transaction. Retain one immutable event across
+  ambiguity and exact replay; failed audit stages roll back invalidation and
+  newly prepared replay events cannot invent another transition. Defaults and
+  lifecycle publication remain unchanged.
+
 - Map signed one-use CAPTCHA evidence onto the exact anonymous OTP signin
   command without losing its original opaque code or pre-auth cookie custody.
 

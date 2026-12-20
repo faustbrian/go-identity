@@ -112,6 +112,10 @@ func (r VelocityRecovery) CheckHealthy(ctx context.Context, healthy VelocityHeal
 // cannot affect a successor. New recovery still requires authoritative lease
 // expiry. This denial operation performs no native IO and cannot resurrect health.
 func (r VelocityRecovery) InvalidateHealthy(ctx context.Context, healthy VelocityHealthy) error {
+	return r.invalidateHealthy(ctx, healthy, nil)
+}
+
+func (r VelocityRecovery) invalidateHealthy(ctx context.Context, healthy VelocityHealthy, original *velocityUnavailableAudit) error {
 	if r.state == nil || healthy.state == nil || healthy.state.owner != r.state || healthy.state.activated.IsZero() {
 		return identity.InvalidInputError{Field: "velocity_health"}
 	}
@@ -129,13 +133,25 @@ func (r VelocityRecovery) InvalidateHealthy(ctx context.Context, healthy Velocit
 	if err := s.lock(bounded, tx, h.lease.tenant); err != nil {
 		return velocityPublicationError(bounded, err)
 	}
-	if _, _, err := r.healthyRecord(bounded, tx, h, velocityHealthInvalidate); err != nil {
+	_, wasHealthy, err := r.healthyRecord(bounded, tx, h, velocityHealthInvalidate)
+	if err != nil {
 		return velocityPublicationError(bounded, err)
+	}
+	if original != nil {
+		if err := stageVelocityUnavailableAudit(bounded, tx, original, wasHealthy); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(bounded, `UPDATE `+s.journal.schema+`.velocity_epochs SET state='unavailable',healthy_at=NULL WHERE tenant_id=$1 AND namespace_digest=$2 AND epoch=$3`, h.lease.tenant, s.journal.namespace, h.lease.epoch[:]); err != nil {
 		return velocityPublicationError(bounded, identity.UnavailableError{})
 	}
-	return velocityPublicationError(bounded, tx.Commit(bounded))
+	if err := tx.Commit(bounded); err != nil {
+		if original != nil {
+			return velocityUnavailableCommitError(bounded, original.command)
+		}
+		return velocityPublicationError(bounded, err)
+	}
+	return velocityPublicationError(bounded, nil)
 }
 
 type velocityHealthReadMode uint8
