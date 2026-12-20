@@ -176,6 +176,11 @@ func persistIdentifierMutation(ctx context.Context, w Work, binding identity.Com
 			return fail(identity.ConflictError{})
 		}
 	}
+	if change.Action == identity.IdentifierRemove && mutation.Retired != nil && mutation.RetiredVerification != nil {
+		if err := recordPhoneVerificationHistory(ctx, w, change.TenantID, change.UserID, *mutation.Retired, *mutation.RetiredVerification, true, now); err != nil {
+			return err
+		}
+	}
 	for index, next := range mutation.State.Identifiers {
 		vi := mutation.State.Verifications[index]
 		oldIndex := slices.IndexFunc(state.Identifiers, func(i identity.Identifier) bool { return i.ID == next.ID })
@@ -206,6 +211,9 @@ func persistIdentifierMutation(ctx context.Context, w Work, binding identity.Com
 		}
 		if n != 1 {
 			return fail(identity.ConflictError{})
+		}
+		if err := recordPhoneVerificationHistory(ctx, w, change.TenantID, change.UserID, next, vi, false, now); err != nil {
+			return err
 		}
 	}
 	n, err := w.Exec(ctx, `UPDATE identity.users SET version=$4::numeric,identifier_version=$5::numeric WHERE tenant_id=$1 AND user_id=$2 AND status='active' AND version=$3::numeric AND identifier_version=$6::numeric`, string(change.TenantID), string(change.UserID), state.User.Version, mutation.State.User.Version, mutation.State.AuthorityVersion, state.AuthorityVersion)

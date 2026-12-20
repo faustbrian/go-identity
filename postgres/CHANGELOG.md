@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in birth-only native phone verification-history tracking in the
+  original identifier Work, with a forward-only metadata schema and explicit
+  canonical-phone/history staged export. Preserve legacy contact fragments and
+  fail closed for untracked users, gaps, stale cuts and obsolete worker authority.
+
 - Add closed native email deletion retirement for the original confirmed
   cascade, while preserving the separately admitted anonymization profile.
 

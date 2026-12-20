@@ -334,6 +334,16 @@ func insertRegistrationIdentifier(ctx context.Context, w Work, tenant identity.T
 	if n != 1 {
 		return w.fail(ctx, identity.UnavailableError{})
 	}
+	if identifier.Kind == identity.IdentifierPhone && phoneVerificationHistoryEnabled(w) {
+		now, err := w.DatabaseTime(ctx)
+		if err != nil {
+			return err
+		}
+		verification := identity.Verification{IdentifierID: identifier.ID, State: identity.VerificationPending, Version: 1}
+		if err := recordPhoneVerificationHistory(ctx, w, tenant, user, identifier, verification, false, now); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

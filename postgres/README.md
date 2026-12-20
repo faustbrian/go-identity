@@ -2956,6 +2956,23 @@ identifier values and verification metadata for that exact cut. Other kinds,
 retirement metadata, credentials and provider secrets never enter the fragment.
 These adapters do not enable an export or download route.
 
+For canonical current phone values plus genuine retained verification history,
+select `NewPhoneWithVerificationHistoryPrivacyExportContributor` **instead of**
+the current-contact phone constructor. Apply the empty forward-only
+`PhoneVerificationHistoryMigrationSource`, then enable
+`CoordinatorConfig.TrackPhoneVerificationHistory` and lifecycle positions on
+every native writer from actual user creation onward. Older users and imports
+remain untracked; later mutations and replay never backfill coverage. The
+subject-prefixed history contains only native command/identifier/version/state/
+time/removal metadata, not phone values or risk/provider/OTP payloads. Complete
+history is bounded by the existing Work's 256-row ceiling; gaps and overflow
+return no fragment. See [the selected phone contract](../phone/PRIVACY_EXPORT.md).
+The original staged bytes remain immutable, but later user/authority changes
+still invalidate the old worker's disclosure authority. A new authenticated
+export is required for the successor state; no current-state replay or worker
+authority widening is introduced. Existing phone/email fragment formats stay
+unchanged.
+
 `NewIdentityPrivacyExportContributor` selects the same staged profile for
 the native identity owner. It returns the original active identity ID and
 the optional built-in name. A missing profile does not make the subject

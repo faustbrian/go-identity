@@ -42,6 +42,11 @@ type CoordinatorConfig struct {
 	// LifecyclePositionMigrationSource before enabling it. An export composition
 	// must enable tracking on all its lifecycle writers, never a mixed cohort.
 	TrackLifecyclePositions bool
+	// TrackPhoneVerificationHistory records phone transition metadata only for
+	// subjects actually created with this selection. Install its empty migration
+	// first and enable lifecycle positions plus this flag on every cohort writer.
+	// Older users are never enrolled by a later phone mutation or export.
+	TrackPhoneVerificationHistory bool
 	// TrackMFAOTPLoginPreparationSubjects records the original subject of new
 	// direct prepared MFA OTP sign-ins. Install and validate the direct-origin
 	// attribution history first and enable this on every selected writer.
@@ -86,6 +91,7 @@ type Coordinator struct {
 	canonicalRequestMethod         string
 	canonicalSCIMBulk              bool
 	trackLifecyclePositions        bool
+	trackPhoneVerificationHistory  bool
 	trackMFAOTPLoginSubjects       bool
 	trackMFAActiveTOTPSubjects     bool
 	requestKeyBegin                func(context.Context) (pgx.Tx, error)
@@ -117,6 +123,10 @@ func NewCoordinator(pool *database.Pool, registry *ContributorRegistry, config C
 		keys.retained[version] = key
 	}
 	c := &Coordinator{pool: pool, registry: &ContributorRegistry{state: registry.state}, maximumDuration: config.MaximumDuration, leaseDuration: config.LeaseDuration, keys: keys, trackLifecyclePositions: config.TrackLifecyclePositions}
+	if config.TrackPhoneVerificationHistory && !config.TrackLifecyclePositions {
+		return nil, coordinatorError()
+	}
+	c.trackPhoneVerificationHistory = config.TrackPhoneVerificationHistory
 	c.trackMFAOTPLoginSubjects = config.TrackMFAOTPLoginPreparationSubjects
 	c.trackMFAActiveTOTPSubjects = config.TrackMFAActiveTOTPPreparationSubjects
 	if config.FinalAuthentication != nil {

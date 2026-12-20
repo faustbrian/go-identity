@@ -256,6 +256,12 @@ func (d *PhoneEnrollmentDomain) ApplySignupCreation(ctx context.Context, w Work,
 	if count != 1 {
 		return fail(identity.UnavailableError{})
 	}
+	verifiedIdentifier := identifier
+	verifiedIdentifier.Verified = true
+	verification := identity.Verification{IdentifierID: identifier.ID, State: identity.VerificationVerified, Version: 1, VerifiedAt: now}
+	if err := recordPhoneVerificationHistory(ctx, w, user.TenantID, user.ID, verifiedIdentifier, verification, false, now); err != nil {
+		return identity.User{}, err
+	}
 	count, err = w.Exec(ctx, `INSERT INTO identity.registration_bindings(tenant_id,purpose,command_id,user_id,identifier_id,credential_id,accepted_only) VALUES($1,$2,$3,$4,$5,NULL,false)`, string(user.TenantID), consumed.Command.OperationID, commandID, string(user.ID), string(identifier.ID))
 	if err != nil {
 		return identity.User{}, err
