@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a storage-neutral email lifecycle checkpoint port and selected native exact-set anonymization with original-command retirement and atomic durable completion.
+
 - Use Authentication v3 reauthentication proofs for address operations; the
   existing bearer credential and original freshness policy are unchanged.
 

@@ -1,5 +1,9 @@
 # Email
 
+The [selected lifecycle checkpoint](lifecycle-checkpoints.md) adds an injected
+storage-neutral port and real native exact-set anonymization. Export/deletion
+checkpoint profiles remain separate; this is not full email W2 qualification.
+
 Registration verification also accepts the exact anonymous
 `identity.username.signup`/`username-signup` v1 origin. Its keyed intent includes
 that distinct original operation; a password-signup proof cannot be retargeted
