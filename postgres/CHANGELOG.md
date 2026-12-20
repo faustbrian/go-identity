@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an opt-in global proxy consumer suffix and exact committed-compromise
+  admission/acknowledgement hooks. Retain the original global authority owner
+  and all other pending consumers; no epoch transition is added.
+
 - Admit native identity deletion requests and one-use confirmations on the
   original Work. Retain the suspended identity and generation-bound pending
   consumers; exact acknowledgements do not terminalize deletion.
