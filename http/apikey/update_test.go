@@ -257,6 +257,8 @@ func FuzzUpdateBody(f *testing.F) {
 	f.Add(true, `{"organizationID":"org-a","keyID":"key-a","expectedVersion":1,"name":"renamed","permissions":[]}`)
 	f.Add(false, `{"keyID":"key-a","expectedVersion":1,"name":"renamed","permissions":null}`)
 	f.Add(false, `{"keyID":"key-a","expectedVersion":1e0,"name":"renamed","permissions":[]}`)
+	f.Add(false, `{"keyID":"key-a","expectedVersion":1,"name":"renamed","permissions":[],"metadata":{"label":null}}`)
+	f.Add(false, `{"keyID":"key-a","expectedVersion":1,"name":"renamed","permissions":[],"metadata":{"label":"nightly"}}`)
 	f.Fuzz(func(t *testing.T, organization bool, body string) {
 		if len(body) > 65536 {
 			return
@@ -269,4 +271,76 @@ func FuzzUpdateBody(f *testing.F) {
 			t.Fatal("hostile update escaped bounded native-denial contract", w.Code)
 		}
 	})
+}
+
+func TestUpdateMetadataMapsExplicitReplacementAndClear(t *testing.T) {
+	for _, metadata := range []string{`{"label":"nightly"}`, `{}`} {
+		f, o := updateFixture(t)
+		body := strings.TrimSuffix(updateJSON, "}") + `,"metadata":` + metadata + `}`
+		w := httptest.NewRecorder()
+		fixtureHandler(t, f).ServeHTTP(w, f.request("update", body))
+		if w.Code != 403 || o.calls != 1 || o.request.Metadata == nil {
+			t.Fatal("metadata replacement did not reach sole native owner", w.Code)
+		}
+		if metadata != `{}` && o.request.Metadata.Fields()["label"] != "nightly" || metadata == `{}` && len(o.request.Metadata.Fields()) != 0 {
+			t.Fatal("metadata replacement lost presence or exact fields")
+		}
+	}
+	for _, metadata := range []string{`null`, `[]`, `{"label":null}`, `{"label":2}`, `{"label":{"nested":"value"}}`, `{"label":"one","label":"two"}`, `{"bad key":"value"}`} {
+		f, o := updateFixture(t)
+		body := strings.TrimSuffix(updateJSON, "}") + `,"metadata":` + metadata + `}`
+		w := httptest.NewRecorder()
+		fixtureHandler(t, f).ServeHTTP(w, f.request("update", body))
+		if w.Code != 400 || o.calls != 0 || f.sessions.calls != 0 {
+			t.Fatal("malformed metadata reached authority", w.Code)
+		}
+	}
+}
+
+func TestUpdateMetadataProjectsOnlyExactCommittedReplacement(t *testing.T) {
+	for _, selection := range []string{"replace", "preserve", "clear", "mismatch"} {
+		t.Run(selection, func(t *testing.T) {
+			f, o := updateFixture(t)
+			o.result, o.err = committedUpdate(t, f, false), nil
+			metadata, err := apikey.NewMetadata(map[string]string{"label": "nightly"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			o.result.Record.Metadata = metadata
+			body := updateJSON
+			switch selection {
+			case "replace":
+				body = strings.TrimSuffix(body, "}") + `,"metadata":{"label":"nightly"}}`
+			case "clear":
+				body = strings.TrimSuffix(body, "}") + `,"metadata":{}}`
+				o.result.Record.Metadata = apikey.Metadata{}
+			case "mismatch":
+				body = strings.TrimSuffix(body, "}") + `,"metadata":{"label":"other"}}`
+			}
+			w := httptest.NewRecorder()
+			fixtureHandler(t, f).ServeHTTP(w, f.request("update", body))
+			var out struct {
+				Committed bool             `json:"committed"`
+				Key       *metadataKeyView `json:"key"`
+			}
+			if json.Unmarshal(w.Body.Bytes(), &out) != nil {
+				t.Fatal("invalid response")
+			}
+			if selection == "mismatch" {
+				if w.Code != 503 || out.Committed || out.Key != nil || strings.Contains(w.Body.String(), "nightly") {
+					t.Fatal("different metadata intent escaped projection")
+				}
+				return
+			}
+			if w.Code != 200 || !out.Committed || out.Key == nil {
+				t.Fatal("committed metadata lost", w.Code)
+			}
+			if selection == "clear" && len(out.Key.Metadata) != 0 || selection != "clear" && out.Key.Metadata["label"] != "nightly" {
+				t.Fatal("committed fields not exact")
+			}
+			if strings.Contains(w.Body.String(), `"secret"`) || strings.Contains(w.Body.String(), `"digest"`) {
+				t.Fatal("metadata revealed credential")
+			}
+		})
+	}
 }

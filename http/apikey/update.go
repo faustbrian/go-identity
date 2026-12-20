@@ -10,6 +10,7 @@ import (
 )
 
 type updateBody struct {
+	Metadata       *apikey.Metadata
 	OrganizationID apikey.OrganizationID
 	Name           string
 	Permissions    *[]string
@@ -20,7 +21,7 @@ func (in *input) updateRequest() apikey.UpdateRequest {
 	if in.update.Permissions != nil {
 		permissions = *in.update.Permissions
 	}
-	return apikey.UpdateRequest{Authentication: in.auth, OrganizationID: in.update.OrganizationID, IdempotencyKey: in.key, KeyID: in.mutation.KeyID, ExpectedVersion: in.mutation.ExpectedVersion, Name: in.update.Name, Permissions: permissions, Network: in.facts.ClientIP().String()}
+	return apikey.UpdateRequest{Authentication: in.auth, OrganizationID: in.update.OrganizationID, IdempotencyKey: in.key, KeyID: in.mutation.KeyID, ExpectedVersion: in.mutation.ExpectedVersion, Metadata: in.update.Metadata, Name: in.update.Name, Permissions: permissions, Network: in.facts.ClientIP().String()}
 }
 
 // Keep the update response separate from issuance: no secret-bearing field can
@@ -60,6 +61,10 @@ func writeUpdate(w http.ResponseWriter, r *http.Request, in *input, result apike
 	record := *result.Record
 	metadata := &metadataInput{get: apikey.GetRequest{Authentication: in.auth, OrganizationID: in.update.OrganizationID, KeyID: in.mutation.KeyID}, actor: in.actor}
 	view, viewErr := metadataView(metadata, record)
+	if in.update.Metadata != nil && record.Metadata != *in.update.Metadata {
+		invalid()
+		return
+	}
 	if viewErr != nil || record.ID != in.mutation.KeyID || record.Version != result.Receipt.Feature.AfterVersion || record.Status != apikey.KeyActive || record.Name != in.update.Name || !slices.Equal(record.Grant, *in.update.Permissions) || result.ConfigurationAuthority.Validate(in.auth.TenantID, record.ConfigurationID) != nil {
 		invalid()
 		return

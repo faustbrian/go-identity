@@ -228,7 +228,7 @@ func (p *creationPhase) prepare(ctx context.Context, b kernel.RequestKeyPreparat
 			if !prior.ExpiresAt.IsZero() && !verified.Before(prior.ExpiresAt) {
 				return apikey.ErrDenied
 			}
-			record, err = updatedRecord(record, p.request.Name, p.request.Permissions)
+			record, err = updatedRecord(record, p.request.Name, p.request.Permissions, s.update.Metadata)
 			if err != nil {
 				return err
 			}

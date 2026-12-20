@@ -158,6 +158,26 @@ func newHandler(c Config, action string, network *identityhttp.NetworkResolver, 
 				}
 			} else if action == "update" {
 				fields := 4
+				if _, present := body["metadata"]; present {
+					var rawFields map[string]json.RawMessage
+					if field("metadata", &rawFields) != nil || rawFields == nil || len(rawFields) > 16 {
+						return nil, identityhttp.ErrInvalidInput
+					}
+					values := make(map[string]string, len(rawFields))
+					for name, raw := range rawFields {
+						var value *string
+						if json.Unmarshal(raw, &value) != nil || value == nil {
+							return nil, identityhttp.ErrInvalidInput
+						}
+						values[name] = *value
+					}
+					metadata, err := apikey.NewMetadata(values)
+					if err != nil {
+						return nil, identityhttp.ErrInvalidInput
+					}
+					in.update.Metadata = &metadata
+					fields++
+				}
 				if _, present := body["organizationID"]; present {
 					if !organizations || field("organizationID", &in.update.OrganizationID) != nil || in.update.OrganizationID == "" {
 						return nil, identityhttp.ErrInvalidInput

@@ -17,8 +17,9 @@ func updateOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "identity/apikey", OperationID: "identity.apikey.update", SchemaID: "apikey-update-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 }
 
-// Update renames or narrows an existing credential through the original keyed
-// management coordinator. It never replaces digest custody or generates a key.
+// Update replaces metadata, renames or narrows an existing credential through
+// the original keyed management coordinator. It never replaces digest custody
+// or generates a key.
 // Self and organization targets are explicit; matching retries retain the
 // original committed snapshot, not a new read of mutable metadata.
 func (s *Service) Update(ctx context.Context, r apikey.UpdateRequest) (apikey.UpdateResult, error) {
@@ -26,6 +27,10 @@ func (s *Service) Update(ctx context.Context, r apikey.UpdateRequest) (apikey.Up
 		return apikey.UpdateResult{}, apikey.ErrInvalid
 	}
 	r.Permissions = slices.Clone(r.Permissions)
+	if r.Metadata != nil {
+		metadata := *r.Metadata
+		r.Metadata = &metadata
+	}
 	selected := *s
 	selected.update = &r
 	request := apikey.CreateRequest{Authentication: r.Authentication, IdempotencyKey: r.IdempotencyKey, Name: r.Name, Permissions: r.Permissions, CorrelationID: r.CorrelationID, Network: r.Network}
@@ -58,7 +63,7 @@ func (p *creationPhase) advancesAuthority() bool {
 	return p.mutation != nil && (!p.updating() || p.input.PreviousRecord != nil && !slices.Equal(p.input.PreviousRecord.Grant, p.input.Record.Grant))
 }
 
-func updatedRecord(prior apikey.Record, name string, grant []string) (apikey.Record, error) {
+func updatedRecord(prior apikey.Record, name string, grant []string, metadata *apikey.Metadata) (apikey.Record, error) {
 	if prior.Status != apikey.KeyActive || prior.Version == ^uint64(0) || grant == nil || len(grant) > len(prior.Grant) {
 		return apikey.Record{}, apikey.ErrDenied
 	}
@@ -70,6 +75,12 @@ func updatedRecord(prior apikey.Record, name string, grant []string) (apikey.Rec
 	out := prior
 	out.Version++
 	out.Name, out.Grant = name, slices.Clone(grant)
+	if metadata != nil {
+		if metadata.Validate() != nil {
+			return apikey.Record{}, apikey.ErrInvalid
+		}
+		out.Metadata = *metadata
+	}
 	if !slices.Equal(prior.Grant, grant) {
 		if prior.AuthorityVersion == ^uint64(0) {
 			return apikey.Record{}, apikey.ErrDenied
@@ -81,6 +92,11 @@ func updatedRecord(prior apikey.Record, name string, grant []string) (apikey.Rec
 }
 
 func (s *Service) updateIntent(r apikey.UpdateRequest) (identity.RequestIntent, error) {
+	var metadata *map[string]string
+	if r.Metadata != nil {
+		fields := r.Metadata.Fields()
+		metadata = &fields
+	}
 	wire, err := json.Marshal(struct {
 		KeyID           apikey.KeyID
 		ExpectedVersion uint64
@@ -91,7 +107,8 @@ func (s *Service) updateIntent(r apikey.UpdateRequest) (identity.RequestIntent, 
 		PolicyID        string
 		PolicyVersion   uint64
 		Network         string
-	}{r.KeyID, r.ExpectedVersion, r.OrganizationID, r.Name, r.Permissions, s.config().Configuration.Spec(), s.config().PolicyID, s.config().PolicyVersion, r.Network})
+		Metadata        *map[string]string `json:",omitempty"`
+	}{r.KeyID, r.ExpectedVersion, r.OrganizationID, r.Name, r.Permissions, s.config().Configuration.Spec(), s.config().PolicyID, s.config().PolicyVersion, r.Network, metadata})
 	if err != nil {
 		return identity.RequestIntent{}, apikey.ErrInvalid
 	}
@@ -141,6 +158,6 @@ func validUpdateProjection(x creationInput, prior apikey.Record) bool {
 		return false
 	}
 	prior.Owner = x.Record.Owner
-	want, err := updatedRecord(prior, x.Record.Name, x.Record.Grant)
+	want, err := updatedRecord(prior, x.Record.Name, x.Record.Grant, &x.Record.Metadata)
 	return err == nil && reflect.DeepEqual(want, x.Record) && (want.AuthorityVersion == prior.AuthorityVersion || x.ConfigurationAuthority.Version != ^uint64(0))
 }

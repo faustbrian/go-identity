@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Persist bounded immutable metadata replacements through keyed user and
+  organization Update. Nil preserves metadata; present-empty clears it. Get/List
+  and exact replay retain authorized copied snapshots without advancing security
+  epochs for metadata alone. Existing empty-record bytes and omitted-metadata
+  command digests remain compatible; no migration is required.
+
 - Opt in to Get/List metadata for an original native email or phone OTP
   bearer. Restrict results to the caller's own keys and preserve the original
   validity deadline. Default password, organization and mutation paths are

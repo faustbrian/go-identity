@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add bounded flat metadata replacement to the existing keyed update. Omission
+  preserves fields, an explicit empty object clears them, and exact replay
+  preserves the original safe snapshot without changing credential authority.
+
 - Opt in to standalone modern unlimited API-key verification over HTTP with
   canonical authentication admission and one native attempt. Return only safe
   principal or exact uncertain-attempt metadata; no sessions or secret output.

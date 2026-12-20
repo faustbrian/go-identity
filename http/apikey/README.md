@@ -27,7 +27,7 @@ It does not issue a session or change the request-authentication extractor.
 | `Create` | `POST /v1/apikey/create` | `name`, `permissions`, `expiresAt` |
 | `Rotate` | `POST /v1/apikey/rotate` | `keyID`, `expectedVersion` |
 | `Revoke` | `POST /v1/apikey/delete` | `keyID`, `expectedVersion` |
-| `Update` | `POST /v1/apikey/update` | `keyID`, `expectedVersion`, `name`, `permissions` |
+| `Update` | `POST /v1/apikey/update` | `keyID`, `expectedVersion`, `name`, `permissions`, optional `metadata` |
 | `Get` | `GET /v1/apikey/get` | query `keyID` |
 | `List` | `GET /v1/apikey/list` | query `limit`, optional `cursor`, `configurationIDs` |
 
@@ -88,7 +88,7 @@ adapter installs no route and emits no cookie, session or generic user token.
 - Shared HTTP IP/subject budgets are separate from native protected-risk
   counters. Neither admission grants domain authority. Mutation outages fail closed.
 
-## Name and permission updates
+## Name, permission and bounded metadata updates
 
 Select `FeatureConfig.Update` with the native `Config.Updater` port. Supply the
 exact advanceable `expectedVersion`, a nonempty name and explicit permissions.
@@ -100,8 +100,9 @@ Organization updates require `OrganizationOwned` and an explicit
 fresh proof, protected admission and final transaction remain authoritative.
 
 Update cannot change owner, credential, configuration, lineage or expiry, and
-accepts no arbitrary metadata or quota fields. Its committed `key` uses the same
-safe metadata projection as Get, including `expiresAt: null` for selected legacy
+accepts only the bounded flat metadata profile below and no quota fields. Its
+committed `key` uses the same safe metadata projection as Get, including
+`expiresAt: null` for selected legacy
 keys without expiry. It contains no secret or digest. Original replay returns
 the historical post-update snapshot; unknown outcomes retain safe recovery
 bindings without snapshots and do not retry or regenerate a credential.
@@ -182,3 +183,26 @@ native profile even when its separate direct API enables organization support.
 Unselected organization input and organization result projections fail closed;
 neither failed nor unknown output reveals a key, and wrong-owner committed
 output is reported as unavailable without disclosure.
+
+## Update metadata
+
+The selected `POST /v1/apikey/update` accepts an optional flat `metadata` object
+alongside its existing required `keyID`, `expectedVersion`, `name` and
+`permissions`. Omit metadata to preserve it, provide `{}` to clear it, or supply
+a complete string object to replace it. The native `apikey.Metadata` bounds and
+schema apply; null, duplicate fields, nesting and non-string values deny before
+authority lookup. The existing update selection also controls this profile.
+
+For example, after creating a key, retain its latest safe record and submit:
+
+```json
+{"keyID":"retained-key-id","expectedVersion":1,"name":"automation","permissions":["invoice.read"],"metadata":{"label":"nightly automation"}}
+```
+
+Send the original idempotency key and real password-session bearer over HTTPS.
+Keep the exact request for retry; changing metadata under the same key conflicts.
+A committed update and authorized get/list project nonempty metadata; empty
+metadata may be omitted. Removed organization managers and other owners cannot
+read or replace it. A metadata-only update never generates/reveals a credential
+or changes expiry, owner, grant or security epochs. No quota editing is selected
+by this profile. See the [Reference walkthrough](../../reference/apikey_metadata_update.md).

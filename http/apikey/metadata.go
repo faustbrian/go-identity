@@ -229,6 +229,7 @@ type metadataKeyView struct {
 	ConfigurationID       string            `json:"configurationID"`
 	ConfigurationRevision uint64            `json:"configurationRevision"`
 	Name                  string            `json:"name"`
+	Metadata              map[string]string `json:"metadata,omitempty"`
 	Status                string            `json:"status"`
 	Permissions           []string          `json:"permissions"`
 	CreatedAt             time.Time         `json:"createdAt"`
@@ -254,7 +255,7 @@ func metadataView(in *metadataInput, r apikey.Record) (metadataKeyView, error) {
 	if _, err := apikey.ParseKeyID(string(r.ID)); err != nil {
 		return zero, identityhttp.ErrUnavailable
 	}
-	if r.RootID != r.ID || r.RootVersion != r.AuthorityVersion || r.Version == 0 || r.AuthorityVersion == 0 || r.ConfigurationRevision == 0 || r.Status != apikey.KeyActive && r.Status != apikey.KeyRevoked || !metadataText(r.ConfigurationID, 128, false) || !metadataText(r.Name, 128, true) || !metadataText(r.Issuer, 512, false) || !metadataText(r.Environment, 128, false) || !metadataText(r.Audience, 128, false) || len(r.Grant) > 64 || r.CreatedAt.IsZero() {
+	if r.Metadata.Validate() != nil || r.RootID != r.ID || r.RootVersion != r.AuthorityVersion || r.Version == 0 || r.AuthorityVersion == 0 || r.ConfigurationRevision == 0 || r.Status != apikey.KeyActive && r.Status != apikey.KeyRevoked || !metadataText(r.ConfigurationID, 128, false) || !metadataText(r.Name, 128, true) || !metadataText(r.Issuer, 512, false) || !metadataText(r.Environment, 128, false) || !metadataText(r.Audience, 128, false) || len(r.Grant) > 64 || r.CreatedAt.IsZero() {
 		return zero, identityhttp.ErrUnavailable
 	}
 	if r.PreviousID != "" {
@@ -269,7 +270,7 @@ func metadataView(in *metadataInput, r apikey.Record) (metadataKeyView, error) {
 	}
 	permissions := make([]string, len(r.Grant))
 	copy(permissions, r.Grant)
-	view := metadataKeyView{ID: r.ID, Version: r.Version, AuthorityVersion: r.AuthorityVersion, ConfigurationID: r.ConfigurationID, ConfigurationRevision: r.ConfigurationRevision, Name: r.Name, Status: "active", Permissions: permissions, CreatedAt: r.CreatedAt, RootID: r.RootID, RootVersion: r.RootVersion, PreviousID: r.PreviousID, Issuer: r.Issuer, Environment: r.Environment, Audience: r.Audience, Owner: metadataOwnerView{Kind: "user", Version: owner.Version, UserID: owner.UserID}}
+	view := metadataKeyView{Metadata: r.Metadata.Fields(), ID: r.ID, Version: r.Version, AuthorityVersion: r.AuthorityVersion, ConfigurationID: r.ConfigurationID, ConfigurationRevision: r.ConfigurationRevision, Name: r.Name, Status: "active", Permissions: permissions, CreatedAt: r.CreatedAt, RootID: r.RootID, RootVersion: r.RootVersion, PreviousID: r.PreviousID, Issuer: r.Issuer, Environment: r.Environment, Audience: r.Audience, Owner: metadataOwnerView{Kind: "user", Version: owner.Version, UserID: owner.UserID}}
 	if owner.Kind == apikey.OwnerOrganization {
 		view.Owner = metadataOwnerView{Kind: "organization", Version: owner.Version, OrganizationID: owner.OrganizationID}
 	}

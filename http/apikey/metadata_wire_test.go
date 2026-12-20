@@ -17,7 +17,7 @@ import (
 )
 
 func TestMetadataDocumentMatchesActualSelectedRouterResponses(t *testing.T) {
-	for _, variant := range []string{"get", "list", "absent-expiry", "denied", "plaintext"} {
+	for _, variant := range []string{"get", "list", "metadata", "absent-expiry", "denied", "plaintext"} {
 		t.Run(variant, func(t *testing.T) {
 			f, owner := metadataFixture(t)
 			feature, err := NewFeature(f.config)
@@ -31,6 +31,13 @@ func TestMetadataDocumentMatchesActualSelectedRouterResponses(t *testing.T) {
 			h, doc, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: f.config.Network, HandlerTimeout: 3 * time.Second, Document: identityhttp.DocumentConfig{Title: "API key metadata", Version: "1"}}, ops, nil)
 			if err != nil {
 				t.Fatal("selected metadata router/document construction", err)
+			}
+			if variant == "metadata" {
+				metadata, err := apikey.NewMetadata(map[string]string{"label": "nightly"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				owner.record.Metadata = metadata
 			}
 			action := "get"
 			if variant == "list" {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/apikey"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	openapi "github.com/faustbrian/go-openapi/v2"
 	"github.com/faustbrian/go-openapi/v2/parse"
@@ -17,12 +18,20 @@ import (
 )
 
 func TestUpdateSelectedDocumentMatchesActualResponse(t *testing.T) {
-	for _, variant := range []string{"committed", "empty", "organization", "unknown", "denied"} {
+	for _, variant := range []string{"committed", "empty", "organization", "metadata", "unknown", "denied"} {
 		t.Run(variant, func(t *testing.T) {
 			f, o := updateFixture(t)
 			body := updateJSON
 			if variant != "denied" {
 				o.result, o.err = committedUpdate(t, f, variant == "organization"), nil
+			}
+			if variant == "metadata" {
+				metadata, err := apikey.NewMetadata(map[string]string{"label": "nightly"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				o.result.Record.Metadata = metadata
+				body = strings.TrimSuffix(body, "}") + `,"metadata":{"label":"nightly"}}`
 			}
 			if variant == "organization" {
 				f.config.OrganizationOwned = true

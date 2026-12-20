@@ -166,7 +166,7 @@ empty result may still carry a continuation. A committed page retains
 deny-all tombstones and the original count, not credential material. An
 unknown outcome does not reveal a count or cursor: retry the exact input.
 
-## Keyed name and permission updates
+## Keyed name, metadata and permission updates
 
 `*Service` implements the optional public `apikey.Updater`. Use its genuine
 human bearer, stable idempotency key, exact `ExpectedVersion`, required name
@@ -176,6 +176,15 @@ retained permission requires current policy admission and must already belong
 to the key's stored grant. Configuration, credential bytes/digest, owner identity,
 lineage and expiry cannot be selected or replaced. Selected legacy keys retain
 their finite or absent expiry, with no modern reissuance or implicit rotation.
+
+`UpdateRequest.Metadata` is an optional complete replacement of the immutable
+`apikey.Metadata` value. Nil preserves the stored object; a nonnil pointer to
+zero clears it. Construct a nonempty replacement with `apikey.NewMetadata`.
+The selected flat string-object profile permits at most 16 ASCII token keys
+and bounded control-free UTF-8 values, with at most 4096 canonical JSON bytes.
+Metadata is not permission or credential evidence. Only current authorized
+management Get/List and Update snapshots project its caller-owned `Fields()`;
+never add it to logs, telemetry labels or authentication claims.
 
 An empty `OrganizationID` selects self ownership. Organization updates require
 an explicit target, `NewOrganizationService`, current native membership and
@@ -190,8 +199,8 @@ The key change, required audit and lifecycle outbox commit atomically in the
 final transaction. Retrying a known failed command never applies or charges it
 again. This retains the kernel's existing preparation/recovery policy rather
 than creating a separate transaction or refund owner.
-Name-only changes advance the record CAS version but not credential/root or
-configuration security epochs. A strict-subset update advances those existing
+Name-only and metadata-only changes advance the record CAS version but not
+credential/root or configuration security epochs. A strict-subset update advances those existing
 security dimensions once; it does not create another credential root. Exact
 retries retain the original metadata/configuration snapshot, even after a later
 mutation. Unknown commitment returns the original receipt without a snapshot;
@@ -301,6 +310,12 @@ It records baseline/candidate plans, partial-index storage and rolled-back
 insert/record-update work. These local instrumented samples do not establish
 production latency, frequency or an install/rollout result on another target.
 No metadata HTTP or Reference feature is selected by this module alone.
+
+Metadata is retained inside the existing canonical record and original command
+effect, so no migration is required. Empty records still omit the new field;
+nil metadata requests retain the exact historical command intent digest.
+Explicit clear remains a distinct version-bound intent. Reconstructed retries
+return their original metadata snapshot even after a later replacement or clear.
 
 ## Composition and use
 

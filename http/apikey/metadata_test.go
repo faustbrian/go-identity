@@ -344,3 +344,28 @@ func TestMetadataFactoryRejectsMissingSelectedReadOwners(t *testing.T) {
 		})
 	}
 }
+
+func TestMetadataFieldsReadRequiresExactOwner(t *testing.T) {
+	for _, action := range []string{"get", "list"} {
+		for _, foreign := range []bool{false, true} {
+			f, o := metadataFixture(t)
+			metadata, err := apikey.NewMetadata(map[string]string{"label": "private automation"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			o.record.Metadata = metadata
+			if foreign {
+				o.record.Owner, _ = apikey.NewOwner(apikey.OwnerSpec{TenantID: "tenant-a", Kind: apikey.OwnerUser, UserID: "foreign-user", Version: 1})
+			}
+			w := httptest.NewRecorder()
+			fixtureHandler(t, f).ServeHTTP(w, metadataRequest(f, action))
+			if foreign {
+				if w.Code != 503 || strings.Contains(w.Body.String(), "private automation") {
+					t.Fatal("foreign metadata escaped native result validation")
+				}
+			} else if w.Code != 200 || !strings.Contains(w.Body.String(), `"metadata":{"label":"private automation"}`) {
+				t.Fatal("owner read lost explicit metadata", w.Code)
+			}
+		}
+	}
+}

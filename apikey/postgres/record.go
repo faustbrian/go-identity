@@ -46,6 +46,7 @@ type keyRecord struct {
 	ConfigurationID               string
 	ConfigurationRevision         uint64
 	Name                          string
+	Metadata                      map[string]string `json:",omitempty"`
 	Status                        apikey.KeyStatus
 	Grant                         []string
 	CreatedAt, ExpiresAt          time.Time
@@ -61,7 +62,7 @@ func encodeRecord(r apikey.Record, c apikey.Configuration) ([]byte, error) {
 		return nil, apikey.ErrInvalid
 	}
 	grant := append([]string{}, r.Grant...)
-	v := keyRecord{Schema: 1, ID: r.ID, Owner: ownerRecord{owner.TenantID, owner.Kind, owner.UserID, owner.OrganizationID, owner.Version}, Version: r.Version, AuthorityVersion: r.AuthorityVersion, ConfigurationID: r.ConfigurationID, ConfigurationRevision: r.ConfigurationRevision, Name: r.Name, Status: r.Status, Grant: grant, CreatedAt: r.CreatedAt.UTC(), ExpiresAt: r.ExpiresAt.UTC(), RootID: r.RootID, RootVersion: r.RootVersion, PreviousID: r.PreviousID, Issuer: r.Issuer, Environment: r.Environment, Audience: r.Audience}
+	v := keyRecord{Schema: 1, ID: r.ID, Owner: ownerRecord{owner.TenantID, owner.Kind, owner.UserID, owner.OrganizationID, owner.Version}, Version: r.Version, AuthorityVersion: r.AuthorityVersion, ConfigurationID: r.ConfigurationID, ConfigurationRevision: r.ConfigurationRevision, Name: r.Name, Metadata: r.Metadata.Fields(), Status: r.Status, Grant: grant, CreatedAt: r.CreatedAt.UTC(), ExpiresAt: r.ExpiresAt.UTC(), RootID: r.RootID, RootVersion: r.RootVersion, PreviousID: r.PreviousID, Issuer: r.Issuer, Environment: r.Environment, Audience: r.Audience}
 	wire, err := json.Marshal(v)
 	if err != nil || len(wire) > maximumRecordBytes {
 		return nil, apikey.ErrInvalid
@@ -87,7 +88,14 @@ func decodeRecord(wire []byte, c apikey.Configuration) (apikey.Record, error) {
 	if err != nil {
 		return apikey.Record{}, apikey.ErrInvalid
 	}
-	r := apikey.Record{ID: v.ID, Owner: owner, Version: v.Version, AuthorityVersion: v.AuthorityVersion, ConfigurationID: v.ConfigurationID, ConfigurationRevision: v.ConfigurationRevision, Name: v.Name, Status: v.Status, Grant: append([]string{}, v.Grant...), CreatedAt: v.CreatedAt, ExpiresAt: v.ExpiresAt, RootID: v.RootID, RootVersion: v.RootVersion, PreviousID: v.PreviousID, Issuer: v.Issuer, Environment: v.Environment, Audience: v.Audience}
+	metadata := apikey.Metadata{}
+	if v.Metadata != nil {
+		metadata, err = apikey.NewMetadata(v.Metadata)
+		if err != nil {
+			return apikey.Record{}, apikey.ErrInvalid
+		}
+	}
+	r := apikey.Record{ID: v.ID, Owner: owner, Version: v.Version, AuthorityVersion: v.AuthorityVersion, ConfigurationID: v.ConfigurationID, ConfigurationRevision: v.ConfigurationRevision, Name: v.Name, Metadata: metadata, Status: v.Status, Grant: append([]string{}, v.Grant...), CreatedAt: v.CreatedAt, ExpiresAt: v.ExpiresAt, RootID: v.RootID, RootVersion: v.RootVersion, PreviousID: v.PreviousID, Issuer: v.Issuer, Environment: v.Environment, Audience: v.Audience}
 	canonical, err := encodeRecord(r, c)
 	if err != nil || !bytes.Equal(canonical, wire) {
 		return apikey.Record{}, apikey.ErrInvalid

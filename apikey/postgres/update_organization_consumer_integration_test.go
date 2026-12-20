@@ -89,9 +89,13 @@ func TestGenuineKeyUpdateOrganizationAndLegacySurviveCreatorRemoval(t *testing.T
 	if out, err := service.Import(f.ctx, apikey.ImportRequest{Authentication: f.caller, IdempotencyKey: updateKey(t, "expired-organization-update-import"), Record: expired, Digest: expiredDigest, SourceID: "authenticated-source", SourceVersion: 9, Network: "192.0.2.44"}); err != nil || out.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("actual preserved expired source key", err)
 	}
-	request := apikey.UpdateRequest{Authentication: f.caller, OrganizationID: apikey.OrganizationID(orgID), IdempotencyKey: updateKey(t, "organization-update-first"), KeyID: record.ID, ExpectedVersion: record.Version, Name: "organization rename", Permissions: slices.Clone(record.Grant), Network: "192.0.2.44"}
+	metadata, err := apikey.NewMetadata(map[string]string{"environment": "organization automation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := apikey.UpdateRequest{Metadata: &metadata, Authentication: f.caller, OrganizationID: apikey.OrganizationID(orgID), IdempotencyKey: updateKey(t, "organization-update-first"), KeyID: record.ID, ExpectedVersion: record.Version, Name: "organization rename", Permissions: slices.Clone(record.Grant), Network: "192.0.2.44"}
 	first, err := keyUpdater(t, service).Update(f.ctx, request)
-	if err != nil || first.Record == nil || first.Record.Owner != record.Owner || first.Record.AuthorityVersion != record.AuthorityVersion {
+	if err != nil || first.Record == nil || first.Record.Owner != record.Owner || first.Record.AuthorityVersion != record.AuthorityVersion || first.Record.Metadata != metadata {
 		t.Fatal("actual organization name-only Update", err)
 	}
 	for _, bad := range []apikey.UpdateRequest{
@@ -141,7 +145,7 @@ func TestGenuineKeyUpdateOrganizationAndLegacySurviveCreatorRemoval(t *testing.T
 		if i == 1 {
 			profile = config.LegacyConfiguration
 		}
-		if err != nil || out.Validate(profile) != nil || out.Record == nil || out.Record.Owner != prior.Owner || !out.Record.ExpiresAt.Equal(prior.ExpiresAt) || out.Record.RootID != prior.RootID || out.Record.AuthorityVersion != prior.AuthorityVersion+1 || keyCredentialState(t, f, prior.ID) != credential {
+		if err != nil || out.Validate(profile) != nil || out.Record == nil || out.Record.Owner != prior.Owner || !out.Record.ExpiresAt.Equal(prior.ExpiresAt) || out.Record.RootID != prior.RootID || out.Record.AuthorityVersion != prior.AuthorityVersion+1 || keyCredentialState(t, f, prior.ID) != credential || out.Record.Metadata != metadata {
 			t.Fatal("surviving owner Update changed credential ownership, lineage or expiry", err)
 		}
 		verification := apikey.AtomicVerificationRequest{AttemptID: apikey.VerificationAttemptID(commandID(t)), TenantID: baselineTenant, ConfigurationID: profile.Spec().ID, ConfigurationRevision: profile.Spec().Revision, RequiredPermissions: []string{"invoice.read"}}

@@ -6,6 +6,13 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
+func metadataValueSchema() any {
+	return map[string]any{"type": "object", "maxProperties": 16,
+		"propertyNames":        map[string]any{"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_.-]+$"},
+		"additionalProperties": map[string]any{"type": "string", "maxLength": 256},
+		"description":          "Flat UTF-8 string fields only, values at most 256 bytes without controls, at most 4096 canonical JSON bytes. Explicit empty object clears fields; omission preserves. Metadata grants no permission and must not contain credentials."}
+}
+
 func metadataRecordSchema() any {
 	text := func(maximum int) any { return map[string]any{"type": "string", "minLength": 1, "maxLength": maximum} }
 	object := func(required []string, properties map[string]any) any {
@@ -20,6 +27,7 @@ func metadataRecordSchema() any {
 	properties := map[string]any{
 		"id": id, "version": version, "authorityVersion": version, "owner": owner,
 		"configurationID": id, "configurationRevision": version,
+		"metadata":    metadataValueSchema(),
 		"name":        map[string]any{"type": "string", "maxLength": 128},
 		"status":      map[string]any{"type": "string", "enum": []string{"active", "revoked"}},
 		"permissions": map[string]any{"type": "array", "maxItems": 64, "uniqueItems": true, "items": text(128), "description": "Stored sorted immutable ceiling only, not current effective permissions or an authorization proof."},

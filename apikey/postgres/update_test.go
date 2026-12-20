@@ -18,7 +18,7 @@ func updateFixture(t *testing.T) creationInput {
 	prior := x.Record
 	prior.Grant = []string{"invoice.read", "invoice.write"}
 	x.PreviousRecord = &prior
-	x.Record, _ = updatedRecord(prior, "renamed", []string{"invoice.read"})
+	x.Record, _ = updatedRecord(prior, "renamed", []string{"invoice.read"}, nil)
 	op := updateOperation()
 	x.Binding.OperationID, x.Binding.SchemaID, x.Binding.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
 	return x
