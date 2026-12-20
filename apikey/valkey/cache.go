@@ -61,6 +61,18 @@ func (c *Cache) VerifyAndConsume(ctx context.Context, request apikey.AtomicVerif
 			err = ErrUnavailable
 		}
 	}()
+	// Legacy is an explicit server-selected native pass-through profile, not a
+	// projection or a fallback from modern failure. Validate both the configured
+	// ID/revision and credential arm before forwarding the exact original attempt.
+	legacy := c.state.config.LegacyConfiguration
+	if legacy != (apikey.Configuration{}) && request.ConfigurationID == legacy.Spec().ID {
+		if request.TenantID != c.state.projection.TenantID || request.Validate(legacy) != nil {
+			return out, apikey.ErrInvalid
+		}
+		out, err = c.state.projection.Verifier.VerifyAndConsume(bounded, request)
+		sourceReturned = true
+		return out, err
+	}
 	admission, current, err := c.state.codec.Begin(bounded, request)
 	out = current
 	sourceReturned = true

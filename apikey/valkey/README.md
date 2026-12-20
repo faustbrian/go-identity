@@ -15,6 +15,18 @@ tenant, envelope service, fast clock, namespace/deployment epoch and wrapping-ke
 reference. Then call `New(ctx, transport, projection)` and defer `cache.Close()`.
 No nil/typed-nil source or source-free degraded constructor is supported.
 
+To retain an existing bare-key profile alongside modern metadata, explicitly set
+`Config.LegacyConfiguration` to the native source's immutable verify-only SHA-256
+configuration. Its ID must differ from the modern profile and its issuer,
+environment and audience must match. Only exact ID/revision and credential-arm
+matches delegate unchanged to that source, once per attempt, without any Valkey
+read or write. The source retains verification, freshness, denial, original retry
+and reconciliation custody; possible-debit outcomes pass through unchanged.
+Modern failure never falls back to legacy. Zero keeps legacy dispatch disabled.
+Reference derives this choice from `APIKeyConfiguration.LegacyConfiguration`
+and rejects a conflicting transport choice. No legacy plaintext, digest, positive
+principal or quota result is projected.
+
 For organization-owned modern keys, compose the real native
 `NewOrganizationService` and fixed-scope `NewOrganizationPermissionReductionStore`.
 Use `NewOrganization(ctx, transport, projection, primary)`, leaving

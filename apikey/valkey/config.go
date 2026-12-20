@@ -55,6 +55,10 @@ func (Secret) MarshalText() ([]byte, error) { return nil, ErrInvalidInput }
 // equal the root codec's bound. Namespace/deployment come only from that codec
 // config, preventing divergent transport and ciphertext scope selection.
 type Config struct {
+	// LegacyConfiguration optionally selects one native verify-only legacy
+	// profile for pass-through, never cache storage or fallback from modern.
+	// Zero disables legacy dispatch. ID and revision must match exactly.
+	LegacyConfiguration                    apikey.Configuration
 	Profile, Topology, Endpoint, Username  string
 	Password, NamespaceKey                 Secret
 	TrustPEM                               []byte
@@ -66,6 +70,12 @@ func (Config) Format(s fmt.State, _ rune)   { _, _ = io.WriteString(s, "apikey/v
 func (Config) MarshalJSON() ([]byte, error) { return nil, ErrInvalidInput }
 
 func (c Config) validate() (string, string, *x509.CertPool, error) {
+	if c.LegacyConfiguration != (apikey.Configuration{}) {
+		legacy := c.LegacyConfiguration.Spec()
+		if c.LegacyConfiguration.Validate() != nil || legacy.Algorithm != apikey.AlgorithmLegacySHA256V1 || legacy.State != apikey.ConfigurationVerifyOnly {
+			return "", "", nil, ErrInvalidInput
+		}
+	}
 	if c.Profile != "positive-projection" || c.Topology != "standalone" || !printable(c.Username, 128) {
 		return "", "", nil, ErrInvalidInput
 	}
@@ -176,6 +186,9 @@ func NewOrganization(ctx context.Context, c Config, projection apikey.PositivePr
 }
 
 func newCache(ctx context.Context, c Config, projection apikey.PositiveProjectionConfig, codec *apikey.PositiveProjectionCodec, organization bool) (*Cache, error) {
+	if err := c.validateLegacyConfiguration(projection.Configuration); err != nil {
+		return nil, err
+	}
 	address, name, roots, err := c.validate()
 	if err != nil {
 		return nil, err
@@ -200,6 +213,17 @@ func newCache(ctx context.Context, c Config, projection apikey.PositiveProjectio
 		return nil, err
 	}
 	return cache, nil
+}
+
+func (c Config) validateLegacyConfiguration(modern apikey.Configuration) error {
+	if c.LegacyConfiguration == (apikey.Configuration{}) {
+		return nil
+	}
+	legacy, projected := c.LegacyConfiguration.Spec(), modern.Spec()
+	if c.LegacyConfiguration.Validate() != nil || legacy.Algorithm != apikey.AlgorithmLegacySHA256V1 || legacy.State != apikey.ConfigurationVerifyOnly || legacy.ID == projected.ID || legacy.Issuer != projected.Issuer || legacy.Environment != projected.Environment || legacy.Audience != projected.Audience {
+		return ErrInvalidInput
+	}
+	return nil
 }
 
 func (Cache) Format(s fmt.State, _ rune)   { _, _ = io.WriteString(s, "apikey/valkey.Cache(redacted)") }

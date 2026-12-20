@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Allow one explicit native verify-only legacy configuration alongside modern
+  USER or organization projections. Exact legacy attempts, results and errors
+  pass through once without cache storage or modern-to-legacy fallback;
+  original reconciliation remains native. Zero selection remains modern-only.
+
 - Reject canceled, expired and closed-cache calls at bounded admission before
   invoking a source, including when a waiting call wins a newly available slot.
   Preserve original source outcomes for already-admitted work.
