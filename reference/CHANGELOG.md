@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into the native fixed address-aware Bulk profile with trusted startup
+  `SCIMBulk.UserAddresses`. Preserve default Schema3 and exact retained older
+  requests through the same HTTPS routes, authority and transaction owners.
+
 - Opt in to fresh email-OTP recovery-code regeneration through the native MFA
   graph, with original proof consumption, whole-set replacement and session
   revocation. Select no default behavior or HTTP route.

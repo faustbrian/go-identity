@@ -33,6 +33,10 @@ type SCIMBulkConfiguration struct {
 	Response            scim.BulkResponsePolicy
 	RateNamespace       string
 	RateKey             [32]byte
+	// UserAddresses selects the fixed address-aware native Bulk core for fresh
+	// Schema4 admissions. False retains Schema3. Upgrade all readers first;
+	// historical preparations keep their original interpretation and results.
+	UserAddresses bool
 }
 
 // Format redacts bearer digest and quota key custody.
@@ -76,6 +80,9 @@ func (s *storeState) composeSCIMBulk(c StoreConfiguration, d ReferenceDependenci
 	bulk, err := scimpg.NewBulkService(groups, selected.Request, selected.Response)
 	if err != nil {
 		return nil, invalid
+	}
+	if selected.UserAddresses {
+		bulk = bulk.WithUserAddresses()
 	}
 	return &scimBulkState{
 		native: native, executor: bulk.WithTypedValidation(), tenant: tenant, maximum: selected.Native.MaximumDuration,

@@ -563,6 +563,7 @@ type signupGraphExtensions struct {
 	scimManagedConnectionReconcileAcceptance string
 
 	scimBulk                              bool
+	scimBulkUserAddresses                 *referenceSCIMBulkUserAddressesWitness
 	scimManagedRead                       bool
 	scimManagedCreate                     bool
 	scimManagedTokenRevoke                bool
@@ -1563,6 +1564,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.scimBulk || extensions.scimManagedCreate || extensions.scimManagedUsersList || extensions.scimManagedUsersGet || extensions.scimManagedUsersCreate || extensions.scimManagedUsersDelete || extensions.scimManagedUsersPatch || extensions.scimManagedUsersReplace || extensions.scimManagedUsersSearch || extensions.scimManagedGroupsRead || extensions.scimManagedGroupsSearch || extensions.scimManagedGroupsCreate || extensions.scimManagedGroupsReplace || extensions.scimManagedGroupsPatch || extensions.scimManagedGroupsDelete || extensions.scimManagedRootSearch {
 		source := configureReferenceSCIMBulk(t, &c, deps, origin)
 		scimBulkSource = &source
+		if extensions.scimBulkUserAddresses != nil {
+			c.SCIMBulk.UserAddresses = true
+		}
 		if !extensions.scimBulk {
 			c.SCIMBulk = nil
 			c.HTTPOrganization = nil
@@ -5417,6 +5421,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			} else if extensions.scimManagedGroupsRead {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
 				proveReferenceSCIMManagedGroupsReadTLS(t, ctx, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
+			} else if extensions.scimBulkUserAddresses != nil {
+				extensions.scimBulkUserAddresses.prove(t, ctx, f, selectedConfig, deps, config, workerConfigs, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 			} else if extensions.scimBulk {
 				proveReferenceSCIMBulkHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, cookies, csrf, *scimBulkSource)
 				if extensions.scimManagedRead {

@@ -453,6 +453,8 @@ github.com/faustbrian/go-scim v0.0.0-20261220053502-3d89f9c01587 h1:k+k7YiksNw6O
 github.com/faustbrian/go-scim v0.0.0-20261220053502-3d89f9c01587/go.mod h1:ChL4Q7knl3U3xSBVnjNYSi2DMj3wx+2oeVRuonO+J40=
 github.com/faustbrian/go-scim v0.0.0-20261220075847-5c4636555d1f h1:8AehBI5mFtiaSVQHJ9R0iQ03sa5zhjrFpp8pHp+ore8=
 github.com/faustbrian/go-scim v0.0.0-20261220075847-5c4636555d1f/go.mod h1:ChL4Q7knl3U3xSBVnjNYSi2DMj3wx+2oeVRuonO+J40=
+github.com/faustbrian/go-scim v0.0.0-20261220082625-5b25bae3375d h1:Oyv28sBF4m/fGEfeg5Iy32nUfpcj2NmqrMFCgrQ/j74=
+github.com/faustbrian/go-scim v0.0.0-20261220082625-5b25bae3375d/go.mod h1:ChL4Q7knl3U3xSBVnjNYSi2DMj3wx+2oeVRuonO+J40=
 github.com/faustbrian/go-scim/organization v0.0.0-20261213014213-10b656a85436 h1:O/FGlJPUOu/O00h5MeLpl2lIFJQZcsxr+vM9zV923rk=
 github.com/faustbrian/go-scim/organization v0.0.0-20261213014213-10b656a85436/go.mod h1:EPvdGlNzPsqsk/QTYfowu4Gy9jzXylsElZGqj9XlaSE=
 github.com/faustbrian/go-scim/organization v0.0.0-20261220053503-e665fc7f7406 h1:9HTT5ioUE+RiiWXKrJJeoOAP708Y1mJr69L9csrL2/o=
@@ -467,6 +469,8 @@ github.com/faustbrian/go-scim/postgres v0.0.0-20261220054337-60d1ec7cf00f h1:fE8
 github.com/faustbrian/go-scim/postgres v0.0.0-20261220054337-60d1ec7cf00f/go.mod h1:cf1zMVC5NFsK0NC4DrYiYMSyojuTYqSyHzxMKxCwduE=
 github.com/faustbrian/go-scim/postgres v0.0.0-20261220075945-878ce26c6fe6 h1:9TjNPVc3e98fTLTGqRguuGjreagztOlW0SeO+z29Pe0=
 github.com/faustbrian/go-scim/postgres v0.0.0-20261220075945-878ce26c6fe6/go.mod h1:e4XScvGzepiHzK7Pt4S6pUjbgVJ1zCua2OzZ8wSCLGk=
+github.com/faustbrian/go-scim/postgres v0.0.0-20261220082906-31d863c79ada h1:dyrrifU+ARlAPDcFRBrRdEk76jZbTGQ4gO1vk+b9m0U=
+github.com/faustbrian/go-scim/postgres v0.0.0-20261220082906-31d863c79ada/go.mod h1:RCrOEhPt+oBbH8nX8DG7Jg2o+pNygOJ6EWBBFvDIh9I=
 github.com/faustbrian/go-secret-envelope/v2 v2.0.3 h1:3GtSwoD95DHiS2WaMUyGygY7J+KWVcHdfj9KhmTVP8g=
 github.com/faustbrian/go-secret-envelope/v2 v2.0.3/go.mod h1:ckNJnKQzXk1rB+VCjLU0lf47ezuNyvrcaqc7IxsaMJU=
 github.com/faustbrian/go-service v1.1.2 h1:8gKlxhILZzn1gQg5edVzRomlqLLaa07e2nC9dZ2rxIM=

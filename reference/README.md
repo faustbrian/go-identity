@@ -3264,6 +3264,13 @@ advertise collection filtering or sorting for this bearer, even when separate
 managed credentials have those routes.
 If used, retain the original `Idempotency-Key` with the exact request for
 replay. Disabled selection defaults to no Bulk or discovery route.
+To enable fresh User addresses through that same Bulk route, set
+`SCIMBulk.UserAddresses = true` at trusted startup. It selects the native fixed
+address-aware Schema4 profile, not a request option or additional route. Upgrade
+all readers and adopt the matching SCIM root/native modules before enabling it.
+False retains Schema3; retained Schema1/2/3 requests keep their original plan,
+bound and results even under the selected executor. Older or unselected readers
+reject Schema4 rather than downgrading it. No storage migration is added.
 To turn it off after installation, clear `SCIMBulk`, retain the database
 history, and keep `HTTPRate.AtomicAdmission` set if no other selected feature
 requires the installed atomic quota schema. Do not roll back its DDL or clear
