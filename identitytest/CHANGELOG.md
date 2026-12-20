@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Clear selected OTP messages from a test-owned native capture without touching
+  other messages, queue state or authentication challenges.
+
 - Provide test-owned authorization headers, browser-cookie records and request
   cookie headers from original native credentials, without issuing authority.
   Preserve closed secure host-only profiles and clear owned results at cleanup.

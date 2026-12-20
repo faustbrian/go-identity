@@ -340,7 +340,7 @@ func (s *attemptStore) claim(ctx context.Context, q delivery.ClaimRequest, resub
 	if !live {
 		return delivery.ClaimResult{}, delivery.ErrConflict
 	}
-	result := delivery.ClaimResult{Claimed: true, LeaseUntil: lease, Attempt: delivery.Attempt{TenantID: q.TenantID, IntentID: delivery.IntentID(b.Intent.EffectID), Generation: uint32(generation), Channel: p.Recipient.Channel, Recipient: p.Recipient.Address, Subject: p.Rendered.Subject, Body: p.Rendered.Body, ContentType: p.Rendered.ContentType, IdempotencyKey: b.Intent.EffectID, ValidUntil: b.Intent.ExpiresAt}}
+	result := delivery.ClaimResult{Claimed: true, LeaseUntil: lease, Attempt: delivery.Attempt{TenantID: q.TenantID, IntentID: delivery.IntentID(b.Intent.EffectID), MessagePurpose: delivery.MessagePurpose(b.Intent.Purpose), Generation: uint32(generation), Channel: p.Recipient.Channel, Recipient: p.Recipient.Address, Subject: p.Rendered.Subject, Body: p.Rendered.Body, ContentType: p.Rendered.ContentType, IdempotencyKey: b.Intent.EffectID, ValidUntil: b.Intent.ExpiresAt}}
 	if result.Validate(q) != nil {
 		return delivery.ClaimResult{}, delivery.ErrUnavailable
 	}

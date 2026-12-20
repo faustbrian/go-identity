@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Project the authenticated message purpose when claiming native delivery work.
+
 - Add explicit native `Worker.Resubmit` and `Queue.Resubmit` for unknown effects
   under a provider idempotency contract pinned before the first attempt. Reuse
   the original key, message, expiry and bounded attempt history with current
