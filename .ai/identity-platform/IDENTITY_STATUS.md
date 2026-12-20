@@ -62,8 +62,8 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | sso/domain-verification | W1 | — | Provider-bound selected proof native187d32c and Reference0a713c3f public |
 | sso/oidc | W1 | — | UserInfo composed440f5121; corrected domain CI at9c52734 Required green |
 | sso/oauth2 | W1 | — | Basic grant refresh/revoke SDK44f30798/native52dc3f4 public Required green |
-| sso/saml | W1 | v2_a56_oauth_server_device | SP typed logout f508f151 and inbound IdP plural b20cfa3/Reference df649edc public; signed-context composition active |
-| sso/postgres | W1 | v2_a56_oauth_server_device | SP typed logout and inbound IdP plural native16e166d public; signed-context composition active |
+| sso/saml | W1 | — | SP/IdP logout profiles plus signed-context leaf c9030c5 and Reference aaed123b public |
+| sso/postgres | W1 | — | Selected signed-context native996e72d and Reference aaed123b public; actual native and HTTPS tests passed |
 | scim | W1 | — | Fresh address-aware Schema4 root5b25bae and composed Reference ba4c2a7b public |
 | scim/postgres | W1 | — | Schema4 composed; broader Group reconciliation requires actual producer mapping |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
@@ -73,7 +73,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | oauth-server/postgres | W1 | v2_proxy_w2_close | Selected default-subject positive-age native23429385 and Reference5c66834a public; pairwise immediate independently approved |
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | OneTap signup, combined prompts, provider-bound SSO and admin key revoke composed on main |
-| identity/reference | W1 | primary | HIBP reset b641e5fc, member directory321a6dfb, configured recovery39169f85 and positive OAuth freshness5c66834a public |
+| identity/reference | W1 | primary | Positive OAuth freshness5c66834a and signed SAML context aaed123b public; additional reviewed consumer slices awaiting publication |
 | identity/identitytest | W1 | — | Typed native OTP-clear helper and exact purpose projection public4a6eeb77; consumer guidance5e77b8bf |
 
 ## Running
@@ -82,7 +82,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 - v2_a34_otp_captcha → selected email OTP password reset
 - v2_a44_domain_verification → reviewed email delivery export publication assembly
 - v2_a44_capability_consumer → selected role.list, native/Reference acceptance passed; final handoff
-- v2_a56_oauth_server_device → selected signed SAML authentication-context composition
+- v2_a56_oauth_server_device → exact failing HTTP/OneTap CI checks
 - v2_a60_risk_captcha → selected existing-owner replay audit
 - v2_a41_organization_pg → reviewed deletion prerequisite publication assembly
 - v2_reference_delivery_merge → three reviewed CAPTCHA rotation publication assembly
@@ -92,7 +92,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 - v2_a50_scim_core → SCIM User employment descriptor profile
 - v2_a47_sso_oidc → bounded configured OIDC discovery metadata cache
 
-Linear bulk audit complete and independently refetched [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 341 issues, 67 canonical parents, 67 catalog and 67 qualification children; 131 Completed scopes, 94 Ready, 39 In Progress, 67 Blocked, 10 Deferred; zero completed unit parents. No missing or duplicate canonical goal scope. The configured recovery and positive default-subject OAuth profiles are recorded separately.
+Linear bulk audit complete and independently refetched [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 344 issues, 67 canonical parents, 67 catalog and 67 qualification children; 134 Completed scopes, 94 Ready, 39 In Progress, 67 Blocked, 10 Deferred; zero completed unit parents. No missing or duplicate canonical goal scope. The three newly delivered provider rotations are recorded as bounded completed profiles.
 
 ## Ready
 
