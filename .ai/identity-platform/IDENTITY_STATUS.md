@@ -24,7 +24,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/risk | W1 | — | M35 exact OTP CAPTCHA admission and audited denial pushed 42ca4fe8 |
 | identity/risk/postgres | W1 | v2_a60_risk_captcha | Native ed730e81 and Reference39169f85 original pending-counter recovery public; replay audit composition active |
 | identity/risk/valkey | W1 | v2_a60_risk_captcha | Genuine TLS admission and configured pending-counter recovery public; remaining selected lifecycle outcomes open |
-| identity/risk/captcha | W1 | v2_username_w2_close | Selected reCAPTCHA core e123152d, leaf364606dc, native b4344042 and docs13e38de1 public; other selected rotations active |
+| identity/risk/captcha | W1 | primary | Four selected credential rotation profiles reviewed; reCAPTCHA public with additional producer b33d790b, leaves f07582fa and native94aa282f |
 | identity/risk/captcha/recaptcha | W2 | — | Exact classic Siteverify v3 policy and consumer composition confirmed; public-pin tests/vet pass |
 | identity/risk/captcha/turnstile | W2 | — | Exact v0/free policy complete; foreign-profile constructor correction public a361a304 |
 | identity/risk/captcha/hcaptcha | W2 | — | Exact Publisher/Pro Siteverify profile and Reference composition mapped at 7f164801; standalone tests/vet pass; W3 pending |
@@ -51,7 +51,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/oauth/providers | W1 | — | Named third-party drivers deferred until explicitly requested; A28 Apple work preserved |
 | identity/oauth/onetap | W1 | — | Neutral linked and first-account signup/co-enabled MFA readiness composed on main98370c83; other catalog lifecycle scopes remain |
 | identity/oauth/proxy | W1 | — | Production-global binding and exact two-origin ack native/Reference public cac6ed18 |
-| identity/apikey | W1 | v2_m37_deletion_core | Modern cached/uncached quota public; organization create metadata root00695684/native a1b518f2/HTTP cd8431ea/Reference77d7e9d5 public; user deletion revoke active |
+| identity/apikey | W1 | v2_a37_apikey | Modern cached/uncached quota public; user deletion revoke and legacy administrator profiles reviewed, publication assembly active |
 | identity/apikey/postgres | W1 | v2_m37_deletion_core | Native quota clamp/debit/old-reader fail-closed profile published |
 | identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
@@ -68,30 +68,31 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | scim/postgres | W1 | — | Schema4 composed; broader Group reconciliation requires actual producer mapping |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
 | oauth-server | W1 | — | Email claims update, phone guard and Reference composed |
-| oauth-server/oidc | W1 | v2_proxy_w2_close | Nonpairwise and standalone pairwise public; immediate freshness root f080494/oidc0d52281/native a422e85/Reference40f0fbc2 public; positive age active |
+| oauth-server/oidc | W1 | v2_proxy_w2_close | Selected default-subject positive-age root7c5758a/oidc6abd18a public; pairwise immediate independently approved |
 | oauth-server/device | W1 | — | Device collision recovery public; exact native lint correction967be99 Required green |
-| oauth-server/postgres | W1 | v2_proxy_w2_close | Immediate freshness native a422e85 CI green; selected positive-age deadline handoff and genuine retry PG pass, completion active |
+| oauth-server/postgres | W1 | v2_proxy_w2_close | Selected default-subject positive-age native23429385 and Reference5c66834a public; pairwise immediate independently approved |
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | OneTap signup, combined prompts, provider-bound SSO and admin key revoke composed on main |
-| identity/reference | W1 | primary | HIBP reset b641e5fc, unfiltered member directory321a6dfb and configured recovery39169f85 public; next integration active |
+| identity/reference | W1 | primary | HIBP reset b641e5fc, member directory321a6dfb, configured recovery39169f85 and positive OAuth freshness5c66834a public |
 | identity/identitytest | W1 | — | Typed native OTP-clear helper and exact purpose projection public4a6eeb77; consumer guidance5e77b8bf |
 
 ## Running
 
 - primary → original session; integration, delivery, review and refill
 - v2_a34_otp_captcha → selected email OTP password reset
-- v2_a44_domain_verification → selected redacted email delivery metadata export
-- v2_a44_capability_consumer → selected role.list typed directory
+- v2_a44_domain_verification → reviewed email delivery export publication assembly
+- v2_a44_capability_consumer → selected role.list, native/Reference acceptance passed; final handoff
 - v2_a56_oauth_server_device → selected signed SAML authentication-context composition
-- v2_a68_identitytest → selected forced-password-change HTTP/Reference
 - v2_a60_risk_captcha → selected existing-owner replay audit
-- v2_a41_organization_pg → identity-owned deletion proof prerequisite for fresh UV
-- v2_username_w2_close → remaining selected CAPTCHA credential rotation
+- v2_a41_organization_pg → reviewed deletion prerequisite publication assembly
+- v2_reference_delivery_merge → three reviewed CAPTCHA rotation publication assembly
 - v2_auth_fixture_compat → selected HIBP configuration change
-- v2_m37_deletion_core → next required API-key ownership/lifecycle profile
-- v2_proxy_w2_close → selected pairwise immediate account freshness
+- v2_a37_apikey → reviewed API-key deletion and administration publication assembly
+- v2_proxy_w2_close → selected pairwise positive freshness preparation
+- v2_a50_scim_core → SCIM User employment descriptor profile
+- v2_a47_sso_oidc → bounded configured OIDC discovery metadata cache
 
-Linear bulk audit complete and independently refetched [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 339 issues, 67 canonical parents, 67 catalog and 67 qualification children; 129 Completed scopes, 94 Ready, 39 In Progress, 67 Blocked, 10 Deferred; zero completed unit parents. No missing or duplicate canonical goal scope. Incremental delivery tracking continues.
+Linear bulk audit complete and independently refetched [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 341 issues, 67 canonical parents, 67 catalog and 67 qualification children; 131 Completed scopes, 94 Ready, 39 In Progress, 67 Blocked, 10 Deferred; zero completed unit parents. No missing or duplicate canonical goal scope. The configured recovery and positive default-subject OAuth profiles are recorded separately.
 
 ## Ready
 
