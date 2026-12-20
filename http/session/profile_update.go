@@ -72,7 +72,10 @@ func NewProfileUpdateFeature(c ProfileUpdateConfig) (identityhttp.Feature, error
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = profileUpdateWire(cookie.Name)
+	op.Wire, err = profileUpdateWire(cookie.Name)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity", Operations: []identityhttp.OperationDescriptor{op}})
 }
 

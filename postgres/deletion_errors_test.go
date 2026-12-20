@@ -97,7 +97,7 @@ func TestDeletionConfirmPreservesCurrentRequestReadErrors(t *testing.T) {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		if err := pool.Close(ctx); err != nil {
+		if err := pool.Shutdown(ctx); err != nil {
 			t.Error(err)
 		}
 	})

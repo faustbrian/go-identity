@@ -64,7 +64,7 @@ func NewAdministrativeMetadataFeature(c AdministrativeMetadataFeatureConfig) (id
 func administrativeMetadataWire(action string, first bool) (*identityhttp.WireOperation, error) {
 	out := metadataWire(action, first, false)
 	var definition map[string]any
-	if json.Unmarshal(out.Definition, &definition) != nil {
+	if json.Unmarshal(out.Definition, &definition) != nil || definition == nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	parameters, ok := definition["parameters"].([]any)
@@ -82,7 +82,9 @@ func administrativeMetadataWire(action string, first bool) (*identityhttp.WireOp
 }
 
 func (AdministrativeMetadataFeatureConfig) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "apikeyhttp.AdministrativeMetadataFeatureConfig(redacted)")
+	if _, err := io.WriteString(s, "apikeyhttp.AdministrativeMetadataFeatureConfig(redacted)"); err != nil {
+		return
+	}
 }
 func (AdministrativeMetadataFeatureConfig) MarshalJSON() ([]byte, error) {
 	return nil, apikey.ErrDisclosure

@@ -3,6 +3,7 @@ package apikeyhttp
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -63,7 +64,7 @@ func TestAdministrativeRevocationWireKeepsActualActorAndExactTarget(t *testing.T
 	owner.wrongTarget = true
 	bad := httptest.NewRecorder()
 	h.ServeHTTP(bad, f.request("delete", `{"userID":"target-user","keyID":"key-a","expectedVersion":3}`))
-	if bad.Code != 503 {
+	if bad.Code != http.StatusServiceUnavailable {
 		t.Fatal("wrong native target escaped administrator receipt projection", bad.Code)
 	}
 }

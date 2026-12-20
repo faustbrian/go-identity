@@ -11,6 +11,7 @@ import (
 )
 
 func TestAssertionOneTapHTTPRetainsBrowserAdmissionAndCredentialCustody(t *testing.T) {
+	//glippy:ignore resource-not-closed -- borrowed backend is closed by signinStartFixture's registered cleanup
 	legacy, _, rate, request, device := oneTapCallbackHTTPFixture(t)
 	legacy.Provider.ID, legacy.Provider.Issuer, legacy.Provider.GoogleAccounts = "test-issuer", "https://issuer.example", false
 	if _, err := oauthhttp.NewOneTapCallbackHandler(legacy); err == nil {

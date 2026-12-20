@@ -53,7 +53,7 @@ func NewAdministrativeRevocationFeature(c AdministrativeRevocationFeatureConfig)
 func administrativeRevocationWire() (*identityhttp.WireOperation, error) {
 	out := operationWire("delete", true, false)
 	var definition map[string]any
-	if json.Unmarshal(out.Definition, &definition) != nil {
+	if json.Unmarshal(out.Definition, &definition) != nil || definition == nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	definition["description"] = "Opt-in exact modern USER administrator revocation. A real fresh password bearer remains the human actor; userID selects the same-tenant credential owner, which may be suspended. Native exact administrator target, configuration and original journal policy remain mandatory. Required original Idempotency-Key and expectedVersion bind one terminal deny-all transition; exact retries return only its original receipt and cannot repeat mutation. No owner transfer, organization selection, credential secret, issuance, quota debit or cache authority. Recovery userID is the target and actorID is the authenticated administrator. Shared keyed secret rate and trusted HTTPS host/client IP remain unchanged."
@@ -67,7 +67,9 @@ func administrativeRevocationWire() (*identityhttp.WireOperation, error) {
 }
 
 func (AdministrativeRevocationFeatureConfig) Format(s fmt.State, _ rune) {
-	io.WriteString(s, "apikeyhttp.AdministrativeRevocationFeatureConfig(redacted)")
+	if _, err := io.WriteString(s, "apikeyhttp.AdministrativeRevocationFeatureConfig(redacted)"); err != nil {
+		return
+	}
 }
 func (AdministrativeRevocationFeatureConfig) MarshalJSON() ([]byte, error) {
 	return nil, apikey.ErrDisclosure

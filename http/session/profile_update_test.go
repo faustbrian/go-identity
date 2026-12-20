@@ -42,7 +42,7 @@ func TestProfileUpdateComposesAndServesSelectedCookieRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal("compose documented profile update", err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/v1/profile/update", strings.NewReader(`{"expectedVersion":"2","name":"Updated"}`))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/profile/update", strings.NewReader(`{"expectedVersion":"2","name":"Updated"}`))
 	baseline := request(f, true)
 	req.Host, req.RemoteAddr, req.TLS = baseline.Host, baseline.RemoteAddr, baseline.TLS
 	req.Header = baseline.Header.Clone()
@@ -64,5 +64,15 @@ func TestProfileUpdateComposesAndServesSelectedCookieRequest(t *testing.T) {
 	}
 	if out.Header().Get("Cache-Control") != "no-store" || len(out.Header().Values("Set-Cookie")) != 0 {
 		t.Fatal("profile update changed credentials or allowed response caching")
+	}
+	native.input = session.ProfileUpdateRequest{}
+	deniedRequest := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/profile/update", strings.NewReader(`{"expectedVersion":"2","name":"Updated"}`))
+	deniedRequest.Host, deniedRequest.RemoteAddr, deniedRequest.TLS = req.Host, req.RemoteAddr, req.TLS
+	deniedRequest.Header = req.Header.Clone()
+	deniedRequest.Header.Set("Origin", "https://foreign.example")
+	denied := httptest.NewRecorder()
+	handler.ServeHTTP(denied, deniedRequest)
+	if denied.Code != http.StatusForbidden || native.input.CommandID != "" {
+		t.Fatal("foreign-origin profile update reached the native mutation", denied.Code)
 	}
 }

@@ -24,7 +24,7 @@ func TestAccountSetSlotBearerReadsOnlyExactOriginalSlot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest(http.MethodPost, "/oauth2/continue", nil)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth2/continue", nil)
 	r.AddCookie(&http.Cookie{Name: "__Host-session", Value: f.wire})
 	r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-1", Value: f.wire})
 	r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-2", Value: wire})

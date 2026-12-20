@@ -182,6 +182,7 @@ func (s *DeletionConsumerApplication) Apply(ctx context.Context, scope DeletionC
 		return zero, readFailure(bounded, err)
 	}
 	defer func() {
+		//glippy:ignore context/no-background -- Rollback must survive caller cancellation; MaximumDuration bounds this detached cleanup.
 		cleanup, stop := context.WithTimeout(context.Background(), s.config.MaximumDuration)
 		defer stop()
 		_ = tx.Rollback(cleanup)

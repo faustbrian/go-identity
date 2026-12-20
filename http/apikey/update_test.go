@@ -279,7 +279,7 @@ func TestUpdateMetadataMapsExplicitReplacementAndClear(t *testing.T) {
 		body := strings.TrimSuffix(updateJSON, "}") + `,"metadata":` + metadata + `}`
 		w := httptest.NewRecorder()
 		fixtureHandler(t, f).ServeHTTP(w, f.request("update", body))
-		if w.Code != 403 || o.calls != 1 || o.request.Metadata == nil {
+		if w.Code != http.StatusForbidden || o.calls != 1 || o.request.Metadata == nil {
 			t.Fatal("metadata replacement did not reach sole native owner", w.Code)
 		}
 		if metadata != `{}` && o.request.Metadata.Fields()["label"] != "nightly" || metadata == `{}` && len(o.request.Metadata.Fields()) != 0 {
@@ -327,7 +327,7 @@ func TestUpdateMetadataProjectsOnlyExactCommittedReplacement(t *testing.T) {
 				t.Fatal("invalid response")
 			}
 			if selection == "mismatch" {
-				if w.Code != 503 || out.Committed || out.Key != nil || strings.Contains(w.Body.String(), "nightly") {
+				if w.Code != http.StatusServiceUnavailable || out.Committed || out.Key != nil || strings.Contains(w.Body.String(), "nightly") {
 					t.Fatal("different metadata intent escaped projection")
 				}
 				return

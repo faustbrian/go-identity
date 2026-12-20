@@ -6,10 +6,12 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
-func profileUpdateWire(cookie string) *identityhttp.WireOperation {
+func profileUpdateWire(cookie string) (*identityhttp.WireOperation, error) {
 	wire := profileGetWire(cookie)
 	var definition map[string]any
-	_ = json.Unmarshal(wire.Definition, &definition)
+	if json.Unmarshal(wire.Definition, &definition) != nil || definition == nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	definition["operationId"] = profileUpdateOperation
 	definition["description"] = "Keyed original-password-cookie self-profile update. Original session, tenant, subject, authority and synchronizer are checked on the same durable transaction as the mutation. Empty name/image are omitted. Only input-enabled self fields can change; email, status, roles and credentials are forbidden. Matching replay is historical projected metadata, never login authority. No automatic retry."
 	responses := definition["responses"].(map[string]any)
@@ -34,6 +36,10 @@ func profileUpdateWire(cookie string) *identityhttp.WireOperation {
 	responses["409"] = failure("conflict")
 	responses["503"] = failure("unavailable")
 	responses["503"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)["properties"].(map[string]any)["error"].(map[string]any)["enum"] = []string{"unavailable", "outcome_unknown"}
-	wire.Definition, _ = json.Marshal(definition)
-	return wire
+	encoded, err := json.Marshal(definition)
+	if err != nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	wire.Definition = encoded
+	return wire, nil
 }

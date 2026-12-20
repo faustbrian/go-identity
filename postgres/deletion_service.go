@@ -146,9 +146,8 @@ func (s *DeletionService[Authentication]) Request(ctx context.Context, command i
 	if nilQueryDependency(prepared) {
 		return result, proof, invalidPlan()
 	}
-	defer func() {
-		_ = prepared.TransferForDelivery(context.Background(), 0, func(context.Context, []byte) error { return nil })
-	}()
+	//glippy:ignore callee-drops-context -- Original bearer disposal must survive caller cancellation; the helper bounds it with maximumDuration.
+	defer discardDeletionConfirmation(prepared, c.maximumDuration)
 	issuance, err := prepared.Plan()
 	if err != nil || len(issuance.Grants) != 1 {
 		return result, proof, invalidPlan()
@@ -182,29 +181,35 @@ func (s *DeletionService[Authentication]) Request(ctx context.Context, command i
 	}
 	defer func() {
 		if !w.state.closed {
+			//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 			result, err = c.Abort(w, identity.UnavailableError{})
 		}
 	}()
 	w.state.deletion = &deletionWorkProgress{deadline: deadline}
 	if err = runDeletionAdmission(bounded, w, spec, true, primary.CheckDeletion); err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		result, err = c.Abort(w, err)
 		return result, proof, err
 	}
 	w.state.deletion.admitted = true
 	receipt, err := persistDeletionRequest(bounded, w, spec, issuance.Grants[0].ExpiresAt)
 	if err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		result, err = c.Abort(w, err)
 		return result, proof, err
 	}
 	if err = w.StageCapabilityIssuanceFor(s.config.Issuer, 0, grants[0]); err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		result, err = c.Abort(w, err)
 		return result, proof, err
 	}
 	success, err := s.stageSuccess(bounded, w, 0, 1)
 	if err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		result, err = c.Abort(w, err)
 		return result, proof, err
 	}
+	//glippy:ignore callee-drops-context -- Commit uses the original execution deadline; only failure rollback uses Abort's bounded detached cleanup.
 	result, err = c.Commit(w, identity.CommandResult{Binding: spec.Binding, Outcome: identity.CommitOutcomeCommitted, AuditEventID: success.ID(), DeletionRequest: &receipt})
 	if err != nil || result.Outcome != identity.CommitOutcomeCommitted {
 		return result, proof, err
@@ -218,6 +223,13 @@ func (s *DeletionService[Authentication]) Request(ctx context.Context, command i
 		return result, capability.Proof{}, identity.UnavailableError{}
 	}
 	return result, proof, nil
+}
+
+func discardDeletionConfirmation(prepared DeletionPreparedConfirmation, timeout time.Duration) {
+	//glippy:ignore context/no-background -- Original bearer disposal must survive caller cancellation; this root receives the configured finite cleanup timeout.
+	cleanup, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	_ = prepared.TransferForDelivery(cleanup, 0, func(context.Context, []byte) error { return nil })
 }
 
 // Confirm validates original issuer custody, current same-session authority and
@@ -279,28 +291,35 @@ func (s *DeletionService[Authentication]) Confirm(ctx context.Context, command i
 	}
 	defer func() {
 		if !w.state.closed {
+			//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 			result, err = c.Abort(w, identity.UnavailableError{})
 		}
 	}()
 	w.state.deletion = &deletionWorkProgress{deadline: deadline}
 	if err = runDeletionAdmission(bounded, w, spec.Request, false, primary.CheckDeletion); err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		return c.Abort(w, err)
 	}
 	if err = requireDeletionRequest(bounded, w, spec); err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		return c.Abort(w, err)
 	}
 	if err = c.runCapabilityExecution(bounded, w, false); err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		return c.Abort(w, err)
 	}
 	w.state.deletion.admitted = true
 	receipt, err := admitDeletionPending(bounded, w, spec, s.snapshot)
 	if err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		return c.Abort(w, err)
 	}
 	success, err := s.stageSuccess(bounded, w, lifecycle.BeforeVersion, lifecycle.AfterVersion)
 	if err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		return c.Abort(w, err)
 	}
+	//glippy:ignore callee-drops-context -- Commit uses the original execution deadline; only failure rollback uses Abort's bounded detached cleanup.
 	return c.Commit(w, identity.CommandResult{Binding: spec.Binding, Outcome: identity.CommitOutcomeCommitted, AuditEventID: success.ID(), Deletion: &receipt})
 }
 
@@ -333,6 +352,7 @@ func (s *DeletionService[Authentication]) readCurrentRequest(ctx context.Context
 		return zero, false, readFailure(ctx, err)
 	}
 	defer func() {
+		//glippy:ignore context/no-background -- Rollback must survive caller cancellation; maximumDuration bounds this detached cleanup.
 		cleanup, cancel := context.WithTimeout(context.Background(), c.maximumDuration)
 		defer cancel()
 		_ = tx.Rollback(cleanup)
@@ -365,6 +385,7 @@ func (s *DeletionService[Authentication]) readCurrentRequest(ctx context.Context
 	if err != nil {
 		return zero, true, err
 	}
+	//glippy:ignore callee-drops-context -- This closed deletion command uses only the synchronous in-memory codec, never the OAuth callback codecs.
 	claim, err := prepareClaim(command, fingerprintKey)
 	if err != nil {
 		return zero, true, err
@@ -418,6 +439,7 @@ func (s *DeletionService[Authentication]) plan(ctx context.Context, b identity.C
 
 func (s *DeletionService[Authentication]) reserve(ctx context.Context, command identity.Command, b identity.CommandBinding, plan CommandPlan) (Reservation, identity.CommandResult, error) {
 	c := s.owner.coordinator
+	//glippy:ignore callee-drops-context -- Request and Confirm supply only closed deletion commands, whose synchronous codec never selects OAuth callbacks.
 	claim, err := prepareClaim(command, c.keys.retained[c.keys.current])
 	if err != nil {
 		return Reservation{}, identity.CommandResult{}, err

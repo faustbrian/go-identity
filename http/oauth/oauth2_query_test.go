@@ -88,7 +88,10 @@ func TestGenericOAuth2SigninStartAcceptsOnlyNonceFreeS256Projection(t *testing.T
 	query.Set("client_id", c.Provider.ClientID)
 	query.Set("scope", "profile")
 	query.Set("redirect_uri", c.Provider.RedirectURI)
-	redirect, _ := url.Parse(c.Provider.AuthorizationEndpoint + "?" + query.Encode())
+	redirect, err := url.Parse(c.Provider.AuthorizationEndpoint + "?" + query.Encode())
+	if err != nil {
+		t.Fatal("parse configured authorization endpoint", err)
+	}
 	probe.result.RedirectURI = *redirect
 	body := strings.ReplaceAll(signinStartBody, `["openid"]`, `["profile"]`)
 	response := serveSigninStart(t, c, signinStartRequest(body, cookie))
@@ -102,7 +105,7 @@ func TestGenericOAuth2SigninStartAcceptsOnlyNonceFreeS256Projection(t *testing.T
 	query.Set("nonce", strings.Repeat("A", 43))
 	probe.result.RedirectURI.RawQuery = query.Encode()
 	response = serveSigninStart(t, c, signinStartRequest(body, cookie))
-	if response.Code != 503 || response.Header().Get("Set-Cookie") != "" {
+	if response.Code != http.StatusServiceUnavailable || response.Header().Get("Set-Cookie") != "" {
 		t.Fatal("generic OAuth2 accepted unexpected OIDC nonce", response.Code)
 	}
 	c.OAuth2 = nil

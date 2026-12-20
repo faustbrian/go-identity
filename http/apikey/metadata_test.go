@@ -360,7 +360,7 @@ func TestMetadataFieldsReadRequiresExactOwner(t *testing.T) {
 			w := httptest.NewRecorder()
 			fixtureHandler(t, f).ServeHTTP(w, metadataRequest(f, action))
 			if foreign {
-				if w.Code != 503 || strings.Contains(w.Body.String(), "private automation") {
+				if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "private automation") {
 					t.Fatal("foreign metadata escaped native result validation")
 				}
 			} else if w.Code != 200 || !strings.Contains(w.Body.String(), `"metadata":{"label":"private automation"}`) {

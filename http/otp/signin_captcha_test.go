@@ -6,6 +6,7 @@ import (
 	"errors"
 	otphttp "github.com/faustbrian/go-identity/http/otp"
 	"github.com/faustbrian/go-identity/otp"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -48,7 +49,7 @@ func TestSigninCaptchaHTTPRequiresTokenAndNeverFallsBack(t *testing.T) {
 	}
 	denied := httptest.NewRecorder()
 	handler.ServeHTTP(denied, request(body))
-	if denied.Code != 503 || native.attempts != 2 || len(denied.Result().Cookies()) != 0 || denied.Header().Get("X-CSRF-Token") != "" {
+	if denied.Code != http.StatusServiceUnavailable || native.attempts != 2 || len(denied.Result().Cookies()) != 0 || denied.Header().Get("X-CSRF-Token") != "" {
 		t.Fatal("CAPTCHA denial fell back or disclosed credentials")
 	}
 	feature, err := otphttp.NewSigninFeature(c)

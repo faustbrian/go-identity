@@ -8,7 +8,7 @@ import (
 
 func quotaReductionWire(original *identityhttp.WireOperation) (*identityhttp.WireOperation, error) {
 	var definition map[string]any
-	if original == nil || json.Unmarshal(original.Definition, &definition) != nil {
+	if original == nil || json.Unmarshal(original.Definition, &definition) != nil || definition == nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	definition["description"] = "Opt-in modern uncached USER self-only capacity reduction through the original keyed Update Work. Preserve the current name/permissions; omit metadata and organization selection. Current fresh native owner authority and exact key version are mandatory. Capacity must strictly decrease; original refill amount/interval and immutable configuration ceiling remain. Native allowance is atomically clamped without reset or debit. Exact retry returns the original safe quota snapshot, not fresh allowance. No admin, legacy, organization, quota expansion or cache authority."

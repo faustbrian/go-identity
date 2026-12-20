@@ -62,6 +62,7 @@ func TestSSODomainChallengeExecutionIdentityPreservesReservationInFinalCheck(t *
 			if err != nil {
 				t.Fatal(err)
 			}
+			//glippy:ignore nil-flow -- The nil-context case proves rejection without exposing the original reservation tuple or starting SQL.
 			binding, fingerprint, generation, err := w.SSODomainChallengeExecutionIdentity(ctx, selected, candidate, intent)
 			allowed := name == "apply" || name == "final"
 			if (err == nil) != allowed {

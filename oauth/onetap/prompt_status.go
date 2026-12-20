@@ -54,7 +54,7 @@ const (
 	PromptSkipped PromptOutcome = "skipped"
 	// PromptCredentialReturned means the UI reported credential delivery; the
 	// separate callback must still verify CSRF, the original flow and signed token.
-	PromptCredentialReturned PromptOutcome = "credential_returned"
+	PromptCredentialReturned PromptOutcome = "credential_returned" // #nosec G101 -- fixed public UI outcome, not a credential.
 	// PromptCancelled means the application called GIS cancel, not session logout.
 	PromptCancelled PromptOutcome = "cancelled"
 	// PromptRestarted means GIS reported a restarted credential retrieval flow.

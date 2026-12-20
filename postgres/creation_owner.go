@@ -163,6 +163,7 @@ func (o *CreationUnitOfWork) execute(ctx context.Context, command identity.Comma
 	if e != nil {
 		return result, e
 	}
+	//glippy:ignore callee-drops-context -- These closed kernel mutations select only the synchronous in-memory codec, never the OAuth callback codecs; reservation retains the bounded caller context.
 	plan, e := c.PrepareCommandPlan(binding, command, CommandPlan{Contributors: o.contributors, Audits: []AuditPlan{{EventType: kernelCommandAudit(binding.OperationID), SchemaVersion: 1, BindingDigest: digest, RetentionPolicyVersion: o.retention, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}, Lifecycle: &LifecyclePlan{EventType: kernelLifecycleEvent(binding.OperationID), BeforeVersion: before, AfterVersion: before + 1, CanonicalEventID: spec.LifecycleEventID}})
 	if e != nil {
 		return result, e
@@ -241,6 +242,7 @@ func (o *CreationUnitOfWork) execute(ctx context.Context, command identity.Comma
 	}
 	if !changingStatus {
 		if e = work.StageLifecycle(0, now); e != nil {
+			//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 			return c.Abort(work, e)
 		}
 	}

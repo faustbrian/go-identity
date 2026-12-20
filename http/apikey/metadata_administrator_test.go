@@ -2,6 +2,7 @@ package apikeyhttp
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -69,7 +70,7 @@ func TestAdministratorMetadataWireRequiresExplicitTargetAndKeepsRealActor(t *tes
 			base.record.Owner, _ = apikey.NewOwner(apikey.OwnerSpec{TenantID: "tenant-a", Kind: apikey.OwnerUser, UserID: "user-a", Version: 1})
 			out := httptest.NewRecorder()
 			h.ServeHTTP(out, request)
-			if out.Code != 503 {
+			if out.Code != http.StatusServiceUnavailable {
 				t.Fatal("native record for wrong target crossed projection", out.Code)
 			}
 		})
