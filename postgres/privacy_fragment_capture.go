@@ -36,6 +36,7 @@ type privacyFragmentInvocation struct {
 	access      PrivacyExportCutWork
 	participant PrivacyExportStagedContributor
 	binding     identity.PrivacyExportContributorBindingV1
+	snapshot    identity.PrivacyExportSnapshotV1
 	job         privacyFragmentJob
 	cipher      *privacyExportFragmentCipher
 	budget      *privacyFragmentBudget
@@ -221,7 +222,7 @@ func stagePrivacyExportFragments(ctx context.Context, w Work, snapshot identity.
 	for i, p := range participants {
 		index := indexes[i]
 		access := &privacyCutInvocation{work: w, allocation: a, capture: capture, participant: p, projection: projections[index], active: true}
-		s := privacyFragmentInvocation{access: PrivacyExportCutWork{state: access}, participant: p, binding: record.Contributors[index], job: job, cipher: cipher, budget: &budget, digest: sha256.New()}
+		s := privacyFragmentInvocation{access: PrivacyExportCutWork{state: access}, participant: p, binding: record.Contributors[index], snapshot: snapshot, job: job, cipher: cipher, budget: &budget, digest: sha256.New()}
 		if err := s.capture(bounded); err != nil {
 			return err
 		}

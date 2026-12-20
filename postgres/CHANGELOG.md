@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Dispatch the selected birth-tracked email projection through a closed typed
+  lifecycle invocation bound to the original sealed snapshot and staged Work,
+  without another store, transaction or contributor rebinding.
+
 - Admit the selected user-key deletion checkpoint through the original bounded
   lifecycle Work, preserving current acting authority and ownership.
 
