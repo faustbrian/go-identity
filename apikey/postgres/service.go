@@ -243,6 +243,13 @@ func (s *Service) manage(ctx context.Context, r apikey.CreateRequest, mutation *
 	if s == nil || s.config == nil || ctx == nil || mutation == nil && imported == nil && r.Validate() != nil || mutation != nil && mutation.Validate() != nil || imported != nil && imported.Validate(s.config().Configuration) != nil {
 		return out, apikey.ErrInvalid
 	}
+	if r.Metadata != nil {
+		if s.organizationID == "" {
+			return out, apikey.ErrDenied
+		}
+		metadata := *r.Metadata
+		r.Metadata = &metadata
+	}
 	ctx, cancel := context.WithTimeout(ctx, s.config().MaximumDuration)
 	defer cancel()
 	var p *creationPhase
@@ -512,6 +519,11 @@ func (s *Service) authorizePermissions(ctx context.Context, tenant identity.Tena
 }
 
 func (s *Service) createIntent(r apikey.CreateRequest) (identity.RequestIntent, error) {
+	var metadata *map[string]string
+	if r.Metadata != nil {
+		fields := r.Metadata.Fields()
+		metadata = &fields
+	}
 	preimage, err := json.Marshal(struct {
 		Name          string
 		Permissions   []string
@@ -520,7 +532,8 @@ func (s *Service) createIntent(r apikey.CreateRequest) (identity.RequestIntent, 
 		PolicyID      string
 		PolicyVersion uint64
 		Network       string
-	}{r.Name, r.Permissions, r.ExpiresAt.UTC(), s.config().Configuration.Spec(), s.config().PolicyID, s.config().PolicyVersion, r.Network})
+		Metadata      *map[string]string `json:",omitempty"`
+	}{r.Name, r.Permissions, r.ExpiresAt.UTC(), s.config().Configuration.Spec(), s.config().PolicyID, s.config().PolicyVersion, r.Network, metadata})
 	if err != nil {
 		return identity.RequestIntent{}, apikey.ErrInvalid
 	}

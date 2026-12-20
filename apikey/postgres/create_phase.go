@@ -199,6 +199,9 @@ func (p *creationPhase) prepare(ctx context.Context, b kernel.RequestKeyPreparat
 	}
 	config := c.Configuration.Spec()
 	record := apikey.Record{ID: keyID, Owner: owner, Version: 1, AuthorityVersion: 1, ConfigurationID: config.ID, ConfigurationRevision: config.Revision, Name: p.request.Name, Status: apikey.KeyActive, Grant: slices.Clone(p.request.Permissions), CreatedAt: verified, ExpiresAt: p.request.ExpiresAt.UTC(), RootID: keyID, RootVersion: 1, Issuer: config.Issuer, Environment: config.Environment, Audience: config.Audience}
+	if p.request.Metadata != nil {
+		record.Metadata = *p.request.Metadata
+	}
 	var previous *apikey.Record
 	var previousConfiguration *apikey.Configuration
 	var previousAuthority *apikey.ConfigurationAuthorityBinding

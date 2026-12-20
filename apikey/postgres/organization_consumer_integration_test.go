@@ -178,14 +178,14 @@ func installOrganizationKeyOwners(t *testing.T, f nativeConsumerFixture) {
 }
 
 func TestGenuineOrganizationKeySurvivesCreatorRemoval(t *testing.T) {
-	proveGenuineOrganizationKeySurvivesCreatorRemoval(t, false)
+	proveGenuineOrganizationKeySurvivesCreatorRemoval(t, false, false)
 }
 
 func TestGenuineOrganizationNoExpiryKeySurvivesCreatorRemoval(t *testing.T) {
-	proveGenuineOrganizationKeySurvivesCreatorRemoval(t, true)
+	proveGenuineOrganizationKeySurvivesCreatorRemoval(t, true, false)
 }
 
-func proveGenuineOrganizationKeySurvivesCreatorRemoval(t *testing.T, noExpiry bool) {
+func proveGenuineOrganizationKeySurvivesCreatorRemoval(t *testing.T, noExpiry, creationMetadata bool) {
 	t.Helper()
 	f := setupNativeConsumer(t)
 	self, err := apikeypg.NewService(f.pool, f.config)
@@ -252,11 +252,24 @@ func proveGenuineOrganizationKeySurvivesCreatorRemoval(t *testing.T, noExpiry bo
 	}
 	key, _ := identity.NewIdempotencyKey([]byte("organization-key-original-create"))
 	request := apikey.OrganizationCreateRequest{CreateRequest: apikey.CreateRequest{Authentication: f.caller, IdempotencyKey: key, Name: "independent automation", Permissions: []string{"invoice.read"}, ExpiresAt: time.Now().UTC().Add(48 * time.Hour).Truncate(time.Microsecond), Network: "192.0.2.21"}, OrganizationID: apikey.OrganizationID(orgID)}
+	if creationMetadata {
+		metadata, err := apikey.NewMetadata(map[string]string{"label": "organization automation", "cost_center": "engineering"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Metadata = &metadata
+		if out, err := self.Create(f.ctx, request.CreateRequest); !errors.Is(err, apikey.ErrDenied) || out.DeliveryOutcome() == apikey.IssuanceCommittedAndRevealed {
+			t.Fatal("organization creation metadata widened USER issuance", err)
+		}
+	}
 	issued, err := service.CreateOrganization(f.ctx, request)
 	if err != nil {
 		t.Fatal("actual organization-owned key issuance", err)
 	}
 	record, ok := issued.Record()
+	if creationMetadata && (!ok || record.Metadata != *request.Metadata || record.Version != 1) {
+		t.Fatal("original create Work omitted metadata or used a later update")
+	}
 	if !ok || record.Owner.Spec().Kind != apikey.OwnerOrganization || record.Owner.Spec().OrganizationID != apikey.OrganizationID(orgID) || record.Owner.Spec().UserID != "" {
 		t.Fatal("organization issuance fabricated a creator owner")
 	}
@@ -273,6 +286,19 @@ func proveGenuineOrganizationKeySurvivesCreatorRemoval(t *testing.T, noExpiry bo
 	}
 	if _, err := duplicate.Reveal(); !errors.Is(err, apikey.ErrDisclosure) {
 		t.Fatal("organization retry revealed original secret again")
+	}
+	if creationMetadata {
+		retained, ok := duplicate.Record()
+		if !ok || retained.Metadata != *request.Metadata {
+			t.Fatal("original issuance recovery lost creation metadata")
+		}
+		changed := request
+		value, _ := apikey.NewMetadata(map[string]string{"label": "changed intent"})
+		changed.Metadata = &value
+		out, err := service.CreateOrganization(f.ctx, changed)
+		if _, conflict := errors.AsType[identity.ConflictError](err); !conflict || out.DeliveryOutcome() == apikey.IssuanceCommittedAndRevealed {
+			t.Fatal("changed metadata reused original issuance command", err)
+		}
 	}
 	original, err := issued.Recovery()
 	if err != nil {

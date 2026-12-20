@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Persist bounded organization creation metadata inside the original create
+  Work and receipt, without a later update or new authority/schema. Preserve
+  absent request fingerprints and deny this input on USER creation.
+
 - Reduce a modern USER key's token-bucket capacity through the original Update
   Work. Clamp actual native allowance without reset, retain original refill and
   replay snapshots, and make every debit consume the applied per-key ceiling.
