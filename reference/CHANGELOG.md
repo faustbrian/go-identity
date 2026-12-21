@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Opt into anonymous KeepSource display-name transfer using the graph's actual
+  signin/signup schemas and same protected native upgrade owner. Independently
+  selected HTTP exposes only the bounded name decision; append native CHECK
+  expansion and validation histories separately. Default KeepTarget remains.
+  Retain `DisplayNameTransferHistory` when disabling runtime transfer so the
+  reopened graph preserves exact installed history and successor readiness.
+
 - Select ordinary typed team fields through the existing native original-key
   owner, optional forward history, existing HTTPS create/update and separate
   graph-guarded field reads, preserving raw team and organization-field wire.

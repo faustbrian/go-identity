@@ -33,8 +33,9 @@ type AnonymousConfiguration struct {
 	Cleanup    *anonymouspg.CleanupConfig
 }
 
-// AnonymousUpgradeConfiguration selects the finite existing-password target
-// without resource transfers. Primary must name identity.anonymous.upgrade and
+// AnonymousUpgradeConfiguration defaults to a no-transfer existing-password
+// target; DisplayNameTransfer explicitly selects one noncredential name copy.
+// Primary must name identity.anonymous.upgrade and
 // use cookie custody with CSRFKeys absent; this graph injects its existing
 // password verification/target session owners and synchronizers. ProofAudience
 // is the selected target session audience in this profile. Capability custody
@@ -42,12 +43,20 @@ type AnonymousConfiguration struct {
 // Issuer and CSRF must match the selected permanent cookie policy and retained
 // read/signout keys; incompatible replacement credentials fail at composition.
 type AnonymousUpgradeConfiguration struct {
-	Primary               passwordpg.ActionPrimaryConfig
-	ProofAudience         string
-	Issuer                session.IssuerConfig
-	CSRF                  session.CSRFKey
-	Capability            capabilitypg.IssuerConfig
-	CapabilityPreparation capabilitypg.IssuancePreparationConfig
+	// DisplayNameTransfer selects only KeepSource profile.display_name using
+	// this graph's actual anonymous signin and permanent signup schemas. It
+	// requires PasswordSignup and an admitted Public system source name.
+	DisplayNameTransfer bool
+	// DisplayNameTransferHistory retains the exact installed expansion and
+	// validation histories when runtime transfer is disabled. Live transfer
+	// implies this history; retaining it never permits a transfer or rollback.
+	DisplayNameTransferHistory bool
+	Primary                    passwordpg.ActionPrimaryConfig
+	ProofAudience              string
+	Issuer                     session.IssuerConfig
+	CSRF                       session.CSRFKey
+	Capability                 capabilitypg.IssuerConfig
+	CapabilityPreparation      capabilitypg.IssuancePreparationConfig
 }
 
 func (AnonymousConfiguration) Format(s fmt.State, _ rune) {
@@ -70,22 +79,24 @@ func (AnonymousUpgradeConfiguration) MarshalText() ([]byte, error) {
 }
 
 type anonymousState struct {
-	signin        *anonymouspg.SigninService
-	signinCaptcha bool
-	reader        *session.AnonymousSessionService
-	deletion      *anonymouspg.DeletionService
-	upgrade       *anonymouspg.UpgradeService
-	cleanup       *anonymouspg.CleanupService
-	subjects      *anonymouspg.Repository
-	preauth       *session.PreAuthIssuer
-	repository    anonymouspg.Config
-	sessions      sessionpg.Config
-	profile       sessionpg.AnonymousAdmissionConfig
-	cookie        session.CookiePolicy
-	preauthConfig PasswordPreAuthConfiguration
-	policy        string
-	version       uint64
-	reasons       []string
+	signin             *anonymouspg.SigninService
+	signinCaptcha      bool
+	reader             *session.AnonymousSessionService
+	deletion           *anonymouspg.DeletionService
+	upgrade            *anonymouspg.UpgradeService
+	displayName        bool
+	displayNameHistory bool
+	cleanup            *anonymouspg.CleanupService
+	subjects           *anonymouspg.Repository
+	preauth            *session.PreAuthIssuer
+	repository         anonymouspg.Config
+	sessions           sessionpg.Config
+	profile            sessionpg.AnonymousAdmissionConfig
+	cookie             session.CookiePolicy
+	preauthConfig      PasswordPreAuthConfiguration
+	policy             string
+	version            uint64
+	reasons            []string
 }
 
 func composeAnonymous(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, proofs *passwordVerificationState, captcha *anonymouspg.SigninCaptchaConfig) (*anonymousState, error) {
@@ -187,7 +198,18 @@ func composeAnonymous(c StoreConfiguration, d ReferenceDependencies, evaluation 
 			}
 			target := sessionpg.SessionServiceConfig{Repository: c.Session.Native.Execution.Repository, Profile: c.PasswordSignin.Native.Profile, Validation: c.Session.Native.Validation}
 			target.Validation.Clock = c.Session.Native.Execution.Clock
-			a.upgrade, err = anonymouspg.NewUpgradeService(d.PostgreSQL, anonymouspg.UpgradeConfig{Guest: del, Primary: primary, Target: target, TargetCSRFKeys: c.PasswordVerification.CSRFKeys, ProofAudience: u.ProofAudience, Issuer: u.Issuer, CSRF: u.CSRF, Capability: u.Capability, CapabilityPreparation: u.CapabilityPreparation}, keys)
+			native := anonymouspg.UpgradeConfig{Guest: del, Primary: primary, Target: target, TargetCSRFKeys: c.PasswordVerification.CSRFKeys, ProofAudience: u.ProofAudience, Issuer: u.Issuer, CSRF: u.CSRF, Capability: u.Capability, CapabilityPreparation: u.CapabilityPreparation}
+			a.displayNameHistory = anonymousDisplayHistorySelected(&u)
+			selection, selectionErr := anonymousDisplaySelection(c)
+			if selectionErr != nil {
+				return nil, selectionErr
+			}
+			if selection == nil {
+				a.upgrade, err = anonymouspg.NewUpgradeService(d.PostgreSQL, native, keys)
+			} else {
+				a.upgrade, err = anonymouspg.NewUpgradeServiceWithDisplayNameTransfer(d.PostgreSQL, native, keys, *selection)
+				a.displayName = true
+			}
 			if err != nil {
 				return nil, err
 			}

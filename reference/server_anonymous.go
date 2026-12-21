@@ -98,7 +98,9 @@ func (s *Server) anonymousFeature(network identityhttp.NetworkConfig) (*identity
 	}
 	var feature identityhttp.Feature
 	var err error
-	if h.config.Signin && n.signinCaptcha {
+	if h.config.Upgrade && n.displayName {
+		feature, err = anonymousDisplayHTTPFeature(c, h.config.Signin && n.signinCaptcha)
+	} else if h.config.Signin && n.signinCaptcha {
 		feature, err = anonymoushttp.NewFeatureWithSigninCaptcha(c)
 	} else {
 		feature, err = anonymoushttp.NewFeature(c)

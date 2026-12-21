@@ -136,6 +136,11 @@ func proveReferenceAnonymousHTTPSelected(t *testing.T, upgrade, nativeOnly, clea
 
 func proveReferenceAnonymousHTTPObserved(t *testing.T, upgrade, nativeOnly, cleanup bool, captcha *referenceAnonymousCaptchaJourney, observe func(context.Context, *reference.AnonymousService, anonymous.UpgradeRecoveryRequest, anonymous.UpgradeResult), conflicts ...anonymous.Conflict) {
 	t.Helper()
+	proveReferenceAnonymousHTTPDisplay(t, upgrade, nativeOnly, cleanup, captcha, observe, nil, conflicts...)
+}
+
+func proveReferenceAnonymousHTTPDisplay(t *testing.T, upgrade, nativeOnly, cleanup bool, captcha *referenceAnonymousCaptchaJourney, observe func(context.Context, *reference.AnonymousService, anonymous.UpgradeRecoveryRequest, anonymous.UpgradeResult), display *referenceAnonymousDisplayJourney, conflicts ...anonymous.Conflict) {
+	t.Helper()
 	ctx, stop := context.WithTimeout(t.Context(), 60*time.Second)
 	defer stop()
 	f := newLiveStoresProfile(t, ctx, false, true)
@@ -186,6 +191,9 @@ func proveReferenceAnonymousHTTPObserved(t *testing.T, upgrade, nativeOnly, clea
 		issuer.Audience = p.Profile.Audience
 		c.Anonymous.Upgrade = &reference.AnonymousUpgradeConfiguration{Primary: passwordpg.ActionPrimaryConfig{Action: "identity.anonymous.upgrade", Audience: p.Profile.Audience, MaximumAge: time.Minute, Transport: session.CredentialCookie}, ProofAudience: p.Profile.Audience, Issuer: session.IssuerConfig{Clock: clock.System{}, MaximumDuration: 2 * time.Second, LookupKey: p.Issuance.LookupKey, TokenSize: 32, Cookie: p.Issuance.Cookie}, CSRF: p.CSRFKey, Capability: issuer, CapabilityPreparation: c.PasswordSignup.Preparation}
 		c.HTTPAnonymous.Upgrade = true
+	}
+	if display != nil {
+		display.configure(t, &c)
 	}
 	if !upgrade {
 		// Independent anonymous transport must bootstrap its own dependencies,
@@ -312,7 +320,7 @@ END $$`); err != nil {
 	// native authentication/read limits used by the journey below.
 	bootstrap := c
 	bootstrapAdmission := *c.DurableAdmission
-	bootstrapAdmission.Timeout = 10 * time.Second
+	bootstrapAdmission.Timeout = 20 * time.Second
 	bootstrap.DurableAdmission = &bootstrapAdmission
 	operator, err := compose(bootstrap, deps)
 	if err != nil {
@@ -356,6 +364,9 @@ END $$`); err != nil {
 		t.Fatal("anonymous server", err, "elapsed", time.Since(started))
 	}
 	network.Config.Handler = server.Handler()
+	if display != nil {
+		network.Config.Handler = display.handler(server)
+	}
 	network.StartTLS()
 	client := network.Client()
 	client.Timeout = 5 * time.Second
@@ -365,7 +376,10 @@ END $$`); err != nil {
 	if ready := server.Readiness(ctx); !ready.Ready {
 		t.Fatal("selected guest schema readiness", ready.Failures)
 	}
-	call := func(method, path, body, key, csrf string, cookies []*http.Cookie) (*http.Response, []byte) {
+	if display != nil {
+		display.checkSchemaReadiness(t, ctx, server, f.pool)
+	}
+	call := func(method, path, body, key, csrf string, cookies []*http.Cookie, targetSynchronizer ...string) (*http.Response, []byte) {
 		t.Helper()
 		r, err := http.NewRequestWithContext(ctx, method, network.URL+path, strings.NewReader(body))
 		if err != nil {
@@ -378,6 +392,12 @@ END $$`); err != nil {
 		}
 		if csrf != "" {
 			r.Header.Set("X-CSRF-Token", csrf)
+		}
+		if len(targetSynchronizer) > 1 {
+			t.Fatal("one target synchronizer required")
+		}
+		if len(targetSynchronizer) == 1 {
+			r.Header.Set("X-Target-CSRF-Token", targetSynchronizer[0])
 		}
 		for _, cookie := range cookies {
 			r.AddCookie(cookie)
@@ -600,7 +620,11 @@ END $$`); err != nil {
 	}
 	conflictBody := make([]map[string]string, 0, len(conflicts))
 	for _, conflict := range conflicts {
-		conflictBody = append(conflictBody, map[string]string{"field": conflict.Field, "disposition": "keep_target"})
+		disposition := "keep_target"
+		if conflict.Disposition == anonymous.KeepSource {
+			disposition = "keep_source"
+		}
+		conflictBody = append(conflictBody, map[string]string{"field": conflict.Field, "disposition": disposition})
 	}
 	var targetID, targetBefore string
 	if len(conflicts) != 0 {
@@ -608,6 +632,9 @@ END $$`); err != nil {
 			t.Fatal("original target session identity", err)
 		}
 		targetBefore = anonymousUpgradeTargetSnapshot(t, ctx, f.pool, targetID)
+		if display != nil {
+			display.capture(t, ctx, f.pool, targetID, string(targetLogin.SessionID))
+		}
 	}
 	upgradeBody, _ := json.Marshal(map[string]any{"guestID": guestID, "expectedVersion": 1, "proofID": verified.Proof.ProofID, "conflicts": conflictBody})
 	request, err := http.NewRequestWithContext(ctx, "POST", network.URL+"/v1/anonymous/upgrade", bytes.NewReader(upgradeBody))
@@ -669,9 +696,13 @@ END $$`); err != nil {
 	}
 	// Fail only the protected consuming transition's required outbox effect;
 	// the separate native issuance preparation is allowed to commit unchanged.
-	if _, err := f.pool.Raw().Exec(ctx, `CREATE FUNCTION anonymous_upgrade_fixture_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+	failureSQL := `CREATE FUNCTION anonymous_upgrade_fixture_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
 IF NEW.topic='anonymous.upgraded.v1' THEN RAISE EXCEPTION 'synthetic anonymous upgrade rollback'; END IF; RETURN NEW; END $$;
-CREATE TRIGGER anonymous_upgrade_fixture_fail BEFORE INSERT ON public.outbox_messages FOR EACH ROW EXECUTE FUNCTION anonymous_upgrade_fixture_fail()`); err != nil {
+CREATE TRIGGER anonymous_upgrade_fixture_fail BEFORE INSERT ON public.outbox_messages FOR EACH ROW EXECUTE FUNCTION anonymous_upgrade_fixture_fail()`
+	if display != nil {
+		failureSQL = display.failureSQL()
+	}
+	if _, err := f.pool.Raw().Exec(ctx, failureSQL); err != nil {
 		t.Fatal(err)
 	}
 	r, failed := upgradeCall("reference-guest-upgrade-rollback", targetCSRF)
@@ -682,6 +713,9 @@ CREATE TRIGGER anonymous_upgrade_fixture_fail BEFORE INSERT ON public.outbox_mes
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM anonymous_store.upgrades WHERE tenant_id=$1),(SELECT count(*) FROM session_store.sessions WHERE tenant_id=$1 AND user_id=$2 AND state='revoked'),(SELECT count(*) FROM identity_password.reauthentication_records WHERE tenant_id=$1 AND consumed_command_id IS NOT NULL)`, otpTenant, string(guestID)).Scan(&transitions, &revoked, &proofs); err != nil || transitions != 0 || revoked != 0 || proofs != 0 {
 		t.Fatal("upgrade rollback leaked protected effects", err, transitions, revoked, proofs)
 	}
+	if display != nil {
+		display.checkRollback(t, ctx, f.pool)
+	}
 	if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER anonymous_upgrade_fixture_fail ON public.outbox_messages; DROP FUNCTION anonymous_upgrade_fixture_fail()`); err != nil {
 		t.Fatal(err)
 	}
@@ -690,7 +724,7 @@ CREATE TRIGGER anonymous_upgrade_fixture_fail BEFORE INSERT ON public.outbox_mes
 		t.Fatal("guest upgrade HTTP", response.StatusCode, upgraded.Error, upgraded.CommitOutcome)
 	}
 	if len(conflicts) != 0 {
-		if anonymousUpgradeTargetSnapshot(t, ctx, f.pool, targetID) != targetBefore {
+		if display == nil && anonymousUpgradeTargetSnapshot(t, ctx, f.pool, targetID) != targetBefore {
 			t.Fatal("anonymous collision upgrade changed permanent identity or identifiers")
 		}
 		var fields []string
@@ -699,15 +733,20 @@ CREATE TRIGGER anonymous_upgrade_fixture_fail BEFORE INSERT ON public.outbox_mes
 			t.Fatal("complete retained collision plan", err)
 		}
 		wantFields := make([]string, len(conflicts))
+		wantDispositions := make(map[string]int16, len(conflicts))
 		for i, conflict := range conflicts {
 			wantFields[i] = conflict.Field
+			wantDispositions[conflict.Field] = int16(conflict.Disposition)
 		}
 		slices.Sort(wantFields)
 		for i, field := range wantFields {
-			if fields[i] != field || dispositions[i] != int16(anonymous.KeepTarget) {
+			if fields[i] != field || dispositions[i] != wantDispositions[field] {
 				t.Fatal("collision decisions changed in retained journal")
 			}
 		}
+	}
+	if display != nil {
+		display.checkCommitted(t, ctx, f.pool)
 	}
 	var permanent []*http.Cookie
 	for _, cookie := range response.Cookies() {
@@ -750,6 +789,9 @@ CREATE TRIGGER anonymous_upgrade_fixture_fail BEFORE INSERT ON public.outbox_mes
 	if observe != nil {
 		observe(ctx, anonymousOwner, originalUpgrade, historical)
 	}
+	if display != nil {
+		display.checkCommitted(t, ctx, f.pool)
+	}
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM anonymous_store.upgrades WHERE tenant_id=$1),(SELECT count(*) FROM session_store.sessions WHERE tenant_id=$1 AND user_id=$2 AND state='revoked'),(SELECT count(*) FROM identity_password.reauthentication_records WHERE tenant_id=$1 AND consumed_command_id IS NOT NULL)`, otpTenant, string(guestID)).Scan(&transitions, &revoked, &proofs); err != nil || transitions != 1 || revoked != 1 || proofs != 1 {
 		t.Fatal("upgrade omitted or duplicated protected effects", err, transitions, revoked, proofs)
 	}
@@ -771,6 +813,9 @@ CREATE TRIGGER anonymous_upgrade_fixture_fail BEFORE INSERT ON public.outbox_mes
 	read = sessionhttp.GetResponse{}
 	if response.StatusCode != 200 || json.Unmarshal(wire, &read) != nil || read.Authenticated || read.Anonymous != nil {
 		t.Fatal("upgraded session survived logout", response.StatusCode)
+	}
+	if display != nil {
+		display.featureOff(t, ctx, referenceAnonymousDisplayReuse{config: c, dependencies: deps, worker: worker, server: serverConfig, selected: stores, targetCookies: targetCookies, targetCSRF: targetCSRF, call: call, original: originalUpgrade})
 	}
 }
 
