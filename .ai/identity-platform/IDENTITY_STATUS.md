@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 15/67 · W3: 0/67 · slots busy: 11/12 (03:40 UTC audit; reviewer refill dispatched)
+# W1+: 67/67 · W2+: 14/67 · W3: 0/67 · slots busy: 9/12 (03:55 UTC audit; three refills dispatched)
 
-Overall launch-scope estimate: ~70–75%, not a measured percentage. Fifteen units are functionally W2, including standalone delivery and enterprise OAuth2 after independent catalog rechecks. Latest published prerequisites: resource-owned typed attributes `0d46176e`, OAuth2 native session participant `07d8af85`, canonical session envelope/command `7c09a60c/042e887e`, Valkey namespace/real Reference fixtures `696edf07/c5a8783c`, native OAuth2 JIT creation receipt `9fa771a5`, CAPTCHA Kernel successor `2033d68d`, organization OAuth2 role adapter/typed fields `9919377/01bbc8c`. Native Valkey fixture acceptance passed locally. Protected-main carrier PRs are not delivered: [postgrestest cleanup](https://github.com/faustbrian/go-postgres/pull/69) and [canonical outbox](https://github.com/faustbrian/go-transactional-outbox/pull/87). Five-minute live audits and completion-triggered refill continue; aggregate CI and W3 remain unqualified.
+Overall launch-scope estimate: ~70–75%, not a measured percentage. Fourteen units are functionally W2. The standalone OAuth2 unit returns to W1 because explicit generic repeat-role snapshot evidence is required and not yet composed; its prior static login profile still works. Latest published prerequisites include native canonical session mapper/staging `85d9cf72/9521f416`, native MFA initial-factor OAuth2 JIT `e6d124af`, organization native JIT membership `03304e8`, initialized Reference HTTPS acceptance `a2a2570f`, native TLS Valkey cleanup `35b8aea2`, CAPTCHA Kernel successor `2033d68d`, and typed organization root fields `01bbc8c`. Both protected-main carriers delivered exact reviewed commits after PR-context CI: [postgrestest cleanup](https://github.com/faustbrian/go-postgres/pull/69) `b92d4a5` with public verified v3.3.1, [canonical outbox](https://github.com/faustbrian/go-transactional-outbox/pull/87) `7b82e3c`. Five-minute audits continue; purposeful fixture queues are not active tests. Identity aggregate CI remains unqualified; exact cleanup-related analyzer findings fixed with focused module lint, W3 zero.
 
 ## Unit table
 
@@ -15,9 +15,9 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | primitive/identifier-identity-contracts | W2 | — | W3 after Phase 2 API review |
 | primitive/password-secret-contracts | W2 | — | W3 after Phase 2 API review |
 | identity | W1 | — | Required-change root350b06ca published; selected consumer assembly pending |
-| identity/postgres | W1 | canonical session event owner | Native OAuth2 JIT receipt 9fa771a5 public; canonical session staging native candidate in review |
-| identity/session | W1 | — | Display classification 3b6fb663 and canonical selected command 042e887e public |
-| identity/session/postgres | W1 | canonical mapper | OAuth2 organization participant 07d8af85 public; selected strict native command mapper locally tested |
+| identity/postgres | W1 | — | Native OAuth2 JIT receipt 9fa771a5 and canonical session staging 9521f416 public |
+| identity/session | W1 | selected request admission | Display classification and selected command 042e887e public; explicit canonical request preparation 6b6600ae reviewed, delivery underway |
+| identity/session/postgres | W1 | canonical execution prerequisite | Native participant 07d8af85 and selected mapper 85d9cf72 public; actual execution waits root request admission |
 | identity/session/valkey | W1 | — | Cache product profiles and cutoff complete; selected canonical lifecycle foundation/consumer composition remains |
 | identity/delivery | W2 | — | Public c8022fb7/61d73e2f/18cd4c98 selected processing and independent standalone functional catalog recheck complete |
 | identity/delivery/postgres | W1 | — | Selected processing published through Reference 18cd4c98; remaining native retention/cleanup |
@@ -35,13 +35,13 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/username | W2 | — | Existing and configured username catalog composed; actual PG native/HTTPS passed, published 73aae354; W3 pending |
 | identity/email | W1 | — | Typed export Kernel73679dc7, email55585014 and Referencec57b8cd2 public; broader catalog open |
 | identity/magiclink | W1 | — | Authenticated expiry native/HTTP and Reference public af26f09d/014f6874/f225f6a5 |
-| identity/otp | W1 | — | Atomic CAPTCHA signin771b9a95 public; reviewed reset candidate prepared for publication |
+| identity/otp | W1 | root OTP reset prerequisite | Atomic CAPTCHA signin771b9a95 public; existing email-code reset candidate needs root selected arm, password and session prerequisites |
 | identity/otp/postgres | W1 | — | Selected reset candidate prepared; upstream publication remains |
 | identity/phone | W1 | v2_a41_organization_pg | Tracked history export native55dd2811, docs be955252, Reference9621481a public; passkey deletion primary trace active |
 | identity/anonymous | W1 | — | Explicit four-field KeepTarget native37cd5b43/HTTP323bbf58/Reference4ee2628a published with genuine PG/HTTPS review |
 | identity/anonymous/postgres | W1 | — | Four-field original collision journal suffix and retained rollback/replay native37cd5b43 public |
 | identity/mfa | W1 | — | Combined OTP/TOTP and trusted-device inventory composed on Reference64b6e2e4; remaining factor profiles open |
-| identity/mfa/postgres | W1 | — | Initial combined inventory397ea05d public; exact native query-gate evidence and independent review passed |
+| identity/mfa/postgres | W1 | — | Native initial OAuth2 JIT factor owner e6d124af public, genuine PG receipt/replay/migration and query gate pass; wider factor profiles remain |
 | webauthn | W1 | — | Packed-self root d68f8af publicly delivered, exact Required green |
 | webauthn/postgres | W1 | — | Packed-self native three-algorithm PG, review and Required passed; public b9ef9a4 |
 | passkey | W1 | — | Packed-self native703b3d3 Required green, HTTP1304cbf7, Reference377a5c3b composed |
@@ -56,14 +56,14 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
-| organization | W1 | OAuth2 snapshot evidence | Typed field root 01bbc8c public; distinct issuer/snapshot evidence kind active |
+| organization | W1 | — | Typed field root 01bbc8c and distinct OAuth2 snapshot grant-set 453480a public |
 | organization/postgres | W1 | typed fields | Native OAuth2 role adapter 9919377 and JIT membership participant 03304e8 published; selected typed field persistence active |
 | sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
 | sso/domain-verification | W2 | — | Standalone DNS/HTTPS and bounded method/result telemetry composed f1d165c/82b72ff/d18605ef; independent functional W2 recheck; exact latest CI and W3 pending |
 | sso/oidc | W1 | — | UserInfo composed440f5121; corrected domain CI at9c52734 Required green |
-| sso/oauth2 | W2 | — | Selected static standalone protocol complete; public Reference refresh/revocation 9e1ef015/bd38b64e; independent root recheck; JIT/link/sync remain native units |
+| sso/oauth2 | W1 | snapshot evidence prerequisite | Selected static protocol and refresh/revocation work; explicit role-bearing identity-snapshot wire profile and native repeat-sync composition remain |
 | sso/saml | W1 | — | SP/IdP logout profiles plus signed-context leaf c9030c5 and Reference aaed123b public |
-| sso/postgres | W1 | — | Selected signed-context native996e72d and Reference aaed123b public; actual native and HTTPS tests passed |
+| sso/postgres | W1 | OAuth2 native JIT | Public Kernel, organization, session and MFA OAuth2 prerequisites delivered; selected native JIT callback active |
 | scim | W1 | — | Employment-aware Bulk root10be177 and earlier ordinary profile public; required CI pending |
 | scim/postgres | W1 | — | Employment-aware Bulk native9e0c6c6 and Referencea0c7219c public; required CI pending |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
@@ -74,21 +74,23 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | Invitation status pages331330c6, required-change HTTP roots5932da6d/f5de06c4 public; broader native/Reference change composition pending |
 | identity/reference | W1 | multiple independent consumers | Recipient and active-role HTTPS acceptance published; delivery metadata 94695359; display cache f1c40795 public |
-| identity/identitytest | W1 | initialized Reference/Valkey consumer review | Valkey helper 696edf07 and real Reference fixture c5a8783c public; real TLS Valkey cleanup and initialized Reference HTTPS acceptance passed locally; PostgreSQL fixture awaits corrected dependency release |
+| identity/identitytest | W1 | PostgreSQL repin/native org fixture | Real initialized Reference HTTPS and TLS Valkey cleanup published; PostgreSQL fixture v3.3.1 pin tested locally, waits isolated PG lease; native org fixture adoption in preparation |
 
 ## Running
 
 - primary → original session; integration, delivery, review and refill
 - five_minute_slot_watch → live periodic slot audit and refill reminder
-- generic_sso_oauth2_consumer_contract → native MFA OAuth2 JIT owner (PG queue)
-- review_session_display_snapshot_contract → canonical native Kernel staging review
-- review_session_enrichment_malformed_classification → selected native command mapping review
+- generic_sso_oauth2_consumer_contract → native enterprise OAuth2 JIT callback composition
+- session_display_enrichment_cache_profile → explicit root selected command request admission
 - native_profile_write_fixture_consumer → distinct organization OAuth2 snapshot evidence
 - delivery_explicit_notification_processing_profile → SSO root snapshot evidence/configuration
-- organization_recipient_native_public_dependency_pin → native typed organization fields
-- identitytest_canonical_username_lookup_profile → native CAPTCHA successor and recovery
-- native_profile_write_fixture_plan → initialized real Reference HTTPS consumer review
-- review_identitytest_deterministic_clock → native Valkey fixture adoption review
+- organization_recipient_native_public_dependency_pin → native typed organization fields (PG holder)
+- identitytest_deterministic_clock_consumer_profile → published PostgreSQL fixture v3.3.1 acceptance (PG next)
+- identitytest_canonical_username_lookup_profile → native CAPTCHA successor/recovery (PG after fixture)
+- identitytest_reference_handler_fixture → native organization factory adoption
+- identitytest_public_client_fixture_data_profile → email OTP reset prerequisite mapping
+- review_session_display_snapshot_contract → SSO root snapshot evidence review
+- native_profile_fixture_delivery_review → exact CI source annotation review
 
 Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 371 unique tickets; 67 canonical parents, 67 catalog and 67 qualification children. Latest progress comments on delivery, OAuth2, recipient detail and toolkit; catalog closures retain CI/qualification boundaries.
 
