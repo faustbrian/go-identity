@@ -37,16 +37,17 @@ type PreAuthIssuerConfig struct {
 	LookupKey                             DigestKey
 	TokenSize                             int
 	Cookie                                CookiePolicy
-	// Purpose zero preserves login. Phone recovery requires no Remember and
-	// an original nonzero identifier binding. Transfer requires the closed
-	// HTTPS target action and no Remember, identifier binding or redirect.
+	// Purpose zero preserves login. Phone and email OTP recovery require zero
+	// Remember and an original nonzero identifier binding. Email OTP recovery
+	// also forbids redirects. Transfer requires the closed HTTPS target action
+	// and no Remember, identifier binding or redirect.
 	Purpose PreAuthPurpose
 }
 
 // PreAuthPrepareInput supplies server-selected command, tenant and correlation
 // identities plus the already-resolved final session choice for login, or zero
-// Remember and a nonzero identifier commitment for phone recovery. A transfer
-// target has neither. Input cannot select the flow ID, nonce, cookie, original
+// Remember and a nonzero identifier commitment for phone or email OTP recovery.
+// A transfer target has neither. Input cannot select the flow ID, nonce, cookie, original
 // timeline or trusted profile. Retain the returned preparation unchanged;
 // calling Prepare again is not a retry.
 type PreAuthPrepareInput struct {
@@ -112,7 +113,7 @@ func newPreAuthIssuer(executor PreAuthIssuanceExecutor, c PreAuthIssuerConfig, f
 	input := PreAuthPrepareInput{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", TenantID: "configuration", CorrelationID: "configuration", Remember: remember}
 	var recovery SSORecoveryPreAuthScope
 	switch c.Purpose {
-	case PreAuthPhonePasswordRecovery:
+	case PreAuthPhonePasswordRecovery, PreAuthEmailOTPPasswordRecovery:
 		input.Remember = RememberPolicy{}
 		input.IdentifierBinding = [32]byte{1}
 	case PreAuthSessionTransfer:

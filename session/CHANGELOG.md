@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an explicit sessionless email-code recovery browser purpose, with a
+  dedicated cookie digest domain and exact target binding. Login, transfer,
+  remember policy and existing purpose values remain unchanged.
+
 - Prepare an explicitly selected canonical revoke-one request with its original
   event identity, caller admission and optional cookie synchronizer custody.
   Legacy preparation and native execution selection remain unchanged.
