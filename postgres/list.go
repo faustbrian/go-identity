@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/jackc/pgx/v5"
@@ -44,9 +45,11 @@ func listSnapshotConfig(c UserListSnapshotConfig) (UserListSnapshotConfig, error
 // failures are Unavailable, never silent truncation. Expired/mismatched cursors
 // are InvalidInput. Cancellation/deadline retain their classifications.
 //
-// Only structural fields and status filters are implemented in this development
-// profile. Identifier filtering requires the remaining owned identifier store
-// and fails closed; arbitrary attribute search is unsupported. The public core
+// Exact canonical username filters use the existing unique identifier key and
+// return a terminal transaction snapshot without retained rows or a cursor.
+// Nonzero cursors with identifier filters fail closed before I/O, so a retained
+// status-only snapshot cannot be retargeted. Other identifier kinds and arbitrary
+// attribute search remain unsupported. The public core
 // service must authorize collection and each row on every call. A snapshot's
 // historical status/version grants no current identity authority. No caller
 // callback runs under a transaction. The caller retains pool ownership.
@@ -69,7 +72,7 @@ func (r *Repository) List(ctx context.Context, q identity.ListUsersQuery) (page 
 	}
 	defer rollbackList(tx, r.maximumDuration)
 	snapshot := q.Cursor.SnapshotID()
-	if snapshot == "" {
+	if snapshot == "" && q.Filters.IdentifierKind == "" {
 		key := sha256.Sum256(cborMap(map[string][]byte{"profile": cborText("identity-user-list-quota-v1"), "tenant": cborText(string(q.TenantID))}))
 		if _, err := tx.Exec(bounded, `SELECT pg_advisory_xact_lock($1)`, int64(binary.BigEndian.Uint64(key[:8]))); err != nil {
 			return page, listFailure(bounded, err)
@@ -93,6 +96,19 @@ func (r *Repository) List(ctx context.Context, q identity.ListUsersQuery) (page 
 	defer stop()
 	if err := bounded.Err(); err != nil {
 		return page, listFailure(bounded, err)
+	}
+	if q.Filters.IdentifierKind == identity.IdentifierUsername {
+		result, err := listExactUsername(bounded, tx, q, statuses)
+		if err != nil {
+			return page, err
+		}
+		if err := tx.Commit(bounded); err != nil {
+			return page, listFailure(bounded, err)
+		}
+		if err := bounded.Err(); err != nil {
+			return page, listFailure(bounded, err)
+		}
+		return result, nil
 	}
 	var count int64
 	if snapshot == "" {
@@ -191,7 +207,14 @@ func (r *Repository) listReady() bool {
 
 func listQuery(q identity.ListUsersQuery) ([]string, error) {
 	shape := identity.User{ID: "list", TenantID: q.TenantID, Status: identity.StatusActive, Version: 1}
-	if shape.Validate(q.TenantID) != nil || q.Limit == 0 || q.Limit > 100 || !validFields(q.Fields) || len(q.Filters.Statuses) == 0 || len(q.Filters.Statuses) > 5 || q.Filters.IdentifierKind != "" || q.Filters.CanonicalIdentifier != "" || q.ExpiresAt.IsZero() || q.ExpiresAt.UnixNano() <= 0 || !time.Unix(0, q.ExpiresAt.UnixNano()).Equal(q.ExpiresAt) {
+	if shape.Validate(q.TenantID) != nil || q.Limit == 0 || q.Limit > 100 || !validFields(q.Fields) || len(q.Filters.Statuses) == 0 || len(q.Filters.Statuses) > 5 || q.ExpiresAt.IsZero() || q.ExpiresAt.UnixNano() <= 0 || !time.Unix(0, q.ExpiresAt.UnixNano()).Equal(q.ExpiresAt) {
+		return nil, invalidList()
+	}
+	if q.Filters.IdentifierKind == "" {
+		if q.Filters.CanonicalIdentifier != "" {
+			return nil, invalidList()
+		}
+	} else if q.Filters.IdentifierKind != identity.IdentifierUsername || len(q.Filters.CanonicalIdentifier) == 0 || len(q.Filters.CanonicalIdentifier) > 512 || !utf8.ValidString(q.Filters.CanonicalIdentifier) || q.Cursor != (identity.Cursor{}) {
 		return nil, invalidList()
 	}
 	statuses := make([]string, len(q.Filters.Statuses))
