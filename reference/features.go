@@ -229,6 +229,8 @@ type featureState struct {
 	phoneRemoval                          *phoneRemovalState
 	phoneChange                           *phoneChangeState
 	phonePasswordReset                    *phonePasswordResetState
+	emailOTPReset                         *emailOTPResetState
+	httpEmailOTPReset                     *emailOTPResetHTTPState
 	httpPhonePasswordReset                *phonePasswordResetHTTPState
 	httpPhoneRemoval                      *phoneRemovalHTTPState
 	httpPhoneChange                       *phoneChangeHTTPState
@@ -554,6 +556,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if c.PhonePasswordReset != nil && (c.PasswordSignin == nil || c.Session == nil || c.OTP == nil || c.Delivery == nil || c.DurableAdmission == nil) || c.HTTPPhonePasswordReset != nil && c.PhonePasswordReset == nil {
 		return identity.InvalidInputError{Field: "reference_phone_password_reset"}
 	}
+	if c.EmailOTPReset != nil && (c.PasswordReset == nil || c.PasswordSignin == nil || c.Session == nil || c.OTP == nil || c.Delivery == nil) || c.HTTPEmailOTPReset != nil && (c.EmailOTPReset == nil || c.HTTPEmailSignin != nil || c.HTTPEmailOTPVerification != nil || c.HTTPEmailOTPChange != nil) {
+		return identity.InvalidInputError{Field: "reference_email_otp_reset"}
+	}
 	if c.PhoneOTPSignin != nil && (c.OTP == nil || c.OTP.Signin == nil || c.OTP.PreAuth == nil || c.Session == nil) || c.HTTPPhoneOTPSignin != nil && c.PhoneOTPSignin == nil {
 		return identity.InvalidInputError{Field: "reference_phone_otp_signin"}
 	}
@@ -828,6 +833,22 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	resetOwner, err := composeSelectedPasswordReset(c, d, evaluator, s.policy, resetCaptcha)
 	if err != nil {
 		return err
+	}
+	emailOTPReset, err := composeEmailOTPReset(c, d, resetOwner)
+	if err != nil {
+		return err
+	}
+	httpEmailOTPReset, err := composeEmailOTPResetHTTP(c, emailOTPReset, httpPreAuth, s.httpRate)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP && httpEmailOTPReset != nil {
+			httpEmailOTPReset.close()
+		}
+	}()
+	if emailOTPReset != nil {
+		migrationConfig.preauthIssue = true
 	}
 	magicRequest, magicConsume, err := composeMagicLink(c, d, evaluator, magicLinkCaptchaNative)
 	if err != nil {
@@ -2052,6 +2073,8 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.phoneRemoval = phoneRemovalOwner
 	s.features.phoneChange = phoneChangeOwner
 	s.features.phonePasswordReset = phonePasswordResetOwner
+	s.features.emailOTPReset = emailOTPReset
+	s.features.httpEmailOTPReset = httpEmailOTPReset
 	s.features.resetCaptcha = resetCaptcha != nil
 	s.features.signinCaptcha = signinCaptcha != nil
 	s.features.otpSigninCaptcha = profiles.otpSigninCaptcha != nil
@@ -2307,6 +2330,9 @@ func ComposeWorkers(stores StoreSet, providers ProviderSet, configs ...deliveryp
 		return WorkerSet{}, identity.InvalidInputError{Field: "reference_workers"}
 	}
 	for tenant := range s.tenants {
+		if p := f.emailOTPReset; p != nil && !seen[tenant][p.config.ProviderVersion] {
+			return WorkerSet{}, identity.InvalidInputError{Field: "reference_workers"}
+		}
 		if n := f.organization; n != nil && n.invitations != nil && !seen[tenant][n.provider] {
 			return WorkerSet{}, identity.InvalidInputError{Field: "reference_workers"}
 		}
@@ -2582,6 +2608,14 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 			}
 		}
 		if err := s.features.phonePasswordReset.sms.Initialize(w, s.pool); err != nil {
+			return err
+		}
+	}
+	if p := s.features.emailOTPReset; p != nil && p.config.MigrationPhase == EmailOTPResetValidate {
+		if err := (StoreSet{state: s}).requireEmailOTPResetMigrations(w); err != nil {
+			return err
+		}
+		if err := p.owner.Initialize(w); err != nil {
 			return err
 		}
 	}

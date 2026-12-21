@@ -475,6 +475,13 @@ func assembleServer(c ReferenceConfig, f FeatureSet, localization passwordLocali
 	if selected != nil {
 		contributions = append(contributions, *selected)
 	}
+	selected, err = server.emailOTPResetFeature(c.HTTP.Network, f)
+	if err != nil {
+		return nil, err
+	}
+	if selected != nil {
+		contributions = append(contributions, *selected)
+	}
 	// Email OTP verification is a separately selected profile, never a fallback
 	// branch of public OTP signin or a prerequisite of password endpoints.
 	selected, err = server.emailOTPVerificationFeature(c.HTTP.Network, f)

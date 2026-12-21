@@ -458,6 +458,12 @@ type StoreConfiguration struct {
 	// PasswordReset selects native request/completion/recovery over this graph's
 	// existing primary risk, delivery and session owners. Nil selects none.
 	PasswordReset *PasswordResetConfiguration
+	// EmailOTPReset selects the exact native sessionless email-code wrapper.
+	// Keep it selected to retain its histories when disabling only HTTP.
+	EmailOTPReset *EmailOTPResetConfiguration
+	// HTTPEmailOTPReset independently mounts Send/reset/recover and its named
+	// original browser; nil exposes no selected reset routes or metadata.
+	HTTPEmailOTPReset *HTTPEmailOTPResetConfiguration
 	// PhonePasswordReset independently selects the explicitly carrier-risk-
 	// accepted SMS plus independent-TOTP recovery profile, not HTTP or signin.
 	PhonePasswordReset *PhonePasswordResetConfiguration
@@ -1265,6 +1271,9 @@ func (s StoreSet) Close(ctx context.Context) error {
 	}
 	if state.features != nil && state.features.httpPhonePasswordReset != nil {
 		state.features.httpPhonePasswordReset.close()
+	}
+	if state.features != nil && state.features.httpEmailOTPReset != nil {
+		state.features.httpEmailOTPReset.close()
 	}
 	if state.features != nil && state.features.httpEmailOTPChange != nil {
 		state.features.httpEmailOTPChange.close()

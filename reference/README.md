@@ -4251,6 +4251,12 @@ Agent runs must also set task-owned disposable Go caches and remove the fixture
 afterward. These journeys are selected-profile proof, not UI, provider delivery,
 deployment or complete platform/release qualification.
 
+## Explicit email OTP password recovery
+
+See [selected email OTP reset](EMAIL_OTP_RESET.md) for default-off native/HTTP
+composition, separate expansion and validation, original mailbox-bound browser,
+encrypted delivery, code-free recovery and the actual HTTPS consumer.
+
 ## Explicit phone/password recovery
 
 `StoreConfiguration.PhonePasswordReset` explicitly composes the native recovery

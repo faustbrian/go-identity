@@ -275,6 +275,14 @@ func (s *Server) preAuthFeature(network identityhttp.NetworkConfig, f FeatureSet
 		native := s.state.features.phonePasswordReset
 		c.Methods = append(c.Methods, sessionhttp.PreAuthMethod{Name: "phone-reset", Service: owner, IdentifierBinder: owner, Purpose: session.PreAuthPhonePasswordRecovery, Action: "identity.phone.password-reset-request", CallbackURL: native.preauthConfig.CallbackURL, PolicyID: native.policyID, PolicyVersion: native.policyVersion})
 	}
+	if s.state.features.httpEmailOTPReset != nil {
+		owner, err := f.EmailOTPResetPreAuth()
+		if err != nil {
+			return nil, err
+		}
+		native := s.state.features.emailOTPReset
+		c.Methods = append(c.Methods, sessionhttp.PreAuthMethod{Name: "email-reset", Service: owner, IdentifierBinder: owner, Purpose: session.PreAuthEmailOTPPasswordRecovery, Action: session.EmailOTPPasswordRecoveryAction, PolicyID: native.policyID, PolicyVersion: native.policyVersion})
+	}
 	if h.accountSets != nil {
 		feature, err = sessionhttp.NewPreAuthFeatureWithAccountSet(c, h.device, h.accountSets.key, h.accountSets.audience, nil)
 	} else if h.device != nil {

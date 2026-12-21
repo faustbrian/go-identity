@@ -1,0 +1,327 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/delivery"
+	otphttp "github.com/faustbrian/go-identity/http/otp"
+	passwordhttp "github.com/faustbrian/go-identity/http/password"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	"github.com/faustbrian/go-identity/otp"
+	"github.com/faustbrian/go-identity/reference"
+	"github.com/faustbrian/go-identity/risk"
+	"github.com/jackc/pgx/v5"
+)
+
+type referenceEmailOTPResetFixture struct {
+	screens       *atomic.Int32
+	proven        bool
+	sessionSchema string
+	otpSchema     string
+	wrongCodeOnly bool
+}
+
+type referenceEmailOTPResetPolicy struct{ base authorization.Service }
+
+func (p referenceEmailOTPResetPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	if err := ctx.Err(); err != nil {
+		return authorization.Decision{}, err
+	}
+	if string(c.Request.Tenant) == otpTenant && c.PolicyRevision == 9 && c.Request.Subject.Kind == authorization.SubjectServiceAccount && c.Request.Subject.ID == "AAAAAAAAAAAAAAAAAAAAAw" {
+		switch c.Request.Action {
+		case "identity.otp.send", "identity.otp.password-reset":
+			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+		}
+	}
+	return p.base.Decide(ctx, c)
+}
+
+func TestReferencePostgresEmailOTPPasswordResetHTTPS(t *testing.T) {
+	p := &referenceEmailOTPResetFixture{}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailOTPReset: p}, true)
+	if !p.proven {
+		t.Fatal("selected actual HTTPS reset journey was not reached")
+	}
+}
+
+func TestReferencePostgresEmailOTPPasswordResetWrongCodeHTTPS(t *testing.T) {
+	p := &referenceEmailOTPResetFixture{wrongCodeOnly: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailOTPReset: p}, true)
+	if !p.proven {
+		t.Fatal("selected actual HTTPS wrong-code recovery journey was not reached")
+	}
+}
+
+func (p *referenceEmailOTPResetFixture) configure(t *testing.T, c *reference.StoreConfiguration, base *reference.PasswordResetConfiguration, origin string) {
+	t.Helper()
+	if base == nil || base.Native.Request == nil || c.PasswordSignin == nil || c.PasswordSignin.PreAuth == nil || c.OTP == nil || c.Session == nil || c.Delivery == nil {
+		t.Fatal("selected reset requires genuine signup/signin graph")
+	}
+	n := base.Native
+	request := *n.Request
+	n.Request = &request
+	n.Coordinator = c.PasswordSignin.Native.Coordinator
+	n.Request.RequestKeys.Policy = c.OTP.RequestKeys.Policy
+	n.AuthorizationNamespace = c.OTP.Store.UserPolicyNamespace
+	policyConfig := registrationRiskPolicyConfig(3, false)
+	policyConfig.HIBP = risk.HIBPPolicy{CacheTTL: time.Hour, Operations: []risk.Action{"identity.otp.password-reset"}}
+	policy, err := risk.NewPolicy(policyConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.Screening.Policy = policy
+	n.Screening.Collect, p.screens = registrationScreening(t, policy, "identity.otp.password-reset")
+	n.CollectReset = nil
+	c.PasswordReset = &reference.PasswordResetConfiguration{Native: n}
+	profile, err := otp.NewCodeProfile(otp.CodeProfileSpec{Purpose: otp.PurposePasswordReset, Alphabet: "0123456789", Length: 6, TTL: time.Minute, ResendInterval: 30 * time.Second, MaximumSends: 3, Attempts: 3, Replacement: otp.ReplacePrevious})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks, err := otp.NewAttemptPolicy(profile, otp.CheckPolicySpec{LockoutAfter: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pre := *c.PasswordSignin.PreAuth
+	pre.CallbackURL = ""
+	c.EmailOTPReset = &reference.EmailOTPResetConfiguration{MigrationPhase: reference.EmailOTPResetValidate, ConfigurationID: "reference-email-otp-reset-v1", CallbackURL: n.Profile.Callbacks[0], CodePolicy: checks, TemplateID: "email-otp-reset", TemplateVersion: 1, ProviderVersion: c.OTP.ProviderVersion, LocaleChain: []string{"en"}, IdentifierKey: [32]byte{0x75}, AttemptKeyVersion: c.OTP.Signin.CurrentAttemptKeyVersion, PreAuth: pre}
+	c.HTTPEmailOTPReset = &reference.HTTPEmailOTPResetConfiguration{ActorID: pre.ActorID, PolicyRevision: 9, Address: c.PasswordSignin.Native.Address}
+	p.sessionSchema = pgx.Identifier{c.Session.Native.Execution.Repository.Schema}.Sanitize()
+	p.otpSchema = pgx.Identifier{c.OTP.Store.Schema}.Sanitize()
+	c.Delivery.Templates = append(c.Delivery.Templates, delivery.Template{ID: "email-otp-reset", Version: 1, Channel: delivery.ChannelEmail, Locale: "en", Body: "{{.code}}", ContentType: "text/plain", RequiredVariables: []string{"code"}, VariableSchema: []delivery.VariableSchema{{Name: "code", Kind: "code", Sensitive: true}}, MaxRenderedBytes: 128})
+}
+
+// The same public operator installs compatible expansion in its own command,
+// before the ordinary fixture composes the validation/runtime graph. No native
+// SQL, migration ledger or separate coordinator is substituted by this fixture.
+func (p *referenceEmailOTPResetFixture) expand(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies) {
+	t.Helper()
+	profile := *c.EmailOTPReset
+	profile.MigrationPhase = reference.EmailOTPResetExpand
+	c.EmailOTPReset = &profile
+	c.HTTPEmailOTPReset = nil
+	stores, err := reference.ComposeStores(c, deps)
+	if err != nil {
+		t.Fatal("selected expansion graph", err)
+	}
+	defer func() {
+		if err := stores.Close(ctx); err != nil {
+			t.Error("selected expansion graph cleanup", err)
+		}
+	}()
+	modules := []reference.ModuleID{"identity/postgres", "identity/risk/postgres", "identity/otp/postgres", "identity/session/postgres", "identity/delivery/postgres", "authorization/postgres", "audit/postgres", "outbox/postgres", "outbox/postgres/identity", "rate-limit/postgres", "identity/password/postgres", "identity/mfa/postgres", "capability/postgres/identity"}
+	request := applyRequest(t, ctx, stores, modules)
+	command, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.CommandID = command
+	request.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("reference-email-otp-reset-expand"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := stores.ReferenceMigrationApply(ctx, request)
+	if err != nil || result.Result.State() != reference.MigrationApplied {
+		t.Fatal("selected native expansion transaction", err, "state", result.Result.State())
+	}
+}
+
+func (p *referenceEmailOTPResetFixture) prove(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, client *http.Client, base, origin string, user identity.UserID, cookies []*http.Cookie, readSession func([]*http.Cookie) bool, messages <-chan string) {
+	t.Helper()
+	if !readSession(cookies) {
+		t.Fatal("genuine predecessor session not active before reset")
+	}
+	var activeBefore int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM `+p.sessionSchema+`.sessions WHERE tenant_id=$1 AND user_id=$2 AND state='active'`, otpTenant, string(user)).Scan(&activeBefore); err != nil || activeBefore < 1 {
+		t.Fatal("actual predecessor session storage", err)
+	}
+	call := func(path string, body any, key string, selected []*http.Cookie, requestOrigin string) (*http.Response, []byte) {
+		t.Helper()
+		wire, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Origin", requestOrigin)
+		r.Header.Set("Content-Type", "application/json")
+		if key != "" {
+			r.Header.Set("Idempotency-Key", key)
+		}
+		for _, cookie := range selected {
+			r.AddCookie(cookie)
+		}
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal("actual selected HTTP call", err)
+		}
+		payload, err := io.ReadAll(io.LimitReader(response.Body, 16385))
+		closed := response.Body.Close()
+		if err != nil || closed != nil || len(payload) > 16384 {
+			t.Fatal("selected response bounds/cleanup")
+		}
+		if path != "/v1/session/preauth-issue" && path != "/v1/password/signin" && (len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "") {
+			t.Fatal("reset route issued authentication")
+		}
+		return response, payload
+	}
+	issue := func(method string) (sessionhttp.PreAuthResponse, []*http.Cookie) {
+		t.Helper()
+		input := map[string]any{"method": method}
+		if method == "email-reset" {
+			input["identifier"] = "registered@example.invalid"
+		}
+		r, body := call("/v1/session/preauth-issue", input, "", nil, origin)
+		var flow sessionhttp.PreAuthResponse
+		if r.StatusCode != 200 || json.Unmarshal(body, &flow) != nil || !flow.Issued || flow.FlowID == "" {
+			t.Fatal("actual purpose-bound browser", r.StatusCode)
+		}
+		return flow, r.Cookies()
+	}
+	flow, browser := issue("email-reset")
+	login := func(password string) (*http.Response, passwordhttp.SigninResponse) {
+		t.Helper()
+		fresh, device := issue("password")
+		response, payload := call("/v1/password/signin", map[string]any{"flowID": string(fresh.FlowID), "identifier": "registered@example.invalid", "password": password, "callbackURL": origin + "/reset"}, "", device, origin)
+		var out passwordhttp.SigninResponse
+		if json.Unmarshal(payload, &out) != nil {
+			t.Fatal("actual password signin response")
+		}
+		return response, out
+	}
+	request := map[string]any{"flowID": string(flow.FlowID), "email": "registered@example.invalid"}
+	r, _ := call("/v1/otp/send", request, "email-reset-original", browser, "https://foreign.example.invalid")
+	if r.StatusCode != 403 {
+		t.Fatal("foreign initiating Origin admitted", r.StatusCode)
+	}
+	var withoutDevice []*http.Cookie
+	for _, cookie := range browser {
+		if cookie.Name != "__Host-identity_device" {
+			withoutDevice = append(withoutDevice, cookie)
+		}
+	}
+	r, _ = call("/v1/otp/send", request, "email-reset-original", withoutDevice, origin)
+	if r.StatusCode != 400 {
+		t.Fatal("missing signed device admitted Send", r.StatusCode)
+	}
+	r, first := call("/v1/otp/send", request, "email-reset-original", browser, origin)
+	var sent otphttp.SendResponse
+	if r.StatusCode != 202 || json.Unmarshal(first, &sent) != nil || !sent.Accepted || sent.CommandID == "" || sent.CommitOutcome != "committed" {
+		t.Fatal("actual selected native request", r.StatusCode, sent.Error)
+	}
+	r, repeated := call("/v1/otp/send", request, "email-reset-original", browser, origin)
+	if r.StatusCode != 202 || !bytes.Equal(first, repeated) {
+		t.Fatal("original request replay changed response")
+	}
+	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
+		t.Fatal("actual encrypted reset delivery", err)
+	}
+	var code string
+	select {
+	case code = <-messages:
+	case <-ctx.Done():
+		t.Fatal("actual reset delivery absent")
+	}
+	if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
+		t.Fatal("wrong selected delivery profile")
+	}
+	completion := map[string]any{"flowID": string(flow.FlowID), "sendCommandID": sent.CommandID, "code": code, "newPassword": "synthetic-email-otp-reset-password"}
+	if p.wrongCodeOnly {
+		wrong := "000000"
+		if code == wrong {
+			wrong = "000001"
+		}
+		completion["code"] = wrong
+		r, body := call("/v1/otp/password-reset", completion, "", browser, origin)
+		var denied otphttp.PasswordResetResponse
+		if err := json.Unmarshal(body, &denied); err != nil {
+			t.Fatal("wrong-code response was not the selected typed contract", r.StatusCode)
+		}
+		// Kernel's original counted-denial attachment returns NotCommitted plus
+		// ConflictError. This exact409 is not a reused-command conflict: require
+		// distinct original correlation and the real one-attempt debit below.
+		if r.StatusCode != 409 || denied.Error != "conflict" || denied.CommitOutcome != "not_committed" || denied.CommandID == "" || denied.CommandID == sent.CommandID || denied.Completed || denied.SessionsRevoked || denied.CredentialVersion != 0 || denied.Recovery == nil || !readSession(cookies) {
+			t.Fatalf("wrong-code disposition: status=%d error=%s outcome=%s command=%t recovery=%t", r.StatusCode, denied.Error, denied.CommitOutcome, denied.CommandID != "", denied.Recovery != nil)
+		}
+		var used, failed int
+		var state string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,failed_attempts,state FROM `+p.otpSchema+`.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(sent.CommandID)).Scan(&used, &failed, &state); err != nil || used != 1 || failed != 1 || state != "issued" {
+			t.Fatal("wrong-code response did not retain exactly one native failed debit", err)
+		}
+		beforeRecovery := p.screens.Load()
+		r, body = call("/v1/otp/password-reset/recover", map[string]any{"flowID": string(flow.FlowID), "recovery": denied.Recovery}, "", withoutDevice, origin)
+		var failedHistory otphttp.PasswordResetResponse
+		if err := json.Unmarshal(body, &failedHistory); err != nil {
+			t.Fatal("wrong-code recovery response was not the selected typed contract", r.StatusCode)
+		}
+		// Historical denied receipt remains NotCommitted plus ForbiddenError;
+		// transport preserves that exact metadata with403/denied, not success.
+		if r.StatusCode != 403 || failedHistory.Error != "denied" || failedHistory.Completed || failedHistory.CommandID != denied.CommandID || failedHistory.CommitOutcome != "not_committed" || failedHistory.SessionsRevoked || failedHistory.CredentialVersion != 0 || failedHistory.Recovery == nil || *failedHistory.Recovery != *denied.Recovery || p.screens.Load() != beforeRecovery {
+			t.Fatal("wrong-code recovery retried password work", r.StatusCode, failedHistory.Error)
+		}
+		r, repeated := call("/v1/otp/password-reset/recover", map[string]any{"flowID": string(flow.FlowID), "recovery": denied.Recovery}, "", withoutDevice, origin)
+		if r.StatusCode != 403 || !bytes.Equal(body, repeated) || p.screens.Load() != beforeRecovery {
+			t.Fatal("original denied history changed or repeated password work")
+		}
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts,failed_attempts,state FROM `+p.otpSchema+`.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(sent.CommandID)).Scan(&used, &failed, &state); err != nil || used != 1 || failed != 1 || state != "issued" {
+			t.Fatal("original recovery changed the native attempt debit", err)
+		}
+		oldResponse, old := login("synthetic-registration-password")
+		if oldResponse.StatusCode != 200 || !old.SignedIn || !readSession(oldResponse.Cookies()) || !readSession(cookies) {
+			t.Fatal("wrong code changed predecessor password/session authority", oldResponse.StatusCode, old.Error)
+		}
+		p.proven = true
+		return
+	}
+	r, body := call("/v1/otp/password-reset", completion, "", withoutDevice, origin)
+	if r.StatusCode != 400 {
+		t.Fatal("missing signed device admitted consuming reset", r.StatusCode)
+	}
+	r, body = call("/v1/otp/password-reset", completion, "", browser, origin)
+	var reset otphttp.PasswordResetResponse
+	if r.StatusCode != 200 || json.Unmarshal(body, &reset) != nil || !reset.Completed || !reset.SessionsRevoked || reset.CredentialVersion != 2 || reset.Recovery == nil || readSession(cookies) {
+		t.Fatal("actual reset/session invalidation", r.StatusCode, reset.Error)
+	}
+	var activeAfter, revokedAfter int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FILTER(WHERE state='active'),count(*) FILTER(WHERE state='revoked') FROM `+p.sessionSchema+`.sessions WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)).Scan(&activeAfter, &revokedAfter); err != nil || activeAfter != 0 || revokedAfter < activeBefore {
+		t.Fatal("native reset did not persist predecessor revocation", err)
+	}
+	screened := p.screens.Load()
+	r, body = call("/v1/otp/password-reset", completion, "", browser, origin)
+	var replay otphttp.PasswordResetResponse
+	if r.StatusCode < 400 || json.Unmarshal(body, &replay) != nil || replay.Completed || p.screens.Load() != screened {
+		t.Fatal("replayed code reran password preparation", r.StatusCode)
+	}
+	historyRequest := map[string]any{"flowID": string(flow.FlowID), "recovery": reset.Recovery}
+	r, history := call("/v1/otp/password-reset/recover", historyRequest, "", withoutDevice, origin)
+	var recovered otphttp.PasswordResetResponse
+	if r.StatusCode != 200 || json.Unmarshal(history, &recovered) != nil || recovered.Completed || recovered.CommitOutcome != "committed" || recovered.CredentialVersion != 2 || !recovered.SessionsRevoked || recovered.CommandID != reset.CommandID {
+		t.Fatal("original committed reset recovery", r.StatusCode, recovered.Error)
+	}
+	r, again := call("/v1/otp/password-reset/recover", historyRequest, "", withoutDevice, origin)
+	if r.StatusCode != 200 || !bytes.Equal(history, again) || p.screens.Load() != screened {
+		t.Fatal("original history changed or repeated password work")
+	}
+	oldResponse, old := login("synthetic-registration-password")
+	if oldResponse.StatusCode == 200 || old.SignedIn || len(oldResponse.Cookies()) != 0 {
+		t.Fatal("predecessor password still authenticated")
+	}
+	newResponse, fresh := login("synthetic-email-otp-reset-password")
+	if newResponse.StatusCode != 200 || !fresh.SignedIn || fresh.SessionID == "" || len(newResponse.Cookies()) == 0 || !readSession(newResponse.Cookies()) {
+		t.Fatal("replacement password did not issue genuine native session", newResponse.StatusCode, fresh.Error)
+	}
+	p.proven = true
+}

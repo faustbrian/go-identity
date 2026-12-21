@@ -370,6 +370,7 @@ type referenceSAMLIDPBrowserConsumer func(*testing.T, context.Context, *http.Cli
 	*reference.HTTPEnterpriseSAMLConfiguration, enterpriseProvisioned, referenceSAMLIdPFixture)
 
 type signupGraphExtensions struct {
+	emailOTPReset                                  *referenceEmailOTPResetFixture
 	socialOIDCSignup                               string
 	identitytestTOTPEnrollment                     bool
 	profileUpdateHTTP                              bool
@@ -1584,6 +1585,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.profileUpdateHTTP {
 		selectedAuthorization = referenceProfileUpdatePolicy{base: selectedAuthorization}
+	}
+	if extensions.emailOTPReset != nil {
+		selectedAuthorization = referenceEmailOTPResetPolicy{base: selectedAuthorization}
 	}
 	calls := configureReferenceRegistrationWithField(t, &c, origin, field, selectedAuthorization)
 	var organizationSelectionConfig *reference.StoreConfiguration
@@ -3117,6 +3121,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if witness := extensions.passwordTOTPLastLogin; witness != nil {
 		witness.configure(t, &c)
 	}
+	if witness := extensions.emailOTPReset; witness != nil {
+		witness.configure(t, &c, selectedReset, origin)
+	}
 	if extensions.sessionDurableLastLoginHTTP {
 		c.HTTPSession.DurableLastLoginMethod = &reference.HTTPSessionDurableLastLoginMethodConfiguration{RequestKeys: c.OTP.RequestKeys}
 	}
@@ -3409,6 +3416,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.enterpriseOAuth2RevokeComposition {
 		proveReferenceEnterpriseOAuth2GrantRevocationComposition(t, ctx, c, deps, worker, enterpriseOAuth2Issuer)
 		return
+	}
+	if witness := extensions.emailOTPReset; witness != nil {
+		witness.expand(t, ctx, c, deps)
 	}
 	var stores reference.StoreSet
 	var err error
@@ -4502,6 +4512,12 @@ END $$`); err != nil {
 	} else if seen["identity.phone.password-reset-request"] || seen["identity.phone.password-reset-complete"] {
 		t.Fatal("unselected phone recovery route advertised")
 	}
+	if c.HTTPEmailOTPReset != nil {
+		wantOperations += 3
+		if !seen["identity.otp.send"] || !seen["identity.otp.password-reset"] || !seen["identity.otp.password-reset.recover"] {
+			t.Fatal("selected email-code reset routes missing")
+		}
+	}
 	if c.HTTPSession == nil {
 		wantOperations -= 2
 		if seen["identity.session.get"] || seen["identity.session.signout"] {
@@ -5427,6 +5443,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			f.afterManagedChangeConfirmation = func(r email.ChangeConfirmRequest, token string) {
 				proveSelectedEmailChangeConfirmation(t, ctx, client, network.URL, origin, r, token)
 			}
+		}
+	}
+	if witness := extensions.emailOTPReset; witness != nil {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+			witness.prove(t, ctx, f, workers, client, network.URL, origin, user, cookies, readSession, messages)
 		}
 	}
 	if oneTapSelected {
