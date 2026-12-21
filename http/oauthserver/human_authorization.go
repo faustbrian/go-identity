@@ -38,6 +38,7 @@ type humanAuthorizationProfile struct {
 	public, silent, fresh bool
 	humanCodeSource       bool
 	selection             *accountSelectionHTTPProfile
+	prelogin              *authorizationPreloginHTTPProfile
 }
 
 func (HumanAuthorizationConfig) Format(f fmt.State, _ rune) {
@@ -186,8 +187,10 @@ func newHumanAuthorizationFeature(ctx context.Context, c FeatureConfig, selected
 }
 
 type humanAuthorizationInput struct {
+	facts     identityhttp.NetworkFacts
 	authorize oauth.AuthorizeRequest
 	resume    oauth.ContinueRequest
+	prelogin  *oauth.AuthorizationPreloginContinueRequest
 }
 
 func (humanAuthorizationInput) Format(f fmt.State, _ rune) {
@@ -220,6 +223,7 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 			if err != nil || facts.Scheme() != "https" || facts.Origin() != issuer || facts.Realm() != identityhttp.RealmTenant {
 				return in, transport.Failure{Status: 421, Code: "invalid_request"}
 			}
+			in.facts = facts
 			if action == "authorize" {
 				// OAuth authorization navigation may omit sender Origin. Only
 				// the exact trusted destination is authority here; a supplied
@@ -282,9 +286,18 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 			if err != nil {
 				return in, err
 			}
-			body, err := decodeHumanContinuationSelected(decoder, r, profile.selection != nil)
+			body, err := decodeHumanContinuationProfile(decoder, r, profile.selection != nil, profile.prelogin != nil)
 			if err != nil {
 				return in, err
+			}
+			if body.AuthorizeContext != "" {
+				flow, err := authorizationPreloginCookie(decoder, r)
+				if err != nil {
+					return in, err
+				}
+				in.prelogin = &oauth.AuthorizationPreloginContinueRequest{TenantID: facts.TenantID(), ClientID: body.ClientID, Context: body.AuthorizeContext,
+					Cookie: flow, Session: bearer, Origin: issuer, CSRF: token, Network: facts.ClientIP().String()}
+				return in, nil
 			}
 			in.resume = oauth.ContinueRequest{TenantID: facts.TenantID(), Session: bearer, CSRF: token, ClientID: body.ClientID, Continuation: body.Continuation, Origin: issuer, Network: facts.ClientIP().String(), Approve: *body.Approve, Scopes: body.Scopes}
 			in.resume.AccountSelection, err = profile.selection.choice(decoder, r, facts, issuer, body)
@@ -304,11 +317,20 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 		Handle: func(w http.ResponseWriter, r *http.Request, in humanAuthorizationInput) {
 			var out oauth.AuthorizeResult
 			var err error
+			if in.prelogin != nil {
+				out, err = profile.prelogin.native.Authorize(r.Context(), *in.prelogin)
+				writeHumanAuthorization(w, r, c.Now(), false, profile, out, err)
+				return
+			}
 			if action == "authorize" {
 				if profile.humanCodeSource && !slices.Contains(in.authorize.Request.Scopes, "openid") {
 					out, err = c.Service.AuthorizeHumanCodeSource(r.Context(), in.authorize)
 				} else {
 					out, err = c.Service.Authorize(r.Context(), in.authorize)
+				}
+				if profile.prelogin != nil && err == nil && out.Outcome == oauth.LoginRequired && strings.HasPrefix(in.authorize.Request.ClientID, oauth.ManagedClientPrefix) {
+					profile.prelogin.begin(w, r, c.Now, issuer, in.authorize, in.facts)
+					return
 				}
 				if in.authorize.Request.Prompt == "none" {
 					writeSilentHumanAuthorization(w, r, c.Now(), issuer, in.authorize.Request, out, err)
@@ -325,6 +347,7 @@ func newHumanAuthorizationHandler(c FeatureConfig, action, cookieName, issuer st
 
 type humanContinuationBody struct {
 	ClientID, Continuation string
+	AuthorizeContext       string
 	Approve                *bool
 	Scopes                 []string
 	SelectionSlot          *uint8
@@ -336,6 +359,10 @@ func decodeHumanContinuation(decoder *identityhttp.RequestDecoder, r *http.Reque
 }
 
 func decodeHumanContinuationSelected(decoder *identityhttp.RequestDecoder, r *http.Request, selection bool) (humanContinuationBody, error) {
+	return decodeHumanContinuationProfile(decoder, r, selection, false)
+}
+
+func decodeHumanContinuationProfile(decoder *identityhttp.RequestDecoder, r *http.Request, selection, prelogin bool) (humanContinuationBody, error) {
 	var body humanContinuationBody
 	fields, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
 	if err != nil {
@@ -350,6 +377,14 @@ func decodeHumanContinuationSelected(decoder *identityhttp.RequestDecoder, r *ht
 			err = json.Unmarshal(raw, &body.ClientID)
 		case "continuation":
 			err = json.Unmarshal(raw, &body.Continuation)
+		case "authorize_context":
+			if !prelogin {
+				return humanContinuationBody{}, oauth.ErrInvalidRequest
+			}
+			err = json.Unmarshal(raw, &body.AuthorizeContext)
+			if err == nil && !authorizationContextText(body.AuthorizeContext) {
+				return humanContinuationBody{}, oauth.ErrInvalidRequest
+			}
 		case "approve":
 			err = json.Unmarshal(raw, &body.Approve)
 		case "scopes":
@@ -371,7 +406,16 @@ func decodeHumanContinuationSelected(decoder *identityhttp.RequestDecoder, r *ht
 			return humanContinuationBody{}, oauth.ErrInvalidRequest
 		}
 	}
-	if body.Approve == nil || len(body.ClientID) == 0 || len(body.ClientID) > 128 {
+	if len(body.ClientID) == 0 || len(body.ClientID) > 128 {
+		return humanContinuationBody{}, oauth.ErrInvalidRequest
+	}
+	if body.AuthorizeContext != "" {
+		if len(fields) != 2 {
+			return humanContinuationBody{}, oauth.ErrInvalidRequest
+		}
+		return body, nil
+	}
+	if body.Approve == nil {
 		return humanContinuationBody{}, oauth.ErrInvalidRequest
 	}
 	if _, err := oauth.ParseToken(body.Continuation); err != nil {

@@ -147,5 +147,8 @@ func humanAuthorizationWire(action, cookieName, issuer string, profile humanAuth
 		scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": cookieName, "description": "Exactly the selected ordinary secure HttpOnly host-session cookie. Native current human-session authority and protected synchronizer checks remain mandatory; no Authorization/bearer fallback."})
 		out.SecuritySchemes = []identityhttp.WireComponent{{Name: "OAuthHumanSessionCookie", Definition: scheme}}
 	}
+	if profile.prelogin != nil {
+		out = authorizationPreloginHumanWire(out, action)
+	}
 	return out
 }

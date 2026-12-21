@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into managed public authorization before login with the original signed
+  context and separate flow cookie. Preserve configured legacy login-required
+  responses, real session/CSRF resume, original consent/code ownership and the
+  smaller cookie-bound prelogin client display.
+
 - Opt into the selected default-subject positive-age account-selection profile,
   preserving original consumer custody and the installed freshness deadline.
 
