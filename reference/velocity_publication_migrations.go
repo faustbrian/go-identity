@@ -7,7 +7,6 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
-	identityoutbox "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
 // VelocityPublicationLifecycleMigrationNamespace is the independent native
@@ -91,29 +90,7 @@ func (s StoreSet) velocityPublicationMigrationCatalog(ctx context.Context, catal
 	} else if counts["audit"] != 1 || counts["outbox"] != 1 || counts["identity_outbox"] != 1 {
 		return nil, identity.InvalidInputError{Field: "reference_velocity_publication_migrations"}
 	}
-	canonical, err := (identityoutbox.CanonicalLifecycleMigrationSource{}).Load(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i, old := range result {
-		if old.namespace != "identity_outbox" {
-			continue
-		}
-		if len(old.history) > len(canonical) || !slices.Equal(old.history, canonical[:len(old.history)]) {
-			return nil, identity.InvalidInputError{Field: "reference_velocity_publication_migrations"}
-		}
-		owners := make(map[migrations.Version]ModuleID, len(canonical))
-		for _, step := range canonical {
-			owners[step.Version()] = "outbox/postgres/identity"
-		}
-		old.history, old.owners = canonical, owners
-		old.guards = append(slices.Clone(old.guards),
-			migrationGuard{version: 2, schema: "public", columns: []string{"identity_outbox_bindings.canonical_event_id"}, constraints: []string{"identity_outbox_bindings.identity_outbox_canonical_event_id_valid"}},
-			migrationGuard{version: 3, schema: "public", tables: []string{"identity_outbox_canonical_event_id"}})
-		old.nativeOnly, old.nativeAfterReference = true, true
-		result[i] = old
-	}
-	return result, nil
+	return canonicalLifecycleOutboxMigrationCatalog(ctx, result, "reference_velocity_publication_migrations")
 }
 
 func (s StoreSet) requireVelocityPublicationMigrations(ctx context.Context) error {

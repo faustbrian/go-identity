@@ -38,6 +38,11 @@ type SessionConfiguration struct {
 	// Cache selects only ordinary reads; native protected operations retain
 	// primary authority. Construction validates without connecting to Valkey.
 	Cache *SessionCacheConfiguration
+	// CanonicalLifecycleHistory retains the existing shared canonical outbox
+	// expansion after selected session HTTP publication is disabled. Install it
+	// through the upstream native runner and the same identity_outbox ledger;
+	// it enables no route, event consumer or cache authority by itself.
+	CanonicalLifecycleHistory bool
 	// Stateless opts into native issuance for read-only offline compatibility.
 	// Leave Source, Clock and Audience unset: the graph supplies them from its
 	// primary cookie-session owner. No HTTPS route or fallback is selected.
@@ -134,6 +139,7 @@ type sessionState struct {
 	organizationSelectionSchema string
 	selfDevices                 *session.ListService
 	selfRevoke                  *sessionSelfRevokeState
+	canonicalLifecycleHistory   bool
 	selfRevokeSet               *sessionSelfRevokeSetState
 	revokeSetHistorySchema      string
 	selfDevicesClock            func() time.Time
@@ -340,7 +346,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	if err != nil {
 		return nil, invalid
 	}
-	state := &sessionState{reader: reader, bearer: bearer, revoke: revoke, config: n, readerAudience: n.Validation.Audience}
+	state := &sessionState{reader: reader, bearer: bearer, revoke: revoke, config: n, readerAudience: n.Validation.Audience, canonicalLifecycleHistory: c.Session.CanonicalLifecycleHistory}
 	if c.Session.BearerIssuanceHistory {
 		state.bearerIssuanceHistorySchema = e.Repository.Schema
 	}

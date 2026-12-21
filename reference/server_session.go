@@ -66,6 +66,11 @@ type HTTPSessionConfiguration struct {
 	// ordinary credentials alongside AccountSessions.
 	SelfDeviceInventory bool
 	SelfRevoke          bool
+	// CanonicalSelfRevokeLifecycle selects original-event publication only for
+	// the existing ordinary-cookie sibling revoke-one route. It requires
+	// SelfRevoke and Session.CanonicalLifecycleHistory. False preserves legacy
+	// commands, wire and scalar publication; no cache consumer is selected.
+	CanonicalSelfRevokeLifecycle bool
 	// SelfRevokeSet independently enables one or both strict browser set
 	// operations. Nil leaves both off; it does not change revoke-one.
 	SelfRevokeSet *HTTPSessionRevokeSetConfiguration
@@ -98,6 +103,9 @@ type sessionHTTPState struct {
 func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRateState) (*sessionHTTPState, error) {
 	if c.HTTPSession == nil {
 		return nil, nil
+	}
+	if err := validateCanonicalSessionSelfRevokeSelection(c); err != nil {
+		return nil, err
 	}
 	invalid := identity.InvalidInputError{Field: "reference_http_session"}
 	if c.Session == nil || owner == nil || rate == nil || c.HTTPRate == nil {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into canonical original-event publication on ordinary-cookie sibling
+  session revocation through the existing HTTP/native owners. Preserve legacy
+  wire/defaults and retain the shared canonical outbox history when disabling
+  runtime; no cache event consumer is selected.
+
 - Expose explicit committed anonymous-upgrade notification through the guarded
   original recovery owner, with stable mapping retries and separate callback
   acknowledgement.

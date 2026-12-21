@@ -648,6 +648,7 @@ type signupGraphExtensions struct {
 	passwordOTPRefresh                    *referencePasswordOTPRefreshWitness
 	sessionSelfDeviceList                 bool
 	sessionSelfRevoke                     bool
+	canonicalSessionLifecycle             *referenceCanonicalSessionLifecycleWitness
 	sessionSelfRevokeSet                  bool
 	sessionCookieLabel                    bool
 	sessionCookieCompanion                *referenceCookieCompanionProof
@@ -1821,6 +1822,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionSelfRevoke {
 		c.HTTPSession.SelfRevoke = true
 		c.HTTPRate.AtomicAdmission = true
+	}
+	if witness := extensions.canonicalSessionLifecycle; witness != nil {
+		witness.configure(t, &c)
 	}
 	if extensions.sessionSelfRevokeSet {
 		c.Session.RevokeSetHistory = true
@@ -3752,6 +3756,9 @@ END $$`); err != nil {
 	}
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
+	}
+	if witness := extensions.canonicalSessionLifecycle; witness != nil {
+		witness.installHistory(t, ctx, f, stores)
 	}
 	if extensions.adminMFARecoveryIssueGo {
 		installReferenceAdminMFARecoveryIssueCapabilityHistory(t, ctx, f, stores)
@@ -6596,7 +6603,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if extensions.sessionSelfRevoke {
-		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, proof string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, proof string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if witness := extensions.canonicalSessionLifecycle; witness != nil {
+				witness.prove(t, ctx, f, c, features, client, network.URL, origin, user, cookies, proof, fresh)
+				return
+			}
 			proveReferenceSelfSessionRevoke(t, ctx, features, client, network.URL, origin, cookies, proof, fresh)
 			proveReferenceSessionSelfRevokeToolkit(t, ctx, f, c, features, client, network, cookies, proof, fresh)
 		}
@@ -7278,6 +7289,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		if extensions.sessionSelfRevoke {
 			c.HTTPSession.SelfRevoke = false
+		}
+		if witness := extensions.canonicalSessionLifecycle; witness != nil {
+			witness.disableHTTP(t, &c)
 		}
 		if extensions.sessionSelfRevokeSet {
 			c.HTTPSession.SelfRevokeSet = nil

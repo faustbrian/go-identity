@@ -16,19 +16,23 @@ import (
 )
 
 type sessionSelfRevokeState struct {
-	reader        *session.SessionService
-	targets       *sessionpg.Repository
-	executor      *sessionpg.CookieRevokeOneExecutor
-	keys          []session.CSRFKey
-	authorize     authorization.Service
-	policyID      string
-	policyVersion uint64
-	now           func() time.Time
-	duration      time.Duration
-	rate          *identityhttp.KeyedSecretRateLimiter
+	reader             *session.SessionService
+	targets            *sessionpg.Repository
+	executor           *sessionpg.CookieRevokeOneExecutor
+	keys               []session.CSRFKey
+	authorize          authorization.Service
+	policyID           string
+	policyVersion      uint64
+	now                func() time.Time
+	duration           time.Duration
+	rate               *identityhttp.KeyedSecretRateLimiter
+	canonicalLifecycle bool
 }
 
 func composeSessionSelfRevoke(c StoreConfiguration, d ReferenceDependencies, reader *session.SessionService, executor *sessionpg.CookieRevokeOneExecutor) (*sessionSelfRevokeState, error) {
+	if err := validateCanonicalSessionSelfRevokeSelection(c); err != nil {
+		return nil, err
+	}
 	if c.HTTPSession == nil || !c.HTTPSession.SelfRevoke {
 		return nil, nil
 	}
@@ -43,7 +47,7 @@ func composeSessionSelfRevoke(c StoreConfiguration, d ReferenceDependencies, rea
 	if err != nil {
 		return nil, err
 	}
-	return &sessionSelfRevokeState{reader: reader, targets: targets, executor: executor, keys: append([]session.CSRFKey(nil), c.Session.CSRFKeys...), authorize: e.Authorization, policyID: e.PolicyID, policyVersion: e.PolicyVersion, now: e.Clock.Now, duration: c.Session.Native.MaximumDuration}, nil
+	return &sessionSelfRevokeState{reader: reader, targets: targets, executor: executor, keys: append([]session.CSRFKey(nil), c.Session.CSRFKeys...), authorize: e.Authorization, policyID: e.PolicyID, policyVersion: e.PolicyVersion, now: e.Clock.Now, duration: c.Session.Native.MaximumDuration, canonicalLifecycle: h.CanonicalSelfRevokeLifecycle}, nil
 }
 
 // Compose this once before publishing the graph, from its existing shared
@@ -72,7 +76,12 @@ func (s *sessionSelfRevokeState) operation(network identityhttp.NetworkConfig, c
 	if err != nil {
 		return identityhttp.OperationDescriptor{}, err
 	}
-	return sessionhttp.NewSelfRevokeOperation(sessionhttp.SelfRevokeConfig{Network: network, OriginalCookieName: attributes.Name, TrustedOrigins: origins, Native: s, Rate: s.rate, MaximumDuration: duration})
+	config := sessionhttp.SelfRevokeConfig{Network: network, OriginalCookieName: attributes.Name, TrustedOrigins: origins, Rate: s.rate, MaximumDuration: duration}
+	if s.canonicalLifecycle {
+		return sessionhttp.NewCanonicalSelfRevokeOperation(config, s)
+	}
+	config.Native = s
+	return sessionhttp.NewSelfRevokeOperation(config)
 }
 
 func ordinaryPasswordRevokeSession(record session.Session) bool {
@@ -86,7 +95,16 @@ func ordinaryPasswordRevokeSession(record session.Session) bool {
 
 // RevokeWithAdmission orchestrates existing primary/session command owners;
 // it owns no transaction, durable journal, authority store or retry mechanism.
-func (s *sessionSelfRevokeState) RevokeWithAdmission(ctx context.Context, in sessionhttp.SelfRevokeInput, admit func(context.Context, identity.UserID) error) (out sessionhttp.SelfRevokeResult, err error) {
+func (s *sessionSelfRevokeState) RevokeWithAdmission(ctx context.Context, in sessionhttp.SelfRevokeInput, admit func(context.Context, identity.UserID) error) (sessionhttp.SelfRevokeResult, error) {
+	if s == nil || s.canonicalLifecycle || admit == nil {
+		return sessionhttp.SelfRevokeResult{}, session.ErrInvalidInput
+	}
+	return s.revokeAdmitted(ctx, in, func(bounded context.Context, user identity.UserID) (identity.LifecycleEventID, error) {
+		return "", admit(bounded, user)
+	})
+}
+
+func (s *sessionSelfRevokeState) revokeAdmitted(ctx context.Context, in sessionhttp.SelfRevokeInput, admit sessionhttp.CanonicalSelfRevokeAdmission) (out sessionhttp.SelfRevokeResult, err error) {
 	entered := false
 	defer func() {
 		if recover() != nil {
@@ -165,7 +183,11 @@ func (s *sessionSelfRevokeState) RevokeWithAdmission(ctx context.Context, in ses
 	if caller.ValidateAt(s.now()) != nil || valid.Err() != nil {
 		return out, session.ErrUnauthenticated
 	}
-	if err := admit(valid, source.UserID); err != nil {
+	event, err := admit(valid, source.UserID)
+	if err != nil {
+		return out, err
+	}
+	if err := s.validateSelfRevokeEvent(event, in.CommandID); err != nil {
 		return out, err
 	}
 	if caller.ValidateAt(s.now()) != nil || valid.Err() != nil {
@@ -182,12 +204,11 @@ func (s *sessionSelfRevokeState) RevokeWithAdmission(ctx context.Context, in ses
 		return out, identity.ForbiddenError{}
 	}
 	op := session.RevokeOneOperation()
-	binding := identity.CommandBinding{CommandID: in.CommandID, TenantID: source.TenantID, UserID: source.UserID, ActorID: identity.ActorID(source.UserID), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, PolicyID: s.policyID, PolicyVersion: s.policyVersion, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, CorrelationID: string(in.CommandID), RecordID: destination.SessionID}
-	command, err := session.NewRevokeOneCommand(binding, target.Session)
-	if err != nil {
-		return out, session.ErrUnavailable
+	if s.canonicalLifecycle {
+		op = session.CanonicalRevokeOneOperation()
 	}
-	request, err := s.reader.PrepareRevokeOneWithCSRF(caller, command, in.Proof, key)
+	binding := identity.CommandBinding{CommandID: in.CommandID, TenantID: source.TenantID, UserID: source.UserID, ActorID: identity.ActorID(source.UserID), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, PolicyID: s.policyID, PolicyVersion: s.policyVersion, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, CorrelationID: string(in.CommandID), RecordID: destination.SessionID}
+	request, err := s.prepareSelfRevokeRequest(caller, target.Session, binding, in.Proof, key, event)
 	if err != nil {
 		return out, err
 	}
