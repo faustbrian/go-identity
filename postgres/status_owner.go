@@ -37,6 +37,10 @@ type StatusUnitOfWorkConfig struct {
 	Reasons                []string
 	MaximumCascadeDuration time.Duration
 	ConsumerContracts      map[string]StatusConsumerContract
+	// Impersonation explicitly enlists the native fixed-one status consumer.
+	// Nil preserves admission-only behavior. The exact instance must already
+	// be registered; its effects/checkpoint share the original suspend/ban Work.
+	Impersonation StatusImpersonationContributor
 }
 
 type statusOwnerPolicy struct {
@@ -47,8 +51,9 @@ type statusOwnerPolicy struct {
 // StatusUnitOfWork implements the core status command seam through the sole
 // Coordinator with exact enlisted repository/audit/outbox instances. Direct
 // calls do not authorize callers: compose behind identity.UserStatusService.
-// Immutable copied policy supports concurrent calls. It owns no pool, worker,
-// callback, transaction protocol or consumer closure. Zero is invalid.
+// Immutable copied policy supports concurrent calls. It owns no pool, worker
+// or independent transaction protocol. Its optional typed native participant
+// cannot close the full consumer union. Zero is invalid.
 type StatusUnitOfWork struct{ owner *CreationUnitOfWork }
 
 var _ identity.UnitOfWork = (*StatusUnitOfWork)(nil)
@@ -66,6 +71,9 @@ func NewStatusUnitOfWork(c *Coordinator, r *Repository, config StatusUnitOfWorkC
 		return nil, err
 	}
 	owner.status = policy
+	if err := selectStatusImpersonation(owner); err != nil {
+		return nil, err
+	}
 	return &StatusUnitOfWork{owner: owner}, nil
 }
 
@@ -280,5 +288,8 @@ func (o *CreationUnitOfWork) applyStatus(ctx context.Context, w Work, command id
 	}
 	result := identity.CommandResult{Binding: spec.Binding, Outcome: identity.CommitOutcomeCommitted, User: current.User, ExpectedVersion: spec.ExpectedVersion, Revocation: &revocation}
 	w.state.status = &result
+	if err := o.applyStatusImpersonation(ctx, w, spec, cascade, event.ID, now); err != nil {
+		return invalid(err)
+	}
 	return result, nil
 }

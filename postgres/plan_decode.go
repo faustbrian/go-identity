@@ -125,8 +125,15 @@ func decodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, enc
 	if fields >= 7 {
 		count = 4
 	}
-	r.expect(4, count)
-	// Counts are fixed by the closed profile, never by an untrusted allocation.
+	actual, array := r.head(4)
+	selectedStatus := fields == 6 && count == 3 && actual == 4 && statusOperation(binding.OperationID) &&
+		binding.SchemaID == "identity-lifecycle" && binding.SchemaVersion == 1
+	if !array || actual != count && !selectedStatus {
+		return fail()
+	}
+	count = actual
+	// At most one extra participant is parsed for the closed status profile.
+	// Canonical re-encoding below verifies its exact descriptor and lifecycle.
 	for range count {
 		r.expect(5, 3)
 		r.key("owner")

@@ -317,6 +317,9 @@ func (c *Coordinator) prepare(binding identity.CommandBinding, command identity.
 	probe := identity.CommandResult{Binding: binding, Outcome: identity.CommitOutcomeInProgress, RetryAfter: time.Microsecond}
 	proofReservation := capabilityReservationCommand(command, plan)
 	count := 3
+	if isStatus(command) && statusImpersonationPlanSelected(binding, plan) {
+		count++
+	}
 	if proofReservation {
 		count++
 	}

@@ -228,6 +228,10 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 	}
 	probe := identity.CommandResult{Binding: binding, Outcome: identity.CommitOutcomeInProgress, RetryAfter: time.Microsecond}
 	count := 2
+	statusImpersonation := statusImpersonationPlanSelected(binding, plan)
+	if statusImpersonation {
+		count++
+	}
 	if plan.Lifecycle != nil {
 		count++
 	}
@@ -263,6 +267,10 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 				return nil, invalidPlan()
 			}
 			capabilities++
+		case "identity/impersonation":
+			if !statusImpersonation || d != statusImpersonationDescriptor() {
+				return nil, invalidPlan()
+			}
 		default:
 			return nil, invalidPlan()
 		}
@@ -376,6 +384,12 @@ func (r *ContributorRegistry) admitKernelPlanMode(binding identity.CommandBindin
 		return nil, invalidPlan()
 	}
 	for _, entry := range entries {
+		if entry.descriptor == statusImpersonationDescriptor() {
+			participant, ok := entry.contributor.(StatusImpersonationContributor)
+			if !ok || !sameParticipant(participant, participant) || !statusImpersonationPlanSelected(binding, p) {
+				return nil, invalidPlan()
+			}
+		}
 		if entry.descriptor.Owner == "audit/postgres" {
 			if _, ok := entry.contributor.(AuditContributor); !ok {
 				return nil, invalidPlan()

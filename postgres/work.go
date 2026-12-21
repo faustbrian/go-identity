@@ -86,6 +86,7 @@ type workState struct {
 	profile                            *identity.UserProfile
 	update                             *identity.User
 	status                             *identity.CommandResult
+	statusImpersonation                *statusImpersonationInvocation
 	identifier                         *identifierWorkResult
 	identifierAdmission                *identifierAdmissionProgress
 	accountLink                        *accountLinkProgress
