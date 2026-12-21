@@ -313,10 +313,11 @@ command. Recovery metadata is historical, never a fresh permission principal.
 
 ## Bounded metadata replacement
 
-Organization issuance may bind `CreateRequest.Metadata` inside its original
-`OrganizationCreateRequest`; use the same immutable `NewMetadata` value below.
+Native self-owned issuance accepts `CreateRequest.Metadata` directly; organization
+issuance carries it inside `OrganizationCreateRequest`. Use the same immutable
+`NewMetadata` value below.
 Nil preserves historical creation intent, while present `{}` explicitly binds
-empty metadata. The native USER creation profile does not select this input.
+empty metadata. Neither form changes the credential owner or permission grant.
 Creation never requires a later Update or changes reveal-once custody. See the
 [organization creation walkthrough](../reference/apikey_organization_create_metadata.md).
 

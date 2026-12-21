@@ -42,9 +42,9 @@ func (a Authentication) Validate() error {
 // issuance must independently authorize every permission against current policy.
 // Absolute expiry and original intent are never renewed on retry or recovery.
 type CreateRequest struct {
-	// Metadata optionally binds bounded private fields to original organization
-	// issuance. Nil retains the historical request; native USER creation does
-	// not select this profile. A present empty value explicitly binds {}.
+	// Metadata optionally binds bounded private fields to original self-owned
+	// or organization issuance. Nil retains the historical request; a present
+	// empty value explicitly binds {}. Metadata never selects an owner or grant.
 	Metadata       *Metadata
 	Authentication Authentication
 	IdempotencyKey identity.IdempotencyKey

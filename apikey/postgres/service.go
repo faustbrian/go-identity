@@ -244,9 +244,6 @@ func (s *Service) manage(ctx context.Context, r apikey.CreateRequest, mutation *
 		return out, apikey.ErrInvalid
 	}
 	if r.Metadata != nil {
-		if s.organizationID == "" {
-			return out, apikey.ErrDenied
-		}
 		metadata := *r.Metadata
 		r.Metadata = &metadata
 	}

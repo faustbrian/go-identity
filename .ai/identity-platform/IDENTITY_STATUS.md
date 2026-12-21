@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 15/67 · W3: 0/67 · slots busy: 12/12 (07:00 UTC coordinator refill following watcher audit)
+# W1+: 67/67 · W2+: 15/67 · W3: 0/67 · slots busy: 11/12 (07:14 UTC coordinator refill following watcher audit)
 
-Overall launch-scope estimate: ~70–75% (judgment, not measured). Generic OIDC reached functional W2 after independent catalog review; dynamic rotation Reference `9622877d` retained in current cumulative main. Hosted CI and W3 interoperability remain. Reviewed deliveries include canonical cache Reference `169d240b`, selected proxy unlink observer `51bfa493`, anonymous selected HTTP `c5ad4129`, OAuth signed prelogin native `13f7c9b` and combined UserInfo `a004693`, SCIM root `0c3f080` and native `925bcf0`. Real PG team fields, SAML Kernel creation and API-key user metadata Green; later consumer and complete-unit proof remain. Last complete Linear assignment audit: 371/371 designated account; named third-party drivers deferred.
+Overall launch-scope estimate: ~70–75% (judgment, not measured). Generic OIDC functional W2 (`9622877d`), hosted CI and W3 interoperability remain. Reviewed public additions include SAML JIT Kernel `4846cdb0`, TEAM native `1810fac`, SSO OAuth role snapshot root/standalone `4151171`, OAuth selected HTTP rate `3d209b66`, family command `c75d7c0b` and user-owned API-key creation metadata (this delivery). SCIM typed all-eight Reference PG passed; selected OTP output-erasure and origin PG and final bounded point samples passed. Anonymous ordinary collision PASS; selected/default fixtures failed before HTTP at common migration deadline and have one isolated retry. Last complete Linear assignment audit: 371/371 designated account; named third-party drivers deferred.
 
 ## Unit table
 

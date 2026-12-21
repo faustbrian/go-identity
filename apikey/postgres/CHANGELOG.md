@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit bounded metadata during ordinary user-owned creation through the
+  original atomic Work, preserving omitted intent, present empty values,
+  original replay and reveal-once credential custody.
+
 - Observe and fence selected legacy organization roots through the existing
   native source-authority owner, including explicitly absent historical expiry.
 

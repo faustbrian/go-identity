@@ -187,7 +187,12 @@ func TestGenuineOrganizationNoExpiryKeySurvivesCreatorRemoval(t *testing.T) {
 
 func proveGenuineOrganizationKeySurvivesCreatorRemoval(t *testing.T, noExpiry, creationMetadata bool) {
 	t.Helper()
-	f := setupNativeConsumer(t)
+	var f nativeConsumerFixture
+	if creationMetadata {
+		f = setupCreationMetadataConsumer(t)
+	} else {
+		f = setupNativeConsumer(t)
+	}
 	self, err := apikeypg.NewService(f.pool, f.config)
 	if err != nil {
 		t.Fatal(err)
@@ -258,9 +263,6 @@ func proveGenuineOrganizationKeySurvivesCreatorRemoval(t *testing.T, noExpiry, c
 			t.Fatal(err)
 		}
 		request.Metadata = &metadata
-		if out, err := self.Create(f.ctx, request.CreateRequest); !errors.Is(err, apikey.ErrDenied) || out.DeliveryOutcome() == apikey.IssuanceCommittedAndRevealed {
-			t.Fatal("organization creation metadata widened USER issuance", err)
-		}
 	}
 	issued, err := service.CreateOrganization(f.ctx, request)
 	if err != nil {

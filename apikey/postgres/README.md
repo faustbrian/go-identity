@@ -424,8 +424,9 @@ module's native profile is not whole M21 or final release qualification.
 Optional bounded `CreateRequest.Metadata` belongs to the original organization
 create intent, record and atomic Work. Matching retries recover that original
 snapshot without another reveal; changed metadata conflicts. Absent metadata
-retains old request/record bytes. No schema or later Update is required, and
-USER creation denies this selected input. See the
+retains old request/record bytes. No schema or later Update is required.
+Self-owned creation also accepts these fields without selecting organization
+ownership. See the
 [Reference walkthrough](../../reference/apikey_organization_create_metadata.md).
 
 Apply the organization's unchanged base migrations and its optional
