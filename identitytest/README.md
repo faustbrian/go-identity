@@ -6,6 +6,11 @@ sign-in response. A separate password-only driver performs the public baseline
 preauth and sign-in dialog; it never creates or signs a credential itself.
 Reference does not depend on this module.
 
+For synthetic, native-valid public OAuth client metadata with independent
+parallel defaults and explicit overrides, see the
+[public-client fixture guide](PUBLIC_CLIENT_FIXTURE.md). It creates no client,
+registration authority or external resources.
+
 For deterministic time advancement and isolated parallel fixtures, see
 [clock fixture](CLOCK_FIXTURE.md).
 

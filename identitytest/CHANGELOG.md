@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Construct test-owned public OAuth client metadata using the native client
+  projection, inert reserved-domain URLs, isolated generated identifiers and
+  exact bounded overrides, without registering clients or creating authority.
+
 - Add a test-owned deterministic clock fixture using the existing manual
   clock primitive, with independent lifetime and cleanup.
 
