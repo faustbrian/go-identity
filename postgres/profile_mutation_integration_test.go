@@ -18,7 +18,21 @@ import (
 	database "github.com/faustbrian/go-postgres"
 )
 
-func testProfileUpdates(t *testing.T, ctx context.Context, pool *database.Pool) {
+type profileUpdateFixture struct {
+	schema      identity.AttributeSchema
+	repo        *Repository
+	audits      *recoveryAuditPhase
+	effects     *recoveryLifecyclePhase
+	registry    *ContributorRegistry
+	coordinator *Coordinator
+	creation    *identity.UserCreationService
+	service     *identity.ProfileService
+	hideName    bool
+}
+
+func newProfileUpdateFixture(t *testing.T, pool *database.Pool, imageOrigins []string) *profileUpdateFixture {
+	t.Helper()
+	fixture := &profileUpdateFixture{}
 	schema := storageSchema()
 	schema.ID = "profile-self"
 	for i := range schema.Fields {
@@ -48,11 +62,10 @@ func testProfileUpdates(t *testing.T, ctx context.Context, pool *database.Pool) 
 	authorize := queryDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 1}, nil
 	})
-	var hide bool
 	redact := func(_ context.Context, in identity.RedactionPolicyInput) (identity.RedactionPolicyDecision, error) {
 		d := identity.RedactionPolicyDecision{PolicyID: "policy", PolicyVersion: 1, Reason: "visible"}
 		for _, f := range in.Fields {
-			if hide && f.Value == "name" {
+			if fixture.hideName && f.Value == "name" {
 				d.RedactedFields = append(d.RedactedFields, f)
 			} else {
 				d.VisibleFields = append(d.VisibleFields, f)
@@ -67,10 +80,22 @@ func testProfileUpdates(t *testing.T, ctx context.Context, pool *database.Pool) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := identity.NewProfileService(repo, owner, authorize, redact, identity.ProfileConfig{Fields: config, AllowedImageOrigins: []string{"https://images.example.test"}})
+	service, err := identity.NewProfileService(repo, owner, authorize, redact, identity.ProfileConfig{Fields: config, AllowedImageOrigins: imageOrigins})
 	if err != nil {
 		t.Fatal(err)
 	}
+	fixture.schema, fixture.repo = schema, repo
+	fixture.audits, fixture.effects = audits, effects
+	fixture.registry, fixture.coordinator = registry, c
+	fixture.creation, fixture.service = creation, service
+	return fixture
+}
+
+func testProfileUpdates(t *testing.T, ctx context.Context, pool *database.Pool) {
+	fixture := newProfileUpdateFixture(t, pool, []string{"https://images.example.test"})
+	repo, service, creation := fixture.repo, fixture.service, fixture.creation
+	audits, effects := fixture.audits, fixture.effects
+	schema, registry, c := fixture.schema, fixture.registry, fixture.coordinator
 	newID := func() identity.CommandID {
 		t.Helper()
 		id, e := identity.NewCommandID()
@@ -145,9 +170,9 @@ func testProfileUpdates(t *testing.T, ctx context.Context, pool *database.Pool) 
 		if e != nil || !reflect.DeepEqual(recovered, first) {
 			t.Fatal("profile recovery replaced original result", e)
 		}
-		hide = true
+		fixture.hideName = true
 		recovered, e = service.RecoverProfileUpdate(ctx, recovery)
-		hide = false
+		fixture.hideName = false
 		if e != nil || recovered.User.Name != "" || recovered.User.Version != 2 || recovered.CommitOutcome != identity.CommitOutcomeCommitted {
 			t.Fatal("historic result bypassed current redaction", e)
 		}

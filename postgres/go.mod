@@ -10,7 +10,7 @@ require (
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
 	github.com/faustbrian/go-clock v1.2.0
 	github.com/faustbrian/go-identity v0.0.0-20261220133515-350b06cacdc1
-	github.com/faustbrian/go-identity/identitytest v0.0.0-20261220145058-9e54a22cdaac // test-only profile conformance
+	github.com/faustbrian/go-identity/identitytest v0.0.0-20261220150605-2f7fa8f7cdd0 // test-only profile conformance
 	github.com/faustbrian/go-migrations/v3 v3.0.0-20261001014304-a461b18b6b24
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
