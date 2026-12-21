@@ -145,6 +145,9 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 	if w.state.feature != nil && *w.state.feature == CanonicalSessionRevokeOneRegistration() && l.plan.CanonicalEventID == "" {
 		return w.fail(w.state.ctx, invalidLifecycle())
 	}
+	if w.state.feature != nil && *w.state.feature == CanonicalSessionRevokeFamilyRegistration() && l.plan.CanonicalEventID == "" {
+		return w.fail(w.state.ctx, invalidLifecycle())
+	}
 	b := w.state.binding
 	plan := l.plan
 	eventUser := b.UserID
@@ -190,6 +193,8 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 		var canonical identity.LifecycleEnvelopeV1
 		if w.state.feature != nil && *w.state.feature == CanonicalSessionRevokeOneRegistration() {
 			canonical, err = canonicalSessionRevokedLifecycle(w, plan, occurredAt)
+		} else if w.state.feature != nil && *w.state.feature == CanonicalSessionRevokeFamilyRegistration() {
+			canonical, err = canonicalSessionFamilyRevokedLifecycle(w, plan, occurredAt)
 		} else if w.state.feature != nil && *w.state.feature == HIBPConfigurationChangeRegistration() {
 			canonical, err = canonicalHIBPConfigurationLifecycle(w, plan, occurredAt)
 		} else if w.state.feature != nil && *w.state.feature == HIBPCacheResetRegistration() {

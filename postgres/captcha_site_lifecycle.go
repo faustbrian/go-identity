@@ -84,6 +84,10 @@ func canonicalContributorSupports(c Contributor, p CommandPlan) bool {
 		owner, ok := c.(CanonicalSessionRevokedLifecycleContributor)
 		return ok && owner.CanonicalSessionRevokedLifecycleSchema() == identity.LifecycleSessionRevokedV1
 	}
+	if p.Feature != nil && *p.Feature == CanonicalSessionRevokeFamilyRegistration() {
+		owner, ok := c.(CanonicalSessionFamilyRevokedLifecycleContributor)
+		return ok && owner.CanonicalSessionFamilyRevokedLifecycleSchema() == identity.LifecycleSessionFamilyRevokedV1
+	}
 	if p.Feature != nil && *p.Feature == HIBPConfigurationChangeRegistration() {
 		owner, ok := c.(CanonicalHIBPConfigurationLifecycleContributor)
 		return ok && owner.CanonicalHIBPConfigurationLifecycleSchema() == identity.LifecycleHIBPConfigurationChangedV1

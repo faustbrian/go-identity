@@ -32,6 +32,9 @@ func canonicalLifecycleCommandMatches(command identity.Command, plan CommandPlan
 		if spec, ok := command.Feature(); ok && spec.Operation == CanonicalSessionRevokeOneRegistration().Operation {
 			return canonicalSessionRevokedCommandMatches(command, plan)
 		}
+		if spec, ok := command.Feature(); ok && spec.Operation == CanonicalSessionRevokeFamilyRegistration().Operation {
+			return canonicalSessionFamilyRevokedCommandMatches(command, plan)
+		}
 		if spec, ok := command.Feature(); ok && spec.Operation == identity.HIBPConfigurationChangeOperation() {
 			return selected != "" && selected == canonicalHIBPConfigurationEventID(command)
 		}

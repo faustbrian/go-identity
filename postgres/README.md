@@ -1,5 +1,11 @@
 # Identity PostgreSQL
 
+## Guarded canonical session-family event
+
+See [the exact guarded family projection](lifecycle-session-family-revoked.md)
+for the opt-in original-event registration, native source-check requirement and
+same-Work outbox capability. This prerequisite does not activate a native guard.
+
 ## Dispose of one committed TOTP step-up preparation
 
 Install `UserAnonymizeTOTPStepUpOutputMigrationSource` after counter

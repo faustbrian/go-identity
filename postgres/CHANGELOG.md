@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Project explicitly selected guarded canonical family revocation through the
+  original Work and exact native receipt. Require the current service-actor
+  source check and family-capable outbox; scalar and single-session profiles
+  are unchanged.
+
 - Extend existing output disposition markers to explicitly selected email-code
   reset requests and completions, preserving ordinary profiles, original
   receipts and closed reset execution gates.
