@@ -2373,6 +2373,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	s.features.initializing = true
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); s.features.initializing = false; s.mu.Unlock() }()
+	if owner := s.features.session; owner != nil && owner.canonicalCacheHistory {
+		if err := (StoreSet{state: s}).requireCanonicalSessionCacheMigrations(w); err != nil {
+			return err
+		}
+	}
 	if s.features.retainAdminMFAResetHistory {
 		if err := (StoreSet{state: s}).requireAdminMFAResetMigrations(w); err != nil {
 			return err

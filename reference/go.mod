@@ -18,7 +18,7 @@ require (
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identifier/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261221032134-7c09a60cf35c
+	github.com/faustbrian/go-identity v0.0.0-20261221042534-2424635a6519
 	github.com/faustbrian/go-identity/anonymous v0.0.0-20261221044915-2541503f18f4
 	github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261220091244-37cd5b4303ef
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261221060624-3d9f540a8bb9
@@ -61,7 +61,7 @@ require (
 	github.com/faustbrian/go-identity/password v0.0.0-20261220092246-067fc68e85fa
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261220092522-c974aae69fb8
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261221034309-9521f416702a
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261221042534-2424635a6519
 	github.com/faustbrian/go-identity/risk v0.0.0-20261220115733-b33d790b1bc2
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
 	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261220115823-f07582fac86e
@@ -71,8 +71,8 @@ require (
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261220125905-9086081bdc48
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261220131601-71bdc385cedf
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220105112-8d40366a04ac
-	github.com/faustbrian/go-identity/session v0.0.0-20261221035759-f2db4fff172f
-	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261221042855-1c8bb03b8474
+	github.com/faustbrian/go-identity/session v0.0.0-20261221045057-164516ead3b7
+	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261221052123-d8c0e3f96508
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
 	github.com/faustbrian/go-migrations/v3 v3.2.2

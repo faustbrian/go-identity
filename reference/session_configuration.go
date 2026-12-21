@@ -43,6 +43,11 @@ type SessionConfiguration struct {
 	// through the upstream native runner and the same identity_outbox ledger;
 	// it enables no route, event consumer or cache authority by itself.
 	CanonicalLifecycleHistory bool
+	// CanonicalCacheHistory retains the optional original revocation-row
+	// checkpoint expansion after cache consumption is disabled. Install through
+	// CanonicalSessionCacheMigrationSource after the Reference predecessor.
+	// It requires CanonicalLifecycleHistory and grants no cache authority.
+	CanonicalCacheHistory bool
 	// Stateless opts into native issuance for read-only offline compatibility.
 	// Leave Source, Clock and Audience unset: the graph supplies them from its
 	// primary cookie-session owner. No HTTPS route or fallback is selected.
@@ -140,6 +145,8 @@ type sessionState struct {
 	selfDevices                 *session.ListService
 	selfRevoke                  *sessionSelfRevokeState
 	canonicalLifecycleHistory   bool
+	canonicalCacheHistory       bool
+	canonicalCacheRepository    sessionpg.Config
 	selfRevokeSet               *sessionSelfRevokeSetState
 	revokeSetHistorySchema      string
 	selfDevicesClock            func() time.Time
@@ -149,6 +156,9 @@ type sessionState struct {
 }
 
 func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthority sessionpg.PasskeySessionAuthority, refresh sessionRefreshProfile) (*sessionState, error) {
+	if err := validateCanonicalSessionCacheSelection(c); err != nil {
+		return nil, err
+	}
 	if c.Session == nil {
 		return nil, nil
 	}
@@ -334,6 +344,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		return nil, invalid
 	}
 	execution := sessionpg.RevokeOneExecutorConfig{Execution: e, Sessions: reader, Admission: &selection, MFAMagicLink: mfa, MFAPassword: passwordMFA, Passkey: passkey, MFAPasskey: mfaPasskey, SSOOIDC: enterprise, OrganizationPassword: organizationPassword}
+	execution.CanonicalCacheCheckpoint = c.Session.Cache != nil && c.Session.Cache.CanonicalLifecycle
 	if selection.Verified == nil && selection.OAuth == nil && selection.OTP == nil && selection.MagicLink == nil {
 		execution.Admission = nil
 	}
@@ -347,6 +358,12 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		return nil, invalid
 	}
 	state := &sessionState{reader: reader, bearer: bearer, revoke: revoke, config: n, readerAudience: n.Validation.Audience, canonicalLifecycleHistory: c.Session.CanonicalLifecycleHistory}
+	state.canonicalCacheHistory = c.Session.CanonicalCacheHistory
+	if state.canonicalCacheHistory {
+		// Preserve only the native scalar repository profile; transport config
+		// below deliberately drops the caller-owned execution/key/policy graph.
+		state.canonicalCacheRepository = e.Repository
+	}
 	if c.Session.BearerIssuanceHistory {
 		state.bearerIssuanceHistorySchema = e.Repository.Schema
 	}

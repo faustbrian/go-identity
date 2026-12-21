@@ -23,15 +23,20 @@ import (
 type SessionCacheConfiguration struct {
 	Codec  session.EncryptedCacheConfig
 	Valkey sessionvalkey.Config
+	// CanonicalLifecycle selects the native exact-event invalidation checkpoint
+	// for canonical self-revocation. It requires the canonical HTTP publisher
+	// and both retained session histories. Ordinary cache reads are unchanged.
+	CanonicalLifecycle bool
 }
 
 // All fields are immutable except native, published under storeState.mu before
 // readiness. Close prevents publication before draining any retained native.
 type sessionCacheState struct {
-	config sessionvalkey.Config
-	codec  *session.EncryptedCacheCodec
-	clock  session.IssuerClock
-	native *sessionvalkey.Cache
+	config             sessionvalkey.Config
+	codec              *session.EncryptedCacheCodec
+	clock              session.IssuerClock
+	native             *sessionvalkey.Cache
+	canonicalLifecycle bool
 }
 
 func composeSessionCache(selected *SessionCacheConfiguration, native sessionpg.SignOutServiceConfig, primary *session.SessionService, keys envelope.KeyProvider) (*sessionCacheState, error) {
@@ -63,7 +68,7 @@ func composeSessionCache(selected *SessionCacheConfiguration, native sessionpg.S
 	if err != nil {
 		return nil, invalid
 	}
-	return &sessionCacheState{config: c, codec: codec, clock: native.Execution.Clock}, nil
+	return &sessionCacheState{config: c, codec: codec, clock: native.Execution.Clock, canonicalLifecycle: selected.CanonicalLifecycle}, nil
 }
 
 // initializeSessionCache acquires transport only after other native startup has

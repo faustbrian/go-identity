@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an opt-in [canonical session cache consumer](session_canonical_cache.md)
+  using the original native revocation checkpoint and unchanged graph-owned
+  positive cache, with retained forward history and bounded Apply/Status ports.
+
 - Select original registered provider-connection epochs through the existing
   neutral One Tap Start/callback graph, denying disabled or stale epochs while
   preserving defaults. This does not select lifecycle retirement or acknowledgement.

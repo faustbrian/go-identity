@@ -649,6 +649,7 @@ type signupGraphExtensions struct {
 	sessionSelfDeviceList                 bool
 	sessionSelfRevoke                     bool
 	canonicalSessionLifecycle             *referenceCanonicalSessionLifecycleWitness
+	canonicalSessionCache                 *referenceCanonicalSessionCacheWitness
 	sessionSelfRevokeSet                  bool
 	sessionCookieLabel                    bool
 	sessionCookieCompanion                *referenceCookieCompanionProof
@@ -3068,6 +3069,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.sessionCache != nil {
 		extensions.sessionCache.configure(t, &c)
 	}
+	if witness := extensions.canonicalSessionCache; witness != nil {
+		witness.configure(t, &c)
+	}
 	if extensions.sessionEnrichment != nil {
 		extensions.sessionEnrichment.configure(t, &c)
 	}
@@ -3782,6 +3786,9 @@ END $$`); err != nil {
 	}
 	if witness := extensions.canonicalSessionLifecycle; witness != nil {
 		witness.installHistory(t, ctx, f, stores)
+	}
+	if witness := extensions.canonicalSessionCache; witness != nil {
+		witness.installHistory(t, ctx, f, stores, features)
 	}
 	if extensions.adminMFARecoveryIssueGo {
 		installReferenceAdminMFARecoveryIssueCapabilityHistory(t, ctx, f, stores)
@@ -6664,6 +6671,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.sessionSelfRevoke {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, proof string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if witness := extensions.canonicalSessionCache; witness != nil {
+				witness.prove(t, ctx, f, c, features, client, network.URL, origin, cookies, proof, fresh)
+				return
+			}
 			if witness := extensions.canonicalSessionLifecycle; witness != nil {
 				witness.prove(t, ctx, f, c, features, client, network.URL, origin, user, cookies, proof, fresh)
 				return
@@ -7352,6 +7363,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 		if witness := extensions.canonicalSessionLifecycle; witness != nil {
 			witness.disableHTTP(t, &c)
+		}
+		if witness := extensions.canonicalSessionCache; witness != nil {
+			witness.disableHTTP(t, ctx, &c)
 		}
 		if extensions.sessionSelfRevokeSet {
 			c.HTTPSession.SelfRevokeSet = nil
