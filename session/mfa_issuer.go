@@ -259,7 +259,7 @@ func (s *SessionIssuer) BindMFA(p PreparedIssuance, command identity.Command) (P
 	}
 	f, ok := command.Feature()
 	m, err := p.state.mfa.record.MFAAuthentication().Bindings()
-	if err != nil {
+	if err != nil || m.Method == "security-key" {
 		return PreparedIssuance{}, ErrInvalidIssuance
 	}
 	operation, methodOK := mfaCompletionOperationForMethod(m.Method)
@@ -272,10 +272,14 @@ func (s *SessionIssuer) BindMFA(p PreparedIssuance, command identity.Command) (P
 	if !ok || !methodOK || !code || !cookie || session || f.Binding != p.state.mfa.binding || f.Operation != operation {
 		return PreparedIssuance{}, ErrInvalidIssuance
 	}
+	return s.bindMFACommand(p, command)
+}
+
+func (s *SessionIssuer) bindMFACommand(p PreparedIssuance, command identity.Command) (PreparedIssuance, error) {
 	if !p.state.mfa.bound.CompareAndSwap(false, true) {
 		return PreparedIssuance{}, ErrIssuanceAlreadyBound
 	}
-	r := IssueRequest{state: &issueRequestState{mfa: &mfaIssueRequestState{command: command, binding: f.Binding, record: p.state.mfa.record}}}
+	r := IssueRequest{state: &issueRequestState{mfa: &mfaIssueRequestState{command: command, binding: p.state.mfa.binding, record: p.state.mfa.record}}}
 	return PreparedIssuance{state: &preparedIssuanceState{owner: s, request: r, token: p.state.token, csrf: p.state.csrf, mfa: p.state.mfa}}, nil
 }
 
@@ -302,6 +306,8 @@ func mfaCompletionOperationForMethod(method string) (identity.FeatureOperation, 
 		return identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.otp-verify", SchemaID: "mfa-otp-verify", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}, true
 	case "recovery-code":
 		return identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.recovery-use", SchemaID: "mfa-recovery-use", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}, true
+	case "security-key":
+		return mfaSecurityKeyCompletionOperation(), true
 	default:
 		return identity.FeatureOperation{}, false
 	}

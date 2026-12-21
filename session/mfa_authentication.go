@@ -23,9 +23,10 @@ const PasskeyMFAPrimaryPurpose auth.Purpose = "identity.passkey.mfa-primary"
 // MFAAuthenticationSpec is historical, secret-free second-factor provenance.
 // CommandID names completion, PrimaryCommandID the original primary admission,
 // and ContinuationID/ScopeDigest the unchanged one-use child. ContinuationVersion
-// is the version before completion. OTP, TOTP and recovery-code profiles are distinct;
+// is the version before completion. OTP, TOTP, security-key and recovery-code profiles are distinct;
 // recovery requires its immutable set identity/epoch in addition to the original
 // factor enrollment. Set regeneration cannot silently substitute that provenance.
+// Security-key metadata is selected only with an original password primary;
 // it never treats a passkey sign-in as an enrolled factor. Remember is the exact
 // original resolved policy, not a new default. VerifiedAt is factor time, never
 // the session's primary-authentication freshness origin. ValidUntil is the
@@ -62,7 +63,7 @@ func NewMFAAuthentication(p MFAAuthenticationSpec) (MFAAuthentication, error) {
 		return MFAAuthentication{}, ErrInvalidSession
 	}
 	switch p.Method {
-	case "totp", "otp":
+	case "totp", "otp", "security-key":
 		if p.RecoverySetID != "" || p.RecoverySetVersion != 0 {
 			return MFAAuthentication{}, ErrInvalidSession
 		}

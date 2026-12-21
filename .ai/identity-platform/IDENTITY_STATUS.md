@@ -51,7 +51,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/oauth/providers | W1 | — | Named third-party drivers deferred until explicitly requested; A28 Apple work preserved |
 | identity/oauth/onetap | W1 | queued native session query | Native41b3e9a/Reference151789bd, Kernel0c778ebf and Capability65db57a public; native session retirement query proof queued |
 | identity/oauth/proxy | W1 | — | Genuine linked preview v2/removal unlink retirement Reference fec2a04a public; terminal cascade ack remains |
-| identity/apikey | W1 | usage tracking | Root60d9460f/native079fa72b and selected warm-cache Reference actual PG/TLS acceptance; full functional catalog review remains |
+| identity/apikey | W1 | — | Native usage079fa72b and warm-cache Reference1706d1dc public. Concrete root gap: modern verify-only/deprecated revision states are rejected by profile.go; exact bounded migration selection remains |
 | identity/apikey/postgres | W1 | — | Native usage079fa72b public after actual PG and 200-record page RED/GREEN; modern and finite/no-expiry legacy PG also passed |
 | identity/apikey/valkey | W2 | — | Selected standalone functional closure, including actual warm-cache revocation between successful source verification and authority observation; TLS race passes and independent review approves. W3 pending |
 | identity/impersonation | W1 | lifecycle checkpoint | Original status Work typed participant admission, rollback/replay, and bound representative checkpoint query passed actual PG; native revocation remains |
@@ -115,6 +115,7 @@ Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/gol
 | P2-org-catalog | organization | Remaining team/invitation/member custom roles independent of deletion | go-organization dedicated root/native files; Reference |
 | P2-passkey-catalog | passkey | Remaining credential lifecycle profiles independent of RS256 | go-passkey; dedicated Reference passkey files |
 | P2-risk-cache | identity/risk/valkey | Remaining native recovery/topology catalog; first establish existing configured topology contract | risk/valkey/**; dedicated Reference admission-cache files |
+| P2-API-revision | identity/apikey | Explicit bounded modern verify-only/deprecated revision resolution, no new issuance from those revisions | apikey/profile.go and dedicated revision tests; native/reference only after public root |
 | P2-hibp-lifecycle | identity/risk/hibp | Canonical selected configuration/cache-reset after tenant and risk-policy authority | HIBP-specific policy and dedicated Reference |
 
 ## Open deferred Linear issues per unit

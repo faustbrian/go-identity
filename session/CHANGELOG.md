@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add password-primary security-key MFA session provenance and the dedicated
+  `BindMFASecurityKey` cookie-only assertion binding. Preserve the original
+  enrolled factor, continuation, remember choice and primary freshness;
+  ordinary OTP/recovery bindings and other primary profiles remain distinct.
+  Native WebAuthn/MFA execution still owns assertion verification and the sole
+  atomic factor/child/session commit before credential delivery.
+
 - Add explicit canonical family-revocation intent retaining the original event,
   family binding and checked successor in a distinct schema. Legacy family
   commands remain unchanged; this structural prerequisite enables no execution.

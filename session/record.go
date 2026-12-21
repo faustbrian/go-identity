@@ -142,6 +142,11 @@ func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLin
 	}
 	if factor.state != nil {
 		p := factor.state
+		// Security-key completion is selected only for an original password
+		// primary. Other primary owners require their own native composition.
+		if p.Method == "security-key" && (s.Authentication.Kind != AuthenticationVerified || s.Authentication.Proof.Method != "password") {
+			return Session{}, ErrInvalidSession
+		}
 		remember, err := s.Remember.Bindings()
 		if err != nil || !a.Factor.Present || a.Factor.Binding.Version != p.FactorAuthorityVersion || p.Remember != remember || s.IssuedAt.Before(p.VerifiedAt) || !s.IssuedAt.Before(p.ValidUntil) {
 			return Session{}, ErrInvalidSession
