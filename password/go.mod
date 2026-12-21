@@ -8,7 +8,7 @@ require (
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0
-	github.com/faustbrian/go-identity v0.0.0-20261220133515-350b06cacdc1
+	github.com/faustbrian/go-identity v0.0.0-20261221040248-6f6d3c406c7f
 	github.com/faustbrian/go-identity/otp v0.0.0-20261213030546-04b258d5cfba
 	github.com/faustbrian/go-identity/risk v0.0.0-20261020133538-6d5c539268df
 	github.com/faustbrian/go-identity/session v0.0.0-20261220092136-eedc5db04e90

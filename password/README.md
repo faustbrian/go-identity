@@ -319,6 +319,16 @@ clean-consumer and release qualification remain pending.
 
 ### Emailed password-reset capability policy
 
+`NewEmailOTPResetProfile` independently selects the email-code reset scope. It
+retains the canonical emailed recovery path but binds the original browser,
+challenge, verification and policy generations under the root OTP-reset
+operation. Ordinary link and phone grants cannot replace this selected intent.
+Its maximum lifetime is ten minutes, matching the OTP profile ceiling. This
+core policy matches genuinely verified grants; it performs no signing, OTP
+comparison, password mutation or session effects. Native composition must retain
+the hidden proof and commit those effects through their actual owners. Existing
+link, phone and required-password-change profiles are unchanged.
+
 `ResetService` defines the public request, explicit completion and proof-free
 original-command recovery port. `ResetRequestRequest` preserves the raw
 identifier and exact HTTPS callback; `ResetCompleteRequest` borrows the upstream

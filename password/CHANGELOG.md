@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define the selected email-OTP reset capability profile with original browser,
+  challenge and policy bindings, without changing ordinary link, phone or
+  required-password-change policy or enabling a native reset workflow.
+
 - Expose a distinct borrowed required-password-change completion port for
   transports, with original proof/browser custody and receipt-only key retries.
 
