@@ -102,8 +102,8 @@ authority; primary projections and envelope keys remain their existing owners'.
 
 ## Verification and adoption
 
-The module consumes public session/native commit
-`c370ef9887da077d25cf2a64ac3ad768225e68af` via immutable pseudo-versions, without
+The module consumes public native checkpoint commit
+`d8c0e3f9650820ec43de9cd6514d54245008369f` and its normal public dependency floors via immutable pseudo-versions, without
 replacements or sibling paths. The tagged integration consumer requires a
 disposable loopback PostgreSQL server (`TEST_DATABASE_URL`), on which each
 fixture creates and drops its own database, and the `valkey-tls` fixture from `tools/testenv`:
@@ -111,6 +111,10 @@ loopback-only TLS Valkey with generated credentials and CA, restarted in place
 with `DEBUG RESTART`. It uses the real native reader, not an
 application-written SessionReader. See `native_integration_test.go` for
 fixture variables and lifecycle expectations.
+
+The [canonical consumer profile](canonical_consumer.md) composes the existing
+concrete cache with that native owner's exact-event checkpoint. It adds no
+Valkey API, event inbox, session authority or renewed validity lease.
 
 `go test -race ./...`, `go vet -tags=integration ./...` and the targeted
 `FuzzEndpoint` exercise owned boundaries. `go test -race -tags=integration
