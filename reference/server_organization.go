@@ -22,6 +22,9 @@ import (
 // record every rejection/unavailable event without secrets. Namespace/key changes
 // reset effective budgets and must be coordinated across administrative routes.
 type HTTPOrganizationConfiguration struct {
+	// OrganizationFields augments only selected create/update/get routes and
+	// requires the matching native Organization.OrganizationFields schema.
+	OrganizationFields                                bool
 	Create, Get, MemberList, MemberAdd, MemberRemove  bool
 	Update, MemberUpdate                              bool
 	InvitationGet, InvitationListMine, InvitationList bool
@@ -106,6 +109,14 @@ func composeOrganizationHTTP(c StoreConfiguration, owner *organizationState, sha
 	}
 	h := *c.HTTPOrganization
 	invalid := identity.InvalidInputError{Field: "reference_http_organization"}
+	if h.OrganizationFields {
+		if !h.Create && !h.Update && !h.Get {
+			return nil, invalid
+		}
+		if owner == nil || owner.fieldsProfile == (organization.OrganizationFieldsProfile{}) {
+			return nil, invalid
+		}
+	}
 	if h.RecipientInvitationDetails && !h.InvitationGet {
 		return nil, invalid
 	}
@@ -178,6 +189,11 @@ func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*ident
 		return nil, err
 	}
 	featureConfig.Config.RecipientInvitationDetails = recipientDetails
+	fields, err := s.organizationFieldsHTTPConfig(selected)
+	if err != nil {
+		return nil, err
+	}
+	featureConfig.Config.OrganizationFields = fields
 	activeRole, err := s.organizationActiveRoleHTTPReader(selected)
 	if err != nil {
 		return nil, err

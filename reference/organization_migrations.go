@@ -209,5 +209,9 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 		}
 		catalog = append(catalog, history)
 	}
-	return s.organizationRoleMigrationCatalog(ctx, catalog)
+	catalog, err = s.organizationRoleMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return s.organizationFieldsMigrationCatalog(ctx, catalog)
 }

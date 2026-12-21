@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select ordinary typed organization fields through the existing native
+  original-key owner, optional forward side-table history and explicit HTTP
+  create/update/field-view opt-in, preserving raw requests and default reads.
+
 - Opt into canonical original-event publication on ordinary-cookie sibling
   session revocation through the existing HTTP/native owners. Preserve legacy
   wire/defaults and retain the shared canonical outbox history when disabling

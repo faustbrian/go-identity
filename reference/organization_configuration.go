@@ -45,9 +45,12 @@ type OrganizationConfiguration struct {
 	Custody              organizationpg.OperationCustodyConfig
 	ConfigurationID      string
 	SelectOrganizationID func(context.Context) (organization.ID, error)
-	Invitations          *OrganizationInvitationConfiguration
-	OwnerTransfer        *OrganizationOwnerTransferConfiguration
-	Lifecycle            *OrganizationLifecycleConfiguration
+	// OrganizationFields selects the native ordinary organization-only schema.
+	// Its optional migration and HTTP field view remain independently selected.
+	OrganizationFields *organization.OrganizationFieldsConfig
+	Invitations        *OrganizationInvitationConfiguration
+	OwnerTransfer      *OrganizationOwnerTransferConfiguration
+	Lifecycle          *OrganizationLifecycleConfiguration
 	// ActiveSelection enables native exact password-bearer session selection.
 	// HTTP set/read operations remain separately opt-in.
 	ActiveSelection bool
@@ -152,6 +155,7 @@ func (OrganizationInvitationConfiguration) MarshalText() ([]byte, error) {
 }
 
 type organizationState struct {
+	fieldsProfile         organization.OrganizationFieldsProfile
 	repository            *organizationpg.Repository
 	roleProjection        bool
 	operations            *organizationpg.OperationService
@@ -186,6 +190,14 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	}
 	n := *c.Organization
 	invalid := identity.InvalidInputError{Field: "reference_organization"}
+	var fieldsProfile organization.OrganizationFieldsProfile
+	if n.OrganizationFields != nil {
+		profile, err := n.OrganizationFields.Profile()
+		if err != nil {
+			return nil, invalid
+		}
+		fieldsProfile = profile
+	}
 	if n.DirectRoleBindings && n.Core.DynamicRoles.Version == 0 {
 		return nil, invalid
 	}
@@ -222,6 +234,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		lookup[digest.KeyVersion] = key
 	}
 	admission := organizationpg.ContributorConfig{Session: e.Repository, Profile: *selection.Verified, LookupKeys: lookup, PolicyID: n.Core.PolicyID, PolicyVersion: n.Core.PolicyVersion, MaximumMembers: n.Core.MaximumMembers, MaximumPerUser: n.Core.MaximumPerUser, MaximumPerTenant: n.Core.MaximumPerTenant}
+	admission.OrganizationFields = n.OrganizationFields
 	admission.ActiveOrganization = n.ActiveSelection
 	admission.Teams = n.Core.Teams
 	admission.Domains = n.Core.Domains
@@ -314,6 +327,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		return nil, identity.InvalidInputError{Field: "reference_organization_operations"}
 	}
 	state := &organizationState{repository: repository, operations: operations, permissionConfig: n.Core, maximum: n.Core.MaximumDuration, teams: n.Core.Teams.MaximumTeams != 0}
+	state.fieldsProfile = fieldsProfile
 	state.roleProjection = projection != nil
 	state.activeSelection = n.ActiveSelection
 	state.teamSelectionSessions = teamSessions
