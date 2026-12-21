@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit SP-initiated SAML JIT initial-factor initialization from the
+  original Kernel creation receipt, with a forward-only separate provenance
+  expansion, validation and command index. Existing protocol purposes stay closed.
+
 - Fence selected email OTP reset at request, preparation and final mutation using
   the existing known-empty authority lock plus actual pending TOTP/OTP owners.
   Missing authority or owner storage denies; no enrollment, initialization or
