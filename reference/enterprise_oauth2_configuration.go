@@ -39,6 +39,13 @@ type EnterpriseOAuth2Configuration struct {
 	// JIT selects ordinary-member first-login provisioning using the exact
 	// installed provider and the graph's existing directory/membership owners.
 	JIT *EnterpriseOAuth2JITConfiguration
+	// RoleSnapshot selects the existing linked-member native role writer with
+	// the exact installed proof/mapping and fixed custom-role IDs. It cannot
+	// coexist with JIT on this profile. Nil retains ordinary linked-only behavior.
+	RoleSnapshot *ssopg.StaticOAuth2RoleSnapshotMapping
+	// RetainRoleSnapshotHistory keeps installed role/source/snapshot histories
+	// and provider-role reads without enabling the snapshot callback writer.
+	RetainRoleSnapshotHistory bool
 	// RetainJITHistory keeps installed shared and OAuth2 provenance histories
 	// when JIT is disabled. It cannot enable first-login provisioning.
 	RetainJITHistory bool
@@ -90,6 +97,7 @@ type enterpriseOAuth2State struct {
 	grantRevocation        *ssopg.ProviderGrantRevocationService
 	grantRevocationHistory bool
 	jitHistory             bool
+	roleSnapshotHistory    bool
 	preauth                *session.PreAuthIssuer
 	profile                ssopg.StaticOAuth2LoginProfile
 	tenant                 identity.TenantID
@@ -116,6 +124,12 @@ func validateEnterpriseOAuth2Selection(c StoreConfiguration) error {
 	}
 	if c.OAuthWorkload != nil || c.Passkey != nil && c.Passkey.Standalone != nil ||
 		c.Session == nil || c.Organization == nil || c.OTP == nil || len(c.Session.CSRFKeys) == 0 {
+		return invalid
+	}
+	if n.RoleSnapshot != nil && n.JIT != nil {
+		return invalid
+	}
+	if enterpriseOAuth2HasRoleSnapshotHistory(n) && c.Organization.Core.DynamicRoles.Version == 0 {
 		return invalid
 	}
 	if jit := n.JIT; jit != nil {
@@ -208,10 +222,15 @@ func composeEnterpriseOAuth2(c StoreConfiguration, d ReferenceDependencies, eval
 	if err != nil {
 		return nil, err
 	}
+	completion, err = composeEnterpriseOAuth2RoleSnapshot(n.RoleSnapshot, completion)
+	if err != nil {
+		return nil, err
+	}
 	state := &enterpriseOAuth2State{start: start, completion: completion, profile: profile, tenant: n.Login.TenantID,
 		origin: n.Login.Origin, policy: n.Login.PolicyID, version: selected.PolicyVersion, audience: n.Completion.Audience,
 		sessionSchema: selected.Repository.Schema, authorization: n.Exchange.Profile.AuthorizationEndpoint,
-		duration: n.Login.Coordinator.MaximumDuration, callbacks: slices.Clone(n.Login.CallbackAllowlist), jitHistory: n.JIT != nil || n.RetainJITHistory}
+		duration: n.Login.Coordinator.MaximumDuration, callbacks: slices.Clone(n.Login.CallbackAllowlist), jitHistory: n.JIT != nil || n.RetainJITHistory,
+		roleSnapshotHistory: enterpriseOAuth2HasRoleSnapshotHistory(&n)}
 	state.grantRefresh, err = composeEnterpriseOAuth2GrantRefresh(n.GrantRefresh, completion, c.Session.Native.Validation, profile)
 	if err != nil {
 		return nil, err

@@ -43,7 +43,7 @@ func (s StoreSet) enterpriseOIDCMigrationCatalog(ctx context.Context, catalog []
 	}
 	catalog = append(catalog, domains)
 
-	roleSync := f.enterpriseOIDC != nil && f.enterpriseOIDC.roleSync || f.enterpriseSAML != nil && f.enterpriseSAML.roleSync
+	roleSync := f.enterpriseOIDC != nil && f.enterpriseOIDC.roleSync || f.enterpriseSAML != nil && f.enterpriseSAML.roleSync || f.enterpriseOAuth2 != nil && f.enterpriseOAuth2.roleSnapshotHistory
 	if roleSync {
 		catalog, err = appendOrganizationProviderRolesHistory(ctx, catalog)
 		if err != nil {
@@ -203,6 +203,10 @@ func (s StoreSet) enterpriseOAuth2MigrationCatalog(ctx context.Context, catalog 
 		return nil, err
 	}
 	catalog, err := s.enterpriseOAuth2GrantRefreshMigrationCatalog(ctx, append(catalog, protocol, sessions))
+	if err != nil {
+		return nil, err
+	}
+	catalog, err = s.enterpriseOAuth2RoleSnapshotMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err
 	}

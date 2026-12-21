@@ -412,6 +412,12 @@ func selectProvisionedEnterprise(t *testing.T, ctx context.Context, c reference.
 	if c.EnterpriseOIDC == nil && c.EnterpriseOAuth2 != nil {
 		native := *c.EnterpriseOAuth2
 		native.Profile.OrganizationID, native.Profile.ProviderID = selected.organization, selected.provider
+		if native.RoleSnapshot != nil {
+			mapping := *native.RoleSnapshot
+			mapping.OrganizationID, mapping.ProviderID = selected.organization, selected.provider
+			mapping.Rules = append([]ssopg.StaticOAuth2RoleRule(nil), mapping.Rules...)
+			native.RoleSnapshot = &mapping
+		}
 		c.EnterpriseOAuth2 = &native
 		return startProvisionedEnterprise(t, ctx, c, deps, config, workers, migrate)
 	}

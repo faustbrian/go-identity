@@ -291,7 +291,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	}
 	if projection != nil {
 		repository, err = organizationpg.NewRepositoryWithProviderRoleProjection(d.PostgreSQL, n.Repository, *projection)
-	} else if c.EnterpriseOIDC != nil && c.EnterpriseOIDC.RoleSync != nil || c.EnterpriseSAML != nil && c.EnterpriseSAML.RoleSync != nil {
+	} else if c.EnterpriseOIDC != nil && c.EnterpriseOIDC.RoleSync != nil || c.EnterpriseSAML != nil && c.EnterpriseSAML.RoleSync != nil || enterpriseOAuth2HasRoleSnapshotHistory(c.EnterpriseOAuth2) {
 		repository, err = organizationpg.NewRepositoryWithProviderRoleGrants(d.PostgreSQL, n.Repository)
 	} else {
 		repository, err = organizationpg.NewRepository(d.PostgreSQL, n.Repository)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select generic enterprise OAuth2 role snapshots through the existing
+  registered callback and original role owner, preserving default-off
+  behavior, complete observation denial and retained reader history.
+
 - Opt into [signed public authorization before password sign-in](oauth_authorization_prelogin.md)
   through the original issuer, independent host cookie and atomic native session
   consumption, retaining ordinary consent/code S256 and bearer UserInfo authority.

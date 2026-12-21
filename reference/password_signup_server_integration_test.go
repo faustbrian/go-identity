@@ -684,6 +684,7 @@ type signupGraphExtensions struct {
 	enterpriseOIDCDynamicKeys             *referenceEnterpriseOIDCDynamicKeysProof
 	enterpriseOAuth2                      bool
 	enterpriseOAuth2JIT                   bool
+	enterpriseOAuth2RoleSnapshot          bool
 	enterpriseOAuth2RefreshComposition    bool
 	enterpriseOAuth2RevokeComposition     bool
 	enterpriseOAuth2Basic                 *referenceEnterpriseOAuth2BasicProof
@@ -1964,6 +1965,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		enterpriseOAuth2Issuer = configureReferenceEnterpriseOAuth2(t, &c, origin)
 		if extensions.enterpriseOAuth2JIT {
 			enterpriseOAuth2Issuer.jitMapping = true
+		}
+		if extensions.enterpriseOAuth2RoleSnapshot {
+			configureReferenceEnterpriseOAuth2RoleSnapshot(t, &c, enterpriseOAuth2Issuer)
 		}
 		if proof := extensions.enterpriseOAuth2Basic; proof != nil {
 			proof.configure(&c, enterpriseOAuth2Issuer)
@@ -5092,6 +5096,23 @@ END $$`); err != nil {
 			t.Fatal("selected OAuth2 graph did not report ready after migrating", readiness.Failures)
 		}
 		selected := provisionReferenceEnterprise(t, ctx, c, deps, client, origin, enterpriseOAuth2Issuer, enterpriseProvisioned{})
+		if extensions.enterpriseOAuth2RoleSnapshot {
+			roleEpoch := createReferenceEnterpriseDocumentRole(t, ctx, client, origin, c.EnterpriseOAuth2.RoleSnapshot.Rules[0].RoleID, selected)
+			selectedServer, features := selectProvisionedEnterprise(t, ctx, c, deps, config, selected, workerConfigs, nil)
+			handler := selectedServer.Handler()
+			organizationHandler.Store(&handler)
+			granted := proveReferenceEnterpriseOAuth2RoleSnapshotGrant(t, ctx, client, origin, features, enterpriseOAuth2Issuer, selected, roleEpoch, deps)
+			c.EnterpriseOAuth2.RoleSnapshot, c.EnterpriseOAuth2.RetainRoleSnapshotHistory = nil, true
+			retained, _ := selectProvisionedEnterprise(t, ctx, c, deps, config, selected, workerConfigs, nil)
+			handler = retained.Handler()
+			organizationHandler.Store(&handler)
+			assertReferenceOAuth2RoleSnapshotPermission(t, ctx, client, origin, selected, roleEpoch+1, authorization.Allow)
+			proveReferenceEnterpriseOAuth2RoleSnapshotDenial(t, ctx, client, origin, enterpriseOAuth2Issuer, selected, deps, "retained-only", 0)
+			handler = selectedServer.Handler()
+			organizationHandler.Store(&handler)
+			proveReferenceEnterpriseOAuth2RoleSnapshotWithdrawal(t, ctx, client, origin, features, enterpriseOAuth2Issuer, selected, roleEpoch, deps, granted)
+			return
+		}
 		if extensions.enterpriseOAuth2JIT {
 			t.Log("OAuth2 JIT fixture stage: original linked-only restart")
 		}

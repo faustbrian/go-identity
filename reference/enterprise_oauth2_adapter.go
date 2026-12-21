@@ -28,16 +28,24 @@ func newEnterpriseOAuth2ProtocolAdapter(config ssopg.OAuth2ProtocolAdapterConfig
 			},
 		}
 	}
-	return ssooauth2.New(ssooauth2.Config{
+	adapter := ssooauth2.Config{
 		Transaction:          config.Transaction,
 		CredentialGeneration: config.CredentialGeneration,
 		Profile:              config.Profile,
 		IdentityProof:        config.IdentityProof,
 		Mapping:              config.Mapping,
+		RoleClaimNames:       config.RoleClaimNames,
 		Authorization:        config.Authorization,
 		CapabilityExpiresAt:  config.CapabilityExpiresAt,
 		Clock:                config.Clock,
 		HTTPClient:           config.HTTPClient,
 		Callback:             callback,
-	})
+	}
+	// Start carries the same installed proof without callback claim selection
+	// or custody. Dispatch on that original typed policy for both operations.
+	proof, proofErr := config.IdentityProof.SpecWithRoleSnapshot()
+	if proofErr == nil && proof.RoleSnapshot.Enabled() {
+		return ssooauth2.NewWithRoleSnapshot(adapter)
+	}
+	return ssooauth2.New(adapter)
 }

@@ -130,12 +130,19 @@ func provisionReferenceEnterprise(t *testing.T, ctx context.Context, c reference
 		if err != nil {
 			t.Fatal(err)
 		}
-		registered, err := setup.ProviderRegisterOauth(ctx, sso.ProviderRegisterOauthRequest{
+		request := sso.ProviderRegisterOauthRequest{
 			OrganizationID: string(created.OrganizationID), CommandID: enterpriseCommand(t),
 			AuthorizationEndpoint: endpoint("/authorize"), TokenEndpoint: endpoint("/token"), IdentityEndpoint: endpoint("/identity"),
 			IdentityProofPolicy: proof, Mapping: mapping, Domains: []string{providerDomain}, IdempotencyKey: enterpriseKey(t, "enterprise-register"),
 			ClientAuthentication: sso.OAuthClientAuthentication(c.EnterpriseOAuth2.Exchange.Profile.ClientAuthentication),
-		})
+		}
+		var registered sso.ProviderRegisterOauthResult
+		if selected := c.EnterpriseOAuth2.RoleSnapshot; selected != nil {
+			request.IdentityProofPolicy, request.Mapping = selected.IdentityProof, selected.Mapping
+			registered, err = setup.ProviderRegisterOauthWithRoleSnapshot(ctx, request)
+		} else {
+			registered, err = setup.ProviderRegisterOauth(ctx, request)
+		}
 		if err != nil || registered.Provider.ID == "" || registered.Provider.Version != 1 || registered.Provider.Enabled {
 			t.Fatal("native OAuth2 provider registration did not commit disabled version", err)
 		}
