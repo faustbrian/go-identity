@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Compose selected sessionless email-code password recovery through the existing
+  native request/completion owners, with original hidden capability custody,
+  canonical replacement/session effects and receipt-only recovery. Kernel
+  activation and real PostgreSQL acceptance remain required before selection.
+
 - Add original-key administrative password replacement with frozen target
   predecessors, immutable audit reason and receipt-only retries. Required
   forced-change enforcement remains a separate unselected profile.

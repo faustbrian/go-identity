@@ -34,6 +34,9 @@ func (r *Repository) applyResetMaterial(ctx context.Context, w kernel.Work, owne
 	if spec.Operation == (identity.FeatureOperation{}) {
 		spec, _ = command.PhonePasswordResetFeature()
 	}
+	if spec.Operation == (identity.FeatureOperation{}) {
+		spec, _ = command.OTPPasswordResetFeature()
+	}
 	return r.applyReplacement(ctx, w, owner, spec, i.Replacement, hash)
 }
 
@@ -58,6 +61,11 @@ func passwordResetMaterial(c identity.Command, policy primitive.Policy) (kernel.
 		s, metadata = c.PhonePasswordResetFeature()
 		raw, proof, _, _, custody = c.PhonePasswordResetCustody()
 	}
+	if !metadata {
+		s, metadata = c.OTPPasswordResetFeature()
+		hash, selectedProof, _, _, selectedCustody := c.OTPPasswordResetCustody()
+		raw, proof, custody = hash.String(), selectedProof, selectedCustody
+	}
 	if !metadata || !custody || proof.ValidateBounds(32, 4096) != nil || policy.Algorithm() == "" {
 		return fail()
 	}
@@ -79,7 +87,8 @@ func passwordResetIntent(s identity.FeatureCommandSpec) (kernel.CredentialResetI
 		return kernel.CredentialResetIntent{}, password.ErrPasswordWork
 	}
 	phone := s.Operation == phonePasswordResetOperation()
-	if !phone && s.Operation != resetOperation() || s.Binding.ValidateFor(s.Operation) != nil || !phone && len(s.Fields) != 9 {
+	joint := phone || s.Operation == identity.OTPPasswordResetOperation()
+	if !joint && s.Operation != resetOperation() || s.Binding.ValidateFor(s.Operation) != nil || !joint && len(s.Fields) != 9 {
 		return fail()
 	}
 	values := make(map[string]identity.FeatureValue, 9)
@@ -88,7 +97,7 @@ func passwordResetIntent(s identity.FeatureCommandSpec) (kernel.CredentialResetI
 		// coordinator fingerprint. Its owning workflow validates that scope;
 		// this shared writer maps only canonical password predecessors and must
 		// not convert joint custody into a generic or emailed-reset command.
-		if phone && !strings.HasPrefix(field.Name, "credential.") && !strings.HasPrefix(field.Name, "reset.") {
+		if joint && !strings.HasPrefix(field.Name, "credential.") && !strings.HasPrefix(field.Name, "reset.") {
 			continue
 		}
 		if _, duplicate := values[field.Name]; duplicate {

@@ -47,6 +47,7 @@ type resetCompletionPhase struct {
 	facts               []risk.Signal
 	outputDigest        [32]byte
 	outputGeneration    uint64
+	selection           resetCompletionSelection
 }
 
 var _ kernel.CredentialResetContributor = (*resetCompletionPhase)(nil)
@@ -56,15 +57,15 @@ var _ kernel.FeatureCommitContributor = (*resetCompletionPhase)(nil)
 func (*resetCompletionPhase) Descriptor() kernel.ContributorDescriptor {
 	return kernel.ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}
 }
-func (*resetCompletionPhase) FeatureOperations() []identity.FeatureOperation {
-	return []identity.FeatureOperation{resetOperation()}
+func (p *resetCompletionPhase) FeatureOperations() []identity.FeatureOperation {
+	return []identity.FeatureOperation{p.operation()}
 }
 
 func (p *resetCompletionPhase) CredentialReset(c identity.Command) (kernel.CredentialResetIntent, error) {
 	if p == nil || p.repository == nil || p.generated == (identity.Command{}) || c != p.generated {
 		return kernel.CredentialResetIntent{}, password.ErrPasswordWork
 	}
-	i, _, err := passwordResetOriginalMaterial(c, p.repository.policy, p.profile, p.origin, p.grant, p.consumption, p.origin.IssuedAt)
+	i, _, err := p.originalMaterial(c, p.origin.IssuedAt)
 	if err != nil || i != p.intent {
 		return kernel.CredentialResetIntent{}, password.ErrPasswordWork
 	}
@@ -72,11 +73,11 @@ func (p *resetCompletionPhase) CredentialReset(c identity.Command) (kernel.Crede
 }
 
 func (p *resetCompletionPhase) validatePlan(plan kernel.CommandPlan) error {
-	if p == nil || p.repository == nil || p.origin.FactorVersion == 0 || plan.Feature == nil || *plan.Feature != (kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: resetOperation()}) || plan.SubjectType != "credential" || plan.Capability == nil || *plan.Capability != p.consumption || plan.CommandCounters != nil || plan.OTP != nil || plan.RiskEvidence != nil || plan.CaptchaEvidence != nil || plan.Delivery != nil || plan.CapabilityIssuance != nil || plan.Lifecycle == nil || plan.Lifecycle.EventType != "password.reset.v1" || plan.Lifecycle.BeforeVersion != p.intent.Replacement.Credential.Version || plan.Lifecycle.AfterVersion != p.intent.Replacement.Credential.Version+1 || len(plan.Audits) != 1 {
+	if p == nil || p.repository == nil || p.origin.FactorVersion == 0 || plan.Feature == nil || *plan.Feature != (kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: p.operation()}) || plan.SubjectType != "credential" || plan.Capability == nil || *plan.Capability != p.consumption || plan.CommandCounters != nil || !p.otpPlanMatches(plan.OTP) || plan.RiskEvidence != nil || plan.CaptchaEvidence != nil || plan.Delivery != nil || plan.CapabilityIssuance != nil || plan.Lifecycle == nil || plan.Lifecycle.EventType != "password.reset.v1" || plan.Lifecycle.BeforeVersion != p.intent.Replacement.Credential.Version || plan.Lifecycle.AfterVersion != p.intent.Replacement.Credential.Version+1 || len(plan.Audits) != 1 {
 		return password.ErrPasswordWork
 	}
 	a := plan.Audits[0]
-	if a.EventType != resetOperation().OperationID || !a.Required || a.RequiredRecordCount != 1 || a.RetentionClass != "protected" {
+	if a.EventType != p.operation().OperationID || !a.Required || a.RequiredRecordCount != 1 || a.RetentionClass != "protected" {
 		return password.ErrPasswordWork
 	}
 	return nil
@@ -95,12 +96,12 @@ func (p *resetCompletionPhase) ValidateFeaturePreparation(c identity.Command, pl
 	if c != p.original {
 		return password.ErrPasswordWork
 	}
-	spec, ok := c.PasswordResetInputFeature()
+	spec, ok := p.inputSpec(c)
 	i, err := passwordResetIntent(spec)
 	if !ok || err != nil || i != p.intent {
 		return password.ErrPasswordWork
 	}
-	return passwordResetOriginalIntent(i, p.profile, p.origin, p.grant, p.consumption, p.origin.IssuedAt)
+	return p.originalIntent(i, p.origin.IssuedAt)
 }
 
 // All current authority checks use owned primary rows in the sole Work. Final
@@ -123,10 +124,19 @@ func (p *resetCompletionPhase) current(ctx context.Context, w kernel.Work, succe
 	return w.RequireRecipient(ctx, p, recipient)
 }
 func (p *resetCompletionPhase) AdmitFeaturePreparation(ctx context.Context, w kernel.Work, c identity.Command) error {
-	if p == nil || c != p.original {
+	if p == nil || c != p.original && (p.emailOTP() == nil || c != p.generated) {
 		return password.ErrPasswordWork
 	}
 	if err := p.current(ctx, w, false); err != nil {
+		return err
+	}
+	if p.emailOTP() != nil {
+		if c == p.original {
+			if err := sessionpg.RequirePreAuth(ctx, w, p.emailOTP().service.base.config().Session, p.emailOTP().flow); err != nil {
+				return err
+			}
+		}
+		_, err := mfapg.RequireEmailOTPResetPreparation(ctx, w, p, c, p.origin.UserID, p.origin.FactorVersion)
 		return err
 	}
 	_, err := mfapg.RequireEmailRecoveryPreparation(ctx, w, p, c, p.origin.UserID, p.origin.FactorVersion)
@@ -150,14 +160,14 @@ func (a *resetCompletionAdmission) Check(ctx context.Context) error {
 	if err := a.admission.CheckAt(ctx, now); err != nil {
 		return err
 	}
-	return p.profile.Authorize(p.grant, p.origin, now)
+	return p.authorize(now)
 }
 func (a *resetCompletionAdmission) Generate(ctx context.Context, generation uint64) ([]byte, error) {
 	if err := a.Check(ctx); err != nil {
 		return nil, err
 	}
 	p := a.owner
-	command, facts, err := p.repository.generateResetCommandWithCollector(ctx, p.original, p.screening, a.admission, p.verifier, p.profile, p.origin, p.grant, p.consumption, p.collectReset)
+	command, facts, err := p.generateReset(ctx, a.admission)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +177,7 @@ func (p *resetCompletionPhase) PrepareFeatureAdmission(ctx context.Context, c id
 	if ctx == nil || p == nil || c != p.original {
 		return nil, password.ErrPasswordWork
 	}
-	spec, ok := c.PasswordResetInputFeature()
+	spec, ok := p.inputSpec(c)
 	if !ok {
 		return nil, password.ErrPasswordWork
 	}
@@ -207,11 +217,16 @@ func (p *resetCompletionPhase) RestoreFeaturePreparation(ctx context.Context, c 
 	if err != nil {
 		return identity.Command{}, kernel.CommandPlan{}, readerFailure(ctx)
 	}
-	if _, _, err := passwordResetOriginalMaterial(command, p.repository.policy, p.profile, p.origin, p.grant, p.consumption, time.Now().UTC()); err != nil {
+	if _, _, err := p.originalMaterial(command, time.Now().UTC()); err != nil {
 		return identity.Command{}, kernel.CommandPlan{}, err
 	}
 	p.generated, p.admission, p.facts = command, admission, facts
 	p.outputDigest, p.outputGeneration = sha256.Sum256(wire), generation
+	if p.emailOTP() != nil {
+		// Only the coordinator's closed retained-output path may attach the
+		// complete consuming OTP/capability declaration, never generic prepare.
+		return command, p.declaration, nil
+	}
 	spec, _ := command.PasswordResetFeature()
 	plan, err := p.coordinator.PrepareCommandPlan(spec.Binding, command, p.declaration)
 	if err != nil {
@@ -235,11 +250,14 @@ func (p *resetCompletionPhase) checkTime(ctx context.Context, w kernel.Work) err
 	if err != nil {
 		return err
 	}
-	if err := p.profile.Authorize(p.grant, p.origin, now); err != nil {
+	if err := p.authorize(now); err != nil {
 		return identity.ForbiddenError{}
 	}
 	if err := p.admission.CheckAt(ctx, now); err != nil {
 		return err
+	}
+	if p.emailOTP() != nil {
+		return checkAuthenticationScreening(ctx, p.screening.Policy, p.admission.Prepared().Scope, p.facts, now, "identity.otp.password-reset")
 	}
 	return p.repository.checkResetScreening(ctx, p.screening.Policy, p.admission.Prepared().Scope, p.facts, now)
 }

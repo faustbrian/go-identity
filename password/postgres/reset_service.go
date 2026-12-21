@@ -227,7 +227,12 @@ func (s *ResetService) completionCoordinator(p *resetCompletionPhase) (*kernel.C
 		return nil, nil, err
 	}
 	p.repository, p.sessions = s.repository, effect
-	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{s.directory, audits, outbox, p, issuerpg.NewParticipant()})
+	contributors := []kernel.Contributor{s.directory, audits, outbox, p}
+	if p.emailOTP() != nil {
+		contributors = append(contributors, p.emailOTP().otp)
+	}
+	contributors = append(contributors, issuerpg.NewParticipant())
+	registry, err := kernel.NewContributorRegistry(contributors)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -42,6 +42,7 @@ type resetRequestDelivery struct {
 	issuance                   issuerpg.PreparedIssuance
 	delivery                   deliverypg.PreparedDelivery
 	issuanceWire, deliveryWire []byte
+	selection                  resetRequestDeliveryProfile
 }
 
 // Private scalar projection is confined to the recipient HMAC frame. The

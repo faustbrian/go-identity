@@ -14,6 +14,7 @@ import (
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
 // Every public call owns a phase; no request state enters a shared registry.
@@ -31,6 +32,7 @@ type resetRequestPhase struct {
 	execution     *resetRequestExecution
 	captchaToken  []byte
 	captchaIntent [32]byte
+	selection     resetRequestSelectionProfile
 }
 
 type resetRequestSelection struct {
@@ -75,6 +77,9 @@ func (p *resetRequestPhase) registration() kernel.FeatureRegistration {
 }
 
 func (p *resetRequestPhase) plan(at time.Time, final bool) (kernel.CommandPlan, error) {
+	if p.emailOTP() != nil && p.emailOTP().lookup {
+		return kernel.CommandPlan{}, password.ErrPasswordWork
+	}
 	command := p.original
 	if final {
 		command = p.execution.command
@@ -94,12 +99,15 @@ func (p *resetRequestPhase) plan(at time.Time, final bool) (kernel.CommandPlan, 
 		return kernel.CommandPlan{}, err
 	}
 	declaration.Lifecycle.EventType = "password.reset.requested.v1"
+	if p.emailOTP() != nil {
+		declaration.Lifecycle.EventType = "otp.password-reset.requested.v1"
+	}
 	if final && !p.execution.selected.recipient.Suppressed {
 		issue, e := p.execution.artifacts.issuance.Plan()
 		if e != nil {
 			return kernel.CommandPlan{}, e
 		}
-		message, e := p.execution.artifacts.delivery.Plan()
+		message, e := p.execution.artifacts.deliveryPlan()
 		if e != nil {
 			return kernel.CommandPlan{}, e
 		}
@@ -114,7 +122,7 @@ func (p *resetRequestPhase) plan(at time.Time, final bool) (kernel.CommandPlan, 
 }
 
 func (p *resetRequestPhase) ValidateFeatureCommand(c identity.Command, plan kernel.CommandPlan) error {
-	if p == nil || p.service == nil || p.runtime == nil || p.original == (identity.Command{}) || plan.Feature == nil || *plan.Feature != p.registration() || plan.SubjectType != "user" || plan.Lifecycle == nil || plan.Lifecycle.EventType != "password.reset.requested.v1" || plan.Lifecycle.BeforeVersion != 0 || plan.Lifecycle.AfterVersion != 0 || len(plan.Audits) != 1 || plan.Capability != nil || plan.OTP != nil {
+	if p == nil || p.service == nil || p.runtime == nil || p.original == (identity.Command{}) || plan.Feature == nil || *plan.Feature != p.registration() || plan.SubjectType != "user" || plan.Lifecycle == nil || plan.Lifecycle.EventType != p.requestEvent() || plan.Lifecycle.BeforeVersion != 0 || plan.Lifecycle.AfterVersion != 0 || len(plan.Audits) != 1 || plan.Capability != nil || plan.OTP != nil {
 		return password.ErrPasswordWork
 	}
 	if c == p.original && plan.CaptchaEvidence == nil {
@@ -143,6 +151,11 @@ func (p *resetRequestPhase) AdmitFeaturePreparation(ctx context.Context, w kerne
 	if err != nil || f != p.registration() {
 		return password.ErrPasswordWork
 	}
+	if p.emailOTP() != nil {
+		if err := sessionpg.RequirePreAuth(ctx, w, p.service.config().Session, p.emailOTP().flow); err != nil {
+			return err
+		}
+	}
 	q := kernel.RecipientQuery{TenantID: b.TenantID, Kind: identity.IdentifierEmail, CanonicalValue: p.canonical, Eligibility: kernel.RecipientVerified}
 	recipient, credential, enabled, err := w.SelectResetRecipientCredential(ctx, p, q)
 	if err != nil {
@@ -155,7 +168,7 @@ func (p *resetRequestPhase) AdmitFeaturePreparation(ctx context.Context, w kerne
 	if _, err = w.RequireResetRecipientCredential(ctx, p, recipient, credential, enabled); err != nil {
 		return err
 	}
-	factor, err := mfapg.RequireEmailRecoveryRequestPreparation(ctx, w, p, c, recipient.User.ID)
+	factor, err := p.requestFactors(ctx, w, c, recipient.User.ID)
 	var forbidden identity.ForbiddenError
 	if errors.As(err, &forbidden) {
 		if err := w.SuppressResetRequestPreparation(ctx, p); err != nil {
@@ -171,8 +184,19 @@ func (p *resetRequestPhase) AdmitFeaturePreparation(ctx context.Context, w kerne
 	if err != nil {
 		return err
 	}
-	now = now.UTC().Truncate(time.Second)
-	p.selected.origin = password.ResetGrantSpec{TenantID: b.TenantID, UserID: recipient.User.ID, CredentialID: credential.Credential.ID, CredentialVersion: credential.Credential.Version, CredentialAuthorityVersion: credential.CredentialAuthorityVersion, UserAuthorityVersion: recipient.UserAuthorityVersion, IdentifierID: recipient.Identifier.ID, IdentifierVersion: recipient.Identifier.Version, FactorVersion: factor.Version(), OriginCommandID: b.CommandID, RecoveryPath: auth.RecoveryPathEmail, CallbackURL: p.request.CallbackURL, IssuedAt: now, ExpiresAt: now.Add(p.runtime.config.Lifetime)}
+	now = now.UTC()
+	at := now.Truncate(time.Second)
+	p.selected.origin = password.ResetGrantSpec{TenantID: b.TenantID, UserID: recipient.User.ID, CredentialID: credential.Credential.ID, CredentialVersion: credential.Credential.Version, CredentialAuthorityVersion: credential.CredentialAuthorityVersion, UserAuthorityVersion: recipient.UserAuthorityVersion, IdentifierID: recipient.Identifier.ID, IdentifierVersion: recipient.Identifier.Version, FactorVersion: factor.Version(), OriginCommandID: b.CommandID, RecoveryPath: auth.RecoveryPathEmail, CallbackURL: p.request.CallbackURL, IssuedAt: at, ExpiresAt: at.Add(p.runtime.config.Lifetime)}
+	if p.emailOTP() != nil {
+		// The coordinator's initial locked admission precedes external risk
+		// and directory capture. Its later admitted-start transaction repeats
+		// this current recipient/factor fence with frozen directory epochs;
+		// only that phase can construct original OTP input for generation.
+		if p.selected.global == 0 || p.selected.tenant == 0 {
+			return nil
+		}
+		return p.captureEmailOTPResetInput(ctx, b, now)
+	}
 	return nil
 }
 
@@ -225,7 +249,11 @@ func (a *resetRequestAdmission) Generate(ctx context.Context, generation uint64)
 	var artifacts resetRequestDelivery
 	var err error
 	if !p.selected.recipient.Suppressed {
-		artifacts, err = p.service.repository.generateResetRequestDelivery(ctx, spec.Binding, p.selected.origin, p.selected.recipient, a.admission, generation, p.runtime.deliveryForRequest(p.request.DeliveryLocales))
+		if p.emailOTP() != nil {
+			artifacts, err = p.generateEmailOTPResetDelivery(ctx, generation)
+		} else {
+			artifacts, err = p.service.repository.generateResetRequestDelivery(ctx, spec.Binding, p.selected.origin, p.selected.recipient, a.admission, generation, p.runtime.deliveryForRequest(p.request.DeliveryLocales))
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -344,6 +372,11 @@ func (p *resetRequestPhase) checkCurrent(ctx context.Context, w kernel.Work, c i
 	if e.selected.recipient.Suppressed {
 		return nil
 	}
+	if p.emailOTP() != nil {
+		if err := sessionpg.RequirePreAuth(ctx, w, p.service.config().Session, p.emailOTP().flow); err != nil {
+			return err
+		}
+	}
 	if !now.Before(e.selected.origin.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
@@ -376,7 +409,7 @@ func (p *resetRequestPhase) ApplyFeature(ctx context.Context, w kernel.Work, c i
 		if err = p.service.issuer.Stage(ctx, w, p.execution.artifacts.issuance); err != nil {
 			return identity.FeatureReceipt{}, err
 		}
-		if err = p.runtime.delivery.owner.Stage(ctx, w, p.execution.artifacts.delivery); err != nil {
+		if err = p.execution.artifacts.stageDelivery(ctx, w, p, c, p.runtime.delivery.owner); err != nil {
 			return identity.FeatureReceipt{}, err
 		}
 	}
@@ -413,7 +446,7 @@ func (p *resetRequestPhase) CheckFeatureCommit(ctx context.Context, w kernel.Wor
 // recovery scope; this negative result cannot certify those owners' effects.
 func (p *resetRequestPhase) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
 	b, f, l, err := w.FeatureScope(p)
-	if ctx == nil || err != nil || f != p.registration() || b.UserID != "" || b.AnonymousFlowID == "" || l.EventType != "password.reset.requested.v1" || l.BeforeVersion != 0 || l.AfterVersion != 0 {
+	if ctx == nil || err != nil || f != p.registration() || b.UserID != "" || b.AnonymousFlowID == "" || l.EventType != p.requestEvent() || l.BeforeVersion != 0 || l.AfterVersion != 0 {
 		return kernel.RecoveryUnknown, password.ErrPasswordWork
 	}
 	return kernel.RecoveryNotCommitted, nil

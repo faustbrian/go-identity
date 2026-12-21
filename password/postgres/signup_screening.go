@@ -49,7 +49,7 @@ func prepareAuthenticationHash(ctx context.Context, c password.HashPreparationCo
 		return hash, nil, err
 	}
 	p := original.Prepared()
-	if (action != "identity.password.signup" && action != "identity.username.signup" && action != "identity.password.reset-complete") || scope.Operation != action || scope.Tenant != p.Scope.Tenant || scope.Operation != p.Scope.Operation || scope.Attempt != p.Scope.Attempt || scope.IndependentFactor != p.Scope.IndependentFactor || len(p.Signals) == 0 || len(p.Signals) > 31 {
+	if (action != "identity.password.signup" && action != "identity.username.signup" && action != "identity.password.reset-complete" && action != "identity.otp.password-reset") || scope.Operation != action || scope.Tenant != p.Scope.Tenant || scope.Operation != p.Scope.Operation || scope.Attempt != p.Scope.Attempt || scope.IndependentFactor != p.Scope.IndependentFactor || len(p.Signals) == 0 || len(p.Signals) > 31 {
 		return hash, nil, password.ErrPasswordWork
 	}
 	admission, err := c.Policy.Admit(scope.Operation)
@@ -121,7 +121,7 @@ func (*Repository) checkResetScreening(ctx context.Context, policy risk.Policy, 
 }
 
 func checkAuthenticationScreening(ctx context.Context, policy risk.Policy, original risk.Context, facts []risk.Signal, now time.Time, action risk.Action) error {
-	if ctx == nil || now.IsZero() || now.Before(original.Now) || (action != "identity.password.signup" && action != "identity.username.signup" && action != "identity.password.reset-complete") || original.Operation != action {
+	if ctx == nil || now.IsZero() || now.Before(original.Now) || (action != "identity.password.signup" && action != "identity.username.signup" && action != "identity.password.reset-complete" && action != "identity.otp.password-reset") || original.Operation != action {
 		return password.ErrPasswordWork
 	}
 	if err := ctx.Err(); err != nil {

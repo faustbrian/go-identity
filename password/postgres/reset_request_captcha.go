@@ -81,6 +81,9 @@ func (s *ResetService) ResetRequestWithCaptcha(ctx context.Context, r password.C
 }
 
 func (p *resetRequestPhase) operation() identity.FeatureOperation {
+	if p.emailOTP() != nil {
+		return identity.OTPPasswordResetRequestOperation()
+	}
 	if p.service.requestCaptcha != nil {
 		return kernel.PasswordResetRequestCaptchaOperation()
 	}

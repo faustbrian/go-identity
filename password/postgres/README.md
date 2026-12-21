@@ -1,5 +1,10 @@
 # Password PostgreSQL adapter
 
+The opt-in [native email-code password recovery owner](EMAIL_OTP_PASSWORD_RESET.md)
+composes the original request/completion Work with actual OTP, capability,
+password and session owners. Selected Kernel activation and durable acceptance
+remain required before enabling traffic.
+
 The opt-in [native administrative password-set profile](ADMIN_PASSWORD_SET.md)
 supports explicit-command replacement and complete target-session revocation.
 Forced change and keyed/HTTP composition remain required, unselected profiles.

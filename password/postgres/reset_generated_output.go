@@ -32,6 +32,9 @@ const maximumResetOutput = 1 << 20
 
 func resetOutputAAD(input identity.Command, generation uint64, profile [32]byte) (envelope.Context, error) {
 	spec, ok := input.PasswordResetInputFeature()
+	if !ok {
+		spec, ok = input.OTPPasswordResetInputFeature()
+	}
 	if !ok || generation == 0 || profile == ([32]byte{}) {
 		return envelope.Context{}, password.ErrPasswordWork
 	}
@@ -45,7 +48,11 @@ func resetOutputAAD(input identity.Command, generation uint64, profile [32]byte)
 // known before decryption even after the account advances; it cannot be
 // reconstructed from today's state or confused with a signed security epoch.
 func resetOutputBindingAAD(binding identity.CommandBinding, generation uint64, profile [32]byte) (envelope.Context, error) {
-	if binding.ValidateFor(resetOperation()) != nil || generation == 0 || profile == ([32]byte{}) {
+	op, contextProfile := resetOperation(), "identity-password-reset-output-v2"
+	if binding.SchemaID == identity.OTPPasswordResetOperation().SchemaID {
+		op, contextProfile = identity.OTPPasswordResetOperation(), "identity-email-otp-reset-output-v1"
+	}
+	if binding.ValidateFor(op) != nil || generation == 0 || profile == ([32]byte{}) {
 		return envelope.Context{}, password.ErrPasswordWork
 	}
 	frame, err := json.Marshal(struct {
@@ -58,7 +65,7 @@ func resetOutputBindingAAD(binding identity.CommandBinding, generation uint64, p
 		return envelope.Context{}, password.ErrPasswordWork
 	}
 	digest := sha256.Sum256(frame)
-	return envelope.NewContext(map[string]string{"profile": "identity-password-reset-output-v2", "binding": base64.RawURLEncoding.EncodeToString(digest[:])})
+	return envelope.NewContext(map[string]string{"profile": contextProfile, "binding": base64.RawURLEncoding.EncodeToString(digest[:])})
 }
 
 // Storage-shape checks cannot authenticate risk custody or current permission.
@@ -67,7 +74,11 @@ func resetOutputBindingAAD(binding identity.CommandBinding, generation uint64, p
 func (r *Repository) validateResetOutput(out resetStoredOutput) error {
 	spec := out.Spec
 	p := risk.PreparedAuthenticationAdmission(out.Admission)
-	if r == nil || out.Schema != 2 || r.policy.Algorithm() == "" || len(out.Hash) > int(r.policy.Limits().EncodedHashBytes) || len(p.Signals) == 0 || len(p.Signals) > 31 || len(out.Facts) != len(p.Signals)+1 || p.KeyVersion == 0 || p.PolicyVersion == 0 || p.Signature == ([32]byte{}) || p.ProofDigest == ([32]byte{}) || p.ConfigurationDigest == ([32]byte{}) || !reauthenticationText(p.CounterFingerprint, 256) || p.Scope.Tenant != string(spec.Binding.TenantID) || p.Scope.Operation != "identity.password.reset-complete" || p.Scope.Attempt != string(spec.Binding.CommandID) {
+	operation, schema := resetOperation(), uint8(2)
+	if spec.Operation == identity.OTPPasswordResetOperation() {
+		operation, schema = identity.OTPPasswordResetOperation(), 3
+	}
+	if r == nil || out.Schema != schema || spec.Operation != operation || r.policy.Algorithm() == "" || len(out.Hash) > int(r.policy.Limits().EncodedHashBytes) || len(p.Signals) == 0 || len(p.Signals) > 31 || len(out.Facts) != len(p.Signals)+1 || p.KeyVersion == 0 || p.PolicyVersion == 0 || p.Signature == ([32]byte{}) || p.ProofDigest == ([32]byte{}) || p.ConfigurationDigest == ([32]byte{}) || !reauthenticationText(p.CounterFingerprint, 256) || p.Scope.Tenant != string(spec.Binding.TenantID) || p.Scope.Operation != risk.Action(operation.OperationID) || p.Scope.Attempt != string(spec.Binding.CommandID) {
 		return password.ErrPasswordWork
 	}
 	if _, err := passwordResetIntent(spec); err != nil {
@@ -109,6 +120,13 @@ func (r *Repository) sealResetOutput(ctx context.Context, crypto *envelope.Servi
 	before, ok := input.PasswordResetInputFeature()
 	after, generatedOK := generated.PasswordResetFeature()
 	hash, _, custody := generated.PasswordResetCustody()
+	schema := uint8(2)
+	if !ok {
+		before, ok = input.OTPPasswordResetInputFeature()
+		after, generatedOK = generated.OTPPasswordResetFeature()
+		material, _, _, _, selected := generated.OTPPasswordResetCustody()
+		hash, custody, schema = material.String(), selected, 3
+	}
 	if !ok || !generatedOK || !custody || !reflect.DeepEqual(before, after) {
 		return nil, password.ErrPasswordWork
 	}
@@ -116,7 +134,7 @@ func (r *Repository) sealResetOutput(ctx context.Context, crypto *envelope.Servi
 	if err != nil {
 		return nil, err
 	}
-	out := resetStoredOutput{Schema: 2, Spec: before, Hash: hash, Admission: resetStoredAdmission(admission.Prepared()), Facts: slices.Clone(facts)}
+	out := resetStoredOutput{Schema: schema, Spec: before, Hash: hash, Admission: resetStoredAdmission(admission.Prepared()), Facts: slices.Clone(facts)}
 	if err := r.validateResetOutput(out); err != nil {
 		return nil, err
 	}
@@ -159,6 +177,11 @@ func (r *Repository) restoreResetOutput(ctx context.Context, crypto *envelope.Se
 		return command, admission, nil, err
 	}
 	spec, ok := input.PasswordResetInputFeature()
+	emailOTP := false
+	if !ok {
+		spec, ok = input.OTPPasswordResetInputFeature()
+		emailOTP = ok
+	}
 	if !ok {
 		return command, admission, nil, password.ErrPasswordWork
 	}
@@ -167,10 +190,23 @@ func (r *Repository) restoreResetOutput(ctx context.Context, crypto *envelope.Se
 		return command, admission, nil, password.ErrPasswordWork
 	}
 	_, proof, custody := input.PasswordResetInputCustody()
+	if emailOTP {
+		_, selectedProof, _, _, selected := input.OTPPasswordResetInputCustody()
+		proof, custody = selectedProof, selected
+	}
 	if !custody {
 		return command, admission, nil, password.ErrPasswordWork
 	}
-	command, err = identity.NewFeaturePasswordResetCommand(spec, stored.Hash, proof)
+	if emailOTP {
+		_, _, code, cookie, _ := input.OTPPasswordResetInputCustody()
+		hash, e := issuanceHash(stored.Hash, r.policy)
+		if e != nil {
+			return command, admission, nil, password.ErrPasswordWork
+		}
+		command, err = identity.NewFeatureOTPPasswordResetCommand(spec, hash, proof, code, cookie)
+	} else {
+		command, err = identity.NewFeaturePasswordResetCommand(spec, stored.Hash, proof)
+	}
 	if err != nil {
 		return command, admission, nil, password.ErrPasswordWork
 	}

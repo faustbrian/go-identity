@@ -68,6 +68,12 @@ func (p *resetRequestPhase) outputAAD(generation uint64) (envelope.Context, erro
 }
 
 func (p *resetRequestPhase) sealOutput(ctx context.Context, generation uint64, s resetRequestSelection, a risk.AuthenticationAdmission, d resetRequestDelivery, captcha *resetRequestCaptchaCheckpoint) ([]byte, error) {
+	if p.emailOTP() != nil {
+		if captcha != nil {
+			return nil, password.ErrPasswordWork
+		}
+		return p.sealEmailOTPResetSource(ctx, generation, s, a, d)
+	}
 	aad, err := p.outputAAD(generation)
 	if err != nil {
 		return nil, err
@@ -110,6 +116,9 @@ func (p *resetRequestPhase) sealOutput(ctx context.Context, generation uint64, s
 }
 
 func (p *resetRequestPhase) restoreOutput(ctx context.Context, generation uint64, wire []byte) (*resetRequestExecution, error) {
+	if p.emailOTP() != nil {
+		return p.restoreEmailOTPResetSource(ctx, generation, wire)
+	}
 	if ctx == nil || len(wire) == 0 || len(wire) > maximumResetOutput {
 		return nil, password.ErrPasswordWork
 	}
