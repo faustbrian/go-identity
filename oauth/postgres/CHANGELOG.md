@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fence the explicitly selected neutral One Tap start and callback on the
+  original registered provider connection epoch. Disabled or superseded
+  selections deny while the default profile remains unchanged.
+
 - Opt into neutral direct-assertion One Tap first-account signup with signed
   verified mail, original browser/command custody and atomic directory, MFA,
   policy and session effects. Pending mail denies without incumbent fallback;

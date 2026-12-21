@@ -137,6 +137,9 @@ func (p *oneTapCallbackPhase) AdmitFeaturePreparation(ctx context.Context, w ker
 	if err != nil || b != p.binding || feature != p.registration() {
 		return identity.ForbiddenError{}
 	}
+	if err := p.service.start.requireProviderAuthority(ctx, w); err != nil {
+		return err
+	}
 	if err := w.RequireActiveDirectoryAuthority(ctx, p, p.directory); err != nil {
 		return err
 	}
@@ -275,6 +278,9 @@ func (p *oneTapCallbackPhase) ApplyFeature(ctx context.Context, w kernel.Work, c
 }
 
 func (p *oneTapCallbackPhase) checkCurrent(ctx context.Context, w kernel.Work) error {
+	if err := p.service.start.requireProviderAuthority(ctx, w); err != nil {
+		return err
+	}
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return err

@@ -36,6 +36,9 @@ func (c oneTapSecondClock) Now() time.Time { return c.IssuerClock.Now().UTC().Tr
 // migrations before use. Dependencies are borrowed for bounded requests; the
 // service starts no goroutines and owns no provider HTTP endpoint or session.
 type OneTapStartConfig struct {
+	// ProviderAuthority optionally fences neutral direct assertions against one
+	// registered connection epoch. Nil preserves the existing profile.
+	ProviderAuthority                          *OneTapProviderAuthority
 	Schema, ConfigurationID, GlobalAuthorityID string
 	TenantID                                   identity.TenantID
 	Provider                                   *oauth.OIDCProvider
@@ -216,6 +219,9 @@ func newSelectedOneTapStartService(pool *database.Pool, c OneTapStartConfig, mod
 	c.CapabilityPreparation = capabilitypg.IssuancePreparationConfig{}
 	s := &OneTapStartService{pool: pool, directory: directory, config: func() OneTapStartConfig { return c }, selected: selected,
 		profile: profileDigest, issuer: issuer, checkpoint: checkpoint, custody: custody, envelopes: envelopes, requestKey: requestKey, redirectValidator: redirectValidator, credentialProfile: credentialProfile}
+	if err := s.bindProviderAuthority(); err != nil {
+		return nil, err
+	}
 	p := &oneTapStartPhase{service: s}
 	if _, err := s.newSessionIssuer(p); err != nil {
 		return nil, invalid

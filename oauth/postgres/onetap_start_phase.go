@@ -108,6 +108,9 @@ func (p *oneTapStartPhase) check(ctx context.Context, w kernel.Work, command ide
 		return identity.ForbiddenError{}
 	}
 	c := p.service.config()
+	if err := p.service.requireProviderAuthority(ctx, w); err != nil {
+		return err
+	}
 	authority := kernel.DirectoryAuthorityAdmission{Query: kernel.DirectoryAuthorityQuery{TenantID: b.TenantID, GlobalAuthorityID: c.GlobalAuthorityID},
 		GlobalVersion: p.input.GlobalVersion, TenantVersion: p.input.TenantVersion}
 	if err := w.RequireActiveDirectoryAuthority(ctx, p, authority); err != nil {
