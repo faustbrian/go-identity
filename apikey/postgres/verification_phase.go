@@ -457,6 +457,11 @@ func (p *verificationPhase) ApplyAPIKeyVerification(ctx context.Context, w kerne
 			}
 			effect.Grant = slices.Clone(grant)
 		}
+		if outcome.Authenticated {
+			if err := p.observeUsage(ctx, w, record); err != nil {
+				return zero(err)
+			}
+		}
 		p.resultRecord = &record
 		effect.Record, err = encodeRecord(record, p.service.config().Configuration)
 		if err != nil {

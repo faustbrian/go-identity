@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select bounded last-used observation in the original successful verification
+  Work, with independent per-key sampling state and current Get/List projection.
+  Preserve default behavior, canonical key bytes, epochs, quota and original
+  validity/cache deadlines; denied attempts and original replay do not observe use.
+
 - Admit bounded metadata during ordinary user-owned creation through the
   original atomic Work, preserving omitted intent, present empty values,
   original replay and reveal-once credential custody.

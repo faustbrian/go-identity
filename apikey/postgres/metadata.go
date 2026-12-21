@@ -80,7 +80,11 @@ func (selected *Service) getMetadata(ctx context.Context, r apikey.GetRequest, u
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	return apikey.GetResult{Record: record}, nil
+	records := []apikey.Record{record}
+	if err := selected.projectUsage(ctx, r.Authentication.TenantID, records); err != nil {
+		return out, err
+	}
+	return apikey.GetResult{Record: records[0]}, nil
 }
 
 // List returns a bounded live-view keyset page in bytewise ascending key-ID
@@ -170,6 +174,10 @@ func (selected *Service) listMetadata(ctx context.Context, r apikey.ListRequest,
 		return out, nativeError(ctx, rows.Err())
 	}
 	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	rows.Close()
+	if err := selected.projectUsage(ctx, r.Authentication.TenantID, records); err != nil {
 		return out, err
 	}
 	return apikey.ListResult{Records: records, NextCursor: next}, nil

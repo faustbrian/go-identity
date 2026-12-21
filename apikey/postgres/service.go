@@ -42,6 +42,9 @@ import (
 // needed by pending original operations. Owners/pool remain caller-owned.
 type ServiceConfig struct {
 	Configuration apikey.Configuration
+	// Usage selects required sampled usage in the original successful Work.
+	// Nil performs no usage I/O. Apply UsageMigrationSource before selection.
+	Usage *apikey.UsageObserver
 	// LegacyConfiguration optionally enables exactly one explicitly selected
 	// verify-only SHA-256 source profile. Zero preserves modern-only behavior.
 	LegacyConfiguration apikey.Configuration
@@ -86,6 +89,9 @@ type Service struct {
 }
 
 func validateServiceConfigurations(c ServiceConfig) error {
+	if c.Usage != nil && c.Usage.Validate() != nil {
+		return apikey.ErrInvalid
+	}
 	if c.Configuration.Spec().Algorithm != apikey.AlgorithmModernHMACSHA256 {
 		return apikey.ErrInvalid
 	}
@@ -106,6 +112,10 @@ func validateServiceConfigurations(c ServiceConfig) error {
 func NewService(pool *database.Pool, c ServiceConfig) (*Service, error) {
 	if err := validateServiceConfigurations(c); err != nil {
 		return nil, err
+	}
+	if c.Usage != nil {
+		observer := *c.Usage
+		c.Usage = &observer
 	}
 	if pool == nil || pool.Raw() == nil || c.Configuration.Validate() != nil || c.Configuration.Spec().PermissionReduction != apikey.PermissionReductionNarrow || c.Configuration.Spec().MaximumLifetime < 24*time.Hour || c.Clock == nil || c.MaximumDuration <= 0 || c.MaximumDuration > 5*time.Second || !c.Sessions.Configured() || c.Session.MaximumDuration <= 0 || c.Session.MaximumDuration > time.Minute || c.Profile.Validate() != nil || c.Profile.AuthenticationMethod != "password" || c.Profile.CredentialKind != identity.CredentialPassword || c.Profile.CredentialOwner != "identity/password" || c.Authorization == nil || !scope(c.PolicyID) || c.PolicyVersion == 0 || c.Pepper == (apikey.Pepper{}) || c.Counters == nil || len(c.LookupKeys) < 1 || len(c.LookupKeys) > 4 || !scope(c.ActiveEnvelopeKeyID) || len(c.RetainedEnvelopeKeys) < 1 || len(c.RetainedEnvelopeKeys) > 16 || len(c.RetainedEnvelopeKeys[c.ActiveEnvelopeKeyID]) != 32 || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || c.Coordinator.QueryPolicy.PolicyVersion != c.PolicyVersion || c.Coordinator.AdmissionPolicy.PolicyVersion != c.PolicyVersion || c.RequestKeys.Policy.PolicyVersion != c.PolicyVersion {
 		return nil, apikey.ErrInvalid
