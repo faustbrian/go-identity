@@ -82,7 +82,7 @@ func (c Command) passwordFirstSetStateFor(operation FeatureOperation) (passwordF
 		c.globalAuthorityAdvance != nil || c.userAnonymize != nil || f.code != nil || f.recovery != nil ||
 		f.preAuthCookie != nil || f.sessionToken != nil || f.passwordHash != nil || f.passwordChange != nil ||
 		f.passwordReset != nil || f.passwordResetInput != nil || f.passwordSignin != nil || f.passwordSignup != nil ||
-		f.passwordSignupInput != nil || f.phonePasswordReset != nil || f.samlIDPConfirmation != nil || f.oauthReauthentication != nil || f.requiredPasswordChange != nil {
+		f.passwordSignupInput != nil || f.phonePasswordReset != nil || f.otpPasswordReset != nil || f.samlIDPConfirmation != nil || f.oauthReauthentication != nil || f.requiredPasswordChange != nil {
 		return passwordFirstSetCommandState{}, false
 	}
 	return f.passwordFirstSet(), true

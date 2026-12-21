@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add exact typed email-OTP password-reset command custody and descriptors.
+  Preserve the disjoint input/generated variants and existing forced-change,
+  phone, first-password and confirmation guards without enabling a workflow.
+
 - Add the canonical session-revoked lifecycle envelope with exact predecessor
   and successor versions, preserving existing lifecycle encodings.
 

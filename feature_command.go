@@ -91,6 +91,7 @@ type featureCommandState struct {
 	passwordSignupInput    func() (primitive.Secret, authentication.BearerCredential)
 	passwordFirstSet       func() passwordFirstSetCommandState
 	phonePasswordReset     func() phonePasswordResetCommandState
+	otpPasswordReset       func() otpPasswordResetCommandState
 	samlIDPConfirmation    func() samlIDPConfirmationCommandState
 	oauthReauthentication  func() oauthReauthenticationCommandState
 	requiredPasswordChange func() requiredPasswordChangeCommandState
@@ -157,7 +158,7 @@ func (c Command) validFeatureVariant() bool {
 	}
 	// Compound recovery and confirmation must not enter a legacy path that can
 	// omit an input. Only their exact joint-custody accessors admit them.
-	if c.feature != nil && (c.feature.phonePasswordReset != nil || c.feature.samlIDPConfirmation != nil || c.feature.passwordFirstSet != nil || c.feature.oauthReauthentication != nil || c.feature.requiredPasswordChange != nil) {
+	if c.feature != nil && (c.feature.phonePasswordReset != nil || c.feature.otpPasswordReset != nil || c.feature.samlIDPConfirmation != nil || c.feature.passwordFirstSet != nil || c.feature.oauthReauthentication != nil || c.feature.requiredPasswordChange != nil) {
 		return false
 	}
 	if c.feature != nil && c.feature.recovery != nil && (c.feature.code != nil || c.feature.sessionToken != nil || c.feature.passwordHash != nil || c.feature.passwordChange != nil || c.feature.passwordReset != nil || c.feature.passwordResetInput != nil || c.feature.passwordSignin != nil || c.feature.passwordSignup != nil || c.feature.passwordSignupInput != nil) {
