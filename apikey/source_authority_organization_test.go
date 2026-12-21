@@ -65,8 +65,9 @@ func TestOrganizationSourceAuthorityRetainsIntegrationOwnerWithoutHumanEpochs(t 
 	}
 	legacyBinding := binding
 	legacyBinding.ConfigurationAuthority.ConfigurationID = legacySpec.ID
+	legacyBinding.ConfigurationRevision++
 	if legacyBinding.Validate(legacy) == nil {
-		t.Fatal("modern organization source silently selected a legacy profile")
+		t.Fatal("organization source silently selected another configuration revision")
 	}
 	start := now.Add(30 * time.Second)
 	current := apikey.OrganizationSourceAuthorityObservation{Binding: binding, Record: record, Owner: owner, Grant: []string{"invoice.read"}, PolicyVersion: 4, ConfigurationAuthority: binding.ConfigurationAuthority, GlobalVersion: 1, TenantVersion: 1, OrganizationVersion: 3, OrganizationCredentialVersion: 2, ReadStartedAt: start, VerifiedAt: start.Add(time.Millisecond), ValidUntil: start.Add(10 * time.Second)}

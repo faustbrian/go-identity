@@ -61,7 +61,7 @@ alone does not provide that adoption. This seam is not an OAuth exchange.
 Bindings/observations deny implicit JSON export. A composing durable owner must
 use its explicit nonsecret projection, not a public proof factory or raw key.
 
-Organization-owned modern sources use the distinct
+Organization-owned modern and explicitly selected verify-only legacy sources use the distinct
 `NewOrganizationSourceAuthorityBinding` and
 `OrganizationSourceAuthorityObservation` contracts. Native
 `ObserveOrganizationSourceAuthority` / `RequireOrganizationSourceAuthority`
@@ -70,11 +70,12 @@ or USER epochs. Member removal does not revoke independent integration ownership
 human management/delegation still needs its own current member permission.
 Organization aggregate version is separately fenced, while the exact credential
 epoch prevents archive/restore from reviving a key. Original read-start freshness,
-key root/security versions, finite source expiry and non-expanding grants remain
+key root/security versions, stored source expiry and non-expanding grants remain
 mandatory. Organization read/verified/expiry timestamps retain the owner's
 original clock domain separately from the outer primary-database timestamps;
 neither is retimed or required to nest exactly across clocks. Overall validity
-uses the earliest original deadline. Legacy organization sources are not selected.
+uses the earliest original deadline. An absent legacy expiry requires
+`AllowLegacyNoExpiry` and never extends either owner's bounded freshness window.
 Adopting these root
 types alone does not implement the native reader/fence or OAuth exchange.
 

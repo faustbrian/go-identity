@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit already-verified organization-owned legacy roots to the existing typed
+  source-authority bridge, preserving explicit historical expiry policy and
+  bounded current-owner freshness without enabling legacy issuance.
+
 - Expose the selected storage-neutral user-key deletion checkpoint contract.
 
 - Bind optional immutable private metadata to original organization creation.

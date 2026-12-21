@@ -8,8 +8,8 @@ import (
 )
 
 // OrganizationSourceAuthorityBinding retains the nonsecret immutable ceiling of
-// an already authenticated modern organization-owned key. Its underlying fields
-// match SourceAuthorityBinding, but its distinct type cannot select the USER
+// an already authenticated modern or verify-only legacy organization-owned key.
+// Its underlying fields match SourceAuthorityBinding, but its distinct type cannot select the USER
 // observation or silently turn the creator into a human principal. The actual
 // AtomicVerifier authenticates the bearer; neither this value nor its validation
 // grants authentication, permission, or current organization authority.
@@ -17,7 +17,7 @@ type OrganizationSourceAuthorityBinding SourceAuthorityBinding
 
 // NewOrganizationSourceAuthorityBinding snapshots a still-fresh actual verifier
 // result without retaining a bearer or borrowing its mutable grant. Configuration
-// is server-selected; legacy organization exchange is not selected by this API.
+// is server-selected; this binding does not itself implement token exchange.
 // Invalid, expired or differently owned results return a zero binding and error.
 func NewOrganizationSourceAuthorityBinding(r VerificationResult, c Configuration, now time.Time) (OrganizationSourceAuthorityBinding, error) {
 	if r.ValidateAt(c, now) != nil {
@@ -30,13 +30,10 @@ func NewOrganizationSourceAuthorityBinding(r VerificationResult, c Configuration
 	return b, nil
 }
 
-// Validate checks only modern organization-owner shape and the exact selected
-// profile. It does not authenticate a secret or read current owner/key state.
+// Validate checks organization-owner shape and the exact modern or verify-only
+// legacy profile. It does not authenticate a secret or read current owner/key state.
 // Mutable fields remain borrowed until the invoking bounded call returns.
 func (b OrganizationSourceAuthorityBinding) Validate(c Configuration) error {
-	if c.Spec().Algorithm != AlgorithmModernHMACSHA256 {
-		return ErrInvalid
-	}
 	return SourceAuthorityBinding(b).validate(c, OwnerOrganization)
 }
 
@@ -104,7 +101,7 @@ func (o OrganizationSourceAuthorityObservation) Validate(b OrganizationSourceAut
 	}
 	deadline := o.ReadStartedAt.Add(20*time.Second - profile.ClockUncertainty - profile.DecisionRaceBudget).Truncate(time.Microsecond)
 	readTimesValid := !now.IsZero() && !o.ReadStartedAt.IsZero() && !o.VerifiedAt.Before(o.ReadStartedAt) && !o.VerifiedAt.After(now) && o.VerifiedAt.Sub(o.ReadStartedAt) <= profile.MaximumRead
-	if !readTimesValid || !o.VerifiedAt.Before(o.ValidUntil) || o.ValidUntil.After(deadline) || o.ValidUntil.After(b.ExpiresAt) || !now.Before(o.ValidUntil) {
+	if !readTimesValid || !o.VerifiedAt.Before(o.ValidUntil) || o.ValidUntil.After(deadline) || !b.ExpiresAt.IsZero() && o.ValidUntil.After(b.ExpiresAt) || !now.Before(o.ValidUntil) {
 		return ErrDenied
 	}
 	return nil
