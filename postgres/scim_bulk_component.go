@@ -15,7 +15,7 @@ import (
 
 const maximumSCIMBulkComponentMembers = 1000 // SCIM native Bulk cardinality ceiling.
 
-// SCIMBulkComponentMember pairs an original Group-create reservation with the
+// SCIMBulkComponentMember pairs an original native User/Group-create reservation with the
 // exact opaque command used to reserve it. The native owner may supply only
 // members of the same retained component, in execution order.
 type SCIMBulkComponentMember struct {
@@ -23,7 +23,7 @@ type SCIMBulkComponentMember struct {
 	Command     identity.Command
 }
 
-// SCIMBulkGroupComponentFailureContributor retains a complete Group component's
+// SCIMBulkGroupComponentFailureContributor retains a complete native create component's
 // dependency failures after the shared mutations have been rolled back. The
 // exact original owner is called once for each member. The last call receives
 // the complete member count and settles the parent counter and cutoff. Other
@@ -44,11 +44,11 @@ func (SCIMBulkComponentMember) MarshalJSON() ([]byte, error) {
 }
 
 // ExecuteSCIMBulkGroupCreateComponent is a trusted native SCIM composition
-// seam. Each member owns its original journal, Work, audit and lifecycle, but
+// seam for original native User and Group creates. Each member owns its original journal, Work, audit and lifecycle, but
 // every member shares one primary transaction. The native owner must verify
 // the exact retained component and its dependencies under Work. Results are
 // returned in input order only after the entire transaction commits. A
-// precommit failure rolls back every staged effect. A Work-bound Group denial
+// precommit failure rolls back every staged effect. A Work-bound create denial
 // can commit all original failure receipts instead, after proven rollback. A
 // failed commit response leaves the component for checkpoint recovery.
 func ExecuteSCIMBulkGroupCreateComponent(ctx context.Context, members []SCIMBulkComponentMember) (results []identity.CommandResult, err error) {
@@ -126,7 +126,7 @@ func ExecuteSCIMBulkGroupCreateComponent(ctx context.Context, members []SCIMBulk
 		staged[i], err = w.state.execution.coordinator.ApplyFeature(execution, w, members[i].Command)
 		if err != nil {
 			code := w.state.featureFailure
-			if code != FeatureFailureInvalidGroupMember && code != FeatureFailureConflict {
+			if code != FeatureFailureInvalidGroupMember && code != FeatureFailureConflict && code != FeatureFailureUniqueness {
 				return nil, err
 			}
 			denied = true
@@ -277,8 +277,7 @@ func scimBulkGroupCreateReservation(r *reservationState, command identity.Comman
 		return false
 	}
 	p := r.plan
-	if p.feature == nil || p.feature.Operation.OperationID != "identity.scim.group-create" ||
-		featureFailureSubject(p.feature.Operation) != "scim_group" || p.feature.Contributor != scimUserCreationDescriptor() ||
+	if p.feature == nil || !scimBulkCreateComponentOperation(p.feature.Operation, p.subjectType) || p.feature.Contributor != scimUserCreationDescriptor() ||
 		p.binding.ActorKind != authorization.SubjectServiceAccount || p.binding.RecordID == "" ||
 		p.lifecycle == nil || p.lifecycle.BeforeVersion != 0 || p.lifecycle.AfterVersion != 1 ||
 		p.scimBulkDenial != 0 || len(p.audits) != 1 || p.audits[0].EventType != scimBulkApplyChildAudit || p.audits[0].RetentionClass != "protected" {
@@ -297,4 +296,13 @@ func scimBulkGroupCreateReservation(r *reservationState, command identity.Comman
 	}
 	q, err := prepareClaim(command, r.coordinator.keys.retained[r.coordinator.keys.current])
 	return err == nil && q.commandID == r.request.commandID && bytes.Equal(q.canonical, r.request.canonical)
+}
+
+// Only the two original native create profiles can join the existing SCIM
+// component transaction. Mutation and other feature reservations stay excluded.
+func scimBulkCreateComponentOperation(operation identity.FeatureOperation, subject string) bool {
+	if operation == scimUserCreationOperation() {
+		return subject == "scim_user"
+	}
+	return operation.OperationID == "identity.scim.group-create" && subject == "scim_group" && featureFailureSubject(operation) == subject
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit exact original UserCreate reservations in the selected SCIM Bulk
+  component owner, preserving GroupCreate custody and whole-component denial.
+
 - Project explicitly selected guarded canonical family revocation through the
   original Work and exact native receipt. Require the current service-actor
   source check and family-capable outbox; scalar and single-session profiles
