@@ -240,6 +240,10 @@ func firstPasswordConsumptionPlan(p CommandPlan) bool {
 }
 
 func otpCommandSpec(command identity.Command, p CommandPlan) (identity.FeatureCommandSpec, bool) {
+	if s, ok := command.OTPPasswordResetFeature(); ok {
+		_, _, _, _, custody := command.OTPPasswordResetCustody()
+		return s, custody && emailOTPResetConsumptionPlan(p)
+	}
 	if s, ok := command.PasswordFirstSetFeature(); ok {
 		_, _, _, custody := command.PasswordFirstSetCustody()
 		if custody && firstPasswordConsumptionPlan(p) {

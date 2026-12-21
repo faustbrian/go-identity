@@ -1,8 +1,10 @@
 # Email OTP reset Kernel prerequisite
 
 This slice consumes the public root custody contract at
-`v0.0.0-20261221040248-6f6d3c406c7f` through the module's normal dependency.
-It does not enable a reset workflow or use a local workspace replacement.
+`v0.0.0-20261221072034-9f130ea2cfc7` through the module's normal dependency.
+It uses no local workspace replacement. Selected native preparation and
+execution now compose through the published owners; native journey acceptance
+remains separate from these Kernel tests.
 
 The existing command-intent owner binds every borrowed original input:
 password or generated verifier, hidden reset proof, submitted email code and
@@ -35,13 +37,22 @@ epochs are not replaced with the separate aggregate-user version. A foreign,
 missing or skipped successor is rejected. This pure projection is not a primary
 read, persisted mutation or authentication result.
 
-## Explicitly closed downstream boundary
+## Selected native activation
 
-Generic command preparation, native feature preparation, consuming OTP
-reservation and restored generated execution remain closed to this selected
-profile, even with synthetic owners registered. `credentialResetSelected`
-does not select this operation. No runtime OTP/preparation/mutation exceptions
-or database migration are enabled by this prerequisite.
+Generic command preparation remains closed to the compound reset. Original
+typed input may enter its exact native preparation owner; generated compound
+custody restores only the complete selected capability/consuming-OTP plan.
+The original raw input also takes the existing current-credential fence before
+password work. Native input admission precedes counted OTP attempts, and first
+attachment reuses the existing counted-denial transaction before reserving OTP
+and capability. Original generation transfer and rollback ownership are
+unchanged.
+
+The canonical password writer recognizes only the exact selected generated
+variant and native intent. OTP check/finalize callbacks may borrow only its
+original browser cookie during their exact live invocation. No ordinary
+password, phone or OTP grammar changes, new schema, SQL or transaction owner
+are introduced.
 
 ## Selected request issuance metadata
 
@@ -61,17 +72,17 @@ their native owners must still establish possession and current authority.
 The existing active-recipient retention and neutral-suppression path also
 recognizes only this exact selected request, without a new query or journal.
 
-Selected request preparation remains explicitly denied at its entry point
-until the native password, OTP and capability owners are integrated. Metadata
-round trips and synthetic Work tests do not establish persisted issuance,
-delivery, code validity or reset execution.
+Selected request preparation now uses its exact registered native password
+owner. Metadata round trips and synthetic Work tests do not establish persisted
+issuance, delivery, code validity or reset execution.
 
-Native integration still needs the selected `email-otp-reset` pre-auth method
-and original browser custody; password request/completion and generated-output
-owners; and composition of the existing known-empty MFA generation fences
+Native composition must supply the selected `email-otp-reset` pre-auth method
+and original browser custody, password request/completion and generated-output
+owners, and the existing known-empty MFA generation fences
 (`RequireEmailOTPResetRequestPreparation` and `RequireEmailOTPResetPreparation`),
 OTP/capability protocol, password replacement and complete session invalidation
 in one Work.
-The retained expansion/validation suffixes must be integrated and verified
-before their native writers can run. Those adapters, migrations, runtime
-admission and end-to-end/real-PostgreSQL proof are separate downstream work.
+The existing expansion/validation suffixes must be installed before their native
+writers run. Genuine request, delivery, completion, wrong-code denial, rollback,
+session invalidation and recovery after output erasure require the native
+real-PostgreSQL witness, not synthetic Kernel gate tests.

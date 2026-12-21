@@ -93,8 +93,14 @@ func credentialResetCommand(p CredentialResetContributor, c identity.Command, pl
 	s, ok := c.PasswordResetFeature()
 	if !ok {
 		s, ok = c.PhonePasswordResetFeature()
-		if !ok || !phoneResetConsumptionPlan(plan) {
+		if ok && !phoneResetConsumptionPlan(plan) {
 			return CredentialResetIntent{}, invalidCredentialReset()
+		}
+		if !ok {
+			s, ok = c.OTPPasswordResetFeature()
+			if !ok || !emailOTPResetConsumptionPlan(plan) {
+				return CredentialResetIntent{}, invalidCredentialReset()
+			}
 		}
 	}
 	if !ok || !credentialResetSelected(s.Operation) || plan.Feature == nil || plan.Feature.Operation != s.Operation || plan.SubjectType != "credential" || plan.Capability == nil || string(plan.Capability.Purpose) != s.Operation.OperationID || plan.Lifecycle == nil || plan.Lifecycle.EventType != "password.reset.v1" {
@@ -127,7 +133,7 @@ func phonePasswordResetOperation() identity.FeatureOperation {
 }
 
 func credentialResetSelected(op identity.FeatureOperation) bool {
-	return op == credentialResetOperation() || op == phonePasswordResetOperation()
+	return op == credentialResetOperation() || op == phonePasswordResetOperation() || op == identity.OTPPasswordResetOperation()
 }
 
 // Phone recovery is a closed conjunction, not a second password writer. The

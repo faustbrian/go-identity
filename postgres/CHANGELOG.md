@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Activate exact native email OTP password-reset request/preparation and joined
+  consumption through existing owners, preserving generic preparation denial.
+
 - Admit exact original UserCreate reservations in the selected SCIM Bulk
   component owner, preserving GroupCreate custody and whole-component denial.
 

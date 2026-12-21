@@ -103,6 +103,9 @@ func (s *otpExecutionState) preAuthCookie(owner OTPReservationContributor, phase
 	if !ok && phoneResetConsumptionPlan(s.reservation.plan.snapshot()) {
 		cookie, ok = s.reservation.command.PhonePasswordResetPreAuthCookie()
 	}
+	if !ok && emailOTPResetConsumptionPlan(s.reservation.plan.snapshot()) {
+		_, _, _, cookie, ok = s.reservation.command.OTPPasswordResetCustody()
+	}
 	if !ok {
 		return authentication.BearerCredential{}, invalidWork()
 	}

@@ -205,7 +205,7 @@ func TestOTPResetRequestIssuanceRetentionAndSuppressionKeepExactSelection(t *tes
 	}
 }
 
-func TestOTPResetRequestIssuanceDoesNotEnableNativePreparation(t *testing.T) {
+func TestOTPResetRequestIssuanceSelectsExactNativePreparation(t *testing.T) {
 	b, original, _ := otpResetRequestIssuanceFixture(t)
 	spec := identity.FeatureCommandSpec{Binding: b, Operation: original.Feature.Operation}
 	command, err := identity.NewFeatureCommand(spec)
@@ -226,8 +226,8 @@ func TestOTPResetRequestIssuanceDoesNotEnableNativePreparation(t *testing.T) {
 	if _, err := encodeFeaturePlan(b, [32]byte{1}, original); err != nil {
 		t.Fatal("original declaration is not otherwise structurally valid", err)
 	}
-	if _, err := c.PrepareFeaturePreparationPlan(command, original); err == nil {
-		t.Fatal("selected request preparation enabled before native integration")
+	if prepared, err := c.PrepareFeaturePreparationPlan(command, original); err != nil || prepared.Feature == nil || prepared.Feature.Operation != spec.Operation {
+		t.Fatal("exact native selected request preparation remains closed", err)
 	}
 }
 

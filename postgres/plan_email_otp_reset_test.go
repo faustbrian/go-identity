@@ -114,7 +114,7 @@ func TestEmailOTPResetOwnerRejectsOrdinaryOTPAndForeignDeclarations(t *testing.T
 	}
 }
 
-func TestEmailOTPResetKernelPrerequisiteDoesNotEnableNativeExecution(t *testing.T) {
+func TestEmailOTPResetActivationKeepsGenericPreparationClosed(t *testing.T) {
 	spec, plan := emailOTPResetPlanFixture(t)
 	input, generated := emailOTPResetTypedCommands(t, spec)
 	c, plan := emailOTPResetDeclaredOwners(t, spec, plan)
@@ -122,24 +122,6 @@ func TestEmailOTPResetKernelPrerequisiteDoesNotEnableNativeExecution(t *testing.
 		if prepared, err := c.PrepareCommandPlan(spec.Binding, command, plan); err == nil || prepared.Feature != nil {
 			t.Fatal("generic preparation enabled selected reset")
 		}
-		if prepared, err := c.PrepareFeaturePreparationPlan(command, plan); err == nil || prepared.Feature != nil {
-			t.Fatal("native preparation opened before selected owners are available")
-		}
-		if prepared, err := c.PrepareOTPReservationPlan(spec.Binding, command, plan); err == nil || prepared.Feature != nil {
-			t.Fatal("selected code reserved before native custody bridge exists")
-		}
-	}
-	if _, _, admitted, err := c.prepareRestoredFeature(spec.Binding, generated, plan); err == nil || admitted != nil {
-		t.Fatal("retained generation bypassed the closed native bridge")
-	}
-	if _, ok := otpCommandSpec(generated, plan); ok {
-		t.Fatal("generated joint custody fell back to ordinary code custody")
-	}
-	if !preparationProtected(plan) {
-		t.Fatal("selected native preparation was silently enabled")
-	}
-	if credentialResetSelected(spec.Operation) {
-		t.Fatal("canonical reset writer opened before selected native integration")
 	}
 }
 

@@ -17,6 +17,9 @@ func admitResetInputCredential(ctx context.Context, w Work, command identity.Com
 		spec, input = command.PhonePasswordResetInputFeature()
 	}
 	if !input {
+		spec, input = command.OTPPasswordResetInputFeature()
+	}
+	if !input {
 		return nil
 	}
 	if plan == nil || plan.feature == nil || !credentialResetSelected(plan.feature.Operation) || spec.Operation != plan.feature.Operation || spec.Binding != plan.binding {
