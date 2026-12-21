@@ -50,7 +50,7 @@ type CaptchaSiteVerifierProvisioningSource struct {
 }
 
 func (s CaptchaSiteVerifierProvisioningSource) Load(ctx context.Context) ([]migrations.Migration, error) {
-	if ctx == nil || s.Change == nil || s.Change.site == nil || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
+	if ctx == nil || s.Change == nil || s.Change.site == nil || s.Change.successor || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "captcha_site_verifier_provisioning"}
 	}
 	if err := ctx.Err(); err != nil {

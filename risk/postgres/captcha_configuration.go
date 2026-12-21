@@ -27,10 +27,12 @@ type CaptchaSiteConfigurationChangeConfig struct {
 }
 
 // CaptchaSiteConfigurationChange borrows the same original native Work. It owns
-// no pool, transaction, emitter or registry. Revision1 active→revision2 active
-// replaces an actual verifier binding; all disabled states remain terminal.
+// no pool, transaction, emitter or registry. The legacy constructor selects
+// revision 1 to 2; the explicit successor selects only 2 to 3. Both replace an
+// actual verifier binding, and all disabled states remain terminal.
 type CaptchaSiteConfigurationChange struct {
 	captchaSiteVerifierPair
+	successor bool
 }
 
 // The two closed active-verifier transitions share only immutable selection
@@ -108,7 +110,7 @@ func (c *CaptchaSiteConfigurationChange) command(b identity.CommandBinding, even
 	a := c.site.config
 	return identity.NewFeatureCommand(identity.FeatureCommandSpec{Operation: identity.CaptchaSiteConfigurationChangeOperation(), Binding: b, Fields: []identity.FeatureField{
 		textField("site.provider", a.Provider), textField("site.site", a.Site), textField("site.profile", a.APIProfile), textField("site.configuration", a.ConfigurationVersion),
-		uintField("site.revision", 1), uintField("site.actor-epoch", epoch), textField("site.event-id", string(event)), uintField("site.verifier-key", uint64(c.before.Version)),
+		uintField("site.revision", c.configurationRevision()), uintField("site.actor-epoch", epoch), textField("site.event-id", string(event)), uintField("site.verifier-key", uint64(c.before.Version)),
 		{Name: "site.verifier-before", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: c.before.Commitment[:]}},
 		{Name: "site.verifier-after", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: c.after.Commitment[:]}},
 	}})
@@ -148,7 +150,8 @@ func (c *CaptchaSiteConfigurationChange) decode(command identity.Command) (ident
 
 func (c *CaptchaSiteConfigurationChange) ValidateFeatureCommand(command identity.Command, p kernel.CommandPlan) error {
 	s, event, _, err := c.decode(command)
-	if err != nil || p.Feature == nil || *p.Feature != kernel.CaptchaSiteConfigurationChangeRegistration() || p.SubjectType != "captcha_site" || p.Lifecycle == nil || p.Lifecycle.EventType != string(identity.LifecycleCaptchaConfigurationChangedV1) || p.Lifecycle.EventIndex != 0 || p.Lifecycle.BeforeVersion != 1 || p.Lifecycle.AfterVersion != 2 || p.Lifecycle.CanonicalEventID != event || len(p.Audits) != 1 || p.Capability != nil || p.RiskEvidence != nil || p.CommandCounters != nil || p.CaptchaEvidence != nil || p.CaptchaReplayReservation {
+	before := c.configurationRevision()
+	if err != nil || p.CaptchaConfigurationSuccessor != c.successor || p.Feature == nil || *p.Feature != kernel.CaptchaSiteConfigurationChangeRegistration() || p.SubjectType != "captcha_site" || p.Lifecycle == nil || p.Lifecycle.EventType != string(identity.LifecycleCaptchaConfigurationChangedV1) || p.Lifecycle.EventIndex != 0 || p.Lifecycle.BeforeVersion != before || p.Lifecycle.AfterVersion != before+1 || p.Lifecycle.CanonicalEventID != event || len(p.Audits) != 1 || p.Capability != nil || p.RiskEvidence != nil || p.CommandCounters != nil || p.CaptchaEvidence != nil || p.CaptchaReplayReservation {
 		return risk.ErrInvalidEvidenceExecution
 	}
 	a := p.Audits[0]
@@ -164,11 +167,14 @@ func (c *CaptchaSiteConfigurationChange) ApplyFeature(ctx context.Context, w ker
 		return identity.FeatureReceipt{}, risk.ErrInvalidEvidenceExecution
 	}
 	b, reg, life, err := w.FeatureScope(c)
-	if err != nil || b != s.Binding || reg != kernel.CaptchaSiteConfigurationChangeRegistration() || life.BeforeVersion != 1 || life.AfterVersion != 2 || life.CanonicalEventID != event {
+	if err != nil || b != s.Binding || reg != kernel.CaptchaSiteConfigurationChangeRegistration() || life.BeforeVersion != c.configurationRevision() || life.AfterVersion != c.configurationRevision()+1 || life.CanonicalEventID != event {
 		return identity.FeatureReceipt{}, risk.ErrInvalidEvidenceExecution
 	}
 	if err := c.site.requireActor(ctx, w, b, epoch); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if c.successor {
+		return c.applyConfigurationSuccessor(ctx, w, command, event)
 	}
 	args := c.site.siteArgs()
 	raw, _ := base64.RawURLEncoding.DecodeString(string(b.CommandID))
@@ -206,12 +212,13 @@ func (c *CaptchaSiteConfigurationChange) CheckFeatureCommit(ctx context.Context,
 	return nil
 }
 
-// The same-primary retained row proves exact commit or intact original absence.
-// This finite profile permits no later rewrite/pruning; foreign/missing state
-// is unknown, never rollback inference. Original command/event IDs remain fenced.
+// The same-primary row proves original absence or the current exact commit.
+// After the selected successor, same-owner immutable effect linkage proves
+// each original commit. Foreign/missing evidence is unknown, never rollback
+// inference; original command/event IDs remain fenced by Coordinator.
 func (c *CaptchaSiteConfigurationChange) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
 	b, reg, life, err := w.FeatureScope(c)
-	if ctx == nil || err != nil || !c.site.bindingFor(b, identity.CaptchaSiteConfigurationChangeOperation()) || reg != kernel.CaptchaSiteConfigurationChangeRegistration() || life.BeforeVersion != 1 || life.AfterVersion != 2 {
+	if ctx == nil || err != nil || !c.site.bindingFor(b, identity.CaptchaSiteConfigurationChangeOperation()) || reg != kernel.CaptchaSiteConfigurationChangeRegistration() || life.BeforeVersion != c.configurationRevision() || life.AfterVersion != c.configurationRevision()+1 {
 		return kernel.RecoveryUnknown, risk.ErrEvidenceUnavailable
 	}
 	return c.recover(ctx, w, b, life.CanonicalEventID)
@@ -234,12 +241,19 @@ func (c *CaptchaSiteConfigurationChange) recover(ctx context.Context, w siteQuer
 	if !matched || !enabled || version == nil || *version != int64(c.before.Version) {
 		return kernel.RecoveryUnknown, risk.ErrEvidenceUnavailable
 	}
-	if revision == "1" && bytes.Equal(binding, c.before.Commitment[:]) && len(command) == 0 && len(event) == 0 {
+	rows.Close()
+	if !c.successor && revision == "1" && bytes.Equal(binding, c.before.Commitment[:]) && len(command) == 0 && len(event) == 0 {
 		return kernel.RecoveryNotCommitted, nil
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(string(b.CommandID))
 	eid, _ := base64.RawURLEncoding.DecodeString(string(original))
-	if revision == "2" && bytes.Equal(binding, c.after.Commitment[:]) && bytes.Equal(command, raw) && bytes.Equal(event, eid) && len(eid) == 16 && !bytes.Equal(event, raw) {
+	if c.successor && revision == "2" && bytes.Equal(binding, c.before.Commitment[:]) && len(command) == 16 && len(event) == 16 && !bytes.Equal(command, raw) && !bytes.Equal(command, event) {
+		return kernel.RecoveryNotCommitted, nil
+	}
+	if revision == "3" {
+		return c.recoverConfigurationEffect(ctx, w, b, original)
+	}
+	if !c.successor && revision == "2" && bytes.Equal(binding, c.after.Commitment[:]) && bytes.Equal(command, raw) && bytes.Equal(event, eid) && len(eid) == 16 && !bytes.Equal(event, raw) {
 		return kernel.RecoveryCommitted, nil
 	}
 	return kernel.RecoveryUnknown, risk.ErrEvidenceUnavailable
@@ -280,7 +294,7 @@ func (r *Repository) requireConfiguredCaptchaSite(ctx context.Context, w siteQue
 	if c == nil || c.site == nil {
 		return risk.ErrInvalidPolicy
 	}
-	rows, err := w.Query(ctx, `SELECT revision::text FROM `+c.site.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 AND enabled AND revision IN(1,2) AND verifier_key_version=$7 AND verifier_binding=$8 FOR SHARE`, args...)
+	rows, err := w.Query(ctx, `SELECT revision::text FROM `+c.site.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 AND enabled AND `+r.managedCaptchaRevisionPredicate()+` AND verifier_key_version=$7 AND verifier_binding=$8 FOR SHARE`, args...)
 	if err != nil {
 		return err
 	}
@@ -306,14 +320,21 @@ func (r *Repository) primaryCaptchaSiteEnabled(ctx context.Context, pool *databa
 		return false, nil
 	}
 	var revision string
-	err = pool.Raw().QueryRow(ctx, `SELECT revision::text FROM `+c.site.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 AND enabled AND revision IN(1,2) AND verifier_key_version=$7 AND verifier_binding=$8`, args...).Scan(&revision)
+	err = pool.Raw().QueryRow(ctx, `SELECT revision::text FROM `+c.site.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 AND enabled AND `+r.managedCaptchaRevisionPredicate()+` AND verifier_key_version=$7 AND verifier_binding=$8`, args...).Scan(&revision)
 	if err == pgx.ErrNoRows {
 		return false, nil
 	}
 	if err != nil {
 		return false, identity.UnavailableError{}
 	}
-	return revision == "1" || revision == "2", nil
+	return true, nil
+}
+
+func (r *Repository) managedCaptchaRevisionPredicate() string {
+	if r.captchaConfiguration != nil && r.captchaConfiguration.successor {
+		return "revision IN(2,3)"
+	}
+	return "revision IN(1,2)"
 }
 
 func (CaptchaSiteConfigurationChangeConfig) Format(s fmt.State, _ rune) {

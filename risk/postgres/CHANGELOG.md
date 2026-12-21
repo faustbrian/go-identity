@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the selected managed CAPTCHA configuration revision 2 to 3 transition
+  through the original site authority. Retain both command effects for recovery
+  without enabling disabled sites, rotating credentials or calling providers.
+
 - Preserve dedicated required-password input/generated custody in the exact
   capability-bound counter profile. Add two forward-only short-lock CHECK
   expansions without scanning or changing existing counter rows and allowances.

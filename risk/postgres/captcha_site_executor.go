@@ -191,13 +191,18 @@ func (e *CaptchaSiteDisableExecutor) plan(c identity.Command) (kernel.CommandPla
 		return kernel.CommandPlan{}, err
 	}
 	b := s.Binding
+	before, after, successor := uint64(1), uint64(2), false
+	if change, ok := e.owner.(*CaptchaSiteConfigurationChange); ok {
+		before = change.configurationRevision()
+		after, successor = before+1, change.successor
+	}
 	builder, err := audit.NewBuilder(audit.BuilderConfig{})
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
 	// This pure seed contains no occurrence claim. Work replaces occurrence and
 	// ID with its existing primary-time audit. BindingDigest excludes those fields.
-	seed, err := builder.Build(audit.RecordInput{OccurredAt: time.Unix(0, 0).UTC(), Action: b.OperationID, Outcome: audit.OutcomeSucceeded, Actor: audit.ActorInput{Kind: audit.ActorService, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: "captcha_site", ID: b.RecordID}, Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{Redacted: true}, Attributes: map[string]string{"command.id": string(b.CommandID), "aggregate.type": "captcha_site", "aggregate.id": b.RecordID, "aggregate.before_version": "1", "aggregate.after_version": "2", "retention.class": "protected"}})
+	seed, err := builder.Build(audit.RecordInput{OccurredAt: time.Unix(0, 0).UTC(), Action: b.OperationID, Outcome: audit.OutcomeSucceeded, Actor: audit.ActorInput{Kind: audit.ActorService, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: "captcha_site", ID: b.RecordID}, Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{Redacted: true}, Attributes: map[string]string{"command.id": string(b.CommandID), "aggregate.type": "captcha_site", "aggregate.id": b.RecordID, "aggregate.before_version": strconv.FormatUint(before, 10), "aggregate.after_version": strconv.FormatUint(after, 10), "retention.class": "protected"}})
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
@@ -206,5 +211,5 @@ func (e *CaptchaSiteDisableExecutor) plan(c identity.Command) (kernel.CommandPla
 		return kernel.CommandPlan{}, err
 	}
 	reg := e.owner.siteRegistration()
-	return e.coordinator.PrepareCommandPlan(b, c, kernel.CommandPlan{Contributors: e.registry.Descriptors(), SubjectType: "captcha_site", Feature: &reg, Lifecycle: &kernel.LifecyclePlan{EventType: siteCommandEvent(reg), BeforeVersion: 1, AfterVersion: 2, CanonicalEventID: event}, Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: e.retention, RetentionClass: "protected", BindingDigest: digest}}})
+	return e.coordinator.PrepareCommandPlan(b, c, kernel.CommandPlan{CaptchaConfigurationSuccessor: successor, Contributors: e.registry.Descriptors(), SubjectType: "captcha_site", Feature: &reg, Lifecycle: &kernel.LifecyclePlan{EventType: siteCommandEvent(reg), BeforeVersion: before, AfterVersion: after, CanonicalEventID: event}, Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: e.retention, RetentionClass: "protected", BindingDigest: digest}}})
 }
