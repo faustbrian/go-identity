@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit ordinary typed organization fields to the existing original-key
+  create/update owner and a separate `view=fields` projection, preserving raw
+  requests, default reads, native per-field policy and redaction.
+
 - Add a separately selected active-member role display using native
   `GetActiveRole`, preserving exact custom resource/effect statements and
   observed epochs without returning permission grants or session custody.

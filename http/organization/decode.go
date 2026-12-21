@@ -25,6 +25,8 @@ type requestInput struct {
 	observed                      session.GetResult
 	correlation                   string
 	name, slug                    string
+	organizationFields            *organization.OrganizationFieldsInput
+	organizationFieldsView        bool
 	org                           organization.ID
 	user                          identity.UserID
 	recipientIdentifier           identity.IdentifierID
@@ -280,7 +282,7 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 				if err := decodeAcceptance(input, body, c.InvitationProofLimits); err != nil {
 					return zero, err
 				}
-			} else if err := decodeMutation(input, body); err != nil {
+			} else if err := decodeOrganizationFieldsMutation(input, body, c.OrganizationFields); err != nil {
 				return zero, err
 			}
 		} else {
@@ -318,6 +320,11 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 					return zero, err
 				}
 			} else {
+				if op == organization.Get {
+					if err := decodeOrganizationFieldsView(input, query, c.OrganizationFields); err != nil {
+						return zero, err
+					}
+				}
 				for k := range query {
 					if k != "organizationID" && (op != organization.ListMembers || k != "cursor" && k != "limit") {
 						return zero, identityhttp.ErrInvalidInput

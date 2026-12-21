@@ -143,9 +143,17 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 				case organization.DeleteDynamicRole:
 					out, err = c.RoleDeleter.DeleteDynamicRole(r.Context(), in.deleteRole(), in.facts.ClientIP().String())
 				case organization.Create:
-					out, err = c.Service.Create(r.Context(), in.create(), in.facts.ClientIP().String())
+					if in.organizationFields != nil {
+						out, err = c.OrganizationFields.Service.CreateFields(r.Context(), in.createFields(), in.facts.ClientIP().String())
+					} else {
+						out, err = c.Service.Create(r.Context(), in.create(), in.facts.ClientIP().String())
+					}
 				case organization.Update:
-					out, err = c.MetadataUpdater.Update(r.Context(), in.update(), in.facts.ClientIP().String())
+					if in.organizationFields != nil {
+						out, err = c.OrganizationFields.Service.UpdateFields(r.Context(), in.updateFields(), in.facts.ClientIP().String())
+					} else {
+						out, err = c.MetadataUpdater.Update(r.Context(), in.update(), in.facts.ClientIP().String())
+					}
 				case organization.AddMember:
 					out, err = c.Service.AddMember(r.Context(), in.add(), in.facts.ClientIP().String())
 				case organization.AddTeamMember:
@@ -380,6 +388,10 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 					}
 					writeJSON(w, 200, page)
 				}
+				return
+			}
+			if in.organizationFieldsView {
+				serveOrganizationFieldsView(w, r, c, in)
 				return
 			}
 			var out organization.View

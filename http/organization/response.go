@@ -170,7 +170,7 @@ func mutationResponse(in *requestInput, result organization.StoreResult, err err
 	if in.op == organization.InvitationResend || in.op == organization.InvitationCancel || in.op == organization.InvitationReject || in.op == organization.InvitationExpire {
 		validRecord = result.InvitationID == in.invitationID && b.RecordID == string(in.invitationID) && result.OrganizationID == in.org
 	}
-	if b.ValidateFor(in.op.Descriptor()) != nil || b.TenantID != in.auth.TenantID || b.ActorKind != authorization.SubjectUser || b.ActorID != identity.ActorID(in.actor) || b.UserID != target || result.MemberID != b.UserID || !validRecord {
+	if b.ValidateFor(in.commandDescriptor()) != nil || b.TenantID != in.auth.TenantID || b.ActorKind != authorization.SubjectUser || b.ActorID != identity.ActorID(in.actor) || b.UserID != target || result.MemberID != b.UserID || !validRecord {
 		return 503, MutationResponse{CommitOutcome: "none", Error: "unavailable"}
 	}
 	// The binding does not contain the organization epoch. A committed mutation
@@ -202,7 +202,7 @@ func mutationResponse(in *requestInput, result organization.StoreResult, err err
 		}
 		return status, out
 	}
-	if r.Validate() != nil || r.Feature == nil || r.Feature.Operation != in.op.Descriptor() {
+	if r.Validate() != nil || r.Feature == nil || r.Feature.Operation != in.commandDescriptor() {
 		out.CommitOutcome, out.Error = "unknown", "unavailable"
 		return 503, out
 	}

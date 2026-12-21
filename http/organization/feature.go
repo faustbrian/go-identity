@@ -188,9 +188,12 @@ type InvitationAccepter interface {
 // Now is trusted, prompt and concurrency-safe. MaximumDuration is 1ms..30s;
 // inbound earlier deadlines win. Construction performs no owner reads or IO.
 type Config struct {
-	Network            identityhttp.NetworkConfig
-	Sessions           *session.SessionService
-	Service            Service
+	Network  identityhttp.NetworkConfig
+	Sessions *session.SessionService
+	Service  Service
+	// OrganizationFields augments only selected create/update/get routes. Raw
+	// requests and the default Get projection retain their existing owners.
+	OrganizationFields *OrganizationFieldsConfig
 	SlugAvailability   SlugAvailabilityReader
 	OrganizationLister OrganizationLister
 	ActiveOrganization ActiveOrganizationService
@@ -295,6 +298,19 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // Trusted synchronous hooks cannot replace frozen credentials, request keys,
 // tenant or target input. An invalid selection returns no partial feature.
 func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
+	if c.Config.OrganizationFields != nil {
+		if !c.Create && !c.Update && !c.Get {
+			return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+		}
+		fields := *c.Config.OrganizationFields
+		if nilService(fields.Service) {
+			return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+		}
+		if _, err := (organization.OrganizationFieldsInput{Profile: fields.Profile}).FeatureFields(); err != nil || fields.Profile == (organization.OrganizationFieldsProfile{}) {
+			return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+		}
+		c.Config.OrganizationFields = &fields
+	}
 	if !c.MemberActiveRoleGet && !c.MemberActiveGet && !c.ActiveSet && !c.ActiveGet && !c.Create && !c.Get && !c.MemberList && !c.MemberAdd && !c.MemberRemove && !c.Update && !c.MemberUpdate && !c.InvitationGet && !c.InvitationListMine && !c.InvitationList && !c.InvitationSend && !c.InvitationAccept && !c.InvitationResend && !c.InvitationCancel && !c.InvitationExpire && !c.InvitationReject && !c.SlugAvailable && !c.List && !c.MemberLeave && !c.OwnerTransfer && !c.Archive && !c.Restore && !c.TeamMemberAdd && !c.TeamMemberRemove && !c.TeamListMine && !c.TeamMemberList && !c.TeamCreate && !c.TeamUpdate && !c.TeamDelete && !c.TeamList && !c.RoleCreate && !c.RoleUpdate && !c.RoleDelete && !c.RoleGet && !c.RoleList && !c.PermissionCheck {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
@@ -324,7 +340,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		} else if selected.op == organization.InvitationSend {
 			op.Wire = invitationSendWire()
 		} else {
-			op.Wire = operationWire(selected.op)
+			op.Wire = operationWireWithFields(selected.op, c.Config.OrganizationFields)
 		}
 		if len(operations) == 0 {
 			op.Wire.SecuritySchemes = []identityhttp.WireComponent{{Name: "OrganizationBearer", Definition: []byte(`{"type":"http","scheme":"bearer","bearerFormat":"opaque native session","description":"Exactly one Authorization: Bearer SP token. Ambient cookies never supply authority."}`)}}
