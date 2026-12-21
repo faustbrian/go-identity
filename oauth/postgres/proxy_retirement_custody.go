@@ -162,6 +162,14 @@ func (p *proxyRetirementPhase) authenticatePreviewCustody(ctx context.Context, w
 	if p.global != nil {
 		covered = p.global.covers(stored.Evidence, stored.Evidence.ProductionGlobalVersion)
 	}
+	if p.unlink != nil && err == nil {
+		var sourceErr error
+		covered, sourceErr = p.unlink.covers(ctx, w, scope, locator, stored.Evidence)
+		if sourceErr != nil {
+			clear(binding)
+			return proxyCustodyErasure{}, sourceErr
+		}
+	}
 	if err != nil || stored.Evidence.ProductionDeployment != p.production || stored.Evidence.PreviewDeployment != p.preview || !covered {
 		clear(binding)
 		return proxyCustodyErasure{}, providerRetirementCustodyDenial(ctx)

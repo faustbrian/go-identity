@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Retire one exact associated preview artifact using the authenticated
+  original unlink receipt and existing grant owner, preserving historical
+  provider binding and denying a mismatched account or link generation.
+
 - Retain an explicitly selected preview callback's exact original account
   and link generation in the original protected Work. Keep default and
   unbound production flows unchanged; lifecycle consumption remains separate.

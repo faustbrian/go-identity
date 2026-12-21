@@ -77,6 +77,7 @@ func (s *ProxyPreviewService) RetireDisabledProviderOrigin(ctx context.Context, 
 
 type proxyRetirementPhase struct {
 	global                      *proxyGlobalOrigin
+	unlink                      *proxyPreviewUnlinkSource
 	kind                        kernel.OAuthProxyRetirementKind
 	schema, production, preview string
 	envelopes                   *envelope.Service
@@ -181,6 +182,12 @@ func (p *proxyRetirementPhase) ApplyFeature(ctx context.Context, w kernel.Work, 
 	source, version := p.request.Disable.CommandID, p.request.Disable.Next.Version
 	if p.global != nil {
 		source, version = p.global.source.Scope.SourceCommandID, p.global.source.AfterVersion
+	}
+	if p.unlink != nil {
+		if p.kind != kernel.OAuthProxyRetirePreview || p.global != nil {
+			return identity.FeatureReceipt{}, identity.ForbiddenError{}
+		}
+		source, version = p.unlink.scope.CommandID, p.unlink.receipt.SocialLinkVersion
 	}
 	if scope.SourceCommandID != source || scope.SourceVersion != version {
 		return identity.FeatureReceipt{}, identity.ForbiddenError{}
