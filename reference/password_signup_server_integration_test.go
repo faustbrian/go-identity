@@ -774,6 +774,7 @@ type signupGraphExtensions struct {
 	organizationInvitationStatuses     bool
 	organizationRecipientDetailHTTP    bool
 	organizationFields                 *referenceOrganizationFieldsFixture
+	organizationTeamFields             *referenceOrganizationTeamFieldsFixture
 	organizationMemberSearch           bool
 	organizationMemberDirectory        bool
 	organizationTeamRoster             bool
@@ -1380,6 +1381,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.organizationFields != nil {
 		selectedAuthorization = &referenceOrganizationFieldsPolicy{delegate: selectedAuthorization, fixture: extensions.organizationFields}
+	}
+	if extensions.organizationTeamFields != nil {
+		selectedAuthorization = &referenceOrganizationTeamFieldsPolicy{fixture: extensions.organizationTeamFields}
 	}
 	if extensions.organizationActiveRoleHTTP {
 		selectedAuthorization = &organizationActiveRoleHTTPPolicy{delegate: selectedAuthorization}
@@ -5436,6 +5440,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.organizationFields != nil {
 				extensions.organizationFields.prove(t, ctx, c, deps, workerConfigs, config, features, cookies, csrf)
+				return
+			}
+			if extensions.organizationTeamFields != nil {
+				extensions.organizationTeamFields.prove(t, ctx, c, deps, workerConfigs, config, features, cookies, csrf)
 				return
 			}
 			if extensions.sessionCacheMembership {

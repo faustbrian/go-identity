@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select ordinary typed team fields through the existing native original-key
+  owner, optional forward history, existing HTTPS create/update and separate
+  graph-guarded field reads, preserving raw team and organization-field wire.
+
 - Opt into [USER API-key creation metadata](apikey_user_create_metadata.md) on
   the existing create route and native original Work. Preserve default and
   independent organization selection, omitted versus empty metadata, exact

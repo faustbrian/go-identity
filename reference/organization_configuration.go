@@ -48,9 +48,12 @@ type OrganizationConfiguration struct {
 	// OrganizationFields selects the native ordinary organization-only schema.
 	// Its optional migration and HTTP field view remain independently selected.
 	OrganizationFields *organization.OrganizationFieldsConfig
-	Invitations        *OrganizationInvitationConfiguration
-	OwnerTransfer      *OrganizationOwnerTransferConfiguration
-	Lifecycle          *OrganizationLifecycleConfiguration
+	// TeamFields selects the separately migrated native ordinary TEAM schema.
+	// Existing team lifecycle and HTTP mutation selection remain required.
+	TeamFields    *organization.TeamFieldsConfig
+	Invitations   *OrganizationInvitationConfiguration
+	OwnerTransfer *OrganizationOwnerTransferConfiguration
+	Lifecycle     *OrganizationLifecycleConfiguration
 	// ActiveSelection enables native exact password-bearer session selection.
 	// HTTP set/read operations remain separately opt-in.
 	ActiveSelection bool
@@ -156,6 +159,7 @@ func (OrganizationInvitationConfiguration) MarshalText() ([]byte, error) {
 
 type organizationState struct {
 	fieldsProfile         organization.OrganizationFieldsProfile
+	teamFieldsProfile     organization.TeamFieldsProfile
 	repository            *organizationpg.Repository
 	roleProjection        bool
 	operations            *organizationpg.OperationService
@@ -191,6 +195,14 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	n := *c.Organization
 	invalid := identity.InvalidInputError{Field: "reference_organization"}
 	var fieldsProfile organization.OrganizationFieldsProfile
+	var teamFieldsProfile organization.TeamFieldsProfile
+	if n.TeamFields != nil {
+		profile, err := n.TeamFields.Profile()
+		if err != nil || n.Core.Teams.MaximumTeams == 0 || n.Core.Teams.LifecycleVersion != 1 {
+			return nil, invalid
+		}
+		teamFieldsProfile = profile
+	}
 	if n.OrganizationFields != nil {
 		profile, err := n.OrganizationFields.Profile()
 		if err != nil {
@@ -235,6 +247,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	}
 	admission := organizationpg.ContributorConfig{Session: e.Repository, Profile: *selection.Verified, LookupKeys: lookup, PolicyID: n.Core.PolicyID, PolicyVersion: n.Core.PolicyVersion, MaximumMembers: n.Core.MaximumMembers, MaximumPerUser: n.Core.MaximumPerUser, MaximumPerTenant: n.Core.MaximumPerTenant}
 	admission.OrganizationFields = n.OrganizationFields
+	admission.TeamFields = n.TeamFields
 	admission.ActiveOrganization = n.ActiveSelection
 	admission.Teams = n.Core.Teams
 	admission.Domains = n.Core.Domains
@@ -328,6 +341,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	}
 	state := &organizationState{repository: repository, operations: operations, permissionConfig: n.Core, maximum: n.Core.MaximumDuration, teams: n.Core.Teams.MaximumTeams != 0}
 	state.fieldsProfile = fieldsProfile
+	state.teamFieldsProfile = teamFieldsProfile
 	state.roleProjection = projection != nil
 	state.activeSelection = n.ActiveSelection
 	state.teamSelectionSessions = teamSessions

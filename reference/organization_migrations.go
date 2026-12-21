@@ -213,5 +213,9 @@ func (s StoreSet) organizationMigrationCatalog(ctx context.Context, catalog []mi
 	if err != nil {
 		return nil, err
 	}
-	return s.organizationFieldsMigrationCatalog(ctx, catalog)
+	catalog, err = s.organizationFieldsMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	return s.organizationTeamFieldsMigrationCatalog(ctx, catalog)
 }

@@ -2466,6 +2466,9 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 	if err := (StoreSet{state: s}).requireOrganizationFieldsMigrations(w); err != nil {
 		return err
 	}
+	if err := (StoreSet{state: s}).requireOrganizationTeamFieldsMigrations(w); err != nil {
+		return err
+	}
 	if s.features.userAnonymization != nil {
 		if err := (StoreSet{state: s}).requireUserAnonymizationMigrations(w); err != nil {
 			return err

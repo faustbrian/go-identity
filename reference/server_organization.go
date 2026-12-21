@@ -24,7 +24,10 @@ import (
 type HTTPOrganizationConfiguration struct {
 	// OrganizationFields augments only selected create/update/get routes and
 	// requires the matching native Organization.OrganizationFields schema.
-	OrganizationFields                                bool
+	OrganizationFields bool
+	// TeamFields augments only selected TeamCreate/TeamUpdate requests.
+	// Typed team reads remain a separate guarded graph toolkit.
+	TeamFields                                        bool
 	Create, Get, MemberList, MemberAdd, MemberRemove  bool
 	Update, MemberUpdate                              bool
 	InvitationGet, InvitationListMine, InvitationList bool
@@ -109,6 +112,14 @@ func composeOrganizationHTTP(c StoreConfiguration, owner *organizationState, sha
 	}
 	h := *c.HTTPOrganization
 	invalid := identity.InvalidInputError{Field: "reference_http_organization"}
+	if h.TeamFields {
+		if !h.TeamCreate && !h.TeamUpdate {
+			return nil, invalid
+		}
+		if owner == nil || owner.teamFieldsProfile == (organization.TeamFieldsProfile{}) {
+			return nil, invalid
+		}
+	}
 	if h.OrganizationFields {
 		if !h.Create && !h.Update && !h.Get {
 			return nil, invalid
@@ -194,6 +205,11 @@ func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*ident
 		return nil, err
 	}
 	featureConfig.Config.OrganizationFields = fields
+	teamFields, err := s.organizationTeamFieldsHTTPConfig(selected)
+	if err != nil {
+		return nil, err
+	}
+	featureConfig.Config.TeamFields = teamFields
 	activeRole, err := s.organizationActiveRoleHTTPReader(selected)
 	if err != nil {
 		return nil, err

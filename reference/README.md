@@ -1,5 +1,10 @@
 # Identity reference composition
 
+The opt-in [ordinary team field profile](organization_team_fields.md) uses the
+existing native original-key team owner for selected HTTPS create/update and
+separate graph-guarded typed reads. Raw routes/lists and organization fields
+remain unchanged; no team-field HTTP GET route is added.
+
 ## Quick start
 
 Run the [B1 clean-consumer walkthrough](examples/b1/README.md) to build the
