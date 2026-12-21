@@ -154,6 +154,15 @@ func newAttemptProcessor(c Config, q attemptQueue, s Sender) (*attemptProcessor,
 // Production service construction must select the named owned durable adapter;
 // this private primitive alone makes no production-durability assertion.
 func (p *attemptProcessor) processOne(ctx context.Context, request ClaimRequest) (processResult, error) {
+	if p == nil || p.queue == nil {
+		return processResult{}, ErrInvalidInput
+	}
+	return p.processClaim(ctx, request, p.queue.Claim)
+}
+
+// Both ordinary and selected notification claims acquire the same capacity
+// before the owned queue leases work, then share invocation and completion.
+func (p *attemptProcessor) processClaim(ctx context.Context, request ClaimRequest, acquire func(context.Context, ClaimRequest) (ClaimResult, error)) (processResult, error) {
 	if ctx == nil || p == nil || p.queue == nil || p.sender == nil || p.slots == nil || request.Validate() != nil {
 		return processResult{}, ErrInvalidInput
 	}
@@ -171,7 +180,7 @@ func (p *attemptProcessor) processOne(ctx context.Context, request ClaimRequest)
 	if err := work.Err(); err != nil {
 		return processResult{}, err
 	}
-	claim, err := p.queue.Claim(work, request)
+	claim, err := acquire(work, request)
 	if err != nil {
 		for _, class := range []error{ErrOutcomeUnknown, ErrConflict, ErrInvalidInput, ErrForbidden} {
 			if errors.Is(err, class) {

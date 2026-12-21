@@ -4,6 +4,10 @@ This experimental module uses authorization v3 and the matching identity
 kernel. Supply `github.com/faustbrian/go-authorization/v3` scope values rather
 than values from earlier major imports.
 
+For the optional selected ordinary notice worker operation, see
+[explicit notification processing](NOTIFICATION_PROCESSING.md). It shares the
+ordinary worker's limits and completion owner without enabling automatic retry.
+
 ## Owned command-bound Queue composition
 
 The PostgreSQL adapter exposes `EnqueueService.NewQueue(WorkerConfig)`. Pass the

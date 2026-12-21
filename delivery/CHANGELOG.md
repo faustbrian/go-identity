@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in `Worker.ProcessNotification` for an exact reconciled ordinary
+  notification through an owned selected queue, sharing ordinary worker
+  capacity, bounded Sender invocation and generation-fenced completion.
+
 - Preserve authenticated delivery purpose in capture and clear only selected
   OTP messages from test-owned capture without removing unrelated messages.
 
