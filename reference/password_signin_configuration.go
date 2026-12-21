@@ -89,8 +89,14 @@ func composePasswordSigninOwner(c StoreConfiguration, d ReferenceDependencies, e
 		return nil, invalid
 	}
 	if !username && c.Session != nil && c.Session.LastLoginMethod != nil {
-		if !c.Session.LastLoginMethodHistory || c.PasswordSignin.MFA != nil {
+		if !c.Session.LastLoginMethodHistory {
 			return nil, invalid
+		}
+		if c.PasswordSignin.MFA != nil {
+			if !passwordTOTPLastLoginSelected(c) {
+				return nil, invalid
+			}
+			return passwordpg.NewMFASigninServiceWithLastLoginMethod(d.PostgreSQL, n, *c.PasswordSignin.MFA, *c.Session.LastLoginMethod)
 		}
 		return passwordpg.NewSigninServiceWithLastLoginMethod(d.PostgreSQL, n, *c.Session.LastLoginMethod)
 	}

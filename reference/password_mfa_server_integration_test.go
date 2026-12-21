@@ -153,6 +153,9 @@ func proveReferencePasswordMFAHTTP(t *testing.T, ctx context.Context, f liveStor
 		if response.Header.Get("Cache-Control") != "no-store" {
 			t.Fatal("authentication response cacheable")
 		}
+		if witness, ok := ctx.Value(passwordTOTPLastLoginContextKey{}).(*passwordTOTPLastLoginFixture); ok {
+			witness.observeResponse(t, ctx, f, features, path, response, data)
+		}
 		return response, data
 	}
 	flowInput := map[string]any{"method": method}

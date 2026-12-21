@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt the existing durable last-method policy into genuine password/TOTP
+  completion and ordinary password fallback, with explicit current-TOTP
+  preference authority and unchanged consent, rollback and replay semantics.
+
 - Select bounded native API-key usage observation with current owner last-used
   metadata and its independent additive history. Existing TLS positive metadata
   stays native-first; default composition and credential/cache deadlines remain.

@@ -622,6 +622,7 @@ type signupGraphExtensions struct {
 	sessionLastLoginMethod                *referenceLastLoginMethodProof
 	sessionDurableLastLogin               bool
 	sessionDurableLastLoginHTTP           bool
+	passwordTOTPLastLogin                 *passwordTOTPLastLoginFixture
 	localePreferences                     bool
 	localePreferencesHTTP                 bool
 	localePreferenceDeletion              *referenceLocalePreferenceDeletionFixture
@@ -1010,6 +1011,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), budget)
 	defer cancel()
+	if witness := extensions.passwordTOTPLastLogin; witness != nil {
+		ctx = context.WithValue(ctx, passwordTOTPLastLoginContextKey{}, witness)
+	}
 	if witness := extensions.totpPreparationAttribution; witness != nil {
 		ctx = context.WithValue(ctx, referenceTOTPPreparationAttributionContextKey{}, witness)
 	}
@@ -3104,6 +3108,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.sessionDurableLastLogin {
 		configureReferenceDurableLastLogin(t, &c)
+	}
+	if witness := extensions.passwordTOTPLastLogin; witness != nil {
+		witness.configure(t, &c)
 	}
 	if extensions.sessionDurableLastLoginHTTP {
 		c.HTTPSession.DurableLastLoginMethod = &reference.HTTPSessionDurableLastLoginMethodConfiguration{RequestKeys: c.OTP.RequestKeys}
@@ -7438,6 +7445,15 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceProfileUpdate(t, ctx, client, network.URL, origin, cookies, csrf, user, c, deps, fresh, readSession)
 		}
 	}
+	if witness := extensions.passwordTOTPLastLogin; witness != nil {
+		previous := f.afterPasswordTOTP
+		f.afterPasswordTOTP = func(factor mfa.FactorID, secret []byte, cookies []*http.Cookie, csrf string) {
+			if previous != nil {
+				previous(factor, secret, cookies, csrf)
+			}
+			witness.afterCompletion(t, ctx, f, features, cookies, csrf)
+		}
+	}
 	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, extensions.passwordChangeLocalization, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.mfaOTPReplacement, extensions.organizationMFAInvitationMine != nil, extensions.passwordRecovery)
 	if passkeyAuditExport && !passkeyAuditExportProved {
 		t.Fatal("selected export never ran with the original passkey/TOTP cookie")
@@ -7708,6 +7724,9 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 	} // This profile deliberately has no HTTP session/logout routes.
 	if fixture, ok := ctx.Value(referencePasswordTOTPLocaleContextKey{}).(*referencePasswordTOTPLocaleWriteFixture); ok && fixture.selected {
 		fixture.provePasswordNotSelected(t, ctx, features, correlation.UserID, client, base, r.Cookies(), r.Header.Get("X-CSRF-Token"))
+	}
+	if witness, ok := ctx.Value(passwordTOTPLastLoginContextKey{}).(*passwordTOTPLastLoginFixture); ok {
+		witness.beforeEnrollment(t, ctx, f, features, client, base, origin, correlation.UserID, r.Cookies(), r.Header.Get("X-CSRF-Token"))
 	}
 	if f.afterEmailSignin != nil {
 		freshLogin := func(address ...string) ([]*http.Cookie, string) {

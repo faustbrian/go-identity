@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 22/67 · W3: 0/67 · slots busy: 12/12 (10:34 UTC assignments; refills on completion)
+# W1+: 67/67 · W2+: 22/67 · W3: 0/67 · slots busy: 12/12 (10:43 UTC assignments; refills on completion)
 
-Overall launch-scope estimate: ~70–75% (judgment, not measured). SAML W2 public397c8deb and API Valkey W2 public c07307a4. Native OTP full success/denial/unknown/erasure recovery cb2d0bc9 public; HTTP/Reference underway. SCIM Group repair ed9913d, actual withdrawal Reference af72c910, security-key WebAuthn a636858, OAuth public-pairwise native3fffaa0, risk authoritative policy be44097e, and TOTP native preference f5db9b9e public. API usage warm-cache actual Reference passes; reviewed. Organization original deletion-plan custody actual PG passes, hold authority remains. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
+Overall launch-scope estimate: ~70–75% (judgment, not measured). SAML W2 public397c8deb and API Valkey W2 public c07307a4. Native OTP full acceptance cb2d0bc9 public; HTTP recovery catalog/Reference underway. SCIM Group repair ed9913d and external consumer d58b205 public; Group-add Reference next. API usage warm-cache Reference1706d1dc, HIBP current-policy native344ff342, root security-key session c078bef4, OAuth public-pairwise native3fffaa0 public. Native impersonation status revoke passed actual PG; bounded query proof pending. TOTP selected original Reference recording/read/withdrawal actual HTTPS passes; separate optional HTTP preference factory remains. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
 
 ## Unit table
 
@@ -29,7 +29,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/risk/captcha/turnstile | W2 | — | Exact v0/free policy complete; foreign-profile constructor correction public a361a304 |
 | identity/risk/captcha/hcaptcha | W2 | — | Exact Publisher/Pro Siteverify profile and Reference composition mapped at 7f164801; standalone tests/vet pass; W3 pending |
 | identity/risk/captcha/captchafox | W2 | — | Exact selected Free Siteverify profile and consumer composition confirmed; public-pin tests/vet pass |
-| identity/risk/hibp | W1 | — | Direct configuration and Reference public; full W2 waits on tenant and risk-policy owner contracts (DEVELOP-8493, DEVELOP-8492) |
+| identity/risk/hibp | W1 | selected current-policy Reference | Native actual current-policy/config before/after-I/O and original expiry evidence344ff342 public; Reference selected adoption underway; tenant/key lifecycle remains |
 | identity/password | W1 | — | Selected recovery core aa903c26 public; native owner awaits selected issuer and effects |
 | identity/password/postgres | W1 | email current-address | Selected native OTP reset full actual PG success/wrong-code/unknown/erasure recovery cb2d0bc9 public; organization deletion proof698013bf public |
 | identity/username | W2 | — | Existing and configured username catalog composed; actual PG native/HTTPS passed, published 73aae354; W3 pending |
@@ -63,7 +63,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | sso/oidc | W2 | — | Independent functional catalog closure; dynamic Reference9622877d public with selected real PG/TLS rotation/denial; hosted CI and W3 interoperability remain |
 | sso/oauth2 | W2 | — | Native3241543 and Reference role72c88b25 public; linked/JIT, refresh/revocation, default lifecycle and selected role snapshots independently confirmed. W3 pending |
 | sso/saml | W2 | — | Independent six-operation functional closure; actual ordinary and selected HTTPS passed, including signed denials, usable session, exact graph/audit/replay and retained-mode restart. W3 interoperability pending |
-| sso/postgres | W1 | — | Native OAuth role3241543, SAML JIT7d5b8af and public SCIM Group consumer79d9929 |
+| sso/postgres | W1 | — | Native OAuth role3241543, SAML JIT7d5b8af, SCIM withdrawal79d9929 and repair consumer d58b205 public |
 | scim | W2 | — | Independent root functional catalog closure on0c3f080, native925bcf0 and Reference28227c34; all-eight real PG pass; W3 conformance pending |
 | scim/postgres | W1 | Group add/update | Selected withdrawal39c17d4 and public SSO consumer79d9929, Reference actual corrected HTTPS PG PASS/approved; public reconciliation pending. Group-add observers17f5ba9a/88fa815 public |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |

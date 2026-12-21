@@ -85,6 +85,16 @@ func composePasswordTOTP(c StoreConfiguration, d ReferenceDependencies, primary 
 	if err != nil {
 		return nil, err
 	}
+	if c.Session != nil && c.Session.LastLoginMethod != nil {
+		if !passwordTOTPLastLoginSelected(c) {
+			return nil, invalid
+		}
+		effect, err := sessionpg.NewMFAPasswordTOTPCompletionEffectWithLastLoginMethod(config.Session, p.Profile, *c.Session.LastLoginMethod)
+		if err != nil {
+			return nil, invalid
+		}
+		service.state().effect = effect
+	}
 	if selection := c.PasswordSignin.TrustedDevice; selection != nil {
 		trusted, err := newPasswordTOTPTrustedDevice(*selection, config.Session.Schema, config.MaximumDuration)
 		if err != nil {

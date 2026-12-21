@@ -41,7 +41,8 @@ func composeSessionLastLoginMethods(c StoreConfiguration, d ReferenceDependencie
 	}
 	invalid := identity.InvalidInputError{Field: "reference_session_last_login_method"}
 	p := c.PasswordSignin
-	if !c.Session.LastLoginMethodHistory || !c.Session.LastLoginMethod.Allows("password") || p == nil || p.MFA != nil || d.PostgreSQL == nil || native == nil || !native.reader.Configured() {
+	if !c.Session.LastLoginMethodHistory || !c.Session.LastLoginMethod.Allows("password") || p == nil ||
+		p.MFA != nil && !passwordTOTPLastLoginSelected(c) || d.PostgreSQL == nil || native == nil || !native.reader.Configured() {
 		return nil, invalid
 	}
 	e := c.Session.Native.Execution
@@ -64,7 +65,11 @@ func composeSessionLastLoginMethods(c StoreConfiguration, d ReferenceDependencie
 	preferences := sessionpg.LastLoginMethodPreferenceExecutorConfig{
 		Execution: e, Sessions: native.reader, Policy: policy, CSRFKeys: c.Session.CSRFKeys,
 	}
-	change, err := sessionpg.NewLastLoginMethodPreferenceExecutor(d.PostgreSQL, preferences)
+	constructor := sessionpg.NewLastLoginMethodPreferenceExecutor
+	if passwordTOTPLastLoginSelected(c) {
+		constructor = sessionpg.NewPasswordTOTPLastLoginMethodPreferenceExecutor
+	}
+	change, err := constructor(d.PostgreSQL, preferences)
 	if err != nil {
 		return nil, invalid
 	}
