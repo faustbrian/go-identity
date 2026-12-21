@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose selected OAuth prelogin client-display admission through the existing
+  shared anonymous auth IP budget, without another limiter or native authority.
+
 - Admit the selected password-change capability profile to the existing shared
   secret IP budget before its native proof-bound counter owner; no claimed user
   or retry key grants free unauthenticated admission.
