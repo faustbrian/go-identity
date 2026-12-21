@@ -131,10 +131,40 @@ kernel reservation, using the original persisted provider key rather than its
 new command ID. A restart decrypts retained cursor custody in exact scope.
 Historical exact replay returns its original result without lookup even after
 terminal erasure; current authorization is always required. Query failure,
-panic, timeout and `TransientFailure` produce no observation/progress and grant
-no resend permission. Transient settlement/retry hints are deliberately unsupported
-by this query operation rather than silently classified as rejection or dropped.
+panic and timeout produce no observation/progress and grant no resend permission.
+`TransientFailure` remains unsupported without the separately selected ordinary
+notification profile below; it is never inferred from transport uncertainty.
 UTC observation time is normalized to PostgreSQL microsecond precision.
+
+For a static, user-bound plain-text notification admitted through `Enqueue`,
+install the forward `NotificationRetryVersion` above `ReconciliationQueryVersion`.
+Set `ReconciliationProvider.NotificationRetry` to the exact ordinary notification
+template ID/version and the same provider idempotency contract already selected by
+`WorkerConfig.ProviderIdempotencyContract` before the original attempt. The
+message purpose must be `notification`; the selected template may not contain
+variables or allowed URL origins. Do not select credential delivery templates.
+
+An authenticated, complete no-success observation (no continuation cursor)
+can settle the original unknown generation to `StateRetryWait` with `Retryable`
+true only if its frozen policy digest matches, the original ciphertext is retained,
+the generation has no lease or pending cancellation, the observation is newer
+than stored evidence, and the retained retry policy permits a due instant before
+original expiry. The hint and full-jitter delay are applied once; the due instant
+belongs to the existing immutable reconciliation checkpoint. This is historical
+outcome evidence, never authority to send. Ordinary Claim cannot select it, even
+after the due instant. Only the existing explicit Resubmit operation with current
+policy and the matching retained provider contract can acquire the next claim.
+Later same-generation unknown receipt evidence does not erase the settled wait;
+definitive receipt evidence still settles its original effect normally.
+Cancellation or expiry can still stop the original payload without losing evidence.
+Keep the selected profile and its retained template/policy identity available
+while these intents can be retried or cancelled. Upgrade the reconciliation,
+receipt and explicit-resubmission owners before enabling this profile; older
+ordinary workers cannot dispatch its retry-wait rows. Older reconciliation code
+does not project the original retryable result, and older receipt/explicit-retry
+code does not enforce the selected same-generation observation and due fences.
+Do not roll these owners back while selected intents or original results remain
+in use.
 
 `RecoverReconciliation` uses the original command ID and exact authenticated
 scope, never a provider poll. Live pending remains pending; an expired reservation
@@ -261,11 +291,13 @@ digest; adding or changing the contract after an unknown invocation conflicts.
 It is a deployment assertion about the selected provider version, not a way to
 make an arbitrary provider idempotent. Retain the same contract across restarts.
 
-After lookup cannot settle an unknown effect, explicitly call
+After lookup cannot settle an unknown effect, or settles an eligible ordinary
+notification to explicitly scheduled retry-wait, call
 `worker.Resubmit(ctx, intentID, originalGeneration)` (also on concrete `Queue`).
-Its first call retains the existing full-jitter retry delay and returns no claim;
-subsequent calls return no claim until due. It never redraws a retained delay or
-calls Sender. Only a due call returns a new committed claim. Send only the returned
+For unknown effects its first call retains the existing full-jitter retry delay
+and returns no claim. For reconciled retry-wait, the existing checkpoint already
+holds the due instant. Calls return no claim until due and never redraw a retained delay or
+invoke Sender. Only a due call returns a new committed claim. Send only the returned
 attempt, preserving its original `IdempotencyKey`, rendered message, expiry and
 new generation; complete it under that generation and acknowledged deadline.
 Current policy, tenant/provider identity, cancellation, terminal state, expiry,

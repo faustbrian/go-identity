@@ -31,6 +31,10 @@ func (*reconciliationContributor) FeatureOperations() []identity.FeatureOperatio
 }
 
 func newReconciliationCommand(b identity.CommandBinding, q delivery.ReceiptRecordRequest, version uint64, step int64, before, after [32]byte, store *receiptStore) (identity.Command, error) {
+	return newReconciliationEvidenceCommand(b, q, version, step, before, after, store, receiptEvidence)
+}
+
+func newReconciliationEvidenceCommand(b identity.CommandBinding, q delivery.ReceiptRecordRequest, version uint64, step int64, before, after [32]byte, store *receiptStore, profile providerEvidenceProfile) (identity.Command, error) {
 	if b.ValidateFor(reconciliationOperation()) != nil || step < 0 || step == math.MaxInt64 {
 		return identity.Command{}, delivery.ErrInvalidInput
 	}
@@ -38,7 +42,7 @@ func newReconciliationCommand(b identity.CommandBinding, q delivery.ReceiptRecor
 	receiptBinding := b
 	op := receiptOperation()
 	receiptBinding.OperationID, receiptBinding.SchemaID, receiptBinding.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
-	command, err := newReceiptCommand(receiptBinding, q, version, store)
+	command, err := newReceiptEvidenceCommand(receiptBinding, q, version, store, profile)
 	if err != nil {
 		return identity.Command{}, err
 	}
@@ -53,6 +57,10 @@ func newReconciliationCommand(b identity.CommandBinding, q delivery.ReceiptRecor
 }
 
 func decodeReconciliation(command identity.Command) (identity.FeatureCommandSpec, delivery.ReceiptRecordRequest, [32]byte, [32]byte, uint64, int64, [32]byte, [32]byte, error) {
+	return decodeReconciliationEvidence(command, receiptEvidence)
+}
+
+func decodeReconciliationEvidence(command identity.Command, profile providerEvidenceProfile) (identity.FeatureCommandSpec, delivery.ReceiptRecordRequest, [32]byte, [32]byte, uint64, int64, [32]byte, [32]byte, error) {
 	spec, ok := command.Feature()
 	fail := func() (identity.FeatureCommandSpec, delivery.ReceiptRecordRequest, [32]byte, [32]byte, uint64, int64, [32]byte, [32]byte, error) {
 		return spec, delivery.ReceiptRecordRequest{}, [32]byte{}, [32]byte{}, 0, 0, [32]byte{}, [32]byte{}, delivery.ErrInvalidInput
@@ -73,7 +81,7 @@ func decodeReconciliation(command identity.Command) (identity.FeatureCommandSpec
 	if err != nil {
 		return fail()
 	}
-	_, q, event, evidence, version, err := decodeReceiptCommand(receiptCommand)
+	_, q, event, evidence, version, err := decodeReceiptEvidenceCommand(receiptCommand, profile)
 	if err != nil {
 		return fail()
 	}
@@ -82,7 +90,14 @@ func decodeReconciliation(command identity.Command) (identity.FeatureCommandSpec
 
 func (c *reconciliationContributor) ValidateFeatureCommand(command identity.Command, p identitypostgres.CommandPlan) error {
 	_, _, _, _, version, _, _, _, err := decodeReconciliation(command)
-	if c == nil || c.store == nil || err != nil || p.Feature == nil || p.Feature.Contributor != c.Descriptor() || p.Feature.Operation != reconciliationOperation() || p.SubjectType != "delivery_intent" || p.Lifecycle == nil || p.Lifecycle.EventType != "delivery.reconciled.v1" || p.Lifecycle.BeforeVersion != version || p.Lifecycle.AfterVersion != version+1 || len(p.Audits) != 1 || p.Delivery != nil || p.Capability != nil || p.RiskEvidence != nil || p.CommandCounters != nil {
+	if err != nil {
+		return err
+	}
+	return c.validatePlan(p, version)
+}
+
+func (c *reconciliationContributor) validatePlan(p identitypostgres.CommandPlan, version uint64) error {
+	if c == nil || c.store == nil || p.Feature == nil || p.Feature.Contributor != c.Descriptor() || p.Feature.Operation != reconciliationOperation() || p.SubjectType != "delivery_intent" || p.Lifecycle == nil || p.Lifecycle.EventType != "delivery.reconciled.v1" || p.Lifecycle.BeforeVersion != version || p.Lifecycle.AfterVersion != version+1 || len(p.Audits) != 1 || p.Delivery != nil || p.Capability != nil || p.RiskEvidence != nil || p.CommandCounters != nil {
 		return delivery.ErrInvalidInput
 	}
 	a := p.Audits[0]
@@ -104,13 +119,13 @@ func (c *reconciliationContributor) ApplyFeature(ctx context.Context, w identity
 	if err != nil || decoded != nil || b != spec.Binding || f.Contributor != c.Descriptor() || f.Operation != reconciliationOperation() || l.EventType != "delivery.reconciled.v1" || l.BeforeVersion != version || l.AfterVersion != version+1 {
 		return identity.FeatureReceipt{}, delivery.ErrForbidden
 	}
-	return c.applyIn(ctx, cancellationWorkSQL(w), b, q, event, evidence, version, step, before, after, reconciliationOperation())
+	return c.applyIn(ctx, cancellationWorkSQL(w), b, q, event, evidence, version, step, before, after, reconciliationOperation(), nil)
 }
 
 // Only an exact currently invoked feature participant may borrow this phase.
 // Both schema versions share the original effect/checkpoint/result owner; no
 // helper opens a transaction, queries a provider or registers another journal.
-func (c *reconciliationContributor) applyIn(ctx context.Context, sql cancellationSQL, b identity.CommandBinding, q delivery.ReceiptRecordRequest, event, evidence [32]byte, version uint64, step int64, before, after [32]byte, operation identity.FeatureOperation) (identity.FeatureReceipt, error) {
+func (c *reconciliationContributor) applyIn(ctx context.Context, sql cancellationSQL, b identity.CommandBinding, q delivery.ReceiptRecordRequest, event, evidence [32]byte, version uint64, step int64, before, after [32]byte, operation identity.FeatureOperation, retry *reconciliationRetryEvidence) (identity.FeatureReceipt, error) {
 	var current string
 	err := sql.scan(ctx, `SELECT status_version::text FROM identity.delivery_intents WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND subject_id=$4 FOR UPDATE`, []any{c.store.deployment, string(b.TenantID), b.RecordID, string(b.UserID)}, &current)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && current != strconv.FormatUint(version, 10) {
@@ -119,7 +134,7 @@ func (c *reconciliationContributor) applyIn(ctx context.Context, sql cancellatio
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	out, err := c.store.reconcileEvidenceIn(ctx, sql, q, string(b.UserID), step, before, after, event, evidence)
+	out, err := c.store.reconcileEvidenceIn(ctx, sql, q, string(b.UserID), step, before, after, event, evidence, retry)
 	if err != nil {
 		if errors.Is(err, delivery.ErrConflict) || errors.Is(err, delivery.ErrNotFound) {
 			return identity.FeatureReceipt{}, identity.ConflictError{}

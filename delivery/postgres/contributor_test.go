@@ -317,6 +317,20 @@ func TestReconciliationMigrationPreservesOptionalProfiles(t *testing.T) {
 					t.Fatal("query migration rewrote installed history")
 				}
 			}
+			source.NotificationRetryVersion = 20
+			if _, err := source.Load(context.Background()); err == nil {
+				t.Fatal("notification retry accepted colliding version")
+			}
+			source.NotificationRetryVersion = 21
+			retries, err := source.Load(context.Background())
+			if err != nil || len(retries) != len(queries)+1 || retries[len(queries)].DownSQL() != "" {
+				t.Fatal("notification retry forward profile", err)
+			}
+			for n, m := range queries {
+				if m.Checksum() != retries[n].Checksum() {
+					t.Fatal("notification retry migration rewrote installed history")
+				}
+			}
 		}
 	}
 }

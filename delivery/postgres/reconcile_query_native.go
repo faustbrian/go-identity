@@ -28,6 +28,7 @@ type reconciliationPrepared struct {
 	state           delivery.DeliveryState
 	observed        time.Time
 	retryAfter      time.Duration
+	retry           *reconciliationRetryEvidence
 	cursorScope     reconciliationCursorScope
 	cursor          reconciliationCursorEnvelope
 }
@@ -51,7 +52,7 @@ func newReconciliationQueryCommand(b identity.CommandBinding, q delivery.Receipt
 	legacy := b
 	op := reconciliationOperation()
 	legacy.OperationID, legacy.SchemaID, legacy.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
-	command, err := newReconciliationCommand(legacy, q, version, step, before, after, store)
+	command, err := newReconciliationEvidenceCommand(legacy, q, version, step, before, after, store, queryEvidence)
 	if err != nil {
 		return identity.Command{}, err
 	}
@@ -92,7 +93,7 @@ func decodeReconciliationQuery(command identity.Command) (identity.Command, [32]
 	if err != nil {
 		return legacy, request, evidence, delivery.ErrInvalidInput
 	}
-	if _, _, _, _, _, _, _, _, err := decodeReconciliation(legacy); err != nil {
+	if _, _, _, _, _, _, _, _, err := decodeReconciliationEvidence(legacy, queryEvidence); err != nil {
 		return legacy, request, evidence, err
 	}
 	return legacy, request, evidence, nil
@@ -107,7 +108,11 @@ func (c *reconciliationQueryContributor) ValidateFeatureCommand(command identity
 	feature.Contributor = c.native.Descriptor()
 	feature.Operation = reconciliationOperation()
 	copyPlan.Feature = &feature
-	return c.native.ValidateFeatureCommand(legacy, copyPlan)
+	_, _, _, _, version, _, _, _, err := decodeReconciliationEvidence(legacy, queryEvidence)
+	if err != nil {
+		return err
+	}
+	return c.native.validatePlan(copyPlan, version)
 }
 func (c *reconciliationQueryContributor) ApplyFeature(ctx context.Context, w identitypostgres.Work, command identity.Command) (identity.FeatureReceipt, error) {
 	if ctx == nil || c == nil || c.native == nil || c.codec == nil || c.prepared == nil {
@@ -118,13 +123,20 @@ func (c *reconciliationQueryContributor) ApplyFeature(ctx context.Context, w ide
 	}
 	b, f, l, err := w.FeatureScope(c)
 	legacy, request, query, decoded := decodeReconciliationQuery(command)
-	_, q, event, evidence, version, step, before, after, shape := decodeReconciliation(legacy)
+	_, q, event, evidence, version, step, before, after, shape := decodeReconciliationEvidence(legacy, queryEvidence)
 	spec, _ := command.Feature()
 	if err != nil || decoded != nil || shape != nil || b != spec.Binding || f.Contributor != c.Descriptor() || f.Operation != ReconcileOperation() || l.EventType != "delivery.reconciled.v1" || l.BeforeVersion != version || l.AfterVersion != version+1 {
 		return identity.FeatureReceipt{}, delivery.ErrForbidden
 	}
 	p := c.prepared
-	if request != p.request || query != p.query || p.providerVersion == 0 || p.cursorScope.Digest != after || p.cursorScope.Deployment != c.native.store.deployment || p.cursorScope.Tenant != string(b.TenantID) || p.cursorScope.Subject != string(b.UserID) || p.cursorScope.Effect != b.RecordID || p.cursorScope.Provider != q.Provider || p.cursorScope.ProviderVersion != p.providerVersion || p.cursorScope.Generation != q.Generation || p.cursorScope.Step != step+1 || p.state != q.Status || !p.observed.Equal(q.ObservedAt) || p.retryAfter != 0 {
+	if request != p.request || query != p.query || p.providerVersion == 0 || p.cursorScope.Digest != after || p.cursorScope.Deployment != c.native.store.deployment || p.cursorScope.Tenant != string(b.TenantID) || p.cursorScope.Subject != string(b.UserID) || p.cursorScope.Effect != b.RecordID || p.cursorScope.Provider != q.Provider || p.cursorScope.ProviderVersion != p.providerVersion || p.cursorScope.Generation != q.Generation || p.cursorScope.Step != step+1 || p.state != q.Status || !p.observed.Equal(q.ObservedAt) {
+		return identity.FeatureReceipt{}, delivery.ErrForbidden
+	}
+	if p.state == delivery.StateTransientFailure {
+		if p.retry == nil || p.retry.profile == nil || p.retry.profile.providerVersion != p.providerVersion || p.retry.retryAfter != p.retryAfter || after != ([32]byte{}) {
+			return identity.FeatureReceipt{}, delivery.ErrForbidden
+		}
+	} else if p.retry != nil || p.retryAfter != 0 {
 		return identity.FeatureReceipt{}, delivery.ErrForbidden
 	}
 	if after != ([32]byte{}) {
@@ -133,7 +145,7 @@ func (c *reconciliationQueryContributor) ApplyFeature(ctx context.Context, w ide
 		}
 	}
 	sql := cancellationWorkSQL(w)
-	out, err := c.native.applyIn(ctx, sql, b, q, event, evidence, version, step, before, after, ReconcileOperation())
+	out, err := c.native.applyIn(ctx, sql, b, q, event, evidence, version, step, before, after, ReconcileOperation(), p.retry)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}

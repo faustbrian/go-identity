@@ -103,6 +103,12 @@ func (s *EnqueueService) newWorkerQueue(c WorkerConfig) (*workerQueue, error) {
 	store.providerVersion, store.receiptTracking = c.ProviderConfigVersion, s.receiptTracking
 	store.idempotencyContract = c.ProviderIdempotencyContract
 	store.policyDigest = attemptProfileDigest(s.policies.profiles[profile.policyVersion], store.maximumDuration, c.ProviderIdempotencyContract)
+	if s.reconciliation != nil && c.ProviderIdempotencyContract != "" {
+		lookup := s.reconciliation.providers[reconciliationProviderKey{string(r.Tenant), c.ProviderConfigVersion}]
+		if lookup.retry != nil && lookup.retry.spec.ProviderIdempotencyContract == c.ProviderIdempotencyContract {
+			store.notificationRetry = lookup.retry
+		}
+	}
 	store.audit = &workerAudit{actor: string(r.Subject.ID), correlation: c.Scope.CorrelationID, policy: s.executor.policyID, policyVersion: s.executor.policyVersion}
 	q := &workerQueue{startup: s.startup, store: store, service: s.executor, scope: c.Scope.Clone(), request: delivery.ClaimRequest{TenantID: delivery.TenantID(r.Tenant), WorkerID: string(r.Resource.ID)}, provider: profile.name}
 	return q, nil

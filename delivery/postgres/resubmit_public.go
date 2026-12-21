@@ -7,11 +7,13 @@ import (
 )
 
 // Resubmit explicitly acquires a new committed invocation for the exact unknown
-// generation, only under the provider idempotency contract pinned before its
-// first attempt. It never invokes Sender. The new claim preserves the original
+// or selected reconciled retry-wait generation, only under the provider
+// idempotency contract pinned before its first attempt. It never invokes Sender.
+// The new claim preserves the original
 // provider key, payload, expiry and retry ceiling, and advances generation once.
-// The first call durably schedules the retained full-jitter delay and returns
-// Claimed=false. Later calls return no claim until due; they never redraw or
+// Unknown effects durably schedule their first retained full-jitter delay and
+// return Claimed=false. Reconciled retry-wait has an existing checkpoint schedule.
+// Calls return no claim until due; they never redraw or
 // shorten that delay. Current worker policy is checked before and after claiming. Live ownership,
 // cancellation, terminal state, expiry, exhaustion, stale generation and a
 // changed/unselected contract fail closed. An uncertain commit returns no claim:

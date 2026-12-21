@@ -28,6 +28,20 @@ type ReconciliationProvider struct {
 	ProviderConfigVersion uint64
 	ActorID               identity.ActorID
 	Querier               delivery.OutcomeQuerier
+	// NotificationRetry optionally selects one static ordinary notification
+	// template and the original worker idempotency contract. Nil preserves
+	// the lookup profile without retry settlement.
+	NotificationRetry *NotificationRetryProfile
+}
+
+// NotificationRetryProfile selects only user-bound ordinary notification
+// messages admitted through Enqueue, using the exact static plain-text email
+// template version. The provider contract must be the same one already pinned
+// by WorkerConfig before the original attempt, not a new authorization.
+type NotificationRetryProfile struct {
+	TemplateID                  string
+	TemplateVersion             uint64
+	ProviderIdempotencyContract string
 }
 
 // ReconciliationConfig opts into owned public query orchestration. Timeout is
@@ -92,6 +106,7 @@ type reconciliationProviderKey struct {
 type reconciliationLookup struct {
 	actor identity.ActorID
 	query *delivery.OutcomeQueryExecutor
+	retry *notificationReconciliationRetry
 }
 type reconciliationExecutor struct {
 	providers    map[reconciliationProviderKey]reconciliationLookup
@@ -118,7 +133,8 @@ func reconciliationConfiguration(c EnqueueConfig) (*reconciliationExecutor, erro
 		if !safeID(string(p.TenantID), false) || !safeID(string(p.ActorID), false) || p.ProviderConfigVersion == 0 {
 			return nil, delivery.ErrInvalidInput
 		}
-		if _, ok := c.Custody.ProviderProfiles[p.ProviderConfigVersion]; !ok {
+		provider, ok := c.Custody.ProviderProfiles[p.ProviderConfigVersion]
+		if !ok {
 			return nil, delivery.ErrInvalidInput
 		}
 		key := reconciliationProviderKey{string(p.TenantID), p.ProviderConfigVersion}
@@ -129,9 +145,57 @@ func reconciliationConfiguration(c EnqueueConfig) (*reconciliationExecutor, erro
 		if err != nil {
 			return nil, err
 		}
-		e.providers[key] = reconciliationLookup{p.ActorID, query}
+		var retry *notificationReconciliationRetry
+		if spec := p.NotificationRetry; spec != nil {
+			config, ok := c.Policies[provider.PolicyVersion]
+			if !ok || !safeID(spec.TemplateID, false) || spec.TemplateVersion == 0 || spec.TemplateVersion > math.MaxUint32 || !safeID(spec.ProviderIdempotencyContract, false) {
+				return nil, delivery.ErrInvalidInput
+			}
+			policy, err := delivery.NewCompletionPolicy(config)
+			if err != nil {
+				return nil, err
+			}
+			retry = &notificationReconciliationRetry{spec: *spec, policy: policy, providerVersion: p.ProviderConfigVersion, policyVersion: provider.PolicyVersion, policyDigest: attemptProfileDigest(config, c.Timeout, spec.ProviderIdempotencyContract)}
+		}
+		e.providers[key] = reconciliationLookup{actor: p.ActorID, query: query, retry: retry}
 	}
 	return e, nil
+}
+
+func (e *reconciliationExecutor) notificationRetrySelected() bool {
+	if e != nil {
+		for _, lookup := range e.providers {
+			if lookup.retry != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (e *reconciliationExecutor) validateNotificationTemplates(templates []delivery.Template) error {
+	if e == nil {
+		return nil
+	}
+	for _, lookup := range e.providers {
+		if lookup.retry == nil {
+			continue
+		}
+		found := false
+		for _, template := range templates {
+			if template.ID != lookup.retry.spec.TemplateID || template.Version != lookup.retry.spec.TemplateVersion {
+				continue
+			}
+			if template.Channel != delivery.ChannelEmail || template.ContentType != "text/plain" || len(template.RequiredVariables) != 0 || len(template.VariableSchema) != 0 || len(template.AllowedOrigins) != 0 {
+				return delivery.ErrInvalidInput
+			}
+			found = true
+		}
+		if !found {
+			return delivery.ErrInvalidInput
+		}
+	}
+	return nil
 }
 func (e *reconciliationExecutor) build(p *reconciliationPrepared) (*identitypostgres.Coordinator, *identitypostgres.ContributorRegistry, *reconciliationQueryContributor, error) {
 	native := &reconciliationQueryContributor{native: e.native, codec: e.codec, prepared: p}
@@ -152,8 +216,9 @@ func (e *reconciliationExecutor) build(p *reconciliationPrepared) (*identitypost
 // the sole identity coordinator. Requires Reconciliation and QueryVersion.
 // Exact historical replay reauthorizes and returns its original result without
 // querying. Pending/unknown commands never query again or acquire replacements.
-// TransientFailure is unsupported query settlement: ErrUnavailable records no
-// progress and never silently drops RetryAfter or grants resend permission.
+// TransientFailure remains unresolved unless the selected ordinary notification
+// profile proves the original retained contract, custody and retry schedule.
+// A retryable result never admits an ordinary Claim or invokes a Sender.
 // Original payload expiry does not prevent lookup. Times normalize to UTC
 // microseconds; raw cursors are recoverably encrypted and erased on settlement.
 func (s *EnqueueService) Reconcile(ctx context.Context, r ReconcileCommandRequest) (delivery.ReconcileResult, error) {
@@ -242,8 +307,12 @@ func (s *EnqueueService) Reconcile(ctx context.Context, r ReconcileCommandReques
 	if err != nil {
 		return delivery.ReconcileResult{}, err
 	}
+	var retry *reconciliationRetryEvidence
 	if observation.State == delivery.StateTransientFailure {
-		return delivery.ReconcileResult{}, delivery.ErrUnavailable
+		if lookup.retry == nil || pending || observation.Checkpoint != "" {
+			return delivery.ReconcileResult{}, delivery.ErrUnavailable
+		}
+		retry = &reconciliationRetryEvidence{profile: lookup.retry, codec: e.codec, retryAfter: observation.RetryAfter}
 	}
 	if observation.State == delivery.StateCancelled && !pending {
 		return delivery.ReconcileResult{}, delivery.ErrConflict
@@ -255,7 +324,7 @@ func (s *EnqueueService) Reconcile(ctx context.Context, r ReconcileCommandReques
 	if observation.State != delivery.StateOutcomeUnknown && observation.State != delivery.StateAccepted {
 		scope.Digest = [32]byte{}
 	}
-	p := reconciliationPrepared{request: request, providerVersion: version, state: observation.State, observed: observation.ObservedAt, retryAfter: observation.RetryAfter, cursorScope: scope}
+	p := reconciliationPrepared{request: request, providerVersion: version, state: observation.State, observed: observation.ObservedAt, retryAfter: observation.RetryAfter, cursorScope: scope, retry: retry}
 	p.query = custodyMAC(s.keyed.key, "identity-delivery-query-observation-v1", request[:], keyedFields(strconv.FormatUint(uint64(p.state), 10), p.observed.Format(time.RFC3339Nano), strconv.FormatInt(int64(p.retryAfter), 10), base64.RawURLEncoding.EncodeToString(actualCursorDigest[:])))
 	if scope.Digest != ([32]byte{}) {
 		p.cursor, err = sealReconciliationCursor(work, e.codec, scope, observation.Checkpoint, e.envelopeKey, e.current)
@@ -373,8 +442,8 @@ func (s *EnqueueService) reconciliationResult(ctx context.Context, r ReconcileCo
 	var binding, wantRequest, afterDigest []byte
 	var before, after, provider, version string
 	var generation, step int64
-	var state int16
-	err := s.keyed.pool.QueryRow(ctx, `SELECT c.binding_digest,q.request_digest,c.before_version::text,c.after_version::text,c.provider,q.provider_version::text,c.generation,c.step,c.after_digest,c.result_state FROM identity.delivery_reconciliation_commands c JOIN identity.delivery_reconciliation_queries q USING(deployment,tenant_id,command_id) WHERE c.deployment=$1 AND c.tenant_id=$2 AND c.command_id=$3 AND c.effect_id=$4 AND c.subject_id=$5`, s.keyed.deployment, string(r.Binding.TenantID), id, r.Binding.RecordID, string(r.Binding.UserID)).Scan(&binding, &wantRequest, &before, &after, &provider, &version, &generation, &step, &afterDigest, &state)
+	var state, queryState int16
+	err := s.keyed.pool.QueryRow(ctx, reconciliationResultSQL, s.keyed.deployment, string(r.Binding.TenantID), id, r.Binding.RecordID, string(r.Binding.UserID)).Scan(&binding, &wantRequest, &before, &after, &provider, &version, &generation, &step, &afterDigest, &state, &queryState)
 	if err != nil {
 		return delivery.ReconcileResult{}, delivery.ErrOutcomeUnknown
 	}
@@ -386,5 +455,11 @@ func (s *EnqueueService) reconciliationResult(ctx context.Context, r ReconcileCo
 		return delivery.ReconcileResult{}, delivery.ErrOutcomeUnknown
 	}
 	scope := reconciliationCursorScope{Deployment: s.keyed.deployment, Tenant: string(r.Binding.TenantID), Subject: string(r.Binding.UserID), Effect: r.Binding.RecordID, Provider: provider, ProviderVersion: profile, Generation: r.Generation, Step: step, Digest: [32]byte(afterDigest)}
-	return delivery.ReconcileResult{State: delivery.DeliveryState(state), Checkpoint: reconciliationCursorToken(s.keyed.key, scope)}, nil
+	retryable := delivery.DeliveryState(state) == delivery.StateRetryWait && delivery.DeliveryState(queryState) == delivery.StateTransientFailure
+	if delivery.DeliveryState(queryState) == delivery.StateTransientFailure && (!retryable || scope.Digest != ([32]byte{})) {
+		return delivery.ReconcileResult{}, delivery.ErrOutcomeUnknown
+	}
+	return delivery.ReconcileResult{State: delivery.DeliveryState(state), Retryable: retryable, Checkpoint: reconciliationCursorToken(s.keyed.key, scope)}, nil
 }
+
+const reconciliationResultSQL = `SELECT c.binding_digest,q.request_digest,c.before_version::text,c.after_version::text,c.provider,q.provider_version::text,c.generation,c.step,c.after_digest,c.result_state,q.query_state FROM identity.delivery_reconciliation_commands c JOIN identity.delivery_reconciliation_queries q USING(deployment,tenant_id,command_id) WHERE c.deployment=$1 AND c.tenant_id=$2 AND c.command_id=$3 AND c.effect_id=$4 AND c.subject_id=$5`

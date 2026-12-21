@@ -30,7 +30,27 @@ func (*receiptContributor) FeatureOperations() []identity.FeatureOperation {
 }
 
 func newReceiptCommand(b identity.CommandBinding, q delivery.ReceiptRecordRequest, version uint64, store *receiptStore) (identity.Command, error) {
-	if store == nil || !safeID(store.deployment, false) || store.namespaceKey == ([32]byte{}) || b.ValidateFor(receiptOperation()) != nil || q.Validate() != nil || string(q.TenantID) != string(b.TenantID) || string(q.IntentID) != b.RecordID || validateCancellation(delivery.CancelRequest{TenantID: q.TenantID, IntentID: q.IntentID, Reason: "provider-receipt"}, string(b.UserID)) != nil || version == 0 || version == ^uint64(0) {
+	return newReceiptEvidenceCommand(b, q, version, store, receiptEvidence)
+}
+
+type providerEvidenceProfile uint8
+
+const (
+	receiptEvidence providerEvidenceProfile = iota
+	queryEvidence
+)
+
+// Only the protected original-key query schema admits transient evidence.
+// This validates the evidence shape, never its provider or retry authority.
+func (profile providerEvidenceProfile) validate(q delivery.ReceiptRecordRequest) error {
+	if profile == queryEvidence && q.Status == delivery.StateTransientFailure {
+		q.Status = delivery.StateOutcomeUnknown
+	}
+	return q.Validate()
+}
+
+func newReceiptEvidenceCommand(b identity.CommandBinding, q delivery.ReceiptRecordRequest, version uint64, store *receiptStore, profile providerEvidenceProfile) (identity.Command, error) {
+	if store == nil || !safeID(store.deployment, false) || store.namespaceKey == ([32]byte{}) || b.ValidateFor(receiptOperation()) != nil || profile.validate(q) != nil || string(q.TenantID) != string(b.TenantID) || string(q.IntentID) != b.RecordID || validateCancellation(delivery.CancelRequest{TenantID: q.TenantID, IntentID: q.IntentID, Reason: "provider-receipt"}, string(b.UserID)) != nil || version == 0 || version == ^uint64(0) {
 		return identity.Command{}, delivery.ErrInvalidInput
 	}
 	event, evidence := store.digests(q)
@@ -46,6 +66,10 @@ func newReceiptCommand(b identity.CommandBinding, q delivery.ReceiptRecordReques
 }
 
 func decodeReceiptCommand(command identity.Command) (identity.FeatureCommandSpec, delivery.ReceiptRecordRequest, [32]byte, [32]byte, uint64, error) {
+	return decodeReceiptEvidenceCommand(command, receiptEvidence)
+}
+
+func decodeReceiptEvidenceCommand(command identity.Command, profile providerEvidenceProfile) (identity.FeatureCommandSpec, delivery.ReceiptRecordRequest, [32]byte, [32]byte, uint64, error) {
 	s, ok := command.Feature()
 	fail := func() (identity.FeatureCommandSpec, delivery.ReceiptRecordRequest, [32]byte, [32]byte, uint64, error) {
 		return s, delivery.ReceiptRecordRequest{}, [32]byte{}, [32]byte{}, 0, delivery.ErrInvalidInput
@@ -61,12 +85,12 @@ func decodeReceiptCommand(command identity.Command) (identity.FeatureCommandSpec
 		}
 	}
 	f := s.Fields
-	if len(f[0].Value.Bytes) != 32 || len(f[1].Value.Bytes) != 32 || f[2].Value.Uint64 == 0 || f[2].Value.Uint64 > 4294967295 || f[5].Value.Uint64 > 12 || f[6].Value.Uint64 == 0 || f[6].Value.Uint64 == ^uint64(0) {
+	if len(f[0].Value.Bytes) != 32 || len(f[1].Value.Bytes) != 32 || f[2].Value.Uint64 == 0 || f[2].Value.Uint64 > 4294967295 || f[5].Value.Uint64 > uint64(delivery.StateTransientFailure) || f[6].Value.Uint64 == 0 || f[6].Value.Uint64 == ^uint64(0) {
 		return fail()
 	}
 	event, evidence := [32]byte(f[0].Value.Bytes), [32]byte(f[1].Value.Bytes)
 	q := delivery.ReceiptRecordRequest{TenantID: delivery.TenantID(s.Binding.TenantID), IntentID: delivery.IntentID(s.Binding.RecordID), Provider: f[4].Value.Text, ProviderEventID: "protected-provider-event", Generation: uint32(f[2].Value.Uint64), Status: delivery.DeliveryState(f[5].Value.Uint64), ObservedAt: f[3].Value.Time, IdempotencyKey: "protected-receipt-command"}
-	if event == ([32]byte{}) || evidence == ([32]byte{}) || q.Validate() != nil || validateCancellation(delivery.CancelRequest{TenantID: q.TenantID, IntentID: q.IntentID, Reason: "provider-receipt"}, string(s.Binding.UserID)) != nil {
+	if event == ([32]byte{}) || evidence == ([32]byte{}) || profile.validate(q) != nil || validateCancellation(delivery.CancelRequest{TenantID: q.TenantID, IntentID: q.IntentID, Reason: "provider-receipt"}, string(s.Binding.UserID)) != nil {
 		return fail()
 	}
 	return s, q, event, evidence, f[6].Value.Uint64, nil

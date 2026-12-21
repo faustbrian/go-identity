@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Opt into authenticated no-success reconciliation for static ordinary
+  notifications with the original provider idempotency contract and retained
+  policy. Add an immutable generation-scoped retry schedule; only explicit
+  pinned resubmission consumes it. Ordinary claims and unsupported provider
+  evidence remain unchanged.
+
 - Expose detached local delivery policy versions and limits, including the
   normalized optional callback body budget, via `ConfigurationMetadata` without
   IO, credentials, or an implied readiness claim.

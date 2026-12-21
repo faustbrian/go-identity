@@ -20,8 +20,9 @@ import (
 // This primitive has no pool, deadline, provider, command journal or transaction
 // closure; results remain provisional until its caller commits.
 type receiptStore struct {
-	deployment   string
-	namespaceKey [32]byte
+	deployment                string
+	namespaceKey              [32]byte
+	notificationRetryTracking bool
 }
 
 func (s *receiptStore) digests(q delivery.ReceiptRecordRequest) ([32]byte, [32]byte) {
@@ -130,6 +131,18 @@ func (s *receiptStore) recordEvidenceIn(ctx context.Context, sql cancellationSQL
 	if err != nil {
 		return delivery.ReceiptRecordResult{}, err
 	}
+	if s.notificationRetryTracking && snapshot.State == delivery.StateRetryWait && decision.Advanced && decision.State == delivery.StateOutcomeUnknown {
+		var settled bool
+		if err := sql.scan(ctx, notificationRetryMarkerSQL, []any{s.deployment, string(q.TenantID), string(q.IntentID), int64(q.Generation)}, &settled); err != nil {
+			return delivery.ReceiptRecordResult{}, attemptFailure(ctx, err)
+		}
+		if settled {
+			// Later uncertainty is not positive evidence against a settled
+			// no-success observation of this same generation. Preserve the
+			// original immutable due fence and observation watermark.
+			decision = delivery.ReceiptDecision{State: snapshot.State, ObservedAt: snapshot.ObservedAt}
+		}
+	}
 	if decision.Advanced || decision.ErasePayload {
 		state := current.state
 		if decision.Advanced {
@@ -149,11 +162,17 @@ func (s *receiptStore) recordEvidenceIn(ctx context.Context, sql cancellationSQL
 			return delivery.ReceiptRecordResult{}, attemptFailure(ctx, err)
 		}
 	}
+	return s.insertReceiptEvidence(ctx, sql, q, event, evidence, decision)
+}
+
+const notificationRetryMarkerSQL = `SELECT EXISTS(SELECT 1 FROM identity.delivery_reconciliation_checkpoints WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND generation=$4 AND retry_not_before IS NOT NULL)`
+
+func (s *receiptStore) insertReceiptEvidence(ctx context.Context, sql cancellationSQL, q delivery.ReceiptRecordRequest, event, evidence [32]byte, decision delivery.ReceiptDecision) (delivery.ReceiptRecordResult, error) {
 	var watermark any
 	if !decision.ObservedAt.IsZero() {
 		watermark = decision.ObservedAt
 	}
-	if err := sql.exec(ctx, `INSERT INTO identity.delivery_receipts(deployment,tenant_id,provider,event_digest,evidence_digest,effect_id,generation,result_state,advanced,observed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, s.deployment, string(q.TenantID), q.Provider, event[:], evidence[:], string(q.IntentID), current.generation, int16(decision.State), decision.Advanced, watermark); err != nil {
+	if err := sql.exec(ctx, `INSERT INTO identity.delivery_receipts(deployment,tenant_id,provider,event_digest,evidence_digest,effect_id,generation,result_state,advanced,observed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, s.deployment, string(q.TenantID), q.Provider, event[:], evidence[:], string(q.IntentID), int64(q.Generation), int16(decision.State), decision.Advanced, watermark); err != nil {
 		var collision *pgconn.PgError
 		if errors.As(err, &collision) && collision.Code == "23505" {
 			return delivery.ReceiptRecordResult{}, delivery.ErrConflict

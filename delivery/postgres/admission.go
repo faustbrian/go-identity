@@ -212,6 +212,9 @@ func NewUninitializedEnqueueService(pool *database.Pool, c EnqueueConfig, servic
 	if err != nil {
 		return nil, err
 	}
+	if err := reconcile.validateNotificationTemplates(templates); err != nil {
+		return nil, err
+	}
 	custody, err := NewContributor(c.Custody, service)
 	if err != nil {
 		return nil, err
@@ -270,6 +273,14 @@ func NewUninitializedEnqueueService(pool *database.Pool, c EnqueueConfig, servic
 		}
 		store.receiptTracking = s.receiptTracking
 		nativeCancel := &cancelContributor{store: store, policies: policies}
+		if reconcile != nil {
+			nativeCancel.notifications = make(map[reconciliationProviderKey]*notificationReconciliationRetry)
+			for key, lookup := range reconcile.providers {
+				if lookup.retry != nil {
+					nativeCancel.notifications[key] = lookup.retry
+				}
+			}
+		}
 		// Both handles use the sole kernel command authority. Separate operation
 		// registries keep installed enqueue plan fingerprints byte-identical when
 		// cancellation is enabled; there is no second journal or transaction owner.
@@ -284,7 +295,7 @@ func NewUninitializedEnqueueService(pool *database.Pool, c EnqueueConfig, servic
 		s.cancellation = &cancelExecutor{cancelCoordinator, cancelRegistry, nativeCancel}
 	}
 	if receiptAuth != nil {
-		nativeReceipt := &receiptContributor{store: &receiptStore{deployment: c.Custody.Deployment, namespaceKey: c.NamespaceKey}}
+		nativeReceipt := &receiptContributor{store: &receiptStore{deployment: c.Custody.Deployment, namespaceKey: c.NamespaceKey, notificationRetryTracking: reconcile.notificationRetrySelected()}}
 		receiptRegistry, err := identitypostgres.NewContributorRegistry([]identitypostgres.Contributor{repo, nativeReceipt, audits, lifecycle})
 		if err != nil {
 			return nil, admissionError(err)
@@ -296,7 +307,7 @@ func NewUninitializedEnqueueService(pool *database.Pool, c EnqueueConfig, servic
 		s.receipts = &receiptExecutor{coordinator: receiptCoordinator, registry: receiptRegistry, native: nativeReceipt, auth: receiptAuth, clock: receiptClock}
 	}
 	if reconcile != nil {
-		reconcile.native = &reconciliationContributor{store: &receiptStore{deployment: c.Custody.Deployment, namespaceKey: c.NamespaceKey}}
+		reconcile.native = &reconciliationContributor{store: &receiptStore{deployment: c.Custody.Deployment, namespaceKey: c.NamespaceKey, notificationRetryTracking: reconcile.notificationRetrySelected()}}
 		reconcile.codec, reconcile.current, reconcile.envelopeKey = custody.store.codec, custody.current, custody.envelopeKey
 		reconcile.config, reconcile.pool = c.Coordinator, pool
 		if reconcile.config.QueryPolicy == nil {

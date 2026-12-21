@@ -34,6 +34,7 @@ type attemptStore struct {
 	retainedVersion                uint64
 	providerVersion                uint64
 	idempotencyContract            string
+	notificationRetry              *notificationReconciliationRetry
 	audit                          *workerAudit
 }
 
@@ -232,8 +233,11 @@ func (s *attemptStore) claim(ctx context.Context, q delivery.ClaimRequest, resub
 	var attempt int16
 	var retainedPolicy []byte
 	var resubmitAt *time.Time
+	var reconciledRetry bool
 	if resubmit == nil {
 		err = tx.QueryRow(w, `SELECT i.binding_aad,i.effect_index,i.envelope_key_id,i.ciphertext,COALESCE(p.generation,0),COALESCE(p.attempt_number,0),p.policy_digest FROM identity.delivery_intents i LEFT JOIN identity.delivery_processing p USING(deployment,tenant_id,effect_id) WHERE i.deployment=$1 AND i.tenant_id=$2 AND ($3::numeric=0 OR i.policy_version=$3::numeric) AND ($4::numeric=0 OR i.provider_version=$4::numeric) AND NOT i.no_op AND i.expires_at>clock_timestamp() AND ((i.state='planned' AND p.generation IS NULL) OR (i.state='retry-wait' AND p.next_attempt_at<=clock_timestamp() AND p.lease_owner IS NULL)) ORDER BY i.created_at,i.effect_id LIMIT 1 FOR UPDATE OF i SKIP LOCKED`, s.deployment, string(q.TenantID), strconv.FormatUint(s.retainedVersion, 10), strconv.FormatUint(s.providerVersion, 10)).Scan(&aad, &envelope.EffectIndex, &envelope.KeyID, &envelope.Ciphertext, &generation, &attempt, &retainedPolicy)
+	} else if s.notificationRetry != nil {
+		err = tx.QueryRow(w, notificationResubmitSQL, s.deployment, string(q.TenantID), string(resubmit.IntentID), strconv.FormatUint(s.providerVersion, 10), strconv.FormatUint(s.retainedVersion, 10), int64(resubmit.Generation)).Scan(&aad, &envelope.EffectIndex, &envelope.KeyID, &envelope.Ciphertext, &generation, &attempt, &retainedPolicy, &resubmitAt, &reconciledRetry)
 	} else {
 		err = tx.QueryRow(w, `SELECT i.binding_aad,i.effect_index,i.envelope_key_id,i.ciphertext,p.generation,p.attempt_number,p.policy_digest,p.next_attempt_at FROM identity.delivery_intents i JOIN identity.delivery_processing p USING(deployment,tenant_id,effect_id) WHERE i.deployment=$1 AND i.tenant_id=$2 AND i.effect_id=$3 AND i.provider_version=$4::numeric AND i.policy_version=$5::numeric AND NOT i.no_op AND i.expires_at>clock_timestamp() AND i.ciphertext IS NOT NULL AND i.state='outcome-unknown' AND p.generation=$6 AND p.lease_owner IS NULL AND NOT p.cancel_requested FOR UPDATE OF i SKIP LOCKED`, s.deployment, string(q.TenantID), string(resubmit.IntentID), strconv.FormatUint(s.providerVersion, 10), strconv.FormatUint(s.retainedVersion, 10), int64(resubmit.Generation)).Scan(&aad, &envelope.EffectIndex, &envelope.KeyID, &envelope.Ciphertext, &generation, &attempt, &retainedPolicy, &resubmitAt)
 	}
@@ -261,6 +265,9 @@ func (s *attemptStore) claim(ctx context.Context, q delivery.ClaimRequest, resub
 		return delivery.ClaimResult{}, delivery.ErrConflict
 	}
 	if s.providerVersion != 0 && b.Intent.ProviderConfigVersion != s.providerVersion {
+		return delivery.ClaimResult{}, delivery.ErrConflict
+	}
+	if reconciledRetry && !s.notificationRetry.matchesBinding(b) {
 		return delivery.ClaimResult{}, delivery.ErrConflict
 	}
 	var now time.Time

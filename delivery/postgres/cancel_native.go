@@ -18,8 +18,9 @@ import (
 // Its immutable result row belongs to the original command; it has no separate
 // reservation, lease, replay state machine or execution authority.
 type cancelContributor struct {
-	store    *attemptStore
-	policies *retainedPolicies
+	store         *attemptStore
+	policies      *retainedPolicies
+	notifications map[reconciliationProviderKey]*notificationReconciliationRetry
 }
 
 var _ identitypostgres.FeatureExecutionContributor = (*cancelContributor)(nil)
@@ -88,8 +89,8 @@ func (c *cancelContributor) ApplyFeature(ctx context.Context, w identitypostgres
 		return identity.FeatureReceipt{}, delivery.ErrForbidden
 	}
 	sql := cancellationWorkSQL(w)
-	var current, policyVersion string
-	if err := sql.scan(ctx, `SELECT status_version::text,policy_version::text FROM identity.delivery_intents WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND subject_id=$4 FOR UPDATE`, []any{c.store.deployment, string(b.TenantID), b.RecordID, string(b.UserID)}, &current, &policyVersion); err != nil {
+	var current, policyVersion, providerVersion string
+	if err := sql.scan(ctx, cancellationTargetSQL, []any{c.store.deployment, string(b.TenantID), b.RecordID, string(b.UserID)}, &current, &policyVersion, &providerVersion); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return identity.FeatureReceipt{}, identity.ConflictError{}
 		}
@@ -111,6 +112,13 @@ func (c *cancelContributor) ApplyFeature(ctx context.Context, w identitypostgres
 		// Policy selection creates a fresh worker; retain the composition's
 		// schema selection so terminal receipt evidence is not discarded.
 		store.receiptTracking = c.store.receiptTracking
+		if len(c.notifications) != 0 {
+			provider, err := strconv.ParseUint(providerVersion, 10, 64)
+			if err != nil || provider == 0 {
+				return identity.FeatureReceipt{}, delivery.ErrUnavailable
+			}
+			store.notificationRetry = c.notifications[reconciliationProviderKey{string(b.TenantID), provider}]
+		}
 	}
 	out, err := store.cancelIn(ctx, sql, delivery.CancelRequest{TenantID: delivery.TenantID(b.TenantID), IntentID: delivery.IntentID(b.RecordID), ExpectedGeneration: generation, Reason: "protected-command"}, string(b.UserID), true)
 	if err != nil {
@@ -139,6 +147,8 @@ func (c *cancelContributor) ApplyFeature(ctx context.Context, w identitypostgres
 	}
 	return identity.FeatureReceipt{Operation: cancelOperation(), BeforeVersion: version, AfterVersion: version + 1}, nil
 }
+
+const cancellationTargetSQL = `SELECT status_version::text,policy_version::text,provider_version::text FROM identity.delivery_intents WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND subject_id=$4 FOR UPDATE`
 
 func cancellationWorkSQL(w identitypostgres.Work) cancellationSQL {
 	return cancellationSQL{

@@ -63,6 +63,9 @@ func (s *EnqueueService) Initialize(ctx context.Context) error {
 	if s.reconciliation != nil {
 		probes = append(probes, `SELECT c.binding_digest,c.before_version,c.after_version,q.request_digest,q.query_digest,k.step,k.after_digest,v.ciphertext FROM identity.delivery_receipts r,identity.delivery_reconciliation_commands c,identity.delivery_reconciliation_queries q,identity.delivery_reconciliation_checkpoints k,identity.delivery_reconciliation_cursors v WHERE false`)
 	}
+	if s.reconciliation.notificationRetrySelected() {
+		probes = append(probes, `SELECT retry_not_before FROM identity.delivery_reconciliation_checkpoints WHERE false`)
+	}
 	// Missing selected schemas deny before either independent registration.
 	for _, query := range probes {
 		if _, err := s.keyed.pool.Exec(w, query); err != nil {

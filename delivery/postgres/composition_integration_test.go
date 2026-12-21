@@ -33,13 +33,17 @@ func TestPublicContributorOriginalCoordinatorComposition(t *testing.T) {
 	// Reserve the roles once in this disposable cluster, never in a shared one.
 	ctx, rolePool := emptyIntentDatabase(t)
 	reserveIntentAuditRoles(t, ctx, rolePool)
-	for _, mode := range []string{"committed", "no-op", "delivery-failure", "native-committed", "native-owned", "public-owned", "public-state", "public-cancel", "public-receipt", "public-reconcile", "public-worker", "public-queue", "public-owned-deferred", "public-queue-deferred", "public-worker-lease", "public-queue-lease", "public-worker-resubmit", "public-queue-resubmit", "native-compatible-custody", "native-no-op", "native-missing", "native-failure", "native-cancel", "native-cancel-noop", "native-receipt", "native-reconcile", "native-privacy-anonymization-pending", "native-privacy-deletion-pending", "native-privacy-replay"} {
+	for _, mode := range []string{"committed", "no-op", "delivery-failure", "native-committed", "native-owned", "public-owned", "public-state", "public-cancel", "public-receipt", "public-reconcile", "public-reconcile-notification", "public-worker", "public-queue", "public-owned-deferred", "public-queue-deferred", "public-worker-lease", "public-queue-lease", "public-worker-resubmit", "public-queue-resubmit", "native-compatible-custody", "native-no-op", "native-missing", "native-failure", "native-cancel", "native-cancel-noop", "native-receipt", "native-reconcile", "native-privacy-anonymization-pending", "native-privacy-deletion-pending", "native-privacy-replay"} {
 		t.Run(mode, func(t *testing.T) { testPublicComposition(t, mode) })
 	}
 }
 
 func testPublicComposition(t *testing.T, mode string) {
 	t.Helper()
+	notificationProfile := mode == "public-reconcile-notification"
+	if notificationProfile {
+		mode = "public-reconcile"
+	}
 	deferredStartup := strings.HasSuffix(mode, "-deferred")
 	mode = strings.TrimSuffix(mode, "-deferred")
 	resubmitProfile := strings.HasSuffix(mode, "-resubmit")
@@ -128,6 +132,10 @@ func testPublicComposition(t *testing.T, mode string) {
 	// This fixture uses the new public constructor rather than an application
 	// implementation of the delivery persistence contract.
 	contributor, b, input := compositionPreparation(t)
+	if notificationProfile {
+		input.Purpose, input.TemplateID = "notification", "notice"
+		input.Rendered = delivery.RenderedMessage{Channel: delivery.ChannelEmail, Locale: "en", Subject: "Notice", Body: "An ordinary account notice.", ContentType: "text/plain"}
+	}
 	native := strings.HasPrefix(mode, "native-")
 	input.NoOpEquivalent = mode == "no-op" || mode == "native-no-op" || mode == "native-cancel-noop"
 	participants := []identitypostgres.Contributor{repo}
@@ -197,6 +205,9 @@ func testPublicComposition(t *testing.T, mode string) {
 		})
 		config := EnqueueConfig{Custody: ContributorConfig{Deployment: "test", CurrentDigestKeyVersion: 1, RetainedDigestKeys: map[uint32][32]byte{1: {3}}, ActiveEnvelopeKeyID: "envelope-a", PreparationTimeout: time.Second, ProviderProfiles: map[uint64]ProviderProfile{1: {Provider: "test-provider", PolicyVersion: 1}}}, Coordinator: identitypostgres.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}, PolicyID: "policy", PolicyVersion: 1, AuditRetentionVersion: 1, Timeout: 2 * time.Second, NamespaceKey: [32]byte{7}, Policies: map[uint64]delivery.Config{1: delivery.DefaultConfig()}}
 		templates := []delivery.Template{{ID: "verify", Version: 1, Channel: delivery.ChannelEmail, Locale: "en", ContentType: "text/plain", Subject: "Verification", Body: "Code: {{.code}}", MaxRenderedBytes: 1024, RequiredVariables: []string{"code"}, VariableSchema: []delivery.VariableSchema{{Name: "code", Kind: "code", Sensitive: true}}}}
+		if notificationProfile {
+			templates = []delivery.Template{{ID: "notice", Version: 1, Channel: delivery.ChannelEmail, Locale: "en", ContentType: "text/plain", Subject: "Notice", Body: "An ordinary account notice.", MaxRenderedBytes: 1024}}
+		}
 		if mode == "public-worker" || mode == "public-queue" {
 			profile := delivery.DefaultConfig()
 			profile.Production = true
@@ -262,6 +273,9 @@ func testPublicComposition(t *testing.T, mode string) {
 			config.Cancellation = true
 		}
 		request := EnqueueCommandRequest{Binding: b, ActorScope: authorization.DecisionContext{PolicyRevision: 1, CorrelationID: b.CorrelationID, Request: authorization.Request{Tenant: authorization.TenantID(b.TenantID), Action: authorization.Action(b.OperationID), Subject: authorization.Subject{ID: authorization.SubjectID(b.ActorID), Kind: b.ActorKind}, Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(b.UserID)}}}, IdentifierID: "public-email", ProviderConfigVersion: 1, Message: delivery.Message{Purpose: "verification", Channel: delivery.ChannelEmail, TemplateID: "verify", TemplateVersion: 1, LocaleChain: []string{"en"}, Variables: []delivery.TemplateVariable{{Name: "code", Kind: "code", CodeValue: "synthetic-code", Sensitive: true}}}, IdempotencyKey: "public-request-key", ExpiresAt: input.ExpiresAt}
+		if notificationProfile {
+			request.Message = delivery.Message{Purpose: "notification", Channel: delivery.ChannelEmail, TemplateID: "notice", TemplateVersion: 1, LocaleChain: []string{"en"}}
+		}
 		var populatedAdmission *delivery.EnqueueResult
 		var queryFixture *publicReconciliationQuerier
 		if mode == "public-queue" {
@@ -303,7 +317,21 @@ func testPublicComposition(t *testing.T, mode string) {
 				t.Fatal("forward query migration", err)
 			}
 			config.Cancellation = true
-			config.Receipts = &ReceiptAuthenticationConfig{MaxBodyBytes: 16384, Profiles: []ReceiptKeyProfile{{TenantID: delivery.TenantID(b.TenantID), Provider: "test-provider", ProviderConfigVersion: 1, ActorID: "provider-actor", KeyID: "callback-key", Key: [32]byte{9}, NotBefore: time.Now().UTC().Add(-time.Hour), NotAfter: time.Now().UTC().Add(time.Hour)}}}
+			if notificationProfile {
+				config.Reconciliation.Providers[0].NotificationRetry = &NotificationRetryProfile{TemplateID: "notice", TemplateVersion: 1, ProviderIdempotencyContract: "ordinary-provider-original-key-v1"}
+				if _, err := NewEnqueueService(ctx, owned, config, contributor.store.codec.service, policy, templates); !errors.Is(err, delivery.ErrUnavailable) {
+					t.Fatal("selected notification retry started without its forward migration", err)
+				}
+				retryMigration, err := migrations.NewRunner(MigrationSource{Base: identitypostgres.MigrationSource{}, Version: 10, WorkerVersion: 11, PolicyVersion: 12, KeyedVersion: 13, StateVersion: 14, CancellationVersion: 15, ReceiptVersion: 16, ReceiptCommandVersion: 17, ReconciliationVersion: 18, ReconciliationCommandVersion: 19, ReconciliationQueryVersion: 20, NotificationRetryVersion: 21}, backend)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := retryMigration.Up(ctx); err != nil {
+					t.Fatal("forward notification retry migration", err)
+				}
+			} else {
+				config.Receipts = &ReceiptAuthenticationConfig{MaxBodyBytes: 16384, Profiles: []ReceiptKeyProfile{{TenantID: delivery.TenantID(b.TenantID), Provider: "test-provider", ProviderConfigVersion: 1, ActorID: "provider-actor", KeyID: "callback-key", Key: [32]byte{9}, NotBefore: time.Now().UTC().Add(-time.Hour), NotAfter: time.Now().UTC().Add(time.Hour)}}}
+			}
 		}
 		var public *EnqueueService
 		if deferredStartup {
@@ -376,6 +404,10 @@ func testPublicComposition(t *testing.T, mode string) {
 		if mode == "public-reconcile" {
 			if populatedAdmission == nil || *populatedAdmission != first {
 				t.Fatal("query migration/configuration changed original enqueue replay")
+			}
+			if notificationProfile {
+				testNotificationReconciliationRetry(t, ctx, pool, owned, public, config, policy, templates, request, first, queryFixture, &permit)
+				return
 			}
 			testPublicReconciliation(t, ctx, pool, owned, public, config, policy, templates, request, first, queryFixture, &permit)
 			return

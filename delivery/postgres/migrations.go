@@ -58,6 +58,9 @@ type MigrationSource struct {
 	// erasable encrypted provider cursors. Requires ReconciliationCommandVersion
 	// and must exceed it. Zero preserves every installed migration checksum.
 	ReconciliationQueryVersion migrations.Version
+	// NotificationRetryVersion appends the immutable generation-scoped explicit
+	// retry schedule. Requires ReconciliationQueryVersion and must exceed it.
+	NotificationRetryVersion migrations.Version
 }
 
 var _ migrations.Source = MigrationSource{}
@@ -140,6 +143,9 @@ func (s MigrationSource) Load(ctx context.Context) ([]migrations.Migration, erro
 			return nil, delivery.ErrInvalidInput
 		}
 		additional++
+	}
+	if s.NotificationRetryVersion != 0 && (s.ReconciliationQueryVersion == 0 || s.NotificationRetryVersion <= s.ReconciliationQueryVersion || len(history)+additional+1 > migrations.MaxMigrationFiles) {
+		return nil, delivery.ErrInvalidInput
 	}
 	if len(history) < 1 || len(history)+additional > migrations.MaxMigrationFiles {
 		return nil, delivery.ErrInvalidInput
@@ -262,6 +268,13 @@ func (s MigrationSource) Load(ctx context.Context) ([]migrations.Migration, erro
 			return nil, delivery.ErrUnavailable
 		}
 		result[len(result)-1] = query
+	}
+	if s.NotificationRetryVersion != 0 {
+		retry, err := migrations.NewMigration(s.NotificationRetryVersion, "identity_delivery_notification_retry", migrations.TransactionModeDefault, notificationRetrySchemaSQL, "")
+		if err != nil {
+			return nil, delivery.ErrUnavailable
+		}
+		result = append(result, retry)
 	}
 	return result, nil
 }

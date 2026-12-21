@@ -23,13 +23,17 @@ func (s *receiptStore) reconcileIn(ctx context.Context, sql cancellationSQL, q d
 		return delivery.ReceiptRecordResult{}, delivery.ErrInvalidInput
 	}
 	event, evidence := s.digests(q)
-	return s.reconcileEvidenceIn(ctx, sql, q, subject, expectedStep, before, after, event, evidence)
+	return s.reconcileEvidenceIn(ctx, sql, q, subject, expectedStep, before, after, event, evidence, nil)
 }
 
 // Protected commands carry original keyed evidence, never raw provider events.
 // Do not rehash the redacted placeholder produced by the command decoder.
-func (s *receiptStore) reconcileEvidenceIn(ctx context.Context, sql cancellationSQL, q delivery.ReceiptRecordRequest, subject string, expectedStep int64, before, after, event, evidence [32]byte) (delivery.ReceiptRecordResult, error) {
-	if ctx == nil || s == nil || !safeID(s.deployment, false) || s.namespaceKey == ([32]byte{}) || sql.scan == nil || sql.exec == nil || q.Validate() != nil || !safeID(subject, false) || expectedStep < 0 || expectedStep == 9223372036854775807 {
+func (s *receiptStore) reconcileEvidenceIn(ctx context.Context, sql cancellationSQL, q delivery.ReceiptRecordRequest, subject string, expectedStep int64, before, after, event, evidence [32]byte, retry *reconciliationRetryEvidence) (delivery.ReceiptRecordResult, error) {
+	profile := receiptEvidence
+	if retry != nil {
+		profile = queryEvidence
+	}
+	if ctx == nil || s == nil || !safeID(s.deployment, false) || s.namespaceKey == ([32]byte{}) || sql.scan == nil || sql.exec == nil || profile.validate(q) != nil || !safeID(subject, false) || expectedStep < 0 || expectedStep == 9223372036854775807 || retry != nil && (q.Status != delivery.StateTransientFailure || after != ([32]byte{})) {
 		return delivery.ReceiptRecordResult{}, delivery.ErrInvalidInput
 	}
 	if event == ([32]byte{}) || evidence == ([32]byte{}) {
@@ -61,6 +65,11 @@ func (s *receiptStore) reconcileEvidenceIn(ctx context.Context, sql cancellation
 		if priorEffect != string(q.IntentID) || priorGeneration != int64(q.Generation) || priorStep != expectedStep+1 || !hmac.Equal(priorBefore, before[:]) || !hmac.Equal(priorAfter, after[:]) {
 			return delivery.ReceiptRecordResult{}, delivery.ErrConflict
 		}
+		if retry != nil {
+			// The protected query command owns historical replay. It must not
+			// redraw or reapply a previously committed schedule here.
+			return delivery.ReceiptRecordResult{}, delivery.ErrConflict
+		}
 		// Existing receipt evidence owns immutable result and changed-input denial.
 		return s.recordEvidenceIn(ctx, sql, q, subject, event, evidence)
 	}
@@ -90,6 +99,16 @@ func (s *receiptStore) reconcileEvidenceIn(ctx context.Context, sql cancellation
 		return delivery.ReceiptRecordResult{}, attemptFailure(ctx, err)
 	} else if step < 1 || step != expectedStep || len(latest) != 32 || !hmac.Equal(latest, before[:]) {
 		return delivery.ReceiptRecordResult{}, delivery.ErrConflict
+	}
+	if retry != nil {
+		out, due, err := s.recordNotificationRetry(ctx, sql, q, subject, event, evidence, state, retry)
+		if err != nil {
+			return delivery.ReceiptRecordResult{}, err
+		}
+		if err := sql.exec(ctx, `INSERT INTO identity.delivery_reconciliation_checkpoints(deployment,tenant_id,effect_id,generation,step,provider,event_digest,before_digest,after_digest,retry_not_before) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, s.deployment, string(q.TenantID), string(q.IntentID), generation, step+1, provider, event[:], before[:], after[:], due); err != nil {
+			return delivery.ReceiptRecordResult{}, attemptFailure(ctx, err)
+		}
+		return out, nil
 	}
 	out, err := s.recordEvidenceIn(ctx, sql, q, subject, event, evidence)
 	if err != nil {

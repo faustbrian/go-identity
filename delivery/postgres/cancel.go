@@ -115,7 +115,13 @@ func (s *attemptStore) cancelIn(w context.Context, sql cancellationSQL, q delive
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return delivery.CancelResult{}, attemptFailure(w, err)
 	}
-	if snapshot.generation != int64(q.ExpectedGeneration) || snapshot.generation > 0 && !hmac.Equal(policy, s.policyDigest[:]) {
+	policyMatches := hmac.Equal(policy, s.policyDigest[:])
+	if !policyMatches && s.notificationRetry.matchesBinding(b) {
+		// Local stop uses the same original frozen provider/policy digest as
+		// the selected notification worker. This grants no retry or provider IO.
+		policyMatches = hmac.Equal(policy, s.notificationRetry.policyDigest[:])
+	}
+	if snapshot.generation != int64(q.ExpectedGeneration) || snapshot.generation > 0 && !policyMatches {
 		return delivery.CancelResult{}, delivery.ErrConflict
 	}
 	if snapshot.generation > 0 {
