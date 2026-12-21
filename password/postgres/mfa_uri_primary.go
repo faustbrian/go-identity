@@ -33,7 +33,13 @@ type mfaURIPrimaryCustody struct {
 
 func (s mfaEnablePrimaryCustody) operation() identity.FeatureOperation {
 	if s.uri == nil {
-		return mfaEnableOperation()
+		if s.source == nil {
+			return identity.FeatureOperation{}
+		}
+		return s.source.enrollment.operation()
+	}
+	if s.source == nil || s.source.enrollment != mfaPrimaryEnable {
+		return identity.FeatureOperation{}
 	}
 	if s.uri.confirmation {
 		return identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.totp-verify", SchemaID: "mfa-totp-enrollment-confirm", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}

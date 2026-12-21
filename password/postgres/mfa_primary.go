@@ -51,10 +51,11 @@ type MFAEnablePrimaryRequest struct {
 // admission independently fences current primary authority inside Apply.
 // Concurrent calls require immutable inputs; close the pool only after draining.
 type MFAEnablePrimarySource struct {
-	source    *ReauthenticationService
-	config    MFAEnablePrimaryConfig
-	validator *auth.AuthorityAuthenticator
-	csrfKeys  []session.CSRFKey
+	source     *ReauthenticationService
+	config     MFAEnablePrimaryConfig
+	validator  *auth.AuthorityAuthenticator
+	csrfKeys   []session.CSRFKey
+	enrollment mfaPrimaryEnrollment
 }
 
 type mfaEnablePrimaryCustody struct {
@@ -81,10 +82,18 @@ type MFAEnableAdmission struct {
 // password source's startup allowlist. The upstream authentication validator
 // remains the sole signature engine; configuration alone grants no admission.
 func NewMFAEnablePrimarySource(source *ReauthenticationService, c MFAEnablePrimaryConfig) (*MFAEnablePrimarySource, error) {
+	return newMFAEnrollmentPrimarySource(source, c, mfaPrimaryEnable)
+}
+
+func newMFAEnrollmentPrimarySource(source *ReauthenticationService, c MFAEnablePrimaryConfig, enrollment mfaPrimaryEnrollment) (*MFAEnablePrimarySource, error) {
 	if source == nil || source.repository == nil || !source.repository.configuredWriter() || source.sessions == nil || c.MaximumAge <= 0 || c.MaximumAge > 15*time.Minute || c.PrimaryFreshFor <= 0 || c.PrimaryFreshFor > 15*time.Minute || !reauthenticationText(c.Audience, 256) {
 		return nil, password.ErrPasswordWork
 	}
-	target := ReauthenticationTarget{Purpose: "identity.password.verify", Action: "identity.mfa.enable", Audience: c.Audience}
+	operation := enrollment.operation()
+	if operation.Owner == "" {
+		return nil, password.ErrPasswordWork
+	}
+	target := ReauthenticationTarget{Purpose: "identity.password.verify", Action: operation.OperationID, Audience: c.Audience}
 	if !slices.Contains(source.c.Targets, target) {
 		return nil, password.ErrPasswordWork
 	}
@@ -96,7 +105,7 @@ func NewMFAEnablePrimarySource(source *ReauthenticationService, c MFAEnablePrima
 	if err != nil {
 		return nil, password.ErrPasswordWork
 	}
-	return &MFAEnablePrimarySource{source: source, config: c, validator: validator}, nil
+	return &MFAEnablePrimarySource{source: source, config: c, validator: validator, enrollment: enrollment}, nil
 }
 
 func mfaEnableOperation() identity.FeatureOperation {
@@ -131,7 +140,7 @@ func (s *MFAEnablePrimarySource) Prepare(ctx context.Context, r MFAEnablePrimary
 	if err != nil {
 		return MFAEnableAdmission{}, password.ErrPasswordWork
 	}
-	target := ReauthenticationTarget{Purpose: "identity.password.verify", Action: "identity.mfa.enable", Audience: s.config.Audience}
+	target := ReauthenticationTarget{Purpose: "identity.password.verify", Action: s.enrollment.operation().OperationID, Audience: s.config.Audience}
 	b := identity.CommandBinding{CommandID: r.CommandID, TenantID: r.TenantID, UserID: bindings.UserID, ActorID: identity.ActorID(bindings.UserID), ActorKind: authorization.SubjectUser, OperationID: target.Action, RecordID: r.FactorID}
 	if err := s.source.authorize(bounded, r.Caller, b, target); err != nil {
 		return MFAEnableAdmission{}, err
@@ -381,7 +390,7 @@ func (a MFAEnableAdmission) Recover(ctx context.Context, w kernel.RecoveryWork, 
 	}
 	s := a.custody()
 	b, f, life, err := w.FeatureScope(owner)
-	if err != nil || f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) || f.Operation != mfaEnableOperation() || life.EventType != "factor.enrollment-created.v1" || life.BeforeVersion != 0 || life.AfterVersion != 1 {
+	if err != nil || f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) || f.Operation != s.operation() || life.EventType != "factor.enrollment-created.v1" || life.BeforeVersion != 0 || life.AfterVersion != 1 {
 		return kernel.RecoveryUnknown, password.ErrPasswordWork
 	}
 	if _, err = a.Command(b, nil); err != nil {

@@ -124,7 +124,7 @@ func (s *MFAEnablePrimarySource) Restore(ctx context.Context, r MFAEnablePrimary
 		return bad()
 	}
 	b, err := original.Bindings()
-	if err != nil || r.Proof.SessionID != b.SessionID || r.Proof.SessionVersion != b.Version || r.Proof.Action != "identity.mfa.enable" {
+	if err != nil || r.Proof.SessionID != b.SessionID || r.Proof.SessionVersion != b.Version || r.Proof.Action != s.enrollment.operation().OperationID || s.enrollment.operation().Owner == "" {
 		return bad()
 	}
 	record, err := decodeReauthenticationRecord(r.Proof.Proof.ID, string(r.TenantID), string(user), decoded.Record)
@@ -148,7 +148,7 @@ func (s *MFAEnablePrimarySource) Restore(ctx context.Context, r MFAEnablePrimary
 	if !matched {
 		return MFAEnableAdmission{}, identity.ForbiddenError{}
 	}
-	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(r.TenantID), Subject: string(user), Purpose: "identity.password.verify", Audience: s.config.Audience}, SessionID: b.SessionID, SessionVersion: b.Version, Action: "identity.mfa.enable", MaximumAge: s.config.MaximumAge}
+	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(r.TenantID), Subject: string(user), Purpose: "identity.password.verify", Audience: s.config.Audience}, SessionID: b.SessionID, SessionVersion: b.Version, Action: s.enrollment.operation().OperationID, MaximumAge: s.config.MaximumAge}
 	fields := slices.Clone(decoded.Session)
 	digest := sha256.Sum256(decoded.Record)
 	fields = append(fields, identity.FeatureField{Name: "mfa.primary.proof.digest", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: slices.Clone(digest[:])}})

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add cookie-only security-key enrollment-options primary admission using the
+  exact signed action and existing password/session/CSRF owners. Preserve
+  ordinary enable proofs and append an opt-in three-phase consumption guard;
+  factor, protocol and MFA-session completion remain separately owned.
+
 - Add exact self-only organization deletion-action proof custody with a distinct
   schema and forward-only expansion of the existing consumption marker.
   Preserve installed proof purposes and guards; organization deletion and its
