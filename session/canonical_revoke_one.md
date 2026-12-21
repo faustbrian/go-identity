@@ -31,14 +31,33 @@ intent; it is not a request to recover the earlier command under another event.
 Mutation of a returned projection cannot alter the command. Command diagnostics
 remain redacted and implicit JSON/text serialization remains forbidden.
 
+## Explicit caller preparation
+
+`SessionService.PrepareCanonicalRevokeOne(originalGetResult, selectedCommand)`
+retains the already-selected command, including its original event ID, in an
+opaque `RevokeOneRequest`. It applies the same configured-reader provenance,
+original caller lifetime/deadline, tenant/user/audience, actor and complete
+same-ID session checks as legacy `PrepareRevokeOne`. A valid nonfresh caller may
+still prepare ordinary logout. Preparation does not reread a source, authorize
+execution, replace the target with the caller or renew admission.
+
+For the cookie profile, `PrepareCanonicalRevokeOneWithCSRF` additionally checks
+and retains the original synchronizer token against the original cookie caller
+and the exact state-named trusted key. The executor must independently select
+its trusted key and recheck this custody on its protected transaction. No raw
+token or key belongs in canonical command fields, audit or recovery records.
+
+Legacy preparation rejects canonical commands, and canonical preparation rejects
+legacy commands. Neither API upgrades an admitted legacy request. The command
+returned by the selected request still exposes only `CanonicalRevokeOne()`, not
+`RevokeOne()`. Existing sign-out defaults and legacy behavior are unchanged.
+
 ## Explicitly not executable yet
 
-This is the session-module prerequisite only. Existing native mappers and
-`RevokeOneRequest` admission understand the legacy `RevokeOne()` projection,
-which deliberately returns false for this selected command. A legacy binding
-cannot select canonical intent, and a canonical binding cannot be downgraded
-through the legacy constructor. Ordinary construction and legacy projections
-remain unchanged; no legacy native encoding code is modified.
+This is the session-module preparation prerequisite only. Native execution must
+explicitly support the selected request; legacy native request decoding rejects
+it. A legacy binding cannot select canonical intent, and a canonical binding
+cannot be downgraded through the legacy constructor.
 
 The downstream native mapper must explicitly encode the exact selected binding,
 complete source and original `EventID` into the existing stable command
@@ -49,6 +68,6 @@ They must preserve the original source-validity/authority and atomicity rules,
 deny unsupported canonical publication, and retain the original predecessor and
 journaled successor rather than rewriting the stored session version.
 
-Envelope encoding, event publication/consumption, source admission, durable
-revocation, recovery, storage changes and native fingerprint compatibility are
-separate downstream work, not claims made by these structural command tests.
+Event publication/consumption, native execution admission, durable revocation,
+recovery and storage changes remain separate downstream work, not claims made
+by the command and in-memory preparation tests.

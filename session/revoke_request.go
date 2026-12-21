@@ -32,6 +32,25 @@ type revokeOneRequestState struct {
 // owner locks and idempotent absent/revoked handling remain executor obligations.
 // Clock failures are redacted. Dependencies must remain alive through execution.
 func (s *SessionService) PrepareRevokeOne(caller GetResult, command SessionCommand) (out RevokeOneRequest, err error) {
+	target, targeted := command.RevokeOne()
+	return s.prepareRevokeOneTarget(caller, command, target, targeted)
+}
+
+// PrepareCanonicalRevokeOne explicitly retains an already-selected canonical
+// command, including its original event identity, with this service's original
+// opaque caller admission. It performs the same caller/source/target/deadline
+// checks as PrepareRevokeOne and adds no fresh-login or execution authority.
+// Legacy commands cannot select this profile, and legacy preparation continues
+// to reject canonical commands. No command conversion or event allocation runs.
+func (s *SessionService) PrepareCanonicalRevokeOne(caller GetResult, command SessionCommand) (RevokeOneRequest, error) {
+	selected, targeted := command.CanonicalRevokeOne()
+	// This scalar target projection is used only by the shared admission guard.
+	// The unchanged selected command (not a legacy replacement) is retained.
+	target := RevokeOneCommandSpec{Binding: selected.Binding, Session: selected.Session}
+	return s.prepareRevokeOneTarget(caller, command, target, targeted)
+}
+
+func (s *SessionService) prepareRevokeOneTarget(caller GetResult, command SessionCommand, target RevokeOneCommandSpec, targeted bool) (out RevokeOneRequest, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = RevokeOneRequest{}, ErrUnavailable
@@ -43,8 +62,7 @@ func (s *SessionService) PrepareRevokeOne(caller GetResult, command SessionComma
 	if caller.validity == nil || caller.validity.owner != s || caller.ValidateAt(s.config.Clock.Now()) != nil {
 		return out, ErrUnauthenticated
 	}
-	target, ok := command.RevokeOne()
-	if !ok {
+	if !targeted {
 		return out, ErrInvalidSessionCommand
 	}
 	source, _ := caller.Session.Bindings()
@@ -68,6 +86,23 @@ func (s *SessionService) PrepareRevokeOneWithCSRF(caller GetResult, command Sess
 	if err != nil {
 		return RevokeOneRequest{}, err
 	}
+	return retainRevokeOneCSRF(caller, request, token, key)
+}
+
+// PrepareCanonicalRevokeOneWithCSRF explicitly retains the selected canonical
+// command and original cookie synchronizer custody. The transport, named trusted
+// key and token checks are identical to PrepareRevokeOneWithCSRF; the original
+// source/deadline are never replaced. Native execution must independently select
+// and recheck this exact profile on its existing protected transaction.
+func (s *SessionService) PrepareCanonicalRevokeOneWithCSRF(caller GetResult, command SessionCommand, token CSRFToken, key CSRFKey) (RevokeOneRequest, error) {
+	request, err := s.PrepareCanonicalRevokeOne(caller, command)
+	if err != nil {
+		return RevokeOneRequest{}, err
+	}
+	return retainRevokeOneCSRF(caller, request, token, key)
+}
+
+func retainRevokeOneCSRF(caller GetResult, request RevokeOneRequest, token CSRFToken, key CSRFKey) (RevokeOneRequest, error) {
 	spec, _ := caller.Session.Bindings()
 	if caller.validity.transport != CredentialCookie || caller.Session.CSRFState().Check(CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}, token, key) != nil {
 		return RevokeOneRequest{}, ErrCSRFDenied

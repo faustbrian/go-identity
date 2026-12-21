@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Prepare an explicitly selected canonical revoke-one request with its original
+  event identity, caller admission and optional cookie synchronizer custody.
+  Legacy preparation and native execution selection remain unchanged.
+
 - Add a separately selected canonical revoke-one command intent retaining its
   original lifecycle event identity and exact source. Legacy construction is
   unchanged; native fingerprint/publication support remains separate work.
