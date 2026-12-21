@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 13/67 · W3: 0/67 · slots busy: 8/12
+# W1+: 67/67 · W2+: 15/67 · W3: 0/67 · slots busy: 10/12 (03:14 UTC audit; refill ongoing)
 
-Overall launch-scope estimate: ~70–75%, not a measured percentage. Thirteen units are functionally W2; optional device has exact OAuth Server CI green on `e6538057`. Recent reviewed deliveries/checkpoint: role display root/native `go-organization:c000548/a1d1212` and Reference `2079b9b9`; selected recipient HTTP `da9ab228/6db578f9`; enterprise OAuth2 refresh actual selected graph `9e1ef015`; ordinary notification processing `c8022fb7/61d73e2f`; deterministic clock and public client test fixtures `65c413eb/6726ee43`; locale diagnostics `0677ee9d`; session display snapshot `106fdd9f`. These bounded proofs do not establish full-unit completion. A five-minute live watchdog started at 02:21 UTC; refill occurs on worker completion and each turn. Aggregate CI and W3 remain unqualified.
+Overall launch-scope estimate: ~70–75%, not a measured percentage. Fifteen units are functionally W2, including standalone delivery and enterprise OAuth2 after independent catalog rechecks. Recent delivered slices: recipient HTTPS `d93be4d0`, native enterprise grant composition `bd38b64e`, snapshot classification `3b6fb663`, active-role HTTP `f67e81fe/f26bec60`, canonical username native `91b850ef`, delivery policy metadata `94695359`, display-only cache `f1c40795`, native dynamic role display `go-organization:1be1805` and public-client fixture `go-oauth-server:8457bd1`. The 03:04 audit reached 12/12. Five-minute live audits continue; no terminal worker counts as busy. Aggregate CI and W3 remain unqualified.
 
 ## Unit table
 
@@ -15,14 +15,14 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | primitive/identifier-identity-contracts | W2 | — | W3 after Phase 2 API review |
 | primitive/password-secret-contracts | W2 | — | W3 after Phase 2 API review |
 | identity | W1 | — | Required-change root350b06ca published; selected consumer assembly pending |
-| identity/postgres | W1 | — | Required-change Kernel d64539cc published; cross-owner tenant lifecycle authority dependency remains |
-| identity/session | W1 | — | Selected reviewed profile assembly prepared; publication pending |
-| identity/session/postgres | W1 | — | Selected reviewed native assembly prepared; publication pending |
+| identity/postgres | W1 | OAuth2 JIT owner | Canonical username native 91b850ef public; distinct OAuth2 first-login native receipt prerequisite underway |
+| identity/session | W1 | canonical event command | Display classification 3b6fb663 public; optional display-only Reference cache approved; selected canonical command profile active |
+| identity/session/postgres | W1 | OAuth2 session participant | Existing-linked organization update callback seam independent of JIT kernel active |
 | identity/session/valkey | W1 | — | Cache product profiles and cutoff complete; selected canonical lifecycle foundation/consumer composition remains |
-| identity/delivery | W1 | explicit notification processing | Existing bounded Sender/Complete owner; explicit selected ordinary notification processing bridge in development |
-| identity/delivery/postgres | W1 | notification Reference integration | Explicit ordinary processing native61d73e2f, focused real PG and bounded query proof; guarded Reference processing consumer active |
+| identity/delivery | W2 | — | Public c8022fb7/61d73e2f/18cd4c98 selected processing and independent standalone functional catalog recheck complete |
+| identity/delivery/postgres | W1 | — | Selected processing published through Reference 18cd4c98; remaining native retention/cleanup |
 | identity/risk | W1 | — | Required-change risk action433a0b6f published |
-| identity/risk/postgres | W1 | — | Required-change counter2cef95c4 public; unavailable-event native runtime and managed lifecycle/denial audit owner still open |
+| identity/risk/postgres | W1 | CAPTCHA successor prerequisite | Kernel selected 2→3 configuration successor active; retained participant transition evidence follows |
 | identity/risk/valkey | W1 | — | Genuine TLS admission and configured pending-counter recovery public; remaining selected lifecycle outcomes open |
 | identity/risk/captcha | W1 | — | Typed defensive replay audit metadatae8dc0455 public; successive managed lifecycle and native durable audit ownership remain open |
 | identity/risk/captcha/recaptcha | W2 | — | Exact classic Siteverify v3 policy and consumer composition confirmed; public-pin tests/vet pass |
@@ -56,12 +56,12 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
-| organization | W1 | active-role HTTP | Public role display c000548 keeps resource/effect statements; recipient detail HTTP selected; remaining profiles open |
-| organization/postgres | W1 | — | Native selected-member role display a1d1212 real PG pass; dynamic native display proof still open |
+| organization | W1 | typed field prerequisite | Active-role HTTP public f67e81fe/f26bec60; typed additional fields need root resource-neutral processor |
+| organization/postgres | W1 | — | Native dynamic resource/effect role display real PG acceptance published 1be1805; remaining catalog profiles open |
 | sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
 | sso/domain-verification | W2 | — | Standalone DNS/HTTPS and bounded method/result telemetry composed f1d165c/82b72ff/d18605ef; independent functional W2 recheck; exact latest CI and W3 pending |
 | sso/oidc | W1 | — | UserInfo composed440f5121; corrected domain CI at9c52734 Required green |
-| sso/oauth2 | W1 | existing-owner grant revocation | Selected opt-in Reference refresh 9e1ef015 actual graph construction passed; revocation composition active |
+| sso/oauth2 | W2 | — | Selected static standalone protocol complete; public Reference refresh/revocation 9e1ef015/bd38b64e; independent root recheck; JIT/link/sync remain native units |
 | sso/saml | W1 | — | SP/IdP logout profiles plus signed-context leaf c9030c5 and Reference aaed123b public |
 | sso/postgres | W1 | — | Selected signed-context native996e72d and Reference aaed123b public; actual native and HTTPS tests passed |
 | scim | W1 | — | Employment-aware Bulk root10be177 and earlier ordinary profile public; required CI pending |
@@ -70,24 +70,30 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | oauth-server | W1 | — | Email claims update, phone guard and Reference composed |
 | oauth-server/oidc | W1 | — | Selected pairwise immediate/positive composed; OAuth Required green e6538057; Reference qualification pending |
 | oauth-server/device | W2 | — | All five catalog operations and optional Reference profile present on committed source; OAuth Server exact Required green e6538057; Identity CI and W3 pending |
-| oauth-server/postgres | W1 | — | Selected pairwise freshness native and Reference d752fa34/5d121dc0 public |
+| oauth-server/postgres | W1 | — | Native public client fixture adoption 8457bd1 pushed; selected pairwise freshness d752fa34/5d121dc0 public |
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | Invitation status pages331330c6, required-change HTTP roots5932da6d/f5de06c4 public; broader native/Reference change composition pending |
-| identity/reference | W1 | multiple independent consumers | Locale diagnostics0677ee9d, recipient HTTP6db578f9, active-role direct2079b9b9, OAuth2 refresh9e1ef015; further selected graph profiles active |
-| identity/identitytest | W1 | canonical helper integration | Clock65c413eb, client fixture6726ee43 with affected native compile/vet; canonical helper approved, actual native identifier-filter prerequisite active |
+| identity/reference | W1 | multiple independent consumers | Recipient and active-role HTTPS acceptance published; delivery metadata 94695359; display cache f1c40795 public |
+| identity/identitytest | W1 | database, handler and Valkey fixtures | Canonical helper/native and public client native public; PostgreSQL setup/cleanup acceptance passed; upstream failed-start cleanup defect requires patch before publication |
 
 ## Running
 
 - primary → original session; integration, delivery, review and refill
 - five_minute_slot_watch → live periodic slot audit and refill reminder
-- organization_active_role_http_consumer → selected role-display transport
-- generic_sso_oauth2_consumer_contract → existing native enterprise revocation composition
-- delivery_explicit_notification_processing_profile → existing native ordinary processing Reference handle
-- session_display_enrichment_cache_profile → compatible malformed-display classification and bounded cache owner
-- identitytest_canonical_username_lookup_profile → existing native directory exact canonical identifier filtering
-- identitytest_public_client_fixture_data_profile → canonical helper public lock integration
+- generic_sso_oauth2_consumer_contract → OAuth2 JIT native Kernel prerequisite
+- canonical_session_event_contract → canonical root event envelope arm
+- session_display_enrichment_cache_profile → selected immutable session event command
+- native_profile_write_fixture_consumer → existing-linked OAuth2 session participant
+- review_organization_active_role_display_root → resource-neutral typed-field processor independent review
+- organization_active_role_contract_owner → existing-linked OAuth2 organization role-update adapter
+- identitytest_canonical_username_lookup_profile → selected CAPTCHA successor Kernel profile
+- identitytest_public_client_fixture_data_profile → isolated Valkey namespace fixture
+- identitytest_deterministic_clock_consumer_profile → narrow postgrestest failed-start cleanup upstream fix
+- identitytest_reference_handler_fixture → optional real Reference handler fixture
+- native_profile_fixture_delivery_review → selected native OAuth2 session participant review
+- review_identitytest_deterministic_clock → PostgreSQL fixture review
 
-Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 371 unique tickets; 67 canonical parents, 67 catalog and 67 qualification children. Latest fresh pagination plus two verified status transitions: 137 Completed scopes, 93 Ready, 61 In Progress, 70 Blocked, 10 Deferred. Zero completed unit parents; recipient, delivery and native conformance progress comments recorded.
+Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 371 unique tickets; 67 canonical parents, 67 catalog and 67 qualification children. Latest progress comments on delivery, OAuth2, recipient detail and toolkit; catalog closures retain CI/qualification boundaries.
 
 ## Ready
 
@@ -107,7 +113,7 @@ Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/gol
 | P2-password | identity/password | Remaining password reset/reauth/change profile independent of deletion | password root, password/postgres dedicated reset files, http/password |
 | P2-anonymous | identity/anonymous | Remaining explicit lifecycle/export/upgrade result profiles after four-field delivery | anonymous/**; dedicated HTTP/Reference anonymous files |
 | P2-mfa | identity/mfa | Remaining MFA factor/confirmation/backup/recovery profile excluding session rotation | mfa/**; dedicated Reference MFA files |
-| P2-delivery | identity/delivery | Remaining native provider-neutral notice/custody and resubmit profile | delivery/**; dedicated HTTP/Reference delivery files |
+| P2-delivery | identity/delivery/postgres | Scheduled ordinary cleanup needs explicit operation/audit mapping and legal-hold fence; blocked pending that contract | delivery/postgres retention owner |
 | P2-session-lifecycle | identity/session | Remaining durable session lifecycle profile independent of forced change and OTP reset | session native dedicated lifecycle files; dedicated Reference |
 | P2-hibp-lifecycle | identity/risk/hibp | Remaining canonical selected configuration/cache-reset lifecycle with existing owner | HIBP-specific policy and dedicated Reference |
 | P2-passkey-catalog | passkey | Remaining registration/assertion and credential lifecycle profiles after packed-self | go-passkey; dedicated Reference passkey files |
