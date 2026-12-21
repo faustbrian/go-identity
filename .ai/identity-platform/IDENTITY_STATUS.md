@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 22/67 · W3: 0/67 · slots busy: 12/12 (10:43 UTC assignments; refills on completion)
+# W1+: 67/67 · W2+: 22/67 · W3: 0/67 · slots busy: 12/12 (11:01 UTC assignments; refills on completion)
 
-Overall launch-scope estimate: ~70–75% (judgment, not measured). SAML W2 public397c8deb and API Valkey W2 public c07307a4. Native OTP full acceptance cb2d0bc9 public; HTTP recovery catalog/Reference underway. SCIM Group repair ed9913d and external consumer d58b205 public; Group-add Reference next. API usage warm-cache Reference1706d1dc, HIBP current-policy native344ff342, root security-key session c078bef4, OAuth public-pairwise native3fffaa0 public. Native impersonation status revoke passed actual PG; bounded query proof pending. TOTP selected original Reference recording/read/withdrawal actual HTTPS passes; separate optional HTTP preference factory remains. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
+Overall launch-scope estimate: ~70–75% (judgment, not measured). SAML W2 public397c8deb and API Valkey W2 public c07307a4. Native OTP full acceptance cb2d0bc9 and selected HTTP5d6dcb36 public; actual Reference underway. SCIM native repair ed9913d/external d58b205 public; Group repair Reference running. TOTP original Reference e09d5cb7, HIBP native344ff342, organization original-plan custody2cb5522 public. MagicLink selected PG/HTTPS/refusal PASS, native public pairwise bearer UserInfo PASS, security-key native migration PASS, phone factor concurrent index query PASS (dense denials scan3001→0); reviews/publication next. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
 
 ## Unit table
 
@@ -80,18 +80,18 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 - primary → original session; integration, delivery, review and refill
 - five_minute_slot_watch → live periodic slot audit and refill reminder
-- canonical_session_event_contract: selected OTP reset receipt migration proof
-- generic_proxy_catalog_functional_completion: organization root deletion plan
+- canonical_session_event_contract: selected OTP reset Reference composition
+- generic_proxy_catalog_functional_completion: authoritative organization hold root
 - organization_recipient_native_public_dependency_pin: native current-address confirmation
-- identitytest_public_client_fixture_data_profile: authoritative risk-policy lifecycle
-- phone_otp_mfa_root: native phone-to-MFA continuation successor
+- review_selected_otp_output_erasure: native phone factor fence/index review
+- review_generic_oidc_w2_catalog_closure: MagicLink selected Reference review
 - mfa_security_key_second_factor: security-key second-factor protocol/native prerequisite
-- oauth_server_client_catalog_next_profile: current TOTP last-method withdrawal native
-- scim_connection_selected_profile_resume: Group withdrawal Reference; Group add/update native
-- saml_catalog_next_selected_profile: organization Group-add public pin reconciliation
-- generic_sso_oauth2_consumer_contract: checkpoint query evidence; actual impersonation native successor
+- scim_connection_selected_profile_resume: Group repair Reference exact runtime
+- apikey_shared_issuer_next_functional_profile: API root revision organization deadline guard
+- review_sso_oauth2_role_snapshot_prerequisite: native public pairwise UserInfo review
+- session_valkey_canonical_lifecycle_consumer: family cache direct reconciliation
 
-Frozen runtime-ready queue: OTP completion, API usage and SCIM Group withdrawal Reference, MagicLink, CAPTCHA successor and RS256 Reference, family Valkey, OneTap and impersonation checkpoint query, tenant lifecycle query. Runtime shared-load mitigation: only one Reference graph/query fixture at a time; isolated ordinary native functional fixtures may overlap. No named-provider filler.
+Frozen runtime-ready queue: HIBP current-policy, SCIM Group repair, CAPTCHA successor and RS256 Reference; family Valkey, OneTap, impersonation native query, tenant lifecycle query and selected TOTP keyed native preference. Runtime shared-load mitigation: only one Reference graph/query fixture at a time; isolated ordinary native functional fixtures may overlap. No named-provider filler.
 
 Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 371 unique tickets; 67 canonical parents, 67 catalog and 67 qualification children. Latest progress comments on delivery, OAuth2, recipient detail and toolkit; catalog closures retain CI/qualification boundaries.
 

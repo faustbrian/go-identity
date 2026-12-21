@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicitly selected phone-OTP MFA factor observation and phase-local
+  confirmed-TOTP generation fences, with an additive concurrent confirmed-factor
+  index, without changing ordinary known-empty gates or installed migrations.
+
 - Admit only the exact self-user current-address request and confirmation email
   schemas to the existing known-empty MFA fence, preserving retained generation,
   same-Work locks and all ordinary/TOTP owner boundaries.
