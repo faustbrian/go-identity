@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 14/67 · W3: 0/67 · slots busy: 10/12 (05:01 UTC watchdog snapshot; refills in progress)
+# W1+: 67/67 · W2+: 14/67 · W3: 0/67 · slots busy: 12/12 (05:23 UTC audit and subsequent OIDC refill)
 
-Overall launch-scope estimate: ~70–75% (judgment, not measured). No newly complete W2 unit this interval. Remote-main additions include `d449b905` HTTP lifecycle port, `2541503f` anonymous notification hook, `164516ea` OAuth prelogin root scope, `052a5bf` SAML metadata ingress, `048ccad8` native MFA reader, `ea78d18e` native session storage, `367a6b7` enterprise SSO first-login, and `3abb93a` typed organization original-key operations. This commit includes the locally PostgreSQL-tested, reviewed Reference anonymous notification composition `2f258121`. Native SSO first-login, denial/replay, rollback/lost-ack; MFA dense query; session migration; typed organization operations; and both anonymous Reference journeys have focused real PostgreSQL evidence. SSO/organization analyzer fixes published separately; hosted aggregate qualification remains open. All 371 Linear project issues verified assigned to the designated account. Named third-party providers are deferred; no W3 claim.
+Overall launch-scope estimate: ~70–75% (judgment, not measured). No newly complete W2 unit this interval. Product deliveries: `b9f1764d` native OAuth authorization pre-auth scope, `0bd61610` typed organization HTTP leaf, `d8c0e3f9` canonical native session cache checkpoint and `856af276` closed Kernel OTP request custody. Focused checks and independent source reviews passed; cache PostgreSQL/query evidence reused for unchanged behavior. SAML active metadata rollover and ordinary rotation passed real PostgreSQL locally; query evidence reconciliation open. Enterprise OAuth2 Reference selected-upgrade readiness failure traced to retained v1 provenance guard after native v2 replacement; targeted fix active. Previously published `2f258121` anonymous Reference and `367a6b7` native SSO first-login remain retained; aggregate qualification open. All 371 Linear project issues verified assigned to the designated account. Named third-party providers are deferred; no W3 claim.
 
 ## Unit table
 
@@ -17,8 +17,8 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity | W1 | — | Required-change root350b06ca published; selected consumer assembly pending |
 | identity/postgres | W1 | — | Native OAuth2 JIT receipt 9fa771a5 and canonical session staging 9521f416 public |
 | identity/session | W1 | — | Selected lifecycle admission and recovery core public; OAuth prelogin root 164516ea public |
-| identity/session/postgres | W1 | native OAuth preauth | Native lifecycle 1c8bb03b and selected recovery storage/migrations ea78d18e public with focused PostgreSQL proof; Reference/cache and OAuth native composition active |
-| identity/session/valkey | W1 | — | Cache product profiles and cutoff complete; selected canonical lifecycle foundation/consumer composition remains |
+| identity/session/postgres | W1 | — | Native selected OAuth pre-auth b9f1764d and canonical checkpoint d8c0e3f9 public; root OAuth issuer and actual cache consumer active |
+| identity/session/valkey | W1 | Valkey consumer | Public native checkpoint d8c0e3f9; direct PG/TLS-Valkey adoption and Reference selection active |
 | identity/delivery | W2 | — | Public c8022fb7/61d73e2f/18cd4c98 selected processing and independent standalone functional catalog recheck complete |
 | identity/delivery/postgres | W1 | — | Selected processing published through Reference 18cd4c98; remaining native retention/cleanup |
 | identity/risk | W1 | — | Required-change risk action433a0b6f published |
@@ -35,10 +35,10 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/username | W2 | — | Existing and configured username catalog composed; actual PG native/HTTPS passed, published 73aae354; W3 pending |
 | identity/email | W1 | — | All seven ordinary operations mapped; mandatory current-address confirmation awaits shared request admission and issuer selection |
 | identity/magiclink | W1 | — | Authenticated expiry native/HTTP and Reference public af26f09d/014f6874/f225f6a5 |
-| identity/otp | W1 | — | Selected recovery root 4ae90cfc and structural Kernel 2424635a public; native issuer/completion remains |
-| identity/otp/postgres | W1 | — | Selected reset candidate prepared; upstream publication remains |
+| identity/otp | W1 | — | Selected recovery root 4ae90cfc and closed Kernel issuance custody 856af276; selected native capability/OTP/password owners remain |
+| identity/otp/postgres | W1 | OTP native | Selected reset candidate prepared; fixture digest-key version mismatch found; shared typed fixture correction and exact query proof queued |
 | identity/phone | W1 | v2_a41_organization_pg | Tracked history export native55dd2811, docs be955252, Reference9621481a public; passkey deletion primary trace active |
-| identity/anonymous | W1 | — | Explicit four-field upgrade and original recovery composed; root committed notification 2541503f and Reference 2f258121 with both real selected/legacy journeys |
+| identity/anonymous | W1 | anonymous upgrade | Four-field original recovery and committed notification 2541503f/2f258121 public; actual selected KeepSource display-field effect active |
 | identity/anonymous/postgres | W1 | — | Four-field original collision journal suffix and retained rollback/replay native37cd5b43 public |
 | identity/mfa | W1 | — | Combined OTP/TOTP and trusted-device inventory composed on Reference64b6e2e4; remaining factor profiles open |
 | identity/mfa/postgres | W1 | — | Native initial OAuth2 JIT e6d124af and selected recovery reader 048ccad8 public, actual native and dense-point query tests pass; complete reset composition open |
@@ -57,13 +57,13 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
 | organization | W1 | — | Typed field root 01bbc8c and original-key requests 07e948f public |
-| organization/postgres | W1 | typed HTTP adoption | Typed persistence 8e944a2, CI fix bd22220 and original-key operations 3abb93a public with PostgreSQL acceptance; snapshot grant and fixture await delivery |
+| organization/postgres | W1 | organization Reference | Typed persistence/original-key 3abb93a public with real PostgreSQL acceptance; HTTP leaf 0bd61610 public, native Reference composition active |
 | sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
 | sso/domain-verification | W2 | — | Standalone DNS/HTTPS and bounded method/result telemetry composed f1d165c/82b72ff/d18605ef; independent functional W2 recheck; exact latest CI and W3 pending |
-| sso/oidc | W1 | — | UserInfo composed440f5121; corrected domain CI at9c52734 Required green |
+| sso/oidc | W1 | generic OIDC | UserInfo composed440f5121; next generic enterprise catalog profile active |
 | sso/oauth2 | W1 | native provider selection | Selected wire e96faccc and protocol leaf cc2b33c public; native role-sync and full journey remain |
-| sso/saml | W1 | native metadata refresh | SP/IdP logout and signed-context public; distinct metadata ingress 052a5bf public, native active rollover underway |
-| sso/postgres | W1 | Reference OAuth2 JIT | Native and standalone first-login, denial/replay, linked, rollback and lost-ack tests passed; reviewed native367a6b7 delivered, Reference active |
+| sso/saml | W1 | native metadata review | Distinct metadata ingress 052a5bf public; selected/ordinary native refresh tests passed; independent query evidence check open |
+| sso/postgres | W1 | Reference OAuth2 JIT | Native 367a6b7 public, Required green; selected Reference upgrade schema readiness diagnosis active |
 | scim | W1 | — | Exact connection service root contract prepared locally; delivery review unavailable |
 | scim/postgres | W1 | — | Existing Bulk public; additive native connection adapter locally prepared and awaits root publication/PG |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
@@ -73,22 +73,25 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | oauth-server/postgres | W1 | — | Native public client fixture adoption 8457bd1 pushed; selected pairwise freshness d752fa34/5d121dc0 public |
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | Invitation status pages331330c6, required-change HTTP roots5932da6d/f5de06c4 public; broader native/Reference change composition pending |
-| identity/reference | W1 | multiple independent consumers | Recipient and active-role HTTPS acceptance published; delivery metadata 94695359; display cache f1c40795 public |
+| identity/reference | W1 | multiple independent consumers | Anonymous 2f258121 public; canonical revoke prior actual PG pass, final public-pin reconciliation active; organization fields and enterprise JIT consumers active |
 | identity/identitytest | W1 | PostgreSQL repin/native org fixture | Real initialized Reference HTTPS and TLS Valkey cleanup published; PostgreSQL fixture v3.3.1 pin tested locally, waits isolated PG lease; native org fixture adoption in preparation |
 
 ## Running
 
 - primary → original session; integration, delivery, review and refill
 - five_minute_slot_watch → live periodic slot audit and refill reminder
-- generic_sso_oauth2_consumer_contract: public native first-login Reference integration
-- organization_recipient_native_public_dependency_pin: typed HTTP operation adoption
-- otp_email_reset_root_consumer: selected native recovery issuer
-- canonical_session_event_contract: selected Kernel issuance/recipient prerequisite for existing capability owner
-- oauth_server_client_catalog_next_profile: native selected OAuth preauth persistence/issuer
-- saml_catalog_next_selected_profile: existing provider owner selected active metadata refresh
-- session_valkey_canonical_lifecycle_consumer: native checkpoint and scoped query proof (isolated PG lease)
+- anonymous_upgrade_catalog_profile_completion: selected KeepSource profile effect
+- generic_sso_oauth2_consumer_contract: selected upgrade readiness diagnosis
+- organization_recipient_native_public_dependency_pin: real typed organization Reference journey
+- otp_email_reset_root_consumer: native selected recovery fixture correction and query proof
+- oauth_server_client_catalog_next_profile: selected root authorization issuer and signing custody
+- session_valkey_canonical_lifecycle_consumer: native checkpoint Valkey adoption
+- reference_canonical_revoke_final_public_pin: exact reviewed Reference selected revoke reconciliation
+- review_saml_native_active_metadata_refresh: native source and query evidence review
+- review_kernel_selected_otp_request_issuance: exact Kernel custody and retained-plan review
+- generic_oidc_catalog_remaining_profile: next generic enterprise OIDC profile
 
-Terminal or queued work is not counted as active: Reference session lifecycle runtime fixture, SCIM connection service, native organization snapshot and fixture adoption, and managed configuration successor review. Capability recipient preparation, password native completion and current-address confirmation need the selected shared native request/issuer authority; replicated/cluster risk support needs an explicit topology contract. Organization-scoped impersonation and passkey compromise need their explicit upstream authority owner.
+Terminal or queued work is not counted as active: SCIM connection service, native organization snapshot and fixture adoption, and managed configuration successor review. Capability recipient preparation, password native completion and current-address confirmation wait for selected Kernel request publication and actual native issuer authority; replicated/cluster risk support needs an explicit topology contract. Organization-scoped impersonation and passkey compromise need their explicit upstream authority owner.
 
 Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 371 unique tickets; 67 canonical parents, 67 catalog and 67 qualification children. Latest progress comments on delivery, OAuth2, recipient detail and toolkit; catalog closures retain CI/qualification boundaries.
 
