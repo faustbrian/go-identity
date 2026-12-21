@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 13/67 · W3: 0/67 · slots busy: 6/12
+# W1+: 67/67 · W2+: 13/67 · W3: 0/67 · slots busy: 8/12
 
-Overall launch-scope estimate: ~70–75%, not a measured percentage. Thirteen units are functionally W2; exact OAuth Server CI passed for optional device on `e6538057`. Native profile read/write proofs (`ffd0d086`, `f5285b96`), recipient detail (`go-organization:202f27d`, `c401354`, Reference `ebccf6c8`), selected locale metadata (`f068f430`), native ordinary notification reconciliation (`f2d465c4`) and reviewed Reference selection (`03118f44`) are delivered or at the serialized publication checkpoint. Focused scopes passed; Identity [prior CI](https://github.com/faustbrian/go-identity/actions/runs/50642663789) failed and current aggregate qualification remains unresolved. No W3 claimed.
+Overall launch-scope estimate: ~70–75%, not a measured percentage. Thirteen units are functionally W2; optional device has exact OAuth Server CI green on `e6538057`. Recent reviewed deliveries/checkpoint: role display root/native `go-organization:c000548/a1d1212` and Reference `2079b9b9`; selected recipient HTTP `da9ab228/6db578f9`; enterprise OAuth2 refresh actual selected graph `9e1ef015`; ordinary notification processing `c8022fb7/61d73e2f`; deterministic clock and public client test fixtures `65c413eb/6726ee43`; locale diagnostics `0677ee9d`; session display snapshot `106fdd9f`. These bounded proofs do not establish full-unit completion. A five-minute live watchdog started at 02:21 UTC; refill occurs on worker completion and each turn. Aggregate CI and W3 remain unqualified.
 
 ## Unit table
 
@@ -20,7 +20,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/session/postgres | W1 | — | Selected reviewed native assembly prepared; publication pending |
 | identity/session/valkey | W1 | — | Cache product profiles and cutoff complete; selected canonical lifecycle foundation/consumer composition remains |
 | identity/delivery | W1 | explicit notification processing | Existing bounded Sender/Complete owner; explicit selected ordinary notification processing bridge in development |
-| identity/delivery/postgres | W1 | explicit notification processing | Selected ordinary reconciliation f2d465c4 native and 03118f44 Reference; focused PG/query-plan proof passed, explicit processing consumer open |
+| identity/delivery/postgres | W1 | notification Reference integration | Explicit ordinary processing native61d73e2f, focused real PG and bounded query proof; guarded Reference processing consumer active |
 | identity/risk | W1 | — | Required-change risk action433a0b6f published |
 | identity/risk/postgres | W1 | — | Required-change counter2cef95c4 public; unavailable-event native runtime and managed lifecycle/denial audit owner still open |
 | identity/risk/valkey | W1 | — | Genuine TLS admission and configured pending-counter recovery public; remaining selected lifecycle outcomes open |
@@ -56,12 +56,12 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
-| organization | W1 | active-role display | Recipient exact detail root202f27d public; typed resource/effect role display candidate green locally |
-| organization/postgres | W1 | active-role display | Recipient detail nativec401354 and Referenceebccf6c8; native active-role selected profile preparation |
+| organization | W1 | active-role HTTP | Public role display c000548 keeps resource/effect statements; recipient detail HTTP selected; remaining profiles open |
+| organization/postgres | W1 | — | Native selected-member role display a1d1212 real PG pass; dynamic native display proof still open |
 | sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
 | sso/domain-verification | W2 | — | Standalone DNS/HTTPS and bounded method/result telemetry composed f1d165c/82b72ff/d18605ef; independent functional W2 recheck; exact latest CI and W3 pending |
 | sso/oidc | W1 | — | UserInfo composed440f5121; corrected domain CI at9c52734 Required green |
-| sso/oauth2 | W1 | existing-owner grant refresh | Native refresh/revoke owners public; selected opt-in Reference refresh candidate in development, revoke composition remains |
+| sso/oauth2 | W1 | existing-owner grant revocation | Selected opt-in Reference refresh 9e1ef015 actual graph construction passed; revocation composition active |
 | sso/saml | W1 | — | SP/IdP logout profiles plus signed-context leaf c9030c5 and Reference aaed123b public |
 | sso/postgres | W1 | — | Selected signed-context native996e72d and Reference aaed123b public; actual native and HTTPS tests passed |
 | scim | W1 | — | Employment-aware Bulk root10be177 and earlier ordinary profile public; required CI pending |
@@ -73,17 +73,19 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | oauth-server/postgres | W1 | — | Selected pairwise freshness native and Reference d752fa34/5d121dc0 public |
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | Invitation status pages331330c6, required-change HTTP roots5932da6d/f5de06c4 public; broader native/Reference change composition pending |
-| identity/reference | W1 | enterprise OAuth2 refresh | Locale inventory f068f430, recipient detail ebccf6c8 and selected notification migration 03118f44; full catalog remains open |
-| identity/identitytest | W1 | — | Native disposable join ffd0d086 and profile write f5285b96 public; both real PG focused proofs passed, broader catalog open |
+| identity/reference | W1 | multiple independent consumers | Locale diagnostics0677ee9d, recipient HTTP6db578f9, active-role direct2079b9b9, OAuth2 refresh9e1ef015; further selected graph profiles active |
+| identity/identitytest | W1 | canonical helper integration | Clock65c413eb, client fixture6726ee43 with affected native compile/vet; canonical helper approved, actual native identifier-filter prerequisite active |
 
 ## Running
 
 - primary → original session; integration, delivery, review and refill
-- organization_active_role_contract_owner → root/native current-member role display
-- review_organization_active_role_display_root → independent selected scope review
-- generic_sso_oauth2_consumer_contract → existing-native-owner selected enterprise refresh composition
-- delivery_explicit_notification_processing_profile → bounded ordinary-notice processing via existing native owner
-- http_sso_public_header_constant_ci → verified public header-name false positive
+- five_minute_slot_watch → live periodic slot audit and refill reminder
+- organization_active_role_http_consumer → selected role-display transport
+- generic_sso_oauth2_consumer_contract → existing native enterprise revocation composition
+- delivery_explicit_notification_processing_profile → existing native ordinary processing Reference handle
+- session_display_enrichment_cache_profile → compatible malformed-display classification and bounded cache owner
+- identitytest_canonical_username_lookup_profile → existing native directory exact canonical identifier filtering
+- identitytest_public_client_fixture_data_profile → canonical helper public lock integration
 
 Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 371 unique tickets; 67 canonical parents, 67 catalog and 67 qualification children. Latest fresh pagination plus two verified status transitions: 137 Completed scopes, 93 Ready, 61 In Progress, 70 Blocked, 10 Deferred. Zero completed unit parents; recipient, delivery and native conformance progress comments recorded.
 
