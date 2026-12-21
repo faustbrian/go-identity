@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 14/67 · W3: 0/67 · slots busy: 9/12 (03:55 UTC audit; three refills dispatched)
+# W1+: 67/67 · W2+: 14/67 · W3: 0/67 · slots busy: 8/12 (04:35 UTC measured snapshot; one worker resumed after audit)
 
-Overall launch-scope estimate: ~70–75%, not a measured percentage. Fourteen units are functionally W2. The standalone OAuth2 unit returns to W1 because explicit generic repeat-role snapshot evidence is required and not yet composed; its prior static login profile still works. Latest published prerequisites include native canonical session mapper/staging `85d9cf72/9521f416`, native MFA initial-factor OAuth2 JIT `e6d124af`, organization native JIT membership `03304e8`, initialized Reference HTTPS acceptance `a2a2570f`, native TLS Valkey cleanup `35b8aea2`, CAPTCHA Kernel successor `2033d68d`, and typed organization root fields `01bbc8c`. Both protected-main carriers delivered exact reviewed commits after PR-context CI: [postgrestest cleanup](https://github.com/faustbrian/go-postgres/pull/69) `b92d4a5` with public verified v3.3.1, [canonical outbox](https://github.com/faustbrian/go-transactional-outbox/pull/87) `7b82e3c`. Five-minute audits continue; purposeful fixture queues are not active tests. Identity aggregate CI remains unqualified; exact cleanup-related analyzer findings fixed with focused module lint, W3 zero.
+Overall launch-scope estimate: ~70–75% (judgment, not a measured percentage). No newly complete W2 unit this interval. Reviewed remote-main deliveries: `8e944a2` organization typed native persistence, `07e948f` original-key root requests, `e96faccc/cc2b33c` generic OAuth snapshot wire and SSO protocol leaf, `02065ce2/aa903c26/4ae90cfc/2424635a` recovery core/plan prerequisites, and `1c8bb03b` native session lifecycle publication with focused real PostgreSQL acceptance. Reference and selected recovery composition remain open. Local native organization snapshot and fixture adoption passed PostgreSQL; delivery is pending. Native organization operations fixture failed to connect before any database query or write; it is not acceptance evidence. Required [identity CI](https://github.com/faustbrian/go-identity/actions/runs/50728388328), [SSO CI](https://github.com/faustbrian/go-sso/actions/runs/50729020075) and [organization CI](https://github.com/faustbrian/go-organization/actions/runs/50727329440) are pending or running. All 371 project tickets were verified assigned to the same account; no W3 claim.
 
 ## Unit table
 
@@ -17,25 +17,25 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity | W1 | — | Required-change root350b06ca published; selected consumer assembly pending |
 | identity/postgres | W1 | — | Native OAuth2 JIT receipt 9fa771a5 and canonical session staging 9521f416 public |
 | identity/session | W1 | selected request admission | Display classification and selected command 042e887e public; explicit canonical request preparation 6b6600ae reviewed, delivery underway |
-| identity/session/postgres | W1 | canonical execution prerequisite | Native participant 07d8af85 and selected mapper 85d9cf72 public; actual execution waits root request admission |
+| identity/session/postgres | W1 | selected recovery storage | Selected native lifecycle publication 1c8bb03b public with PostgreSQL acceptance; Reference consumer and separate recovery owner active |
 | identity/session/valkey | W1 | — | Cache product profiles and cutoff complete; selected canonical lifecycle foundation/consumer composition remains |
 | identity/delivery | W2 | — | Public c8022fb7/61d73e2f/18cd4c98 selected processing and independent standalone functional catalog recheck complete |
 | identity/delivery/postgres | W1 | — | Selected processing published through Reference 18cd4c98; remaining native retention/cleanup |
 | identity/risk | W1 | — | Required-change risk action433a0b6f published |
 | identity/risk/postgres | W1 | CAPTCHA successor native | Kernel 2033d68d public; selected native 2→3 configuration and retained participant transition evidence active |
-| identity/risk/valkey | W1 | — | Genuine TLS admission and configured pending-counter recovery public; remaining selected lifecycle outcomes open |
+| identity/risk/valkey | W1 | — | Standalone recovery public; replicated/cluster profiles require an explicit topology and continuity contract |
 | identity/risk/captcha | W1 | — | Typed defensive replay audit metadatae8dc0455 public; successive managed lifecycle and native durable audit ownership remain open |
 | identity/risk/captcha/recaptcha | W2 | — | Exact classic Siteverify v3 policy and consumer composition confirmed; public-pin tests/vet pass |
 | identity/risk/captcha/turnstile | W2 | — | Exact v0/free policy complete; foreign-profile constructor correction public a361a304 |
 | identity/risk/captcha/hcaptcha | W2 | — | Exact Publisher/Pro Siteverify profile and Reference composition mapped at 7f164801; standalone tests/vet pass; W3 pending |
 | identity/risk/captcha/captchafox | W2 | — | Exact selected Free Siteverify profile and consumer composition confirmed; public-pin tests/vet pass |
 | identity/risk/hibp | W1 | — | Direct configuration and Reference public; full W2 waits on tenant and risk-policy owner contracts (DEVELOP-8493, DEVELOP-8492) |
-| identity/password | W1 | — | Required-change typed password outcome64637a72 public; native and Reference composition remain |
+| identity/password | W1 | — | Selected recovery core aa903c26 public; native owner awaits selected issuer and effects |
 | identity/password/postgres | W1 | — | Required-change native composition still needs reviewed remaining upstream session participant and public-pin integration |
 | identity/username | W2 | — | Existing and configured username catalog composed; actual PG native/HTTPS passed, published 73aae354; W3 pending |
-| identity/email | W1 | — | Typed export Kernel73679dc7, email55585014 and Referencec57b8cd2 public; broader catalog open |
+| identity/email | W1 | — | All seven ordinary operations mapped; mandatory current-address confirmation awaits shared request admission and issuer selection |
 | identity/magiclink | W1 | — | Authenticated expiry native/HTTP and Reference public af26f09d/014f6874/f225f6a5 |
-| identity/otp | W1 | root OTP reset prerequisite | Atomic CAPTCHA signin771b9a95 public; existing email-code reset candidate needs root selected arm, password and session prerequisites |
+| identity/otp | W1 | — | Selected recovery root 4ae90cfc and structural Kernel 2424635a public; native issuer/completion remains |
 | identity/otp/postgres | W1 | — | Selected reset candidate prepared; upstream publication remains |
 | identity/phone | W1 | v2_a41_organization_pg | Tracked history export native55dd2811, docs be955252, Reference9621481a public; passkey deletion primary trace active |
 | identity/anonymous | W1 | — | Explicit four-field KeepTarget native37cd5b43/HTTP323bbf58/Reference4ee2628a published with genuine PG/HTTPS review |
@@ -56,16 +56,16 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
-| organization | W1 | — | Typed field root 01bbc8c and distinct OAuth2 snapshot grant-set 453480a public |
-| organization/postgres | W1 | typed fields | Native OAuth2 role adapter 9919377 and JIT membership participant 03304e8 published; selected typed field persistence active |
+| organization | W1 | — | Typed field root 01bbc8c and original-key requests 07e948f public |
+| organization/postgres | W1 | — | Typed field persistence 8e944a2 public; snapshot grant and org fixture locally PG-tested; typed operations require valid fixture acceptance |
 | sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
 | sso/domain-verification | W2 | — | Standalone DNS/HTTPS and bounded method/result telemetry composed f1d165c/82b72ff/d18605ef; independent functional W2 recheck; exact latest CI and W3 pending |
 | sso/oidc | W1 | — | UserInfo composed440f5121; corrected domain CI at9c52734 Required green |
-| sso/oauth2 | W1 | snapshot evidence prerequisite | Selected static protocol and refresh/revocation work; explicit role-bearing identity-snapshot wire profile and native repeat-sync composition remain |
+| sso/oauth2 | W1 | native provider selection | Selected wire e96faccc and protocol leaf cc2b33c public; native role-sync and full journey remain |
 | sso/saml | W1 | — | SP/IdP logout profiles plus signed-context leaf c9030c5 and Reference aaed123b public |
 | sso/postgres | W1 | OAuth2 native JIT | Public Kernel, organization, session and MFA OAuth2 prerequisites delivered; selected native JIT callback active |
-| scim | W1 | — | Employment-aware Bulk root10be177 and earlier ordinary profile public; required CI pending |
-| scim/postgres | W1 | — | Employment-aware Bulk native9e0c6c6 and Referencea0c7219c public; required CI pending |
+| scim | W1 | — | Exact connection service root contract prepared locally; delivery review unavailable |
+| scim/postgres | W1 | — | Existing Bulk public; additive native connection adapter locally prepared and awaits root publication/PG |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
 | oauth-server | W1 | — | Email claims update, phone guard and Reference composed |
 | oauth-server/oidc | W1 | — | Selected pairwise immediate/positive composed; OAuth Required green e6538057; Reference qualification pending |
@@ -80,17 +80,14 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 - primary → original session; integration, delivery, review and refill
 - five_minute_slot_watch → live periodic slot audit and refill reminder
-- generic_sso_oauth2_consumer_contract → native enterprise OAuth2 JIT callback composition
-- session_display_enrichment_cache_profile → explicit root selected command request admission
-- native_profile_write_fixture_consumer → distinct organization OAuth2 snapshot evidence
-- delivery_explicit_notification_processing_profile → SSO root snapshot evidence/configuration
-- organization_recipient_native_public_dependency_pin → native typed organization fields (PG holder)
-- identitytest_deterministic_clock_consumer_profile → published PostgreSQL fixture v3.3.1 acceptance (PG next)
-- identitytest_canonical_username_lookup_profile → native CAPTCHA successor/recovery (PG after fixture)
-- identitytest_reference_handler_fixture → native organization factory adoption
-- identitytest_public_client_fixture_data_profile → email OTP reset prerequisite mapping
-- review_session_display_snapshot_contract → SSO root snapshot evidence review
-- native_profile_fixture_delivery_review → exact CI source annotation review
+- delivery_explicit_notification_processing_profile: generic SSO native selection after public leaf cc2b33c
+- identitytest_deterministic_clock_consumer_profile: native selected recovery storage/owner
+- mfa_native_recovery_authority_profile: focused native fixture and query proof preparation
+- oauth_server_client_catalog_next_profile: explicit prelogin transaction root prerequisite
+- saml_catalog_next_selected_profile: selected metadata refresh ingress in existing provider owner
+- session_display_enrichment_cache_profile: opt-in HTTP and Reference lifecycle consumer
+
+Terminal or queued work is not counted as active: native SSO first-login diagnostic, native organization typed operation fixture, SCIM connection service, native organization snapshot and fixture adoption, and managed configuration successor review. Password native completion and current-address confirmation need the selected shared native request/issuer authority; replicated/cluster risk support needs an explicit topology contract.
 
 Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 371 unique tickets; 67 canonical parents, 67 catalog and 67 qualification children. Latest progress comments on delivery, OAuth2, recipient detail and toolkit; catalog closures retain CI/qualification boundaries.
 
