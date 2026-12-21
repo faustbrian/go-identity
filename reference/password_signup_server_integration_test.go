@@ -761,6 +761,7 @@ type signupGraphExtensions struct {
 	organizationActiveSelection        bool
 	organizationActiveTeam             bool
 	organizationInvitationStatuses     bool
+	organizationRecipientDetailHTTP    bool
 	organizationMemberSearch           bool
 	organizationMemberDirectory        bool
 	organizationTeamRoster             bool
@@ -1613,6 +1614,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var enforcementOrganization *reference.OrganizationConfiguration
 	if extensions.organization {
 		configureReferenceOrganization(t, &c, origin)
+		if extensions.organizationRecipientDetailHTTP {
+			c.HTTPOrganization.RecipientInvitationDetails = true
+		}
 		if extensions.organizationActiveSelection {
 			// This graph only registers the real user. The second graph selects
 			// its own exact set/get endpoints with the genuine bearer profile.
@@ -5711,6 +5715,8 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceOrganizationTeamCRUD(t, ctx, f, selectedConfig, deps, selected, workers, workerConfigs, client, network.URL, origin, messages, cookies, csrf, fresh, extensions.organizationTeamMutationsToolkit)
 			} else if extensions.organizationActiveTeam {
 				proveReferenceOrganizationActiveTeam(t, ctx, f, selectedConfig, deps, selected, workerConfigs, config, client, network.URL, origin, cookies, csrf, fresh, extensions.organizationActiveTeamToolkit)
+			} else if extensions.organizationRecipientDetailHTTP {
+				proveReferenceOrganizationRecipientInvitationDetailHTTP(t, ctx, selected, workers, client, network.URL, origin, messages, cookies, csrf)
 			} else if extensions.organizationInvitationStatuses {
 				proveReferenceOrganizationInvitationStatuses(t, ctx, selected, workers, client, network.URL, origin, messages, cookies, csrf)
 			} else if extensions.organizationMemberSearch {
