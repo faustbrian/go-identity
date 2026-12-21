@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 13/67 · W3: 0/67 · slots busy: 5/12
+# W1+: 67/67 · W2+: 13/67 · W3: 0/67 · slots busy: 6/12
 
-Overall launch-scope estimate: ~70–75%, not a measured percentage. Thirteen units are functionally W2: independent catalog/source recheck confirms the standalone optional device unit and all five operations; exact OAuth Server CI is green on `e6538057`, Identity integration CI unqualified. Newly public native disposable profile join proof (`ffd0d086`) and Organization recipient-detail root (`go-organization:202f27d`) passed focused checks/review; native recipient adapter pin and Reference integration remain open. Prior Identity [CI](https://github.com/faustbrian/go-identity/actions/runs/50642663789) failed; current CI supersedes that head but qualification remains unproved. No W3 claimed.
+Overall launch-scope estimate: ~70–75%, not a measured percentage. Thirteen units are functionally W2; exact OAuth Server CI passed for optional device on `e6538057`. Native profile read/write proofs (`ffd0d086`, `f5285b96`), recipient detail (`go-organization:202f27d`, `c401354`, Reference `ebccf6c8`), selected locale metadata (`f068f430`), native ordinary notification reconciliation (`f2d465c4`) and reviewed Reference selection (`03118f44`) are delivered or at the serialized publication checkpoint. Focused scopes passed; Identity [prior CI](https://github.com/faustbrian/go-identity/actions/runs/50642663789) failed and current aggregate qualification remains unresolved. No W3 claimed.
 
 ## Unit table
 
@@ -19,8 +19,8 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/session | W1 | — | Selected reviewed profile assembly prepared; publication pending |
 | identity/session/postgres | W1 | — | Selected reviewed native assembly prepared; publication pending |
 | identity/session/valkey | W1 | — | Cache product profiles and cutoff complete; selected canonical lifecycle foundation/consumer composition remains |
-| identity/delivery | W1 | — | Original typed message purpose and exact OTP capture-clear public ec0e8a0f |
-| identity/delivery/postgres | W1 | — | Retained normalized policy metadata6de33ec4 public; Reference consumer pending |
+| identity/delivery | W1 | explicit notification processing | Existing bounded Sender/Complete owner; explicit selected ordinary notification processing bridge in development |
+| identity/delivery/postgres | W1 | explicit notification processing | Selected ordinary reconciliation f2d465c4 native and 03118f44 Reference; focused PG/query-plan proof passed, explicit processing consumer open |
 | identity/risk | W1 | — | Required-change risk action433a0b6f published |
 | identity/risk/postgres | W1 | — | Required-change counter2cef95c4 public; unavailable-event native runtime and managed lifecycle/denial audit owner still open |
 | identity/risk/valkey | W1 | — | Genuine TLS admission and configured pending-counter recovery public; remaining selected lifecycle outcomes open |
@@ -56,12 +56,12 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
-| organization | W1 | — | Selected typed static/dynamic role directory root f8e5a0a public; active-role and CRUD profiles open |
-| organization/postgres | W1 | — | Role directory native4f708dc and Reference7dea0f9c public; remaining profiles open |
+| organization | W1 | active-role display | Recipient exact detail root202f27d public; typed resource/effect role display candidate green locally |
+| organization/postgres | W1 | active-role display | Recipient detail nativec401354 and Referenceebccf6c8; native active-role selected profile preparation |
 | sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
 | sso/domain-verification | W2 | — | Standalone DNS/HTTPS and bounded method/result telemetry composed f1d165c/82b72ff/d18605ef; independent functional W2 recheck; exact latest CI and W3 pending |
 | sso/oidc | W1 | — | UserInfo composed440f5121; corrected domain CI at9c52734 Required green |
-| sso/oauth2 | W1 | — | Basic grant refresh/revoke SDK44f30798/native52dc3f4 public Required green |
+| sso/oauth2 | W1 | existing-owner grant refresh | Native refresh/revoke owners public; selected opt-in Reference refresh candidate in development, revoke composition remains |
 | sso/saml | W1 | — | SP/IdP logout profiles plus signed-context leaf c9030c5 and Reference aaed123b public |
 | sso/postgres | W1 | — | Selected signed-context native996e72d and Reference aaed123b public; actual native and HTTPS tests passed |
 | scim | W1 | — | Employment-aware Bulk root10be177 and earlier ordinary profile public; required CI pending |
@@ -73,18 +73,19 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | oauth-server/postgres | W1 | — | Selected pairwise freshness native and Reference d752fa34/5d121dc0 public |
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | Invitation status pages331330c6, required-change HTTP roots5932da6d/f5de06c4 public; broader native/Reference change composition pending |
-| identity/reference | W1 | — | Unified six-section configuration diagnostics 4bf1beb1 public, focused checks/review pass; full effective manifest remains incomplete |
-| identity/identitytest | W1 | native write fixture consumer | Public native disposable profile join proof ffd0d086; helper write conformance 2f7fa8f7 public, native write adoption and remaining catalog open |
+| identity/reference | W1 | enterprise OAuth2 refresh | Locale inventory f068f430, recipient detail ebccf6c8 and selected notification migration 03118f44; full catalog remains open |
+| identity/identitytest | W1 | — | Native disposable join ffd0d086 and profile write f5285b96 public; both real PG focused proofs passed, broader catalog open |
 
 ## Running
 
 - primary → original session; integration, delivery, review and refill
-- organization_recipient_native_public_dependency_pin → integrate native read adapter against published root
-- reference_i18n_inventory_consumer_check → selected locale configuration owner metadata
-- native_profile_write_fixture_consumer → native test-only profile-write conformance proof
-- identity_ci_deliberate_negative_test_annotations → preserve intentional migration validation tests while correcting lint
+- organization_active_role_contract_owner → root/native current-member role display
+- review_organization_active_role_display_root → independent selected scope review
+- generic_sso_oauth2_consumer_contract → existing-native-owner selected enterprise refresh composition
+- delivery_explicit_notification_processing_profile → bounded ordinary-notice processing via existing native owner
+- http_sso_public_header_constant_ci → verified public header-name false positive
 
-Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): latest fresh pagination 371 unique tickets, 67 canonical parents, 67 catalog and 67 qualification children; 137 Completed scopes, 95 Ready, 59 In Progress, 70 Blocked, 10 Deferred. Zero completed unit parents. Catalog progress comments verified on DEVELOP-8334 and DEVELOP-8338.
+Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 371 unique tickets; 67 canonical parents, 67 catalog and 67 qualification children. Latest fresh pagination plus two verified status transitions: 137 Completed scopes, 93 Ready, 61 In Progress, 70 Blocked, 10 Deferred. Zero completed unit parents; recipient, delivery and native conformance progress comments recorded.
 
 ## Ready
 
