@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allocate isolated test-owned Valkey namespaces with explicit bounded cleanup
+  registration through the consumer's existing resource owner.
+
 - Add an explicitly selected canonical username lookup conformance helper
   using the public username policy and a consumer-owned disposable fixture,
   without adding directory, enrollment or authorization behavior.
