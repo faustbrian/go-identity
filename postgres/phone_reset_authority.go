@@ -6,13 +6,23 @@ import identity "github.com/faustbrian/go-identity"
 // kernel-created replacement receipt can map the original credential epoch;
 // today's observed version must never renew the signed recovery authority.
 func phoneResetSuccessor(w Work, b identity.CommandBinding) (*CredentialReplacementReceipt, error) {
-	if w.state == nil || w.state.feature == nil || w.state.feature.Operation != phonePasswordResetOperation() || !w.state.resetApplied {
+	return passwordResetSuccessor(w, b, phonePasswordResetOperation())
+}
+
+// Both closed code-reset profiles use the same canonical replacement writer.
+// Keep its exact receipt invariant in one place; the selected operation is an
+// internal call-site constant, never caller input or a general successor grant.
+func passwordResetSuccessor(w Work, b identity.CommandBinding, operation identity.FeatureOperation) (*CredentialReplacementReceipt, error) {
+	if operation != phonePasswordResetOperation() && operation != identity.OTPPasswordResetOperation() {
+		return nil, invalidCredentialReset()
+	}
+	if w.state == nil || w.state.feature == nil || w.state.feature.Operation != operation || !w.state.resetApplied {
 		return nil, nil
 	}
 	s := w.state
 	if s.binding != b || s.resetIntent == nil || s.replacementIntent == nil || s.replacementReceipt == nil ||
-		s.resetIntent.Replacement != *s.replacementIntent || b.OperationID != phonePasswordResetOperation().OperationID ||
-		b.SchemaID != phonePasswordResetOperation().SchemaID || b.SchemaVersion != 1 {
+		s.resetIntent.Replacement != *s.replacementIntent || b.OperationID != operation.OperationID ||
+		b.SchemaID != operation.SchemaID || b.SchemaVersion != operation.SchemaVersion {
 		return nil, invalidCredentialReset()
 	}
 	i, r := s.replacementIntent, s.replacementReceipt
@@ -35,7 +45,11 @@ func phoneResetSuccessor(w Work, b identity.CommandBinding) (*CredentialReplacem
 }
 
 func otpPhoneResetCredential(w Work, b identity.CommandBinding, original CredentialAdmission) (CredentialAdmission, error) {
-	r, err := phoneResetSuccessor(w, b)
+	return otpPasswordResetCredential(w, b, original, phonePasswordResetOperation())
+}
+
+func otpPasswordResetCredential(w Work, b identity.CommandBinding, original CredentialAdmission, operation identity.FeatureOperation) (CredentialAdmission, error) {
+	r, err := passwordResetSuccessor(w, b, operation)
 	if err != nil {
 		return CredentialAdmission{}, err
 	}
@@ -51,7 +65,11 @@ func otpPhoneResetCredential(w Work, b identity.CommandBinding, original Credent
 }
 
 func otpPhoneResetUser(w Work, b identity.CommandBinding, original UserAuthorityAdmission) (UserAuthorityAdmission, error) {
-	r, err := phoneResetSuccessor(w, b)
+	return otpPasswordResetUser(w, b, original, phonePasswordResetOperation())
+}
+
+func otpPasswordResetUser(w Work, b identity.CommandBinding, original UserAuthorityAdmission, operation identity.FeatureOperation) (UserAuthorityAdmission, error) {
+	r, err := passwordResetSuccessor(w, b, operation)
 	if err != nil {
 		return UserAuthorityAdmission{}, err
 	}

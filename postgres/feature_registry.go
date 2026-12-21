@@ -135,6 +135,14 @@ func SessionTransferConsumeRegistration() FeatureRegistration {
 // this exception to the exact existing adapter and closed paired-custody tuples;
 // no arbitrary cross-owner operation, schema or future version is admitted.
 func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperation) bool {
+	// Email-code recovery composes OTP with the existing password writer; its
+	// catalog namespace must not grant an ordinary OTP adapter replacement authority.
+	if op.OperationID == identity.OTPPasswordResetOperation().OperationID || op.SchemaID == identity.OTPPasswordResetOperation().SchemaID {
+		return op == identity.OTPPasswordResetOperation() && d == (ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1})
+	}
+	if op.SchemaID == identity.OTPPasswordResetRequestOperation().SchemaID {
+		return op == identity.OTPPasswordResetRequestOperation() && d == (ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1})
+	}
 	apply := SCIMManagedReconcileApplyRegistration()
 	if scimManagedReconcileApplyClaimed(op.OperationID, op.SchemaID) || d == apply.Contributor {
 		return op == apply.Operation && d == apply.Contributor

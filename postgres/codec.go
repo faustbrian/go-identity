@@ -320,6 +320,15 @@ func prepareClaim(c identity.Command, key [32]byte) (claimRequest, error) {
 				return claimRequest{}, err
 			}
 		}
+		if _, input := c.OTPPasswordResetInputFeature(); input {
+			if err := encodeEmailOTPResetCustody(c, key, payload, true); err != nil {
+				return claimRequest{}, err
+			}
+		} else if _, generated := c.OTPPasswordResetFeature(); generated {
+			if err := encodeEmailOTPResetCustody(c, key, payload, false); err != nil {
+				return claimRequest{}, err
+			}
+		}
 		if _, input := c.PhonePasswordResetInputFeature(); input {
 			if err := encodePhonePasswordResetCustody(c, key, payload, true); err != nil {
 				return claimRequest{}, err
@@ -442,6 +451,12 @@ func isUserAnonymize(c identity.Command) bool {
 // Select the explicit native variants whose protected values cannot be
 // represented or fingerprinted by the legacy feature projection.
 func commandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
+	if s, ok := c.OTPPasswordResetInputFeature(); ok {
+		return s, true
+	}
+	if s, ok := c.OTPPasswordResetFeature(); ok {
+		return s, true
+	}
 	if s, ok := c.RequiredPasswordChangeInputFeature(); ok {
 		return s, true
 	}
@@ -481,7 +496,7 @@ func commandFeature(c identity.Command) (identity.FeatureCommandSpec, bool) {
 		}
 		// Signin's scalar metadata alone cannot stand in for the paired
 		// password/cookie variant, including preparation and restored plans.
-		if passwordSigninOperation(s.Operation) || passwordRegistrationOperation(s.Operation) || passwordResetOperation(s.Operation) || s.Operation.OperationID == "identity.phone.password-reset-complete" || s.Operation.OperationID == ssoSAMLIDPConfirmationPurpose {
+		if passwordSigninOperation(s.Operation) || passwordRegistrationOperation(s.Operation) || passwordResetOperation(s.Operation) || s.Operation.OperationID == identity.OTPPasswordResetOperation().OperationID || s.Operation.OperationID == "identity.phone.password-reset-complete" || s.Operation.OperationID == ssoSAMLIDPConfirmationPurpose {
 			return identity.FeatureCommandSpec{}, false
 		}
 		return s, true

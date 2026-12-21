@@ -270,6 +270,9 @@ func otpPhoneVerificationCredential(w Work, b identity.CommandBinding, original 
 }
 
 func otpMutationCredential(w Work, b identity.CommandBinding, original CredentialAdmission) (CredentialAdmission, error) {
+	if w.state != nil && w.state.feature != nil && w.state.feature.Operation == identity.OTPPasswordResetOperation() {
+		return otpPasswordResetCredential(w, b, original, identity.OTPPasswordResetOperation())
+	}
 	if w.state != nil && w.state.feature != nil && w.state.feature.Operation == phonePasswordResetOperation() {
 		return otpPhoneResetCredential(w, b, original)
 	}
@@ -283,6 +286,9 @@ func otpMutationCredential(w Work, b identity.CommandBinding, original Credentia
 }
 
 func otpMutationUser(w Work, b identity.CommandBinding, original UserAuthorityAdmission) (UserAuthorityAdmission, error) {
+	if w.state != nil && w.state.feature != nil && w.state.feature.Operation == identity.OTPPasswordResetOperation() {
+		return otpPasswordResetUser(w, b, original, identity.OTPPasswordResetOperation())
+	}
 	if w.state != nil && w.state.feature != nil && w.state.feature.Operation == phonePasswordResetOperation() {
 		return otpPhoneResetUser(w, b, original)
 	}

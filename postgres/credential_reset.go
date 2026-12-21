@@ -64,7 +64,7 @@ func CredentialResetFields(i CredentialResetIntent) ([]identity.FeatureField, er
 
 func decodeCredentialReset(s identity.FeatureCommandSpec) (CredentialResetIntent, error) {
 	owner := s.Operation.Owner
-	if s.Operation == phonePasswordResetOperation() {
+	if s.Operation == phonePasswordResetOperation() || s.Operation == identity.OTPPasswordResetOperation() {
 		owner = "identity/password"
 	}
 	previous, err := decodeCredentialCompromiseOwner(s, owner)

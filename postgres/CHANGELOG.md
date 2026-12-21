@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Bind selected email OTP password-reset custody and closed plan/owner metadata
+  through the existing Kernel contracts; keep native reset execution disabled.
+
 - Stage explicitly selected canonical session-revoked metadata through the
   original Work and exact participant receipt, preserving scalar publication.
 

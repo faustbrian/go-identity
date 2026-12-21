@@ -264,6 +264,14 @@ func (c *Coordinator) prepare(binding identity.CommandBinding, command identity.
 	if _, ok := command.PhonePasswordResetFeature(); ok {
 		return claimRequest{}, CommandPlan{}, nil, invalidPlan()
 	}
+	// This prerequisite binds custody and declaration only. The selected
+	// password/browser/factor execution bridge is not a generic reset fallback.
+	if _, ok := command.OTPPasswordResetInputFeature(); ok {
+		return claimRequest{}, CommandPlan{}, nil, invalidPlan()
+	}
+	if _, ok := command.OTPPasswordResetFeature(); ok {
+		return claimRequest{}, CommandPlan{}, nil, invalidPlan()
+	}
 	// Initial-password custody must enlist the consuming OTP owner; generic
 	// preparation cannot omit its code, source session or finalization.
 	if _, ok := command.PasswordFirstSetFeature(); ok {

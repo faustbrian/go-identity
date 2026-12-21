@@ -203,7 +203,7 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if p.MagicLinkRegistration != nil {
 		return nil, invalidPlan()
 	}
-	if p.Feature != nil && (passwordResetOperation(p.Feature.Operation) || p.Feature.Operation.OperationID == "identity.phone.password-reset-complete") && !proofBase {
+	if p.Feature != nil && (passwordResetOperation(p.Feature.Operation) || p.Feature.Operation.OperationID == identity.OTPPasswordResetOperation().OperationID || p.Feature.Operation.OperationID == "identity.phone.password-reset-complete") && !proofBase {
 		return encodeCredentialResetPlan(binding, fingerprint, p)
 	}
 	if p.Feature != nil && p.Feature.Operation == organizationInvitationAcceptOperation() && !proofBase {
