@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Exercise the published test-owned namespace helper against ordinary exact
+  synthetic keys on an isolated TLS Valkey fixture, preserving an independent
+  fixture's data without claiming adapter-private cache cleanup.
+
 - Verify source-owned modern USER capacity reduction through warm TLS metadata:
   old quota/authority cannot replace current native outcomes or renew deadlines.
   No new cache quota authority or invalidation mechanism is introduced.

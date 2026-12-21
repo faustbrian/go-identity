@@ -1,5 +1,8 @@
 # API-key Valkey positive metadata
 
+For the published test-owned namespace helper's exact synthetic-key cleanup
+acceptance and its limits, see [namespace fixture acceptance](NAMESPACE_FIXTURE_ACCEPTANCE.md).
+
 These explicit modern USER and organization profiles store encrypted positive/known-quota
 metadata, not credential or quota authority. Every admitted `VerifyAndConsume`
 calls the injected real `AtomicVerifier` **exactly once**, including warm NEW
