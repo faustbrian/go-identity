@@ -114,24 +114,11 @@ func ValidateUpgradePlan(command identity.Command, plan anonymous.MergePlan) err
 // display name and identifier owners. KeepTarget records a collision policy;
 // it never verifies a contact or imports the guest's data or credentials.
 func supportedUpgradePlan(p anonymous.MergePlan) bool {
-	if len(p.Conflicts) > 4 {
-		return false
-	}
-	for _, decision := range p.Conflicts {
-		if decision.Disposition != anonymous.KeepTarget {
-			return false
-		}
-		switch decision.Field {
-		case "profile.display_name", "identifier.email", "identifier.phone", "identifier.username":
-		default:
-			return false
-		}
-	}
-	return true
+	return supportedUpgradePlanWithDisplay(p, false)
 }
 
 func upgradeScope(w kernel.Work, owner kernel.AnonymousUpgradeContributor, command identity.Command, plan anonymous.MergePlan) (identity.CommandBinding, anonymous.SubjectSpec, error) {
-	if owner == nil || ValidateUpgradePlan(command, plan) != nil || !supportedUpgradePlan(plan) {
+	if owner == nil || ValidateUpgradePlan(command, plan) != nil || !supportedUpgradePlanWithDisplay(plan, selectedDisplayNameOwner(owner, command, plan)) {
 		return identity.CommandBinding{}, anonymous.SubjectSpec{}, anonymous.ErrInvalidInput
 	}
 	b, f, l, err := w.FeatureScope(owner)
@@ -286,7 +273,7 @@ func (r *Repository) RecoverUpgrade(ctx context.Context, w kernel.RecoveryWork, 
 		return kernel.RecoveryUnknown, anonymous.ErrInvalidInput
 	}
 	p, err := plan.Validated()
-	if err != nil || !supportedUpgradePlan(p) {
+	if err != nil || !supportedUpgradePlanWithDisplay(p, true) {
 		return kernel.RecoveryUnknown, anonymous.ErrInvalidInput
 	}
 	s, _ := p.Source.Record()

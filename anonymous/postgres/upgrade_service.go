@@ -58,6 +58,7 @@ type UpgradeService struct {
 	intentCSRF session.CSRFKey
 	config     func() UpgradeConfig
 	profile    [32]byte
+	display    *displayNameTransfer
 }
 
 // Explicit trusted projection for the configuration commitment only. The
@@ -242,7 +243,14 @@ func (s *UpgradeService) intent(r anonymous.UpgradeRequest) (identity.RequestInt
 	mac := hmac.New(sha256.New, key[:])
 	mac.Write([]byte("identity-anonymous-upgrade-intent-v1\x00"))
 	mac.Write(frame)
-	return identity.NewRequestIntent([]identity.FeatureField{{Name: "profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: s.profile[:]}}, {Name: "input", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: mac.Sum(nil)}}})
+	fields := []identity.FeatureField{{Name: "profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: s.profile[:]}}, {Name: "input", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: mac.Sum(nil)}}}
+	if transfersDisplayName(r.Plan) {
+		if s.display == nil {
+			return identity.RequestIntent{}, anonymous.ErrInvalidInput
+		}
+		fields = append(fields, identity.FeatureField{Name: "display-selection", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: s.display.digest[:]}})
+	}
+	return identity.NewRequestIntent(fields)
 }
 
 // Upgrade commits original grant issuance first, then atomically consumes that
@@ -250,7 +258,7 @@ func (s *UpgradeService) intent(r anonymous.UpgradeRequest) (identity.RequestInt
 // both original correlations. Only a known newly committed final execution may
 // reveal its invocation-local session; retries and recovery reveal no secrets.
 func (s *UpgradeService) Upgrade(ctx context.Context, r anonymous.UpgradeRequest) (out anonymous.UpgradeResult, err error) {
-	if ctx == nil || s == nil || s.config == nil || r.Validate() != nil || !supportedUpgradePlan(r.Plan) {
+	if ctx == nil || s == nil || s.config == nil || r.Validate() != nil || !s.supportsUpgradePlan(r.Plan) {
 		return out, anonymous.ErrInvalidInput
 	}
 	ctx, stop := context.WithTimeout(ctx, s.config().Guest.Repository.MaximumDuration)

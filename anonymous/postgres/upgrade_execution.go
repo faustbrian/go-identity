@@ -58,6 +58,9 @@ func (p *upgradeExecution) ValidateAnonymousUpgrade(c identity.Command, grant ke
 	if s == nil || c != p.command || grant != kernel.CapabilityPlan(s.output.Grant) || ValidateUpgradePlan(c, s.merge) != nil || sessionpg.ValidateAnonymousUpgradeSessionIntent(c, s.guest, s.result) != nil {
 		return anonymous.ErrInvalidInput
 	}
+	if _, _, err := p.AnonymousUpgradeProfile(c); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -162,6 +165,16 @@ func (p *upgradeExecution) ApplyFeature(ctx context.Context, w kernel.Work, c id
 	}
 	if err := s.primary.Consume(ctx, w, p, c); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if i, selected, err := p.AnonymousUpgradeProfile(c); err != nil {
+		return identity.FeatureReceipt{}, err
+	} else if selected {
+		if s.service.display == nil {
+			return identity.FeatureReceipt{}, identity.ForbiddenError{}
+		}
+		if _, err := s.service.display.domain.Apply(ctx, w, p, c, i); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	if _, err := s.service.guest.domain.ApplyUpgrade(ctx, w, p, c, s.input.Kernel.intent()); err != nil {
 		return identity.FeatureReceipt{}, err

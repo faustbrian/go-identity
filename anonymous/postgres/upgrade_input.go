@@ -46,6 +46,7 @@ type upgradeInput struct {
 	Origin, Network, Device string
 	Started, Until          time.Time
 	FactorVersion           uint64
+	Display                 *storedDisplayNameIntent `json:",omitempty"`
 }
 
 type upgradePreparation struct {
@@ -142,7 +143,7 @@ func (p *upgradePreparation) PrepareRequestKey(ctx context.Context, k kernel.Req
 	}
 	gs, _ := guest.Session.Bindings()
 	plan, err := r.Plan.Validated()
-	if err != nil || !supportedUpgradePlan(plan) {
+	if err != nil || !s.supportsUpgradePlan(plan) {
 		return nil, anonymous.ErrInvalidInput
 	}
 	subject, err := s.guest.repository.Read(ctx, anonymous.SubjectQuery{TenantID: r.TenantID, UserID: gs.UserID})
@@ -218,6 +219,26 @@ func (p *upgradePreparation) PrepareRequestKey(ctx context.Context, k kernel.Req
 		return nil, err
 	}
 	fields = append(fields, owned...)
+	var display *storedDisplayNameIntent
+	if transfersDisplayName(plan) {
+		if s.display == nil {
+			return nil, anonymous.ErrInvalidInput
+		}
+		i, err := s.display.domain.Read(ctx, b)
+		if err != nil {
+			return nil, err
+		}
+		if i.SourceVersion != snapshot.Authority.User.Version {
+			return nil, identity.ConflictError{}
+		}
+		profileFields, err := kernel.AnonymousUpgradeProfileFields(i)
+		if err != nil {
+			return nil, err
+		}
+		fields = append(fields, profileFields...)
+		stored := storedDisplayNameIntent(i)
+		display = &stored
+	}
 	originalIntent, ok := intent.Fields()
 	if !ok {
 		return nil, anonymous.ErrInvalidInput
@@ -243,6 +264,7 @@ func (p *upgradePreparation) PrepareRequestKey(ctx context.Context, k kernel.Req
 		conflicts[i] = upgradeStoredConflict(decision)
 	}
 	input := upgradeInput{Schema: 1, Preparation: preparation, Final: f, Guest: guestFields, Subject: signinStoredSubject(actual), Conflicts: conflicts, Kernel: storeDeletionKernel(dispose), Proof: r.TargetProof, Intent: originalIntent, Caller: r.Caller, Origin: r.Origin, Network: r.Network, Device: r.Device, Started: started, Until: until, FactorVersion: factors.Version()}
+	input.Display = display
 	if !c.Guest.Validation.Clock.Now().Before(until) {
 		return nil, identity.ForbiddenError{}
 	}
@@ -277,7 +299,7 @@ func (p *upgradePreparation) restoreInput(ctx context.Context, k kernel.RequestK
 		conflicts[i] = anonymous.Conflict(decision)
 	}
 	merge, err := (anonymous.MergePlan{Source: subject, Target: identity.SubjectID(b.UserID), Conflicts: conflicts}).Validated()
-	if err != nil || !supportedUpgradePlan(merge) {
+	if err != nil || !supportedUpgradePlanWithDisplay(merge, true) {
 		return anonymous.ErrInvalidInput
 	}
 	guest, err := sessionpg.AnonymousSourceSessionFromFields(b.TenantID, identity.UserID(b.RecordID), input.Guest)
@@ -294,6 +316,13 @@ func (p *upgradePreparation) restoreInput(ctx context.Context, k kernel.RequestK
 	}
 	command, err := identity.NewFeatureSessionCommand(input.Final, p.request.TargetSession)
 	if err != nil || ValidateUpgradePlan(command, merge) != nil {
+		return anonymous.ErrInvalidInput
+	}
+	if transfersDisplayName(merge) {
+		if input.Display == nil || input.Display.SourceVersion != input.Kernel.User.Version || validateDisplayNameIntent(command, kernel.AnonymousUpgradeProfileIntent(*input.Display)) != nil {
+			return anonymous.ErrInvalidInput
+		}
+	} else if input.Display != nil {
 		return anonymous.ErrInvalidInput
 	}
 	if _, err = kernel.AnonymousDisposalFields(input.Kernel.intent()); err != nil {

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Opt in to `KeepSource` for `profile.display_name` with
+  `NewUpgradeServiceWithDisplayNameTransfer`. The existing protected upgrade
+  copies only the admitted public anonymous display name through Kernel's
+  profile writer; target attributes, image, identifiers, credentials and
+  security epochs remain unchanged. Append the separate display-name expansion
+  and validation histories after collision history before activation. Default
+  KeepTarget behavior, legacy replay and metadata-only recovery are retained.
+
 - Support explicit target-preserving collision decisions for display name and
   email/phone/username identifiers. Append `UpgradeCollisionMigrationSource`
   after the original upgrade history before selecting identifier decisions.
