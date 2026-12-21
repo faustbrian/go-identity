@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Borrow the closed [managed SCIM connection service](scim_connection_service.md)
+  through explicit request-bound factories on the existing native graph, with
+  separately selected cookie reconciliation and graph startup/Close guards.
+  Preserve existing HTTP selection and original command/retry custody.
+
 - Add an opt-in [canonical session cache consumer](session_canonical_cache.md)
   using the original native revocation checkpoint and unchanged graph-owned
   positive cache, with retained forward history and bounded Apply/Status ports.

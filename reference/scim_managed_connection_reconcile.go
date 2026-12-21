@@ -56,6 +56,7 @@ func (c HTTPManagedSCIMConnectionReconcileConfiguration) MarshalText() ([]byte, 
 }
 
 type managedSCIMConnectionReconcileState struct {
+	connection           *scimpg.ManagedConnectionService
 	native               *scimpg.ManagedConnectionCookieReconciler
 	admin                *organizationhttp.AdminRateLimiter
 	ownsAdmin            bool
@@ -112,7 +113,7 @@ func (s *storeState) composeManagedSCIMConnectionReconcile(c StoreConfiguration,
 		limits.PageMax, limits.PageDefault = 1, 1
 	}
 	return &managedSCIMConnectionReconcileState{
-		native: reconciler, admin: admin, ownsAdmin: own, cookie: cookie,
+		connection: native, native: reconciler, admin: admin, ownsAdmin: own, cookie: cookie,
 		origins: slices.Clone(n.TrustedOrigins), limits: limits, maximum: n.Native.MaximumDuration,
 		membershipWithdrawal: n.MembershipWithdrawal,
 	}, nil
