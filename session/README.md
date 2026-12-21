@@ -787,6 +787,10 @@ external inputs the callback reads. Cache-profile composition remains separate
 unfinished work. Callbacks that ignore context cannot be forcibly interrupted;
 the service does not leak detached goroutines to hide that contract violation.
 
+The additive [explicit display-input snapshot profile](enrichment_snapshot.md)
+declares bounded immutable external inputs and hides context values from its
+callback. It remains uncached; the original callback and service are unchanged.
+
 `EnrichmentFail` returns a redacted error on callback failure.
 `EnrichmentOmit` returns nil display values on callback error or panic only.
 Cancellation/deadline and malformed successful output always return errors,

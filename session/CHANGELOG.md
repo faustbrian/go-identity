@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an uncached opt-in display enrichment snapshot contract with bounded
+  immutable external inputs and cancellation-only context, preserving the
+  original callback, output schema, failure policies and session authority.
+
 - Add explicit opaque revoke-all policy selection for the administrative
   password replacement profile; a zero policy grants no selection.
 
