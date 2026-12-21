@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in bounded display-only session enrichment caching over immutable
+  source and external snapshot inputs, without renewing session authority.
+
 - Expose the independently selected active-role display HTTP profile through
   the graph-bound native reader while preserving the active-member route.
 

@@ -11,6 +11,7 @@ require (
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.1.0
 	github.com/faustbrian/go-authorization/v4 v4.0.1-0.20261129161619-ccea0014f4c4
+	github.com/faustbrian/go-cache/v4 v4.3.2-0.20261217040109-1511de1fda0a
 	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261220074931-be7d744c47db
 	github.com/faustbrian/go-capability/v2 v2.1.1-0.20261220090830-f3d12263605d
 	github.com/faustbrian/go-clock v1.2.1
@@ -69,7 +70,7 @@ require (
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261220125905-9086081bdc48
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261220131601-71bdc385cedf
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220105112-8d40366a04ac
-	github.com/faustbrian/go-identity/session v0.0.0-20261220092136-eedc5db04e90
+	github.com/faustbrian/go-identity/session v0.0.0-20261221030130-3b6fb663e793
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261220090830-6af7f2cafa32
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
@@ -91,6 +92,7 @@ require (
 	github.com/faustbrian/go-scim/postgres v0.0.0-20261220124447-9e0c6c662479
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.3
 	github.com/faustbrian/go-sso v0.0.0-20261220142251-f1d165c4dc65
+	github.com/faustbrian/go-sso/domain-verification v0.0.0-20261114033730-562e61a62734
 	github.com/faustbrian/go-sso/oauth2 v0.0.0-20261220055900-40fa84126735
 	github.com/faustbrian/go-sso/oidc v0.0.0-20261220131601-d540d4a319de
 	github.com/faustbrian/go-sso/postgres v0.0.0-20261220142427-82b72ff3f5b0
@@ -117,7 +119,6 @@ require (
 	github.com/faustbrian/go-http-middleware/v2 v2.1.1 // indirect
 	github.com/faustbrian/go-json-schema/v2 v2.0.2 // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
-	github.com/faustbrian/go-sso/domain-verification v0.0.0-20261114033730-562e61a62734 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/go-jose/go-jose/v4 v4.1.9 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
