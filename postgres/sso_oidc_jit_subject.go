@@ -19,6 +19,10 @@ func (r *Repository) SSOOIDCSubjectAvailable(ctx context.Context, q ProviderSign
 	if !r.validAccountRead(ctx) || !validSSOOIDCSubjectQuery(q) {
 		return false, invalidAccountQuery()
 	}
+	return r.readSSOJITSubjectAvailable(ctx, q)
+}
+
+func (r *Repository) readSSOJITSubjectAvailable(ctx context.Context, q ProviderSigninAccountQuery) (bool, error) {
 	bounded, stop := context.WithTimeout(ctx, r.maximumDuration)
 	defer stop()
 	var available bool

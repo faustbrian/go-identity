@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add the explicit native OAuth2 JIT creation profile and original-Work
+  receipt, without relabelling OIDC input or adding membership authority.
+
+- Support terminal exact canonical username filtering using the existing
+  tenant and identifier uniqueness boundary.
+
 - Add forward-only user credential requirement storage and exact-generation
   forced administration/change-only transitions in the original Work. Preserve
   ordinary admission denial, original input preparation, one-use consumption,

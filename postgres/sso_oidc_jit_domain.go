@@ -42,6 +42,7 @@ func (SSOOIDCJITDomain) MarshalJSON() ([]byte, error) { return nil, invalidSSOOI
 type ssoOIDCJITCreation struct {
 	user       identity.User
 	validUntil time.Time
+	operation  identity.FeatureOperation
 }
 
 // NewSSOOIDCJITDomain validates the repository and copies retained identifier
@@ -62,27 +63,31 @@ func NewSSOOIDCJITDomain(r *Repository, c SSOOIDCJITDomainConfig) (*SSOOIDCJITDo
 // under the coordinator's tenant lock. This never links an existing user or
 // reactivates a retired account. Any denial poisons Work; success is provisional.
 func (d *SSOOIDCJITDomain) Apply(ctx context.Context, w Work, owner FeatureExecutionContributor, command identity.Command, intent SSOOIDCJITIntent) (identity.User, error) {
+	return d.applyJIT(ctx, w, owner, command, ssoJITCreationIntent(intent), ssoOIDCJITCreationProfile())
+}
+
+func (d *SSOOIDCJITDomain) applyJIT(ctx context.Context, w Work, owner FeatureExecutionContributor, command identity.Command, intent ssoJITCreationIntent, selected ssoJITCreationProfile) (identity.User, error) {
 	if err := w.RequireFeatureCommand(ctx, owner, command); err != nil {
 		return identity.User{}, err
 	}
 	fail := func(err error) (identity.User, error) { return identity.User{}, w.fail(ctx, err) }
 	if d == nil || d.repository == nil || w.state.ssoOIDCJITCreation != nil || intent.ComparisonProfile != d.comparison {
-		return fail(invalidSSOOIDCJIT())
+		return fail(selected.invalid())
 	}
-	consumed, err := w.SSOOIDCSigninConsumption(owner)
+	consumed, err := w.providerSigninConsumption(owner, selected.operation)
 	if err != nil {
 		return fail(err)
 	}
 	_, feature, lifecycle, err := w.FeatureScope(owner)
-	profile, _ := providerSigninProfile(ssoOIDCSigninOperation())
+	profile, _ := providerSigninProfile(selected.operation)
 	if err != nil || feature.Contributor != profile.Contrib || lifecycle != profile.Lifecycle {
-		return fail(invalidSSOOIDCJIT())
+		return fail(selected.invalid())
 	}
-	if err := validateSSOOIDCJITCommand(command, intent); err != nil {
+	if err := validateSSOJITCommand(command, intent, selected); err != nil {
 		return fail(err)
 	}
 	if !d.enlisted(w.state.execution.reservation.plan) || intent.ValidUntil.After(consumed.Plan.ExpiresAt) {
-		return fail(invalidSSOOIDCJIT())
+		return fail(selected.invalid())
 	}
 
 	now, err := w.DatabaseTime(ctx)
@@ -113,8 +118,8 @@ func (d *SSOOIDCJITDomain) Apply(ctx context.Context, w Work, owner FeatureExecu
 	if err := insertSSOOIDCJITIdentity(ctx, w, intent, now); err != nil {
 		return identity.User{}, err
 	}
-	w.state.ssoOIDCJITCreation = &ssoOIDCJITCreation{user: user, validUntil: intent.ValidUntil}
-	return w.SSOOIDCJITUser(ctx, owner, command)
+	w.state.ssoOIDCJITCreation = &ssoOIDCJITCreation{user: user, validUntil: intent.ValidUntil, operation: selected.operation}
+	return w.ssoJITUser(ctx, owner, command, selected.operation)
 }
 
 func (d *SSOOIDCJITDomain) enlisted(plan *admittedKernelPlan) bool {
@@ -126,12 +131,12 @@ func (d *SSOOIDCJITDomain) enlisted(plan *admittedKernelPlan) bool {
 	return false
 }
 
-func validateSSOOIDCJITCommand(command identity.Command, intent SSOOIDCJITIntent) error {
-	account, err := SSOOIDCSigninAccount(command)
+func validateSSOJITCommand(command identity.Command, intent ssoJITCreationIntent, selected ssoJITCreationProfile) error {
+	account, err := selected.account(command)
 	if err != nil || account != intent.Account {
-		return invalidSSOOIDCJIT()
+		return selected.invalid()
 	}
-	wanted, err := SSOOIDCJITIntentField(intent)
+	wanted, err := selected.intentField(intent)
 	if err != nil {
 		return err
 	}
@@ -141,7 +146,7 @@ func validateSSOOIDCJITCommand(command identity.Command, intent SSOOIDCJITIntent
 			return nil
 		}
 	}
-	return invalidSSOOIDCJIT()
+	return selected.invalid()
 }
 
 func requireUnoccupiedSSOOIDCSubject(ctx context.Context, w Work, a identity.Account) error {
@@ -172,7 +177,7 @@ func requireUnoccupiedSSOOIDCSubject(ctx context.Context, w Work, a identity.Acc
 	return nil
 }
 
-func insertSSOOIDCJITIdentity(ctx context.Context, w Work, intent SSOOIDCJITIntent, now time.Time) error {
+func insertSSOOIDCJITIdentity(ctx context.Context, w Work, intent ssoJITCreationIntent, now time.Time) error {
 	insert := func(sql string, args ...any) error {
 		n, err := w.Exec(ctx, sql, args...)
 		if err != nil {
@@ -211,6 +216,10 @@ func insertSSOOIDCJITIdentity(ctx context.Context, w Work, intent SSOOIDCJITInte
 // grant or lease. It denies on a reconstructed command, another invocation or
 // originally expired evidence, even if the caller ignores the error.
 func (w Work) SSOOIDCJITUser(ctx context.Context, owner FeatureExecutionContributor, command identity.Command) (identity.User, error) {
+	return w.ssoJITUser(ctx, owner, command, ssoOIDCSigninOperation())
+}
+
+func (w Work) ssoJITUser(ctx context.Context, owner FeatureExecutionContributor, command identity.Command, operation identity.FeatureOperation) (identity.User, error) {
 	if err := w.usable(); err != nil {
 		return identity.User{}, err
 	}
@@ -223,7 +232,7 @@ func (w Work) SSOOIDCJITUser(ctx context.Context, owner FeatureExecutionContribu
 	}
 	binding, feature, _, err := w.FeatureScope(owner)
 	creation := w.state.ssoOIDCJITCreation
-	if err != nil || feature.Operation != ssoOIDCSigninOperation() || creation == nil || creation.user.TenantID != binding.TenantID {
+	if err != nil || feature.Operation != operation || creation == nil || creation.operation != operation || creation.user.TenantID != binding.TenantID {
 		return fail(invalidWork())
 	}
 	if w.state.featureApplying {
