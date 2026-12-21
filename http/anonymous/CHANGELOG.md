@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Explicitly select name-only `keep_source` upgrade admission with
+  `NewUpgradeHandlerWithDisplayNameTransfer` or its upgrade-only canonical
+  feature. Closed wire metadata mirrors the selected decision. The default
+  handler/feature remain KeepTarget-only; native owners retain all authority.
+
 - Accept bounded explicit target-preserving collision plans for display name,
   email, phone and username during the existing opt-in password upgrade.
   Duplicate/unsupported decisions deny before native reads; no credentials or

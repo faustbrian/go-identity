@@ -85,6 +85,10 @@ type upgradeState struct {
 // cookie; historical/unknown outcomes retain both correlations without reveal.
 // The server retains body/connection cleanup and bounded raw IO ownership.
 func NewUpgradeHandler(c UpgradeConfig) (http.Handler, error) {
+	return newUpgradeHandler(c, false)
+}
+
+func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler, error) {
 	if nilOwner(c.Service) || !c.Sessions.Configured() || nilOwner(c.Proofs) || nilOwner(c.Subjects) || !c.Rate.Configured() || c.Now == nil || c.PolicyRevision == 0 || !visible(c.Audience, 256) || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
 		return nil, identityhttp.ErrInvalidInput
 	}
@@ -239,11 +243,17 @@ func NewUpgradeHandler(c UpgradeConfig) (http.Handler, error) {
 				default:
 					return s, identityhttp.ErrInvalidInput
 				}
-				if conflict.Disposition != "keep_target" || seen[conflict.Field] {
+				disposition := anonymous.KeepTarget
+				if displayNameTransfer && conflict.Field == "profile.display_name" && conflict.Disposition == "keep_source" {
+					disposition = anonymous.KeepSource
+				} else if conflict.Disposition != "keep_target" {
+					return s, identityhttp.ErrInvalidInput
+				}
+				if seen[conflict.Field] {
 					return s, identityhttp.ErrInvalidInput
 				}
 				seen[conflict.Field] = true
-				s.conflicts = append(s.conflicts, anonymous.Conflict{Field: conflict.Field, Disposition: anonymous.KeepTarget})
+				s.conflicts = append(s.conflicts, anonymous.Conflict{Field: conflict.Field, Disposition: disposition})
 			}
 			slices.SortFunc(s.conflicts, func(a, b anonymous.Conflict) int { return strings.Compare(a.Field, b.Field) })
 			s.facts, s.guestID, s.version, s.proofID = facts, identity.UserID(id), version, auth.ProofID(proof)

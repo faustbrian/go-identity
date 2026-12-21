@@ -39,16 +39,16 @@ func NewFeatureWithSigninCaptcha(c FeatureConfig) (identityhttp.Feature, error) 
 	if !ok {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
-	return newFeature(c, nil, owner)
+	return newFeature(c, nil, owner, false)
 }
 
 // NewFeatureWithMiddleware binds trusted synchronous hooks to real execution
 // phases. Hooks cannot replace frozen custody or authorize protected work.
 func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	return newFeature(c, m, nil)
+	return newFeature(c, m, nil, false)
 }
 
-func newFeature(c FeatureConfig, m []identityhttp.MiddlewareDescriptor, captcha anonymous.CaptchaSigninIssuer) (identityhttp.Feature, error) {
+func newFeature(c FeatureConfig, m []identityhttp.MiddlewareDescriptor, captcha anonymous.CaptchaSigninIssuer, displayNameTransfer bool) (identityhttp.Feature, error) {
 	if c.Signin == nil && c.Deletion == nil && c.Upgrade == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
@@ -69,7 +69,7 @@ func newFeature(c FeatureConfig, m []identityhttp.MiddlewareDescriptor, captcha 
 		if err != nil {
 			return err
 		}
-		op.Wire = anonymousWire(id, cookies, captcha != nil)
+		op.Wire = anonymousWire(id, cookies, captcha != nil, displayNameTransfer)
 		operations = append(operations, op)
 		return nil
 	}
@@ -87,7 +87,7 @@ func newFeature(c FeatureConfig, m []identityhttp.MiddlewareDescriptor, captcha 
 		}
 	}
 	if c.Upgrade != nil {
-		h, err := NewUpgradeHandler(*c.Upgrade)
+		h, err := newUpgradeHandler(*c.Upgrade, displayNameTransfer)
 		guest, _ := c.Upgrade.GuestCookie.DeletionAttributes()
 		target, _ := c.Upgrade.TargetCookie.DeletionAttributes()
 		if err := add("upgrade", h, err, []string{guest.Name, target.Name, "__Host-identity_device"}); err != nil {
@@ -97,7 +97,7 @@ func newFeature(c FeatureConfig, m []identityhttp.MiddlewareDescriptor, captcha 
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/anonymous", Operations: operations})
 }
 
-func anonymousWire(id string, cookies []string, captcha bool) *identityhttp.WireOperation {
+func anonymousWire(id string, cookies []string, captcha, displayNameTransfer bool) *identityhttp.WireOperation {
 	text := func(max int) map[string]any {
 		return map[string]any{"type": "string", "minLength": 1, "maxLength": max}
 	}
@@ -124,6 +124,23 @@ func anonymousWire(id string, cookies []string, captcha bool) *identityhttp.Wire
 	} else {
 		flag = "upgraded"
 		request = object([]string{"guestID", "expectedVersion", "proofID", "conflicts"}, map[string]any{"guestID": text(22), "expectedVersion": map[string]any{"type": "integer", "minimum": 1}, "proofID": text(128), "conflicts": map[string]any{"type": "array", "maxItems": 4, "uniqueItems": true, "items": object([]string{"field", "disposition"}, map[string]any{"field": map[string]any{"enum": []string{"identifier.email", "identifier.phone", "identifier.username", "profile.display_name"}}, "disposition": map[string]any{"const": "keep_target"}})}})
+		if displayNameTransfer {
+			conflicts := request["properties"].(map[string]any)["conflicts"].(map[string]any)
+			conflicts["items"] = map[string]any{"oneOf": []any{
+				conflicts["items"],
+				object([]string{"field", "disposition"}, map[string]any{"field": map[string]any{"const": "profile.display_name"}, "disposition": map[string]any{"const": "keep_source"}}),
+			}}
+			// uniqueItems compares whole decisions. The parser instead owns one
+			// decision per field, including across the two display dispositions.
+			var uniqueFields []any
+			for _, field := range []string{"identifier.email", "identifier.phone", "identifier.username", "profile.display_name"} {
+				uniqueFields = append(uniqueFields, map[string]any{
+					"contains":    map[string]any{"type": "object", "required": []string{"field"}, "properties": map[string]any{"field": map[string]any{"const": field}}},
+					"minContains": 0, "maxContains": 1,
+				})
+			}
+			conflicts["allOf"] = uniqueFields
+		}
 	}
 	props[flag] = map[string]any{"type": "boolean"}
 	if id == "upgrade" {
