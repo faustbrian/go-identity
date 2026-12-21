@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select [recipient invitation detail](organization_recipient_invitation_detail.md)
+  directly through the existing native invitation owner and ListMine policy,
+  without altering the manager Get profile or exposing an HTTP route.
+
 - Select six retained configuration metadata sections through the existing
   diagnostics summary, preserving owner-specific absence and detached copies.
 
