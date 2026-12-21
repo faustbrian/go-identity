@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 15/67 · W3: 0/67 · slots busy: 12/12 (06:49 UTC coordinator refill; last exact watcher 06:44)
+# W1+: 67/67 · W2+: 15/67 · W3: 0/67 · slots busy: 12/12 (07:00 UTC coordinator refill following watcher audit)
 
-Overall launch-scope estimate: ~70–75% (judgment, not measured). Generic OIDC newly reaches functional W2 after independent catalog review: all three operations and selected profiles composed, dynamic key rotation on main `9622877d`. Current cumulative Identity main `151789bd` preserves those sources; hosted CI pending, independent IdP interoperability and W3 separate. Reviewed remote-main additions `77f1771c` legacy organization API-key Reference, `e612bfd4` anonymous display transfer, `a7ee864` organization team-field root, `b523547f` active SAML refresh Reference, `8c36a76` organization role snapshot native, `042e3554` dormant OTP reset owner and `151789bd` neutral One Tap Reference. Real PG/TLS cache acceptance and native OAuth signed prelogin acceptance passed; final integration remains. Last complete Linear assignment audit: 371/371 designated account; named third-party drivers deferred.
+Overall launch-scope estimate: ~70–75% (judgment, not measured). Generic OIDC reached functional W2 after independent catalog review; dynamic rotation Reference `9622877d` retained in current cumulative main. Hosted CI and W3 interoperability remain. Reviewed deliveries include canonical cache Reference `169d240b`, selected proxy unlink observer `51bfa493`, anonymous selected HTTP `c5ad4129`, OAuth signed prelogin native `13f7c9b` and combined UserInfo `a004693`, SCIM root `0c3f080` and native `925bcf0`. Real PG team fields, SAML Kernel creation and API-key user metadata Green; later consumer and complete-unit proof remain. Last complete Linear assignment audit: 371/371 designated account; named third-party drivers deferred.
 
 ## Unit table
 
@@ -38,7 +38,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/otp | W1 | — | Selected recovery root 4ae90cfc and closed Kernel issuance custody 856af276; selected native capability/OTP/password owners remain |
 | identity/otp/postgres | W1 | — | Selected original native custody a36b4891 public after actual indexed success/denied PostgreSQL repeated samples; full reset remains closed |
 | identity/phone | W1 | v2_a41_organization_pg | Tracked history export native55dd2811, docs be955252, Reference9621481a public; passkey deletion primary trace active |
-| identity/anonymous | W1 | selected HTTP review | Selected HTTP display transfer focused tests/vet pass; Reference compiling; normal public HTTP pin and real PG next |
+| identity/anonymous | W1 | Reference review | Selected HTTP c5ad4129 public; normal-pin Reference ready for actual PG selected/default/collision |
 | identity/anonymous/postgres | W1 | — | Selected display transfer e612bfd4 public with real PG selected/default/recovery/rollback evidence |
 | identity/mfa | W1 | — | Combined OTP/TOTP and trusted-device inventory composed on Reference64b6e2e4; remaining factor profiles open |
 | identity/mfa/postgres | W1 | — | Native initial OAuth2 JIT e6d124af and selected recovery reader 048ccad8 public, actual native and dense-point query tests pass; complete reset composition open |
@@ -51,23 +51,23 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/oauth/providers | W1 | — | Named third-party drivers deferred until explicitly requested; A28 Apple work preserved |
 | identity/oauth/onetap | W1 | — | Neutral epoch native41b3e9a and Reference151789bd public with PG/TLS and review; retirement/ack remains |
 | identity/oauth/proxy | W1 | native unlink retirement | Exact selected preview association8e2357db and bounded committed-unlink observer51bfa493 public; native retirement next |
-| identity/apikey | W1 | next catalog profile | Legacy organization source root3d9f540a and real PG Reference77f1771c public; original modern issuance preserved |
+| identity/apikey | W1 | user creation metadata | Legacy source public; real PG user metadata omitted/empty/populated, original replay/denials Green, affected organization regression running |
 | identity/apikey/postgres | W1 | — | Exact selected native standalone public-pin modern and finite/no-expiry legacy PG tests passed; native5fba5900 and Reference77f1771c public |
 | identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
 | organization | W1 | team fields native | Typed org fields and selected team root a7ee864 public; delete still needs exact durable plan and identity action authority |
-| organization/postgres | W1 | team native | Real typed organization HTTPS and role snapshot writer8c36a76 public; team selected native compiles and focused tests pass, actual PG next |
+| organization/postgres | W1 | team public reconcile | Real role snapshot writer8c36a76 public; selected team fields actual PG and measured plans pass; current public reconcile and review next |
 | sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
 | sso/domain-verification | W2 | — | Standalone DNS/HTTPS and bounded method/result telemetry composed f1d165c/82b72ff/d18605ef; independent functional W2 recheck; exact latest CI and W3 pending |
 | sso/oidc | W2 | — | Independent functional catalog closure; dynamic Reference9622877d public with selected real PG/TLS rotation/denial; hosted CI and W3 interoperability remain |
 | sso/oauth2 | W1 | native provider selection | Selected wire e96faccc and protocol leaf cc2b33c public; native role-sync and full journey remain |
-| sso/saml | W1 | selected JIT authority | Active native refresh public ff31be4/7de4219 and Reference b523547f; SP first-login JIT next |
+| sso/saml | W1 | selected JIT authority | Refresh Reference b523547f public; dedicated SP JIT Kernel passes 20 real PG cases, included in this delivery; MFA and membership adapters next |
 | sso/postgres | W1 | role snapshot prerequisite | Native367a6b7/e899d25 and JIT Reference d91b1a78 public with PG denial/recovery; role sync next |
 | scim | W1 | connection service | Reviewed root ConnectionService public0c3f080 with standalone tests/vet; native repin and Reference next |
-| scim/postgres | W1 | normal public pin | Reviewed native adapter passes two private PG lifecycle/reconciliation tests; public root0c3f080 repin and Reference next |
+| scim/postgres | W1 | Reference typed consumer | Reviewed native925bcf0 public normal root0c3f080 pin; two private PG lifecycle/reconciliation tests pass; Reference factory/typed consumer next |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
-| oauth-server | W1 | HTTP/Reference consumer | Root signed-context98f4543 and native signed login-to-consent13f7c9b public, real PG pass; opt-in Reference/HTTP next |
+| oauth-server | W1 | HTTP/Reference consumer | Root signed-context98f4543, native signed login-to-consent13f7c9b and composite UserInfo a004693 public; opt-in Reference/HTTP next |
 | oauth-server/oidc | W1 | — | Selected pairwise immediate/positive composed; OAuth Required green e6538057; Reference qualification pending |
 | oauth-server/device | W2 | — | All five catalog operations and optional Reference profile present on committed source; OAuth Server exact Required green e6538057; Identity CI and W3 pending |
 | oauth-server/postgres | W1 | — | Native public client fixture adoption 8457bd1 pushed; selected pairwise freshness d752fa34/5d121dc0 public |
@@ -80,14 +80,14 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 - primary → original session; integration, delivery, review and refill
 - five_minute_slot_watch → live periodic slot audit and refill reminder
-- review_anonymous_http_display_selection: recheck two fixed selected HTTP findings
+- review_anonymous_reference_display_selection: selected Reference source review before queued PG
 - organization_recipient_native_public_dependency_pin: selected team-field native owner
 - identitytest_public_client_fixture_data_profile: selected password OTP activation erasure prerequisite
 - saml_catalog_next_selected_profile: next confirmed SAML functional profile / W2 check
 - generic_proxy_catalog_functional_completion: native selected proxy unlink retirement
 - oauth_server_client_catalog_next_profile: opt-in signed prelogin HTTP/Reference consumer
 - apikey_shared_issuer_next_functional_profile: next API-key catalog profile
-- scim_connection_selected_profile_resume: normal public native root pin and focused public test/vet
+- scim_connection_selected_profile_resume: opt-in Reference typed connection consumer
 - generic_sso_oauth2_consumer_contract: selected role-snapshot registration and callback
 - session_valkey_canonical_lifecycle_consumer: selected family-revocation lifecycle owner
 

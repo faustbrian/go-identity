@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add exact SP-initiated SAML JIT identity ingress and original-Work creation
+  receipts through the existing directory owner; retain separate OAuth2/OIDC
+  purpose fences and leave linked-only callbacks unchanged.
+
 - Expose a bounded committed-account-unlink observation through the original
   event and command history, retaining the original independent social-link
   generation for selected native consumers without changing authority.
