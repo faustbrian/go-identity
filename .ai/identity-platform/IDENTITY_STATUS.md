@@ -1,4 +1,4 @@
-# W1+: 67/67 · W2+: 21/67 · W3: 0/67 · slots busy: 12/12 (09:49 UTC assignments including phone native successor; refills on completion)
+# W1+: 67/67 · W2+: 22/67 · W3: 0/67 · slots busy: 12/12 (09:54 UTC assignments; refills on completion)
 
 Overall launch-scope estimate: ~70–75% (judgment, not measured). SAML W2 public397c8deb, selected and ordinary HTTPS passed. Current-address Kernel same-Work confirmation f982d4ba public; native continuation underway. OTP reset outbox ababd98 public, Required green; actual completion queued. Security-key WebAuthn protocol prerequisite actual PG and exact query passed, review pending. Phone OTP now has typed non-final result; native completion remains. SCIM Group withdrawal and API warm-cache Reference candidates await isolated runtime. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
 
@@ -53,7 +53,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/oauth/proxy | W1 | — | Genuine linked preview v2/removal unlink retirement Reference fec2a04a public; terminal cascade ack remains |
 | identity/apikey | W1 | usage tracking | Root last-used60d9460f and native079fa72b public; Reference usage composition underway |
 | identity/apikey/postgres | W1 | — | Native usage079fa72b public after actual PG and 200-record page RED/GREEN; modern and finite/no-expiry legacy PG also passed |
-| identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
+| identity/apikey/valkey | W2 | — | Selected standalone functional closure, including actual warm-cache revocation between successful source verification and authority observation; TLS race passes and independent review approves. W3 pending |
 | identity/impersonation | W1 | lifecycle checkpoint | Original status Work typed participant admission and rollback/replay passed actual PG; native revocation/checkpoint remains |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
 | organization | W1 | deletion plan | Native deletion action proof PG passed; independent review found one installed-history compatibility defect, correction underway; root durable plan in parallel |
