@@ -535,6 +535,14 @@ one native operation does not authorize replacing previously retained contracts.
 The checked-in catalog retains those original rows and their source provenance
 alongside the new native source identity. It advertises no unselected handler.
 
+Email-code password reset recovery uses
+`otp/password_reset_recovery_contracts.json`. Its exact canonical POST observes
+only original code-free reset correlation under original pre-auth possession,
+current disclosure policy and the initiating Origin. It uses verification IP
+admission without another challenge debit or live-source lookup. It never
+compares a code, hashes a password, restores hidden proof, retries reset or
+issues a session. The catalog row alone mounts no route.
+
 SCIM Bulk retains its canonical protocol-command classification. The affected
 transport row uses the optional Idempotency-Key extension specified in
 API_OPERATIONS.md and the SCIM transaction contract, rather than the older

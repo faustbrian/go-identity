@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recognize the opt-in email OTP password-reset historical recovery contract
+  with exact original-browser Origin policy and no consuming-command retry.
+
 - Expose selected OAuth prelogin client-display admission through the existing
   shared anonymous auth IP budget, without another limiter or native authority.
 

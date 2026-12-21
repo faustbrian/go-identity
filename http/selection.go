@@ -694,6 +694,11 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if (r.OperationID == "identity.email.verification-send" || r.OperationID == "identity.email.change-request" || r.OperationID == "identity.email.address-remove") && r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
+		if r.OperationID == "identity.otp.password-reset.recover" {
+			// This native historical read has only the original sessionless
+			// browser and exact initiating Origin, never a Referer/token fallback.
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFExactOrigin, RefererFallback: RefererFallbackDeny})
+		}
 		// The explicitly selected authenticated-session OTP verification profile
 		// narrows Send's union and strengthens verification/recovery with the
 		// original stored synchronizer. No independently aged token is invented.
