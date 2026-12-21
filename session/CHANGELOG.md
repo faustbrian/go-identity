@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit canonical family-revocation intent retaining the original event,
+  family binding and checked successor in a distinct schema. Legacy family
+  commands remain unchanged; this structural prerequisite enables no execution.
+
 - Expose the explicitly selected OAuth authorization pre-auth issuer with
   a separate host-only flow cookie and the existing reveal-once committed
   issuance/recovery owner. Ordinary login and generic preparation are unchanged.
