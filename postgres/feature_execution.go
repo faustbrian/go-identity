@@ -95,6 +95,12 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 			return invalidPlan()
 		}
 	}
+	if spec, ok := command.Feature(); ok && spec.Operation == CanonicalSessionRevokeOneRegistration().Operation {
+		_, final := phase.(FeatureCommitContributor)
+		if !final || !canonicalSessionRevokedCommandMatches(command, plan) {
+			return invalidPlan()
+		}
+	}
 	if sessionBearerSelected(plan.Feature) {
 		spec, ok := command.Feature()
 		_, final := phase.(FeatureCommitContributor)
@@ -1388,8 +1394,8 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 	if w.state.rows != nil || receipt.Operation != p.feature.Operation || receipt.BeforeVersion != before || receipt.AfterVersion != after {
 		return result, w.fail(ctx, identity.InvalidInputError{Field: "feature_receipt"})
 	}
-	if canonicalCaptchaSiteRegistration(*p.feature) || *p.feature == HIBPCacheResetRegistration() || *p.feature == HIBPConfigurationChangeRegistration() {
-		// Canonical site staging projects this actual, validated native CAS
+	if canonicalCaptchaSiteRegistration(*p.feature) || *p.feature == HIBPCacheResetRegistration() || *p.feature == HIBPConfigurationChangeRegistration() || *p.feature == CanonicalSessionRevokeOneRegistration() {
+		// Canonical staging projects this actual, validated native CAS
 		// receipt, not a declaration of a mutation that has not occurred.
 		stored, original := receipt, command
 		w.state.featureReceipt, w.state.featureCommitCommand = &stored, &original

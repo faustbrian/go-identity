@@ -46,7 +46,10 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 			return nil, invalidPlan()
 		}
 	}
-	if p.Lifecycle != nil && p.Lifecycle.CanonicalEventID != "" && !validCanonicalSitePlan(binding, p) && !validCanonicalHIBPCacheResetPlan(binding, p) && !validCanonicalHIBPConfigurationPlan(binding, p) {
+	if p.Feature != nil && p.Feature.Operation == CanonicalSessionRevokeOneRegistration().Operation && (proofBase || !validCanonicalSessionRevokedPlan(binding, p)) {
+		return nil, invalidPlan()
+	}
+	if p.Lifecycle != nil && p.Lifecycle.CanonicalEventID != "" && !validCanonicalSitePlan(binding, p) && !validCanonicalHIBPCacheResetPlan(binding, p) && !validCanonicalHIBPConfigurationPlan(binding, p) && !validCanonicalSessionRevokedPlan(binding, p) {
 		return nil, invalidPlan()
 	}
 	scimApply := scimManagedReconcileApplyClaimed(binding.OperationID, binding.SchemaID)

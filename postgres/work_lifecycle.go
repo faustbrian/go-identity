@@ -37,7 +37,7 @@ type LifecyclePlan struct {
 	EventIndex    uint16
 	BeforeVersion uint64
 	AfterVersion  uint64
-	// CanonicalEventID selects only native identity.created.v1 index zero.
+	// CanonicalEventID selects an explicitly supported native canonical arm.
 	// Original command preparation owns this random ID; retries cannot renew it.
 	CanonicalEventID identity.LifecycleEventID
 }
@@ -142,6 +142,9 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 	if l == nil || l.record != nil || index != l.plan.EventIndex || !postgresExactTime(occurredAt) || occurredAt.Location() != time.UTC {
 		return w.fail(w.state.ctx, invalidLifecycle())
 	}
+	if w.state.feature != nil && *w.state.feature == CanonicalSessionRevokeOneRegistration() && l.plan.CanonicalEventID == "" {
+		return w.fail(w.state.ctx, invalidLifecycle())
+	}
 	b := w.state.binding
 	plan := l.plan
 	eventUser := b.UserID
@@ -185,7 +188,9 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 	l.record = &StagedLifecycle{ID: lifecycleEventID(b.CommandID, index), CommandID: b.CommandID, TenantID: b.TenantID, UserID: eventUser, OperationID: b.OperationID, EventType: plan.EventType, EventIndex: index, SubjectType: kind, SubjectID: target, BeforeVersion: plan.BeforeVersion, AfterVersion: plan.AfterVersion, OccurredAt: occurredAt}
 	if plan.CanonicalEventID != "" {
 		var canonical identity.LifecycleEnvelopeV1
-		if w.state.feature != nil && *w.state.feature == HIBPConfigurationChangeRegistration() {
+		if w.state.feature != nil && *w.state.feature == CanonicalSessionRevokeOneRegistration() {
+			canonical, err = canonicalSessionRevokedLifecycle(w, plan, occurredAt)
+		} else if w.state.feature != nil && *w.state.feature == HIBPConfigurationChangeRegistration() {
 			canonical, err = canonicalHIBPConfigurationLifecycle(w, plan, occurredAt)
 		} else if w.state.feature != nil && *w.state.feature == HIBPCacheResetRegistration() {
 			canonical, err = canonicalHIBPCacheResetLifecycle(w, plan, occurredAt)

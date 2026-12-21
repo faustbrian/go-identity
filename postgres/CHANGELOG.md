@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stage explicitly selected canonical session-revoked metadata through the
+  original Work and exact participant receipt, preserving scalar publication.
+
 - Add an explicit configuration-only CAPTCHA site 2→3 Kernel plan profile;
   preserve legacy 1→2 bytes and disable and secret transitions.
 
