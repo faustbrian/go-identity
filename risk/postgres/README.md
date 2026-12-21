@@ -8,6 +8,10 @@ actual current core-policy generation, bounded Authentication-limit tightening,
 original service authority and same-Work evidence/counter fences. Adoption is
 explicit; unselected defaults and original evidence validity remain unchanged.
 
+See [selected HIBP current-policy composition](hibp_current_policy.md) for the
+actual native configuration/policy/key fences around the existing observed
+checker, unchanged provider age and current native assessment.
+
 ## Pending native result retention recovery
 
 The activated `OwnedJournal` connection includes owner-only access to the

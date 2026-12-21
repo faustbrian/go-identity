@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Compose the existing observed HIBP checker with actual native current
+  configuration and risk-policy/key custody, before and after provider access.
+  Preserve original observation validity and native assessment; add no cache,
+  storage, key engine or default activation.
+
 - Add one explicitly provisioned authoritative risk-policy generation owner,
   actual immutable Authentication-limit tightening and current non-secret
   policy/key metadata projection. Preserve same-key counter windows and original
