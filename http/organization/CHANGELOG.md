@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a separately selected active-member role display using native
+  `GetActiveRole`, preserving exact custom resource/effect statements and
+  observed epochs without returning permission grants or session custody.
+
 - Add an explicitly selected `view=recipient` to invitation detail on the
   existing get route, delegating to native `GetMine` while preserving the
   manager default, safe response and no cross-view fallback.

@@ -59,6 +59,8 @@ func operationPath(op organization.Operation) (string, string) {
 		return "/v1/organization/active-set", http.MethodPost
 	case organization.ActiveMemberGet:
 		return "/v1/organization/member/active-get", http.MethodGet
+	case organization.ActiveRoleGet:
+		return "/v1/organization/member/active-role-get", http.MethodGet
 	case organization.ActiveGet:
 		return "/v1/organization/active-get", http.MethodGet
 	case organization.CheckPermission:
@@ -197,6 +199,9 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 	if op == organization.ActiveMemberGet {
 		missingOwner, missingRate = nilService(c.ActiveMember), !c.SafeRate.Configured()
 	}
+	if op == organization.ActiveRoleGet {
+		missingOwner, missingRate = nilService(c.ActiveRole), !c.SafeRate.Configured()
+	}
 	if op == organization.ActiveSet || op == organization.ActiveGet {
 		missingOwner, missingRate = nilService(c.ActiveOrganization), !c.SafeRate.Configured()
 	}
@@ -286,7 +291,7 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 			if err != nil {
 				return zero, identityhttp.ErrInvalidInput
 			}
-			if op == organization.ActiveGet || op == organization.ActiveMemberGet {
+			if op == organization.ActiveGet || op == organization.ActiveMemberGet || op == organization.ActiveRoleGet {
 				if len(query) != 0 {
 					return zero, identityhttp.ErrInvalidInput
 				}

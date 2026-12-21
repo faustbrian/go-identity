@@ -79,6 +79,9 @@ func operationWire(op organization.Operation) *identityhttp.WireOperation {
 	errorSchema := object([]string{"error"}, map[string]any{"error": errorCode})
 	failure := any(errorSchema)
 	success := object(readRequired, readFields)
+	if op == organization.ActiveRoleGet {
+		success = activeRoleResponseSchema(role)
+	}
 	if op == organization.ActiveMemberGet {
 		success = map[string]any{"oneOf": []any{
 			object([]string{"selected", "membership"}, map[string]any{"selected": map[string]any{"const": false}, "membership": map[string]any{"type": "null"}}),
@@ -252,6 +255,8 @@ func operationWire(op organization.Operation) *identityhttp.WireOperation {
 		if op == organization.RemoveMember {
 			description += "Removal is naturally repeatable at exact organization/member versions, not keyed. Only an actual matching original durable effect and current-authorized native receipt prove a prior removal; absence or a tombstone alone is never success. Last-owner denial is distinct. "
 		}
+	} else if op == organization.ActiveRoleGet {
+		description += "Reads only the current authenticated password bearer's exact selected-member role display under the native GetActiveRole action policy. No caller-supplied selector. Explicit none is distinct from denied or unavailable authority. At most 32 identities including the static role and 128 total custom statements; overflow fails without truncation. The static role identifies the deployed policy, not implicit application grants. Custom statements preserve each permission, exact resource and explicit allow/deny effect; no binding-source provenance is inferred. Epochs and roles are display metadata, not permission decisions or a reusable lease; CheckPermission remains authoritative per resource. "
 	} else if op == organization.ActiveGet || op == organization.ActiveMemberGet {
 		description += "Reads only the current authenticated password bearer's exact session under native selection policy. Explicit none is distinct from denied or unavailable authority. No caller-supplied selector. "
 	} else if op == organization.CheckPermission {

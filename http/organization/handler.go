@@ -247,6 +247,10 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 				writeJSON(w, status, response)
 				return
 			}
+			if op == organization.ActiveRoleGet {
+				handleActiveRole(c, w, r, in)
+				return
+			}
 			if op == organization.ActiveMemberGet {
 				out, err := c.ActiveMember.GetActiveMember(r.Context(), organization.ActiveOrganizationReadRequest{Authentication: in.auth, CorrelationID: in.correlation})
 				if err != nil {
