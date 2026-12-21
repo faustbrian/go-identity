@@ -1,4 +1,4 @@
-# W1+: 67/67 · W2+: 17/67 · W3: 0/67 · slots busy: 12/12 (08:23 UTC live assignments)
+# W1+: 67/67 · W2+: 18/67 · W3: 0/67 · slots busy: 12/12 (08:28 UTC watcher audit; refills on completion)
 
 Overall launch-scope estimate: ~70–75% (judgment, not measured). Generic OIDC (`9622877d`) and SCIM root (`0c3f080`, Reference `28227c34`) functional W2; hosted CI and W3 interoperability remain. Remote-main deliveries include Reference typed TEAM fields `c82cd329`, SCIM native atomic User/Group Bulk `e152f41`, SSO native selected role snapshot `3241543`, identitytest User-create helper `5ef078d5`. Passkey RS256 real PG and independent review passed; exact Required carrier running. Anonymous same-DB selected-to-disabled acceptance passed and reconciled; OneTap Kernel prerequisite reviewed and ready. SCIM Group inactive-source correction passed and reconciled; OTP active-subject correction is active. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
 
@@ -39,7 +39,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/otp/postgres | W1 | — | Selected original native custody a36b4891 public after actual indexed success/denied PostgreSQL repeated samples; full reset remains closed |
 | identity/phone | W1 | v2_a41_organization_pg | Tracked history export native55dd2811, docs be955252, Reference9621481a public; passkey deletion primary trace active |
 | identity/anonymous | W2 | — | All three owned catalog operations composed; independent root functional closure following selected-to-disabled same-DB Reference b9cd109d and native display/recovery/cleanup proof. W3 pending |
-| identity/anonymous/postgres | W1 | — | Selected display transfer e612bfd4 public with real PG selected/default/recovery/rollback evidence |
+| identity/anonymous/postgres | W2 | — | Independent native functional closure for signin/delete/upgrade, cleanup and retained recovery; selected display transfer e612bfd4 and Reference b9cd109d. W3 pending |
 | identity/mfa | W1 | — | Combined OTP/TOTP and trusted-device inventory composed on Reference64b6e2e4; remaining factor profiles open |
 | identity/mfa/postgres | W1 | — | Native initial OAuth2 JIT e6d124af and selected recovery reader 048ccad8 public, actual native and dense-point query tests pass; complete reset composition open |
 | webauthn | W1 | — | Packed-self root d68f8af publicly delivered, exact Required green |
@@ -67,7 +67,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | scim | W2 | — | Independent root functional catalog closure on0c3f080, native925bcf0 and Reference28227c34; all-eight real PG pass; W3 conformance pending |
 | scim/postgres | W1 | Apply continuation | User-containing SCC e152f41 and source-aware Group dry-run fee4f4c public; selected User withdrawal continuation beyond first target underway |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
-| oauth-server | W1 | Reference prelogin | Native a004693 and selected nested HTTP c86aa8f8 public; corrected signed prelogin full HTTPS journey PASS and reviewed; final public reconciliation underway |
+| oauth-server | W1 | — | Native a004693, selected HTTP c86aa8f8 and signed prelogin complete real HTTPS Reference6b7f1425 public |
 | oauth-server/oidc | W1 | — | Selected pairwise immediate/positive composed; OAuth Required green e6538057; Reference qualification pending |
 | oauth-server/device | W2 | — | All five catalog operations and optional Reference profile present on committed source; OAuth Server exact Required green e6538057; Identity CI and W3 pending |
 | oauth-server/postgres | W1 | — | Native public client fixture adoption 8457bd1 pushed; selected pairwise freshness d752fa34/5d121dc0 public |

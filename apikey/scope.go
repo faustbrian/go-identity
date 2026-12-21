@@ -31,14 +31,18 @@ type Record struct {
 	Version uint64
 	// AuthorityVersion is exclusively this key's credential-security epoch.
 	// ConfigurationAuthorityBinding owns the distinct tenant/configuration epoch.
-	AuthorityVersion              uint64
-	ConfigurationID               string
-	ConfigurationRevision         uint64
-	Name                          string
-	Metadata                      Metadata
-	Status                        KeyStatus
-	Grant                         []string
-	CreatedAt, ExpiresAt          time.Time
+	AuthorityVersion      uint64
+	ConfigurationID       string
+	ConfigurationRevision uint64
+	Name                  string
+	Metadata              Metadata
+	Status                KeyStatus
+	Grant                 []string
+	CreatedAt, ExpiresAt  time.Time
+	// LastUsedAt is a sampled management projection, not credential identity or
+	// verification evidence. Zero means no selected durable observation is known.
+	// It must never renew key expiry, current authority or cache validity.
+	LastUsedAt                    time.Time
 	RootID                        KeyID
 	RootVersion                   uint64
 	PreviousID                    KeyID

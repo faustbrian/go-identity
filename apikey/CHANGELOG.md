@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Define immutable bounded usage sampling through `UsageObserver` and the
+  display-only `Record.LastUsedAt` management projection. Usage never supplies
+  credential authority or renews original expiry, epochs or cache validity.
+
 - Admit already-verified organization-owned legacy roots to the existing typed
   source-authority bridge, preserving explicit historical expiry policy and
   bounded current-owner freshness without enabling legacy issuance.
