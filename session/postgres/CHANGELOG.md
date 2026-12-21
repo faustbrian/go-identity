@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add explicit password/security-key session mapping and separate canonical
+  schemas 23/24. Unknown factor methods no longer fall through to a TOTP schema.
+  The optional staged `SecurityKeyMFARecordMigrationSource` preserves installed
+  predecessor predicates and legacy records while expanding, validating and
+  cutting over the closed storage checks. Session service and real same-Work
+  factor/child/protocol completion remain separately selected native owners.
+
 - Explicitly admit current password/TOTP browser sessions to the original
   durable last-method preference transaction, fencing current password and
   confirmed factor authority before the unchanged session/CSRF/write/lifecycle.

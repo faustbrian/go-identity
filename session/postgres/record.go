@@ -79,11 +79,11 @@ func encodeRecord(s session.Session) ([]byte, string, error) {
 			record.Schema += 2
 		}
 		record.MFA = &metadata
-		if metadata.Method == "recovery-code" {
-			record.Schema += 4
-		} else if metadata.Method == "otp" {
-			record.Schema += 8
+		offset, ok := mfaRecordMethodOffset(metadata.Method)
+		if !ok {
+			return nil, "", ErrInvalidRecord
 		}
+		record.Schema += offset
 	}
 	if continuation, ok := s.CredentialContinuation(); ok {
 		record.Schema += 4
@@ -302,11 +302,11 @@ func decodeRecord(b []byte) (session.Session, error) {
 		} else {
 			return invalid()
 		}
-		if record.MFA.Method == "recovery-code" {
-			expectedSchema += 4
-		} else if record.MFA.Method == "otp" {
-			expectedSchema += 8
+		offset, ok := mfaRecordMethodOffset(record.MFA.Method)
+		if !ok {
+			return invalid()
 		}
+		expectedSchema += offset
 	}
 	if hasTrustedDevice {
 		expectedSchema += 20
@@ -402,6 +402,23 @@ func decodeRecord(b []byte) (session.Session, error) {
 		return invalid()
 	}
 	return result, nil
+}
+
+func mfaRecordMethodOffset(method string) (uint32, bool) {
+	// Retain the exact historical method profiles. A newly recognized method
+	// must allocate its own schema instead of falling through to TOTP11/12.
+	switch method {
+	case "totp":
+		return 0, true
+	case "recovery-code":
+		return 4, true
+	case "otp":
+		return 8, true
+	case "security-key":
+		return 12, true
+	default:
+		return 0, false
+	}
 }
 
 // PostgreSQL jsonb canonicalizes object keys before the read. Every stored
