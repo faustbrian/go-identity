@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 23/67 · W3: 0/67 · slots busy: 12/12 (11:24 UTC assignments; refills on completion)
+# W1+: 67/67 · W2+: 23/67 · W3: 0/67 · slots busy: 12/12 (11:30 UTC assignments; refills on completion)
 
-Overall launch-scope estimate: ~70–75% (judgment, not measured). SAML, API Valkey and MagicLink root functional W2; MagicLink Reference57451d81 public. Native OTP cb2d0bc9/HTTP5d6dcb36 public; Reference underway. SCIM native repair ed9913d/external d58b205/HTTP68a17b70 public. TOTP keyed native1f48f7e6 and direct family PG/TLS Valkey dd75c301 public; both Reference consumers underway. Organization hold24e0197, security-key migration784850c8, phone factor index fb73150a and API revision9366c84d public. HIBP current-policy and existing handoff real PG/TLS passed, public f152fd1d. Phone-origin migration actual PG PASS; RS256 selected test exposed an HTTP schema enum gap; leaf correction underway. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
+Overall launch-scope estimate: ~70–75% (judgment, not measured). SAML, API Valkey and MagicLink root functional W2; MagicLink Reference57451d81 public. Native OTP cb2d0bc9/HTTP5d6dcb36 public; selected Reference fixture corrected. SCIM native repair ed9913d/external d58b205/HTTP68a17b70 public; original Reference PG/HTTPS PASS, public reconciliation underway. TOTP keyed native1f48f7e6 and direct family PG/TLS Valkey dd75c301 public; Reference consumers underway. Organization hold24e0197, security-key migration784850c8, phone factor index fb73150a, phone-origin migration6461a9b2 and API revision9366c84d public. HIBP f152fd1d actual PG/TLS public. RS256 schema prerequisite f44ce8be public; actual selected Reference repair underway. Last complete Linear assignment audit: 371/371 designated account; named third-party drivers deferred.
 
 ## Unit table
 
@@ -80,18 +80,18 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 - primary → original session; integration, delivery, review and refill
 - five_minute_slot_watch → live periodic slot audit and refill reminder
-- canonical_session_event_contract: selected OTP reset Reference composition
+- generic_proxy_catalog_functional_completion: native organization hold selected RED
 - session_valkey_canonical_lifecycle_consumer: canonical family Reference cache composition
 - organization_recipient_native_public_dependency_pin: native current-address confirmation
-- oauth_server_client_catalog_next_profile: keyed TOTP Reference preferences
+- generic_sso_oauth2_consumer_contract: native SSO registry/lifecycle catalog
 - oauth_server_root_w2: selected public pairwise Reference HTTP construction correction
 - mfa_security_key_second_factor: security-key second-factor protocol/native prerequisite
 - scim_connection_selected_profile_resume: selected Group repair Reference normal HTTP pin
 - apikey_shared_issuer_next_functional_profile: native retained API-key revision custody
 - risk_policy_outbox_adapter: replicated risk Valkey topology
-- review_oauth_http_preauth_rate: RS256 HTTP/OpenAPI leaf review
+- passkey_next_functional_catalog_profile: RS256 Reference normal HTTP pin
 
-Frozen runtime-ready queue: SCIM repair and CAPTCHA successor Reference; OneTap, impersonation native query, tenant lifecycle query and native organization hold. Selected phone-origin migration actual PG PASS awaiting review; current-address native exact corrected retry running. Pairwise ordinary HTTPS PASS, selected server constructor rejected before native path; offline correction underway. RS256 actual old pin RED/default denial passed; selected new pin revealed missing HTTP schema, correction passed focused tests and is under review. Runtime shared-load mitigation: only one Reference graph/query fixture at a time; isolated ordinary native functional fixtures may overlap. No named-provider filler.
+Frozen runtime-ready queue: OTP reset, TOTP preferences, CAPTCHA successor Reference; OneTap, impersonation native query, tenant lifecycle query. SCIM Reference PG/HTTPS passed; final public reconciliation underway. Phone-origin migration PG PASS approved and public; native phone continuation next. Native current-address independent happy run reached final promotion but failed invalid input; separate rollback selector and organization hold native fixtures active. Pairwise ordinary HTTPS PASS, selected HTTP reader correction underway. RS256 schema public. Only one Reference graph/query fixture at a time; isolated native functional fixtures may overlap. No named-provider filler.
 
 Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 371 unique tickets; 67 canonical parents, 67 catalog and 67 qualification children. Latest progress comments on delivery, OAuth2, recipient detail and toolkit; catalog closures retain CI/qualification boundaries.
 
@@ -100,16 +100,16 @@ Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/gol
 | Assignment | Unit → W2 | Next profile | Writable paths |
 |---|---|---|---|
 
-| P2-family-review | identity/session/valkey | Review actual direct family-revocation consumer; then compose Reference | session/valkey/*family*; reference/session_family* |
+| P2-email-OTP-HTTPS | identity/otp/postgres | Actual selected email OTP reset Reference run; corrected fixture ready | reference/email_otp* |
 | P2-CAPTCHA | identity/risk/captcha | Actual selected configuration successor; frozen candidate | reference/captcha* |
 | P2-RS256 | passkey | Actual selected RS256 and default denial; frozen candidate | reference/passkey* |
-| P2-family-cache | identity/session/valkey | Actual family revoke through TLS Valkey; frozen candidate | session/valkey/*family* |
+| P2-TOTP-HTTP | identity/session/postgres | Actual old/new keyed TOTP preference Reference binaries | reference/session_last_login* |
 | P2-OneTap | identity/oauth/onetap | Native preauth retirement point CAS; frozen candidate | session/postgres/onetap_* |
 | P2-tenant | identity/postgres | Native lifecycle representative bounded query; frozen candidate | postgres/tenant_* |
 | P2-phone-factor | identity/phone | OTP-to-MFA non-final continuation; coordinate OTP owner | otp/**; dedicated Reference phone signin |
-| P2-Group-source-add | scim/organization | Source-aware Group add/update after withdrawal profile | go-scim/postgres and organization dedicated reconciliation paths |
+| P2-SCIM-continuation | scim/postgres | Remaining bounded Apply continuation after selected Group repair | go-scim/postgres reconciliation paths |
 | P2-sso-postgres | sso/postgres | Remaining registry/lifecycle catalog independent of selected JIT | go-sso/postgres provider paths excluding domain claim |
-| P2-session-family-reference | identity/reference | Actual family invalidation after direct native consumer | reference/session_family* |
+| P2-impersonation-query | identity/impersonation/postgres | Actual bounded original-status checkpoint query; frozen candidate | impersonation/postgres/status_* |
 | P2-email-history-export | identity/email | Complete tracked historical verification and delivery metadata export | email native owners; dedicated Reference |
 | P2-password | identity/password | Remaining password reauth/change profile excluding selected OTP and deletion proof | password root, password/postgres dedicated change files, http/password |
 | P2-org-catalog | organization | Remaining team/invitation/member custom roles independent of deletion | go-organization dedicated root/native files; Reference |

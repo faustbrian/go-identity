@@ -41,6 +41,9 @@ func (c ManagedSCIMGroupWithdrawalConfiguration) MarshalText() ([]byte, error) {
 }
 
 func selectManagedSCIMConnectionReconciler(native *scimpg.ManagedConnectionService, keys []session.CSRFKey, c *HTTPManagedSCIMConnectionReconcileConfiguration) (*scimpg.ManagedConnectionCookieReconciler, error) {
+	if c.GroupRepair != nil {
+		return selectManagedSCIMGroupRepair(native, keys, c)
+	}
 	if c.GroupWithdrawal != nil {
 		if c.MembershipWithdrawal {
 			return nil, identity.InvalidInputError{Field: managedSCIMConnectionReconcileField}

@@ -571,6 +571,7 @@ type signupGraphExtensions struct {
 	scimManagedConnectionReconcile           bool
 	scimConnectionService                    bool
 	scimGroupWithdrawal                      bool
+	scimGroupRepair                          bool
 	scimManagedConnectionReconcileToolkit    *referenceSCIMManagedConnectionReconcileToolkit
 	scimManagedConnectionReconcileAcceptance string
 
@@ -3195,6 +3196,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.scimGroupWithdrawal {
 			configureReferenceSCIMGroupWithdrawal(t, &c)
 		}
+		if extensions.scimGroupRepair {
+			configureReferenceSCIMGroupRepair(t, &c)
+		}
 	}
 	if extensions.scimManagedConnectionDelete {
 		configureReferenceSCIMManagedConnectionDelete(t, &c, *scimBulkSource, origin)
@@ -5696,7 +5700,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceDirectorySyncSCIMStartHTTPS(t, ctx, f, selectedConfig, selected, client, network.URL, origin, cookies, csrf, *directorySCIMStartSource, bind)
 			} else if extensions.scimManagedConnectionReconcile {
 				createReferenceSCIMOrganization(t, ctx, selected, cookies, csrf, *scimBulkSource)
-				if extensions.scimGroupWithdrawal {
+				if extensions.scimGroupRepair {
+					proveReferenceSCIMGroupRepairHTTPS(t, ctx, f, selectedConfig, deps, workerConfigs, config, selected, client, network.URL, origin, cookies, csrf, *scimBulkSource,
+						func(handler http.Handler) { organizationHandler.Store(&handler) })
+				} else if extensions.scimGroupWithdrawal {
 					proveReferenceSCIMGroupWithdrawalHTTPS(t, ctx, f, selectedConfig, deps, workerConfigs, config, selected, client, network.URL, origin, cookies, csrf, *scimBulkSource,
 						func(handler http.Handler) { organizationHandler.Store(&handler) })
 				} else if extensions.scimConnectionService {

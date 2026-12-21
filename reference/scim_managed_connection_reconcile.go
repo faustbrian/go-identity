@@ -42,8 +42,11 @@ type HTTPManagedSCIMConnectionReconcileConfiguration struct {
 	AdminRate            *ManagedSCIMCreateAdminConfiguration
 	MembershipWithdrawal bool
 	// GroupWithdrawal instead borrows one exact preadmitted SSO Group source
-	// withdrawal. It is mutually exclusive with the User profile above.
+	// withdrawal. Apply profiles are mutually exclusive.
 	GroupWithdrawal *ManagedSCIMGroupWithdrawalConfiguration
+	// GroupRepair instead borrows one exact preadmitted SSO Group source
+	// add/repair. Default dry-run and both withdrawal profiles remain separate.
+	GroupRepair *ManagedSCIMGroupRepairConfiguration
 }
 
 func (HTTPManagedSCIMConnectionReconcileConfiguration) Format(w fmt.State, _ rune) {
@@ -69,6 +72,7 @@ type managedSCIMConnectionReconcileState struct {
 	maximum              time.Duration
 	membershipWithdrawal bool
 	groupWithdrawal      bool
+	groupRepair          bool
 }
 
 func (s *managedSCIMConnectionReconcileState) close() {
@@ -109,7 +113,7 @@ func (s *storeState) composeManagedSCIMConnectionReconcile(c StoreConfiguration,
 		return nil, invalid
 	}
 	limits := managedSCIMConnectionReconcileLimits(n.Native.Provisioning.Limits)
-	if n.MembershipWithdrawal || n.GroupWithdrawal != nil {
+	if n.MembershipWithdrawal || n.GroupWithdrawal != nil || n.GroupRepair != nil {
 		limits.PageMax, limits.PageDefault = 1, 1
 	}
 	return &managedSCIMConnectionReconcileState{
@@ -117,6 +121,7 @@ func (s *storeState) composeManagedSCIMConnectionReconcile(c StoreConfiguration,
 		origins: slices.Clone(n.TrustedOrigins), limits: limits, maximum: n.Native.MaximumDuration,
 		membershipWithdrawal: n.MembershipWithdrawal,
 		groupWithdrawal:      n.GroupWithdrawal != nil,
+		groupRepair:          n.GroupRepair != nil,
 	}, nil
 }
 
@@ -132,6 +137,7 @@ func (s *Server) managedSCIMConnectionReconcileFeature(network identityhttp.Netw
 		Network: network, Cookie: selected.cookie, TrustedOrigins: selected.origins,
 		Reconciler: selected.native, AdminRate: selected.admin, Limits: selected.limits, MaximumDuration: selected.maximum,
 		MembershipWithdrawal: selected.membershipWithdrawal || selected.groupWithdrawal,
+		GroupSourceRepair:    selected.groupRepair,
 	})
 	if err != nil {
 		return identityhttp.Feature{}, identity.InvalidInputError{Field: managedSCIMConnectionReconcileField}

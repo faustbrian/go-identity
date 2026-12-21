@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt the existing managed SCIM reconciliation route into one exact native
+  Group source add/repair through the registered SSO contributor. Preserve
+  original candidate/replay custody, independent local/source grants and the
+  separate default and withdrawal profiles.
+
 - Opt into HIBP current native risk-policy/configuration composition through
   the existing Client switch/drain owner and original observation dependencies.
   Preserve cached age and current native assessment without a shadow policy,
