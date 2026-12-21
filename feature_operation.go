@@ -116,6 +116,8 @@ func (d FeatureOperation) Validate() error {
 		return InvalidInputError{Field: "feature_operation"}
 	}
 	claimsRecordOperation := d.SubjectRequirement == FeatureSubjectRecord ||
+		d.OperationID == TenantDisableOperation().OperationID || d.SchemaID == TenantDisableOperation().SchemaID ||
+		d.OperationID == TenantRestoreOperation().OperationID || d.SchemaID == TenantRestoreOperation().SchemaID ||
 		d.OperationID == RiskPolicyChangeOperation().OperationID || d.SchemaID == RiskPolicyChangeOperation().SchemaID ||
 		d.OperationID == HIBPConfigurationChangeOperation().OperationID || d.SchemaID == HIBPConfigurationChangeOperation().SchemaID ||
 		d.OperationID == HIBPCacheResetOperation().OperationID || d.SchemaID == HIBPCacheResetOperation().SchemaID ||
@@ -124,7 +126,7 @@ func (d FeatureOperation) Validate() error {
 		d.OperationID == CaptchaSiteDisableOperation().OperationID || d.SchemaID == CaptchaSiteDisableOperation().SchemaID ||
 		d.OperationID == ssoDirectorySourcePassFinishID || d.SchemaID == ssoDirectorySourcePassFinishSchema ||
 		d.OperationID == ssoDirectorySourcePassAdvanceID || d.SchemaID == ssoDirectorySourcePassAdvanceSchema
-	nativeRecordOperation := d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation() || d == CaptchaSiteConfigurationChangeOperation() || d == CaptchaSiteSecretRotateOperation() || d == HIBPCacheResetOperation() || d == HIBPConfigurationChangeOperation() || d == RiskPolicyChangeOperation()
+	nativeRecordOperation := d == TenantDisableOperation() || d == TenantRestoreOperation() || d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation() || d == CaptchaSiteConfigurationChangeOperation() || d == CaptchaSiteSecretRotateOperation() || d == HIBPCacheResetOperation() || d == HIBPConfigurationChangeOperation() || d == RiskPolicyChangeOperation()
 	if claimsRecordOperation && !nativeRecordOperation {
 		return InvalidInputError{Field: "feature_operation"}
 	}

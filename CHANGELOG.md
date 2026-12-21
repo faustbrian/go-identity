@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add closed record-scoped tenant disable/restore command descriptors for the
+  native directory owner. Preserve service-only targeting, sequential epochs
+  and rejection of user/anonymous relabeling; descriptors grant no authority.
+
 - Add the closed risk-policy change operation and typed `risk.policy_changed.v1`
   lifecycle contract; native selection, evidence guards and key rotation are not
   activated by these structural contracts.
