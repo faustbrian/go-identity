@@ -1,4 +1,4 @@
-# W1+: 67/67 · W2+: 18/67 · W3: 0/67 · slots busy: 12/12 (08:55 UTC assignments; refills on completion)
+# W1+: 67/67 · W2+: 20/67 · W3: 0/67 · slots busy: 12/12 (09:09 UTC active assignments; refills on completion)
 
 Overall launch-scope estimate: ~70–75% (judgment, not measured). Anonymous root/native, generic OIDC and SCIM root are functional W2. Latest published profiles: native family revoke608b8eb3, signed OAuth prelogin Reference6b7f1425, protected OTP activation9d58ac06, API last-used root60d9460f, current-address Kernel e991266d, MagicLink native/HTTP a18ccccd, identitytest native a204b861, SSO SAML JIT7d5b8af and Group adapter0e99f9e, SCIM User Apply continuation ef4bd2b, capability65db57a and passkey0352c02 (both Required green). API native usage and role-sync Reference actual PG pass; final query/reconciliation pending. Root tenant and risk-policy authority prerequisites active. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
 
@@ -17,10 +17,10 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity | W1 | — | Required-change root350b06ca published; selected consumer assembly pending |
 | identity/postgres | W1 | tenant lifecycle | Selected OTP and current-address Kernel admission public; authoritative tenant disable/restore owner underway |
 | identity/session | W1 | — | Selected lifecycle admission/recovery and selected OAuth issuer d09552b7; canonical revoke Reference25ce1543 public |
-| identity/session/postgres | W1 | — | Canonical native family revocation608b8eb3 public after real PG/query and correction review |
+| identity/session/postgres | W1 | MFA last-method | Native family revocation608b8eb3 public; selected completed MFA durable last-method observation prerequisite underway |
 | identity/session/valkey | W1 | family lifecycle | Single-session revoke Reference169d240b public; real family Valkey consumer underway against native608b8eb3 |
 | identity/delivery | W2 | — | Public c8022fb7/61d73e2f/18cd4c98 selected processing and independent standalone functional catalog recheck complete |
-| identity/delivery/postgres | W1 | — | Existing credential-expiry erasure preserves audit/reconciliation; distinct immutable replay-record retirement lifetime/hold semantics not defined |
+| identity/delivery/postgres | W2 | — | Independent native functional closure: bounded credential-expiry erasure, original retry/reconciliation/audit retained, selected processing Reference18cd4c98. W3 pending; no invented replay-record retirement policy |
 | identity/risk | W1 | policy lifecycle | Required-change risk action433a0b6f public; selected authoritative policy generation root contract review |
 | identity/risk/postgres | W1 | CAPTCHA successor Reference | Selected native 2→3 configuration published ceff0fdd; actual Reference consumer next |
 | identity/risk/valkey | W1 | — | Standalone recovery public; replicated/cluster profiles require an explicit topology and continuity contract |
@@ -33,7 +33,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/password | W1 | — | Selected recovery core aa903c26 public; native owner awaits selected issuer and effects |
 | identity/password/postgres | W1 | OTP native journey | Origin discovery f1ba03b6 and selected Kernel activation9d58ac06 public; actual native reset/delivery/session recovery acceptance underway |
 | identity/username | W2 | — | Existing and configured username catalog composed; actual PG native/HTTPS passed, published 73aae354; W3 pending |
-| identity/email | W1 | current-address confirmation | Selected current-address Kernel e991266d public; narrow positive-version original proof consumption bridge underway |
+| identity/email | W1 | current-address confirmation | Kernel e991266d public; issuer bridge6c6f49c reviewed, exact carrier CI nil-context test diagnostic pending scoped correction |
 | identity/magiclink | W1 | Reference callback | Refusal root76f5a44a, native and HTTP a18ccccd public after real native PG; opt-in HTTPS profile underway |
 | identity/otp | W1 | — | Selected recovery root 4ae90cfc and closed Kernel issuance custody 856af276; selected native capability/OTP/password owners remain |
 | identity/otp/postgres | W1 | — | Selected original native custody a36b4891 and Kernel activation9d58ac06 public; full native reset witness in progress |
@@ -51,17 +51,17 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/oauth/providers | W1 | — | Named third-party drivers deferred until explicitly requested; A28 Apple work preserved |
 | identity/oauth/onetap | W1 | queued native session query | Native41b3e9a/Reference151789bd, Kernel0c778ebf and Capability65db57a public; native session retirement query proof queued |
 | identity/oauth/proxy | W1 | — | Genuine linked preview v2/removal unlink retirement Reference fec2a04a public; terminal cascade ack remains |
-| identity/apikey | W1 | usage tracking | Root last-used60d9460f public, native bounded observation actual PG pass; exclusive actual point-query proof and Reference pending |
+| identity/apikey | W1 | usage tracking | Root last-used60d9460f public, native bounded observation actual PG pass; exact query capture corrected, exclusive rerun and Reference pending |
 | identity/apikey/postgres | W1 | — | Exact selected native standalone public-pin modern and finite/no-expiry legacy PG tests passed; native5fba5900 and Reference77f1771c public |
 | identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
-| identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
+| identity/impersonation | W1 | lifecycle checkpoint | Ordinary operations composed; selected actor/target revocation lifecycle owner under investigation/implementation |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
 | organization | W1 | team fields native | Typed org fields and selected team root a7ee864 public; delete still needs exact durable plan and identity action authority |
 | organization/postgres | W1 | — | Role snapshot8c36a76, native1810fac, HTTP1dcbe61d and real TEAM Reference c82cd329 public |
 | sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
 | sso/domain-verification | W2 | — | Standalone DNS/HTTPS and bounded method/result telemetry composed f1d165c/82b72ff/d18605ef; independent functional W2 recheck; exact latest CI and W3 pending |
 | sso/oidc | W2 | — | Independent functional catalog closure; dynamic Reference9622877d public with selected real PG/TLS rotation/denial; hosted CI and W3 interoperability remain |
-| sso/oauth2 | W1 | Reference role sync | Native3241543 public; selected role grant/withdraw/all3 incomplete and retained-only actual HTTPS pass, independent review and public reconciliation underway |
+| sso/oauth2 | W2 | — | Native3241543 and Reference role72c88b25 public; linked/JIT, refresh/revocation, default lifecycle and selected role snapshots independently confirmed. W3 pending |
 | sso/saml | W1 | JIT Reference queued | Native SAML first-login JIT7d5b8af public after actual signed eligible/rollback/eight denial tests; Reference compiled/vet, PG queued |
 | sso/postgres | W1 | — | Native OAuth role3241543, SAML JIT7d5b8af and generation-bound Group contributor0e99f9e public |
 | scim | W2 | — | Independent root functional catalog closure on0c3f080, native925bcf0 and Reference28227c34; all-eight real PG pass; W3 conformance pending |

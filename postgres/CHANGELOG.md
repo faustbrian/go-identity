@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the closed native risk-policy service-record registration and canonical
+  same-Work lifecycle arm, retaining original event IDs through durable replay
+  and rejecting legacy outbox fallback. Native provisioning remains explicit.
+
 - Add selected current-address email-change request admission: retain the exact
   verified primary address and original candidate intent, fence the same Work
   before generation and permit only a one-use old-address challenge without

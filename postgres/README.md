@@ -1,5 +1,8 @@
 # Identity PostgreSQL
 
+See [selected risk-policy lifecycle](risk_policy_lifecycle.md) for the closed
+service-record operation, original canonical event and required native owner.
+
 See [selected current-address change-request admission](email-current-address-request.md)
 for the prerequisite that keeps the original address unchanged before proof.
 The complete native email/issuer consumer remains separately required.

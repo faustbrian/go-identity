@@ -191,7 +191,9 @@ func (w Work) StageLifecycle(index uint16, occurredAt time.Time) error {
 	l.record = &StagedLifecycle{ID: lifecycleEventID(b.CommandID, index), CommandID: b.CommandID, TenantID: b.TenantID, UserID: eventUser, OperationID: b.OperationID, EventType: plan.EventType, EventIndex: index, SubjectType: kind, SubjectID: target, BeforeVersion: plan.BeforeVersion, AfterVersion: plan.AfterVersion, OccurredAt: occurredAt}
 	if plan.CanonicalEventID != "" {
 		var canonical identity.LifecycleEnvelopeV1
-		if w.state.feature != nil && *w.state.feature == CanonicalSessionRevokeOneRegistration() {
+		if w.state.feature != nil && *w.state.feature == RiskPolicyChangeRegistration() {
+			canonical, err = canonicalRiskPolicyLifecycle(w, plan, occurredAt)
+		} else if w.state.feature != nil && *w.state.feature == CanonicalSessionRevokeOneRegistration() {
 			canonical, err = canonicalSessionRevokedLifecycle(w, plan, occurredAt)
 		} else if w.state.feature != nil && *w.state.feature == CanonicalSessionRevokeFamilyRegistration() {
 			canonical, err = canonicalSessionFamilyRevokedLifecycle(w, plan, occurredAt)

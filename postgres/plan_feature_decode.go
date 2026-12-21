@@ -277,7 +277,7 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	} else if !breakGlassIssue && !breakGlassConsume && !privacyDownloadIssue && !privacyDownloadConsume && !privacyCancellation && !auditExport && !scimDryRun && !scimWithdrawal && !scimApply && !oauthTokenAccess && !bearerAuthorize && !bearerIssue {
 		r.key("lifecycle")
 		lifeFields := uint64(4)
-		if f.Operation == identity.CaptchaSiteDisableOperation() || f.Operation == identity.CaptchaSiteConfigurationChangeOperation() || f.Operation == identity.CaptchaSiteSecretRotateOperation() || f.Operation == identity.HIBPCacheResetOperation() || f.Operation == identity.HIBPConfigurationChangeOperation() || f.Operation == CanonicalSessionRevokeOneRegistration().Operation || f.Operation == CanonicalSessionRevokeFamilyRegistration().Operation {
+		if f.Operation == identity.CaptchaSiteDisableOperation() || f.Operation == identity.CaptchaSiteConfigurationChangeOperation() || f.Operation == identity.CaptchaSiteSecretRotateOperation() || f.Operation == identity.HIBPCacheResetOperation() || f.Operation == identity.HIBPConfigurationChangeOperation() || f.Operation == CanonicalSessionRevokeOneRegistration().Operation || f.Operation == CanonicalSessionRevokeFamilyRegistration().Operation || f.Operation == identity.RiskPolicyChangeOperation() {
 			lifeFields = 5
 		}
 		r.expect(5, lifeFields)

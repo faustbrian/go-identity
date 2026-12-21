@@ -25,6 +25,9 @@ type CanonicalCaptchaSiteLifecycleContributor interface {
 }
 
 func recordFeatureEvent(reg FeatureRegistration) string {
+	if reg == RiskPolicyChangeRegistration() {
+		return string(identity.LifecycleRiskPolicyChangedV1)
+	}
 	if reg == HIBPConfigurationChangeRegistration() {
 		return string(identity.LifecycleHIBPConfigurationChangedV1)
 	}
@@ -44,6 +47,9 @@ func recordFeatureEvent(reg FeatureRegistration) string {
 }
 
 func recordFeatureSubject(reg FeatureRegistration) string {
+	if reg == RiskPolicyChangeRegistration() {
+		return "risk_policy"
+	}
 	if reg == HIBPCacheResetRegistration() || reg == HIBPConfigurationChangeRegistration() {
 		return "hibp_configuration"
 	}
@@ -79,6 +85,10 @@ func canonicalSiteEventID(command identity.Command) identity.LifecycleEventID {
 func canonicalContributorSupports(c Contributor, p CommandPlan) bool {
 	if p.Lifecycle == nil || p.Lifecycle.CanonicalEventID == "" {
 		return true
+	}
+	if p.Feature != nil && *p.Feature == RiskPolicyChangeRegistration() {
+		owner, ok := c.(CanonicalRiskPolicyLifecycleContributor)
+		return ok && owner.CanonicalRiskPolicyLifecycleSchema() == identity.LifecycleRiskPolicyChangedV1
 	}
 	if p.Feature != nil && *p.Feature == CanonicalSessionRevokeOneRegistration() {
 		owner, ok := c.(CanonicalSessionRevokedLifecycleContributor)
