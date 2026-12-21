@@ -1,0 +1,220 @@
+//go:build integration
+
+package passwordpostgres
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"testing"
+	"time"
+
+	auth "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/otp"
+	password "github.com/faustbrian/go-identity/password"
+	primitive "github.com/faustbrian/go-password/v2"
+	database "github.com/faustbrian/go-postgres"
+	"github.com/jackc/pgx/v5"
+)
+
+func TestNativeEmailOTPPasswordResetJourney(t *testing.T) {
+	for _, mode := range []string{"commit", "wrong-code", "late-rollback"} {
+		t.Run(mode, func(t *testing.T) {
+			withNativeEmailOTPReset(t, func(f *nativeEmailOTPResetFixture) { testNativeEmailOTPPasswordReset(t, f, mode) })
+		})
+	}
+}
+
+func testNativeEmailOTPPasswordReset(t *testing.T, f *nativeEmailOTPResetFixture, mode string) {
+	t.Helper()
+	oldSession, err := resetTestSignin(t, f.ctx, f.pool, f.signin, f.signinConfig, f.canonical, []byte(" synthetic-password "))
+	if err != nil || oldSession.State != auth.SignInStateAuthenticated {
+		t.Fatal("genuine predecessor login", err)
+	}
+	before, err := f.service.base.repository.ReadPasswordCredential(f.ctx, password.CredentialKey{TenantID: signinTestTenant, SubjectID: f.user})
+	if err != nil {
+		t.Fatal(err)
+	}
+	flow := f.browser(t)
+	destination, err := otp.NewDestinationInput(f.canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := identity.NewIdempotencyKey([]byte("synthetic-native-email-reset-" + mode))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller := authorization.DecisionContext{PolicyRevision: 3, CorrelationID: "selected-send", Request: authorization.Request{Tenant: signinTestTenant, Action: "identity.otp.send", Subject: authorization.Subject{ID: signinTestActor, Kind: authorization.SubjectServiceAccount}, Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.otp.send"}}}
+	sendRequest := otp.SendRequest{TenantID: signinTestTenant, Caller: caller, Flow: flow, Channel: otp.ChannelEmail, Destination: destination, Purpose: otp.PurposePasswordReset, TargetID: "identity.otp.password-reset", Network: "192.0.2.13", Device: "selected-reset-device", IdempotencyKey: key}
+	sent, err := f.service.Send(f.ctx, sendRequest)
+	if err != nil || sent.Outcome != identity.CommitOutcomeCommitted {
+		t.Logf("selected request command allocated=%t", sent.CommandID != "")
+		if sent.CommandID != "" {
+			key, _ := base64.RawURLEncoding.DecodeString(string(sent.CommandID))
+			var state string
+			var started, output, attached bool
+			readErr := f.pool.Raw().QueryRow(f.ctx, `SELECT COALESCE(state,'unstarted'),preparation_started_generation IS NOT NULL,preparation_ciphertext IS NOT NULL,command_plan IS NOT NULL FROM identity.commands WHERE tenant_id=$1 AND command_id=$2`, signinTestTenant, key).Scan(&state, &started, &output, &attached)
+			if readErr == nil {
+				t.Logf("selected request journal: state=%s started=%t output=%t attached=%t", state, started, output, attached)
+			} else if errors.Is(readErr, pgx.ErrNoRows) {
+				t.Log("selected request has no journal row")
+			} else {
+				t.Logf("selected request journal observation failed: %T", readErr)
+			}
+		}
+		t.Fatal("actual selected request did not commit", err)
+	}
+	if replay, err := f.service.Send(f.ctx, sendRequest); err != nil || replay != sent {
+		t.Fatal("selected send replay changed original acceptance", err)
+	}
+	code := f.deliveredCode(t)
+	if mode == "wrong-code" {
+		wrong, _ := auth.NewOneTimeCode("000000")
+		a, _ := code.CommandDigest([32]byte{1}, "selected-native-wrong-code")
+		b, _ := wrong.CommandDigest([32]byte{1}, "selected-native-wrong-code")
+		if a == b {
+			wrong, _ = auth.NewOneTimeCode("111111")
+		}
+		code = wrong
+	}
+	caller.Request.Action = "identity.otp.password-reset"
+	caller.Request.Resource = authorization.Resource{Type: "identity.user"}
+	caller.CorrelationID = "selected-completion"
+	candidate, err := primitive.NewSecret([]byte(" exact selected replacement password "))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer candidate.Destroy()
+	request := otp.PasswordResetRequest{TenantID: signinTestTenant, Caller: caller, Flow: flow, SendCommandID: sent.CommandID, Code: code, NewPassword: candidate, Network: sendRequest.Network, Device: sendRequest.Device}
+	executor := f.service
+	var fault *signinCommitFault
+	if mode == "late-rollback" {
+		fault = &signinCommitFault{before: true, marker: "password_resets("}
+		pool, err := database.Connect(f.ctx, database.Config{DSN: f.pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 3, Configure: func(c *database.PoolConfig) error { c.ConnConfig.DialFunc = fault.dial; return nil }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
+			defer stop()
+			if err := pool.Close(ctx); err != nil {
+				t.Error("fault pool cleanup", err)
+			}
+		}()
+		base, err := NewResetService(pool, f.config, f.keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		executor, err = NewEmailOTPResetService(base, f.selected)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := executor.PasswordReset(f.ctx, request)
+	if mode == "commit" {
+		if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.CredentialID != before.Authority().Credential.ID || result.CredentialVersion != before.Authority().Credential.Version+1 || !result.SessionsRevoked {
+			t.Logf("selected completion command allocated=%t screenings=%d", result.CommandID != "", *f.screens)
+			if result.CommandID != "" {
+				command, _ := base64.RawURLEncoding.DecodeString(string(result.CommandID))
+				var state string
+				var started, output, attached bool
+				readErr := f.pool.Raw().QueryRow(f.ctx, `SELECT COALESCE(state,'unstarted'),preparation_started_generation IS NOT NULL,preparation_ciphertext IS NOT NULL,command_plan IS NOT NULL FROM identity.commands WHERE tenant_id=$1 AND command_id=$2`, signinTestTenant, command).Scan(&state, &started, &output, &attached)
+				if readErr == nil {
+					t.Logf("selected completion journal: state=%s started=%t output=%t attached=%t", state, started, output, attached)
+				} else if errors.Is(readErr, pgx.ErrNoRows) {
+					t.Log("selected completion has no journal row")
+				} else {
+					t.Logf("selected completion journal observation failed: %T", readErr)
+				}
+			}
+			t.Fatal("actual selected completion did not replace and invalidate sessions", err, result.Outcome)
+		}
+	} else if err == nil || result.Outcome == identity.CommitOutcomeCommitted || result.SessionsRevoked || result.CredentialVersion != 0 {
+		t.Fatal("denied/rolled-back selected reset reported success", err, result.Outcome)
+	}
+	if result.CommandID == "" {
+		t.Fatal("selected attempt lost its server-owned command identity")
+	}
+	if mode == "late-rollback" && (!fault.hit.Load() || result.Outcome != identity.CommitOutcomeUnknown) {
+		t.Fatal("late rollback did not reach actual session-effect commit", err)
+	}
+	var active, used, failed int
+	var state string
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM `+pgx.Identifier{f.config.Session.Schema, "sessions"}.Sanitize()+` WHERE tenant_id=$1 AND user_id=$2 AND state='active'`, signinTestTenant, f.user).Scan(&active); err != nil {
+		t.Fatal(err)
+	}
+	if mode == "commit" && active != 0 || mode != "commit" && active != 1 {
+		t.Fatal("selected reset split password/session effects")
+	}
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT used_attempts,failed_attempts,state FROM email_reset_codes.challenges WHERE tenant_id=$1 AND challenge_id=$2`, signinTestTenant, string(sent.CommandID)).Scan(&used, &failed, &state); err != nil {
+		t.Fatal(err)
+	}
+	if used != 1 || mode == "wrong-code" && failed != 1 || mode != "wrong-code" && failed != 0 || mode == "commit" && state != "finalized" {
+		t.Fatal("selected OTP attempt count or consumption changed")
+	}
+	after, err := f.service.base.repository.ReadPasswordCredential(f.ctx, password.CredentialKey{TenantID: signinTestTenant, SubjectID: f.user})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode != "commit" && (before.Authority() != after.Authority() || before.EncodedHash().String() != after.EncodedHash().String()) {
+		t.Fatal("failed selected reset changed password material or authority")
+	}
+	screens := *f.screens
+	recoveryRequest := otp.PasswordResetRecoveryRequest{TenantID: signinTestTenant, Caller: caller, Flow: flow, Recovery: result.Recovery}
+	bounded, stop := context.WithTimeout(f.ctx, 3*time.Second)
+	defer stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	var recovered otp.PasswordResetResult
+	for {
+		recovered, err = f.service.RecoverPasswordReset(bounded, recoveryRequest)
+		if recovered.Outcome != identity.CommitOutcomeInProgress && recovered.Outcome != identity.CommitOutcomeUnknown {
+			break
+		}
+		select {
+		case <-ticker.C:
+		case <-bounded.Done():
+			t.Fatal("original selected outcome did not reconcile", err)
+		}
+	}
+	if mode == "commit" {
+		if err != nil || recovered != result {
+			t.Fatal("selected committed recovery changed original receipt", err)
+		}
+	} else {
+		if recovered.CommandID != result.CommandID || recovered.Outcome != identity.CommitOutcomeNotCommitted || recovered.SessionsRevoked || recovered.CredentialVersion != 0 {
+			t.Fatal("selected denial/rollback recovery changed original outcome", err, recovered.Outcome)
+		}
+		var unavailable identity.UnavailableError
+		var forbidden identity.ForbiddenError
+		if err != nil && !errors.As(err, &unavailable) && !errors.As(err, &forbidden) {
+			t.Fatal("selected terminal recovery returned an unrelated failure", err)
+		}
+	}
+	if *f.screens != screens {
+		t.Fatal("original recovery repeated password screening")
+	}
+	for range 2 {
+		again, _ := f.service.RecoverPasswordReset(f.ctx, recoveryRequest)
+		if again != recovered || *f.screens != screens {
+			t.Fatal("repeated original recovery changed receipt or rehashed")
+		}
+	}
+	var againUsed, againFailed int
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT used_attempts,failed_attempts FROM email_reset_codes.challenges WHERE tenant_id=$1 AND challenge_id=$2`, signinTestTenant, string(sent.CommandID)).Scan(&againUsed, &againFailed); err != nil || againUsed != used || againFailed != failed {
+		t.Fatal("recovery compared or debited the original code again", err)
+	}
+	if mode == "commit" {
+		old, err := resetTestSignin(t, f.ctx, f.pool, f.signin, f.signinConfig, f.canonical, []byte(" synthetic-password "))
+		if err != nil || old.State != auth.SignInStateRejected {
+			t.Fatal("old password remains usable after selected reset", err)
+		}
+		fresh, err := resetTestSignin(t, f.ctx, f.pool, f.signin, f.signinConfig, f.canonical, []byte(" exact selected replacement password "))
+		if err != nil || fresh.State != auth.SignInStateAuthenticated || fresh.SessionID == oldSession.SessionID {
+			t.Fatal("new password cannot issue a distinct genuine session", err)
+		}
+		testNativeEmailOTPResetErasedRecovery(t, f, sent.CommandID, recoveryRequest)
+	}
+}
