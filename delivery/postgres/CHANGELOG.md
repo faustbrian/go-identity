@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Process selected reconciled ordinary notifications through the existing
+  native resubmission transaction and composed worker. Unknown effects remain
+  excluded; ordinary claims and manual resubmission behavior are unchanged.
+
 - Opt into authenticated no-success reconciliation for static ordinary
   notifications with the original provider idempotency contract and retained
   policy. Add an immutable generation-scoped retry schedule; only explicit

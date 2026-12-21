@@ -4,6 +4,12 @@
 owned durable admission and an all-method public Queue; neither queue admission
 nor local composition tests claim provider delivery or interoperability.
 
+`Worker.ProcessNotification` explicitly processes one selected reconciled
+ordinary notification through the same retained worker's Sender and completion
+owner. It requires the already selected `NotificationRetryProfile`, original
+provider idempotency contract, exact retry-wait generation and due checkpoint;
+unknown effects are rejected. See the [core contract](../NOTIFICATION_PROCESSING.md).
+
 ## Original workflow preparation recovery
 
 Owned workflows may call `Contributor.CheckpointPreparation(ctx, prepared,

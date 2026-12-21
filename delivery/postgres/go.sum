@@ -61,6 +61,8 @@ github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053 h1
 github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053/go.mod h1:gbHmgfef5iSUtki7ZEa7HnqngXCugftiOgDlPQGwYx0=
 github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838 h1:lX9KRcndM193517noD/kS45x12JvDmE7tAoloZnprbI=
 github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838/go.mod h1:gbHmgfef5iSUtki7ZEa7HnqngXCugftiOgDlPQGwYx0=
+github.com/faustbrian/go-identity/delivery v0.0.0-20261221023301-c8022fb7f0b7 h1:iAMfiWQ9V/GgzLbeQ7qW3pnIgCPl2kJxwiKtGPjrpBE=
+github.com/faustbrian/go-identity/delivery v0.0.0-20261221023301-c8022fb7f0b7/go.mod h1:gbHmgfef5iSUtki7ZEa7HnqngXCugftiOgDlPQGwYx0=
 github.com/faustbrian/go-identity/postgres v0.0.0-20261211163515-4fdb931c2333 h1:p2JX/X7e8RUjAlWGk7QuO9ow9oXbgclkZGgzIkhFtk4=
 github.com/faustbrian/go-identity/postgres v0.0.0-20261211163515-4fdb931c2333/go.mod h1:MB6o2KM9NbIbtUCM/josOtrPLVopsG6VsiiRy7/sMes=
 github.com/faustbrian/go-identity/postgres v0.0.0-20261220120729-9d51ff47ccfa h1:A0y+6uYYC7Y5qbPVoU7sogptNLhWLckPcvDyTvugne8=

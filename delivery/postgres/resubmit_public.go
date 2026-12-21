@@ -37,6 +37,10 @@ func (q *Queue) Resubmit(ctx context.Context, intent delivery.IntentID, generati
 }
 
 func (q *workerQueue) resubmit(ctx context.Context, intent delivery.IntentID, generation uint32) (delivery.ClaimResult, error) {
+	return q.resubmitSelected(ctx, intent, generation, resubmitExistingProfile)
+}
+
+func (q *workerQueue) resubmitSelected(ctx context.Context, intent delivery.IntentID, generation uint32, selection resubmissionSelection) (delivery.ClaimResult, error) {
 	work, stop, fence, err := q.leaseContext(ctx, intent, generation)
 	if err != nil {
 		return delivery.ClaimResult{}, err
@@ -45,7 +49,7 @@ func (q *workerQueue) resubmit(ctx context.Context, intent delivery.IntentID, ge
 	if q.store.idempotencyContract == "" {
 		return delivery.ClaimResult{}, delivery.ErrForbidden
 	}
-	claim, err := q.store.claim(work, q.request, &fence)
+	claim, err := q.store.claimSelected(work, q.request, &fence, selection)
 	if err != nil || !claim.Claimed {
 		return claim, err
 	}

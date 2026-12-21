@@ -40,7 +40,8 @@ func TestPublicContributorOriginalCoordinatorComposition(t *testing.T) {
 
 func testPublicComposition(t *testing.T, mode string) {
 	t.Helper()
-	notificationProfile := mode == "public-reconcile-notification"
+	processNotification := mode == "public-process-notification"
+	notificationProfile := mode == "public-reconcile-notification" || processNotification
 	if notificationProfile {
 		mode = "public-reconcile"
 	}
@@ -406,7 +407,11 @@ func testPublicComposition(t *testing.T, mode string) {
 				t.Fatal("query migration/configuration changed original enqueue replay")
 			}
 			if notificationProfile {
-				testNotificationReconciliationRetry(t, ctx, pool, owned, public, config, policy, templates, request, first, queryFixture, &permit)
+				if processNotification {
+					testNotificationProcessing(t, ctx, pool, public, request, first, queryFixture, &permit)
+				} else {
+					testNotificationReconciliationRetry(t, ctx, pool, owned, public, config, policy, templates, request, first, queryFixture, &permit)
+				}
 				return
 			}
 			testPublicReconciliation(t, ctx, pool, owned, public, config, policy, templates, request, first, queryFixture, &permit)

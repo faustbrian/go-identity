@@ -117,7 +117,7 @@ WHERE i.deployment=$1 AND i.tenant_id=$2 AND i.effect_id=$3 AND p.generation=$4 
 // Used only inside the existing explicit Resubmit transaction. A generation
 // has at most one immutable reconciled due value. If later uncertainty returns
 // the intent to unknown, do not shorten its already recorded schedule.
-const notificationResubmitSQL = `SELECT i.binding_aad,i.effect_index,i.envelope_key_id,i.ciphertext,p.generation,p.attempt_number,p.policy_digest,GREATEST(p.next_attempt_at,r.retry_not_before),r.retry_not_before IS NOT NULL
+const notificationResubmitSQL = `SELECT i.binding_aad,i.effect_index,i.envelope_key_id,i.ciphertext,p.generation,p.attempt_number,p.policy_digest,GREATEST(p.next_attempt_at,r.retry_not_before),r.retry_not_before IS NOT NULL,i.state
 FROM identity.delivery_intents i
 JOIN identity.delivery_processing p USING(deployment,tenant_id,effect_id)
 LEFT JOIN identity.delivery_reconciliation_checkpoints r ON r.deployment=p.deployment AND r.tenant_id=p.tenant_id AND r.effect_id=p.effect_id AND r.generation=p.generation AND r.retry_not_before IS NOT NULL
