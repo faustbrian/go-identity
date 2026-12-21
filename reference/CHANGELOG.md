@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose exact selected original-unlink preview retirement through the existing
+  graph and native owner, retaining historical provider replacement/removal
+  and original replay without asserting terminal cascade acknowledgement.
+
 - Borrow the closed [managed SCIM connection service](scim_connection_service.md)
   through explicit request-bound factories on the existing native graph, with
   separately selected cookie reconciliation and graph startup/Close guards.

@@ -527,6 +527,7 @@ type signupGraphExtensions struct {
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
 	oauthProxyPreviewConsumer      func(*testing.T, context.Context, *referenceOAuthProxyPreviewProof, reference.StoreConfiguration, reference.FeatureSet, *httptest.Server, string, identity.UserID)
+	socialOIDCUnlinkConsumer       func(*testing.T, context.Context, reference.StoreConfiguration, reference.ReferenceDependencies, []deliverypg.WorkerConfig, reference.FeatureSet, identity.UserID)
 	oauthProxyProviderAuthority    bool
 	oauthProxyRetirement           bool
 	oauthProxyMaintenance          bool
@@ -6088,7 +6089,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.socialOIDCUnlink != "" {
 				proveReferenceNativeUnlink(t, ctx, deps, features, user, fresh, readSession, extensions.socialOIDCUnlink, f.completionFault)
-				if extensions.socialOIDCUnlink == "success" {
+				if consumer := extensions.socialOIDCUnlinkConsumer; consumer != nil {
+					consumer(t, ctx, c, deps, workerConfigs, features, user)
+				} else if extensions.socialOIDCUnlink == "success" {
 					proveReferenceSocialSigninHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, false, false, true)
 				}
 			}

@@ -260,6 +260,9 @@ func configureReferenceOAuthProxyPreview(t *testing.T, c *reference.StoreConfigu
 		HTTP: &reference.HTTPOAuthProxyPreviewConfiguration{SuccessURL: origin + "/social/complete"},
 	}
 	proof := &referenceOAuthProxyPreviewProof{production: production, provider: p}
+	if strings.HasPrefix(t.Name(), referenceProxyUnlinkRetirementTest) {
+		c.OAuthProxyPreview.Native.RetainAccountAssociation = true
+	}
 	if strings.HasPrefix(t.Name(), referenceProxyGlobalTest) {
 		proof.configureGlobalProfile(t, c)
 	}
