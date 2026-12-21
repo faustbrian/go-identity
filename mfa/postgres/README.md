@@ -1,5 +1,8 @@
 # PostgreSQL MFA authority (in development)
 
+See [selected current-address email authority](email-current-address-authority.md)
+for the exact self-user schemas admitted by the existing known-empty MFA fence.
+
 ## Discover retained TOTP step-up preparation output
 
 Use `EraseUserAnonymizeTOTPStepUpOutputPage` inside a bounded primary

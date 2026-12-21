@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit only the exact self-user current-address request and confirmation email
+  schemas to the existing known-empty MFA fence, preserving retained generation,
+  same-Work locks and all ordinary/TOTP owner boundaries.
+
 - Fence the three exact self-owned native last-method preference operations
   against the existing current confirmed TOTP enrollment and factor generation.
   Retain ordinary session, MFA and audit-export allowlists and lifecycle bounds.

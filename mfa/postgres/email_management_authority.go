@@ -36,6 +36,7 @@ func RequireManagedEmailFactors(ctx context.Context, w kernel.Work, owner kernel
 			valid = b.ActorKind == authorization.SubjectUser && string(b.ActorID) == string(b.UserID)
 		}
 	}
+	valid = valid || managedEmailCurrentAddressFactorsAllowed(b, f)
 	if !valid {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
