@@ -110,6 +110,8 @@ type OAuth2UserInfoProvider struct {
 	mu         sync.Mutex
 	secret     []byte
 	closed     bool
+
+	roleSnapshot OAuth2RoleSnapshotPolicy
 }
 
 // NewOAuth2UserInfoProvider validates/copies configuration without IO. The
@@ -433,42 +435,13 @@ func (p *OAuth2UserInfoProvider) exchangeUserInfo(ctx context.Context, code, ver
 	if user.StatusCode != 200 || mediaErr != nil || media != "application/json" || !utf8.Valid(data) {
 		return ExchangeResult{}, failure(Unknown, ctx)
 	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.UseNumber()
-	budget := 0
-	value, err := readJSON(d, 0, &budget)
+	providerIdentity, err := p.projectUserInfoIdentity(ctx, data, observation, expires)
 	if err != nil {
-		return ExchangeResult{}, failure(InvalidProof, ctx)
-	}
-	if _, err = d.Token(); err != io.EOF {
-		return ExchangeResult{}, failure(InvalidProof, ctx)
-	}
-	fields, ok := value.(map[string]any)
-	if !ok {
-		return ExchangeResult{}, failure(InvalidProof, ctx)
-	}
-	subject, ok := oauth2UserInfoSubject(fields[p.profile.Details.SubjectClaim], p.profile.Details.SubjectEncoding)
-	if !ok {
-		return ExchangeResult{}, failure(InvalidProof, ctx)
-	}
-	var projection *oauth2ClaimProjection
-	if len(p.claimNames) > 0 {
-		var valid bool
-		projection, valid = projectOAuth2UserInfoClaims(fields, p.claimNames)
-		if !valid {
-			return ExchangeResult{}, failure(InvalidProof, ctx)
-		}
-	}
-	until := observation.Add(p.profile.Details.ProofLifetime)
-	if !expires.IsZero() && expires.Before(until) {
-		until = expires
-	}
-	if now := c.Clock.Now(); now.Before(observation) || !until.After(now) {
-		return ExchangeResult{}, failure(InvalidProof, ctx)
+		return ExchangeResult{}, err
 	}
 	owner := &tokenOwner{access: bytes.Clone(parsed.access), refresh: bytes.Clone(parsed.refresh)}
 	tokens := TokenSet{owner: func() *tokenOwner { return owner }, receivedAt: received, expiresAt: expires, requested: slices.Clone(c.Scopes), granted: slices.Clone(parsed.scopes), scopeReported: parsed.scopeReported}
-	return ExchangeResult{Identity: ProviderIdentity{provider: c.ID, issuer: c.Issuer, subject: subject, evidenceExpiresAt: until.UTC(), oauth2Claims: projection}, Tokens: tokens}, nil
+	return ExchangeResult{Identity: providerIdentity, Tokens: tokens}, nil
 }
 
 func oauth2UserInfoSubject(value any, encoding OAuth2SubjectEncoding) (string, bool) {

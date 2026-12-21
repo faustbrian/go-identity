@@ -379,11 +379,13 @@ type ProviderIdentity struct {
 	exchangeProviderVersion           uint64
 	oidcClaims                        *oidcClaimProjection
 	oauth2Claims                      *oauth2ClaimProjection
+	oauth2RoleSnapshot                OAuth2RoleSnapshotEvidence
 }
 
 // EvidenceExpiresAt bounds use of this provider observation. For OIDC it is
 // the original signed exp; for OAuth2 it is the original bounded UserInfo read,
-// capped by access-token expiry. It is not a provider authentication timestamp.
+// capped by access-token expiry and any explicitly selected role-snapshot
+// deadline. It is not a provider authentication timestamp.
 func (i ProviderIdentity) EvidenceExpiresAt() time.Time {
 	if !i.evidenceExpiresAt.IsZero() {
 		return i.evidenceExpiresAt

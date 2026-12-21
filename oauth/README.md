@@ -1,5 +1,10 @@
 # OAuth relying-party protocol
 
+The explicit shared OAuth2 [role-snapshot profile](oauth2_role_snapshot.md)
+extracts neutral, subject-bound provider snapshot metadata from the existing
+authenticated identity response. It selects no roles, native authority or named
+provider guarantee; ordinary construction and profile bytes remain unchanged.
+
 For a separately selected strict generic OIDC reauthentication purpose,
 `OIDCProvider.ReauthenticationAuthorization` preserves the immutable original
 code/query/nonce/state/S256 request and adds only `max_age=0`.

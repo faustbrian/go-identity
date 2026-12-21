@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add explicitly selected shared OAuth2 identity-endpoint role-snapshot
+  extraction with immutable neutral response evidence, strict positive integer
+  timestamps and original resource/snapshot cutoffs. Preserve ordinary profile
+  bytes, issuer/authentication times and distinct-route providers unchanged.
+
 - Add explicit shared OAuth2 refresh-token custody and honor the original Basic
   method for refresh/revocation with encoded header-only credentials. Ordinary
   Post-only custody, existing transport, closed outcomes and no-retry behavior
