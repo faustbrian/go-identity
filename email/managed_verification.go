@@ -130,6 +130,15 @@ func (p *ManagedVerificationPolicy) payload(s ManagedVerificationSpec, version u
 	if s.Binding.OperationID == "identity.email.verification-send" && s.Binding.SchemaID == "identity.email.verification-send.resend-v1" {
 		op.SchemaID = s.Binding.SchemaID
 	}
+	if s.Binding.OperationID == "identity.email.change-request" && s.Binding.SchemaID == "identity.email.change-request.current-confirm-v1" {
+		// This continuation's kernel owner consumes the original old-address
+		// proof before attaching the candidate; it requires a verified primary,
+		// never the separate initial-primary establishment exception.
+		if !s.Previous.Primary {
+			return capability.Payload{}, ErrInvalidVerification
+		}
+		op.SchemaID = s.Binding.SchemaID
+	}
 	redirect, valid := verificationURL(&s.Payload.Redirect, 2048)
 	if !valid || s.Binding.ValidateFor(op) != nil || s.Binding.ActorKind != authorization.SubjectUser || string(s.Binding.ActorID) != string(s.Binding.UserID) || string(s.Binding.UserID) != string(s.Payload.SubjectID) || s.Binding.RecordID != string(s.IdentifierID) || s.Binding.TenantID != s.Payload.TenantID || !verificationID(string(s.IdentifierID)) || !verificationID(s.SessionID) || s.SessionVersion == 0 || s.SessionVersion == math.MaxUint64 || s.IdentifierVersion == 0 || s.IdentifierVersion == math.MaxUint64 || s.VerificationVersion == 0 || s.VerificationVersion == math.MaxUint64 || s.Payload.Version == 0 || s.Payload.Purpose != "identity.identifier.verify" || !p.state.redirect[redirect] || s.IssuedAt.IsZero() || s.IssuedAt.Unix() <= 0 || s.IssuedAt.Nanosecond() != 0 || s.ExpiresAt.Nanosecond() != 0 || s.ExpiresAt.UTC().Year() > 9999 || !s.ExpiresAt.After(s.IssuedAt) || s.ExpiresAt.Sub(s.IssuedAt) > p.state.lifetime {
 		return capability.Payload{}, ErrInvalidVerification

@@ -301,6 +301,14 @@ authority/factor/risk checks, persist issued state and encrypted delivery, and
 consume atomically with the actual directory mutation. This policy alone is
 neither a delivery service nor a safe confirmation endpoint.
 
+The exact `identity.email.change-request.current-confirm-v1` continuation also
+builds this existing new-address change-confirm proof, but requires a previous
+primary address. Its original schema stays in the keyed intent; native-v1,
+old-address challenge, OTP and ordinary verification cannot borrow that proof.
+Only the selected native coordinator consumes the old-address grant and stages
+the pending attachment and new-address issuance in the same Work. This unsigned
+policy neither proves old-address possession nor enables that native journey.
+
 `NewMagicLinkPossessionPolicy` is a separate signup-by-link policy; it does not
 widen password registration verification. It freezes the address comparison,
 issuer, audience, exact HTTPS callbacks, lifetime and nonzero policy revision.

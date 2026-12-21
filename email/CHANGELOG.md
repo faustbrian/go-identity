@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit the closed current-confirm-v1 change-request origin for existing managed
+  new-address verification, preserving original keyed intent and expiry while
+  requiring a previous primary. Old-address consumption remains native-owned.
+
 - Add typed original-snapshot email lifecycle export commands/results and a
   native callback-bound contributor, preserving existing erasure admission,
   serialization and original encrypted fragment authority.
