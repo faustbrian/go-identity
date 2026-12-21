@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Classify exact security-key second-factor registration options as protected
+  CredentialMutation. Retain the original tenant/user/session/network counters,
+  required provider signals and closed denial for missing or mismatched policy.
+
 - Add immutable actual-policy definition bindings and issuer policy/key-version
   metadata for native current selection. These pure projections contain no key
   bytes and confer no durable permission or renewed evidence validity.

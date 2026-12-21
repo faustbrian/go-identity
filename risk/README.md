@@ -1174,6 +1174,15 @@ address confirmations remain CredentialMutation operations. The generator binds
 the native additions' source checksum as well as both historical source inputs;
 adding this signin profile does not change unrelated classifications.
 
+The exact `identity.mfa.security-key-register-options` command uses
+CredentialMutation admission with the existing ReserveWithCommand
+tenant/user/original-session/network counter profile. Complete configured
+provider signals and the transaction-owned counter participant remain required;
+classification is not authentication, permission to enroll, or a protocol
+result. Missing/unavailable signals, absent policy, foreign or expired counter
+intent and aliases deny. Assert-options is not selected by this registration
+prerequisite. No primary-passkey, factor, verifier or session owner is changed.
+
 Stored OAuth refresh (`identity.account.refresh-token`) uses the existing
 protected credential-mutation profile. Native refresh reserves the original
 tenant, user, session and network counters before contacting the provider.
