@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose a bounded committed-account-unlink observation through the original
+  event and command history, retaining the original independent social-link
+  generation for selected native consumers without changing authority.
+
 - Stage explicitly selected anonymous display-name transfer via the existing
   target profile writer and require its exact committed effect before source
   disposal. Other target fields, authority and legacy no-transfer are unchanged.
