@@ -61,11 +61,12 @@ func (ConsumeConfig) MarshalJSON() ([]byte, error) { return nil, invalid() }
 // sender, token table or independent journal. The borrowed RequestService and
 // primary pool outlive calls; callers close their resources. Zero denies.
 type ConsumeService struct {
-	request *RequestService
-	config  ConsumeConfig
-	profile [32]byte
-	policy  *authoritypg.AuthorityStore
-	effect  *sessionpg.MagicLinkSigninEffect
+	request          *RequestService
+	config           ConsumeConfig
+	profile          [32]byte
+	policy           *authoritypg.AuthorityStore
+	effect           *sessionpg.MagicLinkSigninEffect
+	originalRequests map[[32]byte]*RequestService
 }
 
 // NewConsumeService freezes the actual native owners without IO or migrations.
@@ -182,6 +183,9 @@ func (s *ConsumeService) Consume(ctx context.Context, r magiclink.ConsumeRequest
 		}
 		return out, err
 	}
+	if err = s.checkOriginalCallbackProfile(ctx, r, grant, origin, superseded); err != nil {
+		return out, err
+	}
 	flow, err := sessionpg.ReadPreAuth(ctx, s.request.pool.Raw(), c.Session, r.TenantID, r.PreAuthID)
 	if err != nil {
 		return out, err
@@ -281,6 +285,7 @@ func (s *ConsumeService) Consume(ctx context.Context, r magiclink.ConsumeRequest
 		return out, err
 	}
 	result, err := coordinator.ExecutePreparedFeature(ctx, original, plan)
+	err = p.consumePreparationError(ctx, result, err)
 	out = consumeReceipt(r.CommandID, result)
 	if p.mfaRequired {
 		if result.Outcome == identity.CommitOutcomeCommitted {

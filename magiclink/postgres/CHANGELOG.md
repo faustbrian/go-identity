@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add immutable bounded `ConsumeService.WithOriginalRequestProfiles` selection
+  for authenticated historical refusal metadata. A retained prospective signup
+  link can return `SignupDisabledError` only under current result-access and
+  original signed/encrypted/browser custody; retained profiles never authorize
+  old signup, risk or session decisions. Unknown profiles still deny.
+- Distinguish restrictive fresh current evaluator results as `RiskDeniedError`
+  before credential generation or consuming effects, without reclassifying
+  invalid risk custody or other preparation failures.
+
 - Return typed `magiclink.SignupDisabledError` when the deployment has not
   selected signup. The refusal remains before address parsing, lookup,
   preparation and delivery; signin-only behavior is unchanged.

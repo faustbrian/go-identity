@@ -88,8 +88,25 @@ has not been selected, before address parsing, account lookup or durable
 admission. It retains `identity.InvalidInputError` through
 `Unwrap` for existing native callers. This deployment-wide classification says
 nothing about whether the mailbox exists; signin-only behavior is unchanged.
-It does not classify an already-issued callback after a configuration change:
-that path still requires authenticating the retained original request profile.
+
+For already-issued prospective links after disabling signup, explicitly retain
+the original frozen `RequestService` with
+`currentConsumer.WithOriginalRequestProfiles(originalRequester)`. The method
+returns a new consumer and accepts one to sixteen distinct original profiles;
+it does not mutate or accumulate configuration. Retained owners must use the
+same primary pool, session configuration, issuer, audience, deployment and policy
+namespace, and their resources must outlive consuming calls. The current issuer
+must still verify original keys and proof formats. Unknown configurations have
+no fallback.
+
+Retained profiles authenticate refusal metadata only. Both consuming entry
+points require current callback/origin and result-access policy plus the exact
+original browser, committed journal and signed/encrypted prospective scope
+before returning `magiclink.SignupDisabledError`. They expose no quota subject
+and do not reserve or consume a use, create an account or issue credentials.
+Other live retired profiles deny; this selection never restores old signup,
+risk or session authority. Authenticated historical expiry may use the retained
+original profile without producing a grant.
 
 `NewConsumeService` composes the public explicit-consumption path. It authenticates
 the original proof and durable provenance, cookie/origin/callback and current
@@ -97,6 +114,12 @@ account/address/factor/policy/risk authority before atomic session issuance.
 Inspection does not consume a link. Recovery is credential-free and cannot
 redeliver a token. Required but unsupported MFA denies instead of falling back
 to a single-factor session.
+
+A restrictive fresh result from the current owning risk evaluator returns
+`magiclink.RiskDeniedError`, retaining `identity.ForbiddenError` through `Unwrap`.
+The original callback must already be admitted. Missing, stale, unavailable or
+invalid risk custody keeps its existing failure; it is not guessed to be a
+policy refusal. Retained request profiles never supply current risk admission.
 
 Authenticated expiry is separate historical metadata, never a usable grant.
 Both native consuming entry points return `magiclink.ExpiredError` only after

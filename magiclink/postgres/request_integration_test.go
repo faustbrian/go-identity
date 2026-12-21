@@ -124,13 +124,26 @@ func requestTestRisk(t *testing.T) risk.AuthenticationAdmissionCustodyConfig {
 }
 
 func TestNativeMagicLinkRequestPostgres(t *testing.T) {
+	testNativeMagicLinkRequestPostgres(t, "identity_test", nil)
+}
+
+func nativeMagicLinkTestDSN(t *testing.T, name string) string {
+	t.Helper()
 	port, file := os.Getenv("IDENTITY_REFERENCE_POSTGRES_PORT"), os.Getenv("IDENTITY_REFERENCE_PASSWORD_FILE")
 	material, err := os.ReadFile(file)
 	if err != nil || port == "" {
 		t.Fatal("isolated primary required")
 	}
-	dsn := (&url.URL{Scheme: "postgres", User: url.UserPassword("postgres", strings.TrimSpace(string(material))), Host: net.JoinHostPort("127.0.0.1", port), Path: "/identity_test", RawQuery: "sslmode=disable"}).String()
+	dsn := (&url.URL{Scheme: "postgres", User: url.UserPassword("postgres", strings.TrimSpace(string(material))), Host: net.JoinHostPort("127.0.0.1", port), Path: "/" + name, RawQuery: "sslmode=disable"}).String()
 	clear(material)
+	return dsn
+}
+
+type nativeMagicLinkRequestProfile func(*testing.T, context.Context, *database.Pool, RequestConfig, *keyring.Provider, *envelope.Service, session.DigestKey, identifier.NormalizationProfile)
+
+func testNativeMagicLinkRequestPostgres(t *testing.T, databaseName string, selected nativeMagicLinkRequestProfile) {
+	t.Helper()
+	dsn := nativeMagicLinkTestDSN(t, databaseName)
 	budget := 30 * time.Second
 	if os.Getenv("IDENTITY_TEST_MAGICLINK_ROTATION") == "1" {
 		budget = 2 * time.Minute
@@ -255,6 +268,10 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 	service, err := NewRequestService(pool, config, keys)
 	if err != nil {
 		t.Fatal("public composition", err)
+	}
+	if selected != nil {
+		selected(t, ctx, pool, config, keys, crypto, flowKey, normalization)
+		return
 	}
 	if os.Getenv("IDENTITY_TEST_MAGICLINK_CAPTCHA") == "1" {
 		testNativeMagicLinkRequestCaptcha(t, ctx, pool, config, keys, crypto, flowKey, preparation)

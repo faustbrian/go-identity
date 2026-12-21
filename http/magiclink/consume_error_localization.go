@@ -85,6 +85,13 @@ func newConsumeLocalization(config *ConsumeLocalizationConfig) (*consumeLocaliza
 			return nil, identityhttp.ErrInvalidInput
 		}
 	}
+	// Retain existing deployment catalogs and parameter-free denial text; only
+	// the machine classification distinguishes authenticated policy refusals.
+	for _, code := range []string{"signup_disabled", "risk_denied"} {
+		if err := registry.Register(consumePublicError(code).ErrorIdentity(), i18n.MessageID(consumePublicError("denied").ErrorIdentity()), i18n.ParameterSchema{}); err != nil {
+			return nil, identityhttp.ErrInvalidInput
+		}
+	}
 	catalogs, err := i18n.NewCatalogStore(config.Catalogs)
 	if err != nil {
 		return nil, identityhttp.ErrInvalidInput

@@ -19,7 +19,7 @@ require (
 	github.com/faustbrian/go-identity/http v0.0.0-20261015092135-af758fe32cc8
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261130101209-88494ad0eccb
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e
-	github.com/faustbrian/go-identity/magiclink v0.0.0-20261220071239-ea4923544f3d
+	github.com/faustbrian/go-identity/magiclink v0.0.0-20261221084129-76f5a44abc6b
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261130085915-d1669a70052b
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261204082436-fcba7c1a10cd
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261220071114-b832a8b1f727

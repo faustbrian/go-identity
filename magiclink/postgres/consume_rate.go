@@ -64,6 +64,9 @@ func (s *ConsumeService) ConsumeRateSource(ctx context.Context, r magiclink.Cons
 		}
 		return "", "", 0, e
 	}
+	if e = s.checkOriginalCallbackProfile(ctx, r, grant, origin, superseded); e != nil {
+		return "", "", 0, e
+	}
 	flow, e := sessionpg.ReadPreAuth(ctx, s.request.pool.Raw(), c.Session, r.TenantID, r.PreAuthID)
 	if e != nil {
 		return "", "", 0, e

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Return credential-free HTTP 403 `signup_disabled` and `risk_denied` for typed
+  authenticated native callback refusals. Contradictory committed results stay
+  unavailable; existing localized catalogs reuse their generic denial message.
+
 - Classify native deployment-wide signup request refusal as HTTP 403
   `signup_disabled` with `commitOutcome: none`. Existing localized catalogs
   reuse their generic denial message; known commitment and unavailable work

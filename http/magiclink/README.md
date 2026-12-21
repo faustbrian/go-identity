@@ -151,6 +151,13 @@ mismatched expired custody remains HTTP 403 `denied`; no capability use,
 signup, session, continuation or retry authority is produced. Unavailable or
 cancelled work remains HTTP 503 `unavailable`.
 
+Authenticated native callback policy refusals return HTTP 403 `signup_disabled`
+or `risk_denied`, including refusal during original-source admission. They
+withhold credentials and retain the original commit outcome. A contradictory
+committed result remains HTTP 503 `unavailable`, never a reported policy-only
+refusal. Existing localized catalogs reuse their generic consume-denial message;
+no additional catalog entries are required and machine codes remain distinct.
+
 Set `ConsumeConfig.MFAContinuation` only with the native consumer's explicit
 MFA profile. An enrolled TOTP account then receives challenge-only JSON
 (`challengeRequired`, `challengeID`, `challengeMethod`, `challengeExpiresAt`)

@@ -179,6 +179,21 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 		if r.Context().Err() == nil && !errors.As(e, &denied) && errors.As(e, &expired) {
 			f = failure{status: http.StatusGone, code: "expired"}
 		}
+		var signupDisabled magiclink.SignupDisabledError
+		var riskDenied magiclink.RiskDeniedError
+		disabled := errors.As(e, &signupDisabled)
+		riskRefused := errors.As(e, &riskDenied)
+		if disabled || riskRefused {
+			// These errors describe a refusal before successful consumption. A
+			// contradictory committed receipt stays committed and unavailable.
+			f = failure{status: http.StatusServiceUnavailable, code: "unavailable"}
+			if r.Context().Err() == nil && a.out.CommitOutcome != "committed" && disabled != riskRefused {
+				f = failure{status: http.StatusForbidden, code: "risk_denied"}
+				if disabled {
+					f.code = "signup_disabled"
+				}
+			}
+		}
 		if f.status == 405 {
 			w.Header().Set("Allow", http.MethodPost)
 		}

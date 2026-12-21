@@ -18,14 +18,18 @@ import (
 // consuming transaction; supersession and all binding failures stay forbidden.
 func (s *ConsumeService) classifyExpiredOriginal(ctx context.Context, r magiclink.ConsumeRequest, origin issuerpg.MagicLinkExpiredOrigin) error {
 	c := s.request.config()
+	payload := origin.Payload()
+	original, err := s.originalRequestForPayload(payload)
+	if err != nil {
+		return err
+	}
 	flow, err := sessionpg.ReadPreAuth(ctx, s.request.pool.Raw(), c.Session, r.TenantID, r.PreAuthID)
 	if err != nil {
 		return err
 	}
-	if err = s.request.admitFlow(magiclink.RequestRequest{TenantID: r.TenantID, PreAuthID: r.PreAuthID, Cookie: r.Cookie, Origin: r.Origin, Callback: r.Callback}, flow, time.Now().UTC()); err != nil {
+	if err = original.admitFlow(magiclink.RequestRequest{TenantID: r.TenantID, PreAuthID: r.PreAuthID, Cookie: r.Cookie, Origin: r.Origin, Callback: r.Callback}, flow, time.Now().UTC()); err != nil {
 		return err
 	}
-	payload := origin.Payload()
 	now := time.Now().UTC()
 	if origin.OriginalCommandID() == "" || origin.ReplayKeyVersion() == 0 || origin.EnvelopeDigest() == ([32]byte{}) || now.Before(payload.ExpiresAt) || !payload.ExpiresAt.After(payload.IssuedAt) {
 		return identity.ForbiddenError{}
@@ -38,11 +42,11 @@ func (s *ConsumeService) classifyExpiredOriginal(ctx context.Context, r magiclin
 		if !recipient.Suppressed {
 			return identity.ForbiddenError{}
 		}
-		p := &requestPhase{service: s.request, flow: flow, request: magiclink.RequestRequest{Intent: magiclink.SignupIfAllowed, Callback: r.Callback}}
+		p := &requestPhase{service: original, flow: flow, request: magiclink.RequestRequest{Intent: magiclink.SignupIfAllowed, Callback: r.Callback}}
 		if _, err = p.readProspectiveOriginal(ctx, r, payload, origin.OriginalCommandID()); err != nil {
 			return err
 		}
-	} else if _, err = s.request.validateConsumptionPayload(r, flow, payload, origin.OriginalCommandID(), recipient); err != nil {
+	} else if _, err = original.validateConsumptionPayload(r, flow, payload, origin.OriginalCommandID(), recipient); err != nil {
 		return err
 	}
 	if origin.Superseded() {

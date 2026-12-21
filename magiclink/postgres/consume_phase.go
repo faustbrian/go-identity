@@ -44,6 +44,7 @@ type consumePhase struct {
 	receipt                 identity.CommandResult
 	deliverable             bool
 	mfaRequired             bool
+	riskRefused             bool
 	generatedChallengeProof capability.Proof
 }
 
@@ -238,6 +239,10 @@ func (p *consumePhase) PrepareFeatureAdmission(ctx context.Context, c identity.C
 	evaluated, err := p.service.request.config().Risk.Evaluation.Evaluate(ctx, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: p.subject, Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}})
 	if err != nil {
 		return nil, identity.UnavailableError{}
+	}
+	if err := consumeRiskDecision(evaluated.Decision.Action); err != nil {
+		_, p.riskRefused = err.(magiclink.RiskDeniedError)
+		return nil, err
 	}
 	a, err := p.service.request.custody.Prepare(ctx, evaluated, scope, p.subject)
 	if err != nil {
