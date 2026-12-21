@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 
+	authorization "github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 	database "github.com/faustbrian/go-postgres"
@@ -54,4 +55,44 @@ func RequireOAuthAuthorizationPreAuth[R SessionRows](ctx context.Context, q Sess
 		return identity.InvalidInputError{Field: "session_oauth_authorization_preauth"}
 	}
 	return requirePreAuthOwner(ctx, q, c, record, preAuthIssueProfile{oauthAuthorization: scope})
+}
+
+// ReserveOAuthAuthorizationPreAuth reserves only the exact selected original
+// OAuth flow for the current public-password authorize command. The OAuth owner
+// must first verify actual cookie custody, current client/version and complete
+// request policy. Derive use from the live sealed Work, never request input.
+// This borrows that Work's sole transaction; no independent connection or
+// autocommit pool is permitted. Every error must abort/poison the transaction.
+func ReserveOAuthAuthorizationPreAuth[R SessionRows](ctx context.Context, q PreAuthWriter[R], c Config, record session.PreAuthTransaction, scope session.OAuthAuthorizationPreAuthScope, use PreAuthUse) error {
+	return transitionOAuthAuthorizationPreAuth(ctx, q, c, record, scope, use, false)
+}
+
+// FinalizeOAuthAuthorizationPreAuth consumes only the exact selected reserved
+// flow and command/fingerprint/generation owner, inside the same transaction as
+// the protected OAuth effects. It retains locked-primary expiry and original
+// custody checks, never renews or releases a flow, and denies terminal replay.
+// Every error must abort/poison that transaction. Ambiguous outcomes and retries
+// remain with the original coordinator command, not another consumption call.
+func FinalizeOAuthAuthorizationPreAuth[R SessionRows](ctx context.Context, q PreAuthWriter[R], c Config, record session.PreAuthTransaction, scope session.OAuthAuthorizationPreAuthScope, use PreAuthUse) error {
+	return transitionOAuthAuthorizationPreAuth(ctx, q, c, record, scope, use, true)
+}
+
+func transitionOAuthAuthorizationPreAuth[R SessionRows](ctx context.Context, q PreAuthWriter[R], c Config, record session.PreAuthTransaction, scope session.OAuthAuthorizationPreAuthScope, use PreAuthUse, final bool) error {
+	if scope.Validate() != nil {
+		return identity.InvalidInputError{Field: "session_oauth_authorization_preauth"}
+	}
+	return transitionSelectedPreAuth(ctx, q, c, record, use, preAuthTransitionSelection{final: final, oauthAuthorization: scope})
+}
+
+func validOAuthAuthorizationPreAuthUse(use PreAuthUse, record session.PreAuthTransactionSpec) bool {
+	op := identity.FeatureOperation{Owner: "oauth-server", OperationID: "identity.oauth-server.authorize", SchemaID: "identity.oauth-server.authorize.public-password-v1", SchemaVersion: 1,
+		RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectUser}
+	b, intent := use.Command, record.Binding.Intent
+	samePolicy := b.PolicyID == intent.PolicyID && b.PolicyVersion == intent.PolicyVersion
+	// The authorize owner uses its command ID as the new grant's record ID;
+	// the browser flow remains independently bound by the exact original record.
+	sameGrant := b.RecordID == string(b.CommandID)
+	return intent.Purpose == session.PreAuthOAuthAuthorization && intent.Action == session.OAuthAuthorizationPreAuthAction &&
+		b.TenantID == intent.TenantID && samePolicy && sameGrant && b.ActorKind == authorization.SubjectUser && string(b.ActorID) == string(b.UserID) &&
+		use.Fingerprint != ([32]byte{}) && use.Generation != 0 && b.ValidateFor(op) == nil
 }

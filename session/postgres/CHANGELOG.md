@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reserve and finalize the explicitly selected OAuth authorization pre-auth
+  scope within the original authorize command and existing transaction owner.
+  Ordinary pre-auth selectors remain closed to this scope.
+
 - Capture opt-in canonical session revocations at the original native
   journal boundary and expose bounded, source-bound confirmation. The
   cache consumer remains responsible for confirming its actual application.

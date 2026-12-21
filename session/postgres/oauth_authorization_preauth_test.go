@@ -178,3 +178,138 @@ func TestOAuthAuthorizationPreAuthNativeRequiresExactSelectedExecutorProfile(t *
 		t.Fatal("zero kernel work obtained selected OAuth issuance authority")
 	}
 }
+
+func oauthAuthorizationConsumeFixture(t testing.TB, now time.Time) (session.PreAuthTransaction, session.OAuthAuthorizationPreAuthScope, PreAuthUse) {
+	t.Helper()
+	spec, _ := testOAuthAuthorizationPreAuth(t).OAuthAuthorizationBindings()
+	spec.Transaction.Binding.IssuedAt, spec.Transaction.Binding.ExpiresAt = now, now.Add(5*time.Minute)
+	record, err := session.NewOAuthAuthorizationPreAuthTransaction(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := oauthAuthorizationIssueBinding(t, record)
+	binding.UserID, binding.AnonymousFlowID = "user-a", ""
+	binding.ActorID, binding.ActorKind = "user-a", authorization.SubjectUser
+	binding.OperationID, binding.SchemaID = "identity.oauth-server.authorize", "identity.oauth-server.authorize.public-password-v1"
+	binding.RecordID = string(binding.CommandID)
+	return record, spec.Scope, PreAuthUse{Command: binding, Fingerprint: [32]byte{41}, Generation: 1}
+}
+
+func TestOAuthAuthorizationPreAuthSelectedConsumption(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 123456789, time.UTC)
+	record, scope, use := oauthAuthorizationConsumeFixture(t, now)
+	payload, _ := encodePreAuth(record)
+	q := &ssoRecoveryConsumeQuery{payload: payload, now: now}
+	config := Config{Schema: "session_store", MaximumDuration: time.Second}
+	if err := ReserveOAuthAuthorizationPreAuth(t.Context(), q, config, record, scope, use); err != nil {
+		t.Fatal("original authorize command cannot reserve its selected OAuth flow", err)
+	}
+	if err := FinalizeOAuthAuthorizationPreAuth(t.Context(), q, config, record, scope, use); err != nil {
+		t.Fatal("original authorize command cannot consume its selected OAuth flow", err)
+	}
+	if q.writes != 2 || q.reads != 4 {
+		t.Fatal("selected transition skipped original lock, primary clock or state change")
+	}
+	for _, rows := range q.rows {
+		if !rows.closed {
+			t.Fatal("selected transition leaked a borrowed cursor")
+		}
+	}
+}
+
+func TestOAuthAuthorizationPreAuthConsumptionRejectsForeignCommand(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	record, scope, use := oauthAuthorizationConsumeFixture(t, now)
+	payload, _ := encodePreAuth(record)
+	config := Config{Schema: "session_store", MaximumDuration: time.Second}
+	for name, change := range map[string]func(*PreAuthUse){
+		"operation":         func(u *PreAuthUse) { u.Command.OperationID = "identity.oauth-server.continue" },
+		"schema":            func(u *PreAuthUse) { u.Command.SchemaID = "identity.oauth-server.authorize.configured-workload-v1" },
+		"schema version":    func(u *PreAuthUse) { u.Command.SchemaVersion++ },
+		"tenant":            func(u *PreAuthUse) { u.Command.TenantID = "tenant-b" },
+		"policy":            func(u *PreAuthUse) { u.Command.PolicyID = "other" },
+		"policy version":    func(u *PreAuthUse) { u.Command.PolicyVersion-- },
+		"anonymous subject": func(u *PreAuthUse) { u.Command.AnonymousFlowID = "other-flow" },
+		"missing user":      func(u *PreAuthUse) { u.Command.UserID = "" },
+		"foreign actor":     func(u *PreAuthUse) { u.Command.ActorID = "user-b" },
+		"service actor":     func(u *PreAuthUse) { u.Command.ActorKind = authorization.SubjectServiceAccount },
+		"record":            func(u *PreAuthUse) { u.Command.RecordID = "another-grant" },
+		"fingerprint":       func(u *PreAuthUse) { u.Fingerprint = [32]byte{} },
+		"generation":        func(u *PreAuthUse) { u.Generation = 0 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := use
+			change(&bad)
+			q := &ssoRecoveryConsumeQuery{payload: payload, now: now}
+			if err := ReserveOAuthAuthorizationPreAuth(t.Context(), q, config, record, scope, bad); err == nil || q.reads != 0 || q.writes != 0 {
+				t.Fatal("foreign authorize command reached original storage", err)
+			}
+			if err := FinalizeOAuthAuthorizationPreAuth(t.Context(), q, config, record, scope, bad); err == nil || q.reads != 0 || q.writes != 0 {
+				t.Fatal("foreign authorize command reached reserved storage", err)
+			}
+		})
+	}
+	for name, change := range map[string]func(*session.OAuthAuthorizationPreAuthScope){
+		"absent":         func(s *session.OAuthAuthorizationPreAuthScope) { *s = session.OAuthAuthorizationPreAuthScope{} },
+		"issuer":         func(s *session.OAuthAuthorizationPreAuthScope) { s.Issuer = "https://foreign.test" },
+		"environment":    func(s *session.OAuthAuthorizationPreAuthScope) { s.Environment = "other" },
+		"client":         func(s *session.OAuthAuthorizationPreAuthScope) { s.ClientID = "other-client" },
+		"client version": func(s *session.OAuthAuthorizationPreAuthScope) { s.ClientVersion++ },
+		"redirect":       func(s *session.OAuthAuthorizationPreAuthScope) { s.RedirectURI = "https://other.test/return" },
+		"request":        func(s *session.OAuthAuthorizationPreAuthScope) { s.RequestDigest[0]++ },
+	} {
+		t.Run(name, func(t *testing.T) {
+			selected := scope
+			change(&selected)
+			q := &ssoRecoveryConsumeQuery{payload: payload, now: now}
+			if err := ReserveOAuthAuthorizationPreAuth(t.Context(), q, config, record, selected, use); err == nil || q.reads != 0 || q.writes != 0 {
+				t.Fatal("different selected scope reached storage", err)
+			}
+			if err := FinalizeOAuthAuthorizationPreAuth(t.Context(), q, config, record, selected, use); err == nil || q.reads != 0 || q.writes != 0 {
+				t.Fatal("different selected scope reached reserved storage", err)
+			}
+		})
+	}
+	q := &ssoRecoveryConsumeQuery{payload: payload, now: now}
+	if err := ReservePreAuth(t.Context(), q, config, record, use); err == nil || q.reads != 0 || q.writes != 0 {
+		t.Fatal("ordinary reservation admitted selected OAuth authorization", err)
+	}
+	if err := FinalizePreAuth(t.Context(), q, config, record, use); err == nil || q.reads != 0 || q.writes != 0 {
+		t.Fatal("ordinary finalization admitted selected OAuth authorization", err)
+	}
+	q.now = now.Add(5 * time.Minute)
+	if err := ReserveOAuthAuthorizationPreAuth(t.Context(), q, config, record, scope, use); err == nil || q.writes != 0 {
+		t.Fatal("selected authorization renewed expired original browser", err)
+	}
+}
+
+func TestOAuthAuthorizationPreAuthFinalizationRetainsExpiryAndWriteFailures(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	record, scope, use := oauthAuthorizationConsumeFixture(t, now)
+	payload, _ := encodePreAuth(record)
+	config := Config{Schema: "session_store", MaximumDuration: time.Second}
+	q := &ssoRecoveryConsumeQuery{payload: payload, now: now}
+	if err := ReserveOAuthAuthorizationPreAuth(t.Context(), q, config, record, scope, use); err != nil {
+		t.Fatal(err)
+	}
+	q.now = now.Add(5 * time.Minute)
+	if err := FinalizeOAuthAuthorizationPreAuth(t.Context(), q, config, record, scope, use); err == nil || q.writes != 1 {
+		t.Fatal("expiry between reserve and finalization consumed original", err)
+	}
+	for _, fail := range []int{1, 2} {
+		q := &ssoRecoveryConsumeQuery{payload: payload, now: now, failWrite: fail}
+		err := ReserveOAuthAuthorizationPreAuth(t.Context(), q, config, record, scope, use)
+		if fail == 2 && err == nil {
+			err = FinalizeOAuthAuthorizationPreAuth(t.Context(), q, config, record, scope, use)
+		}
+		if err == nil || q.writes != fail {
+			t.Fatal("native write failure became successful consumption", fail, err)
+		}
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	q = &ssoRecoveryConsumeQuery{payload: payload, now: now}
+	if err := ReserveOAuthAuthorizationPreAuth(canceled, q, config, record, scope, use); err == nil || q.reads != 0 || q.writes != 0 {
+		t.Fatal("canceled authorize command reached original storage", err)
+	}
+}

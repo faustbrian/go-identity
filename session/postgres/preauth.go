@@ -190,15 +190,17 @@ func transitionPreAuthProfile[R SessionRows](ctx context.Context, q PreAuthWrite
 }
 
 type preAuthTransitionSelection struct {
-	final       bool
-	passkeyTOTP bool
-	provider    session.PreAuthProviderBinding
-	ssoRecovery session.SSORecoveryPreAuthScope
+	final              bool
+	passkeyTOTP        bool
+	provider           session.PreAuthProviderBinding
+	ssoRecovery        session.SSORecoveryPreAuthScope
+	oauthAuthorization session.OAuthAuthorizationPreAuthScope
 }
 
 func transitionSelectedPreAuth[R SessionRows](ctx context.Context, q PreAuthWriter[R], c Config, record session.PreAuthTransaction, use PreAuthUse, selection preAuthTransitionSelection) error {
 	recovery := selection.ssoRecovery != (session.SSORecoveryPreAuthScope{})
-	bounded, stop, s, canonical, err := preAuthProfileContext(ctx, q, c, record, selection.provider, recovery)
+	profile := preAuthIssueProfile{provider: selection.provider, recovery: recovery, oauthAuthorization: selection.oauthAuthorization}
+	bounded, stop, s, canonical, err := preAuthOwnerContext(ctx, q, c, record, profile)
 	if err != nil {
 		return err
 	}
@@ -210,7 +212,7 @@ func transitionSelectedPreAuth[R SessionRows](ctx context.Context, q PreAuthWrit
 	if selection.final {
 		custody = &use
 	}
-	if err = lockPreAuthProfile(bounded, q, c, record, s, canonical, custody, true, selection.provider, recovery); err != nil {
+	if err = lockPreAuthOwner(bounded, q, c, record, s, canonical, custody, true, profile); err != nil {
 		return err
 	}
 	command, _ := base64.RawURLEncoding.DecodeString(string(use.Command.CommandID))
@@ -225,6 +227,8 @@ func transitionSelectedPreAuth[R SessionRows](ctx context.Context, q PreAuthWrit
 
 func (s preAuthTransitionSelection) allows(use PreAuthUse, record session.PreAuthTransactionSpec) bool {
 	switch {
+	case s.oauthAuthorization != (session.OAuthAuthorizationPreAuthScope{}):
+		return s.provider == (session.PreAuthProviderBinding{}) && s.ssoRecovery == (session.SSORecoveryPreAuthScope{}) && !s.passkeyTOTP && validOAuthAuthorizationPreAuthUse(use, record)
 	case s.ssoRecovery != (session.SSORecoveryPreAuthScope{}):
 		return s.provider == (session.PreAuthProviderBinding{}) && !s.passkeyTOTP && validSSORecoveryPreAuthUse(use, record, s.ssoRecovery)
 	case s.provider != (session.PreAuthProviderBinding{}):
