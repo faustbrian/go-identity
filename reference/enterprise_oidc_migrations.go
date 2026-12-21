@@ -202,7 +202,11 @@ func (s StoreSet) enterpriseOAuth2MigrationCatalog(ctx context.Context, catalog 
 		constraints: []string{"session_issuances.session_issuances_purpose_sso_oauth2_v1"}}); err != nil {
 		return nil, err
 	}
-	return s.enterpriseOAuth2GrantRefreshMigrationCatalog(ctx, append(catalog, protocol, sessions))
+	catalog, err := s.enterpriseOAuth2GrantRefreshMigrationCatalog(ctx, append(catalog, protocol, sessions))
+	if err != nil {
+		return nil, err
+	}
+	return s.enterpriseOAuth2JITMigrationCatalog(ctx, catalog)
 }
 
 func enterpriseOIDCJITMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {

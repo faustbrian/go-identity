@@ -343,6 +343,8 @@ github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261220082656-b90d70f7c0d
 github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261220082656-b90d70f7c0d3/go.mod h1:RkoT7IJqlR8qWHR3MPFu8UclOn6Roo89fEaUuVYcCRE=
 github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261220141607-397ea05d933f h1:FSMV7JPh/RfYqahkqBJJ16YGZBLHi3qOkJoFAcHHIVA=
 github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261220141607-397ea05d933f/go.mod h1:RkoT7IJqlR8qWHR3MPFu8UclOn6Roo89fEaUuVYcCRE=
+github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261221034703-e6d124af6b50 h1:2GTUKM+xFn8Gr2G61Uo7Haz3Hnj1y+tEpqxu96zw+mo=
+github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261221034703-e6d124af6b50/go.mod h1:HG48bUpqu2+QvI0IZTlV0YzSs7GJwchxrsL9kLrjvpg=
 github.com/faustbrian/go-identity/oauth v0.0.0-20261215165534-db9a7f8bd3f3 h1:ralfFhbBZpmptEdSPg/nuEXVEGJPtxPSVVlxouzQShs=
 github.com/faustbrian/go-identity/oauth v0.0.0-20261215165534-db9a7f8bd3f3/go.mod h1:/s2y3YI+rRLF0r2NvSjjNffRyCo3YKfl2cGUpevyqnU=
 github.com/faustbrian/go-identity/oauth v0.0.0-20261220055602-1f411e93a1a8 h1:fmc7yLlVsGxyIZ661x3QiDF+F39sPKC/9TdCSV5BWZg=
@@ -731,12 +733,16 @@ github.com/faustbrian/go-sso v0.0.0-20261220083648-32fd944fcc4a h1:qqmxNXse5q2Ru
 github.com/faustbrian/go-sso v0.0.0-20261220083648-32fd944fcc4a/go.mod h1:MBL3zZvF+cxTR5uqZJvvhhict1eiE6fj3I9bJ7ysUto=
 github.com/faustbrian/go-sso v0.0.0-20261220142251-f1d165c4dc65 h1:wauzIP/FjotYjdMRFPdEqQa23PQkveWr5HgB/ovKrDA=
 github.com/faustbrian/go-sso v0.0.0-20261220142251-f1d165c4dc65/go.mod h1:MBL3zZvF+cxTR5uqZJvvhhict1eiE6fj3I9bJ7ysUto=
+github.com/faustbrian/go-sso v0.0.0-20261221044552-052a5bf3c147 h1:8/8R4Gdvz62ZR/X+/FnWJaPkVCtpRbDD29zSpe+KXB8=
+github.com/faustbrian/go-sso v0.0.0-20261221044552-052a5bf3c147/go.mod h1:MBL3zZvF+cxTR5uqZJvvhhict1eiE6fj3I9bJ7ysUto=
 github.com/faustbrian/go-sso/domain-verification v0.0.0-20261114033730-562e61a62734 h1:wi/Fl8h5KagSJogEvLMKRfY2dkNGRTC1HNcndrUL45o=
 github.com/faustbrian/go-sso/domain-verification v0.0.0-20261114033730-562e61a62734/go.mod h1:WI4BJ4aQ1ki49oDREV0ORq21xMfxr+CvP+fshGTPEkQ=
 github.com/faustbrian/go-sso/oauth2 v0.0.0-20261130012707-b851ca25b0c2 h1:SF35PHnK/+tKaKijqH7E7ASxf3qjNaYvp2OAzLDn4fY=
 github.com/faustbrian/go-sso/oauth2 v0.0.0-20261130012707-b851ca25b0c2/go.mod h1:NjsH0PHgTEWNmOy5J8CN3vpV1+tAMxzulMSwDGVxIZY=
 github.com/faustbrian/go-sso/oauth2 v0.0.0-20261220055900-40fa84126735 h1:OiWY4PoTHfwp1Gn/a2tCctr8MpIbjCqrrhgB7Jv33Yo=
 github.com/faustbrian/go-sso/oauth2 v0.0.0-20261220055900-40fa84126735/go.mod h1:3U9WyLNAJxnhGu1uKf1TaF2CiESE10Fbj0xnMVo+7+g=
+github.com/faustbrian/go-sso/oauth2 v0.0.0-20261220142427-82b72ff3f5b0 h1:Ugv0EGLuD77oaNMRQ+dNHmxaEHLdsX46yMBEMDSrLgk=
+github.com/faustbrian/go-sso/oauth2 v0.0.0-20261220142427-82b72ff3f5b0/go.mod h1:3U9WyLNAJxnhGu1uKf1TaF2CiESE10Fbj0xnMVo+7+g=
 github.com/faustbrian/go-sso/oidc v0.0.0-20261214064542-c9eefcba70e2 h1:R3EW7kCKBFLakI/lynKlVLFPU+5PU14GSB0MFmXZqUY=
 github.com/faustbrian/go-sso/oidc v0.0.0-20261214064542-c9eefcba70e2/go.mod h1:PmSKlDR3Y3lh8hSbtZmPvktOFs7Yv9i+JzC9893XsCs=
 github.com/faustbrian/go-sso/oidc v0.0.0-20261220053502-d93cda7d3a99 h1:oCmb+KzP94YUp/MjeLwoJl2hTbd2gexXlmRV0VUlwtM=
@@ -767,6 +773,8 @@ github.com/faustbrian/go-sso/postgres v0.0.0-20261220120308-996e72d2917d h1:rUfg
 github.com/faustbrian/go-sso/postgres v0.0.0-20261220120308-996e72d2917d/go.mod h1:9KThXKq9/vEHMGuxjHCwBD+QMLdDBqOY2UovkrXM9wg=
 github.com/faustbrian/go-sso/postgres v0.0.0-20261220142427-82b72ff3f5b0 h1:JqA58VFxjkCFDuE/ySa7nF5Fv1h72Y1jh+IHsqGUldc=
 github.com/faustbrian/go-sso/postgres v0.0.0-20261220142427-82b72ff3f5b0/go.mod h1:sgZ6wdxRs6mr/t1G4RxHE55fCUwGxFr4VhhSq+wQpCY=
+github.com/faustbrian/go-sso/postgres v0.0.0-20261221060558-e899d2578823 h1:cDKRFk9rjSaDkzYbaSYPJA7GLJbS24wb9CJ9mPMoSkc=
+github.com/faustbrian/go-sso/postgres v0.0.0-20261221060558-e899d2578823/go.mod h1:XCTHRvShb1UJVCB1V8xv/xcV1qHHVEmytgP2CMZI3D0=
 github.com/faustbrian/go-sso/saml v0.0.0-20261212090649-5a4015d76d44 h1:0h44r20EgwbxaHl4VrY+MD8hHq5YT6PAPoid9ilOKMI=
 github.com/faustbrian/go-sso/saml v0.0.0-20261212090649-5a4015d76d44/go.mod h1:Cg0cd5R5+Br5bvLF92M79xdxpExH6ks/hxi5iwyDDu8=
 github.com/faustbrian/go-sso/saml v0.0.0-20261220081640-88f98a723517 h1:9qoXvY6LUOtOe9exonlsDfw4wWu8dk2wEd46rW6VCkE=

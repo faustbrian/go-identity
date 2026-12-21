@@ -121,8 +121,12 @@ func provisionReferenceEnterprise(t *testing.T, ctx context.Context, c reference
 			}
 			return *u
 		}
+		verification := sso.OAuthEmailUnverified
+		if provider.jitMapping {
+			verification = sso.OAuthEmailBooleanClaim
+		}
 		proof, err := sso.NewIdentityProofPolicy(sso.IdentityProofPolicySpec{Version: 1, Issuer: provider.server.URL,
-			SubjectKind: sso.OAuthSubjectString, EmailVerification: sso.OAuthEmailUnverified})
+			SubjectKind: sso.OAuthSubjectString, EmailVerification: verification})
 		if err != nil {
 			t.Fatal(err)
 		}

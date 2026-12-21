@@ -678,6 +678,7 @@ type signupGraphExtensions struct {
 	enterpriseOIDCLogout                  bool
 	enterpriseOIDCUserInfo                *referenceEnterpriseOIDCUserInfoProof
 	enterpriseOAuth2                      bool
+	enterpriseOAuth2JIT                   bool
 	enterpriseOAuth2RefreshComposition    bool
 	enterpriseOAuth2RevokeComposition     bool
 	enterpriseOAuth2Basic                 *referenceEnterpriseOAuth2BasicProof
@@ -1940,6 +1941,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var enterpriseOAuth2Issuer *referenceEnterpriseIssuer
 	if extensions.enterpriseOAuth2 {
 		enterpriseOAuth2Issuer = configureReferenceEnterpriseOAuth2(t, &c, origin)
+		if extensions.enterpriseOAuth2JIT {
+			enterpriseOAuth2Issuer.jitMapping = true
+		}
 		if proof := extensions.enterpriseOAuth2Basic; proof != nil {
 			proof.configure(&c, enterpriseOAuth2Issuer)
 		}
@@ -5028,10 +5032,19 @@ END $$`); err != nil {
 			t.Fatal("selected OAuth2 graph did not report ready after migrating", readiness.Failures)
 		}
 		selected := provisionReferenceEnterprise(t, ctx, c, deps, client, origin, enterpriseOAuth2Issuer, enterpriseProvisioned{})
+		if extensions.enterpriseOAuth2JIT {
+			t.Log("OAuth2 JIT fixture stage: original linked-only restart")
+		}
 		restarted, features := selectProvisionedEnterprise(t, ctx, c, deps, config, selected, workerConfigs, nil)
 		handler := restarted.Handler()
 		organizationHandler.Store(&handler)
 		proveReferenceEnterpriseOIDCJourney(t, ctx, client, origin, features, enterpriseOAuth2Issuer, selected)
+		if extensions.enterpriseOAuth2JIT {
+			proveReferenceEnterpriseOAuth2JITUpgrade(t, ctx, client, origin, &c, deps, config, selected, workerConfigs, modules, enterpriseOAuth2Issuer, func(next *reference.Server) {
+				handler := next.Handler()
+				organizationHandler.Store(&handler)
+			})
+		}
 		return
 	}
 	if extensions.enterpriseOIDC {

@@ -264,11 +264,16 @@ func (p *referenceEnterpriseIssuer) serve(w http.ResponseWriter, r *http.Request
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		subject := enterpriseProviderSubject
-		if p.unlinkedOAuth2.Load() {
-			subject = "reference-enterprise-unlinked-subject"
+		claims := map[string]any{"sub": enterpriseProviderSubject}
+		p.mux.Lock()
+		for name, value := range p.assertedClaims {
+			claims[name] = value
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"sub": subject})
+		p.mux.Unlock()
+		if p.unlinkedOAuth2.Load() {
+			claims["sub"] = "reference-enterprise-unlinked-subject"
+		}
+		_ = json.NewEncoder(w).Encode(claims)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -463,6 +468,10 @@ func startProvisionedEnterprise(t *testing.T, ctx context.Context, c reference.S
 		t.Fatal(err)
 	}
 	if state := server.Readiness(ctx); !state.Ready {
+		check, checkErr := stores.ReferenceMigrationCheck(ctx, reference.ReferenceMigrationCheckRequest{
+			Modules: []reference.ModuleID{"identity/postgres", "identity/mfa/postgres", "identity/session/postgres", "sso/postgres"},
+		})
+		t.Log("enterprise restart public migration statuses", check.Statuses, checkErr)
 		t.Fatal("restarted server did not recognize its existing migrations", state.Failures)
 	}
 	return server, features

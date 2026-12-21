@@ -49,7 +49,7 @@ require (
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261220071239-ea4923544f3d
 	github.com/faustbrian/go-identity/magiclink/postgres v0.0.0-20261220072011-af26f09d3773
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261220081957-1eef5724f4d1
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261220141607-397ea05d933f
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261221034703-e6d124af6b50
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261220090203-44f30798dba0
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca
 	github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261220080609-7f350f3c2dc6
@@ -91,11 +91,11 @@ require (
 	github.com/faustbrian/go-scim/organization v0.0.0-20261220063108-be418ef769e3
 	github.com/faustbrian/go-scim/postgres v0.0.0-20261220124447-9e0c6c662479
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.3
-	github.com/faustbrian/go-sso v0.0.0-20261220142251-f1d165c4dc65
+	github.com/faustbrian/go-sso v0.0.0-20261221044552-052a5bf3c147
 	github.com/faustbrian/go-sso/domain-verification v0.0.0-20261114033730-562e61a62734
-	github.com/faustbrian/go-sso/oauth2 v0.0.0-20261220055900-40fa84126735
+	github.com/faustbrian/go-sso/oauth2 v0.0.0-20261220142427-82b72ff3f5b0
 	github.com/faustbrian/go-sso/oidc v0.0.0-20261220131601-d540d4a319de
-	github.com/faustbrian/go-sso/postgres v0.0.0-20261220142427-82b72ff3f5b0
+	github.com/faustbrian/go-sso/postgres v0.0.0-20261221060558-e899d2578823
 	github.com/faustbrian/go-sso/saml v0.0.0-20261220120144-c9030c5362cb
 	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261221033407-7b82e3c62b23
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2

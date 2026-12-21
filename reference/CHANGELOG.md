@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose explicitly selected generic enterprise OAuth2 first-login through
+  the existing native owner, including populated-history readiness and original
+  terminal replay. Retain ordinary linked-only and history-only modes.
+
 - Select ordinary typed organization fields through the existing native
   original-key owner, optional forward side-table history and explicit HTTP
   create/update/field-view opt-in, preserving raw requests and default reads.

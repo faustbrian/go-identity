@@ -22,8 +22,8 @@ import (
 const enterpriseOAuth2CallbackAction = "identity.sso.oauth-callback"
 const enterpriseOAuth2CallbackPath = "/sso/oauth2/callback"
 
-// EnterpriseOAuth2Configuration selects one installed, existing-linked-member
-// provider. It uses the graph's live session, authorization and organization
+// EnterpriseOAuth2Configuration selects one installed provider, linked-member
+// only unless JIT is selected. It uses live session, authorization and organization
 // authorities. Leave Routing.Clock/Envelope, Login.Session/GlobalAuthorityID/
 // Envelope/AuditRetentionPolicyVersion, Login.Risk.Evaluation/Keys,
 // Completion.Issuer.Clock and both OIDC Profiles slices unset. Exchange's
@@ -36,6 +36,12 @@ type EnterpriseOAuth2Configuration struct {
 	Completion ssopg.ProviderLoginCompletionConfig
 	Exchange   oauth.OAuth2UserInfoProfile
 	HTTPClient *http.Client
+	// JIT selects ordinary-member first-login provisioning using the exact
+	// installed provider and the graph's existing directory/membership owners.
+	JIT *EnterpriseOAuth2JITConfiguration
+	// RetainJITHistory keeps installed shared and OAuth2 provenance histories
+	// when JIT is disabled. It cannot enable first-login provisioning.
+	RetainJITHistory bool
 	// GrantRefresh selects the existing native refresh owner for this exact
 	// linked-member provider. It adds no HTTP route or provider call at startup.
 	GrantRefresh bool
@@ -83,6 +89,7 @@ type enterpriseOAuth2State struct {
 	grantRefreshHistory    bool
 	grantRevocation        *ssopg.ProviderGrantRevocationService
 	grantRevocationHistory bool
+	jitHistory             bool
 	preauth                *session.PreAuthIssuer
 	profile                ssopg.StaticOAuth2LoginProfile
 	tenant                 identity.TenantID
@@ -110,6 +117,12 @@ func validateEnterpriseOAuth2Selection(c StoreConfiguration) error {
 	if c.OAuthWorkload != nil || c.Passkey != nil && c.Passkey.Standalone != nil ||
 		c.Session == nil || c.Organization == nil || c.OTP == nil || len(c.Session.CSRFKeys) == 0 {
 		return invalid
+	}
+	if jit := n.JIT; jit != nil {
+		membership := c.Organization.Core
+		if jit.PolicyVersion == 0 || membership.PolicyVersion == 0 || membership.MaximumMembers == 0 || membership.MaximumPerUser == 0 {
+			return invalid
+		}
 	}
 	if h == nil {
 		return nil
@@ -191,10 +204,14 @@ func composeEnterpriseOAuth2(c StoreConfiguration, d ReferenceDependencies, eval
 	if err != nil {
 		return nil, err
 	}
+	completion, err = composeEnterpriseOAuth2JIT(n.JIT, completion, c.Organization.Core, profile)
+	if err != nil {
+		return nil, err
+	}
 	state := &enterpriseOAuth2State{start: start, completion: completion, profile: profile, tenant: n.Login.TenantID,
 		origin: n.Login.Origin, policy: n.Login.PolicyID, version: selected.PolicyVersion, audience: n.Completion.Audience,
 		sessionSchema: selected.Repository.Schema, authorization: n.Exchange.Profile.AuthorizationEndpoint,
-		duration: n.Login.Coordinator.MaximumDuration, callbacks: slices.Clone(n.Login.CallbackAllowlist)}
+		duration: n.Login.Coordinator.MaximumDuration, callbacks: slices.Clone(n.Login.CallbackAllowlist), jitHistory: n.JIT != nil || n.RetainJITHistory}
 	state.grantRefresh, err = composeEnterpriseOAuth2GrantRefresh(n.GrantRefresh, completion, c.Session.Native.Validation, profile)
 	if err != nil {
 		return nil, err
