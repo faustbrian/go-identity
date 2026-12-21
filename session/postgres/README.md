@@ -314,6 +314,14 @@ Apply after the original OAuth-only state is provisionally consumed; call
 same session, family and browser effects, with a separate issuance recovery
 domain. It neither exchanges the provider code nor authorizes session reads.
 
+When the callback has already selected a provider-owned organization update,
+pass its `SSOOAuth2OrganizationUpdate` to `ApplyWithOrganizationUpdate` instead.
+It runs once in the original Work after native session and browser writes,
+before the first organization fence. Return every error so the coordinator
+rolls back the update and session effects together. The callback preserves the
+original linked member and session authority; this hook does not select or
+authorize membership, claims or roles. `Apply` keeps its existing behavior.
+
 For current-authority cookie reads and local logout, pass the same
 `SSOOAuth2SessionAdmission` to `NewSelectedSessionServiceWithSSOOAuth2` and
 `NewCookieRevokeOneExecutorWithSSOOAuth2`. OIDC may still be selected separately

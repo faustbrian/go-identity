@@ -61,6 +61,10 @@ func (p *ssoOIDCSessionOrganizationUpdateFixture) UpdateSSOSAMLOrganization(ctx 
 	return p.updateOrganization(ctx, w, owner, command, record, SSOSAMLSigninSession)
 }
 
+func (p *ssoOIDCSessionOrganizationUpdateFixture) UpdateSSOOAuth2Organization(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, record session.Session) error {
+	return p.updateOrganization(ctx, w, owner, command, record, SSOOAuth2SigninSession)
+}
+
 func (p *ssoOIDCSessionOrganizationUpdateFixture) updateOrganization(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, record session.Session, originalSession func(identity.Command) (session.Session, error)) error {
 	p.calls++
 	if p.calls != 1 || p.organization.requireCalls != 0 || w != p.wantWork || owner != p.wantOwner || command != p.original {
@@ -202,6 +206,7 @@ type ssoOIDCSessionInvocation struct {
 	organizationUpdate           interface {
 		SSOOIDCOrganizationUpdate
 		SSOSAMLOrganizationUpdate
+		SSOOAuth2OrganizationUpdate
 	}
 	applyErr error
 }
@@ -392,6 +397,8 @@ func (p *ssoOIDCSessionInvocation) ApplyFeature(ctx context.Context, w kernel.Wo
 		case *SSOOIDCSigninEffect:
 			receipt, err = effect.ApplyWithOrganizationUpdate(ctx, w, p, command, p.flow, p.organizationUpdate)
 		case *SSOSAMLSigninEffect:
+			receipt, err = effect.ApplyWithOrganizationUpdate(ctx, w, p, command, p.flow, p.organizationUpdate)
+		case *SSOOAuth2SigninEffect:
 			receipt, err = effect.ApplyWithOrganizationUpdate(ctx, w, p, command, p.flow, p.organizationUpdate)
 		default:
 			return identity.FeatureReceipt{}, errors.New("unsupported organization update fixture")
@@ -584,9 +591,6 @@ WHERE tenant_id='guest-tenant' AND account_id='enterprise-account'`, samlFixture
 		modes = append(modes, "late-factor-generation-changed")
 	}
 	for _, mode := range modes {
-		if method == "sso-oauth2" && strings.HasPrefix(mode, "organization-update") {
-			continue
-		}
 		t.Run(mode, func(t *testing.T) {
 			organization.requireCalls, organization.update = 0, nil
 			if _, err := pool.Raw().Exec(ctx, `UPDATE public.sso_session_membership SET version=7,active=true,provider_updates=0`); err != nil {

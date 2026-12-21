@@ -17,6 +17,16 @@ type SSOOAuth2SigninEffect struct {
 	effect *ssoSigninEffect
 }
 
+// SSOOAuth2OrganizationUpdate applies an already selected provider-owned
+// organization update in the original OAuth callback Work after native session
+// and browser writes, before organization admission. Implementations must run
+// synchronously, use only that Work, neither retain it nor start or finish a
+// transaction, and propagate every error. The original command and session
+// authority must not change; this port grants no membership or role authority.
+type SSOOAuth2OrganizationUpdate interface {
+	UpdateSSOOAuth2Organization(context.Context, kernel.Work, kernel.FeatureExecutionContributor, identity.Command, session.Session) error
+}
+
 // NewSSOOAuth2SigninEffect selects the OAuth-only profile. The organization
 // owner must fence the original selected membership in the same Work. Install
 // SSOOAuth2SigninMigrationSource before use. Construction performs no I/O.
@@ -55,6 +65,18 @@ func (e *SSOOAuth2SigninEffect) core() *ssoSigninEffect {
 // success is provisional and does not permit credential disclosure.
 func (e *SSOOAuth2SigninEffect) Apply(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, preauth session.PreAuthTransaction) (identity.FeatureReceipt, error) {
 	return e.core().apply(ctx, w, owner, command, preauth, nil)
+}
+
+// ApplyWithOrganizationUpdate has Apply's contract and invokes update once
+// after native session and browser writes, before the first organization fence
+// and final expiry check. The update shares the bounded context and original
+// transaction; return every error to abort all effects together. Nil and
+// typed-nil updates return ErrInvalidSessionCommand without invoking the effect.
+func (e *SSOOAuth2SigninEffect) ApplyWithOrganizationUpdate(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, preauth session.PreAuthTransaction, update SSOOAuth2OrganizationUpdate) (identity.FeatureReceipt, error) {
+	if nilIssueDependency(update) {
+		return identity.FeatureReceipt{}, session.ErrInvalidSessionCommand
+	}
+	return e.core().apply(ctx, w, owner, command, preauth, update.UpdateSSOOAuth2Organization)
 }
 
 // CheckCurrent rechecks the original session and authority in final admission.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let an existing-linked enterprise OAuth2 callback apply its selected
+  organization update in the original session transaction before organization
+  admission, preserving the original session authority and atomic rollback.
+
 - Hand off actual committed browser selection to its original OAuth flow using
   opaque native custody and current two-member/container fences, retaining the
   existing same-human reauthentication handoff unchanged.
