@@ -49,6 +49,9 @@ const (
 	// DiagnosticLocalizationConfiguration selects the retained catalog locales
 	// and default, not message content or request-specific language resolution.
 	DiagnosticLocalizationConfiguration
+	// DiagnosticDeliveryConfiguration selects all retained delivery policy
+	// limits and the optional callback body budget, not graph-wide capacity.
+	DiagnosticDeliveryConfiguration
 )
 
 // DiagnosticsContext is an immutable selection of safe sections. Zero is
@@ -66,13 +69,14 @@ type DiagnosticsContext struct {
 	scimProtocolLimits                bool
 	domainProofPolicy                 bool
 	localizationConfiguration         bool
+	deliveryConfiguration             bool
 }
 
 // NewDiagnosticsContext accepts any nonempty subset of known selectors, without
 // duplicates. Unknown or absent selections are invalid; input order is immaterial.
 func NewDiagnosticsContext(selectors ...DiagnosticsSelector) (DiagnosticsContext, error) {
 	invalid := identity.InvalidInputError{Field: "reference_diagnostics_context"}
-	if len(selectors) < 1 || len(selectors) > 12 {
+	if len(selectors) < 1 || len(selectors) > 13 {
 		return DiagnosticsContext{}, invalid
 	}
 	var selected DiagnosticsContext
@@ -138,6 +142,11 @@ func NewDiagnosticsContext(selectors ...DiagnosticsSelector) (DiagnosticsContext
 				return DiagnosticsContext{}, invalid
 			}
 			selected.localizationConfiguration = true
+		case DiagnosticDeliveryConfiguration:
+			if selected.deliveryConfiguration {
+				return DiagnosticsContext{}, invalid
+			}
+			selected.deliveryConfiguration = true
 		default:
 			return DiagnosticsContext{}, invalid
 		}
@@ -191,6 +200,7 @@ type DiagnosticsSummary struct {
 	domainProofPolicy                    DomainProofPolicyMetadata
 	hasDomainProofPolicy                 bool
 	localizationConfiguration            *LocalizationConfigurationMetadata
+	deliveryConfiguration                *DeliveryConfigurationMetadata
 }
 
 // Deployment returns the selected immutable deployment metadata, if present.
@@ -303,6 +313,12 @@ func (s *Server) ReferenceDiagnostics(ctx context.Context, req ReferenceDiagnost
 		features := FeatureSet{state: s.state}
 		if metadata, present := features.LocalizationConfigurationMetadata(); present {
 			summary.localizationConfiguration = &metadata
+		}
+	}
+	if req.Context.deliveryConfiguration {
+		features := FeatureSet{state: s.state}
+		if metadata, present := features.DeliveryConfigurationMetadata(); present {
+			summary.deliveryConfiguration = &metadata
 		}
 	}
 	if req.Context.lifecycle {

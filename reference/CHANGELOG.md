@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose detached retained delivery policy metadata through the selected
+  Reference configuration diagnostics, separate from worker capacity.
+
 - Select the retained native enterprise grant revocation owner through an
   explicit optional graph configuration and guarded consumer handle.
 

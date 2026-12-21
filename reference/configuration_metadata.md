@@ -19,12 +19,16 @@ configuration metadata.
 | `DiagnosticHTTPEnterpriseSAMLSessionLifetime` | `HTTPEnterpriseSAMLSessionLifetime()` | The separate HTTP SAML policy, not inherited from pre-auth or native-only issuance. |
 | `DiagnosticSCIMProtocolLimits` | `SCIMProtocolLimits()` | StoreSet ordinary SCIM resource/Bulk metadata; nil nested profiles remain absent, while selected zero limits stay zero. Every returned pointer is caller-owned. |
 | `DiagnosticDomainProofPolicy` | `DomainProofPolicy()` | FeatureSet's retained initial DNS policy; evidence maximum age and challenge lifetime have independent owners. |
+| `DiagnosticDeliveryConfiguration` | `DeliveryConfiguration()` | FeatureSet's exact native delivery owner; all retained versioned policies and normalized optional signed callback body budget, not graph-wide sender capacity. Policy and backoff slices are caller-owned on every read. |
 
 An accessor's `false` result means the section was not requested or its existing
 owner could not supply metadata. Do not treat it as a default value. Organization
 and SCIM getters distinguish a composed graph with an unselected profile from a
 missing observation. Session lifetimes and domain policy instead report absent
 owners with `false`, preserving their existing getter contracts.
+Delivery configuration likewise reports an absent or incomplete owner with
+`false`; zero callback bytes within a present policy inventory means signed
+callbacks are unselected. See the [delivery configuration contract](delivery_configuration_metadata.md).
 
 Select any nonempty combination with `NewDiagnosticsContext`; duplicates and
 unknown selectors are invalid. Cancellation or an expired deadline returns no
