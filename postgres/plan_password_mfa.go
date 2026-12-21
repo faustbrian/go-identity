@@ -14,6 +14,9 @@ func passwordMFAOperation(p CommandPlan) bool {
 }
 
 func encodeMFAContinuationPlanMode(b identity.CommandBinding, fp [32]byte, p CommandPlan, allowUngenerated bool) ([]byte, error) {
+	if phoneOTPMFAOperation(p) {
+		return encodePrimaryMFAPlanMode(b, fp, p, "phone-otp", allowUngenerated)
+	}
 	if passkeyMFAOperation(p) {
 		return encodePrimaryMFAPlanMode(b, fp, p, "passkey", allowUngenerated)
 	}
@@ -27,6 +30,9 @@ func encodeMFAContinuationPlanMode(b identity.CommandBinding, fp [32]byte, p Com
 }
 
 func decodeMFAContinuationPlanMode(b identity.CommandBinding, fp [32]byte, data []byte, allowUngenerated bool) (CommandPlan, error) {
+	if b.OperationID == "identity.phone.signin" && b.SchemaID == phoneOTPMFAOperationDescriptor().SchemaID {
+		return decodePrimaryMFAPlanMode(b, fp, data, "phone-otp", allowUngenerated)
+	}
 	if b.OperationID == passkeyMFAPrimaryOperation().OperationID {
 		return decodePrimaryMFAPlanMode(b, fp, data, "passkey", allowUngenerated)
 	}
@@ -40,6 +46,9 @@ func decodeMFAContinuationPlanMode(b identity.CommandBinding, fp [32]byte, data 
 }
 
 func validMFAContinuationPlanMode(b identity.CommandBinding, p CommandPlan, allowUngenerated bool) bool {
+	if phoneOTPMFAOperation(p) {
+		return validPhoneOTPMFAPlanMode(b, p, allowUngenerated)
+	}
 	if passkeyMFAOperation(p) {
 		return validPasskeyMFAPlanMode(b, p, allowUngenerated)
 	}
@@ -95,7 +104,8 @@ func passwordMFAOrigin(operation string) string {
 	}
 }
 
-// Both non-consuming primary owners use the same bounded envelope grammar.
+// Primary owners use the same bounded envelope grammar; phone-OTP additionally
+// retains its original consuming attempt in the inner feature declaration.
 // The origin discriminator and domain-separated profile remain mandatory, so
 // reuse preserves password's historical bytes without relabeling email proof.
 func encodePrimaryMFAPlanMode(b identity.CommandBinding, fp [32]byte, p CommandPlan, origin string, allowUngenerated bool) ([]byte, error) {

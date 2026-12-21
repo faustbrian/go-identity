@@ -19,6 +19,9 @@ type PasswordMFAChallengeContributor interface {
 }
 
 func validateMFAContinuation(owner FeatureExecutionContributor, command identity.Command, p CommandPlan) error {
+	if phoneOTPMFAOperation(p) {
+		return validatePhoneOTPMFAChallenge(owner, command, p)
+	}
 	if passkeyMFAOperation(p) {
 		return validatePasskeyMFAChallenge(owner, command, p)
 	}

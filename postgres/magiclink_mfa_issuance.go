@@ -19,7 +19,12 @@ func magicLinkMFAIssuanceSubject(w Work, payload capability.Payload) (identity.U
 	}
 	var m MFAContinuationPlan
 	var err error
-	if owner, ok := w.state.featureInvocation.(PasskeyMFAChallengeContributor); ok && w.state.execution != nil && w.state.execution.reservation != nil && passkeyMFAOperation(w.state.execution.reservation.plan.snapshot()) {
+	if owner, ok := w.state.featureInvocation.(PhoneOTPMFAChallengeContributor); ok && w.state.execution != nil && w.state.execution.reservation != nil && phoneOTPMFAOperation(w.state.execution.reservation.plan.snapshot()) {
+		if payload.CorrelationID != "" {
+			return "", invalidWork()
+		}
+		m, err = w.PhoneOTPMFAChallenge(owner)
+	} else if owner, ok := w.state.featureInvocation.(PasskeyMFAChallengeContributor); ok && w.state.execution != nil && w.state.execution.reservation != nil && passkeyMFAOperation(w.state.execution.reservation.plan.snapshot()) {
 		if payload.CorrelationID != string(w.state.binding.CommandID) {
 			return "", invalidWork()
 		}

@@ -16,6 +16,8 @@ func emailVerificationMFAOperation(p CommandPlan) bool {
 
 func validPrimaryMFAPlanMode(b identity.CommandBinding, p CommandPlan, origin string, ungenerated bool) bool {
 	switch origin {
+	case "phone-otp":
+		return validPhoneOTPMFAPlanMode(b, p, ungenerated)
 	case "passkey":
 		return validPasskeyMFAPlanMode(b, p, ungenerated)
 	case "password", "username", "phone":

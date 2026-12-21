@@ -206,7 +206,7 @@ func (c *Coordinator) prepareOTPAttempt(b identity.CommandBinding, command ident
 	fail := func() (claimRequest, CommandPlan, *admittedKernelPlan, error) {
 		return claimRequest{}, CommandPlan{}, nil, invalidPlan()
 	}
-	if c == nil || c.registry == nil || c.registry.state == nil || c.keys.current == 0 || p.OTP == nil || p.CapabilityIssuance != nil {
+	if c == nil || c.registry == nil || c.registry.state == nil || c.keys.current == 0 || p.OTP == nil || p.CapabilityIssuance != nil && !validPhoneOTPMFAPlanMode(b, p, false) {
 		return fail()
 	}
 	s, ok := otpCommandSpec(command, p)

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the selected phone-OTP MFA continuation plan and exact same-Work child
+  issuance scope, preserving ordinary OTP admission and existing MFA profiles.
+
 - Add exact opt-in Group-add/source-repair preparation registration using the
   existing protected candidate custody and committed-original recovery, without
   changing withdrawal framing or admitting a membership effect.

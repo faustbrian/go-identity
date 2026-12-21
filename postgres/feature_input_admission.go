@@ -21,6 +21,9 @@ type FeatureInputAdmissionContributor interface {
 }
 
 func otpFeatureInputAdmissionRequired(p CommandPlan) bool {
+	if p.MFAContinuation != nil && phoneOTPMFAOperation(p) {
+		return true
+	}
 	if p.OTP != nil && p.Feature != nil && p.Feature.Operation == PhoneSignupVerifyRegistration().Operation {
 		return true
 	}
