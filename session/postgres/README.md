@@ -1,5 +1,10 @@
 # PostgreSQL session storage
 
+## Guarded canonical family event and cache confirmation
+
+See [the selected family profile](canonical_family.md) for the original replay
+guard, schema-first opt-in capture and bounded family-cache confirmation.
+
 ## Completed password/recovery-code rotation
 
 `NewPasswordRecoveryRotationExecutor(pool, RotationExecutorConfig)` explicitly

@@ -74,6 +74,8 @@ type Repository struct {
 	revokeSSOOAuth2             *SSOOAuth2SessionAdmission
 	revokeSSOSAML               *SSOSAMLSessionAdmission
 	canonicalCacheCheckpoint    bool
+	canonicalFamilyActor        identity.ActorID
+	canonicalFamilyCheckpoint   bool
 }
 
 // NewRepository validates configuration without IO. The database must already

@@ -28,6 +28,9 @@ func (*Repository) Descriptor() identitypostgres.ContributorDescriptor {
 // turn structural metadata into opaque proof admission or ordinary execution.
 func (r *Repository) FeatureOperations() []identity.FeatureOperation {
 	ops := []identity.FeatureOperation{session.RevokeFamilyOperation()}
+	if r != nil && r.canonicalFamilyActor != "" {
+		ops = append(ops, session.CanonicalRevokeFamilyOperation())
+	}
 	if r != nil && r.preAuthIssue != nil {
 		ops = append(ops, preAuthIssueOperation())
 	}
@@ -87,6 +90,9 @@ func nativeRevocation(c identity.Command) (session.SessionCommand, error) {
 // policy; privileged callers require protected retention. This pure method
 // neither authorizes a caller nor reads current family state.
 func (r *Repository) ValidateFeatureCommand(c identity.Command, p identitypostgres.CommandPlan) error {
+	if s, ok := c.Feature(); ok && s.Operation == session.CanonicalRevokeFamilyOperation() {
+		return r.validateCanonicalFamilyPlan(c, p)
+	}
 	if s, ok := c.Feature(); ok && s.Operation == session.CanonicalRevokeOneOperation() {
 		return r.validateCanonicalRevokeOnePlan(c, p)
 	}
@@ -133,6 +139,9 @@ func (r *Repository) ValidateFeatureCommand(c identity.Command, p identitypostgr
 // closed native command, then delegates to Apply. No audit/lifecycle is staged
 // here: the coordinator owns their exact required phases and terminal receipt.
 func (r *Repository) ApplyFeature(ctx context.Context, w identitypostgres.Work, c identity.Command) (identity.FeatureReceipt, error) {
+	if s, ok := c.Feature(); ok && s.Operation == session.CanonicalRevokeFamilyOperation() {
+		return r.applyCanonicalFamilyReplay(ctx, w, c)
+	}
 	if s, ok := c.Feature(); ok && s.Operation == session.CanonicalRevokeOneOperation() {
 		return r.applyCanonicalRevokeOne(ctx, w, c)
 	}
@@ -250,11 +259,15 @@ func (r *Repository) Apply(ctx context.Context, w identitypostgres.Work, c sessi
 	if !ok {
 		return identity.FeatureReceipt{}, session.ErrInvalidSessionCommand
 	}
+	return r.applyFamilyRevocation(ctx, w, s.Binding, session.RevokeFamilyOperation(), s.ExpectedVersion)
+}
+
+func (r *Repository) applyFamilyRevocation(ctx context.Context, w identitypostgres.Work, binding identity.CommandBinding, operation identity.FeatureOperation, expected uint64) (identity.FeatureReceipt, error) {
 	b, feature, transition, err := w.FeatureScope(r)
-	if err != nil || b != s.Binding || feature.Operation != session.RevokeFamilyOperation() || transition.BeforeVersion != s.ExpectedVersion || transition.AfterVersion != s.ExpectedVersion+1 {
+	if err != nil || b != binding || feature.Operation != operation || transition.BeforeVersion != expected || transition.AfterVersion != expected+1 {
 		return identity.FeatureReceipt{}, session.ErrInvalidSessionCommand
 	}
-	n, err := w.Exec(ctx, `UPDATE `+r.schema+`.families SET state='revoked',version=version+1 WHERE tenant_id=$1 AND user_id=$2 AND family_id=$3 AND state='active' AND version=$4::numeric`, string(b.TenantID), string(b.UserID), b.RecordID, strconv.FormatUint(s.ExpectedVersion, 10))
+	n, err := w.Exec(ctx, `UPDATE `+r.schema+`.families SET state='revoked',version=version+1 WHERE tenant_id=$1 AND user_id=$2 AND family_id=$3 AND state='active' AND version=$4::numeric`, string(b.TenantID), string(b.UserID), b.RecordID, strconv.FormatUint(expected, 10))
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -307,7 +320,7 @@ func (r *Repository) RecoverParticipant(ctx context.Context, w identitypostgres.
 		return r.recoverSingleSessionRevocation(ctx, w, r, session.CanonicalRevokeOneOperation())
 	}
 	b, feature, transition, err := w.FeatureScope(r)
-	if err != nil || feature.Operation != session.RevokeFamilyOperation() || transition.BeforeVersion == 0 || transition.BeforeVersion == ^uint64(0) || transition.AfterVersion != transition.BeforeVersion+1 {
+	if err != nil || feature.Operation != session.RevokeFamilyOperation() && feature.Operation != session.CanonicalRevokeFamilyOperation() || transition.BeforeVersion == 0 || transition.BeforeVersion == ^uint64(0) || transition.AfterVersion != transition.BeforeVersion+1 {
 		return identitypostgres.RecoveryUnknown, session.ErrInvalidSessionCommand
 	}
 	id, digest := revocationEvidence(b, transition)

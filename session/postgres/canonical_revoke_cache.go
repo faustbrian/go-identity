@@ -22,7 +22,7 @@ import (
 var ErrCanonicalSessionCacheOutcomeUnknown = errors.New("session/postgres: canonical cache checkpoint outcome unknown")
 
 // CanonicalSessionCacheProgress describes one retained terminal native session
-// transition. MutationVersion is its authoritative successor, never a cache
+// or family transition. MutationVersion is its authoritative successor, never a cache
 // lease. CheckpointVersion is zero while invalidation is pending and one after
 // confirmation; it never advances the session or acknowledges a cascade.
 type CanonicalSessionCacheProgress struct {

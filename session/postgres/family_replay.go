@@ -24,6 +24,13 @@ type FamilyReplayGuardConfig struct {
 	Execution  IssueExecutorConfig
 	LookupKeys []session.DigestKey
 	ActorID    identity.ActorID
+	// CanonicalLifecycle selects only the guarded original-event family command.
+	// Supply the stable LifecycleEventID on every selected input; no ID is minted.
+	CanonicalLifecycle bool
+	// CanonicalCacheCheckpoint additionally retains the actual same-Work event
+	// for bounded cache invalidation/confirmation. Requires CanonicalLifecycle
+	// and both CanonicalFamilyCacheMigrationSource phases installed first.
+	CanonicalCacheCheckpoint bool
 }
 
 // FamilyReplayInput supplies a parsed opaque bearer, exact tenant and stable
@@ -34,6 +41,9 @@ type FamilyReplayInput struct {
 	Token         session.Token
 	CommandID     identity.CommandID
 	CorrelationID string
+	// LifecycleEventID is the independently supplied original event identity.
+	// Required only by CanonicalLifecycle; default guards reject nonzero values.
+	LifecycleEventID identity.LifecycleEventID
 }
 
 // FamilyReplayGuard detects retired bearer reuse and atomically revokes its
@@ -50,8 +60,13 @@ type FamilyReplayGuard struct {
 // native rotation/family, kernel, audit and lifecycle migrations first. Core
 // hashing validates retained keys; no application store or proof issuer is used.
 func NewFamilyReplayGuard(pool *database.Pool, c FamilyReplayGuardConfig) (*FamilyReplayGuard, error) {
-	if !scopeID(string(c.ActorID)) || len(c.LookupKeys) < 1 || len(c.LookupKeys) > 4 {
+	if !scopeID(string(c.ActorID)) || len(c.LookupKeys) < 1 || len(c.LookupKeys) > 4 || c.CanonicalCacheCheckpoint && !c.CanonicalLifecycle {
 		return nil, session.ErrInvalidInput
+	}
+	if c.CanonicalLifecycle {
+		if _, err := identity.ParseSubjectID(string(c.ActorID)); err != nil {
+			return nil, session.ErrInvalidInput
+		}
 	}
 	probe, _ := session.ParseToken(strings.Repeat("A", 43))
 	versions := make(map[uint32]bool, len(c.LookupKeys))
@@ -65,6 +80,16 @@ func NewFamilyReplayGuard(pool *database.Pool, c FamilyReplayGuardConfig) (*Fami
 	owned, err := newOwnedSessionExecution(pool, c.Execution, false)
 	if err != nil {
 		return nil, err
+	}
+	if c.CanonicalLifecycle {
+		owned.native.canonicalFamilyActor = identity.ActorID(strings.Clone(string(c.ActorID)))
+		owned.native.canonicalFamilyCheckpoint = c.CanonicalCacheCheckpoint
+		// Freeze the selected operation in the original registry before any
+		// guard escapes; neither coordinator construction performs I/O.
+		owned.coordinator, owned.registry, err = newSessionCoordinator(pool, c.Execution, owned.native)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &FamilyReplayGuard{owned, append([]session.DigestKey(nil), c.LookupKeys...), identity.ActorID(strings.Clone(string(c.ActorID)))}, nil
 }
@@ -99,6 +124,14 @@ func (g *FamilyReplayGuard) CheckReplay(ctx context.Context, input FamilyReplayI
 	if _, err = identity.ParseCommandID(string(input.CommandID)); err != nil {
 		return out, session.ErrInvalidInput
 	}
+	canonical := g.owned.native.canonicalFamilyActor != ""
+	if canonical {
+		if _, err := identity.ParseLifecycleEventID(string(input.LifecycleEventID)); err != nil || string(input.LifecycleEventID) == string(input.CommandID) {
+			return out, session.ErrInvalidInput
+		}
+	} else if input.LifecycleEventID != "" {
+		return out, session.ErrInvalidInput
+	}
 	bounded, stop := context.WithTimeout(ctx, g.owned.maximumDuration)
 	defer stop()
 	var proof replayEvidence
@@ -129,8 +162,17 @@ func (g *FamilyReplayGuard) CheckReplay(ctx context.Context, input FamilyReplayI
 	if !now.Before(proof.expires) {
 		return out, nil
 	}
-	binding = identity.CommandBinding{CommandID: input.CommandID, TenantID: input.TenantID, UserID: proof.user, ActorID: g.actor, ActorKind: authorization.SubjectServiceAccount, OperationID: session.RevokeFamilyOperation().OperationID, RecordID: proof.family, PolicyID: g.owned.policyID, PolicyVersion: g.owned.policyVersion, SchemaID: session.RevokeFamilyOperation().SchemaID, SchemaVersion: 1, CorrelationID: input.CorrelationID}
-	command, err := mapReplayEvidence(binding, proof)
+	operation := session.RevokeFamilyOperation()
+	if canonical {
+		operation = session.CanonicalRevokeFamilyOperation()
+	}
+	binding = identity.CommandBinding{CommandID: input.CommandID, TenantID: input.TenantID, UserID: proof.user, ActorID: g.actor, ActorKind: authorization.SubjectServiceAccount, OperationID: operation.OperationID, RecordID: proof.family, PolicyID: g.owned.policyID, PolicyVersion: g.owned.policyVersion, SchemaID: operation.SchemaID, SchemaVersion: 1, CorrelationID: input.CorrelationID}
+	var command identity.Command
+	if canonical {
+		command, err = mapCanonicalFamilyReplay(binding, proof, input.LifecycleEventID)
+	} else {
+		command, err = mapReplayEvidence(binding, proof)
+	}
 	if err != nil {
 		return out, err
 	}
@@ -167,10 +209,27 @@ func (g *FamilyReplayGuard) CheckReplay(ctx context.Context, input FamilyReplayI
 }
 
 func unknownFamilyReplay(b identity.CommandBinding) identity.CommandResult {
-	return identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeUnknown, Feature: &identity.FeatureReceipt{Operation: session.RevokeFamilyOperation()}}
+	operation := session.RevokeFamilyOperation()
+	if b.SchemaID == session.CanonicalRevokeFamilyOperation().SchemaID {
+		operation = session.CanonicalRevokeFamilyOperation()
+	}
+	return identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeUnknown, Feature: &identity.FeatureReceipt{Operation: operation}}
 }
 
 func (g *FamilyReplayGuard) prepareReplay(b identity.CommandBinding, command identity.Command, version uint64) (kernel.CommandPlan, authorization.DecisionContext, error) {
+	feature, ok := command.Feature()
+	if !ok {
+		return kernel.CommandPlan{}, authorization.DecisionContext{}, session.ErrInvalidSessionCommand
+	}
+	operation := feature.Operation
+	lifecycle := &kernel.LifecyclePlan{EventType: "session_family.revoked.v1", BeforeVersion: version, AfterVersion: version + 1}
+	if operation == session.CanonicalRevokeFamilyOperation() {
+		selected, _, err := nativeCanonicalFamilyReplay(command)
+		if err != nil || selected.Binding != b || selected.ExpectedVersion != version {
+			return kernel.CommandPlan{}, authorization.DecisionContext{}, session.ErrInvalidSessionCommand
+		}
+		lifecycle.CanonicalEventID = selected.EventID
+	}
 	builder, err := audit.NewBuilder(audit.BuilderConfig{})
 	if err != nil {
 		return kernel.CommandPlan{}, authorization.DecisionContext{}, session.ErrUnavailable
@@ -179,11 +238,11 @@ func (g *FamilyReplayGuard) prepareReplay(b identity.CommandBinding, command ide
 	if err != nil {
 		return kernel.CommandPlan{}, authorization.DecisionContext{}, err
 	}
-	digest, err := kernel.FeatureAuditBindingDigest(b, session.RevokeFamilyOperation(), "session_family", record)
+	digest, err := kernel.FeatureAuditBindingDigest(b, operation, "session_family", record)
 	if err != nil {
 		return kernel.CommandPlan{}, authorization.DecisionContext{}, err
 	}
-	declaration := kernel.CommandPlan{Contributors: g.owned.registry.Descriptors(), SubjectType: "session_family", Feature: &kernel.FeatureRegistration{Contributor: g.owned.native.Descriptor(), Operation: session.RevokeFamilyOperation()}, Lifecycle: &kernel.LifecyclePlan{EventType: "session_family.revoked.v1", BeforeVersion: version, AfterVersion: version + 1}, Audits: []kernel.AuditPlan{{EventType: "identity.session.revoke", SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: g.owned.retentionVersion, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}}
+	declaration := kernel.CommandPlan{Contributors: g.owned.registry.Descriptors(), SubjectType: "session_family", Feature: &kernel.FeatureRegistration{Contributor: g.owned.native.Descriptor(), Operation: operation}, Lifecycle: lifecycle, Audits: []kernel.AuditPlan{{EventType: "identity.session.revoke", SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: g.owned.retentionVersion, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}}
 	plan, err := g.owned.coordinator.PrepareCommandPlan(b, command, declaration)
 	caller := authorization.DecisionContext{PolicyRevision: authorization.Revision(g.owned.policyVersion), CorrelationID: b.CorrelationID, Request: authorization.Request{Subject: authorization.Subject{ID: authorization.SubjectID(g.actor), Kind: authorization.SubjectServiceAccount}, Action: authorization.Action(b.OperationID), Tenant: authorization.TenantID(b.TenantID), Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(b.UserID)}}}
 	return plan, caller, err

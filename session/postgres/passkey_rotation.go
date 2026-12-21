@@ -51,6 +51,9 @@ func (r *Repository) CheckFeatureCommit(ctx context.Context, w kernel.Work, comm
 	if projection, ok := command.Feature(); ok && projection.Operation == session.CanonicalRevokeOneOperation() {
 		return r.checkCanonicalRevokeOneCommit(ctx, w, command)
 	}
+	if projection, ok := command.Feature(); ok && projection.Operation == session.CanonicalRevokeFamilyOperation() {
+		return r.checkCanonicalFamilyCommit(ctx, w, command)
+	}
 	if err := r.checkPasswordTOTPRotationCommit(ctx, w, command); err != nil {
 		return err
 	}

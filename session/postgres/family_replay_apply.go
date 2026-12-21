@@ -17,9 +17,13 @@ func (r *Repository) requireReplayEvidence(ctx context.Context, w kernel.Work, c
 	if err != nil {
 		return err
 	}
-	b, feature, transition, err := w.FeatureScope(r)
 	spec, _ := command.Feature()
-	if err != nil || b != spec.Binding || feature.Operation != session.RevokeFamilyOperation() || transition.BeforeVersion != proof.version || transition.AfterVersion != proof.version+1 {
+	return r.requireFamilyReplaySource(ctx, w, spec.Binding, session.RevokeFamilyOperation(), proof)
+}
+
+func (r *Repository) requireFamilyReplaySource(ctx context.Context, w kernel.Work, binding identity.CommandBinding, operation identity.FeatureOperation, proof replayEvidence) error {
+	b, feature, transition, err := w.FeatureScope(r)
+	if err != nil || b != binding || feature.Operation != operation || transition.BeforeVersion != proof.version || transition.AfterVersion != proof.version+1 {
 		return session.ErrInvalidSessionCommand
 	}
 	rows, err := w.Query(ctx, `SELECT version::text FROM `+r.schema+`.families WHERE tenant_id=$1 AND user_id=$2 AND family_id=$3 AND state='active' AND version=$4::numeric FOR UPDATE`, string(b.TenantID), string(b.UserID), b.RecordID, strconv.FormatUint(proof.version, 10))

@@ -34,6 +34,7 @@ type canonicalRevokeSessionFixture struct {
 	caller session.GetResult
 	csrf   session.CSRFToken
 	input  session.GetRequest
+	token  session.Token
 }
 
 // These are existing-session fixtures, not a second issuer or authentication
@@ -271,7 +272,7 @@ func canonicalRevokeExecutionDatabase(t *testing.T) (context.Context, *database.
 		if err != nil || !caller.Authenticated {
 			t.Fatal("real native original-session admission", err)
 		}
-		return canonicalRevokeSessionFixture{caller: caller, csrf: csrf, input: input}
+		return canonicalRevokeSessionFixture{caller: caller, csrf: csrf, input: input, token: token}
 	}
 	return ctx, pool, reader, owned, csrfKey, seed
 }
@@ -543,5 +544,8 @@ func TestCanonicalRevokeOneOwnedNativeExecution(t *testing.T) {
 	})
 	t.Run("canonical cache checkpoint", func(t *testing.T) {
 		testCanonicalSessionCacheNativeCheckpoint(t, ctx, pool, reader, config, seed)
+	})
+	t.Run("canonical-family-revocation", func(t *testing.T) {
+		testCanonicalFamilyNativeCheckpoint(t, ctx, pool, reader, config, seed)
 	})
 }
