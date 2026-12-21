@@ -43,6 +43,13 @@ type EnterpriseOAuth2Configuration struct {
 	// preparation-erasure history without exposing refresh. Keep it true after
 	// installation when disabling GrantRefresh; retain the OAuth2 login profile.
 	RetainGrantRefreshHistory bool
+	// GrantRevocation explicitly selects the existing native owner and trusted
+	// revocation endpoint for this exact installed provider. Nil is default-off.
+	GrantRevocation *EnterpriseOAuth2GrantRevocationConfiguration
+	// RetainGrantRevocationHistory preserves the installed fence and receipt
+	// histories without exposing revocation. Keep it true after installation
+	// when disabling GrantRevocation; retain the OAuth2 login configuration.
+	RetainGrantRevocationHistory bool
 }
 
 // Format redacts configuration, keys and external endpoints.
@@ -70,23 +77,25 @@ type HTTPEnterpriseOAuth2Configuration struct {
 }
 
 type enterpriseOAuth2State struct {
-	start               *ssopg.ProviderLoginService
-	completion          *ssopg.ProviderOAuth2LoginCompletionService
-	grantRefresh        *ssopg.ProviderGrantRefreshService
-	grantRefreshHistory bool
-	preauth             *session.PreAuthIssuer
-	profile             ssopg.StaticOAuth2LoginProfile
-	tenant              identity.TenantID
-	origin              string
-	policy              string
-	version             uint64
-	audience            string
-	sessionSchema       string
-	authorization       string
-	successCallback     string
-	duration            time.Duration
-	callbacks           []string
-	csrfCookie          session.CSRFCookiePolicy
+	start                  *ssopg.ProviderLoginService
+	completion             *ssopg.ProviderOAuth2LoginCompletionService
+	grantRefresh           *ssopg.ProviderGrantRefreshService
+	grantRefreshHistory    bool
+	grantRevocation        *ssopg.ProviderGrantRevocationService
+	grantRevocationHistory bool
+	preauth                *session.PreAuthIssuer
+	profile                ssopg.StaticOAuth2LoginProfile
+	tenant                 identity.TenantID
+	origin                 string
+	policy                 string
+	version                uint64
+	audience               string
+	sessionSchema          string
+	authorization          string
+	successCallback        string
+	duration               time.Duration
+	callbacks              []string
+	csrfCookie             session.CSRFCookiePolicy
 }
 
 func validateEnterpriseOAuth2Selection(c StoreConfiguration) error {
@@ -191,6 +200,11 @@ func composeEnterpriseOAuth2(c StoreConfiguration, d ReferenceDependencies, eval
 		return nil, err
 	}
 	state.grantRefreshHistory = n.GrantRefresh || n.RetainGrantRefreshHistory
+	state.grantRevocation, err = composeEnterpriseOAuth2GrantRevocation(n.GrantRevocation, completion, c.Session.Native.Validation, profile)
+	if err != nil {
+		return nil, err
+	}
+	state.grantRevocationHistory = n.GrantRevocation != nil || n.RetainGrantRevocationHistory
 	if c.HTTPEnterpriseOAuth2 == nil {
 		return state, nil
 	}

@@ -678,6 +678,7 @@ type signupGraphExtensions struct {
 	enterpriseOIDCUserInfo                *referenceEnterpriseOIDCUserInfoProof
 	enterpriseOAuth2                      bool
 	enterpriseOAuth2RefreshComposition    bool
+	enterpriseOAuth2RevokeComposition     bool
 	enterpriseOAuth2Basic                 *referenceEnterpriseOAuth2BasicProof
 	enterpriseOAuth2Upgrade               bool
 	enterpriseSAML                        bool
@@ -3326,6 +3327,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	configureReferenceLocalePreferencePrivacyExport(t, &c)
 	if extensions.enterpriseOAuth2RefreshComposition {
 		proveReferenceEnterpriseOAuth2GrantRefreshComposition(t, ctx, c, deps, worker, enterpriseOAuth2Issuer)
+		return
+	}
+	if extensions.enterpriseOAuth2RevokeComposition {
+		proveReferenceEnterpriseOAuth2GrantRevocationComposition(t, ctx, c, deps, worker, enterpriseOAuth2Issuer)
 		return
 	}
 	var stores reference.StoreSet

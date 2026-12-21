@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select the retained native enterprise grant revocation owner through an
+  explicit optional graph configuration and guarded consumer handle.
+
 - Expose explicit selected ordinary notification processing through the
   retained worker and shared graph capacity.
 
