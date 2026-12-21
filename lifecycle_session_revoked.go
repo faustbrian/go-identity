@@ -55,7 +55,7 @@ func readLifecycleSessionRevokedPayload(r *lifecycleAcknowledgementReader) (Life
 		case "before_version":
 			seen |= 2
 			payload.BeforeVersion = r.unsigned()
-		case "status", "disabled", "published", "configuration_changed", "secret_rotated", "cache_reset", "hibp_configured", "unavailable":
+		case "status", "disabled", "published", "configuration_changed", "secret_rotated", "cache_reset", "hibp_configured", "unavailable", "policy_changed":
 			r.valid = false
 		default:
 			extra = true

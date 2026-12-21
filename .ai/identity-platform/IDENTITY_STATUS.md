@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 18/67 · W3: 0/67 · slots busy: 12/12 (08:28 UTC watcher audit; refills on completion)
+# W1+: 67/67 · W2+: 18/67 · W3: 0/67 · slots busy: 12/12 (08:55 UTC assignments; refills on completion)
 
-Overall launch-scope estimate: ~70–75% (judgment, not measured). Generic OIDC (`9622877d`) and SCIM root (`0c3f080`, Reference `28227c34`) functional W2; hosted CI and W3 interoperability remain. Remote-main deliveries include Reference typed TEAM fields `c82cd329`, SCIM native atomic User/Group Bulk `e152f41`, SSO native selected role snapshot `3241543`, identitytest User-create helper `5ef078d5`. Passkey RS256 real PG and independent review passed; exact Required carrier running. Anonymous same-DB selected-to-disabled acceptance passed and reconciled; OneTap Kernel prerequisite reviewed and ready. SCIM Group inactive-source correction passed and reconciled; OTP active-subject correction is active. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
+Overall launch-scope estimate: ~70–75% (judgment, not measured). Anonymous root/native, generic OIDC and SCIM root are functional W2. Latest published profiles: native family revoke608b8eb3, signed OAuth prelogin Reference6b7f1425, protected OTP activation9d58ac06, API last-used root60d9460f, current-address Kernel e991266d, MagicLink native/HTTP a18ccccd, identitytest native a204b861, SSO SAML JIT7d5b8af and Group adapter0e99f9e, SCIM User Apply continuation ef4bd2b, capability65db57a and passkey0352c02 (both Required green). API native usage and role-sync Reference actual PG pass; final query/reconciliation pending. Root tenant and risk-policy authority prerequisites active. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
 
 ## Unit table
 
@@ -15,13 +15,13 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | primitive/identifier-identity-contracts | W2 | — | W3 after Phase 2 API review |
 | primitive/password-secret-contracts | W2 | — | W3 after Phase 2 API review |
 | identity | W1 | — | Required-change root350b06ca published; selected consumer assembly pending |
-| identity/postgres | W1 | — | Native OAuth2 JIT receipt 9fa771a5 and canonical session staging 9521f416 public |
+| identity/postgres | W1 | tenant lifecycle | Selected OTP and current-address Kernel admission public; authoritative tenant disable/restore owner underway |
 | identity/session | W1 | — | Selected lifecycle admission/recovery and selected OAuth issuer d09552b7; canonical revoke Reference25ce1543 public |
-| identity/session/postgres | W1 | — | Native selected OAuth issue/read/consume b9f1764d/f44b4aab, checkpoint d8c0e3f9 and current-issued display f7afd93b public |
-| identity/session/valkey | W1 | family lifecycle | Session revoke Reference169d240b, family command c75d7c0b and envelope9f130ea2 public; Kernel/outbox/apply next |
+| identity/session/postgres | W1 | — | Canonical native family revocation608b8eb3 public after real PG/query and correction review |
+| identity/session/valkey | W1 | family lifecycle | Single-session revoke Reference169d240b public; real family Valkey consumer underway against native608b8eb3 |
 | identity/delivery | W2 | — | Public c8022fb7/61d73e2f/18cd4c98 selected processing and independent standalone functional catalog recheck complete |
-| identity/delivery/postgres | W1 | — | Selected processing published through Reference 18cd4c98; remaining native retention/cleanup |
-| identity/risk | W1 | — | Required-change risk action433a0b6f published |
+| identity/delivery/postgres | W1 | — | Existing credential-expiry erasure preserves audit/reconciliation; distinct immutable replay-record retirement lifetime/hold semantics not defined |
+| identity/risk | W1 | policy lifecycle | Required-change risk action433a0b6f public; selected authoritative policy generation root contract review |
 | identity/risk/postgres | W1 | CAPTCHA successor Reference | Selected native 2→3 configuration published ceff0fdd; actual Reference consumer next |
 | identity/risk/valkey | W1 | — | Standalone recovery public; replicated/cluster profiles require an explicit topology and continuity contract |
 | identity/risk/captcha | W1 | — | Typed defensive replay audit metadatae8dc0455 public; successive managed lifecycle and native durable audit ownership remain open |
@@ -31,12 +31,12 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/risk/captcha/captchafox | W2 | — | Exact selected Free Siteverify profile and consumer composition confirmed; public-pin tests/vet pass |
 | identity/risk/hibp | W1 | — | Direct configuration and Reference public; full W2 waits on tenant and risk-policy owner contracts (DEVELOP-8493, DEVELOP-8492) |
 | identity/password | W1 | — | Selected recovery core aa903c26 public; native owner awaits selected issuer and effects |
-| identity/password/postgres | W1 | OTP activation | Selected origin discovery f1ba03b6 public; Kernel activation review found exact active-subject retention fence, correction in progress; native witness follows |
+| identity/password/postgres | W1 | OTP native journey | Origin discovery f1ba03b6 and selected Kernel activation9d58ac06 public; actual native reset/delivery/session recovery acceptance underway |
 | identity/username | W2 | — | Existing and configured username catalog composed; actual PG native/HTTPS passed, published 73aae354; W3 pending |
-| identity/email | W1 | current-address confirmation | Seven ordinary operations mapped; selected current-address request/admission and issuer owner in progress |
-| identity/magiclink | W1 | historical callback | Authenticated expiry and global signup-disabled request 2bb74bda public; original retained callback policy integration active |
+| identity/email | W1 | current-address confirmation | Selected current-address Kernel e991266d public; narrow positive-version original proof consumption bridge underway |
+| identity/magiclink | W1 | Reference callback | Refusal root76f5a44a, native and HTTP a18ccccd public after real native PG; opt-in HTTPS profile underway |
 | identity/otp | W1 | — | Selected recovery root 4ae90cfc and closed Kernel issuance custody 856af276; selected native capability/OTP/password owners remain |
-| identity/otp/postgres | W1 | — | Selected original native custody a36b4891 public after actual indexed success/denied PostgreSQL repeated samples; full reset remains closed |
+| identity/otp/postgres | W1 | — | Selected original native custody a36b4891 and Kernel activation9d58ac06 public; full native reset witness in progress |
 | identity/phone | W1 | v2_a41_organization_pg | Tracked history export native55dd2811, docs be955252, Reference9621481a public; passkey deletion primary trace active |
 | identity/anonymous | W2 | — | All three owned catalog operations composed; independent root functional closure following selected-to-disabled same-DB Reference b9cd109d and native display/recovery/cleanup proof. W3 pending |
 | identity/anonymous/postgres | W2 | — | Independent native functional closure for signin/delete/upgrade, cleanup and retained recovery; selected display transfer e612bfd4 and Reference b9cd109d. W3 pending |
@@ -45,13 +45,13 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | webauthn | W1 | — | Packed-self root d68f8af publicly delivered, exact Required green |
 | webauthn/postgres | W1 | — | Packed-self native three-algorithm PG, review and Required passed; public b9ef9a4 |
 | passkey | W1 | — | Packed-self native703b3d3 Required green, HTTP1304cbf7, Reference377a5c3b composed |
-| passkey/postgres | W1 | RS256 CI | RS256 real PG and review pass; exact carrier584b75b Required in flight; keyed-options and packed-self main green |
+| passkey/postgres | W1 | RS256 Reference | RS256 native0352c02 public with exact Required green; actual Reference selected consumer underway |
 | identity/oauth | W1 | — | Generic OAuth2/OIDC Reference delivered; selected snapshot wire e96faccc public |
 | identity/oauth/postgres | W1 | — | Generic OIDC first-account and terminal refusal composed on main |
 | identity/oauth/providers | W1 | — | Named third-party drivers deferred until explicitly requested; A28 Apple work preserved |
-| identity/oauth/onetap | W1 | native retirement | Native41b3e9a/Reference151789bd and exact Kernel scope0c778ebf public; Capability grant and session retirement owners underway |
+| identity/oauth/onetap | W1 | queued native session query | Native41b3e9a/Reference151789bd, Kernel0c778ebf and Capability65db57a public; native session retirement query proof queued |
 | identity/oauth/proxy | W1 | — | Genuine linked preview v2/removal unlink retirement Reference fec2a04a public; terminal cascade ack remains |
-| identity/apikey | W1 | usage tracking | Native user metadata6a337d41, HTTPfcc48f14, real PG Reference54d38177 public; root W2 audit identified missing bounded last-used observer/projection |
+| identity/apikey | W1 | usage tracking | Root last-used60d9460f public, native bounded observation actual PG pass; exclusive actual point-query proof and Reference pending |
 | identity/apikey/postgres | W1 | — | Exact selected native standalone public-pin modern and finite/no-expiry legacy PG tests passed; native5fba5900 and Reference77f1771c public |
 | identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
@@ -61,11 +61,11 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
 | sso/domain-verification | W2 | — | Standalone DNS/HTTPS and bounded method/result telemetry composed f1d165c/82b72ff/d18605ef; independent functional W2 recheck; exact latest CI and W3 pending |
 | sso/oidc | W2 | — | Independent functional catalog closure; dynamic Reference9622877d public with selected real PG/TLS rotation/denial; hosted CI and W3 interoperability remain |
-| sso/oauth2 | W1 | Reference role sync | Root4151171 and native linked-member grant/withdraw3241543 public after real PG; actual opt-in Reference consumer underway |
-| sso/saml | W1 | selected JIT adapters | Refresh Reference b523547f and SP JIT Kernel4846cdb0 public; MFA four exact real PG/plan cases pass; membership adapter next |
-| sso/postgres | W1 | role snapshot prerequisite | Native367a6b7/e899d25 and JIT Reference d91b1a78 public with PG denial/recovery; role sync next |
+| sso/oauth2 | W1 | Reference role sync | Native3241543 public; selected role grant/withdraw/all3 incomplete and retained-only actual HTTPS pass, independent review and public reconciliation underway |
+| sso/saml | W1 | JIT Reference queued | Native SAML first-login JIT7d5b8af public after actual signed eligible/rollback/eight denial tests; Reference compiled/vet, PG queued |
+| sso/postgres | W1 | — | Native OAuth role3241543, SAML JIT7d5b8af and generation-bound Group contributor0e99f9e public |
 | scim | W2 | — | Independent root functional catalog closure on0c3f080, native925bcf0 and Reference28227c34; all-eight real PG pass; W3 conformance pending |
-| scim/postgres | W1 | Apply continuation | User-containing SCC e152f41 and source-aware Group dry-run fee4f4c public; selected User withdrawal continuation beyond first target underway |
+| scim/postgres | W1 | Group Apply parent | User-containing SCC e152f41, Group dry-run fee4f4c and User continuation ef4bd2b public; SSO generation adapter0e99f9e public, selected Group withdrawal parent underway |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
 | oauth-server | W1 | — | Native a004693, selected HTTP c86aa8f8 and signed prelogin complete real HTTPS Reference6b7f1425 public |
 | oauth-server/oidc | W1 | — | Selected pairwise immediate/positive composed; OAuth Required green e6538057; Reference qualification pending |
@@ -74,24 +74,24 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/i18n | W2 | — | Complete retained catalog and typed preference lifecycle; root/native174beed8 and Reference92a4506b public, real PG three lifecycle journeys and review pass; W3 pending |
 | identity/http | W1 | — | Invitation status pages331330c6, required-change HTTP roots5932da6d/f5de06c4 public; broader native/Reference change composition pending |
 | identity/reference | W1 | multiple independent consumers | Canonical cache169d240b, typed org, JIT d91b1a78, legacy API-key77f1771c, SAML b523547f, OIDC9622877d and One Tap151789bd public; anonymous/OAuth/SCIM consumers remain |
-| identity/identitytest | W1 | user-create native consumer | Organization-save toolkit44517c00 and explicit User-create helper5ef078d5 public; actual Coordinator consumer tagged compile/vet pass, PG queued; org delete needs separate upstream owner |
+| identity/identitytest | W1 | — | Organization-save toolkit44517c00, User-create helper5ef078d5 and real Coordinator consumer a204b861 public; org delete needs separate upstream owner |
 
 ## Running
 
 - primary → original session; integration, delivery, review and refill
 - five_minute_slot_watch → live periodic slot audit and refill reminder
-- canonical_session_event_contract: selected protected OTP active-subject retention correction
-- generic_proxy_catalog_functional_completion: One Tap exact Capability retirement
-- generic_oidc_catalog_remaining_profile: MagicLink retained callback profile
-- organization_recipient_native_public_dependency_pin: selected current-address confirmation
-- generic_one_tap_functional_catalog: native One Tap session retirement
-- apikey_shared_issuer_next_functional_profile: bounded API-key last-used observer/projection
-- saml_catalog_next_selected_profile: selected SP-first-login JIT callback
-- generic_sso_oauth2_consumer_contract: public native role-snapshot Reference composition
-- scim_connection_selected_profile_resume: exact User Apply continuation
-- oauth_server_client_catalog_next_profile: reviewed OAuth authorization-server Reference reconciliation
+- canonical_session_event_contract: actual native selected OTP reset journey
+- generic_proxy_catalog_functional_completion: authoritative tenant disable/restore
+- generic_oidc_catalog_remaining_profile: retained MagicLink Reference callback refusal
+- organization_recipient_native_public_dependency_pin: exact current-address Capability bridge
+- identitytest_public_client_fixture_data_profile: authoritative risk-policy lifecycle
+- session_valkey_canonical_lifecycle_consumer: real family cache consumer
+- passkey_next_functional_catalog_profile: RS256 Reference
+- generic_sso_oauth2_consumer_contract: reviewed role-snapshot Reference reconciliation
+- scim_connection_selected_profile_resume: exact Group Apply parent
+- review_selected_otp_output_erasure: risk-policy root prerequisite independent review
 
-Terminal or queued work not counted active: CAPTCHA successor Reference, family lifecycle native PostgreSQL, identitytest native PostgreSQL, passkey RS256 hosted exact Required. Replicated/cluster risk needs explicit topology; organization-scoped impersonation and passkey compromise require upstream owner. Frozen reviewed candidates retained pending serialized publication and isolated fixture handoffs.
+Terminal or queued work not counted active: CAPTCHA successor Reference, SAML JIT Reference, API-key usage native query proof, OneTap native session query proof. Replicated/cluster risk needs explicit topology; organization-scoped impersonation and passkey compromise require upstream owner. Frozen reviewed candidates retained pending serialized publication and isolated fixture handoffs.
 
 Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 371 unique tickets; 67 canonical parents, 67 catalog and 67 qualification children. Latest progress comments on delivery, OAuth2, recipient detail and toolkit; catalog closures retain CI/qualification boundaries.
 

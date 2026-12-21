@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the closed risk-policy change operation and typed `risk.policy_changed.v1`
+  lifecycle contract; native selection, evidence guards and key rotation are not
+  activated by these structural contracts.
+
 - Add the closed canonical session-family-revoked envelope with exact native
   predecessor/successor versions and a separate typed payload. Existing
   single-session and other lifecycle encodings remain unchanged.

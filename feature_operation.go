@@ -116,6 +116,7 @@ func (d FeatureOperation) Validate() error {
 		return InvalidInputError{Field: "feature_operation"}
 	}
 	claimsRecordOperation := d.SubjectRequirement == FeatureSubjectRecord ||
+		d.OperationID == RiskPolicyChangeOperation().OperationID || d.SchemaID == RiskPolicyChangeOperation().SchemaID ||
 		d.OperationID == HIBPConfigurationChangeOperation().OperationID || d.SchemaID == HIBPConfigurationChangeOperation().SchemaID ||
 		d.OperationID == HIBPCacheResetOperation().OperationID || d.SchemaID == HIBPCacheResetOperation().SchemaID ||
 		d.OperationID == CaptchaSiteSecretRotateOperation().OperationID || d.SchemaID == CaptchaSiteSecretRotateOperation().SchemaID ||
@@ -123,7 +124,7 @@ func (d FeatureOperation) Validate() error {
 		d.OperationID == CaptchaSiteDisableOperation().OperationID || d.SchemaID == CaptchaSiteDisableOperation().SchemaID ||
 		d.OperationID == ssoDirectorySourcePassFinishID || d.SchemaID == ssoDirectorySourcePassFinishSchema ||
 		d.OperationID == ssoDirectorySourcePassAdvanceID || d.SchemaID == ssoDirectorySourcePassAdvanceSchema
-	nativeRecordOperation := d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation() || d == CaptchaSiteConfigurationChangeOperation() || d == CaptchaSiteSecretRotateOperation() || d == HIBPCacheResetOperation() || d == HIBPConfigurationChangeOperation()
+	nativeRecordOperation := d == SSODirectorySyncSourcePassFinishOperation() || d == SSODirectorySyncSourcePassAdvanceOperation() || d == CaptchaSiteDisableOperation() || d == CaptchaSiteConfigurationChangeOperation() || d == CaptchaSiteSecretRotateOperation() || d == HIBPCacheResetOperation() || d == HIBPConfigurationChangeOperation() || d == RiskPolicyChangeOperation()
 	if claimsRecordOperation && !nativeRecordOperation {
 		return InvalidInputError{Field: "feature_operation"}
 	}

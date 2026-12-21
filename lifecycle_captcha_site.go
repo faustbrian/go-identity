@@ -48,7 +48,7 @@ func readLifecycleSiteDisabledPayload(r *lifecycleAcknowledgementReader) (Lifecy
 		case "before_version":
 			seen |= 2
 			payload.BeforeVersion = r.unsigned()
-		case "published", "status", "configuration_changed", "cache_reset", "secret_rotated", "hibp_configured", "unavailable", "revoked":
+		case "published", "status", "configuration_changed", "cache_reset", "secret_rotated", "hibp_configured", "unavailable", "revoked", "policy_changed":
 			r.valid = false
 		default:
 			extra = true

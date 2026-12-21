@@ -34,6 +34,9 @@ func lifecycleEnvelopeCBOR(s LifecycleEnvelopeSpecV1) []byte {
 		instant = privacyCBORHead(nil, 1, uint64(-(s.OccurredAtMicroseconds + 1)))
 	}
 	payload := lifecycleEnvelopeMap(map[string][]byte{"status": text(string(s.Payload.Status))})
+	if s.Schema == LifecycleRiskPolicyChangedV1 {
+		payload = lifecycleEnvelopeMap(map[string][]byte{"policy_changed": {0xf5}, "before_version": number(s.RiskPolicyChanged.BeforeVersion)})
+	}
 	if s.Schema == LifecycleSessionRevokedV1 {
 		payload = lifecycleEnvelopeMap(map[string][]byte{"revoked": {0xf5}, "before_version": number(s.SessionRevoked.BeforeVersion)})
 	}
@@ -142,7 +145,9 @@ func ParseLifecycleEnvelopeV1(wire []byte) (LifecycleEnvelopeV1, error) {
 		case "payload":
 			field = 1 << 13
 			var extra bool
-			if s.Schema == LifecycleSessionRevokedV1 {
+			if s.Schema == LifecycleRiskPolicyChangedV1 {
+				s.RiskPolicyChanged, extra = readLifecycleRiskPolicyChangedPayload(&r)
+			} else if s.Schema == LifecycleSessionRevokedV1 {
 				s.SessionRevoked, extra = readLifecycleSessionRevokedPayload(&r)
 			} else if s.Schema == LifecycleSessionFamilyRevokedV1 {
 				// The wire shape is the same; schema and aggregate select the
@@ -290,7 +295,7 @@ func readLifecycleCreationPayload(r *lifecycleAcknowledgementReader) (LifecycleI
 		case "status":
 			seen = true
 			payload.Status = Status(r.text(32))
-		case "disabled", "published", "before_version", "configuration_changed", "cache_reset", "secret_rotated", "hibp_configured", "unavailable", "revoked":
+		case "disabled", "published", "before_version", "configuration_changed", "cache_reset", "secret_rotated", "hibp_configured", "unavailable", "revoked", "policy_changed":
 			r.valid = false
 		default:
 			extra = true
