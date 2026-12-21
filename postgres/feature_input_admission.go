@@ -95,5 +95,11 @@ func (c *Coordinator) invokeFeatureInputAdmission(ctx context.Context, w Work, c
 	if w.state.rows != nil {
 		return w.fail(ctx, invalidWork())
 	}
+	if p.feature.Operation == CurrentAddressChangeRequestOperation() {
+		a := w.state.currentAddressChangeRequest
+		if a == nil || !sameParticipant(a.owner, phase) || !currentAddressChangeRequestFieldsMatch(command, a.recipient, a.intent) {
+			return w.fail(ctx, invalidWork())
+		}
+	}
 	return w.usable()
 }

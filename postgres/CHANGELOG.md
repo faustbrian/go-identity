@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add selected current-address email-change request admission: retain the exact
+  verified primary address and original candidate intent, fence the same Work
+  before generation and permit only a one-use old-address challenge without
+  attaching a candidate or advancing its address version.
+
 - Activate exact native email OTP password-reset request/preparation and joined
   consumption through existing owners, preserving generic preparation denial.
 

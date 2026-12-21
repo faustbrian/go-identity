@@ -1,5 +1,9 @@
 # Identity PostgreSQL
 
+See [selected current-address change-request admission](email-current-address-request.md)
+for the prerequisite that keeps the original address unchanged before proof.
+The complete native email/issuer consumer remains separately required.
+
 ## Guarded canonical session-family event
 
 See [the exact guarded family projection](lifecycle-session-family-revoked.md)

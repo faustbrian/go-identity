@@ -578,6 +578,9 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 }
 
 func preparationFinalDeclaration(b identity.CommandBinding, original, final CommandPlan) bool {
+	if currentAddressChangeRequestClaimed(b, original) && (!validCurrentAddressChangeRequestPlan(b, original, true) || !validCurrentAddressChangeRequestPlan(b, final, false)) {
+		return false
+	}
 	if ssoDomainChallengePreparationClaimed(b, original, final) {
 		return ssoDomainChallengePreparationFinal(b, original, final)
 	}
@@ -692,7 +695,7 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 			return false
 		}
 		selectedIssuance := final.MFAContinuation != nil || i.RegistrationUserID != "" || i.ResetRecipientUserID != "" || i.MagicLinkRecipientUserID != "" ||
-			validManagedEmailIssuance(b, final) || validOrganizationInvitationIssuance(b, final) || phoneResetRequestPreparation(final) ||
+			validManagedEmailIssuance(b, final) || validCurrentAddressChangeRequestPlan(b, final, false) || validOrganizationInvitationIssuance(b, final) || phoneResetRequestPreparation(final) ||
 			validAnonymousUpgradePreparation(b, final) || validOAuthRPInitiation(b, final) || validOAuthProxyStartPlan(b, final) || validOneTapStartPlan(b, final) ||
 			validSSOEnterpriseStart(b, final) || validSSOSAMLLogoutRelayIssuePlan(b, final) || validSessionProofGenerationPlan(b, final)
 		if !selectedIssuance || !validRegistrationIssuance(b, final) || !validResetRecipientIssuance(b, final) || !validMagicLinkRecipientIssuance(b, final) || !validMFAContinuationIssuance(b, final) {

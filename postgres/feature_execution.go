@@ -265,6 +265,13 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 		}
 		return owner.ValidateOAuthConsent(command)
 	}
+	if plan.Feature != nil && plan.Feature.Operation == CurrentAddressChangeRequestOperation() {
+		owner, ok := phase.(CurrentAddressChangeRequestContributor)
+		if !ok {
+			return invalidPlan()
+		}
+		return owner.ValidateCurrentAddressChangeRequest(command, plan)
+	}
 	if plan.Feature != nil && organizationInvitationIssuanceOperation(plan.Feature.Operation) {
 		owner, ok := phase.(OrganizationInvitationIssuanceContributor)
 		if !ok {
@@ -655,6 +662,11 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 	}
 	if anonymousUpgradePreparationSelected(p) {
 		if _, ok := feature.contributor.(AnonymousUpgradePreparationContributor); !ok || !validAnonymousUpgradePreparation(b, p) || !preparation && p.CapabilityIssuance == nil || preparation && p.CapabilityIssuance != nil {
+			return nil, invalidPlan()
+		}
+	}
+	if p.Feature.Operation == CurrentAddressChangeRequestOperation() {
+		if _, ok := feature.contributor.(CurrentAddressChangeRequestContributor); !ok || !validCurrentAddressChangeRequestPlan(b, p, preparation) {
 			return nil, invalidPlan()
 		}
 	}
@@ -1594,6 +1606,15 @@ func (c *Coordinator) checkFeatureCommit(w Work) (err error) {
 	}
 	if w.state.rows != nil {
 		return w.fail(w.state.ctx, invalidWork())
+	}
+	if w.state.feature.Operation == CurrentAddressChangeRequestOperation() {
+		a := w.state.currentAddressChangeRequest
+		if a == nil || !sameParticipant(a.owner, phase) || !currentAddressChangeRequestFieldsMatch(*w.state.featureCommitCommand, a.recipient, a.intent) {
+			return w.fail(w.state.ctx, invalidWork())
+		}
+		if err := w.RequireRecipient(w.state.ctx, phase, a.recipient); err != nil {
+			return err
+		}
 	}
 	if scimManagedReconcileDryRunSelected(w.state.feature) && !w.state.scimReconcileDryRunResultConfirmed {
 		return w.fail(w.state.ctx, invalidWork())

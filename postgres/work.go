@@ -127,6 +127,7 @@ type workState struct {
 	resetFinalized                     bool
 	emailVerification                  *emailVerificationProgress
 	emailAttachment                    *emailAttachmentProgress
+	currentAddressChangeRequest        *currentAddressChangeRequestAdmission
 	phoneEnrollment                    *phoneEnrollmentProgress
 	phoneVerification                  *phoneVerificationProgress
 	usernameRename                     *usernameRenameProgress
@@ -373,6 +374,7 @@ func invalidateWork(w Work) {
 	w.state.passkeyRemoval = nil
 	w.state.emailVerification = nil
 	w.state.emailAttachment = nil
+	w.state.currentAddressChangeRequest = nil
 	w.state.phoneEnrollment = nil
 	w.state.phoneVerification = nil
 	w.state.phoneChange = nil
