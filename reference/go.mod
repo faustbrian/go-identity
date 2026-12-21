@@ -18,7 +18,7 @@ require (
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identifier/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261221072034-9f130ea2cfc7
+	github.com/faustbrian/go-identity v0.0.0-20261221091906-fda30ee13d46
 	github.com/faustbrian/go-identity/anonymous v0.0.0-20261221044915-2541503f18f4
 	github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261221063544-e612bfd4c15a
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261221083347-60d9460f67a3
@@ -61,15 +61,15 @@ require (
 	github.com/faustbrian/go-identity/password v0.0.0-20261221041238-aa903c260921
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261221091822-8f4138f7df8e
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261221074129-0abfc1523ce4
-	github.com/faustbrian/go-identity/risk v0.0.0-20261220115733-b33d790b1bc2
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261221091240-2152e7c583c0
+	github.com/faustbrian/go-identity/risk v0.0.0-20261221091906-fda30ee13d46
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
 	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261220115823-f07582fac86e
 	github.com/faustbrian/go-identity/risk/captcha/hcaptcha v0.0.0-20261220115823-f07582fac86e
 	github.com/faustbrian/go-identity/risk/captcha/recaptcha v0.0.0-20261220103101-364606dcfc9d
 	github.com/faustbrian/go-identity/risk/captcha/turnstile v0.0.0-20261220115823-f07582fac86e
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261220125905-9086081bdc48
-	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261220131601-71bdc385cedf
+	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261221104151-344ff342632e
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220105112-8d40366a04ac
 	github.com/faustbrian/go-identity/session v0.0.0-20261221071018-c75d7c0bdd6a
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261221102340-f5db9b9e5c1d
@@ -98,7 +98,7 @@ require (
 	github.com/faustbrian/go-sso/oidc v0.0.0-20261220131601-d540d4a319de
 	github.com/faustbrian/go-sso/postgres v0.0.0-20261221092731-79d9929d257b
 	github.com/faustbrian/go-sso/saml v0.0.0-20261220120144-c9030c5362cb
-	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261221074011-0755ca69e933
+	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261221092141-76ef6fda2e4f
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
 	github.com/faustbrian/go-webauthn v0.0.0-20261220043835-d68f8af7b419
 	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261220073339-b9ef9a42e7a7

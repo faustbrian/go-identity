@@ -5,6 +5,10 @@ existing native original-key team owner for selected HTTPS create/update and
 separate graph-guarded typed reads. Raw routes/lists and organization fields
 remain unchanged; no team-field HTTP GET route is added.
 
+The opt-in [HIBP current native policy composition](hibp_current_policy.md)
+retains the existing configuration switch/drain owner while fencing observed
+screening and assessment with actual native policy/configuration custody.
+
 ## Quick start
 
 Run the [B1 clean-consumer walkthrough](examples/b1/README.md) to build the

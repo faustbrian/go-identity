@@ -89,6 +89,15 @@ func (s *HIBPConfigurationScreening) current(ctx context.Context) (riskpg.HIBPCu
 // Separate immutable current/next Clients retain separate private caches. No
 // observation, expiry or cached provider data is transferred or renewed here.
 func (s *HIBPConfigurationScreening) Assess(ctx context.Context, request hibp.CheckRequest) (risk.Signal, error) {
+	if s == nil {
+		return risk.Signal{}, hibp.ErrInvalidConfiguration
+	}
+	return s.assess(ctx, request, [2]hibp.SignalProvider{s.providers[0], s.providers[1]})
+}
+
+// Both ordinary and current-policy composition retain this sole configuration
+// selection/drain engine. Only the exact constructed provider pair differs.
+func (s *HIBPConfigurationScreening) assess(ctx context.Context, request hibp.CheckRequest, providers [2]hibp.SignalProvider) (risk.Signal, error) {
 	if ctx == nil || s == nil || s.providers[0] == nil || s.providers[1] == nil || s.native == nil || request.TenantID != s.tenant {
 		return risk.Signal{}, hibp.ErrInvalidConfiguration
 	}
@@ -127,7 +136,7 @@ func (s *HIBPConfigurationScreening) Assess(ctx context.Context, request hibp.Ch
 			return risk.Signal{}, risk.ErrInvalidEvidenceExecution
 		}
 	}
-	signal, err := s.providers[selected].Assess(ctx, request)
+	signal, err := providers[selected].Assess(ctx, request)
 	if err != nil {
 		return signal, err
 	}

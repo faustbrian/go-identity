@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into HIBP current native risk-policy/configuration composition through
+  the existing Client switch/drain owner and original observation dependencies.
+  Preserve cached age and current native assessment without a shadow policy,
+  cache, store or default activation.
+
 - Opt into retained original MagicLink request profiles for authenticated
   historical signup refusal, preserving installed signup history without
   enabling current signup. Current graph risk/callback/query owners remain

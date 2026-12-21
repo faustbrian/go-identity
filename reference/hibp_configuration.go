@@ -40,8 +40,9 @@ type HIBPConfiguration struct {
 // stops and joins calling goroutines before Close and borrowed audit/telemetry
 // shutdown. Close drains provider work, not synchronous host audit callbacks.
 type HIBPScreening struct {
-	client   *hibp.Client
-	provider hibp.SignalProvider
+	client      *hibp.Client
+	provider    hibp.SignalProvider
+	observation hibp.ObservationConfig // original borrowed audit/telemetry owners for selected native composition
 }
 
 // NewHIBPScreening selects Reference defaults from REFERENCE_CONFIGURATION's
@@ -77,7 +78,7 @@ func NewHIBPScreening(ctx context.Context, c HIBPConfiguration, transport *httpc
 		var provider hibp.SignalProvider
 		provider, err = hibp.NewObservedSignalProvider(observed, policy)
 		if err == nil {
-			return &HIBPScreening{client: client, provider: provider}, nil
+			return &HIBPScreening{client: client, provider: provider, observation: c.Observation}, nil
 		}
 	}
 	// Construction has started no work; release the isolated Client on failure,
