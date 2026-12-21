@@ -50,6 +50,17 @@ migration is changed. Code rollback can retain the additive origin; there is no
 backfill or destructive downgrade. The tagged origin test proves only populated
 native schema compatibility and runner replay, not an authenticated phone flow.
 
+`RecoverPhoneOTPContinuation` compares the original stored scope only through
+the exact phone owner's recovery Work and frozen OTP/challenge. Missing rows
+supply only that participant's noncommit vote; foreign or corrupt evidence is
+Unknown. `ReadPhoneOTPContinuation` returns the original pending metadata after
+the native caller authenticates the original browser and the coordinator's
+committed result-disclosure policy. It independently checks committed command
+lineage and the same frozen scope; it returns no proof and never resets current
+state, attempts or absolute expiry. Terminal/expired scope remains historical
+metadata, not permission to complete MFA or issue a session. No new journal,
+OTP-side decoder or persistence path is introduced.
+
 ## Confirmed-factor access path
 
 Install `PhoneOTPMFAConfirmedTOTPIndexMigrationSource` after the selected native

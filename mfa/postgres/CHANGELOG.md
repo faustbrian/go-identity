@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Restore only original phone-OTP continuation metadata through the MFA owner
+  for exact command recovery, without proof delivery or renewed validity.
+
 - Persist the exact checked phone-OTP continuation through the existing MFA
   owner, with a separate origin expansion and validation preserving prior scopes.
 
