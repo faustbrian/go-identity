@@ -209,6 +209,9 @@ CREATE TRIGGER reject_totp_preference_audit BEFORE INSERT ON audit.identity_comm
 			state(false)
 		})
 	}
+	t.Run("keyed-password-TOTP", func(t *testing.T) {
+		testPasswordTOTPKeyedLastLoginPreferences(t, ctx, pool, preferenceConfig, get, proof)
+	})
 	current, err := reader.Get(ctx, get)
 	if err != nil || !current.Authenticated || !sameRecordForLoginPreference(t, current.Session, record) {
 		t.Fatal("privacy effects changed the original MFA session or synchronizer", err)

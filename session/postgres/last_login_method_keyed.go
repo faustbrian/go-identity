@@ -40,6 +40,10 @@ func NewLastLoginMethodPreferenceCommand(pool *database.Pool, config LastLoginMe
 	if err != nil {
 		return nil, err
 	}
+	return newLastLoginMethodPreferenceCommand(pool, config, executor)
+}
+
+func newLastLoginMethodPreferenceCommand(pool *database.Pool, config LastLoginMethodPreferenceCommandConfig, executor *LastLoginMethodPreferenceExecutor) (*LastLoginMethodPreferenceCommand, error) {
 	x := executor.execution
 	policy := kernel.CommandQueryPolicy{Authorization: x.Authorization, Clock: x.Clock, PolicyVersion: x.PolicyVersion}
 	config.RequestKeys.Policy = policy

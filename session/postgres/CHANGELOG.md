@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Explicitly compose keyed password/TOTP last-method preferences with the
+  original selected executor and durable command custody, retaining current
+  cookie/CSRF, ordinary defaults and exact retry/rollback behavior.
+
 - Add explicit password/security-key session mapping and separate canonical
   schemas 23/24. Unknown factor methods no longer fall through to a TOTP schema.
   The optional staged `SecurityKeyMFARecordMigrationSource` preserves installed
