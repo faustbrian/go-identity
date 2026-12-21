@@ -26,17 +26,18 @@ type IssueCommandSpec struct {
 }
 
 // SessionCommand is a closed immutable native transition. Issue, rotation,
-// one-session, family and user-owned set revocation and metadata update are
-// distinct variants.
+// legacy/canonical one-session, family and user-owned set revocation and metadata
+// update are distinct variants.
 // Zero is invalid, copies are concurrency safe, and formatting/serialization
 // cannot expose scope. Construction grants no issuance or execution authority.
 type SessionCommand struct {
-	issue        *IssueCommandSpec
-	revokeFamily *RevokeFamilyCommandSpec
-	revokeOne    *RevokeOneCommandSpec
-	revokeSet    *RevokeSetCommandSpec
-	rotation     *RotationCommandSpec
-	update       *UpdateCommandSpec
+	issue              *IssueCommandSpec
+	revokeFamily       *RevokeFamilyCommandSpec
+	revokeOne          *RevokeOneCommandSpec
+	canonicalRevokeOne *CanonicalRevokeOneCommandSpec
+	revokeSet          *RevokeSetCommandSpec
+	rotation           *RotationCommandSpec
+	update             *UpdateCommandSpec
 }
 
 // IssueOperation returns the exact v1 native issue mapping. This declaration

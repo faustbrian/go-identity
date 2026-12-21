@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a separately selected canonical revoke-one command intent retaining its
+  original lifecycle event identity and exact source. Legacy construction is
+  unchanged; native fingerprint/publication support remains separate work.
+
 - Classify malformed successful snapshot enrichment output without allowing
   optional display omission to hide it through callback composition. Legacy
   direct enrichment keeps its exact unavailable sentinel and callback policies.
