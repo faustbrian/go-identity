@@ -101,6 +101,8 @@ github.com/faustbrian/go-identity/identitytest v0.0.0-20261220150605-2f7fa8f7cdd
 github.com/faustbrian/go-identity/identitytest v0.0.0-20261220150605-2f7fa8f7cdd0/go.mod h1:+2b8K+9TEX2Kc5U04wxnXC44YYreB+aunYrXaE+319E=
 github.com/faustbrian/go-identity/identitytest v0.0.0-20261221024922-227d1f2ca2ff h1:MtR7cm9yqaRcbwwjBE12QJjzfh8gr/zBDaC1I7IveJ0=
 github.com/faustbrian/go-identity/identitytest v0.0.0-20261221024922-227d1f2ca2ff/go.mod h1:tan5572p59QqFKKJC9E4FrG5zcb+tBhV0XSw1zQ3oJ4=
+github.com/faustbrian/go-identity/identitytest v0.0.0-20261221081158-5ef078d50fa6 h1:yu8SH1cexeWQoe3Xnt/WC/GubzL3wZmi77kOtAelV6s=
+github.com/faustbrian/go-identity/identitytest v0.0.0-20261221081158-5ef078d50fa6/go.mod h1:tan5572p59QqFKKJC9E4FrG5zcb+tBhV0XSw1zQ3oJ4=
 github.com/faustbrian/go-identity/otp v0.0.0-20261214104406-7f39799deeed h1:B7DNTS/GHpLl8ijHmc2y3TjAAMsak4W8/Vwvaxc/Sso=
 github.com/faustbrian/go-identity/otp v0.0.0-20261214104406-7f39799deeed/go.mod h1:okupmGEiEtG1jEkPbl3GgV8XBsRzgu4RmkZgFXs3//g=
 github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a h1:TWcOrg6dP79ssBpKv7HROQVyrE9yWESi2LVtPRFQAMA=
