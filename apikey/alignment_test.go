@@ -28,8 +28,9 @@ func TestUnselectedMigrationStatesDenyAndShortSecureLifetimeIsAllowed(t *testing
 	s.MaximumLifetime = 90 * 24 * time.Hour
 	for _, state := range []apikey.ConfigurationState{apikey.ConfigurationVerifyOnly, apikey.ConfigurationDeprecated} {
 		s.State = state
-		if _, err := apikey.NewConfiguration(s); err == nil {
-			t.Error("unbounded unselected migration profile accepted")
+		selected, err := apikey.NewConfiguration(s)
+		if err != nil || selected.AllowsIssuance() || selected.AllowsVerification() {
+			t.Error("represented unselected migration profile enabled issuance or verification", err)
 		}
 	}
 }

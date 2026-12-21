@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select current modern issuance and one compatible retained verify-only or
+  deprecated revision under an immutable absolute migration deadline. Existing
+  scope/result/source guards enforce actual-time expiry; non-active revisions
+  cannot reveal fresh issuance, while original status recovery stays unchanged.
+
 - Define immutable bounded usage sampling through `UsageObserver` and the
   display-only `Record.LastUsedAt` management projection. Usage never supplies
   credential authority or renews original expiry, epochs or cache validity.

@@ -129,8 +129,8 @@ const (
 )
 
 // ConfigurationState distinguishes issuance from retained verification.
-// VerifyOnly is admitted solely for explicitly selected legacy SHA-256;
-// Deprecated remains unsupported.
+// Non-active modern revisions require explicit bounded migration selection.
+// Legacy SHA-256 retains its separate verify-only/disabled profile.
 type ConfigurationState uint8
 
 const (
@@ -192,7 +192,12 @@ type ConfigurationSpec struct {
 
 // Configuration freezes one explicit profile. Zero and unsupported selections
 // deny; construction performs no policy callback, I/O or secret generation.
-type Configuration struct{ spec ConfigurationSpec }
+type Configuration struct {
+	spec ConfigurationSpec
+	// Only the explicit revision resolver can install this bound. It is not
+	// part of immutable stored profile bytes or an independent source authority.
+	verificationUntil time.Time
+}
 
 // ConfigurationAuthorityBinding is the independent API-key lifecycle dimension
 // scoped to tenant plus configuration ID. The identity-platform lifecycle
@@ -224,7 +229,7 @@ func NewConfiguration(s ConfigurationSpec) (Configuration, error) {
 	if s.AllowLegacyNoExpiry && s.Algorithm != AlgorithmLegacySHA256V1 {
 		return Configuration{}, ErrInvalid
 	}
-	stateValid := s.Algorithm == AlgorithmModernHMACSHA256 && (s.State == ConfigurationActive || s.State == ConfigurationDisabled) || s.Algorithm == AlgorithmLegacySHA256V1 && (s.State == ConfigurationVerifyOnly || s.State == ConfigurationDisabled)
+	stateValid := s.Algorithm == AlgorithmModernHMACSHA256 && (s.State == ConfigurationActive || s.State == ConfigurationVerifyOnly || s.State == ConfigurationDeprecated || s.State == ConfigurationDisabled) || s.Algorithm == AlgorithmLegacySHA256V1 && (s.State == ConfigurationVerifyOnly || s.State == ConfigurationDisabled)
 	quotaValid := s.Quota == QuotaUnlimited && s.TokenBucket == (TokenBucketPolicy{}) || s.Quota == QuotaTokenBucket && s.Algorithm == AlgorithmModernHMACSHA256 && s.TokenBucket.Validate() == nil
 	if !scope(s.ID, 128) || s.Revision == 0 || !stateValid || !scope(s.Issuer, 256) || !scope(s.Environment, 128) || !scope(s.Audience, 256) || s.PermissionReduction < PermissionReductionNarrow || s.PermissionReduction > PermissionReductionRevoke || s.MaximumLifetime <= 0 || s.Algorithm == AlgorithmModernHMACSHA256 && s.MaximumLifetime > 365*24*time.Hour || s.MaximumRead <= 0 || s.MaximumRead > 10*time.Second || s.ClockUncertainty < 0 || s.DecisionRaceBudget < 0 || s.ClockUncertainty > 10*time.Second || s.DecisionRaceBudget > 10*time.Second-s.ClockUncertainty || !quotaValid || s.Cache != CacheDisabled {
 		return Configuration{}, ErrInvalid
@@ -232,12 +237,30 @@ func NewConfiguration(s ConfigurationSpec) (Configuration, error) {
 	return Configuration{spec: s}, nil
 }
 func (c Configuration) Spec() ConfigurationSpec { return c.spec }
-func (c Configuration) Validate() error         { _, err := NewConfiguration(c.spec); return err }
+func (c Configuration) Validate() error {
+	if _, err := NewConfiguration(c.spec); err != nil {
+		return err
+	}
+	if !c.verificationUntil.IsZero() && (c.spec.Algorithm != AlgorithmModernHMACSHA256 || !retainedModernState(c.spec.State) || !revisionDeadline(c.verificationUntil)) {
+		return ErrInvalid
+	}
+	return nil
+}
 func (c Configuration) AllowsIssuance() bool {
 	return c.Validate() == nil && c.spec.State == ConfigurationActive
 }
+
+// AllowsVerification reports structural profile selection, not current
+// freshness. Authoritative use must call AllowsVerificationAt with its actual
+// clock; a copied resolved profile cannot renew its private migration deadline.
 func (c Configuration) AllowsVerification() bool {
-	return c.Validate() == nil && c.spec.State != ConfigurationDisabled
+	if c.Validate() != nil {
+		return false
+	}
+	if c.spec.Algorithm == AlgorithmLegacySHA256V1 {
+		return c.spec.State == ConfigurationVerifyOnly
+	}
+	return c.spec.State == ConfigurationActive || retainedModernState(c.spec.State) && !c.verificationUntil.IsZero()
 }
 
 func scope(s string, maximum int) bool {

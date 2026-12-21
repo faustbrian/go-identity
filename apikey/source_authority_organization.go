@@ -68,6 +68,9 @@ type OrganizationSourceAuthorityObservation struct {
 // facts and fence current storage in the protected Work. Structural validity
 // alone never proves the observation's provenance or grants authority.
 func (o OrganizationSourceAuthorityObservation) Validate(b OrganizationSourceAuthorityBinding, c Configuration, now time.Time) error {
+	if !c.AllowsVerificationAt(now) || !c.boundsVerification(o.ValidUntil) {
+		return ErrDenied
+	}
 	if b.Validate(c) != nil || !sameSourceBinding(SourceAuthorityBinding(o.Binding), SourceAuthorityBinding(b)) || o.Record.Validate(c) != nil {
 		return ErrDenied
 	}

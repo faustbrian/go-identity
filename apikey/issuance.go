@@ -45,6 +45,9 @@ func NewIssuanceResult(c Configuration, receipt identity.CommandResult, record *
 	s := &issuanceState{receipt: copyReceipt}
 	switch receipt.Outcome {
 	case identity.CommitOutcomeCommitted:
+		if secret.state != nil && !c.AllowsIssuance() {
+			return IssuanceResult{}, ErrInvalid
+		}
 		if record == nil || record.Validate(c) != nil || record.ID != KeyID(receipt.Binding.RecordID) || !issuanceOwnerMatches(*record, receipt) {
 			return IssuanceResult{}, ErrInvalid
 		}

@@ -133,6 +133,9 @@ type SourceAuthorityObservation struct {
 // trusted native owner must produce the facts and fence current storage before
 // a protected operation; structural validation cannot grant authority.
 func (o SourceAuthorityObservation) Validate(b SourceAuthorityBinding, c Configuration, now time.Time) error {
+	if !c.AllowsVerificationAt(now) || !c.boundsVerification(o.ValidUntil) {
+		return ErrDenied
+	}
 	if b.Validate(c) != nil || !sameSourceBinding(o.Binding, b) || o.Record.Validate(c) != nil {
 		return ErrDenied
 	}

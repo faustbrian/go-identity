@@ -1,5 +1,13 @@
 # API keys
 
+## Selected modern revision migration
+
+[Revision selection](revision.md) keeps current active issuance separate from
+one explicitly bounded compatible verify-only/deprecated revision. Stored ID and
+revision select the profile, never a token prefix; actual-time scope and proof
+checks enforce its original deadline. This root policy supplies no storage or
+configuration authority; native adoption remains a separate explicit profile.
+
 ## Explicit administrator metadata reads
 
 `AdministrativeMetadataService` adds `GetForUser` and `ListForUser` with separate
