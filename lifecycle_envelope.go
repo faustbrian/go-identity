@@ -93,6 +93,9 @@ type LifecycleEnvelopeSpecV1 struct {
 	HIBPConfigurationChanged LifecycleHIBPConfigurationChangedPayloadV1
 	// EpochUnavailable is the distinct withdrawal of native primary eligibility.
 	EpochUnavailable LifecycleRiskEpochUnavailablePayloadV1
+	// SessionRevoked retains the actual predecessor session revision. The
+	// successor is AggregateVersion; this is not the stored session payload.
+	SessionRevoked LifecycleSessionRevokedPayloadV1
 }
 
 // LifecycleEnvelopeV1 owns immutable canonical CBOR and scalar metadata. Zero is
@@ -130,7 +133,8 @@ func validLifecycleEnvelope(s LifecycleEnvelopeSpecV1) bool {
 	cache := validHIBPCacheResetEnvelope(s) && s.SecretRotated == (LifecycleCaptchaSecretRotatedPayloadV1{})
 	prior := (existingArm || secret || cache) && s.HIBPConfigurationChanged == (LifecycleHIBPConfigurationChangedPayloadV1{})
 	known := (prior || validHIBPConfigurationChangedEnvelope(s)) && s.EpochUnavailable == (LifecycleRiskEpochUnavailablePayloadV1{})
-	return string(s.EventID) != string(s.CommandID) && (known || validRiskEpochUnavailableEnvelope(s)) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
+	existing := (known || validRiskEpochUnavailableEnvelope(s)) && s.SessionRevoked == (LifecycleSessionRevokedPayloadV1{})
+	return string(s.EventID) != string(s.CommandID) && (existing || validSessionRevokedEnvelope(s)) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
 		s.OccurredAtMicroseconds >= -62135596800000000 && s.OccurredAtMicroseconds <= 253402300799999999 &&
 		(s.Actor.Kind == authorization.SubjectUser || s.Actor.Kind == authorization.SubjectAPIKey || s.Actor.Kind == authorization.SubjectServiceAccount)
 }

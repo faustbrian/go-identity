@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add the canonical session-revoked lifecycle envelope with exact predecessor
+  and successor versions, preserving existing lifecycle encodings.
+
 - Add explicit non-user resource typed-field preparation and output projection
   using the existing schema, normalization and field-policy semantics; user
   target/self-write behavior remains unchanged.

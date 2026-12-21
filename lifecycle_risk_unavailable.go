@@ -54,7 +54,7 @@ func readLifecycleEpochUnavailablePayload(r *lifecycleAcknowledgementReader) (Li
 		case "before_version":
 			seen |= 2
 			payload.BeforeVersion = r.unsigned()
-		case "status", "disabled", "published", "configuration_changed", "secret_rotated", "cache_reset", "hibp_configured":
+		case "status", "disabled", "published", "configuration_changed", "secret_rotated", "cache_reset", "hibp_configured", "revoked":
 			r.valid = false
 		default:
 			extra = true
