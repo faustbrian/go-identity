@@ -281,6 +281,7 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 func readinessCatalogGuards(state *storeState, history migrationHistory) []migrationGuard {
 	guards := slices.Clone(history.guards)
 	guards = enterpriseOAuth2JITReadinessGuards(state, history, guards)
+	guards = enterpriseSAMLJITReadinessGuards(state, history, guards)
 	if history.namespace == "identity_sso_provider_scim_org_consumer" {
 		// Native ProviderDeletionSCIMOrganizationConsumerMigrationSource phase
 		// two renames the validated shadow CHECK to the canonical predecessor

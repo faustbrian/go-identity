@@ -113,7 +113,11 @@ func provisionReferenceEnterpriseSAMLWithCredentials(t *testing.T, ctx context.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	mapping, err := sso.NewAttributeMapping(sso.AttributeMappingSpec{Version: 1, SubjectClaim: "name_id"})
+	mappingSpec := sso.AttributeMappingSpec{Version: 1, SubjectClaim: "name_id"}
+	if c.EnterpriseSAML.JIT != nil {
+		mappingSpec.EmailClaim, mappingSpec.VerifiedEmailClaim = "work_mail", "verified_work_mail"
+	}
+	mapping, err := sso.NewAttributeMapping(mappingSpec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +215,9 @@ VALUES($1,$2,$3,$4,1,1,'dns-txt',$5,$6,false,$7)`, otpTenant, string(domain.Orga
 		t.Fatal("native SAML enable did not commit from current domain and signer proof", err)
 	}
 	selected := enterpriseProvisioned{user: user, organization: created.OrganizationID, provider: sso.ProviderID(providerID), bearer: bearer}
-	seedReferenceSAMLLink(t, ctx, pool, selected, referenceSAMLIdPEntity)
+	if c.EnterpriseSAML.JIT == nil {
+		seedReferenceSAMLLink(t, ctx, pool, selected, referenceSAMLIdPEntity)
+	}
 	if capture != nil {
 		capture(credentials)
 	}

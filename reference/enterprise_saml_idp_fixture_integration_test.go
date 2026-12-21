@@ -60,6 +60,8 @@ type referenceSAMLResponseInput struct {
 	RoleClaim                        *bool
 	MultipleAudienceRestrictions     bool
 	AuthenticationContextClassRef    *string
+	JITMailbox                       string
+	JITVerified                      *bool
 }
 
 // signedPOSTResponse follows go-sso/saml's released POST response fixture:
@@ -142,6 +144,14 @@ func (f referenceSAMLIdPFixture) signPOSTResponse(t *testing.T, input referenceS
 		attributes = `<a:AttributeStatement><a:Attribute Name="` + referenceSAMLRoleClaim + `">` +
 			`<a:AttributeValue xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xs="http://www.w3.org/2001/XMLSchema" xsi:type="xs:boolean">` +
 			strconv.FormatBool(*input.RoleClaim) + `</a:AttributeValue></a:Attribute></a:AttributeStatement>`
+	}
+	if input.JITMailbox != "" {
+		attributes = `<a:AttributeStatement><a:Attribute Name="work_mail"><a:AttributeValue>` + escape(input.JITMailbox) + `</a:AttributeValue></a:Attribute>`
+		if input.JITVerified != nil {
+			attributes += `<a:Attribute Name="verified_work_mail"><a:AttributeValue xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xs="http://www.w3.org/2001/XMLSchema" xsi:type="xs:boolean">` +
+				strconv.FormatBool(*input.JITVerified) + `</a:AttributeValue></a:Attribute>`
+		}
+		attributes += `</a:AttributeStatement>`
 	}
 	assertionContent := subject + conditions + authentication + attributes + `</a:Assertion>`
 	assertionSignature := f.signXML(t, input.AssertionID, assertionOpen+issuer+assertionContent)

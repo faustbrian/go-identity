@@ -44,6 +44,14 @@ type EnterpriseSAMLConfiguration struct {
 	// required; this selects neither JIT, IdP-initiated role sync nor HTTP routes.
 	// Keep it selected after applying its shared provider-role migrations.
 	RoleSync *ssopg.StaticSAMLRoleMapping
+	// JIT selects first-login ordinary-member provisioning through the existing
+	// signed SP callback. Nil retains linked-only behavior. It cannot be combined
+	// with RoleSync or IDPInitiated; no unsolicited provisioning is selected.
+	JIT *EnterpriseSAMLJITConfiguration
+	// RetainJITHistory keeps installed shared and SAML provenance migrations
+	// after disabling JIT. It does not enable provisioning; retain this selection
+	// with the SAML profile after applying its forward-only histories.
+	RetainJITHistory bool
 	// IDPInitiated selects forward storage for unsolicited sign-in. Keep it
 	// selected after applying the migrations, even when HTTP exposure is off.
 	IDPInitiated *EnterpriseSAMLIDPConfiguration
@@ -116,6 +124,7 @@ type enterpriseSAMLState struct {
 	idp              *enterpriseSAMLIDPState
 	idpStorage       bool
 	roleSync         bool
+	jitHistory       bool
 	logout           *enterpriseSAMLLogoutState
 	logoutStart      *enterpriseSAMLLogoutStartState
 	profile          ssopg.StaticSAMLLoginProfile
@@ -143,6 +152,13 @@ func validateEnterpriseSAMLSelection(c StoreConfiguration) error {
 	}
 	if n.RoleSync != nil && c.Organization.Core.DynamicRoles.Version == 0 {
 		return invalid
+	}
+	if n.JIT != nil {
+		membership := c.Organization.Core
+		if n.JIT.PolicyVersion == 0 || membership.PolicyVersion == 0 || membership.MaximumMembers == 0 || membership.MaximumPerUser == 0 ||
+			n.RoleSync != nil || n.IDPInitiated != nil {
+			return invalid
+		}
 	}
 	if err := validateEnterpriseSAMLLogoutStartSelection(n, h); err != nil {
 		return err
@@ -247,8 +263,13 @@ func composeEnterpriseSAML(c StoreConfiguration, d ReferenceDependencies, evalua
 	if err != nil {
 		return nil, err
 	}
+	complete, err = composeEnterpriseSAMLJIT(n.JIT, complete, c.Organization.Core, n.Profile, n.ClockSkew)
+	if err != nil {
+		return nil, err
+	}
 	state := &enterpriseSAMLState{start: start, completion: complete, profile: n.Profile, tenant: n.Login.TenantID, idpStorage: n.IDPInitiated != nil, roleSync: n.RoleSync != nil,
-		origin: n.Login.Origin, audience: n.Completion.Audience, sessionSchema: selected.Repository.Schema,
+		jitHistory: n.JIT != nil || n.RetainJITHistory,
+		origin:     n.Login.Origin, audience: n.Completion.Audience, sessionSchema: selected.Repository.Schema,
 		callbacks: slices.Clone(n.Login.CallbackAllowlist), duration: n.Login.Coordinator.MaximumDuration}
 	if custody != nil {
 		state.logout, err = composeEnterpriseSAMLLogout(start, n, custody)

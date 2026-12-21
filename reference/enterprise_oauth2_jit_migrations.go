@@ -14,6 +14,10 @@ func (s StoreSet) enterpriseOAuth2JITMigrationCatalog(ctx context.Context, catal
 	if selected == nil || !selected.jitHistory {
 		return catalog, nil
 	}
+	return appendEnterpriseOAuth2JITHistory(ctx, catalog)
+}
+
+func appendEnterpriseOAuth2JITHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
 	if len(catalog) == 0 {
 		return nil, identity.InvalidInputError{Field: "reference_enterprise_oauth2_jit_history"}
 	}

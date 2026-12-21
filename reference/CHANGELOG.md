@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into [SP-initiated SAML first-login JIT](enterprise_saml_jit.md) through
+  the original signed ACS and atomic native identity, ordinary membership,
+  known-empty MFA and session owners. Retain the forward-only provenance
+  history when disabling provisioning; linked-only remains the default.
+
 - Select generic enterprise OAuth2 role snapshots through the existing
   registered callback and original role owner, preserving default-off
   behavior, complete observation denial and retained reader history.

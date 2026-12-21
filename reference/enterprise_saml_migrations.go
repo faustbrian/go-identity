@@ -15,6 +15,11 @@ func (s StoreSet) enterpriseSAMLMigrationCatalog(ctx context.Context, catalog []
 	if f == nil || f.enterpriseSAML == nil {
 		return catalog, nil
 	}
+	var err error
+	catalog, err = s.enterpriseSAMLJITMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	// SAML extends the shared provider and OAuth2 session custody already
 	// installed above. These are storage predecessors; they enable no routes.
 	providers := migrationHistory{namespace: "identity_enterprise_saml", owners: map[migrations.Version]ModuleID{}}
