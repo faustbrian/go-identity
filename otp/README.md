@@ -1,5 +1,31 @@
 # otp
 
+## Email-code password recovery contract
+
+`PasswordResetService` is an optional transport-neutral contract, not an enabled
+native workflow. Its selected Send must issue only password-reset/email scope
+with the hidden canonical emailed-reset capability. Completion must consume
+that capability, the OTP and the original sessionless browser atomically with
+canonical password replacement and required session revocation. An ordinary
+link reset, signin or standalone Check cannot substitute for that conjunction.
+No concrete service, PostgreSQL executor or HTTP endpoint is added here.
+
+`NewContinuation` recognizes the published session email-recovery purpose and
+uses the distinct v12 authorization domain. It requires email password reset,
+a known subject, the original tenant/policy epoch and no remember choice. It
+retains the original browser timeline, cookie, nonce and keyed mailbox binding;
+this structural custody neither authenticates the browser nor creates proof.
+Phone signup v11 and every earlier frame remain unchanged.
+
+`PasswordResetRequest.Validate` checks bounded shape only. Keep the unnormalized
+borrowed replacement password alive during the call, then destroy it. After
+ambiguity retain `PasswordResetRecovery` and call `RecoverPasswordReset` instead
+of submitting another completion. Recovery is original code-free correlation,
+not permission to disclose history or repeat protected effects. Its owner must
+authenticate original possession and current disclosure policy even after the
+original flow is consumed. The optional trusted rate-source port must never be
+exposed as a public discovery endpoint.
+
 ## First-password custody from an original OTP session
 
 `NewOTPFirstPasswordAuthorization(original, binding)` explicitly retains an

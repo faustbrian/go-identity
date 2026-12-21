@@ -189,6 +189,9 @@ type continuationState struct {
 // Explicit sessionless phone recovery uses v6, requires password-reset/SMS
 // and a known subject, and binds the original recovery purpose and keyed target
 // commitment without a remember choice. No other operation may reuse that flow.
+// Sessionless email recovery uses disjoint v12, requires password-reset/email,
+// a known subject and the original policy epoch. It binds the recovery purpose
+// and keyed mailbox commitment. This does not enable native reset execution.
 // Explicit NewOTPFirstPasswordAuthorization uses disjoint v9/v10 email-OTP-origin
 // frames (tokenless/CSRF-bound). It accepts only email PurposeStepUp for the exact
 // source tenant/user, target and action-policy epoch, with no remember choice.
@@ -220,6 +223,13 @@ func NewContinuation(s DigestScopeSpec, a FlowAuthorization, remember session.Re
 			return Continuation{}, ErrInvalidAuthorization
 		}
 		b = []byte("identity-otp-authorization-v2\x00")
+		if original.Binding.Intent.Purpose == session.PreAuthEmailOTPPasswordRecovery {
+			if s.Purpose != PurposePasswordReset || s.Channel != ChannelEmail || s.SubjectID == "" || s.PolicyVersion != original.Binding.Intent.PolicyVersion {
+				return Continuation{}, ErrInvalidAuthorization
+			}
+			b = []byte("identity-otp-authorization-v12\x00")
+			recoveryIntent = &original.Binding.Intent
+		}
 		if original.Binding.Intent.Purpose == session.PreAuthPhonePasswordRecovery {
 			if s.Purpose != PurposePasswordReset || s.Channel != ChannelSMS || s.SubjectID == "" {
 				return Continuation{}, ErrInvalidAuthorization

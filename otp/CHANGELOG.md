@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the transport-neutral email-code password reset and code-free original
+  recovery contracts. Bind sessionless email recovery in disjoint v12 custody
+  to its original mailbox, browser and policy epoch, without enabling native
+  reset execution or changing phone signup and earlier authorization frames.
+
 - Prepare consuming phone signup verification only for the original
   SMS and anonymous pre-auth scope, with a distinct Verify command record.
   Existing phone verification and other OTP profiles stay unchanged.
