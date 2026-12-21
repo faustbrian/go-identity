@@ -15,7 +15,7 @@ func preAuthIssueOperation() identity.FeatureOperation {
 }
 
 func mapPreAuthIssue(b identity.CommandBinding, record session.PreAuthTransaction) (identity.Command, error) {
-	s, provider, recovery, err := preAuthCodecProjection(record)
+	s, provider, recovery, oauth, err := preAuthCodecProjection(record)
 	op := preAuthIssueOperation()
 	if err != nil || b.ValidateFor(op) != nil || s.Version != 1 || b.TenantID != s.Binding.Intent.TenantID || b.AnonymousFlowID != string(s.Binding.ID) || b.RecordID != string(s.Binding.ID) || b.PolicyID != s.Binding.Intent.PolicyID || b.PolicyVersion != s.Binding.Intent.PolicyVersion {
 		return identity.Command{}, session.ErrInvalidPreAuthTransaction
@@ -67,6 +67,12 @@ func mapPreAuthIssue(b identity.CommandBinding, record session.PreAuthTransactio
 		text("flow.sso-recovery.recipient", string(recovery.RecipientID))
 		number("flow.sso-recovery.policy-version", recovery.PolicyVersion)
 		text("flow.sso-recovery.capability", recovery.CapabilityID)
+	}
+	if i.Purpose == session.PreAuthOAuthAuthorization {
+		text("flow.oauth-authorization.environment", oauth.Environment)
+		text("flow.oauth-authorization.client", oauth.ClientID)
+		number("flow.oauth-authorization.client-version", oauth.ClientVersion)
+		add("flow.oauth-authorization.request", identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: oauth.RequestDigest[:]})
 	}
 	return identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields})
 }
@@ -128,7 +134,7 @@ func nativePreAuthIssue(command identity.Command) (identity.CommandBinding, sess
 	}
 	if _, present := values["flow.purpose"]; present {
 		purpose := number("flow.purpose")
-		if purpose != uint64(session.PreAuthPhonePasswordRecovery) && purpose != uint64(session.PreAuthEmailOTPPasswordRecovery) && purpose != uint64(session.PreAuthSSORecovery) && purpose != uint64(session.PreAuthSessionTransfer) {
+		if purpose != uint64(session.PreAuthPhonePasswordRecovery) && purpose != uint64(session.PreAuthEmailOTPPasswordRecovery) && purpose != uint64(session.PreAuthSSORecovery) && purpose != uint64(session.PreAuthSessionTransfer) && purpose != uint64(session.PreAuthOAuthAuthorization) {
 			return bad()
 		}
 		b.Intent.Purpose = session.PreAuthPurpose(purpose)
@@ -174,6 +180,20 @@ func nativePreAuthIssue(command identity.Command) (identity.CommandBinding, sess
 			RecipientID: identity.UserID(text("flow.sso-recovery.recipient")), PolicyVersion: number("flow.sso-recovery.policy-version"),
 			CapabilityID: text("flow.sso-recovery.capability")}
 	}
+	var oauth session.OAuthAuthorizationPreAuthScope
+	if b.Intent.Purpose == session.PreAuthOAuthAuthorization {
+		if provider.Mode != 0 {
+			return bad()
+		}
+		oauth = session.OAuthAuthorizationPreAuthScope{Issuer: b.Intent.Origin, RedirectURI: b.Intent.CallbackURL,
+			Environment: text("flow.oauth-authorization.environment"), ClientID: text("flow.oauth-authorization.client"),
+			ClientVersion: number("flow.oauth-authorization.client-version")}
+		digest := take("flow.oauth-authorization.request", identity.FeatureBytes).Bytes
+		if len(digest) != len(oauth.RequestDigest) {
+			return bad()
+		}
+		copy(oauth.RequestDigest[:], digest)
+	}
 	if !valid || len(values) != 0 {
 		return bad()
 	}
@@ -181,6 +201,8 @@ func nativePreAuthIssue(command identity.Command) (identity.CommandBinding, sess
 	var err error
 	if b.Intent.Purpose == session.PreAuthSSORecovery {
 		record, err = session.NewSSORecoveryPreAuthTransaction(session.SSORecoveryPreAuthTransactionSpec{Transaction: s, Scope: recovery})
+	} else if b.Intent.Purpose == session.PreAuthOAuthAuthorization {
+		record, err = session.NewOAuthAuthorizationPreAuthTransaction(session.OAuthAuthorizationPreAuthTransactionSpec{Transaction: s, Scope: oauth})
 	} else {
 		record, err = buildPreAuthRecord(s, provider)
 	}

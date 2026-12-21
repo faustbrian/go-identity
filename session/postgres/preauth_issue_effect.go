@@ -23,9 +23,17 @@ type preAuthIssueProfile struct {
 	purpose                          session.PreAuthPurpose
 	provider                         session.PreAuthProviderBinding
 	recovery                         bool
+	oauthAuthorization               session.OAuthAuthorizationPreAuthScope
 }
 
 func (p *preAuthIssueProfile) projection(record session.PreAuthTransaction) (session.PreAuthTransactionSpec, error) {
+	if p != nil && p.oauthAuthorization != (session.OAuthAuthorizationPreAuthScope{}) {
+		bound, err := record.OAuthAuthorizationBindings()
+		if err != nil || bound.Scope != p.oauthAuthorization || p.provider != (session.PreAuthProviderBinding{}) || p.recovery {
+			return session.PreAuthTransactionSpec{}, session.ErrInvalidPreAuthTransaction
+		}
+		return bound.Transaction, nil
+	}
 	if p != nil && p.recovery {
 		bound, err := record.SSORecoveryBindings()
 		return bound.Transaction, err
@@ -44,7 +52,7 @@ func (p *preAuthIssueProfile) matches(b identity.CommandBinding, record session.
 	if err != nil {
 		return false
 	}
-	if (p.provider.Mode != 0 || p.recovery) && s.Binding.ExpiresAt.Sub(s.Binding.IssuedAt) != 5*time.Minute {
+	if (p.provider.Mode != 0 || p.recovery || p.oauthAuthorization != (session.OAuthAuthorizationPreAuthScope{})) && s.Binding.ExpiresAt.Sub(s.Binding.IssuedAt) != 5*time.Minute {
 		return false
 	}
 	i := s.Binding.Intent
@@ -78,7 +86,7 @@ func (r *Repository) applyPreAuthIssue(ctx context.Context, w kernel.Work, comma
 		}
 	}
 	config := Config{Schema: strings.Trim(r.schema, "\""), MaximumDuration: r.maximumDuration}
-	if err := stagePreAuthIssueProfile(ctx, w, config, b, record, r.preAuthIssue.provider, r.preAuthIssue.recovery); err != nil {
+	if err := stagePreAuthIssueOwner(ctx, w, config, b, record, *r.preAuthIssue); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	return identity.FeatureReceipt{Operation: preAuthIssueOperation(), AfterVersion: 1}, nil
@@ -89,12 +97,16 @@ func stagePreAuthIssue[R SessionRows](ctx context.Context, w PreAuthWriter[R], c
 }
 
 func stagePreAuthIssueProfile[R SessionRows](ctx context.Context, w PreAuthWriter[R], c Config, b identity.CommandBinding, record session.PreAuthTransaction, provider session.PreAuthProviderBinding, recovery bool) error {
-	if err := insertPreAuthProfile(ctx, w, c, record, provider, recovery); err != nil {
+	return stagePreAuthIssueOwner(ctx, w, c, b, record, preAuthIssueProfile{provider: provider, recovery: recovery})
+}
+
+func stagePreAuthIssueOwner[R SessionRows](ctx context.Context, w PreAuthWriter[R], c Config, b identity.CommandBinding, record session.PreAuthTransaction, profile preAuthIssueProfile) error {
+	if err := insertPreAuthOwner(ctx, w, c, record, profile); err != nil {
 		return err
 	}
 	// Admission uses locked primary time and the exact original commitment. An
 	// expired/changed flow aborts issuance and its retained evidence together.
-	if err := requirePreAuthProfile(ctx, w, c, record, provider, recovery); err != nil {
+	if err := requirePreAuthOwner(ctx, w, c, record, profile); err != nil {
 		return err
 	}
 	original, err := preAuthIssueRecordDigest(record)

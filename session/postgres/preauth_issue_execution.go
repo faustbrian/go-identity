@@ -94,10 +94,20 @@ func NewSSORecoveryPreAuthIssueExecutor(pool *database.Pool, c PreAuthIssueExecu
 }
 
 func newSelectedPreAuthIssueExecutor(pool *database.Pool, c PreAuthIssueExecutorConfig, provider session.PreAuthProviderBinding, recovery bool) (*PreAuthIssueExecutor, error) {
+	return newPreAuthIssueExecutorOwner(pool, c, provider, recovery, session.OAuthAuthorizationPreAuthScope{})
+}
+
+func newPreAuthIssueExecutorOwner(pool *database.Pool, c PreAuthIssueExecutorConfig, provider session.PreAuthProviderBinding, recovery bool, oauth session.OAuthAuthorizationPreAuthScope) (*PreAuthIssueExecutor, error) {
 	if pool == nil || pool.Raw() == nil || nilIssueDependency(c.Authorization) || nilIssueDependency(c.Clock) || !scopeID(string(c.ActorID)) || !scopeID(c.PolicyID) || c.PolicyVersion == 0 || c.AuditRetentionVersion == 0 || c.Coordinator.MaximumDuration < time.Millisecond || c.Coordinator.MaximumDuration > 30*time.Second {
 		return nil, session.ErrInvalidInput
 	}
 	if !recovery && c.Purpose == session.PreAuthSSORecovery {
+		return nil, session.ErrInvalidInput
+	}
+	isOAuth := oauth != (session.OAuthAuthorizationPreAuthScope{})
+	if isOAuth && (recovery || provider != (session.PreAuthProviderBinding{}) || oauth.Validate() != nil ||
+		c.Purpose != session.PreAuthOAuthAuthorization || c.Action != session.OAuthAuthorizationPreAuthAction || c.Origin != oauth.Issuer || c.CallbackURL != oauth.RedirectURI) ||
+		!isOAuth && c.Purpose == session.PreAuthOAuthAuthorization {
 		return nil, session.ErrInvalidInput
 	}
 	// The core owns exact URL/action validation. Use a fixed non-issuing template
@@ -111,13 +121,15 @@ func newSelectedPreAuthIssueExecutor(pool *database.Pool, c PreAuthIssueExecutor
 		remember = session.RememberPolicy{}
 		identifier = [32]byte{1}
 	}
-	if recovery || c.Purpose == session.PreAuthSessionTransfer {
+	if recovery || c.Purpose == session.PreAuthSessionTransfer || isOAuth {
 		remember = session.RememberPolicy{}
 	}
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	template := session.PreAuthTransactionSpec{Binding: session.PreAuthBinding{ID: "AQEBAQEBAQEBAQEBAQEBAQ", Intent: session.PreAuthIntent{TenantID: "configuration", Action: c.Action, Origin: c.Origin, CallbackURL: c.CallbackURL, Nonce: [32]byte{1}, Remember: remember, PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, IdentifierBinding: identifier, Purpose: c.Purpose}, IssuedAt: stamp, ExpiresAt: stamp.Add(5 * time.Minute)}, Cookie: session.TokenDigest{KeyVersion: 1, Sum: [32]byte{1}}, Version: 1}
 	if recovery {
 		_, err = session.NewSSORecoveryPreAuthTransaction(session.SSORecoveryPreAuthTransactionSpec{Transaction: template, Scope: session.SSORecoveryPreAuthScope{OrganizationID: "configuration", RecipientID: "configuration", PolicyVersion: 1, CapabilityID: "configuration"}})
+	} else if isOAuth {
+		_, err = session.NewOAuthAuthorizationPreAuthTransaction(session.OAuthAuthorizationPreAuthTransactionSpec{Transaction: template, Scope: oauth})
 	} else {
 		_, err = buildPreAuthRecord(template, provider)
 	}
@@ -128,7 +140,7 @@ func newSelectedPreAuthIssueExecutor(pool *database.Pool, c PreAuthIssueExecutor
 	if err != nil {
 		return nil, err
 	}
-	native.preAuthIssue = &preAuthIssueProfile{actor: identity.ActorID(strings.Clone(string(c.ActorID))), action: strings.Clone(c.Action), origin: strings.Clone(c.Origin), callback: strings.Clone(c.CallbackURL), policy: strings.Clone(c.PolicyID), version: c.PolicyVersion, purpose: c.Purpose, provider: provider, recovery: recovery}
+	native.preAuthIssue = &preAuthIssueProfile{actor: identity.ActorID(strings.Clone(string(c.ActorID))), action: strings.Clone(c.Action), origin: strings.Clone(c.Origin), callback: strings.Clone(c.CallbackURL), policy: strings.Clone(c.PolicyID), version: c.PolicyVersion, purpose: c.Purpose, provider: provider, recovery: recovery, oauthAuthorization: oauth}
 	domain, err := kernel.NewRepository(pool, kernel.Config{MaximumDuration: c.Coordinator.MaximumDuration})
 	if err != nil {
 		return nil, err

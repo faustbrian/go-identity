@@ -78,13 +78,17 @@ func preAuthSelectedContext(ctx context.Context, q any, c Config, record session
 }
 
 func preAuthProfileContext(ctx context.Context, q any, c Config, record session.PreAuthTransaction, provider session.PreAuthProviderBinding, recovery bool) (context.Context, context.CancelFunc, session.PreAuthTransactionSpec, []byte, error) {
+	return preAuthOwnerContext(ctx, q, c, record, preAuthIssueProfile{provider: provider, recovery: recovery})
+}
+
+func preAuthOwnerContext(ctx context.Context, q any, c Config, record session.PreAuthTransaction, profile preAuthIssueProfile) (context.Context, context.CancelFunc, session.PreAuthTransactionSpec, []byte, error) {
 	invalid := func() (context.Context, context.CancelFunc, session.PreAuthTransactionSpec, []byte, error) {
 		return nil, nil, session.PreAuthTransactionSpec{}, nil, identity.InvalidInputError{Field: "session_preauth"}
 	}
 	if ctx == nil || nilSessionHandle(q) || !validSchema(c.Schema) || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute {
 		return invalid()
 	}
-	s, err := (&preAuthIssueProfile{provider: provider, recovery: recovery}).projection(record)
+	s, err := profile.projection(record)
 	if err != nil || s.Version > ^uint64(0)-2 {
 		return invalid()
 	}
@@ -116,7 +120,11 @@ func insertSelectedPreAuth[R SessionRows](ctx context.Context, q PreAuthWriter[R
 }
 
 func insertPreAuthProfile[R SessionRows](ctx context.Context, q PreAuthWriter[R], c Config, record session.PreAuthTransaction, provider session.PreAuthProviderBinding, recovery bool) error {
-	bounded, stop, s, canonical, err := preAuthProfileContext(ctx, q, c, record, provider, recovery)
+	return insertPreAuthOwner(ctx, q, c, record, preAuthIssueProfile{provider: provider, recovery: recovery})
+}
+
+func insertPreAuthOwner[R SessionRows](ctx context.Context, q PreAuthWriter[R], c Config, record session.PreAuthTransaction, profile preAuthIssueProfile) error {
+	bounded, stop, s, canonical, err := preAuthOwnerContext(ctx, q, c, record, profile)
 	if err != nil {
 		return err
 	}
@@ -144,12 +152,16 @@ func requireSelectedPreAuth[R SessionRows](ctx context.Context, q SessionQueryer
 }
 
 func requirePreAuthProfile[R SessionRows](ctx context.Context, q SessionQueryer[R], c Config, record session.PreAuthTransaction, provider session.PreAuthProviderBinding, recovery bool) error {
-	bounded, stop, s, canonical, err := preAuthProfileContext(ctx, q, c, record, provider, recovery)
+	return requirePreAuthOwner(ctx, q, c, record, preAuthIssueProfile{provider: provider, recovery: recovery})
+}
+
+func requirePreAuthOwner[R SessionRows](ctx context.Context, q SessionQueryer[R], c Config, record session.PreAuthTransaction, profile preAuthIssueProfile) error {
+	bounded, stop, s, canonical, err := preAuthOwnerContext(ctx, q, c, record, profile)
 	if err != nil {
 		return err
 	}
 	defer stop()
-	return lockPreAuthProfile(bounded, q, c, record, s, canonical, nil, false, provider, recovery)
+	return lockPreAuthOwner(bounded, q, c, record, s, canonical, nil, false, profile)
 }
 
 // ReservePreAuth changes issued to reserved exactly once under an update lock,
@@ -243,6 +255,10 @@ func lockSelectedPreAuth[R SessionRows](ctx context.Context, q SessionQueryer[R]
 }
 
 func lockPreAuthProfile[R SessionRows](ctx context.Context, q SessionQueryer[R], c Config, record session.PreAuthTransaction, s session.PreAuthTransactionSpec, canonical []byte, use *PreAuthUse, update bool, provider session.PreAuthProviderBinding, recovery bool) error {
+	return lockPreAuthOwner(ctx, q, c, record, s, canonical, use, update, preAuthIssueProfile{provider: provider, recovery: recovery})
+}
+
+func lockPreAuthOwner[R SessionRows](ctx context.Context, q SessionQueryer[R], c Config, record session.PreAuthTransaction, s session.PreAuthTransactionSpec, canonical []byte, use *PreAuthUse, update bool, profile preAuthIssueProfile) error {
 	if err := lockPreAuthRecord(ctx, q, c, s, canonical, use, update); err != nil {
 		return err
 	}
@@ -262,16 +278,18 @@ func lockPreAuthProfile[R SessionRows](ctx context.Context, q SessionQueryer[R],
 	if ctx.Err() != nil {
 		return readError(ctx, ctx.Err())
 	}
-	if recovery {
+	if profile.oauthAuthorization != (session.OAuthAuthorizationPreAuthScope{}) {
+		err = record.CheckOAuthAuthorization(now, s.Binding, profile.oauthAuthorization, s.Cookie)
+	} else if profile.recovery {
 		bound, bindErr := record.SSORecoveryBindings()
 		if bindErr != nil {
 			return identity.ForbiddenError{}
 		}
 		err = record.CheckSSORecovery(now, s.Binding, bound.Scope, s.Cookie)
-	} else if provider == (session.PreAuthProviderBinding{}) {
+	} else if profile.provider == (session.PreAuthProviderBinding{}) {
 		err = record.Check(now, s.Binding, s.Cookie)
 	} else {
-		err = record.CheckProvider(now, s.Binding, provider, s.Cookie)
+		err = record.CheckProvider(now, s.Binding, profile.provider, s.Cookie)
 	}
 	if err != nil {
 		return identity.ForbiddenError{}

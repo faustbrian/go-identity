@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Persist explicitly selected OAuth authorization pre-auth scope using the
+  original session command and primary read. Keep other pre-auth profiles
+  unchanged; the OAuth owner remains responsible for signing and admission.
+
 - Add selected email OTP recovery pre-auth storage/mapping and existing-work
   password-reset session-effect selection, with separate forward purpose
   expansion and validation migrations. Kernel runtime admission remains

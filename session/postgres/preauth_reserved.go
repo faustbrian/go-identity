@@ -49,6 +49,10 @@ func ReadSSORecoveryPreAuth[R SessionRows](ctx context.Context, q SessionQueryer
 }
 
 func readPreAuthProfile[R SessionRows](ctx context.Context, q SessionQueryer[R], c Config, tenant identity.TenantID, id identity.PreAuthTransactionID, selected session.PreAuthProviderBinding, recovery bool) (session.PreAuthTransaction, error) {
+	return readPreAuthOwner(ctx, q, c, tenant, id, preAuthIssueProfile{provider: selected, recovery: recovery})
+}
+
+func readPreAuthOwner[R SessionRows](ctx context.Context, q SessionQueryer[R], c Config, tenant identity.TenantID, id identity.PreAuthTransactionID, profile preAuthIssueProfile) (session.PreAuthTransaction, error) {
 	if ctx == nil || nilSessionHandle(q) || !validSchema(c.Schema) || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute || !scopeID(string(tenant)) {
 		return session.PreAuthTransaction{}, identity.InvalidInputError{Field: "session_preauth"}
 	}
@@ -90,7 +94,7 @@ func readPreAuthProfile[R SessionRows](ctx context.Context, q SessionQueryer[R],
 	if err != nil {
 		return session.PreAuthTransaction{}, identity.UnavailableError{}
 	}
-	s, err := (&preAuthIssueProfile{provider: selected, recovery: recovery}).projection(record)
+	s, err := profile.projection(record)
 	if err != nil {
 		return session.PreAuthTransaction{}, identity.ForbiddenError{}
 	}
