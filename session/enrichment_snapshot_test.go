@@ -276,7 +276,8 @@ func TestSnapshotEnrichmentRetainsFailuresAndCancellation(t *testing.T) {
 						t.Fatal("deadline suppressed", err)
 					}
 				case "malformed":
-					if err != session.ErrUnavailable {
+					var malformed session.EnrichmentMalformedOutputError
+					if !errors.Is(err, session.ErrUnavailable) || !errors.As(err, &malformed) {
 						t.Fatal("malformed success did not fail", err)
 					}
 				default:

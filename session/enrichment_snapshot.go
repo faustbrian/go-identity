@@ -117,8 +117,10 @@ func NewSnapshotEnrichmentService(provider SnapshotSessionEnricher, config Enric
 
 // Enrich evaluates the exact source/schema and complete snapshot after the
 // caller's independent admission. Invalid inputs return ErrInvalidInput;
-// callback errors, malformed output, panics and cancellation have exactly the
-// EnrichmentService semantics. Context values cannot act as hidden inputs.
+// callback errors, panics and cancellation have the EnrichmentService semantics.
+// Malformed successful output returns EnrichmentMalformedOutputError wrapping
+// ErrUnavailable, preserving failure through optional callback composition.
+// Context values cannot act as hidden inputs.
 // The result must never authorize, authenticate, renew or replace session state.
 func (s *SnapshotEnrichmentService) Enrich(ctx context.Context, source Session, snapshot EnrichmentSnapshot) (Enrichment, error) {
 	if s == nil || issuerNil(s.provider) || ctx == nil || snapshot.state == nil {
@@ -130,7 +132,7 @@ func (s *SnapshotEnrichmentService) Enrich(ctx context.Context, source Session, 
 		provider: snapshotEnricher{provider: s.provider, snapshot: snapshot},
 		config:   s.config,
 	}
-	return service.Enrich(ctx, source)
+	return service.enrich(ctx, source, EnrichmentMalformedOutputError{})
 }
 
 type snapshotEnricher struct {

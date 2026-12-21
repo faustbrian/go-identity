@@ -47,7 +47,8 @@ const (
 	// EnrichmentFail returns a redacted error and no projection on failure.
 	EnrichmentFail EnrichmentFailurePolicy = iota + 1
 	// EnrichmentOmit omits display data on callback errors or panics only.
-	// Malformed successful output still fails closed rather than being cached.
+	// Malformed successful output, including a propagated snapshot classification,
+	// still fails closed rather than being cached.
 	EnrichmentOmit
 )
 
@@ -113,6 +114,12 @@ func copyEnrichmentSchema(s EnrichmentSchema) EnrichmentSchema {
 // Errors and panics are redacted. Cancellation/deadline always return their
 // typed classification, never optional fallback or partial output.
 func (s *EnrichmentService) Enrich(ctx context.Context, source Session) (out Enrichment, err error) {
+	return s.enrich(ctx, source, ErrUnavailable)
+}
+
+// The snapshot profile selects a classified malformed-success error; the public
+// legacy path retains its original exact ErrUnavailable sentinel.
+func (s *EnrichmentService) enrich(ctx context.Context, source Session, malformedOutput error) (out Enrichment, err error) {
 	if ctx == nil || s == nil || issuerNil(s.provider) {
 		return out, ErrInvalidInput
 	}
@@ -149,18 +156,25 @@ func (s *EnrichmentService) Enrich(ctx context.Context, source Session) (out Enr
 		if errors.Is(callbackError, context.DeadlineExceeded) || errors.As(callbackError, &deadline) {
 			return out, identity.DeadlineExceededError{}
 		}
+		var malformed interface {
+			error
+			malformedEnrichmentOutput()
+		}
+		if errors.As(callbackError, &malformed) {
+			return out, EnrichmentMalformedOutputError{}
+		}
 		if s.config.FailurePolicy == EnrichmentOmit {
 			return out, nil
 		}
 		return out, ErrUnavailable
 	}
 	if len(projection.Values) != len(s.config.Schema.FieldNames) {
-		return out, ErrUnavailable
+		return out, malformedOutput
 	}
 	remaining := int(s.config.Schema.MaxBytes)
 	for _, value := range projection.Values {
 		if len(value) > remaining || !utf8.ValidString(value) {
-			return out, ErrUnavailable
+			return out, malformedOutput
 		}
 		remaining -= len(value)
 	}

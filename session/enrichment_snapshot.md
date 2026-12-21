@@ -32,6 +32,14 @@ bounds, defensive ownership, redacted failure/omission policy, panic handling
 and cancellation semantics apply. Every invocation evaluates again; no output
 is retained or shared between calls.
 
+Malformed successful snapshot output returns `EnrichmentMalformedOutputError`.
+Use `errors.As` to identify it and `errors.Is(err, session.ErrUnavailable)` for
+the existing unavailable classification. Propagating this error through another
+`EnrichmentService` still fails closed, even with `EnrichmentOmit`; cancellation
+continues to take precedence. Ordinary callback errors remain optional under
+that policy. The legacy direct service's own malformed output still returns
+the exact `ErrUnavailable` sentinel.
+
 ## Explicit callback contract
 
 The callback must derive output solely from the supplied source, output schema

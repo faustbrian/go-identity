@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Classify malformed successful snapshot enrichment output without allowing
+  optional display omission to hide it through callback composition. Legacy
+  direct enrichment keeps its exact unavailable sentinel and callback policies.
+
 - Add an uncached opt-in display enrichment snapshot contract with bounded
   immutable external inputs and cancellation-only context, preserving the
   original callback, output schema, failure policies and session authority.
