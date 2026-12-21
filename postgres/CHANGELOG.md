@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add exact selected email OTP reset-request issuance metadata and original
+  recipient/credential Work fences; keep native preparation explicitly closed.
+
 - Bind selected email OTP password-reset custody and closed plan/owner metadata
   through the existing Kernel contracts; keep native reset execution disabled.
 

@@ -81,7 +81,7 @@ func (w Work) RequireResetRecipientCredential(ctx context.Context, p FeatureExec
 		return time.Time{}, w.fail(w.state.ctx, invalidWork())
 	}
 	b, f, _, err := w.FeatureScope(p)
-	if err != nil || !passwordResetRequestOperation(f.Operation) || b.UserID != "" || b.AnonymousFlowID == "" || f.Contributor.Owner != "identity/password/postgres" || f.Contributor.ContractID != "identity.password" || f.Contributor.Version != 1 || recipient.Query.Kind != identity.IdentifierEmail || recipient.Query.Eligibility != RecipientVerified || expected.Credential.Kind != identity.CredentialPassword || expected.Credential.Owner != "identity/password" {
+	if err != nil || !resetRecipientIssuanceRequestOperation(f.Operation) || b.UserID != "" || b.AnonymousFlowID == "" || f.Contributor.Owner != "identity/password/postgres" || f.Contributor.ContractID != "identity.password" || f.Contributor.Version != 1 || recipient.Query.Kind != identity.IdentifierEmail || recipient.Query.Eligibility != RecipientVerified || expected.Credential.Kind != identity.CredentialPassword || expected.Credential.Owner != "identity/password" {
 		return time.Time{}, w.fail(ctx, invalidWork())
 	}
 	return w.requireRecipientCredential(ctx, p, recipient, expected, expectedEnabled)
@@ -96,6 +96,9 @@ func (w Work) requireRecipientCredential(ctx context.Context, p FeatureExecution
 	}
 	b, _, _, err := w.FeatureScope(p)
 	if err != nil {
+		return time.Time{}, w.fail(ctx, invalidWork())
+	}
+	if w.state.feature.Operation == identity.OTPPasswordResetRequestOperation() && !otpResetRequestScope(b, w.state.feature, w.state.subjectType, &w.state.lifecycle.plan) {
 		return time.Time{}, w.fail(ctx, invalidWork())
 	}
 	if recipient.Validate() != nil {
@@ -114,7 +117,7 @@ func (w Work) requireRecipientCredential(ctx context.Context, p FeatureExecution
 	// command binding retains the originating anonymous flow for audit/replay.
 	b.UserID = recipient.User.ID
 	now, err := w.requireCredentialLock(ctx, b, expected, false, 0, expectedEnabled)
-	if err == nil && w.state.feature != nil && passwordResetRequestOperation(w.state.feature.Operation) {
+	if err == nil && w.state.feature != nil && resetRecipientIssuanceRequestOperation(w.state.feature.Operation) {
 		// The command keeps its anonymous scope. Only this successful primary
 		// fence can admit its selected recipient to later reset-token staging.
 		if recipient.Query.Kind != identity.IdentifierEmail || recipient.Query.Eligibility != RecipientVerified || expected.Credential.Kind != identity.CredentialPassword || expected.Credential.Owner != "identity/password" {
@@ -199,7 +202,7 @@ func (w Work) requireCredentialLockProfile(ctx context.Context, b identity.Comma
 	admission := identity.CheckCredentialAuthority(current, c, expected.CredentialAuthorityVersion, now)
 	if requiredGeneration != 0 {
 		admission = identity.CheckForcedPasswordChangeAuthority(current, c, expected.CredentialAuthorityVersion, requiredGeneration, now)
-	} else if !expectedEnabled || w.state.feature != nil && passwordResetRequestOperation(w.state.feature.Operation) && w.state.feature.Contributor == (ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}) {
+	} else if !expectedEnabled || w.state.feature != nil && resetRecipientIssuanceRequestOperation(w.state.feature.Operation) && w.state.feature.Contributor == (ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}) {
 		admission = identity.CheckPasswordRecoveryAuthority(current, c, expected.CredentialAuthorityVersion, expectedEnabled, now)
 	}
 	if aggregate != 0 && current.User.Version != aggregate || userVersion != expected.UserAuthorityVersion || identifierVersion != expected.IdentifierAuthorityVersion || admission != nil {

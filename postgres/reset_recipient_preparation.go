@@ -19,7 +19,10 @@ import (
 // created. Multiple password references and malformed primary state deny.
 func (w Work) SelectResetRecipientCredential(ctx context.Context, owner FeaturePreparationContributor, q RecipientQuery) (recipient RecipientRecord, credential CredentialAdmission, enabled bool, err error) {
 	b, f, _, err := w.FeatureScope(owner)
-	if ctx == nil || err != nil || !passwordResetRequestOperation(f.Operation) || f.Contributor.Owner != "identity/password/postgres" || f.Contributor.ContractID != "identity.password" || f.Contributor.Version != 1 || b.UserID != "" || q.UserID != "" || q.TenantID != b.TenantID || q.Kind != identity.IdentifierEmail || q.Eligibility != RecipientVerified || q.Validate() != nil {
+	if ctx == nil || err != nil || !resetRecipientIssuanceRequestOperation(f.Operation) || f.Contributor.Owner != "identity/password/postgres" || f.Contributor.ContractID != "identity.password" || f.Contributor.Version != 1 || b.UserID != "" || q.UserID != "" || q.TenantID != b.TenantID || q.Kind != identity.IdentifierEmail || q.Eligibility != RecipientVerified || q.Validate() != nil {
+		return recipient, credential, false, invalidWork()
+	}
+	if f.Operation == identity.OTPPasswordResetRequestOperation() && !otpResetRequestScope(b, &f, w.state.subjectType, &w.state.lifecycle.plan) {
 		return recipient, credential, false, invalidWork()
 	}
 	rows, err := w.Query(ctx, recipientSelection(q), string(q.TenantID), string(q.Kind), q.CanonicalValue)

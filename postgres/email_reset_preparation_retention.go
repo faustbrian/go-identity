@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"errors"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 var errEmailResetPreparationRecipientInactive = errors.New("email reset preparation recipient is inactive")
@@ -24,11 +26,14 @@ func (w Work) SuppressResetRequestPreparation(ctx context.Context, owner Feature
 	if ctx == nil {
 		return w.fail(w.state.ctx, invalidWork())
 	}
-	b, feature, _, err := w.FeatureScope(owner)
-	if err != nil || w.state.featurePreparationCommand == nil || !passwordResetRequestOperation(feature.Operation) ||
+	b, feature, life, err := w.FeatureScope(owner)
+	if err != nil || w.state.featurePreparationCommand == nil || !resetRecipientIssuanceRequestOperation(feature.Operation) ||
 		b.UserID != "" || b.AnonymousFlowID == "" ||
 		feature.Contributor != (ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}) ||
 		w.state.resetRecipient == nil || !sameParticipant(owner, w.state.resetRecipient.owner) {
+		return w.fail(ctx, invalidWork())
+	}
+	if feature.Operation == identity.OTPPasswordResetRequestOperation() && !otpResetRequestScope(b, &feature, w.state.subjectType, &life) {
 		return w.fail(ctx, invalidWork())
 	}
 	w.state.resetRecipient = nil

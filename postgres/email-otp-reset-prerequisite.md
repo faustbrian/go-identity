@@ -40,15 +40,38 @@ read, persisted mutation or authentication result.
 Generic command preparation, native feature preparation, consuming OTP
 reservation and restored generated execution remain closed to this selected
 profile, even with synthetic owners registered. `credentialResetSelected`
-does not select this operation, and the request cannot reuse ordinary-link
-reset-recipient issuance. No runtime OTP/preparation/mutation exceptions or
-database migration are enabled by this prerequisite.
+does not select this operation. No runtime OTP/preparation/mutation exceptions
+or database migration are enabled by this prerequisite.
+
+## Selected request issuance metadata
+
+The exact `OTPPasswordResetRequestOperation()` has a separate anonymous request
+declaration, `otp.password-reset.requested.v1` at 0→0, and a single one-use
+`identity.otp.password-reset` grant. The existing issuer and optional outer
+delivery wrappers retain their encoding; the delivery target remains the
+original anonymous flow, not the selected recipient. Ordinary emailed-link,
+phone, OTP-send, privacy and historical classifications are unchanged.
+
+Only the existing Work's exact password-owner invocation may select the primary
+verified email/password reference and fence its recipient/current credential.
+Staging compares that same invocation's recipient, credential, original request,
+flow, policy and verification versions against the selected payload. Browser
+and factor metadata are bounded, not authenticated by this structural check;
+their native owners must still establish possession and current authority.
+The existing active-recipient retention and neutral-suppression path also
+recognizes only this exact selected request, without a new query or journal.
+
+Selected request preparation remains explicitly denied at its entry point
+until the native password, OTP and capability owners are integrated. Metadata
+round trips and synthetic Work tests do not establish persisted issuance,
+delivery, code validity or reset execution.
 
 Native integration still needs the selected `email-otp-reset` pre-auth method
 and original browser custody; password request/completion and generated-output
-owners; known-empty MFA generation fences (`RequireEmailOTPResetRequestPreparation`
-and `RequireEmailOTPResetPreparation`); and the existing OTP/capability protocol
-with password replacement and complete session invalidation in one Work.
+owners; and composition of the existing known-empty MFA generation fences
+(`RequireEmailOTPResetRequestPreparation` and `RequireEmailOTPResetPreparation`),
+OTP/capability protocol, password replacement and complete session invalidation
+in one Work.
 The retained expansion/validation suffixes must be integrated and verified
 before their native writers can run. Those adapters, migrations, runtime
 admission and end-to-end/real-PostgreSQL proof are separate downstream work.

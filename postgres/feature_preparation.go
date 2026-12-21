@@ -383,6 +383,11 @@ func (c *Coordinator) prepareFeaturePreparation(original identity.Command, p Com
 	if !ok || p.Feature == nil || p.Feature.Operation != s.Operation || p.Delivery != nil || preparationProtected(p) || p.SubjectType == "" || validateOrganizationInvitationOriginCommand(original, p) != nil {
 		return q, nil, nil, invalidPreparation()
 	}
+	// The selected issuance declaration is available before its native browser,
+	// OTP and issuer preparation owners. Metadata alone must not open generation.
+	if s.Operation == identity.OTPPasswordResetRequestOperation() {
+		return q, nil, nil, invalidPreparation()
+	}
 	if sessionBearerSelected(p.Feature) && !sessionBearerCommandMatchesSource(s, p) {
 		return q, nil, nil, invalidPreparation()
 	}
@@ -952,7 +957,7 @@ func (c *Coordinator) admitFeaturePreparation(ctx context.Context, tx pgx.Tx, or
 	if privacyDownloadIssuanceSelected(p.feature) && !w.state.privacyDownloadArtifact.manifest.Valid() {
 		return w.fail(ctx, invalidWork())
 	}
-	if emailResetUser != nil && q.purpose == passwordResetRequestOutputPurpose && w.state.resetRecipient != nil {
+	if emailResetUser != nil && resetRecipientPreparationClaim(q) && w.state.resetRecipient != nil {
 		selected := w.state.resetRecipient
 		if !sameParticipant(phase, selected.owner) || selected.recipient.Suppressed || selected.recipient.User.ID == "" {
 			return w.fail(ctx, invalidWork())
@@ -1024,7 +1029,10 @@ func (c *Coordinator) retainSubjectFeaturePreparation(ctx context.Context, q cla
 		if err := tx.QueryRow(ctx, lockActivePasswordPreparationUserSQL, string(q.tenant), string(spec.Binding.UserID)).Scan(&active); err != nil {
 			return readFailure(ctx, err)
 		}
-	case passwordResetRequestOutputPurpose:
+	case passwordResetRequestOutputPurpose, "identity.otp.send":
+		if !resetRecipientPreparationClaim(q) {
+			break
+		}
 		if subjects.emailReset != "" {
 			var active int
 			err := tx.QueryRow(ctx, lockActivePasswordPreparationUserSQL, string(q.tenant), string(subjects.emailReset)).Scan(&active)

@@ -133,6 +133,9 @@ func passwordResetRequestOperation(op identity.FeatureOperation) bool {
 
 func validResetRecipientIssuance(b identity.CommandBinding, p CommandPlan) bool {
 	i := p.CapabilityIssuance
+	if p.Feature != nil && p.Feature.Operation.SchemaID == identity.OTPPasswordResetRequestOperation().SchemaID {
+		return validOTPResetRecipientIssuance(b, p)
+	}
 	if i.ResetRecipientUserID == "" {
 		return true
 	}

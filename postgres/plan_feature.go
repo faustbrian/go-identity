@@ -35,6 +35,10 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
+	if p.Feature != nil && p.Feature.Operation.SchemaID == identity.OTPPasswordResetRequestOperation().SchemaID &&
+		(!validOTPResetRequestDeclaration(binding, p) || !validOTPResetRequestDelivery(binding, p)) {
+		return nil, invalidPlan()
+	}
 	if p.CaptchaConfigurationSuccessor && (proofBase || !validCaptchaConfigurationSuccessorPlan(binding, p)) {
 		return nil, invalidPlan()
 	}
