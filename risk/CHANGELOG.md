@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add immutable actual-policy definition bindings and issuer policy/key-version
+  metadata for native current selection. These pure projections contain no key
+  bytes and confer no durable permission or renewed evidence validity.
+
+- Add one finite immutable Authentication-limit tightening successor that
+  advances the core revision once and preserves every other policy setting,
+  counter dimension/window, key identity and evidence lifetime.
+
 - Add closed required-password-change counter mapping that replaces only the
   ordinary session dimension with its authenticated original capability. Keep
   credential-mutation limits, network/user/tenant scope and default policy intact.

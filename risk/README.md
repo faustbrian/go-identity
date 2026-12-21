@@ -9,6 +9,18 @@ RiskEvidence/CaptchaEvidence issuance remain required implementation work.
 
 ## Adoption and API
 
+`Policy.Binding` identifies the actual immutable settings and separate core
+policy revision. `PhoneEvidenceIssuer.PolicyBinding` and `EvidenceKeyVersion`
+describe its concrete evaluator and highest retained integrity/linkage key.
+These are non-secret composition metadata, not current native authority;
+primary selection and original-Work evidence checks remain native-owner duties.
+
+`Policy.TightenAuthenticationLimit(limit)` produces one immediate immutable
+version successor with a strictly lower positive Authentication limit. It
+preserves every other actual setting, counter identity/window and evidence
+lifetime. It is trusted configuration preparation, not current native selection
+or a request override; the native owner must authorize and commit that selection.
+
 ### Observed CAPTCHA issuance rejection
 
 `NewObservedCaptchaEvidenceIssuer(issuer, CaptchaObservationConfig)` explicitly

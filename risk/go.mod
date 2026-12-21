@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/faustbrian/go-audit v1.0.0
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
-	github.com/faustbrian/go-identity v0.0.0-20261220062826-662bad77b40f
+	github.com/faustbrian/go-identity v0.0.0-20261221085729-6bfcd49173e0
 	github.com/faustbrian/go-webauthn v0.0.0-20261020074004-ed89b240ab20
 )
 
