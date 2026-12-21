@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Decode selected preview association IDs through the existing closed Work
+  row destinations before restoring their typed identities.
+
 - Retire one exact associated preview artifact using the authenticated
   original unlink receipt and existing grant owner, preserving historical
   provider binding and denying a mismatched account or link generation.

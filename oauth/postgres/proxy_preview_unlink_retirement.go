@@ -78,11 +78,12 @@ func (u *proxyPreviewUnlinkSource) covers(ctx context.Context, w kernel.Work, sc
 	origin, _ := base64.RawURLEncoding.DecodeString(string(l.OriginCommand))
 	callback, _ := base64.RawURLEncoding.DecodeString(string(l.CallbackCommand))
 	var a proxyPreviewAssociation
-	var accountVersion, linkVersion, generation string
+	var user, account, accountVersion, linkVersion, generation string
 	if err := readRetirementCustody(ctx, w, proxyPreviewUnlinkAssociationSQL(u.owner.signin.start.config.Schema), []any{string(l.Tenant), string(l.Flow), origin, callback},
-		&a.user, &a.account, &accountVersion, &linkVersion, &generation); err != nil {
+		&user, &account, &accountVersion, &linkVersion, &generation); err != nil {
 		return false, err
 	}
+	a.user, a.account = identity.UserID(user), identity.AccountID(account)
 	a.tenant, a.flow, a.origin, a.callback = l.Tenant, l.Flow, l.OriginCommand, l.CallbackCommand
 	var err error
 	a.accountVersion, err = strconv.ParseUint(accountVersion, 10, 64)
