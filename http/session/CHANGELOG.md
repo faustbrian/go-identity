@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a separately selected sibling-session revocation port that supplies one
+  original canonical event identity after successful original subject admission.
+  Keep the existing strict wire, legacy owner and ambiguity/recovery behavior.
+
 - Expose bounded reading of the existing exact account-slot cookie for explicit
   account-set-aware transports without changing default session routing.
 
