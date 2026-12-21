@@ -43,6 +43,13 @@ func phoneEnrollmentSendOperation() identity.FeatureOperation {
 }
 
 func boundIssuanceOperation(b identity.CommandBinding) (identity.FeatureOperation, error) {
+	if b.SchemaID == identity.OTPPasswordResetRequestOperation().SchemaID {
+		op := identity.OTPPasswordResetRequestOperation()
+		if b.ValidateFor(op) != nil || b.RecordID != "" {
+			return identity.FeatureOperation{}, ErrInvalidCommand
+		}
+		return op, nil
+	}
 	if b.SchemaID == phoneSignupSendOperation().SchemaID {
 		if !phoneSignupSendBinding(b) {
 			return identity.FeatureOperation{}, ErrInvalidCommand
@@ -106,6 +113,10 @@ func issuanceScopeMatches(b identity.CommandBinding, scope otp.DigestScopeSpec) 
 		_, subjectErr := identity.ParseIdentifierID(scope.SubjectID)
 		_, targetErr := identity.ParseCommandID(scope.TargetID)
 		return subjectErr == nil && targetErr == nil && scope.Purpose == otp.PurposeMFA && scope.ChallengeID == string(b.CommandID)
+	}
+	if op == identity.OTPPasswordResetRequestOperation() {
+		return scope.Purpose == otp.PurposePasswordReset && scope.Channel == otp.ChannelEmail &&
+			initiationText(scope.SubjectID, 128) && initiationText(scope.TargetID, 128) && scope.ChallengeID == string(b.CommandID) && scope.PolicyVersion == b.PolicyVersion
 	}
 	if scope.SubjectID != string(b.UserID) {
 		return false
@@ -180,6 +191,9 @@ func validIssuance(challenge otp.Challenge, spec identity.FeatureCommandSpec) bo
 	}
 	if op == phoneResetSendOperation() && !phoneResetSendFlow(spec.Binding, s.Continuation, s.IssuedAt, s.ExpiresAt) {
 		return false
+	}
+	if op == identity.OTPPasswordResetRequestOperation() {
+		return !checks.Enabled && emailOTPResetSendFlow(spec.Binding, s.Continuation, s.IssuedAt, s.ExpiresAt)
 	}
 	if _, signup := phoneSignupContinuation(s.Continuation); signup || op == phoneSignupSendOperation() {
 		return op == phoneSignupSendOperation() && !checks.Enabled &&

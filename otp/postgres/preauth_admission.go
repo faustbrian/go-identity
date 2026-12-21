@@ -63,6 +63,10 @@ func (c *AttemptCodec) authenticatePreAuth(ctx context.Context, p *preAuthProfil
 		spec, _, cookie, ok = phoneRecoveryAttemptCustody(command)
 		present = ok
 	}
+	if !ok {
+		spec, _, cookie, ok = emailOTPResetAttemptCustody(command)
+		present = ok
+	}
 	if !ok || !present {
 		return session.PreAuthTransaction{}, ErrInvalidCommand
 	}
@@ -81,7 +85,7 @@ func (c *AttemptCodec) authenticatePreAuthSpec(ctx context.Context, p *preAuthPr
 		return bad(err)
 	}
 	record, err := c.restoreRecord(spec)
-	if err != nil || spec.Operation.OperationID == "identity.phone.password-reset-complete" && !phoneRecoveryAttemptRecord(record) {
+	if err != nil || spec.Operation.OperationID == "identity.phone.password-reset-complete" && !phoneRecoveryAttemptRecord(record) || spec.Operation == identity.OTPPasswordResetOperation() && !emailOTPResetAttemptRecord(record) {
 		return bad(ErrInvalidCommand)
 	}
 	// restoreRecord has authenticated the unique named version. Never substitute

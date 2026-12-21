@@ -67,6 +67,7 @@ type Contributor struct {
 	phoneSignin               *phoneSigninProfile
 	phoneSignup               *phoneSignupSendOwner
 	phoneRecovery             *phoneRecoveryProfile
+	emailOTPReset             bool
 	firstPassword             *firstPasswordProfile
 	firstPasswordConfirmation *firstPasswordConfirmation
 }

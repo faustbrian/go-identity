@@ -27,6 +27,13 @@ type nativeFlow struct {
 }
 
 func (p *Contributor) authenticateFlow(ctx context.Context, command identity.Command, plan kernel.OTPAttemptPlan) (nativeFlow, error) {
+	if p != nil && p.emailOTPReset {
+		spec, _, cookie, ok := emailOTPResetAttemptCustody(command)
+		if !ok {
+			return nativeFlow{}, ErrInvalidCommand
+		}
+		return p.authenticateFlowSpec(ctx, spec, plan, cookie)
+	}
 	if p != nil && p.firstPasswordConfirmation != nil {
 		spec, selected := command.PasswordFirstSetFeature()
 		_, _, bearer, custody := command.PasswordFirstSetCustody()

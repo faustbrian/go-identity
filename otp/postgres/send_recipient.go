@@ -36,6 +36,10 @@ func unwrapRecipientIssuance(data []byte) ([]byte, *kernel.RecipientRecord, erro
 // Recipient selection remains separate from the original command subject and
 // flow. These bytes are original intent, not a primary-authority clearance.
 func validateSendRecipient(r kernel.RecipientRecord, scope otp.DigestScopeSpec, binding identity.CommandBinding) error {
+	if binding.SchemaID == identity.OTPPasswordResetRequestOperation().SchemaID &&
+		(binding.ValidateFor(identity.OTPPasswordResetRequestOperation()) != nil || scope.SubjectID != string(r.User.ID) || r.Query.UserID != "") {
+		return ErrInvalidCommand
+	}
 	kind := identity.IdentifierEmail
 	if scope.Channel == otp.ChannelSMS {
 		kind = identity.IdentifierPhone

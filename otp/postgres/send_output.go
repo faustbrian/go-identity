@@ -194,7 +194,7 @@ func (p *issuanceContributor) validateSendOutput(command identity.Command) error
 	if !ok {
 		return ErrInvalidCommand
 	}
-	if spec.Operation == mfaEnrollmentSendOperation() || spec.Operation == mfaActiveSendOperation() || spec.Operation == mfaLoginSendOperation() || phoneSMSIssuance(spec.Operation) || spec.Operation == phoneResetSendOperation() || spec.Operation == phoneSignupSendOperation() {
+	if spec.Operation == mfaEnrollmentSendOperation() || spec.Operation == mfaActiveSendOperation() || spec.Operation == mfaLoginSendOperation() || phoneSMSIssuance(spec.Operation) || spec.Operation == phoneResetSendOperation() || spec.Operation == phoneSignupSendOperation() || spec.Operation == identity.OTPPasswordResetRequestOperation() {
 		return p.validateIssuanceDelivery(command)
 	}
 	delivery, err := p.prepared.Plan()

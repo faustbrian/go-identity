@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the selected email-code recovery issuance owner and compound-attempt
+  mapping. Preserve original encrypted browser/mailbox/deadline custody and
+  reuse existing OTP/delivery phases without opening Kernel runtime gates or
+  changing ordinary, phone and signup profiles.
+
 - Allow explicitly selected recovery-regenerate active email-OTP challenges.
   Empty purpose selection remains factor-update only; original consuming
   challenge custody and all unrelated purpose restrictions remain unchanged.

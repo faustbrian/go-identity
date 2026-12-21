@@ -61,6 +61,10 @@ func NewPhoneRecoveryContributor(c ContributorConfig) (*Contributor, error) {
 }
 
 func (p *Contributor) attemptSpec(command identity.Command) (identity.FeatureCommandSpec, bool) {
+	if p != nil && p.emailOTPReset {
+		spec, _, _, ok := emailOTPResetAttemptCustody(command)
+		return spec, ok
+	}
 	if p != nil && p.firstPasswordConfirmation != nil {
 		return command.PasswordFirstSetFeature()
 	}

@@ -57,6 +57,12 @@ func (s sendRequestRecord) validate(binding identity.CommandBinding) error {
 	if op == phoneResetSendOperation() {
 		return s.validatePhoneResetSend(binding)
 	}
+	if op == identity.OTPPasswordResetRequestOperation() {
+		if checks.Enabled || s.recipient == nil || !emailOTPResetSendFlow(binding, s.continuation, s.issuedAt, s.expiresAt) {
+			return ErrInvalidCommand
+		}
+		return nil
+	}
 	if op == mfaLoginSendOperation() {
 		flow, err := retainedMFAFlow(binding, op, s.continuation)
 		if err != nil || s.recipient == nil {

@@ -396,9 +396,14 @@ func (c *AttemptCodec) restoreAttempt(command identity.Command, plan identitypos
 	code, custody := command.OneTimeCode()
 	phoneRecovery := false
 	firstPassword := false
+	emailOTPReset := false
 	if !ok {
 		s, code, _, ok = phoneRecoveryAttemptCustody(command)
 		custody, phoneRecovery = ok, ok
+	}
+	if !ok {
+		s, code, _, ok = emailOTPResetAttemptCustody(command)
+		custody, emailOTPReset = ok, ok
 	}
 	if !ok {
 		s, ok = command.PasswordFirstSetFeature()
@@ -409,7 +414,7 @@ func (c *AttemptCodec) restoreAttempt(command identity.Command, plan identitypos
 		return otp.AttemptCommand{}, ErrInvalidCommand
 	}
 	r, err := c.restoreRecord(s)
-	if err != nil || phoneRecovery && !phoneRecoveryAttemptRecord(r) || firstPassword && !firstPasswordAttemptRecord(r) {
+	if err != nil || phoneRecovery && !phoneRecoveryAttemptRecord(r) || emailOTPReset && !emailOTPResetAttemptRecord(r) || firstPassword && !firstPasswordAttemptRecord(r) {
 		return otp.AttemptCommand{}, ErrInvalidCommand
 	}
 	// restoreRecord authenticated the unique named version in this exact spec.

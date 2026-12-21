@@ -136,6 +136,10 @@ func (p *issuanceContributor) applyPreparedIssuance(ctx context.Context, w kerne
 		if transition.EventType != "otp.sent.v1" || registration.Contributor != (kernel.ContributorDescriptor{Owner: "identity/phone/postgres", ContractID: "identity.phone", Version: 1}) || transition.BeforeVersion != 0 || transition.AfterVersion != 1 {
 			return bad(ErrInvalidCommand)
 		}
+	} else if op == identity.OTPPasswordResetRequestOperation() {
+		if transition.EventType != "otp.password-reset.requested.v1" || registration.Contributor != (kernel.ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}) || transition.BeforeVersion != 0 || transition.AfterVersion != 0 {
+			return bad(ErrInvalidCommand)
+		}
 	} else if transition.EventType != "otp.sent.v1" || registration.Contributor != p.Descriptor() || transition.BeforeVersion != 0 || transition.AfterVersion != 1 {
 		return bad(ErrInvalidCommand)
 	}

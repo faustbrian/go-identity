@@ -1,5 +1,31 @@
 # OTP PostgreSQL
 
+## Selected email-code recovery owner
+
+`NewEmailPasswordResetIssuer` composes the existing OTP generator, encrypted
+delivery owner, digest keys and original pre-auth cookie keys for the exact
+email password-reset request schema. `CaptureInput` retains the verified
+recipient, original browser and capped deadline without generating a code.
+`CheckpointInput` and `RestoreInput` preserve that code-free selection inside
+the password owner's existing encrypted preparation checkpoint.
+
+After acknowledged generation, `Prepare` creates the original code and encrypted
+delivery output; retry uses `Restore`, never another generation. The restored
+value exposes its original `Plan` and can enlist through `Persist` only in the
+registered password owner's Work. It does not own another transaction, journal,
+capability issuer, password writer or delivery sender.
+
+`PrepareConfirmation` authenticates original custody and reads only the committed
+source challenge's current version. `MapEmailPasswordResetWithAuthority` retains
+the compound password, hidden capability, code and browser without comparing or
+consuming them. `NewEmailPasswordResetContributor` selects the existing OTP
+phases for that compound variant; ordinary contributors cannot promote it.
+
+These owner APIs do not open the Kernel's selected preparation, reservation or
+restored-execution gates. The password/capability/MFA/session conjunction and
+required histories must be integrated separately before native reset can run.
+No selected public service, HTTP path or end-to-end reset is enabled here.
+
 ## Native delivery origins for anonymization discovery
 
 Install `UserAnonymizeDeliveryOriginsMigrationSource` after the OTP issuance
