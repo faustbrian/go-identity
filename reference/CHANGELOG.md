@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into [USER API-key creation metadata](apikey_user_create_metadata.md) on
+  the existing create route and native original Work. Preserve default and
+  independent organization selection, omitted versus empty metadata, exact
+  original-key replay/conflict and reveal-once custody.
+
 - Expose exact selected original-unlink preview retirement through the existing
   graph and native owner, retaining historical provider replacement/removal
   and original replay without asserting terminal cascade acknowledgement.
