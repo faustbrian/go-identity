@@ -394,7 +394,7 @@ func protocolOptionsWire(registration bool, policy webauthn.AttestationPolicy) m
 	if registration {
 		fields["rp"] = wireObject([]string{"id", "name"}, map[string]any{"id": wireText(253), "name": wireText(256)})
 		fields["user"] = wireObject([]string{"id", "name", "displayName"}, map[string]any{"id": challenge, "name": challenge, "displayName": challenge})
-		fields["pubKeyCredParams"] = map[string]any{"type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true, "items": wireObject([]string{"type", "alg"}, map[string]any{"type": map[string]any{"const": "public-key"}, "alg": map[string]any{"type": "integer", "enum": []int{-7, -8}}})}
+		fields["pubKeyCredParams"] = map[string]any{"type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true, "items": wireObject([]string{"type", "alg"}, map[string]any{"type": map[string]any{"const": "public-key"}, "alg": map[string]any{"type": "integer", "enum": []int{-7, -8, -257}}})}
 		attestation := "none"
 		if policy == webauthn.PackedSelfAttestation {
 			attestation = "direct"

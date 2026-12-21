@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Describe explicitly selected native RS256 registration options in OpenAPI,
+  permitting at most three unique supported parameters without changing native
+  option generation, algorithm selection, verification or the ES256 default.
+
 - Project the trusted native registration attestation policy into the response
   schema: default none remains exact, while selected packed-self advertises
   direct. Unknown policies and selected metadata without a registration route
