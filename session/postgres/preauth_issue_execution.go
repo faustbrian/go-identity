@@ -35,7 +35,8 @@ type PreAuthIssueExecutorConfig struct {
 	Action, Origin, CallbackURL, PolicyID string
 	PolicyVersion, AuditRetentionVersion  uint64
 	// Purpose selects only the matching core profile; zero preserves login.
-	// Phone recovery has no session choice and requires identifier binding.
+	// Phone and email OTP recovery have no session choice and require identifier
+	// binding. Email OTP recovery also forbids redirects.
 	// SSO recovery requires its explicitly selected executor constructor.
 	// Transfer selects the exact HTTPS target without redirect or Remember.
 	Purpose session.PreAuthPurpose
@@ -106,7 +107,7 @@ func newSelectedPreAuthIssueExecutor(pool *database.Pool, c PreAuthIssueExecutor
 		return nil, session.ErrInvalidInput
 	}
 	var identifier [32]byte
-	if c.Purpose == session.PreAuthPhonePasswordRecovery {
+	if c.Purpose == session.PreAuthPhonePasswordRecovery || c.Purpose == session.PreAuthEmailOTPPasswordRecovery {
 		remember = session.RememberPolicy{}
 		identifier = [32]byte{1}
 	}

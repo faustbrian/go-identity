@@ -29,7 +29,7 @@ type PreAuthWriter[R SessionRows] interface {
 // Values are structural correlation, not authentication or journal authority.
 // The owning native participant derives them from its live sealed Work; never
 // accept them from requests. Policy and tenant must match the original flow.
-// Ordinary actions match directly except the closed phone-recovery relation.
+// Ordinary actions match directly except the closed recovery relations.
 // SSO recovery has a separate selector binding its named recipient, scope and
 // original service authorization policy; ordinary selectors cannot admit it.
 type PreAuthUse struct {
@@ -61,6 +61,10 @@ func (u PreAuthUse) valid(s session.PreAuthTransactionSpec) bool {
 		// custody and renewing it would create a second recovery authority.
 		op := identity.FeatureOperation{Owner: "identity/phone", OperationID: "identity.phone.password-reset-complete", SchemaID: "identity.phone.password-reset-complete.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 		return i.Action == "identity.phone.password-reset-request" && i.Remember == (session.RememberPolicy{}) && i.IdentifierBinding != ([32]byte{}) && u.Command.ValidateFor(op) == nil
+	}
+	if i.Purpose == session.PreAuthEmailOTPPasswordRecovery {
+		return i.Action == session.EmailOTPPasswordRecoveryAction && i.Remember == (session.RememberPolicy{}) &&
+			i.IdentifierBinding != ([32]byte{}) && i.CallbackURL == "" && u.Command.ValidateFor(identity.OTPPasswordResetOperation()) == nil
 	}
 	return u.Command.OperationID == i.Action
 }

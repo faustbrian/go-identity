@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add selected email OTP recovery pre-auth storage/mapping and existing-work
+  password-reset session-effect selection, with separate forward purpose
+  expansion and validation migrations. Kernel runtime admission remains
+  closed until the remaining native owners are composed.
+
 - Execute explicitly selected canonical revoke-one requests through the existing
   source-bound native owner, journal, audit and same-Work outbox. Preserve the
   original event, caller/CSRF/deadline and legacy scalar profile; unsupported

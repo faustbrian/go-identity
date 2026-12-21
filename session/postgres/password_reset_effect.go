@@ -59,7 +59,12 @@ func phonePasswordResetSessionOperation() identity.FeatureOperation {
 }
 
 func resetSessionScope(b identity.CommandBinding, op identity.FeatureOperation, l kernel.LifecyclePlan) bool {
-	return (op == passwordResetSessionOperation() || op == phonePasswordResetSessionOperation()) && b.OperationID == op.OperationID && l.EventType == "password.reset.v1" && l.BeforeVersion > 0 && l.BeforeVersion < ^uint64(0) && l.AfterVersion == l.BeforeVersion+1
+	switch op {
+	case passwordResetSessionOperation(), phonePasswordResetSessionOperation(), identity.OTPPasswordResetOperation():
+		return b.OperationID == op.OperationID && l.EventType == "password.reset.v1" && l.BeforeVersion > 0 && l.BeforeVersion < ^uint64(0) && l.AfterVersion == l.BeforeVersion+1
+	default:
+		return false
+	}
 }
 
 // Apply stages revocation and hash-free original effect evidence. Only the exact
@@ -83,6 +88,9 @@ func (e *PasswordResetEffect) Apply(ctx context.Context, w kernel.Work, owner ke
 	spec, ok := command.PasswordResetFeature()
 	if !ok {
 		spec, ok = command.PhonePasswordResetFeature()
+		if !ok {
+			spec, ok = command.OTPPasswordResetFeature()
+		}
 		if err := w.RequireFeatureCommand(bounded, owner, command); err != nil {
 			return identity.FeatureReceipt{}, err
 		}
