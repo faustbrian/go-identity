@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose the explicitly selected OAuth authorization pre-auth issuer with
+  a separate host-only flow cookie and the existing reveal-once committed
+  issuance/recovery owner. Ordinary login and generic preparation are unchanged.
+
 - Add an explicit OAuth authorization pre-auth transaction scope and isolated
   cookie binding without enabling legacy issuance or native persistence.
 

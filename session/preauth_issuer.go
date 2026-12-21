@@ -26,8 +26,9 @@ func PreAuthIssueOperation() identity.FeatureOperation {
 // independent of the resolved final-session remember choice. LookupKey must be
 // a dedicated retained pre-auth key; TokenSize is 32..64 bytes. Cookie must be
 // the validated __Host-identity_flow Lax/Strict policy for ordinary flows;
-// explicitly selected frontchannel issuers require it to be zero. MaximumDuration is
-// 1ms..30s. Clock must be concurrency-safe, trusted and nonblocking.
+// explicitly selected frontchannel and OAuth authorization issuers require it
+// to be zero and set their own cookie scope. MaximumDuration is 1ms..30s.
+// Clock must be concurrency-safe, trusted and nonblocking.
 type PreAuthIssuerConfig struct {
 	ActorID                               identity.ActorID
 	Action, Origin, CallbackURL, PolicyID string
@@ -40,15 +41,16 @@ type PreAuthIssuerConfig struct {
 	// Purpose zero preserves login. Phone and email OTP recovery require zero
 	// Remember and an original nonzero identifier binding. Email OTP recovery
 	// also forbids redirects. Transfer requires the closed HTTPS target action
-	// and no Remember, identifier binding or redirect.
+	// and no Remember, identifier binding or redirect. OAuth authorization needs
+	// its dedicated issuer and complete scope, with no Remember or identifier.
 	Purpose PreAuthPurpose
 }
 
 // PreAuthPrepareInput supplies server-selected command, tenant and correlation
 // identities plus the already-resolved final session choice for login, or zero
 // Remember and a nonzero identifier commitment for phone or email OTP recovery.
-// A transfer target has neither. Input cannot select the flow ID, nonce, cookie, original
-// timeline or trusted profile. Retain the returned preparation unchanged;
+// A transfer target or OAuth authorization has neither. Input cannot select the
+// flow ID, nonce, cookie, original timeline or trusted profile. Retain preparation unchanged;
 // calling Prepare again is not a retry.
 type PreAuthPrepareInput struct {
 	CommandID     identity.CommandID
@@ -65,11 +67,12 @@ type PreAuthPrepareInput struct {
 // Compose the owned durable executor; dependencies remain borrowed and must
 // outlive calls. Preparations retain credentials privately across value copies.
 type PreAuthIssuer struct {
-	executor     PreAuthIssuanceExecutor
-	config       PreAuthIssuerConfig
-	frontchannel FrontchannelCookiePolicy
-	provider     PreAuthProviderBinding
-	operation    identity.FeatureOperation
+	executor           PreAuthIssuanceExecutor
+	config             PreAuthIssuerConfig
+	frontchannel       FrontchannelCookiePolicy
+	provider           PreAuthProviderBinding
+	operation          identity.FeatureOperation
+	oauthAuthorization OAuthAuthorizationPreAuthScope
 }
 
 // NewPreAuthIssuer validates trusted composition without IO or entropy. The
@@ -101,12 +104,16 @@ func NewSAMLFrontchannelIssuer(executor PreAuthIssuanceExecutor, c PreAuthIssuer
 }
 
 func newPreAuthIssuer(executor PreAuthIssuanceExecutor, c PreAuthIssuerConfig, frontchannel FrontchannelCookiePolicy, provider PreAuthProviderBinding, operation identity.FeatureOperation) (*PreAuthIssuer, error) {
+	return newPreAuthIssuerWithOAuth(executor, c, frontchannel, provider, operation, OAuthAuthorizationPreAuthScope{})
+}
+
+func newPreAuthIssuerWithOAuth(executor PreAuthIssuanceExecutor, c PreAuthIssuerConfig, frontchannel FrontchannelCookiePolicy, provider PreAuthProviderBinding, operation identity.FeatureOperation, oauth OAuthAuthorizationPreAuthScope) (*PreAuthIssuer, error) {
 	if issuerNil(executor) || issuerNil(c.Clock) || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.FlowTTL < time.Minute || c.FlowTTL > 10*time.Minute || c.LookupKey.state == nil || c.TokenSize < 32 || c.TokenSize > 64 {
 		return nil, ErrInvalidIssuer
 	}
 	c.ActorID = identity.ActorID(strings.Clone(string(c.ActorID)))
 	c.Action, c.Origin, c.CallbackURL, c.PolicyID = strings.Clone(c.Action), strings.Clone(c.Origin), strings.Clone(c.CallbackURL), strings.Clone(c.PolicyID)
-	s := &PreAuthIssuer{executor: executor, config: c, frontchannel: frontchannel, provider: provider, operation: operation}
+	s := &PreAuthIssuer{executor: executor, config: c, frontchannel: frontchannel, provider: provider, operation: operation, oauthAuthorization: oauth}
 	// A non-issuing structural template validates the selected profile without
 	// calling the clock or generating credential bytes during construction.
 	remember, _ := ResolveRememberPolicy(BrowserSession, LifetimeConfig{Default: BrowserSession, AbsoluteTTL: time.Hour, IdleTTL: 30 * time.Minute, RefreshAfter: time.Minute, FreshFor: 15 * time.Minute})
@@ -121,6 +128,8 @@ func newPreAuthIssuer(executor PreAuthIssuanceExecutor, c PreAuthIssuerConfig, f
 	case PreAuthSSORecovery:
 		input.Remember = RememberPolicy{}
 		recovery = SSORecoveryPreAuthScope{OrganizationID: "configuration", RecipientID: "configuration", PolicyVersion: 1, CapabilityID: "configuration"}
+	case PreAuthOAuthAuthorization:
+		input.Remember = RememberPolicy{}
 	}
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	command, err := s.original(input, "AQEBAQEBAQEBAQEBAQEBAQ", [32]byte{1}, stamp, TokenDigest{KeyVersion: c.LookupKey.state.version, Sum: [32]byte{1}}, recovery)
@@ -147,7 +156,7 @@ type preparedPreAuthState struct {
 // clock and is never refreshed by retries or final-session remember policy.
 // No durable work, authentication, policy callback or proof consumption occurs.
 func (s *PreAuthIssuer) Prepare(input PreAuthPrepareInput) (PreparedPreAuthIssuance, error) {
-	if s != nil && (s.provider.Mode == PreAuthProviderRedirect || s.config.Purpose == PreAuthSSORecovery) {
+	if s != nil && (s.provider.Mode == PreAuthProviderRedirect || s.config.Purpose == PreAuthSSORecovery || s.config.Purpose == PreAuthOAuthAuthorization) {
 		return PreparedPreAuthIssuance{}, ErrInvalidIssuance
 	}
 	return s.prepare(input, "", nil, SSORecoveryPreAuthScope{})
@@ -194,11 +203,13 @@ func (s *PreAuthIssuer) prepare(input PreAuthPrepareInput, id identity.PreAuthTr
 	if err != nil {
 		return out, err
 	}
-	spec, err := s.projectPreAuthRecord(command.Record)
+	spec, err := s.projectOwnedPreAuthRecord(command.Record)
 	if err != nil {
 		return out, err
 	}
 	switch {
+	case s.config.Purpose == PreAuthOAuthAuthorization:
+		spec.Cookie, err = token.OAuthAuthorizationPreAuthDigest(s.config.LookupKey, spec.Binding, s.oauthAuthorization)
 	case s.config.Purpose == PreAuthSSORecovery:
 		spec.Cookie, err = token.SSORecoveryPreAuthDigest(s.config.LookupKey, spec.Binding, recovery)
 	case s.provider.Mode == 0:
@@ -209,7 +220,7 @@ func (s *PreAuthIssuer) prepare(input PreAuthPrepareInput, id identity.PreAuthTr
 	if err != nil {
 		return out, err
 	}
-	command.Record, err = s.newPreAuthRecord(spec, recovery)
+	command.Record, err = s.newOwnedPreAuthRecord(spec, recovery)
 	if err != nil {
 		return out, err
 	}
@@ -218,19 +229,19 @@ func (s *PreAuthIssuer) prepare(input PreAuthPrepareInput, id identity.PreAuthTr
 
 func (s *PreAuthIssuer) original(i PreAuthPrepareInput, id identity.PreAuthTransactionID, nonce [32]byte, now time.Time, digest TokenDigest, recovery SSORecoveryPreAuthScope) (PreAuthIssueCommand, error) {
 	c := s.config
-	record, err := s.newPreAuthRecord(PreAuthTransactionSpec{Binding: PreAuthBinding{ID: id, Intent: PreAuthIntent{TenantID: i.TenantID, Action: c.Action, Origin: c.Origin, CallbackURL: c.CallbackURL, Nonce: nonce, Remember: i.Remember, PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, IdentifierBinding: i.IdentifierBinding, Purpose: c.Purpose}, IssuedAt: now, ExpiresAt: now.Add(c.FlowTTL)}, Cookie: digest, Version: 1}, recovery)
+	record, err := s.newOwnedPreAuthRecord(PreAuthTransactionSpec{Binding: PreAuthBinding{ID: id, Intent: PreAuthIntent{TenantID: i.TenantID, Action: c.Action, Origin: c.Origin, CallbackURL: c.CallbackURL, Nonce: nonce, Remember: i.Remember, PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, IdentifierBinding: i.IdentifierBinding, Purpose: c.Purpose}, IssuedAt: now, ExpiresAt: now.Add(c.FlowTTL)}, Cookie: digest, Version: 1}, recovery)
 	return PreAuthIssueCommand{CommandID: i.CommandID, CorrelationID: strings.Clone(i.CorrelationID), Record: record}, err
 }
 
 func (s *PreAuthIssuer) binding(c PreAuthIssueCommand) identity.CommandBinding {
-	p, _ := s.projectPreAuthRecord(c.Record)
+	p, _ := s.projectOwnedPreAuthRecord(c.Record)
 	i := p.Binding.Intent
 	op := s.operation
 	return identity.CommandBinding{CommandID: c.CommandID, TenantID: i.TenantID, AnonymousFlowID: string(p.Binding.ID), ActorID: s.config.ActorID, ActorKind: authorization.SubjectServiceAccount, OperationID: op.OperationID, RecordID: string(p.Binding.ID), PolicyID: i.PolicyID, PolicyVersion: i.PolicyVersion, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, CorrelationID: c.CorrelationID}
 }
 
 func (s *PreAuthIssuer) originalProfile(c PreAuthIssueCommand) bool {
-	p, err := s.projectPreAuthRecord(c.Record)
+	p, err := s.projectOwnedPreAuthRecord(c.Record)
 	i := p.Binding.Intent
 	return err == nil && p.Version == 1 && i.Purpose == s.config.Purpose && i.Action == s.config.Action && i.Origin == s.config.Origin && i.CallbackURL == s.config.CallbackURL && i.PolicyID == s.config.PolicyID && i.PolicyVersion == s.config.PolicyVersion && s.binding(c).ValidateFor(s.operation) == nil
 }
@@ -286,8 +297,8 @@ func (s *PreAuthIssuer) Issue(ctx context.Context, p PreparedPreAuthIssuance) (o
 	if err = ctx.Err(); err != nil {
 		return out, err
 	}
-	spec, _ := s.projectPreAuthRecord(c.Record)
-	if err = s.checkPreAuthRecord(c.Record, s.config.Clock.Now(), spec); err != nil {
+	spec, _ := s.projectOwnedPreAuthRecord(c.Record)
+	if err = s.checkOwnedPreAuthRecord(c.Record, s.config.Clock.Now(), spec); err != nil {
 		return out, err
 	}
 	if err = ctx.Err(); err != nil {
@@ -303,7 +314,7 @@ func (s *PreAuthIssuer) Issue(ctx context.Context, p PreparedPreAuthIssuance) (o
 		return out, err
 	}
 	now := s.config.Clock.Now()
-	if err = s.checkPreAuthRecord(c.Record, now, spec); err != nil {
+	if err = s.checkOwnedPreAuthRecord(c.Record, now, spec); err != nil {
 		return out, err
 	}
 	cookie, err := s.preAuthCookie(now, spec.Binding.ExpiresAt)
