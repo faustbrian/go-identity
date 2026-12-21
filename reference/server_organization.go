@@ -34,6 +34,10 @@ type HTTPOrganizationConfiguration struct {
 	List                                              bool
 	ActiveSet, ActiveGet                              bool
 	MemberActiveGet                                   bool
+	// RecipientInvitationDetails additionally selects view=recipient on
+	// InvitationGet using the existing native recipient detail handle. It
+	// requires InvitationGet; the omitted-view manager read stays unchanged.
+	RecipientInvitationDetails bool
 	// ActiveTeamSet additionally requires native ActiveTeamSelection and the
 	// existing ordinary-cookie HTTPSession origins, never account-slot fallback.
 	ActiveTeamSet                                         bool
@@ -99,6 +103,9 @@ func composeOrganizationHTTP(c StoreConfiguration, owner *organizationState, sha
 	}
 	h := *c.HTTPOrganization
 	invalid := identity.InvalidInputError{Field: "reference_http_organization"}
+	if h.RecipientInvitationDetails && !h.InvitationGet {
+		return nil, invalid
+	}
 	roleRead := h.RoleGet || h.RoleList || h.PermissionCheck
 	roleWrite := h.RoleCreate || h.RoleUpdate || h.RoleDelete
 	activeSelection := h.ActiveSet || h.ActiveGet || h.MemberActiveGet
@@ -163,6 +170,11 @@ func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*ident
 	}
 	selected := h.config
 	featureConfig := organizationhttp.FeatureConfig{Config: organizationhttp.Config{Network: network, Sessions: f.session.reader, Service: n.operations, SlugAvailability: n.operations, OrganizationLister: n.operations, MemberLeaver: n.operations, TeamMemberAdder: n.operations, TeamMemberRemover: n.operations, MyTeamLister: n.operations, TeamMemberLister: n.operations, TeamCreator: n.operations, TeamUpdater: n.operations, TeamDeleter: n.operations, TeamLister: n.teamsNative, RoleCreator: n.operations, RoleUpdater: n.operations, RoleDeleter: n.operations, RoleGetter: n.operations, RoleLister: n.operations, PermissionChecker: n, OwnerTransferer: n.operations, OwnerTransferProofs: n.transferProofs, OwnerTransferAudience: n.transferAudience, Archiver: n.operations, Restorer: n.operations, LifecycleProofs: n.lifecycleProofs, LifecycleAudience: n.lifecycleAudience, MetadataUpdater: n.operations, MemberUpdater: n.operations, Invitations: n.invitations, InvitationLister: n.invitations, InvitationSender: n.sender, InvitationResender: n.sender, InvitationCanceller: n.invitations, InvitationExpirer: n.invitations, InvitationRejecter: n.invitations, InvitationAccepter: n.invitations, InvitationProofLimits: n.limits, SafeRate: h.safe, AdminRate: h.admin, SecretRate: h.secret, Now: time.Now, MaximumDuration: n.maximum}, Create: selected.Create, Update: selected.Update, Get: selected.Get, MemberList: selected.MemberList, MemberAdd: selected.MemberAdd, MemberUpdate: selected.MemberUpdate, MemberRemove: selected.MemberRemove, MemberLeave: selected.MemberLeave, OwnerTransfer: selected.OwnerTransfer, Archive: selected.Archive, Restore: selected.Restore, TeamMemberAdd: selected.TeamMemberAdd, TeamMemberRemove: selected.TeamMemberRemove, TeamListMine: selected.TeamListMine, TeamMemberList: selected.TeamMemberList, TeamCreate: selected.TeamCreate, TeamUpdate: selected.TeamUpdate, TeamDelete: selected.TeamDelete, TeamList: selected.TeamList, RoleCreate: selected.RoleCreate, RoleUpdate: selected.RoleUpdate, RoleDelete: selected.RoleDelete, RoleGet: selected.RoleGet, RoleList: selected.RoleList, PermissionCheck: selected.PermissionCheck, InvitationGet: selected.InvitationGet, InvitationListMine: selected.InvitationListMine, InvitationList: selected.InvitationList, InvitationSend: selected.InvitationSend, InvitationAccept: selected.InvitationAccept, InvitationResend: selected.InvitationResend, InvitationCancel: selected.InvitationCancel, InvitationExpire: selected.InvitationExpire, InvitationReject: selected.InvitationReject, SlugAvailable: selected.SlugAvailable, List: selected.List}
+	recipientDetails, err := s.organizationRecipientInvitationDetailHTTPReader(selected)
+	if err != nil {
+		return nil, err
+	}
+	featureConfig.Config.RecipientInvitationDetails = recipientDetails
 	if selected.MemberActiveGet {
 		featureConfig.Config.ActiveMember = n.operations
 		featureConfig.MemberActiveGet = true

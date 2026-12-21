@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select the recipient invitation-detail HTTP view through the existing
+  graph-bound native reader while retaining the manager-default route.
+
 - Include the selected localization owner in the existing diagnostics summary,
   preserving detached locale lists and explicit absence.
 

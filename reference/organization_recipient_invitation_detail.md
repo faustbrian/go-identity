@@ -13,3 +13,7 @@ session govern both. The selected ID does not authenticate the recipient.
 No additional permission, HTTP route, mutation, credential profile, delivery
 status, invitation proof or recipient-address disclosure is enabled. Existing
 manager `OrganizationInvitations().Get` remains a separate owner-only read.
+
+To additionally select the recipient query view on the existing canonical
+invitation-get route, use the separate [HTTP opt-in](organization_recipient_invitation_detail_http.md).
+The direct accessor alone does not enable that view.
