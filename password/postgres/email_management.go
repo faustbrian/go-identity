@@ -99,17 +99,18 @@ type EmailManagementResult struct {
 // preparation/admission/counter, identifier retirement, email password-proof,
 // MFA, issuer, delivery, audit and outbox histories before enabling it.
 type EmailManagementService struct {
-	primary   *EmailPrimarySource
-	directory *kernel.Repository
-	domain    *kernel.EmailAttachmentDomain
-	address   email.AddressParser
-	policy    *email.ManagedVerificationPolicy
-	issuer    *issuerpg.Issuer
-	codec     *issuerpg.IssuancePreparationCodec
-	crypto    *envelope.Service
-	custody   risk.ProtectedProviderAdmissionCustody
-	config    func() EmailManagementConfig
-	profile   [32]byte
+	primary        *EmailPrimarySource
+	directory      *kernel.Repository
+	domain         *kernel.EmailAttachmentDomain
+	address        email.AddressParser
+	policy         *email.ManagedVerificationPolicy
+	issuer         *issuerpg.Issuer
+	codec          *issuerpg.IssuancePreparationCodec
+	crypto         *envelope.Service
+	custody        risk.ProtectedProviderAdmissionCustody
+	config         func() EmailManagementConfig
+	profile        [32]byte
+	currentAddress *emailCurrentAddressProfile
 }
 
 // NewEmailManagementService snapshots local composition without IO/callbacks.
@@ -224,6 +225,9 @@ func (s *EmailManagementService) VerificationSend(ctx context.Context, r EmailMa
 // It does not swap the verified primary or claim the change complete. The later
 // explicit confirmation must enforce original policy and current authority.
 func (s *EmailManagementService) ChangeRequest(ctx context.Context, r EmailManagementRequest) (EmailManagementResult, error) {
+	if s != nil && s.currentAddress != nil {
+		return EmailManagementResult{CommandID: r.Primary.CommandID}, password.ErrPasswordWork
+	}
 	return s.request(ctx, r, "identity.email.change-request", false)
 }
 
@@ -290,6 +294,10 @@ func (s *EmailManagementService) request(ctx context.Context, r EmailManagementR
 // The keyed adapter may retain this input before the existing journal starts;
 // signing, provider assessment, counter charges and mutation remain in execution.
 func (s *EmailManagementService) prepareRequest(ctx context.Context, r EmailManagementRequest, action string, resend bool) (out *emailManagementPhase, err error) {
+	return s.prepareManagedRequest(ctx, r, action, resend, nil)
+}
+
+func (s *EmailManagementService) prepareManagedRequest(ctx context.Context, r EmailManagementRequest, action string, resend bool, current *emailCurrentAddressInvocation) (out *emailManagementPhase, err error) {
 	if ctx == nil || s == nil || s.primary == nil || s.config == nil || s.primary.config.Action != action || resend && s.config().ResendInterval == 0 {
 		return out, password.ErrPasswordWork
 	}
@@ -341,6 +349,17 @@ func (s *EmailManagementService) prepareRequest(ctx context.Context, r EmailMana
 		}
 	}
 	op := emailPrimaryOperation(action)
+	candidate := r.Primary.AddressID
+	if current != nil {
+		if s.currentAddress == nil || resend || action != "identity.email.change-request" {
+			return out, password.ErrPasswordWork
+		}
+		candidate = current.candidate
+		op = kernel.CurrentAddressChangeRequestOperation()
+		if current.confirmation {
+			op = kernel.CurrentAddressChangeConfirmationOperation()
+		}
+	}
 	identifierVersion, verificationVersion := uint64(1), uint64(1)
 	var pending identity.Identifier
 	if resend {
@@ -375,14 +394,20 @@ func (s *EmailManagementService) prepareRequest(ctx context.Context, r EmailMana
 		return out, identity.ForbiddenError{}
 	}
 	b := identity.CommandBinding{CommandID: r.Primary.CommandID, TenantID: r.Primary.TenantID, UserID: bindings.UserID, ActorID: identity.ActorID(bindings.UserID), ActorKind: authorization.SubjectUser, RecordID: string(r.Primary.AddressID), OperationID: action, SchemaID: op.SchemaID, SchemaVersion: 1, PolicyID: s.config().PolicyID, PolicyVersion: s.primary.source.c.Coordinator.AdmissionPolicy.PolicyVersion, CorrelationID: string(r.Primary.CommandID)}
-	intent := kernel.EmailAttachmentIntent{Change: identity.IdentifierChange{TenantID: b.TenantID, UserID: b.UserID, ID: r.Primary.AddressID, Action: identity.IdentifierAttach, Kind: identity.IdentifierEmail, CanonicalValue: address.Canonical().Record().Value, DisplayValue: address.Display(), ExpectedUserVersion: state.User.Version, ExpectedAuthorityVersion: state.AuthorityVersion}, ComparisonProfile: s.config().Domain.ComparisonProfile}
+	intent := kernel.EmailAttachmentIntent{Change: identity.IdentifierChange{TenantID: b.TenantID, UserID: b.UserID, ID: candidate, Action: identity.IdentifierAttach, Kind: identity.IdentifierEmail, CanonicalValue: address.Canonical().Record().Value, DisplayValue: address.Display(), ExpectedUserVersion: state.User.Version, ExpectedAuthorityVersion: state.AuthorityVersion}, ComparisonProfile: s.config().Domain.ComparisonProfile}
 	var previous email.PreviousAddress
 	if action == "identity.email.change-request" {
-		previous, err = s.config().Change.SelectPrevious(state, r.Primary.AddressID, s.primary.source.c.Coordinator.QueryPolicy.Clock.Now())
+		previous, err = s.config().Change.SelectPrevious(state, candidate, s.primary.source.c.Coordinator.QueryPolicy.Clock.Now())
 		if err != nil {
 			return out, identity.ForbiddenError{}
 		}
 		intent.Previous = kernelPrevious(previous, *s.config().Change)
+		if current != nil {
+			old := current.original.Previous
+			if old.User.ID != b.UserID || old.Query.TenantID != b.TenantID || old.User.Version != state.User.Version || old.IdentifierAuthorityVersion != state.AuthorityVersion || previous.ID != old.Identifier.ID || previous.CanonicalAddress != old.Identifier.CanonicalValue || previous.IdentifierVersion != old.Identifier.Version || previous.VerificationVersion != old.Verification.Version || !previous.Primary {
+				return out, identity.ForbiddenError{}
+			}
+		}
 	}
 	if resend {
 		intent.Change.Action = identity.IdentifierRestartVerification
@@ -399,7 +424,7 @@ func (s *EmailManagementService) prepareRequest(ctx context.Context, r EmailMana
 		return out, password.ErrPasswordWork
 	}
 	at := r.Primary.Proof.Proof.IssuedAt.UTC().Truncate(time.Second)
-	link := email.ManagedVerificationSpec{Binding: b, IdentifierID: r.Primary.AddressID, IdentifierVersion: identifierVersion, VerificationVersion: verificationVersion, Payload: email.CapabilityPayload{TenantID: b.TenantID, SubjectID: identity.SubjectID(b.UserID), CanonicalAddress: address.Canonical(), Purpose: "identity.identifier.verify", Redirect: *callback, Version: verificationVersion}, IssuedAt: at, ExpiresAt: at.Add(s.config().Lifetime), SessionID: bindings.SessionID, SessionVersion: bindings.Version}
+	link := email.ManagedVerificationSpec{Binding: b, IdentifierID: candidate, IdentifierVersion: identifierVersion, VerificationVersion: verificationVersion, Payload: email.CapabilityPayload{TenantID: b.TenantID, SubjectID: identity.SubjectID(b.UserID), CanonicalAddress: address.Canonical(), Purpose: "identity.identifier.verify", Redirect: *callback, Version: verificationVersion}, IssuedAt: at, ExpiresAt: at.Add(s.config().Lifetime), SessionID: bindings.SessionID, SessionVersion: bindings.Version}
 	if s.primary.factor != nil {
 		// The frozen TOTP email profile conserves the earliest original proof,
 		// freshness and session deadline; delivered capability seconds round down.
@@ -414,7 +439,14 @@ func (s *EmailManagementService) prepareRequest(ctx context.Context, r EmailMana
 	if s.config().Change != nil {
 		link.Previous, link.ChangeProfile = previous, *s.config().Change
 	}
-	payload, err := s.payload(link)
+	validationLink := link
+	if current != nil && !current.confirmation {
+		// Validate prospective candidate policy only. The actual command and
+		// issuance remain old-address scope and confer no attachment authority.
+		validationLink.Binding.RecordID = string(candidate)
+		validationLink.Binding.SchemaID = kernel.CurrentAddressChangeConfirmationOperation().SchemaID
+	}
+	payload, err := s.payload(validationLink)
 	if err != nil {
 		return out, err
 	}
@@ -428,6 +460,29 @@ func (s *EmailManagementService) prepareRequest(ctx context.Context, r EmailMana
 		fields = append(fields, identity.FeatureField{Name: "email.management.family", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: slices.Clone(digest[:])}})
 	}
 	fields = append(fields, identity.FeatureField{Name: "email.management.callback", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.CallbackURL}}, identity.FeatureField{Name: "email.management.factor-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: factorVersion}}, identity.FeatureField{Name: "email.management.profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: slices.Clone(s.profile[:])}})
+	if current != nil {
+		if !current.confirmation {
+			original, err := admission.command(b, fields, false)
+			if err != nil {
+				return out, err
+			}
+			spec, _ := original.Feature()
+			current.original.CandidateIntent, err = currentAddressCommitment(spec)
+			if err != nil {
+				return out, err
+			}
+		}
+		var selected []identity.FeatureField
+		if current.confirmation {
+			selected, err = kernel.CurrentAddressChangeConfirmationFields(current.original)
+		} else {
+			selected, err = kernel.CurrentAddressChangeRequestFields(current.original.Previous, current.original.CandidateIntent)
+		}
+		if err != nil {
+			return out, err
+		}
+		fields = append(fields, selected...)
+	}
 	command, err := admission.command(b, fields, resend)
 	if err != nil {
 		return out, err
@@ -436,7 +491,7 @@ func (s *EmailManagementService) prepareRequest(ctx context.Context, r EmailMana
 	if err != nil {
 		return out, err
 	}
-	p := &emailManagementPhase{service: s, primary: admission, intent: intent, link: link, command: command, counter: counter, factorVersion: factorVersion, family: family}
+	p := &emailManagementPhase{service: s, primary: admission, intent: intent, link: link, command: command, counter: counter, factorVersion: factorVersion, family: family, currentAddress: current}
 	p.coordinator, p.registry, err = s.coordinator(p)
 	if err != nil {
 		return out, err
@@ -453,7 +508,12 @@ func (s *EmailManagementService) coordinator(p *emailManagementPhase) (*kernel.C
 	if err != nil {
 		return nil, nil, err
 	}
-	r, err := kernel.NewContributorRegistry([]kernel.Contributor{s.directory, audit, lifecycle, p, s.config().Counters, s.issuer, s.config().Delivery.Owner})
+	contributors := []kernel.Contributor{s.directory, audit, lifecycle, p, s.config().Counters}
+	if p.currentAddress != nil && p.currentAddress.confirmation {
+		contributors = append(contributors, issuerpg.NewParticipant())
+	}
+	contributors = append(contributors, s.issuer, s.config().Delivery.Owner)
+	r, err := kernel.NewContributorRegistry(contributors)
 	if err != nil {
 		return nil, nil, err
 	}

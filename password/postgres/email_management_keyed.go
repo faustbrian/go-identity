@@ -51,7 +51,7 @@ type KeyedEmailManagementService struct {
 // NewKeyedEmailManagementService validates additive keyed composition without
 // IO. It preserves the native cookie/bearer profile and existing unkeyed APIs.
 func NewKeyedEmailManagementService(native *EmailManagementService, c KeyedEmailManagementConfig) (*KeyedEmailManagementService, error) {
-	if native == nil || native.primary == nil || native.config == nil || native.crypto == nil || c.intentKey == nil || c.intentKey() == ([32]byte{}) {
+	if native == nil || native.primary == nil || native.config == nil || native.crypto == nil || native.currentAddress != nil || c.intentKey == nil || c.intentKey() == ([32]byte{}) {
 		return nil, password.ErrPasswordWork
 	}
 	source := native.primary.source

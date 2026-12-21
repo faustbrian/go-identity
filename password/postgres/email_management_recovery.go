@@ -8,6 +8,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
+	kernel "github.com/faustbrian/go-identity/postgres"
 )
 
 // VerificationSendRecover reads or reconciles the exact original add/resend
@@ -47,6 +48,9 @@ func (s *EmailManagementService) recoverManagedRequest(ctx context.Context, q id
 		}
 	}()
 	p := &emailManagementPhase{service: s}
+	if s.currentAddress != nil {
+		p.currentAddress = &emailCurrentAddressInvocation{confirmation: true}
+	}
 	coordinator, _, err := s.coordinator(p)
 	if err != nil {
 		return out, err
@@ -55,6 +59,9 @@ func (s *EmailManagementService) recoverManagedRequest(ctx context.Context, q id
 	out.Outcome = result.Outcome
 	out.RetryAfter = result.RetryAfter
 	if err == nil && result.Outcome == identity.CommitOutcomeCommitted && result.Feature != nil {
+		if s.currentAddress != nil && result.Feature.Operation != kernel.CurrentAddressChangeConfirmationOperation() {
+			return EmailManagementResult{CommandID: q.CommandID}, identity.ForbiddenError{}
+		}
 		if !slices.Contains(p.FeatureOperations(), result.Feature.Operation) || result.Feature.AfterVersion == 0 {
 			return EmailManagementResult{CommandID: q.CommandID}, identity.ForbiddenError{}
 		}

@@ -1,5 +1,10 @@
 # Password PostgreSQL adapter
 
+The opt-in [current-address email change profile](EMAIL_CURRENT_ADDRESS.md)
+requires old-address confirmation before pending attachment, followed by the
+existing new-address verification and primary-change owner. Ordinary managed
+email composition is unchanged.
+
 The opt-in [native email-code password recovery owner](EMAIL_OTP_PASSWORD_RESET.md)
 composes the original request/completion Work with actual OTP, capability,
 password and session owners. Selected Kernel activation and durable acceptance

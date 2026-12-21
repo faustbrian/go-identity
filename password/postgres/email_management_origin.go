@@ -86,11 +86,17 @@ func (s *EmailManagementService) readManagedVerification(ctx context.Context, pr
 		return spec, 0, identity.ForbiddenError{}
 	}
 	p := &emailManagementPhase{service: s}
+	if s.currentAddress != nil {
+		p.currentAddress = &emailCurrentAddressInvocation{confirmation: true}
+	}
 	coordinator, _, err := s.coordinator(p)
 	if err != nil {
 		return spec, 0, password.ErrPasswordWork
 	}
 	feature := kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: emailPrimaryOperation(s.primary.config.Action)}
+	if s.currentAddress != nil {
+		feature.Operation = kernel.CurrentAddressChangeConfirmationOperation()
+	}
 	q := identity.RecoveryQuery{CommandID: command, TenantID: identity.TenantID(g.Tenant), UserID: identity.UserID(g.Subject), RecordID: g.Resource, ActorID: identity.ActorID(caller.Request.Subject.ID), ActorKind: caller.Request.Subject.Kind, OperationID: g.Caveats["email.confirm_operation"]}
 	binding, wire, generation, err := coordinator.QueryManagedEmailPreparation(ctx, q, caller, feature, p)
 	defer clear(wire)

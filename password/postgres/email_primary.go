@@ -427,7 +427,7 @@ func (a EmailPrimaryAdmission) command(binding identity.CommandBinding, addition
 	}
 	state := a.custody()
 	original, err := state.original.Bindings()
-	op := state.source.operation()
+	op := emailPrimaryBoundOperation(state.source, binding)
 	if resend {
 		if state.source.config.Action != "identity.email.verification-send" {
 			return identity.Command{}, identity.ForbiddenError{}
@@ -455,7 +455,7 @@ func (a EmailPrimaryAdmission) scope(ctx context.Context, work kernel.Work, owne
 	state := a.custody()
 	binding, feature, _, err := work.FeatureScope(owner)
 	resend := state.source.config.Action == "identity.email.verification-send" && feature.Operation == managedResendOperation()
-	if err != nil || feature.Contributor != state.source.descriptor() || !resend && feature.Operation != state.source.operation() {
+	if err != nil || feature.Contributor != state.source.descriptor() || !resend && feature.Operation != emailPrimaryBoundOperation(state.source, binding) {
 		return emailPrimaryCustody{}, identity.CommandBinding{}, identity.ForbiddenError{}
 	}
 	spec, ok := command.Feature()

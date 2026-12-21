@@ -27,6 +27,9 @@ func (p *emailManagementPhase) deliveryLocales(ctx context.Context) (locales []s
 		return nil, err
 	}
 	c := p.service.config()
+	if p.currentAddress != nil && !p.currentAddress.confirmation {
+		return slices.Clone(p.deliveryConfig().Locales), nil
+	}
 	if c.PreferredLocale == nil {
 		return slices.Clone(c.Delivery.Locales), nil
 	}

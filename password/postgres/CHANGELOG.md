@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in current-address confirmation before pending email attachment,
+  using original encrypted candidate intent, existing one-use consumption and
+  child issuance in the same Work. Keep default managed-email framing unchanged.
+
 - Add cookie-only security-key enrollment-options primary admission using the
   exact signed action and existing password/session/CSRF owners. Preserve
   ordinary enable proofs and append an opt-in three-phase consumption guard;

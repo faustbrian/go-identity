@@ -28,18 +28,19 @@ import (
 )
 
 type emailManagementPhase struct {
-	service       *EmailManagementService
-	primary       EmailPrimaryAdmission
-	intent        kernel.EmailAttachmentIntent
-	link          email.ManagedVerificationSpec
-	command       identity.Command
-	counter       kernel.CommandCounterPlan
-	factorVersion uint64
-	family        issuerpg.ManagedEmailSupersessionScope
-	coordinator   *kernel.Coordinator
-	registry      *kernel.ContributorRegistry
-	keyed         *keyedEmailInvocation
-	execution     *emailManagementExecution
+	service        *EmailManagementService
+	primary        EmailPrimaryAdmission
+	intent         kernel.EmailAttachmentIntent
+	link           email.ManagedVerificationSpec
+	command        identity.Command
+	counter        kernel.CommandCounterPlan
+	factorVersion  uint64
+	family         issuerpg.ManagedEmailSupersessionScope
+	coordinator    *kernel.Coordinator
+	registry       *kernel.ContributorRegistry
+	keyed          *keyedEmailInvocation
+	execution      *emailManagementExecution
+	currentAddress *emailCurrentAddressInvocation
 }
 
 type emailManagementExecution struct {
@@ -57,6 +58,9 @@ func (*emailManagementPhase) Descriptor() kernel.ContributorDescriptor {
 	return kernel.ContributorDescriptor{Owner: "identity/email/postgres", ContractID: "identity.email", Version: 1}
 }
 func (p *emailManagementPhase) FeatureOperations() []identity.FeatureOperation {
+	if p.service.currentAddress != nil {
+		return []identity.FeatureOperation{kernel.CurrentAddressChangeRequestOperation(), kernel.CurrentAddressChangeConfirmationOperation()}
+	}
 	ops := []identity.FeatureOperation{emailPrimaryOperation(p.service.primary.config.Action)}
 	if p.service.primary.config.Action == "identity.email.verification-send" && p.service.config().ResendInterval != 0 {
 		ops = append(ops, managedResendOperation())
@@ -65,6 +69,10 @@ func (p *emailManagementPhase) FeatureOperations() []identity.FeatureOperation {
 }
 
 func (p *emailManagementPhase) lifecycle() (string, uint64, uint64) {
+	if p.currentAddress != nil && !p.currentAddress.confirmation {
+		v := p.currentAddress.original.Previous.Identifier.Version
+		return "email.change-requested.v1", v, v
+	}
 	if p.intent.Change.Action == identity.IdentifierRestartVerification {
 		before := p.intent.Change.ExpectedVerificationVersion
 		return "identifier.verification-requested.v1", before, before + 1
@@ -83,8 +91,11 @@ func (p *emailManagementPhase) ValidateFeatureCommand(c identity.Command, plan k
 	}
 	spec, ok := c.Feature()
 	event, before, after := p.lifecycle()
-	if !ok || !slices.Contains(p.FeatureOperations(), spec.Operation) || plan.Feature == nil || plan.Feature.Contributor != p.Descriptor() || plan.Feature.Operation != spec.Operation || plan.SubjectType != "identifier" || plan.CommandCounters == nil || *plan.CommandCounters != p.counter || plan.Lifecycle == nil || plan.Lifecycle.EventType != event || plan.Lifecycle.BeforeVersion != before || plan.Lifecycle.AfterVersion != after || len(plan.Audits) != 1 || !plan.Audits[0].Required || plan.Audits[0].RetentionClass != "protected" || plan.Capability != nil || plan.OTP != nil {
+	if !ok || !slices.Contains(p.FeatureOperations(), spec.Operation) || plan.Feature == nil || plan.Feature.Contributor != p.Descriptor() || plan.Feature.Operation != spec.Operation || plan.SubjectType != "identifier" || plan.CommandCounters == nil || *plan.CommandCounters != p.counter || plan.Lifecycle == nil || plan.Lifecycle.EventType != event || plan.Lifecycle.BeforeVersion != before || plan.Lifecycle.AfterVersion != after || len(plan.Audits) != 1 || !plan.Audits[0].Required || plan.Audits[0].RetentionClass != "protected" || plan.OTP != nil {
 		return password.ErrPasswordWork
+	}
+	if err := p.validateCurrentAddressPlan(spec, plan); err != nil {
+		return err
 	}
 	if p.service.config().ResendInterval != 0 {
 		matched := false
@@ -110,7 +121,10 @@ func (p *emailManagementPhase) AdmitFeaturePreparation(ctx context.Context, w ke
 	if err := p.primary.Admit(ctx, w, p, c); err != nil {
 		return err
 	}
-	return p.checkFactors(ctx, w, c)
+	if err := p.checkFactors(ctx, w, c); err != nil {
+		return err
+	}
+	return p.requireCurrentAddress(ctx, w)
 }
 
 func (p *emailManagementPhase) checkFactors(ctx context.Context, w kernel.Work, c identity.Command) error {
@@ -136,13 +150,22 @@ func (p *emailManagementPhase) plan(final bool) (kernel.CommandPlan, error) {
 		}
 	}
 	event, before, after := p.lifecycle()
-	plan, err := resetServiceAuditDeclaration(spec.Binding, spec.Operation, contributors, "identifier", before, after, p.link.IssuedAt)
+	var plan kernel.CommandPlan
+	var err error
+	if p.currentAddress != nil {
+		plan, err = p.currentAddressAuditDeclaration(spec, contributors, before, after)
+	} else {
+		plan, err = resetServiceAuditDeclaration(spec.Binding, spec.Operation, contributors, "identifier", before, after, p.link.IssuedAt)
+	}
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
 	plan.Feature.Contributor = p.Descriptor()
 	plan.Lifecycle.EventType = event
 	plan.CommandCounters = &p.counter
+	if p.currentAddress != nil && p.currentAddress.confirmation {
+		plan.Capability = p.currentAddress.proof
+	}
 	if !final {
 		return p.coordinator.PrepareFeaturePreparationPlan(p.command, plan)
 	}
@@ -255,6 +278,9 @@ func (p *emailManagementPhase) ApplyFeature(ctx context.Context, w kernel.Work, 
 	if err := p.check(ctx, w, c); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
+	if err := p.requireCurrentAddress(ctx, w); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
 	if p.intent.Change.Action == identity.IdentifierRestartVerification {
 		if err := issuerpg.CheckManagedEmailResendCooldown(ctx, w, p, p.family, p.service.config().ResendInterval); err != nil {
 			return identity.FeatureReceipt{}, err
@@ -331,6 +357,7 @@ type emailManagementOutput struct {
 	Risk                       emailManagementStoredRisk
 	Issuance                   signupStoredIssuance
 	IssuanceWire, DeliveryWire []byte
+	CurrentAddress             *emailCurrentAddressStored `json:",omitempty"`
 }
 
 func (p *emailManagementPhase) outputContext(generation uint64) (envelope.Context, error) {
@@ -349,6 +376,9 @@ func (s *EmailManagementService) outputContext(binding identity.CommandBinding, 
 		return envelope.Context{}, password.ErrPasswordWork
 	}
 	op := emailPrimaryOperation(s.primary.config.Action)
+	if s.currentAddress != nil {
+		op = emailPrimaryBoundOperation(s.primary, binding)
+	}
 	if binding.SchemaID == managedResendOperation().SchemaID && s.primary.config.Action == "identity.email.verification-send" && s.config().ResendInterval != 0 {
 		op = managedResendOperation()
 	}
@@ -375,7 +405,7 @@ func (p *emailManagementPhase) generate(ctx context.Context, generation uint64, 
 	if err != nil {
 		return nil, err
 	}
-	payload, err := p.service.payload(p.link)
+	payload, err := p.outputPayload()
 	if err != nil {
 		return nil, err
 	}
@@ -414,6 +444,7 @@ func (p *emailManagementPhase) generate(ctx context.Context, generation uint64, 
 	}
 	spec, _ := p.command.Feature()
 	stored := emailManagementOutput{Schema: 1, Spec: spec, IssuedAt: p.link.IssuedAt, ExpiresAt: p.link.ExpiresAt, TokenGeneration: p.link.Payload.Version, Risk: emailManagementStoredRisk(admission.Prepared()), Issuance: signupStoredIssuance{Contributor: issuePlan.Contributor, Grants: []signupStoredGrant{signupStoredGrant(issuePlan.Grants[0])}}, IssuanceWire: issueWire, DeliveryWire: deliveryWire}
+	stored.CurrentAddress = p.currentAddress.stored()
 	plain, err := json.Marshal(stored)
 	defer clear(plain)
 	if err != nil || len(plain) > maximumSignupOutput-4096 {
@@ -452,13 +483,16 @@ func (p *emailManagementPhase) restore(ctx context.Context, generation uint64, w
 	if err != nil || originalErr != nil || !bytes.Equal(expected, original) || !stored.IssuedAt.Equal(p.link.IssuedAt) || !stored.ExpiresAt.Equal(p.link.ExpiresAt) || stored.TokenGeneration != p.link.Payload.Version {
 		return password.ErrPasswordWork
 	}
+	if !sameCurrentAddressCustody(stored.CurrentAddress, p.currentAddress.stored()) {
+		return password.ErrPasswordWork
+	}
 	scope := risk.Context{Tenant: string(p.link.Binding.TenantID), Operation: risk.Action(p.link.Binding.OperationID), Attempt: string(p.link.Binding.CommandID)}
 	admission, err := p.service.custody.Restore(ctx, risk.PreparedProtectedProviderAdmission(stored.Risk), scope)
 	if err != nil {
 		return err
 	}
 	issuePlan := kernel.CapabilityIssuancePlan{Contributor: stored.Issuance.Contributor, Grants: []kernel.CapabilityPlan{kernel.CapabilityPlan(stored.Issuance.Grants[0])}}
-	if issuePlan.Grants[0].Purpose != "identity.identifier.verify" || !issuePlan.Grants[0].ExpiresAt.Equal(p.link.ExpiresAt) {
+	if issuePlan.Grants[0].Purpose != capability.Purpose(p.issuancePurpose()) || !issuePlan.Grants[0].ExpiresAt.Equal(p.link.ExpiresAt) {
 		return password.ErrPasswordWork
 	}
 	issued, err := p.service.codec.RestorePreparation(ctx, p.link.Binding, generation, issuePlan, stored.IssuanceWire)
@@ -470,7 +504,7 @@ func (p *emailManagementPhase) restore(ctx context.Context, generation uint64, w
 		return err
 	}
 	plan, err := message.Plan()
-	if err != nil || len(plan.Intents) != 1 || plan.Intents[0].SubjectID != string(p.link.Binding.UserID) || plan.Intents[0].Purpose != "identity.email.verification-request" || !plan.Intents[0].ExpiresAt.Equal(p.link.ExpiresAt) {
+	if err != nil || len(plan.Intents) != 1 || plan.Intents[0].SubjectID != string(p.link.Binding.UserID) || plan.Intents[0].Purpose != p.deliveryPurpose() || !plan.Intents[0].ExpiresAt.Equal(p.link.ExpiresAt) {
 		return password.ErrPasswordWork
 	}
 	p.execution = &emailManagementExecution{admission: admission, issuance: issued, delivery: message, digest: sha256.Sum256(wire), generation: generation}
@@ -518,13 +552,16 @@ func (s *EmailManagementService) readOutput(ctx context.Context, binding identit
 	if stored.Spec.Binding != binding || !slices.Contains((&emailManagementPhase{service: s}).FeatureOperations(), stored.Spec.Operation) {
 		return stored, password.ErrPasswordWork
 	}
+	if err := s.validateCurrentAddressOutput(stored); err != nil {
+		return stored, err
+	}
 	if _, err := identity.NewFeatureCommand(stored.Spec); err != nil {
 		return stored, password.ErrPasswordWork
 	}
 	return stored, nil
 }
 func (p *emailManagementPhase) prepareDelivery(ctx context.Context, token []byte, locales []string) (deliverypg.PreparedDelivery, error) {
-	c := p.service.config().Delivery
+	c := p.deliveryConfig()
 	if len(token) == 0 || len(token) > 2048-len(c.Endpoint)-7 {
 		return deliverypg.PreparedDelivery{}, password.ErrPasswordWork
 	}
@@ -532,7 +569,7 @@ func (p *emailManagementPhase) prepareDelivery(ctx context.Context, token []byte
 	defer stop()
 	now := time.Now().UTC()
 	grant, err := capability.Verify(work, string(token), c.Resolver, capability.VerifyOptions{Issuer: p.service.config().Issuer.Crypto.Issuer, Now: now, Limits: capability.DefaultLimits()})
-	if err != nil || p.service.policy.Authorize(grant, p.link, now) != nil {
+	if err != nil || p.authorizeOutputGrant(grant, now) != nil {
 		return deliverypg.PreparedDelivery{}, password.ErrPasswordWork
 	}
 	u, err := url.Parse(c.Endpoint)
@@ -554,7 +591,7 @@ func (p *emailManagementPhase) prepareDelivery(ctx context.Context, token []byte
 		Address, Identifier string
 		Generation          uint64
 		Expires             time.Time
-	}{p.link.Binding, p.link.Payload.CanonicalAddress.Record().Value, string(p.link.IdentifierID), p.link.Payload.Version, p.link.ExpiresAt})
+	}{p.link.Binding, p.deliveryAddress(), string(p.deliveryIdentifier()), p.link.Payload.Version, p.link.ExpiresAt})
 	defer clear(frame)
 	if err != nil {
 		return deliverypg.PreparedDelivery{}, password.ErrPasswordWork
@@ -562,8 +599,8 @@ func (p *emailManagementPhase) prepareDelivery(ctx context.Context, token []byte
 	mac := hmac.New(sha256.New, c.ScopeKey[:])
 	_, _ = mac.Write([]byte("identity-managed-email-recipient-v1\x00"))
 	_, _ = mac.Write(frame)
-	recipient := delivery.Recipient{Channel: delivery.ChannelEmail, Address: p.link.Payload.CanonicalAddress.Record().Value, ScopeDigest: hex.EncodeToString(mac.Sum(nil))}
-	message := delivery.Message{Purpose: "identity.email.verification-request", Channel: delivery.ChannelEmail, Recipient: recipient, TemplateID: c.TemplateID, TemplateVersion: uint64(c.TemplateVersion), LocaleChain: slices.Clone(locales), Variables: []delivery.TemplateVariable{{Name: "link", Kind: "url", URLValue: link, Sensitive: true}}}
+	recipient := delivery.Recipient{Channel: delivery.ChannelEmail, Address: p.deliveryAddress(), ScopeDigest: hex.EncodeToString(mac.Sum(nil))}
+	message := delivery.Message{Purpose: p.deliveryPurpose(), Channel: delivery.ChannelEmail, Recipient: recipient, TemplateID: c.TemplateID, TemplateVersion: uint64(c.TemplateVersion), LocaleChain: slices.Clone(locales), Variables: []delivery.TemplateVariable{{Name: "link", Kind: "url", URLValue: link, Sensitive: true}}}
 	rendered, err := c.Renderer.Render(work, message)
 	if err != nil {
 		return deliverypg.PreparedDelivery{}, password.ErrPasswordWork
