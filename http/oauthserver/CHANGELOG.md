@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into exact public/pairwise `openid` discovery and bearer-only UserInfo
+  with mixed Basic and public-none protocol siblings. Preserve native subject
+  and bearer authority without expanding existing read selections.
+
 - Opt into managed public authorization before login with the original signed
   context and separate flow cookie. Preserve configured legacy login-required
   responses, real session/CSRF resume, original consent/code ownership and the

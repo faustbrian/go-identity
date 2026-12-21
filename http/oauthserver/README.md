@@ -214,6 +214,14 @@ UserInfo. Discovery preserves the child metadata; transport does not derive
 subjects or select clients. The default and browser logout constructors
 retain their public-subject profiles.
 
+Select `NewPublicPairwiseOIDCReadFeature` for a native public browser issuer
+with the same exact `openid` and public/pairwise subject selection. Both Basic
+and public-none token and revocation siblings must be mounted as advertised.
+Compose the native public-pairwise bearer store and original registered subject
+custody first. Discovery and bearer-only UserInfo keep those native owners;
+this selector does not enable introspection, logout or additional claims.
+The ordinary public and confidential pairwise selectors remain unchanged.
+
 Select `NewEmailOIDCReadFeature` for a native, default-subject managed Basic
 issuer with the exact `openid email` profile and email-capable bearer UserInfo
 store. It publishes the native discovery document and uses the same bearer
