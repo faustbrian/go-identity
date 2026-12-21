@@ -128,13 +128,17 @@ func (r SigninRecoveryRequest) Validate() error {
 // recovery, error, cancellation and unknown outcomes carry no credentials.
 // Preserve Recovery after server attempt preparation, including denied or
 // ambiguous outcomes; never resubmit Signin as a retry. No attempts-remaining
-// count is disclosed. MFA continuation composition is a separate required
-// profile; a single-factor adapter must fail closed when further factors apply.
+// count is disclosed. Continuation explicitly identifies committed partial MFA
+// authentication and must never accompany a session or its delivery metadata.
+// Nil preserves existing session/denial profiles; it does not imply successful
+// authentication. A single-factor adapter must still fail closed when further
+// factors apply; the result contract alone enables no native MFA profile.
 type SigninResult struct {
-	SessionID string
-	Issuance  session.IssueResult
-	CSRFToken session.CSRFToken
-	Recovery  SigninRecovery
+	SessionID    string
+	Issuance     session.IssueResult
+	CSRFToken    session.CSRFToken
+	Recovery     SigninRecovery
+	Continuation SigninContinuation
 }
 
 func (SigninRequest) Format(s fmt.State, _ rune) {

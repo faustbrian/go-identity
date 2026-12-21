@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an explicit non-final OTP/phone signin MFA result with original
+  continuation metadata and reveal-once capability custody. Reject session
+  credentials and replay proof without enabling a native MFA workflow.
+
 - Add the transport-neutral email-code password reset and code-free original
   recovery contracts. Bind sessionless email recovery in disjoint v12 custody
   to its original mailbox, browser and policy epoch, without enabling native
