@@ -205,6 +205,7 @@ func (p *attemptProcessor) processClaim(ctx context.Context, request ClaimReques
 	// Preserve attributable/ambiguous evidence after caller cancellation, but
 	// only synchronously within one bounded bookkeeping budget. This is not a
 	// detached retry and cannot renew authorization or the queue generation.
+	//glippy:ignore context/no-background -- Bound original delivery outcome bookkeeping even after caller cancellation.
 	bookkeeping, finish := context.WithTimeout(context.WithoutCancel(ctx), p.sender.timeout)
 	defer finish()
 	durable, completeErr := p.queue.Complete(bookkeeping, completion)

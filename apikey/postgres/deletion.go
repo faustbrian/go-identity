@@ -91,6 +91,7 @@ func (s *DeletionContributor) observeAdmission(ctx context.Context, r apikey.Del
 		return kernel.DeletionConsumerAdmission{}, nativeError(ctx, err)
 	}
 	defer func() {
+		//glippy:ignore context/no-background -- Release the original read transaction even after caller cancellation.
 		release, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer stop()
 		_ = tx.Rollback(release)
@@ -171,6 +172,7 @@ func (s *DeletionContributor) ContributeDeletionKeys(ctx context.Context, r apik
 	if err != nil {
 		return apikey.DeletionKeyResult{State: apikey.DeletionKeysOutcomeUnknown}, ErrDeletionOutcomeUnknown
 	}
+	//glippy:ignore discarded-error -- safety net for panics; after Commit or the explicit Abort it only reports closed Work.
 	defer p.coordinator.Abort(w, identity.UnavailableError{})
 	provisional, err := p.coordinator.ApplyFeature(call, w, p.command)
 	if err != nil {
