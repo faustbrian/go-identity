@@ -28,6 +28,10 @@ import (
 // envelope and risk key history must be retained for original pending commands.
 // Construction copies custody; MaximumDuration is positive and at most5s.
 type APIKeyConfiguration struct {
+	// Usage selects bounded native successful-use observation and current
+	// owner Get/List LastUsedAt. Nil preserves the original no-usage profile.
+	// The native owner copies this policy; positive cache hits remain native-first.
+	Usage *apikey.UsageObserver
 	// LegacyAdministrativeRevocation separately selects trusted administrator
 	// revocation of this configured verify-only imported USER profile.
 	// Ordinary RevokeForUser remains modern-only; LegacyConfiguration is required.
@@ -74,6 +78,7 @@ type apiKeyState struct {
 	legacyAdministrator *apikeypg.LegacyAdministrativeRevoker
 	deletion            *apikeypg.DeletionContributor
 	quotaReduction      bool
+	usage               bool
 	native              *apikeypg.Service
 	selfOnly            *apikeypg.Service
 	configuration       apikey.Configuration
@@ -143,6 +148,7 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	coordinator := c.OTP.Coordinator
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = &query, &query
 	nativeConfig := apikeypg.ServiceConfig{Configuration: n.Configuration, LegacyConfiguration: n.LegacyConfiguration, ValidateCanonicalKeyID: n.ValidateCanonicalKeyID, Clock: clock.System{}, MaximumDuration: n.MaximumDuration, Sessions: sessions.reader, Session: c.Session.Native.Execution.Repository, Profile: *selection.Verified, LookupKeys: lookup, Authorization: query.Authorization, PolicyID: n.PolicyID, PolicyVersion: query.PolicyVersion, Pepper: n.Pepper, Counters: counters, Risk: risk.ProtectedProviderAdmissionCustodyConfig{Evaluation: evaluation, ConfigurationID: n.RiskConfigurationID, Keys: n.RiskKeys}, CounterPolicy: policy, Coordinator: coordinator, RequestKeys: c.OTP.RequestKeys, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID, RetainedEnvelopeKeys: n.RetainedEnvelopeKeys}
+	nativeConfig.Usage = n.Usage
 	selfOnly, err := apikeypg.NewService(pool, nativeConfig)
 	if err != nil {
 		return nil, invalid
@@ -181,7 +187,7 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	}
 	// Both immutable views borrow the same native owners/pool. HTTP selection
 	// must narrow authority before mutation, not merely suppress its response.
-	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction, deletion: deletion, legacyAdministrator: legacyAdministrator}, nil
+	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction, usage: n.Usage != nil, deletion: deletion, legacyAdministrator: legacyAdministrator}, nil
 }
 
 func (APIKeyConfiguration) Format(s fmt.State, _ rune) {

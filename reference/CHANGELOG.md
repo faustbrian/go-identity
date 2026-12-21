@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select bounded native API-key usage observation with current owner last-used
+  metadata and its independent additive history. Existing TLS positive metadata
+  stays native-first; default composition and credential/cache deadlines remain.
+
 - Opt the existing managed SCIM reconciliation route into one preadmitted
   Group source withdrawal through the public native SSO contributor. Preserve
   cookie/keyed parent custody, original checkpoint recovery and independent

@@ -764,6 +764,7 @@ type signupGraphExtensions struct {
 	apiKeyLegacyNoExpiry               bool
 	apiKeyMetadata                     bool
 	apiKeyCreationMetadata             bool
+	apiKeyUsage                        bool
 	apiKeyAdministratorMetadata        bool
 	apiKeyAdministrativeRevocation     bool
 	apiKeyLegacyAdministrator          *referenceLegacyAdministratorFixture
@@ -5940,6 +5941,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.apiKeyCreationMetadata {
 				proveReferenceAPIKeyCreationMetadata(t, ctx, f, c, deps, workerConfigs, config, origin, user)
+				return
+			}
+			if extensions.apiKeyUsage {
+				proveReferenceAPIKeyUsage(t, ctx, f, c, deps, workerConfigs, origin, user)
 				return
 			}
 			proveReferenceAPIKey(t, ctx, f, c, deps, workerConfigs, config, server, client, origin, user, cookies, extensions.apiKeyUpgrade, extensions.apiKeyLegacy, extensions.apiKeyLegacyNoExpiry, extensions.apiKeyMetadata, extensions.apiKeyUpdate, extensions.oauthUserAPIKeyExchange, extensions.oauthLegacyUserAPIKeyExchange, extensions.oauthOrganizationAPIKeyExchangeUpgrade)

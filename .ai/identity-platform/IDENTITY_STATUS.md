@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 22/67 · W3: 0/67 · slots busy: 12/12 (10:20 UTC assignments; refills on completion)
+# W1+: 67/67 · W2+: 22/67 · W3: 0/67 · slots busy: 12/12 (10:34 UTC assignments; refills on completion)
 
-Overall launch-scope estimate: ~70–75% (judgment, not measured). SAML W2 public397c8deb and API Valkey W2 public c07307a4. Organization delete action and root plan698013bf/f01ff60, SCIM Group-add prerequisite17f5ba9a/88fa815, OTP receipt migration d40cdb5b, TOTP preference fence6bf74655, phone OTP typed Kernel c46fd8aa and impersonation status checkpoint e4ac5ac9 public. Native OTP request/delivery/reset/new signin/old-session revocation passes actual PG; denial/recovery modes pending. Native TOTP preference opt-in/clear/withdraw/rollback/recovery passes, Reference remains. Risk authoritative policy and direct query proof approved; HIBP consumer remains. Group withdrawal HTTPS passes and approved. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
+Overall launch-scope estimate: ~70–75% (judgment, not measured). SAML W2 public397c8deb and API Valkey W2 public c07307a4. Native OTP full success/denial/unknown/erasure recovery cb2d0bc9 public; HTTP/Reference underway. SCIM Group repair ed9913d, actual withdrawal Reference af72c910, security-key WebAuthn a636858, OAuth public-pairwise native3fffaa0, risk authoritative policy be44097e, and TOTP native preference f5db9b9e public. API usage warm-cache actual Reference passes; reviewed. Organization original deletion-plan custody actual PG passes, hold authority remains. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
 
 ## Unit table
 
@@ -31,12 +31,12 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/risk/captcha/captchafox | W2 | — | Exact selected Free Siteverify profile and consumer composition confirmed; public-pin tests/vet pass |
 | identity/risk/hibp | W1 | — | Direct configuration and Reference public; full W2 waits on tenant and risk-policy owner contracts (DEVELOP-8493, DEVELOP-8492) |
 | identity/password | W1 | — | Selected recovery core aa903c26 public; native owner awaits selected issuer and effects |
-| identity/password/postgres | W1 | OTP; organization deletion proof | Selected OTP Send/replay/delivery passed actual PG; completion rejects, exact outbox dispatch prerequisite identified. Organization deletion proof underway |
+| identity/password/postgres | W1 | email current-address | Selected native OTP reset full actual PG success/wrong-code/unknown/erasure recovery cb2d0bc9 public; organization deletion proof698013bf public |
 | identity/username | W2 | — | Existing and configured username catalog composed; actual PG native/HTTPS passed, published 73aae354; W3 pending |
 | identity/email | W1 | current-address confirmation | Kernel f982d4ba and Capability812cefc public; native selected old-to-new confirmation and issuer composition underway |
 | identity/magiclink | W1 | Reference callback | Refusal root76f5a44a, native and HTTP a18ccccd public after real native PG; opt-in HTTPS profile underway |
 | identity/otp | W1 | — | Selected recovery root 4ae90cfc and closed Kernel issuance custody 856af276; selected native capability/OTP/password owners remain |
-| identity/otp/postgres | W1 | — | Selected original native custody a36b4891 and Kernel activation9d58ac06 public; full native reset witness in progress |
+| identity/otp/postgres | W1 | — | Native selected email-OTP password reset acceptance cb2d0bc9 public; phone OTP MFA native continuation remains |
 | identity/phone | W1 | phone OTP to MFA | Tracked history export native55dd2811 and Reference9621481a public; typed non-final continuation delivered, native and HTTP composition remain |
 | identity/anonymous | W2 | — | All three owned catalog operations composed; independent root functional closure following selected-to-disabled same-DB Reference b9cd109d and native display/recovery/cleanup proof. W3 pending |
 | identity/anonymous/postgres | W2 | — | Independent native functional closure for signin/delete/upgrade, cleanup and retained recovery; selected display transfer e612bfd4 and Reference b9cd109d. W3 pending |
@@ -51,7 +51,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/oauth/providers | W1 | — | Named third-party drivers deferred until explicitly requested; A28 Apple work preserved |
 | identity/oauth/onetap | W1 | queued native session query | Native41b3e9a/Reference151789bd, Kernel0c778ebf and Capability65db57a public; native session retirement query proof queued |
 | identity/oauth/proxy | W1 | — | Genuine linked preview v2/removal unlink retirement Reference fec2a04a public; terminal cascade ack remains |
-| identity/apikey | W1 | usage tracking | Root last-used60d9460f and native079fa72b public; Reference usage composition underway |
+| identity/apikey | W1 | usage tracking | Root60d9460f/native079fa72b and selected warm-cache Reference actual PG/TLS acceptance; full functional catalog review remains |
 | identity/apikey/postgres | W1 | — | Native usage079fa72b public after actual PG and 200-record page RED/GREEN; modern and finite/no-expiry legacy PG also passed |
 | identity/apikey/valkey | W2 | — | Selected standalone functional closure, including actual warm-cache revocation between successful source verification and authority observation; TLS race passes and independent review approves. W3 pending |
 | identity/impersonation | W1 | lifecycle checkpoint | Original status Work typed participant admission, rollback/replay, and bound representative checkpoint query passed actual PG; native revocation remains |
