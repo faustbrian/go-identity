@@ -105,6 +105,9 @@ func RequireEmailRecoveryRequestPreparation(ctx context.Context, w kernel.Work, 
 }
 
 func requireEmailRecovery(ctx context.Context, w kernel.Work, b identity.CommandBinding, f kernel.FeatureRegistration, user identity.UserID, expectedVersion uint64) (mfa.FactorAuthority, error) {
+	if emailOTPRecoveryAuthorityScope(b, f, user, expectedVersion) {
+		return requireEmailOTPResetFactors(ctx, w, b, user, expectedVersion)
+	}
 	request := b.OperationID == "identity.password.reset-request"
 	complete := b.OperationID == "identity.password.reset-complete"
 	if (!request && !complete) || complete && expectedVersion == 0 || f.Operation.Owner != "identity/password" || f.Contributor.Owner != "identity/password/postgres" || f.Contributor.ContractID != "identity.password" || f.Contributor.Version != 1 || b.UserID != "" && b.UserID != user {

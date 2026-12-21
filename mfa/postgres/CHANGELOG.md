@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fence selected email OTP reset at request, preparation and final mutation using
+  the existing known-empty authority lock plus actual pending TOTP/OTP owners.
+  Missing authority or owner storage denies; no enrollment, initialization or
+  ordinary email-link reset policy changes.
+
 - Add a selected OAuth2 JIT initial-factor participant with forward-only
   provenance and exact original native creation receipt.
 
