@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Observe explicitly selected OAuth authorization flows only while the original
+  primary state is issued and within its unchanged database-time expiry. This
+  read-only display observation grants no reservation or consumption authority.
+
 - Reserve and finalize the explicitly selected OAuth authorization pre-auth
   scope within the original authorize command and existing transaction owner.
   Ordinary pre-auth selectors remain closed to this scope.

@@ -1,5 +1,26 @@
 # Selected OAuth authorization pre-auth consumption
 
+## Display-only issued observation
+
+`ObserveIssuedOAuthAuthorizationPreAuth` performs one primary point read for a
+prelogin display without opening a coordinator Work. It restores the exact
+original schema-4 scope and checks physical index agreement, issued state and
+current version, and original exclusive expiry at database time. Run it on the
+primary with a fresh statement snapshot, not an earlier retained transaction
+snapshot or replica. It takes no row lock and does not mutate or renew anything.
+
+This observation can become stale immediately. Its returned original record
+is not an admission token, cookie-possession proof or user/client authorization.
+The display owner must independently verify actual cookie custody and current
+client/request policy. Protected effects must still use the locked selected
+admission and reservation/finalization helpers in their original Work.
+
+`ReadOAuthAuthorizationPreAuth` remains a structural history read: it deliberately
+continues returning original reserved, consumed and expired records without
+asserting current availability. No existing reader gains observation authority.
+
+## Protected consumption
+
 `ReserveOAuthAuthorizationPreAuth` and `FinalizeOAuthAuthorizationPreAuth`
 select only `identity.oauth-server.authorize` with the
 `identity.oauth-server.authorize.public-password-v1` schema at version 1.

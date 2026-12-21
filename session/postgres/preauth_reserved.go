@@ -78,10 +78,8 @@ func readPreAuthOwner[R SessionRows](ctx context.Context, q SessionQueryer[R], c
 		}
 		return session.PreAuthTransaction{}, identity.ForbiddenError{}
 	}
-	var payload, digest []byte
-	var issued, expires, version string
-	var keyVersion int64
-	if err = rows.Scan(&payload, &issued, &expires, &keyVersion, &digest, &version); err != nil {
+	var indexed preAuthIndexedRecord
+	if err = rows.Scan(&indexed.payload, &indexed.issued, &indexed.expires, &indexed.keyVersion, &indexed.digest, &indexed.version); err != nil {
 		return session.PreAuthTransaction{}, readError(bounded, err)
 	}
 	if rows.Next() {
@@ -90,7 +88,17 @@ func readPreAuthOwner[R SessionRows](ctx context.Context, q SessionQueryer[R], c
 	if err = rows.Err(); err != nil || bounded.Err() != nil {
 		return session.PreAuthTransaction{}, readError(bounded, err)
 	}
-	record, err := decodePreAuth(payload)
+	return indexed.restore(tenant, id, profile)
+}
+
+type preAuthIndexedRecord struct {
+	payload, digest          []byte
+	issued, expires, version string
+	keyVersion               int64
+}
+
+func (indexed preAuthIndexedRecord) restore(tenant identity.TenantID, id identity.PreAuthTransactionID, profile preAuthIssueProfile) (session.PreAuthTransaction, error) {
+	record, err := decodePreAuth(indexed.payload)
 	if err != nil {
 		return session.PreAuthTransaction{}, identity.UnavailableError{}
 	}
@@ -98,7 +106,11 @@ func readPreAuthOwner[R SessionRows](ctx context.Context, q SessionQueryer[R], c
 	if err != nil {
 		return session.PreAuthTransaction{}, identity.ForbiddenError{}
 	}
-	if s.Binding.Intent.TenantID != tenant || s.Binding.ID != id || s.Binding.IssuedAt.Format(storedTimeLayout) != issued || s.Binding.ExpiresAt.Format(storedTimeLayout) != expires || keyVersion != int64(s.Cookie.KeyVersion) || subtle.ConstantTimeCompare(digest, s.Cookie.Sum[:]) != 1 || version != strconv.FormatUint(s.Version, 10) {
+	sameIdentity := s.Binding.Intent.TenantID == tenant && s.Binding.ID == id
+	sameTimeline := s.Binding.IssuedAt.Format(storedTimeLayout) == indexed.issued && s.Binding.ExpiresAt.Format(storedTimeLayout) == indexed.expires
+	sameCookie := indexed.keyVersion == int64(s.Cookie.KeyVersion) && subtle.ConstantTimeCompare(indexed.digest, s.Cookie.Sum[:]) == 1
+	sameVersion := indexed.version == strconv.FormatUint(s.Version, 10)
+	if !sameIdentity || !sameTimeline || !sameCookie || !sameVersion {
 		return session.PreAuthTransaction{}, identity.UnavailableError{}
 	}
 	return record, nil
