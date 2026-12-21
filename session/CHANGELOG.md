@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add an explicit OAuth authorization pre-auth transaction scope and isolated
+  cookie binding without enabling legacy issuance or native persistence.
+
 - Add an explicit sessionless email-code recovery browser purpose, with a
   dedicated cookie digest domain and exact target binding. Login, transfer,
   remember policy and existing purpose values remain unchanged.

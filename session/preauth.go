@@ -24,8 +24,8 @@ var (
 	ErrPreAuthDenied = errors.New("session: pre-auth transaction denied")
 )
 
-// PreAuthPurpose distinguishes ordinary login, recovery, and a transfer target
-// that must inherit its source session lifetime. Unknown values deny.
+// PreAuthPurpose distinguishes ordinary login, recovery, a transfer target and
+// OAuth authorization transactions. Unknown values deny.
 type PreAuthPurpose uint8
 
 const (
@@ -44,6 +44,10 @@ const (
 	// PreAuthEmailOTPPasswordRecovery selects only the sessionless email-code
 	// password reset. It requires a mailbox commitment and no redirect/Remember.
 	PreAuthEmailOTPPasswordRecovery
+	// PreAuthOAuthAuthorization selects an OAuth authorization transaction,
+	// not session issuance. Its complete scope needs explicit persistence and
+	// issuer support; ordinary projections and issuers cannot select it.
+	PreAuthOAuthAuthorization
 )
 
 // EmailOTPPasswordRecoveryAction is the sole consuming action for email-code
@@ -77,8 +81,9 @@ type PreAuthIntent struct {
 	// and compare this commitment before credential work; its presence alone is
 	// not authentication. Never use plaintext identifiers or client-chosen hashes.
 	IdentifierBinding [32]byte
-	// Purpose is normally zero. Recovery and transfer profiles use their exact
-	// action and absent Remember. SSO recovery needs the dedicated projection.
+	// Purpose is normally zero. Recovery, transfer and OAuth authorization use
+	// their exact action and absent Remember. Scoped profiles need their
+	// dedicated projection so legacy owners cannot omit the original scope.
 	Purpose PreAuthPurpose
 }
 
@@ -108,9 +113,10 @@ type PreAuthTransactionSpec struct {
 // Copies are safe for concurrent reads; no resource/goroutine is retained.
 type PreAuthTransaction struct{ state *preAuthState }
 type preAuthState struct {
-	spec        PreAuthTransactionSpec
-	provider    PreAuthProviderBinding
-	ssoRecovery SSORecoveryPreAuthScope
+	spec               PreAuthTransactionSpec
+	provider           PreAuthProviderBinding
+	ssoRecovery        SSORecoveryPreAuthScope
+	oauthAuthorization OAuthAuthorizationPreAuthScope
 }
 
 // NewPreAuthTransaction freezes validated private storage without issuing a
@@ -119,7 +125,7 @@ type preAuthState struct {
 // active state and atomic one-use reservation/finalization must be independently
 // checked by the owned initiation/continuation and primary adapter.
 func NewPreAuthTransaction(s PreAuthTransactionSpec) (PreAuthTransaction, error) {
-	if s.Binding.Intent.Purpose == PreAuthSSORecovery {
+	if s.Binding.Intent.Purpose == PreAuthSSORecovery || s.Binding.Intent.Purpose == PreAuthOAuthAuthorization {
 		return PreAuthTransaction{}, ErrInvalidPreAuthTransaction
 	}
 	return newPreAuthTransaction(s)
@@ -142,11 +148,11 @@ func newPreAuthTransaction(s PreAuthTransactionSpec) (PreAuthTransaction, error)
 }
 
 // Bindings returns an owned private scalar projection without renewing the
-// timeline or remember choice. Provider-selected flows must use ProviderBindings
+// timeline or remember choice. Scoped flows require their dedicated projection
 // so a legacy persistence owner cannot silently drop their original authority.
 // Never log the projection or expose it as a wire credential.
 func (p PreAuthTransaction) Bindings() (PreAuthTransactionSpec, error) {
-	if p.state == nil || p.state.provider.Mode != 0 || p.state.ssoRecovery != (SSORecoveryPreAuthScope{}) {
+	if p.state == nil || p.state.provider.Mode != 0 || p.state.ssoRecovery != (SSORecoveryPreAuthScope{}) || p.state.oauthAuthorization != (OAuthAuthorizationPreAuthScope{}) {
 		return PreAuthTransactionSpec{}, ErrInvalidPreAuthTransaction
 	}
 	return p.state.spec, nil
@@ -158,10 +164,10 @@ func (p PreAuthTransaction) Bindings() (PreAuthTransactionSpec, error) {
 // flow state is never refreshed. Success is only structural/temporal agreement:
 // it cannot authenticate a subject, check current primary state or consume a
 // flow. The durable owner must fence its exact version/state and finalize with
-// session issuance/linking in the shared transaction. Provider-selected flows
-// must use CheckProvider. No IO or callbacks run.
+// session issuance/linking in the shared transaction. Scoped flows require their
+// dedicated check. No IO or callbacks run.
 func (p PreAuthTransaction) Check(now time.Time, expected PreAuthBinding, cookie TokenDigest) error {
-	if p.state == nil || p.state.provider.Mode != 0 || p.state.ssoRecovery != (SSORecoveryPreAuthScope{}) {
+	if p.state == nil || p.state.provider.Mode != 0 || p.state.ssoRecovery != (SSORecoveryPreAuthScope{}) || p.state.oauthAuthorization != (OAuthAuthorizationPreAuthScope{}) {
 		return ErrPreAuthDenied
 	}
 	return p.state.check(now, expected, cookie)
@@ -209,8 +215,13 @@ func validPreAuthBinding(b PreAuthBinding) bool {
 			i.CallbackURL != "" || !strings.HasPrefix(i.Origin, "https://") {
 			return false
 		}
+	case PreAuthOAuthAuthorization:
+		if i.Action != OAuthAuthorizationPreAuthAction || i.Remember != (RememberPolicy{}) || i.IdentifierBinding != ([32]byte{}) ||
+			i.CallbackURL == "" || !strings.HasPrefix(i.Origin, "https://") {
+			return false
+		}
 	case PreAuthSessionIssuance:
-		if i.Action == "identity.phone.password-reset-request" || i.Action == EmailOTPPasswordRecoveryAction || i.Action == SSORecoveryPreAuthAction || i.Action == SessionTransferConsumeAction {
+		if i.Action == "identity.phone.password-reset-request" || i.Action == EmailOTPPasswordRecoveryAction || i.Action == SSORecoveryPreAuthAction || i.Action == SessionTransferConsumeAction || i.Action == OAuthAuthorizationPreAuthAction {
 			return false
 		}
 		if _, err := i.Remember.Bindings(); err != nil {
@@ -227,6 +238,9 @@ func validPreAuthBinding(b PreAuthBinding) bool {
 	ttl := b.ExpiresAt.Sub(b.IssuedAt)
 	if i.Purpose == PreAuthSSORecovery {
 		return ttl == ssoRecoveryPreAuthTTL
+	}
+	if i.Purpose == PreAuthOAuthAuthorization {
+		return ttl == oauthAuthorizationPreAuthTTL
 	}
 	if i.Action == samlFrontchannelAction {
 		_, exactACS := samlFrontchannelPath(i.Origin, i.CallbackURL)
@@ -279,6 +293,10 @@ func (t Token) PreAuthDigest(k DigestKey, b PreAuthBinding) (TokenDigest, error)
 }
 
 func (t Token) preAuthDigest(k DigestKey, b PreAuthBinding, provider PreAuthProviderBinding, recovery SSORecoveryPreAuthScope) (TokenDigest, error) {
+	return t.preAuthDigestWithOAuth(k, b, provider, recovery, OAuthAuthorizationPreAuthScope{})
+}
+
+func (t Token) preAuthDigestWithOAuth(k DigestKey, b PreAuthBinding, provider PreAuthProviderBinding, recovery SSORecoveryPreAuthScope, oauth OAuthAuthorizationPreAuthScope) (TokenDigest, error) {
 	if t.state == nil {
 		return TokenDigest{}, ErrInvalidToken
 	}
@@ -288,6 +306,11 @@ func (t Token) preAuthDigest(k DigestKey, b PreAuthBinding, provider PreAuthProv
 	isRecovery := b.Intent.Purpose == PreAuthSSORecovery
 	if isRecovery && (provider != (PreAuthProviderBinding{}) || recovery.Validate() != nil) ||
 		!isRecovery && recovery != (SSORecoveryPreAuthScope{}) {
+		return TokenDigest{}, ErrInvalidPreAuthTransaction
+	}
+	isOAuth := b.Intent.Purpose == PreAuthOAuthAuthorization
+	if isOAuth && (provider != (PreAuthProviderBinding{}) || oauth.validateBinding(b) != nil) ||
+		!isOAuth && oauth != (OAuthAuthorizationPreAuthScope{}) {
 		return TokenDigest{}, ErrInvalidPreAuthTransaction
 	}
 	// Token constructors guarantee canonical bounded immutable wire bytes.
@@ -316,6 +339,9 @@ func (t Token) preAuthDigest(k DigestKey, b PreAuthBinding, provider PreAuthProv
 	}
 	if isRecovery {
 		domain = "golib-preauth-cookie-sso-recovery-v1\x00"
+	}
+	if isOAuth {
+		domain = "golib-preauth-cookie-oauth-authorization-v1\x00"
 	}
 	frame := []byte(domain)
 	frame = binary.BigEndian.AppendUint32(frame, k.state.version)
@@ -354,6 +380,14 @@ func (t Token) preAuthDigest(k DigestKey, b PreAuthBinding, provider PreAuthProv
 			frame = append(frame, value...)
 		}
 		frame = binary.BigEndian.AppendUint64(frame, recovery.PolicyVersion)
+	}
+	if isOAuth {
+		for _, value := range []string{oauth.Issuer, oauth.Environment, oauth.ClientID, oauth.RedirectURI} {
+			frame = binary.BigEndian.AppendUint16(frame, uint16(len(value)))
+			frame = append(frame, value...)
+		}
+		frame = binary.BigEndian.AppendUint64(frame, oauth.ClientVersion)
+		frame = append(frame, oauth.RequestDigest[:]...)
 	}
 	frame = append(frame, byte(len(raw)))
 	frame = append(frame, raw...)

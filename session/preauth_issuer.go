@@ -75,7 +75,7 @@ type PreAuthIssuer struct {
 // NewPreAuthIssuer validates trusted composition without IO or entropy. The
 // durable executor must independently enforce the identical selected profile.
 func NewPreAuthIssuer(executor PreAuthIssuanceExecutor, c PreAuthIssuerConfig) (*PreAuthIssuer, error) {
-	if c.Cookie.name != "__Host-identity_flow" || c.Action == samlFrontchannelAction || c.Purpose == PreAuthSSORecovery {
+	if c.Cookie.name != "__Host-identity_flow" || c.Action == samlFrontchannelAction || c.Purpose == PreAuthSSORecovery || c.Purpose == PreAuthOAuthAuthorization {
 		return nil, ErrInvalidIssuer
 	}
 	return newPreAuthIssuer(executor, c, FrontchannelCookiePolicy{}, PreAuthProviderBinding{}, PreAuthIssueOperation())
