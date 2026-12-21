@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt the existing managed SCIM reconciliation route into one preadmitted
+  Group source withdrawal through the public native SSO contributor. Preserve
+  cookie/keyed parent custody, original checkpoint recovery and independent
+  local/source grants; default dry-run and User selection remain unchanged.
+
 - Opt into [SP-initiated SAML first-login JIT](enterprise_saml_jit.md) through
   the original signed ACS and atomic native identity, ordinary membership,
   known-empty MFA and session owners. Retain the forward-only provenance

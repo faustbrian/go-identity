@@ -41,6 +41,9 @@ type HTTPManagedSCIMConnectionReconcileConfiguration struct {
 	TrustedOrigins       []identityhttp.Origin
 	AdminRate            *ManagedSCIMCreateAdminConfiguration
 	MembershipWithdrawal bool
+	// GroupWithdrawal instead borrows one exact preadmitted SSO Group source
+	// withdrawal. It is mutually exclusive with the User profile above.
+	GroupWithdrawal *ManagedSCIMGroupWithdrawalConfiguration
 }
 
 func (HTTPManagedSCIMConnectionReconcileConfiguration) Format(w fmt.State, _ rune) {
@@ -65,6 +68,7 @@ type managedSCIMConnectionReconcileState struct {
 	limits               scim.Limits
 	maximum              time.Duration
 	membershipWithdrawal bool
+	groupWithdrawal      bool
 }
 
 func (s *managedSCIMConnectionReconcileState) close() {
@@ -90,11 +94,7 @@ func (s *storeState) composeManagedSCIMConnectionReconcile(c StoreConfiguration,
 	if err != nil {
 		return nil, invalid
 	}
-	constructor := scimpg.NewManagedConnectionCookieReconciler
-	if n.MembershipWithdrawal {
-		constructor = scimpg.NewManagedConnectionCookieMembershipWithdrawalReconciler
-	}
-	reconciler, err := constructor(native, c.Session.CSRFKeys)
+	reconciler, err := selectManagedSCIMConnectionReconciler(native, c.Session.CSRFKeys, n)
 	if err != nil {
 		return nil, invalid
 	}
@@ -109,13 +109,14 @@ func (s *storeState) composeManagedSCIMConnectionReconcile(c StoreConfiguration,
 		return nil, invalid
 	}
 	limits := managedSCIMConnectionReconcileLimits(n.Native.Provisioning.Limits)
-	if n.MembershipWithdrawal {
+	if n.MembershipWithdrawal || n.GroupWithdrawal != nil {
 		limits.PageMax, limits.PageDefault = 1, 1
 	}
 	return &managedSCIMConnectionReconcileState{
 		connection: native, native: reconciler, admin: admin, ownsAdmin: own, cookie: cookie,
 		origins: slices.Clone(n.TrustedOrigins), limits: limits, maximum: n.Native.MaximumDuration,
 		membershipWithdrawal: n.MembershipWithdrawal,
+		groupWithdrawal:      n.GroupWithdrawal != nil,
 	}, nil
 }
 
@@ -130,7 +131,7 @@ func (s *Server) managedSCIMConnectionReconcileFeature(network identityhttp.Netw
 	feature, err := scimhttp.NewManagedConnectionReconcileFeature(scimhttp.ManagedConnectionReconcileConfig{
 		Network: network, Cookie: selected.cookie, TrustedOrigins: selected.origins,
 		Reconciler: selected.native, AdminRate: selected.admin, Limits: selected.limits, MaximumDuration: selected.maximum,
-		MembershipWithdrawal: selected.membershipWithdrawal,
+		MembershipWithdrawal: selected.membershipWithdrawal || selected.groupWithdrawal,
 	})
 	if err != nil {
 		return identityhttp.Feature{}, identity.InvalidInputError{Field: managedSCIMConnectionReconcileField}
