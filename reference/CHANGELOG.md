@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select the existing native enterprise OAuth2 grant refresh owner through
+  an opt-in guarded handle and retained forward-only migration history.
+
 - Select the native ordinary notification reconciliation retry profile with
   its forward-only shared migration, preserving unselected histories.
 

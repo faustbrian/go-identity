@@ -68,9 +68,11 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 	if f.enterpriseOAuth2 != nil || f.enterpriseSAML != nil {
 		accountHistory = kernel.SSOOAuth2CallbackPreparationErasureMigrationSource{Base: accountHistory, Version: 2410}
 	}
+	if f.enterpriseSAML != nil || f.enterpriseOAuth2 != nil && f.enterpriseOAuth2.grantRefreshHistory {
+		accountHistory = kernel.SSOEnterpriseGrantRefreshPreparationErasureMigrationSource{Base: accountHistory, Version: 2411}
+	}
 	if f.enterpriseSAML != nil {
-		refresh := kernel.SSOEnterpriseGrantRefreshPreparationErasureMigrationSource{Base: accountHistory, Version: 2411}
-		callback := kernel.SSOSAMLCallbackPreparationErasureMigrationSource{Base: refresh, Version: 2412}
+		callback := kernel.SSOSAMLCallbackPreparationErasureMigrationSource{Base: accountHistory, Version: 2412}
 		accountHistory = kernel.SSOSAMLStartPreparationErasureMigrationSource{Base: callback, Version: 2413}
 		start := f.enterpriseSAML.logoutStart
 		relayState := start != nil && start.relayState

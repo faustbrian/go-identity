@@ -36,6 +36,13 @@ type EnterpriseOAuth2Configuration struct {
 	Completion ssopg.ProviderLoginCompletionConfig
 	Exchange   oauth.OAuth2UserInfoProfile
 	HTTPClient *http.Client
+	// GrantRefresh selects the existing native refresh owner for this exact
+	// linked-member provider. It adds no HTTP route or provider call at startup.
+	GrantRefresh bool
+	// RetainGrantRefreshHistory keeps the installed forward-only refresh and
+	// preparation-erasure history without exposing refresh. Keep it true after
+	// installation when disabling GrantRefresh; retain the OAuth2 login profile.
+	RetainGrantRefreshHistory bool
 }
 
 // Format redacts configuration, keys and external endpoints.
@@ -63,21 +70,23 @@ type HTTPEnterpriseOAuth2Configuration struct {
 }
 
 type enterpriseOAuth2State struct {
-	start           *ssopg.ProviderLoginService
-	completion      *ssopg.ProviderOAuth2LoginCompletionService
-	preauth         *session.PreAuthIssuer
-	profile         ssopg.StaticOAuth2LoginProfile
-	tenant          identity.TenantID
-	origin          string
-	policy          string
-	version         uint64
-	audience        string
-	sessionSchema   string
-	authorization   string
-	successCallback string
-	duration        time.Duration
-	callbacks       []string
-	csrfCookie      session.CSRFCookiePolicy
+	start               *ssopg.ProviderLoginService
+	completion          *ssopg.ProviderOAuth2LoginCompletionService
+	grantRefresh        *ssopg.ProviderGrantRefreshService
+	grantRefreshHistory bool
+	preauth             *session.PreAuthIssuer
+	profile             ssopg.StaticOAuth2LoginProfile
+	tenant              identity.TenantID
+	origin              string
+	policy              string
+	version             uint64
+	audience            string
+	sessionSchema       string
+	authorization       string
+	successCallback     string
+	duration            time.Duration
+	callbacks           []string
+	csrfCookie          session.CSRFCookiePolicy
 }
 
 func validateEnterpriseOAuth2Selection(c StoreConfiguration) error {
@@ -177,6 +186,11 @@ func composeEnterpriseOAuth2(c StoreConfiguration, d ReferenceDependencies, eval
 		origin: n.Login.Origin, policy: n.Login.PolicyID, version: selected.PolicyVersion, audience: n.Completion.Audience,
 		sessionSchema: selected.Repository.Schema, authorization: n.Exchange.Profile.AuthorizationEndpoint,
 		duration: n.Login.Coordinator.MaximumDuration, callbacks: slices.Clone(n.Login.CallbackAllowlist)}
+	state.grantRefresh, err = composeEnterpriseOAuth2GrantRefresh(n.GrantRefresh, completion, c.Session.Native.Validation, profile)
+	if err != nil {
+		return nil, err
+	}
+	state.grantRefreshHistory = n.GrantRefresh || n.RetainGrantRefreshHistory
 	if c.HTTPEnterpriseOAuth2 == nil {
 		return state, nil
 	}

@@ -677,6 +677,7 @@ type signupGraphExtensions struct {
 	enterpriseOIDCLogout                  bool
 	enterpriseOIDCUserInfo                *referenceEnterpriseOIDCUserInfoProof
 	enterpriseOAuth2                      bool
+	enterpriseOAuth2RefreshComposition    bool
 	enterpriseOAuth2Basic                 *referenceEnterpriseOAuth2BasicProof
 	enterpriseOAuth2Upgrade               bool
 	enterpriseSAML                        bool
@@ -3319,6 +3320,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.UserAnonymization.TOTPUnattachedEnrollmentOutputs = &reference.TOTPUnattachedEnrollmentOutputCleanupConfiguration{Enable: true}
 	}
 	configureReferenceLocalePreferencePrivacyExport(t, &c)
+	if extensions.enterpriseOAuth2RefreshComposition {
+		proveReferenceEnterpriseOAuth2GrantRefreshComposition(t, ctx, c, deps, worker, enterpriseOAuth2Issuer)
+		return
+	}
 	var stores reference.StoreSet
 	var err error
 	publicSilent := reference.OAuthPublicOIDCSilentConfiguration{ConsentReuseTTL: time.Minute}
