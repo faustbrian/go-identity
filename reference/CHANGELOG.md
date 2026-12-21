@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the selected native current-member role display through a guarded
+  Reference reader with exact resource/effect and policy metadata.
+
 - Select the recipient invitation-detail HTTP view through the existing
   graph-bound native reader while retaining the manager-default route.
 
