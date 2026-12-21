@@ -175,6 +175,13 @@ func (d *AnonymousDisposalDomain) Apply(ctx context.Context, w Work, p FeatureEx
 // proves its credentials; the native owner must fence target authority and
 // enlist the session transition in the same Work before commitment.
 func (d *AnonymousDisposalDomain) ApplyUpgrade(ctx context.Context, w Work, p AnonymousUpgradeContributor, command identity.Command, i AnonymousDisposalIntent) (identity.User, error) {
+	var repository *Repository
+	if d != nil {
+		repository = d.repository
+	}
+	if err := requireAnonymousUpgradeProfileEffect(ctx, w, p, command, i, false, repository); err != nil {
+		return identity.User{}, err
+	}
 	return d.apply(ctx, w, p, command, i, anonymousDisposalUpgrade)
 }
 
@@ -388,6 +395,13 @@ func (d *AnonymousDisposalDomain) Check(ctx context.Context, w Work, p FeatureEx
 // the exact upgrade commit fence, without renewing authority. Target and session
 // owners must independently check their own current state in that same fence.
 func (d *AnonymousDisposalDomain) CheckUpgrade(ctx context.Context, w Work, p AnonymousUpgradeContributor, command identity.Command, i AnonymousDisposalIntent) error {
+	var repository *Repository
+	if d != nil {
+		repository = d.repository
+	}
+	if err := requireAnonymousUpgradeProfileEffect(ctx, w, p, command, i, true, repository); err != nil {
+		return err
+	}
 	return d.check(ctx, w, p, command, i, anonymousDisposalUpgrade)
 }
 

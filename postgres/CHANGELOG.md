@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Stage explicitly selected anonymous display-name transfer via the existing
+  target profile writer and require its exact committed effect before source
+  disposal. Other target fields, authority and legacy no-transfer are unchanged.
+
 - Add exact selected email OTP reset-request issuance metadata and original
   recipient/credential Work fences; keep native preparation explicitly closed.
 

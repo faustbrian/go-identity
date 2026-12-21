@@ -58,6 +58,7 @@ type workState struct {
 	passkeySignupSessionID             string
 	anonymousCreation                  *anonymousCreationProgress
 	anonymousDisposal                  *anonymousDisposalProgress
+	anonymousUpgradeProfile            *anonymousUpgradeProfileProgress
 	registrationAccepted               bool
 	magicLinkRequestAccepted           bool
 	phoneSignupNumberChecked           bool

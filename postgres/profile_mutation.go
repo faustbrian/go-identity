@@ -147,21 +147,7 @@ func (r *Repository) persistAttributeUpdate(ctx context.Context, w Work, spec id
 	if record.User.Version != spec.ExpectedVersion {
 		return fail(identity.ConflictError{})
 	}
-	profile := record.Profile
-	if spec.Name != "" {
-		profile.Name = spec.Name
-	}
-	if spec.Image != "" {
-		profile.Image = spec.Image
-	}
-	for _, update := range spec.AdditionalFields {
-		at := slices.IndexFunc(profile.AdditionalFields, func(v identity.AttributeUpdate) bool { return v.Name == update.Name })
-		if at < 0 {
-			profile.AdditionalFields = append(profile.AdditionalFields, update)
-		} else {
-			profile.AdditionalFields[at] = update
-		}
-	}
+	profile := mergedProfileUpdate(record.Profile, spec)
 	document, err := encodeAttributeDocument(registered.schema, profile.AdditionalFields)
 	if err != nil {
 		return fail(err)
@@ -188,6 +174,25 @@ func (r *Repository) persistAttributeUpdate(ctx context.Context, w Work, spec id
 	user := record.User
 	user.Version++
 	return identity.ProfileRecord{User: user, Profile: profile}, nil
+}
+
+func mergedProfileUpdate(before identity.UserProfile, spec identity.ProfileUpdateCommand) identity.UserProfile {
+	profile := cloneStoredProfile(before)
+	if spec.Name != "" {
+		profile.Name = spec.Name
+	}
+	if spec.Image != "" {
+		profile.Image = spec.Image
+	}
+	for _, update := range spec.AdditionalFields {
+		at := slices.IndexFunc(profile.AdditionalFields, func(v identity.AttributeUpdate) bool { return v.Name == update.Name })
+		if at < 0 {
+			profile.AdditionalFields = append(profile.AdditionalFields, update)
+		} else {
+			profile.AdditionalFields[at] = update
+		}
+	}
+	return profile
 }
 
 func cloneStoredProfile(p identity.UserProfile) identity.UserProfile {
