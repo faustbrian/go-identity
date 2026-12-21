@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose the selected legacy organization API-key source through the existing
+  Reference authority, retaining original bare-digest verification, observation
+  and revocation without changing modern issuance.
+
 - Compose explicitly selected generic enterprise OAuth2 first-login through
   the existing native owner, including populated-history readiness and original
   terminal replay. Retain ordinary linked-only and history-only modes.

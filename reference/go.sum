@@ -141,6 +141,8 @@ github.com/faustbrian/go-identity/apikey v0.0.0-20261220093533-0069568441bb h1:/
 github.com/faustbrian/go-identity/apikey v0.0.0-20261220093533-0069568441bb/go.mod h1:D9PJXqfFnfKLsZAKppKtg1HU5YtafHodJBXazGq5bXY=
 github.com/faustbrian/go-identity/apikey v0.0.0-20261220121849-01124c95ce87 h1:iEB3oMToPEkayMZSis26PRS1uLJ1jxLGMYVUNF64rvU=
 github.com/faustbrian/go-identity/apikey v0.0.0-20261220121849-01124c95ce87/go.mod h1:0o1sojN53uW/HYg4+piAPC4HjlSAzZ/Y5DqPMPudhBw=
+github.com/faustbrian/go-identity/apikey v0.0.0-20261221060624-3d9f540a8bb9 h1:sDsM7x0YVCIf/jaH8PkDPJvNLnaVMOknHCZS48Kg2JY=
+github.com/faustbrian/go-identity/apikey v0.0.0-20261221060624-3d9f540a8bb9/go.mod h1:0o1sojN53uW/HYg4+piAPC4HjlSAzZ/Y5DqPMPudhBw=
 github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261213083405-3334d0deb8b5 h1:IR5Bs2YxrJf7+0koISB9AL5zJhT1OvUu7lCZu3bO4fg=
 github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261213083405-3334d0deb8b5/go.mod h1:0wYqTlk3qW4LY+F2ssk6WgDTJ/qA9/Qlt3zuFwj1Zts=
 github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261220053226-5c9e112fedae h1:Wp0RCUsSeqUblBDlkee40QSwJRyZVuQIR6+rhSqMyyc=
@@ -155,6 +157,8 @@ github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261220093857-a1b518f2
 github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261220093857-a1b518f281da/go.mod h1:exBPbPSrNJrMgdlqhF/c+bqDiYIzZDKmdBhYbzl8kTw=
 github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261220125043-b73c319fe202 h1:VMT5ihEfmyeOejBNRIbLZOZE5WAFRsZZbUhjKL6iliU=
 github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261220125043-b73c319fe202/go.mod h1:PQSYzCkhDppJrzG6p0y6tBW7jlPcHAvqE733Ogy97Gg=
+github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261221061452-5fba5900b2f2 h1:0+fSU4vQRDl0Ltdav6uYNFH3Xkt6E+PTqWbRgsRUlaU=
+github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261221061452-5fba5900b2f2/go.mod h1:fw81jh1WgG8NhV6Ahve19XrInYxUHrlZrRy6W66b81I=
 github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261114073828-edc2a6e33a3e h1:pn7SAvUQ7M+LD33+YC+nGkgJmHLvpPvR4G+J/mbRuLU=
 github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261114073828-edc2a6e33a3e/go.mod h1:PiFL/8rz9/6c4ajOrveAqOah7RWTHTvw4siFDPG449c=
 github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261220061606-fdb9220d183d h1:8hnHrtjMq6dAjAo2C9adR5CEuW2aYtDWoD6Amvj/PSQ=

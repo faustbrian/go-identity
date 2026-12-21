@@ -250,6 +250,7 @@ func proveReferenceOrganizationKey(t *testing.T, ctx context.Context, f liveStor
 	if err != nil || removed.Receipt.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("genuine creator removal", err)
 	}
+	var sourceOwner apikey.Owner
 	verify := func(presented apikey.Secret, allow bool) {
 		t.Helper()
 		id, err := identity.NewCommandID()
@@ -261,6 +262,7 @@ func proveReferenceOrganizationKey(t *testing.T, ctx context.Context, f liveStor
 			if err != nil || out.Result == nil || out.Result.Owner.Spec().OrganizationID != apikey.OrganizationID(orgID) || out.Result.Owner.Spec().UserID != "" || out.Original.UserID != "" {
 				t.Fatal("creator removal revoked independent key authority", err)
 			}
+			sourceOwner = out.Result.Owner
 		} else if !errors.Is(err, apikey.ErrDenied) || out.Result != nil {
 			t.Fatal("terminal organization key authenticated", err)
 		}
@@ -358,4 +360,7 @@ func proveReferenceOrganizationKey(t *testing.T, ctx context.Context, f liveStor
 		t.Fatal("other owner organization revoke", code)
 	}
 	verify(successor, false)
+	if !upgrade && !metadataRead && !creationMetadata && deletion == nil {
+		proveReferenceLegacyOrganizationSource(t, ctx, c, deps, workerConfigs, orgID, second, sourceOwner)
+	}
 }
