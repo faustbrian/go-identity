@@ -6,6 +6,9 @@ sign-in response. A separate password-only driver performs the public baseline
 preauth and sign-in dialog; it never creates or signs a credential itself.
 Reference does not depend on this module.
 
+For deterministic time advancement and isolated parallel fixtures, see
+[clock fixture](CLOCK_FIXTURE.md).
+
 ## Run directory store conformance
 
 In each disposable repository test, call `IdentitytestStoreConformance` with

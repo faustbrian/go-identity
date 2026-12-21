@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a test-owned deterministic clock fixture using the existing manual
+  clock primitive, with independent lifetime and cleanup.
+
 - Add a disposable profile-write conformance helper for a name-only update,
   exact replay, and stale-version refusal with unchanged primary state.
 
