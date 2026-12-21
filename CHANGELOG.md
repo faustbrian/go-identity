@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the closed canonical session-family-revoked envelope with exact native
+  predecessor/successor versions and a separate typed payload. Existing
+  single-session and other lifecycle encodings remain unchanged.
+
 - Add exact typed email-OTP password-reset command custody and descriptors.
   Preserve the disjoint input/generated variants and existing forced-change,
   phone, first-password and confirmation guards without enabling a workflow.

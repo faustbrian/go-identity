@@ -11,5 +11,6 @@ Planning documents retain requirements; they are not runtime proof.
 
 ## Additional guides and reference
 
+- [Canonical session-family revocation envelope](lifecycle-session-family-revoked.md)
 - [Historical scaffold goal](goal.md)
 - [go-identity threat model v0.1](security/threat-model-v0.1.md)

@@ -37,6 +37,9 @@ func lifecycleEnvelopeCBOR(s LifecycleEnvelopeSpecV1) []byte {
 	if s.Schema == LifecycleSessionRevokedV1 {
 		payload = lifecycleEnvelopeMap(map[string][]byte{"revoked": {0xf5}, "before_version": number(s.SessionRevoked.BeforeVersion)})
 	}
+	if s.Schema == LifecycleSessionFamilyRevokedV1 {
+		payload = lifecycleEnvelopeMap(map[string][]byte{"revoked": {0xf5}, "before_version": number(s.SessionFamilyRevoked.BeforeVersion)})
+	}
 	if s.Schema == LifecycleRiskEpochUnavailableV1 {
 		payload = lifecycleEnvelopeMap(map[string][]byte{"unavailable": {0xf5}, "before_version": number(s.EpochUnavailable.BeforeVersion)})
 	}
@@ -141,6 +144,12 @@ func ParseLifecycleEnvelopeV1(wire []byte) (LifecycleEnvelopeV1, error) {
 			var extra bool
 			if s.Schema == LifecycleSessionRevokedV1 {
 				s.SessionRevoked, extra = readLifecycleSessionRevokedPayload(&r)
+			} else if s.Schema == LifecycleSessionFamilyRevokedV1 {
+				// The wire shape is the same; schema and aggregate select the
+				// distinct typed arm, not a single-session authority upgrade.
+				var payload LifecycleSessionRevokedPayloadV1
+				payload, extra = readLifecycleSessionRevokedPayload(&r)
+				s.SessionFamilyRevoked.BeforeVersion = payload.BeforeVersion
 			} else if s.Schema == LifecycleRiskEpochUnavailableV1 {
 				s.EpochUnavailable, extra = readLifecycleEpochUnavailablePayload(&r)
 			} else if s.Schema == LifecycleHIBPConfigurationChangedV1 {
