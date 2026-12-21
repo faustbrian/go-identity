@@ -36,6 +36,7 @@ func TestCredentialForcedChangeExpansionPreservesInstalledHistory(t *testing.T) 
 	if _, err := source.Load(canceled); !errors.Is(err, context.Canceled) {
 		t.Fatal("forced-change expansion lost cancellation")
 	}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if _, err := source.Load(nil); err == nil {
 		t.Fatal("forced-change expansion accepted missing context")
 	}

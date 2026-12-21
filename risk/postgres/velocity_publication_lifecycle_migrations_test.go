@@ -35,6 +35,7 @@ func TestPublicationLifecycleMigrationRetainsOriginalHistory(t *testing.T) {
 			t.Fatal("invalid lifecycle migration allocation accepted")
 		}
 	}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if h, err := s.Load(nil); err == nil || h != nil {
 		t.Fatal("nil migration context accepted")
 	}

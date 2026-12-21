@@ -22,6 +22,7 @@ func TestRequiredPasswordChangeCounterExpansionKeepsIndependentForwardSteps(t *t
 	if _, err := source.Load(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatal("migration expansion lost cancellation")
 	}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if _, err := source.Load(nil); err == nil {
 		t.Fatal("migration accepted absent context")
 	}

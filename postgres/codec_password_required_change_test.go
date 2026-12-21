@@ -34,7 +34,7 @@ func TestRequiredPasswordChangeClaimBindsAllOriginalInputsBeforeHash(t *testing.
 		switch kind {
 		case "password":
 			changedSecret, _ = primitive.NewSecret([]byte("different-new-password"))
-			defer changedSecret.Destroy()
+			t.Cleanup(changedSecret.Destroy)
 		case "proof":
 			changedProof, _ = passwordResetCodecProof(t, 2)
 		case "cookie":
