@@ -306,6 +306,9 @@ func (p *signinCallbackPhase) ApplyFeature(ctx context.Context, w kernel.Work, c
 		if err := settleProxyPreviewRow(ctx, w, p.service.start.config.Schema, p.preview.row); err != nil {
 			return identity.FeatureReceipt{}, err
 		}
+		if err := p.writeProxyPreviewAccountAssociation(ctx, w, c); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 		return receipt, nil
 	}
 	b := p.flow.binding.Input.Binding
@@ -333,6 +336,9 @@ func (p *signinCallbackPhase) CheckFeatureCommit(ctx context.Context, w kernel.W
 		return err
 	}
 	if err := p.requireTransaction(ctx, w, signinRPConsumed); err != nil {
+		return err
+	}
+	if err := p.checkProxyPreviewAccountAssociation(ctx, w, c); err != nil {
 		return err
 	}
 	if p.service.signup != nil {

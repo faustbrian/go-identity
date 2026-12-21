@@ -22,6 +22,10 @@ import (
 // Codec, Clock and the existing signin service are borrowed. The preview must
 // install its own binding and ordinary OAuth signin histories before use.
 type ProxyPreviewConfig struct {
+	// RetainAccountAssociation opts into opaque account/link attribution in the
+	// preview completion's own commit. Install ProxyPreviewAssociationMigrationSource
+	// first. It associates neither anonymous Bind nor production custody.
+	RetainAccountAssociation bool
 	// ProductionAuthority selects live checks of the authenticated production
 	// snapshot. Nil accepts legacy bindings only, never globally bound evidence.
 	ProductionAuthority  *ProxyProductionAuthority
@@ -229,10 +233,14 @@ func (s *ProxyPreviewService) previewCallbackCommand(origin identity.CommandBind
 	}
 	defer clear(input)
 	scope := sha256.Sum256(input)
-	return identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: []identity.FeatureField{
+	fields := []identity.FeatureField{
 		previewField("oauth.proxy.expected", digest), previewField("oauth.proxy.envelope", wire), previewField("oauth.proxy.browser", scope),
 		previewField("oauth.signin.profile", s.signin.profile),
-	}}, r.Handoff.FlowCookie)
+	}
+	if s.config.RetainAccountAssociation {
+		fields = append(fields, previewField("oauth.proxy.account-association", proxyPreviewAssociationProfile))
+	}
+	return identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields}, r.Handoff.FlowCookie)
 }
 
 func (s *ProxyPreviewService) complete(ctx context.Context, p *signinCallbackPhase) (out oauth.SigninCallbackResult, err error) {

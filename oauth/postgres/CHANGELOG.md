@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Retain an explicitly selected preview callback's exact original account
+  and link generation in the original protected Work. Keep default and
+  unbound production flows unchanged; lifecycle consumption remains separate.
+
 - Fence the explicitly selected neutral One Tap start and callback on the
   original registered provider connection epoch. Disabled or superseded
   selections deny while the default profile remains unchanged.
