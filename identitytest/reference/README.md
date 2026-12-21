@@ -40,6 +40,44 @@ a complete public composition: a lazy PostgreSQL pool and a selected empty
 provider catalog, with native liveness and unavailable readiness. These tests
 do not open PostgreSQL connections or prove initialized authentication journeys.
 
+## Initialized PostgreSQL consumer
+
+`TestHandlerFixtureInitializedReferencePostgresHTTPS` is a separate external-
+package integration test. It uses the same public selected graph over a real
+caller-owned PostgreSQL pool and this module's actual HTTPS fixture. It does
+not require an additional database fixture module.
+
+Prerequisites are Go 1.27 and an isolated loopback PostgreSQL instance supplied
+by the existing repository `tools/testenv` harness. `TEST_DATABASE_URL` must
+name that disposable fixture and its role must create and drop databases. The
+test creates one uniquely named child database, registers cleanup immediately,
+and removes only that child database after its graph and pool close. The
+harness remains responsible for the PostgreSQL container. No production or
+shared application database is appropriate.
+
+The caller supplies `MigrationApplyPolicy`, then uses only public owners:
+
+1. Compose `StoreSet`, `ProviderSet`, `WorkerSet`, `FeatureSet` and `Server`.
+2. Plan and apply `identity/postgres`, `identity/risk/postgres` and
+   `rate-limit/postgres` through `StoreSet.ReferenceMigrationPlan/Apply`.
+3. Call `FeatureSet.Initialize`; no fixture helper performs these steps.
+
+The HTTPS assertions observe `/healthz` returning 200 and `/readyz` returning
+503 before initialization, then `/readyz` returning 200 after native migrations
+and startup. The ordinary `/v1/oauth/provider-list?limit=1` route returns a real
+empty page; invalid pagination remains denied. No named provider or external
+provider call is selected. Closing the transport fixture leaves the native
+graph ready and its pool open; closing the graph leaves the caller's pool open.
+This proves the selected public catalog journey, not authentication journeys.
+
+After building the existing `testenv` binary as described in
+[Contributing](../../CONTRIBUTING.md), run from the repository root:
+
+```sh
+./testenv -services=postgresql -- sh -c \
+  'cd identitytest/reference && GOWORK=off go test -p=1 -tags=integration -run "^TestHandlerFixtureInitializedReferencePostgresHTTPS$" -count=1 .'
+```
+
 ## Ownership and cleanup
 
 Each fixture owns one `127.0.0.1` listener, a fresh ephemeral test certificate,

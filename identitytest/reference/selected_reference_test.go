@@ -34,6 +34,12 @@ func composeSelectedReference(t testing.TB, origin string) (*reference.Server, r
 			t.Error(err)
 		}
 	})
+	server, stores, _ := composeSelectedReferenceGraph(t, origin, pool, selectedReferenceConfiguration(t))
+	return server, stores
+}
+
+func selectedReferenceConfiguration(t testing.TB) reference.StoreConfiguration {
+	t.Helper()
 	policy, err := risk.NewPolicy(risk.PolicyConfig{Version: 3,
 		Limits: risk.VelocityLimits{MaxDimensions: 4, MaxCounters: 16, MaxWindow: time.Hour, MaxLimit: 120, KeyBytes: 64, RetryAfterMax: time.Hour},
 		Profiles: []risk.Profile{
@@ -51,11 +57,17 @@ func composeSelectedReference(t testing.TB, origin string) (*reference.Server, r
 		t.Fatal(err)
 	}
 	authorize := &unusedAuthorization{}
-	config := reference.StoreConfiguration{
+	return reference.StoreConfiguration{
 		DurableAdmission:  &reference.DurableAdmissionConfiguration{Schema: "fixture_risk", Namespace: "fixture", Policy: policy, Keys: []risk.CounterDigestKey{key}, ReplayKey: bytes.Repeat([]byte{10}, 32), Tenants: []string{"tenant"}, MaximumRecords: 1000, Timeout: time.Second},
 		HTTPRate:          &reference.HTTPRateConfiguration{Namespace: "fixture-http", IdentifierKey: [32]byte{1}, MaximumDuration: time.Second, Timeout: time.Second, LockTimeout: time.Second, RollbackTimeout: time.Second},
 		ProviderDiscovery: &reference.ProviderDiscoveryConfiguration{Catalog: providers.CatalogConfig{CursorKey: bytes.Repeat([]byte{11}, 32)}, Authorize: authorize, RateNamespace: "fixture-safe", EmergencyMaximumKeys: 128, MaximumDuration: time.Second, Degraded: func(context.Context, identityhttp.SafeRateEvent) error { panic("unexpected probe rate callback") }},
 	}
+}
+
+// Both consumers retain this same public graph composition. The caller owns its
+// pool, selected migration policy and initialization; the HTTPS fixture does not.
+func composeSelectedReferenceGraph(t testing.TB, origin string, pool *database.Pool, config reference.StoreConfiguration) (*reference.Server, reference.StoreSet, reference.FeatureSet) {
+	t.Helper()
 	deps := reference.ReferenceDependencies{PostgreSQL: pool}
 	stores, err := reference.ComposeStores(config, deps)
 	if err != nil {
@@ -84,7 +96,7 @@ func composeSelectedReference(t testing.TB, origin string) (*reference.Server, r
 	if err != nil {
 		t.Fatal(err)
 	}
-	policies := identity.PolicySet{Authorize: authorize,
+	policies := identity.PolicySet{Authorize: config.ProviderDiscovery.Authorize,
 		AssessRisk: func(context.Context, identity.RiskPolicyInput) (identity.RiskPolicyDecision, error) {
 			panic("unused probe policy")
 		},
@@ -108,7 +120,7 @@ func composeSelectedReference(t testing.TB, origin string) (*reference.Server, r
 	if err != nil {
 		t.Fatal(err)
 	}
-	return server, stores
+	return server, stores, features
 }
 
 type unusedAuthorization struct{}
