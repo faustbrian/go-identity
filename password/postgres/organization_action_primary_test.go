@@ -81,7 +81,7 @@ func TestOrganizationLifecycleActionPrimaryRetainsExactSelfAuthority(t *testing.
 			}
 		})
 	}
-	for _, action := range []string{"identity.organization.delete", "identity.organization.create"} {
+	for _, action := range []string{"identity.organization.create"} {
 		source, r, fields, _ := phonePrimaryFixture(t, action)
 		if _, err := source.Restore(context.Background(), r, fields); err == nil {
 			t.Fatal("unselected lifecycle action accepted")

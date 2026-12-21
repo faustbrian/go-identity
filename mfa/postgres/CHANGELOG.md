@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit the exact original self-only organization deletion-action factor scope,
+  with distinct deletion framing and unchanged archive/restore and passkey
+  guards. This supplies no organization deletion or cascade authority.
+
 - Add explicit SP-initiated SAML JIT initial-factor initialization from the
   original Kernel creation receipt, with a forward-only separate provenance
   expansion, validation and command index. Existing protocol purposes stay closed.

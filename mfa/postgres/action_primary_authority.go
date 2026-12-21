@@ -75,6 +75,10 @@ func actionPrimaryFactorSubjects(s identity.FeatureCommandSpec, f kernel.Feature
 			op = identity.FeatureOperation{Owner: "organization", OperationID: s.Operation.OperationID, SchemaID: "organization-lifecycle", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 			descriptor = kernel.ContributorDescriptor{Owner: "organization/postgres", ContractID: "organization.membership", Version: 1}
 		}
+		if s.Operation.OperationID == "identity.organization.delete" {
+			op = identity.FeatureOperation{Owner: "organization", OperationID: s.Operation.OperationID, SchemaID: "organization-deletion", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+			descriptor = kernel.ContributorDescriptor{Owner: "organization/postgres", ContractID: "organization.membership", Version: 1}
+		}
 		if s.Operation.OperationID == "identity.passkey.register-options" || s.Operation.OperationID == "identity.passkey.register-verify" || s.Operation.OperationID == "identity.passkey.update" || s.Operation.OperationID == "identity.passkey.delete" {
 			op = identity.FeatureOperation{Owner: "passkey", OperationID: s.Operation.OperationID, SchemaID: s.Operation.OperationID + ".native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 			descriptor = kernel.ContributorDescriptor{Owner: "passkey/postgres", ContractID: "identity.passkey", Version: 1}

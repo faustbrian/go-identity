@@ -18,7 +18,7 @@ import (
 )
 
 // ActionPrimaryConfig selects username update, phone enrollment/change/removal, or
-// organization ownership transfer/archive/restore, anonymous upgrade or passkey
+// organization ownership transfer/archive/restore/deletion, anonymous upgrade or passkey
 // enrollment, credential-label update or self-deletion and its
 // signed-proof audience. For upgrade, the original bearer/proof belongs to the
 // permanent target; the anonymous owner separately proves guest possession.
@@ -93,6 +93,8 @@ func actionPrimaryOperation(action string) identity.FeatureOperation {
 		return identity.FeatureOperation{Owner: "passkey", OperationID: action, SchemaID: action + ".native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 	case "identity.organization.owner-transfer":
 		return identity.FeatureOperation{Owner: "organization", OperationID: action, SchemaID: "organization-membership", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	case organizationDeleteAction:
+		return organizationDeletePrimaryOperation()
 	case "identity.organization.archive", "identity.organization.restore":
 		return identity.FeatureOperation{Owner: "organization", OperationID: action, SchemaID: "organization-lifecycle", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 	default:
@@ -110,7 +112,7 @@ func actionPrimaryDescriptor(action string) kernel.ContributorDescriptor {
 		return kernel.ContributorDescriptor{Owner: "identity/phone/postgres", ContractID: "identity.phone", Version: 1}
 	case "identity.passkey.register-options", "identity.passkey.register-verify", "identity.passkey.update", "identity.passkey.delete":
 		return kernel.ContributorDescriptor{Owner: "passkey/postgres", ContractID: "identity.passkey", Version: 1}
-	case "identity.organization.owner-transfer", "identity.organization.archive", "identity.organization.restore":
+	case "identity.organization.owner-transfer", "identity.organization.archive", "identity.organization.restore", organizationDeleteAction:
 		return kernel.ContributorDescriptor{Owner: "organization/postgres", ContractID: "organization.membership", Version: 1}
 	default:
 		return kernel.ContributorDescriptor{}

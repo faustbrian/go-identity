@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add exact self-only organization deletion-action proof custody with a distinct
+  schema and forward-only expansion of the existing consumption marker.
+  Preserve installed proof purposes and guards; organization deletion and its
+  durable cascade plan remain separate owners.
+
 - Select existing durable password observations on successful no-challenge
   fallback through the original MFA-aware signin owner. Partial-auth challenges
   remain non-final and never record success; final factors are selected separately.

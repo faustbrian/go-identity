@@ -256,6 +256,8 @@ func consumeReauthenticationWith(ctx context.Context, w reauthenticationConsumpt
 
 func reauthenticationConsumptionAction(action string) bool {
 	switch action {
+	case organizationDeleteAction:
+		return true
 	case "identity.password.change", "identity.mfa.enable", "identity.email.verification-send", "identity.email.change-request", "identity.email.address-remove", "identity.username.update", "identity.organization.owner-transfer", "identity.organization.archive", "identity.organization.restore", "identity.phone.send-verification", "identity.phone.update", "identity.phone.remove", "identity.anonymous.upgrade", "identity.passkey.register-options", "identity.passkey.register-verify", "identity.passkey.update", "identity.passkey.delete":
 		return true
 	default:

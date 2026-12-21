@@ -214,6 +214,9 @@ func testNativeSelfActionPrimary(t *testing.T, actions []string, proofHistory mi
 						if err != nil {
 							t.Fatal(err)
 						}
+						if action == organizationDeleteAction && step == "rollback" {
+							assertNativeOrganizationDeletionActionScope(t, ctx, primary, request, a, binding)
+						}
 						p := &organizationPrimaryWorkFixture{primary: a, op: op, command: command, rollback: rollback}
 						domain, err := kernel.NewRepository(pool, kernel.Config{MaximumDuration: time.Second})
 						if err != nil {
@@ -243,6 +246,9 @@ func testNativeSelfActionPrimary(t *testing.T, actions []string, proofHistory mi
 						plan.Lifecycle.EventType = "organization.archived.v1"
 						if action == "identity.organization.restore" {
 							plan.Lifecycle.EventType = "organization.restored.v1"
+						}
+						if action == organizationDeleteAction {
+							plan.Lifecycle.EventType = "organization.deletion_requested.v1"
 						}
 						if action == "identity.passkey.update" {
 							plan.Lifecycle.EventType = "identity.passkey.rename_credential"
