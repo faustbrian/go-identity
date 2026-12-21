@@ -55,10 +55,21 @@ type verificationSnapshot struct {
 	Organization                        *organization.CredentialAuthorityObservation `json:",omitempty"`
 }
 
-func (x verificationSnapshot) owner(record apikey.Record) (apikey.Owner, error) {
+func (x verificationSnapshot) owner(record apikey.Record, c apikey.Configuration) (apikey.Owner, error) {
 	o := record.Owner.Spec()
 	if o.Kind == apikey.OwnerOrganization {
-		if x.Organization == nil || x.Organization.Validate(organization.CredentialAuthorityQuery{TenantID: o.TenantID, OrganizationID: organization.ID(o.OrganizationID)}, x.Verified) != nil || o.Version != x.Organization.CredentialVersion {
+		if x.Organization == nil || c.Validate() != nil {
+			return apikey.Owner{}, apikey.ErrDenied
+		}
+		observed := *x.Organization
+		query := organization.CredentialAuthorityQuery{TenantID: o.TenantID, OrganizationID: organization.ID(o.OrganizationID)}
+		// The owner supplies application-clock evidence; this snapshot uses the
+		// database clock. Admit only the configured forward uncertainty, validate
+		// the original owner interval in its own domain and preserve both absolute
+		// deadlines. Apply/final commit still require the real owner's fresh fence.
+		withinClockBudget := !x.Verified.IsZero() && !observed.VerifiedAt.After(x.Verified.Add(c.Spec().ClockUncertainty))
+		originalDeadlinePreserved := x.Verified.Before(observed.ValidUntil) && !x.Until.After(observed.ValidUntil)
+		if !withinClockBudget || !originalDeadlinePreserved || observed.Validate(query, observed.VerifiedAt) != nil || o.Version != observed.CredentialVersion {
 			return apikey.Owner{}, apikey.ErrDenied
 		}
 		o.Version = x.Organization.CredentialVersion
@@ -254,7 +265,7 @@ func (p *verificationPhase) restore(ctx context.Context, generation uint64, wire
 			if x.Organization == nil || x.UserVersion != 0 || x.UserSecurity != 0 || x.UserStatus != "" || x.AuthorizationVersion != 0 || x.Until.After(x.Organization.ValidUntil) {
 				return identity.UnavailableError{}
 			}
-			if _, err := x.owner(record); err != nil {
+			if _, err := x.owner(record, p.service.config().Configuration); err != nil {
 				return identity.UnavailableError{}
 			}
 		} else if x.Organization != nil || x.UserVersion == 0 || x.UserSecurity == 0 || x.AuthorizationVersion == 0 {
@@ -410,7 +421,7 @@ func (p *verificationPhase) ApplyAPIKeyVerification(ctx context.Context, w kerne
 		}
 		valid := presented.Equal(stored)
 		if valid && record.Status == apikey.KeyActive && (record.ExpiresAt.IsZero() || p.snapshot.Verified.Before(record.ExpiresAt)) {
-			owner, err := p.snapshot.owner(record)
+			owner, err := p.snapshot.owner(record, p.service.config().Configuration)
 			if err != nil {
 				return zero(err)
 			}

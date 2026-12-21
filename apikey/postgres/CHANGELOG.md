@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Observe and fence selected legacy organization roots through the existing
+  native source-authority owner, including explicitly absent historical expiry.
+
+- Restore organization verification snapshots across their configured clock
+  uncertainty without retiming owner evidence or extending its original deadline.
+
 - Select imported USER verify-only permission maintenance through the original
   Store and native Work, preserving ordinary modern selection and existing
   ownership, grant-reduction and reconciliation semantics.

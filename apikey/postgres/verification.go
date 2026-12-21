@@ -523,7 +523,7 @@ func (e verificationEffect) result(c apikey.Configuration) (apikey.VerificationR
 	if err != nil {
 		return apikey.VerificationResult{}, err
 	}
-	owner, err := e.Snapshot.owner(r)
+	owner, err := e.Snapshot.owner(r, c)
 	if err != nil {
 		return apikey.VerificationResult{}, err
 	}

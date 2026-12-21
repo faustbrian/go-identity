@@ -14,8 +14,8 @@ import (
 	organization "github.com/faustbrian/go-organization"
 )
 
-// ObserveOrganizationSourceAuthority reads one already-authenticated modern
-// organization key through actual primary directory, configuration, key and
+// ObserveOrganizationSourceAuthority reads one already-authenticated modern or
+// selected legacy organization key through actual primary directory, configuration, key and
 // organization owners. Select NewOrganizationService and its owners' histories
 // first. Creator membership is not integration ownership; no USER or session is
 // manufactured. Current permission policy uses the actual API-key subject and
@@ -92,7 +92,10 @@ func (s *Service) ObserveOrganizationSourceAuthority(ctx context.Context, bindin
 	}
 	profile := configuration.Spec()
 	until := started.Add(20*time.Second - profile.ClockUncertainty - profile.DecisionRaceBudget).Truncate(time.Microsecond)
-	until = minTime(until, minTime(binding.ExpiresAt, observed.ValidUntil))
+	until = minTime(until, observed.ValidUntil)
+	if !binding.ExpiresAt.IsZero() {
+		until = minTime(until, binding.ExpiresAt)
+	}
 	current := apikey.OrganizationSourceAuthorityObservation{Binding: binding, Record: record, Owner: record.Owner, Grant: grant, PolicyVersion: s.config().PolicyVersion, ConfigurationAuthority: configurationAuthority, GlobalVersion: directory.GlobalVersion, TenantVersion: directory.TenantVersion, OrganizationVersion: observed.Version, OrganizationCredentialVersion: observed.CredentialVersion, ReadStartedAt: started, VerifiedAt: verified, ValidUntil: until}
 	current.OrganizationReadStartedAt, current.OrganizationVerifiedAt, current.OrganizationValidUntil = observed.ReadStartedAt, observed.VerifiedAt, observed.ValidUntil
 	if err := current.Validate(binding, configuration, verified); err != nil {
