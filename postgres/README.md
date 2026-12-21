@@ -174,6 +174,27 @@ uncertain commit, retry with the same scope and original command ID. The
 operation preserves the negative receipt and does not acknowledge Password
 cleanup or finalize the user.
 
+## Dispose of selected email-code reset output
+
+Select `UserAnonymizeEmailOTPResetOutputMigrationSource` after the validated
+ordinary request/completion output histories, all installed preparation-guard
+suffixes, and Capability's optional `EmailOTPResetOriginIndexMigrations`.
+Apply expansion and validation as separate forward-only phases with unused
+ascending versions. Retain the compatible schema when disabling the caller.
+The source preserves existing optional preparation predicates and enables no
+reset execution.
+
+In the admitted Password consumer's bounded primary transaction, call
+`StageUserAnonymizeEmailOTPResetRequestOutputErasure` or
+`StageUserAnonymizeEmailOTPResetCompletionOutputErasure` with the exact original
+command and existing frozen consumer selection. These explicitly selected
+operations reuse the original request/completion markers. They remove only
+original encrypted generated output, preserve receipts and ordinary profiles,
+and neither acknowledge cleanup nor erase input, grants or delivery records.
+Commit before advancing discovery; retry uncertain commits with the same
+scope and original command. Upgrade selected live readers before enabling
+cleanup. Ordinary cleanup does not implicitly include selected origins.
+
 ## Dispose of retained phone-reset request output
 
 Select `UserAnonymizePhoneResetRequestOutputMigrationSource` after the validated

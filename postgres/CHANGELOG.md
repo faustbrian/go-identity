@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Extend existing output disposition markers to explicitly selected email-code
+  reset requests and completions, preserving ordinary profiles, original
+  receipts and closed reset execution gates.
+
 - Add exact SP-initiated SAML JIT identity ingress and original-Work creation
   receipts through the existing directory owner; retain separate OAuth2/OIDC
   purpose fences and leave linked-only callbacks unchanged.
