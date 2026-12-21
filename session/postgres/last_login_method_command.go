@@ -29,13 +29,14 @@ type LastLoginMethodPreferenceExecutorConfig struct {
 // primary command transaction. It performs no startup I/O, creates no cookie
 // or session, and borrows its primary pool and configured dependencies.
 type LastLoginMethodPreferenceExecutor struct {
-	pool      *database.Pool
-	native    *Repository
-	execution IssueExecutorConfig
-	sessions  *session.SessionService
-	namespace string
-	notice    string
-	keys      []session.CSRFKey
+	pool         *database.Pool
+	native       *Repository
+	execution    IssueExecutorConfig
+	sessions     *session.SessionService
+	namespace    string
+	notice       string
+	keys         []session.CSRFKey
+	passwordTOTP bool
 }
 
 func NewLastLoginMethodPreferenceExecutor(pool *database.Pool, config LastLoginMethodPreferenceExecutorConfig) (*LastLoginMethodPreferenceExecutor, error) {

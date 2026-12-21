@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Explicitly admit current password/TOTP browser sessions to the original
+  durable last-method preference transaction, fencing current password and
+  confirmed factor authority before the unchanged session/CSRF/write/lifecycle.
+  Ordinary preference construction and unselected MFA methods stay closed.
+
 - Select durable advisory `totp` observation at the original verified completion
   time in the password/TOTP session Work, using the existing consent UPDATE.
   Retain ordinary defaults, rollback, replay and receipt-only recovery behavior.

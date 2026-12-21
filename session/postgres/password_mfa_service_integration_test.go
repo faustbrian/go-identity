@@ -105,6 +105,9 @@ func testPasswordMFASessionRead(t *testing.T, ctx context.Context, pool *databas
 		t.Fatal("password factor read renewed authority freshness")
 	}
 	if m.Method == "totp" {
+		t.Run("password-TOTP privacy preferences", func(t *testing.T) {
+			testPasswordTOTPLastLoginPreferences(t, ctx, pool, c, withCSRF, issuedToken)
+		})
 		t.Run("administrative reset actor source prepares independent cookies", func(t *testing.T) {
 			testAdminMFAResetActorSourcePrepare(t, ctx, pool, c, withCSRF, issuedToken)
 		})

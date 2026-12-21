@@ -7,6 +7,7 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -140,7 +141,7 @@ func (p *lastLoginCommandPhase) requireSource(ctx context.Context, w kernel.Work
 	if err != nil {
 		return err
 	}
-	directory, credential, policy, err := sessionAdmissionBindings(IdentifierAdmissionConfig(p.owner.execution.Profile), p.input.Source, p.input.Binding, source.SessionID, source.Version)
+	directory, credential, policy, err := p.owner.sourceAdmission(p.input.Source, p.input.Binding)
 	if err != nil {
 		return err
 	}
@@ -152,6 +153,17 @@ func (p *lastLoginCommandPhase) requireSource(ctx context.Context, w kernel.Work
 	}
 	if err := w.RequireActiveUserAuthorization(ctx, p, policy); err != nil {
 		return err
+	}
+	if p.owner.passwordTOTP && p.input.Source.MFAAuthentication() != (session.MFAAuthentication{}) {
+		factor, err := p.input.Source.MFAAuthentication().Bindings()
+		if err != nil {
+			return err
+		}
+		if err := mfapg.RequireTOTPSessionFactor(ctx, w, p, source.UserID, factor.FactorID, mfapg.TOTPSessionFactorState{
+			EnrollmentVersion: factor.EnrollmentVersion, AuthorityVersion: factor.FactorAuthorityVersion,
+		}); err != nil {
+			return err
+		}
 	}
 	return RequireCSRF(ctx, w, p.owner.execution.Repository, p.input.Source, p.request.CSRFToken(), p.key)
 }
