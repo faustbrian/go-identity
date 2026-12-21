@@ -14,6 +14,12 @@ registration authority or external resources.
 For deterministic time advancement and isolated parallel fixtures, see
 [clock fixture](CLOCK_FIXTURE.md).
 
+For isolated Valkey namespaces with consumer-owned cleanup, see
+[Valkey namespace fixture](VALKEY_NAMESPACE_FIXTURE.md).
+
+For a real composed Reference handler served on a test-owned verified HTTPS
+listener, use the optional [Reference fixture module](reference/README.md).
+
 For normalization followed by exact username directory lookup using a
 consumer-owned disposable fixture, see
 [canonical username lookup conformance](CANONICAL_USERNAME_CONFORMANCE.md).

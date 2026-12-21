@@ -27,17 +27,17 @@ set -euo pipefail
 # Most modules' integration tests need bespoke fixtures that CI does not
 # provide, so only these modules run tests, as before.
 TEST_MODULES=(
-  apikey/valkey http/oauth http/oauthserver http/scim http/sso impersonation
+  apikey/valkey http/oauth http/oauthserver http/scim http/sso identitytest/reference impersonation
   impersonation/postgres oauth oauth/onetap oauth/postgres oauth/providers
   oauth/proxy session/valkey
 )
 RACE_MODULES=(
-  apikey/valkey http/oauth http/oauthserver http/scim http/sso impersonation
+  apikey/valkey http/oauth http/oauthserver http/scim http/sso identitytest/reference impersonation
   impersonation/postgres oauth/onetap oauth/postgres oauth/providers
   oauth/proxy session/valkey
 )
 GOSEC_MODULES=(
-  apikey/valkey http/oauth http/scim http/sso impersonation
+  apikey/valkey http/oauth http/scim http/sso identitytest/reference impersonation
   impersonation/postgres oauth oauth/onetap oauth/postgres oauth/providers
   oauth/proxy session/valkey
 )
