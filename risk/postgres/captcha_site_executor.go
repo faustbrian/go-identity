@@ -165,6 +165,7 @@ func (e *CaptchaSiteDisableExecutor) Execute(ctx context.Context, c identity.Com
 	if err != nil {
 		return identity.CommandResult{}, err
 	}
+	//glippy:ignore discarded-error -- safety net for panics; after Commit or the explicit Abort it only reports closed Work.
 	defer e.coordinator.Abort(w, identity.UnavailableError{})
 	result, err = e.coordinator.ApplyFeature(ctx, w, c)
 	if err != nil {

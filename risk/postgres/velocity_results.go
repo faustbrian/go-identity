@@ -161,6 +161,7 @@ func velocityRollback(tx pgx.Tx) {
 }
 
 func velocityRollbackContext(ctx context.Context, tx pgx.Tx) {
+	//glippy:ignore context/no-background -- Release the original transaction even after caller cancellation within the existing three-second cleanup budget.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	_ = tx.Rollback(ctx)

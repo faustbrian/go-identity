@@ -257,6 +257,9 @@ func (c *captchaSiteVerifierPair) selectedIdentity(custody risk.CaptchaEvidenceC
 
 func (r *Repository) configuredSiteArgs(b risk.CaptchaReplayBinding) ([]any, error) {
 	c := r.managedCaptchaVerifierPair()
+	if c == nil || c.site == nil || len(r.captcha) != 1 {
+		return nil, risk.ErrInvalidPolicy
+	}
 	a := c.site.config
 	if b.Flow.Tenant != string(a.TenantID) || b.Provider != a.Provider || b.Site != a.Site || b.APIProfile != a.APIProfile || b.ConfigurationVersion != a.ConfigurationVersion {
 		return nil, identity.ConflictError{}
@@ -273,7 +276,11 @@ func (r *Repository) requireConfiguredCaptchaSite(ctx context.Context, w siteQue
 	if err != nil {
 		return err
 	}
-	rows, err := w.Query(ctx, `SELECT revision::text FROM `+r.managedCaptchaVerifierPair().site.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 AND enabled AND revision IN(1,2) AND verifier_key_version=$7 AND verifier_binding=$8 FOR SHARE`, args...)
+	c := r.managedCaptchaVerifierPair()
+	if c == nil || c.site == nil {
+		return risk.ErrInvalidPolicy
+	}
+	rows, err := w.Query(ctx, `SELECT revision::text FROM `+c.site.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 AND enabled AND revision IN(1,2) AND verifier_key_version=$7 AND verifier_binding=$8 FOR SHARE`, args...)
 	if err != nil {
 		return err
 	}
