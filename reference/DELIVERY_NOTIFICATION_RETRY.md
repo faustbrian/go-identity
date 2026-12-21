@@ -44,6 +44,8 @@ worker claims cannot dispatch that wait; the existing native explicit Resubmit
 operation checks current authorization, the retained original provider contract
 and the due instant before it can acquire another claim. Other observations,
 transport uncertainty, cancellation and expiry retain the native rules. This
-selection does not add a Reference operator surface or activate any delivering
-system. See the [native owner contract](../delivery/postgres/README.md#opt-in-provider-reconciliation)
+selection does not activate any delivering system. Reference exposes a separately
+scheduled [explicit notification worker](delivery_notification_processing.md)
+that delegates selected processing to the same retained native worker; ordinary
+processing still does not dispatch these waits. See the [native owner contract](../delivery/postgres/README.md#opt-in-provider-reconciliation)
 for the complete query, receipt, retry and recovery requirements.

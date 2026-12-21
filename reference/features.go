@@ -2771,27 +2771,12 @@ func (f composedOTP) SendWithLocales(ctx context.Context, r otp.SendRequest, loc
 // or automatic retry is created. Startup and shutdown apply to retained handles;
 // the original native result preserves unknown sends and committed checkpoints.
 func (w WorkerSet) ProcessDeliveryOne(ctx context.Context, index int) (delivery.ProcessResult, error) {
-	bounded, done, err := w.state.enterFeature(ctx, true)
+	bounded, worker, done, err := w.enterDeliveryWorker(ctx, index)
 	if err != nil {
 		return delivery.ProcessResult{}, err
 	}
 	defer done()
-	if index < 0 || index >= len(w.delivery) {
-		return delivery.ProcessResult{}, identity.InvalidInputError{Field: "reference_worker"}
-	}
-	// One shared sender budget dominates all tenant/provider worker entries.
-	// Waiting occurs before leasing, so capacity exhaustion cannot strand a
-	// durable attempt or manufacture an ambiguous provider outcome.
-	select {
-	case w.state.features.deliverySlots <- struct{}{}:
-		defer func() { <-w.state.features.deliverySlots }()
-	case <-bounded.Done():
-		return delivery.ProcessResult{}, bounded.Err()
-	}
-	if err := bounded.Err(); err != nil {
-		return delivery.ProcessResult{}, err
-	}
-	return w.delivery[index].ProcessOne(bounded)
+	return worker.ProcessOne(bounded)
 }
 
 func (s *storeState) enterFeature(ctx context.Context, ready bool) (context.Context, func(), error) {

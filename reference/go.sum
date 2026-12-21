@@ -157,6 +157,8 @@ github.com/faustbrian/go-identity/delivery v0.0.0-20261214020623-6dd2a7cfe758 h1
 github.com/faustbrian/go-identity/delivery v0.0.0-20261214020623-6dd2a7cfe758/go.mod h1:gbHmgfef5iSUtki7ZEa7HnqngXCugftiOgDlPQGwYx0=
 github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838 h1:lX9KRcndM193517noD/kS45x12JvDmE7tAoloZnprbI=
 github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838/go.mod h1:gbHmgfef5iSUtki7ZEa7HnqngXCugftiOgDlPQGwYx0=
+github.com/faustbrian/go-identity/delivery v0.0.0-20261221023301-c8022fb7f0b7 h1:iAMfiWQ9V/GgzLbeQ7qW3pnIgCPl2kJxwiKtGPjrpBE=
+github.com/faustbrian/go-identity/delivery v0.0.0-20261221023301-c8022fb7f0b7/go.mod h1:gbHmgfef5iSUtki7ZEa7HnqngXCugftiOgDlPQGwYx0=
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758 h1:tAlB9463pc3AyaGS1K4jrU2zhMiL2NZbYjRKOn1IIrg=
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758/go.mod h1:RYkG08jzyYzLkmHoTKJpJFxKB9XVMWRC+ybuOWb/r4c=
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261220073827-4a6eeb77e34a h1:fauzZgxa1on77o7wm7KEoQYP8pb6e1LckwkZd47AP2E=
@@ -165,6 +167,8 @@ github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261220120838-e300be
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261220120838-e300bed1a269/go.mod h1:1FFfkCNFj8vlSFhGGHib2c62RB+pXE+pNOAoMrxXmgA=
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261221020734-f2d465c45c5c h1:/zTZ+VYwCu7XfCyWdRI5uUgfHzKyio3rhUZIsSOZ7ks=
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261221020734-f2d465c45c5c/go.mod h1:1FFfkCNFj8vlSFhGGHib2c62RB+pXE+pNOAoMrxXmgA=
+github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261221023807-61d73e2fb828 h1:uo0ZVmwSQK0goIaAx/3qckjD+d43DlQYAggUUcvsKV0=
+github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261221023807-61d73e2fb828/go.mod h1:qXrES1wPF6bZ5cDCyQN+u6l33v96MDVgUgDuevB0FmM=
 github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c h1:CiDO4Vuj3e+iVaO2Vv1vS4dPPtQhSNUWESHvctnrMmo=
 github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c/go.mod h1:AENKqgtmrzG/X0DwFtCtG5LCOjzdxV4kkPoloR0mtn8=
 github.com/faustbrian/go-identity/email v0.0.0-20261220093827-0e1460dfaddb h1:U53gYvs3wjwahJOQ5mQYxl+QgLsWxOpIUlP7YjWGrNI=

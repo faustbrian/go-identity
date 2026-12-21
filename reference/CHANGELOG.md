@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose explicit selected ordinary notification processing through the
+  retained worker and shared graph capacity.
+
 - Expose the selected native current-member role display through a guarded
   Reference reader with exact resource/effect and policy metadata.
 
