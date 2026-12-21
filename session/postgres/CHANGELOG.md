@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Map the separately selected canonical revoke-one command into the existing
+  immutable native intent with its original event identity and strict decoding.
+  Legacy framing is unchanged; selected execution/publication remains closed.
+
 - Let an existing-linked enterprise OAuth2 callback apply its selected
   organization update in the original session transaction before organization
   admission, preserving the original session authority and atomic rollback.

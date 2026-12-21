@@ -40,13 +40,18 @@ func (r *Repository) FeatureOperations() []identity.FeatureOperation {
 	return ops
 }
 
-// MapCommand exhaustively maps closed native issuance or family revocation to identity's
-// shared immutable intent vocabulary. It performs no IO or authorization. All
+// MapCommand maps supported closed native issuance and revocation commands to
+// identity's shared immutable intent vocabulary. It performs no IO or authorization. All
 // behavior-affecting input is bound; no arbitrary JSON, bearer or callback is
 // admitted. Mapping is structural only: issuance cannot execute until its
 // native admission/effect profile is registered, and must use the protected
 // proof-bearing coordinator reservation rather than ordinary ReserveCommand.
+// Canonical revoke-one mapping is independently selected and remains closed to
+// execution until its native, Kernel and outbox owners explicitly support it.
 func MapCommand(c session.SessionCommand) (identity.Command, error) {
+	if s, ok := c.CanonicalRevokeOne(); ok {
+		return mapCanonicalRevokeOne(s)
+	}
 	if s, ok := c.Issue(); ok {
 		return mapIssue(s)
 	}
