@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select typed ordinary team fields on existing original-key create/update
+  routes, preserving raw team and organization-field wire and native authority.
+
 - Add explicit ordinary typed organization fields to the existing original-key
   create/update owner and a separate `view=fields` projection, preserving raw
   requests, default reads, native per-field policy and redaction.

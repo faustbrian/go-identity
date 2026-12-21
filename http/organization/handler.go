@@ -159,9 +159,17 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 				case organization.AddTeamMember:
 					out, err = c.TeamMemberAdder.AddTeamMember(r.Context(), in.teamAdd(), in.facts.ClientIP().String())
 				case organization.CreateTeam:
-					out, err = c.TeamCreator.CreateTeam(r.Context(), in.createTeam(), in.facts.ClientIP().String())
+					if in.teamFields != nil {
+						out, err = c.TeamFields.Service.CreateTeamFields(r.Context(), in.createTeamFields(), in.facts.ClientIP().String())
+					} else {
+						out, err = c.TeamCreator.CreateTeam(r.Context(), in.createTeam(), in.facts.ClientIP().String())
+					}
 				case organization.UpdateTeam:
-					out, err = c.TeamUpdater.UpdateTeam(r.Context(), in.updateTeam(), in.facts.ClientIP().String())
+					if in.teamFields != nil {
+						out, err = c.TeamFields.Service.UpdateTeamFields(r.Context(), in.updateTeamFields(), in.facts.ClientIP().String())
+					} else {
+						out, err = c.TeamUpdater.UpdateTeam(r.Context(), in.updateTeam(), in.facts.ClientIP().String())
+					}
 				case organization.DeleteTeam:
 					out, err = c.TeamDeleter.DeleteTeam(r.Context(), in.deleteTeam(), in.facts.ClientIP().String())
 				case organization.RemoveTeamMember:

@@ -1,5 +1,10 @@
 # go-identity/http/organization
 
+The opt-in [team field profile](team_fields.md) augments selected team create
+and update requests on the existing original-key native owner. Raw team
+create/update/list and ordinary organization fields remain unchanged; no
+HTTP team-field read route or typed list projection is added.
+
 `NewPasskeyReadFeature` and `NewOAuthReadFeature` separately select `Get` and
 `MemberList` for a current passkey-only or ordinary social OAuth cookie.
 Supply the matching `PasskeyReadConfig` or `OAuthReadConfig` with the genuine

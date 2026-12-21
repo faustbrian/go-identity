@@ -194,6 +194,9 @@ type Config struct {
 	// OrganizationFields augments only selected create/update/get routes. Raw
 	// requests and the default Get projection retain their existing owners.
 	OrganizationFields *OrganizationFieldsConfig
+	// TeamFields augments only selected TeamCreate/TeamUpdate requests.
+	// Raw mutation owners and all team read/list wire remain unchanged.
+	TeamFields         *TeamFieldsConfig
 	SlugAvailability   SlugAvailabilityReader
 	OrganizationLister OrganizationLister
 	ActiveOrganization ActiveOrganizationService
@@ -298,6 +301,19 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // Trusted synchronous hooks cannot replace frozen credentials, request keys,
 // tenant or target input. An invalid selection returns no partial feature.
 func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
+	if c.Config.TeamFields != nil {
+		if !c.TeamCreate && !c.TeamUpdate {
+			return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+		}
+		fields := *c.Config.TeamFields
+		if nilService(fields.Service) {
+			return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+		}
+		if _, err := (organization.TeamFieldsInput{Profile: fields.Profile}).FeatureFields(); err != nil || fields.Profile == (organization.TeamFieldsProfile{}) {
+			return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+		}
+		c.Config.TeamFields = &fields
+	}
 	if c.Config.OrganizationFields != nil {
 		if !c.Create && !c.Update && !c.Get {
 			return identityhttp.Feature{}, identityhttp.ErrInvalidInput
@@ -340,7 +356,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		} else if selected.op == organization.InvitationSend {
 			op.Wire = invitationSendWire()
 		} else {
-			op.Wire = operationWireWithFields(selected.op, c.Config.OrganizationFields)
+			op.Wire = operationWireWithFields(selected.op, c.Config.OrganizationFields, c.Config.TeamFields)
 		}
 		if len(operations) == 0 {
 			op.Wire.SecuritySchemes = []identityhttp.WireComponent{{Name: "OrganizationBearer", Definition: []byte(`{"type":"http","scheme":"bearer","bearerFormat":"opaque native session","description":"Exactly one Authorization: Bearer SP token. Ambient cookies never supply authority."}`)}}

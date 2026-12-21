@@ -26,6 +26,7 @@ type requestInput struct {
 	correlation                   string
 	name, slug                    string
 	organizationFields            *organization.OrganizationFieldsInput
+	teamFields                    *organization.TeamFieldsInput
 	organizationFieldsView        bool
 	org                           organization.ID
 	user                          identity.UserID
@@ -280,6 +281,10 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 			}
 			if op == organization.InvitationAccept {
 				if err := decodeAcceptance(input, body, c.InvitationProofLimits); err != nil {
+					return zero, err
+				}
+			} else if teamCRUDKeyed(op) {
+				if err := decodeTeamFieldsMutation(input, body, c.TeamFields); err != nil {
 					return zero, err
 				}
 			} else if err := decodeOrganizationFieldsMutation(input, body, c.OrganizationFields); err != nil {

@@ -91,7 +91,7 @@ func TestActiveRoleNativeDenialDisclosesNoDisplay(t *testing.T) {
 		{organization.ErrUnavailable, http.StatusServiceUnavailable, `{"error":"unavailable"}`},
 	} {
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodGet, "/v1/organization/member/active-role-get", nil)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/organization/member/active-role-get", nil)
 		handleActiveRole(Config{ActiveRole: activeRoleErrorOwner{summary: summary, err: tc.err}}, w, r, &requestInput{})
 		if w.Code != tc.status || strings.TrimSpace(w.Body.String()) != tc.body {
 			t.Fatal("native failure disclosed a partial role summary", w.Code, w.Body.String())

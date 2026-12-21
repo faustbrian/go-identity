@@ -106,6 +106,8 @@ func decodeOrganizationField(raw map[string]json.RawMessage) (identity.Attribute
 		if err == nil && strconv.FormatInt(value.Scalar.Int64, 10) != decimal {
 			return field, identityhttp.ErrInvalidInput
 		}
+	case identity.AttributeTime, identity.AttributeStringList:
+		return field, identityhttp.ErrInvalidInput
 	default:
 		return field, identityhttp.ErrInvalidInput
 	}
@@ -141,6 +143,9 @@ func (in *requestInput) commandDescriptor() identity.FeatureOperation {
 	input := organization.CommandInput{Operation: in.op}
 	if in.organizationFields != nil {
 		input.OrganizationFields = *in.organizationFields
+	}
+	if in.teamFields != nil {
+		input.TeamFields = *in.teamFields
 	}
 	return input.Descriptor()
 }
@@ -205,6 +210,8 @@ func organizationFieldsResponse(in *requestInput, selected *OrganizationFieldsCo
 			scalar = field.Value.Scalar.Bool
 		case identity.AttributeInt64:
 			scalar = strconv.FormatInt(field.Value.Scalar.Int64, 10)
+		case identity.AttributeTime, identity.AttributeStringList:
+			return OrganizationFieldsResponse{}, identityhttp.ErrUnavailable
 		default:
 			return OrganizationFieldsResponse{}, identityhttp.ErrUnavailable
 		}
@@ -243,14 +250,7 @@ func organizationFieldsWireDefinition(definition map[string]any, op organization
 	object := func(required []string, properties map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": properties}
 	}
-	field := func(kind string, value any) any {
-		return object([]string{"name", "kind", "value"}, map[string]any{"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 64}, "kind": map[string]any{"type": "string", "const": kind}, "value": value})
-	}
-	fields := map[string]any{"type": "array", "maxItems": 16, "items": map[string]any{"oneOf": []any{
-		field("string", map[string]any{"type": "string", "maxLength": 4096, "pattern": "^[^\\u0000]*$"}),
-		field("bool", map[string]any{"type": "boolean"}),
-		field("int64", map[string]any{"type": "string", "pattern": "^(0|-?[1-9][0-9]{0,18})$", "description": "Canonical decimal signed 64-bit integer; overflow is rejected."}),
-	}}}
+	fields := ordinaryFieldsWireSchema()
 	definition["description"] = definition["description"].(string) + " Explicitly selected typed organization fields use the native original-key owner and its immutable schema, per-field policy and redaction. At most 16 string/bool/int64 scalars; names and strings are bounded in UTF-8 bytes and the complete named-scalar command envelope including schema headers is at most 8192 bytes. Omitted update fields survive; defaults are create-only. Field-only changes are allowed; true no-op conflicts. Raw requests remain unchanged. No caller schema identity, fingerprint or authority override. "
 	if op == organization.Get {
 		definition["parameters"] = append(definition["parameters"].([]any), map[string]any{"name": "view", "in": "query", "required": false, "schema": map[string]any{"type": "string", "const": "fields"}, "description": "Omission retains the original membership-bearing view. fields selects a separate current redacted typed projection without a membership read."})

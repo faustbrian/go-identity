@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -277,7 +278,7 @@ func TestOrganizationFieldsValidateNativeProjectionAndSelectedReceipt(t *testing
 			p := selectOrganizationFields(f)
 			tc.change(p)
 			w := serve(t, handler(t, f), request(f, "/v1/organization/get?organizationID=organization-a&view=fields", "", false))
-			if w.Code != 503 || strings.Contains(w.Body.String(), "Visible") {
+			if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "Visible") {
 				t.Fatal("invalid native projection disclosed", w.Code, w.Body.String())
 			}
 		})
@@ -290,7 +291,7 @@ func TestOrganizationFieldsValidateNativeProjectionAndSelectedReceipt(t *testing
 			out.Receipt.Feature.Operation = organization.Create.Descriptor()
 		}
 		w := serve(t, handler(t, f), request(f, "/v1/organization/create", organizationFieldsCreateBody, true))
-		if w.Code != 503 || strings.Contains(w.Body.String(), "commandID") {
+		if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "commandID") {
 			t.Fatal("wrong schema receipt disclosed", w.Code, w.Body.String())
 		}
 	})

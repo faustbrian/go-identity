@@ -8,10 +8,10 @@ import (
 )
 
 func operationWire(op organization.Operation) *identityhttp.WireOperation {
-	return operationWireWithFields(op, nil)
+	return operationWireWithFields(op, nil, nil)
 }
 
-func operationWireWithFields(op organization.Operation, fields *OrganizationFieldsConfig) *identityhttp.WireOperation {
+func operationWireWithFields(op organization.Operation, fields *OrganizationFieldsConfig, teamFields *TeamFieldsConfig) *identityhttp.WireOperation {
 	text := func(min, max int) any { return map[string]any{"type": "string", "minLength": min, "maxLength": max} }
 	object := func(required []string, properties map[string]any) any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": properties}
@@ -300,6 +300,9 @@ func operationWireWithFields(op organization.Operation, fields *OrganizationFiel
 	definition["parameters"], definition["description"] = parameters, description
 	if fields != nil {
 		organizationFieldsWireDefinition(definition, op, fields.Profile)
+	}
+	if teamFields != nil {
+		teamFieldsWireDefinition(definition, op, teamFields.Profile)
 	}
 	wire, _ := json.Marshal(definition)
 	return &identityhttp.WireOperation{Definition: wire}
