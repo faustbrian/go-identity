@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a selected OAuth2 JIT initial-factor participant with forward-only
+  provenance and exact original native creation receipt.
+
 - Explicitly compose safe native trusted-device metadata into the selected
   OTP/TOTP inventory in the same bounded primary statement.
 

@@ -23,10 +23,23 @@ import (
 // its distinct provenance column so unchanged optional signup migrations retain
 // their original purpose CHECKs and remain installable after populated JIT.
 func InitializeSSOOIDCJIT(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command) error {
+	return initializeSSOJIT(ctx, w, owner, command, ssoJITFactorProfile{
+		operationID: "identity.sso.oidc-callback", created: kernel.Work.SSOOIDCJITUser,
+		insertSQL: `INSERT INTO identity_mfa.factor_authorities(tenant_id,user_id,version,active_factors,initialized_command_id,sso_oidc_initialized_purpose) VALUES($1,$2,1,0,$3,$4)`,
+	})
+}
+
+type ssoJITFactorProfile struct {
+	operationID string
+	created     func(kernel.Work, context.Context, kernel.FeatureExecutionContributor, identity.Command) (identity.User, error)
+	insertSQL   string
+}
+
+func initializeSSOJIT(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, profile ssoJITFactorProfile) error {
 	if err := w.RequireFeatureCommand(ctx, owner, command); err != nil {
 		return err
 	}
-	user, err := w.SSOOIDCJITUser(ctx, owner, command)
+	user, err := profile.created(w, ctx, owner, command)
 	if err != nil {
 		return err
 	}
@@ -34,7 +47,7 @@ func InitializeSSOOIDCJIT(ctx context.Context, w kernel.Work, owner kernel.Featu
 	if err != nil {
 		return err
 	}
-	if binding.OperationID != "identity.sso.oidc-callback" || user.Validate(binding.TenantID) != nil || user.Status != identity.StatusActive || user.Version != 1 {
+	if binding.OperationID != profile.operationID || user.Validate(binding.TenantID) != nil || user.Status != identity.StatusActive || user.Version != 1 {
 		return invalidAuthority()
 	}
 	commandID, err := base64.RawURLEncoding.DecodeString(string(binding.CommandID))
@@ -43,7 +56,7 @@ func InitializeSSOOIDCJIT(ctx context.Context, w kernel.Work, owner kernel.Featu
 	}
 	defer clear(commandID)
 
-	inserted, err := w.Exec(ctx, `INSERT INTO identity_mfa.factor_authorities(tenant_id,user_id,version,active_factors,initialized_command_id,sso_oidc_initialized_purpose) VALUES($1,$2,1,0,$3,$4)`, string(user.TenantID), string(user.ID), commandID, binding.OperationID)
+	inserted, err := w.Exec(ctx, profile.insertSQL, string(user.TenantID), string(user.ID), commandID, binding.OperationID)
 	if err != nil {
 		return identity.UnavailableError{}
 	}
