@@ -468,4 +468,7 @@ CREATE CONSTRAINT TRIGGER canonical_cache_commit_fault AFTER UPDATE ON session_s
 	if result, err := rebuilt.Get(ctx, request); err != nil || result.Authenticated {
 		t.Fatal("cache loss restored revoked authority", err)
 	}
+	t.Run("canonical family consumer", func(t *testing.T) {
+		testNativeTLSCanonicalFamilyConsumer(t, ctx, f, configuration)
+	})
 }

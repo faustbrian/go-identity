@@ -102,8 +102,8 @@ authority; primary projections and envelope keys remain their existing owners'.
 
 ## Verification and adoption
 
-The module consumes public native checkpoint commit
-`d8c0e3f9650820ec43de9cd6514d54245008369f` and its normal public dependency floors via immutable pseudo-versions, without
+The module consumes public native family checkpoint commit
+`608b8eb3b06a879c0bf8e4ed1aa34388d5e05627` and its normal public dependency floors via immutable pseudo-versions, without
 replacements or sibling paths. The tagged integration consumer requires a
 disposable loopback PostgreSQL server (`TEST_DATABASE_URL`), on which each
 fixture creates and drops its own database, and the `valkey-tls` fixture from `tools/testenv`:
@@ -115,6 +115,9 @@ fixture variables and lifecycle expectations.
 The [canonical consumer profile](canonical_consumer.md) composes the existing
 concrete cache with that native owner's exact-event checkpoint. It adds no
 Valkey API, event inbox, session authority or renewed validity lease.
+The separate [canonical family consumer](canonical_family_consumer.md) composes
+the same cache's existing family invalidation with the original guarded native
+family mutation and durable confirmation. Both profiles are explicitly selected.
 
 `go test -race ./...`, `go vet -tags=integration ./...` and the targeted
 `FuzzEndpoint` exercise owned boundaries. `go test -race -tags=integration

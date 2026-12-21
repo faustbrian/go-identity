@@ -7,14 +7,14 @@ require (
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.1.0
 	github.com/faustbrian/go-clock v1.2.1
-	github.com/faustbrian/go-identity v0.0.0-20261221042534-2424635a6519
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261221042534-2424635a6519
-	github.com/faustbrian/go-identity/session v0.0.0-20261221045057-164516ead3b7
-	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261221052123-d8c0e3f96508
+	github.com/faustbrian/go-identity v0.0.0-20261221072034-9f130ea2cfc7
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261221073729-dd2a9076d4c2
+	github.com/faustbrian/go-identity/session v0.0.0-20261221071018-c75d7c0bdd6a
+	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261221085306-608b8eb3b06a
 	github.com/faustbrian/go-migrations/v3 v3.2.2
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.3
-	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261221033407-7b82e3c62b23
+	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261221074011-0755ca69e933
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/valkey-io/valkey-go v1.0.78

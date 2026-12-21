@@ -4,6 +4,9 @@
 
 ### Added
 
+- Selected real canonical-family consumer fixture using original guarded native
+  revocation, actual outbox delivery, existing TLS family invalidation and native
+  durable confirmation. It adds no cache API, authority or journal.
 - Direct-consumer coverage for the public canonical-session checkpoint with
   the existing concrete TLS cache; its durable owner remains session/PostgreSQL.
 - Stable opaque lifecycle projection identity for binding durable cache
@@ -23,6 +26,8 @@ No existing APIs or stored primary records change. This is a new optional module
 
 ### Changed
 
+- Adopt the public guarded family checkpoint's normal module floors; legacy
+  family and single-session selection remain unchanged.
 - Adopt the public canonical checkpoint's normal native/module dependency
   floors and current authentication v3 proof metadata in the existing fixture.
   Cache authority, original deadlines and default behavior remain unchanged.
