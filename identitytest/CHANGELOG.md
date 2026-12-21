@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an explicitly selected canonical username lookup conformance helper
+  using the public username policy and a consumer-owned disposable fixture,
+  without adding directory, enrollment or authorization behavior.
+
 - Construct test-owned public OAuth client metadata using the native client
   projection, inert reserved-domain URLs, isolated generated identifiers and
   exact bounded overrides, without registering clients or creating authority.

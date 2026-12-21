@@ -10,6 +10,7 @@ require (
 	github.com/faustbrian/go-identity/otp v0.0.0-20261214104406-7f39799deeed
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
 	github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c
+	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
 	github.com/faustbrian/go-oauth-server v0.0.0-20261220111143-7c5758add5ca
 	github.com/faustbrian/go-password/v2 v2.1.0
 )

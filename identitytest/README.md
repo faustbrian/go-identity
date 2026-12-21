@@ -14,6 +14,10 @@ registration authority or external resources.
 For deterministic time advancement and isolated parallel fixtures, see
 [clock fixture](CLOCK_FIXTURE.md).
 
+For normalization followed by exact username directory lookup using a
+consumer-owned disposable fixture, see
+[canonical username lookup conformance](CANONICAL_USERNAME_CONFORMANCE.md).
+
 ## Run directory store conformance
 
 In each disposable repository test, call `IdentitytestStoreConformance` with
