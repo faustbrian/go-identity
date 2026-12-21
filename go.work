@@ -30,6 +30,7 @@ use (
 	./http/sso
 	./i18n
 	./identitytest
+	./identitytest/postgresfixture
 	./identitytest/reference
 	./impersonation
 	./impersonation/postgres

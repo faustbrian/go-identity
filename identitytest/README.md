@@ -20,6 +20,9 @@ For isolated Valkey namespaces with consumer-owned cleanup, see
 For a real composed Reference handler served on a test-owned verified HTTPS
 listener, use the optional [Reference fixture module](reference/README.md).
 
+For isolated PostgreSQL setup and bounded cleanup through the existing native
+container owner, use the optional [PostgreSQL fixture module](postgresfixture/README.md).
+
 For normalization followed by exact username directory lookup using a
 consumer-owned disposable fixture, see
 [canonical username lookup conformance](CANONICAL_USERNAME_CONFORMANCE.md).
