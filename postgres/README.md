@@ -2012,6 +2012,16 @@ password-change admission cannot substitute for reset admission. Append
 `CredentialResetMigrationSource` after the credential-replacement migration,
 using a new allocated version. Historical migration checksums remain unchanged.
 
+Selected email-code password reset additionally requires
+`EmailOTPPasswordResetMigrationSource` after every installed reset/phone/admin
+receipt suffix. Allocate two consecutive versions and apply expansion then
+validation through the existing migration runner before selecting the native
+workflow. Expansion changes only the receipt operation CHECK, with a one-second
+metadata-lock wait and no existing-row scan; separate validation permits ordinary
+reads/writes. Original rows and predecessor checksums are unchanged. Reverting
+code leaves the compatible additive constraint; no backfill or destructive
+downgrade is provided, so retained selected receipts remain recoverable data.
+
 `CredentialResetFields` binds independent user, authority and credential
 predecessors plus the original reference enablement. Only explicitly authorized
 reset can restore a disabled reference; blocked users and expired references
