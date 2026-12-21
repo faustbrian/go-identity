@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the selected retained localization catalog locales and default
+  through detached owner metadata without exposing template content.
+
 - Select [recipient invitation detail](organization_recipient_invitation_detail.md)
   directly through the existing native invitation owner and ListMine policy,
   without altering the manager Get profile or exposing an HTTP route.

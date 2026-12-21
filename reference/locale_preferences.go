@@ -65,6 +65,7 @@ type localePreferenceState struct {
 	passwordTOTPStore *i18npg.PreferenceStoreFactory
 	oauthStore        *i18npg.PreferenceStoreFactory
 	resolver          *i18n.DefaultResolver
+	catalogs          *i18n.CatalogStore
 	defaultLocale     string
 	cookie            *localePreferenceCookie
 	profile           LocalePreferenceSessionProfile
@@ -241,7 +242,7 @@ func composeLocalePreferences(c StoreConfiguration, d ReferenceDependencies, nat
 	if err != nil {
 		return nil, err
 	}
-	return &localePreferenceState{store: passwordStore, otpStore: otpStore, passkeyStore: passkeyStore, magicLinkStore: magicLinkStore, passwordTOTPStore: passwordTOTPStore, oauthStore: oauthStore, resolver: resolver, defaultLocale: string(n.Fallbacks[0]), cookie: cookie, profile: n.SessionProfile}, nil
+	return &localePreferenceState{store: passwordStore, otpStore: otpStore, passkeyStore: passkeyStore, magicLinkStore: magicLinkStore, passwordTOTPStore: passwordTOTPStore, oauthStore: oauthStore, resolver: resolver, catalogs: catalogs, defaultLocale: string(n.Fallbacks[0]), cookie: cookie, profile: n.SessionProfile}, nil
 }
 
 // LocalePreferenceService borrows a Reference graph and one request's original
