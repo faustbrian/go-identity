@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Adopt independently approved active SAML metadata refresh through the existing
+  native provider owner, selecting an immutable successor graph only after
+  committed or recovered completion while preserving ordinary static profiles.
+
 - Expose the selected legacy organization API-key source through the existing
   Reference authority, retaining original bare-digest verification, observation
   and revocation without changing modern issuance.

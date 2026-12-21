@@ -37,6 +37,11 @@ const referenceSAMLIdPEntity = "urn:example:reference-saml-idp"
 // go-sso/postgres SAML registration, signing-custody and activation contracts.
 func provisionReferenceEnterpriseSAML(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, browser *http.Client, origin string, idp referenceSAMLIdPFixture, replacement ...referenceSAMLIdPFixture) enterpriseProvisioned {
 	t.Helper()
+	return provisionReferenceEnterpriseSAMLWithCredentials(t, ctx, c, deps, browser, origin, idp, nil, replacement...)
+}
+
+func provisionReferenceEnterpriseSAMLWithCredentials(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, browser *http.Client, origin string, idp referenceSAMLIdPFixture, capture func(*ssopg.ProviderCredentialsService), replacement ...referenceSAMLIdPFixture) enterpriseProvisioned {
+	t.Helper()
 	if len(replacement) > 1 {
 		t.Fatal("SAML provisioning accepts at most one IdP pin replacement")
 	}
@@ -207,6 +212,9 @@ VALUES($1,$2,$3,$4,1,1,'dns-txt',$5,$6,false,$7)`, otpTenant, string(domain.Orga
 	}
 	selected := enterpriseProvisioned{user: user, organization: created.OrganizationID, provider: sso.ProviderID(providerID), bearer: bearer}
 	seedReferenceSAMLLink(t, ctx, pool, selected, referenceSAMLIdPEntity)
+	if capture != nil {
+		capture(credentials)
+	}
 	return selected
 }
 

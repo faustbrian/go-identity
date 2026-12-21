@@ -693,6 +693,7 @@ type signupGraphExtensions struct {
 	enterpriseSAMLRemember                *referenceSAMLRememberFixture
 	enterpriseSAMLNameID                  *referenceSAMLNameIDFixture
 	enterpriseSAMLAuthenticationContext   *referenceSAMLAuthenticationContextFixture
+	enterpriseSAMLMetadataRefresh         *referenceSAMLMetadataRefreshFixture
 
 	enterpriseSAMLIDPOrigin   string
 	enterpriseSAMLIDPConsumer referenceSAMLIDPBrowserConsumer
@@ -1952,6 +1953,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var enterpriseSAMLReplacement referenceSAMLIdPFixture
 	if extensions.enterpriseSAML {
 		enterpriseSAMLIdP = configureReferenceEnterpriseSAML(t, &c, origin)
+		if fixture := extensions.enterpriseSAMLMetadataRefresh; fixture != nil {
+			fixture.configure(t, &c, enterpriseSAMLIdP)
+		}
 		if fixture := extensions.enterpriseSAMLNoRelay; fixture != nil {
 			fixture.configure(&c)
 		}
@@ -4917,7 +4921,12 @@ END $$`); err != nil {
 		if extensions.enterpriseSAMLIDPPins {
 			replacements = append(replacements, enterpriseSAMLReplacement)
 		}
-		selected := provisionReferenceEnterpriseSAML(t, ctx, c, deps, client, origin, enterpriseSAMLIdP, replacements...)
+		var selected enterpriseProvisioned
+		if fixture := extensions.enterpriseSAMLMetadataRefresh; fixture != nil {
+			selected = provisionReferenceEnterpriseSAMLWithCredentials(t, ctx, c, deps, client, origin, enterpriseSAMLIdP, fixture.captureOwner, replacements...)
+		} else {
+			selected = provisionReferenceEnterpriseSAML(t, ctx, c, deps, client, origin, enterpriseSAMLIdP, replacements...)
+		}
 		c.EnterpriseSAML.Profile.OrganizationID, c.EnterpriseSAML.Profile.ProviderID = selected.organization, selected.provider
 		installedIdP := enterpriseSAMLIdP
 		if extensions.enterpriseSAMLIDPPins {
@@ -4940,6 +4949,17 @@ END $$`); err != nil {
 		restarted, features := startProvisionedEnterprise(t, ctx, c, deps, config, workerConfigs, nil)
 		handler := restarted.Handler()
 		organizationHandler.Store(&handler)
+		if fixture := extensions.enterpriseSAMLMetadataRefresh; fixture != nil {
+			fixture.prove(t, ctx, client, origin, c, deps, selected, func(next *reference.EnterpriseSAMLConfiguration) reference.FeatureSet {
+				successor := c
+				successor.EnterpriseSAML = next
+				server, features := startProvisionedEnterprise(t, ctx, successor, deps, config, workerConfigs, nil)
+				handler := server.Handler()
+				organizationHandler.Store(&handler)
+				return features
+			})
+			return
+		}
 		if fixture := extensions.enterpriseSAMLNameID; fixture != nil {
 			fixture.prove(t, ctx, client, origin, features, deps, c.HTTPEnterpriseSAML, selected, installedIdP)
 			return
