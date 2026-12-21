@@ -28,6 +28,28 @@ The tagged storage/query test uses the existing owned PostgreSQL fixture and
 actual coordinator reads; it does not claim public SMS/phase/service acceptance.
 Native phone composition and complete PostgreSQL atomicity remain separate work.
 
+## Original continuation persistence
+
+`PersistPhoneOTPContinuation` is called only from the registered phone owner's
+protected Apply, after the coordinator checked the original consuming SMS
+reservation. It requires the exact frozen child, browser, subject and TOTP-only
+scope, binds the primary to the consuming command and keyed attempt fingerprint,
+and reuses the existing confirmed-factor fence and private continuation writer.
+It issues neither a session nor another primary credential or durable journal.
+The native producer must cap the frozen child lifetime by the original SMS and
+browser deadlines and must return every error to the sole coordinator.
+
+Install both stages of `PhoneOTPContinuationMigrationSource` before selecting
+this producer. The complete ordered Base must include all installed native
+continuation-origin extensions. Known predecessor SQL/purposes are retained;
+unknown, substituted or duplicate origin history denies rather than guessing.
+Expansion replaces only the known origin check with `identity.phone.signin`
+added and `NOT VALID`; a separate transaction validates retained rows. Both use
+a five-second lock timeout. No row, immutable scope, attempt budget or old
+migration is changed. Code rollback can retain the additive origin; there is no
+backfill or destructive downgrade. The tagged origin test proves only populated
+native schema compatibility and runner replay, not an authenticated phone flow.
+
 ## Confirmed-factor access path
 
 Install `PhoneOTPMFAConfirmedTOTPIndexMigrationSource` after the selected native

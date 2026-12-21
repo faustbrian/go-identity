@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Persist the exact checked phone-OTP continuation through the existing MFA
+  owner, with a separate origin expansion and validation preserving prior scopes.
+
 - Add explicitly selected phone-OTP MFA factor observation and phase-local
   confirmed-TOTP generation fences, with an additive concurrent confirmed-factor
   index, without changing ordinary known-empty gates or installed migrations.
