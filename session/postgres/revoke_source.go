@@ -20,12 +20,14 @@ type revokeSource struct {
 
 // MapRevokeOneRequest freezes both original caller and target, including the
 // caller's unchanged exclusive deadline, in the existing keyed command intent.
+// Explicit canonical requests additionally retain their original event/schema;
+// legacy request framing does not gain canonical publication.
 // It performs no IO or authentication. The owned executor must validate opaque
 // request custody against its configured SessionService before reservation;
 // this structural projection cannot replace that request or grant permission.
 func MapRevokeOneRequest(request session.RevokeOneRequest) (identity.Command, error) {
 	native, ok := request.Command()
-	one, targeted := native.RevokeOne()
+	one, targeted := revokeOneCommandScope(native)
 	if !ok || !targeted || !sessionReadTime(request.ValidUntil()) {
 		return identity.Command{}, session.ErrInvalidSessionCommand
 	}
@@ -33,7 +35,7 @@ func MapRevokeOneRequest(request session.RevokeOneRequest) (identity.Command, er
 	if err != nil {
 		return identity.Command{}, err
 	}
-	caller, err := mapRevokeSessionRecord(one.Binding, request.Caller())
+	caller, err := mapRevokeSessionRecord(canonicalRevokeOneLegacyBinding(one.binding), request.Caller())
 	if err != nil {
 		return identity.Command{}, err
 	}
@@ -44,7 +46,7 @@ func MapRevokeOneRequest(request session.RevokeOneRequest) (identity.Command, er
 		// when duplicated. Retain it once, with an explicit original-source
 		// reference. Never alias independently different source/target records.
 		a, _, ae := encodeRecord(request.Caller())
-		z, _, ze := encodeRecord(one.Session)
+		z, _, ze := encodeRecord(one.target)
 		if ae != nil || ze != nil || !bytes.Equal(a, z) {
 			return identity.Command{}, session.ErrInvalidSessionCommand
 		}
@@ -65,17 +67,31 @@ func MapRevokeOneRequest(request session.RevokeOneRequest) (identity.Command, er
 // Decode two closed scalar records without weakening the original target-only
 // contributor contract. A partially declared caller never becomes legacy mode.
 func nativeRevokeIntent(command identity.Command) (session.SessionCommand, *revokeSource, error) {
+	return nativeRevokeIntentFor(command, session.RevokeOneOperation())
+}
+
+func nativeCanonicalRevokeIntent(command identity.Command) (session.SessionCommand, *revokeSource, error) {
+	native, source, err := nativeRevokeIntentFor(command, session.CanonicalRevokeOneOperation())
+	if err != nil || source == nil {
+		return session.SessionCommand{}, nil, session.ErrInvalidSessionCommand
+	}
+	return native, source, nil
+}
+
+func nativeRevokeIntentFor(command identity.Command, operation identity.FeatureOperation) (session.SessionCommand, *revokeSource, error) {
 	fail := func() (session.SessionCommand, *revokeSource, error) {
 		return session.SessionCommand{}, nil, session.ErrInvalidSessionCommand
 	}
 	projection, ok := command.Feature()
-	if !ok || projection.Operation != session.RevokeOneOperation() {
+	if !ok || projection.Operation != operation {
 		return fail()
 	}
 	target := projection
 	target.Fields = nil
 	caller := projection
 	caller.Fields = nil
+	caller.Binding = canonicalRevokeOneLegacyBinding(projection.Binding)
+	caller.Operation = session.RevokeOneOperation()
 	var until time.Time
 	hasUntil := false
 	csrf := false
@@ -112,14 +128,21 @@ func nativeRevokeIntent(command identity.Command) (session.SessionCommand, *revo
 	if err != nil {
 		return fail()
 	}
-	b, record, err := nativeRevokeSessionRecord(targetCommand)
+	var native session.SessionCommand
+	if operation == session.CanonicalRevokeOneOperation() {
+		native, err = nativeCanonicalRevokeOne(targetCommand)
+	} else {
+		b, record, decodeErr := nativeRevokeSessionRecord(targetCommand)
+		if decodeErr != nil {
+			return fail()
+		}
+		native, err = session.NewRevokeOneCommand(b, record)
+	}
 	if err != nil {
 		return fail()
 	}
-	native, err := session.NewRevokeOneCommand(b, record)
-	if err != nil {
-		return fail()
-	}
+	one, _ := revokeOneCommandScope(native)
+	b, record := one.binding, one.target
 	if len(caller.Fields) == 0 && !hasUntil {
 		if sameTarget {
 			return fail()

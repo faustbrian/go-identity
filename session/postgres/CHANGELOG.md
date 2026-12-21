@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Execute explicitly selected canonical revoke-one requests through the existing
+  source-bound native owner, journal, audit and same-Work outbox. Preserve the
+  original event, caller/CSRF/deadline and legacy scalar profile; unsupported
+  canonical writers fail before reservation.
+
 - Map the separately selected canonical revoke-one command into the existing
   immutable native intent with its original event identity and strict decoding.
   Legacy framing is unchanged; selected execution/publication remains closed.

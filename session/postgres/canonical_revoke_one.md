@@ -1,9 +1,11 @@
-# Canonical revoke-one native mapping prerequisite
+# Selected canonical revoke-one native execution
 
 `MapCommand` now recognizes the explicitly selected
 `SessionCommand.CanonicalRevokeOne()` variant. It produces the existing immutable
 `identity.Command` feature vocabulary, not a second serialization or fingerprint
-engine. This is a mapping prerequisite only, **not an executable profile**.
+engine. Execution additionally requires the original opaque request prepared
+by `SessionService.PrepareCanonicalRevokeOne` or its explicit cookie-CSRF
+counterpart. Target-only mapping is not caller admission.
 
 ## Exact selected intent
 
@@ -29,8 +31,8 @@ credential-continuation fields retain their existing framing.
 The shared Kernel command codec owns canonical bytes and keyed fingerprints.
 It receives the exact selected schema, binding and every mapped scalar,
 including the original event ID. Exact decode/remap retains that complete input;
-a changed event ID changes only its explicit field. Actual durable replay,
-keyed-fingerprint and publication proof remains with the Kernel/execution owner.
+a changed event ID changes its explicit field and cannot recover the earlier
+command under another event. No separate fingerprint or replay owner is added.
 
 ## Strict decoding
 
@@ -45,22 +47,55 @@ Unknown/partial source fields, caller-admission extensions, foreign scope and
 legacy schema cannot turn into a different mode. No source fact is dropped or
 silently treated as legacy input. Public command projections remain detached.
 
-## Execution remains closed
+## Original caller and sole execution owner
 
-Legacy mapping, framing, decoders, feature registration, plan validation, Apply,
-recovery and native source-validity authority are unchanged. The selected
-variant cannot enter `nativeRevokeOne` / `nativeRevokeIntent`, is not added to
-`Repository.FeatureOperations`, and its command plan is refused by the current
-repository. No SQL, migration, event staging or outbox code changes here.
+`MapRevokeOneRequest` binds the exact selected target together with all original
+caller fields, its unchanged exclusive `caller.valid-until` and any explicit
+`caller.csrf-required` marker. The existing bounded `caller.same-target` framing
+is retained only when the complete original records are equal. A partial source
+or missing deadline cannot select target-only or legacy execution. Raw tokens
+and keys never enter this durable intent; cookie custody stays ephemeral in the
+existing invocation-private native owner.
 
-Before enabling execution, the separate native/Kernel owner must consume this
-exact original event ID, actual validated receipt predecessor/successor and
-original command/tenant/session binding. It must preserve existing caller and
-target admission, original validity deadlines, authority locks, audit, atomic
-revocation and recovery. No field or marker here supplies that authority.
+Use the existing `NewRevokeOneExecutor` / `ExecuteRevokeOne`, or the existing
+`NewCookieRevokeOneExecutor` / `ExecuteRevokeOneWithCSRF` for the selected cookie
+request. They preserve configured-reader provenance, original source/deadline,
+current policy, exact authority and ordered source/target locks. No admitted
+legacy request is converted. Unsupported original authentication profiles still
+deny under the existing native admission owner; selection adds no authority.
 
-Focused local tests use synthetic record/command construction only. They prove
-stable mapped input, complete reconstruction, strict denial, detached projections,
-unchanged legacy framing and the closed execution boundary. They do not execute
-a session operation, access PostgreSQL, publish/consume an event, or establish a
-live authentication, storage transition, durable replay or customer outcome.
+The configured repository advertises the same owner/operation with the selected
+schema. Its strict decoder requires complete caller admission and a plan whose
+canonical event ID matches the frozen command. Kernel preparation requires the
+explicit `CanonicalSessionRevokedLifecycleContributor` writer capability; a
+legacy-only writer fails before reservation. Canonical tenant, actor, session
+and correlation IDs must satisfy the published envelope's canonical22 contract.
+IDs are not normalized or replaced to fit that contract.
+
+Native apply uses the original session CAS and `session_revocations` journal on
+the same coordinator Work. The stored record/version remains unchanged; only
+its terminal state changes, and the journal retains the original predecessor
+and successor. After audit/outbox waits the selected final check rechecks the
+original authority and source deadline without requiring a self-revoked row to
+be active again. Errors roll back the original transaction.
+
+Kernel staging projects the actual validated feature receipt and retained
+original command into the scalar lifecycle event plus the explicit canonical
+`session.revoked.v1` envelope. The existing outbox owner persists it on that same
+Work. A successful write is not external consumption or acknowledgement.
+Replays and `RecoverRevokeOneCommand` use the existing journal/recovery owner;
+historical receipts never renew caller admission or grant execution permission.
+
+## Compatibility and adoption
+
+Legacy command/request framing, default preparation, scalar publication and
+native decoder selection stay distinct. No default sign-out or Reference path
+selects canonical publication. There is no new SQL mutation, migration, module,
+callback, coordinator or storage engine.
+
+Install the existing kernel, authorization, session/revocation, CSRF (for cookie),
+audit and outbox histories. Canonical publication additionally needs the public
+outbox owner's `CanonicalLifecycleMigrationSource` applied through its existing
+migration runner/adapter ledger, including its nontransactional unique-index
+step. Missing canonical metadata/index infrastructure denies and rolls back;
+there is no scalar fallback or second event allocation.

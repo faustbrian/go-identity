@@ -40,11 +40,16 @@ var _ kernel.FeatureCommitContributor = (*Repository)(nil)
 // The original source supplies credential/factor/proof authority; the stored
 // successor must match the same command. Original absolute admission and lifetime are
 // rechecked after all contributing reads, never renewed. Errors abort Work.
+// Canonical revoke-one also rechecks its original source deadline and authority
+// after persistence; self-revocation never requires an active successor session.
 // Other operations, other methods and unselected repositories remain no-ops.
 // This method never stages effects, owns a transaction or reveals credentials.
 func (r *Repository) CheckFeatureCommit(ctx context.Context, w kernel.Work, command identity.Command) error {
 	if r == nil || ctx == nil {
 		return session.ErrInvalidSessionCommand
+	}
+	if projection, ok := command.Feature(); ok && projection.Operation == session.CanonicalRevokeOneOperation() {
+		return r.checkCanonicalRevokeOneCommit(ctx, w, command)
 	}
 	if err := r.checkPasswordTOTPRotationCommit(ctx, w, command); err != nil {
 		return err

@@ -315,7 +315,11 @@ func sessionPrimaryDeadline(ctx context.Context, native *Repository, maximumDura
 }
 
 func unknownRevokeResult(b identity.CommandBinding) identity.CommandResult {
-	return identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeUnknown, Feature: &identity.FeatureReceipt{Operation: session.RevokeOneOperation()}}
+	op := session.RevokeOneOperation()
+	if b.ValidateFor(session.CanonicalRevokeOneOperation()) == nil {
+		op = session.CanonicalRevokeOneOperation()
+	}
+	return identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeUnknown, Feature: &identity.FeatureReceipt{Operation: op}}
 }
 
 func (e *RevokeOneExecutor) prepare(request session.RevokeOneRequest) (identity.CommandBinding, identity.Command, kernel.CommandPlan, authorization.DecisionContext, error) {
@@ -323,11 +327,11 @@ func (e *RevokeOneExecutor) prepare(request session.RevokeOneRequest) (identity.
 		return identity.CommandBinding{}, identity.Command{}, kernel.CommandPlan{}, authorization.DecisionContext{}, err
 	}
 	native, ok := request.Command()
-	one, targeted := native.RevokeOne()
+	one, targeted := revokeOneCommandScope(native)
 	if !ok || !targeted {
 		return fail(session.ErrInvalidSessionCommand)
 	}
-	b := one.Binding
+	b := one.binding
 	if b.PolicyID != e.owned.policyID || b.PolicyVersion != e.owned.policyVersion {
 		return fail(identity.ForbiddenError{})
 	}
@@ -335,8 +339,8 @@ func (e *RevokeOneExecutor) prepare(request session.RevokeOneRequest) (identity.
 	if err != nil {
 		return fail(err)
 	}
-	spec, _ := one.Session.Bindings()
-	op := session.RevokeOneOperation()
+	spec, _ := one.target.Bindings()
+	op := one.operation
 	builder, err := audit.NewBuilder(audit.BuilderConfig{})
 	if err != nil {
 		return fail(session.ErrUnavailable)
@@ -350,6 +354,7 @@ func (e *RevokeOneExecutor) prepare(request session.RevokeOneRequest) (identity.
 		return fail(err)
 	}
 	declaration := kernel.CommandPlan{Contributors: e.owned.registry.Descriptors(), SubjectType: "session", Feature: &kernel.FeatureRegistration{Contributor: e.owned.native.Descriptor(), Operation: op}, Lifecycle: &kernel.LifecyclePlan{EventType: "session.revoked.v1", BeforeVersion: spec.Version, AfterVersion: spec.Version + 1}, Audits: []kernel.AuditPlan{{EventType: "identity.session.revoke", SchemaVersion: 1, BindingDigest: digest, RetentionClass: "standard", RetentionPolicyVersion: e.owned.retentionVersion, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}}
+	declaration.Lifecycle.CanonicalEventID = one.eventID
 	plan, err := e.owned.coordinator.PrepareCommandPlan(b, command, declaration)
 	if err != nil {
 		return fail(err)
@@ -374,7 +379,7 @@ func (e *RevokeOneExecutor) RecoverRevokeOneCommand(ctx context.Context, query i
 	bounded, stop := context.WithTimeout(ctx, e.owned.maximumDuration)
 	defer stop()
 	result, err := e.owned.coordinator.RecoverCommand(bounded, query, caller)
-	if result.Binding.CommandID != "" && (result.Feature == nil || *result.Feature != session.RevokeOneOperation()) {
+	if result.Binding.CommandID != "" && (result.Feature == nil || *result.Feature != session.RevokeOneOperation() && *result.Feature != session.CanonicalRevokeOneOperation()) {
 		return kernel.CommandRecord{}, session.ErrUnavailable
 	}
 	return result, err

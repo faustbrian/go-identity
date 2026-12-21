@@ -69,6 +69,8 @@ github.com/faustbrian/go-identity v0.0.0-20261221032134-7c09a60cf35c h1:v1VAwa16
 github.com/faustbrian/go-identity v0.0.0-20261221032134-7c09a60cf35c/go.mod h1:rQVYCYlE7Yqc2aXGqHaOyVUsKECbBZOZVNJqEM4AmH4=
 github.com/faustbrian/go-identity/delivery v0.0.0-20261214020623-6dd2a7cfe758 h1:s76yWOGoCR/VZwHxvuYDFkXyFTS3sWLvlt9OKMLzka8=
 github.com/faustbrian/go-identity/delivery v0.0.0-20261214020623-6dd2a7cfe758/go.mod h1:gbHmgfef5iSUtki7ZEa7HnqngXCugftiOgDlPQGwYx0=
+github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838 h1:lX9KRcndM193517noD/kS45x12JvDmE7tAoloZnprbI=
+github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838/go.mod h1:gbHmgfef5iSUtki7ZEa7HnqngXCugftiOgDlPQGwYx0=
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758 h1:tAlB9463pc3AyaGS1K4jrU2zhMiL2NZbYjRKOn1IIrg=
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758/go.mod h1:RYkG08jzyYzLkmHoTKJpJFxKB9XVMWRC+ybuOWb/r4c=
 github.com/faustbrian/go-identity/mfa v0.0.0-20261216221350-3ebea9dfd38b h1:FrJ15I6nd5oNrSRbVFMUJSMt5jyKWXDriSa8+OpOm1I=
@@ -95,6 +97,8 @@ github.com/faustbrian/go-identity/postgres v0.0.0-20261220081236-bc822cb905fc h1
 github.com/faustbrian/go-identity/postgres v0.0.0-20261220081236-bc822cb905fc/go.mod h1:zFPK+sD9/J4AolR4EWQVkRYtLOrQj0w9ly8y4iVCmMU=
 github.com/faustbrian/go-identity/postgres v0.0.0-20261220090704-0872cf0cb36a h1:T3aLdCwf3h+3Vq8FqK9M3QfXQJfPglnND9CpSVbI23M=
 github.com/faustbrian/go-identity/postgres v0.0.0-20261220090704-0872cf0cb36a/go.mod h1:UlC2E68a8Y9NWasZDImqV+HcaIDp7RdvMQnrX3+fQC4=
+github.com/faustbrian/go-identity/postgres v0.0.0-20261221034309-9521f416702a h1:PzcLlPd1BVE8FGiPdKKicwK5Draeac6enPt5fdDE08U=
+github.com/faustbrian/go-identity/postgres v0.0.0-20261221034309-9521f416702a/go.mod h1:YwjNRN12XJLlUNGrhwaMbRFWwBTB66hGld8qpU8lBfE=
 github.com/faustbrian/go-identity/risk v0.0.0-20261215212901-fbc3670f3126 h1:/XBpbgTgx5fR0X7LPgy5M0dxKmNpNtSTc/R4yeRnv+U=
 github.com/faustbrian/go-identity/risk v0.0.0-20261215212901-fbc3670f3126/go.mod h1:jABiJLryEX2erstjE9NAPGpzOMHJE75JIwRrGiJNgJo=
 github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261015104034-f16881100907 h1:hs9O91Wkhs31QRDnD8BwspRpYuyquF90cUioTuAxJyk=
@@ -107,6 +111,8 @@ github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c h1:
 github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c/go.mod h1:apLRTgaEWBS0mxBdCpAHgmz57xcRBrafE3Q8F+IDT7M=
 github.com/faustbrian/go-identity/session v0.0.0-20261221032444-042e887efa83 h1:ZCcYTS93shmcVsjHtzGSF0kO7afGYj1tlTDkcyCd2BE=
 github.com/faustbrian/go-identity/session v0.0.0-20261221032444-042e887efa83/go.mod h1:1VmP67Tc2aDMaM6u5MVKdzKNCCNWDZS83Iqos1wuPYo=
+github.com/faustbrian/go-identity/session v0.0.0-20261221035759-f2db4fff172f h1:kHzkOetGEdPC8F4Enee/b+R986Z1NFU3WozrnYFduyU=
+github.com/faustbrian/go-identity/session v0.0.0-20261221035759-f2db4fff172f/go.mod h1:1VmP67Tc2aDMaM6u5MVKdzKNCCNWDZS83Iqos1wuPYo=
 github.com/faustbrian/go-jsonrpc v1.1.1 h1:vxUzoj5o2CvlXtQDRKbyb8aP9FXvE+j937jEWMARORc=
 github.com/faustbrian/go-jsonrpc v1.1.1/go.mod h1:thOSBE3KGGNbPHY/OcreIcDPwusQ273v61n6TlmJdxE=
 github.com/faustbrian/go-migrations/v2 v2.0.0 h1:ipOKc3CA0p8vL5GPVh6xISQUfLiPCBfD6nT8stuWfUo=
@@ -125,6 +131,8 @@ github.com/faustbrian/go-service/v2 v2.0.0 h1:ZKMUXJJfNUqweyJrGz4dzkP0d2l5A15n+w
 github.com/faustbrian/go-service/v2 v2.0.0/go.mod h1:lYYYHYYYMyi4zr9GQBKb/1aVWWciFS/k35UwfCThbOY=
 github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261211145715-b84ded9a1c28 h1:XgXpT0EiWJjUpKw4uZzjalQk4vd2eu9vwgxoYTmfvNI=
 github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261211145715-b84ded9a1c28/go.mod h1:7SVtNyjgRCIoDx93VH+pROg/La7P3/rewNOXTi5CKn8=
+github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261221033407-7b82e3c62b23 h1:lqixfZGkSSjBMbH07ldbZk9P75jVsJ6IWroa7TV8IO0=
+github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261221033407-7b82e3c62b23/go.mod h1:GCEM1s/ey5cGpIoYclLeEzTodc/sq4yXUsiVgUsGHVs=
 github.com/faustbrian/go-transactional-outbox/v2 v2.1.2 h1:ecjTfVcmgxHzprVtqik4nIXZ2pNQgtYqnk2RxdPzIEU=
 github.com/faustbrian/go-transactional-outbox/v2 v2.1.2/go.mod h1:0NjwGzOOtvmLkufhkQK1HHhz+Tbi1WQ/1c9TTGqEaiI=
 github.com/faustbrian/go-webauthn v0.0.0-20261020074004-ed89b240ab20 h1:sLsSRHF4pb9AejvhLvZAjBsPVXii6o4XxnI3+QhvS68=

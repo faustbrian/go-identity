@@ -35,7 +35,7 @@ func (r *Repository) FeatureOperations() []identity.FeatureOperation {
 		ops = append(ops, cleanupOperation())
 	}
 	if r != nil && r.issueAdmission != nil {
-		ops = append(ops, session.IssueOperation(), session.RevokeOneOperation(), session.RevokeOtherOperation(), session.RevokeAllOperation(), session.RotateOperation(), session.UpdateOperation())
+		ops = append(ops, session.IssueOperation(), session.RevokeOneOperation(), session.CanonicalRevokeOneOperation(), session.RevokeOtherOperation(), session.RevokeAllOperation(), session.RotateOperation(), session.UpdateOperation())
 	}
 	return ops
 }
@@ -46,8 +46,8 @@ func (r *Repository) FeatureOperations() []identity.FeatureOperation {
 // admitted. Mapping is structural only: issuance cannot execute until its
 // native admission/effect profile is registered, and must use the protected
 // proof-bearing coordinator reservation rather than ordinary ReserveCommand.
-// Canonical revoke-one mapping is independently selected and remains closed to
-// execution until its native, Kernel and outbox owners explicitly support it.
+// Canonical revoke-one mapping is independently selected; target-only intent
+// cannot replace the complete original caller request needed for execution.
 func MapCommand(c session.SessionCommand) (identity.Command, error) {
 	if s, ok := c.CanonicalRevokeOne(); ok {
 		return mapCanonicalRevokeOne(s)
@@ -87,6 +87,9 @@ func nativeRevocation(c identity.Command) (session.SessionCommand, error) {
 // policy; privileged callers require protected retention. This pure method
 // neither authorizes a caller nor reads current family state.
 func (r *Repository) ValidateFeatureCommand(c identity.Command, p identitypostgres.CommandPlan) error {
+	if s, ok := c.Feature(); ok && s.Operation == session.CanonicalRevokeOneOperation() {
+		return r.validateCanonicalRevokeOnePlan(c, p)
+	}
 	if s, ok := c.Feature(); ok && s.Operation == preAuthIssueOperation() {
 		return r.validatePreAuthIssuePlan(c, p)
 	}
@@ -130,6 +133,9 @@ func (r *Repository) ValidateFeatureCommand(c identity.Command, p identitypostgr
 // closed native command, then delegates to Apply. No audit/lifecycle is staged
 // here: the coordinator owns their exact required phases and terminal receipt.
 func (r *Repository) ApplyFeature(ctx context.Context, w identitypostgres.Work, c identity.Command) (identity.FeatureReceipt, error) {
+	if s, ok := c.Feature(); ok && s.Operation == session.CanonicalRevokeOneOperation() {
+		return r.applyCanonicalRevokeOne(ctx, w, c)
+	}
 	if s, ok := c.Feature(); ok && s.Operation == preAuthIssueOperation() {
 		return r.applyPreAuthIssue(ctx, w, c)
 	}
@@ -296,6 +302,9 @@ func (r *Repository) RecoverParticipant(ctx context.Context, w identitypostgres.
 	}
 	if _, feature, _, err := w.FeatureScope(r); err == nil && feature.Operation == session.RevokeOneOperation() {
 		return r.recoverRevokeOne(ctx, w)
+	}
+	if _, feature, _, err := w.FeatureScope(r); err == nil && feature.Operation == session.CanonicalRevokeOneOperation() {
+		return r.recoverSingleSessionRevocation(ctx, w, r, session.CanonicalRevokeOneOperation())
 	}
 	b, feature, transition, err := w.FeatureScope(r)
 	if err != nil || feature.Operation != session.RevokeFamilyOperation() || transition.BeforeVersion == 0 || transition.BeforeVersion == ^uint64(0) || transition.AfterVersion != transition.BeforeVersion+1 {

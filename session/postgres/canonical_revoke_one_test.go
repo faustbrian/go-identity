@@ -71,7 +71,7 @@ func TestCanonicalRevokeOneMappingRetainsExactOriginalEventAndLegacyRecordFramin
 	}
 }
 
-func TestCanonicalRevokeOneMappingRemainsUnregisteredAndPlanRefused(t *testing.T) {
+func TestCanonicalRevokeOneTargetOnlyMappingCannotReplaceOriginalCallerAdmission(t *testing.T) {
 	record, binding, profile := canonicalRevokeMappingFixture(t)
 	native, err := session.NewCanonicalRevokeOneCommand(binding, record, "AgICAgICAgICAgICAgICAg")
 	if err != nil {
@@ -82,15 +82,11 @@ func TestCanonicalRevokeOneMappingRemainsUnregisteredAndPlanRefused(t *testing.T
 		t.Fatal(err)
 	}
 	repository := &Repository{schema: "session_store", issueAdmission: (*IssueAdmissionConfig)(&profile)}
-	for _, operation := range repository.FeatureOperations() {
-		if operation == session.CanonicalRevokeOneOperation() {
-			t.Fatal("mapping-only profile enabled native execution")
-		}
-	}
 	spec, _ := record.Bindings()
 	plan := kernel.CommandPlan{Feature: &kernel.FeatureRegistration{Contributor: repository.Descriptor(), Operation: session.CanonicalRevokeOneOperation()}, SubjectType: "session", Lifecycle: &kernel.LifecyclePlan{EventType: "session.revoked.v1", BeforeVersion: spec.Version, AfterVersion: spec.Version + 1}, Audits: []kernel.AuditPlan{{EventType: "identity.session.revoke", SchemaVersion: 1, Required: true, RequiredRecordCount: 1, RetentionClass: "standard"}}}
+	plan.Lifecycle.CanonicalEventID = "AgICAgICAgICAgICAgICAg"
 	if err := repository.ValidateFeatureCommand(mapped, plan); err == nil {
-		t.Fatal("selected canonical plan admitted before Kernel/native execution profile exists")
+		t.Fatal("target-only selected command substituted for original caller admission")
 	}
 }
 

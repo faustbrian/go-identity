@@ -25,17 +25,36 @@ func (r *Repository) validateRevokeOnePlan(command identity.Command, p kernel.Co
 	if err != nil {
 		return err
 	}
-	one, _ := native.RevokeOne()
-	spec, _ := one.Session.Bindings()
+	one, _ := revokeOneCommandScope(native)
+	return r.validateRevokeOneScope(one, source, p)
+}
+
+func (r *Repository) validateCanonicalRevokeOnePlan(command identity.Command, p kernel.CommandPlan) error {
+	if r == nil || r.issueAdmission == nil {
+		return session.ErrInvalidSessionCommand
+	}
+	native, source, err := nativeCanonicalRevokeIntent(command)
+	if err != nil {
+		return err
+	}
+	one, _ := revokeOneCommandScope(native)
+	if p.Lifecycle == nil || p.Lifecycle.EventIndex != 0 {
+		return session.ErrInvalidSessionCommand
+	}
+	return r.validateRevokeOneScope(one, source, p)
+}
+
+func (r *Repository) validateRevokeOneScope(one revokeOneScope, source *revokeSource, p kernel.CommandPlan) error {
+	spec, _ := one.target.Bindings()
 	if source != nil {
-		if _, err = r.revokeRecordAdmission(source.record, one.Binding); err != nil {
+		if _, err := r.revokeRecordAdmission(source.record, one.binding); err != nil {
 			return err
 		}
 	}
-	if _, err = r.revokeRecordAdmission(one.Session, one.Binding); err != nil {
+	if _, err := r.revokeRecordAdmission(one.target, one.binding); err != nil {
 		return err
 	}
-	if p.Feature == nil || p.Feature.Contributor != r.Descriptor() || p.Feature.Operation != session.RevokeOneOperation() || p.SubjectType != "session" || p.Capability != nil || p.Lifecycle == nil || p.Lifecycle.EventType != "session.revoked.v1" || p.Lifecycle.BeforeVersion != spec.Version || p.Lifecycle.AfterVersion != spec.Version+1 || len(p.Audits) != 1 {
+	if p.Feature == nil || p.Feature.Contributor != r.Descriptor() || p.Feature.Operation != one.operation || p.SubjectType != "session" || p.Capability != nil || p.Lifecycle == nil || p.Lifecycle.EventType != "session.revoked.v1" || p.Lifecycle.BeforeVersion != spec.Version || p.Lifecycle.AfterVersion != spec.Version+1 || p.Lifecycle.CanonicalEventID != one.eventID || len(p.Audits) != 1 {
 		return session.ErrInvalidSessionCommand
 	}
 	a := p.Audits[0]
