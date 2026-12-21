@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Include the selected localization owner in the existing diagnostics summary,
+  preserving detached locale lists and explicit absence.
+
 - Select the existing native enterprise OAuth2 grant refresh owner through
   an opt-in guarded handle and retained forward-only migration history.
 

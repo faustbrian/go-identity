@@ -27,8 +27,9 @@ endpoint was selected.
 
 This accessor does not report the fallback chain, delivery-template languages,
 catalog versions, message/template identifiers or content, user preferences,
-cookie settings, session authority or credentials. `ReferenceDiagnostics`
-remains unchanged; this reader is not a complete configuration manifest.
+cookie settings, session authority or credentials. The optional
+[localization diagnostics section](localization_diagnostics.md) exposes the
+same retained values; neither is a complete configuration manifest.
 
 See the compiled [consumer example](localization_configuration_metadata_example_test.go)
 for handling selected and absent owners without inventing a default.

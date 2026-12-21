@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
@@ -45,6 +46,9 @@ const (
 	// DiagnosticDomainProofPolicy selects retained initial domain policy
 	// metadata, not domain evidence or verification results.
 	DiagnosticDomainProofPolicy
+	// DiagnosticLocalizationConfiguration selects the retained catalog locales
+	// and default, not message content or request-specific language resolution.
+	DiagnosticLocalizationConfiguration
 )
 
 // DiagnosticsContext is an immutable selection of safe sections. Zero is
@@ -61,13 +65,14 @@ type DiagnosticsContext struct {
 	httpEnterpriseSAMLSessionLifetime bool
 	scimProtocolLimits                bool
 	domainProofPolicy                 bool
+	localizationConfiguration         bool
 }
 
 // NewDiagnosticsContext accepts any nonempty subset of known selectors, without
 // duplicates. Unknown or absent selections are invalid; input order is immaterial.
 func NewDiagnosticsContext(selectors ...DiagnosticsSelector) (DiagnosticsContext, error) {
 	invalid := identity.InvalidInputError{Field: "reference_diagnostics_context"}
-	if len(selectors) < 1 || len(selectors) > 11 {
+	if len(selectors) < 1 || len(selectors) > 12 {
 		return DiagnosticsContext{}, invalid
 	}
 	var selected DiagnosticsContext
@@ -128,6 +133,11 @@ func NewDiagnosticsContext(selectors ...DiagnosticsSelector) (DiagnosticsContext
 				return DiagnosticsContext{}, invalid
 			}
 			selected.domainProofPolicy = true
+		case DiagnosticLocalizationConfiguration:
+			if selected.localizationConfiguration {
+				return DiagnosticsContext{}, invalid
+			}
+			selected.localizationConfiguration = true
 		default:
 			return DiagnosticsContext{}, invalid
 		}
@@ -180,6 +190,7 @@ type DiagnosticsSummary struct {
 	hasSCIMProtocolLimits                bool
 	domainProofPolicy                    DomainProofPolicyMetadata
 	hasDomainProofPolicy                 bool
+	localizationConfiguration            *LocalizationConfigurationMetadata
 }
 
 // Deployment returns the selected immutable deployment metadata, if present.
@@ -208,6 +219,19 @@ func (summary DiagnosticsSummary) PostgreSQL() (PostgreSQLMetadata, bool) {
 // true; unselected, absent or incomplete graph metadata returns false.
 func (summary DiagnosticsSummary) DeliveryWorkers() (DeliveryWorkerMetadata, bool) {
 	return summary.deliveryWorkers, summary.hasDeliveryWorkers
+}
+
+// LocalizationConfiguration returns the selected retained catalog locales and
+// default, if the composed locale-preference owner was available. False means
+// unselected or unavailable, not a universal fallback. Each read owns its locale
+// slice, including reads from copies of the same immutable summary.
+func (summary DiagnosticsSummary) LocalizationConfiguration() (LocalizationConfigurationMetadata, bool) {
+	if summary.localizationConfiguration == nil {
+		return LocalizationConfigurationMetadata{}, false
+	}
+	metadata := *summary.localizationConfiguration
+	metadata.Locales = slices.Clone(metadata.Locales)
+	return metadata, true
 }
 
 // ReferenceDiagnosticsRequest selects the safe diagnostic context. No
@@ -274,6 +298,12 @@ func (s *Server) ReferenceDiagnostics(ctx context.Context, req ReferenceDiagnost
 	if req.Context.domainProofPolicy {
 		features := FeatureSet{state: s.state}
 		summary.domainProofPolicy, summary.hasDomainProofPolicy = features.DomainProofPolicyMetadata()
+	}
+	if req.Context.localizationConfiguration {
+		features := FeatureSet{state: s.state}
+		if metadata, present := features.LocalizationConfigurationMetadata(); present {
+			summary.localizationConfiguration = &metadata
+		}
 	}
 	if req.Context.lifecycle {
 		// Reference's lifecycle is a graph state; its Running value does not
