@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select durable advisory `totp` observation at the original verified completion
+  time in the password/TOTP session Work, using the existing consent UPDATE.
+  Retain ordinary defaults, rollback, replay and receipt-only recovery behavior.
+
 - Add opt-in canonical family revocation to the original retired-bearer replay
   guard. Preserve configured service-actor policy, original lineage/expiry and
   the existing family CAS/journal. Optionally retain its actual same-Work event

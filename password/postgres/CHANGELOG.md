@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select existing durable password observations on successful no-challenge
+  fallback through the original MFA-aware signin owner. Partial-auth challenges
+  remain non-final and never record success; final factors are selected separately.
+
 - Discover explicitly selected email-code reset output origins through separate
   bounded native indexes and the existing admitted Password consumer contract.
   Ordinary discovery and reset execution gates remain unchanged.

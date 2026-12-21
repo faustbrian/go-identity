@@ -30,6 +30,7 @@ type MFATOTPCompletionEffect struct {
 	verification bool
 	phone        bool
 	passkey      *mfaPasskeySessionSelection
+	lastLogin    *session.LastLoginMethodPolicy
 }
 
 // Format redacts correlated deployment configuration for every verb.
@@ -153,6 +154,9 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 	} else if method == "otp" {
 		operation = mfaOTPCompletionSessionOperation()
 	} else if method != "totp" {
+		return deny()
+	}
+	if e.lastLogin != nil && (method != "totp" || e.password == nil || e.verification || e.phone || e.passkey != nil) {
 		return deny()
 	}
 	_, browser := command.PreAuthCookie()
@@ -279,6 +283,11 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 	}
 	if err := e.native.writeIssuedSession(bounded, w, b, transition, record, s); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if e.lastLogin != nil {
+		if err := recordLastLoginMethod(bounded, w, e.native.schema, *e.lastLogin, s, "totp", m.VerifiedAt); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	if err := RequireSession(bounded, w, e.config, record); err != nil {
 		return identity.FeatureReceipt{}, err

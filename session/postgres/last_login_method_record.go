@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -9,11 +10,15 @@ import (
 )
 
 func (e *PasswordSigninEffect) recordLastLoginMethod(ctx context.Context, w kernel.Work, spec session.SessionSpec) error {
-	obs, err := e.lastLogin.Observe("password", spec.Authentication.Proof.IssuedAt)
+	return recordLastLoginMethod(ctx, w, e.native.schema, *e.lastLogin, spec, "password", spec.Authentication.Proof.IssuedAt)
+}
+
+func recordLastLoginMethod(ctx context.Context, w kernel.Work, schema string, policy session.LastLoginMethodPolicy, spec session.SessionSpec, method session.LoginMethodID, authenticatedAt time.Time) error {
+	obs, err := policy.Observe(method, authenticatedAt)
 	if err != nil {
 		return err
 	}
-	affected, err := w.Exec(ctx, lastLoginMethodRecordSQL(e.native.schema), string(spec.TenantID), string(spec.UserID), obs.Namespace, obs.NoticeVersion,
+	affected, err := w.Exec(ctx, lastLoginMethodRecordSQL(schema), string(spec.TenantID), string(spec.UserID), obs.Namespace, obs.NoticeVersion,
 		string(obs.Method), obs.AuthenticatedAt.Format(storedTimeLayout), obs.ExpiresAt.Format(storedTimeLayout))
 	if err != nil {
 		return readError(ctx, err)
