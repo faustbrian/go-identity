@@ -3,6 +3,11 @@
 Experimental, Go 1.27. This module is being built as the durable owner of risk
 evidence and decisions. It is **not yet an executable durable risk service**.
 
+See [selected authoritative risk-policy lifecycle](policy_change.md) for the
+actual current core-policy generation, bounded Authentication-limit tightening,
+original service authority and same-Work evidence/counter fences. Adoption is
+explicit; unselected defaults and original evidence validity remain unchanged.
+
 ## Pending native result retention recovery
 
 The activated `OwnedJournal` connection includes owner-only access to the

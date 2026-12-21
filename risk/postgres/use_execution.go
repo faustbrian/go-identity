@@ -63,6 +63,9 @@ func (r *Repository) checkRiskUse(ctx context.Context, w riskCurrentWork) ([]any
 	if err != nil {
 		return nil, err
 	}
+	if err := r.requireManagedPolicy(ctx, w, string(b.Command.TenantID)); err != nil {
+		return nil, err
+	}
 	command, err := w.NativeCommand(r)
 	if err != nil {
 		return nil, err

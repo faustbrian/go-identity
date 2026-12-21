@@ -26,6 +26,11 @@ type Config struct {
 	EvidenceKeys       []risk.EvidenceKey
 	EnvelopeKeys       map[string][]byte
 	CurrentEnvelopeKey string
+	// ManagedPolicy selects an actual provisioned current-policy generation for
+	// native phone evidence and protected counters. Nil preserves legacy setup.
+	// Install RiskPolicyMigrationSource/genesis first; construct issuance through
+	// Executor.NewPolicyIssuer. CAPTCHA and lockout mutation are not selected here.
+	ManagedPolicy *RiskPolicySelection
 	// CommandCounters optionally enables only native protected command counters.
 	// Nil preserves issuance-only setup. All retained keys are copied; removal
 	// requires durable retirement, which this initial profile does not yet expose.
@@ -122,6 +127,7 @@ type Repository struct {
 	captchaConfiguration  *CaptchaSiteConfigurationChange
 	captchaSecretRotation *CaptchaSiteSecretRotation
 	retainCaptchaOriginal bool
+	managedPolicy         *RiskPolicySelection
 }
 
 // Format hides runtime custody configuration and retained key material.
@@ -257,6 +263,9 @@ func NewRepository(c Config) (*Repository, error) {
 		}
 		r.lockoutMutation = state
 	}
+	if err := r.selectManagedPolicy(c.ManagedPolicy); err != nil {
+		return nil, err
+	}
 	return r, nil
 }
 
@@ -291,8 +300,12 @@ func (r *Repository) ValidateFeatureCommand(c identity.Command, p identitypostgr
 	if s, ok := c.Feature(); ok && isLockoutOperation(s.Operation) {
 		return r.validateLockoutFeature(c, p)
 	}
-	if _, err := restoreCommand(c, r.keys, r.policy); err != nil {
+	issue, err := restoreCommand(c, r.keys, r.policy)
+	if err != nil {
 		return err
+	}
+	if r.managedPolicy != nil && (issue.Prepared().Binding.Tenant != string(r.managedPolicy.owner.config.TenantID) || issue.Prepared().Binding.KeyVersion != r.managedPolicy.owner.config.DigestKeyGeneration) {
+		return risk.ErrInvalidEvidenceExecution
 	}
 	if p.SubjectType != "risk_evidence" || p.Feature == nil || p.Feature.Contributor != r.Descriptor() || p.Feature.Operation != IssueOperation() || p.Capability != nil || p.Lifecycle == nil || !issueTransition(*p.Lifecycle) || len(p.Audits) != 1 {
 		return risk.ErrInvalidEvidenceExecution
@@ -332,6 +345,12 @@ func (r *Repository) ApplyFeature(ctx context.Context, w identitypostgres.Work, 
 	issue, err := restoreCommand(c, r.keys, r.policy)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if err := r.requireManagedPolicy(ctx, w, string(b.TenantID)); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	if r.managedPolicy != nil && issue.Prepared().Binding.KeyVersion != r.managedPolicy.owner.config.DigestKeyGeneration {
+		return identity.FeatureReceipt{}, risk.ErrInvalidEvidenceExecution
 	}
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {

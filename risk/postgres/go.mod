@@ -10,14 +10,14 @@ require (
 	github.com/faustbrian/go-authorization/v3 v3.1.0
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-clock v1.2.1
-	github.com/faustbrian/go-identity v0.0.0-20261220133515-350b06cacdc1
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261221033013-2033d68d644f
-	github.com/faustbrian/go-identity/risk v0.0.0-20261220134805-433a0b6fd0a9
+	github.com/faustbrian/go-identity v0.0.0-20261221091906-fda30ee13d46
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261221091240-2152e7c583c0
+	github.com/faustbrian/go-identity/risk v0.0.0-20261221091906-fda30ee13d46
 	github.com/faustbrian/go-migrations/v3 v3.2.2
 	github.com/faustbrian/go-password/v2 v2.1.0
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.3
-	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261220130552-97a039455d34
+	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261221092141-76ef6fda2e4f
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
 	github.com/faustbrian/go-webauthn v0.0.0-20261020074004-ed89b240ab20
 	github.com/jackc/pgx/v5 v5.13.0

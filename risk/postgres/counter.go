@@ -34,6 +34,9 @@ func (r *Repository) ReserveCommandCounters(ctx context.Context, w identitypostg
 	if e != nil {
 		return 0, e
 	}
+	if err := r.requireManagedPolicy(ctx, w, string(b.Command.TenantID)); err != nil {
+		return 0, err
+	}
 	c, e := w.NativeCommand(r)
 	if e != nil {
 		return 0, e

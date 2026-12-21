@@ -137,6 +137,9 @@ func (e *Executor) Resolve(ctx context.Context, intent risk.EvidenceIntent) (ris
 	defer cancel()
 	a, err := e.coordinator.ObserveCommandAdmission(bounded, q, e.caller)
 	if a.Absent && err == nil && bounded.Err() == nil {
+		if err := e.repository.requireManagedPolicyRead(bounded, e.pool, string(q.TenantID)); err != nil {
+			return risk.EvidenceExecution{}, err
+		}
 		return risk.NewEvidenceExecution(intent, risk.EvidenceMissing, risk.EvidenceRecord{})
 	}
 	if a.Validate() != nil {

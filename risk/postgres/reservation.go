@@ -40,6 +40,9 @@ func (r *Repository) reserveEvidence(ctx context.Context, w identitypostgres.Ris
 	if err != nil {
 		return err
 	}
+	if err := r.requireManagedPolicy(ctx, w, string(b.Command.TenantID)); err != nil {
+		return err
+	}
 	p := b.Plan
 	claim, err := r.restoreUse(b)
 	if err != nil || b.Generation == 0 || !rebind && b.PreviousGeneration != 0 || rebind && (b.PreviousGeneration == 0 || b.PreviousGeneration == ^uint64(0) || b.Generation != b.PreviousGeneration+1) {

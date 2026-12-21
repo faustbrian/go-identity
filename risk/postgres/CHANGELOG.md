@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add one explicitly provisioned authoritative risk-policy generation owner,
+  actual immutable Authentication-limit tightening and current non-secret
+  policy/key metadata projection. Preserve same-key counter windows and original
+  evidence validity; fence selected native phases through original Work with
+  current service authority, required audit and canonical outbox.
+
 - Add the selected managed CAPTCHA configuration revision 2 to 3 transition
   through the original site authority. Retain both command effects for recovery
   without enabling disabled sites, rotating credentials or calling providers.
