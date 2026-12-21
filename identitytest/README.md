@@ -6,6 +6,10 @@ sign-in response. A separate password-only driver performs the public baseline
 preauth and sign-in dialog; it never creates or signs a credential itself.
 Reference does not depend on this module.
 
+For explicit ordinary user creation through the fixture's existing public
+service and trusted request, see [user-create fixture](USER_CREATE_FIXTURE.md).
+It supplies no credentials or authorization and preserves native outcomes.
+
 For synthetic, native-valid public OAuth client metadata with independent
 parallel defaults and explicit overrides, see the
 [public-client fixture guide](PUBLIC_CLIENT_FIXTURE.md). It creates no client,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Create ordinary disposable users through the existing public creation
+  service, preserving original typed requests, native outcomes and the test's
+  cleanup ownership without adding credentials or authority.
+
 - Save explicit disposable organization metadata through the existing public
   version-fenced update operation, preserving original request custody,
   unchanged native outcomes and the test's existing cleanup ownership.
