@@ -144,6 +144,7 @@ func (p snapshotEnricher) Enrich(ctx context.Context, source Session, schema Enr
 	return p.provider.EnrichSnapshot(enrichmentCancellationContext{ctx}, source, schema, p.snapshot)
 }
 
+//glippy:ignore context/no-stored-context -- Per-call wrapper forwards cancellation and deadlines while hiding request values.
 type enrichmentCancellationContext struct{ context.Context }
 
 func (enrichmentCancellationContext) Value(any) any { return nil }
