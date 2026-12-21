@@ -737,6 +737,7 @@ type signupGraphExtensions struct {
 	socialProviderUnlinkRemote         string
 	oneTapPopup                        bool
 	oneTapAssertion                    bool
+	oneTapProviderEpoch                *referenceOneTapProviderEpochFixture
 	oneTapSignup                       bool
 	oneTapSignupReadiness              bool
 	oneTapRedirect                     bool
@@ -3061,6 +3062,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	} else if extensions.oneTapPopup {
 		oneTapSigning = configureReferenceOneTapPopup(t, &c, origin)
 	}
+	if fixture := extensions.oneTapProviderEpoch; fixture != nil {
+		fixture.configure(t, &c, deps)
+	}
 	if extensions.sessionCache != nil {
 		extensions.sessionCache.configure(t, &c)
 	}
@@ -3772,6 +3776,9 @@ END $$`); err != nil {
 	}
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
+	}
+	if fixture := extensions.oneTapProviderEpoch; fixture != nil {
+		fixture.initialize(t, ctx, c, deps)
 	}
 	if witness := extensions.canonicalSessionLifecycle; witness != nil {
 		witness.installHistory(t, ctx, f, stores)
@@ -5334,6 +5341,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if oneTapSelected {
 		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, _ []*http.Cookie, _ string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			if fixture := extensions.oneTapProviderEpoch; fixture != nil {
+				fixture.prove(t, ctx, c, deps, client, network.URL, origin, oneTapSigning)
+				return
+			}
 			if extensions.oneTapSignup {
 				proveReferenceOneTapSignupTLS(t, ctx, c, deps, client, network.URL, origin, oneTapSigning)
 				return

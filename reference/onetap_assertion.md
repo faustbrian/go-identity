@@ -42,3 +42,7 @@ named-provider interoperability or W3 qualification.
 
 The separate [first-account signup profile](onetap_signup.md) is explicitly
 selected with `OneTap.Signup`; it does not broaden this linked-account default.
+
+The optional [registered connection-epoch profile](onetap_provider_disable.md)
+fences Start and callback against provider disable and stale re-enable without
+claiming lifecycle retirement or acknowledgement.

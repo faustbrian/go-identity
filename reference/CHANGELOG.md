@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select original registered provider-connection epochs through the existing
+  neutral One Tap Start/callback graph, denying disabled or stale epochs while
+  preserving defaults. This does not select lifecycle retirement or acknowledgement.
+
 - Support explicitly selected discovery-backed rotating enterprise OIDC signing
   keys through the existing native callback owner, with bounded freshness and
   fail-closed issuer/outage handling. Preserve static signing-key selections.
