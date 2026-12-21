@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt in to sessionless email-code password reset Send, completion and original
+  code-free recovery through the native joint reset owner, with credential-free
+  responses and exact browser, Origin and shared rate custody.
+
 - Require a bounded write-only CAPTCHA token when the native OTP CAPTCHA
   consumer is explicitly selected. Preserve origin, rate and credential guards
   without fallback to ordinary signin, and describe the selected OpenAPI wire.

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -148,6 +149,10 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 		return nil, identityhttp.ErrInvalidInput
 	}
 	deliverySelection, _ := c.Service.(*sendDeliverySelection)
+	resetSelection, passwordReset := c.Service.(*passwordResetSendSelection)
+	if passwordReset && (resetSelection == nil || phoneProfile != nil || c.TargetID != "identity.otp.password-reset") {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	action, operation, path, field := authorization.Action("identity.otp.send"), "identity.otp.send", "/v1/otp/send", "email"
 	if phoneProfile != nil {
 		action, operation, path, field = "identity.phone.signin", "identity.phone.send-signin", "/v1/phone/send-signin", "number"
@@ -232,6 +237,13 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 			if r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
 				return s, identityhttp.ErrInvalidInput
 			}
+			if passwordReset {
+				for name := range r.Header {
+					if strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "X-CSRF-Token") {
+						return s, identityhttp.ErrInvalidInput
+					}
+				}
+			}
 			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
 			if err != nil || !present {
 				return s, identityhttp.ErrInvalidInput
@@ -302,6 +314,9 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.input.request = otp.SendRequest{TenantID: facts.TenantID(), Caller: caller(facts.TenantID()), Flow: flow, Channel: channel, Destination: destination, Purpose: otp.PurposeSignin, TargetID: c.TargetID, Network: facts.ClientIP().String(), Device: device.DeviceID(), IdempotencyKey: key}
+			if passwordReset {
+				s.input.request.Purpose = otp.PurposePasswordReset
+			}
 			if s.input.request.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
 			}

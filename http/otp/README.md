@@ -238,6 +238,52 @@ server must also bound raw request and response IO. Caller policy is composition
 context, not user authentication; the native owner authenticates actual original
 cookie possession. Responses are no-store/nosniff; no private errors escape.
 
+## Selected email-code password reset
+
+`NewPasswordResetFeature(PasswordResetConfig)` independently selects exactly
+`POST /v1/otp/send`, `/v1/otp/password-reset` and
+`/v1/otp/password-reset/recover`. Supply the same native
+`otp.PasswordResetService` and `otp.PasswordResetSourceService` owner. The
+published password/PostgreSQL `EmailOTPResetService` implements both; this
+transport does not own its code, hidden capability, password or transaction.
+Another Send profile cannot share the same route. Omission selects nothing.
+
+The original browser must be issued for `PreAuthEmailOTPPasswordRecovery` and
+`EmailOTPPasswordRecoveryAction` with its native mailbox binding. Send takes
+only `flowID` and `email`, one `Idempotency-Key`, the original
+`__Host-identity_flow` cookie and deployment-signed device cookie. Email-owned
+normalization and the shared delivery budget precede the selected native Send.
+Its enumeration-safe acceptance does not prove a recipient or delivery.
+
+Completion takes only `flowID`, `sendCommandID`, `code` and `newPassword`, with
+the same original browser and signed device. The native source authenticates
+original custody before subject/challenge budgets; it is not exposed as an
+endpoint. Password bytes are never normalized and temporary secret custody is
+destroyed on every return. Only the native joint owner can replace the password
+and invalidate required sessions. No reset route emits a session or CSRF token.
+
+Recovery takes only `flowID` and the original returned `recovery` object. It
+requires the original browser and exact initiating HTTPS Origin, but not a
+currently executable flow or renewed device. It uses verification IP admission
+without another source lookup, code/password, comparison, challenge debit or
+reset attempt. `completed:false` distinguishes history from new completion;
+version/revocation fields describe only an authorized original committed result.
+Disposed original output remains unavailable under the native owner's contract.
+Retain unknown outcomes and their original correlation; do not retry completion.
+
+All three operations require the exact configured HTTPS tenant Origin, with no
+Referer fallback. This is the existing preauth CSRF profile, not a session
+synchronizer: `X-CSRF-Token` and `Authorization` are forbidden. Completion and
+recovery also forbid idempotency headers. Query, trailers and unknown body
+identity/purpose/credential/callback/remember fields deny. Configure decoder
+limits for at least 44 JSON fields/elements and depth 3 for recovery. Owners
+are borrowed; no constructor performs IO, issues credentials or closes owners.
+
+These handlers alone do not prove the full Reference browser/delivery journey.
+Native password reset, prerequisite histories and explicit Reference/HTTP
+selection remain required. Ordinary signin, link reset, phone reset and other
+OTP Send purposes are unchanged.
+
 ## FAQ
 
 - **Can clients change remember policy at completion?** No: initiation owns it.
