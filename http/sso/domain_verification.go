@@ -113,6 +113,7 @@ func NewDomainVerificationFeature(c DomainVerificationConfig) (identityhttp.Feat
 		if err != nil {
 			return invalid()
 		}
+		// #nosec G101 -- CSRF header name and policy, not a credential.
 		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "sso", OperationID: selected.id, Handler: handler, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: providerUpdateCSRFMaximumAge, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 4096})
 		if err != nil {
 			return invalid()
