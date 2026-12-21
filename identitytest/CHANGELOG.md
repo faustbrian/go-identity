@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Save explicit disposable organization metadata through the existing public
+  version-fenced update operation, preserving original request custody,
+  unchanged native outcomes and the test's existing cleanup ownership.
+
 - Allocate isolated test-owned Valkey namespaces with explicit bounded cleanup
   registration through the consumer's existing resource owner.
 

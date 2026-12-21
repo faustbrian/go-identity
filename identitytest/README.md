@@ -841,6 +841,12 @@ The helper does not look up or advance the expected version. It returns the
 original response, including a version conflict. An intentional retry uses the
 same key, expected version, name and slug. Do not log the response request.
 
+For the catalog's organization-save fixture operation, call
+`IdentitytestOrganizationSave` with the same explicit
+`OrganizationUpdateRequest`. It uses this existing public update owner rather
+than an upsert or direct storage mutation. See [organization fixture lifecycle](ORGANIZATION_FIXTURES.md)
+for usage, cleanup ownership and the separate organization-delete prerequisite.
+
 ## Select or clear the active organization for one session
 
 Read the current selection with `IdentitytestOrganizationActiveGet` using the
