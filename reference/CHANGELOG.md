@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose explicit committed anonymous-upgrade notification through the guarded
+  original recovery owner, with stable mapping retries and separate callback
+  acknowledgement.
+
 - Add opt-in bounded display-only session enrichment caching over immutable
   source and external snapshot inputs, without renewing session authority.
 

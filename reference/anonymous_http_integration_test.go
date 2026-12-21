@@ -131,6 +131,11 @@ func proveReferenceAnonymousHTTP(t *testing.T, upgrade, nativeOnly bool, cleanup
 
 func proveReferenceAnonymousHTTPSelected(t *testing.T, upgrade, nativeOnly, cleanup bool, captcha *referenceAnonymousCaptchaJourney, conflicts ...anonymous.Conflict) {
 	t.Helper()
+	proveReferenceAnonymousHTTPObserved(t, upgrade, nativeOnly, cleanup, captcha, nil, conflicts...)
+}
+
+func proveReferenceAnonymousHTTPObserved(t *testing.T, upgrade, nativeOnly, cleanup bool, captcha *referenceAnonymousCaptchaJourney, observe func(context.Context, *reference.AnonymousService, anonymous.UpgradeRecoveryRequest, anonymous.UpgradeResult), conflicts ...anonymous.Conflict) {
+	t.Helper()
 	ctx, stop := context.WithTimeout(t.Context(), 60*time.Second)
 	defer stop()
 	f := newLiveStoresProfile(t, ctx, false, true)
@@ -737,9 +742,13 @@ CREATE TRIGGER anonymous_upgrade_fixture_fail BEFORE INSERT ON public.outbox_mes
 			targetCredential = auth.NewBearerCredential(cookie.Value)
 		}
 	}
-	historical, err := anonymousOwner.RecoverUpgrade(ctx, anonymous.UpgradeRecoveryRequest{Preparation: query(upgraded.Preparation), Recovery: query(upgraded.Recovery), TargetSession: targetCredential, TargetCSRF: targetSynchronizer, Guest: credential, GuestCSRF: synchronizer, Origin: origin, Network: "127.0.0.1", Device: deviceID})
+	originalUpgrade := anonymous.UpgradeRecoveryRequest{Preparation: query(upgraded.Preparation), Recovery: query(upgraded.Recovery), TargetSession: targetCredential, TargetCSRF: targetSynchronizer, Guest: credential, GuestCSRF: synchronizer, Origin: origin, Network: "127.0.0.1", Device: deviceID}
+	historical, err := anonymousOwner.RecoverUpgrade(ctx, originalUpgrade)
 	if err != nil || historical.Outcome != identity.CommitOutcomeCommitted || !historical.Replayed || historical.Session.Token != (session.Token{}) || historical.CSRFToken != (session.CSRFToken{}) {
 		t.Fatal("public upgrade recovery lost outcome or redelivered", err)
+	}
+	if observe != nil {
+		observe(ctx, anonymousOwner, originalUpgrade, historical)
 	}
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM anonymous_store.upgrades WHERE tenant_id=$1),(SELECT count(*) FROM session_store.sessions WHERE tenant_id=$1 AND user_id=$2 AND state='revoked'),(SELECT count(*) FROM identity_password.reauthentication_records WHERE tenant_id=$1 AND consumed_command_id IS NOT NULL)`, otpTenant, string(guestID)).Scan(&transitions, &revoked, &proofs); err != nil || transitions != 1 || revoked != 1 || proofs != 1 {
 		t.Fatal("upgrade omitted or duplicated protected effects", err, transitions, revoked, proofs)
