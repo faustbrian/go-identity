@@ -210,6 +210,9 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	if op.OperationID == oauthProxyRetirementOperation {
 		return op == OAuthProxyOriginRetirementOperation() && d == OAuthProxyOriginRetirementDescriptor()
 	}
+	if op.OperationID == oneTapRetirementOperation {
+		return op == OneTapOriginRetirementOperation() && d == OneTapOriginRetirementDescriptor()
+	}
 	if op.OperationID == oneTapStartPurpose {
 		return op == OneTapStartOperation() && d == oneTapStartDescriptor()
 	}

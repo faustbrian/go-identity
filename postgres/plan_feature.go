@@ -168,6 +168,9 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if oauthProxyRetirementSelected(p) && !validOAuthProxyRetirementPlan(binding, p) {
 		return nil, invalidPlan()
 	}
+	if oneTapOriginRetirementSelected(p) && !validOneTapOriginRetirementPlan(binding, p) {
+		return nil, invalidPlan()
+	}
 	if !proofBase && p.Feature != nil && oauthCallbackDenialSelected(p.Feature.Operation) {
 		return encodeOAuthCallbackDenialPlan(binding, fingerprint, p)
 	}

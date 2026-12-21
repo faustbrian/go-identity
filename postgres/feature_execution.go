@@ -190,6 +190,11 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 			return invalidPlan()
 		}
 	}
+	if oneTapOriginRetirementSelected(plan) {
+		if _, ok := decodeOneTapOriginRetirement(command); !ok {
+			return invalidPlan()
+		}
+	}
 	if plan.Feature != nil && plan.Feature.Operation == SSOSAMLIDPArrivalOperation() && !plainSSOSAMLIDPArrival(command) {
 		return invalidPlan()
 	}
@@ -565,6 +570,9 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 		}
 	}
 	if oauthProxyRetirementSelected(p) && preparation {
+		return nil, invalidPlan()
+	}
+	if oneTapOriginRetirementSelected(p) && preparation {
 		return nil, invalidPlan()
 	}
 	if p.SCIMBulkDenial != 0 {
