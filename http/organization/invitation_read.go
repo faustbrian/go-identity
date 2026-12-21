@@ -54,7 +54,7 @@ type InvitationView struct {
 	ExpiresAt      time.Time         `json:"expiresAt"`
 }
 
-// InvitationReadResponse contains only the selected current owner's metadata.
+// InvitationReadResponse contains only the selected view's safe metadata.
 type InvitationReadResponse struct {
 	Invitation InvitationView `json:"invitation"`
 }
@@ -67,15 +67,16 @@ type InvitationListMineResponse struct {
 }
 
 type invitationInput struct {
-	facts       identityhttp.NetworkFacts
-	auth        organization.Authentication
-	observed    session.GetResult
-	actor       identity.UserID
-	org, id     organization.ID
-	cursor      organization.InvitationCursor
-	limit       uint32
-	statuses    []organization.InvitationStatus
-	correlation string
+	facts         identityhttp.NetworkFacts
+	auth          organization.Authentication
+	observed      session.GetResult
+	actor         identity.UserID
+	org, id       organization.ID
+	recipientView bool
+	cursor        organization.InvitationCursor
+	limit         uint32
+	statuses      []organization.InvitationStatus
+	correlation   string
 }
 type invitationState struct{ input func() *invitationInput }
 
@@ -167,14 +168,25 @@ func newInvitationHandler(c Config, op organization.Operation, m []identityhttp.
 			}
 			in := &invitationInput{facts: facts, auth: organization.Authentication{TenantID: facts.TenantID(), Bearer: bearer}}
 			for k := range query {
-				if op == organization.InvitationGet && k != "organizationID" && k != "invitationID" || op == organization.InvitationListMine && k != "cursor" && k != "limit" || op == organization.InvitationList && k != "organizationID" && k != "cursor" && k != "limit" && k != "status" {
+				if op == organization.InvitationGet && k != "organizationID" && k != "invitationID" && k != "view" || op == organization.InvitationListMine && k != "cursor" && k != "limit" || op == organization.InvitationList && k != "organizationID" && k != "cursor" && k != "limit" && k != "status" {
 					return zero, identityhttp.ErrInvalidInput
 				}
 			}
 			if op == organization.InvitationGet {
-				in.org, in.id = organization.ID(query.Get("organizationID")), organization.ID(query.Get("invitationID"))
-				if !boundedID(string(in.org)) || !boundedID(string(in.id)) {
+				in.id = organization.ID(query.Get("invitationID"))
+				if !boundedID(string(in.id)) {
 					return zero, identityhttp.ErrInvalidInput
+				}
+				if query.Has("view") {
+					if query.Get("view") != "recipient" || nilService(c.RecipientInvitationDetails) || query.Has("organizationID") {
+						return zero, identityhttp.ErrInvalidInput
+					}
+					in.recipientView = true
+				} else {
+					in.org = organization.ID(query.Get("organizationID"))
+					if !boundedID(string(in.org)) {
+						return zero, identityhttp.ErrInvalidInput
+					}
 				}
 			} else if op == organization.InvitationList {
 				in.org = organization.ID(query.Get("organizationID"))
@@ -260,11 +272,17 @@ func newInvitationHandler(c Config, op organization.Operation, m []identityhttp.
 			var response any
 			var err error
 			if op == organization.InvitationGet {
-				var out organization.InvitationDelivery
-				out, err = c.Invitations.Get(r.Context(), organization.InvitationReadRequest{Authentication: in.auth, OrganizationID: in.org, ID: in.id, CorrelationID: in.correlation})
+				var invitation organization.Invitation
+				if in.recipientView {
+					invitation, err = c.RecipientInvitationDetails.GetMine(r.Context(), organization.InvitationGetMineRequest{Authentication: in.auth, ID: in.id, CorrelationID: in.correlation})
+				} else {
+					var out organization.InvitationDelivery
+					out, err = c.Invitations.Get(r.Context(), organization.InvitationReadRequest{Authentication: in.auth, OrganizationID: in.org, ID: in.id, CorrelationID: in.correlation})
+					invitation = out.Invitation
+				}
 				if err == nil {
 					var view InvitationView
-					view, err = invitationView(in, out.Invitation, false)
+					view, err = invitationView(in, invitation, in.recipientView)
 					response = InvitationReadResponse{Invitation: view}
 				}
 			} else if op == organization.InvitationList {
@@ -374,6 +392,9 @@ func invitationView(in *invitationInput, i organization.Invitation, mine bool) (
 	}
 	versionValid := issued < ^uint64(0) && ((i.Status == organization.InvitationPending || i.Status == organization.InvitationExpired) && i.Version == issued || (i.Status == organization.InvitationAccepted || i.Status == organization.InvitationCancelled || i.Status == organization.InvitationRejected || i.Status == organization.InvitationExpired) && i.Version == issued+1)
 	if i.TenantID != in.auth.TenantID || !boundedID(string(i.ID)) || !boundedID(string(i.OrganizationID)) || !boundedID(string(i.RecipientUserID)) || !boundedID(string(i.RecipientIdentifierID)) || i.RecipientIdentifierVersion == 0 || !boundedID(string(i.CreatedBy)) || i.Role != organization.RoleMember || !versionValid || i.ExpiresAt.IsZero() || !i.ExpiresAt.Equal(i.ExpiresAt.UTC().Truncate(time.Second)) || i.ExpiresAt.Year() < 1 || i.ExpiresAt.Year() > 9999 || mine && i.RecipientUserID != in.actor || !mine && (i.OrganizationID != in.org || i.ID != in.id) {
+		return InvitationView{}, organization.ErrUnavailable
+	}
+	if in.recipientView && i.ID != in.id {
 		return InvitationView{}, organization.ErrUnavailable
 	}
 	status := ""

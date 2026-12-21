@@ -231,6 +231,10 @@ type Config struct {
 	MetadataUpdater   MetadataUpdater
 	MemberUpdater     MemberUpdater
 	Invitations       InvitationReader
+	// RecipientInvitationDetails explicitly enables view=recipient on the
+	// selected InvitationGet route. Omission retains its manager-only contract;
+	// the existing Invitations owner is still required for the default view.
+	RecipientInvitationDetails RecipientInvitationDetailReader
 	// InvitationLister independently selects owner-only organization pages;
 	// it does not require the recipient/Get port or administrator admission.
 	InvitationLister    InvitationLister
@@ -311,7 +315,8 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			return identityhttp.Feature{}, err
 		}
 		if selected.op == organization.InvitationGet || selected.op == organization.InvitationListMine || selected.op == organization.InvitationList {
-			op.Wire = invitationWire(selected.op)
+			recipientViewSelected := !nilService(c.Config.RecipientInvitationDetails)
+			op.Wire = invitationWire(selected.op, recipientViewSelected)
 		} else if selected.op == organization.InvitationSend {
 			op.Wire = invitationSendWire()
 		} else {

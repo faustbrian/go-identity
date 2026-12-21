@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an explicitly selected `view=recipient` to invitation detail on the
+  existing get route, delegating to native `GetMine` while preserving the
+  manager default, safe response and no cross-view fallback.
+
 - Allow opt-in organization invitation HTTP lists to select lifecycle states
   with native filtered paging while preserving the legacy unfiltered limit
   and existing owner disclosure.

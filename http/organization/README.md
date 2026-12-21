@@ -328,6 +328,10 @@ Invitation reads are independently opt-in through `InvitationGet` and
 An invitation-read-only selection needs `Sessions`, shared `SafeRate`, network/clock
 and timeout configuration, but neither the five-operation `Service` nor
 `AdminRate`. No application invitation store or authority adapter is needed.
+To additionally select exact recipient detail on the same get operation, supply
+`Config.RecipientInvitationDetails` as the actual native `GetMine` owner. See
+[recipient invitation detail](recipient_invitation_detail.md) for the explicit
+query view and unchanged safe response.
 
 Invitation sending is independently opt-in through `InvitationSend`. Supply
 `Config.InvitationSender` as the actual native `InvitationOperationService` and
@@ -495,7 +499,7 @@ session, protected risk, membership and atomic commit fences.
 | Send invitation | `POST /v1/organization/invitation-send` | JSON `organizationID`, exact positive `organizationVersion`, target `recipientUserID`, existing verified `recipientIdentifierID`; required original key |
 | Resend invitation | `POST /v1/organization/invitation/resend` | JSON `organizationID`, exact positive read-only `organizationVersion`, `invitationID`, `invitationVersion` 1..MaxUint64-2; required original key |
 | Cancel invitation | `POST /v1/organization/invitation/cancel` | JSON `organizationID`, `invitationID`, exact versions 1..MaxUint64-1; **no key**; native-allocated original command and natural-repeat recovery |
-| Get invitation | `GET /v1/organization/invitation/get` | Required query `organizationID`, `invitationID`; native **owner-only** authorization |
+| Get invitation | `GET /v1/organization/invitation/get` | Default: required `organizationID`, `invitationID`, native **owner-only** `Get`. Opt-in recipient view: `view=recipient`, required `invitationID`, no `organizationID`, native `GetMine` |
 | List organization invitations | `GET /v1/organization/invitation/list` | Required `organizationID`, `limit` 1–100 (1–200 with optional comma-separated `status`); optional native `cursor`; native **owner-only** authorization |
 | List my invitations | `GET /v1/organization/invitation/list-mine` | Optional opaque `cursor`, `limit` 1..200 (default100); current verified recipient, no membership required |
 
@@ -562,6 +566,12 @@ Configure the actual native invitation migrations, delivery status owner and
 recipient-page index before selection. The native `Get` remains owner-only:
 being the invited recipient, including after acceptance, does not grant it.
 Recipient discovery uses `ListMine`, never a caller-supplied recipient/address.
+Separately supplying `cfg.RecipientInvitationDetails` opts into
+`?view=recipient&invitationID=...` on this same get route. That explicit view
+forbids `organizationID` and delegates only to native `GetMine`; it does not
+alter manager `Get` or fall back between views. An empty or unknown `view` is
+invalid. Without the selected port, the recipient view is neither admitted nor
+advertised. Both forms return the same safe `invitation` wrapper.
 
 Both reads use the same strict bearer/current-session and shared `rate.safe`
 boundaries as other safe reads. For `ListMine`, the native owner separately

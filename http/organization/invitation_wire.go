@@ -7,7 +7,7 @@ import (
 	organization "github.com/faustbrian/go-organization"
 )
 
-func invitationWire(op organization.Operation) *identityhttp.WireOperation {
+func invitationWire(op organization.Operation, recipientViewSelected bool) *identityhttp.WireOperation {
 	id := map[string]any{"type": "string", "minLength": 1, "maxLength": 128}
 	cursor := map[string]any{"type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[A-Za-z0-9_-]+$"}
 	object := func(required []string, properties map[string]any) any {
@@ -17,6 +17,11 @@ func invitationWire(op organization.Operation) *identityhttp.WireOperation {
 	success := object([]string{"invitation"}, map[string]any{"invitation": invitation})
 	parameters := []any{map[string]any{"name": "organizationID", "in": "query", "required": true, "schema": id}, map[string]any{"name": "invitationID", "in": "query", "required": true, "schema": id}}
 	description := "Explicit bearer-only owner-authorized invitation metadata read. Recipient access is not inferred from an invitation ID or membership; the native Get owner retains its owner-only policy. "
+	if op == organization.InvitationGet && recipientViewSelected {
+		parameters[0] = map[string]any{"name": "organizationID", "in": "query", "required": false, "description": "Required when view is omitted; forbidden with view=recipient.", "schema": id}
+		parameters = append(parameters, map[string]any{"name": "view", "in": "query", "required": false, "description": "Select recipient detail explicitly, with invitationID only. Omit for the unchanged manager view; no fallback between views.", "schema": map[string]any{"type": "string", "enum": []string{"recipient"}}})
+		description = "Explicit bearer-only invitation metadata read. Omit view and provide organizationID plus invitationID for the existing native owner-only Get. Select view=recipient with invitationID and no organizationID for the native GetMine current verified-recipient view without membership. The invitation ID is only a locator. Each view retains its own native authority and failures; neither falls back to the other. "
+	}
 	if op == organization.InvitationListMine {
 		success = object([]string{"invitations"}, map[string]any{"invitations": map[string]any{"type": "array", "maxItems": 200, "items": invitation}, "nextCursor": cursor})
 		parameters = []any{map[string]any{"name": "cursor", "in": "query", "required": false, "schema": cursor}, map[string]any{"name": "limit", "in": "query", "required": false, "schema": map[string]any{"type": "integer", "minimum": 1, "maximum": 200, "default": 100}}}
