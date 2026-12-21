@@ -30,12 +30,16 @@ func ComposeStoresWithOAuthConfidentialOIDCPairwise(c StoreConfiguration, d Refe
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcPairwise: &policy})
 }
 
-func composeOAuthConfidentialOIDCPairwise(c oidc.SubjectPolicyConfig, protocol oauth.Config, keys *keyring.Provider) (*oauthConfidentialOIDCPairwiseState, error) {
+func composeOAuthConfidentialOIDCPairwise(c oidc.SubjectPolicyConfig, protocol oauth.Config, keys *keyring.Provider, public bool) (*oauthConfidentialOIDCPairwiseState, error) {
 	invalid := identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_pairwise"}
 	if c.Issuer != protocol.Issuer || c.Environment != protocol.Environment {
 		return nil, invalid
 	}
-	for _, registered := range protocol.ManagedClients.PairwiseRegistrations {
+	registrations := protocol.ManagedClients.PairwiseRegistrations
+	if public {
+		registrations = protocol.ManagedClients.PublicPairwiseRegistrations
+	}
+	for _, registered := range registrations {
 		if registered.PolicyID() != c.PolicyID || registered.PolicyVersion() != c.PolicyVersion {
 			return nil, invalid
 		}

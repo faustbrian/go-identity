@@ -65,6 +65,11 @@ func proveReferencePublicOIDCHTTPS(t *testing.T, ctx context.Context, c referenc
 
 func assertReferencePublicOIDCMetadata(t *testing.T, provider *rp.Provider, origin string) {
 	t.Helper()
+	assertReferencePublicOIDCMetadataWithSubjects(t, provider, origin, []string{"public"})
+}
+
+func assertReferencePublicOIDCMetadataWithSubjects(t *testing.T, provider *rp.Provider, origin string, subjects []string) {
+	t.Helper()
 	var metadata struct {
 		oauth.DiscoveryOauthMetadata
 		oauth.OIDCDiscoveryProjection
@@ -84,7 +89,7 @@ func assertReferencePublicOIDCMetadata(t *testing.T, provider *rp.Provider, orig
 	if !slices.Equal(metadata.GrantTypesSupported, []string{"authorization_code", "refresh_token"}) ||
 		!slices.Equal(metadata.ResponseTypesSupported, []string{"code"}) || !slices.Equal(metadata.ResponseModesSupported, []string{"query"}) ||
 		!slices.Equal(metadata.CodeChallengeMethodsSupported, []string{"S256"}) || !slices.Equal(metadata.ScopesSupported, []string{"identity:read", "openid"}) ||
-		!slices.Equal(metadata.SubjectTypesSupported, []string{"public"}) || !slices.Equal(metadata.IDTokenSigningAlgValuesSupported, []string{"ES256"}) ||
+		!slices.Equal(metadata.SubjectTypesSupported, subjects) || !slices.Equal(metadata.IDTokenSigningAlgValuesSupported, []string{"ES256"}) ||
 		!slices.Equal(metadata.ClaimsSupported, []string{"iss", "sub", "aud", "azp", "iat", "exp", "nonce", "auth_time", "amr"}) ||
 		metadata.IntrospectionEndpoint != "" || metadata.EndSessionEndpoint != "" || len(metadata.IntrospectionEndpointAuthMethodsSupported) != 0 {
 		t.Fatal("public issuer metadata exceeded the selected code/S256, refresh and default-subject profile")

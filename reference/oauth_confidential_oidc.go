@@ -304,7 +304,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 			ownedHTTP := HTTPOAuthConfidentialOIDCConfiguration(*c.HTTPOAuthPublicOIDC)
 			httpConfig = &ownedHTTP
 		}
-		if profiles.oidcPairwise != nil || profiles.oidcEmail || profiles.oidcClientReads ||
+		if profiles.oidcEmail || profiles.oidcClientReads ||
 			profiles.oidcConsentReads || profiles.oidcConsentDelete || profiles.oidcConsentUpdate || profiles.oidcClientRotation {
 			return nil, invalid
 		}
@@ -368,7 +368,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		return nil, invalid
 	}
 	if public {
-		if !validReferencePublicOIDCProtocol(protocol, c.OTP.Timeout, logout != nil, claims, updateSelected, profiles.oauthDynamicRegistration != nil) {
+		if !validReferencePublicOIDCProtocol(protocol, c.OTP.Timeout, logout != nil, claims, updateSelected, profiles.oauthDynamicRegistration != nil, pairwiseSelected) {
 			return nil, invalid
 		}
 	} else if !validReferenceConfidentialOIDCProtocol(protocol, c.OTP.Timeout, pairwiseSelected, claims, profiles.oidcHumanExchangeClientNamespace != "", updateSelected) {
@@ -376,7 +376,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	}
 	var pairwise *oauthConfidentialOIDCPairwiseState
 	if pairwiseSelected {
-		pairwise, err = composeOAuthConfidentialOIDCPairwise(*profiles.oidcPairwise, protocol, keys)
+		pairwise, err = composeOAuthConfidentialOIDCPairwise(*profiles.oidcPairwise, protocol, keys, public)
 		if err != nil {
 			return nil, err
 		}
@@ -413,6 +413,8 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	} else if public && claims == confidentialOIDCName {
 		newIssuerStore = oauthpg.NewPublicProfileBearerUserInfoStore
 		postgresConfig.ProfileUserInfo = profiles.oidcProfile
+	} else if public && pairwise != nil {
+		newIssuerStore = oauthpg.NewPublicPairwiseBearerUserInfoStore
 	} else if public {
 		newIssuerStore = oauthpg.NewPublicBearerUserInfoStore
 	} else if pairwise != nil {

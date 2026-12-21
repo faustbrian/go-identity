@@ -107,7 +107,7 @@ func validPublicOIDCConsentReuseTTL(ttl time.Duration) bool {
 	return ttl >= time.Second && ttl <= 24*time.Hour && ttl%time.Microsecond == 0
 }
 
-func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration, logoutSelected bool, claims confidentialOIDCClaims, updateSelected, registrationSelected bool) bool {
+func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration, logoutSelected bool, claims confidentialOIDCClaims, updateSelected, registrationSelected, pairwiseSelected bool) bool {
 	m := p.ManagedClients
 	oidcScopes := []string{"openid"}
 	var publicScopes []string
@@ -124,10 +124,12 @@ func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration,
 	}
 	if _, ok := p.Clock.(clock.System); !ok || p.MaximumDuration > graphBudget || m == nil ||
 		!m.PublicClients || !m.PublicOIDC || m.ConfidentialOIDC || m.PublicOIDCUpdates != updateSelected ||
+		m.PublicPairwiseUpdates != (pairwiseSelected && updateSelected) ||
+		pairwiseSelected && (logoutSelected || registrationSelected || claims != confidentialOIDCSubjectOnly) ||
 		updateSelected && claims != confidentialOIDCSubjectOnly ||
 		!slices.Equal(p.OIDCScopes.Scopes(), oidcScopes) || !slices.Equal(m.PublicOIDCScopes, publicScopes) ||
 		(m.DynamicRegistration != nil) != registrationSelected || m.DeviceAuthorization || len(m.Workloads) != 0 ||
-		(!logoutSelected && len(m.PostLogoutRedirects) != 0) || len(m.PublicPairwiseRegistrations) != 0 || len(p.SectorRegistrations) != 0 ||
+		(!logoutSelected && len(m.PostLogoutRedirects) != 0) || pairwiseSelected != (len(m.PublicPairwiseRegistrations) != 0) || len(p.SectorRegistrations) != 0 ||
 		p.WorkloadExchange != nil || p.HumanCodeExchange != nil || p.APIKeyExchange != nil || p.OwningClientIntrospection {
 		return false
 	}
@@ -189,7 +191,7 @@ func (a OAuthPublicOIDCAdministration) CreateClient(ctx context.Context, req oau
 		a.claimsSelected(confidentialOIDCEmail) && slices.Equal(scopes, []string{"email", "openid"}) ||
 		a.claimsSelected(confidentialOIDCName) && slices.Equal(scopes, []string{"openid", "profile"})
 	if !req.Public || !allowedScopes || req.DeviceAuthorization ||
-		req.SubjectRegistration != nil || req.Workload != nil || (len(req.PostLogoutRedirects) != 0 && !a.logoutSelected()) {
+		req.SubjectRegistration != nil && !a.pairwiseSelected() || req.Workload != nil || (len(req.PostLogoutRedirects) != 0 && !a.logoutSelected()) {
 		return oauth.ClientManagementResult{}, identity.InvalidInputError{Field: "reference_oauth_public_oidc.client_class"}
 	}
 	return a.native.CreateClient(ctx, req)

@@ -41,8 +41,13 @@ func configureReferenceConfidentialOIDCPairwise(t *testing.T, c *reference.Store
 		registrations = append(registrations, registration)
 	}
 	managed.PairwiseRegistrations = registrations
+	return referencePairwiseSubjectPolicy(t, c.OAuthConfidentialOIDC.Protocol, keys)
+}
+
+func referencePairwiseSubjectPolicy(t *testing.T, protocol oauth.Config, keys *keyring.Provider) oidc.SubjectPolicyConfig {
+	t.Helper()
 	policy := oidc.SubjectPolicyConfig{
-		Issuer: c.OAuthConfidentialOIDC.Protocol.Issuer, Environment: c.OAuthConfidentialOIDC.Protocol.Environment,
+		Issuer: protocol.Issuer, Environment: protocol.Environment,
 		PolicyID: referenceOIDCPairwisePolicy, PolicyVersion: 1, ActiveKeyVersion: 1,
 	}
 	cipher, err := envelope.NewService(keys)

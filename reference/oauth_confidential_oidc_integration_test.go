@@ -345,6 +345,8 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 		assertReferencePublicEmailOIDCMetadata(t, provider, origin)
 	} else if trial.PublicProfile {
 		assertReferencePublicProfileOIDCMetadata(t, provider, origin)
+	} else if trial.Public && trial.SubjectRegistration != nil {
+		assertReferencePublicOIDCMetadataWithSubjects(t, provider, origin, []string{"public", "pairwise"})
 	} else if trial.Public {
 		assertReferencePublicOIDCMetadata(t, provider, origin)
 	}

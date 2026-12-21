@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select public pairwise issuer/client metadata updates through the existing
+  HTTPS, subject-key, bearer locator and native management owners, retaining
+  stable subjects, no-secret custody and original keyed recovery.
+
 - Opt the existing managed SCIM reconciliation route into one exact native
   Group source add/repair through the registered SSO contributor. Preserve
   original candidate/replay custody, independent local/source grants and the

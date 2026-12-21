@@ -544,6 +544,7 @@ type signupGraphExtensions struct {
 	oauthOIDCAuthenticatedPublicClient bool
 	oauthOIDCClientCreate              *referenceOIDCClientCreateWitness
 	oauthOIDCClientUpdate              *referenceOIDCClientUpdateWitness
+	oauthPublicPairwiseUpdate          *referencePublicPairwiseUpdateWitness
 	oauthOIDCClientDelete              *referenceOIDCClientDeleteWitness
 	oauthOIDCClientRotateSecret        bool
 	oauthDynamicRegistration           *referenceDynamicRegistrationWitness
@@ -1339,8 +1340,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var oidcManager *referenceConfidentialOIDCPolicy
 	consentReadsSelected := extensions.oauthConfidentialOIDCConsentReads || extensions.oauthConfidentialOIDCConsentDelete || extensions.oauthConfidentialOIDCConsentUpdate
-	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCProfile || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh || extensions.oauthPublicOIDCAccountSelection
-	updateClient := extensions.oauthOIDCClientUpdate != nil && extensions.oauthOIDCClientUpdate.selected
+	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCProfile || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh || extensions.oauthPublicOIDCAccountSelection || extensions.oauthPublicPairwiseUpdate != nil
+	updateClient := extensions.oauthOIDCClientUpdate != nil && extensions.oauthOIDCClientUpdate.selected || extensions.oauthPublicPairwiseUpdate != nil
 	deleteClient := extensions.oauthOIDCClientDelete != nil && extensions.oauthOIDCClientDelete.selected
 	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCHumanExchange || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads || extensions.oauthOIDCAuthenticatedPublicClient || extensions.oauthOIDCClientCreate != nil || extensions.oauthOIDCClientUpdate != nil || extensions.oauthOIDCClientDelete != nil || extensions.oauthOIDCClientRotateSecret
 	issuerOIDCSelected = issuerOIDCSelected || extensions.oauthConfidentialOIDCPhone
@@ -1952,6 +1953,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if witness := extensions.oauthOIDCClientUpdate; witness != nil {
 		witness.configure(t, &c)
+	}
+	if witness := extensions.oauthPublicPairwiseUpdate; witness != nil {
+		witness.configure(t, &c, deps)
 	}
 	var enterpriseIssuer *referenceEnterpriseIssuer
 	var enterpriseLogoutRequests *atomic.Int32
@@ -3426,6 +3430,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	publicBrowser := reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true, ConsentReuseTTL: time.Minute}
 	if witness := extensions.oauthAuthorizationPrelogin; witness != nil {
 		stores, err = witness.compose(c, deps)
+	} else if witness := extensions.oauthPublicPairwiseUpdate; witness != nil {
+		stores, err = witness.compose(c, deps)
 	} else if witness := extensions.oauthDynamicRegistration; witness != nil {
 		stores, err = witness.compose(c, deps)
 	} else if extensions.oauthOIDCClientRotateSecret {
@@ -4069,6 +4075,8 @@ END $$`); err != nil {
 		composeNativeIssuer := reference.ComposeStores
 		if witness := extensions.oauthAuthorizationPrelogin; witness != nil {
 			composeNativeIssuer = witness.compose
+		} else if witness := extensions.oauthPublicPairwiseUpdate; witness != nil {
+			composeNativeIssuer = witness.composeNative
 		} else if witness := extensions.oauthDynamicRegistration; witness != nil {
 			composeNativeIssuer = witness.compose
 		} else if extensions.oauthPublicOIDCEmail {
@@ -6945,6 +6953,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 						t.Fatal("withdrawing client management must leave the genuine password session active")
 					}
 				})
+				return
+			}
+			if witness := extensions.oauthPublicPairwiseUpdate; witness != nil {
+				observer := referenceClientMutationNativeObserver(t, c, deps)
+				witness.prove(t, ctx, c, features, client, origin, cookies, csrf, observer.CurrentClient, func(id string, expected int) {
+					assertReferenceOAuthClientUpdateEffects(t, ctx, f, id, expected, true)
+				}, func() { oidcManager.manager.Store(nil) })
 				return
 			}
 			if witness := extensions.oauthOIDCClientDelete; witness != nil {
