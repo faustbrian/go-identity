@@ -3,6 +3,13 @@
 Experimental Go 1.27 backend library, not a UI. This optional module is not
 imported by base `identity/http` and imports no PostgreSQL adapters.
 
+A deployment-wide native `magiclink.SignupDisabledError` on a signup request
+returns HTTP 403 `signup_disabled` and `commitOutcome: none`, without lookup,
+credentials or delivery. Existing selected error catalogs reuse their `denied`
+message without a new required entry. Known durable outcomes and ambiguous work
+are never replaced by this preflight classification. This is not a classification
+of already-issued callbacks after a signup configuration change.
+
 ## Quick start and adoption
 
 Provide `RequestConfig` with native `magiclink/postgres.RequestService`, a shared

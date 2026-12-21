@@ -82,6 +82,15 @@ Reuse the same identifier comparison/retirement key history as other account
 creation methods. New prospective resends supersede previous unused links in
 the original mailbox/browser/policy family, not by newly allocated account IDs.
 
+After structural and delivery-locale validation, a non-cancelled
+`SignupIfAllowed` request returns `magiclink.SignupDisabledError` if signup
+has not been selected, before address parsing, account lookup or durable
+admission. It retains `identity.InvalidInputError` through
+`Unwrap` for existing native callers. This deployment-wide classification says
+nothing about whether the mailbox exists; signin-only behavior is unchanged.
+It does not classify an already-issued callback after a configuration change:
+that path still requires authenticating the retained original request profile.
+
 `NewConsumeService` composes the public explicit-consumption path. It authenticates
 the original proof and durable provenance, cookie/origin/callback and current
 account/address/factor/policy/risk authority before atomic session issuance.

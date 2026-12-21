@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Return typed `magiclink.SignupDisabledError` when the deployment has not
+  selected signup. The refusal remains before address parsing, lookup,
+  preparation and delivery; signin-only behavior is unchanged.
+
 - Classify exact authenticated expired callbacks only after current policy and
   original browser, tenant, recipient and callback admission. Reuse opaque
   capability expiry provenance and original request reconstruction, without a

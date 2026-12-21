@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Classify native deployment-wide signup request refusal as HTTP 403
+  `signup_disabled` with `commitOutcome: none`. Existing localized catalogs
+  reuse their generic denial message; known commitment and unavailable work
+  retain their previous classifications. No account state is disclosed.
+
 - Return credential-free HTTP 410 `expired` for the native authenticated original
   expiry classification. Foreign, invalid and binding/supersession denials stay
   HTTP 403; cancellation and unavailable work stay HTTP 503.

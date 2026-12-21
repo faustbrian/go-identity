@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add redacted `SignupDisabledError` for deployment-wide request policy refusal
+  before recipient lookup or commitment, retaining the existing native
+  invalid-input classification through `Unwrap`.
+
 - Add credential-free `ExpiredError` for native exact original-expiry admission.
   Invalid, foreign, superseded or mismatched links remain forbidden; this
   historical classification grants no permission to consume or authenticate.

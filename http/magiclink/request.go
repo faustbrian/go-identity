@@ -325,6 +325,12 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 				result, e = captcha.RequestWithCaptcha(r.Context(), magiclink.CaptchaRequest{Request: s.request, CaptchaToken: a.captcha})
 			}
 			if result.Validate() != nil {
+				var disabled magiclink.SignupDisabledError
+				if s.request.Intent == magiclink.SignupIfAllowed && result == (magiclink.RequestResult{}) && errors.As(e, &disabled) && r.Context().Err() == nil {
+					a.out.CommitOutcome = "none"
+					reject(w, r, failure{status: http.StatusForbidden, code: "signup_disabled"})
+					return
+				}
 				if _, conflict := errors.AsType[identity.ConflictError](e); (deliveryLocale != nil || captcha != nil) && conflict && r.Context().Err() == nil {
 					a.out.CommitOutcome = "conflict"
 					reject(w, r, failure{status: http.StatusConflict, code: "conflict"})

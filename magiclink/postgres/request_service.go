@@ -326,7 +326,7 @@ func (s *RequestService) request(ctx context.Context, r magiclink.RequestRequest
 	// Both keyed intent and first-generation rendering use this same snapshot.
 	r.DeliveryLocales = locales
 	if r.Intent == magiclink.SignupIfAllowed && (c.Signup == nil || c.Possession == nil || s.registration == nil) {
-		return out, identity.InvalidInputError{Field: "magiclink_signup_disabled"}
+		return out, magiclink.SignupDisabledError{}
 	}
 	if !slices.Contains(c.Origins, r.Origin) || !slices.Contains(c.Callbacks, r.Callback) {
 		return out, identity.ForbiddenError{}
