@@ -677,6 +677,7 @@ type signupGraphExtensions struct {
 	enterpriseOIDCLink                    bool
 	enterpriseOIDCLogout                  bool
 	enterpriseOIDCUserInfo                *referenceEnterpriseOIDCUserInfoProof
+	enterpriseOIDCDynamicKeys             *referenceEnterpriseOIDCDynamicKeysProof
 	enterpriseOAuth2                      bool
 	enterpriseOAuth2JIT                   bool
 	enterpriseOAuth2RefreshComposition    bool
@@ -1924,6 +1925,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.enterpriseOIDC {
 		enterpriseIssuer = configureReferenceEnterpriseOIDC(t, &c, origin)
 		if proof := extensions.enterpriseOIDCUserInfo; proof != nil {
+			proof.configure(t, &c, enterpriseIssuer)
+		}
+		if proof := extensions.enterpriseOIDCDynamicKeys; proof != nil {
 			proof.configure(t, &c, enterpriseIssuer)
 		}
 		if discovery := extensions.enterpriseSSODiscovery; discovery != nil {
@@ -5129,6 +5133,10 @@ END $$`); err != nil {
 		handler := restarted.Handler()
 		organizationHandler.Store(&handler)
 		if proof := extensions.enterpriseOIDCUserInfo; proof != nil {
+			proof.prove(t, ctx, client, origin, features, enterpriseIssuer, selected)
+			return
+		}
+		if proof := extensions.enterpriseOIDCDynamicKeys; proof != nil {
 			proof.prove(t, ctx, client, origin, features, enterpriseIssuer, selected)
 			return
 		}

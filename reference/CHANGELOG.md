@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Support explicitly selected discovery-backed rotating enterprise OIDC signing
+  keys through the existing native callback owner, with bounded freshness and
+  fail-closed issuer/outage handling. Preserve static signing-key selections.
+
 - Adopt independently approved active SAML metadata refresh through the existing
   native provider owner, selecting an immutable successor graph only after
   committed or recovered completion while preserving ordinary static profiles.
