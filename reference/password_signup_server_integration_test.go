@@ -760,6 +760,7 @@ type signupGraphExtensions struct {
 	oauthUserAPIKeyExchange            bool
 	organization                       bool
 	organizationActiveSelection        bool
+	organizationActiveRoleHTTP         bool
 	organizationActiveTeam             bool
 	organizationInvitationStatuses     bool
 	organizationRecipientDetailHTTP    bool
@@ -1367,6 +1368,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.organization || extensions.enforcementAdminAdmission || extensions.organizationMFAInvitationMine != nil {
 		selectedAuthorization = referenceOrganizationPolicy{}
 	}
+	if extensions.organizationActiveRoleHTTP {
+		selectedAuthorization = &organizationActiveRoleHTTPPolicy{delegate: selectedAuthorization}
+	}
 	if extensions.oauthMembershipSessionAccess {
 		selectedAuthorization = referenceMembershipSessionAccessPolicy{}
 	}
@@ -1618,7 +1622,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		if extensions.organizationRecipientDetailHTTP {
 			c.HTTPOrganization.RecipientInvitationDetails = true
 		}
-		if extensions.organizationActiveSelection {
+		if extensions.organizationActiveSelection || extensions.organizationActiveRoleHTTP {
 			// This graph only registers the real user. The second graph selects
 			// its own exact set/get endpoints with the genuine bearer profile.
 			c.HTTPOrganization = nil
@@ -5356,6 +5360,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
 			if extensions.sessionCacheMembership {
 				proveReferenceSessionCacheMembership(t, ctx, c, deps, workerConfigs, config, features, workers, client, network.URL, origin, messages, cookies, csrf)
+				return
+			}
+			if extensions.organizationActiveRoleHTTP {
+				proveReferenceOrganizationActiveRoleHTTP(t, ctx, c, deps, workerConfigs, config, origin, user)
 				return
 			}
 			if extensions.organizationActiveSelection {

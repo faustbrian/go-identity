@@ -34,6 +34,9 @@ type HTTPOrganizationConfiguration struct {
 	List                                              bool
 	ActiveSet, ActiveGet                              bool
 	MemberActiveGet                                   bool
+	// MemberActiveRoleGet independently selects the non-authorizing current
+	// session display and requires the existing native ActiveSelection profile.
+	MemberActiveRoleGet bool
 	// RecipientInvitationDetails additionally selects view=recipient on
 	// InvitationGet using the existing native recipient detail handle. It
 	// requires InvitationGet; the omitted-view manager read stays unchanged.
@@ -108,7 +111,7 @@ func composeOrganizationHTTP(c StoreConfiguration, owner *organizationState, sha
 	}
 	roleRead := h.RoleGet || h.RoleList || h.PermissionCheck
 	roleWrite := h.RoleCreate || h.RoleUpdate || h.RoleDelete
-	activeSelection := h.ActiveSet || h.ActiveGet || h.MemberActiveGet
+	activeSelection := h.ActiveSet || h.ActiveGet || h.MemberActiveGet || h.MemberActiveRoleGet
 	if activeSelection && (owner == nil || !owner.activeSelection) {
 		return nil, invalid
 	}
@@ -175,6 +178,12 @@ func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*ident
 		return nil, err
 	}
 	featureConfig.Config.RecipientInvitationDetails = recipientDetails
+	activeRole, err := s.organizationActiveRoleHTTPReader(selected)
+	if err != nil {
+		return nil, err
+	}
+	featureConfig.Config.ActiveRole = activeRole
+	featureConfig.MemberActiveRoleGet = selected.MemberActiveRoleGet
 	if selected.MemberActiveGet {
 		featureConfig.Config.ActiveMember = n.operations
 		featureConfig.MemberActiveGet = true
@@ -207,7 +216,7 @@ func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*ident
 
 func organizationBearerHTTPSelected(h HTTPOrganizationConfiguration) bool {
 	return h.Create || h.Update || h.Get || h.MemberList || h.MemberAdd || h.MemberUpdate || h.MemberRemove || h.MemberLeave ||
-		h.OwnerTransfer || h.Archive || h.Restore || h.ActiveSet || h.ActiveGet || h.MemberActiveGet || h.SlugAvailable || h.List ||
+		h.OwnerTransfer || h.Archive || h.Restore || h.ActiveSet || h.ActiveGet || h.MemberActiveGet || h.MemberActiveRoleGet || h.SlugAvailable || h.List ||
 		h.InvitationGet || h.InvitationListMine || h.InvitationList || h.InvitationSend || h.InvitationAccept || h.InvitationResend || h.InvitationCancel || h.InvitationExpire || h.InvitationReject ||
 		h.TeamMemberAdd || h.TeamMemberRemove || h.TeamListMine || h.TeamMemberList || h.TeamCreate || h.TeamUpdate || h.TeamDelete || h.TeamList ||
 		h.RoleCreate || h.RoleUpdate || h.RoleDelete || h.RoleGet || h.RoleList || h.PermissionCheck

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the independently selected active-role display HTTP profile through
+  the graph-bound native reader while preserving the active-member route.
+
 - Expose detached retained delivery policy metadata through the selected
   Reference configuration diagnostics, separate from worker capacity.
 
