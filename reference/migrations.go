@@ -27,6 +27,8 @@ import (
 // reuse the same base; unselected profiles contribute no schema.
 // Optional consuming Signin appends OTP 1400 and session 1411..1416, plus 1410
 // only when its session schema is distinct from the selected session bases.
+// The optional ordinary notification retry migration follows that existing
+// shared history (including any selected session extensions) at version 1419.
 // Selected original-flow initiation contributes its independent identity_preauth
 // history through reference Check/Plan/Apply, not this shared source.
 // Selected HTTP rate admission likewise contributes the native rate-limit
@@ -98,6 +100,8 @@ func (s fixedMigrationSource) Load(ctx context.Context) ([]migrations.Migration,
 	return append([]migrations.Migration(nil), s...), nil
 }
 
+const deliveryNotificationRetryMigrationVersion migrations.Version = 1419
+
 type featureMigrationConfig struct {
 	standalonePasskey                                       bool
 	otpSigninFactors                                        bool
@@ -124,6 +128,7 @@ type featureMigrationConfig struct {
 	sessionRotation                                         bool
 	tenants                                                 []identity.TenantID
 	cancellation, receiptTracking, receipts, reconciliation bool
+	notificationRetry                                       bool
 }
 
 // Different storage owners create their own namespaces. Only the session
@@ -202,10 +207,21 @@ func (c featureMigrationConfig) load(ctx context.Context, base migrations.Source
 		deliverySource.ReconciliationCommandVersion = 1259
 		deliverySource.ReconciliationQueryVersion = 1260
 	}
+	if c.notificationRetry {
+		deliverySource.NotificationRetryVersion = deliveryNotificationRetryMigrationVersion
+	}
+	var notificationRetrySuffix []migrations.Migration
 	if !c.standalonePasskey {
 		history, err = deliverySource.Load(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if c.notificationRetry {
+			// The native owner appends retry after its delivery prefix, but an
+			// existing reference installation also has authority/session steps.
+			// Carry the exact native value to the end of the shared ledger.
+			notificationRetrySuffix = []migrations.Migration{history[len(history)-1]}
+			history = history[:len(history)-1]
 		}
 	}
 	// The authority owner exposes a version-neutral SQL value as well as its
@@ -227,10 +243,10 @@ func (c featureMigrationConfig) load(ctx context.Context, base migrations.Source
 		history = append(history, next...)
 	}
 	if c.signinSchema == "" {
-		return history, nil
+		return append(history, notificationRetrySuffix...), nil
 	}
-	// Existing Send-only histories end at 1300. Append this profile as a suffix
-	// so enabling it never creates a gap before an already-applied migration.
+	// Legacy Send-only histories end at 1300. Select this profile before the
+	// later notification retry suffix if both histories will be needed.
 	baseVersion := migrations.Version(1410)
 	if c.signinSchema == c.sessionSchema {
 		baseVersion = 1200
@@ -273,5 +289,5 @@ func (c featureMigrationConfig) load(ctx context.Context, base migrations.Source
 		}
 		history = append(history, owned...)
 	}
-	return history, nil
+	return append(history, notificationRetrySuffix...), nil
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select the native ordinary notification reconciliation retry profile with
+  its forward-only shared migration, preserving unselected histories.
+
 - Expose the selected retained localization catalog locales and default
   through detached owner metadata without exposing template content.
 

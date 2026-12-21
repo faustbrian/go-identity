@@ -411,6 +411,10 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 			owner = "identity/session/postgres"
 		case v >= 1250 && v <= 1260:
 			owner = "identity/delivery/postgres"
+		case v == deliveryNotificationRetryMigrationVersion:
+			owner = "identity/delivery/postgres"
+			shared.guards = append(shared.guards, migrationGuard{version: v, schema: "identity",
+				tables: []string{"identity_delivery_notification_retry"}, columns: []string{"delivery_reconciliation_checkpoints.retry_not_before"}})
 		case v == 1300:
 			owner = "authorization/postgres"
 		default:

@@ -78,6 +78,9 @@ type OTPSendConfiguration struct {
 // once for OTP and its real delivery workers. StateTracking is mandatory.
 // Native receipt/cancellation/reconciliation selections retain their adapter
 // semantics; this slice exposes processing, not their complete operator APIs.
+// Reconciliation providers may opt into the native ordinary notification retry
+// profile; see DELIVERY_NOTIFICATION_RETRY.md for the coordinated migration and
+// owner-upgrade requirements. Do not select credential delivery for this retry.
 // Authorization is the exact existing service in OTP.RequestKeys.Policy.
 // Workers share the strictest retained SenderConcurrency ceiling, acquired
 // before claiming. Supply a dedicated sender instance for this graph; sharing
@@ -718,6 +721,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	migrationConfig.receiptTracking = c.Delivery.Enqueue.ReceiptTracking
 	migrationConfig.receipts = c.Delivery.Enqueue.Receipts != nil
 	migrationConfig.reconciliation = c.Delivery.Enqueue.Reconciliation != nil
+	if reconciliation := c.Delivery.Enqueue.Reconciliation; reconciliation != nil {
+		migrationConfig.notificationRetry = slices.ContainsFunc(reconciliation.Providers, func(provider deliverypg.ReconciliationProvider) bool {
+			return provider.NotificationRetry != nil
+		})
+	}
 	if o.Session != nil {
 		migrationConfig.authenticatedSchema = o.Session.Store.Schema
 	}
