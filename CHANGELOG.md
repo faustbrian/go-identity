@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit non-user resource typed-field preparation and output projection
+  using the existing schema, normalization and field-policy semantics; user
+  target/self-write behavior remains unchanged.
+
 - Define canonical redacted CAPTCHA replay-denial audit metadata without
   adding provider operations, decision authority or durable emission.
 

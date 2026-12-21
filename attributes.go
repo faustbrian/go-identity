@@ -258,6 +258,17 @@ func (p *AttributeProcessor) prepare(ctx context.Context, req AttributePrepareRe
 	if err := validateQueryContext(req.Context, req.TenantID, string(req.UserID), action, "identity.user", p.config.PolicyVersion); err != nil {
 		return nil, err
 	}
+	prepared := attributePreparation{
+		SchemaVersion: req.SchemaVersion, Updates: req.Updates, Context: req.Context,
+		TargetID: string(req.UserID), Defaults: action == "identity.user.create",
+	}
+	return p.prepareAttributes(ctx, prepared, decisionTime,
+		func(ctx context.Context) error { return p.config.ValidateCanonicalUserID(ctx, req.UserID) }, "user_id")
+}
+
+// Both public profiles share value/default/normalization and field-policy
+// semantics. Only their owning resource admission and canonical ID differ.
+func (p *AttributeProcessor) prepareAttributes(ctx context.Context, req attributePreparation, decisionTime time.Time, validateTarget func(context.Context) error, targetField string) ([]AttributeUpdate, error) {
 	if req.SchemaVersion != p.schema.Version || len(req.Updates) > 128 {
 		return nil, InvalidInputError{Field: "attribute_updates"}
 	}
@@ -286,7 +297,7 @@ func (p *AttributeProcessor) prepare(ctx context.Context, req AttributePrepareRe
 	}
 	for _, field := range p.schema.Fields {
 		value := field.Default
-		present := action == "identity.user.create" && value.Kind != ""
+		present := req.Defaults && value.Kind != ""
 		for _, update := range req.Updates {
 			if update.Name == field.Name {
 				value, present = update.Value, true
@@ -296,7 +307,7 @@ func (p *AttributeProcessor) prepare(ctx context.Context, req AttributePrepareRe
 		if !present {
 			continue
 		}
-		if field.WriteAuthorization == FieldWriteSelf && (req.Context.Request.Subject.Kind != authorization.SubjectUser || string(req.Context.Request.Subject.ID) != string(req.UserID)) {
+		if field.WriteAuthorization == FieldWriteSelf && (req.Context.Request.Subject.Kind != authorization.SubjectUser || string(req.Context.Request.Subject.ID) != req.TargetID) {
 			return nil, ForbiddenError{}
 		}
 		prepared = append(prepared, AttributeUpdate{Name: field.Name, Value: value})
@@ -317,11 +328,11 @@ func (p *AttributeProcessor) prepare(ctx context.Context, req AttributePrepareRe
 	if err := readContextError(ctx); err != nil {
 		return nil, err
 	}
-	if err := p.config.ValidateCanonicalUserID(ctx, req.UserID); err != nil {
+	if err := validateTarget(ctx); err != nil {
 		if e := readContextError(ctx); e != nil {
 			return nil, e
 		}
-		return nil, InvalidInputError{Field: "user_id"}
+		return nil, InvalidInputError{Field: targetField}
 	}
 	if err := readContextError(ctx); err != nil {
 		return nil, err
