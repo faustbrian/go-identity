@@ -25,6 +25,11 @@ import (
 // Live service is deliberately separate from the simulated primary authority.
 // Each run creates a random isolated namespace; it never flushes shared data.
 func TestOwnedCurrentAdmissionLiveValkey(t *testing.T) {
+	testOwnedCurrentAdmissionLiveValkey(t, TopologyStandalone)
+}
+
+func testOwnedCurrentAdmissionLiveValkey(t *testing.T, topology string) {
+	t.Helper()
 	endpoint := os.Getenv("IDENTITY_RISK_VALKEY_TEST_ENDPOINT")
 	if !strings.HasPrefix(endpoint, "rediss://localhost:") {
 		t.Fatal("loopback TLS test endpoint required")
@@ -51,7 +56,7 @@ func TestOwnedCurrentAdmissionLiveValkey(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy, keys, _ := commandFixture(t, 9, 8)
-	public, err := NewVelocityRecovery(VelocityRecoveryConfig{Namespace: "live-" + hex.EncodeToString(unique[:]), ReplaySecret: bytes.Repeat([]byte{7}, 32), Policy: policy, Keys: keys, Endpoint: endpoint, TLS: &tls.Config{ServerName: "localhost", MinVersion: tls.VersionTLS12}, TrustPEM: trust, Credential: credential, Timeout: 2 * time.Second, PoolSize: 2, Topology: "standalone"})
+	public, err := NewVelocityRecovery(VelocityRecoveryConfig{Namespace: "live-" + hex.EncodeToString(unique[:]), ReplaySecret: bytes.Repeat([]byte{7}, 32), Policy: policy, Keys: keys, Endpoint: endpoint, TLS: &tls.Config{ServerName: "localhost", MinVersion: tls.VersionTLS12}, TrustPEM: trust, Credential: credential, Timeout: 2 * time.Second, PoolSize: 2, Topology: topology})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,5 +323,8 @@ func TestOwnedCurrentAdmissionLiveValkey(t *testing.T) {
 	}
 	if _, err := reader.Lease(lease); err != nil {
 		t.Fatal("native loss corrupted immutable primary facts")
+	}
+	if topology == TopologyReplicatedPrimary {
+		testReplicatedPrimaryLiveLoss(t, transport, "irv2:{"+plan.slot+"}:replication-probe")
 	}
 }

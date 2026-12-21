@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add explicit single-replica `replicated-primary` selection without changing
+  standalone behavior. Retain original server and replication lineage, require
+  bounded same-connection acknowledgement after each atomic native operation,
+  and deny observed lag, link, role or continuity loss without reconnecting,
+  renewing evidence or erasing an already acknowledged commit. Automatic
+  failover, Sentinel and cluster routing remain unsupported.
+
 - Explicitly recover complete original native commits after durable retention
   rollback using the original activated primary connection. Read-only receipt
   lookup shares current marker/time/continuity authority and cannot resend,

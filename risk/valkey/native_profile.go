@@ -26,9 +26,21 @@ func (t *nativeTransport) checkProfile(cell *nativeConnection) error {
 	if lost {
 		return errNativeContinuity
 	}
-	values, err := cell.eval(nativeProfileScript, nil, nil)
-	if err != nil || len(values) != 2 || !lowerHex(values[0], 40) || values[0] == strings.Repeat("0", 40) {
+	var args []string
+	fields := 2
+	if t.config.topology == TopologyReplicatedPrimary {
+		args, fields = []string{TopologyReplicatedPrimary}, 3
+	}
+	values, err := cell.eval(nativeProfileScript, nil, args)
+	if err != nil || len(values) != fields || !lowerHex(values[0], 40) || values[0] == strings.Repeat("0", 40) {
 		return t.loseContinuity()
+	}
+	replicationID := ""
+	if fields == 3 {
+		replicationID = values[2]
+		if !lowerHex(replicationID, 40) || replicationID == strings.Repeat("0", 40) {
+			return t.loseContinuity()
+		}
 	}
 	evictions, err := strconv.ParseUint(values[1], 10, 64)
 	if err != nil || strconv.FormatUint(evictions, 10) != values[1] {
@@ -40,9 +52,9 @@ func (t *nativeTransport) checkProfile(cell *nativeConnection) error {
 		return errNativeContinuity
 	}
 	if t.boot == "" {
-		t.boot, t.evictions = values[0], evictions
+		t.boot, t.evictions, t.replicationID = values[0], evictions, replicationID
 	}
-	if t.boot != values[0] || t.evictions != evictions {
+	if t.boot != values[0] || t.evictions != evictions || t.replicationID != replicationID {
 		t.continuityLost = true
 		return errNativeContinuity
 	}

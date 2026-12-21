@@ -41,8 +41,9 @@ func NewCredential(username string, password []byte) (Credential, error) {
 // no caller trust-pool objects or constraint callbacks are retained. Root
 // admission requires valid certificate syntax; TLS enforces chain/name validity.
 // Timeout must
-// be 100ms–10s, PoolSize 1–200, and Topology exactly "standalone". Other profiles
-// fail rather than silently degrade. Zero is invalid. Treat all inputs as
+// be 100ms–10s, PoolSize 1–200, and Topology selects TopologyStandalone or
+// TopologyReplicatedPrimary. Other profiles fail rather than silently degrade.
+// Neither selection grants health or transparent failover. Zero is invalid. Treat all inputs as
 // sensitive; formatting is redacted and serialization is denied.
 type VelocityRecoveryConfig struct {
 	Namespace    string

@@ -44,8 +44,10 @@ are separate; this operation does not resurrect health after loss or restart.
 `rediss` endpoint, verified TLS trust, namespace/replay key, policy/digest keys,
 100ms–10s timeout, 1–200 slots and `Topology: "standalone"`. Configuration and
 credentials are redacted, immutable after copying and non-serializable. No
-network IO or native health is established by construction. Other topology
-profiles are rejected, not approximated.
+network IO or native health is established by construction. Alternatively select
+`Topology: "replicated-primary"` for the fixed primary plus one online replica
+profile below. Sentinel, automatic failover and cluster profiles are rejected,
+not approximated; an empty topology remains invalid.
 The supported TLS client profile copies trust and bounded cipher/curve
 preferences. It rejects custom clock/entropy, verification, certificate and
 session callbacks, client certificates, ALPN and ECH rather than retaining
@@ -162,7 +164,7 @@ and reference composition remain unfinished.
 
 ## Private native transport
 
-The private standalone transport now sends the exact embedded EVAL through
+The private native transport sends the exact embedded EVAL through
 adapter-owned synchronous RESP2 IO. It validates a canonical `rediss` DNS endpoint,
 explicit credentials, verified TLS 1.2 or newer and caller-owned trust roots,
 then clones the TLS configuration. Construction performs no IO or health
@@ -173,16 +175,19 @@ One physical connection and one command owner per slot enforce the configured
 the caller's earlier deadline or the configured 100ms..10s limit. Cancellation
 closes blocked IO; shutdown permanently rejects new work, cancels active work,
 closes idle connections and joins its cancellation callbacks within its bound.
-There are no background client workers, discovery, redirects, reconnects,
-caching or automatic mutation retries. AUTH must receive exact success; HELLO 2
+There are no background client workers, discovery, redirects, transparent
+reconnects, caching or automatic mutation retries. A later explicit operation may
+open another connection to the same endpoint, under the original immutable
+continuity baseline; known terminal loss denies before another dial.
+AUTH must receive exact success; HELLO 2
 must confirm RESP2 and standalone mode before any EVAL. Request encoding is
 binary-safe and bounded to 32768 bytes before allocation. The bounded RESP2
 reader protects startup and mutation replies before decoding. Complete acknowledged outcomes
 survive late cancellation, but cannot grant timely admission.
 
 Each effect is bracketed by two bounded read-only profile EVALs on that same
-owned connection. The script reads selected `INFO` sections and requires a
-primary with no connected replicas, `noeviction`, a nonzero server run ID and
+owned connection. The default standalone profile reads selected `INFO` sections
+and requires a primary with no connected replicas, `noeviction`, a nonzero server run ID and
 a canonical eviction counter. Credentials therefore also need permission for
 `INFO`; inability to read the profile fails closed. The first eligible run ID
 and eviction count remain fixed for the transport's lifetime. Reconnects and
@@ -192,6 +197,42 @@ recheck this shared condition after cleanup. An attributable mutation reply
 survives a later profile failure, but the error prevents clean admission.
 These are three EVALs total (two read-only and one effect), never a mutation
 retry, all under the original operation deadline.
+
+### Explicit replicated-primary profile
+
+`TopologyReplicatedPrimary` selects one configured primary with exactly one
+online normal replica. Every decision still uses one complete same-slot EVAL;
+cross-slot plans fail before IO. The profile additionally requires no coordinated
+failover, a canonical primary replication ID, bounded replication offsets, and
+replica acknowledgement lag of at most one second. A role, link/count, lineage,
+eviction or boot change observed after the initial baseline permanently retires
+that owner. Returning old metadata cannot heal it or initiate another connection.
+No discovery, Sentinel, cluster routing, MOVED/ASK follow or implicit retry exists.
+
+After the effect, `WAIT 1` runs on that exact owned connection, using only the
+remaining original deadline and a nonzero millisecond timeout. The complete
+replica acknowledgement and second profile check are both required. A complete
+Lua committed reply remains original historical commit truth if the later WAIT
+fails; the error denies admission and does not permit another debit or turn that
+truth into retryable Unknown. Lost effect replies remain unresolved as before.
+Neither WAIT nor profile checks renew marker, replay, counter or evidence expiry.
+The original current PostgreSQL eligibility and native confirmation remain
+mandatory; replication never supplies another authority or durable lockout.
+
+[WAIT](https://valkey.io/commands/wait/) acknowledges preceding writes from the
+same client connection. It does **not** make Valkey strongly consistent or safe
+to fail over, so this profile never adopts a promoted replica. A new recovered
+owner and original primary replay are required after observed loss. These INFO
+samples also retain the existing limits on unobserved selective loss between
+reads. Supported atomicity is the single primary's Lua operation, not a
+transaction spanning nodes or durable acknowledgement from every storage layer.
+
+`TestReplicatedPrimaryLiveValkey` exercises the public native recovery/store
+against the repository's isolated TLS Valkey 9.1 primary/replica fixture: original
+restoration and expiry, matching replay, concurrent atomic debits, current/marker
+denial and explicit replica detachment followed by terminal admission denial.
+Primary custody is simulated in this native test; it does not prove PostgreSQL
+composition, automatic failover, cluster routing or complete W2 qualification.
 
 The protocol fields follow [Valkey INFO](https://valkey.io/commands/info/) and
 the [8.0.0 command definition](https://github.com/valkey-io/valkey/blob/8.0.0/src/commands/info.json).
@@ -334,9 +375,10 @@ It is not imported by production code or a substitute Valkey engine. Update it
 only after upstream/license review and rerunning the script assertions. Tests
 do not certify native timing, concurrency, replication, cluster routing or OOM
 behavior. Separate integration tests use the public native constructor and
-factory against real TLS standalone Valkey with simulated primary callbacks.
-They do not establish concrete PostgreSQL composition; full recovery/reference
-activation, replicated/cluster profiles and release verification remain pending.
+factory against real TLS standalone and explicitly selected replicated-primary
+Valkey with simulated primary callbacks. They do not establish concrete
+PostgreSQL composition; full recovery/reference activation, automatic failover,
+cluster profiles and release verification remain pending.
 
 Protocol references: [EVAL](https://valkey.io/commands/eval/) and
 [TIME](https://valkey.io/commands/time/). Every accessed key is supplied in
@@ -351,28 +393,26 @@ array, 64 total nodes and four nested array levels. Malformed or partial input
 poisons the stream without forwarding that frame or preserving IO diagnostics.
 Only one connection reader may use it; connection deadlines and closing remain
 the connection owner's responsibility. RESP3, pushes and large management or
-discovery replies are excluded from this private profile. The reader is not yet
-wired to a native client; no connection or supported-topology claim follows.
+discovery replies are excluded from this private profile. The native transport
+uses this reader for startup, profile, effect and replica-acknowledgement frames.
 
-Valkey will own ephemeral windows only. `risk/postgres` retains durable intent,
+Valkey owns ephemeral windows only. `risk/postgres` retains durable intent,
 results and recovery leases/pages; it does not become a second counter store.
-There is no native transport, lifecycle event, audit or background work yet.
-Private dispatch invokes its bounded execution seam but
-establishes no health or replay-publication authority.
+The selected native transport never supplies primary journal authority or
+automatic background recovery. Private dispatch cannot manufacture health.
 
-The planned native transport is the existing foundational Valkey client, not
-cache or rate-limit single-key admission composed into non-atomic operations.
-Live server-time/TTL/cardinality evidence, no hidden retries, `noeviction`
-readiness and journal-fenced healthy publication remain required.
-No standalone, replicated or cluster runtime support is claimed at this stage.
+The closed native RESP2 profile does not compose cache or rate-limit single-key
+admission into non-atomic decisions. Server-time/TTL/cardinality bounds, no
+hidden retries, `noeviction` readiness and original journal-fenced publication
+remain mandatory. Cluster and automatic failover are unsupported.
 
 ## Adoption, examples and FAQ
 
-Do not compose this checkpoint into a running identity service. Continue using
-the core `risk.CounterCoordinator` contract; its store is not implemented here
-yet. There is intentionally no example that fabricates a healthy epoch or
-application-owned recovery callback. Executable public examples follow the
-real native store and authoritative recovery implementation.
+Use the owned `VelocityRecovery` and its original primary journal composition,
+then the core `risk.CounterCoordinator` contract through `OwnedCounterStore`.
+Neither constructor nor configuration grants a healthy epoch. Do not fabricate
+application-owned recovery callbacks or substitute native profile observations
+for current primary eligibility. Full qualification remains pending.
 
 **Does matching command preparation allow OTP issuance?** No. It is a storage
 plan, not a current risk decision, bearer, epoch receipt or execution permission.

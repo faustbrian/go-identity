@@ -55,8 +55,10 @@ func (nativeTransportConfig) MarshalText() ([]byte, error) {
 
 // Each adapter slot owns exactly one client and physical connection, with one
 // operation at a time. Synchronous RESP2 IO has no background client workers,
-// discovery, reconnects or redirects. Only standalone RESP2 is activated by this private
-// profile; replicated/cluster ownership and interoperability remain required.
+// discovery, transparent failover or redirects. Standalone and the explicit
+// single-replica primary profile retain their original continuity; cluster is
+// unsupported. A later explicit operation may open a replacement connection to
+// the same endpoint, but cannot rebind the original server/replication identity.
 type nativeTransport struct {
 	config                  nativeTransportConfig
 	address                 string
@@ -67,6 +69,7 @@ type nativeTransport struct {
 	mu                      sync.Mutex
 	active                  int
 	boot                    string
+	replicationID           string
 	evictions               uint64
 	continuityLost          bool
 	closed, cleanupComplete bool
@@ -85,7 +88,8 @@ func (*nativeTransport) MarshalJSON() ([]byte, error) { return nil, risk.ErrSens
 func (*nativeTransport) MarshalText() ([]byte, error) { return nil, risk.ErrSensitiveSerialization }
 
 func newNativeTransport(c nativeTransportConfig) (*nativeTransport, error) {
-	if len(c.endpoint) < 1 || len(c.endpoint) > 512 || c.timeout < 100*time.Millisecond || c.timeout > 10*time.Second || c.poolSize < 1 || c.poolSize > 200 || c.topology != "standalone" || !boundedScope(c.credential.username) || len(c.credential.password) < 1 || len(c.credential.password) > 4096 || c.tls == nil {
+	supportedTopology := c.topology == TopologyStandalone || c.topology == TopologyReplicatedPrimary
+	if len(c.endpoint) < 1 || len(c.endpoint) > 512 || c.timeout < 100*time.Millisecond || c.timeout > 10*time.Second || c.poolSize < 1 || c.poolSize > 200 || !supportedTopology || !boundedScope(c.credential.username) || len(c.credential.password) < 1 || len(c.credential.password) > 4096 || c.tls == nil {
 		return nil, risk.ErrInvalidPolicy
 	}
 	u, err := url.Parse(c.endpoint)
@@ -183,6 +187,10 @@ func (t *nativeTransport) executeScript(ctx context.Context, script string, keys
 		t.mu.Unlock()
 		return nil, ErrUnavailable
 	}
+	if t.continuityLost {
+		t.mu.Unlock()
+		return nil, errNativeContinuity
+	}
 	t.active++
 	t.mu.Unlock()
 	lifeDone := make(chan struct{})
@@ -221,10 +229,13 @@ func (t *nativeTransport) executeScript(ctx context.Context, script string, keys
 		return nil, ErrUnavailable
 	}
 	t.mu.Lock()
-	closed := t.closed
+	closed, lost := t.closed, t.continuityLost
 	t.mu.Unlock()
 	if closed || bounded.Err() != nil {
 		return nil, ErrUnavailable
+	}
+	if lost {
+		return nil, errNativeContinuity
 	}
 	if cell == nil {
 		cell, err = t.open(bounded)
@@ -251,6 +262,12 @@ func (t *nativeTransport) executeScript(ctx context.Context, script string, keys
 	values, evalErr := cell.eval(script, keys, args)
 	if evalErr != nil {
 		return nil, evalErr
+	}
+	// WAIT acknowledges this connection's preceding write, not a second debit.
+	// It does not make failover safe. A complete effect reply remains historical
+	// truth even if replication acknowledgement is lost or misses the deadline.
+	if t.config.topology == TopologyReplicatedPrimary && !cell.awaitReplica(deadline) {
+		return values, t.loseContinuity()
 	}
 	// A late profile failure cannot rewrite an acknowledged native effect into
 	// noncommit. The dispatcher preserves that effect while denying admission.

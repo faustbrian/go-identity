@@ -125,7 +125,7 @@ func nativeFixture(t *testing.T, reply func([]string) string) (*nativeTransport,
 					}
 					continue
 				}
-				if len(request) == 3 && request[0] == "EVAL" && request[2] == "0" {
+				if (len(request) == 3 || len(request) == 4 && request[3] == "replicated-primary") && request[0] == "EVAL" && request[2] == "0" {
 					fixture.mu.Lock()
 					fixture.profiles++
 					profile := fixture.profileReply
