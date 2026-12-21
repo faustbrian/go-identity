@@ -35,6 +35,9 @@ func encodeFeaturePlan(binding identity.CommandBinding, fingerprint [32]byte, p 
 // proofBase is private to fixed-depth, closed consumption envelopes. Public
 // preparation never admits their proof-free base as a standalone declaration.
 func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte, p CommandPlan, proofBase bool) ([]byte, error) {
+	if p.CaptchaConfigurationSuccessor && (proofBase || !validCaptchaConfigurationSuccessorPlan(binding, p)) {
+		return nil, invalidPlan()
+	}
 	if requiredPasswordChangeBinding(binding) {
 		if !proofBase {
 			return encodeProtectedSingleProofPlan(binding, fingerprint, p)
@@ -442,6 +445,9 @@ func encodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 		fields["profile"] = cborText("identity-feature-otp-attempt-v1")
 		fields["otp_attempt"] = encodeOTPPlan(p.OTP)
 	}
+	if p.CaptchaConfigurationSuccessor {
+		fields["profile"] = cborText(captchaConfigurationSuccessorProfile)
+	}
 	return cborMap(fields), nil
 }
 
@@ -521,6 +527,7 @@ func (c *Coordinator) prepareFeature(binding identity.CommandBinding, command id
 	snapshot.SCIMReconcileApply = cloneSCIMManagedReconcileApply(p.SCIMReconcileApply)
 	snapshot.OAuthAccountAccessTokenGeneration = p.OAuthAccountAccessTokenGeneration
 	snapshot.SessionBearerSourceVersion = p.SessionBearerSourceVersion
+	snapshot.CaptchaConfigurationSuccessor = p.CaptchaConfigurationSuccessor
 	snapshot.MagicLinkRequestAcceptance = p.MagicLinkRequestAcceptance
 	snapshot.PhoneSignupRequestAcceptance = p.PhoneSignupRequestAcceptance
 	snapshot.OrganizationInvitationOrigin = cloneOrganizationInvitationOrigin(p.OrganizationInvitationOrigin)

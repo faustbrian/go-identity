@@ -264,7 +264,8 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	} else if fields == 8 {
 		profile := r.string(64)
 		denialOnly = profile == scimBulkDenialProfile
-		if !denialOnly && profile != "identity-feature-plan-v2" {
+		p.CaptchaConfigurationSuccessor = profile == captchaConfigurationSuccessorProfile
+		if !denialOnly && !p.CaptchaConfigurationSuccessor && profile != "identity-feature-plan-v2" {
 			return fail()
 		}
 	} else {

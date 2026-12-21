@@ -175,6 +175,7 @@ func (p *admittedKernelPlan) snapshot() CommandPlan {
 	result.SCIMReconcileApply = cloneSCIMManagedReconcileApply(p.scimReconcileApply)
 	result.OAuthAccountAccessTokenGeneration = p.oauthAccountAccessTokenGeneration
 	result.SessionBearerSourceVersion = p.sessionBearerSourceVersion
+	result.CaptchaConfigurationSuccessor = p.captchaConfigurationSuccessor
 	result.SSOBreakGlassConsumption = cloneSSOBreakGlassConsumption(p.ssoBreakGlassConsumption)
 	result.SCIMUserUpdate = cloneSCIMUserUpdatePlan(p.scimUserUpdate)
 	result.SCIMBulkDenial = p.scimBulkDenial

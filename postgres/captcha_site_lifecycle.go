@@ -105,6 +105,9 @@ func canonicalContributorSupports(c Contributor, p CommandPlan) bool {
 }
 
 func validCanonicalSitePlan(b identity.CommandBinding, p CommandPlan) bool {
+	if p.CaptchaConfigurationSuccessor {
+		return validCaptchaConfigurationSuccessorPlan(b, p)
+	}
 	return p.Feature != nil && canonicalCaptchaSiteRegistration(*p.Feature) && p.SubjectType == "captcha_site" &&
 		p.Lifecycle != nil && p.Lifecycle.EventType == recordFeatureEvent(*p.Feature) && p.Lifecycle.EventIndex == 0 &&
 		p.Lifecycle.BeforeVersion == 1 && p.Lifecycle.AfterVersion == 2 && validCanonicalLifecycleID(p.Lifecycle.CanonicalEventID, b.CommandID)

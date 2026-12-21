@@ -22,6 +22,12 @@ import (
 // admission profile; it is not sufficient for a future successful mutation
 // commit, which must require its lifecycle and full effect declarations.
 type CommandPlan struct {
+	// CaptchaConfigurationSuccessor explicitly selects only configuration
+	// revision 2 to 3 under the existing native site owner and canonical outbox.
+	// False preserves legacy plan bytes and the original 1 to 2 site profiles.
+	// This grants no configuration, disablement, secret rotation or execution
+	// authority; the native owner still validates the original verifier pair.
+	CaptchaConfigurationSuccessor bool
 	// SessionBearerSourceVersion binds the original session revision for the
 	// closed bearer authorization and issuance profiles.
 	SessionBearerSourceVersion uint64
@@ -184,6 +190,9 @@ func KernelPlanDigest(binding identity.CommandBinding, fingerprint [32]byte, pla
 // The journal freezes the exact digest input, not a second serialization that
 // can disagree with admission or omit a participant field.
 func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, plan CommandPlan) ([]byte, error) {
+	if plan.CaptchaConfigurationSuccessor {
+		return nil, invalidPlan()
+	}
 	if plan.SCIMReconcileApply != nil || scimManagedReconcileApplyClaimed(binding.OperationID, binding.SchemaID) {
 		return nil, invalidPlan()
 	}
@@ -294,6 +303,7 @@ func encodeKernelPlan(binding identity.CommandBinding, fingerprint [32]byte, pla
 // admittedKernelPlan never escapes the coordinator boundary. It freezes only
 // the supported kernel profile, not arbitrary callbacks or opaque input blobs.
 type admittedKernelPlan struct {
+	captchaConfigurationSuccessor     bool
 	sessionBearerSourceVersion        uint64
 	oauthAccountAccessTokenGeneration uint64
 	privacyDownloadGeneration         uint64

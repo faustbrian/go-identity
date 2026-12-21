@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add an explicit configuration-only CAPTCHA site 2→3 Kernel plan profile;
+  preserve legacy 1→2 bytes and disable and secret transitions.
+
 - Add the explicit native OAuth2 JIT creation profile and original-Work
   receipt, without relabelling OIDC input or adding membership authority.
 

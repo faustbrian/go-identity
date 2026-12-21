@@ -20,6 +20,9 @@ func validCanonicalLifecycleID(event identity.LifecycleEventID, command identity
 }
 
 func canonicalLifecycleCommandMatches(command identity.Command, plan CommandPlan) bool {
+	if plan.CaptchaConfigurationSuccessor && !captchaConfigurationSuccessorCommand(command) {
+		return false
+	}
 	var selected identity.LifecycleEventID
 	if plan.Lifecycle != nil {
 		selected = plan.Lifecycle.CanonicalEventID
