@@ -57,3 +57,30 @@ result's original recovery query even when outcome is Unknown. Exact replay and
 `RecoverDeletion` prove original bearer/CSRF possession for historical outcome
 only; they never restore live authority or execute another deletion. A linked
 permanent identity, foreign scope, changed intent or unavailable owner denies.
+
+## Explicit committed-mapping hook
+
+After saving both original command queries and possessions, select
+`NewUpgradeNotifier(nativeUpgradeService, hook, maximumDuration)` and call
+`NotifyUpgrade` with the original `UpgradeRecoveryRequest`. The notifier calls
+the real owner's `RecoverUpgrade`, checks its exact two-command correlation and
+only invokes the hook for a known committed final upgrade. The `UpgradeRecord`
+comes from that authenticated result, not a separately supplied source or target.
+No hook runs implicitly during issuance, upgrade or ordinary recovery.
+
+The callback runs outside identity transactions and must durably apply its
+application effect once per `(TenantID, CommandID)` in its own effect transaction.
+That final-upgrade key and source/target mapping are unchanged on retry; concurrent
+attempts can deliver the same record. There is no notifier-owned delivery ledger,
+background worker, new transfer authority or exactly-once callback guarantee.
+
+`UpgradeNotificationResult` contains no credential and separates `Outcome` from
+`Notified`. Hook failure returns redacted `ErrUpgradeHook` while preserving the
+committed outcome and mapping. Retry notification with original possession, not
+the successful upgrade; a callback may have applied before returning an error.
+Unknown, rollback, conflict, unavailable recovery and withdrawn disclosure
+authority do not notify. Retain recovery keys and custody for the intended retry
+lifetime. The callback must honor its bounded context and support concurrent calls.
+
+See the compilable external-package
+[consumer example](example_upgrade_notification_test.go).

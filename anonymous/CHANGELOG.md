@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add explicitly selected, bounded committed-upgrade notification through the
+  original possession-bound recovery owner. Stable source/target/command mapping
+  supports idempotent application hooks without repeating transfer, revealing
+  sessions or adding another durable authority; hook failure stays separate from
+  the committed upgrade outcome.
+
 - Add the explicit CAPTCHA-selected anonymous signin port, retaining original
   pre-auth possession, unchanged remember policy and credential-free recovery.
   Ordinary signin and permanent-account upgrade remain separate selections.
