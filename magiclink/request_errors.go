@@ -3,9 +3,11 @@ package magiclink
 import identity "github.com/faustbrian/go-identity"
 
 // SignupDisabledError denotes a deployment-wide refusal of SignupIfAllowed
-// before identifier parsing, account lookup or durable request admission. It
-// reveals no recipient state. It does not classify an issued callback or imply
-// that signin-only requests are disabled.
+// before identifier parsing, account lookup or durable request admission. A
+// native callback may also return it after current history-access policy and
+// complete retained original prospective scope/browser custody are authenticated.
+// It reveals no recipient state and never authorizes an old signup policy or
+// implies that signin-only requests are disabled.
 type SignupDisabledError struct{}
 
 // Error returns a stable redacted policy classification.

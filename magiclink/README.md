@@ -37,6 +37,18 @@ It adds no token store, replay cache, key engine or consumption table. PostgreSQ
 workflow composition, HTTP/reference exposure and final release qualification
 remain outstanding.
 
+## Callback policy refusals
+
+Native consumption can return `SignupDisabledError` for an already-issued
+prospective link only after authenticating its explicitly retained original
+request profile, committed preparation and browser scope under current
+result-access policy. The classification does not restore signup permission.
+`RiskDeniedError` identifies a restrictive fresh owning risk-evaluator decision
+after original callback admission; it retains `identity.ForbiddenError` through
+`Unwrap`. Missing, unavailable or invalid risk custody is not a risk denial.
+Neither classification authorizes a session, retry, continuation or capability
+use. See the [native composition](postgres/README.md) for profile selection.
+
 ## Request email language
 
 `RequestRequest.DeliveryLocales` accepts a pre-negotiated delivery chain with at

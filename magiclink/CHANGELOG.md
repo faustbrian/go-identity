@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Extend `SignupDisabledError` to authenticated original prospective callback
+  refusal and add redacted `RiskDeniedError` for a restrictive fresh owning
+  evaluator result. Neither classification grants consumption or credentials.
+
 - Add redacted `SignupDisabledError` for deployment-wide request policy refusal
   before recipient lookup or commitment, retaining the existing native
   invalid-input classification through `Unwrap`.

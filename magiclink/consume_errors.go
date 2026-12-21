@@ -1,5 +1,20 @@
 package magiclink
 
+import identity "github.com/faustbrian/go-identity"
+
+// RiskDeniedError denotes a restrictive decision returned by the owning fresh
+// callback risk evaluator after original scope admission. It discloses neither
+// recipient state nor risk facts and confers no retry or session authority.
+// Unavailable evaluation or unauthenticated/invalid retained custody is not this
+// classification; the consuming owner must preserve those distinct failures.
+type RiskDeniedError struct{}
+
+// Error returns a stable redacted policy classification.
+func (RiskDeniedError) Error() string { return "magiclink: risk denied" }
+
+// Unwrap preserves the ordinary native denial classification.
+func (RiskDeniedError) Unwrap() error { return identity.ForbiddenError{} }
+
 // SupersededError denotes an authenticated original link replaced by a later
 // request for the same recipient and browser flow. Native consumers return it
 // only after validating the caller's original browser and signed scope. It
