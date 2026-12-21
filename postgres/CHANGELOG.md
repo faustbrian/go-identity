@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the closed current-confirm-v1 email-change continuation: retain original
+  proof and candidate custody, fence the exact previous verified primary, and
+  consume/finalize its one-use grant in the attachment Work before child
+  verification issuance. No primary replacement or session issuance is added.
+
 - Add the closed native risk-policy service-record registration and canonical
   same-Work lifecycle arm, retaining original event IDs through durable replay
   and rejecting legacy outbox fallback. Native provisioning remains explicit.

@@ -116,6 +116,9 @@ func emailResendOperation() identity.FeatureOperation {
 }
 
 func emailAttachmentOperation(op identity.FeatureOperation) bool {
+	if op == CurrentAddressChangeConfirmationOperation() {
+		return true
+	}
 	if op == emailResendOperation() {
 		return true
 	}
@@ -151,7 +154,7 @@ func validManagedEmailIssuance(b identity.CommandBinding, p CommandPlan) bool {
 
 func emailAttachmentCommand(p EmailAttachmentContributor, command identity.Command, plan CommandPlan) (EmailAttachmentIntent, *EmailAttachmentDomain, error) {
 	s, ok := commandFeature(command)
-	if !ok || plan.Feature == nil || !emailAttachmentOperation(s.Operation) || plan.Feature.Operation != s.Operation || plan.Feature.Contributor != (ContributorDescriptor{Owner: "identity/email/postgres", ContractID: "identity.email", Version: 1}) || plan.SubjectType != "identifier" || plan.Capability != nil || plan.OTP != nil || !managedEmailRequestLifecycle(s.Operation, plan.Lifecycle) || s.Binding.ActorKind != authorization.SubjectUser || string(s.Binding.ActorID) != string(s.Binding.UserID) {
+	if !ok || plan.Feature == nil || !emailAttachmentOperation(s.Operation) || plan.Feature.Operation != s.Operation || plan.Feature.Contributor != (ContributorDescriptor{Owner: "identity/email/postgres", ContractID: "identity.email", Version: 1}) || plan.SubjectType != "identifier" || plan.Capability != nil && s.Operation != CurrentAddressChangeConfirmationOperation() || plan.OTP != nil || !managedEmailRequestLifecycle(s.Operation, plan.Lifecycle) || s.Binding.ActorKind != authorization.SubjectUser || string(s.Binding.ActorID) != string(s.Binding.UserID) {
 		return EmailAttachmentIntent{}, nil, invalidEmailAttachment()
 	}
 	if _, present := command.SessionToken(); !present {
@@ -206,16 +209,23 @@ func emailAttachmentCommand(p EmailAttachmentContributor, command identity.Comma
 	if matched != len(fields) {
 		return EmailAttachmentIntent{}, nil, invalidEmailAttachment()
 	}
+	if s.Operation == CurrentAddressChangeConfirmationOperation() {
+		if _, err := currentAddressChangeConfirmationCommand(p, command, plan, intent); err != nil {
+			return EmailAttachmentIntent{}, nil, err
+		}
+	}
 	return intent, domain, nil
 }
 
 type emailAttachmentProgress struct {
-	intent   EmailAttachmentIntent
-	domain   *EmailAttachmentDomain
-	before   identity.IdentifierState
-	mutation identity.IdentifierMutation
-	at       time.Time
-	applied  bool
+	intent                        EmailAttachmentIntent
+	domain                        *EmailAttachmentDomain
+	before                        identity.IdentifierState
+	mutation                      identity.IdentifierMutation
+	at                            time.Time
+	applied                       bool
+	currentAddress                *CurrentAddressChangeConfirmationIntent
+	proofConsumed, proofFinalized bool
 }
 
 func prepareEmailAttachment(ctx context.Context, w Work, command identity.Command) error {
@@ -236,6 +246,17 @@ func prepareEmailAttachment(ctx context.Context, w Work, command identity.Comman
 	intent, domain, err := emailAttachmentCommand(phase, command, plan.snapshot())
 	if err != nil || domain == nil || domain.repository != repo {
 		return w.fail(ctx, invalidEmailAttachment())
+	}
+	var currentAddress *CurrentAddressChangeConfirmationIntent
+	if plan.feature.Operation == CurrentAddressChangeConfirmationOperation() {
+		s, err := currentAddressChangeConfirmationCommand(phase, command, plan.snapshot(), intent)
+		if err != nil {
+			return w.fail(ctx, err)
+		}
+		if err := w.requireRecipient(ctx, plan.binding, s.Previous); err != nil {
+			return err
+		}
+		currentAddress = &s
 	}
 	before, now, err := lockIdentifierPartition(ctx, w, intent.Change)
 	if err != nil {
@@ -264,13 +285,13 @@ func prepareEmailAttachment(ctx context.Context, w Work, command identity.Comman
 	if err := checkIdentifierReuse(ctx, w, intent.Change, domain.reuse, now); err != nil {
 		return err
 	}
-	w.state.emailAttachment = &emailAttachmentProgress{intent: intent, domain: domain, before: before, mutation: mutation, at: now}
+	w.state.emailAttachment = &emailAttachmentProgress{intent: intent, domain: domain, before: before, mutation: mutation, at: now, currentAddress: currentAddress}
 	return nil
 }
 
 func applyEmailAttachment(ctx context.Context, w Work) error {
 	p := w.state.emailAttachment
-	if p == nil || p.applied {
+	if p == nil || p.applied || p.currentAddress != nil && !p.proofConsumed {
 		return w.fail(ctx, invalidEmailAttachment())
 	}
 	if err := persistIdentifierMutation(ctx, w, w.state.binding, p.intent.Change, p.before, p.mutation, p.domain.reuse, p.at); err != nil {

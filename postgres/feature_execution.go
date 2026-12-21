@@ -445,7 +445,7 @@ func (r *ContributorRegistry) admitFeaturePlan(b identity.CommandBinding, finger
 func featureConsumesSingleCapability(op identity.FeatureOperation) bool {
 	return op == SessionBearerIssueRegistration().Operation || op == SessionTransferConsumeRegistration().Operation || op == oauthSessionTokenOperation() || oauthCallbackDenialSelected(op) || providerSigninConsumptionOperation(op) ||
 		op == SSOSAMLLogoutRelaySettlementOperation() || op == SSOBreakGlassConsumeOperation() || op == registrationEmailVerificationOperation() ||
-		managedEmailConfirmationOperation(op) || credentialResetSelected(op) || op == identity.RequiredPasswordChangeOperation() || op == magicLinkConsumeOperation() ||
+		managedEmailConfirmationOperation(op) || op == CurrentAddressChangeConfirmationOperation() || credentialResetSelected(op) || op == identity.RequiredPasswordChangeOperation() || op == magicLinkConsumeOperation() ||
 		op == organizationInvitationAcceptOperation() || op == anonymousUpgradeOperation() || op == PrivacyExportDownloadOperation() || op == ssoDomainEvidenceOperation()
 }
 
@@ -702,6 +702,11 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 		if _, ok := feature.contributor.(EmailAttachmentContributor); !ok {
 			return nil, invalidPlan()
 		}
+		if p.Feature.Operation == CurrentAddressChangeConfirmationOperation() {
+			if _, ok := feature.contributor.(CurrentAddressChangeConfirmationContributor); !ok || !validCurrentAddressChangeConfirmationPlan(b, p, preparation) {
+				return nil, invalidPlan()
+			}
+		}
 	}
 	if p.Feature.Operation == phoneEnrollmentOperation() {
 		if _, ok := feature.contributor.(PhoneEnrollmentContributor); !ok {
@@ -893,6 +898,10 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 				if _, ok := feature.contributor.(FeatureAdmissionPreparationContributor); !ok {
 					return nil, invalidPlan()
 				}
+			}
+		} else if p.Feature.Operation == CurrentAddressChangeConfirmationOperation() {
+			if _, ok := feature.contributor.(CurrentAddressChangeConfirmationContributor); !ok {
+				return nil, invalidPlan()
 			}
 		} else if managedEmailConfirmationOperation(p.Feature.Operation) {
 			if _, ok := feature.contributor.(ManagedEmailVerificationContributor); !ok {
@@ -1329,6 +1338,10 @@ func (c *Coordinator) ApplyFeature(ctx context.Context, w Work, command identity
 			// generation. Its one-use owner finalizes with the successor below.
 			if w.state.requiredPasswordChangeIntent == nil {
 				return result, w.fail(ctx, invalidCredentialReplacement())
+			}
+		} else if p.feature.Operation == CurrentAddressChangeConfirmationOperation() {
+			if e := c.applyCurrentAddressChangeConfirmationProof(ctx, w); e != nil {
+				return result, e
 			}
 		} else if managedEmailConfirmationOperation(p.feature.Operation) {
 			if e := prepareManagedEmailVerification(ctx, w, command); e != nil {

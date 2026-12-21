@@ -65,6 +65,10 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 		return invalidPlan()
 	}
 	switch binding.OperationID {
+	case "identity.email.change-request":
+		if binding.ValidateFor(CurrentAddressChangeConfirmationOperation()) != nil {
+			return invalidPlan()
+		}
 	case "identity.password.change":
 		if !requiredPasswordChangeBinding(binding) {
 			return invalidPlan()

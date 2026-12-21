@@ -551,6 +551,9 @@ func resetAuthenticationPreparation(p CommandPlan) bool {
 // material, never introduce or replace its authentication input. The closed
 // plan codec and native owner still validate the complete envelope.
 func consumptionAuthenticationPreparation(p CommandPlan) bool {
+	if p.Feature != nil && p.Feature.Operation == CurrentAddressChangeConfirmationOperation() {
+		return p.Capability != nil && p.Capability.Purpose == "identity.email.change-request" && p.Capability.MaxUses == 1 && p.CommandCounters != nil
+	}
 	if p.Feature != nil && p.Feature.Operation == identity.RequiredPasswordChangeOperation() {
 		return p.Capability != nil && p.Capability.Purpose == "identity.password.change" && p.Capability.MaxUses == 1 && p.CommandCounters != nil
 	}
@@ -578,6 +581,9 @@ func preparationRetainsDeclaration(p CommandPlan) bool {
 }
 
 func preparationFinalDeclaration(b identity.CommandBinding, original, final CommandPlan) bool {
+	if currentAddressChangeConfirmationClaimed(b, original) || currentAddressChangeConfirmationClaimed(b, final) {
+		return currentAddressChangeConfirmationPreparationFinal(b, original, final)
+	}
 	if currentAddressChangeRequestClaimed(b, original) && (!validCurrentAddressChangeRequestPlan(b, original, true) || !validCurrentAddressChangeRequestPlan(b, final, false)) {
 		return false
 	}
@@ -1290,7 +1296,7 @@ func (c *Coordinator) checkPreparedAdmission(w Work) error {
 	p, plan := r.preparation, r.plan
 	if plan != nil && plan.feature != nil {
 		op := plan.feature.Operation
-		if (op == SessionTransferConsumeRegistration().Operation || op == SessionBearerIssueRegistration().Operation) && (p == nil || p.generation == 0 || len(p.ciphertext) == 0 || len(p.ciphertext) > maximumPreparationCiphertext || r.executionRequest == nil) {
+		if (op == SessionTransferConsumeRegistration().Operation || op == SessionBearerIssueRegistration().Operation || op == CurrentAddressChangeConfirmationOperation()) && (p == nil || p.generation == 0 || len(p.ciphertext) == 0 || len(p.ciphertext) > maximumPreparationCiphertext || r.executionRequest == nil) {
 			// These consumers may stage only the original prepared child, never a new
 			// child chosen through the command's ordinary execution entry point.
 			return invalidPreparation()

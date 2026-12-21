@@ -20,6 +20,9 @@ func decodeFeaturePlanMode(binding identity.CommandBinding, fingerprint [32]byte
 	if len(binding.CommandID) > 22 || len(binding.TenantID) > 128 || len(binding.UserID) > 128 || len(binding.AnonymousFlowID) > 128 || len(binding.ActorID) > 128 || len(binding.ActorKind) > 128 || len(binding.OperationID) > 128 || len(binding.RecordID) > 128 || len(binding.PolicyID) > 128 || len(binding.SchemaID) > 128 || len(binding.CorrelationID) > 128 {
 		return CommandPlan{}, identity.UnavailableError{}
 	}
+	if !proofBase && binding.SchemaID == currentAddressChangeConfirmationSchema {
+		return decodeCurrentAddressChangeConfirmationPlan(binding, fingerprint, encoded)
+	}
 	if !proofBase && requiredPasswordChangeBinding(binding) {
 		return decodeProtectedSingleProofPlan(binding, fingerprint, encoded)
 	}

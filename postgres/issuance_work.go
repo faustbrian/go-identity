@@ -169,6 +169,13 @@ func (w Work) StageCapabilityIssuanceFor(p CapabilityIssuanceContributor, index 
 	}
 	v, payload := d.plan.Grants[index], grant.Payload()
 	subject := string(w.state.binding.UserID)
+	if w.state.feature != nil && w.state.feature.Operation == CurrentAddressChangeConfirmationOperation() {
+		selected, err := currentAddressChangeConfirmationIssuanceSubject(w.state, payload)
+		if err != nil {
+			return w.fail(w.state.ctx, err)
+		}
+		subject = string(selected)
+	}
 	if w.state.feature != nil && w.state.feature.Operation == CurrentAddressChangeRequestOperation() {
 		selected, err := currentAddressChangeRequestSubject(w.state, w.state.execution.reservation.plan.snapshot(), payload)
 		if err != nil {

@@ -7,6 +7,11 @@ See [selected current-address change-request admission](email-current-address-re
 for the prerequisite that keeps the original address unchanged before proof.
 The complete native email/issuer consumer remains separately required.
 
+See [selected current-address proof continuation](email-current-address-confirmation.md)
+for the same-Work prerequisite that consumes the original old-address grant
+before pending attachment and new-address verification issuance. Ordinary email
+management and OTP profiles are unchanged.
+
 ## Guarded canonical session-family event
 
 See [the exact guarded family projection](lifecycle-session-family-revoked.md)

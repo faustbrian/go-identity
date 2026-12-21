@@ -585,6 +585,9 @@ func (c *Coordinator) stageDomainCommit(w Work, result identity.CommandResult) e
 	if err := c.finalizeManagedEmailVerification(w); err != nil {
 		return err
 	}
+	if err := c.finalizeCurrentAddressChangeConfirmation(w); err != nil {
+		return err
+	}
 	if err := c.finalizeCredentialReset(w); err != nil {
 		return err
 	}

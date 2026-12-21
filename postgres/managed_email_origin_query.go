@@ -21,8 +21,11 @@ import (
 // email intent. This read itself
 // grants no mailbox ownership, credential use or current session authority.
 //
-// Only self-user native-v1 verification-send and change-request origins match
-// their respective confirmation actions. Missing, retired, foreign and
+// Self-user native-v1 verification-send and change-request origins match their
+// respective confirmation actions. The selected current-address-v1 origin is
+// readable only for its current-confirm change-request continuation; that
+// current-confirm-v1 origin is readable only for new-address change-confirm.
+// Neither origin can select an OTP or generic verification action. Missing, retired, foreign and
 // noncommitted history denies. Incomplete/corrupt output fails unavailable.
 // Generic original-actor recovery/query rules are unchanged. No preparation,
 // generation, renewal, takeover, mutation or credential consumption occurs.
@@ -106,6 +109,13 @@ func (c *Coordinator) QueryManagedEmailPreparation(ctx context.Context, q identi
 }
 
 func managedEmailOriginOperation(feature FeatureRegistration, confirm string) bool {
+	if feature.Operation == CurrentAddressChangeRequestOperation() || feature.Operation == CurrentAddressChangeConfirmationOperation() {
+		if feature.Contributor != (ContributorDescriptor{Owner: "identity/email/postgres", ContractID: "identity.email", Version: 1}) {
+			return false
+		}
+		return feature.Operation == CurrentAddressChangeRequestOperation() && confirm == "identity.email.change-request" ||
+			feature.Operation == CurrentAddressChangeConfirmationOperation() && confirm == "identity.email.change-confirm"
+	}
 	var request string
 	switch confirm {
 	case "identity.email.verification-confirm":
