@@ -34,7 +34,9 @@ const (
 // proves the result's organization/provider attribution and opaque cursors.
 // Dry-run must never apply repairs. The selected membership-withdrawal Apply
 // owner returns Remove=1 only after the actual sole native child committed;
-// unknown or denied outcomes are errors, never a successful partial result.
+// the separately selected Group source-repair owner returns Update=1 only
+// after its actual registered SSO child and source checkpoint are committed.
+// Unknown or denied outcomes are errors, never a successful partial result.
 // Calls borrow credentials synchronously,
 // honor cancellation and deadlines, and must be safe for concurrent requests.
 type ManagedConnectionCookieReconciler interface {
@@ -59,6 +61,12 @@ type ManagedConnectionReconcileConfig struct {
 	// Apply profile instead of dry-run. Reconciler must select that exact native
 	// cookie owner; other modes, noninitial cursor and limits other than one reject.
 	MembershipWithdrawal bool
+	// GroupSourceRepair instead selects one native mapped Group membership
+	// add/repair: Apply, limit one and the initial empty cursor, with Update=1
+	// only after the actual registered child committed. Supply that exact native
+	// cookie owner; this flag grants no repair authority. Apply selections are
+	// mutually exclusive and the default remains dry-run only.
+	GroupSourceRepair bool
 }
 
 // Format redacts runtime credential ownership.
@@ -79,9 +87,9 @@ func (ManagedConnectionReconcileConfig) MarshalText() ([]byte, error) {
 // NewManagedConnectionReconcileFeature selects POST /v1/scim/connection-reconcile
 // with the explicitly selected closed mode. It requires the exact HTTPS tenant Origin, ordinary
 // session cookie, stored synchronizer and exactly one original Idempotency-Key.
-// Only MembershipWithdrawal selects the bounded native Apply profile; the
-// default remains dry-run only. It enables no SCIM bearer authority. Combine disjoint selected
-// routes under the single feature ID scim.
+// MembershipWithdrawal and GroupSourceRepair select distinct bounded native
+// Apply profiles; the default remains dry-run only. It enables no SCIM bearer
+// authority. Combine disjoint selected routes under the single feature ID scim.
 func NewManagedConnectionReconcileFeature(c ManagedConnectionReconcileConfig) (identityhttp.Feature, error) {
 	return NewManagedConnectionReconcileFeatureWithMiddleware(c, nil)
 }
@@ -89,9 +97,9 @@ func NewManagedConnectionReconcileFeature(c ManagedConnectionReconcileConfig) (i
 // NewManagedConnectionReconcileFeatureWithMiddleware adds synchronous trusted
 // hooks; hooks cannot replace the original session, synchronizer, key or intent.
 func NewManagedConnectionReconcileFeatureWithMiddleware(c ManagedConnectionReconcileConfig, middleware []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	mode, _ := managedConnectionReconcileProfile(c.MembershipWithdrawal)
+	mode, _ := managedConnectionReconcileProfile(c.MembershipWithdrawal || c.GroupSourceRepair)
 	probe := scim.ConnectionReconcileRequest{ConnectionID: "AAAAAAAAAAAAAAAAAAAAAQ", ExpectedVersion: 1, Mode: mode, Limit: 1}
-	if missingManagedOwner(c.Reconciler) || !c.AdminRate.Configured() || len(c.Network.TenantHosts) == 0 ||
+	if c.MembershipWithdrawal && c.GroupSourceRepair || missingManagedOwner(c.Reconciler) || !c.AdminRate.Configured() || len(c.Network.TenantHosts) == 0 ||
 		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || probe.Validate(c.Limits) != nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
@@ -112,7 +120,7 @@ func NewManagedConnectionReconcileFeatureWithMiddleware(c ManagedConnectionRecon
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = managedConnectionReconcileWire(cookie.Name, c.Limits, c.MembershipWithdrawal)
+	op.Wire = managedConnectionReconcileWire(cookie.Name, c.Limits, c.MembershipWithdrawal, c.GroupSourceRepair)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "scim", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
@@ -138,7 +146,7 @@ func newManagedConnectionReconcileHandler(c ManagedConnectionReconcileConfig, co
 				return in, err
 			}
 			in.facts, in.authentication, in.key = browser.facts, browser.authentication, browser.key
-			in.selector, err = decodeManagedConnectionReconcile(r, ingress.decoder, c.Limits, c.MembershipWithdrawal)
+			in.selector, err = decodeManagedConnectionReconcile(r, ingress.decoder, c.Limits, c.MembershipWithdrawal || c.GroupSourceRepair)
 			if err != nil {
 				return in, err
 			}
@@ -172,7 +180,7 @@ func newManagedConnectionReconcileHandler(c ManagedConnectionReconcileConfig, co
 				managedBrowserMutationReject(w, r, err)
 				return
 			}
-			view, err := projectManagedConnectionReconcile(in, result, c.Limits)
+			view, err := projectManagedConnectionReconcile(in, result, c.Limits, c.GroupSourceRepair)
 			if err != nil {
 				managedBrowserMutationReject(w, r, err)
 				return
@@ -187,17 +195,17 @@ func newManagedConnectionReconcileHandler(c ManagedConnectionReconcileConfig, co
 	})
 }
 
-func managedConnectionReconcileProfile(membershipWithdrawal bool) (scim.ConnectionReconcileMode, string) {
-	if membershipWithdrawal {
+func managedConnectionReconcileProfile(apply bool) (scim.ConnectionReconcileMode, string) {
+	if apply {
 		return scim.ConnectionReconcileApply, "apply"
 	}
 	return scim.ConnectionReconcileDryRun, "dry-run"
 }
 
-func decodeManagedConnectionReconcile(r *http.Request, decoder *identityhttp.RequestDecoder, limits scim.Limits, membershipWithdrawal bool) (scim.ConnectionReconcileRequest, error) {
+func decodeManagedConnectionReconcile(r *http.Request, decoder *identityhttp.RequestDecoder, limits scim.Limits, apply bool) (scim.ConnectionReconcileRequest, error) {
 	var out scim.ConnectionReconcileRequest
 	body, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
-	selectedMode, selectedName := managedConnectionReconcileProfile(membershipWithdrawal)
+	selectedMode, selectedName := managedConnectionReconcileProfile(apply)
 	var mode string
 	if err != nil || len(r.Trailer) != 0 || (len(body) != 4 && len(body) != 5) ||
 		json.Unmarshal(body["connectionID"], &out.ConnectionID) != nil ||
@@ -216,7 +224,7 @@ func decodeManagedConnectionReconcile(r *http.Request, decoder *identityhttp.Req
 		return out, identityhttp.ErrInvalidInput
 	}
 	out.Mode = selectedMode
-	if out.Validate(limits) != nil || membershipWithdrawal && (out.Limit != 1 || out.Cursor != "") {
+	if out.Validate(limits) != nil || apply && (out.Limit != 1 || out.Cursor != "") {
 		return out, identityhttp.ErrInvalidInput
 	}
 	return out, nil

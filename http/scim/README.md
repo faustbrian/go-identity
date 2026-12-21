@@ -1,5 +1,19 @@
 # SCIM HTTP
 
+## Repair one mapped Group source
+
+Select `ManagedConnectionReconcileConfig.GroupSourceRepair` with the actual
+native cookie Group-repair owner and shared administrator budget. Use the
+existing `POST /v1/scim/connection-reconcile`, original session cookie, stored
+synchronizer, exact trusted Origin and original Idempotency-Key. Only Apply,
+limit one and the initial empty cursor are accepted.
+
+Only the native registered child's committed source repair and settled checkpoint
+permit `Update: 1`. Unknown outcomes expose no success or cursor; repeat the
+original selector/key unchanged. This option admits no generation, grant or
+general repair. It is mutually exclusive with `MembershipWithdrawal`, whose
+Remove1-only result remains unchanged. Omission retains default dry-run.
+
 ## Delete one managed connection
 
 Select `NewManagedConnectionDeleteFeature` with the native cookie deleter and

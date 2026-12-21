@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Explicitly select one mapped Group source-repair profile on the existing
+  administrator-cookie reconciliation route. Project Update1 only, retain
+  original cookie/CSRF/key and shared admission, and keep default dry-run and
+  withdrawal Remove1 closed. No general Apply or new route is enabled.
+
 - Explicitly select the native single-membership withdrawal profile on the
   existing administrator-cookie reconciliation route. Apply requires limit one
   and the initial cursor, retains Origin/CSRF/rate/key authority, and projects

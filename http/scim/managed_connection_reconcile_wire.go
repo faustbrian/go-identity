@@ -34,13 +34,13 @@ type managedConnectionReconcileCounts struct {
 	Conflict uint32 `json:"conflict"`
 }
 
-func projectManagedConnectionReconcile(in managedConnectionReconcileInput, result scim.ConnectionReconcileResult, limits scim.Limits) (managedConnectionReconcileResponse, error) {
+func projectManagedConnectionReconcile(in managedConnectionReconcileInput, result scim.ConnectionReconcileResult, limits scim.Limits, groupSourceRepair bool) (managedConnectionReconcileResponse, error) {
 	if result.Validate(in.selector, limits) != nil || result.Scope.TenantID != in.facts.TenantID() ||
 		len(result.NextCursor) > managedConnectionReconcileMaximumCursor ||
 		len(result.ReconciliationCursor) > managedConnectionReconcileMaximumCursor {
 		return managedConnectionReconcileResponse{}, identityhttp.ErrUnavailable
 	}
-	if result.Mode == scim.ConnectionReconcileApply && (result.Examined != 1 || result.Counts != (scim.ConnectionReconcileCounts{Remove: 1}) || result.NextCursor != "" || result.ReconciliationCursor != "") {
+	if result.Mode == scim.ConnectionReconcileApply && (result.Examined != 1 || result.Counts != managedConnectionReconcileApplyCounts(groupSourceRepair) || result.NextCursor != "" || result.ReconciliationCursor != "") {
 		return managedConnectionReconcileResponse{}, identityhttp.ErrUnavailable
 	}
 	_, mode := managedConnectionReconcileProfile(result.Mode == scim.ConnectionReconcileApply)
@@ -54,14 +54,15 @@ func projectManagedConnectionReconcile(in managedConnectionReconcileInput, resul
 	}}, nil
 }
 
-func managedConnectionReconcileWire(cookie string, limits scim.Limits, membershipWithdrawal bool) *identityhttp.WireOperation {
+func managedConnectionReconcileWire(cookie string, limits scim.Limits, membershipWithdrawal, groupSourceRepair bool) *identityhttp.WireOperation {
+	apply := membershipWithdrawal || groupSourceRepair
 	id := managedConnectionIDWire()
 	version := fields{"type": "integer", "minimum": 1, "maximum": uint64(math.MaxUint64)}
 	maximumItems := min(managedConnectionReconcileMaximumItems, limits.PageMax, limits.SnapshotResources)
 	cursor := fields{"type": "string", "maxLength": min(managedConnectionReconcileMaximumCursor, limits.StringBytes), "description": "Native opaque continuation, bounded in bytes; never authority or a resource ID."}
-	_, selectedName := managedConnectionReconcileProfile(membershipWithdrawal)
+	_, selectedName := managedConnectionReconcileProfile(apply)
 	mode := fields{"const": selectedName}
-	if membershipWithdrawal {
+	if apply {
 		maximumItems = 1
 		cursor = fields{"type": "string", "const": "", "description": "Only the initial empty cursor is accepted; no Apply continuation is selected."}
 	}
@@ -73,10 +74,11 @@ func managedConnectionReconcileWire(cookie string, limits scim.Limits, membershi
 	counts := wireObject([]string{"create", "update", "suspend", "remove", "conflict"}, fields{
 		"create": count, "update": count, "suspend": count, "remove": count, "conflict": count,
 	})
-	if membershipWithdrawal {
+	if apply {
+		expected := managedConnectionReconcileApplyCounts(groupSourceRepair)
 		counts = wireObject([]string{"create", "update", "suspend", "remove", "conflict"}, fields{
-			"create": fields{"const": 0}, "update": fields{"const": 0}, "suspend": fields{"const": 0},
-			"remove": fields{"const": 1}, "conflict": fields{"const": 0},
+			"create": fields{"const": expected.Create}, "update": fields{"const": expected.Update}, "suspend": fields{"const": expected.Suspend},
+			"remove": fields{"const": expected.Remove}, "conflict": fields{"const": expected.Conflict},
 		})
 	}
 	continuation := fields{"type": "string", "minLength": 1, "maxLength": min(managedConnectionReconcileMaximumCursor, limits.StringBytes)}
@@ -87,7 +89,7 @@ func managedConnectionReconcileWire(cookie string, limits scim.Limits, membershi
 		"nextCursor": continuation, "reconciliationCursor": continuation,
 	})
 	result["not"] = fields{"required": []string{"nextCursor", "reconciliationCursor"}}
-	if membershipWithdrawal {
+	if apply {
 		properties := result["properties"].(fields)
 		properties["examined"] = fields{"const": 1}
 		delete(properties, "nextCursor")
@@ -106,10 +108,16 @@ func managedConnectionReconcileWire(cookie string, limits scim.Limits, membershi
 	if membershipWithdrawal {
 		responses["200"].(fields)["description"] = "Exactly one native source-contribution withdrawal is proven committed. Remove=1 does not mean identity deletion or removal of another source's membership. Unknown/conflict outcomes use errors, never a successful cursor; repeat the original request/key unchanged."
 	}
+	if groupSourceRepair {
+		responses["200"].(fields)["description"] = "Exactly one native mapped Group source add/repair is proven committed by its registered SSO child and settled checkpoint. Update=1 does not change local or different-source grants. Unknown/conflict outcomes use errors, never a successful cursor; repeat the original request/key unchanged."
+	}
 	responses["429"].(fields)["headers"] = fields{"Retry-After": fields{"schema": fields{"type": "string", "pattern": "^[0-9]+$"}, "description": "Bounded ceiling seconds for a known audited limit."}}
 	description := "Selected dry-run mode only; apply is rejected before native invocation. Requires exact HTTPS tenant Origin, stored session synchronizer and native fresh org:scim-reconcile authority. Exactly one original Idempotency-Key binds native admission and recovery; repeat it and the exact original selector after uncertainty. Native cursors are not permissions, and a dry-run cannot authorize apply. All responses are no-store; no session, synchronizer, request key, command authority or bearer is returned."
 	if membershipWithdrawal {
 		description = "Explicitly selected single source-membership withdrawal Apply only: limit one and empty initial cursor, with no fallback or general repair/pagination. Requires exact HTTPS tenant Origin, original administrator cookie, stored synchronizer, fresh org:scim-reconcile and shared admin budget. The native owner preserves the original parent/child and proves commit before Remove=1; unknown/conflict use errors and the original unchanged key, not a fabricated success/cursor. All responses are no-store and disclose no cookie, synchronizer, key or bearer."
+	}
+	if groupSourceRepair {
+		description = "Explicitly selected single mapped Group source-repair Apply only: limit one and empty initial cursor, with no fallback or general repair/pagination. Requires exact HTTPS tenant Origin, original administrator cookie, stored synchronizer, fresh org:scim-reconcile and shared admin budget. The native owner preserves the original parent/registered SSO child and proves commit/checkpoint before Update=1; unknown/conflict use errors and the original unchanged key. All responses are no-store and disclose no cookie, synchronizer, key or bearer."
 	}
 	return &identityhttp.WireOperation{
 		SecuritySchemes: []identityhttp.WireComponent{{Name: "SCIMManagedConnectionReconcileCookie", Definition: wireJSON(fields{
