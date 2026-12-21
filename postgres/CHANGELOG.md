@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose exact phone-MFA user/version projections on the four owned OTP phases
+  so selected factor fences cannot reinterpret ordinary phone signin.
+
 - Add the selected phone-OTP MFA continuation plan and exact same-Work child
   issuance scope, preserving ordinary OTP admission and existing MFA profiles.
 

@@ -12,6 +12,15 @@ on the same exact comparable instance. Original recipient/browser/remember and
 current enrolled-TOTP checks belong to that native owner and must run before
 comparison/debit, during protected execution and before final commitment.
 
+Each of `OTPAttemptWork`, `OTPReservationWork`, `OTPApplyWork` and
+`OTPFinalizeWork` exposes a phone-only `PhoneOTPMFAChallenge(owner, user,
+factorVersion)` projection. It borrows the original frozen continuation only
+after the existing phase-specific exact-owner guard and an exact user/version
+match. Ordinary phone-SFA plans have no selected continuation and deny. MFA's
+factor fences must use this discriminator before querying current authority;
+the shared phone operation/schema alone cannot select the enrolled-factor arm.
+These methods expose no general Work or independent factor authority.
+
 `PrepareOTPReservationPlan` admits child capability issuance only for this exact
 complete phone-MFA shape. A check-only attempt, other operation, session event,
 additional or reusable child and substituted subject deny. No generic issuance
