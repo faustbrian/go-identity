@@ -3,10 +3,12 @@ package postgres
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"testing"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/delivery"
 	kernel "github.com/faustbrian/go-identity/postgres"
 )
 
@@ -89,5 +91,16 @@ func TestEmailDeliveryMetadataSourceRequiresOriginalExportWork(t *testing.T) {
 	}
 	if out, err := source.CaptureEmailDeliveryMetadata(t.Context(), kernel.EmailDeliveryMetadataReadWork{}); err == nil || len(out.Intents) != 0 {
 		t.Fatal("zero borrowed Work exposed metadata")
+	}
+}
+
+func TestEmailDeliveryMetadataAttemptOutcomeRetainsRejectedStates(t *testing.T) {
+	for _, state := range []delivery.DeliveryState{delivery.StateAttempting, delivery.StateTransientFailure} {
+		if got, err := emailMetadataAttemptOutcome(int16(state)); got != "" || !errors.Is(err, delivery.ErrUnavailable) {
+			t.Fatalf("state %v: got %q, %v; want unavailable", state, got, err)
+		}
+	}
+	if got, err := emailMetadataAttemptOutcome(int16(delivery.StateDelivered)); err != nil || got != "delivered" {
+		t.Fatalf("delivered state: got %q, %v", got, err)
 	}
 }

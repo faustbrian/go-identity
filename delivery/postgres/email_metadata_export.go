@@ -144,6 +144,8 @@ func emailMetadataAttemptOutcome(value int16) (string, error) {
 		return "exhausted", nil
 	case delivery.StateSuperseded:
 		return "superseded", nil
+	case delivery.StateAttempting, delivery.StateTransientFailure:
+		return "", delivery.ErrUnavailable
 	default:
 		return "", delivery.ErrUnavailable
 	}
