@@ -541,4 +541,7 @@ func TestCanonicalRevokeOneOwnedNativeExecution(t *testing.T) {
 		assertEffects(t, request, 1)
 		assertState(t, target.caller.Session, true)
 	})
+	t.Run("canonical cache checkpoint", func(t *testing.T) {
+		testCanonicalSessionCacheNativeCheckpoint(t, ctx, pool, reader, config, seed)
+	})
 }

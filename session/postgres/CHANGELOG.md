@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Capture opt-in canonical session revocations at the original native
+  journal boundary and expose bounded, source-bound confirmation. The
+  cache consumer remains responsible for confirming its actual application.
+
 - Persist explicitly selected OAuth authorization pre-auth scope using the
   original session command and primary read. Keep other pre-auth profiles
   unchanged; the OAuth owner remains responsible for signing and admission.

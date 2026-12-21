@@ -23,6 +23,11 @@ import (
 type RevokeOneExecutorConfig struct {
 	Execution IssueExecutorConfig
 	Sessions  *session.SessionService
+	// CanonicalCacheCheckpoint retains the actual staged canonical event on the
+	// existing terminal revocation row for later cache reconciliation. Install
+	// CanonicalSessionCacheMigrationSource first. False preserves prior writes;
+	// legacy revocation never reads or writes these optional columns.
+	CanonicalCacheCheckpoint bool
 	// Admission explicitly enables native single-factor methods for caller and
 	// target revocation. Nil retains the existing verified-only profile. Selected
 	// deployment, namespace and audience must match Execution.Profile. The same
@@ -85,6 +90,7 @@ func newRevokeOneExecutor(pool *database.Pool, c RevokeOneExecutorConfig, peers 
 	if err != nil {
 		return nil, err
 	}
+	owned.native.canonicalCacheCheckpoint = c.CanonicalCacheCheckpoint
 	if c.Admission != nil {
 		if _, _, err := singleFactorAdmission(*c.Admission); err != nil {
 			return nil, err

@@ -91,5 +91,8 @@ func (r *Repository) checkCanonicalRevokeOneCommit(ctx context.Context, w kernel
 	if err != nil || !now.Before(lifetime.ExpiresAt) || !now.Before(source.until) || source.until.After(now.Add(20*time.Second)) {
 		return identity.ForbiddenError{}
 	}
+	if r.canonicalCacheCheckpoint {
+		return r.retainCanonicalSessionCacheEvent(bounded, w, one)
+	}
 	return nil
 }
