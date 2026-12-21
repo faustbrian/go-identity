@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add exact opt-in Group-add/source-repair preparation registration using the
+  existing protected candidate custody and committed-original recovery, without
+  changing withdrawal framing or admitting a membership effect.
+
 - Add the closed current-confirm-v1 email-change continuation: retain original
   proof and candidate custody, fence the exact previous verified primary, and
   consume/finalize its one-use grant in the attachment Work before child

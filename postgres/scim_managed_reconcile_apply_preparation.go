@@ -17,7 +17,7 @@ const (
 	scimManagedReconcileApplyPreparationMaxBytes = 32768
 )
 
-// SCIMManagedReconcileApplyPlan freezes one selected withdrawal's original
+// SCIMManagedReconcileApplyPlan freezes one selected child's original
 // identities and canonical candidate commitment. It grants no membership effect
 // and is not an Apply result. The authenticated initiating user remains in the
 // parent binding, independently of ChildUserID. CandidateDigest excludes the
@@ -52,15 +52,15 @@ func SCIMManagedReconcileApplyRegistration() FeatureRegistration {
 }
 
 func scimManagedReconcileApplyClaimed(operation, schema string) bool {
-	return operation == scimManagedReconcileApplyID || schema == SCIMManagedReconcileApplyRegistration().Operation.SchemaID
+	return operation == scimManagedReconcileApplyID || schema == SCIMManagedReconcileApplyRegistration().Operation.SchemaID || schema == SCIMManagedReconcileGroupAddRegistration().Operation.SchemaID
 }
 
 func scimManagedReconcileApplySelected(f *FeatureRegistration) bool {
-	return f != nil && *f == SCIMManagedReconcileApplyRegistration()
+	return f != nil && scimManagedReconcileApplyOperationSelected(f.Operation) && f.Contributor == SCIMManagedReconcileApplyRegistration().Contributor
 }
 
 func validSCIMManagedReconcileApplyBinding(b identity.CommandBinding) bool {
-	if b.ValidateFor(SCIMManagedReconcileApplyRegistration().Operation) != nil ||
+	if (b.ValidateFor(SCIMManagedReconcileApplyRegistration().Operation) != nil && b.ValidateFor(SCIMManagedReconcileGroupAddRegistration().Operation) != nil) ||
 		b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(b.UserID) {
 		return false
 	}
@@ -74,7 +74,7 @@ func validSCIMManagedReconcileApplyBinding(b identity.CommandBinding) bool {
 
 func validSCIMManagedReconcileApplyPlan(b identity.CommandBinding, p CommandPlan) bool {
 	selected := p.SCIMReconcileApply
-	if !validSCIMManagedReconcileApplyBinding(b) || !scimManagedReconcileApplySelected(p.Feature) ||
+	if !validSCIMManagedReconcileApplyBinding(b) || !scimManagedReconcileApplySelected(p.Feature) || b.ValidateFor(p.Feature.Operation) != nil ||
 		selected == nil || selected.ConnectionVersion == 0 || selected.CandidateDigest == ([32]byte{}) ||
 		selected.ChildCommandID == b.CommandID || p.SubjectType != scimManagedReconcileSubject || len(p.Audits) != 1 ||
 		p.SessionBearerSourceVersion != 0 || p.OAuthAccountAccessTokenGeneration != 0 || p.SCIMReconcileDryRunVersion != 0 ||
@@ -120,7 +120,7 @@ func validSCIMManagedReconcileApplyPlan(b identity.CommandBinding, p CommandPlan
 
 func validSCIMManagedReconcileApplyCommand(command identity.Command, p CommandPlan) bool {
 	f, ok := command.Feature()
-	if !ok || f.Operation != SCIMManagedReconcileApplyRegistration().Operation ||
+	if !ok || !scimManagedReconcileApplySelected(p.Feature) || f.Operation != p.Feature.Operation ||
 		!validSCIMManagedReconcileApplyPlan(f.Binding, p) || len(f.Fields) != 9 {
 		return false
 	}

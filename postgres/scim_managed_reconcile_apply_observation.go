@@ -38,8 +38,8 @@ func (c *Coordinator) ObserveSCIMManagedReconcileApplyPreparation(ctx context.Co
 		return fail(coordinatorError())
 	}
 	spec, ok := original.Feature()
-	registration := SCIMManagedReconcileApplyRegistration()
-	if !ok || spec.Operation != registration.Operation || !validSCIMManagedReconcileApplyBinding(spec.Binding) {
+	registration := scimManagedReconcileApplyOperationRegistration(spec.Operation)
+	if !ok || !scimManagedReconcileApplySelected(&registration) || !validSCIMManagedReconcileApplyBinding(spec.Binding) || spec.Binding.ValidateFor(spec.Operation) != nil {
 		return fail(invalidPlan())
 	}
 	entry, err := c.registry.selectFeatureOperation(registration)
@@ -73,7 +73,7 @@ func checkSCIMApplyCommittedObservation(original identity.Command, observed comm
 		return SCIMManagedReconcileApplyPlan{}, [32]byte{}, 0, err
 	}
 	spec, ok := original.Feature()
-	if !ok || spec.Operation != SCIMManagedReconcileApplyRegistration().Operation || !validSCIMManagedReconcileApplyBinding(spec.Binding) ||
+	if !ok || !scimManagedReconcileApplyOperationSelected(spec.Operation) || !validSCIMManagedReconcileApplyBinding(spec.Binding) || spec.Binding.ValidateFor(spec.Operation) != nil ||
 		observed.tenant != string(spec.Binding.TenantID) || observed.purpose != spec.Binding.OperationID || observed.retired ||
 		observed.state == nil || *observed.state != "committed" || observed.class == nil || *observed.class != "committed" ||
 		observed.scimApplyGeneration == nil || observed.preparationProfile != nil || observed.declaration != nil ||
@@ -124,7 +124,7 @@ func readObservedSCIMApplyGeneration(ctx context.Context, reader interface {
 }, id []byte, observed *commandObservation) error {
 	observed.scimApplyGeneration = nil
 	_, feature, err := decodeObservedScope(observed.scope)
-	if err != nil || feature == nil || *feature != SCIMManagedReconcileApplyRegistration().Operation || observed.retired ||
+	if err != nil || feature == nil || !scimManagedReconcileApplyOperationSelected(*feature) || observed.retired ||
 		observed.state == nil || *observed.state != "committed" || observed.class == nil || *observed.class != "committed" ||
 		observed.resultVersion == nil || *observed.resultVersion != 1 || len(observed.plan) == 0 || len(observed.result) == 0 {
 		return nil

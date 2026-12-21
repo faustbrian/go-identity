@@ -258,6 +258,19 @@ Finish or retry those retirements before advancing to `Next`. The cursor is
 in-process only; restart at zero after a process restart. Exhaustion is not
 Password acknowledgement or account-level clearance.
 
+## Prepare one selected SCIM Group source repair
+
+`SCIMManagedReconcileGroupAddRegistration` selects a distinct one-Group-add
+schema for the existing protected preparation protocol. Retain the original
+human, connection, child and canonical source commitment with
+`SCIMManagedReconcileApplyPlan`; stage and confirm the exact bytes in the
+original Work. The existing committed-preparation observer returns only that
+original receipt, plan, fingerprint and generation. It never proves child
+application. The separately admitted native SSO service-account child remains
+the sole membership writer; neither this registration nor an observed receipt
+grants permission to alter a local or different-source grant. The existing
+withdrawal schema and default composition are unchanged.
+
 ## Observe legacy SCIM preparation custody
 
 Install `SCIMStandalonePreparationLegacyPresenceMigrationSource` after the

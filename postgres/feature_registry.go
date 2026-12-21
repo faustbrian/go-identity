@@ -145,7 +145,8 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	}
 	apply := SCIMManagedReconcileApplyRegistration()
 	if scimManagedReconcileApplyClaimed(op.OperationID, op.SchemaID) || d == apply.Contributor {
-		return op == apply.Operation && d == apply.Contributor
+		selected := FeatureRegistration{Operation: op, Contributor: d}
+		return scimManagedReconcileApplySelected(&selected)
 	}
 	withdrawal := SCIMManagedReconcileWithdrawalRegistration()
 	if scimManagedReconcileWithdrawalClaimed(op.OperationID, op.SchemaID) || d == withdrawal.Contributor {
