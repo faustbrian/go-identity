@@ -11,7 +11,8 @@ import (
 
 // RequireTOTPSessionFactor fences the original confirmed TOTP enrollment and
 // account-wide factor generation inside exact native session-revoke-one,
-// session-refresh, authenticated MFA-action or audit-only Audit Export Work.
+// session-refresh, current-session last-method preference, authenticated
+// MFA-action or audit-only Audit Export Work.
 // Directory, primary and policy must already be fenced.
 // Locks are account, factor authority, then selected factor; the coordinator
 // owns their lifetime and rollback. No secret, child or replay counter is read
@@ -38,6 +39,9 @@ func RequireTOTPSessionFactor(ctx context.Context, w kernel.Work, owner kernel.F
 }
 
 func nativeTOTPSessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan) bool {
+	if nativeTOTPPreferenceFactorConsumer(b, f, life) {
+		return true
+	}
 	if f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}) {
 		return false
 	}

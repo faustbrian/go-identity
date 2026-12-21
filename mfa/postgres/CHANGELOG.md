@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fence the three exact self-owned native last-method preference operations
+  against the existing current confirmed TOTP enrollment and factor generation.
+  Retain ordinary session, MFA and audit-export allowlists and lifecycle bounds.
+
 - Admit the exact original self-only organization deletion-action factor scope,
   with distinct deletion framing and unchanged archive/restore and passkey
   guards. This supplies no organization deletion or cascade authority.
