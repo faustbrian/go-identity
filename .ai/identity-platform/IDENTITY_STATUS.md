@@ -1,4 +1,4 @@
-# W1+: 67/67 · W2+: 17/67 · W3: 0/67 · slots busy: 12/12 (08:13 UTC watcher confirmed refill)
+# W1+: 67/67 · W2+: 17/67 · W3: 0/67 · slots busy: 12/12 (08:23 UTC live assignments)
 
 Overall launch-scope estimate: ~70–75% (judgment, not measured). Generic OIDC (`9622877d`) and SCIM root (`0c3f080`, Reference `28227c34`) functional W2; hosted CI and W3 interoperability remain. Remote-main deliveries include Reference typed TEAM fields `c82cd329`, SCIM native atomic User/Group Bulk `e152f41`, SSO native selected role snapshot `3241543`, identitytest User-create helper `5ef078d5`. Passkey RS256 real PG and independent review passed; exact Required carrier running. Anonymous same-DB selected-to-disabled acceptance passed and reconciled; OneTap Kernel prerequisite reviewed and ready. SCIM Group inactive-source correction passed and reconciled; OTP active-subject correction is active. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
 
@@ -49,9 +49,9 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/oauth | W1 | — | Generic OAuth2/OIDC Reference delivered; selected snapshot wire e96faccc public |
 | identity/oauth/postgres | W1 | — | Generic OIDC first-account and terminal refusal composed on main |
 | identity/oauth/providers | W1 | — | Named third-party drivers deferred until explicitly requested; A28 Apple work preserved |
-| identity/oauth/onetap | W1 | retirement Capability | Native41b3e9a/Reference151789bd public; exact disable-generation Kernel scope reviewed; Capability grant owner underway |
+| identity/oauth/onetap | W1 | native retirement | Native41b3e9a/Reference151789bd and exact Kernel scope0c778ebf public; Capability grant and session retirement owners underway |
 | identity/oauth/proxy | W1 | — | Genuine linked preview v2/removal unlink retirement Reference fec2a04a public; terminal cascade ack remains |
-| identity/apikey | W1 | — | Native user metadata6a337d41, HTTPfcc48f14, real PG Reference54d38177 public |
+| identity/apikey | W1 | usage tracking | Native user metadata6a337d41, HTTPfcc48f14, real PG Reference54d38177 public; root W2 audit identified missing bounded last-used observer/projection |
 | identity/apikey/postgres | W1 | — | Exact selected native standalone public-pin modern and finite/no-expiry legacy PG tests passed; native5fba5900 and Reference77f1771c public |
 | identity/apikey/valkey | W1 | — | Selected cached quota PG/TLS old-epoch and deadline proof composed f58c16d1/4a846c04 public |
 | identity/impersonation | W1 | — | Ordinary seven operations composed; shared lifecycle checkpoint seam remains |
@@ -65,9 +65,9 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | sso/saml | W1 | selected JIT adapters | Refresh Reference b523547f and SP JIT Kernel4846cdb0 public; MFA four exact real PG/plan cases pass; membership adapter next |
 | sso/postgres | W1 | role snapshot prerequisite | Native367a6b7/e899d25 and JIT Reference d91b1a78 public with PG denial/recovery; role sync next |
 | scim | W2 | — | Independent root functional catalog closure on0c3f080, native925bcf0 and Reference28227c34; all-eight real PG pass; W3 conformance pending |
-| scim/postgres | W1 | Group correction review | User-containing SCC success/replay/rollback and malformed dependency settlement e152f41 public; Group dry-run inactive/absent edge Conflict passed and reconciled; broader Apply open |
+| scim/postgres | W1 | Apply continuation | User-containing SCC e152f41 and source-aware Group dry-run fee4f4c public; selected User withdrawal continuation beyond first target underway |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
-| oauth-server | W1 | HTTP/Reference consumer | Root signed-context98f4543, native13f7c9b and composite a004693, selected HTTP rate3d209b66 public; nested HTTP/Reference next |
+| oauth-server | W1 | Reference prelogin | Native a004693 and selected nested HTTP c86aa8f8 public; corrected signed prelogin full HTTPS journey PASS and reviewed; final public reconciliation underway |
 | oauth-server/oidc | W1 | — | Selected pairwise immediate/positive composed; OAuth Required green e6538057; Reference qualification pending |
 | oauth-server/device | W2 | — | All five catalog operations and optional Reference profile present on committed source; OAuth Server exact Required green e6538057; Identity CI and W3 pending |
 | oauth-server/postgres | W1 | — | Native public client fixture adoption 8457bd1 pushed; selected pairwise freshness d752fa34/5d121dc0 public |
@@ -84,14 +84,14 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 - generic_proxy_catalog_functional_completion: One Tap exact Capability retirement
 - generic_oidc_catalog_remaining_profile: MagicLink retained callback profile
 - organization_recipient_native_public_dependency_pin: selected current-address confirmation
-- review_anonymous_reference_display_selection: anonymous root functional catalog closure check
-- review_apikey_user_metadata_http: API-key root functional catalog closure check
+- generic_one_tap_functional_catalog: native One Tap session retirement
+- apikey_shared_issuer_next_functional_profile: bounded API-key last-used observer/projection
 - saml_catalog_next_selected_profile: selected SP-first-login JIT callback
 - generic_sso_oauth2_consumer_contract: public native role-snapshot Reference composition
-- review_scim_group_org_work_observation: corrected native Group dry-run source review
-- scim_connection_selected_profile_resume: Group correction finalization
+- scim_connection_selected_profile_resume: exact User Apply continuation
+- oauth_server_client_catalog_next_profile: reviewed OAuth authorization-server Reference reconciliation
 
-Terminal or queued work not counted active: CAPTCHA successor Reference, signed OAuth authorization-server Reference (one expected-route fixture entry corrected), family lifecycle native PostgreSQL, identitytest native PostgreSQL, passkey RS256 hosted exact Required. Replicated/cluster risk needs explicit topology; organization-scoped impersonation and passkey compromise require upstream owner. Frozen reviewed candidates retained pending serialized publication and exclusive fixture handoffs.
+Terminal or queued work not counted active: CAPTCHA successor Reference, family lifecycle native PostgreSQL, identitytest native PostgreSQL, passkey RS256 hosted exact Required. Replicated/cluster risk needs explicit topology; organization-scoped impersonation and passkey compromise require upstream owner. Frozen reviewed candidates retained pending serialized publication and isolated fixture handoffs.
 
 Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 371 unique tickets; 67 canonical parents, 67 catalog and 67 qualification children. Latest progress comments on delivery, OAuth2, recipient detail and toolkit; catalog closures retain CI/qualification boundaries.
 

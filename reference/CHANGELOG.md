@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into [signed public authorization before password sign-in](oauth_authorization_prelogin.md)
+  through the original issuer, independent host cookie and atomic native session
+  consumption, retaining ordinary consent/code S256 and bearer UserInfo authority.
+
 - Opt into anonymous KeepSource display-name transfer using the graph's actual
   signin/signup schemas and same protected native upgrade owner. Independently
   selected HTTP exposes only the bounded name decision; append native CHECK

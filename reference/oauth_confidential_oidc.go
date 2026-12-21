@@ -96,6 +96,7 @@ type oauthConfidentialOIDCState struct {
 	accountSelection   *oauthhttp.AccountSelectionAuthorizationConfig
 	humanExchange      bool
 	registration       *oauthDynamicRegistrationState
+	prelogin           *oauthAuthorizationPreloginState
 	publicRate         *identityhttp.SafeRateLimiter
 }
 
@@ -425,7 +426,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		postgresConfig.ProfileUserInfo = profiles.oidcProfile
 	}
 	store, err := newIssuerStore(d.PostgreSQL, postgresConfig, keys)
-	if profiles.oidcAccountSelection {
+	if profiles.oidcAuthorizationPrelogin != nil {
+		store, err = oauthpg.NewPublicBearerUserInfoAuthorizationPreloginStore(d.PostgreSQL, postgresConfig, keys, *profiles.oidcAuthorizationPrelogin)
+	} else if profiles.oidcAccountSelection {
 		store, err = oauthpg.NewPublicAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
 		if profiles.oidcSelectedImmediateFreshness {
 			store, err = oauthpg.NewPublicFreshAccountSelectionBearerUserInfoStore(d.PostgreSQL, postgresConfig, keys, sessions.accountSets)
@@ -485,6 +488,13 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		selectedMaximumAge: profiles.oidcSelectedMaximumAge,
 		accountSelection:   publicOIDCAccountSelectionHTTP(c, profiles.oidcAccountSelection),
 		humanExchange:      profiles.oidcHumanExchangeClientNamespace != ""}
+	if profiles.oidcAuthorizationPrelogin != nil {
+		service, err := oauth.NewAuthorizationPreloginService(composed, signing)
+		if err != nil {
+			return nil, invalid
+		}
+		state.prelogin = &oauthAuthorizationPreloginState{service: service, native: store}
+	}
 	if profiles.oidcPairwiseAccountSelection {
 		state.accountSelection = pairwiseAccountSelectionHTTP(c, true)
 	}

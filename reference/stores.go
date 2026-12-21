@@ -746,6 +746,7 @@ type referenceWorkflowProfiles struct {
 	oidcPairwise                      *oidc.SubjectPolicyConfig
 	oidcEmail                         bool
 	oidcPublicEmail                   bool
+	oidcAuthorizationPrelogin         *oauthserverpg.AuthorizationPreloginConfig
 	oidcProfile                       *oauthserverpg.ProfileUserInfoConfig
 	oidcPhone                         bool
 	oidcClientReads                   bool

@@ -548,6 +548,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCConsentDelete bool
 	oauthConfidentialOIDCConsentUpdate bool
 	oauthPublicOIDC                    bool
+	oauthAuthorizationPrelogin         *referenceAuthorizationPreloginFixture
 	oauthPublicOIDCEmail               bool
 	oauthPublicOIDCProfile             bool
 	oauthPublicOIDCLogout              bool
@@ -938,6 +939,9 @@ func (p referenceOAuthProxyPreviewConsumerTransport) RoundTrip(r *http.Request) 
 
 func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extensions signupGraphExtensions, protected ...bool) {
 	t.Helper()
+	if extensions.oauthAuthorizationPrelogin != nil {
+		extensions.oauthPublicOIDC = true
+	}
 	if extensions.oauthPairwiseSelectedFreshZero {
 		extensions.oauthConfidentialOIDCPairwise, extensions.oauthPairwiseAccountSelection = true, true
 	}
@@ -1883,6 +1887,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		oidcLogout = configureReferencePublicRPLogout(t, &c, origin)
 	} else if publicOIDCSelected {
 		configureReferencePublicOIDC(t, &c, origin)
+		if witness := extensions.oauthAuthorizationPrelogin; witness != nil {
+			witness.configure(t, &c)
+		}
 	} else if issuerOIDCSelected {
 		configureReferenceConfidentialOIDC(t, &c, origin)
 		if extensions.oauthConfidentialOIDCHumanExchange {
@@ -3379,7 +3386,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var err error
 	publicSilent := reference.OAuthPublicOIDCSilentConfiguration{ConsentReuseTTL: time.Minute}
 	publicBrowser := reference.OAuthPublicOIDCBrowserConfiguration{FreshAuthentication: true, ConsentReuseTTL: time.Minute}
-	if witness := extensions.oauthDynamicRegistration; witness != nil {
+	if witness := extensions.oauthAuthorizationPrelogin; witness != nil {
+		stores, err = witness.compose(c, deps)
+	} else if witness := extensions.oauthDynamicRegistration; witness != nil {
 		stores, err = witness.compose(c, deps)
 	} else if extensions.oauthOIDCClientRotateSecret {
 		stores, err = reference.ComposeStoresWithOAuthOIDCClientRotation(c, deps, reference.OAuthOIDCClientRotationConfiguration{Enable: true})
@@ -4020,7 +4029,9 @@ END $$`); err != nil {
 	}
 	if extensions.oauthDevice || issuerOIDCSelected {
 		composeNativeIssuer := reference.ComposeStores
-		if witness := extensions.oauthDynamicRegistration; witness != nil {
+		if witness := extensions.oauthAuthorizationPrelogin; witness != nil {
+			composeNativeIssuer = witness.compose
+		} else if witness := extensions.oauthDynamicRegistration; witness != nil {
 			composeNativeIssuer = witness.compose
 		} else if extensions.oauthPublicOIDCEmail {
 			composeNativeIssuer = reference.ComposeStoresWithOAuthPublicOIDCEmail
@@ -4670,6 +4681,7 @@ END $$`); err != nil {
 		{"identity.oauth-server.client-get", extensions.oauthConfidentialOIDCClientReads},
 		{"identity.oauth-server.client-list", extensions.oauthConfidentialOIDCClientReads},
 		{"identity.oauth-server.client-get-public", extensions.oauthOIDCAuthenticatedPublicClient},
+		{"identity.oauth-server.client-get-public-prelogin", extensions.oauthAuthorizationPrelogin != nil},
 		{"identity.oauth-server.client-create", extensions.oauthOIDCClientCreate != nil && extensions.oauthOIDCClientCreate.selected},
 		{"identity.oauth-server.client-rotate-secret", extensions.oauthOIDCClientRotateSecret},
 		{"identity.oauth-server.client-update", updateClient},
@@ -6809,6 +6821,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			manager := authorization.SubjectID(user)
 			oidcManager.manager.Store(&manager)
+			if witness := extensions.oauthAuthorizationPrelogin; witness != nil {
+				witness.prove(t, ctx, c, deps, features, client, origin, cookies, csrf, fresh, readSession)
+				return
+			}
 			if extensions.oauthOIDCClientRotateSecret {
 				observer := referenceClientMutationNativeObserver(t, c, deps)
 				proveReferenceOIDCClientRotateSecret(t, ctx, c, features, client, origin, cookies, csrf, observer)

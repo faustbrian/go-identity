@@ -27,7 +27,7 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261221023301-c8022fb7f0b7
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261221023807-61d73e2fb828
 	github.com/faustbrian/go-identity/email v0.0.0-20261220125255-55585014826c
-	github.com/faustbrian/go-identity/http v0.0.0-20261220051243-0e5e359a1782
+	github.com/faustbrian/go-identity/http v0.0.0-20261221070916-3d209b666e91
 	github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261221065325-c5ad41298e03
 	github.com/faustbrian/go-identity/http/apikey v0.0.0-20261221072841-fcc48f1460a7
 	github.com/faustbrian/go-identity/http/email v0.0.0-20261204101515-94eae9137e3f
@@ -35,7 +35,7 @@ require (
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261220072011-014f68746bd4
 	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261217131114-6192a82e8fbd
 	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261220074510-9b94be974115
-	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261220132300-2d1b4a76b802
+	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261221073334-c86aa8f8489a
 	github.com/faustbrian/go-identity/http/organization v0.0.0-20261221072622-1dcbe61d3ff3
 	github.com/faustbrian/go-identity/http/otp v0.0.0-20261220061159-9aa073cf4576
 	github.com/faustbrian/go-identity/http/passkey v0.0.0-20261220085535-1304cbf73583
@@ -71,15 +71,15 @@ require (
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261220125905-9086081bdc48
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261220131601-71bdc385cedf
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220105112-8d40366a04ac
-	github.com/faustbrian/go-identity/session v0.0.0-20261221045057-164516ead3b7
-	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261221052123-d8c0e3f96508
+	github.com/faustbrian/go-identity/session v0.0.0-20261221054058-d09552b74f62
+	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261221062728-f7afd93b84c1
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
 	github.com/faustbrian/go-migrations/v3 v3.2.2
-	github.com/faustbrian/go-oauth-server v0.0.0-20261220111143-7c5758add5ca
+	github.com/faustbrian/go-oauth-server v0.0.0-20261221061452-98f45437715d
 	github.com/faustbrian/go-oauth-server/device v0.0.0-20261220073952-213e7af88969
 	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220132905-1ba50a5a7d4f
-	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261220133047-e6538057fecb
+	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261221065708-a0046934bf45
 	github.com/faustbrian/go-openapi/v2 v2.1.0
 	github.com/faustbrian/go-organization v0.0.0-20261221063641-a7ee8649b002
 	github.com/faustbrian/go-organization/postgres v0.0.0-20261221070703-1810facc459a

@@ -36,7 +36,13 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 	shared := s.state.httpRate.backend
 	rate := oauthhttp.RateConfig{Shared: shared, Namespace: n.transport.Namespace, Now: time.Now, MaximumDuration: n.rateBudget}
 	browserFeature := oauthhttp.NewFeatureWithHumanAuthorization
-	if n.humanExchange {
+	if n.prelogin != nil {
+		browserFeature = func(ctx context.Context, c oauthhttp.FeatureConfig, auth oauthhttp.HumanAuthorizationConfig) (identityhttp.Feature, error) {
+			return oauthhttp.NewFeatureWithPublicAuthorizationPrelogin(ctx, c, auth, oauthhttp.AuthorizationPreloginConfig{
+				Service: n.prelogin.service, AuthRate: s.state.httpRate.limiter,
+			})
+		}
+	} else if n.humanExchange {
 		browserFeature = oauthhttp.NewFeatureWithHumanAuthorizationAndExchange
 	} else if !n.public && n.accountSelection != nil {
 		browserFeature = func(ctx context.Context, c oauthhttp.FeatureConfig, auth oauthhttp.HumanAuthorizationConfig) (identityhttp.Feature, error) {
