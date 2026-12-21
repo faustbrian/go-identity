@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Explicitly select USER creation metadata on the existing keyed create route.
+  Preserve omitted versus empty metadata, current native owner authority and
+  original reveal-once custody. Organization metadata keeps its independent
+  selection, and default request and response schemas remain unchanged.
+
 - Describe administrator deletion as a native server-selected USER profile,
   including explicit imported-legacy composition, without changing its request,
   strict bearer authority or handler defaults.

@@ -39,8 +39,15 @@ It does not issue a session or change the request-authentication extractor.
 an explicit `organizationID` may then supply bounded string-object `metadata`.
 It is bound atomically to the original native issuance and projected under
 current response authority. Omission preserves old wire behavior; USER bodies
-and unselected routes reject the field. See the
+reject the field unless separately selected below. See the
 [Reference walkthrough](../../reference/apikey_organization_create_metadata.md).
+
+`Config.UserCreateMetadata` separately requires `Create` and a field budget of
+at least 84. It admits the same bounded metadata on self-owned USER creation,
+preserving omission versus an explicit empty object, original keyed intent and
+reveal-once custody. It does not admit organization metadata; the two flags may
+be explicitly selected together. The default route still rejects metadata.
+See [USER creation metadata](user_create_metadata.md).
 
 | Selection | Method/path | Input |
 | --- | --- | --- |

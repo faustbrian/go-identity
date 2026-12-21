@@ -161,7 +161,12 @@ func newSelectedMutationHandler(c Config, action string, network *identityhttp.N
 			} else if action == "create" {
 				fields := 3
 				if raw, present := body["metadata"]; present {
-					if !c.OrganizationCreateMetadata || !organizations {
+					_, organization := body["organizationID"]
+					metadataAllowed := c.UserCreateMetadata
+					if organization {
+						metadataAllowed = organizations && c.OrganizationCreateMetadata
+					}
+					if !metadataAllowed {
 						return nil, identityhttp.ErrInvalidInput
 					}
 					metadata, err := decodeCreationMetadata(raw)
@@ -177,7 +182,7 @@ func newSelectedMutationHandler(c Config, action string, network *identityhttp.N
 					}
 					fields++
 				}
-				if in.create.Metadata != nil && in.create.OrganizationID == "" {
+				if in.create.Metadata != nil && in.create.OrganizationID == "" && !c.UserCreateMetadata {
 					return nil, identityhttp.ErrInvalidInput
 				}
 				if len(body) != fields || field("name", &in.create.Name) != nil || field("permissions", &in.create.Permissions) != nil || field("expiresAt", &in.create.ExpiresAt) != nil || in.create.Permissions == nil {
