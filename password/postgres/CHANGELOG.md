@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Discover explicitly selected email-code reset output origins through separate
+  bounded native indexes and the existing admitted Password consumer contract.
+  Ordinary discovery and reset execution gates remain unchanged.
+
 - Compose selected sessionless email-code password recovery through the existing
   native request/completion owners, with original hidden capability custody,
   canonical replacement/session effects and receipt-only recovery. Kernel

@@ -37,6 +37,30 @@ original local envelope keys and returns only match, different recipient, hold,
 or a failure. Close the transaction promptly and roll back on error. This read
 does not erase input, retire the request or acknowledge cleanup.
 
+## Find selected email-code reset output origins
+
+For selected request output, install Capability's separate
+`EmailOTPResetOriginIndexMigrations` under its own migration namespace. For
+selected completion output, append
+`UserAnonymizeEmailOTPResetCompletionOriginsMigrationSource` at an unused
+version after the complete selected password material history. Both indexes
+are concurrent and forward-only. A failed concurrent build can leave an
+invalid index; disable selected discovery, remove only that invalid selected
+index, and retry its migration before enabling discovery. Keep the indexes
+while the selected reader remains enabled.
+
+Call `Repository.ListUserAnonymizeEmailOTPResetRequestOrigins` and
+`Repository.ListUserAnonymizeEmailOTPResetCompletionOrigins` explicitly in a
+bounded admitted primary transaction, using the existing Password consumer
+selection. Iterate each independent stream with its returned `NextCursor`
+while `HasMore` is true. Holds expose no page or progress. Close each read
+transaction before invoking the corresponding Kernel selected output eraser
+in a fresh admitted transaction. Finish or retry erasure before advancing.
+Candidates include expired or consumed retained grants and already-cleaned
+originals; discovery does not open output or acknowledge cleanup. Ordinary
+readers retain their original purposes and index requirements. Reset execution
+remains independently gated.
+
 ## Administrative anonymization proof storage
 
 For native anonymization, append `UserAnonymizeConsumptionMigrationSource` to

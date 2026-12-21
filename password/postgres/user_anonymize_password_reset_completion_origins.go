@@ -54,6 +54,10 @@ func (UserAnonymizePasswordResetCompletionOrigins) Format(s fmt.State, _ rune) {
 // output. Retain admission locks until commit/rollback; every error returns zero
 // and requires rollback. No transaction or resource ownership is transferred.
 func (r *Repository) ListUserAnonymizePasswordResetCompletionOrigins(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection UserAnonymizeMaterialSelection, page UserAnonymizePasswordResetCompletionOriginPage) (UserAnonymizePasswordResetCompletionOrigins, error) {
+	return r.listUserAnonymizePasswordResetCompletionOrigins(ctx, tx, scope, selection, page, userAnonymizePasswordResetCompletionOriginsSQL, userAnonymizePasswordResetCompletionOriginsIndexReadySQL)
+}
+
+func (r *Repository) listUserAnonymizePasswordResetCompletionOrigins(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, selection UserAnonymizeMaterialSelection, page UserAnonymizePasswordResetCompletionOriginPage, originsSQL, readinessSQL string) (UserAnonymizePasswordResetCompletionOrigins, error) {
 	var zero UserAnonymizePasswordResetCompletionOrigins
 	cursor, err := passwordResetCompletionOriginCursor(page)
 	if ctx == nil || !r.configuredWriter() || err != nil {
@@ -80,10 +84,10 @@ func (r *Repository) ListUserAnonymizePasswordResetCompletionOrigins(ctx context
 		return UserAnonymizePasswordResetCompletionOrigins{Held: true}, nil
 	}
 	var ready bool
-	if err := tx.QueryRow(bounded, userAnonymizePasswordResetCompletionOriginsIndexReadySQL).Scan(&ready); err != nil || !ready {
+	if err := tx.QueryRow(bounded, readinessSQL).Scan(&ready); err != nil || !ready {
 		return zero, readerFailure(bounded)
 	}
-	rows, err := tx.Query(bounded, userAnonymizePasswordResetCompletionOriginsSQL, string(scope.TenantID), string(scope.UserID), cursor, int32(page.Limit+1))
+	rows, err := tx.Query(bounded, originsSQL, string(scope.TenantID), string(scope.UserID), cursor, int32(page.Limit+1))
 	if err != nil {
 		return zero, readerFailure(bounded)
 	}
