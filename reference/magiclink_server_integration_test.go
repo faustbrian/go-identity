@@ -278,6 +278,10 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		t.Fatal("magic-link landing custody")
 	}
 	token := strings.TrimPrefix(u.Fragment, "token=")
+	if fixture := referenceMagicLinkPolicyRefusal(ctx); fixture != nil {
+		fixture.prove(t, ctx, f, workers, invoke, receiveLink, flow, browser, request, token, ack.CommandID)
+		return
+	}
 	if fixture := referenceMagicLinkExpiry(ctx); fixture != nil {
 		fixture.prove(t, ctx, f, features, config, invoke, flow, browser, request, token, ack.CommandID)
 		return

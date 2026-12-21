@@ -842,7 +842,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	migrationConfig.magicTOTP = magicTOTP != nil
-	migrationConfig.magicSignup = c.MagicLink != nil && c.MagicLink.Request.Signup != nil
+	migrationConfig.magicSignup = c.MagicLink.retainsSignupHistory()
 	if magicPreauth != nil {
 		migrationConfig.preauthIssue = true
 	}

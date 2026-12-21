@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 22/67 · W3: 0/67 · slots busy: 12/12 (11:01 UTC assignments; refills on completion)
+# W1+: 67/67 · W2+: 23/67 · W3: 0/67 · slots busy: 12/12 (11:13 UTC assignments; refills on completion)
 
-Overall launch-scope estimate: ~70–75% (judgment, not measured). SAML W2 public397c8deb and API Valkey W2 public c07307a4. Native OTP full acceptance cb2d0bc9 and selected HTTP5d6dcb36 public; actual Reference underway. SCIM native repair ed9913d/external d58b205 public; Group repair Reference running. TOTP original Reference e09d5cb7, HIBP native344ff342, organization original-plan custody2cb5522 public. MagicLink selected PG/HTTPS/refusal PASS, native public pairwise bearer UserInfo PASS, security-key native migration PASS, phone factor concurrent index query PASS (dense denials scan3001→0); reviews/publication next. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
+Overall launch-scope estimate: ~70–75% (judgment, not measured). SAML, API Valkey and MagicLink root functional W2. MagicLink selected/refusal and ordinary signup proven on PostgreSQL/HTTPS; exact reconciled consumer included in this delivery. Native OTP cb2d0bc9 and HTTP5d6dcb36 public; selected Reference underway. SCIM native repair ed9913d/external d58b205 public, HTTP repair adapter underway. TOTP keyed native PG PASS and family PG/TLS Valkey PASS, review/publication pending. Organization hold authority24e0197, security-key native migration784850c8, phone factor index fb73150a and API revision9366c84d public. Last complete Linear assignment audit: 371/371 designated account; all named third-party drivers deferred.
 
 ## Unit table
 
@@ -34,7 +34,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/password/postgres | W1 | email current-address | Selected native OTP reset full actual PG success/wrong-code/unknown/erasure recovery cb2d0bc9 public; organization deletion proof698013bf public |
 | identity/username | W2 | — | Existing and configured username catalog composed; actual PG native/HTTPS passed, published 73aae354; W3 pending |
 | identity/email | W1 | current-address confirmation | Kernel f982d4ba and Capability812cefc public; native selected old-to-new confirmation and issuer composition underway |
-| identity/magiclink | W1 | Reference callback | Refusal root76f5a44a, native and HTTP a18ccccd public after real native PG; opt-in HTTPS profile underway |
+| identity/magiclink | W2 | — | Independent functional catalog closure: original signup refusal and current risk denial through opt-in HTTPS, ordinary signup retained; actual native and Reference PG pass. W3 pending |
 | identity/otp | W1 | — | Selected recovery root 4ae90cfc and closed Kernel issuance custody 856af276; selected native capability/OTP/password owners remain |
 | identity/otp/postgres | W1 | — | Native selected email-OTP password reset acceptance cb2d0bc9 public; phone OTP MFA native continuation remains |
 | identity/phone | W1 | phone OTP to MFA | Tracked history export native55dd2811 and Reference9621481a public; typed non-final continuation delivered, native and HTTP composition remain |
@@ -51,12 +51,12 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/oauth/providers | W1 | — | Named third-party drivers deferred until explicitly requested; A28 Apple work preserved |
 | identity/oauth/onetap | W1 | queued native session query | Native41b3e9a/Reference151789bd, Kernel0c778ebf and Capability65db57a public; native session retirement query proof queued |
 | identity/oauth/proxy | W1 | — | Genuine linked preview v2/removal unlink retirement Reference fec2a04a public; terminal cascade ack remains |
-| identity/apikey | W1 | — | Native usage079fa72b and warm-cache Reference1706d1dc public. Concrete root gap: modern verify-only/deprecated revision states are rejected by profile.go; exact bounded migration selection remains |
+| identity/apikey | W1 | native revision | Root9366c84d bounded retained revision selector public; native authority/record selection underway, preserving original deadline and denial of issuance |
 | identity/apikey/postgres | W1 | — | Native usage079fa72b public after actual PG and 200-record page RED/GREEN; modern and finite/no-expiry legacy PG also passed |
 | identity/apikey/valkey | W2 | — | Selected standalone functional closure, including actual warm-cache revocation between successful source verification and authority observation; TLS race passes and independent review approves. W3 pending |
 | identity/impersonation | W1 | lifecycle checkpoint | Original status Work typed participant admission, rollback/replay, and bound representative checkpoint query passed actual PG; native revocation remains |
 | identity/impersonation/postgres | W1 | — | M24 native approved Start quota PG passed and pushed af0efcf3 |
-| organization | W1 | deletion plan | Native deletion action proof698013bf public after actual PG and installed-history RED/GREEN; root durable plan in progress |
+| organization | W1 | native hold | Original deletion plan2cb5522 and explicit root hold authority24e0197 public; native hold owner underway |
 | organization/postgres | W1 | — | Role snapshot8c36a76, native1810fac, HTTP1dcbe61d and real TEAM Reference c82cd329 public |
 | sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
 | sso/domain-verification | W2 | — | Standalone DNS/HTTPS and bounded method/result telemetry composed f1d165c/82b72ff/d18605ef; independent functional W2 recheck; exact latest CI and W3 pending |
@@ -83,15 +83,15 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 - canonical_session_event_contract: selected OTP reset Reference composition
 - generic_proxy_catalog_functional_completion: authoritative organization hold root
 - organization_recipient_native_public_dependency_pin: native current-address confirmation
-- review_selected_otp_output_erasure: native phone factor fence/index review
-- review_generic_oidc_w2_catalog_closure: MagicLink selected Reference review
+- phone_otp_mfa_root: exact phone-origin non-final continuation
+- oauth_server_root_w2: selected public pairwise Reference consumer
 - mfa_security_key_second_factor: security-key second-factor protocol/native prerequisite
-- scim_connection_selected_profile_resume: Group repair Reference exact runtime
-- apikey_shared_issuer_next_functional_profile: API root revision organization deadline guard
-- review_sso_oauth2_role_snapshot_prerequisite: native public pairwise UserInfo review
-- session_valkey_canonical_lifecycle_consumer: family cache direct reconciliation
+- scim_connection_selected_profile_resume: selected Group-update HTTP adapter
+- apikey_shared_issuer_next_functional_profile: native retained API-key revision custody
+- review_direct_valkey_canonical_session_consumer: direct family cache consumer review
+- passkey_next_functional_catalog_profile: RS256 Reference PG/TLS and default denial
 
-Frozen runtime-ready queue: HIBP current-policy, SCIM Group repair, CAPTCHA successor and RS256 Reference; family Valkey, OneTap, impersonation native query, tenant lifecycle query and selected TOTP keyed native preference. Runtime shared-load mitigation: only one Reference graph/query fixture at a time; isolated ordinary native functional fixtures may overlap. No named-provider filler.
+Frozen runtime-ready queue: CAPTCHA successor Reference; OneTap, impersonation native query and tenant lifecycle query. HIBP current-policy and existing Reference PG/TLS tests passed; native keyed TOTP approved. Family Valkey passed and is under review; RS256 Reference runtime active. Runtime shared-load mitigation: only one Reference graph/query fixture at a time; isolated ordinary native functional fixtures may overlap. No named-provider filler.
 
 Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/golib-identity-platform-e4df128f4daf/issues): 371 unique tickets; 67 canonical parents, 67 catalog and 67 qualification children. Latest progress comments on delivery, OAuth2, recipient detail and toolkit; catalog closures retain CI/qualification boundaries.
 
@@ -100,7 +100,7 @@ Linear bulk audit complete [project](https://linear.app/shipit-oy-ab/project/gol
 | Assignment | Unit → W2 | Next profile | Writable paths |
 |---|---|---|---|
 
-| P2-MagicLink | identity/magiclink | Actual opt-in HTTPS callback refusal; frozen candidate | reference/magiclink* |
+| P2-family-review | identity/session/valkey | Review actual direct family-revocation consumer; then compose Reference | session/valkey/*family*; reference/session_family* |
 | P2-CAPTCHA | identity/risk/captcha | Actual selected configuration successor; frozen candidate | reference/captcha* |
 | P2-RS256 | passkey | Actual selected RS256 and default denial; frozen candidate | reference/passkey* |
 | P2-family-cache | identity/session/valkey | Actual family revoke through TLS Valkey; frozen candidate | session/valkey/*family* |

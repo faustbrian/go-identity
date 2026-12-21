@@ -29,6 +29,13 @@ type MagicLinkConfiguration struct {
 	// TOTP explicitly selects login completion for the native MFA challenge arm.
 	// It never selects an HTTP route or enrollment/trusted-device policy.
 	TOTP *MagicLinkTOTPConfiguration
+	// OriginalRequests retains at most sixteen explicitly selected original
+	// request configurations for the native consumer's refusal-only history.
+	// Consume must be selected. Profiles use the same graph authorization,
+	// session, issuer, delivery and current counted-risk owners; they never
+	// restore old signup/risk permission or mount another route. Keep original
+	// keys and immutable borrowed inputs available while callbacks are retained.
+	OriginalRequests []magicpg.RequestConfig
 }
 
 func composeMagicLink(c StoreConfiguration, d ReferenceDependencies, evaluation risk.Evaluator, captcha *magicpg.RequestCaptchaConfig) (*magicpg.RequestService, *magicpg.ConsumeService, error) {
@@ -41,12 +48,15 @@ func composeMagicLink(c StoreConfiguration, d ReferenceDependencies, evaluation 
 		return nil, nil, invalid
 	}
 	n, o := c.MagicLink.Request, c.OTP
-	if n.Risk.Evaluation != (risk.Evaluator{}) || n.Delivery.Owner != nil || n.Delivery.Renderer != nil || n.Session.Schema == "" || n.Session.Schema != o.Store.PreAuth.Schema || n.GlobalAuthorityID != o.Store.GlobalAuthorityID || n.MaximumDuration > o.Timeout || n.Session.MaximumDuration > o.Timeout || n.Coordinator.MaximumDuration > o.Timeout || n.Delivery.ProviderVersion != o.ProviderVersion {
+	if len(c.MagicLink.OriginalRequests) > 16 || len(c.MagicLink.OriginalRequests) != 0 && c.MagicLink.Consume == nil {
 		return nil, nil, invalid
 	}
-	for _, policy := range []*kernel.CommandQueryPolicy{n.Coordinator.QueryPolicy, n.Coordinator.AdmissionPolicy, &n.RequestKeys.Policy} {
-		if policy == nil || policy.PolicyVersion != o.RequestKeys.Policy.PolicyVersion || !sameServerAuthorization(policy.Authorization, o.RequestKeys.Policy.Authorization) {
-			return nil, nil, invalid
+	if err := validateMagicLinkRequestProfile(n, o); err != nil {
+		return nil, nil, err
+	}
+	for _, original := range c.MagicLink.OriginalRequests {
+		if err := validateMagicLinkRequestProfile(original, o); err != nil {
+			return nil, nil, err
 		}
 	}
 	if c.MagicLink.Consume != nil && (o.Signin == nil || n.Session.Schema != o.Signin.Session.Schema || c.MagicLink.Consume.PolicyNamespace != o.Store.UserPolicyNamespace) {
@@ -64,13 +74,14 @@ func composeMagicLink(c StoreConfiguration, d ReferenceDependencies, evaluation 
 	if err != nil {
 		return nil, nil, invalid
 	}
-	n.Risk.Evaluation, n.Delivery.Owner, n.Delivery.Renderer = evaluation, owner, renderer
-	var request *magicpg.RequestService
-	if captcha == nil {
-		request, err = magicpg.NewRequestService(d.PostgreSQL, n, keys)
-	} else {
-		request, err = magicpg.NewRequestServiceWithCaptcha(d.PostgreSQL, n, keys, *captcha)
+	construct := func(profile magicpg.RequestConfig) (*magicpg.RequestService, error) {
+		profile.Risk.Evaluation, profile.Delivery.Owner, profile.Delivery.Renderer = evaluation, owner, renderer
+		if captcha == nil {
+			return magicpg.NewRequestService(d.PostgreSQL, profile, keys)
+		}
+		return magicpg.NewRequestServiceWithCaptcha(d.PostgreSQL, profile, keys, *captcha)
 	}
+	request, err := construct(n)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -81,7 +92,34 @@ func composeMagicLink(c StoreConfiguration, d ReferenceDependencies, evaluation 
 	if err != nil {
 		return nil, nil, err
 	}
+	if len(c.MagicLink.OriginalRequests) != 0 {
+		originals := make([]*magicpg.RequestService, 0, len(c.MagicLink.OriginalRequests))
+		for _, profile := range c.MagicLink.OriginalRequests {
+			original, err := construct(profile)
+			if err != nil {
+				return nil, nil, err
+			}
+			originals = append(originals, original)
+		}
+		consume, err = consume.WithOriginalRequestProfiles(originals...)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	return request, consume, nil
+}
+
+func validateMagicLinkRequestProfile(n magicpg.RequestConfig, o *OTPSendConfiguration) error {
+	invalid := identity.InvalidInputError{Field: "reference_magic_link"}
+	if o == nil || n.Risk.Evaluation != (risk.Evaluator{}) || n.Delivery.Owner != nil || n.Delivery.Renderer != nil || n.Session.Schema == "" || n.Session.Schema != o.Store.PreAuth.Schema || n.GlobalAuthorityID != o.Store.GlobalAuthorityID || n.MaximumDuration > o.Timeout || n.Session.MaximumDuration > o.Timeout || n.Coordinator.MaximumDuration > o.Timeout || n.Delivery.ProviderVersion != o.ProviderVersion {
+		return invalid
+	}
+	for _, policy := range []*kernel.CommandQueryPolicy{n.Coordinator.QueryPolicy, n.Coordinator.AdmissionPolicy, &n.RequestKeys.Policy} {
+		if policy == nil || policy.PolicyVersion != o.RequestKeys.Policy.PolicyVersion || !sameServerAuthorization(policy.Authorization, o.RequestKeys.Policy.Authorization) {
+			return invalid
+		}
+	}
+	return nil
 }
 
 // Format redacts issuer, envelope and policy custody.

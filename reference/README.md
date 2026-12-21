@@ -6012,6 +6012,9 @@ actual one-hour lane can prove genuine fresh warmup.
 
 ### Selected magic-link signup
 
+For already-issued prospective links after disabling signup, see
+[retained callback policy refusals](magiclink_policy_refusal.md).
+
 For request-selected magic-link email language, set
 `MagicLink.Request.Delivery.RequestLocales = true` and list up to eight
 canonical locales in `MagicLink.Request.Delivery.Locales`, default first.

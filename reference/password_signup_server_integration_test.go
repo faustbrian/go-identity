@@ -523,6 +523,7 @@ type signupGraphExtensions struct {
 	emailSigninLocalization        *referenceEmailOTPSigninLocalizationFixture
 	magicLinkErrorLocale           *referenceMagicLinkErrorLocaleFixture
 	magicLinkExpiry                *referenceMagicLinkExpiryFixture
+	magicLinkPolicyRefusal         *referenceMagicLinkPolicyRefusalFixture
 	emailOTPSendDelivery           *referenceEmailOTPSendDeliveryFixture
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
@@ -1022,6 +1023,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if fixture := extensions.magicLinkExpiry; fixture != nil {
 		ctx = context.WithValue(ctx, referenceMagicLinkExpiryContextKey{}, fixture)
+	}
+	if fixture := extensions.magicLinkPolicyRefusal; fixture != nil {
+		ctx = context.WithValue(ctx, referenceMagicLinkPolicyRefusalContextKey{}, fixture)
 	}
 	if witness := extensions.passwordOTPRotation; witness != nil {
 		ctx = context.WithValue(ctx, referencePasswordOTPRotationContextKey{}, witness)
@@ -4887,6 +4891,9 @@ END $$`); err != nil {
 	}
 	if toolkit := extensions.magicLinkToolkit; toolkit != nil {
 		network.Config.Handler = toolkit.observe(network.Config.Handler)
+	}
+	if fixture := extensions.magicLinkPolicyRefusal; fixture != nil {
+		network.Config.Handler = fixture.bind(t, ctx, c, deps, config, workerConfigs, network.Config.Handler)
 	}
 	network.StartTLS()
 	client := network.Client()

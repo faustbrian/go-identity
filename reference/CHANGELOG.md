@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Opt into retained original MagicLink request profiles for authenticated
+  historical signup refusal, preserving installed signup history without
+  enabling current signup. Current graph risk/callback/query owners remain
+  authoritative; existing HTTPS consumption distinguishes `signup_disabled`
+  and real fresh `risk_denied` without credentials or consuming effects.
+
 - Opt the existing durable last-method policy into genuine password/TOTP
   completion and ordinary password fallback, with explicit current-TOTP
   preference authority and unchanged consent, rollback and replay semantics.
