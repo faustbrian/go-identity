@@ -112,10 +112,10 @@ func (r VelocityRecovery) CheckHealthy(ctx context.Context, healthy VelocityHeal
 // cannot affect a successor. New recovery still requires authoritative lease
 // expiry. This denial operation performs no native IO and cannot resurrect health.
 func (r VelocityRecovery) InvalidateHealthy(ctx context.Context, healthy VelocityHealthy) error {
-	return r.invalidateHealthy(ctx, healthy, nil)
+	return r.invalidateHealthy(ctx, healthy, nil, nil)
 }
 
-func (r VelocityRecovery) invalidateHealthy(ctx context.Context, healthy VelocityHealthy, original *velocityUnavailableAudit) error {
+func (r VelocityRecovery) invalidateHealthy(ctx context.Context, healthy VelocityHealthy, original *velocityUnavailableAudit, lifecycle *velocityUnavailableLifecycle) error {
 	if r.state == nil || healthy.state == nil || healthy.state.owner != r.state || healthy.state.activated.IsZero() {
 		return identity.InvalidInputError{Field: "velocity_health"}
 	}
@@ -139,6 +139,15 @@ func (r VelocityRecovery) invalidateHealthy(ctx context.Context, healthy Velocit
 	}
 	if original != nil {
 		if err := stageVelocityUnavailableAudit(bounded, tx, original, wasHealthy); err != nil {
+			return err
+		}
+	}
+	if lifecycle != nil {
+		withdrawal, err := lifecycle.withdrawal()
+		if err != nil {
+			return err
+		}
+		if err := s.persistEpochWithdrawal(bounded, tx, h.lease.tenant, h.lease.epoch, withdrawal, wasHealthy); err != nil {
 			return err
 		}
 	}

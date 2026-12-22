@@ -118,7 +118,7 @@ func (r VelocityRecovery) InvalidateHealthyAudited(ctx context.Context, i Veloci
 	if i.state == nil || r.state == nil || i.state.owner != r.state {
 		return identity.InvalidInputError{Field: "velocity_invalidation_audit"}
 	}
-	return r.invalidateHealthy(ctx, i.state.healthy, i.state)
+	return r.invalidateHealthy(ctx, i.state.healthy, i.state, nil)
 }
 
 func stageVelocityUnavailableAudit(ctx context.Context, tx pgx.Tx, original *velocityUnavailableAudit, wasHealthy bool) error {

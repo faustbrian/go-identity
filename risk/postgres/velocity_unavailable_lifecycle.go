@@ -1,0 +1,193 @@
+package postgres
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"math"
+	"strconv"
+	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/risk"
+	"github.com/jackc/pgx/v5"
+)
+
+// RiskEpochUnavailableLifecycleWriter is the configured durable outbox owner
+// for exactly risk_valkey.epoch_unavailable.v1. It is not a request callback or
+// a generic canonical-event sink. Persist receives the original native
+// transaction and closed metadata only after the locked owner rechecked the
+// published epoch and its lifecycle revision. It must use the existing outbox
+// binding, uniqueness and pruning owner and must not commit, roll back, retain
+// the transaction or perform network IO. The bool is true only for newly
+// accepted persistence and false only for an exact retained duplicate.
+type RiskEpochUnavailableLifecycleWriter interface {
+	RiskEpochUnavailableSchema() identity.LifecycleEventSchemaV1
+	PersistRiskEpochUnavailable(context.Context, pgx.Tx, kernel.RiskEpochUnavailableLifecycle) (inserted bool, err error)
+}
+
+// VelocityUnavailableLifecycle retains one original withdrawal event identity
+// with the existing unavailable audit and configured outbox owner. Zero is
+// invalid; formatting and serialization are redacted. EventID is metadata, not
+// commit proof.
+type VelocityUnavailableLifecycle struct{ state *velocityUnavailableLifecycle }
+type velocityUnavailableLifecycle struct {
+	owner  *velocityRecovery
+	audit  *velocityUnavailableAudit
+	writer RiskEpochUnavailableLifecycleWriter
+	event  identity.LifecycleEventID
+}
+
+// EventID returns only the original canonical identity; zero returns empty.
+func (i VelocityUnavailableLifecycle) EventID() identity.LifecycleEventID {
+	if i.state == nil {
+		return ""
+	}
+	return i.state.event
+}
+func (VelocityUnavailableLifecycle) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "postgres.VelocityUnavailableLifecycle(redacted)")
+}
+func (VelocityUnavailableLifecycle) MarshalJSON() ([]byte, error) {
+	return nil, risk.ErrSensitiveSerialization
+}
+func (VelocityUnavailableLifecycle) MarshalText() ([]byte, error) {
+	return nil, risk.ErrSensitiveSerialization
+}
+
+// PrepareUnavailableLifecycle selects the exact closed durable writer and
+// allocates one retained event identity for an existing unavailable audit. It
+// performs no database or native IO. Retain the returned value: a fresh
+// allocation cannot reconcile an earlier commit.
+func (r VelocityRecovery) PrepareUnavailableLifecycle(ctx context.Context, a VelocityUnavailableAudit, writer RiskEpochUnavailableLifecycleWriter) (VelocityUnavailableLifecycle, error) {
+	invalid := identity.InvalidInputError{Field: "velocity_unavailable_lifecycle"}
+	if ctx == nil {
+		return VelocityUnavailableLifecycle{}, invalid
+	}
+	if err := ctx.Err(); err != nil {
+		return VelocityUnavailableLifecycle{}, err
+	}
+	if r.state == nil || a.state == nil || a.state.owner != r.state || writer == nil || writer.RiskEpochUnavailableSchema() != identity.LifecycleRiskEpochUnavailableV1 ||
+		a.state.record.Action() != "identity.risk_valkey.mark_unavailable" {
+		return VelocityUnavailableLifecycle{}, invalid
+	}
+	event, err := identity.NewLifecycleEventID()
+	if err != nil {
+		return VelocityUnavailableLifecycle{}, err
+	}
+	return VelocityUnavailableLifecycle{state: &velocityUnavailableLifecycle{owner: r.state, audit: a.state, writer: writer, event: event}}, nil
+}
+
+// InvalidateHealthyLifecycle is InvalidateHealthyAudited that also withdraws
+// the published epoch's lifecycle: in the same native transaction it advances
+// the epoch's lifecycle revision from its publication head by one and stages one
+// risk_valkey.epoch_unavailable.v1 through the outbox owner. An epoch whose
+// publication was never recorded as a lifecycle event emits nothing. Retrying
+// the same value after an ambiguous commit accepts only the retained exact
+// duplicate. A commit acknowledgement error is UnknownCommitError bound to the
+// original audit command.
+func (r VelocityRecovery) InvalidateHealthyLifecycle(ctx context.Context, i VelocityUnavailableLifecycle) error {
+	if r.state == nil || i.state == nil || i.state.owner != r.state || i.state.audit == nil || i.state.audit.owner != r.state {
+		return identity.InvalidInputError{Field: "velocity_unavailable_lifecycle"}
+	}
+	return r.invalidateHealthy(ctx, i.state.audit.healthy, i.state.audit, i.state)
+}
+
+// velocityWithdrawal is the attribution and retained identity of one epoch
+// withdrawal event.
+type velocityWithdrawal struct {
+	writer      RiskEpochUnavailableLifecycleWriter
+	event       identity.LifecycleEventID
+	command     identity.CommandID
+	correlation identity.CommandID
+	actor       identity.SubjectID
+	policy      uint64
+	occurred    time.Time
+}
+
+func (i *velocityUnavailableLifecycle) withdrawal() (velocityWithdrawal, error) {
+	a := i.audit
+	policy, err := strconv.ParseUint(a.record.Policy().Version, 10, 64)
+	if err != nil || policy == 0 {
+		return velocityWithdrawal{}, identity.UnavailableError{}
+	}
+	return velocityWithdrawal{writer: i.writer, event: i.event, command: a.command, correlation: identity.CommandID(a.record.Context().CorrelationID()),
+		actor: identity.SubjectID(a.record.Actor().ID()), policy: policy, occurred: a.record.OccurredAt()}, nil
+}
+
+// persistEpochWithdrawal runs inside the owner's transaction under the scope
+// lock, before the state change. first is true when this transaction performs
+// the withdrawal and false when it reconciles an already-withdrawn epoch. A
+// withdrawal advances the lifecycle revision from a publication head by one,
+// so each activation is withdrawn at most once; an epoch with no recorded
+// publication event emits nothing.
+func (s *velocityRecovery) persistEpochWithdrawal(ctx context.Context, tx pgx.Tx, tenant string, epoch [16]byte, w velocityWithdrawal, first bool) error {
+	if w.writer == nil || w.writer.RiskEpochUnavailableSchema() != identity.LifecycleRiskEpochUnavailableV1 {
+		return identity.UnavailableError{}
+	}
+	var text string
+	var withdrawnText *string
+	var retained []byte
+	if err := tx.QueryRow(ctx, `SELECT lifecycle_revision::text,unavailable_lifecycle_revision::text,unavailable_lifecycle_event_id FROM `+s.journal.schema+`.velocity_epochs WHERE tenant_id=$1 AND namespace_digest=$2 AND epoch=$3`, tenant, s.journal.namespace, epoch[:]).Scan(&text, &withdrawnText, &retained); err != nil {
+		return identity.UnavailableError{}
+	}
+	revision, err := strconv.ParseUint(text, 10, 64)
+	if err != nil || strconv.FormatUint(revision, 10) != text || revision == math.MaxUint64 {
+		return identity.UnavailableError{}
+	}
+	var withdrawn uint64
+	if withdrawnText != nil {
+		withdrawn, err = strconv.ParseUint(*withdrawnText, 10, 64)
+		if err != nil || strconv.FormatUint(withdrawn, 10) != *withdrawnText || withdrawn < 2 || withdrawn > revision {
+			return identity.UnavailableError{}
+		}
+	}
+	if revision == 0 {
+		return nil
+	}
+	eventBytes, err := base64.RawURLEncoding.DecodeString(string(w.event))
+	if err != nil || len(eventBytes) != 16 {
+		return identity.UnavailableError{}
+	}
+	before, after := revision, revision+1
+	if first {
+		// The head must be a publication, not an earlier withdrawal.
+		if withdrawn == revision {
+			return identity.UnavailableError{}
+		}
+	} else {
+		if withdrawn != revision || string(retained) != string(eventBytes) {
+			return identity.UnavailableError{}
+		}
+		before, after = revision-1, revision
+	}
+	envelope, err := identity.NewLifecycleEnvelopeV1(identity.LifecycleEnvelopeSpecV1{
+		EventID: w.event, Schema: identity.LifecycleRiskEpochUnavailableV1, SchemaMajor: 1,
+		AggregateKind: identity.LifecycleAggregateRiskVelocityEpochV1, AggregateID: identity.SubjectID(base64.RawURLEncoding.EncodeToString(epoch[:])), AggregateVersion: after,
+		TenantID: identity.TenantID(tenant), CommandID: w.command, OccurredAtMicroseconds: w.occurred.UTC().UnixMicro(), PolicyVersion: w.policy,
+		Actor: identity.LifecycleActorV1{Kind: authorization.SubjectServiceAccount, ID: w.actor}, CorrelationID: w.correlation,
+		EpochUnavailable: identity.LifecycleRiskEpochUnavailablePayloadV1{BeforeVersion: before},
+	})
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	projection, err := kernel.NewRiskEpochUnavailableLifecycle(envelope)
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	inserted, err := w.writer.PersistRiskEpochUnavailable(ctx, tx, projection)
+	if err != nil || inserted != first {
+		return velocityPublicationError(ctx, identity.UnavailableError{})
+	}
+	if first {
+		tag, err := tx.Exec(ctx, `UPDATE `+s.journal.schema+`.velocity_epochs SET lifecycle_revision=$4::numeric,unavailable_lifecycle_revision=$4::numeric,unavailable_lifecycle_event_id=$5 WHERE tenant_id=$1 AND namespace_digest=$2 AND epoch=$3 AND lifecycle_revision=$6::numeric`,
+			tenant, s.journal.namespace, epoch[:], strconv.FormatUint(after, 10), eventBytes, strconv.FormatUint(before, 10))
+		if err != nil || tag.RowsAffected() != 1 {
+			return identity.UnavailableError{}
+		}
+	}
+	return nil
+}

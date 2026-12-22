@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Emit `risk_valkey.epoch_unavailable.v1` when a published epoch is
+  invalidated: `PrepareUnavailableLifecycle` and `InvalidateHealthyLifecycle`
+  advance the epoch's lifecycle revision from its publication head once and
+  stage the event through a `RiskEpochUnavailableLifecycleWriter` in the
+  audited invalidation transaction. An epoch without a recorded publication
+  event emits nothing. `VelocityUnavailableLifecycleMigrationSource` retains
+  the withdrawal head.
+
 - Record each recovery lease generation's replay completion once:
   `PrepareReplayCompletion` and `PrepareCoveredClosureCompleted` insert a
   native completion row and stage `risk_valkey.replay_completed.v1` through a
