@@ -647,3 +647,33 @@ func TestSecurityKeyFactorProfilesPostgres(t *testing.T) {
 		})
 	}
 }
+
+// Sibling fences for pending security keys: the admin MFA reset authority read
+// sees the security-key factor reference as an unsupported method, so the
+// all-target reset fails closed, and the all-target disable statement removes
+// the pending enrollments while their immutable factor references remain. This
+// exercises the exact SQL the owners run, not the full disable or reset
+// services.
+func TestSecurityKeyPendingSiblingFencesPostgres(t *testing.T) {
+	f := newSecurityKeyEnrollmentFixture(t)
+	for i := 1; i <= 2; i++ {
+		f.parent.authority = uint64(i)
+		if _, err := f.begin(t); err != nil {
+			t.Fatalf("pending enrollment %d denied: %v (native %v)", i, err, f.parent.lastErr)
+		}
+	}
+	var version string
+	var active int32
+	var unsupported bool
+	if err := f.pool.Raw().QueryRow(f.ctx, adminMFAResetEffectAuthoritySQL, "tenant-a", "user-a").Scan(&version, &active, &unsupported); err != nil || !unsupported {
+		t.Fatal("admin reset did not see the pending security-key reference", unsupported, err)
+	}
+	n, err := f.pool.Raw().Exec(f.ctx, securityKeyDisablePendingSQL, "tenant-a", "user-a")
+	if err != nil || n.RowsAffected() != 2 {
+		t.Fatal("all-target disable did not remove both pending enrollments", err)
+	}
+	var pending, references int
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT (SELECT count(*) FROM identity_mfa.security_key_enrollments),(SELECT count(*) FROM identity_mfa.factor_references WHERE method='security-key')`).Scan(&pending, &references); err != nil || pending != 0 || references != 2 {
+		t.Fatal("disable left pending keys or dropped factor references", pending, references, err)
+	}
+}

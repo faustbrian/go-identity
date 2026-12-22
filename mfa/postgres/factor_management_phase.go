@@ -917,7 +917,11 @@ func (p *factorUpdatePhase) checkRemoval(ctx context.Context, w kernel.Work) err
 	}
 	if p.disable != nil && p.disable.Target == mfa.AllFactors {
 		rows.Close()
-		all, err := w.Query(ctx, `SELECT NOT EXISTS(SELECT 1 FROM `+p.state.factorTable()+` WHERE tenant_id=$1 AND user_id=$2 AND state<>3) AND NOT EXISTS(SELECT 1 FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2 AND state<>3)`, string(b.TenantID), string(b.UserID))
+		sql := `SELECT NOT EXISTS(SELECT 1 FROM ` + p.state.factorTable() + ` WHERE tenant_id=$1 AND user_id=$2 AND state<>3) AND NOT EXISTS(SELECT 1 FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2 AND state<>3)`
+		if p.state.shared.config.Profiles.SecurityKeys {
+			sql += ` AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2)`
+		}
+		all, err := w.Query(ctx, sql, string(b.TenantID), string(b.UserID))
 		if err != nil {
 			return err
 		}
@@ -983,8 +987,18 @@ func (p *factorUpdatePhase) revokePendingForDisable(ctx context.Context, w kerne
 			return err
 		}
 	}
+	if p.state.shared.config.Profiles.SecurityKeys {
+		// Unconfirmed security-key enrollments have no secret; removing the
+		// pending row makes its still-open WebAuthn ceremony unable to activate.
+		// Their immutable factor references remain.
+		if _, err := w.Exec(ctx, securityKeyDisablePendingSQL, string(b.TenantID), string(b.UserID)); err != nil {
+			return err
+		}
+	}
 	return nil
 }
+
+const securityKeyDisablePendingSQL = `DELETE FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2`
 func (p *factorUpdatePhase) destroy() {
 	if p.replacement != nil {
 		clearEnrollmentOutput(p.replacement)

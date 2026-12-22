@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- With FactorProfiles.SecurityKeys selected on the shared enrollment config,
+  all-target disable also removes unconfirmed security-key enrollments so their
+  open ceremony cannot activate, and requires none to remain. Admin all-target
+  MFA reset already fails closed on any security-key factor reference.
+
 - Add FactorProfiles, the installed optional factor storage every MFA owner
   must share. TOTPEnrollmentConfig.Profiles, PersistSelected on TOTP and OTP
   enrollment, RequireEmailOTPReset(Request)PreparationSelected and
