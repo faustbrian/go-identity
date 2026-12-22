@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The keyed rate-source stages keep invalid input as invalid input (400):
+  `InvalidInputError`, `phone.ErrInvalidChange`, `phone.ErrInvalidVerification`
+  and `phone.ErrNumberInvalid` from fresh preparation are no longer reported as
+  unavailable.
+
 - Keyed phone removal preparation returns `ProofDeniedError` for a genuine
   proof, CSRF, actor or subject mismatch or an explicit policy Deny. Stale
   directory state and outages stay unavailable.

@@ -14,6 +14,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
+	"github.com/faustbrian/go-identity/phone"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -362,12 +363,13 @@ func (KeyedEmailManagementConfig) MarshalText() ([]byte, error) {
 }
 
 // keyedRateFailure keeps fresh keyed rate-source preparation on the definite
-// classification: only the bare ProofDeniedError is a denial (403) and a
-// conflict stays a conflict (409); every other failure, including a stale
-// version or proof-store outage that the email primary reports as
-// ForbiddenError, is unavailable (503).
+// classification: only the bare ProofDeniedError is a denial (403), a
+// conflict stays a conflict (409) and invalid input stays invalid input
+// (400); every other failure, including a stale version or proof-store outage
+// that the email primary reports as ForbiddenError, is unavailable (503).
 func keyedRateFailure(err error) error {
-	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, new(identity.ConflictError)) {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, new(identity.ConflictError)) ||
+		errors.As(err, new(identity.InvalidInputError)) || errors.Is(err, phone.ErrInvalidChange) || errors.Is(err, phone.ErrInvalidVerification) || errors.Is(err, phone.ErrNumberInvalid) {
 		return err
 	}
 	//glippy:ignore error-type-assertion -- only the owner's bare definite denial is a 403; wrapped errors stay unavailable.
