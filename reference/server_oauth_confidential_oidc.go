@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	oauthhttp "github.com/faustbrian/go-identity/http/oauthserver"
 	oauth "github.com/faustbrian/go-oauth-server"
@@ -88,7 +89,7 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		}
 	}
 	if n.resourceVerifier != nil {
-		op, err := oauthhttp.NewProtectedResourceMetadataOperation(ctx, oauthhttp.ProtectedResourceMetadataConfig{
+		op, challenger, err := oauthhttp.NewProtectedResourceMetadataOperationWithChallenges(ctx, oauthhttp.ProtectedResourceMetadataConfig{
 			Verifier: n.resourceVerifier, Network: network, SafeRate: safe, MaximumDuration: n.maximum,
 		})
 		if err == nil && !referenceResourceNamesAuthorizationServer(ctx, n.core, n.resourceVerifier) {
@@ -103,6 +104,7 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 			}
 			return nil, err
 		}
+		s.resourceChallenger = challenger
 	}
 	if registration := n.registration; registration != nil {
 		op, err := oauthhttp.NewDynamicRegistrationOperation(oauthhttp.DynamicRegistrationConfig{
@@ -334,4 +336,17 @@ func referenceMetadataNameEachOther(authorization oauth.DiscoveryOauthMetadata, 
 	return resource.Resource != "" && authorization.Issuer != "" &&
 		slices.Contains(authorization.ProtectedResources, resource.Resource) &&
 		slices.Contains(resource.AuthorizationServers, authorization.Issuer)
+}
+
+// OAuthResourceChallenger returns the RFC 6750 challenger for the protected
+// resource whose RFC 9728 document this server mounts, for an application's
+// own protected routes. It is created only with that mounted route, so its
+// resource_metadata pointers fetch the served document. Without the
+// ComposeStoresWithOAuthResourceVerification route it returns
+// UnavailableError and no challenger.
+func (s *Server) OAuthResourceChallenger() (*oauthhttp.ResourceChallenger, error) {
+	if s == nil || s.resourceChallenger == nil {
+		return nil, identity.UnavailableError{}
+	}
+	return s.resourceChallenger, nil
 }

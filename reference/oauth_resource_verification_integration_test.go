@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"slices"
@@ -57,7 +58,7 @@ func (w *referenceOAuthResourceAccessWitness) selection(t *testing.T) reference.
 // prove reads the RFC 9728 document over HTTPS, obtains an access token through
 // the real browser consent and Basic code exchange, and verifies it with the
 // same native verifier that the document describes.
-func (w *referenceOAuthResourceAccessWitness) prove(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string) {
+func (w *referenceOAuthResourceAccessWitness) prove(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, server *reference.Server, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string) {
 	t.Helper()
 	browser := *client
 	browser.Jar = nil
@@ -96,6 +97,30 @@ func (w *referenceOAuthResourceAccessWitness) prove(t *testing.T, ctx context.Co
 	want := oauth.ProtectedResourceMetadata{Resource: origin, AuthorizationServers: []string{origin}, ScopesSupported: []string{"identity:read"}, BearerMethodsSupported: []string{"header"}}
 	if json.Unmarshal(wire, &metadata) != nil || !reflect.DeepEqual(metadata, want) || headers.Get("Cache-Control") != "no-store" {
 		t.Fatal("RFC 9728 metadata does not describe this resource", string(wire))
+	}
+
+	// The server's challenger points at the document it mounts: the
+	// resource_metadata URL of a real challenge fetches exactly that document.
+	challenger, err := server.OAuthResourceChallenger()
+	if err != nil || challenger == nil {
+		t.Fatal("protected-resource route mounted without its challenger", err)
+	}
+	recorded := httptest.NewRecorder()
+	challenger.Write(recorded, oauth.ErrInvalidResourceToken, "identity:read")
+	challenge := recorded.Header().Get("WWW-Authenticate")
+	const pointer = `Bearer resource_metadata="`
+	if recorded.Code != http.StatusUnauthorized || !strings.HasPrefix(challenge, pointer) || !strings.HasSuffix(challenge, `, error="invalid_token"`) {
+		t.Fatal("server challenger did not write the invalid-token challenge", recorded.Code, challenge)
+	}
+	target := strings.TrimPrefix(challenge, pointer)
+	target = target[:strings.IndexByte(target, '"')]
+	if !strings.HasPrefix(target, origin+"/") {
+		t.Fatal("challenge points at another origin", target)
+	}
+	wire, headers = call(request(http.MethodGet, strings.TrimPrefix(target, origin), "", ""), http.StatusOK)
+	var pointed oauth.ProtectedResourceMetadata
+	if json.Unmarshal(wire, &pointed) != nil || !reflect.DeepEqual(pointed, want) {
+		t.Fatal("challenge resource_metadata does not fetch the mounted document", string(wire))
 	}
 
 	type tokens struct {

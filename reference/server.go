@@ -14,6 +14,7 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 	magichttp "github.com/faustbrian/go-identity/http/magiclink"
 	oauthhttp "github.com/faustbrian/go-identity/http/oauth"
+	oauthserverhttp "github.com/faustbrian/go-identity/http/oauthserver"
 	otphttp "github.com/faustbrian/go-identity/http/otp"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
 )
@@ -132,6 +133,7 @@ type Readiness struct {
 // remaining OTP/browser routes and full lifecycle readiness remain in progress.
 type Server struct {
 	state               *storeState
+	resourceChallenger  *oauthserverhttp.ResourceChallenger
 	handler             http.Handler
 	document            identityhttp.OpenAPIDocument
 	policies            identity.PolicySet

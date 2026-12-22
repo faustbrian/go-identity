@@ -3019,6 +3019,20 @@ migration. Apply the issuer and shared administrative rate histories before
 serving the selected routes. Reuse an existing shared admin quota owner or
 supply the namespace, key and durable denial auditor together.
 
+## Optional OAuth protected resource on the issuer origin
+
+`ComposeStoresWithOAuthResourceVerification` makes the human code exchange
+issuer's origin the protected resource of one configured confidential Basic
+client. In-process resource reads verify that client's access tokens with
+`FeatureSet.VerifyOAuthResourceAccess`, and the same verifier's RFC 9728
+document is served at `/.well-known/oauth-protected-resource`. Reference mounts
+no protected HTTP resource route of its own. An application that adds one
+should answer failed requests with `Server.OAuthResourceChallenger()`: the
+`http/oauthserver` `ResourceChallenger` created with the mounted metadata route,
+so 401 and 403 challenges carry a `resource_metadata` pointer (RFC 9728
+section 5) that fetches the served document. Without this composition the
+method returns `UnavailableError`.
+
 ## Optional managed confidential OIDC issuer
 
 The [confidential phone profile](OAUTH_OIDC_PHONE.md) separately selects verified

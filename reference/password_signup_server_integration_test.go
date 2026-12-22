@@ -7108,10 +7108,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.oauthServerDiscovery {
 				proveReferenceOAuthServerDiscovery(t, ctx, c, client, origin)
+				if challenger, err := server.OAuthResourceChallenger(); challenger != nil || err == nil {
+					t.Fatal("server without the protected-resource route exposed a challenger")
+				}
 				return
 			}
 			if witness := extensions.oauthResourceAccess; witness != nil {
-				witness.prove(t, ctx, c, deps, features, client, origin, cookies, csrf)
+				witness.prove(t, ctx, c, deps, server, features, client, origin, cookies, csrf)
 				return
 			}
 			if extensions.oauthOIDCAuthenticatedPublicClient {
