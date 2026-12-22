@@ -221,7 +221,9 @@ every tenant, including the caller's own cancellation or deadline, because the
 write's replication stays unproven. Only after a read-only script (current
 check or pending-recovery read), which has no write for WAIT to prove, does the
 caller's own cancellation or deadline return that caller's context error and
-leave the shared owner serving other callers.
+leave the shared owner serving other callers. A lost or cancelled reply from a
+write-capable script also retires the owner: the script may have committed
+without any acknowledgement, and no later read can prove its replication.
 Neither WAIT nor profile checks renew marker, replay, counter or evidence expiry.
 The original current PostgreSQL eligibility and native confirmation remain
 mandatory; replication never supplies another authority or durable lockout.

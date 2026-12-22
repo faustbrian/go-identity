@@ -6,7 +6,9 @@
   WAIT after a read-only script (current check, pending-recovery read) as that
   caller's outcome instead of retiring the shared owner for every tenant. After
   any script that can write, every WAIT failure, including the caller's own
-  cancellation or deadline, still retires the owner.
+  cancellation or deadline, still retires the owner. A lost or cancelled reply
+  from a write-capable script now also retires the replicated owner, so a later
+  read-only recovery cannot admit a possibly committed, unacknowledged attempt.
 
 - Select a fixed single-shard cluster primary with original node and epoch
   continuity, bounded exact all-slot ownership and no replicas. Cross-slot

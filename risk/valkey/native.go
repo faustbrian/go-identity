@@ -287,6 +287,12 @@ func (t *nativeTransport) runScript(ctx context.Context, script string, keys, ar
 			}
 			return nil, ErrOutcomeUnknown
 		}
+		// A write-capable EVAL whose reply is lost or cancelled may have
+		// committed with no replica acknowledgement. Retire the replicated
+		// owner so no later read can admit that attempt. Reads are unchanged.
+		if t.config.topology == TopologyReplicatedPrimary && !readOnly {
+			_ = t.loseContinuity()
+		}
 		return nil, evalErr
 	}
 	// WAIT acknowledges this connection's preceding write, not a second debit.

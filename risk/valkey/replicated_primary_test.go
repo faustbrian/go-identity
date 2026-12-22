@@ -385,3 +385,31 @@ func TestReplicatedPrimaryLateZeroAfterMutationRetiresOwner(t *testing.T) {
 		t.Fatal("late :0 after the shared deadline kept the owner after a mutation")
 	}
 }
+
+// A write-capable EVAL whose reply is lost may have committed without any
+// replica acknowledgement. The owner must retire, so the later read-only
+// pending-recovery read cannot admit that unacknowledged attempt.
+func TestReplicatedPrimaryLostWriteReplyDeniesPendingRecoveryRead(t *testing.T) {
+	plan, _, _ := nativePlan(t)
+	var effects atomic.Int32
+	transport, fixture := nativeFixture(t, func(request []string) string {
+		if request[0] == "WAIT" {
+			return ":1\r\n"
+		}
+		if effects.Add(1) == 1 {
+			return "" // the mutation's reply is lost after the server ran it
+		}
+		return nativeArray([]string{"committed", plan.fingerprint})
+	})
+	transport.config.topology = "replicated-primary"
+	fixture.profileReply = func() string { return nativeArray([]string{strings.Repeat("b", 40), "0", strings.Repeat("c", 40)}) }
+	if _, err := transport.execute(t.Context(), plan); err == nil {
+		t.Fatal("lost mutation reply granted success")
+	}
+	if !replicatedRetired(transport) {
+		t.Fatal("lost write-capable reply kept the replicated owner")
+	}
+	if _, err := transport.executeReadOnlyScript(t.Context(), pendingRecoveryScript, plan.keys[:2], []string{"marker", plan.fingerprint, "1"}); err == nil || effects.Load() != 1 {
+		t.Fatal("pending-recovery read reached the server after an unacknowledged write")
+	}
+}
