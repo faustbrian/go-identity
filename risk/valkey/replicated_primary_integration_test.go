@@ -32,9 +32,10 @@ func testReplicatedPrimaryLiveLoss(t *testing.T, primary *nativeTransport, probe
 		t.Fatal("disposable replica transport invalid", err)
 	}
 	t.Cleanup(func() { _ = replica.close(context.Background()) })
+	// The cancellation step has its own budget; detachment below starts fresh.
+	testReplicatedPrimaryLiveCancelledWait(t, primary, replica, probe)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	testReplicatedPrimaryLiveCancelledWait(t, primary, replica, probe)
 	// This explicit fixture-only management connection never passes native
 	// profile admission or confers health. Detach only the harness-owned replica.
 	cell, err := replica.open(ctx)
