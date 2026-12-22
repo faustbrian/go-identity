@@ -193,7 +193,7 @@ func TestOTPResetRequestIssuanceRetentionAndSuppressionKeepExactSelection(t *tes
 	}
 	s.ctx = context.Background()
 	s.featurePreparationCommand = &command
-	owner := s.featureInvocation.(FeatureExecutionContributor)
+	owner := s.featureInvocation
 	if err := (Work{state: s}).SuppressResetRequestPreparation(context.Background(), owner); err != nil {
 		t.Fatal("same native preparation could not suppress its selected recipient", err)
 	}

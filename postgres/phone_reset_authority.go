@@ -5,10 +5,6 @@ import identity "github.com/faustbrian/go-identity"
 // OTP finalization follows the password mutation in this same Work. Only its
 // kernel-created replacement receipt can map the original credential epoch;
 // today's observed version must never renew the signed recovery authority.
-func phoneResetSuccessor(w Work, b identity.CommandBinding) (*CredentialReplacementReceipt, error) {
-	return passwordResetSuccessor(w, b, phonePasswordResetOperation())
-}
-
 // Both closed code-reset profiles use the same canonical replacement writer.
 // Keep its exact receipt invariant in one place; the selected operation is an
 // internal call-site constant, never caller input or a general successor grant.

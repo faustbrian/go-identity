@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const emailOTPResetRequestOutputPurpose = "identity.otp.send"
 const emailOTPResetCompletionOutputPurpose = "identity.otp.password-reset"
 
 // StageUserAnonymizeEmailOTPResetRequestOutputErasure selects only the original

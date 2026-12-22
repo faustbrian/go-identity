@@ -36,8 +36,8 @@ func TestEmailOTPResetActivationNativePreparationAndRestoration(t *testing.T) {
 					t.Fatal("wrong-code path can skip the original native admission")
 				}
 				_, _, admitted, err := c.prepareRestoredFeature(spec.Binding, generated, plan)
-				if err != nil {
-					t.Fatal(err)
+				if err != nil || admitted == nil {
+					t.Fatal("prepare restored feature", err)
 				}
 				w := Work{state: &workState{ctx: context.Background(), binding: spec.Binding, registry: c.registry.state, feature: admitted.feature, lifecycle: &workLifecycle{plan: *admitted.lifecycle}}}
 				// The deliberate native denial must stop the counted attempt before

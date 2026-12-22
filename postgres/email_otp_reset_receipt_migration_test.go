@@ -67,6 +67,7 @@ func TestEmailOTPResetReceiptMigrationRejectsPartialOrInvalidHistory(t *testing.
 		}
 	}
 	source := EmailOTPPasswordResetMigrationSource{Base: base, Version: 17}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if history, err := source.Load(nil); err == nil || history != nil {
 		t.Fatal("nil context returned history")
 	}

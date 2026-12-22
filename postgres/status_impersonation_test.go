@@ -8,6 +8,10 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
+// marker gives each participant a distinct address; pointers to zero-size
+// values may compare equal, which would hide the foreign-instance check.
+//
+//glippy:ignore unused-identifier -- the field exists only to make the struct non-zero-size.
 type statusImpersonationTestParticipant struct{ marker byte }
 
 func (*statusImpersonationTestParticipant) Descriptor() ContributorDescriptor {

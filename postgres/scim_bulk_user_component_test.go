@@ -44,7 +44,7 @@ func userComponentReservation(t *testing.T, operation identity.FeatureOperation)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = pool.Close(context.Background()) })
+	t.Cleanup(func() { _ = pool.Shutdown(context.Background()) })
 	c := &Coordinator{pool: pool, registry: registry, keys: claimKeys{current: 1, retained: map[uint32][32]byte{1: key}}}
 	plan := &admittedKernelPlan{registry: registry.state, binding: binding, feature: &FeatureRegistration{Operation: operation, Contributor: owner.Descriptor()}, subjectType: featureFailureSubject(operation), lifecycle: &LifecyclePlan{EventType: "identity.scim.user_created.v1", AfterVersion: 1}, audits: []AuditPlan{{EventType: scimBulkApplyChildAudit, RetentionClass: "protected"}}}
 	return &reservationState{coordinator: c, plan: plan, request: claim}, command
