@@ -15,6 +15,8 @@
   links a previously unseen provider subject to that user under the generic
   collision policy, creating no session. Linking supports only the JS callback
   mode.
+- Pass through the native keyed anonymous upgrade preparation owner's
+  dedicated `ProofDeniedError` from request-key preparation.
 
 - Add `RiskReplayCompletedLifecycle`, the closed outbox projection of
   `risk_valkey.replay_completed.v1` on the `risk_velocity_replay` subject.
