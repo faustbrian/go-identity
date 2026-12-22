@@ -204,7 +204,10 @@ func testNativeSigninPhaseIntegration(t *testing.T, scenario string, consumers .
 	}
 	endpoint := &url.URL{Scheme: "postgres", User: url.UserPassword("postgres", strings.TrimSpace(string(material))), Host: net.JoinHostPort("127.0.0.1", port), Path: "/identity_test", RawQuery: "sslmode=disable"}
 	clear(material)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// The 30s whole-test budget is for the scenario; fixture setup (database,
+	// pool, migrations and installs) gets its own generous allowance on top.
+	setup := passwordFixtureSetupTimeout(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second+setup)
 	defer cancel()
 	baseDSN := endpoint.String()
 	fixtureID, err := identity.NewCommandID()
@@ -223,7 +226,7 @@ func testNativeSigninPhaseIntegration(t *testing.T, scenario string, consumers .
 	}
 	auditRolesReserved := false
 	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
+		cleanup, stop := context.WithTimeout(context.Background(), setup)
 		defer stop()
 		admin, err := pgx.Connect(cleanup, baseDSN)
 		if err != nil {
@@ -246,7 +249,7 @@ func testNativeSigninPhaseIntegration(t *testing.T, scenario string, consumers .
 	}
 	endpoint.Path = "/password_phase_" + string(fixtureID)
 	dsn := endpoint.String()
-	pool, err := database.Connect(ctx, database.Config{DSN: dsn, MaxConns: 4})
+	pool, err := database.Connect(ctx, database.Config{DSN: dsn, MaxConns: 4, ConnectTimeout: setup, PingTimeout: setup})
 	if err != nil {
 		t.Fatal("primary unavailable")
 	}

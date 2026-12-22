@@ -252,7 +252,7 @@ func newLiveStoresWithValkey(t *testing.T, ctx context.Context, install bool, wi
 		t.Fatal("cannot create owned fixture database")
 	}
 	t.Cleanup(func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		cleanup, cancel := context.WithTimeout(context.Background(), referenceFixtureSetupTimeout(t))
 		defer cancel()
 		if _, err := admin.Exec(cleanup, "DROP DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 			t.Error("owned fixture database cleanup failed")
@@ -262,12 +262,15 @@ func newLiveStoresWithValkey(t *testing.T, ctx context.Context, install bool, wi
 		}
 	})
 	dsn = strings.Replace(dsn, "dbname=identity_test", "dbname="+name, 1)
-	pool, err := database.New(ctx, database.Config{DSN: dsn, MaxConns: 4})
+	// Pool construction and teardown are fixture setup: give connecting and
+	// the initial ping the setup budget. Acquire and query budgets are unchanged.
+	setup := referenceFixtureSetupTimeout(t)
+	pool, err := database.New(ctx, database.Config{DSN: dsn, MaxConns: 4, ConnectTimeout: setup, PingTimeout: setup})
 	if err != nil {
 		t.Fatal("cannot construct fixture primary pool")
 	}
 	t.Cleanup(func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		cleanup, cancel := context.WithTimeout(context.Background(), setup)
 		defer cancel()
 		if err := pool.Close(cleanup); err != nil {
 			t.Error("fixture primary pool cleanup failed")
