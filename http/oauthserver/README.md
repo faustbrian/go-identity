@@ -227,7 +227,9 @@ The route serves the native document unchanged and no-store, under shared
 safe-read admission. It accepts only a bare HTTPS GET whose origin is the
 resource itself; another selected host receives 421, and nothing is derived
 from the request host. The resource origin's host must be selected in the
-network policy.
+network policy. A router serves one protected resource: the well-known path is
+fixed, so mount at most one such operation per router, for the resource whose
+origin that router serves.
 
 ## OIDC discovery, keys and UserInfo
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,11 +108,29 @@ func TestProtectedResourceMetadataServesVerifierDocument(t *testing.T) {
 			r.TLS = nil
 			return r
 		}(), http.StatusMisdirectedRequest},
+		"body": {func() *http.Request {
+			r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, protectedResourceMetadataPath, strings.NewReader("x"))
+			r.Host, r.RemoteAddr, r.TLS = "issuer.example", "198.51.100.7:1234", &tls.ConnectionState{}
+			return r
+		}(), http.StatusBadRequest},
+		"content type": {func() *http.Request {
+			r := resourceMetadataRequest(http.MethodGet, "issuer.example")
+			r.Header.Set("Content-Type", "application/json")
+			return r
+		}(), http.StatusBadRequest},
+		"wrong path": {func() *http.Request {
+			r := resourceMetadataRequest(http.MethodGet, "issuer.example")
+			r.URL.Path = "/.well-known/oauth-authorization-server"
+			return r
+		}(), http.StatusNotFound},
 	} {
 		w := httptest.NewRecorder()
 		op.Handler.ServeHTTP(w, row.request)
-		if w.Code != row.status || w.Header().Get("Cache-Control") != "no-store" {
+		if w.Code != row.status || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "authorization_servers") {
 			t.Fatal("malformed metadata request not rejected", name, w.Code)
+		}
+		if row.status == http.StatusMethodNotAllowed && w.Header().Get("Allow") != "GET" {
+			t.Fatal("405 without Allow: GET", name)
 		}
 	}
 }
@@ -148,5 +167,45 @@ func TestProtectedResourceMetadataRejectsForeignOriginAndUnsoundSelection(t *tes
 		if op, err := NewProtectedResourceMetadataOperation(t.Context(), selection); !errors.Is(err, identityhttp.ErrInvalidInput) || op.Handler != nil {
 			t.Fatal("unsound metadata selection accepted", name, err)
 		}
+	}
+}
+
+// One issuer feature can carry both well-known documents on a shared origin:
+// the resource names the co-mounted authorization server as its issuer.
+func TestProtectedResourceMetadataSharesOriginWithAuthorizationServerDiscovery(t *testing.T) {
+	c, m := resourceMetadataConfig(t, "https://issuer.example")
+	base, err := NewFeature(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := NewFeatureWithOAuthDiscovery(t.Context(), base, oauthDiscoveryConfig(t, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, err := NewProtectedResourceMetadataOperation(t.Context(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feature, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: shared.ID(), Operations: append(shared.Operations(), op)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := oauthDiscoveryRouter(t, c, feature)
+	read := func(path string, into any) {
+		t.Helper()
+		r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, nil)
+		r.Host, r.RemoteAddr, r.TLS = "issuer.example", "198.51.100.7:1234", &tls.ConnectionState{}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), into) != nil {
+			t.Fatal("shared-origin document unavailable", path, w.Code)
+		}
+	}
+	var authorization oauth.DiscoveryOauthMetadata
+	read(oauthDiscoveryPath, &authorization)
+	var resource oauth.ProtectedResourceMetadata
+	read(protectedResourceMetadataPath, &resource)
+	if resource.Resource != "https://issuer.example" || !reflect.DeepEqual(resource.AuthorizationServers, []string{authorization.Issuer}) {
+		t.Fatal("resource metadata does not name the co-mounted authorization server", resource, authorization.Issuer)
 	}
 }
