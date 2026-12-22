@@ -24,6 +24,7 @@ type factorUpdateOwner struct {
 	result mfa.FactorUpdateResult
 	calls  int
 	after  func()
+	err    error
 }
 
 func (o *factorUpdateOwner) FactorUpdate(ctx context.Context, r mfa.FactorUpdateRequest) (mfa.FactorUpdateResult, error) {
@@ -35,7 +36,7 @@ func (o *factorUpdateOwner) FactorUpdate(ctx context.Context, r mfa.FactorUpdate
 	if o.after != nil {
 		o.after()
 	}
-	return o.result, nil
+	return o.result, o.err
 }
 func (*factorUpdateOwner) RecoverFactorUpdate(context.Context, identity.RecoveryQuery, authorization.DecisionContext) (mfa.FactorUpdateResult, error) {
 	return mfa.FactorUpdateResult{}, identity.UnavailableError{}
@@ -292,6 +293,44 @@ func TestFactorUpdateHTTPConservesCustodyAndWithholdsInvalidMetadata(t *testing.
 				if owner.calls != 0 {
 					t.Fatal("invalid ingress reached mutation owner")
 				}
+			}
+		})
+	}
+}
+
+// A keyed owner's definite proof denial is 403 like any other denial; an
+// owner outage stays 503.
+func TestFactorUpdateHTTPMapsProofDenialAndOutage(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+		code   string
+	}{{"proof denied", identity.ProofDeniedError{}, 403, `"error":"denied"`}, {"unavailable", identity.UnavailableError{}, 503, `"error":"unavailable"`}} {
+		t.Run(tc.name, func(t *testing.T) {
+			base, proofs, _, clock, r := enableFixture(t)
+			proofs.proof.Proof.ID = "AAAAAAAAAAAAAAAAAAAAAg"
+			proofs.proof.Proof.Method = "totp"
+			proofs.proof.Proof.Assurance = auth.AssuranceMultiFactor
+			proofs.proof.Proof.Purpose = "identity.mfa.factor-update"
+			proofs.proof.Action = "identity.mfa.factor-update"
+			proofs.proof.Proof.IssuedAt = clock.now
+			proofs.proof.Proof.ExpiresAt = clock.now.Add(time.Minute)
+			owner := &factorUpdateOwner{enableOwner: proofs, result: mfa.FactorUpdateResult{Outcome: identity.CommitOutcomeNotCommitted}, err: tc.err}
+			c := FactorUpdateConfig{Network: base.Network, Sessions: base.Sessions, Proofs: proofs, Service: owner, Rate: base.Rate, Cookie: base.Cookie, TrustedOrigins: base.TrustedOrigins, PolicyRevision: base.PolicyRevision, Now: base.Now, MaximumDuration: base.MaximumDuration, MaximumAge: time.Minute}
+			r.URL.Path = "/v1/mfa/factor-update"
+			r.RequestURI = r.URL.RequestURI()
+			body := `{"factorID":"AAAAAAAAAAAAAAAAAAAABA","proofID":"AAAAAAAAAAAAAAAAAAAAAg","action":"rename","name":"<work>","expectedVersion":3}`
+			r.Body = ioBody(body)
+			r.ContentLength = int64(len(body))
+			h, err := NewFactorUpdateHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.status || owner.calls != 1 || !strings.Contains(w.Body.String(), tc.code) || strings.Contains(w.Body.String(), `"factor"`) {
+				t.Fatal("owner failure mapped to the wrong status", w.Code, w.Body.String())
 			}
 		})
 	}

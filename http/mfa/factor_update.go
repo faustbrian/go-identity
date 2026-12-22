@@ -130,6 +130,7 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 		f := enableFailure{status: 503, code: "unavailable"}
 		var specific enableFailure
 		var denied identity.ForbiddenError
+		var proofDenied identity.ProofDeniedError
 		var conflict identity.ConflictError
 		var busy identity.InProgressError
 		switch {
@@ -137,7 +138,7 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 			return specific
 		case errors.Is(err, identityhttp.ErrInvalidInput):
 			f = enableFailure{status: 400, code: "invalid_request"}
-		case errors.As(err, &denied):
+		case errors.As(err, &denied), errors.As(err, &proofDenied):
 			f = enableFailure{status: 403, code: "denied"}
 		case errors.As(err, &conflict):
 			f = enableFailure{status: 409, code: "conflict"}

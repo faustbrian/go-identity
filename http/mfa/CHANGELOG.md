@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Factor update and disable map the keyed owner's identity.ProofDeniedError
+  to 403 `denied`, like identity.ForbiddenError.
+
 - Opt in to administrative MFA recovery issuance after a committed reset and
   independently captured approval. Preserve retry correlation and native command
   receipts; return queued-delivery metadata without capabilities or credentials.
