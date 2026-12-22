@@ -279,18 +279,20 @@ expired grants keep their Expired state. An affected live grant of another
 approval profile aborts the status change.
 
 Install the Kernel status and checkpoint histories, then
-`StatusRevocationMigrationSource`. A status-revoked grant has no ordinary
-revocation row, so only the status-aware readers decode it. Before any binary
-enables the contributor, every binary sharing the database must run a service
-built with `NewServiceWithStatusRevocation`; an older or other-profile service
-fails closed with `Unavailable` when its inventory, current-quorum read or
-reason erasure reaches such a grant.
+`StatusRevocationMigrationSource`. Status revocation needs a database whose
+grants all use the fixed-one profile. A status-revoked grant has no ordinary
+revocation row, so only the status-aware service decodes it: run reason
+erasure, the grant inventory and `CurrentQuorum` from a service built with
+`NewServiceWithStatusRevocation`. Configurable-quorum and direct-start
+services cannot decode a status-revoked grant and fail closed with
+`Unavailable`.
 
 The status Work locks the user before the grants, while approve, start and
-deny lock a grant before its users. A concurrent pair can deadlock; PostgreSQL
-aborts one side, Work reports it as `identity.UnavailableError`, and the
-status change rolls back as `identity.NotCommittedError`. Retry the status
-command.
+deny lock a grant before its users. A concurrent pair can deadlock;
+PostgreSQL aborts one side and the status change returns
+`identity.UnavailableError`. That error does not prove the change was not
+committed, so resolve it with `RecoverUserStatus` for the same command
+instead of retrying blindly.
 
 ## Opt in to impersonated self-stop
 

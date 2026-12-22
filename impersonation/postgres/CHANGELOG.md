@@ -8,10 +8,11 @@
   receipt and a later restore cannot revive the grant. Opt in through
   `NewServiceWithStatusRevocation` and `NewStatusRevocationContributor`.
   Only authority live at the status change is revoked; expired history keeps
-  its Expired state. Every binary sharing the database must run the
-  status-aware service before the contributor is enabled, because older
-  readers fail closed on a status-revoked grant. Retry a status change that
-  is not committed after a lock conflict with approve, start or deny.
+  its Expired state. It needs a fixed-one-only database, and reason erasure,
+  inventory and current-quorum reads must run from the status-aware service;
+  configurable-quorum and direct-start services fail closed on a
+  status-revoked grant. Resolve an Unavailable status change after a lock
+  conflict with approve, start or deny through RecoverUserStatus.
 
 - Add opt-in approved Start admission after original-session, stored-grant
   and exact target/scope authorization, before retained-key or receipt reads

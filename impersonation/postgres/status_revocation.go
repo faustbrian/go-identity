@@ -66,10 +66,10 @@ func (StatusRevocationContributor) Format(s fmt.State, _ rune) {
 //
 // The status Work locks the user before the grants, while approve, start and
 // deny lock a grant before its users. A concurrent pair can therefore hit a
-// PostgreSQL deadlock or serialization failure; Work reports it as
-// identity.UnavailableError and the whole status change rolls back as
-// identity.NotCommittedError. Callers retry the status command, which then sees the other
-// writer's committed result.
+// PostgreSQL deadlock or serialization failure, which surfaces as
+// identity.UnavailableError. That error does not prove the status change was
+// not committed: resolve it with RecoverUserStatus for the same command
+// rather than retrying blindly.
 func (p *StatusRevocationContributor) ApplyStatusImpersonation(ctx context.Context, w kernel.Work) error {
 	if !p.valid() || ctx == nil {
 		return impersonation.ErrInvalidInput
@@ -110,7 +110,7 @@ func (p *StatusRevocationContributor) ApplyStatusImpersonation(ctx context.Conte
 		return identity.ConflictError{CommandID: scope.CommandID}
 	}
 	intent := append(args, string(scope.CascadeID), string(scope.CommandID), scope.EventID,
-		strconv.FormatUint(scope.AggregateVersion, 10), strconv.FormatUint(scope.AuthorityVersion, 10), scope.OccurredAt)
+		strconv.FormatUint(scope.AggregateVersion, 10), strconv.FormatUint(scope.AuthorityVersion, 10))
 	inserted, err := w.Exec(ctx, statusRevocationInsertSQL, intent...)
 	if err != nil {
 		return err
