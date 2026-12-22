@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"testing"
 
@@ -69,7 +70,7 @@ func invokeSelectedEmailRequest(t *testing.T, ctx context.Context, f liveStores,
 	if err != nil {
 		t.Fatal(err)
 	}
-	call := func() (*http.Response, emailhttp.RequestResponse) {
+	call := func(body []byte) (*http.Response, emailhttp.RequestResponse) {
 		t.Helper()
 		request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(body))
 		if err != nil {
@@ -93,7 +94,7 @@ func invokeSelectedEmailRequest(t *testing.T, ctx context.Context, f liveStores,
 		clear(wire)
 		return response, out
 	}
-	response, out := call()
+	response, out := call(body)
 	result := passwordpg.EmailManagementResult{CommandID: out.CommandID}
 	switch out.CommitOutcome {
 	case "committed":
@@ -137,9 +138,20 @@ func invokeSelectedEmailRequest(t *testing.T, ctx context.Context, f liveStores,
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM capability_identity_one_use WHERE tenant_id=$1 AND origin_command_id=$2),(SELECT count(*) FROM identity.delivery_intents WHERE tenant_id=$1 AND command_id=$3)`, string(r.Primary.TenantID), string(out.CommandID), command).Scan(&grants, &messages); err != nil || grants != 1 || messages != 1 {
 		t.Fatal("HTTP response has no exactly-once native issuance/delivery", err)
 	}
-	replay, observed := call()
+	replay, observed := call(body)
 	if replay.StatusCode != 202 || observed != out {
 		t.Fatal("original HTTP retry required live spent source or changed result", replay.StatusCode)
+	}
+	// Reusing the original Idempotency-Key with a changed body is a request-key
+	// conflict (409), never an outage or a second issuance.
+	changed := maps.Clone(input)
+	changed["callback"] = r.CallbackURL + "?changed"
+	changedBody, err := json.Marshal(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conflict, _ := call(changedBody); conflict.StatusCode != http.StatusConflict {
+		t.Fatal("reused key with a changed body was not a conflict", conflict.StatusCode)
 	}
 	result.AddressID, result.IdentifierVersion, result.VerificationVersion = identity.IdentifierID(address), version, verification
 	return result, nil
