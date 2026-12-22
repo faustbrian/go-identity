@@ -317,6 +317,11 @@ func (t Token) preAuthDigestWithOAuth(k DigestKey, b PreAuthBinding, provider Pr
 		!isRecovery && recovery != (SSORecoveryPreAuthScope{}) {
 		return TokenDigest{}, ErrInvalidPreAuthTransaction
 	}
+	// Only a provider-bound One Tap link flow carries a subject; the generic
+	// digest cannot be computed for one.
+	if provider.Mode == 0 && b.Intent.InitiatingSubject != ([32]byte{}) {
+		return TokenDigest{}, ErrInvalidPreAuthTransaction
+	}
 	isOAuth := b.Intent.Purpose == PreAuthOAuthAuthorization
 	if isOAuth && (provider != (PreAuthProviderBinding{}) || oauth.validateBinding(b) != nil) ||
 		!isOAuth && oauth != (OAuthAuthorizationPreAuthScope{}) {

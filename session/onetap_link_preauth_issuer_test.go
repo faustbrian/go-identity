@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"testing"
 
@@ -149,5 +150,59 @@ func TestInitiatingSubjectIsOnlyAOneTapStartBinding(t *testing.T) {
 				t.Fatal("initiating subject accepted outside the One Tap start")
 			}
 		})
+	}
+}
+
+// These digests were computed at 4b7a2831, before the initiating subject
+// existed. Every flow without a subject must keep its framing byte-for-byte.
+func TestPreAuthDigestsWithoutSubjectAreUnchanged(t *testing.T) {
+	token, key, spec := preAuthFixture(t)
+	generic, err := token.PreAuthDigest(key, spec.Binding)
+	if err != nil || hex.EncodeToString(generic.Sum[:]) != "6600d7f35317d5efa981c5be8b670e5fda6fc74effb6fdfcb76f8ca00eb814df" {
+		t.Fatal("generic digest changed", err)
+	}
+	identifier := spec.Binding
+	identifier.Intent.IdentifierBinding = [32]byte{5}
+	bound, err := token.PreAuthDigest(key, identifier)
+	if err != nil || hex.EncodeToString(bound.Sum[:]) != "5461ec765d44c0f64e25d92a8bfd54fb58e0b1b3870b8f32fc513c27db194b3a" {
+		t.Fatal("identifier-bound digest changed", err)
+	}
+	provider := spec.Binding
+	provider.Intent.Action, provider.Intent.CallbackURL = oneTapStartAction, ""
+	selected := PreAuthProviderBinding{ProviderID: "test-issuer", ProviderVersion: 7, ClientID: "fixture-client", Mode: PreAuthProviderCallback}
+	anonymous, err := token.ProviderPreAuthDigest(key, provider, selected)
+	if err != nil || hex.EncodeToString(anonymous.Sum[:]) != "470b5dc0e108188c17eda5ca5079d2b1ee7b987697ba8d3f8c77cad22d22c799" {
+		t.Fatal("anonymous provider digest changed", err)
+	}
+	withSubject := provider
+	withSubject.Intent.InitiatingSubject = [32]byte{3}
+	if _, err := token.PreAuthDigest(key, withSubject); err == nil {
+		t.Fatal("generic digest accepted an initiating subject")
+	}
+	linked, err := token.ProviderPreAuthDigest(key, withSubject, selected)
+	if err != nil || linked == anonymous {
+		t.Fatal("subject-bound provider digest did not separate from the anonymous one", err)
+	}
+}
+
+func TestOneTapLinkIssuerRejectsAMismatchedSubject(t *testing.T) {
+	link, _, _, _, binding, intent, _ := oneTapLinkIssuerFixture(t)
+	prepared, err := link.PrepareOneTapLinkStart(binding, intent.Remember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, _ := prepared.Command()
+	if !link.originalProfile(original) {
+		t.Fatal("the exact link original failed its own profile")
+	}
+	other := original
+	other.UserID = "member-b"
+	if link.originalProfile(other) {
+		t.Fatal("a link command for another user matched the flow's subject")
+	}
+	none := original
+	none.UserID = ""
+	if link.originalProfile(none) {
+		t.Fatal("a link command without a user matched")
 	}
 }

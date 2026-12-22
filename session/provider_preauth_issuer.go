@@ -33,11 +33,12 @@ func OneTapLinkStartPreAuthOperation() identity.FeatureOperation {
 
 // OneTapLinkSubjectCommitment derives the InitiatingSubject of a signed-in One
 // Tap link flow: a domain-separated SHA-256 over the tenant, initiating user and
-// flow, each length-prefixed. It is a binding, not authentication.
+// flow, each with a uint32 length prefix so no input length can alias another.
+// It is a binding, not authentication.
 func OneTapLinkSubjectCommitment(tenant identity.TenantID, user identity.UserID, flow identity.PreAuthTransactionID) [32]byte {
 	frame := []byte("golib-preauth-onetap-link-subject-v1\x00")
 	for _, s := range []string{string(tenant), string(user), string(flow)} {
-		frame = binary.BigEndian.AppendUint16(frame, uint16(len(s)))
+		frame = binary.BigEndian.AppendUint32(frame, uint32(len(s))) // #nosec G115 -- identifiers are far below 4 GiB
 		frame = append(frame, s...)
 	}
 	return sha256.Sum256(frame)

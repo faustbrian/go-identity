@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"fmt"
 	"io"
 	"net/http"
@@ -267,7 +268,16 @@ func (s *PreAuthIssuer) binding(c PreAuthIssueCommand) identity.CommandBinding {
 func (s *PreAuthIssuer) originalProfile(c PreAuthIssueCommand) bool {
 	p, err := s.projectOwnedPreAuthRecord(c.Record)
 	i := p.Binding.Intent
-	return err == nil && p.Version == 1 && i.Purpose == s.config.Purpose && i.Action == s.config.Action && i.Origin == s.config.Origin && i.CallbackURL == s.config.CallbackURL && i.PolicyID == s.config.PolicyID && i.PolicyVersion == s.config.PolicyVersion && s.binding(c).ValidateFor(s.operation) == nil
+	if err != nil || p.Version != 1 || i.Purpose != s.config.Purpose || i.Action != s.config.Action || i.Origin != s.config.Origin || i.CallbackURL != s.config.CallbackURL || i.PolicyID != s.config.PolicyID || i.PolicyVersion != s.config.PolicyVersion || s.binding(c).ValidateFor(s.operation) != nil {
+		return false
+	}
+	// A link record must commit to the command's own user and flow; every
+	// other profile carries no subject and no user.
+	if s.operation == OneTapLinkStartPreAuthOperation() {
+		want := OneTapLinkSubjectCommitment(i.TenantID, c.UserID, p.Binding.ID)
+		return c.UserID != "" && subtle.ConstantTimeCompare(i.InitiatingSubject[:], want[:]) == 1
+	}
+	return c.UserID == "" && i.InitiatingSubject == ([32]byte{})
 }
 
 // Command returns the unchanged private original for durable recovery, without
