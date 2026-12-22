@@ -62,6 +62,6 @@ func validOneTapPreAuthUse(use PreAuthUse, record session.PreAuthTransactionSpec
 	// into the immutable cookie and admit only its matching anonymous callback.
 	sameFlow := command.AnonymousFlowID == string(binding.ID) && command.RecordID == string(binding.ID) && command.TenantID == intent.TenantID
 	samePolicy := command.PolicyID == intent.PolicyID && command.PolicyVersion == intent.PolicyVersion
-	return intent.Action == oneTapStart && sameFlow && samePolicy && command.ActorKind == authorization.SubjectServiceAccount &&
+	return intent.Action == oneTapStart && intent.InitiatingSubject == ([32]byte{}) && sameFlow && samePolicy && command.ActorKind == authorization.SubjectServiceAccount &&
 		use.Fingerprint != ([32]byte{}) && use.Generation != 0 && command.ValidateFor(operation) == nil
 }

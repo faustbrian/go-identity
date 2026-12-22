@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add the signed-in One Tap link pre-auth: `StageOneTapLinkStartPreAuth`,
+  `OneTapLinkStartPreAuthField`, `ReserveOneTapLinkPreAuth` and
+  `FinalizeOneTapLinkPreAuth`. A link flow stores its initiating-subject
+  commitment, is staged only under the kernel link start for the binding's own
+  user, and is reserved and consumed only by that user's link callback. The
+  anonymous One Tap paths now refuse a flow that carries a subject.
+
 - Return a confirmed canonical family cache checkpoint as history even after
   the cache projection changed, instead of failing every duplicate Apply.
   Pending events still refuse a changed stored or live projection.

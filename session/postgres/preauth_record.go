@@ -30,6 +30,7 @@ type storedPreAuth struct {
 	Provider                    *storedPreAuthProvider           `json:",omitempty"`
 	SSORecovery                 *storedPreAuthSSORecovery        `json:",omitempty"`
 	OAuthAuthorization          *storedPreAuthOAuthAuthorization `json:",omitempty"`
+	InitiatingSubject           *[32]byte                        `json:",omitempty"`
 }
 
 // Only the canonical native bytea record may serialize this private profile.
@@ -115,6 +116,12 @@ func encodePreAuth(record session.PreAuthTransaction) ([]byte, error) {
 		original := i.IdentifierBinding
 		identifierBinding = &original
 	}
+	// A link flow's subject commitment is likewise omitted when absent.
+	var initiatingSubject *[32]byte
+	if i.InitiatingSubject != ([32]byte{}) {
+		original := i.InitiatingSubject
+		initiatingSubject = &original
+	}
 	var provider *storedPreAuthProvider
 	var recoveryScope *storedPreAuthSSORecovery
 	var oauthScope *storedPreAuthOAuthAuthorization
@@ -135,7 +142,7 @@ func encodePreAuth(record session.PreAuthTransaction) ([]byte, error) {
 	}
 	payload, err := json.Marshal(storedPreAuth{Schema: schema, ID: b.ID, TenantID: i.TenantID, Action: i.Action, Origin: i.Origin, CallbackURL: i.CallbackURL,
 		Nonce: i.Nonce, Remember: r, PolicyID: i.PolicyID, PolicyVersion: i.PolicyVersion, IssuedAt: b.IssuedAt, ExpiresAt: b.ExpiresAt,
-		Cookie: s.Cookie, Version: s.Version, IdentifierBinding: identifierBinding, Purpose: i.Purpose, Provider: provider, SSORecovery: recoveryScope, OAuthAuthorization: oauthScope})
+		Cookie: s.Cookie, Version: s.Version, IdentifierBinding: identifierBinding, Purpose: i.Purpose, Provider: provider, SSORecovery: recoveryScope, OAuthAuthorization: oauthScope, InitiatingSubject: initiatingSubject})
 	if err != nil || len(payload) > maximumPreAuthRecordBytes {
 		return nil, ErrInvalidRecord
 	}
@@ -175,11 +182,14 @@ func decodePreAuth(payload []byte) (session.PreAuthTransaction, error) {
 			return bad()
 		}
 	}
-	var identifierBinding [32]byte
+	var identifierBinding, initiatingSubject [32]byte
 	if stored.IdentifierBinding != nil {
 		identifierBinding = *stored.IdentifierBinding
 	}
-	spec := session.PreAuthTransactionSpec{Binding: session.PreAuthBinding{ID: stored.ID, Intent: session.PreAuthIntent{TenantID: stored.TenantID, Action: stored.Action, Origin: stored.Origin, CallbackURL: stored.CallbackURL, Nonce: stored.Nonce, Remember: remember, PolicyID: stored.PolicyID, PolicyVersion: stored.PolicyVersion, IdentifierBinding: identifierBinding, Purpose: stored.Purpose}, IssuedAt: stored.IssuedAt, ExpiresAt: stored.ExpiresAt}, Cookie: stored.Cookie, Version: stored.Version}
+	if stored.InitiatingSubject != nil {
+		initiatingSubject = *stored.InitiatingSubject
+	}
+	spec := session.PreAuthTransactionSpec{Binding: session.PreAuthBinding{ID: stored.ID, Intent: session.PreAuthIntent{TenantID: stored.TenantID, Action: stored.Action, Origin: stored.Origin, CallbackURL: stored.CallbackURL, Nonce: stored.Nonce, Remember: remember, PolicyID: stored.PolicyID, PolicyVersion: stored.PolicyVersion, IdentifierBinding: identifierBinding, Purpose: stored.Purpose, InitiatingSubject: initiatingSubject}, IssuedAt: stored.IssuedAt, ExpiresAt: stored.ExpiresAt}, Cookie: stored.Cookie, Version: stored.Version}
 	var result session.PreAuthTransaction
 	var err error
 	if stored.SSORecovery != nil {

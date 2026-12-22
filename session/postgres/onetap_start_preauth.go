@@ -64,7 +64,13 @@ func isOneTapStartPreAuthScope(b identity.CommandBinding, feature kernel.Feature
 		lifecycle == (kernel.LifecyclePlan{EventType: "session.preauth-issued.v1", AfterVersion: 1})
 }
 
+// validOneTapStartRecord admits only the anonymous start; a signed-in link
+// flow carries an initiating subject and has its own owner path.
 func validOneTapStartRecord(p session.PreAuthTransactionSpec, mode session.PreAuthProviderMode) bool {
+	return p.Binding.Intent.InitiatingSubject == ([32]byte{}) && validOneTapStartShape(p, mode)
+}
+
+func validOneTapStartShape(p session.PreAuthTransactionSpec, mode session.PreAuthProviderMode) bool {
 	i := p.Binding.Intent
 	// ProviderBindings retains the core's validated same-origin redirect target.
 	// Keep the installed popup cut separate; a mode switch cannot drop its URL.

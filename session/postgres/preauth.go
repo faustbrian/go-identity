@@ -195,6 +195,7 @@ type preAuthTransitionSelection struct {
 	provider           session.PreAuthProviderBinding
 	ssoRecovery        session.SSORecoveryPreAuthScope
 	oauthAuthorization session.OAuthAuthorizationPreAuthScope
+	oneTapLink         bool
 }
 
 func transitionSelectedPreAuth[R SessionRows](ctx context.Context, q PreAuthWriter[R], c Config, record session.PreAuthTransaction, use PreAuthUse, selection preAuthTransitionSelection) error {
@@ -231,6 +232,8 @@ func (s preAuthTransitionSelection) allows(use PreAuthUse, record session.PreAut
 		return s.provider == (session.PreAuthProviderBinding{}) && s.ssoRecovery == (session.SSORecoveryPreAuthScope{}) && !s.passkeyTOTP && validOAuthAuthorizationPreAuthUse(use, record)
 	case s.ssoRecovery != (session.SSORecoveryPreAuthScope{}):
 		return s.provider == (session.PreAuthProviderBinding{}) && !s.passkeyTOTP && validSSORecoveryPreAuthUse(use, record, s.ssoRecovery)
+	case s.oneTapLink:
+		return s.provider != (session.PreAuthProviderBinding{}) && validOneTapLinkPreAuthUse(use, record)
 	case s.provider != (session.PreAuthProviderBinding{}):
 		return validOneTapPreAuthUse(use, record)
 	case s.passkeyTOTP:

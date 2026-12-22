@@ -17,7 +17,9 @@ func preAuthIssueOperation() identity.FeatureOperation {
 func mapPreAuthIssue(b identity.CommandBinding, record session.PreAuthTransaction) (identity.Command, error) {
 	s, provider, recovery, oauth, err := preAuthCodecProjection(record)
 	op := preAuthIssueOperation()
-	if err != nil || b.ValidateFor(op) != nil || s.Version != 1 || b.TenantID != s.Binding.Intent.TenantID || b.AnonymousFlowID != string(s.Binding.ID) || b.RecordID != string(s.Binding.ID) || b.PolicyID != s.Binding.Intent.PolicyID || b.PolicyVersion != s.Binding.Intent.PolicyVersion {
+	// The generic issuance is anonymous; a signed-in link flow has its own
+	// owner and can never be journaled here without its subject.
+	if err != nil || s.Binding.Intent.InitiatingSubject != ([32]byte{}) || b.ValidateFor(op) != nil || s.Version != 1 || b.TenantID != s.Binding.Intent.TenantID || b.AnonymousFlowID != string(s.Binding.ID) || b.RecordID != string(s.Binding.ID) || b.PolicyID != s.Binding.Intent.PolicyID || b.PolicyVersion != s.Binding.Intent.PolicyVersion {
 		return identity.Command{}, session.ErrInvalidPreAuthTransaction
 	}
 	i := s.Binding.Intent
