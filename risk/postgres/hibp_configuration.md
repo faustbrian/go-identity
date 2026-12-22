@@ -76,6 +76,10 @@ Configuration change and cache reset bind the same directory authority.
 ID and both versions in the immutable command; `ApplyFeature` requires exactly
 that enabled authority again in the original Work through the kernel's
 `RequireActiveDirectoryAuthority`. A disable, restore or epoch change after
-Prepare is refused without changing the profile; prepare again once the tenant
-is enabled. The HIBP range API has no provider key, so there is no key
+Prepare is refused as Forbidden, recovers as not committed and leaves the
+profile unchanged; prepare again once the tenant is enabled. Execute refuses a
+command whose directory authority differs from the executor's configured
+`GlobalAuthorityID`. After upgrading, re-prepare only commands that never
+reserved; committed or unknown older commands are read through Recover, since
+re-preparing a committed reset would publish a second reset event. The HIBP range API has no provider key, so there is no key
 lifecycle to cascade.

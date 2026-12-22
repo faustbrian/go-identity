@@ -158,21 +158,30 @@ func TestHIBPCurrentConfigurationTenantDisablementPostgres(t *testing.T) {
 
 // Cache reset and configuration change bind the directory authority observed at
 // Prepare and require it again in Work. A disabled tenant is refused at Prepare;
-// a disable or restore committed after Prepare is refused inside the original
-// Work with no profile change; a fresh Prepare after restore commits.
+// a disable, a disable and restore, or a global epoch change committed after
+// Prepare is refused inside the original Work: Forbidden, recovered as not
+// committed, and no profile change. A fresh Prepare after restore commits.
 func TestHIBPMutationsRequireActiveDirectoryAuthorityPostgres(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	pool, reset, resetConfig := hibpNativeProductionFixture(t, ctx, false)
 	cfg := hibpConfigurationConfig(t)
 	installHIBPConfiguration(t, ctx, pool, cfg, 1)
 	change := hibpConfigurationExecutor(t, pool, resetConfig, cfg, false)
 	tenant := cfg.Profile.TenantID
-	setTenant := func(enabled bool) {
+	exec := func(t *testing.T, sql string, args ...any) {
 		t.Helper()
-		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.tenant_authorities SET enabled=$2,version=version+1 WHERE tenant_id=$1`, string(tenant), enabled); err != nil {
+		if _, err := pool.Raw().Exec(ctx, sql, args...); err != nil {
 			t.Fatal(err)
 		}
+	}
+	setTenant := func(enabled bool) {
+		t.Helper()
+		exec(t, `UPDATE identity.tenant_authorities SET enabled=$2,version=version+1 WHERE tenant_id=$1`, string(tenant), enabled)
+	}
+	bumpGlobal := func() {
+		t.Helper()
+		exec(t, `UPDATE identity.global_authorities SET version=version+1 WHERE authority_id=$1`, hibpTestGlobalAuthorityID)
 	}
 	revision := func() string {
 		t.Helper()
@@ -191,78 +200,113 @@ func TestHIBPMutationsRequireActiveDirectoryAuthorityPostgres(t *testing.T) {
 		}
 		return id
 	}
+	type mutation struct {
+		name    string
+		prepare func(identity.CommandID, uint64) (identity.Command, error)
+		execute func(identity.Command) (identity.CommandResult, error)
+		recover func(identity.CommandID) (identity.CommandResult, error)
+	}
+	mutations := []mutation{
+		{"cache-reset", func(id identity.CommandID, v uint64) (identity.Command, error) { return reset.Prepare(ctx, id, v) }, func(c identity.Command) (identity.CommandResult, error) { return reset.Execute(ctx, c) }, func(id identity.CommandID) (identity.CommandResult, error) { return reset.Recover(ctx, id) }},
+		{"configuration-change", func(id identity.CommandID, v uint64) (identity.Command, error) { return change.Prepare(ctx, id, v) }, func(c identity.Command) (identity.CommandResult, error) { return change.Execute(ctx, c) }, func(id identity.CommandID) (identity.CommandResult, error) { return change.Recover(ctx, id) }},
+	}
+	// refused prepares under the current directory, applies the change, and
+	// requires the original Work to refuse with no committed effect.
+	refused := func(t *testing.T, m mutation, crossing func()) {
+		t.Helper()
+		id := newID()
+		command, err := m.prepare(id, 1)
+		if err != nil {
+			t.Fatal(m.name, err)
+		}
+		crossing()
+		result, err := m.execute(command)
+		if !forbidden(err) || result.Outcome != identity.CommitOutcomeNotCommitted {
+			t.Fatal("directory change after Prepare not refused as Forbidden and not committed", m.name, result.Outcome, err)
+		}
+		// Recover returns the original outcome and its Forbidden refusal.
+		recovered, err := m.recover(id)
+		if !forbidden(err) || recovered.Outcome != identity.CommitOutcomeNotCommitted {
+			t.Fatal("refused mutation did not recover as Forbidden and not committed", m.name, recovered.Outcome, err)
+		}
+		if revision() != "1" {
+			t.Fatal("refused mutation changed the HIBP profile", m.name)
+		}
+	}
 
 	for _, global := range []string{"", "has space"} {
 		invalid := resetConfig
 		invalid.GlobalAuthorityID = global
-		if exec, err := NewHIBPCacheResetExecutor(invalid); !errors.Is(err, risk.ErrInvalidPolicy) || exec != nil {
+		if e, err := NewHIBPCacheResetExecutor(invalid); !errors.Is(err, risk.ErrInvalidPolicy) || e != nil {
 			t.Fatal("reset executor composed without a valid directory authority", err)
 		}
 	}
 
 	setTenant(false)
-	if _, err := reset.Prepare(ctx, newID(), 1); !forbidden(err) {
-		t.Fatal("disabled tenant prepared a cache reset", err)
-	}
-	if _, err := change.Prepare(ctx, newID(), 1); !forbidden(err) {
-		t.Fatal("disabled tenant prepared a configuration change", err)
+	for _, m := range mutations {
+		if _, err := m.prepare(newID(), 1); !forbidden(err) {
+			t.Fatal("disabled tenant prepared a mutation", m.name, err)
+		}
 	}
 	setTenant(true)
 
-	// Disabled after Prepare: the original Work refuses and changes nothing.
+	for _, m := range mutations {
+		t.Run(m.name+"/disabled-after-prepare", func(t *testing.T) {
+			t.Cleanup(func() { setTenant(true) })
+			refused(t, m, func() { setTenant(false) })
+		})
+		t.Run(m.name+"/restored-after-prepare", func(t *testing.T) {
+			refused(t, m, func() { setTenant(false); setTenant(true) })
+		})
+		t.Run(m.name+"/global-epoch-after-prepare", func(t *testing.T) {
+			refused(t, m, bumpGlobal)
+		})
+	}
+
+	// A command prepared for this deployment cannot run through an executor
+	// configured for another directory authority, before any native IO.
+	foreignReset := resetConfig
+	foreignReset.GlobalAuthorityID = "other-deployment"
+	otherReset, err := NewHIBPCacheResetExecutor(foreignReset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignChange := hibpConfigurationExecutorConfig(t, pool, resetConfig, cfg, false)
+	foreignChange.GlobalAuthorityID = "other-deployment"
+	otherChange, err := NewHIBPConfigurationChangeExecutor(foreignChange)
+	if err != nil {
+		t.Fatal(err)
+	}
 	pendingReset, err := reset.Prepare(ctx, newID(), 1)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := otherReset.Execute(ctx, pendingReset); !errors.Is(err, risk.ErrInvalidEvidenceExecution) {
+		t.Fatal("reset executed under a foreign directory authority", err)
 	}
 	pendingChange, err := change.Prepare(ctx, newID(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	setTenant(false)
-	if result, err := reset.Execute(ctx, pendingReset); err == nil && result.Outcome == identity.CommitOutcomeCommitted {
-		t.Fatal("cache reset committed for a tenant disabled after Prepare")
-	}
-	if result, err := change.Execute(ctx, pendingChange); err == nil && result.Outcome == identity.CommitOutcomeCommitted {
-		t.Fatal("configuration change committed for a tenant disabled after Prepare")
+	if _, err := otherChange.Execute(ctx, pendingChange); !errors.Is(err, risk.ErrInvalidEvidenceExecution) {
+		t.Fatal("configuration change executed under a foreign directory authority", err)
 	}
 	if revision() != "1" {
-		t.Fatal("refused mutation changed the HIBP profile")
+		t.Fatal("foreign directory execution changed the HIBP profile")
 	}
 
-	// Restored after Prepare: versions moved, so the old intent is still refused.
-	staleReset, err := func() (identity.Command, error) {
-		setTenant(true)
-		command, err := reset.Prepare(ctx, newID(), 1)
-		setTenant(false)
-		setTenant(true)
-		return command, err
-	}()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result, err := reset.Execute(ctx, staleReset); err == nil && result.Outcome == identity.CommitOutcomeCommitted {
-		t.Fatal("cache reset prepared before a disable and restore committed")
-	}
-	if revision() != "1" {
-		t.Fatal("stale directory intent changed the HIBP profile")
-	}
-
-	// A fresh Prepare under the restored tenant commits both mutations.
-	freshReset, err := reset.Prepare(ctx, newID(), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result, err := reset.Execute(ctx, freshReset); err != nil || result.Outcome != identity.CommitOutcomeCommitted {
-		t.Fatal("restored tenant cache reset refused", err)
+	// Fresh Prepares under the current directory commit both mutations.
+	if result, err := reset.Execute(ctx, pendingReset); err != nil || result.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("current directory cache reset refused", err)
 	}
 	freshChange, err := change.Prepare(ctx, newID(), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result, err := change.Execute(ctx, freshChange); err != nil || result.Outcome != identity.CommitOutcomeCommitted {
-		t.Fatal("restored tenant configuration change refused", err)
+		t.Fatal("current directory configuration change refused", err)
 	}
 	if revision() != "3" {
-		t.Fatal("restored tenant mutations did not advance the profile", revision())
+		t.Fatal("current directory mutations did not advance the profile", revision())
 	}
 }

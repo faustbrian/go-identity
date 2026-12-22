@@ -166,8 +166,10 @@ func (e *HIBPConfigurationChangeExecutor) Execute(ctx context.Context, c identit
 	if ctx == nil || e == nil || e.coordinator == nil {
 		return identity.CommandResult{}, risk.ErrInvalidEvidenceExecution
 	}
-	s, _, _, _, err := e.authority.decode(c)
-	if err != nil || s.Binding != e.binding(s.Binding.CommandID) {
+	// The command must name this executor's own directory authority; a
+	// foreign deployment's admission cannot be executed here.
+	s, _, _, _, directory, err := e.authority.decodeDirectory(c)
+	if err != nil || s.Binding != e.binding(s.Binding.CommandID) || directory.Query.GlobalAuthorityID != e.global {
 		return identity.CommandResult{}, risk.ErrInvalidEvidenceExecution
 	}
 	ctx, cancel := context.WithTimeout(ctx, e.timeout)
