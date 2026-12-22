@@ -181,8 +181,8 @@ func TestAcquireRetiringLifecycleWithdrawsUnwithdrawnPublicationHead(t *testing.
 			t.Fatal(err)
 		}
 		state, revision := epochRow(tenant, f.l.state.epoch)
-		if state != "replaying" || revision != "2" || messages(tenant) != 1 {
-			t.Fatal("same-epoch takeover did not withdraw the ended publication once", state, revision)
+		if state != "replaying" || revision != "2" || messages(tenant) != 1 || retirementAudits(tenant) != 1 {
+			t.Fatal("same-epoch takeover did not withdraw and audit the ended publication once", state, revision)
 		}
 		// The next generation is a new takeover of an already-withdrawn head.
 		expire(tenant)
@@ -208,8 +208,8 @@ func TestAcquireRetiringLifecycleWithdrawsUnwithdrawnPublicationHead(t *testing.
 		if err := f.r.InvalidateHealthyLifecycle(ctx, lifecycle); err != nil {
 			t.Fatal(err)
 		}
-		if err := retire(f.r, string(tenant), 175); err != nil || messages(string(tenant)) != 1 {
-			t.Fatal("retirement withdrew an already-withdrawn epoch again", err)
+		if err := retire(f.r, string(tenant), 175); err != nil || messages(string(tenant)) != 1 || retirementAudits(string(tenant)) != 0 {
+			t.Fatal("retirement withdrew or audited an already-withdrawn epoch again", err)
 		}
 	})
 
@@ -223,8 +223,8 @@ func TestAcquireRetiringLifecycleWithdrawsUnwithdrawnPublicationHead(t *testing.
 		if err := retire(f.r, string(tenant), 176); err != nil {
 			t.Fatal("retirement refused a withdrawal head", err)
 		}
-		if state, revision := epochRow(string(tenant), f.l.state.epoch); state != "retired" || revision != "2" || messages(string(tenant)) != 0 {
-			t.Fatal("withdrawal head emitted or advanced", state, revision)
+		if state, revision := epochRow(string(tenant), f.l.state.epoch); state != "retired" || revision != "2" || messages(string(tenant)) != 0 || retirementAudits(string(tenant)) != 0 {
+			t.Fatal("withdrawal head emitted, audited or advanced", state, revision)
 		}
 	})
 

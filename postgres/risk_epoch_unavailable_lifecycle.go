@@ -12,6 +12,11 @@ import (
 // Only the locked native owner supplies the actual revision/time and original
 // audit/activation. Construction cannot attest that provenance or commit.
 // Zero is invalid; concurrent reads are safe and serialization is redacted.
+// Its OperationID identity.risk_valkey.mark_unavailable is the fixed transport
+// operation for every withdrawal, not its cause: a withdrawal emitted by a
+// retiring acquisition or a same-epoch takeover carries the same operation, and
+// its cause joins through the command ID to the identity.risk_valkey.retire_epoch
+// or identity.risk_valkey.mark_unavailable audit.
 type RiskEpochUnavailableLifecycle struct {
 	state *riskEpochUnavailableLifecycle
 }

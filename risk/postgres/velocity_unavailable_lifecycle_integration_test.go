@@ -267,6 +267,38 @@ CREATE TRIGGER reject_epoch_unavailable BEFORE INSERT ON public.outbox_messages 
 		if state, revision, _ := epochState(f); state != "unavailable" || revision != "2" || unavailableMessages(tenant) != 0 {
 			t.Fatal("withdrawal head emitted or did not invalidate", state, revision)
 		}
+		// Reconciling that committed no-emit invalidation is a no-op success.
+		if err := f.r.InvalidateHealthyLifecycle(ctx, lifecycle); err != nil || unavailableMessages(tenant) != 0 {
+			t.Fatal("reconcile after a foreign withdrawal head was refused or emitted", err)
+		}
+		if state, revision, _ := epochState(f); state != "unavailable" || revision != "2" {
+			t.Fatal("no-op reconcile changed the epoch", state, revision)
+		}
+	})
+
+	t.Run("reused-command-conflicts", func(t *testing.T) {
+		f, healthy, tenant := healthyPublishedEpoch(t, ctx, journal, writer, 150)
+		first := prepare(f, healthy)
+		if err := f.r.InvalidateHealthyLifecycle(ctx, first); err != nil || unavailableMessages(tenant) != 1 {
+			t.Fatal(err)
+		}
+		g, other, otherTenant := healthyPublishedEpoch(t, ctx, journal, writer, 149)
+		command := first.state.audit.command
+		audit, err := g.r.PrepareUnavailableAudit(ctx, other, VelocityUnavailableAuditInput{CommandID: command, CorrelationID: command, WorkerActorID: identity.SubjectID(command), PolicyID: string(command)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reused, err := g.r.PrepareUnavailableLifecycle(ctx, audit, writer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var conflict identity.ConflictError
+		if err := g.r.InvalidateHealthyLifecycle(ctx, reused); !errors.As(err, &conflict) || unavailableMessages(otherTenant) != 0 {
+			t.Fatal("reused invalidation command was not refused as a conflict", err)
+		}
+		if state, revision, _ := epochState(g); state != "healthy" || revision != "1" {
+			t.Fatal("refused invalidation changed the epoch", state, revision)
+		}
 	})
 
 	t.Run("half-null-withdrawal-rejected", func(t *testing.T) {

@@ -165,6 +165,12 @@ func (s *velocityRecovery) persistEpochWithdrawal(ctx context.Context, tx pgx.Tx
 			return nil
 		}
 	} else {
+		// Our committed invalidation may have met a withdrawal head that is
+		// not ours and emitted nothing (see the first path). The caller has
+		// already proved our audit committed; reconcile as a no-op.
+		if withdrawn == revision && len(retained) == 16 && string(retained) != string(eventBytes) {
+			return nil
+		}
 		if withdrawn != revision || string(retained) != string(eventBytes) {
 			return identity.UnavailableError{}
 		}

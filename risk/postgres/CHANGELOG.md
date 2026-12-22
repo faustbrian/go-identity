@@ -18,6 +18,9 @@
   a reused command is refused with `ConflictError`. Invalidation of a
   still-healthy epoch whose head is already a withdrawal proceeds without an
   event. Pin the root with the retirement security event.
+  `VelocityRetirementLifecycleInput.PolicyID` is required; an empty or
+  non-canonical policy ID is rejected. Reconciling an invalidation that met a
+  foreign withdrawal head and emitted nothing is a no-op success.
 
 - Record each recovery lease generation's replay completion once:
   `PrepareReplayCompletion` and `PrepareCoveredClosureCompleted` insert a
