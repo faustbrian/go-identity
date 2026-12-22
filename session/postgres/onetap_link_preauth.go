@@ -89,6 +89,18 @@ func stageOneTapLinkStartPreAuth[R SessionRows](ctx context.Context, w PreAuthWr
 	return session.ErrInvalidPreAuthTransaction
 }
 
+// RecoverOneTapLinkStartPreAuth returns only exact historical storage evidence
+// of a signed-in link start in its native owner's recovery invocation, for the
+// binding's own user. The anonymous start's reader never admits this scope.
+// The coordinator still owns the overall recovery outcome.
+func RecoverOneTapLinkStartPreAuth(ctx context.Context, w kernel.RecoveryWork, owner kernel.FeatureExecutionContributor, c Config) (kernel.RecoveryStatus, error) {
+	b, feature, lifecycle, err := w.FeatureScope(owner)
+	if err != nil || !isOneTapLinkStartPreAuthScope(b, feature, lifecycle) {
+		return kernel.RecoveryUnknown, session.ErrInvalidPreAuthTransaction
+	}
+	return readPreAuthIssueEvidence(ctx, w, c, b)
+}
+
 // The link callback is the initiating user's own: its command is the user,
 // its record is the flow, and the flow's subject commits to both.
 func validOneTapLinkPreAuthUse(use PreAuthUse, record session.PreAuthTransactionSpec) bool {

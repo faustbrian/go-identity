@@ -77,6 +77,31 @@ func TestOneTapLinkPreAuthStoresAndConsumesOnlyForItsUser(t *testing.T) {
 	if err := stage(t, start, command(t, start, field)); err != nil {
 		t.Fatal("stage the signed-in link flow", err)
 	}
+	// Recovery reads the staged start's evidence for its own command only.
+	recovered := func(t *testing.T, b identity.CommandBinding) kernel.RecoveryStatus {
+		t.Helper()
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		status, err := readPreAuthIssueEvidence(ctx, preAuthTestTx{tx}, c, b)
+		if err != nil {
+			t.Fatal("read link start evidence", err)
+		}
+		return status
+	}
+	if status := recovered(t, start); status != kernel.RecoveryCommitted {
+		t.Fatal("the staged link start did not recover as committed", status)
+	}
+	unstaged := start
+	if unstaged.CommandID, err = identity.NewCommandID(); err != nil {
+		t.Fatal(err)
+	}
+	unstaged.CorrelationID = string(unstaged.CommandID)
+	if status := recovered(t, unstaged); status != kernel.RecoveryNotCommitted {
+		t.Fatal("another link start command recovered the staged flow", status)
+	}
 	bound, _ := link.ProviderBindings()
 	loaded, err := ReadProviderPreAuth(ctx, pool.Raw(), c, start.TenantID, bound.Transaction.Binding.ID, provider)
 	again, _ := loaded.ProviderBindings()

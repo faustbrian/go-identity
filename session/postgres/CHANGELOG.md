@@ -8,6 +8,8 @@
   commitment, is staged only under the kernel link start for the binding's own
   user, and is reserved and consumed only by that user's link callback. The
   anonymous One Tap paths now refuse a flow that carries a subject.
+- Add `RecoverOneTapLinkStartPreAuth`, the link start's recovery reader. It
+  admits only the binding's own signed-in link start scope.
 
 - Return a confirmed canonical family cache checkpoint as history even after
   the cache projection changed, instead of failing every duplicate Apply.
