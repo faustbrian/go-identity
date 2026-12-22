@@ -88,7 +88,12 @@ func (p *adminMFAResetPhase) ApplyFeature(ctx context.Context, w kernel.Work, co
 	if err := mfapg.StageAdminMFAResetApprovalConsumption(ctx, w, p, command, approval); err != nil {
 		return zero, err
 	}
-	receipt, err := mfapg.StageAdminMFAResetFactorWork(ctx, w, p, command, approval)
+	var receipt identity.FeatureReceipt
+	if p.owner.keys != nil {
+		receipt, p.removals, err = mfapg.StageAdminMFAResetFactorWorkWithSecurityKeys(ctx, w, p, command, approval, p.owner.profiles, p.owner.keys)
+	} else {
+		receipt, err = mfapg.StageAdminMFAResetFactorWork(ctx, w, p, command, approval)
+	}
 	if err != nil {
 		return zero, err
 	}
@@ -124,6 +129,9 @@ func (p *adminMFAResetPhase) CheckFeatureCommit(ctx context.Context, w kernel.Wo
 	}
 	if !now.Before(p.approvalUntil) {
 		return identity.ForbiddenError{}
+	}
+	if err := p.removals.Check(ctx, w, p, command); err != nil {
+		return err
 	}
 	// Apply still owns all actor/channel locks. A reset of one's own factor
 	// legitimately revokes the very session that proved original possession.

@@ -210,6 +210,9 @@ WHERE a.tenant_id=$1 AND a.approval_id=$2`, string(spec.TenantID), raw).Scan(&r.
 	t.Run("whole native all-factor administrative reset", func(t *testing.T) {
 		testAdminMFAResetNativeAll(t, ctx, pool, capture, intent, resetRequest, resetCSRF, approvalRequest, approvalCSRF)
 	})
+	t.Run("whole native security-key account administrative reset", func(t *testing.T) {
+		testAdminMFAResetSecurityKey(t, ctx, pool, capture, intent, resetRequest, resetCSRF, approvalRequest, approvalCSRF)
+	})
 }
 
 func applyResetApprovalCaptureTestMigration(t *testing.T, ctx context.Context, pool *database.Pool, step migrations.Migration) {

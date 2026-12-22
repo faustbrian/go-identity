@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add NewAdminMFAResetExecutorWithSecurityKeys. A deployment that selected
+  security-key factors passes its FactorProfiles and native WebAuthn store; the
+  administrative reset then erases confirmed security-key factors and revokes
+  their credentials in the reset's own Work and checks the revocation again in
+  its final precommit, so a security-key account can be recovered.
+
 - Add `OneTapOriginPreAuthSettled`, which reports inside the registered
   native retirement Work whether the exact original One Tap flow is already
   consumed or released under a different command, as a plain read that keeps

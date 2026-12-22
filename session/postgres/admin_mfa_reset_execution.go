@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	webauthnpg "github.com/faustbrian/go-webauthn/postgres"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	"github.com/faustbrian/go-authorization/v3"
@@ -19,8 +21,10 @@ import (
 // supplies only the opaque approval reference. No credentials are exchanged
 // between actors and this executor never issues recovery material or a session.
 type AdminMFAResetExecutor struct {
-	capture *AdminMFAResetApprovalCapture
-	cascade kernel.FactorResetCascadePolicy
+	capture  *AdminMFAResetApprovalCapture
+	cascade  kernel.FactorResetCascadePolicy
+	profiles mfapg.FactorProfiles
+	keys     *webauthnpg.Store
 }
 
 func (*AdminMFAResetExecutor) Format(f fmt.State, _ rune) {
@@ -42,6 +46,24 @@ func NewAdminMFAResetExecutor(capture *AdminMFAResetApprovalCapture, cascade ker
 	if _, _, err := s.coordinator(&adminMFAResetPhase{owner: s}); err != nil {
 		return nil, err
 	}
+	return s, nil
+}
+
+// NewAdminMFAResetExecutorWithSecurityKeys is NewAdminMFAResetExecutor for a
+// deployment that selected security-key factors: profiles must be the same
+// FactorProfiles every MFA owner uses (SecurityKeys set) and keys the native
+// WebAuthn store. An all-factor or one-factor reset then also erases confirmed
+// security-key factors and revokes their protocol credentials in the same
+// Work, so an administrator can recover a security-key account.
+func NewAdminMFAResetExecutorWithSecurityKeys(capture *AdminMFAResetApprovalCapture, cascade kernel.FactorResetCascadePolicy, profiles mfapg.FactorProfiles, keys *webauthnpg.Store) (*AdminMFAResetExecutor, error) {
+	if keys == nil || !profiles.SecurityKeys {
+		return nil, session.ErrInvalidInput
+	}
+	s, err := NewAdminMFAResetExecutor(capture, cascade)
+	if err != nil {
+		return nil, err
+	}
+	s.profiles, s.keys = profiles, keys
 	return s, nil
 }
 

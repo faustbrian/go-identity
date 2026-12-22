@@ -27,6 +27,9 @@ type adminMFAResetPhase struct {
 	audit         kernel.AuditPlan
 	plan          kernel.CommandPlan
 	approvalUntil time.Time
+	// removals is the protocol custody of security keys this reset revoked,
+	// checked again in the final precommit.
+	removals mfapg.AdminMFAResetSecurityKeyRemovals
 }
 
 var _ kernel.FeatureCommitContributor = (*adminMFAResetPhase)(nil)
