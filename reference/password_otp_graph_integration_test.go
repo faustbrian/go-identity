@@ -43,7 +43,7 @@ func TestReferencePasswordOTPSelectedGraphBootstrap(t *testing.T) {
 	c.PasswordSignin.OTP = &reference.PasswordOTPConfiguration{MaximumDuration: n.MaximumDuration, ConfigurationID: "reference-secondary-otp-v1", CompletionConfigurationID: "reference-secondary-otp-completion-v1", PolicyID: "password-otp", RequestKeys: requestKeys, IntentKey: [32]byte{192}, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID, Counters: n.Counters, RiskKeys: n.RiskKeys, Policy: policy, AttemptKeyVersion: 7, TemplateID: c.OTP.TemplateID, TemplateVersion: c.OTP.TemplateVersion, LocaleChain: c.OTP.LocaleChain}
 	c.PasswordSignin.TOTP, c.HTTPMFA = nil, nil
 	c.HTTPPasswordSignin, c.HTTPPasswordSignup, c.HTTPRegistrationVerification = nil, nil, nil
-	c.Velocity.PrimaryTimeout = 5 * time.Second
+	c.Velocity.PrimaryTimeout = referenceFixtureSetupTimeout(t)
 	stores, err := reference.ComposeStores(c, deps)
 	if err != nil {
 		t.Fatal("selected secondary OTP native composition failed", err)

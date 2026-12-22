@@ -80,7 +80,7 @@ func TestReferencePasswordSignupConfiguredDeliveryLocale(t *testing.T) {
 			origin := "https://" + network.Listener.Addr().String()
 			c.OTP.PreAuth.Origin = origin
 			c.Velocity.LeaseDuration = 10 * time.Second
-			c.Velocity.PrimaryTimeout = 5 * time.Second
+			c.Velocity.PrimaryTimeout = referenceFixtureSetupTimeout(t)
 			c.HTTPRate = &reference.HTTPRateConfiguration{Namespace: "reference-signup-delivery-locale", IdentifierKey: [32]byte{1}, MaximumDuration: time.Second, Timeout: 500 * time.Millisecond, LockTimeout: 250 * time.Millisecond, RollbackTimeout: 250 * time.Millisecond}
 			deviceKey, err := session.NewBrowserDeviceKey(1, bytes.Repeat([]byte{107}, 32))
 			if err != nil {
