@@ -46,13 +46,27 @@ type referenceSessionFamilyCacheWitness struct {
 type referenceFamilyRecordingPublisher struct {
 	mu        sync.Mutex
 	published []outbox.Envelope
+	observe   func(outbox.Envelope)
 }
 
 func (r *referenceFamilyRecordingPublisher) Publish(_ context.Context, e outbox.Envelope) error {
+	r.observe(e)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.published = append(r.published, e)
 	return nil
+}
+
+func (r *referenceFamilyRecordingPublisher) count(event identity.LifecycleEnvelopeV1) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, envelope := range r.published {
+		if got, err := identity.ParseLifecycleEnvelopeV1(envelope.Payload); err == nil && got.Record().EventID == event.Record().EventID {
+			n++
+		}
+	}
+	return n
 }
 
 func referenceFamilyCacheStatus(ctx context.Context, features reference.FeatureSet, event identity.LifecycleEnvelopeV1) (sessionpg.CanonicalSessionCacheProgress, error) {
@@ -572,8 +586,20 @@ func (w *referenceSessionFamilyCacheWitness) prove(t *testing.T, ctx context.Con
 	if w.relay {
 		// The deployment's own outbox relay, with its broker publisher wrapped
 		// by the graph, delivers the committed event to the cache without any
-		// manual Apply call.
-		next := &referenceFamilyRecordingPublisher{}
+		// manual Apply call. The first confirmation is made to fail, so the
+		// relay must publish, retry, publish again and then confirm.
+		pending := sessionpg.CanonicalSessionCacheProgress{MutationVersion: before.FamilyVersion + 1}
+		want := sessionpg.CanonicalSessionCacheProgress{CheckpointVersion: 1, MutationVersion: before.FamilyVersion + 1}
+		next := &referenceFamilyRecordingPublisher{observe: func(envelope outbox.Envelope) {
+			got, err := identity.ParseLifecycleEnvelopeV1(envelope.Payload)
+			if err != nil || got.Record().EventID != event.Record().EventID {
+				return
+			}
+			// Publication must precede cache confirmation on every delivery.
+			if status, err := referenceFamilyCacheStatus(ctx, features, event); err != nil || status != pending {
+				t.Error("family event was published after its cache confirmation", status, err)
+			}
+		}}
 		publisher, err := features.CanonicalSessionFamilyCachePublisher(next)
 		if err != nil {
 			t.Fatal(err)
@@ -582,31 +608,46 @@ func (w *referenceSessionFamilyCacheWitness) prove(t *testing.T, ctx context.Con
 		if err != nil {
 			t.Fatal(err)
 		}
-		worker, err := relay.New(store, publisher, relay.Config{Owner: "reference-family-cache", BatchSize: 100, Workers: 1, MaxAttempts: 3})
+		worker, err := relay.New(store, publisher, relay.Config{Owner: "reference-family-cache", BatchSize: 100, Workers: 1, MaxAttempts: 3,
+			Backoff: func(int) time.Duration { return 0 }})
 		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Raw().Exec(ctx, `CREATE FUNCTION `+schema+`.reference_family_relay_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.cache_confirmed_at IS NOT NULL THEN RAISE EXCEPTION 'fixture confirmation commit failure'; END IF; RETURN NEW; END $$;
+CREATE CONSTRAINT TRIGGER reference_family_relay_fault AFTER UPDATE ON `+schema+`.family_revocations DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION `+schema+`.reference_family_relay_fault()`); err != nil {
+			t.Fatal(err)
+		}
+		retried := 0
+		for next.count(event) == 0 {
+			result, err := worker.RunOnce(ctx)
+			if err != nil && result.Retried == 0 || result.Claimed == 0 {
+				t.Fatal("relay never reached the family event", result, err)
+			}
+			retried += result.Retried
+		}
+		if retried != 1 || next.count(event) != 1 {
+			t.Fatal("failed confirmation was not scheduled for exactly one retry", retried, next.count(event))
+		}
+		if got, err := referenceFamilyCacheStatus(ctx, features, event); err != nil || got != pending {
+			t.Fatal("failed relay confirmation disclosed progress", got, err)
+		}
+		if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER reference_family_relay_fault ON `+schema+`.family_revocations; DROP FUNCTION `+schema+`.reference_family_relay_fault()`); err != nil {
 			t.Fatal(err)
 		}
 		for {
 			result, err := worker.RunOnce(ctx)
-			if err != nil || result.Published != result.Delivered {
-				t.Fatal("actual outbox relay did not deliver", result, err)
+			if err != nil || result.Published != result.Delivered || result.Retried != 0 {
+				t.Fatal("relay retry did not deliver", result, err)
 			}
 			if result.Claimed == 0 {
 				break
 			}
 		}
-		published := 0
-		for _, envelope := range next.published {
-			if got, err := identity.ParseLifecycleEnvelopeV1(envelope.Payload); err == nil && got.Record().EventID == event.Record().EventID {
-				published++
-			}
+		if next.count(event) != 2 {
+			t.Fatal("retry did not republish the family event exactly once more", next.count(event))
 		}
-		if published != 1 {
-			t.Fatal("relay did not publish the family event downstream exactly once", published)
-		}
-		want := sessionpg.CanonicalSessionCacheProgress{CheckpointVersion: 1, MutationVersion: before.FamilyVersion + 1}
 		if got, err := referenceFamilyCacheStatus(ctx, features, event); err != nil || got != want {
-			t.Fatal("relay delivery did not confirm the family cache checkpoint", got, err)
+			t.Fatal("relay retry did not confirm the family cache checkpoint", got, err)
 		}
 		for i, request := range requests {
 			if got, err := owner.Get(ctx, request); err != nil || got.Authenticated {

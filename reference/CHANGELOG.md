@@ -3,9 +3,10 @@
 ## Unreleased
 
 - Add `FeatureSet.CanonicalSessionFamilyCachePublisher`, a wrapper for the
-  deployment's outbox relay publisher that applies each served
-  `session_family.revoked.v1` event to the Valkey cache before publishing it,
-  so revoked families leave the cache one relay poll after revocation.
+  deployment's outbox relay publisher. It publishes every envelope first, then
+  applies each served `session_family.revoked.v1` event to the Valkey cache and
+  returns any Apply error so the relay retries. Revoked families leave the cache
+  about one relay poll after revocation.
 
 - Fence HIBP configuration screening on the whole native current
   observation, including the kernel directory versions, before and after

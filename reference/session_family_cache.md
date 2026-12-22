@@ -55,7 +55,8 @@ publishes no second event. A guard outage answers `503` without rotating.
 Revocation cuts primary admission at once. Cached positives for the family
 stay until the published event reaches `Apply` below. To deliver it
 automatically, wrap your outbox relay's publisher (see "Automatic delivery
-through the outbox relay"); otherwise cached positives last until they expire.
+through the outbox relay"); otherwise cached positives last until their cache
+age runs out.
 
 **Concurrent refreshes can sign a user out.** There is no grace window. If two
 tabs or clients refresh with the same cookie at nearly the same time, one
@@ -115,15 +116,30 @@ worker, err := relay.New(outboxStore, publisher, relayConfig)
 ```
 
 The relay stays the only outbox consumer; the wrapper claims nothing and starts
-no goroutine. For each `session_family.revoked.v1` envelope of a tenant this
-graph serves, it calls `Apply` first and publishes only after the cache effect
-is confirmed. An `Apply` error, including an unknown confirmation, is returned
-to the relay, which retries the exact event; confirmed duplicates do nothing.
-Every other envelope, and family events of other tenants, pass straight to
-`next`. Because the cache effect comes first, an event whose `Apply` keeps
-failing is also held back from the broker until the relay's `MaxAttempts`.
-Cached family positives then disappear one relay poll after the revocation
-instead of at their expiry.
+no goroutine. Every envelope is published to `next` first. Only after that
+succeeds, and only for a `session_family.revoked.v1` event of a tenant this
+graph serves, does the wrapper call `Apply`. An `Apply` error, including an
+unknown confirmation, is returned to the relay, which retries: the retry
+publishes the same envelope again (the relay is at-least-once, so downstream
+consumers must already tolerate duplicates) and repeats `Apply`, which does
+nothing once confirmed. A broker failure skips `Apply` for that attempt.
+
+If `Apply` still fails when the relay reaches `MaxAttempts`, the message is
+dead-lettered after it was already published. Downstream consumers have the
+revocation; only the cache effect is lost, and the family's cached positives
+then last until their configured cache age (`MaximumAge`) runs out. Primary
+admission is already cut either way.
+
+Stop the relay before closing the graph. After `Close`, `Apply` fails and the
+relay keeps retrying, republishing each family event, until `MaxAttempts`.
+
+Run one wrapped relay per outbox. If several graphs serving different tenant
+sets share one outbox, the relay's wrapper only applies events of its own
+graph's tenants; the other tenants' revocations are published but their cached
+positives last until their cache age runs out.
+
+With the wrapper, cached family positives disappear about one relay poll after
+the revocation.
 
 ## Selected acceptance
 
@@ -144,9 +160,11 @@ HTTPS read denial, reconstructed confirmed replay, unrelated-family HTTPS and
 cache eligibility with unchanged expiry, retained-off refusal and Close.
 `TestReferencePostgresSessionFamilyCacheOutboxRelay` sends the same HTTPS
 replay's event through a real `relay.Relay` over the PostgreSQL outbox with the
-wrapped publisher: the event is published downstream once, the checkpoint is
-confirmed, both siblings leave the cache, stale fills are refused, and an
-unrelated session stays signed in, with no manual `Apply`.
+wrapped publisher and no manual `Apply`. The first cache confirmation is made to
+fail: the relay publishes, schedules one retry, publishes again and confirms.
+Each publication is observed while the checkpoint is still pending. Both
+siblings leave the cache, stale fills are refused and an unrelated session
+stays signed in.
 `TestReferencePostgresSessionFamilyReplayDisabled` runs the same rotation and
 replay with the flag off: both denials, no family event, both siblings still
 admitted. Fixed scoped fixture authorization does not replace native current
