@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	auditpg "github.com/faustbrian/go-audit/postgres"
 	"io"
 	"net"
 	"net/http"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
+	auditpg "github.com/faustbrian/go-audit/postgres"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
 	primitive "github.com/faustbrian/go-password/v2"
