@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -57,6 +58,9 @@ func TestAdminMFAResetFactorEffectNativeRowsPostgres(t *testing.T) {
 		{"OTP proof records", otpFactorVerificationSQL},
 		{"OTP management", otpFactorManagementSQL},
 		{"security-key enrollments", securityKeyEnrollmentSQL},
+		// The fixture transaction builds the subject index non-concurrently.
+		{"security-key subject index", strings.Replace(securityKeyEnrollmentSubjectIndexSQL, " CONCURRENTLY", "", 1)},
+		{"security-key factors", securityKeyFactorSQL},
 	} {
 		if _, err := setup.Exec(f.ctx, migration.sql); err != nil {
 			t.Fatal("apply actual native schema suffix: "+migration.name, err)

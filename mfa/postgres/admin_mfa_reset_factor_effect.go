@@ -50,6 +50,15 @@ type adminMFAResetFactorEffect struct {
 	// the account in one set-based statement under the authority lock; abandoned
 	// enrollments are never purged, so no per-row bound may block the reset.
 	erasePendingSecurityKeys bool
+	// securityKeys are confirmed security-key factors the reset erases; their
+	// protocol credentials are revoked through the WebAuthn participant.
+	securityKeys []adminMFAResetSecurityKey
+}
+
+type adminMFAResetSecurityKey struct {
+	factorID   string
+	credential []byte
+	rpID       string
 }
 
 func (adminMFAResetFactorEffect) Format(s fmt.State, _ rune) {
@@ -75,11 +84,20 @@ func (e adminMFAResetFactorEffect) validate() error {
 			selectedActive++
 		}
 	}
+	for _, key := range e.securityKeys {
+		if _, err := identity.ParseCommandID(key.factorID); err != nil || seen[key.factorID] || len(key.credential) == 0 || len(key.credential) > 1023 || key.rpID == "" {
+			return invalidAuthority()
+		}
+		seen[key.factorID] = true
+		selectedActive++
+	}
 	if selectedActive > e.activeBefore {
 		return invalidAuthority()
 	}
 	if s.Target == mfa.OneFactor {
-		if len(e.factors) != 1 || e.factors[0].id != string(s.FactorID) {
+		one := len(e.factors) == 1 && len(e.securityKeys) == 0 && e.factors[0].id == string(s.FactorID) ||
+			len(e.factors) == 0 && len(e.securityKeys) == 1 && e.securityKeys[0].factorID == string(s.FactorID)
+		if !one {
 			return identity.ForbiddenError{}
 		}
 	} else if selectedActive != e.activeBefore {
@@ -122,6 +140,13 @@ func adminMFAResetEffectRowValid(row adminMFAResetEffectRow) bool {
 // disabled enrollment no longer blocks recovery. Unselected owners keep the
 // fail-closed reference guard and never read the optional storage.
 func lockAdminMFAResetFactorEffect(ctx context.Context, store adminMFAResetFactorEffectStore, command identity.CommandBinding, intent mfa.AdminMFAResetIntent, profiles FactorProfiles) (adminMFAResetFactorEffect, error) {
+	return lockAdminMFAResetFactorEffectKeys(ctx, store, command, intent, profiles, false)
+}
+
+// lockAdminMFAResetFactorEffectKeys additionally locks confirmed security-key
+// factors in scope when the caller revokes their protocol credentials in the
+// same Work. Without that ability a confirmed key denies the reset explicitly.
+func lockAdminMFAResetFactorEffectKeys(ctx context.Context, store adminMFAResetFactorEffectStore, command identity.CommandBinding, intent mfa.AdminMFAResetIntent, profiles FactorProfiles, removals bool) (adminMFAResetFactorEffect, error) {
 	if ctx == nil || store.query == nil || store.exec == nil || intent.Validate() != nil {
 		return adminMFAResetFactorEffect{}, invalidAuthority()
 	}
@@ -180,6 +205,15 @@ func lockAdminMFAResetFactorEffect(ctx context.Context, store adminMFAResetFacto
 			return adminMFAResetFactorEffect{}, identity.ForbiddenError{}
 		}
 	}
+	if profiles.SecurityKeys {
+		e.securityKeys, err = lockAdminMFAResetConfirmedSecurityKeys(ctx, store, append(append([]any(nil), args...), factor))
+		if err != nil {
+			return adminMFAResetFactorEffect{}, err
+		}
+		if len(e.securityKeys) > 0 && !removals || len(e.factors)+len(e.securityKeys) > 64 {
+			return adminMFAResetFactorEffect{}, identity.ForbiddenError{}
+		}
+	}
 	e.erasePendingSecurityKeys = profiles.SecurityKeys && s.Target == mfa.AllFactors
 	e.recoverySets, err = lockAdminMFAResetEffectRows(ctx, store, adminMFAResetEffectRecoveryLockSQL, args, 64, "")
 	if err != nil {
@@ -193,6 +227,29 @@ func lockAdminMFAResetFactorEffect(ctx context.Context, store adminMFAResetFacto
 		return adminMFAResetFactorEffect{}, err
 	}
 	return e, nil
+}
+
+func lockAdminMFAResetConfirmedSecurityKeys(ctx context.Context, store adminMFAResetFactorEffectStore, args []any) ([]adminMFAResetSecurityKey, error) {
+	rows, err := store.query(ctx, adminMFAResetEffectConfirmedSecurityKeyLockSQL, args...)
+	if err != nil {
+		return nil, attemptStoreError(ctx, err)
+	}
+	defer rows.Close()
+	var result []adminMFAResetSecurityKey
+	for rows.Next() {
+		if len(result) == 64 {
+			return nil, identity.ForbiddenError{}
+		}
+		var key adminMFAResetSecurityKey
+		if err := rows.Scan(&key.factorID, &key.credential, &key.rpID); err != nil {
+			return nil, attemptStoreError(ctx, err)
+		}
+		result = append(result, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, attemptStoreError(ctx, err)
+	}
+	return result, nil
 }
 
 func lockAdminMFAResetEffectRows(ctx context.Context, store adminMFAResetFactorEffectStore, sql string, args []any, maximum int, method string) ([]adminMFAResetEffectRow, error) {
@@ -256,6 +313,18 @@ func stageAdminMFAResetFactorEffect(ctx context.Context, store adminMFAResetFact
 			removedActive++
 		}
 	}
+	for _, key := range effect.securityKeys {
+		for _, sql := range []string{adminMFAResetEffectConfirmedSecurityKeyEraseSQL, adminMFAResetEffectPendingRowEraseSQL} {
+			n, err := store.exec(ctx, sql, string(b.TenantID), string(b.UserID), key.factorID)
+			if err != nil {
+				return attemptStoreError(ctx, err)
+			}
+			if n != 1 {
+				return identity.ConflictError{CommandID: b.CommandID}
+			}
+		}
+		removedActive++
+	}
 	if effect.erasePendingSecurityKeys {
 		// The factor authority row is locked by this Work, and every pending
 		// security-key writer locks it first, so no pending row can be added or
@@ -309,7 +378,13 @@ FROM identity_mfa.factor_authorities a WHERE a.tenant_id=$1 AND a.user_id=$2 FOR
 const adminMFAResetEffectSelectedAuthoritySQL = `SELECT a.version::text,a.active_factors,
 EXISTS(SELECT 1 FROM identity_mfa.factor_references r WHERE r.tenant_id=a.tenant_id AND r.user_id=a.user_id AND r.method NOT IN('totp','otp','security-key'))
 FROM identity_mfa.factor_authorities a WHERE a.tenant_id=$1 AND a.user_id=$2 FOR UPDATE OF a`
-const adminMFAResetEffectSecurityKeyEraseSQL = `DELETE FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2`
+
+// Pending rows referenced by a confirmed factor are not pending: they are
+// erased with their confirmed factor above, never by this set-based delete.
+const adminMFAResetEffectSecurityKeyEraseSQL = `DELETE FROM identity_mfa.security_key_enrollments e WHERE e.tenant_id=$1 AND e.user_id=$2 AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_factors f WHERE f.tenant_id=e.tenant_id AND f.factor_id=e.factor_id)`
+const adminMFAResetEffectConfirmedSecurityKeyLockSQL = `SELECT f.factor_id,f.credential_id,e.rp_id FROM identity_mfa.security_key_factors f JOIN identity_mfa.security_key_enrollments e USING(tenant_id,user_id,factor_id) WHERE f.tenant_id=$1 AND f.user_id=$2 AND ($3='' OR f.factor_id=$3) ORDER BY f.factor_id LIMIT 65 FOR UPDATE OF f,e`
+const adminMFAResetEffectConfirmedSecurityKeyEraseSQL = `DELETE FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3`
+const adminMFAResetEffectPendingRowEraseSQL = `DELETE FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3`
 const adminMFAResetEffectTOTPLockSQL = `SELECT factor_id,state,row_version::text FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state IN(1,2) AND ($3='' OR factor_id=$3) ORDER BY factor_id LIMIT 65 FOR UPDATE`
 const adminMFAResetEffectOTPLockSQL = `SELECT factor_id,state,row_version::text FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND user_id=$2 AND state IN(1,2) AND ($3='' OR factor_id=$3) ORDER BY factor_id LIMIT 65 FOR UPDATE`
 const adminMFAResetEffectRecoveryLockSQL = `SELECT set_id,state,row_version::text FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2 AND state IN(1,2) ORDER BY set_id LIMIT 65 FOR UPDATE`
