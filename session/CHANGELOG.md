@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add explicit `preserve` and `revoke-other` `RevokePolicy` selections and
+  canonical `ParseRevokePolicy`. Zero stays invalid; each owning workflow
+  still decides which selections it admits, so administrative password set
+  continues to accept complete revocation only.
+
 - Add phone SMS-code primary plus TOTP session provenance:
   `NewSessionWithOTPMFA(AndCSRF)`, `NewMFAPhoneOTPSessionIssuerWithCSRF` and
   `PrepareMFAPhoneOTP`. The factor cannot predate or outlive the original
