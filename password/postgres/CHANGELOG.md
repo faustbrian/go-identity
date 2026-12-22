@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keyed username rename preparation returns `ProofDeniedError` for a genuine
+  proof, CSRF, actor or subject mismatch, a password-only proof on an account
+  with an enrolled factor, or an explicit policy Deny. Stale directory and
+  factor authority stays retryable.
+
 - Add keyed current-address stages, `CurrentAddressRequest` and
   `CurrentAddressConfirm`, on `KeyedEmailManagementService`. The winning
   request mapping prepares and executes the existing native stage once and

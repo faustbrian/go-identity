@@ -114,8 +114,14 @@ func (p *usernameRenamePhase) PrepareRequestKey(ctx context.Context, k kernel.Re
 	}
 	spec, ok := prepared.command.Feature()
 	fields, has := intent.Fields()
-	if !ok || !has || spec.Binding.ActorID != k.Scope.ActorID || spec.Binding.TenantID != k.Scope.TenantID || spec.Binding.ActorKind != k.Scope.ActorKind || spec.Binding.UserID != identity.UserID(p.request.Caller.Request.Subject.ID) {
+	if !ok || !has {
 		return nil, identity.ForbiddenError{}
+	}
+	if err := keyedCommandScopeFailure(spec.Binding, k.Scope); err != nil {
+		return nil, err
+	}
+	if spec.Binding.UserID != identity.UserID(p.request.Caller.Request.Subject.ID) {
+		return nil, identity.ProofDeniedError{}
 	}
 	input := keyedUsernameRenameInput{Schema: 1, Spec: spec, Intent: storedUsernameRenameIntent(prepared.intent), Counter: storedEmailCounter(prepared.counter), FactorVersion: prepared.factorVersion, RequestInput: fields}
 	plain, err := json.Marshal(input)

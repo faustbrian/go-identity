@@ -258,11 +258,16 @@ func (s *UsernameRenameService) RenameRecover(ctx context.Context, q identity.Re
 	return c.RecoverFeatureCommand(ctx, q, caller)
 }
 
+// prepareRename serves only keyed request-key preparation, in definite mode:
+// a genuine proof, CSRF or actor mismatch, a password-only proof for an
+// account with an enrolled factor or an explicit policy Deny is
+// ProofDeniedError; stale directory or factor state stays ForbiddenError,
+// which the kernel keeps retryable.
 func (s *UsernameRenameService) prepareRename(ctx context.Context, r username.RenameRequest, id identity.CommandID) (*usernameRenamePhase, error) {
 	if !validEmailPrimaryCaller(r.Caller) || r.Validate() != nil {
 		return nil, username.ErrInvalid
 	}
-	primary, err := s.primary.Prepare(ctx, ActionPrimaryRequest{TenantID: r.TenantID, CommandID: id, RecordID: string(r.IdentifierID), Session: r.Session, Proof: r.Proof, Caller: r.Caller.Clone(), CSRFToken: r.CSRFToken})
+	primary, err := s.primary.prepareKeyed(ctx, ActionPrimaryRequest{TenantID: r.TenantID, CommandID: id, RecordID: string(r.IdentifierID), Session: r.Session, Proof: r.Proof, Caller: r.Caller.Clone(), CSRFToken: r.CSRFToken})
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +291,10 @@ func (s *UsernameRenameService) prepareRename(ctx context.Context, r username.Re
 	if err != nil {
 		return nil, err
 	}
-	if enrolled || factorVersion == 0 {
+	if enrolled {
+		return nil, identity.ProofDeniedError{}
+	}
+	if factorVersion == 0 {
 		return nil, identity.ForbiddenError{}
 	}
 	name, err := s.policy.Validate(ctx, r.Username)
