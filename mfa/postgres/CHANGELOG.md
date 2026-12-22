@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `OTPEnrollmentConfig.Profiles`, so OTP enrollment and its shared
+  disable count the same `FactorProfiles` selection as every other MFA
+  owner.
+
 - An administrative reset that reaches more than one confirmed security key
   is refused with ErrAdminMFAResetSecurityKeyLimit (an identity.ForbiddenError)
   until multi-key enrollment exists. Any reset that erases a security key,
