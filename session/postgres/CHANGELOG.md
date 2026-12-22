@@ -9,6 +9,12 @@
   `identity.phone.signin` browser intent and verified phone recipient, and
   MFA pre-auth admission accepts that first step. Other effects deny it.
 
+- Add `NewMFAPhoneOTPSessionService` with `MFAPhoneOTPSessionServiceConfig` to
+  read completed phone SMS-code plus TOTP sessions against the original
+  verified phone and current confirmed TOTP, and
+  `RevokeOneExecutorConfig.MFAPhoneOTP` to revoke them with their factor.
+  Single-factor OTP readers never admit them; rotation stays unsupported.
+
 - Add NewAdminMFAResetExecutorWithSecurityKeys. A deployment that selected
   security-key factors passes its FactorProfiles and native WebAuthn store; the
   administrative reset then erases confirmed security-key factors and revokes
