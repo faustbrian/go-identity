@@ -69,7 +69,7 @@ func selectPasswordResetCaptchaRisk(c StoreConfiguration) (StoreConfiguration, e
 func (c PasswordResetCaptchaConfiguration) compose(policy risk.Policy, signup *PasswordSignupCaptchaConfiguration) (passwordpg.ResetRequestCaptchaConfig, error) {
 	var zero passwordpg.ResetRequestCaptchaConfig
 	selection, err := policy.Admit("identity.password.reset-request")
-	if err != nil {
+	if err != nil || c.ManagedSite != nil {
 		return zero, invalidPasswordResetCaptcha()
 	}
 	issuer, custody, err := bindReferenceResetCaptcha(c.Replay, c.Issuer, policy)
@@ -108,7 +108,9 @@ func bindReferenceResetCaptcha(replay risk.CaptchaReplayPolicyConfig, issuer ris
 }
 
 func (c PasswordResetCaptchaConfiguration) sharesStorageWith(signup PasswordSignupCaptchaConfiguration, policy risk.Policy, reset risk.CaptchaEvidenceCustody, version uint64) bool {
-	if c.Schema != signup.Schema || c.CurrentEnvelopeKey != signup.CurrentEnvelopeKey || len(c.EnvelopeKeys) != len(signup.EnvelopeKeys) {
+	// A shared evidence schema either follows the managed site on every route
+	// or on none; one route must not bypass the committed verifier revision.
+	if c.Schema != signup.Schema || c.CurrentEnvelopeKey != signup.CurrentEnvelopeKey || len(c.EnvelopeKeys) != len(signup.EnvelopeKeys) || (c.ManagedSite == nil) != (signup.ManagedSite == nil) {
 		return false
 	}
 	for id, key := range c.EnvelopeKeys {

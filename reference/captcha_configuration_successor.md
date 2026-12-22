@@ -37,3 +37,19 @@ unchanged; recovery through the other executor never executes a pending one. Cur
 remain authoritative for each operation. A premature, stale, denied or unknown
 operation does not authorize another transition. Retained command success does
 not itself establish current verifier authority.
+
+## Serving the committed verifier
+
+Set `ManagedSite` on the signup or password signin CAPTCHA configuration
+(the phone, passkey and OTP signin profiles share the signin composition) to
+the same `ManagedCaptchaConfiguration` the operator uses. `Site.Schema` must be
+the profile's evidence `Schema`, and the profile's `Issuer` must be exactly the
+`Initial`, `Current` or `Next` verifier. Native issuance and use then admit
+that verifier only while the committed site revision names it.
+
+A process serves one verifier. After `controls.Initial` commits, a process
+serving `Initial` is refused; recompose with `Current` to serve again. After
+`controls.Successor` commits, recompose with `Next`. Install the managed site
+history in the evidence schema before serving. Profiles that share an evidence
+schema must all set `ManagedSite` or none; password reset, magic link and
+anonymous signin CAPTCHA reject it.

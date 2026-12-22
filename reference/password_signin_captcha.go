@@ -114,11 +114,17 @@ func (c PasswordSigninCaptchaConfiguration) composeForAction(policy risk.Policy,
 	if signup != nil && !PasswordResetCaptchaConfiguration(c).sharesStorageWith(*signup, policy, custody, admission.PolicyVersion) {
 		return zero, invalidPasswordSigninCaptcha()
 	}
-	repository, err := riskpg.NewRepository(riskpg.Config{
+	config := riskpg.Config{
 		Schema: c.Schema, PolicyVersion: admission.PolicyVersion, EvidenceKeys: issuer.Keys,
 		EnvelopeKeys: c.EnvelopeKeys, CurrentEnvelopeKey: c.CurrentEnvelopeKey,
 		CaptchaCustody: []risk.CaptchaEvidenceCustody{custody}, RetainCaptchaOriginal: true,
-	})
+	}
+	if c.ManagedSite != nil {
+		if config.CaptchaSiteConfiguration, err = managedCaptchaServing(*c.ManagedSite, c.Schema, custody); err != nil {
+			return zero, invalidPasswordSigninCaptcha()
+		}
+	}
+	repository, err := riskpg.NewRepository(config)
 	if err != nil {
 		return zero, invalidPasswordSigninCaptcha()
 	}

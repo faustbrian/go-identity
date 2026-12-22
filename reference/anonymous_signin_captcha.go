@@ -71,7 +71,7 @@ func selectAnonymousSigninCaptchaRisk(c StoreConfiguration, original risk.Policy
 
 func (c AnonymousSigninCaptchaConfiguration) compose(policy risk.Policy, signup *PasswordSignupCaptchaConfiguration) (*anonymouspg.SigninCaptchaConfig, error) {
 	selection, err := policy.Admit("identity.anonymous.signin")
-	if err != nil {
+	if err != nil || c.ManagedSite != nil {
 		return nil, invalidAnonymousSigninCaptcha()
 	}
 	issuer, custody, err := bindReferenceResetCaptcha(c.Replay, c.Issuer, policy)

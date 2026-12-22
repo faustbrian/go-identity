@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Let signup and password signin CAPTCHA opt into the managed site with
+  `ManagedSite`, so the served verifier is admitted only while the committed
+  configuration revision names it.
+
 - Add `VelocityPublicationLifecycleConfiguration.UnavailableLifecycle`, which
   makes every velocity acquisition withdraw an ended publication head once
   through the canonical outbox (`risk_valkey.epoch_unavailable.v1`) with its

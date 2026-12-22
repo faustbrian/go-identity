@@ -63,7 +63,7 @@ func selectMagicLinkCaptchaRisk(c StoreConfiguration) (StoreConfiguration, error
 
 func (c MagicLinkRequestCaptchaConfiguration) compose(policy risk.Policy, signup *PasswordSignupCaptchaConfiguration) (*magicpg.RequestCaptchaConfig, error) {
 	selection, err := policy.Admit("identity.magic-link.request")
-	if err != nil {
+	if err != nil || c.ManagedSite != nil {
 		return nil, invalidMagicLinkRequestCaptcha()
 	}
 	issuer, custody, err := bindReferenceResetCaptcha(c.Replay, c.Issuer, policy)

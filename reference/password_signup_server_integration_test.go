@@ -489,6 +489,7 @@ type signupGraphExtensions struct {
 	organizationMagicLinkRead *referenceOrganizationMagicLinkReadFixture
 	resetCaptcha              *referenceResetCaptchaJourney
 	signinCaptcha             *referenceSigninCaptchaJourney
+	managedSigninCaptcha      *referenceManagedSigninCaptchaJourney
 	otpSigninCaptcha          *referenceOTPSigninCaptchaHTTPSJourney
 
 	localePreferenceMagicLinkRead     *referenceLocalePreferenceMagicLinkReadFixture
@@ -1278,6 +1279,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.signinCaptcha != nil {
 		selectedAuthorization = referenceSigninCaptchaPolicy{checks: &extensions.signinCaptcha.checks}
+	}
+	if extensions.managedSigninCaptcha != nil {
+		selectedAuthorization = extensions.managedSigninCaptcha.policy()
 	}
 	if extensions.otpSigninCaptcha != nil {
 		selectedAuthorization = referenceOTPSigninCaptchaHTTPSPolicy{}
@@ -3596,6 +3600,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithPasskeySigninCaptcha(c, deps, journey.configure(t, &c))
 	} else if extensions.otpSigninCaptcha != nil {
 		stores, err = reference.ComposeStoresWithOTPSigninCaptcha(c, deps, extensions.otpSigninCaptcha.configure(t, c))
+	} else if extensions.managedSigninCaptcha != nil {
+		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, extensions.managedSigninCaptcha.configure(t, &c))
 	} else if extensions.signinCaptcha != nil {
 		captcha := extensions.signinCaptcha.configure(t, &c)
 		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, captcha)
@@ -4951,6 +4957,14 @@ END $$`); err != nil {
 		socialHandler.Store(&initial)
 		network.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*socialHandler.Load()).ServeHTTP(w, r) })
 	}
+	var managedCaptchaHandler atomic.Pointer[http.Handler]
+	if extensions.managedSigninCaptcha != nil {
+		initial := server.Handler()
+		managedCaptchaHandler.Store(&initial)
+		network.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			(*managedCaptchaHandler.Load()).ServeHTTP(w, r)
+		})
+	}
 	var organizationHandler atomic.Pointer[http.Handler]
 	if extensions.organization || extensions.organizationMFAInvitationMine != nil {
 		initial := server.Handler()
@@ -5048,6 +5062,48 @@ END $$`); err != nil {
 	}
 	if extensions.otpSigninCaptcha != nil {
 		extensions.otpSigninCaptcha.prove(t, ctx, f, features, workers, client, network.URL, origin, messages, server)
+		return
+	}
+	if j := extensions.managedSigninCaptcha; j != nil {
+		// Each served verifier is a separate deployment: recompose the graph with
+		// the committed verifier and hand the same HTTPS origin to it.
+		j.rebind = func(t *testing.T, host string) {
+			t.Helper()
+			selectedConfig, captcha := j.withHost(c, host)
+			graph, err := reference.ComposeStoresWithPasswordSigninCaptcha(selectedConfig, deps, captcha)
+			if err != nil {
+				t.Fatal("managed CAPTCHA recomposition", err)
+			}
+			t.Cleanup(func() {
+				bounded, stop := context.WithTimeout(context.Background(), 3*time.Second)
+				defer stop()
+				if err := graph.Close(bounded); err != nil {
+					t.Error("managed CAPTCHA recomposition cleanup", err)
+				}
+			})
+			providers, err := reference.ComposeProviders(graph)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rebound, err := reference.ComposeWorkers(graph, providers, workerConfigs...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			selected, err := reference.ComposeFeatures(graph, providers, rebound)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := selected.Initialize(ctx); err != nil {
+				t.Fatal("initialize managed CAPTCHA recomposition", err)
+			}
+			next, err := reference.NewServer(config, deps, selected)
+			if err != nil {
+				t.Fatal("managed CAPTCHA recomposed HTTPS server", err)
+			}
+			handler := next.Handler()
+			managedCaptchaHandler.Store(&handler)
+		}
+		j.prove(t, ctx, f, workers, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.signinCaptcha != nil {

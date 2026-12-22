@@ -24,6 +24,14 @@ type PasswordSignupCaptchaConfiguration struct {
 	Issuer             risk.CaptchaEvidenceIssuerConfig
 	EnvelopeKeys       map[string][]byte
 	CurrentEnvelopeKey string
+	// ManagedSite optionally binds the served verifier to the managed CAPTCHA
+	// site row (see captcha_configuration_successor.md). Pass the same
+	// configuration the operator uses; Site.Schema must equal Schema and
+	// Issuer must be its Initial, Current or Next verifier. Issuance and use
+	// then follow the committed revision: after a change the old verifier is
+	// refused and the new one must be served by recomposing. Supported by
+	// signup and the password, phone, passkey and OTP signin profiles only.
+	ManagedSite *ManagedCaptchaConfiguration
 }
 
 func (PasswordSignupCaptchaConfiguration) Format(s fmt.State, _ rune) {
@@ -99,11 +107,17 @@ func composePasswordSignupCaptcha(c PasswordSignupCaptchaConfiguration, n *passw
 	if err != nil {
 		return invalid
 	}
-	store, err := riskpg.NewRepository(riskpg.Config{
+	config := riskpg.Config{
 		Schema: c.Schema, PolicyVersion: admission.PolicyVersion, EvidenceKeys: c.Issuer.Keys,
 		EnvelopeKeys: c.EnvelopeKeys, CurrentEnvelopeKey: c.CurrentEnvelopeKey,
 		CaptchaCustody: []risk.CaptchaEvidenceCustody{custody}, RetainCaptchaOriginal: true,
-	})
+	}
+	if c.ManagedSite != nil {
+		if config.CaptchaSiteConfiguration, err = managedCaptchaServing(*c.ManagedSite, c.Schema, custody); err != nil {
+			return invalid
+		}
+	}
+	store, err := riskpg.NewRepository(config)
 	if err != nil {
 		return invalid
 	}
