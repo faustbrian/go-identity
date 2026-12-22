@@ -108,6 +108,7 @@ func TestCanonicalFamilyMigrationRejectsInvalidOrCancelledInput(t *testing.T) {
 		}
 	}
 	source := CanonicalFamilyCacheMigrationSource{Schema: "session_store", Version: 1, ValidationVersion: 2}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if history, err := source.Load(nil); err == nil || history != nil {
 		t.Fatal("nil context produced history")
 	}

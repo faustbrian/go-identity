@@ -67,8 +67,8 @@ func TestSecurityKeyMFARecordCannotAliasTOTPOrOtherMethodSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stored map[string]json.RawMessage
-	if err = json.Unmarshal(wire, &stored); err != nil {
-		t.Fatal(err)
+	if err = json.Unmarshal(wire, &stored); err != nil || stored == nil {
+		t.Fatal("decode stored record", err)
 	}
 	for _, schema := range []uint32{12, 16, 20, 22, 23} {
 		stored["Schema"] = strconv.AppendUint(nil, uint64(schema), 10)
@@ -82,8 +82,8 @@ func TestSecurityKeyMFARecordCannotAliasTOTPOrOtherMethodSchema(t *testing.T) {
 	}
 	stored["Schema"] = []byte("24")
 	var metadata map[string]json.RawMessage
-	if err = json.Unmarshal(stored["MFA"], &metadata); err != nil {
-		t.Fatal(err)
+	if err = json.Unmarshal(stored["MFA"], &metadata); err != nil || metadata == nil {
+		t.Fatal("decode stored MFA metadata", err)
 	}
 	for _, method := range []string{"totp", "otp", "recovery-code", "passkey", "unknown"} {
 		metadata["Method"] = []byte(strconv.Quote(method))

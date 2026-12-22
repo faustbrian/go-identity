@@ -130,6 +130,8 @@ func newPreAuthIssuerWithOAuth(executor PreAuthIssuanceExecutor, c PreAuthIssuer
 		recovery = SSORecoveryPreAuthScope{OrganizationID: "configuration", RecipientID: "configuration", PolicyVersion: 1, CapabilityID: "configuration"}
 	case PreAuthOAuthAuthorization:
 		input.Remember = RememberPolicy{}
+	case PreAuthSessionIssuance:
+		// Session issuance keeps the resolved remember policy.
 	}
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	command, err := s.original(input, "AQEBAQEBAQEBAQEBAQEBAQ", [32]byte{1}, stamp, TokenDigest{KeyVersion: c.LookupKey.state.version, Sum: [32]byte{1}}, recovery)

@@ -41,6 +41,7 @@ func TestSecurityKeyMFARecordMigrationRejectsInvalidOwnerAndCancellation(t *test
 		}
 	}
 	source := SecurityKeyMFARecordMigrationSource{Schema: "session_store", Version: 23, PreviousConstraint: "session_record_binding_v9"}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if history, err := source.Load(nil); err == nil || history != nil {
 		t.Fatal("nil migration context admitted")
 	}

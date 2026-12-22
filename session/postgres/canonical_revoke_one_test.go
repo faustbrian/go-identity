@@ -183,6 +183,8 @@ func canonicalRevokeRepresentableFixture(t testing.TB, source session.Session) s
 		result, err = session.NewSessionWithMagicLinkAndCSRF(spec, source.MagicLinkAuthentication(), state)
 	case session.AuthenticationTrustedDevice:
 		result, err = session.NewSessionWithTrustedDeviceAndCSRF(spec, source.TrustedDeviceAuthentication(), state)
+	case session.AuthenticationVerified, session.AuthenticationAnonymous:
+		t.Fatal("unexpected terminal-version codec fixture")
 	default:
 		t.Fatal("unexpected terminal-version codec fixture")
 	}

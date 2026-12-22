@@ -34,6 +34,7 @@ func TestEmailOTPResetSessionMigrationRejectsInvalidAllocationAndCancellation(t 
 		}
 	}
 	source := EmailOTPPasswordResetMigrationSource{Schema: "sessions", Version: 41}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if steps, err := source.Load(nil); err == nil || steps != nil {
 		t.Fatal("nil selected migration context admitted")
 	}

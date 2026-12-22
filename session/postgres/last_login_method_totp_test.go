@@ -33,6 +33,7 @@ func TestPasswordTOTPLastLoginMethodRequiresExplicitCompletedNativeProfile(t *te
 	if err != nil || effect == nil || effect.lastLogin == nil || !effect.lastLogin.Allows("totp") {
 		t.Fatal("explicit password/TOTP completion tracking unavailable", err)
 	}
+	//glippy:ignore nil-flow -- this test proves zero Work without a native owner is rejected.
 	if _, err := effect.Apply(t.Context(), kernel.Work{}, nil, identity.Command{}, kernel.RecipientRecord{}, mfapg.LockedTOTPCompletion{}); err == nil {
 		t.Fatal("tracking bypassed actual same-Work recorded factor completion")
 	}
