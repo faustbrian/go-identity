@@ -178,10 +178,10 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	if ctx.Err() != nil {
 		return nil, readFailure(ctx, ctx.Err())
 	}
-	// Only the registered OAuth update/delete owner may return this closed
-	// denial. Wrapped dependency errors or contradictory output stay redacted.
+	// Only the registered OAuth update/delete and password-change owners may
+	// return this closed denial. Wrapped dependency errors or contradictory output stay redacted.
 	//glippy:ignore error-type-assertion -- only the owner's unwrapped denial may pass; wrapped errors stay redacted.
-	if _, denied := e.(identity.ForbiddenError); denied && len(out) == 0 && oauthManagedClientPreparationDenial(b) {
+	if _, denied := e.(identity.ForbiddenError); denied && len(out) == 0 && (oauthManagedClientPreparationDenial(b) || passwordChangePreparationDenial(b)) {
 		return nil, identity.ForbiddenError{}
 	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
@@ -206,6 +206,15 @@ func oauthManagedClientPreparationDenial(b RequestKeyPreparationBinding) bool {
 			Owner: "oauth-server", OperationID: operation, SchemaID: operation + ".public-password-v1",
 			SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired,
 		},
+	})
+}
+
+// passwordChangePreparationDenial selects only the native password-change
+// owner, whose preparation denies stale, consumed or foreign proofs and CSRF.
+func passwordChangePreparationDenial(b RequestKeyPreparationBinding) bool {
+	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.password.change" && b.Feature == (FeatureRegistration{
+		Contributor: ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1},
+		Operation:   identity.FeatureOperation{Owner: "identity/password", OperationID: "identity.password.change", SchemaID: "password-change", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 	})
 }
 

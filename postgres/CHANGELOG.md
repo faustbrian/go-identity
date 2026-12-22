@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep the native password-change owner's exact preparation denial as
+  `ForbiddenError`. A stale, consumed or foreign proof on a still-active
+  session was redacted to `UnavailableError` and surfaced as HTTP 503.
+
 - Add `FeatureFailureOneTapOriginAlreadySettled` and
   `Work.MarkOneTapOriginAlreadySettled`, gated to the exact One Tap origin
   retirement operation and owner. The native owner journals a NotCommitted
