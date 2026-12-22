@@ -518,7 +518,7 @@ func (p *creationPhase) requireConfigurationFence(ctx context.Context, w kernel.
 		return identity.ForbiddenError{}
 	}
 	if retainedRevocation {
-		return p.service.requireRetainedConfigurationAuthority(ctx, w, p.input.Binding.TenantID, expected)
+		return p.service.requireRetainedTerminalAuthority(ctx, w, p.input.Binding.TenantID, expected)
 	}
 	return nil
 }

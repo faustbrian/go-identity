@@ -48,8 +48,16 @@ func (s *Service) VerifyAndConsume(ctx context.Context, r apikey.AtomicVerificat
 		return out, apikey.ErrInvalid
 	}
 	configuration, selectionErr := s.selectedConfiguration(r.ConfigurationID, r.ConfigurationRevision)
+	retainedIneligible := false
 	if selectionErr != nil {
-		return out, selectionErr
+		// A retained revision past its cutoff can no longer verify, but a retry
+		// of an attempt committed before it must still recover that receipt.
+		// It runs observe-only below: no Execute, debit or principal.
+		historical, err := s.historicalConfiguration(r.ConfigurationID, r.ConfigurationRevision)
+		if err != nil || !s.isRetainedRevision(historical) {
+			return out, selectionErr
+		}
+		configuration, retainedIneligible = historical, true
 	}
 	s = s.withConfiguration(configuration)
 	if r.Validate(configuration) != nil {
@@ -97,6 +105,9 @@ func (s *Service) VerifyAndConsume(ctx context.Context, r apikey.AtomicVerificat
 			return out, apikey.ErrDenied
 		}
 	}
+	if retainedIneligible && configurationErr == nil {
+		configurationErr = apikey.ErrDenied
+	}
 	digest, err := s.presentedDigest(r)
 	if err != nil {
 		return out, err
@@ -131,8 +142,9 @@ func (s *Service) VerifyAndConsume(ctx context.Context, r apikey.AtomicVerificat
 		return out, nativeError(ctx, err)
 	}
 	if configurationErr != nil {
-		// A changed configuration permits only observation of an exact already
-		// committed original. This path never submits Execute or another debit.
+		// A superseded configuration or a retained revision past its cutoff
+		// permits only observation of an exact already committed original.
+		// This path never submits Execute or another debit.
 		kind, target := "identity.user", string(p.binding.UserID)
 		if p.binding.UserID == "" {
 			kind, target = "identity.anonymous-flow", p.binding.AnonymousFlowID
@@ -511,7 +523,10 @@ func (s *Service) verificationEffect(ctx context.Context, out apikey.AtomicVerif
 	// Original command/effect custody survives a configuration transition. It
 	// does not authorize an old service to return a principal after adoption.
 	if _, err := s.configurationAuthority(ctx, out.Original.TenantID); err != nil {
-		return out, apikey.ErrDenied
+		if errors.Is(err, apikey.ErrDenied) {
+			return out, apikey.ErrDenied
+		}
+		return out, nativeError(ctx, err)
 	}
 	now, clockErr := s.primaryTime(ctx)
 	configuration := s.config().Configuration

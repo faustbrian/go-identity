@@ -117,16 +117,17 @@ func (p *deletionPhase) ApplyFeature(ctx context.Context, w kernel.Work, c ident
 	}
 	sort.Strings(profiles)
 	for _, id := range profiles {
-		locked, err := w.Query(ctx, `SELECT configuration_digest FROM identity_api_keys.configurations WHERE tenant_id=$1 AND configuration_id=$2 FOR UPDATE`, string(p.request.TenantID), id)
+		locked, err := w.Query(ctx, `SELECT configuration_digest,authority_version::text FROM identity_api_keys.configurations WHERE tenant_id=$1 AND configuration_id=$2 FOR UPDATE`, string(p.request.TenantID), id)
 		if err != nil {
 			return identity.FeatureReceipt{}, err
 		}
 		var digest []byte
+		var parent string
 		if !locked.Next() {
 			locked.Close()
 			return identity.FeatureReceipt{}, apikey.ErrDenied
 		}
-		if err := locked.Scan(&digest); err != nil {
+		if err := locked.Scan(&digest, &parent); err != nil {
 			locked.Close()
 			return identity.FeatureReceipt{}, err
 		}
@@ -142,6 +143,17 @@ func (p *deletionPhase) ApplyFeature(ctx context.Context, w kernel.Work, c ident
 		want, err := configurationDigest(profile)
 		if err != nil || !bytes.Equal(digest, want[:]) {
 			return identity.FeatureReceipt{}, apikey.ErrDenied
+		}
+		// Retained keys share this configuration ID; hold their installed
+		// revision before any key row so each row decodes under its own profile.
+		if p.owner.primary.retainsConfiguration(id) {
+			version, err := positive(parent)
+			if err != nil {
+				return identity.FeatureReceipt{}, err
+			}
+			if err := p.owner.primary.requireRetainedTerminalAuthority(ctx, w, p.request.TenantID, version); err != nil {
+				return identity.FeatureReceipt{}, err
+			}
 		}
 	}
 	rows, err := w.Query(ctx, `SELECT configuration_id,key_id,record FROM identity_api_keys.keys WHERE tenant_id=$1 AND user_id=$2 AND (configuration_id,key_id)>($3,$4) ORDER BY configuration_id,key_id LIMIT $5 FOR UPDATE`, string(p.request.TenantID), string(p.request.UserID), cursorConfiguration, string(cursorKey), int64(p.owner.config.BatchSize)+1)
@@ -185,11 +197,7 @@ func (p *deletionPhase) ApplyFeature(ctx context.Context, w kernel.Work, c ident
 	}
 	configurations := make(map[string]bool)
 	for _, e := range entries {
-		config, err := p.owner.primary.selectedConfiguration(e.configuration, 0)
-		if err != nil {
-			return identity.FeatureReceipt{}, err
-		}
-		before, err := decodeRecord(e.wire, config)
+		before, config, err := p.owner.primary.storedRecord(e.configuration, e.wire)
 		if err != nil || before.ID != e.key {
 			return identity.FeatureReceipt{}, identity.UnavailableError{}
 		}

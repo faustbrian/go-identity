@@ -70,11 +70,21 @@ the existing undisclosed unknown-outcome denial. Other existing current
 directory/owner/query denial gates continue to apply; missing evidence is not
 fabricated as known non-debit.
 
-`Revoke` of one retained-revision key fences on the current configuration
-authority and the exact installed retained row, then writes the existing
-individual terminal tombstone. It does not change the retained row, its cutoff,
-sibling keys or current-revision keys. Rotate and Update of retained keys are
-not part of this profile.
+## Terminal work on retained keys
+
+After adoption one configuration ID holds keys of both revisions. `Revoke`,
+`RevokeForUser`, `DeleteExpired` and user-deletion revocation decode and
+re-encode each key under its own stored revision. They fence the current
+configuration row, then the exact installed retained row, then the key. This
+fence ignores the cutoff and the retained row's enabled switch: a retained key
+can always be revoked or expired, and doing so never renews verification. The
+writes leave the retained row, its cutoff and other keys unchanged.
+
+A finite attempt committed before the cutoff and retried after it returns its
+original receipt and debit with no principal and no second debit. A fresh
+attempt after the cutoff returns `ErrDebitOutcomeUnknown`, as a disabled
+configuration does. Rotate and Update of retained keys and permission reduction
+on them are not part of this profile and fail closed.
 
 The existing USER and organization source observations/fences also preserve the
 cutoff. They cannot reset it by copying a selected configuration or taking a
@@ -87,6 +97,10 @@ state and explicit import policy. Nil `RetainedRevision` performs no child I/O.
 native issuance and finite use before adoption, exact CAS, old unselected replay
 denial with original custody, retained verification/recovery without another
 debit, disabled/cutoff denial and active successor use after cutoff.
+The `TestRetainedRevision...` consumer tests also cover tenant-wide expiry over
+both revisions, administrator revocation after the cutoff, finite retry and
+reconciliation across the cutoff, and undisclosed replay under a withdrawn
+retained row or parent configuration.
 `TestRetainedRevisionReviewRegressions` covers individual retained revocation
 with its original receipt replay and unaffected siblings, and old-service replay
 and reconciliation of an unlimited original after adoption. Offline tests

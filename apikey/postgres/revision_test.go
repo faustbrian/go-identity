@@ -204,3 +204,39 @@ func TestRetainedRevisionCompositionDelegatesCompatibilityToRootPolicy(t *testin
 		}
 	}
 }
+
+// Deletion and expiry page every row of a configuration ID, which after
+// adoption holds both revisions. Each row must decode and re-encode under its
+// own stored revision, also after the cutoff, or one retained key stops them.
+func TestRetainedRevisionStoredRecordDecodesEachRevisionForTerminalWork(t *testing.T) {
+	s, old, until := revisionService(t, apikey.ConfigurationVerifyOnly)
+	configuration := s.config()
+	configuration.Clock = revisionClock{until.Add(time.Hour)}
+	s.config = func() ServiceConfig { return configuration }
+	for _, profile := range []apikey.Configuration{old, s.issuanceConfiguration} {
+		_, record := recordFixture(t)
+		record.ConfigurationID, record.ConfigurationRevision = profile.Spec().ID, profile.Spec().Revision
+		wire, err := encodeRecord(record, profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, selected, err := s.storedRecord(profile.Spec().ID, wire)
+		if err != nil || decoded.ConfigurationRevision != profile.Spec().Revision || selected.Spec().Revision != profile.Spec().Revision {
+			t.Fatal("stored row did not decode under its own revision", profile.Spec().Revision, err)
+		}
+		tombstone, changed, err := expiredTombstone(decoded, selected, decoded.Owner.Spec().TenantID, decoded.ExpiresAt)
+		if err != nil || !changed {
+			t.Fatal("terminal tombstone refused a stored revision", profile.Spec().Revision, err)
+		}
+		if _, err := encodeRecord(tombstone, selected); err != nil {
+			t.Fatal("terminal tombstone could not be encoded under its own revision", err)
+		}
+		// The defect this replaces: the current profile cannot decode the row.
+		if _, err := decodeRecord(wire, s.issuanceConfiguration); profile == old && err == nil {
+			t.Fatal("current profile decoded a retained row")
+		}
+	}
+	if _, _, err := s.storedRecord("foreign", []byte(`{}`)); err == nil {
+		t.Fatal("unparseable row decoded")
+	}
+}

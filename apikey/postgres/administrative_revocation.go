@@ -30,6 +30,7 @@ type administrativeRevocationPhase struct {
 	status                   identity.UserStatusRecord
 	started, verified, until time.Time
 	authority                apikey.ConfigurationAuthorityBinding
+	retained                 bool
 	before, after            apikey.Record
 	beforeWire, afterWire    []byte
 	intent                   identity.RequestIntent
@@ -237,7 +238,10 @@ func (p *administrativeRevocationPhase) PrepareRequestKey(ctx context.Context, b
 	if err != nil {
 		return nil, err
 	}
-	if profile.Spec() != p.service.config().Configuration.Spec() || record.Owner.Spec().Kind != apikey.OwnerUser || record.Owner.Spec().UserID != p.request.UserID {
+	// A retained key is revoked under the current authority it lives beneath,
+	// with no verification lease: a compromised key must be revocable at any time.
+	p.retained = p.service.isRetainedRevision(profile)
+	if !p.retained && profile.Spec() != p.service.config().Configuration.Spec() || record.Owner.Spec().Kind != apikey.OwnerUser || record.Owner.Spec().UserID != p.request.UserID {
 		return nil, apikey.ErrDenied
 	}
 	if record.Version != p.request.ExpectedVersion {

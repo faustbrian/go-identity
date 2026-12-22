@@ -88,6 +88,21 @@ func (s *Service) recordConfiguration(id string, wire []byte) (apikey.Configurat
 	return s.historicalConfiguration(id, record.ConfigurationRevision)
 }
 
+// storedRecord decodes one stored key row under its exact stored revision for
+// terminal or narrowing work. Retained and current keys share a configuration
+// ID, so the current profile cannot decode them all. It grants no verification.
+func (s *Service) storedRecord(id string, wire []byte) (apikey.Record, apikey.Configuration, error) {
+	c, err := s.recordConfiguration(id, wire)
+	if err != nil {
+		return apikey.Record{}, apikey.Configuration{}, identity.UnavailableError{}
+	}
+	r, err := decodeRecord(wire, c)
+	if err != nil {
+		return apikey.Record{}, apikey.Configuration{}, identity.UnavailableError{}
+	}
+	return r, c, nil
+}
+
 type retainedRevisionAuthority struct {
 	currentRevision, retainedRevision, epoch string
 	currentDigest, retainedDigest            []byte
@@ -96,6 +111,15 @@ type retainedRevisionAuthority struct {
 }
 
 func (r retainedRevisionAuthority) validate(s *Service, parent uint64) error {
+	if !r.enabled {
+		return apikey.ErrDenied
+	}
+	return r.validateInstalled(s, parent)
+}
+
+// validateInstalled binds the exact installed deployment without its enabled
+// switch. Terminal writes use it so a disabled child cannot block revocation.
+func (r retainedRevisionAuthority) validateInstalled(s *Service, parent uint64) error {
 	selected := s.config().RetainedRevision
 	if selected == nil {
 		return apikey.ErrDenied
@@ -103,7 +127,7 @@ func (r retainedRevisionAuthority) validate(s *Service, parent uint64) error {
 	current, err := configurationDigest(s.issuanceConfiguration)
 	retained, retainedErr := configurationDigest(selected.Configuration)
 	epoch, epochErr := positive(r.epoch)
-	if err != nil || retainedErr != nil || epochErr != nil || epoch > parent || !r.enabled ||
+	if err != nil || retainedErr != nil || epochErr != nil || epoch > parent ||
 		r.currentRevision != strconv.FormatUint(s.issuanceConfiguration.Spec().Revision, 10) ||
 		r.retainedRevision != strconv.FormatUint(selected.Configuration.Spec().Revision, 10) ||
 		!bytes.Equal(r.currentDigest, current[:]) || !bytes.Equal(r.retainedDigest, retained[:]) || !r.until.Equal(selected.VerifyUntil) {
@@ -140,13 +164,36 @@ func (s *Service) requireRetainedAuthority(ctx context.Context, w kernel.Work, t
 	return nil
 }
 
-// Terminal Revoke uses the same durable deployment fence, not a verification
-// lease. Retiring a key must neither authenticate it nor renew its old cutoff.
 func (s *Service) requireRetainedConfigurationAuthority(ctx context.Context, w kernel.Work, tenant identity.TenantID, parent uint64) error {
-	var r retainedRevisionAuthority
-	rows, err := w.Query(ctx, retainedRevisionQuery+` FOR SHARE`, string(tenant), s.issuanceConfiguration.Spec().ID)
-	if err := scanSourceAuthorityRow(rows, err, &r.currentRevision, &r.currentDigest, &r.retainedRevision, &r.retainedDigest, &r.epoch, &r.until, &r.enabled); err != nil {
+	r, err := s.lockRetainedAuthority(ctx, w, tenant)
+	if err != nil {
 		return err
 	}
 	return r.validate(s, parent)
+}
+
+// requireRetainedTerminalAuthority holds the exact installed retained row for
+// a terminal or narrowing write to one of its keys, after the parent lock and
+// before the key. It is not a verification lease: retiring a key must work
+// after the cutoff or with the child disabled, and never renews either.
+func (s *Service) requireRetainedTerminalAuthority(ctx context.Context, w kernel.Work, tenant identity.TenantID, parent uint64) error {
+	r, err := s.lockRetainedAuthority(ctx, w, tenant)
+	if err != nil {
+		return err
+	}
+	return r.validateInstalled(s, parent)
+}
+
+// retainsConfiguration reports whether id names the retained configuration,
+// whose rows may hold either revision and need the child fence.
+func (s *Service) retainsConfiguration(id string) bool {
+	r := s.config().RetainedRevision
+	return r != nil && r.Configuration.Spec().ID == id
+}
+
+func (s *Service) lockRetainedAuthority(ctx context.Context, w kernel.Work, tenant identity.TenantID) (retainedRevisionAuthority, error) {
+	var r retainedRevisionAuthority
+	rows, err := w.Query(ctx, retainedRevisionQuery+` FOR SHARE`, string(tenant), s.issuanceConfiguration.Spec().ID)
+	err = scanSourceAuthorityRow(rows, err, &r.currentRevision, &r.currentDigest, &r.retainedRevision, &r.retainedDigest, &r.epoch, &r.until, &r.enabled)
+	return r, err
 }

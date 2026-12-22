@@ -138,9 +138,14 @@ func (p *administrativeRevocationPhase) admit(ctx context.Context, w kernel.Work
 	if p.applied {
 		expected++
 	}
-	want, err := configurationDigest(p.service.config().Configuration)
+	want, err := configurationDigest(p.service.authorityConfiguration(p.service.config().Configuration))
 	if err != nil || !enabled || version != strconv.FormatUint(expected, 10) || !bytes.Equal(actual, want[:]) {
 		return apikey.ErrDenied
+	}
+	if p.retained {
+		if err := p.service.requireRetainedTerminalAuthority(ctx, w, p.binding.TenantID, expected); err != nil {
+			return err
+		}
 	}
 	keyRows, err := w.Query(ctx, `SELECT record FROM identity_api_keys.keys WHERE tenant_id=$1 AND configuration_id=$2 AND key_id=$3 AND user_id=$4 FOR UPDATE`, string(p.binding.TenantID), p.authority.ConfigurationID, string(p.request.KeyID), string(p.request.UserID))
 	if err != nil {

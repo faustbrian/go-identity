@@ -75,6 +75,15 @@ func (p *expiryPhase) admit(ctx context.Context, w kernel.Work, c identity.Comma
 		if err := p.requireConfiguration(ctx, w, profile, p.authorities[i]); err != nil {
 			return err
 		}
+		if id := profile.Spec().ID; p.service.retainsConfiguration(id) {
+			parent := p.authorities[i].Version
+			if p.changed[id] {
+				parent++
+			}
+			if err := p.service.requireRetainedTerminalAuthority(ctx, w, p.binding.TenantID, parent); err != nil {
+				return err
+			}
+		}
 	}
 	at, err := w.DatabaseTime(ctx)
 	if err != nil {
@@ -252,11 +261,13 @@ func (p *expiryPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identit
 			processed = remaining
 		}
 		for _, row := range page[:processed] {
-			record, err := decodeRecord(row.wire, profile)
+			// Retained and current keys share the configuration ID and page;
+			// each row keeps its exact stored revision for decode and encode.
+			record, rowProfile, err := p.service.storedRecord(id, row.wire)
 			if err != nil || record.ID != row.id {
 				return identity.FeatureReceipt{}, identity.UnavailableError{}
 			}
-			tombstone, changed, err := expiredTombstone(record, profile, p.binding.TenantID, p.position.Cutoff)
+			tombstone, changed, err := expiredTombstone(record, rowProfile, p.binding.TenantID, p.position.Cutoff)
 			if err != nil {
 				return identity.FeatureReceipt{}, err
 			}
@@ -264,7 +275,7 @@ func (p *expiryPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identit
 				if p.authorities[i].Version == ^uint64(0) {
 					return identity.FeatureReceipt{}, apikey.ErrDenied
 				}
-				wire, err := encodeRecord(tombstone, profile)
+				wire, err := encodeRecord(tombstone, rowProfile)
 				if err != nil {
 					return identity.FeatureReceipt{}, err
 				}

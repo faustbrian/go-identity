@@ -15,6 +15,11 @@ import (
 
 func adoptReviewRevision(t *testing.T, f nativeConsumerFixture, configuration apikeypg.ServiceConfig, state apikey.ConfigurationState) (*apikeypg.Service, apikeypg.ServiceConfig) {
 	t.Helper()
+	return adoptRevisionUntil(t, f, configuration, state, time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond))
+}
+
+func adoptRevisionUntil(t *testing.T, f nativeConsumerFixture, configuration apikeypg.ServiceConfig, state apikey.ConfigurationState, until time.Time) (*apikeypg.Service, apikeypg.ServiceConfig) {
+	t.Helper()
 	installRevisionMigration(t, f)
 	var epochWire string
 	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT authority_version::text FROM identity_api_keys.configurations WHERE tenant_id=$1 AND configuration_id=$2`, string(baselineTenant), configuration.Configuration.Spec().ID).Scan(&epochWire); err != nil {
@@ -36,7 +41,7 @@ func adoptReviewRevision(t *testing.T, f nativeConsumerFixture, configuration ap
 	if err != nil {
 		t.Fatal(err)
 	}
-	configuration.RetainedRevision = &apikeypg.RetainedRevisionConfig{Configuration: retained, VerifyUntil: time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)}
+	configuration.RetainedRevision = &apikeypg.RetainedRevisionConfig{Configuration: retained, VerifyUntil: until}
 	selected, err := apikeypg.NewService(f.pool, configuration)
 	if err != nil {
 		t.Fatal(err)
@@ -49,11 +54,16 @@ func adoptReviewRevision(t *testing.T, f nativeConsumerFixture, configuration ap
 
 func issueReviewRevisionKey(t *testing.T, f nativeConsumerFixture, service *apikeypg.Service, name string) (apikey.Record, apikey.AtomicVerificationRequest) {
 	t.Helper()
+	return issueRevisionKeyAs(t, f, service, f.caller, name, time.Now().UTC().Add(48*time.Hour).Truncate(time.Microsecond))
+}
+
+func issueRevisionKeyAs(t *testing.T, f nativeConsumerFixture, service *apikeypg.Service, owner apikey.Authentication, name string, expires time.Time) (apikey.Record, apikey.AtomicVerificationRequest) {
+	t.Helper()
 	key, err := identity.NewIdempotencyKey([]byte("revision-review-" + name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	issued, err := service.Create(f.ctx, apikey.CreateRequest{Authentication: f.caller, IdempotencyKey: key, Name: name, Permissions: []string{"invoice.read"}, ExpiresAt: time.Now().UTC().Add(48 * time.Hour).Truncate(time.Microsecond), Network: "192.0.2.31"})
+	issued, err := service.Create(f.ctx, apikey.CreateRequest{Authentication: owner, IdempotencyKey: key, Name: name, Permissions: []string{"invoice.read"}, ExpiresAt: expires, Network: "192.0.2.31"})
 	if err != nil {
 		t.Fatal("actual revision review key issuance", err)
 	}

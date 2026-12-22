@@ -183,8 +183,11 @@ func TestGenuineRetainedRevisionMigrationPreservesOriginalAttempt(t *testing.T) 
 	case <-timer.C:
 	}
 	denied.AttemptID = apikey.VerificationAttemptID(commandID(t))
-	if out, err := selected.VerifyAndConsume(f.ctx, denied); !errors.Is(err, apikey.ErrDenied) || out.Result != nil {
-		t.Fatal("expired retained revision authenticated a new attempt", err)
+	// A finite retained revision past its cutoff is observe-only: an unseen
+	// attempt gets the same undisclosed shape as a withdrawn configuration.
+	var unknown apikey.ErrDebitOutcomeUnknown
+	if out, err := selected.VerifyAndConsume(f.ctx, denied); !errors.As(err, &unknown) || out.State != apikey.VerificationAttemptPossibleDebit || out.Result != nil || out.Quota != nil {
+		t.Fatal("expired retained revision authenticated or disclosed a new attempt", err)
 	}
 	history, err = selected.ReconcileVerifyAndConsume(f.ctx, query)
 	assertOriginal(t, history, err, false)
