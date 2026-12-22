@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pass through the native keyed phone removal owner's dedicated
+  `ProofDeniedError` from request-key preparation.
+
 - Pass through the native keyed phone enrollment owner's dedicated
   `ProofDeniedError` from request-key preparation.
 

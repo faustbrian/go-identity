@@ -20,8 +20,8 @@ func phoneRequestBinding(operation, schema string) RequestKeyPreparationBinding 
 	}
 }
 
-// The keyed phone-change send and update and enrollment owners' proof denial
-// is definite;
+// The keyed phone-change send and update, enrollment and removal owners'
+// proof denial is definite;
 // helper ForbiddenError, wrapped denials, other phone operations and every
 // other failure stay redacted as unavailable.
 func TestPhoneRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
@@ -43,6 +43,7 @@ func TestPhoneRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 		{"identity.phone.send-verification", "identity.phone.send-verification.change.native-v1"},
 		{"identity.phone.update", "identity.phone.update.native-v1"},
 		{"identity.phone.send-verification", "identity.phone.send-verification.native-v1"},
+		{"identity.phone.remove", "identity.phone.remove.native-v1"},
 	}
 	for _, s := range selected {
 		run(t, phoneRequestBinding(s[0], s[1]), nil, identity.ProofDeniedError{}, identity.ProofDeniedError{})
@@ -58,8 +59,8 @@ func TestPhoneRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 		{"helper forbidden", nil, nil, identity.ForbiddenError{}},
 		{"wrapped denial", nil, nil, fmt.Errorf("private diagnostic: %w", identity.ProofDeniedError{})},
 		{"contradictory output", nil, []byte{1}, identity.ProofDeniedError{}},
-		{"removal", func(b *RequestKeyPreparationBinding) {
-			*b = phoneRequestBinding("identity.phone.remove", "identity.phone.remove.native-v1")
+		{"verify", func(b *RequestKeyPreparationBinding) {
+			*b = phoneRequestBinding("identity.phone.verify", "identity.phone.verify.native-v1")
 		}, nil, identity.ProofDeniedError{}},
 		{"wrong contributor", func(b *RequestKeyPreparationBinding) { b.Feature.Contributor.Owner = "identity/phone/other" }, nil, identity.ProofDeniedError{}},
 		{"wrong actor type", func(b *RequestKeyPreparationBinding) { b.Scope.ActorKind = authorization.SubjectServiceAccount }, nil, identity.ProofDeniedError{}},
