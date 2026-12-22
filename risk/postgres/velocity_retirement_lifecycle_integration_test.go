@@ -9,7 +9,7 @@ import (
 	identityoutbox "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
-func TestAcquireRetiringLifecycleWithdrawsOnlyEligiblePublishedEpochs(t *testing.T) {
+func TestAcquireRetiringLifecycleWithdrawsUnwithdrawnPublicationHead(t *testing.T) {
 	ctx, config, _, _ := velocityUnavailableAuditFixture(t)
 	installUnavailableLifecycle(t, ctx, config)
 	writer, err := identityoutbox.NewContributor()
@@ -112,8 +112,51 @@ func TestAcquireRetiringLifecycleWithdrawsOnlyEligiblePublishedEpochs(t *testing
 		if _, err := f.r.Renew(ctx, f.l); err != nil {
 			t.Fatal(err)
 		}
-		if err := retire(f.r, tenant, 174); err != nil || messages(tenant) != 0 {
-			t.Fatal("epoch whose publication renewal cleared emitted a withdrawal", err)
+		if messages(tenant) != 0 {
+			t.Fatal("renewal emitted a withdrawal")
+		}
+		// The cleared publication is still the head and must not stand forever.
+		if err := retire(f.r, tenant, 174); err != nil || messages(tenant) != 1 {
+			t.Fatal("retiring a renewal-cleared publication did not withdraw it once", err)
+		}
+		var raw []byte
+		if err := db.QueryRow(ctx, `SELECT payload FROM public.outbox_messages WHERE metadata->>'identity.tenant_id'=$1 AND topic='risk_valkey.epoch_unavailable.v1'`, tenant).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		event, err := identity.ParseLifecycleEnvelopeV1(raw)
+		if err != nil || event.Record().AggregateVersion != 2 || event.Record().EpochUnavailable.BeforeVersion != 1 {
+			t.Fatal("renewal-cleared withdrawal is not the next transition", err)
+		}
+	})
+
+	t.Run("plainly-invalidated-then-retired", func(t *testing.T) {
+		f, healthy, tenant := healthyPublishedEpoch(t, ctx, journal, writer, 168)
+		if err := f.r.InvalidateHealthy(ctx, healthy); err != nil {
+			t.Fatal(err)
+		}
+		if err := retire(f.r, string(tenant), 179); err != nil || messages(string(tenant)) != 1 {
+			t.Fatal("retiring a plainly invalidated published epoch did not withdraw it once", err)
+		}
+	})
+
+	t.Run("same-epoch-takeover", func(t *testing.T) {
+		f, tenant := confirmedReplaying(169)
+		command, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		expire(tenant)
+		if _, err := f.r.AcquireRetiringLifecycle(ctx, tenant, f.l.state.epoch, VelocityRetirementLifecycleInput{CommandID: command, CorrelationID: command, WorkerActorID: identity.SubjectID(command)}, writer); err != nil {
+			t.Fatal(err)
+		}
+		state, revision := epochRow(tenant, f.l.state.epoch)
+		if state != "replaying" || revision != "2" || messages(tenant) != 1 {
+			t.Fatal("same-epoch takeover did not withdraw the ended publication once", state, revision)
+		}
+		// The next generation is a new takeover of an already-withdrawn head.
+		expire(tenant)
+		if _, err := f.r.AcquireRetiringLifecycle(ctx, tenant, f.l.state.epoch, VelocityRetirementLifecycleInput{CommandID: command, CorrelationID: command, WorkerActorID: identity.SubjectID(command)}, writer); err != nil || messages(tenant) != 1 {
+			t.Fatal("withdrawn head emitted again on takeover", err)
 		}
 	})
 
@@ -139,18 +182,18 @@ func TestAcquireRetiringLifecycleWithdrawsOnlyEligiblePublishedEpochs(t *testing
 		}
 	})
 
-	t.Run("withdrawn-head-fails-closed", func(t *testing.T) {
+	t.Run("withdrawal-head-emits-nothing", func(t *testing.T) {
 		f, _, tenant := healthyPublishedEpoch(t, ctx, journal, writer, 165)
-		// Tamper the head to a withdrawal while the epoch still reads healthy:
-		// the guard must refuse rather than emit a second withdrawal.
+		// A withdrawal head on a still-healthy epoch is not a first
+		// withdrawal: retirement proceeds and emits nothing.
 		if _, err := db.Exec(ctx, `UPDATE risk_store.velocity_epochs SET lifecycle_revision=2,unavailable_lifecycle_revision=2,unavailable_lifecycle_event_id=decode(repeat('ab',16),'hex') WHERE tenant_id=$1 AND epoch=$2`, string(tenant), f.l.state.epoch[:]); err != nil {
 			t.Fatal(err)
 		}
-		if err := retire(f.r, string(tenant), 176); err == nil {
-			t.Fatal("retirement emitted from a withdrawal head")
+		if err := retire(f.r, string(tenant), 176); err != nil {
+			t.Fatal("retirement refused a withdrawal head", err)
 		}
-		if state, _ := epochRow(string(tenant), f.l.state.epoch); state != "healthy" || messages(string(tenant)) != 0 {
-			t.Fatal("refused retirement changed the epoch or emitted", state)
+		if state, revision := epochRow(string(tenant), f.l.state.epoch); state != "retired" || revision != "2" || messages(string(tenant)) != 0 {
+			t.Fatal("withdrawal head emitted or advanced", state, revision)
 		}
 	})
 

@@ -201,14 +201,19 @@ type VelocityRetirementLifecycleInput struct {
 }
 
 // AcquireRetiringLifecycle is Acquire that also withdraws the lifecycle of the
-// epoch it retires. When a new boot epoch replaces a previous epoch whose last
-// state was published and eligible (healthy, or replaying with a current
-// confirmed publication) and whose lifecycle head is a publication event, the
-// same acquisition transaction advances that epoch's lifecycle revision once
-// and stages risk_valkey.epoch_unavailable.v1 through the outbox owner. Any
-// other retirement, a same-epoch takeover and a first acquisition emit
-// nothing. A failure aborts the acquisition. A retried call after an
-// ambiguous result finds the epoch already retired and emits nothing more.
+// epoch whose publication it ends. When a new boot epoch retires the previous
+// epoch, or a same-epoch takeover clears its publication, and that epoch's
+// lifecycle head is an unwithdrawn publication event, the same acquisition
+// transaction advances its lifecycle revision once and stages
+// risk_valkey.epoch_unavailable.v1 through the outbox owner. This holds
+// whatever the epoch's state and whether or not a Renew or Restart already
+// cleared the confirmation: the published head would otherwise stand forever.
+// A head that is already a withdrawal, or no recorded publication, emits
+// nothing. Renew itself never emits. A later publication of the same epoch
+// supersedes an earlier withdrawal with a new head. The event carries no
+// cause; join it to the acquisition through its command ID. An outbox failure
+// aborts the acquisition. A retried call after an ambiguous result finds the
+// head already withdrawn and emits nothing more.
 func (r VelocityRecovery) AcquireRetiringLifecycle(ctx context.Context, tenant string, epoch [16]byte, i VelocityRetirementLifecycleInput, writer RiskEpochUnavailableLifecycleWriter) (VelocityRecoveryLease, error) {
 	invalid := identity.InvalidInputError{Field: "velocity_retirement_lifecycle"}
 	if ctx == nil {
@@ -233,23 +238,22 @@ func (r VelocityRecovery) AcquireRetiringLifecycle(ctx context.Context, tenant s
 	return r.acquire(ctx, tenant, epoch, &velocityWithdrawal{writer: writer, event: event, command: i.CommandID, correlation: i.CorrelationID, actor: i.WorkerActorID, policy: admission.PolicyVersion})
 }
 
-// withdrawRetiredEpoch runs in the acquisition transaction before the previous
-// epoch is retired. The occurrence time is that transaction's primary time.
-func (s *velocityRecovery) withdrawRetiredEpoch(ctx context.Context, tx pgx.Tx, tenant string, previous []byte, state string, w velocityWithdrawal, now time.Time) error {
-	if len(previous) != 16 {
+// withdrawEndedPublication runs in the acquisition transaction before the
+// epoch is retired or its publication is cleared. It emits only for an
+// unwithdrawn publication head and never treats a withdrawal head as a first
+// withdrawal. The occurrence time is that transaction's primary time.
+func (s *velocityRecovery) withdrawEndedPublication(ctx context.Context, tx pgx.Tx, tenant string, epochBytes []byte, w velocityWithdrawal, now time.Time) error {
+	if len(epochBytes) != 16 {
 		return identity.UnavailableError{}
 	}
 	var epoch [16]byte
-	copy(epoch[:], previous)
-	eligible := state == "healthy"
-	if state == "replaying" {
-		var confirmed bool
-		if err := tx.QueryRow(ctx, `SELECT publication_confirmed_at IS NOT NULL FROM `+s.journal.schema+`.velocity_epochs WHERE tenant_id=$1 AND namespace_digest=$2 AND epoch=$3`, tenant, s.journal.namespace, previous).Scan(&confirmed); err != nil {
-			return identity.UnavailableError{}
-		}
-		eligible = confirmed
+	copy(epoch[:], epochBytes)
+	var text string
+	var withdrawnText *string
+	if err := tx.QueryRow(ctx, `SELECT lifecycle_revision::text,unavailable_lifecycle_revision::text FROM `+s.journal.schema+`.velocity_epochs WHERE tenant_id=$1 AND namespace_digest=$2 AND epoch=$3`, tenant, s.journal.namespace, epochBytes).Scan(&text, &withdrawnText); err != nil {
+		return identity.UnavailableError{}
 	}
-	if !eligible {
+	if text == "0" || withdrawnText != nil && *withdrawnText == text {
 		return nil
 	}
 	w.occurred = now

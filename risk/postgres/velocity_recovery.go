@@ -170,7 +170,7 @@ func (r VelocityRecovery) acquire(ctx context.Context, tenant string, epoch [16]
 	from := now.Add(-s.maximumWindow)
 	if !missing && !bytes.Equal(previous, epoch[:]) {
 		if retirement != nil {
-			if err := s.withdrawRetiredEpoch(bounded, tx, tenant, previous, state, *retirement, now); err != nil {
+			if err := s.withdrawEndedPublication(bounded, tx, tenant, previous, *retirement, now); err != nil {
 				return VelocityRecoveryLease{}, err
 			}
 		}
@@ -195,6 +195,13 @@ func (r VelocityRecovery) acquire(ctx context.Context, tenant string, epoch [16]
 		}
 	}
 	if !missing {
+		// A same-epoch takeover ends the current publication without retiring
+		// the epoch; withdraw an unwithdrawn publication head first.
+		if retirement != nil {
+			if err := s.withdrawEndedPublication(bounded, tx, tenant, epoch[:], *retirement, now); err != nil {
+				return VelocityRecoveryLease{}, err
+			}
+		}
 		if err := s.clearPublication(bounded, tx, tenant, epoch); err != nil {
 			return VelocityRecoveryLease{}, err
 		}

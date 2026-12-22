@@ -9,8 +9,11 @@
   audited invalidation transaction. An epoch without a recorded publication
   event emits nothing. `VelocityUnavailableLifecycleMigrationSource` retains
   the withdrawal head. `AcquireRetiringLifecycle` emits the same event once
-  when a new boot epoch retires a published, eligible epoch (healthy, or
-  replaying with a confirmed publication).
+  when a new boot epoch retires an epoch, or a same-epoch takeover clears its
+  publication, while its lifecycle head is an unwithdrawn publication,
+  including one a Renew or Restart already cleared. Renew never emits; a later
+  publication supersedes an earlier withdrawal; the cause joins through the
+  event's command ID.
 
 - Record each recovery lease generation's replay completion once:
   `PrepareReplayCompletion` and `PrepareCoveredClosureCompleted` insert a
