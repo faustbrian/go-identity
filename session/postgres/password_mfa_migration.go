@@ -29,9 +29,9 @@ import (
 // briefly locks and drops the predecessor pair. Lock acquisition is bounded to
 // two seconds. Password MFA records are admitted only after all three steps.
 //
-// That password_mfa_v1 pair has no successor yet: trusted-device records,
-// security-key MFA, passkey MFA, recovery codes and OTP cannot be installed
-// after it. Install trusted-device records before password MFA when a history
+// Only PhoneOTPMFARecordMigrationSource can follow the password_mfa_v1 pair;
+// trusted-device records, security-key MFA, passkey MFA, recovery codes and
+// the OTP factor cannot. Install trusted-device records before password MFA when a history
 // needs them. Security-key MFA cannot be combined with this predecessor path
 // in either order, because this source does not accept its record check. A
 // history that needs password and security-key MFA installs password MFA

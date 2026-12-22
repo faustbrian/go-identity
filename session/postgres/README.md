@@ -825,10 +825,11 @@ replaced the v6 checks, set `session_record_binding_passkey_mfa_v1` or
 `session_record_binding_trusted_device_v1` and allocate three consecutive
 versions. Expansion adds the password checks without validating the table,
 validation runs in its own transaction, and cutover releases the predecessor
-checks. Do not write password MFA records until cutover succeeds. Nothing can
-yet be installed after the resulting `session_record_binding_password_mfa_v1`
-checks, so install trusted-device records before password MFA when a history
-needs them. Security-key MFA cannot be combined with this predecessor path in
+checks. Do not write password MFA records until cutover succeeds. Only
+`PhoneOTPMFARecordMigrationSource` can follow the resulting
+`session_record_binding_password_mfa_v1` pair; trusted-device records,
+security-key MFA, passkey MFA, recovery codes and the OTP factor cannot, so
+install trusted-device records before password MFA when a history needs them. Security-key MFA cannot be combined with this predecessor path in
 either order. A history that needs password and security-key MFA installs
 password MFA through the single-step v6 path directly after
 `MFAMigrationSource`, then `SecurityKeyMFARecordMigrationSource`, which accepts

@@ -21,9 +21,11 @@ import (
 //
 // Install it last in the record-constraint chain: after the base, CSRF, OTP,
 // continuation, magic-link, MFA, password-MFA, recovery and OTP-factor
-// histories, and after any selected passkey-MFA, trusted-device and
-// security-key record sources. PreviousConstraint names whichever of those
-// replacements is currently installed.
+// histories, and after any selected passkey-MFA, trusted-device,
+// security-key or staged password-MFA record sources. PreviousConstraint names
+// whichever record check is currently installed: session_record_binding_v6
+// through _v9, or the passkey_mfa_v1, trusted_device_v1, security_key_mfa_v1
+// or password_mfa_v1 replacement.
 type PhoneOTPMFARecordMigrationSource struct {
 	Schema, PreviousConstraint string
 	Version                    migrations.Version

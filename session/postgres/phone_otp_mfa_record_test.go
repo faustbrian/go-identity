@@ -97,8 +97,17 @@ func TestPhoneOTPMFARecordMigrationIsThreeBoundedStages(t *testing.T) {
 	if !containsAll(history[0].UpSQL(), "NOT VALID", "''33''", "''34''", "''phone''") {
 		t.Fatal("expansion does not add the exact phone OTP MFA schemas")
 	}
-	if _, err := (PhoneOTPMFARecordMigrationSource{Schema: "sessions", Version: 40, PreviousConstraint: "session_record_binding_password_mfa_v1"}).Load(context.Background()); err != nil {
+	staged, err := (PhoneOTPMFARecordMigrationSource{Schema: "sessions", Version: 40, PreviousConstraint: "session_record_binding_password_mfa_v1"}).Load(context.Background())
+	if err != nil || len(staged) != 3 {
 		t.Fatal("staged password MFA predecessor not accepted", err)
+	}
+	for _, name := range []string{"session_record_binding_password_mfa_v1", "session_credential_continuation_password_mfa_v1"} {
+		if !strings.Contains(staged[0].UpSQL(), "c.conname='"+name+"'") {
+			t.Fatal("expansion does not capture the staged password MFA predecessor", name)
+		}
+		if !strings.Contains(staged[2].UpSQL(), "DROP CONSTRAINT "+name+";") {
+			t.Fatal("cutover does not drop the staged password MFA predecessor", name)
+		}
 	}
 	for _, bad := range []PhoneOTPMFARecordMigrationSource{{Schema: "sessions", Version: 40, PreviousConstraint: "foreign"}, {Schema: "sessions", PreviousConstraint: "session_record_binding_v9"}, {Schema: "bad schema", Version: 40, PreviousConstraint: "session_record_binding_v9"}} {
 		if _, err := bad.Load(context.Background()); err == nil {
