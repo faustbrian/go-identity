@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Keyed administrative password set now returns `ForbiddenError` (403)
+  instead of a redacted 503 when the target has no password credential, or
+  the credential or account is disabled, expired or blocked: these cannot
+  succeed on retry. Preparation records the refusal and Set restores it when
+  the kernel reports unavailable. Store failures stay unavailable. This tells
+  an administrator already authorized for that user whether the user has a
+  usable password, the same trade-off accepted for email removal.
+
 - Keyed username rename preparation returns `ProofDeniedError` for a genuine
   proof, CSRF, actor or subject mismatch, a password-only proof on an account
   with an enrolled factor, or an explicit policy Deny. Stale directory and

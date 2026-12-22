@@ -155,6 +155,10 @@ func (s *KeyedAdminPasswordSetService) set(ctx context.Context, r password.Keyed
 	k, wire, err := c.ResolvePreparedRequestKey(ctx, scope, r.IdempotencyKey, intent, caller, adminPasswordSetRegistration(), p)
 	defer clear(wire)
 	if err != nil {
+		var unavailable identity.UnavailableError
+		if p.rejected != nil && ctx.Err() == nil && errors.As(err, &unavailable) {
+			return out, p.rejected
+		}
 		var conflict identity.ConflictError
 		var unknown identity.UnknownCommitError
 		if errors.As(err, &conflict) {

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -27,6 +28,10 @@ type keyedAdminPasswordSetPhase struct {
 	*adminPasswordSetPhase
 	owner   *KeyedAdminPasswordSetService
 	request func() password.KeyedAdminPasswordSetRequest
+	// rejected is a target-state refusal recorded during preparation. The
+	// kernel redacts it to UnavailableError, and Set restores it, because a
+	// target without a usable password credential cannot succeed on retry.
+	rejected error
 }
 
 var _ kernel.AdminPasswordSetContributor = (*keyedAdminPasswordSetPhase)(nil)
@@ -81,12 +86,20 @@ func (p *keyedAdminPasswordSetPhase) PrepareRequestKey(ctx context.Context, k ke
 	}
 	n := p.owner.native
 	material, err := n.repository.ReadPasswordCredential(ctx, password.CredentialKey{TenantID: r.TenantID, SubjectID: identity.UserID(r.TargetSubjectID)})
+	if errors.Is(err, password.ErrCredentialAbsent) {
+		p.rejected = identity.ForbiddenError{}
+		return nil, p.rejected
+	}
 	if err != nil {
 		return nil, err
 	}
 	a := material.Authority()
-	if identity.CheckCredentialAuthority(a, a.Credential, a.AuthorityVersion, n.c.Verifier.Now()) != nil || a.User.Version == ^uint64(0) || a.Credential.Version == ^uint64(0) || a.AuthorityVersion == ^uint64(0) {
+	if a.User.Version == ^uint64(0) || a.Credential.Version == ^uint64(0) || a.AuthorityVersion == ^uint64(0) {
 		return nil, identity.ForbiddenError{}
+	}
+	if identity.CheckCredentialAuthority(a, a.Credential, a.AuthorityVersion, n.c.Verifier.Now()) != nil {
+		p.rejected = identity.ForbiddenError{}
+		return nil, p.rejected
 	}
 	op := identity.AdminPasswordSetOperation()
 	b := identity.CommandBinding{CommandID: k.Admission.CommandID, TenantID: r.TenantID, UserID: identity.UserID(r.TargetSubjectID), ActorID: identity.ActorID(actor.UserID), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: n.c.PolicyID, PolicyVersion: n.c.Coordinator.AdmissionPolicy.PolicyVersion, RecordID: string(a.Credential.ID), CorrelationID: string(k.Admission.CommandID)}
