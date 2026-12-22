@@ -118,7 +118,7 @@ func TestPasswordResetSendSelectsOnlyNativeReset(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
-	if w.Code != 202 || s.calls != 1 || s.sendOwner.last.Purpose != otp.PurposePasswordReset || s.sendOwner.last.TargetID != "identity.otp.password-reset" || s.sendOwner.last.Caller.Request.Action != "identity.otp.send" {
+	if w.Code != http.StatusAccepted || s.calls != 1 || s.sendOwner.last.Purpose != otp.PurposePasswordReset || s.sendOwner.last.TargetID != "identity.otp.password-reset" || s.sendOwner.last.Caller.Request.Action != "identity.otp.send" {
 		t.Fatal("selected native Send missing", w.Code)
 	}
 	if w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" {
@@ -190,7 +190,9 @@ func TestPasswordResetRejectsForeignTransportBeforeNative(t *testing.T) {
 			}
 			next := resetRequest(c, s, r, false)
 			var input map[string]any
-			_ = json.NewDecoder(next.Body).Decode(&input)
+			if err := json.NewDecoder(next.Body).Decode(&input); err != nil || input == nil {
+				t.Fatal("decode original reset request body", err)
+			}
 			input[field] = "foreign"
 			body, _ := json.Marshal(input)
 			next.Body = io.NopCloser(bytes.NewReader(body))
@@ -231,7 +233,7 @@ func TestPasswordResetFailureKeepsOriginalOutcomeWithoutEffects(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, resetRequest(c, s, r, false))
 	var out otphttp.PasswordResetResponse
-	if w.Code != 403 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Completed || out.SessionsRevoked || out.CredentialVersion != 0 || out.Recovery == nil || out.CommitOutcome != "not_committed" {
+	if w.Code != http.StatusForbidden || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Completed || out.SessionsRevoked || out.CredentialVersion != 0 || out.Recovery == nil || out.CommitOutcome != "not_committed" {
 		t.Fatal("denial lost original recovery or disclosed effect", w.Code)
 	}
 }
@@ -245,7 +247,7 @@ func TestPasswordResetOriginalSourceDenialPrecedesConsumption(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, resetRequest(c, s, r, false))
-	if w.Code != 403 || s.sources != 1 || s.completed != 0 || strings.Contains(w.Body.String(), "original-user") {
+	if w.Code != http.StatusForbidden || s.sources != 1 || s.completed != 0 || strings.Contains(w.Body.String(), "original-user") {
 		t.Fatal("unauthenticated original source reached consuming owner", w.Code)
 	}
 }
@@ -277,7 +279,7 @@ func TestPasswordResetRecoveryRejectsReplacementAndNeverRequiresDevice(t *testin
 	s.result.Recovery, _ = otp.NewPasswordResetRecovery(b)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, next)
-	if w.Code != 503 || strings.Contains(w.Body.String(), string(b.Attempt.CommandID)) {
+	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), string(b.Attempt.CommandID)) {
 		t.Fatal("replacement recovery receipt accepted", w.Code)
 	}
 }
@@ -291,7 +293,7 @@ func TestPasswordResetVerificationRateOutageStopsSourceAndConsumption(t *testing
 	_ = c.CompletionRate.Close()
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, resetRequest(c, s, r, false))
-	if w.Code != 503 || s.sources != 0 || s.completed != 0 {
+	if w.Code != http.StatusServiceUnavailable || s.sources != 0 || s.completed != 0 {
 		t.Fatal("rate outage admitted protected work", w.Code)
 	}
 }
@@ -323,7 +325,7 @@ func TestPasswordResetMalformedCommitCannotClaimRevocation(t *testing.T) {
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, resetRequest(c, s, r, false))
 			var out otphttp.PasswordResetResponse
-			if w.Code != 503 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Completed || out.CredentialVersion != 0 || out.SessionsRevoked || w.Header().Get("Set-Cookie") != "" {
+			if w.Code != http.StatusServiceUnavailable || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Completed || out.CredentialVersion != 0 || out.SessionsRevoked || w.Header().Get("Set-Cookie") != "" {
 				t.Fatal("unproven native effect disclosed", w.Code)
 			}
 		})

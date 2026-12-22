@@ -30,11 +30,20 @@ func NewPasswordResetFeature(c PasswordResetConfig) (identityhttp.Feature, error
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/otp", Operations: operations})
 }
 
+// passwordResetWireObject decodes a wire definition this package generated.
+func passwordResetWireObject(raw []byte) map[string]any {
+	var definition map[string]any
+	if err := json.Unmarshal(raw, &definition); err != nil || definition == nil {
+		//glippy:ignore lifecycle/no-process-control -- the definition is this package's own json.Marshal output; a non-object is a programming error that previously panicked on the nil map write
+		panic("otphttp: generated wire definition is not a JSON object")
+	}
+	return definition
+}
+
 func passwordResetWire(mode int) *identityhttp.WireOperation {
 	if mode == 0 {
 		wire := emailSigninSendWireSelected(false)
-		var definition map[string]any
-		_ = json.Unmarshal(wire.Definition, &definition)
+		definition := passwordResetWireObject(wire.Definition)
 		definition["description"] = "Selected email/password-reset/sessionless profile only. Exact initiating HTTPS tenant Origin, original purpose-bound flow cookie and existing signed device are required. Closed flowID/email and header-only idempotency; Authorization, session synchronizer, identity/purpose/target overrides, queries and trailers deny. Native issuance and suppression have identical acknowledgment; acceptance is not recipient existence or delivery. No signin fallback or session issuance."
 		wire.Definition, _ = json.Marshal(definition)
 		return wire
@@ -42,8 +51,7 @@ func passwordResetWire(mode int) *identityhttp.WireOperation {
 	// Retain the established exact code-free correlation representation; its
 	// shape is shared, but only selected native reset authorizes its contents.
 	base := signinRecoveryWire()
-	var definition map[string]any
-	_ = json.Unmarshal(base.Definition, &definition)
+	definition := passwordResetWireObject(base.Definition)
 	body := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
 	properties := body["properties"].(map[string]any)
 	id, recovery := properties["flowID"], properties["recovery"]
