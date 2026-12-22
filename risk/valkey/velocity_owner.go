@@ -281,19 +281,29 @@ func (r VelocityRecovery) CheckCurrent(ctx context.Context, journal velocity.Jou
 	if closed {
 		return risk.ErrInvalidVelocityRecovery
 	}
-	chain, err := velocity.Current(bounded, journal, s.issuer)
+	_, err := s.currentBinding(bounded, journal)
+	return err
+}
+
+// currentBinding authenticates the journal's current chain, checks its exact
+// native marker read-only and returns the lease binding it proved current.
+func (s *ownedRecovery) currentBinding(ctx context.Context, journal velocity.Journal) (risk.VelocityLeaseBinding, error) {
+	chain, err := velocity.Current(ctx, journal, s.issuer)
 	if err != nil {
-		return err
+		return risk.VelocityLeaseBinding{}, err
 	}
 	verifier, err := s.issuer.Verifier()
 	if err != nil {
-		return err
+		return risk.VelocityLeaseBinding{}, err
 	}
 	lb, err := s.reader.Lease(chain.Lease)
 	if err != nil || lb.Namespace != s.layout.replay.Namespace() {
-		return risk.ErrInvalidVelocityRecovery
+		return risk.VelocityLeaseBinding{}, risk.ErrInvalidVelocityRecovery
 	}
-	return s.checkCurrentMarker(bounded, verifier, lb, chain)
+	if err := s.checkCurrentMarker(ctx, verifier, lb, chain); err != nil {
+		return risk.VelocityLeaseBinding{}, err
+	}
+	return lb, nil
 }
 
 // Close permanently rejects new native work, cancels active IO, closes idle

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `VelocityRecovery.CheckpointGlobalCompromise`, the ephemeral store's
+  subordinate observation for one global-compromise cascade: the journal's
+  current published boot epoch proved healthy by the read-only marker check.
+  It fails closed (no checkpoint) on a missing, unhealthy or unreachable
+  marker and writes no Valkey state; the identity/risk owner reconciles it
+  into its one acknowledgement.
+
 - Keep a caller's own cancellation or deadline during the replicated-primary
   WAIT after a read-only script (current check, pending-recovery read) as that
   caller's outcome instead of retiring the shared owner for every tenant. After

@@ -3,6 +3,7 @@ module github.com/faustbrian/go-identity/risk/valkey
 go 1.27.0
 
 require (
+	github.com/faustbrian/go-identity v0.0.0-20261220062826-662bad77b40f
 	github.com/faustbrian/go-identity/risk v0.0.0-20261220105004-e41dab72ced7
 	// Test-only Lua 5.1 execution; native Valkey remains the production runtime.
 	github.com/yuin/gopher-lua v1.1.2
@@ -16,7 +17,6 @@ require (
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec // indirect
 	github.com/faustbrian/go-clock v1.2.0 // indirect
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 // indirect
-	github.com/faustbrian/go-identity v0.0.0-20261220062826-662bad77b40f // indirect
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff // indirect
 	github.com/faustbrian/go-webauthn v0.0.0-20261020074004-ed89b240ab20 // indirect
 	golang.org/x/crypto v0.57.0 // indirect

@@ -1,0 +1,111 @@
+package valkey
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/risk"
+	"github.com/faustbrian/go-identity/risk/internal/velocity"
+)
+
+// The subordinate checkpoint is exactly the read-only current check: a
+// healthy current marker yields one observation of its tenant and epoch, and
+// every missing or unhealthy state fails closed with no observation and no
+// native write.
+func TestGlobalCompromiseCheckpointFailsClosed(t *testing.T) {
+	cascade, err := identity.NewCascadeID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"healthy", "zero_owner", "zero_journal", "zero_cascade", "nil_context", "canceled", "closed", "primary_before", "missing", "published", "lost_reply", "changed_boot"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newConfirmationFixture(t, 1)
+			owner := VelocityRecovery{state: &f.owner}
+			ack, err := owner.Confirm(t.Context(), f.lease, f.closure, f.publication, f.confirmation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var unavailable atomic.Bool
+			eligible, err := f.journal.AcknowledgeEligibility(t.Context(), f.lease, f.closure, f.publication, f.confirmation, ack, func(context.Context) error {
+				if unavailable.Load() {
+					return errors.New("simulated primary unavailable")
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			journal, err := velocity.BindJournal(f.owner.layout.replay.Namespace(), func(risk.CounterCommand) error { panic("checkpoint validated a command") }, func(context.Context, risk.CounterCommand) error { panic("checkpoint read command custody") }, func(context.Context, risk.CounterCommand) (velocity.Attempt, error) { panic("checkpoint wrote intent") }, func(context.Context, risk.CounterCommand) (risk.CounterResult, error) { panic("checkpoint read replay") })
+			if err != nil {
+				t.Fatal(err)
+			}
+			verifier, _ := f.native.Verifier()
+			journal, err = velocity.BindCurrentJournal(t.Context(), journal, f.owner.reader, verifier, velocity.CurrentChain{Lease: f.lease, Closure: f.closure, Publication: f.publication, Confirmation: f.confirmation, Native: ack, Eligibility: eligible})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range f.lost {
+				f.lost[i].Store(true)
+			}
+			lb, err := f.owner.reader.Lease(f.lease)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			selected := cascade
+			key := f.plan.keys[0]
+			switch mode {
+			case "zero_owner":
+				owner = VelocityRecovery{}
+			case "zero_journal":
+				journal = velocity.Journal{}
+			case "zero_cascade":
+				selected = ""
+			case "nil_context":
+				ctx = nil
+			case "canceled":
+				cancel()
+			case "closed":
+				if err := owner.Close(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			case "primary_before":
+				unavailable.Store(true)
+			case "missing":
+				delete(f.db.strings, key)
+			case "published":
+				f.db.strings[key] = strings.Replace(f.db.strings[key], "confirmed|", "published|", 1)
+			case "lost_reply":
+				f.mode.Store(5)
+			case "changed_boot":
+				f.wire.mu.Lock()
+				f.wire.profileReply = func() string { return nativeArray([]string{strings.Repeat("c", 40), "0"}) }
+				f.wire.mu.Unlock()
+			}
+			before, expiry, writes := cloneScriptStrings(f.db.strings), cloneScriptExpiry(f.db.expiry), f.db.writes
+			checkpoint, err := owner.CheckpointGlobalCompromise(ctx, journal, selected)
+			if mode == "healthy" {
+				if err != nil || !checkpoint.Valid() || checkpoint.Cascade() != cascade || checkpoint.Tenant() != lb.Tenant || checkpoint.Epoch() != lb.Epoch || checkpoint.Epoch() == ([16]byte{}) {
+					t.Fatal("healthy current marker did not yield its exact observation", err)
+				}
+				if _, err := checkpoint.MarshalJSON(); err == nil {
+					t.Fatal("checkpoint serialized")
+				}
+			} else if err == nil || checkpoint.Valid() || checkpoint.Epoch() != ([16]byte{}) || checkpoint.Tenant() != "" {
+				t.Fatal("missing or unhealthy observation produced a checkpoint", mode)
+			}
+			if mode == "canceled" && !errors.Is(err, context.Canceled) {
+				t.Fatal("checkpoint cancellation lost", err)
+			}
+			if !reflect.DeepEqual(before, f.db.strings) || !reflect.DeepEqual(expiry, f.db.expiry) || writes != f.db.writes {
+				t.Fatal("checkpoint changed native state or expiry")
+			}
+		})
+	}
+}
