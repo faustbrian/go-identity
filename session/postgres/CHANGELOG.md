@@ -4,7 +4,8 @@
 
 - Add `OneTapOriginPreAuthSettled`, which reports inside the registered
   native retirement Work whether the exact original One Tap flow is already
-  consumed or released, locking that row. It grants no retirement authority.
+  consumed or released under a different command, as a plain read that keeps
+  the callback lock order. It grants no retirement authority.
 
 - `PasswordMFAMigrationSource` accepts `PreviousConstraint`. Naming
   `session_record_binding_passkey_mfa_v1` or

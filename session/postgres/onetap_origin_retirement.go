@@ -91,8 +91,11 @@ func oneTapPreAuthRetirementSQL(schema string) string {
 
 // OneTapOriginPreAuthSettled reports, inside the registered native retirement
 // Apply, whether the exact original One Tap flow is already terminal under a
-// different command: consumed by a callback or another retirement, or released. It locks that row for the
-// rest of the Work. A live issued/reserved original reports false; a missing
+// different command: consumed by a callback or another retirement, or released.
+// It takes no lock: terminal states are absorbing, and a live answer is
+// rechecked under the capability lock and the full-binding CAS. Locking here
+// would invert the callback's capability-then-pre-auth lock order and could
+// deadlock. A live issued/reserved original reports false; a missing
 // flow or one not issued by the original Start command denies. The answer is
 // not retirement authority; settle only through the Kernel's matching mark.
 func OneTapOriginPreAuthSettled(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, c Config) (bool, error) {
@@ -153,10 +156,9 @@ func oneTapOriginPreAuthSettled[R SessionRows](ctx context.Context, q SessionQue
 	}
 }
 
-// Both point keys bound the read; the issuance binds the original Start.
+// Both point keys bound this plain read; the issuance binds the original Start.
 func oneTapOriginPreAuthStateSQL(schema string) string {
 	return `SELECT p.state,p.command_id IS NOT DISTINCT FROM $4 FROM ` + schema + `.preauth_transactions p JOIN ` + schema + `.preauth_issuances i
  ON i.tenant_id=p.tenant_id AND i.flow_id=p.flow_id
- WHERE p.tenant_id=$1 AND p.flow_id=$2 AND i.command_id=$3 AND i.purpose='identity.oauth.onetap-start'
- FOR UPDATE OF p`
+ WHERE p.tenant_id=$1 AND p.flow_id=$2 AND i.command_id=$3 AND i.purpose='identity.oauth.onetap-start'`
 }

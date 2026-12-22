@@ -171,6 +171,30 @@ func TestOneTapPreAuthRetirementAgainstStagedStartAndCallback(t *testing.T) {
 		}
 	})
 
+	t.Run("own uncommitted retirement is not settled by another", func(t *testing.T) {
+		f := staged(t)
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if err := retire(ctx, preAuthTestTx{tx}, f); err != nil {
+			t.Fatal("retire original", err)
+		}
+		if done, err := oneTapOriginPreAuthSettled(ctx, preAuthTestTx{tx}, f.scope, c); err == nil || done {
+			t.Fatal("same-Work retirement was misreported as settled by another command", done, err)
+		}
+	})
+
+	t.Run("foreign tenant cannot read the original", func(t *testing.T) {
+		f := staged(t)
+		foreign := f.scope
+		foreign.TenantID = "foreign-tenant"
+		if done, err := settled(t, foreign); err == nil || done {
+			t.Fatal("foreign tenant read the original settlement", done, err)
+		}
+	})
+
 	t.Run("staged original retires once and replay is denied", func(t *testing.T) {
 		f := staged(t)
 		_, before := state(t, f)
