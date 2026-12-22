@@ -184,10 +184,10 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	if _, denied := e.(identity.ForbiddenError); denied && len(out) == 0 && oauthManagedClientPreparationDenial(b) {
 		return nil, identity.ForbiddenError{}
 	}
-	// The password-change owner passes only its dedicated proof denial; a
-	// ForbiddenError from any of its helpers stays redacted like any failure.
+	// The password-change and first-password owners pass only their dedicated
+	// proof denial; a ForbiddenError from any helper stays redacted like any failure.
 	//glippy:ignore error-type-assertion -- only the owner's unwrapped proof denial may pass; wrapped errors stay redacted.
-	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && passwordChangePreparationDenial(b) {
+	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b)) {
 		return nil, identity.ProofDeniedError{}
 	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
@@ -222,6 +222,13 @@ func passwordChangePreparationDenial(b RequestKeyPreparationBinding) bool {
 		Contributor: ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1},
 		Operation:   identity.FeatureOperation{Owner: "identity/password", OperationID: "identity.password.change", SchemaID: "password-change", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 	})
+}
+
+// firstPasswordPreparationDenial selects only the native keyed first-password
+// owner, whose preparation returns ProofDeniedError for a foreign caller or an
+// explicit policy Deny. The OAuth-source variant stays redacted.
+func firstPasswordPreparationDenial(b RequestKeyPreparationBinding) bool {
+	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.password.set" && b.Feature == FirstPasswordRegistration()
 }
 
 // This per-invocation adapter reuses the established callback bounds, panic and

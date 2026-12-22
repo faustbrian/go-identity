@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Pass through the native keyed first-password owner's dedicated
+  `ProofDeniedError` from request-key preparation, so a foreign caller or an
+  explicit policy Deny is a definite denial instead of `UnavailableError`. The
+  OAuth-source variant and every helper `ForbiddenError` stay redacted.
+
 - Pass through only the native password-change owner's dedicated
   `ProofDeniedError` from request-key preparation. A stale, consumed or
   foreign proof on a still-active session was redacted to `UnavailableError`
