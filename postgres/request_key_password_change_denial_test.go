@@ -20,8 +20,8 @@ func passwordChangeRequestBinding() RequestKeyPreparationBinding {
 	}
 }
 
-// A stale, consumed or foreign password-change proof is the owner's exact
-// denial and must stay a denial; every other preparation failure stays redacted.
+// Only the owner's dedicated proof denial passes; a ForbiddenError from any
+// helper, wrapped denials and every other failure stay redacted.
 func TestPasswordChangeRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 	intent, err := identity.NewRequestIntent(nil)
 	if err != nil {
@@ -37,7 +37,7 @@ func TestPasswordChangeRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 			t.Fatal("unexpected password-change preparation error class", got)
 		}
 	}
-	run(t, passwordChangeRequestBinding(), nil, identity.ForbiddenError{}, identity.ForbiddenError{})
+	run(t, passwordChangeRequestBinding(), nil, identity.ProofDeniedError{}, identity.ProofDeniedError{})
 	for _, tc := range []struct {
 		name   string
 		change func(*RequestKeyPreparationBinding)
@@ -46,13 +46,17 @@ func TestPasswordChangeRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 	}{
 		{"unavailable", nil, nil, identity.UnavailableError{}},
 		{"private", nil, nil, errors.New("private diagnostic")},
-		{"wrapped denial", nil, nil, fmt.Errorf("private diagnostic: %w", identity.ForbiddenError{})},
-		{"contradictory output", nil, []byte{1}, identity.ForbiddenError{}},
-		{"wrong contributor", func(b *RequestKeyPreparationBinding) { b.Feature.Contributor.Owner = "identity/password/other" }, nil, identity.ForbiddenError{}},
-		{"wrong schema", func(b *RequestKeyPreparationBinding) { b.Feature.Operation.SchemaVersion++ }, nil, identity.ForbiddenError{}},
-		{"wrong actor type", func(b *RequestKeyPreparationBinding) { b.Scope.ActorKind = authorization.SubjectServiceAccount }, nil, identity.ForbiddenError{}},
-		{"wrong route", func(b *RequestKeyPreparationBinding) { b.Scope.RouteID = "identity.password.set" }, nil, identity.ForbiddenError{}},
-		{"wrong method", func(b *RequestKeyPreparationBinding) { b.Scope.Method = "GET" }, nil, identity.ForbiddenError{}},
+		{"helper forbidden", nil, nil, identity.ForbiddenError{}},
+		{"wrapped denial", nil, nil, fmt.Errorf("private diagnostic: %w", identity.ProofDeniedError{})},
+		{"contradictory output", nil, []byte{1}, identity.ProofDeniedError{}},
+		{"wrong contributor", func(b *RequestKeyPreparationBinding) { b.Feature.Contributor.Owner = "identity/password/other" }, nil, identity.ProofDeniedError{}},
+		{"wrong schema", func(b *RequestKeyPreparationBinding) { b.Feature.Operation.SchemaVersion++ }, nil, identity.ProofDeniedError{}},
+		{"wrong actor type", func(b *RequestKeyPreparationBinding) { b.Scope.ActorKind = authorization.SubjectServiceAccount }, nil, identity.ProofDeniedError{}},
+		{"wrong route", func(b *RequestKeyPreparationBinding) { b.Scope.RouteID = "identity.password.set" }, nil, identity.ProofDeniedError{}},
+		{"wrong method", func(b *RequestKeyPreparationBinding) { b.Scope.Method = "GET" }, nil, identity.ProofDeniedError{}},
+		{"oauth owner", func(b *RequestKeyPreparationBinding) {
+			*b = oauthManagedRequestBinding("identity.oauth-server.client-update")
+		}, nil, identity.ProofDeniedError{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := passwordChangeRequestBinding()

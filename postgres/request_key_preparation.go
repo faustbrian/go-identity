@@ -178,11 +178,17 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	if ctx.Err() != nil {
 		return nil, readFailure(ctx, ctx.Err())
 	}
-	// Only the registered OAuth update/delete and password-change owners may
-	// return this closed denial. Wrapped dependency errors or contradictory output stay redacted.
+	// Only the registered OAuth update/delete owner may return this closed
+	// denial. Wrapped dependency errors or contradictory output stay redacted.
 	//glippy:ignore error-type-assertion -- only the owner's unwrapped denial may pass; wrapped errors stay redacted.
-	if _, denied := e.(identity.ForbiddenError); denied && len(out) == 0 && (oauthManagedClientPreparationDenial(b) || passwordChangePreparationDenial(b)) {
+	if _, denied := e.(identity.ForbiddenError); denied && len(out) == 0 && oauthManagedClientPreparationDenial(b) {
 		return nil, identity.ForbiddenError{}
+	}
+	// The password-change owner passes only its dedicated proof denial; a
+	// ForbiddenError from any of its helpers stays redacted like any failure.
+	//glippy:ignore error-type-assertion -- only the owner's unwrapped proof denial may pass; wrapped errors stay redacted.
+	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && passwordChangePreparationDenial(b) {
+		return nil, identity.ProofDeniedError{}
 	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
 		return nil, identity.UnavailableError{}
@@ -210,7 +216,7 @@ func oauthManagedClientPreparationDenial(b RequestKeyPreparationBinding) bool {
 }
 
 // passwordChangePreparationDenial selects only the native password-change
-// owner, whose preparation denies stale, consumed or foreign proofs and CSRF.
+// owner, whose preparation returns ProofDeniedError for genuine mismatches.
 func passwordChangePreparationDenial(b RequestKeyPreparationBinding) bool {
 	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.password.change" && b.Feature == (FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1},

@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- Keep the native password-change owner's exact preparation denial as
-  `ForbiddenError`. A stale, consumed or foreign proof on a still-active
-  session was redacted to `UnavailableError` and surfaced as HTTP 503.
+- Pass through only the native password-change owner's dedicated
+  `ProofDeniedError` from request-key preparation. A stale, consumed or
+  foreign proof on a still-active session was redacted to `UnavailableError`
+  and surfaced as HTTP 503; a `ForbiddenError` from any helper stays redacted.
 
 - Add `FeatureFailureOneTapOriginAlreadySettled` and
   `Work.MarkOneTapOriginAlreadySettled`, gated to the exact One Tap origin
