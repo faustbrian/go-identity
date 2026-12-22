@@ -3,6 +3,7 @@
 package reference_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -251,6 +252,28 @@ func (f *referenceSocialGitHubFixture) prove(t *testing.T, ctx context.Context, 
 		t.Fatal(err)
 	}
 	bearer := auth.NewBearerCredential(cookies[0].Value)
+	// A wrong synchronizer is the link start owner's definite denial, not the
+	// kernel's redacted outage.
+	wrongCSRF, err := session.ParseCSRFToken(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deniedKey, err := identity.NewIdempotencyKey([]byte("reference-github-explicit-link-wrong-csrf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := link.LinkStart(ctx, oauth.LinkStartRequest{
+		TenantID: otpTenant, Provider: "github", Callback: callbackURL, ErrorCallback: failureURL,
+		Scopes: scopes, SignupDisabled: true, IdempotencyKey: deniedKey, Session: bearer, CSRFToken: wrongCSRF,
+		Origin: origin, Network: "127.0.0.1",
+		Caller: authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{
+			Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)},
+			Action: "identity.account.link-start", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)},
+			Environment: authorization.Environment{Time: time.Now().UTC()},
+		}},
+	}); err != (identity.ProofDeniedError{}) {
+		t.Fatal("wrong synchronizer link start was not a definite denial", err)
+	}
 	start, err := link.LinkStart(ctx, oauth.LinkStartRequest{
 		TenantID: otpTenant, Provider: "github", Callback: callbackURL, ErrorCallback: failureURL,
 		Scopes: scopes, SignupDisabled: true, IdempotencyKey: key, Session: bearer, CSRFToken: csrf,
