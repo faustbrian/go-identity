@@ -49,7 +49,7 @@ func TestStatusRevocationQueryEvidencePostgres(t *testing.T) {
 						if err := seeded.Err(); err != nil || seeded.CommandTag().RowsAffected() != int64(tc.prior) {
 							t.Fatal("retained terminal distribution", seeded.CommandTag().RowsAffected(), err)
 						}
-						m24Must(tx.Exec(f.ctx, statusRevocationActiveSQL, string(prior.TenantID), string(prior.CommandID), string(prior.UserID)))
+						m24Must(tx.Exec(f.ctx, statusRevocationActiveSQL, string(prior.TenantID), string(prior.CommandID), string(prior.UserID), prior.OccurredAt))
 					}
 					started := time.Now()
 					statusRevocationQueryPipeline(t, f.ctx, tx, current, int64(4000-tc.prior), sample == 0)
@@ -130,20 +130,20 @@ func statusRevocationQuerySource(t *testing.T, f *statusRevocationFixture, user 
 }
 
 func statusRevocationQueryIntent(scope kernel.StatusImpersonationScope) []any {
-	return []any{string(scope.TenantID), string(scope.UserID), string(scope.CascadeID), string(scope.CommandID), scope.EventID,
-		strconv.FormatUint(scope.AggregateVersion, 10), strconv.FormatUint(scope.AuthorityVersion, 10), scope.OccurredAt}
+	return []any{string(scope.TenantID), string(scope.UserID), scope.OccurredAt, string(scope.CascadeID), string(scope.CommandID), scope.EventID,
+		strconv.FormatUint(scope.AggregateVersion, 10), strconv.FormatUint(scope.AuthorityVersion, 10)}
 }
 
 func statusRevocationQueryPipeline(t *testing.T, ctx context.Context, tx pgx.Tx, scope kernel.StatusImpersonationScope, want int64, explain bool) {
 	t.Helper()
-	key := []any{string(scope.TenantID), string(scope.UserID)}
+	key := []any{string(scope.TenantID), string(scope.UserID), scope.OccurredAt}
 	for _, operation := range []struct {
 		name, sql string
 		args      []any
 	}{
 		{"lock", statusRevocationLockSQL, key}, {"lineage", statusRevocationScopeSQL, key},
 		{"marker", statusRevocationInsertSQL, statusRevocationQueryIntent(scope)},
-		{"active-terminal", statusRevocationActiveSQL, []any{string(scope.TenantID), string(scope.CommandID), string(scope.UserID)}},
+		{"active-terminal", statusRevocationActiveSQL, []any{string(scope.TenantID), string(scope.CommandID), string(scope.UserID), scope.OccurredAt}},
 		{"remaining", statusRevocationRemainingSQL, key},
 		{"recovery", statusRevocationRecoverySQL, []any{string(scope.TenantID), string(scope.CommandID), string(scope.UserID)}},
 	} {

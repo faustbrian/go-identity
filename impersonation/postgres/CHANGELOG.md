@@ -7,6 +7,11 @@
   once, the terminal cause is recorded per grant, retries return the original
   receipt and a later restore cannot revive the grant. Opt in through
   `NewServiceWithStatusRevocation` and `NewStatusRevocationContributor`.
+  Only authority live at the status change is revoked; expired history keeps
+  its Expired state. Every binary sharing the database must run the
+  status-aware service before the contributor is enabled, because older
+  readers fail closed on a status-revoked grant. Retry a status change that
+  is not committed after a lock conflict with approve, start or deny.
 
 - Add opt-in approved Start admission after original-session, stored-grant
   and exact target/scope authorization, before retained-key or receipt reads

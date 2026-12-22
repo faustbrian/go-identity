@@ -63,6 +63,13 @@ func (StatusRevocationContributor) Format(s fmt.State, _ rune) {
 // as an administrator. Every write and the later Kernel acknowledgement use
 // this exact original Work. Other nonterminal profiles or malformed lineage
 // abort the whole source rather than silently omitting their authority.
+//
+// The status Work locks the user before the grants, while approve, start and
+// deny lock a grant before its users. A concurrent pair can therefore hit a
+// PostgreSQL deadlock or serialization failure; Work reports it as
+// identity.UnavailableError and the whole status change rolls back as
+// identity.NotCommittedError. Callers retry the status command, which then sees the other
+// writer's committed result.
 func (p *StatusRevocationContributor) ApplyStatusImpersonation(ctx context.Context, w kernel.Work) error {
 	if !p.valid() || ctx == nil {
 		return impersonation.ErrInvalidInput
@@ -71,7 +78,10 @@ func (p *StatusRevocationContributor) ApplyStatusImpersonation(ctx context.Conte
 	if err != nil {
 		return err
 	}
-	args := []any{string(scope.TenantID), string(scope.UserID)}
+	// Only authority still live when the original status change occurred is
+	// revoked. Naturally expired grants and sessions keep their Expired state
+	// and never block the status change, whatever their profile.
+	args := []any{string(scope.TenantID), string(scope.UserID), scope.OccurredAt}
 	// Start/approval/ordinary terminal owners serialize on these original rows.
 	// Re-read active state in the next statement after a possible lock wait;
 	// the acquiring statement's join snapshot cannot prove a concurrent start.
@@ -108,7 +118,7 @@ func (p *StatusRevocationContributor) ApplyStatusImpersonation(ctx context.Conte
 	if inserted != grants {
 		return identity.ConflictError{CommandID: scope.CommandID}
 	}
-	changed, err := w.Exec(ctx, statusRevocationActiveSQL, string(scope.TenantID), string(scope.CommandID), string(scope.UserID))
+	changed, err := w.Exec(ctx, statusRevocationActiveSQL, string(scope.TenantID), string(scope.CommandID), string(scope.UserID), scope.OccurredAt)
 	if err != nil {
 		return err
 	}
@@ -161,6 +171,9 @@ func (p *StatusRevocationContributor) RecoverParticipant(ctx context.Context, w 
 
 const statusRevocationEligibleSQL = `
  WHERE g.tenant_id=$1 AND (g.requester_id=$2 OR g.target_id=$2)
+ AND CASE WHEN EXISTS(SELECT 1 FROM identity_impersonation.active_grants l WHERE l.tenant_id=g.tenant_id AND l.grant_id=g.grant_id)
+  THEN EXISTS(SELECT 1 FROM identity_impersonation.active_grants l WHERE l.tenant_id=g.tenant_id AND l.grant_id=g.grant_id AND l.expires_at>$3)
+  ELSE g.expires_at>$3 END
  AND NOT EXISTS(SELECT 1 FROM identity_impersonation.revocations r WHERE r.tenant_id=g.tenant_id AND r.grant_id=g.grant_id)
  AND NOT EXISTS(SELECT 1 FROM identity_impersonation.denials d WHERE d.tenant_id=g.tenant_id AND d.grant_id=g.grant_id)
  AND NOT EXISTS(SELECT 1 FROM identity_impersonation.stops s WHERE s.tenant_id=g.tenant_id AND s.grant_id=g.grant_id)
@@ -188,7 +201,7 @@ const statusRevocationInsertSQL = `INSERT INTO identity_impersonation.status_rev
  (tenant_id,grant_id,requester_id,target_id,request_digest,before_version,after_version,
  cascade_id,consumer_id,source_user_id,source_command_id,source_event_id,user_version,authority_version,revoked_at)
  SELECT g.tenant_id,g.grant_id,g.requester_id,g.target_id,g.request_digest,coalesce(a.version,g.version),coalesce(a.version,g.version)+1,
- $3,'identity/impersonation',$2,$4,$5,$6::text::numeric,$7::text::numeric,$8
+ $4,'identity/impersonation',$2,$5,$6,$7::text::numeric,$8::text::numeric,$3
  FROM identity_impersonation.grants g
  LEFT JOIN identity_impersonation.active_grants a ON a.tenant_id=g.tenant_id AND a.grant_id=g.grant_id` + statusRevocationEligibleSQL
 
@@ -196,10 +209,10 @@ const statusRevocationActiveSQL = `UPDATE identity_impersonation.active_grants a
  FROM identity_impersonation.status_revocations r
  WHERE r.tenant_id=$1 AND r.source_command_id=$2 AND r.source_user_id=$3 AND r.before_version=3
  AND a.tenant_id=r.tenant_id AND a.grant_id=r.grant_id AND a.actor_id=r.requester_id AND a.target_id=r.target_id
- AND a.request_digest=r.request_digest AND a.state='active' AND a.version=3`
+ AND a.request_digest=r.request_digest AND a.state='active' AND a.version=3 AND a.expires_at>$4`
 
 const statusRevocationRemainingSQL = `SELECT EXISTS(SELECT 1 FROM identity_impersonation.active_grants
- WHERE tenant_id=$1 AND (actor_id=$2 OR target_id=$2) AND state='active')`
+ WHERE tenant_id=$1 AND (actor_id=$2 OR target_id=$2) AND state='active' AND expires_at>$3)`
 
 const statusRevocationRecoverySQL = `SELECT EXISTS(SELECT 1 FROM identity_impersonation.status_revocations
  WHERE tenant_id=$1 AND source_command_id=$2 AND source_user_id=$3)`

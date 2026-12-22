@@ -17,6 +17,8 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 	database "github.com/faustbrian/go-postgres"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type statusRevocationFixture struct {
@@ -192,6 +194,9 @@ func TestStatusRevocationOriginalWorkPostgres(t *testing.T) {
 				t.Fatal("original selected source did not commit", result.CommitOutcome)
 			}
 			f.assertTerminal(t, result, tc.state, original)
+			if tc.state == "pending" {
+				f.assertStatusFences(t)
+			}
 			if tc.state == "active" {
 				// The other party's status reaches an already-ended session: it
 				// commits without a second terminal cause or reviving use.
@@ -270,6 +275,94 @@ func TestStatusRevocationOriginalWorkPostgres(t *testing.T) {
 			t.Fatal("fresh committed status did not terminate native authority", err)
 		}
 	})
+	t.Run("reason-erasure-continues-past-status-revocation", func(t *testing.T) {
+		f := newStatusRevocationFixture(t, "active")
+		second := m24Must(identity.NewCommandID())
+		request := m24Must(f.native.PrepareRequest(f.ctx, RequestInput{
+			Authentication: f.requester, CommandID: second, Target: "target-user",
+			Scope:  m24Must(impersonation.NewScope([]string{"profile.read", "address.read"})),
+			Reason: m24Must(impersonation.NewReason("synthetic second request")), Duration: 10 * time.Minute, Network: "192.0.2.11",
+		}))
+		if result := m24Must(f.native.Execute(f.ctx, request)); result.Outcome != identity.CommitOutcomeCommitted {
+			t.Fatal("second request did not commit")
+		}
+		input := statusRevocationRequest(t, "target-user", "identity.user.suspend", 1, 1)
+		if result := m24Must(executeStatusRevocationSource(f.ctx, f.status, input)); result.CommitOutcome != identity.CommitOutcomeCommitted {
+			t.Fatal("status source did not commit")
+		}
+		f.shiftIntoPast(t, string(f.grant), string(second))
+		config := f.native.config
+		config.ReasonRetentionPeriod, config.ReasonRetentionPolicyVersion = time.Microsecond, 1
+		eraser := m24Must(NewServiceWithStatusRevocation(f.pool, config, ActivationConfig{LookupKey: f.native.activation.key}))
+		page, err := eraser.EraseExpiredReasons(f.ctx, "m24-tenant", "", 100)
+		var retained int
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM identity_impersonation.grants WHERE tenant_id='m24-tenant' AND octet_length(encrypted_payload)>0`).Scan(&retained); err != nil {
+			t.Fatal(err)
+		}
+		if err != nil || page.Scanned != 2 || page.Erased != 2 || retained != 0 {
+			t.Fatal("reason erasure stalled at a status-revoked grant", page, retained, err)
+		}
+	})
+	t.Run("expired-session-stays-expired", func(t *testing.T) {
+		f := newStatusRevocationFixture(t, "active")
+		f.shiftIntoPast(t, string(f.grant))
+		input := statusRevocationRequest(t, "target-user", "identity.user.suspend", 1, 1)
+		if result := m24Must(executeStatusRevocationSource(f.ctx, f.status, input)); result.CommitOutcome != identity.CommitOutcomeCommitted {
+			t.Fatal("status source did not commit over expired history")
+		}
+		if markers := f.statusMarkers(t); markers != 0 {
+			t.Fatal("naturally expired session relabelled as status-revoked", markers)
+		}
+		current := m24Must(f.native.CurrentQuorum(f.ctx, QuorumInput{Tenant: f.admin.Tenant, Bearer: f.admin.Bearer, GrantID: impersonation.GrantID(f.grant)}))
+		if current.Status != impersonation.StatusExpired {
+			t.Fatal("expired session lost its expired state", current.Status)
+		}
+	})
+	t.Run("other-tenant-grant-is-untouched", func(t *testing.T) {
+		f := newStatusRevocationFixture(t, "active")
+		foreign := storageTestGrant(77)
+		foreign.tenant, foreign.requester, foreign.target = "other-tenant", "target-user", "request-admin"
+		foreign.requestedAt = time.Now().UTC().Truncate(time.Microsecond)
+		foreign.expiresAt = foreign.requestedAt.Add(impersonation.ApprovalLifetime)
+		m24Exec(t, f.ctx, f.pool, grantInsertSQL, grantInsertArgs(foreign)...)
+		input := statusRevocationRequest(t, "target-user", "identity.user.suspend", 1, 1)
+		if result := m24Must(executeStatusRevocationSource(f.ctx, f.status, input)); result.CommitOutcome != identity.CommitOutcomeCommitted {
+			t.Fatal("status source did not commit")
+		}
+		var state string
+		var version, markers int
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT g.state,g.version,(SELECT count(*) FROM identity_impersonation.status_revocations z WHERE z.tenant_id=g.tenant_id)
+ FROM identity_impersonation.grants g WHERE g.tenant_id='other-tenant' AND g.grant_id=$1`, string(foreign.id)).Scan(&state, &version, &markers); err != nil ||
+			state != "pending_approval" || version != 1 || markers != 0 || f.statusMarkers(t) != 1 {
+			t.Fatal("status change crossed into another tenant", state, version, markers, err)
+		}
+	})
+	t.Run("expired-other-profile-does-not-block", func(t *testing.T) {
+		f := newStatusRevocationFixture(t, "active")
+		config := f.native.config
+		config.Policy = m24Must(impersonation.NewPolicyWithQuorum("m24-two-reviewers", 1, 2))
+		other := m24Must(NewServiceWithConfigurableQuorum(f.pool, config, ActivationConfig{LookupKey: f.native.activation.key}))
+		otherID := m24Must(identity.NewCommandID())
+		request := m24Must(other.PrepareRequest(f.ctx, RequestInput{
+			Authentication: f.requester, CommandID: otherID, Target: "target-user",
+			Scope:  m24Must(impersonation.NewScope([]string{"profile.read", "address.read"})),
+			Reason: m24Must(impersonation.NewReason("synthetic expired other profile")), Duration: 10 * time.Minute, Network: "192.0.2.11",
+		}))
+		if result := m24Must(other.Execute(f.ctx, request)); result.Outcome != identity.CommitOutcomeCommitted {
+			t.Fatal("existing other profile request did not commit")
+		}
+		f.shiftIntoPast(t, string(otherID))
+		input := statusRevocationRequest(t, "target-user", "identity.user.suspend", 1, 1)
+		if result := m24Must(executeStatusRevocationSource(f.ctx, f.status, input)); result.CommitOutcome != identity.CommitOutcomeCommitted {
+			t.Fatal("expired other profile blocked the status change")
+		}
+		if markers := f.statusMarkers(t); markers != 1 {
+			t.Fatal("live fixed-one grant was not the only status-revoked grant", markers)
+		}
+		if _, err := f.native.ValidateUse(f.ctx, f.use); !errors.Is(err, identity.ForbiddenError{}) {
+			t.Fatal("live session survived status change", err)
+		}
+	})
 	t.Run("nonterminal-other-profile-is-not-omitted", func(t *testing.T) {
 		f := newStatusRevocationFixture(t, "active")
 		config := f.native.config
@@ -337,6 +430,83 @@ func (f *statusRevocationFixture) assertTerminal(t *testing.T, result identity.U
 		if _, err := f.native.ValidateUse(f.ctx, f.use); !errors.Is(err, identity.ForbiddenError{}) {
 			t.Fatal("committed status allowed native derived use", err)
 		}
+	}
+}
+
+func (f *statusRevocationFixture) statusMarkers(t *testing.T) int {
+	t.Helper()
+	var markers int
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM identity_impersonation.status_revocations`).Scan(&markers); err != nil {
+		t.Fatal(err)
+	}
+	return markers
+}
+
+// shiftIntoPast moves whole grant lineages two days back so they expire
+// naturally or pass a retention period. It bypasses the immutability triggers
+// only inside this test's transaction.
+func (f *statusRevocationFixture) shiftIntoPast(t *testing.T, grants ...string) {
+	t.Helper()
+	tx := m24Must(f.pool.Raw().Begin(f.ctx))
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	for _, statement := range []string{
+		`SET LOCAL session_replication_role=replica`,
+		`UPDATE identity.status_cascades c SET requested_at=requested_at-interval '2 days',deadline=deadline-interval '2 days'
+ FROM identity_impersonation.status_revocations z WHERE z.tenant_id='m24-tenant' AND z.grant_id=ANY($1) AND c.tenant_id=z.tenant_id AND c.cascade_id=z.cascade_id`,
+		`UPDATE identity_impersonation.status_revocations SET revoked_at=revoked_at-interval '2 days' WHERE tenant_id='m24-tenant' AND grant_id=ANY($1)`,
+		`UPDATE identity_impersonation.grants SET requested_at=requested_at-interval '2 days',expires_at=expires_at-interval '2 days' WHERE tenant_id='m24-tenant' AND grant_id=ANY($1)`,
+		`UPDATE identity_impersonation.approvals SET decided_at=decided_at-interval '2 days' WHERE tenant_id='m24-tenant' AND grant_id=ANY($1)`,
+		`UPDATE identity_impersonation.active_grants SET started_at=started_at-interval '2 days',expires_at=expires_at-interval '2 days' WHERE tenant_id='m24-tenant' AND grant_id=ANY($1)`,
+	} {
+		var err error
+		if statement[0] == 'S' {
+			_, err = tx.Exec(f.ctx, statement)
+		} else {
+			_, err = tx.Exec(f.ctx, statement, grants)
+		}
+		if err != nil {
+			t.Fatal("shift lineage into the past", err)
+		}
+	}
+	if err := tx.Commit(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// assertStatusFences proves each forward fence (migrations 15-19) rejects a
+// legacy writer on a status-revoked grant. Every other user trigger on the
+// table is disabled inside a rolled-back transaction, so the fence alone is
+// observed rather than an earlier immutability check.
+func (f *statusRevocationFixture) assertStatusFences(t *testing.T) {
+	t.Helper()
+	for _, fence := range []struct{ table, trigger, statement string }{
+		{"grants", "reject_status_revoked_approval", `UPDATE identity_impersonation.grants SET state='approved',version=2 WHERE tenant_id='m24-tenant' AND grant_id=$1`},
+		{"active_grants", "reject_status_revoked_activation", `INSERT INTO identity_impersonation.active_grants(tenant_id,grant_id) VALUES('m24-tenant',$1)`},
+		{"revocations", "reject_status_revoked_admin_revocation", `INSERT INTO identity_impersonation.revocations(tenant_id,grant_id) VALUES('m24-tenant',$1)`},
+		{"denials", "reject_status_revoked_denial", `INSERT INTO identity_impersonation.denials(tenant_id,grant_id) VALUES('m24-tenant',$1)`},
+		{"stops", "reject_status_revoked_stop", `INSERT INTO identity_impersonation.stops(tenant_id,grant_id) VALUES('m24-tenant',$1)`},
+	} {
+		func() {
+			tx := m24Must(f.pool.Raw().Begin(f.ctx))
+			defer func() { _ = tx.Rollback(f.ctx) }()
+			var others []string
+			if err := tx.QueryRow(f.ctx, `SELECT coalesce(array_agg(tgname::text),'{}') FROM pg_trigger
+ WHERE tgrelid=('identity_impersonation.'||$1)::regclass AND NOT tgisinternal AND tgname<>$2`, fence.table, fence.trigger).Scan(&others); err != nil {
+				t.Fatal(err)
+			}
+			var present bool
+			if err := tx.QueryRow(f.ctx, `SELECT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=('identity_impersonation.'||$1)::regclass AND tgname=$2)`, fence.table, fence.trigger).Scan(&present); err != nil || !present {
+				t.Fatal("status fence trigger missing", fence.trigger, err)
+			}
+			for _, other := range others {
+				m24Must(tx.Exec(f.ctx, `ALTER TABLE identity_impersonation.`+fence.table+` DISABLE TRIGGER `+pgx.Identifier{other}.Sanitize()))
+			}
+			_, err := tx.Exec(f.ctx, fence.statement, string(f.grant))
+			failure, ok := errors.AsType[*pgconn.PgError](err)
+			if !ok || failure.Code != "23514" || failure.Message != "impersonation grant is status-revoked" {
+				t.Fatal("status fence did not reject legacy writer", fence.trigger, err)
+			}
+		}()
 	}
 }
 

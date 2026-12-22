@@ -118,6 +118,20 @@ func loadQuorumSnapshotQuery(ctx context.Context, pool *database.Pool, tenant id
 	return snapshot.observation(grant, now)
 }
 
+// decodeFixedQuorumSnapshot reads exactly one fixed-one projection row from an
+// open transaction, matching the configurable and direct decoders' shape.
+func decodeFixedQuorumSnapshot(ctx context.Context, rows storedGrantRows, grant impersonation.GrantID, now time.Time) (quorumObservation, error) {
+	defer rows.Close()
+	if !rows.Next() {
+		return quorumObservation{}, storageReadError(ctx)
+	}
+	var snapshot quorumSnapshot
+	if snapshot.scan(rows) != nil || rows.Next() || rows.Err() != nil || ctx.Err() != nil {
+		return quorumObservation{}, storageReadError(ctx)
+	}
+	return snapshot.observation(grant, now)
+}
+
 func (s *quorumSnapshot) scan(rows storedGrantRows) error {
 	return rows.Scan(&s.requester, &s.target, &s.requestedAt, &s.expiresAt, &s.state, &s.version, &s.digestValid,
 		&s.approvalID, &s.approver, &s.decidedAt, &s.approvalBound,

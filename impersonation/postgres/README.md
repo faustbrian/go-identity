@@ -268,6 +268,30 @@ The old request and approval are historical records, not authority; the
 database guards prevent older binaries from approving or activating that
 grant again.
 
+## Opt in to revocation on user status
+
+`NewServiceWithStatusRevocation` and `NewStatusRevocationContributor` end
+every fixed-one grant and live derived session of a user inside the original
+Kernel suspend or ban Work. Register the contributor and select it in
+`StatusUnitOfWorkConfig` with `kernel.StatusImpersonationContract()`. Only
+authority still live when the status change occurs is revoked; naturally
+expired grants keep their Expired state. An affected live grant of another
+approval profile aborts the status change.
+
+Install the Kernel status and checkpoint histories, then
+`StatusRevocationMigrationSource`. A status-revoked grant has no ordinary
+revocation row, so only the status-aware readers decode it. Before any binary
+enables the contributor, every binary sharing the database must run a service
+built with `NewServiceWithStatusRevocation`; an older or other-profile service
+fails closed with `Unavailable` when its inventory, current-quorum read or
+reason erasure reaches such a grant.
+
+The status Work locks the user before the grants, while approve, start and
+deny lock a grant before its users. A concurrent pair can deadlock; PostgreSQL
+aborts one side, Work reports it as `identity.UnavailableError`, and the
+status change rolls back as `identity.NotCommittedError`. Retry the status
+command.
+
 ## Opt in to impersonated self-stop
 
 Install `SelfStopMigrationSource{}` before selecting `NewServiceWithSelfStop`.
