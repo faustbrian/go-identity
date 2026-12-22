@@ -31,6 +31,7 @@ type firstPasswordOwner struct {
 	cancel            context.CancelFunc
 	passwordUnchanged bool
 	codeUnchanged     bool
+	during            func()
 }
 
 func (o *firstPasswordOwner) SetFirstPassword(ctx context.Context, r password.KeyedFirstPasswordRequest) (password.KeyedFirstPasswordResult, error) {
@@ -50,6 +51,9 @@ func (o *firstPasswordOwner) SetFirstPassword(ctx context.Context, r password.Ke
 	if o.cancel != nil {
 		o.cancel()
 	}
+	if o.during != nil {
+		o.during()
+	}
 	return o.result, o.err
 }
 
@@ -59,7 +63,12 @@ func (*firstPasswordOwner) RecoverFirstPassword(context.Context, identity.Recove
 
 func newFirstPassword(t *testing.T) (*changeFixture, passwordhttp.FirstPasswordConfig, *firstPasswordOwner) {
 	t.Helper()
-	f := newChange(t, session.CredentialBearer)
+	return newFirstPasswordActive(t, time.Minute)
+}
+
+func newFirstPasswordActive(t *testing.T, idle time.Duration) (*changeFixture, passwordhttp.FirstPasswordConfig, *firstPasswordOwner) {
+	t.Helper()
+	f := newChangeActive(t, session.CredentialBearer, idle)
 	spec, err := f.reader.observation.Session.Bindings()
 	if err != nil {
 		t.Fatal(err)

@@ -33,6 +33,7 @@ type verificationWork struct {
 	result password.VerificationResult
 	err    error
 	cancel context.CancelFunc
+	during func()
 }
 
 func httpBody(s string) io.ReadCloser { return io.NopCloser(strings.NewReader(s)) }
@@ -45,6 +46,9 @@ func (w *verificationWork) Verify(ctx context.Context, r password.VerificationRe
 	if w.cancel != nil {
 		w.cancel()
 	}
+	if w.during != nil {
+		w.during()
+	}
 	return w.result, w.err
 }
 func (*verificationWork) Recover(context.Context, identity.RecoveryQuery, authorization.DecisionContext) (password.VerificationResult, error) {
@@ -53,7 +57,12 @@ func (*verificationWork) Recover(context.Context, identity.RecoveryQuery, author
 
 func newVerification(t *testing.T) (*changeFixture, passwordhttp.BearerVerificationConfig, *verificationWork) {
 	t.Helper()
-	f := newChange(t, session.CredentialBearer)
+	return newVerificationActive(t, time.Minute)
+}
+
+func newVerificationActive(t *testing.T, idle time.Duration) (*changeFixture, passwordhttp.BearerVerificationConfig, *verificationWork) {
+	t.Helper()
+	f := newChangeActive(t, session.CredentialBearer, idle)
 	rate, err := identityhttp.NewPasswordVerificationRateLimiter(identityhttp.PasswordVerificationRateConfig{Shared: f.rate, Namespace: "password-verify-test", Key: [32]byte{1}, Now: f.clock.Now, MaximumDuration: f.config.MaximumDuration})
 	if err != nil {
 		t.Fatal(err)

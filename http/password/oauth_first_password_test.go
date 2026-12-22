@@ -87,7 +87,12 @@ func (o *oauthFirstPasswordOwner) Recover(context.Context, identity.RecoveryQuer
 
 func newOAuthFirstPassword(t *testing.T) (*changeFixture, passwordhttp.OAuthFirstPasswordConfig, *oauthFirstPasswordOwner) {
 	t.Helper()
-	f := newChange(t, session.CredentialCookie)
+	return newOAuthFirstPasswordActive(t, time.Minute)
+}
+
+func newOAuthFirstPasswordActive(t *testing.T, idle time.Duration) (*changeFixture, passwordhttp.OAuthFirstPasswordConfig, *oauthFirstPasswordOwner) {
+	t.Helper()
+	f := newChangeActive(t, session.CredentialCookie, idle)
 	spec, err := f.reader.observation.Session.Bindings()
 	if err != nil {
 		t.Fatal(err)
