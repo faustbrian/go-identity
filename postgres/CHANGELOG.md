@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `RiskReplayCompletedLifecycle`, the closed outbox projection of
+  `risk_valkey.replay_completed.v1` on the `risk_velocity_replay` subject.
+  BeforeVersion is zero because the version is a non-contiguous lease
+  generation. Pin the root module with the replay completion arm.
+
 - Pass through the native keyed OAuth-source first-password owner's dedicated
   `ProofDeniedError` from request-key preparation.
 
