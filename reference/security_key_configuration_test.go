@@ -49,6 +49,10 @@ func TestFactorProfilesCountOTPWhenInstalled(t *testing.T) {
 		{StoreConfiguration{MFAEnrollment: &MFAEnrollmentConfiguration{}, AdminMFAReset: &AdminMFAResetConfiguration{}}, true},
 		{StoreConfiguration{MFAEnrollment: &MFAEnrollmentConfiguration{}, SecurityKeys: &SecurityKeyConfiguration{}}, true},
 		{StoreConfiguration{MFAEnrollment: &MFAEnrollmentConfiguration{}, PasswordSignin: &PasswordSigninConfiguration{OTP: &PasswordOTPConfiguration{}}}, true},
+		{StoreConfiguration{MFAEnrollment: &MFAEnrollmentConfiguration{}, PasswordSignin: &PasswordSigninConfiguration{}}, false},
+		{StoreConfiguration{MFAEnrollment: &MFAEnrollmentConfiguration{}, RetainAdminMFAResetHistory: true}, true},
+		{StoreConfiguration{MFAEnrollment: &MFAEnrollmentConfiguration{}, AdminMFARecoveryIssue: &AdminMFARecoveryIssueConfiguration{}}, true},
+		{StoreConfiguration{MFAEnrollment: &MFAEnrollmentConfiguration{}, RetainAdminMFARecoveryIssueHistory: true}, true},
 	} {
 		if got := c.config.factorProfiles(); got.OTP != c.otp || got.SecurityKeys != (c.config.SecurityKeys != nil) {
 			t.Fatal("shared factor profiles do not follow installed storage", got, c.otp)

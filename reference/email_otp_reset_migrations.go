@@ -47,6 +47,7 @@ func (s StoreSet) emailOTPResetMigrationCatalog(ctx context.Context, catalog []m
 		}
 	}
 	if !otpFactors {
+		// Installs OTP factor storage: keep StoreConfiguration.installsOTPFactorStorage in step.
 		history, err := mfaOTPFactorHistory(ctx, catalog, false)
 		if err != nil {
 			return nil, err

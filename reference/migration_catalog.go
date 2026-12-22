@@ -709,6 +709,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 				return nil, err
 			}
 		} else if s.state.features.mfaOTPEnrollment != nil {
+			// Installs OTP factor storage: keep StoreConfiguration.installsOTPFactorStorage in step.
 			factors, err := mfaOTPFactorHistory(ctx, catalog, false)
 			if err != nil {
 				return nil, err
@@ -727,6 +728,7 @@ func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory,
 			return nil, err
 		}
 		if s.state.features.mfaOTPEnrollment != nil {
+			// Installs OTP factor storage: keep StoreConfiguration.installsOTPFactorStorage in step.
 			factors, err := mfaOTPFactorHistory(ctx, catalog, false)
 			if err != nil {
 				return nil, err

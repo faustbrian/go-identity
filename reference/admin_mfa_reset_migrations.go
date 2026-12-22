@@ -199,6 +199,7 @@ func adminMFAResetFactorStorageCatalog(ctx context.Context, catalog []migrationH
 		// active-proof/management stages v17/v18. Reserving its send column does
 		// not enable OTP login, but allows a later login selection to reuse the
 		// exact installed ledger rather than insert an earlier version.
+		// Installs OTP factor storage: keep StoreConfiguration.installsOTPFactorStorage in step.
 		otp, err := mfaOTPFactorHistory(ctx, []migrationHistory{prefix}, true)
 		if err != nil {
 			return nil, err

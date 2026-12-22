@@ -100,6 +100,7 @@ func (s StoreSet) securityKeyMigrationCatalog(ctx context.Context, catalog []mig
 		}
 	}
 	if present("identity_mfa_otp") < 0 {
+		// Installs OTP factor storage: keep StoreConfiguration.installsOTPFactorStorage in step.
 		references, err := mfaOTPFactorHistory(ctx, catalog, false)
 		if err != nil {
 			return nil, err

@@ -19,7 +19,9 @@
 - Every MFA owner now counts pending OTP factors whenever the graph installs
   OTP factor storage, so TOTP enrollment and replacement share the one limit
   of eight with OTP and security keys. A composed graph whose OTP storage and
-  selection disagree is refused at migration planning.
+  selection disagree is refused at migration planning. This deliberately
+  tightens existing TOTP and OTP deployments: TOTP enrollment and replacement
+  are now refused once eight pending factors of either method are live.
 
 - Opt into old-address-confirmed email change with
   `EmailConfiguration.CurrentAddress` and `HTTPEmailRequests.CurrentAddressChange`

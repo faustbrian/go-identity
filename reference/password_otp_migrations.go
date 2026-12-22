@@ -33,6 +33,7 @@ func passwordOTPMigrationCatalog(ctx context.Context, catalog []migrationHistory
 	if len(base) < 7 || !recoveryCounters || !recoverySessions {
 		return nil, invalid
 	}
+	// Installs OTP factor storage: keep StoreConfiguration.installsOTPFactorStorage in step.
 	factors, err := mfaOTPFactorHistory(ctx, catalog, true)
 	if err != nil {
 		return nil, err
@@ -58,6 +59,10 @@ func passwordOTPMigrationCatalog(ctx context.Context, catalog []migrationHistory
 
 // OTP enrollment and login share these permanent allocations and exact bytes.
 // Enrollment alone installs no continuation-send or session-issuance suffix.
+// mfaOTPFactorHistory is the only producer of the identity_mfa_otp history.
+// Every caller's selection must make installsOTPFactorStorage true, so the
+// shared FactorProfiles counts the storage it installs; a composed graph that
+// disagrees is refused at migration planning.
 func mfaOTPFactorHistory(ctx context.Context, catalog []migrationHistory, login bool) (migrationHistory, error) {
 	invalid := identity.InvalidInputError{Field: "reference_mfa_otp_history"}
 	var base []migrations.Migration
