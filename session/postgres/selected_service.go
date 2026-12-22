@@ -306,6 +306,18 @@ func selectedPhoneOTPMFAAdmission(c SelectedSessionAdmissionConfig) ([]session.A
 			profiles = append(profiles, OTPAdmissionConfig{v.GlobalAuthorityID, v.PolicyNamespace, v.Audience})
 		}
 	}
+	if v := c.Passkey; v != nil {
+		profiles = append(profiles, OTPAdmissionConfig{v.Profile.GlobalAuthorityID, v.Profile.PolicyNamespace, v.Profile.Audience})
+	}
+	if v := c.MFAPasskey; v != nil {
+		profiles = append(profiles, OTPAdmissionConfig{v.Profile.GlobalAuthorityID, v.Profile.PolicyNamespace, v.Profile.Audience})
+	}
+	if v := c.OrganizationPassword; v != nil {
+		profiles = append(profiles, OTPAdmissionConfig{v.Profile.GlobalAuthorityID, v.Profile.PolicyNamespace, v.Profile.Audience})
+	}
+	if v := c.SSOOIDC; v != nil {
+		profiles = append(profiles, OTPAdmissionConfig{v.Profile.GlobalAuthorityID, v.Profile.PolicyNamespace, v.Profile.Audience})
+	}
 	for _, v := range profiles {
 		if v != common {
 			return nil, "", session.ErrInvalidInput

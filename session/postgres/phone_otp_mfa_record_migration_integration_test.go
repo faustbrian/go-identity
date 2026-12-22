@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/faustbrian/go-clock"
+	"github.com/faustbrian/go-identity/session"
+
 	migrations "github.com/faustbrian/go-migrations/v3"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -134,5 +137,23 @@ func TestPhoneOTPMFARecordMigrationPostgres(t *testing.T) {
 	var remaining int
 	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM pg_catalog.pg_constraint WHERE conrelid='phone_otp_mfa_sessions.sessions'::regclass AND conname IN ('session_record_binding_v9','session_credential_continuation_v6')`).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatal("cutover retained predecessor checks", remaining, err)
+	}
+}
+
+func TestSelectedSessionServiceAcceptsPhoneOTPMFAOnlyPostgres(t *testing.T) {
+	_, pool, _ := anonymousSessionDatabase(t)
+	c := MagicLinkAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "users", Audience: "service-a"}
+	key, err := session.NewDigestKey(1, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	validation := session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: "service-a", Clock: clock.System{}, MaximumDuration: time.Second, ClockUncertainty: time.Millisecond, LookupKeys: []session.DigestKey{key}}
+	selected := SelectedSessionServiceConfig{Repository: Config{Schema: "phone_otp_mfa_sessions", MaximumDuration: time.Second}, Validation: validation, Admission: SelectedSessionAdmissionConfig{MFAPhoneOTP: &c}}
+	if _, err := NewSelectedSessionService(pool, selected); err != nil {
+		t.Fatal("phone OTP MFA-only selected reader rejected its own audience", err)
+	}
+	selected.Validation.Audience = "foreign"
+	if _, err := NewSelectedSessionService(pool, selected); err == nil {
+		t.Fatal("phone OTP MFA-only selected reader accepted a foreign audience")
 	}
 }

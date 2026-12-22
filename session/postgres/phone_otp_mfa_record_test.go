@@ -212,3 +212,33 @@ func TestSelectedAdmissionLayersPhoneOTPMFAOverSingleFactorOTP(t *testing.T) {
 		t.Fatal("zero phone OTP MFA profile admitted")
 	}
 }
+
+// Every co-selected owner, including passkey, passkey MFA, organization and
+// SSO sessions, must share the phone owner's deployment and namespace.
+func TestSelectedPhoneOTPMFARejectsForeignCoSelectedOwners(t *testing.T) {
+	c := MagicLinkAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "users", Audience: "service-a"}
+	build := func(namespace string) map[string]SelectedSessionAdmissionConfig {
+		key := PasskeyAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: namespace, Audience: "service-a", RPNamespace: "rp"}
+		password := IdentifierAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: namespace, Audience: "service-a", AuthenticationMethod: "password", CredentialKind: identity.CredentialPassword, CredentialOwner: "identity/password"}
+		sso := IdentifierAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: namespace, Audience: "service-a", AuthenticationMethod: "sso-oidc", CredentialKind: identity.CredentialProvider, CredentialOwner: "sso"}
+		return map[string]SelectedSessionAdmissionConfig{
+			"passkey":               {MFAPhoneOTP: &c, Passkey: &PasskeySessionAdmission{Profile: key, Authority: &passkeyTestAuthority{}}},
+			"mfa-passkey":           {MFAPhoneOTP: &c, MFAPasskey: &MFAPasskeySessionAdmission{Profile: key, Authority: &mfaPasskeyTestAuthority{}}},
+			"organization-password": {MFAPhoneOTP: &c, OrganizationPassword: &OrganizationPasswordSessionAdmission{Profile: password, Authority: organizationReadAuthority{}}},
+			"sso-oidc":              {MFAPhoneOTP: &c, SSOOIDC: &SSOOIDCSessionAdmission{Profile: sso, Authority: organizationReadAuthority{}}},
+		}
+	}
+	matching := build("users")
+	for name, selection := range build("foreign") {
+		t.Run(name, func(t *testing.T) {
+			// The same owner in the shared namespace is admitted, so the foreign
+			// case below fails only on the common-owner check.
+			if _, _, err := selectedSessionAdmission(matching[name]); err != nil {
+				t.Fatal("matching co-selected owner denied", err)
+			}
+			if _, _, err := selectedSessionAdmission(selection); err == nil {
+				t.Fatal("foreign co-selected owner admitted beside phone OTP MFA")
+			}
+		})
+	}
+}

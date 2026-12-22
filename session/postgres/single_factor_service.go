@@ -119,6 +119,9 @@ func newSelectedNativeSessionService(pool *database.Pool, c SingleFactorSessionS
 	if mfa != nil {
 		audience = mfa.Audience
 	}
+	if mfaPhoneOTP != nil {
+		audience = mfaPhoneOTP.Audience
+	}
 	if passwordMFA != nil {
 		audience = passwordMFA.Audience
 	}
