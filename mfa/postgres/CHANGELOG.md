@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in pending security-key enrollment storage and a native writer that
+  composes the original password primary port, the WebAuthn security-key
+  creation participant and a known-empty factor fence in one coordinator Work,
+  with a live pending budget of eight. No factor is activated.
+
 - Restore only original phone-OTP continuation metadata through the MFA owner
   for exact command recovery, without proof delivery or renewed validity.
 
