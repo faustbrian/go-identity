@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -318,32 +319,74 @@ FROM identity.users u WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user
 		// proof. A later independent request uses a new explicit key.
 		r.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("administrative-removal-after-restored-permission"))
 	}
-	if f.emailRemovalMode == "removal-admin-rollback" {
+	if f.emailRemovalMode == "removal-admin-rollback" || f.emailRemovalMode == "removal-rollback" {
 		// Negative storage injection only: neither this count nor absence stands
 		// in for a genuine enrolled factor or authorizes a successful operation.
 		// Both identities were created with authoritative known-empty MFA by
-		// registration; restore only those exact original rows after each denial.
-		for _, subject := range []identity.UserID{actor, user} {
-			if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=1 WHERE tenant_id=$1 AND user_id=$2 AND active_factors=0`, otpTenant, string(subject)); err != nil {
-				t.Fatal(err)
-			}
-			out, denied := owner.AddressRemove(ctx, r)
-			if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=0 WHERE tenant_id=$1 AND user_id=$2 AND active_factors=1`, otpTenant, string(subject)); err != nil {
-				t.Fatal("original empty-factor authority restore", err)
-			}
-			if denied == nil || out.Outcome == identity.CommitOutcomeCommitted || snapshot() != before || !readSession(cookies) {
-				t.Fatal("nonempty actor or target factors downgraded to password-only", denied)
+		// registration; restore only those exact original rows after each case.
+		// Each case uses its own key so no earlier denial can be replayed.
+		removeAs := func(name string) (identity.CommandResult, error) {
+			t.Helper()
+			attempt := r
+			attempt.Caller = r.Caller.Clone()
+			attempt.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("removal-classified-" + name))
+			return owner.AddressRemove(ctx, attempt)
+		}
+		unchanged := func(name string, out identity.CommandResult) {
+			t.Helper()
+			if out.Outcome == identity.CommitOutcomeCommitted || snapshot() != before || !readSession(cookies) {
+				t.Fatal("classified removal denial changed protected state", name)
 			}
 		}
-		if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity_mfa.factor_authorities RENAME TO unavailable_factor_authorities`); err != nil {
-			t.Fatal(err)
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			if _, err := f.pool.Raw().Exec(ctx, sql, args...); err != nil {
+				t.Fatal("removal classification fixture", err)
+			}
 		}
-		out, denied := owner.AddressRemove(ctx, r)
-		if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity_mfa.unavailable_factor_authorities RENAME TO factor_authorities`); err != nil {
-			t.Fatal("original factor authority restoration", err)
+		subjects := map[string]identity.UserID{"self-enrolled": user}
+		if r.TargetSubjectID != "" {
+			subjects = map[string]identity.UserID{"actor-enrolled": actor, "target-enrolled": user}
 		}
-		if denied == nil || out.Outcome == identity.CommitOutcomeCommitted || snapshot() != before || !readSession(cookies) {
-			t.Fatal("unavailable factor authority inferred empty MFA", denied)
+		// A password-only proof cannot remove for an account with an enrolled
+		// factor: a definite denial (403), never a retryable outage.
+		for name, subject := range subjects {
+			exec(`UPDATE identity_mfa.factor_authorities SET active_factors=1 WHERE tenant_id=$1 AND user_id=$2 AND active_factors=0`, otpTenant, string(subject))
+			out, denied := removeAs(name)
+			exec(`UPDATE identity_mfa.factor_authorities SET active_factors=0 WHERE tenant_id=$1 AND user_id=$2 AND active_factors=1`, otpTenant, string(subject))
+			if !errors.As(denied, new(identity.ProofDeniedError)) {
+				t.Fatal("enrolled factor was not a definite denial", name, denied)
+			}
+			unchanged(name, out)
+		}
+		// An unavailable factor store is an outage (503), never a denial.
+		exec(`ALTER TABLE identity_mfa.factor_authorities RENAME TO unavailable_factor_authorities`)
+		out, denied := removeAs("factor-store-outage")
+		exec(`ALTER TABLE identity_mfa.unavailable_factor_authorities RENAME TO factor_authorities`)
+		if !errors.As(denied, new(identity.UnavailableError)) || errors.As(denied, new(identity.ProofDeniedError)) {
+			t.Fatal("unavailable factor authority was not an outage", denied)
+		}
+		unchanged("factor-store-outage", out)
+		if r.TargetSubjectID == "" {
+			// A stale identifier authority since sign-in is retryable state, not a denial.
+			exec(`UPDATE identity.users SET identifier_version=identifier_version+1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user))
+			out, denied := removeAs("stale-identifier-authority")
+			exec(`UPDATE identity.users SET identifier_version=identifier_version-1 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user))
+			if !errors.As(denied, new(identity.UnavailableError)) || errors.As(denied, new(identity.ProofDeniedError)) {
+				t.Fatal("stale identifier authority was not retryable", denied)
+			}
+			unchanged("stale-identifier-authority", out)
+		} else {
+			// A target without its password credential is current state, not a denial.
+			exec(`CREATE TABLE public.removal_saved_credential AS SELECT * FROM identity_password.credentials WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user))
+			exec(`DELETE FROM identity_password.credentials WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user))
+			out, denied := removeAs("missing-target-credential")
+			exec(`INSERT INTO identity_password.credentials SELECT * FROM public.removal_saved_credential`)
+			exec(`DROP TABLE public.removal_saved_credential`)
+			if !errors.As(denied, new(identity.UnavailableError)) || errors.As(denied, new(identity.ProofDeniedError)) {
+				t.Fatal("missing target credential was not retryable", denied)
+			}
+			unchanged("missing-target-credential", out)
 		}
 	}
 	if emailRemovalReplacesPrimary(f.emailRemovalMode) {
