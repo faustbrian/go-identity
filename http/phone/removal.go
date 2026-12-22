@@ -306,12 +306,13 @@ func decodeRemovalBody(ctx context.Context, p *phone.NumberPolicy, fields map[st
 func removalOwnerError(err error) error {
 	var conflict identity.ConflictError
 	var forbidden identity.ForbiddenError
+	var proofDenied identity.ProofDeniedError
 	var last identity.FinalAccessError
 	var invalid identity.InvalidInputError
 	switch {
 	case errors.As(err, &conflict):
 		return failure{409, "conflict", 0}
-	case errors.As(err, &forbidden), errors.As(err, &last):
+	case errors.As(err, &forbidden), errors.As(err, &proofDenied), errors.As(err, &last):
 		return failure{403, "denied", 0}
 	case errors.As(err, &invalid), errors.Is(err, phone.ErrInvalidRemoval):
 		return identityhttp.ErrInvalidInput
