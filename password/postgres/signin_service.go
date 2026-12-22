@@ -309,13 +309,8 @@ func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, ca
 		}
 		if ctx.Err() != nil {
 			err = ctx.Err()
-		} else if err != nil && matched && concealablePostCredentialOutcome(out.Issuance.CommitOutcome) {
-			// After a correct password every denial or failure that committed
-			// nothing returns the wrong-password result, so the response does
-			// not reveal that the password matched. Ambiguous or committed
-			// outcomes keep their error: they cannot be reported as nothing.
-			s.observeConcealedFailure(err, rejected.Issuance.CommandID)
-			out, err = rejected, nil
+		} else {
+			out, err = s.concealPostCredentialFailure(matched, rejected, out, err)
 		}
 		if err != nil {
 			out.Issuance.Token, out.CSRFToken = session.Token{}, session.CSRFToken{}
@@ -387,26 +382,16 @@ func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, ca
 			selected = recipient.User.ID
 		}
 	}
-	observation := &reauthenticationObservation{repository: s.repository}
-	vc := s.c.Verifier
-	vc.Repository = observation
-	verifier, err := password.NewPasswordVerifier(vc)
-	if err != nil {
-		return out, password.ErrPasswordWork
+	comparison, observation, passwordMatched, err := verifySigninPassword(ctx, s.c.Verifier, s.repository, password.VerifyPasswordRequest{TenantID: r.TenantID, SubjectID: selected, Password: r.Password})
+	if passwordMatched {
+		matched, rejected = true, out
 	}
-	comparison, err := verifier.VerifyPassword(ctx, password.VerifyPasswordRequest{TenantID: r.TenantID, SubjectID: selected, Password: r.Password})
 	if err != nil {
-		// The verifier re-reads the credential only after the password
-		// matched; a failure from then on is a post-credential failure.
-		if observation.reads >= 2 {
-			matched, rejected = true, out
-		}
 		return out, err
 	}
 	if !comparison.Matched {
 		return out, nil
 	}
-	matched, rejected = true, out
 	var factorVersion uint64
 	var challengeRequired bool
 	if s.mfa != nil || s.c.Username != nil || s.c.Phone != nil || s.c.Transport == password.BearerSignin || s.captcha != nil {
@@ -578,6 +563,41 @@ func (s *SigninService) observeConcealedFailure(err error, command identity.Comm
 	}
 	defer func() { _ = recover() }()
 	s.c.ConcealedFailure(class, command)
+}
+
+// verifySigninPassword compares the submitted password and reports whether
+// it matched, including when the verifier fails after the match. The
+// verifier re-reads the credential only after a matching comparison, so two
+// reads mark a match even if that re-read or a later check then fails.
+func verifySigninPassword(ctx context.Context, vc password.VerifierConfig, repository password.CredentialVerificationRepository, r password.VerifyPasswordRequest) (password.PasswordVerification, *reauthenticationObservation, bool, error) {
+	observation := &reauthenticationObservation{repository: repository}
+	vc.Repository = observation
+	verifier, err := password.NewPasswordVerifier(vc)
+	if err != nil {
+		return password.PasswordVerification{}, observation, false, password.ErrPasswordWork
+	}
+	comparison, err := verifier.VerifyPassword(ctx, r)
+	if err != nil {
+		return comparison, observation, observation.reads >= 2, err
+	}
+	if !comparison.Matched && observation.reads >= 2 {
+		// The credential changed between the matching comparison and its
+		// re-read. The password matched; report it as a concealable outage.
+		return password.PasswordVerification{}, observation, true, identity.UnavailableError{}
+	}
+	return comparison, observation, comparison.Matched, nil
+}
+
+// concealPostCredentialFailure returns the wrong-password result for a
+// failure after a matching password that committed nothing, after emitting
+// the redacted signal. Ambiguous or committed outcomes keep their error: they
+// cannot be reported as nothing.
+func (s *SigninService) concealPostCredentialFailure(matched bool, rejected, out password.SigninResult, err error) (password.SigninResult, error) {
+	if err == nil || !matched || !concealablePostCredentialOutcome(out.Issuance.CommitOutcome) {
+		return out, err
+	}
+	s.observeConcealedFailure(err, rejected.Issuance.CommandID)
+	return rejected, nil
 }
 
 // concealablePostCredentialOutcome reports outcomes that commit nothing: no

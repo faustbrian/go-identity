@@ -246,7 +246,12 @@ denial, a consumed or contended flow, and panics. Ambiguous or committed
 outcomes and cancellation keep their error. Set
 `SigninConfig.ConcealedFailure` to observe these: it receives only the
 failure class (`denied` or `unavailable`) and the attempt's command ID, so an
-outage can be told apart from a wave of wrong passwords.
+outage can be told apart from a wave of wrong passwords. The hook runs only
+after a correct password was presented, so its output reveals that the
+password was right for that attempt: protect it like authentication logs.
+Because it runs only on the matched path, it also adds to the timing residual
+below. A credential that changes between the matching comparison and the
+verifier's re-read is reported the same way, as an `unavailable` failure.
 
 Two residual differences remain:
 

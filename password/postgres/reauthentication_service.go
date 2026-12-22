@@ -446,7 +446,7 @@ func (s *ReauthenticationService) verifyWithSelectedIntent(ctx context.Context, 
 }
 
 type reauthenticationObservation struct {
-	repository *Repository
+	repository password.CredentialVerificationRepository
 	last       password.CredentialSnapshot
 	// reads counts credential reads. The verifier re-reads only after the
 	// submitted password matched, so a second read marks a match.

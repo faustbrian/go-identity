@@ -401,7 +401,10 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 					if completed.result.State == auth.SignInStateAuthenticated {
 						winners++
 						r, result, signinErr = completed.request, completed.result, completed.err
-					} else if completed.err == nil && (completed.result.State != auth.SignInStateRejected || completed.result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted) || completed.result.Issuance.Token != (session.Token{}) || completed.result.CSRFToken != (session.CSRFToken{}) {
+					} else if !signinWrongPasswordResult(completed.result, completed.err) {
+						// Contenders hold distinct command IDs, so reservation cannot
+						// yield Conflict or InProgress; the loser aborts after its
+						// password matched and must be the exact wrong-password result.
 						t.Fatal("concurrent loser disclosed authentication")
 					}
 				}
