@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Open `ProviderCredentialsRotateConfig.EnabledCutover` to the OAuth2 and SAML
+  credential routes. Each selected route accepts `enabled-immediate` for its
+  own installed credential; unselected routes keep byte-identical schemas.
+
 - Add `ProviderUpdateConfig.SAML`. When selected, the update route accepts the
   static SAML profile carrying only `redirectEndpoint` and lists it in the
   published schema; certificates and entity changes stay refused. Unselected

@@ -447,15 +447,34 @@ func TestProviderCredentialsRotateEnabledCutoverIsSelectedPerRoute(t *testing.T)
 	}
 	c, _, _, _, _, _ := providerCredentialsRotateFixture(t)
 	c.EnabledCutover = true
-	for _, protocol := range []string{"oauth2", "saml"} {
-		if _, err := newProviderCredentialsRotateHTTPForProtocol(c, protocol); !errors.Is(err, identityhttp.ErrInvalidInput) {
-			t.Fatal("enabled cutover was selected for a non-OIDC route", protocol, err)
+	for _, protocol := range []string{"oidc", "oauth2", "saml"} {
+		if _, err := newProviderCredentialsRotateHTTPForProtocol(c, protocol); err != nil {
+			t.Fatal("enabled cutover could not be selected for a protocol route", protocol, err)
+		}
+		for _, selected := range []bool{false, true} {
+			wire := string(providerCredentialsRotateWire("__Host-session", protocol, selected).Definition)
+			if strings.Contains(wire, "enabled-immediate") != selected {
+				t.Fatal("published schema does not match the enabled cutover selection", protocol, selected)
+			}
 		}
 	}
-	for _, selected := range []bool{false, true} {
-		wire := string(providerCredentialsRotateWire("__Host-session", "oidc", selected).Definition)
-		if strings.Contains(wire, "enabled-immediate") != selected {
-			t.Fatal("published schema does not match the enabled cutover selection", selected)
+	// The selection maps the mode for every protocol route's own credential.
+	var fields map[string]json.RawMessage
+	body := strings.Replace(providerCredentialsRotateBody, `{"mode":"none"}`, `{"mode":"enabled-immediate"}`, 1)
+	if err := json.Unmarshal([]byte(body), &fields); err != nil {
+		t.Fatal(err)
+	}
+	key, err := identity.NewIdempotencyKey([]byte("original-credential-rotation"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, protocol := range []string{"oauth2", "saml"} {
+		for _, selected := range []bool{false, true} {
+			ingress := &providerCredentialsRotateTestIngress{err: sso.ErrForbidden}
+			_, err := providerCredentialsRotateDecodeSelected(t.Context(), fields, key, testTenant, "configured-organization", "configured-key", protocol, selected, ingress)
+			if selected && (!errors.Is(err, sso.ErrForbidden) || ingress.calls != 1) || !selected && (!errors.Is(err, identityhttp.ErrInvalidInput) || ingress.calls != 0) {
+				t.Fatal("enabled mode selection did not apply per route", protocol, selected, err)
+			}
 		}
 	}
 }

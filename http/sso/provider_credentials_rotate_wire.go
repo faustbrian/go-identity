@@ -24,9 +24,9 @@ func providerCredentialsRotateWire(cookieName, protocol string, enabledCutover b
 	overlap := `{"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"const":"none"}}}`
 	selection, remains := "Only encrypted-reference ingress and explicit no-overlap are selected.", "provider remains disabled"
 	if enabledCutover {
-		overlap = `{"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"enum":["none","enabled-immediate"],"description":"none rotates a disabled provider; enabled-immediate replaces an enabled OIDC provider's credential with no usable predecessor or grace period."}}}`
+		overlap = `{"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"enum":["none","enabled-immediate"],"description":"none rotates a disabled provider; enabled-immediate replaces an enabled provider's installed ` + purpose + ` credential with no usable predecessor or grace period."}}}`
 		selection, remains = "Only encrypted-reference ingress with explicit no-overlap or enabled immediate cutover is selected; cutover refuses sign-ins bound to the predecessor.", "provider enablement is unchanged"
-		summary = "Rotate encrypted credentials of a static OIDC provider, including immediate enabled cutover"
+		summary = "Rotate encrypted credentials of a static " + profile + " provider, including immediate enabled cutover"
 	}
 	body := `{"type":"object","additionalProperties":false,"required":["providerID","expectedVersion","credentialReference","overlapPolicy"],"properties":{"providerID":` + directoryWireProvider + `,"expectedVersion":` + version + `,"credentialReference":` + reference + `,"overlapPolicy":` + overlap + `}}`
 	const result = `{"type":"object","additionalProperties":false,"required":["providerID","version","active","reconciliationRequired","completion"],"properties":{"providerID":` + directoryWireProvider + `,"version":` + directoryWireVersion + `,"active":{"const":true},"reconciliationRequired":{"const":false},"completion":` + directoryWireCompletion + `}}`

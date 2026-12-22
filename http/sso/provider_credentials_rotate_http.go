@@ -76,8 +76,9 @@ type ProviderCredentialsRotateConfig struct {
 	Now                   func() time.Time
 	MaximumDuration       time.Duration
 	// EnabledCutover additionally accepts overlap mode "enabled-immediate" for
-	// an already-enabled static OIDC provider. The bound owner must select the
-	// native enabled cutover; zero keeps the disabled-only "none" profile.
+	// the route's installed credential of an already-enabled static provider.
+	// The bound owner must select the native enabled cutover; zero keeps the
+	// disabled-only "none" profile.
 	EnabledCutover bool
 }
 
@@ -137,7 +138,7 @@ func newProviderCredentialsRotateHTTP(c ProviderCredentialsRotateConfig) (http.H
 }
 
 func newProviderCredentialsRotateHTTPForProtocol(c ProviderCredentialsRotateConfig, protocol string) (http.Handler, error) {
-	if !providerCredentialsRotationProtocol(protocol) || c.EnabledCutover && protocol != "oidc" || !c.Sessions.Configured() || !configuredOwner(c.AdminRate) || !c.AdminRate.Configured() || !configuredOwner(c.Owner) || !configuredOwner(c.Ingress) || !validProviderID(c.TrustedOrganizationID) || !validProviderID(c.EnvelopeKeyID) || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || len(c.Network.TenantHosts) == 0 {
+	if !providerCredentialsRotationProtocol(protocol) || !c.Sessions.Configured() || !configuredOwner(c.AdminRate) || !c.AdminRate.Configured() || !configuredOwner(c.Owner) || !configuredOwner(c.Ingress) || !validProviderID(c.TrustedOrganizationID) || !validProviderID(c.EnvelopeKeyID) || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || len(c.Network.TenantHosts) == 0 {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
