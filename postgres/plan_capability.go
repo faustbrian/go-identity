@@ -60,6 +60,14 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 		}
 		return nil
 	}
+	if binding.OperationID == oneTapCallbackPurpose && binding.SchemaID == OneTapLinkCallbackOperation().SchemaID {
+		// The signed-in link consumes only its own purpose, never a sign-in grant.
+		if !validOneTapLinkCallbackBinding(binding) || plan.Purpose != oneTapLinkCallbackPurpose || !validCapabilityConsumptionInput(*plan) ||
+			plan.ExpiresAt.Location() != time.UTC || plan.ExpiresAt.Nanosecond() != 0 {
+			return invalidPlan()
+		}
+		return nil
+	}
 	mfa := mfaCompletionPurpose(binding.OperationID) && plan.Purpose == "identity.mfa.complete"
 	if !mfa && plan.Purpose != capability.Purpose(binding.OperationID) || !validCapabilityConsumptionInput(*plan) {
 		return invalidPlan()
@@ -106,7 +114,7 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 			return invalidPlan()
 		}
 	case oneTapCallbackPurpose:
-		if !validOneTapCallbackBinding(binding) && !validOneTapLinkCallbackBinding(binding) {
+		if !validOneTapCallbackBinding(binding) {
 			return invalidPlan()
 		}
 	case ssoOIDCSigninPurpose:

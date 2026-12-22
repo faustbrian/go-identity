@@ -6,9 +6,12 @@
   `OneTapLinkCallbackOperation`, `OneTapExplicitLinkIntent`/`Field`,
   `Repository.ApplyOneTapExplicitLink`, `Work.OneTapExplicitLinkConsumption` and
   `OneTapExplicitLinkContributor`. The start issues one callback grant scoped to
-  the signed-in user and flow; the callback consumes it and links a previously
-  unseen provider subject to that user under the generic collision policy,
-  creating no session.
+  the signed-in user and flow under its own purpose,
+  `identity.oauth.onetap-link-callback`, so sign-in and link grants are never
+  interchangeable; the callback consumes it, audits `identity.account.link` and
+  links a previously unseen provider subject to that user under the generic
+  collision policy, creating no session. Linking supports only the JS callback
+  mode.
 
 - Add `RiskReplayCompletedLifecycle`, the closed outbox projection of
   `risk_valkey.replay_completed.v1` on the `risk_velocity_replay` subject.

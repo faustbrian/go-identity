@@ -16,7 +16,9 @@ const oneTapExplicitLinkField = "oauth.onetap.explicit-link.identity-intent"
 // OneTapLinkStartOperation selects authenticated initiation of a One Tap flow
 // for the signed-in user. The native owner must verify the original session
 // and CSRF. The descriptor selects only user-bound state issuance, never the
-// link itself.
+// link itself. Linking supports only the JS callback mode: its callback is
+// consumed with the session bearer, which a redirect (login_uri) POST cannot
+// carry, so the native owner must refuse a redirect-mode link start.
 func OneTapLinkStartOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "identity/oauth/onetap", OperationID: oneTapStartPurpose,
 		SchemaID: "oauth-onetap-start-link-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}

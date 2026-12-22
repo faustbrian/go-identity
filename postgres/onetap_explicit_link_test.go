@@ -137,6 +137,8 @@ func oneTapLinkCallbackPlanFixture(t *testing.T) (identity.CommandBinding, Comma
 	b := oneTapLinkCallbackBinding()
 	p.Feature.Operation = OneTapLinkCallbackOperation()
 	p.Lifecycle.EventType = "social_provider.account_linked.v1"
+	p.Audits[0].EventType, p.Audits[0].RetentionClass = "identity.account.link", "standard"
+	p.Capability.Purpose = oneTapLinkCallbackPurpose
 	return b, p
 }
 
@@ -157,8 +159,9 @@ func TestOneTapLinkCallbackRequiresItsOwnOneUsePlan(t *testing.T) {
 	}
 	for name, change := range map[string]func(*CommandPlan){
 		"signin effect": func(p *CommandPlan) { p.Lifecycle.EventType = "session.created.v1" },
-		"other audit":   func(p *CommandPlan) { p.Audits[0].EventType = "identity.account.link" },
+		"verify audit":  func(p *CommandPlan) { p.Audits[0].EventType = "identity.oauth.verify_one_tap" },
 		"other proof":   func(p *CommandPlan) { p.Capability.Purpose = "identity.oauth.callback" },
+		"signin grant":  func(p *CommandPlan) { p.Capability.Purpose = oneTapCallbackPurpose },
 		"no proof": func(p *CommandPlan) {
 			p.Capability = nil
 			p.Contributors = p.Contributors[:len(p.Contributors)-1]
@@ -184,6 +187,7 @@ func oneTapLinkStartFixture(t *testing.T) (identity.CommandBinding, CommandPlan,
 	for _, p := range []*CommandPlan{&original, &final} {
 		p.Feature.Operation = op
 	}
+	final.CapabilityIssuance.Grants[0].Purpose = oneTapLinkCallbackPurpose
 	return b, original, final
 }
 
@@ -195,13 +199,29 @@ func TestOneTapLinkStartIssuesOnlyItsUserBoundFlowCapability(t *testing.T) {
 	grant := final.CapabilityIssuance.Grants[0]
 	issued := grant.ExpiresAt.Add(-5 * time.Minute)
 	payload := capability.Payload{ID: grant.CapabilityID, Subject: string(b.UserID), Resource: b.RecordID, Tenant: string(b.TenantID),
-		Operation: oneTapCallbackPurpose, MaxUses: 1, IssuedAt: issued, NotBefore: issued, ExpiresAt: grant.ExpiresAt, CorrelationID: b.CorrelationID}
+		Operation: oneTapLinkCallbackPurpose, MaxUses: 1, IssuedAt: issued, NotBefore: issued, ExpiresAt: grant.ExpiresAt, CorrelationID: b.CorrelationID}
 	if subject, err := oneTapStartGrantSubject(b, final, payload); err != nil || subject != string(b.UserID) {
 		t.Fatal("link grant is not scoped to the signed-in user and flow", err)
 	}
 	payload.Subject = b.RecordID
 	if _, err := oneTapStartGrantSubject(b, final, payload); err == nil {
 		t.Fatal("link grant was scoped to an anonymous flow")
+	}
+	payload.Subject, payload.Operation = string(b.UserID), oneTapCallbackPurpose
+	if _, err := oneTapStartGrantSubject(b, final, payload); err == nil {
+		t.Fatal("link start issued a sign-in grant")
+	}
+	signin := final
+	signin.CapabilityIssuance = &CapabilityIssuancePlan{}
+	*signin.CapabilityIssuance = *final.CapabilityIssuance
+	signin.CapabilityIssuance.Grants = append([]CapabilityPlan(nil), final.CapabilityIssuance.Grants...)
+	signin.CapabilityIssuance.Grants[0].Purpose = oneTapCallbackPurpose
+	if validOneTapStartPlan(b, signin) || validateIssuanceContributor(b, signin.CapabilityIssuance, nil) == nil {
+		t.Fatal("link start admitted a sign-in grant purpose")
+	}
+	anonymousBinding, _, anonymousFinal := oneTapStartPreparationFixture(t)
+	if validateIssuanceContributor(anonymousBinding, final.CapabilityIssuance, nil) == nil || validOneTapStartPlan(anonymousBinding, func() CommandPlan { p := anonymousFinal; p.CapabilityIssuance = final.CapabilityIssuance; return p }()) {
+		t.Fatal("anonymous start admitted the link grant purpose")
 	}
 	anonymous, _, _ := oneTapStartPreparationFixture(t)
 	if validOneTapStartPlan(anonymous, final) || validOneTapStartPlan(b, func() CommandPlan { _, o, _ := oneTapStartPreparationFixture(t); return o }()) {
@@ -224,5 +244,19 @@ func TestOneTapLinkStartIssuesOnlyItsUserBoundFlowCapability(t *testing.T) {
 	}
 	if !oneTapStartClaim(claimRequest{purpose: oneTapStartPurpose, feature: &original.Feature.Operation}) {
 		t.Fatal("link start lost the One Tap preparation profile")
+	}
+}
+
+func TestOneTapSigninAndLinkGrantsAreNotInterchangeable(t *testing.T) {
+	link, linkPlan := oneTapLinkCallbackPlanFixture(t)
+	signin, signinPlan := oneTapCallbackPlanFixture(t)
+	if validateCapabilityPlan(link, linkPlan.Capability) != nil || validateCapabilityPlan(signin, signinPlan.Capability) != nil {
+		t.Fatal("each callback must accept its own grant purpose")
+	}
+	if validateCapabilityPlan(link, signinPlan.Capability) == nil {
+		t.Fatal("a sign-in grant was consumable as a link")
+	}
+	if validateCapabilityPlan(signin, linkPlan.Capability) == nil {
+		t.Fatal("a link grant was consumable as a sign-in")
 	}
 }

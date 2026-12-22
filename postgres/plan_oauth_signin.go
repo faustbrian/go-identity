@@ -85,8 +85,8 @@ func providerSigninProfile(op identity.FeatureOperation) (providerSigninConsumpt
 	case OneTapLinkCallbackOperation():
 		return providerSigninConsumptionProfile{
 			Contrib: oneTapCallbackDescriptor(), SubjectType: "authentication_attempt",
-			AuditEvent: "identity.oauth.verify_one_tap", AuditRetention: "protected",
-			WireTag: "identity-oauth-onetap-explicit-link-consumption-v1", ExternalRiskOnly: true,
+			AuditEvent: "identity.account.link", AuditRetention: "standard",
+			WireTag: "identity-oauth-onetap-explicit-link-consumption-v1", ExternalRiskOnly: true, CapabilityPurpose: oneTapLinkCallbackPurpose,
 			Lifecycle: LifecyclePlan{EventType: "social_provider.account_linked.v1", BeforeVersion: 1, AfterVersion: 2},
 		}, true
 	case SSOOIDCExplicitLinkCallbackOperation():

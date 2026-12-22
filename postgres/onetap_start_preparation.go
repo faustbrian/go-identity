@@ -11,7 +11,18 @@ import (
 const (
 	oneTapStartPurpose    = "identity.oauth.onetap-start"
 	oneTapCallbackPurpose = "identity.oauth.onetap-callback"
+	// The link grant has its own purpose, so a sign-in grant can never be
+	// consumed as a link or the reverse.
+	oneTapLinkCallbackPurpose = "identity.oauth.onetap-link-callback"
 )
+
+// oneTapStartGrantPurpose is the one callback grant purpose a start issues.
+func oneTapStartGrantPurpose(op identity.FeatureOperation) string {
+	if op == OneTapLinkStartOperation() {
+		return oneTapLinkCallbackPurpose
+	}
+	return oneTapCallbackPurpose
+}
 
 // OneTapStartOperation selects only the prepared native One Tap start. It
 // grants no browser, credential, callback or final-session authority.
@@ -77,7 +88,7 @@ func validOneTapStartPlan(b identity.CommandBinding, p CommandPlan) bool {
 		return false
 	}
 	i := p.CapabilityIssuance
-	return i == nil || validCapabilityIssuancePlan(i) && len(i.Grants) == 1 && i.Grants[0].Purpose == oneTapCallbackPurpose &&
+	return i == nil || validCapabilityIssuancePlan(i) && len(i.Grants) == 1 && string(i.Grants[0].Purpose) == oneTapStartGrantPurpose(p.Feature.Operation) &&
 		i.RegistrationUserID == "" && i.ResetRecipientUserID == "" && i.MagicLinkRecipientUserID == "" && i.MFAContinuationUserID == ""
 }
 
@@ -93,7 +104,7 @@ func oneTapStartGrantSubject(b identity.CommandBinding, p CommandPlan, payload c
 		subject = string(b.UserID)
 	}
 	if payload.Subject != subject || payload.Resource != b.RecordID || payload.Tenant != string(b.TenantID) ||
-		payload.CorrelationID != b.CorrelationID || payload.ID != meta.CapabilityID || payload.Operation != oneTapCallbackPurpose ||
+		payload.CorrelationID != b.CorrelationID || payload.ID != meta.CapabilityID || string(payload.Operation) != oneTapStartGrantPurpose(p.Feature.Operation) ||
 		payload.Bearer || payload.MaxUses != 1 || !payload.ExpiresAt.Equal(meta.ExpiresAt) {
 		return "", invalidWork()
 	}
