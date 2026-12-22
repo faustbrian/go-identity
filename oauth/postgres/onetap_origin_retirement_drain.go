@@ -110,13 +110,19 @@ func (s *OneTapStartService) ListDisabledProviderOrigins(ctx context.Context, op
 		}
 		// Only this service's exact provider binding projects; another
 		// provider's or mode's flow is Forbidden here and is not a target.
-		_, err = sessionpg.ReadProviderPreAuth(ctx, s.pool.Raw(), c.Session, c.TenantID, flow, s.selected)
+		record, err := sessionpg.ReadProviderPreAuth(ctx, s.pool.Raw(), c.Session, c.TenantID, flow, s.selected)
 		var forbidden identity.ForbiddenError
 		if errors.As(err, &forbidden) {
 			continue
 		}
 		if err != nil {
 			return OneTapRetirementDiscoveryPage{}, providerAuthorityFailure(ctx)
+		}
+		// A sibling origin or an older policy shares this provider binding but
+		// retirement through this service refuses it; it is not a target.
+		bound, err := record.ProviderBindings()
+		if err != nil || !s.oneTapRetirementRecordAdmitted(bound) {
+			continue
 		}
 		page.Origins = append(page.Origins, OneTapRetirementOrigin{OriginCommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(found[i].origin)), FlowID: flow})
 	}
@@ -135,12 +141,15 @@ func oneTapRetirementDiscoverySQL(schema string) string {
 
 // OneTapRetirementDrainProgress reports one Step. Retired counts originals this
 // Step retired; Settled counts originals a callback or another command had
-// already made terminal. AfterFlowID is the cursor for the next Step, and
-// Exhausted ends this traversal. It is a local checkpoint, not a whole-consumer
+// already made terminal. Refused lists originals retirement definitely denied
+// twice, each under a fresh command; they need operator attention and do not
+// hold the cursor. AfterFlowID is the cursor for the next Step, and Exhausted
+// ends this traversal. It is a local checkpoint, not a whole-consumer
 // acknowledgement.
 type OneTapRetirementDrainProgress struct {
 	Exhausted        bool
 	Retired, Settled uint64
+	Refused          []OneTapRetirementOrigin
 	AfterFlowID      identity.PreAuthTransactionID
 }
 
@@ -148,9 +157,10 @@ type OneTapRetirementDrainProgress struct {
 // a freshly minted command. A definite denial is retried once with another
 // fresh command, because a denial replays forever under its own command ID;
 // an original that lost a race to a callback then settles. Settled counts as
-// done. On any other failure the Step returns the request cursor unchanged:
-// run it again, and already finished targets settle without new effects.
-// No drain state is stored; the caller keeps the cursor.
+// done, and a second definite denial is reported in Refused while the cursor
+// advances. On an uncertain or unavailable outcome the Step returns the request
+// cursor unchanged: run it again, and already finished targets settle without
+// new effects. No drain state is stored; the caller keeps the cursor.
 func (s *OneTapStartService) DrainDisabledProviderOrigins(ctx context.Context, operator *ProviderAuthorityOperator, r OneTapRetirementDiscoveryRequest) (OneTapRetirementDrainProgress, error) {
 	page, err := s.ListDisabledProviderOrigins(ctx, operator, r)
 	if err != nil {
@@ -158,26 +168,41 @@ func (s *OneTapStartService) DrainDisabledProviderOrigins(ctx context.Context, o
 	}
 	progress := OneTapRetirementDrainProgress{AfterFlowID: r.AfterFlowID}
 	for _, target := range page.Origins {
-		settled, err := s.retireOneTapDrainTarget(ctx, operator, r, target)
+		outcome, err := s.retireOneTapDrainTarget(ctx, operator, r, target)
 		if err != nil {
 			return OneTapRetirementDrainProgress{AfterFlowID: r.AfterFlowID}, err
 		}
-		if settled {
-			progress.Settled++
-		} else {
+		switch outcome {
+		case oneTapDrainRetired:
 			progress.Retired++
+		case oneTapDrainSettled:
+			progress.Settled++
+		case oneTapDrainRefused:
+			progress.Refused = append(progress.Refused, target)
 		}
 	}
 	progress.AfterFlowID, progress.Exhausted = page.NextAfterFlowID, page.NextAfterFlowID == ""
 	return progress, nil
 }
 
-func (s *OneTapStartService) retireOneTapDrainTarget(ctx context.Context, operator *ProviderAuthorityOperator, r OneTapRetirementDiscoveryRequest, target OneTapRetirementOrigin) (bool, error) {
-	var last error
+type oneTapDrainOutcome uint8
+
+const (
+	oneTapDrainRetired oneTapDrainOutcome = iota + 1
+	oneTapDrainSettled
+	oneTapDrainRefused
+)
+
+// A definite denial is retried once with a fresh command, since it replays
+// forever under its own; a second definite denial is a refusal. Anything
+// uncertain or refused before reservation returns an error and holds the
+// cursor. An abandoned uncertain command stays in progress until its
+// coordinator lease expires; a fresh command meanwhile waits on its locks.
+func (s *OneTapStartService) retireOneTapDrainTarget(ctx context.Context, operator *ProviderAuthorityOperator, r OneTapRetirementDiscoveryRequest, target OneTapRetirementOrigin) (oneTapDrainOutcome, error) {
 	for range 2 {
 		command, err := identity.NewCommandID()
 		if err != nil {
-			return false, identity.UnavailableError{}
+			return 0, identity.UnavailableError{}
 		}
 		result, err := s.RetireDisabledProviderOrigin(ctx, operator, OneTapOriginRetirementRequest{
 			CommandID: command, OriginCommandID: target.OriginCommandID, FlowID: target.FlowID,
@@ -185,20 +210,15 @@ func (s *OneTapStartService) retireOneTapDrainTarget(ctx context.Context, operat
 		})
 		switch {
 		case err == nil && result.Outcome == identity.CommitOutcomeCommitted:
-			return false, nil
+			return oneTapDrainRetired, nil
 		case OneTapOriginRetirementSettled(result, err):
-			return true, nil
+			return oneTapDrainSettled, nil
 		case result.Outcome != identity.CommitOutcomeNotCommitted:
-			// Uncertain or refused before reservation: retry the Step.
 			if err == nil {
 				err = identity.UnavailableError{}
 			}
-			return false, err
+			return 0, err
 		}
-		last = err
 	}
-	if last == nil {
-		last = identity.UnavailableError{}
-	}
-	return false, last
+	return oneTapDrainRefused, nil
 }

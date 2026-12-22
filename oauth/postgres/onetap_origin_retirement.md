@@ -53,14 +53,20 @@ external provider outcome, or permission to issue/revoke a session.
 
 `ListDisabledProviderOrigins` authenticates the same committed disable cascade
 and pages this service's unerased callback custody by flow ID, at most 32 rows
-per call. It returns only originals whose pre-auth projects onto this service's
-exact provider binding; it makes no writes and opens no sealed custody.
+per call. It returns only originals that retirement through this service would
+admit: the exact provider binding, origin, policy ID and version, start action
+and lifetime. A sibling origin sharing the client, or a flow started under an
+older policy, is not a target here. It makes no writes and opens no sealed
+custody.
 
 `DrainDisabledProviderOrigins` runs one such page and retires each original with
 a freshly minted command. A definite denial is retried once with another fresh
-command, so an original that lost a race to an in-flight callback settles. The
-Step reports retired and settled originals and the next cursor. On any other
-failure it returns the request cursor unchanged; run it again, and originals
-already finished settle without new effects. The caller keeps the cursor; no
+command, so an original that lost a race to an in-flight callback settles. A
+second definite denial is reported in `Refused` for operator attention and does
+not hold the cursor. The Step reports retired, settled and refused originals and
+the next cursor. On an uncertain or unavailable outcome it returns the request
+cursor unchanged; run it again, and originals already finished settle without
+new effects. An abandoned uncertain command stays in progress until its
+coordinator lease expires; meanwhile a fresh command waits on its locks. The caller keeps the cursor; no
 drain state is stored. An exhausted traversal is a local checkpoint, not a
 whole-consumer acknowledgement, and does not rule out later custody writers.

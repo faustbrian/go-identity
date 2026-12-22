@@ -5,7 +5,9 @@
 - Add `OneTapStartService.ListDisabledProviderOrigins` and
   `DrainDisabledProviderOrigins`. The drain pages a disabled provider's
   unerased One Tap custody and retires each original with a fresh command,
-  counting already settled originals as done.
+  counting already settled originals as done. Discovery applies retirement's
+  intent admission, and a twice-denied original is reported in `Refused`
+  without holding the cursor.
 
 - Add `OneTapStartService.RetireDisabledProviderOrigin` for the neutral
   assertion One Tap service. After a committed provider-disable cascade it

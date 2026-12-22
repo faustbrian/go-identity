@@ -3,6 +3,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -13,6 +14,7 @@ import (
 	coreoidc "github.com/coreos/go-oidc/v3/oidc"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
+	"github.com/faustbrian/go-identity/oauth/onetap"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
@@ -153,5 +155,108 @@ func TestOneTapRetirementDrainRetiresOrSettlesEveryDisabledOrigin(t *testing.T) 
 	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.oauth.onetap-origin-retire' AND state='committed'`,
 		string(config.TenantID)).Scan(&journals); err != nil || journals != 4 {
 		t.Fatal("drain duplicated or lost successful checkpoints", journals, err)
+	}
+}
+
+// A flow retirement permanently refuses must not hold the cursor, and flows
+// of a sibling origin sharing the provider binding are not targets at all.
+// An uncertain outcome mid-page holds the cursor until a rerun converges.
+func TestOneTapRetirementDrainReportsRefusalsAndHoldsOnlyUncertainCursors(t *testing.T) {
+	f := newOneTapRetirementFixture(t)
+	ctx, pool, config, start, operator := f.ctx, f.pool, f.config, f.start, f.operator
+	sibling := config
+	sibling.ProviderAuthority = nil
+	sibling.Issuance.Origin = "https://sibling.example"
+	siblingStart, err := NewAssertionOneTapStartService(pool, sibling)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := oneTapStartIntegrationRequest(t, "drain-sibling-origin")
+	spec.Origin = sibling.Issuance.Origin
+	siblingRequest, err := onetap.NewBrowserStartRequest(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	siblingResult, err := siblingStart.Start(ctx, siblingRequest)
+	siblingFlow, ok := siblingResult.Browser()
+	if err != nil || !ok {
+		t.Fatal("sibling origin did not issue", err)
+	}
+	type original struct {
+		origin identity.CommandID
+		flow   identity.PreAuthTransactionID
+	}
+	var originals []original
+	for _, name := range []string{"drain-refused", "drain-first", "drain-second"} {
+		origin, flow, _, _ := f.startOriginal(t, name)
+		originals = append(originals, original{origin, flow})
+	}
+	refused := originals[0]
+	// Corrupt sealed custody: every retirement of it is a definite denial.
+	if _, err := pool.Raw().Exec(ctx, `UPDATE onetap_oauth.onetap_callback_grants SET proof_ciphertext=decode(repeat('00',64),'hex') WHERE tenant_id=$1 AND flow_id=$2`,
+		string(config.TenantID), mustOneTapRetirementBytes(t, string(refused.flow))); err != nil {
+		t.Fatal(err)
+	}
+	disabled, err := operator.ApplyDisableCascade(ctx, ProviderAuthorityChange{Key: f.key, ExpectedVersion: 11,
+		Next: ProviderAuthorityState{Version: 12, ProfileVersion: f.register.Next.ProfileVersion}, CommandID: providerAuthorityCommand(t)}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := OneTapRetirementDiscoveryRequest{SourceCommandID: disabled.Disable.CommandID, CascadeID: disabled.CascadeID, ScanLimit: oneTapRetirementDiscoveryMaxScan}
+	page, err := start.ListDisabledProviderOrigins(ctx, operator, request)
+	if err != nil || len(page.Origins) != 3 || page.NextAfterFlowID != "" {
+		t.Fatal("discovery offered a sibling-origin flow or lost an original", len(page.Origins), err)
+	}
+	// Hold the capability of the later of the two healthy targets so its
+	// retirement cannot finish in this Step, after the earlier one retired.
+	healthy := originals[1:]
+	if bytes.Compare(mustOneTapRetirementBytes(t, string(healthy[0].flow)), mustOneTapRetirementBytes(t, string(healthy[1].flow))) > 0 {
+		healthy[0], healthy[1] = healthy[1], healthy[0]
+	}
+	blocker, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held int
+	if err := blocker.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM public.capability_identity_one_use WHERE tenant_id=$1 AND origin_command_id=$2 AND purpose='identity.oauth.onetap-callback' FOR UPDATE) c`,
+		string(config.TenantID), string(healthy[1].origin)).Scan(&held); err != nil || held != 1 {
+		t.Fatal("hold the later target's capability", held, err)
+	}
+	interrupted, err := start.DrainDisabledProviderOrigins(ctx, operator, request)
+	if err == nil || interrupted.AfterFlowID != request.AfterFlowID || interrupted.Exhausted {
+		t.Fatal("an uncertain outcome mid-page advanced the cursor", interrupted, err)
+	}
+	var earlierRetired bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT state='consumed' FROM onetap_sessions.preauth_transactions WHERE tenant_id=$1 AND flow_id=$2`,
+		string(config.TenantID), string(healthy[0].flow)).Scan(&earlierRetired); err != nil || !earlierRetired {
+		t.Fatal("the interrupted Step did not retire the earlier target", err)
+	}
+	if err := blocker.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// The rerun replays the same page. The earlier target's custody is erased,
+	// so it is no longer offered and changes nothing; the held one retires.
+	progress, err := start.DrainDisabledProviderOrigins(ctx, operator, request)
+	if err != nil || !progress.Exhausted || progress.Retired != 1 || progress.Settled != 0 || len(progress.Refused) != 1 || progress.Refused[0] != (OneTapRetirementOrigin{OriginCommandID: refused.origin, FlowID: refused.flow}) {
+		t.Fatal("rerun did not retire the held target and report the refusal", progress, err)
+	}
+	var journals int
+	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.oauth.onetap-origin-retire' AND state='committed'`,
+		string(config.TenantID)).Scan(&journals); err != nil || journals != 2 {
+		t.Fatal("the replayed page duplicated or lost a retirement", journals, err)
+	}
+	var refusedLive, siblingLive bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT state='issued' FROM onetap_sessions.preauth_transactions WHERE tenant_id=$1 AND flow_id=$2),
+ (SELECT state='issued' FROM onetap_sessions.preauth_transactions WHERE tenant_id=$1 AND flow_id=$3)`,
+		string(config.TenantID), string(refused.flow), string(siblingFlow.FlowID)).Scan(&refusedLive, &siblingLive); err != nil || !refusedLive || !siblingLive {
+		t.Fatal("a refused or sibling original was changed", err)
+	}
+	for _, o := range healthy {
+		var consumed bool
+		if err := pool.Raw().QueryRow(ctx, `SELECT state='consumed' FROM onetap_sessions.preauth_transactions WHERE tenant_id=$1 AND flow_id=$2`,
+			string(config.TenantID), string(o.flow)).Scan(&consumed); err != nil || !consumed {
+			t.Fatal("a healthy original was not retired", err)
+		}
 	}
 }

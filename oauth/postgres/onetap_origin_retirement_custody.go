@@ -56,15 +56,10 @@ func (p *oneTapRetirementPhase) authenticateOneTapRetirementCustody(ctx context.
 		return deny(err)
 	}
 	bound, err := record.ProviderBindings()
-	if err != nil {
+	if err != nil || !s.oneTapRetirementRecordAdmitted(bound) {
 		return deny(identity.ForbiddenError{})
 	}
-	flow, intent := bound.Transaction.Binding, bound.Transaction.Binding.Intent
-	if bound.Provider != s.selected || flow.ExpiresAt.Sub(flow.IssuedAt) != 5*time.Minute || flow.IssuedAt.Nanosecond() != 0 ||
-		intent.Action != oneTapStartOperationID || intent.Origin != c.Issuance.Origin || intent.CallbackURL != "" ||
-		intent.PolicyID != c.Issuance.PolicyID || intent.PolicyVersion != c.Issuance.PolicyVersion {
-		return deny(identity.ForbiddenError{})
-	}
+	flow := bound.Transaction.Binding
 	op := kernel.OneTapStartOperation()
 	original := identity.CommandBinding{CommandID: scope.OriginCommandID, TenantID: scope.TenantID, ActorID: c.Issuance.ActorID,
 		ActorKind: authorization.SubjectServiceAccount, AnonymousFlowID: string(scope.FlowID), RecordID: string(scope.FlowID), CorrelationID: string(scope.OriginCommandID),
@@ -93,6 +88,18 @@ func (p *oneTapRetirementPhase) authenticateOneTapRetirementCustody(ctx context.
 	digest := sha256.Sum256(ciphertext)
 	mutation := oneTapRetirementErasure{schema: c.Schema, args: []any{string(scope.TenantID), flowID, originID, operation, issued, expires, digest[:]}}
 	return original, record, mutation, nil
+}
+
+// oneTapRetirementRecordAdmitted is the intent admission retirement applies to
+// a restored original: this service's provider binding, origin, policy ID and
+// version, start action, popup callback and five-minute whole-second lifetime.
+// Discovery applies the same check so it never offers a flow retirement refuses.
+func (s *OneTapStartService) oneTapRetirementRecordAdmitted(bound session.ProviderPreAuthTransactionSpec) bool {
+	c := s.config()
+	flow, intent := bound.Transaction.Binding, bound.Transaction.Binding.Intent
+	return bound.Provider == s.selected && flow.ExpiresAt.Sub(flow.IssuedAt) == 5*time.Minute && flow.IssuedAt.Nanosecond() == 0 &&
+		intent.Action == oneTapStartOperationID && intent.Origin == c.Issuance.Origin && intent.CallbackURL == "" &&
+		intent.PolicyID == c.Issuance.PolicyID && intent.PolicyVersion == c.Issuance.PolicyVersion
 }
 
 func oneTapRetirementCustodySQL(schema string) string {
