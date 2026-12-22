@@ -143,7 +143,9 @@ func (s *ActionPrimarySource) Prepare(ctx context.Context, r ActionPrimaryReques
 // a genuine proof, CSRF or actor mismatch or an explicit policy Deny is the
 // definite identity.ProofDeniedError, and an authorization or proof-store
 // outage is identity.UnavailableError rather than identity.ForbiddenError.
-// Unkeyed callers keep Prepare.
+// Unkeyed callers keep Prepare. Callers must map ProofDeniedError themselves
+// or return it only from a kernel-allowlisted keyed owner; a transport that
+// does not know it answers 503.
 func (s *ActionPrimarySource) PrepareKeyed(ctx context.Context, r ActionPrimaryRequest) (ActionPrimaryAdmission, error) {
 	return s.prepareKeyed(ctx, r)
 }
