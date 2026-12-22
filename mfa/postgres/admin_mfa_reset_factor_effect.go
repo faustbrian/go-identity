@@ -259,21 +259,10 @@ func stageAdminMFAResetFactorEffect(ctx context.Context, store adminMFAResetFact
 	if effect.erasePendingSecurityKeys {
 		// The factor authority row is locked by this Work, and every pending
 		// security-key writer locks it first, so no pending row can be added or
-		// confirmed concurrently. Their factor references remain.
-		rows, err := store.query(ctx, adminMFAResetEffectSecurityKeyEraseSQL, string(b.TenantID), string(b.UserID))
-		if err != nil {
-			return attemptStoreError(ctx, err)
-		}
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return attemptStoreError(ctx, err)
-			}
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
+		// confirmed concurrently. Their factor references remain. A command,
+		// not a row query: Work row reads are budgeted, and abandoned
+		// enrollments are unbounded.
+		if _, err := store.exec(ctx, adminMFAResetEffectSecurityKeyEraseSQL, string(b.TenantID), string(b.UserID)); err != nil {
 			return attemptStoreError(ctx, err)
 		}
 	}
@@ -320,7 +309,7 @@ FROM identity_mfa.factor_authorities a WHERE a.tenant_id=$1 AND a.user_id=$2 FOR
 const adminMFAResetEffectSelectedAuthoritySQL = `SELECT a.version::text,a.active_factors,
 EXISTS(SELECT 1 FROM identity_mfa.factor_references r WHERE r.tenant_id=a.tenant_id AND r.user_id=a.user_id AND r.method NOT IN('totp','otp','security-key'))
 FROM identity_mfa.factor_authorities a WHERE a.tenant_id=$1 AND a.user_id=$2 FOR UPDATE OF a`
-const adminMFAResetEffectSecurityKeyEraseSQL = `DELETE FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2 RETURNING factor_id`
+const adminMFAResetEffectSecurityKeyEraseSQL = `DELETE FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2`
 const adminMFAResetEffectTOTPLockSQL = `SELECT factor_id,state,row_version::text FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state IN(1,2) AND ($3='' OR factor_id=$3) ORDER BY factor_id LIMIT 65 FOR UPDATE`
 const adminMFAResetEffectOTPLockSQL = `SELECT factor_id,state,row_version::text FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND user_id=$2 AND state IN(1,2) AND ($3='' OR factor_id=$3) ORDER BY factor_id LIMIT 65 FOR UPDATE`
 const adminMFAResetEffectRecoveryLockSQL = `SELECT set_id,state,row_version::text FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2 AND state IN(1,2) ORDER BY set_id LIMIT 65 FOR UPDATE`
