@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	identity "github.com/faustbrian/go-identity"
 	oauth "github.com/faustbrian/go-oauth-server"
 
 	"github.com/faustbrian/go-identity/reference"
@@ -56,7 +57,7 @@ func (w *referenceOAuthResourceAccessWitness) selection(t *testing.T) reference.
 // prove reads the RFC 9728 document over HTTPS, obtains an access token through
 // the real browser consent and Basic code exchange, and verifies it with the
 // same native verifier that the document describes.
-func (w *referenceOAuthResourceAccessWitness) prove(t *testing.T, ctx context.Context, c reference.StoreConfiguration, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string) {
+func (w *referenceOAuthResourceAccessWitness) prove(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string) {
 	t.Helper()
 	browser := *client
 	browser.Jar = nil
@@ -164,6 +165,19 @@ func (w *referenceOAuthResourceAccessWitness) prove(t *testing.T, ctx context.Co
 	if foreign.AccessToken == "" || foreign.ClientID == referenceHumanExchangeClient {
 		t.Fatal("ordinary managed OIDC client did not receive its own access token")
 	}
+	// The foreign token is live for its own client, so its denial below comes
+	// from the resource's client binding, not from an expired or revoked token.
+	introspect := request(http.MethodPost, "/oauth2/introspect", "application/x-www-form-urlencoded", url.Values{"token": {foreign.AccessToken}}.Encode())
+	introspect.SetBasicAuth(foreign.ClientID, foreign.ClientSecret)
+	wire, _ = call(introspect, http.StatusOK)
+	var introspection struct {
+		Active   bool   `json:"active"`
+		ClientID string `json:"client_id"`
+	}
+	if json.Unmarshal(wire, &introspection) != nil || !introspection.Active || introspection.ClientID != foreign.ClientID {
+		t.Fatal("foreign client token is not active for its own client", string(wire))
+	}
+	proveReferenceResourceCompositionRefusesUnselectedClients(t, c, deps, foreign.ClientID, w.selection(t))
 	for name, row := range map[string]struct {
 		request oauth.ResourceVerifyRequest
 		want    error
@@ -175,6 +189,27 @@ func (w *referenceOAuthResourceAccessWitness) prove(t *testing.T, ctx context.Co
 	} {
 		if _, err := features.VerifyOAuthResourceAccess(ctx, row.request); !errors.Is(err, row.want) {
 			t.Fatal("resource verification misclassified", name, err)
+		}
+	}
+}
+
+// proveReferenceResourceCompositionRefusesUnselectedClients composes the same
+// graph for a managed client ID and for the human client at another version;
+// both must be refused before any native verifier exists.
+func proveReferenceResourceCompositionRefusesUnselectedClients(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies, managedID string, selected reference.OAuthResourceVerificationConfiguration) {
+	t.Helper()
+	managed := selected
+	managed.ClientID = managedID
+	nextVersion := selected
+	nextVersion.ClientVersion++
+	for name, selection := range map[string]reference.OAuthResourceVerificationConfiguration{"managed client": managed, "human client next version": nextVersion} {
+		stores, err := reference.ComposeStoresWithOAuthResourceVerification(c, deps, referenceHumanExchangeNamespace, selection)
+		var invalid identity.InvalidInputError
+		if err == nil {
+			_ = stores.Close(context.Background())
+		}
+		if !errors.As(err, &invalid) || invalid.Field != "reference_oauth_resource_verification" {
+			t.Fatal("resource composition accepted an unselected client", name, err)
 		}
 	}
 }

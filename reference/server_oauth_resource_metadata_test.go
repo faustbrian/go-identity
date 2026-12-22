@@ -26,6 +26,9 @@ func TestReferenceResourceMetadataMustNameAuthorizationServer(t *testing.T) {
 			oauth.DiscoveryOauthMetadata{Issuer: "https://issuer.example", ProtectedResources: []string{"https://other.example"}},
 			oauth.ProtectedResourceMetadata{Resource: "https://issuer.example", AuthorizationServers: []string{"https://other.example"}}},
 		"empty documents": {oauth.DiscoveryOauthMetadata{}, oauth.ProtectedResourceMetadata{}},
+		"empty values that name each other": {
+			oauth.DiscoveryOauthMetadata{Issuer: "", ProtectedResources: []string{""}},
+			oauth.ProtectedResourceMetadata{Resource: "", AuthorizationServers: []string{""}}},
 	} {
 		if referenceMetadataNameEachOther(pair.authorization, pair.resource) {
 			t.Fatal("mismatched documents accepted", name)
