@@ -90,6 +90,10 @@ type ProviderUpdateConfig struct {
 	Owner           ProviderUpdateOwner
 	Now             func() time.Time
 	MaximumDuration time.Duration
+	// SAML additionally accepts the static SAML profile, which carries only
+	// the IdP HTTP-Redirect endpoint, and lists it in the published schema.
+	// The owner must select native SAML update for the trusted SP origin.
+	SAML bool
 }
 
 type providerUpdateHTTP struct {
@@ -148,7 +152,7 @@ func NewProviderUpdateFeature(c ProviderUpdateConfig) (identityhttp.Feature, err
 	if err != nil {
 		return invalid()
 	}
-	op.Wire = providerUpdateWire(cookie.Name)
+	op.Wire = providerUpdateWire(cookie.Name, c.SAML)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "sso", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
@@ -219,11 +223,15 @@ func (h providerUpdateHTTP) decode(r *http.Request) (providerUpdateHTTPState, er
 	if err != nil {
 		return s, identityhttp.ErrInvalidInput
 	}
-	s.request, s.protocol, err = providerUpdateDecode(body, key)
+	s.request, s.protocol, err = providerUpdateDecodeSelected(body, key, h.config.SAML)
 	return s, err
 }
 
 func providerUpdateDecode(body map[string]json.RawMessage, key identity.IdempotencyKey) (ProviderUpdateRequest, string, error) {
+	return providerUpdateDecodeSelected(body, key, false)
+}
+
+func providerUpdateDecodeSelected(body map[string]json.RawMessage, key identity.IdempotencyKey, samlSelected bool) (ProviderUpdateRequest, string, error) {
 	var r ProviderUpdateRequest
 	invalid := func() (ProviderUpdateRequest, string, error) {
 		return ProviderUpdateRequest{}, "", identityhttp.ErrInvalidInput
@@ -285,6 +293,12 @@ func providerUpdateDecode(body map[string]json.RawMessage, key identity.Idempote
 			*field.target = *parsed
 		}
 		r.Configuration, err = sso.NewStaticOAuth2ProviderConfiguration(spec)
+	case "saml":
+		var spec sso.StaticSAMLProviderConfiguration
+		if !samlSelected || len(configuration) != 2 || !providerUpdateString(configuration, "redirectEndpoint", &spec.RedirectEndpoint, true) {
+			return invalid()
+		}
+		r.Configuration, err = sso.NewStaticSAMLProviderConfiguration(spec)
 	default:
 		return invalid()
 	}

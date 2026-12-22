@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `ProviderUpdateConfig.SAML`. When selected, the update route accepts the
+  static SAML profile carrying only `redirectEndpoint` and lists it in the
+  published schema; certificates and entity changes stay refused. Unselected
+  routes keep the OIDC/OAuth2 schema.
+
 - Add `ProviderCredentialsRotateConfig.EnabledCutover` for the OIDC route.
   When selected, overlap mode `enabled-immediate` maps to the enabled
   no-overlap policy and the published schema lists it; unselected routes and

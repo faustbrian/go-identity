@@ -357,3 +357,46 @@ func FuzzProviderUpdateWire(f *testing.F) {
 		}
 	})
 }
+
+func TestProviderUpdateHTTPSelectsSAMLProfileExplicitly(t *testing.T) {
+	const samlBody = `{"providerID":"configured-provider","expectedVersion":3,"configuration":{"protocol":"saml","redirectEndpoint":"https://idp.example/saml/redirect?tenant=enterprise"},"mapping":{"version":2,"subjectClaim":"name_id"}}`
+	serve := func(t *testing.T, selected bool, body string) (*httptest.ResponseRecorder, *providerUpdateTestOwner) {
+		t.Helper()
+		c, owner, _, request := providerUpdateFixture(t)
+		c.SAML = selected
+		owner.result.Provider.Protocol = "saml"
+		h, _ := providerUpdateRouter(t, c)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, request(body))
+		return w, owner
+	}
+	if w, owner := serve(t, false, samlBody); w.Code != 400 || owner.calls != 0 {
+		t.Fatal("unselected route accepted the SAML update profile", w.Code)
+	}
+	w, owner := serve(t, true, samlBody)
+	if w.Code != 200 || owner.calls != 1 {
+		t.Fatalf("selected route refused the SAML update profile: %d %s", w.Code, w.Body.String())
+	}
+	if endpoint, err := owner.request.Configuration.StaticSAML(); err != nil || endpoint.RedirectEndpoint != "https://idp.example/saml/redirect?tenant=enterprise" {
+		t.Fatal("selected route lost the exact SAML Redirect endpoint", err)
+	}
+	for name, body := range map[string]string{
+		"certificates": strings.Replace(samlBody, `"protocol":"saml"`, `"protocol":"saml","signingCertificates":["AQID"]`, 1),
+		"entity":       strings.Replace(samlBody, `"protocol":"saml"`, `"protocol":"saml","entityID":"urn:other"`, 1),
+		"missing":      strings.Replace(samlBody, `,"redirectEndpoint":"https://idp.example/saml/redirect?tenant=enterprise"`, ``, 1),
+		"http":         strings.Replace(samlBody, `https://idp.example/saml`, `http://idp.example/saml`, 1),
+		"saml query":   strings.Replace(samlBody, `tenant=enterprise`, `SAMLRequest=x`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if w, owner := serve(t, true, body); w.Code != 400 || owner.calls != 0 {
+				t.Fatal("selected route accepted SAML trust material or an invalid endpoint", w.Code)
+			}
+		})
+	}
+	for _, selected := range []bool{false, true} {
+		wire := string(providerUpdateWire("__Host-identity_session", selected).Definition)
+		if strings.Contains(wire, `"const":"saml"`) != selected {
+			t.Fatal("published update schema does not match the SAML selection", selected)
+		}
+	}
+}
