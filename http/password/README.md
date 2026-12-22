@@ -325,7 +325,9 @@ source session continues; every other selected session is revoked) or
 `revoke-all`. The native workflow denies a selection weaker than its trusted
 startup minimum with `403 denied` and never upgrades it. Exactly one original
 `Idempotency-Key` header supplies the protected command's only key; the same key
-with a different disposition conflicts. Do not supply proof projections,
+with a different disposition conflicts. A successful response adds
+`sessionRevocation`: `status` `completed`, the successor `authorityVersion` and
+the applied `disposition`, without session IDs or counts. Do not supply proof projections,
 tenant/user overrides or replacement retry keys. Password bytes are not
 normalized.
 The handler destroys its owned secret on every exit; the server owns body/IO

@@ -106,8 +106,18 @@ func (w *workflow) Change(ctx context.Context, r password.ChangeRequest) (passwo
 	if w.cancel != nil {
 		w.cancel()
 	}
-	return w.result, w.err
+	out := w.result
+	// A native commit reports its original revocation for the request's
+	// selected disposition; fixtures may override either field explicitly.
+	if out.Outcome == identity.CommitOutcomeCommitted && w.err == nil && out.SessionDisposition == (session.RevokePolicy{}) {
+		out.SessionDisposition = r.RevokePolicy
+		out.SessionRevocation, _ = session.NewRevocationResult(session.RevocationResultSpec{CommandID: out.CommandID, Outcome: out.Outcome, Status: identity.RevocationCompleted, AuthorityVersion: 4})
+	}
+	return out, w.err
 }
+
+const changeCommandID identity.CommandID = "AQEBAQEBAQEBAQEBAQEBAQ"
+
 func (w *workflow) Recover(context.Context, identity.RecoveryQuery, authorization.DecisionContext) (password.ChangeResult, error) {
 	return password.ChangeResult{}, errors.New("not used")
 }
@@ -171,7 +181,7 @@ func newChange(t *testing.T, mode session.CredentialKind) *changeFixture {
 	}
 	proof.Purpose = "identity.password.verify"
 	f.work.proof = auth.ReauthenticationProof{Proof: proof, SessionID: "session-a", SessionVersion: 1, Action: "identity.password.change"}
-	f.work.result = password.ChangeResult{CommandID: "abcdefghijklmnopqrstuv", Outcome: identity.CommitOutcomeCommitted, CredentialVersion: 2, AuthorityInvalidated: true}
+	f.work.result = password.ChangeResult{CommandID: changeCommandID, Outcome: identity.CommitOutcomeCommitted, CredentialVersion: 2, AuthorityInvalidated: true}
 	return f
 }
 func changeRequest(f *changeFixture) *http.Request {
@@ -390,8 +400,9 @@ func TestPasswordChangeRequiresExplicitSessionDisposition(t *testing.T) {
 		for profile, want := range map[string]session.RevokePolicy{"preserve": session.NewPreserveSessionsPolicy(), "revoke-other": session.NewRevokeOtherPolicy(), "revoke-all": session.NewRevokeAllPolicy()} {
 			f := newChange(t, mode)
 			w := serveChange(t, f, changeRequestBody(f, `{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","sessionDisposition":"`+profile+`"}`))
-			if w.Code != 200 || f.work.calls != 1 || f.work.last.RevokePolicy != want {
-				t.Fatal("canonical disposition not forwarded exactly", profile, w.Code)
+			var out passwordhttp.ChangeResponse
+			if w.Code != 200 || f.work.calls != 1 || f.work.last.RevokePolicy != want || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.SessionRevocation == nil || *out.SessionRevocation != (passwordhttp.ChangeRevocation{Status: "completed", AuthorityVersion: 4, Disposition: profile}) {
+				t.Fatal("canonical disposition not forwarded or revocation not reported exactly", profile, w.Code)
 			}
 		}
 		for _, body := range []string{
@@ -408,6 +419,27 @@ func TestPasswordChangeRequiresExplicitSessionDisposition(t *testing.T) {
 			if w.Code != 400 || f.work.calls != 0 || f.work.proofReads != 0 || f.reader.calls != 0 || f.rate.calls != 0 {
 				t.Fatal("invalid disposition reached authority", body, w.Code)
 			}
+		}
+	}
+}
+
+// A committed native result must carry its original completed revocation for
+// exactly the requested disposition; anything else is not a usable success.
+func TestPasswordChangeRequiresOriginalSessionRevocation(t *testing.T) {
+	completed, _ := session.NewRevocationResult(session.RevocationResultSpec{CommandID: changeCommandID, Outcome: identity.CommitOutcomeCommitted, Status: identity.RevocationCompleted, AuthorityVersion: 4})
+	pending, _ := session.NewRevocationResult(session.RevocationResultSpec{CommandID: changeCommandID, Outcome: identity.CommitOutcomeCommitted, Status: identity.RevocationPending, AuthorityVersion: 4})
+	for name, result := range map[string]password.ChangeResult{
+		"missing revocation": {SessionDisposition: session.NewRevokeOtherPolicy()},
+		"other disposition":  {SessionDisposition: session.NewRevokeAllPolicy(), SessionRevocation: completed},
+		"pending revocation": {SessionDisposition: session.NewRevokeOtherPolicy(), SessionRevocation: pending},
+	} {
+		f := newChange(t, session.CredentialCookie)
+		result.CommandID, result.Outcome, result.CredentialVersion, result.AuthorityInvalidated = changeCommandID, identity.CommitOutcomeCommitted, 2, true
+		f.work.result = result
+		w := serveChange(t, f, changeRequest(f))
+		var out passwordhttp.ChangeResponse
+		if w.Code != http.StatusServiceUnavailable || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Changed || out.SessionRevocation != nil || out.CredentialVersion != 0 {
+			t.Fatal("incomplete revocation observation reported success", name, w.Code)
 		}
 	}
 }

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A successful change returns `sessionRevocation` with `status`
+  (`completed`), `authorityVersion` and the applied `disposition`. A committed
+  native result without that exact observation is reported as unavailable.
+- A stale or consumed proof on a session that survived an earlier change
+  returns `403 denied` instead of `503 unavailable`.
+
 - Breaking: `POST /v1/password/change` requires `sessionDisposition`
   (`preserve`, `revoke-other` or `revoke-all`) and forwards it as the
   request-selected `RevokePolicy`. Missing or non-canonical values return 400

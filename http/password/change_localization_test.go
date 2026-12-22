@@ -83,7 +83,7 @@ func TestChangeLocalizationNegotiatesBoundedHeaderAndFreezesCatalogs(t *testing.
 				t.Fatal(err)
 			}
 			message, exists := body["message"]
-			if w.Code != 503 || body["error"] != "unavailable" || body["commitOutcome"] != "unknown" || body["commandID"] != "abcdefghijklmnopqrstuv" || body["recovery"] == nil || body["changed"] != false || w.Header().Get("Content-Language") != tc.locale || !slices.Contains(w.Header().Values("Vary"), "Accept-Language") {
+			if w.Code != 503 || body["error"] != "unavailable" || body["commitOutcome"] != "unknown" || body["commandID"] != string(changeCommandID) || body["recovery"] == nil || body["changed"] != false || w.Header().Get("Content-Language") != tc.locale || !slices.Contains(w.Header().Values("Vary"), "Accept-Language") {
 				t.Fatal("localization changed original error or recovery scope", w.Code, body, w.Header())
 			}
 			if tc.locale == "" && exists || tc.locale != "" && message != tc.locale+": unavailable" {
@@ -322,7 +322,7 @@ func TestChangeLocalizationWireRestrictsMessageToSelectedAttemptErrors(t *testin
 			}
 			body := w.Body.Bytes()
 			if status == "200" {
-				body = []byte(`{"changed":true,"commandID":"abcdefghijklmnopqrstuv","commitOutcome":"committed","credentialVersion":2,"authorityInvalidated":true,"recovery":{"commandID":"abcdefghijklmnopqrstuv","tenantID":"tenant-a","userID":"user-a","actorID":"user-a","actorKind":"user","operationID":"identity.password.change","recordID":"password-a"}}`)
+				body = []byte(`{"changed":true,"commandID":"AQEBAQEBAQEBAQEBAQEBAQ","commitOutcome":"committed","credentialVersion":2,"authorityInvalidated":true,"sessionRevocation":{"status":"completed","authorityVersion":4,"disposition":"revoke-other"},"recovery":{"commandID":"AQEBAQEBAQEBAQEBAQEBAQ","tenantID":"tenant-a","userID":"user-a","actorID":"user-a","actorKind":"user","operationID":"identity.password.change","recordID":"password-a"}}`)
 			}
 			var candidate map[string]any
 			if err := json.Unmarshal(body, &candidate); err != nil {

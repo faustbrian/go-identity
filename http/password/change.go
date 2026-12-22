@@ -81,8 +81,19 @@ type ChangeResponse struct {
 	CommitOutcome        string                  `json:"commitOutcome"`
 	CredentialVersion    uint64                  `json:"credentialVersion,omitempty"`
 	AuthorityInvalidated bool                    `json:"authorityInvalidated,omitempty"`
+	SessionRevocation    *ChangeRevocation       `json:"sessionRevocation,omitempty"`
 	Recovery             *identity.RecoveryQuery `json:"recovery,omitempty"`
 	Error                string                  `json:"error,omitempty"`
+}
+
+// ChangeRevocation projects the original command's session-invalidation
+// observation, present only with changed=true: status "completed", the
+// successor authority version and the applied disposition ("preserve",
+// "revoke-other" or "revoke-all"). It never lists session IDs or counts.
+type ChangeRevocation struct {
+	Status           string `json:"status"`
+	AuthorityVersion uint64 `json:"authorityVersion"`
+	Disposition      string `json:"disposition"`
 }
 
 // MarshalJSON projects recovery metadata into this transport's closed wire
@@ -148,6 +159,10 @@ func (s ChangeState) Attempt() (ChangeResponse, bool) {
 	if out.Recovery != nil {
 		copy := *out.Recovery
 		out.Recovery = &copy
+	}
+	if out.SessionRevocation != nil {
+		copy := *out.SessionRevocation
+		out.SessionRevocation = &copy
 	}
 	return out, s.attempt.attempted
 }
@@ -261,6 +276,7 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 		a.out.Changed = false
 		a.out.CredentialVersion = 0
 		a.out.AuthorityInvalidated = false
+		a.out.SessionRevocation = nil
 		a.out.Error = f.code
 		localization.writeError(w, r, f.status, a.out)
 	}
@@ -426,10 +442,13 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 				reject(w, r, f)
 				return
 			}
-			if result.Outcome != identity.CommitOutcomeCommitted || result.CredentialVersion == 0 || !result.AuthorityInvalidated {
+			revocation, revocationErr := result.SessionRevocation.Bindings()
+			disposition, dispositionErr := result.SessionDisposition.Profile()
+			if result.Outcome != identity.CommitOutcomeCommitted || result.CredentialVersion == 0 || !result.AuthorityInvalidated || revocationErr != nil || revocation.CommandID != result.CommandID || revocation.Outcome != result.Outcome || revocation.Status != identity.RevocationCompleted || revocation.AuthorityVersion == 0 || dispositionErr != nil || result.SessionDisposition != s.revoke {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
+			s.attempt.out.SessionRevocation = &ChangeRevocation{Status: "completed", AuthorityVersion: revocation.AuthorityVersion, Disposition: disposition}
 			s.attempt.out.Changed = true
 			s.attempt.out.CredentialVersion = result.CredentialVersion
 			s.attempt.out.AuthorityInvalidated = true
