@@ -320,8 +320,13 @@ func proveReferenceSCIMGroupRepairNextPage(t *testing.T, ctx context.Context, f 
 		t.Fatal("next Group page did not report only its own source repair")
 	}
 	secondPage, err := x.status(ctx, x.generation)
-	if err != nil || secondPage.State != ssopg.DirectorySyncRunning || secondPage.Checkpoint == firstPage.Checkpoint || secondPage.AppliedCount != firstPage.AppliedCount+1 {
+	if err != nil || secondPage.State != ssopg.DirectorySyncRunning || secondPage.Checkpoint == firstPage.Checkpoint ||
+		secondPage.AppliedCount != firstPage.AppliedCount+1 || secondPage.ReadCount != firstPage.ReadCount+1 {
 		t.Fatal("next Group page did not advance the same generation exactly once", err)
+	}
+	var nextActive bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT active FROM organization.directory_team_grants WHERE group_id=$1`, x.groups[2]).Scan(&nextActive); err != nil || !nextActive {
+		t.Fatal("next Group page did not install its own active source grant", nextActive, err)
 	}
 	settled := referenceSCIMGroupWithdrawalProtected(t, ctx, f, x.groups[0])
 	counts := func() (parents, children int) {
