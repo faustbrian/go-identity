@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add phone SMS-code primary plus TOTP session provenance:
+  `NewSessionWithOTPMFA(AndCSRF)`, `NewMFAPhoneOTPSessionIssuerWithCSRF` and
+  `PrepareMFAPhoneOTP`. The factor cannot predate or outlive the original
+  code admission, and encrypted cache schemas 15/16 retain both projections.
+  Single-factor OTP sessions still deny factor authority.
+
 - Add password-primary security-key MFA session provenance and the dedicated
   `BindMFASecurityKey` cookie-only assertion binding. Preserve the original
   enrolled factor, continuation, remember choice and primary freshness;

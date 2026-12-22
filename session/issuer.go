@@ -94,6 +94,7 @@ type SessionIssuer struct {
 	mfaPassword      bool
 	mfaVerification  bool
 	mfaPasskey       bool
+	mfaOTP           bool
 	trustedDevice    bool
 	anonymous        bool
 	anonymousUpgrade bool

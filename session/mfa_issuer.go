@@ -111,6 +111,24 @@ func newMFASessionIssuer(executor IssueExecutor, c IssuerConfig, passwordPrimary
 	return s, nil
 }
 
+// NewMFAPhoneOTPSessionIssuerWithCSRF selects TOTP completion of an original
+// committed phone SMS-code primary. Authority must be nil. The native executor
+// must authenticate the original consuming command, browser, child and actual
+// factor and commit child use, factor replay, continuation completion, session
+// and audit/lifecycle atomically. Only a fresh exact committed Issue discloses
+// the token or synchronizer. Construction performs no IO or authentication.
+func NewMFAPhoneOTPSessionIssuerWithCSRF(executor IssueExecutor, c IssuerConfig, key CSRFKey) (*SessionIssuer, error) {
+	if key.key.state == nil {
+		return nil, ErrInvalidIssuer
+	}
+	s, err := newMFASessionIssuer(executor, c, false)
+	if err != nil {
+		return nil, err
+	}
+	s.mfaOTP, s.csrfKey = true, key
+	return s, nil
+}
+
 // NewMFAPasswordSessionIssuerWithCSRF prepares original synchronizer custody
 // together with password-primary completion. Only a fresh exact known committed
 // Issue may reveal tokens; replay, unknown outcomes and recovery reveal none.
@@ -148,10 +166,10 @@ func NewMFAMagicLinkSessionIssuerWithCSRF(executor IssueExecutor, c IssuerConfig
 // original remember policy and continuation expiry are never renewed. BindMFA
 // must freeze the same final opaque command before any reservation/execution.
 func (s *SessionIssuer) PrepareMFAMagicLink(b identity.CommandBinding, spec SessionSpec, primary MagicLinkAuthentication, metadata MFAAuthentication) (out PreparedIssuance, err error) {
-	if s == nil || s.mfaPassword || s.mfaVerification || s.mfaPasskey {
+	if s == nil || s.mfaPassword || s.mfaVerification || s.mfaPasskey || s.mfaOTP {
 		return out, ErrInvalidIssuance
 	}
-	return s.prepareMFA(b, spec, primary, metadata)
+	return s.prepareMFA(b, spec, OTPAuthentication{}, primary, metadata)
 }
 
 // PrepareMFAVerification freezes original email-possession and TOTP provenance
@@ -166,7 +184,7 @@ func (s *SessionIssuer) PrepareMFAVerification(b identity.CommandBinding, spec S
 	if err != nil || m.Method != "totp" {
 		return PreparedIssuance{}, ErrInvalidIssuance
 	}
-	return s.prepareMFA(b, spec, primary, metadata)
+	return s.prepareMFA(b, spec, OTPAuthentication{}, primary, metadata)
 }
 
 // PrepareMFAPassword freezes original password and factor provenance before
@@ -179,7 +197,23 @@ func (s *SessionIssuer) PrepareMFAPassword(b identity.CommandBinding, spec Sessi
 	if s == nil || !s.mfaPassword {
 		return out, ErrInvalidIssuance
 	}
-	return s.prepareMFA(b, spec, MagicLinkAuthentication{}, metadata)
+	return s.prepareMFA(b, spec, OTPAuthentication{}, MagicLinkAuthentication{}, metadata)
+}
+
+// PrepareMFAPhoneOTP freezes the original SMS-code primary and TOTP provenance
+// before token allocation on the explicit phone-OTP MFA issuer only. Lookup
+// must be zero, Version one and activity equal issuance. The original code
+// admission time/deadline and remember policy are never renewed. Native
+// execution must prove the retained primary and actual factor; this is intent.
+func (s *SessionIssuer) PrepareMFAPhoneOTP(b identity.CommandBinding, spec SessionSpec, primary OTPAuthentication, metadata MFAAuthentication) (PreparedIssuance, error) {
+	if s == nil || !s.mfaOTP {
+		return PreparedIssuance{}, ErrInvalidIssuance
+	}
+	m, err := metadata.Bindings()
+	if err != nil || m.Method != "totp" {
+		return PreparedIssuance{}, ErrInvalidIssuance
+	}
+	return s.prepareMFA(b, spec, primary, MagicLinkAuthentication{}, metadata)
 }
 
 // PrepareMFAPasskey freezes original UV-primary and independent TOTP provenance
@@ -194,10 +228,10 @@ func (s *SessionIssuer) PrepareMFAPasskey(b identity.CommandBinding, spec Sessio
 	if err != nil || m.Method != "totp" {
 		return PreparedIssuance{}, ErrInvalidIssuance
 	}
-	return s.prepareMFA(b, spec, MagicLinkAuthentication{}, metadata)
+	return s.prepareMFA(b, spec, OTPAuthentication{}, MagicLinkAuthentication{}, metadata)
 }
 
-func (s *SessionIssuer) prepareMFA(b identity.CommandBinding, spec SessionSpec, primary MagicLinkAuthentication, metadata MFAAuthentication) (out PreparedIssuance, err error) {
+func (s *SessionIssuer) prepareMFA(b identity.CommandBinding, spec SessionSpec, otp OTPAuthentication, primary MagicLinkAuthentication, metadata MFAAuthentication) (out PreparedIssuance, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = PreparedIssuance{}, ErrIssuerUnavailable
@@ -225,7 +259,9 @@ func (s *SessionIssuer) prepareMFA(b identity.CommandBinding, spec SessionSpec, 
 	}
 	spec.Lookup = TokenDigest{KeyVersion: s.config.LookupKey.state.version, Sum: [32]byte{1}}
 	var record Session
-	if s.mfaPasskey {
+	if s.mfaOTP {
+		record, e = NewSessionWithOTPMFA(spec, otp, metadata)
+	} else if s.mfaPasskey {
 		record, e = NewSessionWithPasskeyMFA(spec, metadata)
 	} else if s.mfaPassword {
 		record, e = NewSessionWithPasswordMFA(spec, metadata)
@@ -338,6 +374,9 @@ func validateMFAIssuanceAt(record Session, now time.Time) error {
 			return ErrInvalidIssuance
 		}
 		return nil
+	}
+	if spec.Authentication.Kind == AuthenticationOTP {
+		return validateOTPIssuanceAt(record, now)
 	}
 	return validateMagicLinkIssuanceAt(record, now)
 }

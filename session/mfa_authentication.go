@@ -117,6 +117,28 @@ func NewSessionWithMagicLinkMFAAndCSRF(s SessionSpec, primary MagicLinkAuthentic
 	return attachCSRF(r, csrf)
 }
 
+// NewSessionWithOTPMFA reconstructs an original phone SMS-code primary and its
+// completed TOTP factor. The OTP projection keeps the original code admission
+// time and deadline; the factor cannot predate or outlive it, and factor
+// authority must match this exact generation. Only TOTP is admitted. This
+// structural constructor grants no authentication or storage authority.
+func NewSessionWithOTPMFA(s SessionSpec, primary OTPAuthentication, factor MFAAuthentication) (Session, error) {
+	if primary.state == nil || factor.state == nil || s.Authentication.Kind != AuthenticationOTP {
+		return Session{}, ErrInvalidSession
+	}
+	return newSessionWithMFA(s, primary, MagicLinkAuthentication{}, factor)
+}
+
+// NewSessionWithOTPMFAAndCSRF also retains the exact synchronizer state bound
+// to this tenant/session/version. No token, transaction or factor check occurs.
+func NewSessionWithOTPMFAAndCSRF(s SessionSpec, primary OTPAuthentication, factor MFAAuthentication, csrf CSRFState) (Session, error) {
+	r, err := NewSessionWithOTPMFA(s, primary, factor)
+	if err != nil {
+		return Session{}, err
+	}
+	return attachCSRF(r, csrf)
+}
+
 // NewSessionWithPasswordMFA reconstructs original password credential metadata
 // and its completed second factor. The primary projection remains single-factor
 // historical evidence: this constructor neither upgrades it nor authenticates

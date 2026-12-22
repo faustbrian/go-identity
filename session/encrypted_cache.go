@@ -107,6 +107,10 @@ func (c *EncryptedCacheCodec) Seal(ctx context.Context, result GetResult) (out [
 			// Password-primary MFA has its own closed schema; do not collide
 			// with the legacy OTP schemas or silently drop factor provenance.
 			record.Schema += 10
+		} else if spec.Authentication.Kind == AuthenticationOTP {
+			// SMS-code primary plus TOTP: schemas 15/16, distinct from both
+			// single-factor OTP (3/4) and credential continuations (5/6).
+			record.Schema += 12
 		} else {
 			record.Schema += 2
 		}
@@ -267,7 +271,9 @@ func (c *EncryptedCacheCodec) restore(plaintext []byte, tenant identity.TenantID
 		(r.Schema == 9 && r.CSRF == nil && r.OTP == nil && r.Continuation == nil && r.MagicLink != nil && r.MFA != nil && r.Session.Authentication.Kind == AuthenticationMagicLink) ||
 		(r.Schema == 10 && r.CSRF != nil && r.OTP == nil && r.Continuation == nil && r.MagicLink != nil && r.MFA != nil && r.Session.Authentication.Kind == AuthenticationMagicLink) ||
 		(r.Schema == 11 && r.CSRF == nil && r.OTP == nil && r.Continuation == nil && r.MagicLink == nil && r.MFA != nil && r.Session.Authentication.Kind == AuthenticationVerified) ||
-		(r.Schema == 12 && r.CSRF != nil && r.OTP == nil && r.Continuation == nil && r.MagicLink == nil && r.MFA != nil && r.Session.Authentication.Kind == AuthenticationVerified)
+		(r.Schema == 12 && r.CSRF != nil && r.OTP == nil && r.Continuation == nil && r.MagicLink == nil && r.MFA != nil && r.Session.Authentication.Kind == AuthenticationVerified) ||
+		(r.Schema == 15 && r.CSRF == nil && r.OTP != nil && r.Continuation == nil && r.MagicLink == nil && r.MFA != nil && r.Session.Authentication.Kind == AuthenticationOTP) ||
+		(r.Schema == 16 && r.CSRF != nil && r.OTP != nil && r.Continuation == nil && r.MagicLink == nil && r.MFA != nil && r.Session.Authentication.Kind == AuthenticationOTP)
 	if r.TrustedDevice != nil {
 		validSchema = r.OTP == nil && r.MagicLink == nil && r.MFA == nil && r.Continuation == nil && r.Session.Authentication.Kind == AuthenticationTrustedDevice &&
 			(r.Schema == 13 && r.CSRF == nil || r.Schema == 14 && r.CSRF != nil)

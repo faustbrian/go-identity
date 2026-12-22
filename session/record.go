@@ -156,6 +156,12 @@ func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLin
 			if magicLink.state == nil || p.PrimaryCommandID != magicLink.state.CommandID || p.VerifiedAt.Before(magicLink.state.AuthenticatedAt) || p.ValidUntil.After(magicLink.state.ValidUntil) {
 				return Session{}, ErrInvalidSession
 			}
+		case AuthenticationOTP:
+			// Only the selected SMS-code primary followed by TOTP is admitted;
+			// the factor cannot outlive or predate the original code admission.
+			if otp.state == nil || p.Method != "totp" || p.PrimaryCommandID != otp.state.CommandID || p.VerifiedAt.Before(otp.state.AuthenticatedAt) || p.ValidUntil.After(otp.state.ValidUntil) || otp.state.IdentifierKind != identity.IdentifierPhone {
+				return Session{}, ErrInvalidSession
+			}
 		case AuthenticationVerified:
 			primary := s.Authentication.Proof
 			password := primary.Method == "password" && primary.Assurance == authentication.AssuranceSingleFactor && primary.Purpose == PasswordMFAPrimaryPurpose && !a.Passkey.Present
@@ -187,7 +193,7 @@ func newSessionWithAuthentication(s SessionSpec, otp OTPAuthentication, magicLin
 			return Session{}, ErrInvalidSession
 		}
 	case AuthenticationOTP:
-		if otp.state == nil || s.Authentication != (AuthenticationMetadata{Kind: AuthenticationOTP}) || a.Organization.Present || a.Factor.Present || a.Passkey.Present ||
+		if otp.state == nil || s.Authentication != (AuthenticationMetadata{Kind: AuthenticationOTP}) || a.Organization.Present || a.Factor.Present != (factor.state != nil) || a.Passkey.Present ||
 			s.IssuedAt.Before(otp.state.AuthenticatedAt) || !s.IssuedAt.Before(otp.state.ValidUntil) {
 			return Session{}, ErrInvalidSession
 		}
