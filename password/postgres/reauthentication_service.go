@@ -448,9 +448,13 @@ func (s *ReauthenticationService) verifyWithSelectedIntent(ctx context.Context, 
 type reauthenticationObservation struct {
 	repository *Repository
 	last       password.CredentialSnapshot
+	// reads counts credential reads. The verifier re-reads only after the
+	// submitted password matched, so a second read marks a match.
+	reads int
 }
 
 func (r *reauthenticationObservation) ReadPasswordCredential(ctx context.Context, k password.CredentialKey) (password.CredentialSnapshot, error) {
+	r.reads++
 	snapshot, err := r.repository.ReadPasswordCredential(ctx, k)
 	if err == nil {
 		r.last = snapshot

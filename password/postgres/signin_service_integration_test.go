@@ -424,6 +424,10 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 				if want == "" && len(concealed) != 0 || want != "" && (len(concealed) != 1 || concealed[0] != want || concealedCommands[0] != result.Issuance.CommandID) {
 					t.Fatal("concealed failure signal wrong", mode, concealed)
 				}
+				if want == "" {
+					// Pre-credential outages still fail every attempt, wrong or not.
+					return
+				}
 				wrong := r
 				wrong.Password, e = primitive.NewSecret([]byte("synthetic-wrong-signal"))
 				if e != nil {

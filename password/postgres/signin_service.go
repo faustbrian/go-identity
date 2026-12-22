@@ -396,6 +396,11 @@ func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, ca
 	}
 	comparison, err := verifier.VerifyPassword(ctx, password.VerifyPasswordRequest{TenantID: r.TenantID, SubjectID: selected, Password: r.Password})
 	if err != nil {
+		// The verifier re-reads the credential only after the password
+		// matched; a failure from then on is a post-credential failure.
+		if observation.reads >= 2 {
+			matched, rejected = true, out
+		}
 		return out, err
 	}
 	if !comparison.Matched {
