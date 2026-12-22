@@ -37,6 +37,7 @@ func TestUserAnonymizePasswordResetCompletionOriginPageValidation(t *testing.T) 
 		}
 	}
 	var repository *Repository
+	//glippy:ignore nil-flow -- this test proves absent native Work is rejected.
 	if got, err := repository.ListUserAnonymizePasswordResetCompletionOrigins(t.Context(), nil, kernel.UserAnonymizeCascadeScope{}, UserAnonymizeMaterialSelection{}, UserAnonymizePasswordResetCompletionOriginPage{Limit: 1}); err == nil || !reflect.DeepEqual(got, UserAnonymizePasswordResetCompletionOrigins{}) {
 		t.Fatal("unconfigured work returned origin progress")
 	}

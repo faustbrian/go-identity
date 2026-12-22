@@ -22,11 +22,8 @@ func (s AdminPasswordSetMigrationSource) Load(ctx context.Context) ([]migrations
 		return nil, password.ErrPasswordWork
 	}
 	base := reflect.ValueOf(s.Base)
-	switch base.Kind() {
-	case reflect.Pointer, reflect.Map, reflect.Func, reflect.Slice, reflect.Chan, reflect.Interface:
-		if base.IsNil() {
-			return nil, password.ErrPasswordWork
-		}
+	if kind := base.Kind(); (kind == reflect.Pointer || kind == reflect.Map || kind == reflect.Func || kind == reflect.Slice || kind == reflect.Chan || kind == reflect.Interface) && base.IsNil() {
+		return nil, password.ErrPasswordWork
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

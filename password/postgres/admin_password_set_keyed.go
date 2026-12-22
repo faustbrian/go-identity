@@ -351,6 +351,8 @@ func projectAdminPasswordSet(native AdminPasswordSetResult, err error) (password
 		out.CredentialVersion = native.CredentialVersion
 	case identity.CommitOutcomeUnknown:
 		spec.Status = identity.RevocationUnknown
+	case identity.CommitOutcomeInvalid, identity.CommitOutcomeNotCommitted, identity.CommitOutcomeConflict, identity.CommitOutcomeInProgress:
+		// Uncommitted outcomes carry no revocation status.
 	}
 	out.SessionRevocation, err = session.NewRevocationResult(spec)
 	return out, err

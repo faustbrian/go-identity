@@ -130,9 +130,9 @@ func (p *resetCompletionPhase) AdmitFeaturePreparation(ctx context.Context, w ke
 	if err := p.current(ctx, w, false); err != nil {
 		return err
 	}
-	if p.emailOTP() != nil {
+	if selected := p.emailOTP(); selected != nil {
 		if c == p.original {
-			if err := sessionpg.RequirePreAuth(ctx, w, p.emailOTP().service.base.config().Session, p.emailOTP().flow); err != nil {
+			if err := sessionpg.RequirePreAuth(ctx, w, selected.service.base.config().Session, selected.flow); err != nil {
 				return err
 			}
 		}

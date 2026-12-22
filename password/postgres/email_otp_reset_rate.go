@@ -39,7 +39,11 @@ func (s *EmailOTPResetService) PasswordResetCompletionRateSource(ctx context.Con
 	if err != nil {
 		return "", "", 0, err
 	}
-	original := source.emailOTP().origin
+	selected := source.emailOTP()
+	if selected == nil {
+		return "", "", 0, identity.ForbiddenError{}
+	}
+	original := selected.origin
 	lifetime = original.Reset.ExpiresAt.Sub(original.Reset.IssuedAt)
 	if original.Reset.TenantID != tenant || original.ChallengeID != sourceID || original.Reset.UserID == "" || lifetime < time.Second || lifetime > 10*time.Minute || lifetime%time.Microsecond != 0 {
 		return "", "", 0, identity.ForbiddenError{}

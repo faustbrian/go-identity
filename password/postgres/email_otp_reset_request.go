@@ -53,6 +53,9 @@ func (p *resetRequestPhase) requestFactors(ctx context.Context, w kernel.Work, c
 
 func (p *resetRequestPhase) captureEmailOTPResetInput(ctx context.Context, binding identity.CommandBinding, now time.Time) error {
 	s := p.emailOTP()
+	if s == nil {
+		return password.ErrPasswordWork
+	}
 	input, err := s.service.codes.CaptureInput(ctx, binding, s.flow, p.selected.recipient, kernel.DirectoryAuthorityAdmission{Query: kernel.DirectoryAuthorityQuery{GlobalAuthorityID: p.service.config().GlobalAuthorityID, TenantID: binding.TenantID}, GlobalVersion: p.selected.global, TenantVersion: p.selected.tenant}, p.selected.credential.Credential.ID, now, p.selected.origin.ExpiresAt)
 	if err != nil {
 		return err
@@ -79,14 +82,15 @@ func (p *resetRequestPhase) captureEmailOTPResetInput(ctx context.Context, bindi
 }
 
 func (p *resetRequestPhase) emailOTPSourceAAD(binding identity.CommandBinding, generation uint64, profile string) (envelope.Context, error) {
-	if p.emailOTP() == nil || generation == 0 || binding.ValidateFor(identity.OTPPasswordResetRequestOperation()) != nil {
+	selected := p.emailOTP()
+	if selected == nil || generation == 0 || binding.ValidateFor(identity.OTPPasswordResetRequestOperation()) != nil {
 		return envelope.Context{}, password.ErrPasswordWork
 	}
 	frame, err := json.Marshal(struct {
 		Binding       identity.CommandBinding
 		Generation    uint64
 		Configuration [32]byte
-	}{binding, generation, p.emailOTP().service.configuration})
+	}{binding, generation, selected.service.configuration})
 	defer clear(frame)
 	if err != nil {
 		return envelope.Context{}, password.ErrPasswordWork
@@ -97,10 +101,10 @@ func (p *resetRequestPhase) emailOTPSourceAAD(binding identity.CommandBinding, g
 
 func (p *resetRequestPhase) generateEmailOTPResetDelivery(ctx context.Context, generation uint64) (out resetRequestDelivery, err error) {
 	spec, ok := p.original.Feature()
-	if !ok || p.emailOTP() == nil || p.selected.recipient.Suppressed {
+	s := p.emailOTP()
+	if !ok || s == nil || p.selected.recipient.Suppressed {
 		return out, password.ErrPasswordWork
 	}
-	s := p.emailOTP()
 	artifacts := &emailOTPResetDelivery{}
 	artifacts.inputWire, err = s.service.codes.CheckpointInput(ctx, s.input, generation)
 	if err != nil {
@@ -130,7 +134,10 @@ func (p *resetRequestPhase) generateEmailOTPResetDelivery(ctx context.Context, g
 		if err != nil {
 			return password.ErrPasswordWork
 		}
-		defer proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
+		defer func() {
+			//glippy:ignore context/no-background -- deferred proof erasure must survive caller cancellation; this synchronous no-op performs no I/O.
+			_ = proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
+		}()
 		grant, err := p.service.verifier.Verify(ctx, proof, capability.Purpose(identity.OTPPasswordResetOperation().OperationID), p.service.config().Issuer.Audience)
 		if err != nil || s.service.profile.Authorize(grant, s.origin, time.Now().UTC()) != nil {
 			return identity.ForbiddenError{}
@@ -150,15 +157,15 @@ func (p *resetRequestPhase) generateEmailOTPResetDelivery(ctx context.Context, g
 }
 
 func (d resetRequestDelivery) deliveryPlan() (kernel.DeliveryPlan, error) {
-	if d.emailOTP() != nil {
-		return d.emailOTP().prepared.Plan()
+	if selected := d.emailOTP(); selected != nil {
+		return selected.prepared.Plan()
 	}
 	return d.delivery.Plan()
 }
 
 func (d resetRequestDelivery) stageDelivery(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, delivery *deliverypg.Contributor) error {
-	if d.emailOTP() != nil {
-		return d.emailOTP().prepared.Persist(ctx, w, owner, command)
+	if selected := d.emailOTP(); selected != nil {
+		return selected.prepared.Persist(ctx, w, owner, command)
 	}
 	return delivery.Stage(ctx, w, d.delivery)
 }
@@ -197,6 +204,10 @@ func (p *resetRequestPhase) sealEmailOTPResetSource(ctx context.Context, generat
 	if !ok {
 		return nil, password.ErrPasswordWork
 	}
+	selected := p.emailOTP()
+	if selected == nil {
+		return nil, password.ErrPasswordWork
+	}
 	aad, err := p.emailOTPSourceAAD(spec.Binding, generation, "identity-email-otp-reset-source-v1")
 	if err != nil {
 		return nil, err
@@ -207,11 +218,12 @@ func (p *resetRequestPhase) sealEmailOTPResetSource(ctx context.Context, generat
 		stored.Selection.Recipient.ObservedAtTime = r.ObservedAt.Format(time.RFC3339Nano)
 	}
 	if !r.Suppressed {
-		if artifacts.emailOTP() == nil {
+		delivered := artifacts.emailOTP()
+		if delivered == nil {
 			return nil, password.ErrPasswordWork
 		}
-		stored.Origin = storeEmailOTPOrigin(p.emailOTP().origin)
-		stored.InputWire, stored.CodeWire, stored.HiddenWire = artifacts.emailOTP().inputWire, artifacts.emailOTP().codeWire, artifacts.emailOTP().hiddenWire
+		stored.Origin = storeEmailOTPOrigin(selected.origin)
+		stored.InputWire, stored.CodeWire, stored.HiddenWire = delivered.inputWire, delivered.codeWire, delivered.hiddenWire
 		plan, err := artifacts.issuance.Plan()
 		if err != nil {
 			return nil, err
@@ -236,7 +248,8 @@ func (p *resetRequestPhase) sealEmailOTPResetSource(ctx context.Context, generat
 func (p *resetRequestPhase) restoreEmailOTPResetSource(ctx context.Context, generation uint64, wire []byte) (*resetRequestExecution, error) {
 	spec, ok := p.original.Feature()
 	cookie, possession := p.original.PreAuthCookie()
-	if ctx == nil || !ok || !possession || len(wire) == 0 || len(wire) > maximumResetOutput {
+	selected := p.emailOTP()
+	if ctx == nil || !ok || !possession || selected == nil || len(wire) == 0 || len(wire) > maximumResetOutput {
 		return nil, password.ErrPasswordWork
 	}
 	aad, err := p.emailOTPSourceAAD(spec.Binding, generation, "identity-email-otp-reset-source-v1")
@@ -269,7 +282,7 @@ func (p *resetRequestPhase) restoreEmailOTPResetSource(ctx context.Context, gene
 		return nil, password.ErrPasswordWork
 	}
 	original := p.original
-	if p.emailOTP().lookup {
+	if selected.lookup {
 		original, err = identity.NewFeaturePreAuthCommand(stored.Spec, cookie)
 		if err != nil {
 			return nil, password.ErrPasswordWork
@@ -292,7 +305,7 @@ func (p *resetRequestPhase) restoreEmailOTPResetSource(ctx context.Context, gene
 	p.subject = risk.Subject(stored.Subject)
 	scope := risk.Context{Tenant: string(spec.Binding.TenantID), Operation: risk.Action(spec.Binding.OperationID), Attempt: string(spec.Binding.CommandID)}
 	var admission risk.AuthenticationAdmission
-	if !p.emailOTP().lookup {
+	if !selected.lookup {
 		admission, err = p.runtime.custody.Restore(ctx, risk.PreparedAuthenticationAdmission(out.Admission), scope, p.subject)
 		if err != nil {
 			return nil, password.ErrPasswordWork
@@ -308,13 +321,13 @@ func (p *resetRequestPhase) restoreEmailOTPResetSource(ctx context.Context, gene
 	}
 	origin := stored.Origin.original()
 	o := origin.Reset
-	if o != selection.origin || o.OriginCommandID != spec.Binding.CommandID || origin.ChallengeID != spec.Binding.CommandID || string(origin.FlowID) != spec.Binding.AnonymousFlowID || origin.PolicyVersion != spec.Binding.PolicyVersion || origin.VerificationVersion != recipient.Verification.Version || o.TenantID != spec.Binding.TenantID || o.UserID != recipient.User.ID || o.CredentialID != selection.credential.Credential.ID || o.CredentialVersion != selection.credential.Credential.Version || o.UserAuthorityVersion != recipient.UserAuthorityVersion || o.CredentialAuthorityVersion != recipient.CredentialAuthorityVersion || o.IdentifierID != recipient.Identifier.ID || o.IdentifierVersion != recipient.Identifier.Version || o.FactorVersion == 0 || o.CallbackURL != p.emailOTP().service.config.CallbackURL || selection.credential.Credential.Validate(o.TenantID, o.UserID) != nil || selection.credential.UserAuthorityVersion != recipient.UserAuthorityVersion || selection.credential.IdentifierAuthorityVersion != recipient.IdentifierAuthorityVersion || selection.credential.CredentialAuthorityVersion != recipient.CredentialAuthorityVersion || len(stored.HiddenWire) == 0 {
+	if o != selection.origin || o.OriginCommandID != spec.Binding.CommandID || origin.ChallengeID != spec.Binding.CommandID || string(origin.FlowID) != spec.Binding.AnonymousFlowID || origin.PolicyVersion != spec.Binding.PolicyVersion || origin.VerificationVersion != recipient.Verification.Version || o.TenantID != spec.Binding.TenantID || o.UserID != recipient.User.ID || o.CredentialID != selection.credential.Credential.ID || o.CredentialVersion != selection.credential.Credential.Version || o.UserAuthorityVersion != recipient.UserAuthorityVersion || o.CredentialAuthorityVersion != recipient.CredentialAuthorityVersion || o.IdentifierID != recipient.Identifier.ID || o.IdentifierVersion != recipient.Identifier.Version || o.FactorVersion == 0 || o.CallbackURL != selected.service.config.CallbackURL || selection.credential.Credential.Validate(o.TenantID, o.UserID) != nil || selection.credential.UserAuthorityVersion != recipient.UserAuthorityVersion || selection.credential.IdentifierAuthorityVersion != recipient.IdentifierAuthorityVersion || selection.credential.CredentialAuthorityVersion != recipient.CredentialAuthorityVersion || len(stored.HiddenWire) == 0 {
 		return nil, password.ErrPasswordWork
 	}
-	if _, err := p.emailOTP().service.profile.Payload(origin); err != nil {
+	if _, err := selected.service.profile.Payload(origin); err != nil {
 		return nil, password.ErrPasswordWork
 	}
-	input, err := p.emailOTP().service.codes.RestoreInput(ctx, spec.Binding, generation, stored.InputWire)
+	input, err := selected.service.codes.RestoreInput(ctx, spec.Binding, generation, stored.InputWire)
 	if err != nil {
 		return nil, err
 	}
@@ -326,7 +339,7 @@ func (p *resetRequestPhase) restoreEmailOTPResetSource(ctx context.Context, gene
 	if err != nil {
 		return nil, err
 	}
-	code, err := p.emailOTP().service.codes.Restore(ctx, original, input, generation, stored.CodeWire)
+	code, err := selected.service.codes.Restore(ctx, original, input, generation, stored.CodeWire)
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +354,7 @@ func (p *resetRequestPhase) restoreEmailOTPResetSource(ctx context.Context, gene
 	if err != nil {
 		return nil, err
 	}
-	p.emailOTP().input, p.emailOTP().flow, p.emailOTP().origin = input, flow, origin
+	selected.input, selected.flow, selected.origin = input, flow, origin
 	e.artifacts = resetRequestDelivery{issuance: issue, selection: &emailOTPResetDelivery{prepared: code, hiddenWire: slices.Clone(stored.HiddenWire)}}
 	return e, nil
 }

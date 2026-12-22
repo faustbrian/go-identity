@@ -77,7 +77,7 @@ func (p *resetRequestPhase) registration() kernel.FeatureRegistration {
 }
 
 func (p *resetRequestPhase) plan(at time.Time, final bool) (kernel.CommandPlan, error) {
-	if p.emailOTP() != nil && p.emailOTP().lookup {
+	if selected := p.emailOTP(); selected != nil && selected.lookup {
 		return kernel.CommandPlan{}, password.ErrPasswordWork
 	}
 	command := p.original
@@ -151,8 +151,8 @@ func (p *resetRequestPhase) AdmitFeaturePreparation(ctx context.Context, w kerne
 	if err != nil || f != p.registration() {
 		return password.ErrPasswordWork
 	}
-	if p.emailOTP() != nil {
-		if err := sessionpg.RequirePreAuth(ctx, w, p.service.config().Session, p.emailOTP().flow); err != nil {
+	if selected := p.emailOTP(); selected != nil {
+		if err := sessionpg.RequirePreAuth(ctx, w, p.service.config().Session, selected.flow); err != nil {
 			return err
 		}
 	}
@@ -372,8 +372,8 @@ func (p *resetRequestPhase) checkCurrent(ctx context.Context, w kernel.Work, c i
 	if e.selected.recipient.Suppressed {
 		return nil
 	}
-	if p.emailOTP() != nil {
-		if err := sessionpg.RequirePreAuth(ctx, w, p.service.config().Session, p.emailOTP().flow); err != nil {
+	if selected := p.emailOTP(); selected != nil {
+		if err := sessionpg.RequirePreAuth(ctx, w, p.service.config().Session, selected.flow); err != nil {
 			return err
 		}
 	}

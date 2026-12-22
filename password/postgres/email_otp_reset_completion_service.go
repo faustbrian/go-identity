@@ -68,7 +68,11 @@ func (s *EmailOTPResetService) hiddenProof(ctx context.Context, source *resetReq
 	bad := func(err error) (capability.Proof, capability.Grant, uint32, error) {
 		return capability.Proof{}, capability.Grant{}, 0, err
 	}
-	if source == nil || source.emailOTP() == nil || source.execution == nil || source.execution.artifacts.emailOTP() == nil || !source.emailOTP().lookup {
+	if source == nil || source.execution == nil {
+		return bad(password.ErrPasswordWork)
+	}
+	selected, artifacts := source.emailOTP(), source.execution.artifacts.emailOTP()
+	if selected == nil || artifacts == nil || !selected.lookup {
 		return bad(password.ErrPasswordWork)
 	}
 	spec, _ := source.original.Feature()
@@ -76,7 +80,7 @@ func (s *EmailOTPResetService) hiddenProof(ctx context.Context, source *resetReq
 	if err != nil {
 		return bad(err)
 	}
-	sealed, err := envelope.ParseEnvelope(source.execution.artifacts.emailOTP().hiddenWire)
+	sealed, err := envelope.ParseEnvelope(artifacts.hiddenWire)
 	if err != nil {
 		return bad(password.ErrPasswordWork)
 	}
@@ -90,7 +94,8 @@ func (s *EmailOTPResetService) hiddenProof(ctx context.Context, source *resetReq
 		return bad(identity.ForbiddenError{})
 	}
 	grant, original, replayVersion, err := s.base.issuer.ReadIssuanceOrigin(ctx, s.base.pool, proof, capability.Purpose(identity.OTPPasswordResetOperation().OperationID))
-	if err != nil || original != spec.Binding.CommandID || s.profile.Authorize(grant, source.emailOTP().origin, time.Now().UTC()) != nil {
+	if err != nil || original != spec.Binding.CommandID || s.profile.Authorize(grant, selected.origin, time.Now().UTC()) != nil {
+		//glippy:ignore context/no-background -- proof erasure must survive caller cancellation; this synchronous no-op performs no I/O.
 		_ = proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
 		return bad(identity.ForbiddenError{})
 	}
@@ -127,14 +132,22 @@ func (s *EmailOTPResetService) PasswordReset(ctx context.Context, r otp.Password
 	if err != nil {
 		return out, fmt.Errorf("email OTP reset original proof: %w", err)
 	}
-	defer proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
-	origin := source.emailOTP().origin
+	defer func() {
+		//glippy:ignore context/no-background -- deferred proof erasure must survive caller cancellation; this synchronous no-op performs no I/O.
+		_ = proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
+	}()
+	selectedSource, artifacts := source.emailOTP(), source.execution.artifacts.emailOTP()
+	if selectedSource == nil || artifacts == nil {
+		return out, password.ErrPasswordWork
+	}
+	origin := selectedSource.origin
 	c := s.base.config()
 	store, err := s.codes.NewEmailPasswordResetContributor()
 	if err != nil {
 		return out, err
 	}
-	p := &resetCompletionPhase{profile: s.base.profile, origin: origin.Reset, grant: grant, screening: c.Screening, collectReset: c.CollectReset, verifier: s.base.verifier, crypto: s.base.crypto, envelopeKey: c.ActiveEnvelopeKeyID, configuration: s.configuration, riskConfig: c.Risk, subject: risk.Subject{Network: r.Network, Device: r.Device}, selection: &emailOTPResetCompletion{service: s, origin: origin, flow: source.emailOTP().flow, otp: store}}
+	completion := &emailOTPResetCompletion{service: s, origin: origin, flow: selectedSource.flow, otp: store}
+	p := &resetCompletionPhase{profile: s.base.profile, origin: origin.Reset, grant: grant, screening: c.Screening, collectReset: c.CollectReset, verifier: s.base.verifier, crypto: s.base.crypto, envelopeKey: c.ActiveEnvelopeKeyID, configuration: s.configuration, riskConfig: c.Risk, subject: risk.Subject{Network: r.Network, Device: r.Device}, selection: completion}
 	caller := r.Caller.Clone()
 	if caller.Request.Resource.Type != "identity.user" || caller.Request.Resource.ID != "" {
 		return out, identity.ForbiddenError{}
@@ -169,7 +182,7 @@ func (s *EmailOTPResetService) PasswordReset(ctx context.Context, r otp.Password
 		return out, err
 	}
 	codeAuthority := otppg.AttemptAuthority{Directory: p.directory, Credential: authority.Credential, UserAuthorization: p.userAuthorization, UserAuthorityVersion: p.recipient.UserAuthorityVersion, IdentifierAuthorityVersion: p.recipient.IdentifierAuthorityVersion, CredentialAuthorityVersion: p.recipient.CredentialAuthorityVersion}
-	p.original, p.emailOTP().plan, err = source.execution.artifacts.emailOTP().prepared.PrepareConfirmation(ctx, s.base.pool, input, s.config.AttemptKeyVersion, codeAuthority)
+	p.original, completion.plan, err = artifacts.prepared.PrepareConfirmation(ctx, s.base.pool, input, s.config.AttemptKeyVersion, codeAuthority)
 	if err != nil {
 		return out, fmt.Errorf("email OTP reset original attempt: %w", err)
 	}
@@ -188,13 +201,13 @@ func (s *EmailOTPResetService) PasswordReset(ctx context.Context, r otp.Password
 	if err != nil {
 		return out, err
 	}
-	p.declaration.Capability, p.declaration.OTP = &p.consumption, &p.emailOTP().plan
+	p.declaration.Capability, p.declaration.OTP = &p.consumption, &completion.plan
 	p.declaration.Lifecycle.EventType = "password.reset.v1"
 	plan, err := coordinator.PrepareFeaturePreparationPlan(p.original, p.declaration)
 	if err != nil {
 		return out, err
 	}
-	codePlan := p.emailOTP().plan
+	codePlan := completion.plan
 	out.CommandID = id
 	out.Recovery, err = otp.NewPasswordResetRecovery(otp.CheckRecoveryBindings{SendCommandID: r.SendCommandID, Attempt: otp.AttemptRecoveryIdentity{CommandID: id, TenantID: r.TenantID, AttemptID: otp.AttemptID(codePlan.AttemptID), Fingerprint: otp.AttemptFingerprint(base64.RawURLEncoding.EncodeToString(codePlan.AttemptFingerprint[:])), FingerprintKeyVersion: codePlan.FingerprintKeyVersion}, ExpectedVersion: codePlan.ExpectedVersion, DigestKeyVersion: codePlan.DigestKeyVersion, ScopeDigest: codePlan.ScopeDigest})
 	if err != nil {
@@ -236,7 +249,11 @@ func (s *EmailOTPResetService) RecoverPasswordReset(ctx context.Context, r otp.P
 	if err != nil {
 		return out, err
 	}
-	origin := source.emailOTP().origin
+	selectedSource := source.emailOTP()
+	if selectedSource == nil {
+		return out, password.ErrPasswordWork
+	}
+	origin := selectedSource.origin
 	store, err := s.codes.NewEmailPasswordResetContributor()
 	if err != nil {
 		return out, err

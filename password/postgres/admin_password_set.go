@@ -363,6 +363,7 @@ func (s *AdminPasswordSetService) Set(ctx context.Context, r AdminPasswordSetReq
 	if err != nil {
 		return out, fmt.Errorf("admin password begin: %w", err)
 	}
+	//glippy:ignore discarded-error -- safety net for early returns; after Commit it only reports closed Work.
 	defer coordinator.Abort(w, identity.UnavailableError{})
 	receipt, err = coordinator.ApplyFeature(ctx, w, command)
 	if err == nil {

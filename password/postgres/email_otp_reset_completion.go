@@ -38,15 +38,15 @@ func (p *resetCompletionPhase) inputSpec(command identity.Command) (identity.Fea
 }
 
 func (p *resetCompletionPhase) otpPlanMatches(plan *kernel.OTPAttemptPlan) bool {
-	if p != nil && p.emailOTP() != nil {
-		return plan != nil && *plan == p.emailOTP().plan && plan.Mode == kernel.OTPConsume
+	if selected := p.emailOTP(); selected != nil {
+		return plan != nil && *plan == selected.plan && plan.Mode == kernel.OTPConsume
 	}
 	return plan == nil
 }
 
 func (p *resetCompletionPhase) authorize(now time.Time) error {
-	if p != nil && p.emailOTP() != nil {
-		return p.emailOTP().service.profile.Authorize(p.grant, p.emailOTP().origin, now)
+	if selected := p.emailOTP(); selected != nil {
+		return selected.service.profile.Authorize(p.grant, selected.origin, now)
 	}
 	return p.profile.Authorize(p.grant, p.origin, now)
 }

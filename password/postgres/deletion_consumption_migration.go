@@ -22,7 +22,7 @@ type DeletionConsumptionMigrationSource struct {
 func (s DeletionConsumptionMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
 	// Reuse the existing native-prefix authentication and staged constraint
 	// expansion; only the new operation and migration identities differ.
-	history, err := (UserAnonymizeConsumptionMigrationSource{Base: s.Base, AddVersion: s.AddVersion, ValidateVersion: s.ValidateVersion, CutoverVersion: s.CutoverVersion}).Load(ctx)
+	history, err := UserAnonymizeConsumptionMigrationSource(s).Load(ctx)
 	if err != nil {
 		return nil, err
 	}

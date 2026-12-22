@@ -228,8 +228,8 @@ func (s *ResetService) completionCoordinator(p *resetCompletionPhase) (*kernel.C
 	}
 	p.repository, p.sessions = s.repository, effect
 	contributors := []kernel.Contributor{s.directory, audits, outbox, p}
-	if p.emailOTP() != nil {
-		contributors = append(contributors, p.emailOTP().otp)
+	if selected := p.emailOTP(); selected != nil {
+		contributors = append(contributors, selected.otp)
 	}
 	contributors = append(contributors, issuerpg.NewParticipant())
 	registry, err := kernel.NewContributorRegistry(contributors)
