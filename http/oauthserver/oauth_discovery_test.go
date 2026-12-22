@@ -229,3 +229,45 @@ func TestOAuthDiscoveryRequiresMountedPublicAuthentication(t *testing.T) {
 		t.Fatal("public metadata served over a confidential-only token route", err)
 	}
 }
+
+// Advertised grants and client methods must be what the token wire accepts,
+// and introspection must be advertised exactly when it is mounted.
+func TestOAuthDiscoveryMatchesAdvertisedGrantsAndIntrospection(t *testing.T) {
+	exchange, _, _ := featureFixture(t, func(config *oauth.Config) { config.WorkloadExchange = &oauth.WorkloadExchangePolicy{} })
+	credentialsOnly, err := NewFeature(t.Context(), exchange)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if feature, err := NewFeatureWithOAuthDiscovery(t.Context(), credentialsOnly, oauthDiscoveryConfig(t, exchange)); !errors.Is(err, identityhttp.ErrInvalidInput) || len(feature.Operations()) != 0 {
+		t.Fatal("advertised token exchange served over a client_credentials-only route", err)
+	}
+	withExchange, err := NewFeatureWithWorkloadExchange(t.Context(), exchange)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewFeatureWithOAuthDiscovery(t.Context(), withExchange, oauthDiscoveryConfig(t, exchange)); err != nil {
+		t.Fatal("matching exchange grants rejected", err)
+	}
+
+	c, _, _ := featureFixture(t)
+	noIntrospection := c
+	noIntrospection.Introspect = false
+	unmounted, err := NewFeature(t.Context(), noIntrospection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if feature, err := NewFeatureWithOAuthDiscovery(t.Context(), unmounted, oauthDiscoveryConfig(t, c)); !errors.Is(err, identityhttp.ErrInvalidInput) || len(feature.Operations()) != 0 {
+		t.Fatal("advertised introspection without its route accepted", err)
+	}
+	mounted, err := NewFeature(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unadvertised, _, _ := featureFixture(t, func(config *oauth.Config) {
+		config.OwningClientIntrospection = false
+		config.Discovery.IntrospectionEndpoint = ""
+	})
+	if feature, err := NewFeatureWithOAuthDiscovery(t.Context(), mounted, oauthDiscoveryConfig(t, unadvertised)); !errors.Is(err, identityhttp.ErrInvalidInput) || len(feature.Operations()) != 0 {
+		t.Fatal("mounted introspection without its metadata accepted", err)
+	}
+}

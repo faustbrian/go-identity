@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -125,6 +126,9 @@ func oauthDiscoveryRoutesMounted(feature identityhttp.Feature, m oauth.Discovery
 	return true
 }
 
+// oauthAdvertisedClientMethodsMatch requires the advertised client
+// authentication methods, and for token the advertised grant types, to be
+// exactly what the mounted operation's wire accepts.
 func oauthAdvertisedClientMethodsMatch(action string, wire *identityhttp.WireOperation, m oauth.DiscoveryOauthMetadata) bool {
 	var methods []string
 	switch action {
@@ -135,11 +139,57 @@ func oauthAdvertisedClientMethodsMatch(action string, wire *identityhttp.WireOpe
 	default:
 		return true
 	}
+	if wire == nil {
+		return false
+	}
+	accepted, grants, ok := oauthWireAcceptance(wire.Definition)
+	if !ok || !sameSet(methods, accepted) || action == "token" && !sameSet(m.GrantTypesSupported, grants) {
+		return false
+	}
 	if !slices.Contains(methods, "none") {
 		return true
 	}
 	public := transport.OperationWire(action, false, transport.PublicCodeGrantProfile)
-	return wire != nil && bytes.Equal(wire.Definition, public.Definition)
+	return bytes.Equal(wire.Definition, public.Definition)
+}
+
+// oauthWireAcceptance reads the client authentication methods (Basic and the
+// unauthenticated public form) and grant_type constants a wire accepts. The
+// device grant belongs to the separately selected device metadata.
+func oauthWireAcceptance(definition []byte) (methods, grants []string, ok bool) {
+	var operation struct {
+		Security []map[string]json.RawMessage `json:"security"`
+	}
+	if json.Unmarshal(definition, &operation) != nil || len(operation.Security) == 0 {
+		return nil, nil, false
+	}
+	for _, requirement := range operation.Security {
+		switch {
+		case len(requirement) == 0:
+			methods = append(methods, "none")
+		case len(requirement) == 1 && requirement["OAuthWorkloadBasic"] != nil:
+			methods = append(methods, "client_secret_basic")
+		default:
+			return nil, nil, false
+		}
+	}
+	for _, match := range wireGrantType.FindAllSubmatch(definition, -1) {
+		grant := string(match[1])
+		if grant != "urn:ietf:params:oauth:grant-type:device_code" && !slices.Contains(grants, grant) {
+			grants = append(grants, grant)
+		}
+	}
+	return methods, grants, true
+}
+
+var wireGrantType = regexp.MustCompile(`"grant_type":\{"const":"([^"]+)"`)
+
+// sameSet reports whether a and b hold the same distinct values.
+func sameSet(a, b []string) bool {
+	x, y := slices.Clone(a), slices.Clone(b)
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(slices.Compact(x), slices.Compact(y))
 }
 
 func newOAuthDiscoveryHandler(c OAuthDiscoveryConfig, issuer string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder) (http.Handler, error) {

@@ -206,7 +206,13 @@ each at its canonical path. Advertised public `none` authentication requires
 the mounted public token and revocation wire. A missing or extra route,
 disabled native discovery, an unselected issuer host or a second discovery
 mount returns no feature. The route accepts only a bare HTTPS GET on the issuer
-origin: no query, body, Authorization or Idempotency-Key.
+origin: no query, body, Authorization or Idempotency-Key. Advertised grant
+types and client authentication methods must be exactly what the mounted token
+operation accepts; the device grant belongs to the device selection.
+
+Only issuers without a path are supported: the metadata is served at the
+origin's `/.well-known/oauth-authorization-server`, and the RFC 8414 section 3.1
+path insertion for path-bearing issuers is not implemented.
 
 ## OIDC discovery, keys and UserInfo
 
