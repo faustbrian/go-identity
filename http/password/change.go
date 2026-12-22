@@ -125,6 +125,7 @@ type ChangeState struct {
 	key        identity.IdempotencyKey
 	csrf       session.CSRFToken
 	proofID    auth.ProofID
+	revoke     session.RevokePolicy
 	read       session.GetResult
 	user       identity.UserID
 	attempt    *changeAttempt
@@ -176,9 +177,11 @@ type failure struct {
 func (f failure) Error() string { return "identity.http.password.change." + f.code }
 
 // NewChangeHandler constructs only POST /v1/password/change without registering
-// routes or metadata. Closed JSON requires proofID and newPassword. The original
-// proofID comes from completed password verification; no caller-selected proof
-// projection, user, tenant, revoke policy or replacement command is accepted.
+// routes or metadata. Closed JSON requires proofID, newPassword and
+// sessionDisposition ("preserve", "revoke-other" or "revoke-all"). The original
+// proofID comes from completed password verification; the native workflow denies
+// a disposition weaker than its trusted minimum. No caller-selected proof
+// projection, user, tenant or replacement command is accepted.
 // Exactly one Idempotency-Key header supplies the sole opaque request key.
 // Cookie mode rejects Authorization and requires exact Origin/X-CSRF-Token;
 // bearer mode requires strict Authorization and rejects CSRF alternatives.
@@ -318,17 +321,21 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 				return s, identityhttp.ErrInvalidInput
 			}
 			body, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
-			if err != nil || len(body) != 2 {
+			if err != nil || len(body) != 3 {
 				return s, identityhttp.ErrInvalidInput
 			}
-			var id, value string
-			for name, dst := range map[string]*string{"proofID": &id, "newPassword": &value} {
+			var id, value, disposition string
+			for name, dst := range map[string]*string{"proofID": &id, "newPassword": &value, "sessionDisposition": &disposition} {
 				raw, ok := body[name]
 				if !ok || string(raw) == "null" || json.Unmarshal(raw, dst) != nil {
 					return s, identityhttp.ErrInvalidInput
 				}
 			}
 			if !visible(id, 22, 128) || len(value) == 0 || len(value) > 1<<20 {
+				return s, identityhttp.ErrInvalidInput
+			}
+			s.revoke, err = session.ParseRevokePolicy(disposition)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.proofID = auth.ProofID(id)
@@ -389,7 +396,7 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 				return
 			}
 			caller := authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(s.user)}, Tenant: authorization.TenantID(s.facts.TenantID()), Action: "identity.password.change", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.change"}}}
-			request := password.ChangeRequest{TenantID: s.facts.TenantID(), Session: s.bearer, Proof: record.Proof, Password: s.attempt.secret, Caller: caller, Network: s.facts.ClientIP().String(), IdempotencyKey: s.key}
+			request := password.ChangeRequest{TenantID: s.facts.TenantID(), Session: s.bearer, Proof: record.Proof, Password: s.attempt.secret, Caller: caller, Network: s.facts.ClientIP().String(), IdempotencyKey: s.key, RevokePolicy: s.revoke}
 			s.attempt.attempted = true
 			var result password.ChangeResult
 			if c.Transport == session.CredentialCookie {

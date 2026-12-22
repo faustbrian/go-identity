@@ -318,11 +318,16 @@ credential profile. Omission exposes neither its route nor metadata; selecting
 it with missing owners fails construction. The document describes the closed
 request and credential-free responses, not reflected domain or runtime objects.
 
-JSON contains exactly `proofID` and `newPassword`; the proof ID comes from
-completed credential-specific password verification for this action. Exactly
-one original `Idempotency-Key` header supplies the protected command's only key.
-Do not supply proof projections, tenant/user overrides, replacement retry keys
-or request-selected revocation policy. Password bytes are not normalized.
+JSON contains exactly `proofID`, `newPassword` and `sessionDisposition`; the
+proof ID comes from completed credential-specific password verification for this
+action. `sessionDisposition` is `preserve`, `revoke-other` (the authenticated
+source session continues; every other selected session is revoked) or
+`revoke-all`. The native workflow denies a selection weaker than its trusted
+startup minimum with `403 denied` and never upgrades it. Exactly one original
+`Idempotency-Key` header supplies the protected command's only key; the same key
+with a different disposition conflicts. Do not supply proof projections,
+tenant/user overrides or replacement retry keys. Password bytes are not
+normalized.
 The handler destroys its owned secret on every exit; the server owns body/IO
 cleanup. Transport tests do not prove erasure of transient JSON/string copies.
 

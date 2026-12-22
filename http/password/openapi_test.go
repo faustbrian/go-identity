@@ -136,7 +136,11 @@ func TestPasswordChangeDocumentMatchesActualWire(t *testing.T) {
 						body  string
 						valid bool
 					}{
-						{`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password"}`, true},
+						{`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","sessionDisposition":"revoke-other"}`, true},
+						{`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","sessionDisposition":"preserve"}`, true},
+						{`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","sessionDisposition":"revoke-all"}`, true},
+						{`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password"}`, false},
+						{`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","sessionDisposition":"none"}`, false},
 						{`{"proofID":"short","newPassword":"synthetic-new-password"}`, false},
 						{`{"proofID":"abcdefghijklmnopqrstuv","newPassword":""}`, false},
 						{`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","tenantID":"other"}`, false},

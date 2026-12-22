@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Breaking: `POST /v1/password/change` requires `sessionDisposition`
+  (`preserve`, `revoke-other` or `revoke-all`) and forwards it as the
+  request-selected `RevokePolicy`. Missing or non-canonical values return 400
+  before any session read, rate charge or native work.
+
 - Add explicitly selected browser-bound required-password-change signin output
   and keyed completion at the existing password.change route. Preserve original
   proof custody, native generation/policy/counters and ordinary/MFA paths; issue

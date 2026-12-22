@@ -126,12 +126,13 @@ type changeFixture struct {
 	rate   *atomicOwner
 	work   *workflow
 	wire   string
+	ctx    context.Context
 }
 
 func newChange(t *testing.T, mode session.CredentialKind) *changeFixture {
 	t.Helper()
 	now := time.Unix(1800000000, 0)
-	f := &changeFixture{clock: &testClock{now: now}, reader: &observationReader{}, rate: &atomicOwner{}, work: &workflow{}}
+	f := &changeFixture{clock: &testClock{now: now}, reader: &observationReader{}, rate: &atomicOwner{}, work: &workflow{}, ctx: t.Context()}
 	token, _ := session.NewToken(32)
 	f.wire, _ = token.Reveal()
 	key, _ := session.NewDigestKey(1, make([]byte, 32))
@@ -174,7 +175,10 @@ func newChange(t *testing.T, mode session.CredentialKind) *changeFixture {
 	return f
 }
 func changeRequest(f *changeFixture) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, "/v1/password/change", strings.NewReader(`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password"}`))
+	return changeRequestBody(f, `{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","sessionDisposition":"revoke-other"}`)
+}
+func changeRequestBody(f *changeFixture, body string) *http.Request {
+	r := httptest.NewRequestWithContext(f.ctx, http.MethodPost, "/v1/password/change", strings.NewReader(body))
 	r.Host = "tenant.example"
 	r.RemoteAddr = "198.51.100.7:1234"
 	r.TLS = &tls.ConnectionState{}
@@ -209,6 +213,9 @@ func TestPasswordChangeConservesOriginalCustody(t *testing.T) {
 		w := serveChange(t, f, changeRequest(f))
 		if w.Code != 200 || f.work.calls != 1 || f.work.proofReads != 1 || f.reader.calls != 1 || f.rate.calls != 1 {
 			t.Fatalf("status=%d reads=%d proof=%d rate=%d mutation=%d", w.Code, f.reader.calls, f.work.proofReads, f.rate.calls, f.work.calls)
+		}
+		if f.work.last.RevokePolicy != session.NewRevokeOtherPolicy() {
+			t.Fatal("request-selected session disposition lost")
 		}
 		if f.work.last.TenantID != "tenant-a" || f.work.last.Session.Token() != f.wire || f.work.last.Proof != f.work.proof || f.work.last.Caller.Request.Subject.ID != "user-a" || f.work.last.Network != "198.51.100.7" || f.work.last.Password.Len() != 0 {
 			t.Fatal("original custody/cleanup lost")
@@ -372,5 +379,35 @@ func TestPasswordChangeCanceledCommittedOutcomeRemainsHistorical(t *testing.T) {
 	w := serveChange(t, f, r)
 	if w.Code != 503 || !strings.Contains(w.Body.String(), `"commitOutcome":"committed"`) || strings.Contains(w.Body.String(), `"changed":true`) || f.work.secret.Len() != 0 {
 		t.Fatal("cancellation became rollback or success")
+	}
+}
+
+// The disposition is an explicit required selection with exactly the canonical
+// profile names. Missing, null, aliased or non-string values deny before any
+// session read, rate charge, proof lookup or native mutation.
+func TestPasswordChangeRequiresExplicitSessionDisposition(t *testing.T) {
+	for _, mode := range []session.CredentialKind{session.CredentialCookie, session.CredentialBearer} {
+		for profile, want := range map[string]session.RevokePolicy{"preserve": session.NewPreserveSessionsPolicy(), "revoke-other": session.NewRevokeOtherPolicy(), "revoke-all": session.NewRevokeAllPolicy()} {
+			f := newChange(t, mode)
+			w := serveChange(t, f, changeRequestBody(f, `{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","sessionDisposition":"`+profile+`"}`))
+			if w.Code != 200 || f.work.calls != 1 || f.work.last.RevokePolicy != want {
+				t.Fatal("canonical disposition not forwarded exactly", profile, w.Code)
+			}
+		}
+		for _, body := range []string{
+			`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password"}`,
+			`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","sessionDisposition":null}`,
+			`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","sessionDisposition":"none"}`,
+			`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","sessionDisposition":"Revoke-All"}`,
+			`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","sessionDisposition":true}`,
+			`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","revokeOtherSessions":true}`,
+			`{"proofID":"abcdefghijklmnopqrstuv","newPassword":"synthetic-new-password","sessionDisposition":"revoke-all","revokeOtherSessions":true}`,
+		} {
+			f := newChange(t, mode)
+			w := serveChange(t, f, changeRequestBody(f, body))
+			if w.Code != 400 || f.work.calls != 0 || f.work.proofReads != 0 || f.reader.calls != 0 || f.rate.calls != 0 {
+				t.Fatal("invalid disposition reached authority", body, w.Code)
+			}
+		}
 	}
 }
