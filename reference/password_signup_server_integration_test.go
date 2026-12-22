@@ -543,6 +543,7 @@ type signupGraphExtensions struct {
 	oauthConfidentialOIDCClientReads   bool
 	oauthOIDCAuthenticatedPublicClient bool
 	oauthServerDiscovery               bool
+	oauthResourceAccess                *referenceOAuthResourceAccessWitness
 	oauthOIDCClientCreate              *referenceOIDCClientCreateWitness
 	oauthOIDCClientUpdate              *referenceOIDCClientUpdateWitness
 	oauthPublicPairwiseUpdate          *referencePublicPairwiseUpdateWitness
@@ -1353,7 +1354,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	publicOIDCSelected := extensions.oauthPublicOIDC || extensions.oauthPublicOIDCEmail || extensions.oauthPublicOIDCProfile || extensions.oauthPublicOIDCLogout || extensions.oauthPublicOIDCSilent || extensions.oauthPublicOIDCFresh || extensions.oauthPublicOIDCAccountSelection || extensions.oauthPublicPairwiseUpdate != nil
 	updateClient := extensions.oauthOIDCClientUpdate != nil && extensions.oauthOIDCClientUpdate.selected || extensions.oauthPublicPairwiseUpdate != nil
 	deleteClient := extensions.oauthOIDCClientDelete != nil && extensions.oauthOIDCClientDelete.selected
-	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCHumanExchange || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads || extensions.oauthServerDiscovery || extensions.oauthOIDCAuthenticatedPublicClient || extensions.oauthOIDCClientCreate != nil || extensions.oauthOIDCClientUpdate != nil || extensions.oauthOIDCClientDelete != nil || extensions.oauthOIDCClientRotateSecret
+	issuerOIDCSelected := publicOIDCSelected || extensions.oauthConfidentialOIDC || extensions.oauthConfidentialOIDCHumanExchange || extensions.oauthConfidentialOIDCLogout || extensions.oauthConfidentialOIDCPairwise || extensions.oauthConfidentialOIDCEmail || extensions.oauthConfidentialOIDCProfile || consentReadsSelected || extensions.oauthConfidentialOIDCClientReads || extensions.oauthServerDiscovery || extensions.oauthResourceAccess != nil || extensions.oauthOIDCAuthenticatedPublicClient || extensions.oauthOIDCClientCreate != nil || extensions.oauthOIDCClientUpdate != nil || extensions.oauthOIDCClientDelete != nil || extensions.oauthOIDCClientRotateSecret
 	issuerOIDCSelected = issuerOIDCSelected || extensions.oauthConfidentialOIDCPhone
 	if issuerOIDCSelected {
 		oidcManager = &referenceConfidentialOIDCPolicy{profile: extensions.oauthConfidentialOIDCProfile || extensions.oauthPublicOIDCProfile, consentReads: consentReadsSelected,
@@ -1931,6 +1932,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 	} else if issuerOIDCSelected {
 		configureReferenceConfidentialOIDC(t, &c, origin)
+		if witness := extensions.oauthResourceAccess; witness != nil {
+			witness.configure(t, &c, origin)
+		}
 		if extensions.oauthConfidentialOIDCHumanExchange {
 			humanExchange = configureReferenceConfidentialOIDCHumanExchange(t, &c)
 		}
@@ -3490,6 +3494,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		})
 	} else if extensions.oauthServerDiscovery {
 		stores, err = reference.ComposeStoresWithOAuthServerDiscovery(c, deps)
+	} else if witness := extensions.oauthResourceAccess; witness != nil {
+		stores, err = reference.ComposeStoresWithOAuthResourceVerification(c, deps, referenceHumanExchangeNamespace, witness.selection(t))
 	} else if extensions.oauthOIDCAuthenticatedPublicClient {
 		stores, err = reference.ComposeStoresWithOAuthOIDCAuthenticatedPublicClientRead(c, deps)
 	} else if extensions.oauthPublicOIDCEmail {
@@ -4126,6 +4132,10 @@ END $$`); err != nil {
 			}
 		} else if extensions.oauthConfidentialOIDCHumanExchange {
 			composeNativeIssuer = composeReferenceConfidentialOIDCHumanExchange
+		} else if witness := extensions.oauthResourceAccess; witness != nil {
+			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
+				return reference.ComposeStoresWithOAuthResourceVerification(c, d, referenceHumanExchangeNamespace, witness.selection(t))
+			}
 		} else if extensions.oauthConfidentialOIDCPairwise {
 			composeNativeIssuer = func(c reference.StoreConfiguration, d reference.ReferenceDependencies) (reference.StoreSet, error) {
 				if extensions.oauthPairwiseAccountSelection {
@@ -4749,7 +4759,7 @@ END $$`); err != nil {
 		{"identity.oauth-server.authorize", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
 		{"identity.oauth-server.continue", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
 		{"identity.oauth-server.revoke", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
-		{"identity.oauth-server.introspect", extensions.oauthConfidentialOIDCHumanExchange},
+		{"identity.oauth-server.introspect", extensions.oauthConfidentialOIDCHumanExchange || extensions.oauthResourceAccess != nil},
 		{"identity.oauth-server.discovery-oidc", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
 		{"identity.oauth-server.jwks", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
 		{"identity.oauth-server.userinfo", c.HTTPOAuthConfidentialOIDC != nil || c.HTTPOAuthPublicOIDC != nil},
@@ -4759,6 +4769,7 @@ END $$`); err != nil {
 		{"identity.oauth-server.client-list", extensions.oauthConfidentialOIDCClientReads},
 		{"identity.oauth-server.client-get-public", extensions.oauthOIDCAuthenticatedPublicClient},
 		{"identity.oauth-server.discovery-oauth", extensions.oauthServerDiscovery},
+		{"identity.oauth-server.protected-resource-metadata", extensions.oauthResourceAccess != nil},
 		{"identity.oauth-server.client-get-public-prelogin", extensions.oauthAuthorizationPrelogin != nil},
 		{"identity.oauth-server.client-create", extensions.oauthOIDCClientCreate != nil && extensions.oauthOIDCClientCreate.selected},
 		{"identity.oauth-server.client-rotate-secret", extensions.oauthOIDCClientRotateSecret},
@@ -7009,6 +7020,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.oauthServerDiscovery {
 				proveReferenceOAuthServerDiscovery(t, ctx, c, client, origin)
+				return
+			}
+			if witness := extensions.oauthResourceAccess; witness != nil {
+				witness.prove(t, ctx, features, client, origin, cookies, csrf)
 				return
 			}
 			if extensions.oauthOIDCAuthenticatedPublicClient {

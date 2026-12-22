@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `ComposeStoresWithOAuthResourceVerification` and
+  `FeatureSet.VerifyOAuthResourceAccess`. The human code exchange issuer's
+  origin becomes the protected resource of one configured Basic human client:
+  native code-grant access tokens verify in process, and the same verifier's
+  RFC 9728 document is served at `/.well-known/oauth-protected-resource`.
+
 - Add `VelocityPublicationLifecycleConfiguration.ReplayCompletion`, which
   records each recovery lease generation's replay completion and its
   `risk_valkey.replay_completed.v1` event through the canonical outbox in the

@@ -85,6 +85,20 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 			return nil, err
 		}
 	}
+	if n.resourceVerifier != nil {
+		op, err := oauthhttp.NewProtectedResourceMetadataOperation(context.Background(), oauthhttp.ProtectedResourceMetadataConfig{
+			Verifier: n.resourceVerifier, Network: network, SafeRate: safe, MaximumDuration: n.maximum,
+		})
+		if err == nil {
+			browser, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: browser.ID(), Operations: append(browser.Operations(), op)})
+		}
+		if err != nil {
+			if !n.public {
+				_ = safe.Close()
+			}
+			return nil, err
+		}
+	}
 	if registration := n.registration; registration != nil {
 		op, err := oauthhttp.NewDynamicRegistrationOperation(oauthhttp.DynamicRegistrationConfig{
 			Enabled: true, Native: n.core, Owner: registration.owner,

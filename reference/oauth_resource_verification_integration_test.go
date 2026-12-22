@@ -1,0 +1,159 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	oauth "github.com/faustbrian/go-oauth-server"
+
+	"github.com/faustbrian/go-identity/reference"
+)
+
+func TestReferencePostgresOAuthResourceVerificationHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, oauthResourceAccess: &referenceOAuthResourceAccessWitness{},
+	})
+}
+
+// referenceOAuthResourceAccessWitness selects the configured human code
+// client, makes this Reference origin its protected resource and keeps the
+// client's secret for the genuine code exchange.
+type referenceOAuthResourceAccessWitness struct{ secret string }
+
+func (w *referenceOAuthResourceAccessWitness) configure(t *testing.T, c *reference.StoreConfiguration, origin string) {
+	t.Helper()
+	human := configureReferenceConfidentialOIDCHumanExchange(t, c)
+	w.secret = human.secret
+	p := &c.OAuthConfidentialOIDC.Protocol
+	p.Resource = origin
+	for i := range p.Clients {
+		p.Clients[i].Resource = origin
+	}
+	if _, err := p.Validated(); err != nil {
+		t.Fatal("resource-origin issuer selection is invalid", err)
+	}
+}
+
+func (w *referenceOAuthResourceAccessWitness) selection(t *testing.T) reference.OAuthResourceVerificationConfiguration {
+	t.Helper()
+	scopes, err := oauth.NewScopeCatalog([]string{"identity:read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reference.OAuthResourceVerificationConfiguration{ClientID: referenceHumanExchangeClient, ClientVersion: 1, TenantID: otpTenant, Scopes: scopes}
+}
+
+// prove reads the RFC 9728 document over HTTPS, obtains an access token through
+// the real browser consent and Basic code exchange, and verifies it with the
+// same native verifier that the document describes.
+func (w *referenceOAuthResourceAccessWitness) prove(t *testing.T, ctx context.Context, features reference.FeatureSet, client *http.Client, origin string, cookies []*http.Cookie, wireCSRF string) {
+	t.Helper()
+	browser := *client
+	browser.Jar = nil
+	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	call := func(req *http.Request, want int) ([]byte, http.Header) {
+		t.Helper()
+		resp, err := browser.Do(req)
+		if err != nil {
+			t.Fatal("Reference HTTPS request failed", req.URL.Path)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		if err != nil || resp.StatusCode != want || resp.TLS == nil {
+			t.Fatal("unexpected Reference response", req.URL.Path, resp.StatusCode, string(body))
+		}
+		return body, resp.Header
+	}
+	request := func(method, path, contentType, body string) *http.Request {
+		t.Helper()
+		var payload io.Reader
+		if body != "" {
+			payload = strings.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, origin+path, payload)
+		if err != nil {
+			t.Fatal("invalid local request")
+		}
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		return req
+	}
+
+	wire, headers := call(request(http.MethodGet, "/.well-known/oauth-protected-resource", "", ""), http.StatusOK)
+	var metadata oauth.ProtectedResourceMetadata
+	want := oauth.ProtectedResourceMetadata{Resource: origin, AuthorizationServers: []string{origin}, ScopesSupported: []string{"identity:read"}, BearerMethodsSupported: []string{"header"}}
+	if json.Unmarshal(wire, &metadata) != nil || !reflect.DeepEqual(metadata, want) || headers.Get("Cache-Control") != "no-store" {
+		t.Fatal("RFC 9728 metadata does not describe this resource", string(wire))
+	}
+
+	verifier := strings.Repeat("r", 43)
+	challenge, err := oauth.S256Challenge(verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := url.Values{"response_type": {"code"}, "scope": {"identity:read"}, "client_id": {referenceHumanExchangeClient}, "redirect_uri": {referenceOIDCRedirect},
+		"resource": {origin}, "state": {"resource-state"}, "code_challenge": {challenge}, "code_challenge_method": {"S256"}}
+	start := request(http.MethodGet, "/oauth2/authorize?"+query.Encode(), "", "")
+	for _, cookie := range cookies {
+		start.AddCookie(cookie)
+	}
+	wire, _ = call(start, http.StatusOK)
+	var interaction struct{ Outcome, Continuation string }
+	if json.Unmarshal(wire, &interaction) != nil || interaction.Outcome != "consent_required" || interaction.Continuation == "" {
+		t.Fatal("signed-in browser did not receive native consent for the resource scope", string(wire))
+	}
+	approval, err := json.Marshal(map[string]any{"client_id": referenceHumanExchangeClient, "continuation": interaction.Continuation, "approve": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	approve := request(http.MethodPost, "/oauth2/continue", "application/json", string(approval))
+	approve.Header.Set("Origin", origin)
+	approve.Header.Set("X-CSRF-Token", wireCSRF)
+	for _, cookie := range cookies {
+		approve.AddCookie(cookie)
+	}
+	_, headers = call(approve, http.StatusSeeOther)
+	location, err := url.Parse(headers.Get("Location"))
+	if err != nil || location.Query().Get("code") == "" || location.Query().Get("iss") != origin || location.Query().Get("state") != "resource-state" {
+		t.Fatal("consent did not return the guarded callback")
+	}
+	exchange := request(http.MethodPost, "/oauth2/token", "application/x-www-form-urlencoded", url.Values{"grant_type": {"authorization_code"},
+		"code": {location.Query().Get("code")}, "redirect_uri": {referenceOIDCRedirect}, "code_verifier": {verifier}}.Encode())
+	exchange.SetBasicAuth(referenceHumanExchangeClient, w.secret)
+	wire, _ = call(exchange, http.StatusOK)
+	var issued struct {
+		Access  string `json:"access_token"`
+		Refresh string `json:"refresh_token"`
+		Scope   string `json:"scope"`
+	}
+	if json.Unmarshal(wire, &issued) != nil || issued.Access == "" || issued.Refresh == "" || !slices.Contains(strings.Fields(issued.Scope), "identity:read") {
+		t.Fatal("Basic code exchange did not issue resource-scoped tokens")
+	}
+
+	principal, err := features.VerifyOAuthResourceAccess(ctx, oauth.ResourceVerifyRequest{AccessToken: issued.Access, Scope: "identity:read"})
+	if err != nil || principal.Resource() != origin || principal.TenantID() != otpTenant || principal.Subject() == "" || principal.RequireScope("identity:read") != nil {
+		t.Fatal("native verifier rejected genuine resource access", err)
+	}
+	for name, req := range map[string]oauth.ResourceVerifyRequest{
+		"refresh token":     {AccessToken: issued.Refresh, Scope: "identity:read"},
+		"unknown token":     {AccessToken: strings.Repeat("A", 43), Scope: "identity:read"},
+		"unsupported scope": {AccessToken: issued.Access, Scope: "identity:write"},
+	} {
+		if _, err := features.VerifyOAuthResourceAccess(ctx, req); err == nil {
+			t.Fatal("resource verification accepted", name)
+		} else if errors.Is(err, context.Canceled) {
+			t.Fatal("resource verification lost its context", name)
+		}
+	}
+}

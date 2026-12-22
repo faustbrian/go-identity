@@ -619,13 +619,13 @@ type VelocityStoreConfiguration struct {
 	// RetainPublicationLifecycleHistory or a selected publication lifecycle.
 	RetainReplayCompletionHistory bool
 	Native                        riskvalkey.VelocityRecoveryConfig
-	Schema                            string
-	Tenants                           []string
-	PrimaryTimeout                    time.Duration
-	LeaseDuration                     time.Duration
-	RecoveryTimeout                   time.Duration
-	Batch                             int
-	MaxRecords                        int
+	Schema                        string
+	Tenants                       []string
+	PrimaryTimeout                time.Duration
+	LeaseDuration                 time.Duration
+	RecoveryTimeout               time.Duration
+	Batch                         int
+	MaxRecords                    int
 }
 
 // StoreSet is sealed deployment composition. Copies share one lifetime and
@@ -771,6 +771,7 @@ type referenceWorkflowProfiles struct {
 	oidcClientRotation                bool
 	oidcAuthenticatedPublicClientRead bool
 	oauthServerDiscovery              bool
+	oauthResourceVerification         *OAuthResourceVerificationConfiguration
 	oidcConsentReads                  bool
 	oidcConsentDelete                 bool
 	oidcConsentUpdate                 bool

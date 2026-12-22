@@ -86,6 +86,7 @@ type oauthConfidentialOIDCState struct {
 	clientRotation     *oauthOIDCClientRotationState
 	publicClientRead   *session.SessionService
 	discovery          bool
+	resourceVerifier   *oauth.ResourceVerifier
 	consentReads       *session.SessionService
 	consentRate        *identityhttp.KeyedSecretRateLimiter
 	consentDelete      bool
@@ -251,6 +252,51 @@ func ComposeStoresWithOAuthServerDiscovery(c StoreConfiguration, d ReferenceDepe
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_server_discovery"}
 	}
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oauthServerDiscovery: true})
+}
+
+// OAuthResourceVerificationConfiguration selects the single configured Basic
+// human code client whose opaque access tokens this Reference origin accepts
+// as a protected resource. Scopes is the OAuth-only subset the resource
+// enforces and publishes. The resource and issuer are the protocol values.
+type OAuthResourceVerificationConfiguration struct {
+	ClientID      string
+	ClientVersion uint64
+	TenantID      identity.TenantID
+	Scopes        oauth.ScopeCatalog
+}
+
+// ComposeStoresWithOAuthResourceVerification composes the human code exchange
+// issuer of ComposeStoresWithOAuthConfidentialOIDCHumanExchange, whose
+// OAuth-only browser code flow issues the resource's access tokens, plus native
+// access verification for one configured human code client. The protocol
+// resource must be the issuer origin itself. It serves RFC 9728 metadata from
+// that same verifier at /.well-known/oauth-protected-resource when the issuer's
+// HTTP is selected, and exposes FeatureSet.VerifyOAuthResourceAccess for
+// in-process resource reads. Other routes and the migration plan are unchanged.
+func ComposeStoresWithOAuthResourceVerification(c StoreConfiguration, d ReferenceDependencies, clientPolicyNamespace string, selection OAuthResourceVerificationConfiguration) (StoreSet, error) {
+	if c.OAuthConfidentialOIDC == nil || c.OAuthPublicOIDC != nil || c.HTTPOAuthPublicOIDC != nil || clientPolicyNamespace == "" ||
+		c.OAuthConfidentialOIDC.Protocol.HumanCodeExchange == nil || !c.OAuthConfidentialOIDC.Protocol.OwningClientIntrospection ||
+		c.HTTPOAuthConfidentialOIDC != nil && c.HTTPPasswordSignin == nil {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_resource_verification"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcHumanExchangeClientNamespace: clientPolicyNamespace, oauthResourceVerification: &selection})
+}
+
+// VerifyOAuthResourceAccess verifies opaque access against the fixed native
+// resource policy and current token, consent, subject and client owners. The
+// principal is scope-bound; call RequireScope before each protected read.
+// Graph close cancels verification; independent calls are concurrency-safe.
+func (f FeatureSet) VerifyOAuthResourceAccess(ctx context.Context, req oauth.ResourceVerifyRequest) (oauth.ResourcePrincipal, error) {
+	work, done, err := f.state.enterFeature(ctx, true)
+	if err != nil {
+		return oauth.ResourcePrincipal{}, err
+	}
+	defer done()
+	n := f.state.features.oauthConfidentialOIDC
+	if n == nil || n.resourceVerifier == nil {
+		return oauth.ResourcePrincipal{}, identity.UnavailableError{}
+	}
+	return n.resourceVerifier.Verify(work, req)
 }
 
 // ComposeStoresWithOAuthConfidentialOIDCConsentReads adds own-consent list and
@@ -543,6 +589,20 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	}
 	if profiles.oauthServerDiscovery {
 		state.discovery = true
+	}
+	if selection := profiles.oauthResourceVerification; selection != nil {
+		// The protected resource is this Reference origin, so the RFC 9728
+		// route it publishes and the audience it enforces are one value.
+		if public || profiles.oidcHumanExchangeClientNamespace == "" || protocol.Resource != protocol.Issuer.String() || protocol.MaximumDuration > 5*time.Second {
+			return nil, identity.InvalidInputError{Field: "reference_oauth_resource_verification"}
+		}
+		policy := oauth.ResourceVerificationConfig{Issuer: protocol.Issuer, Environment: protocol.Environment, TenantID: selection.TenantID,
+			ClientID: selection.ClientID, ClientVersion: selection.ClientVersion, Resource: protocol.Resource, Scopes: selection.Scopes,
+			Clock: protocol.Clock, MaximumDuration: protocol.MaximumDuration}
+		state.resourceVerifier, err = oauthpg.NewResourceVerifier(d.PostgreSQL, postgresConfig, keys, policy)
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_oauth_resource_verification"}
+		}
 	}
 	if profiles.oidcConsentReads {
 		state.consentReads = primary
