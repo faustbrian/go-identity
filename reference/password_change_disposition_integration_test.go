@@ -6,17 +6,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
+	primitive "github.com/faustbrian/go-password/v2"
 )
 
 // The request selects revoke-other over the public Reference HTTPS routes and
@@ -39,7 +44,7 @@ type referencePasswordChangeJourney interface {
 
 type referencePasswordChangeRevokeOtherFixture struct{ completed bool }
 
-func (s *referencePasswordChangeRevokeOtherFixture) prove(t *testing.T, ctx context.Context, f liveStores, _ reference.FeatureSet,
+func (s *referencePasswordChangeRevokeOtherFixture) prove(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet,
 	client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, _ identity.UserID, screens *atomic.Int32,
 ) {
 	t.Helper()
@@ -184,7 +189,81 @@ func (s *referencePasswordChangeRevokeOtherFixture) prove(t *testing.T, ctx cont
 	if replacements, sessionEffects, consumed := effects(); replacements != 1 || sessionEffects != 1 || consumed != 1 || !authenticated(cookies) {
 		t.Fatal("denied retries changed protected state or the surviving session")
 	}
+	proveReferencePasswordChangeProofReadFailure(t, ctx, f, features, cookies, other[0].Name, csrf)
 	s.completed = true
+}
+
+// A proof-store failure during native keyed preparation is a dependency
+// failure, never a proof denial: the owner reports unavailable, not forbidden,
+// and nothing commits. The proof table is hidden only for this one call.
+func proveReferencePasswordChangeProofReadFailure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, cookies []*http.Cookie, sessionCookie, synchronizer string) {
+	t.Helper()
+	var bearer string
+	for _, c := range cookies {
+		if c.Name == sessionCookie {
+			bearer = c.Value
+		}
+	}
+	csrf, err := session.ParseCSRFToken(synchronizer)
+	if err != nil || bearer == "" {
+		t.Fatal("surviving source session custody unavailable", err)
+	}
+	user := ""
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT user_id FROM identity_password.credentials LIMIT 1`).Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{
+		Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)},
+		Action: "identity.password.verify", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)},
+		Environment: authorization.Environment{Time: time.Now().UTC()},
+	}}
+	verifier, err := features.CookiePasswordVerification()
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, _ := primitive.NewSecret([]byte("synthetic-changed-password"))
+	defer current.Destroy()
+	verified, err := verifier.Verify(ctx, password.CookieVerificationRequest{Request: password.VerificationRequest{
+		TenantID: otpTenant, Session: bearerauth.NewBearerCredential(bearer), Password: current,
+		Target: password.VerificationTarget{Purpose: "identity.password.verify", Action: "identity.password.change", Audience: "reference-password-change"},
+		Caller: caller, Network: "127.0.0.1", Device: "reference-password-change-proof-read-failure",
+	}, CSRFToken: csrf})
+	if err != nil || verified.Outcome != identity.CommitOutcomeCommitted || verified.Proof.Proof.ID == "" {
+		t.Fatal("fresh native proof did not commit", err)
+	}
+	owner, err := features.CookiePasswordChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, _ := primitive.NewSecret([]byte("synthetic-unreachable-password"))
+	defer next.Destroy()
+	key, _ := identity.NewIdempotencyKey([]byte("revoke-other-proof-read-failure"))
+	caller.Request.Action = "identity.password.change"
+	if _, err := f.pool.Raw().Exec(ctx, `ALTER TABLE identity_password.reauthentication_records RENAME TO reauthentication_records_hidden`); err != nil {
+		t.Fatal(err)
+	}
+	restored := false
+	restore := func() {
+		if !restored {
+			restored = true
+			if _, err := f.pool.Raw().Exec(context.WithoutCancel(ctx), `ALTER TABLE identity_password.reauthentication_records_hidden RENAME TO reauthentication_records`); err != nil {
+				t.Error("proof table restore failed", err)
+			}
+		}
+	}
+	defer restore()
+	out, err := owner.Change(ctx, password.CookieChangeRequest{Request: password.ChangeRequest{
+		TenantID: otpTenant, Session: bearerauth.NewBearerCredential(bearer), Proof: verified.Proof, Password: next,
+		Caller: caller, Network: "127.0.0.1", IdempotencyKey: key, RevokePolicy: session.NewRevokeOtherPolicy(),
+	}, CSRFToken: csrf})
+	restore()
+	if err == nil || errors.As(err, new(identity.ForbiddenError)) || !errors.As(err, new(identity.UnavailableError)) || out.Outcome == identity.CommitOutcomeCommitted || out.CredentialVersion != 0 {
+		t.Fatal("proof-store failure was reported as a proof denial or committed", err)
+	}
+	var consumed bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT consumed_command_id IS NOT NULL FROM identity_password.reauthentication_records WHERE proof_id=$1`, string(verified.Proof.Proof.ID)).Scan(&consumed); err != nil || consumed {
+		t.Fatal("failed preparation consumed the proof", err)
+	}
 }
 
 // samePasswordChangeResult compares original command observations, including
