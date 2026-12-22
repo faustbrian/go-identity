@@ -26,6 +26,11 @@ import (
 // selects native protected self-removal; no link delivery is implied.
 type HTTPEmailRequestsConfiguration struct {
 	VerificationSend, ChangeRequest, ChangeConfirm bool
+	// CurrentAddressChange opts in to the keyed old-address-confirmed profile
+	// of /v1/email/change-request instead of ChangeRequest. It requires
+	// EmailConfiguration.CurrentAddress; false exposes no current-address
+	// stage. Select ChangeConfirm too for the final new-address promotion.
+	CurrentAddressChange bool
 	AddressRemove                                  bool
 	Origin                                         string
 	ActorID                                        identity.ActorID
@@ -61,14 +66,17 @@ func composeEmailRequestsHTTP(c StoreConfiguration, owner *emailState, proof *pa
 	if p.AdministrativeRemovalTargets && (!p.AddressRemove || owner == nil || owner.removal == nil || !owner.removal.AdministrativeRemovalConfigured()) {
 		return nil, invalid
 	}
-	if !p.VerificationSend && !p.ChangeRequest && !p.ChangeConfirm && !p.AddressRemove || owner == nil || c.Email == nil || c.Session == nil || c.Session.Native.Execution.Clock == nil || c.OTP == nil || rate == nil || c.HTTPRate == nil || p.PolicyRevision == 0 || uint64(p.PolicyRevision) != c.OTP.RequestKeys.Policy.PolicyVersion {
+	if p.CurrentAddressChange && (p.ChangeRequest || owner == nil || owner.currentAddressRequests == nil || c.Email == nil || c.Email.Change == nil || c.Email.Change.Primary.Transport != session.CredentialCookie) {
+		return nil, invalid
+	}
+	if !p.VerificationSend && !p.ChangeRequest && !p.CurrentAddressChange && !p.ChangeConfirm && !p.AddressRemove || owner == nil || c.Email == nil || c.Session == nil || c.Session.Native.Execution.Clock == nil || c.OTP == nil || rate == nil || c.HTTPRate == nil || p.PolicyRevision == 0 || uint64(p.PolicyRevision) != c.OTP.RequestKeys.Policy.PolicyVersion {
 		return nil, invalid
 	}
 	u, err := url.Parse(p.Origin)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || u.String() != p.Origin {
 		return nil, invalid
 	}
-	if p.VerificationSend || p.ChangeRequest || p.AddressRemove {
+	if p.VerificationSend || p.ChangeRequest || p.CurrentAddressChange || p.AddressRemove {
 		if proof == nil || proof.proofs == nil || proof.cookie == nil {
 			return nil, invalid
 		}
@@ -95,7 +103,7 @@ func composeEmailRequestsHTTP(c StoreConfiguration, owner *emailState, proof *pa
 		}
 	}()
 	now := c.Session.Native.Execution.Clock.Now
-	if p.ChangeRequest || p.AddressRemove {
+	if p.ChangeRequest || p.CurrentAddressChange || p.AddressRemove {
 		if change != nil {
 			out.secret = change.rate
 		} else {
@@ -134,8 +142,14 @@ func (s *Server) selectEmailRequests(network identityhttp.NetworkConfig, f Featu
 	}
 	c := h.config
 	request := emailhttp.RequestConfig{Network: network, Cookie: state.session.config.Cookie, Origin: identityhttp.Origin(c.Origin), PolicyRevision: c.PolicyRevision, MaximumDuration: state.timeout}
-	if c.VerificationSend || c.ChangeRequest || c.AddressRemove {
+	if c.VerificationSend || c.ChangeRequest || c.CurrentAddressChange || c.AddressRemove {
 		request.Proofs = state.passwordVerification.proofs
+	}
+	if c.CurrentAddressChange {
+		if state.email == nil || state.email.currentAddressRequests == nil {
+			return identity.InvalidInputError{Field: "reference_http_email_requests"}
+		}
+		selection.CurrentAddressChangeRequest = &emailhttp.CurrentAddressRequestConfig{Network: network, Proofs: state.passwordVerification.proofs, Service: guardedEmailCurrentAddress{state: s.state}, SecretRate: h.secret, Cookie: state.session.config.Cookie, Origin: identityhttp.Origin(c.Origin), PolicyRevision: c.PolicyRevision, MaximumDuration: state.timeout}
 	}
 	if c.AddressRemove {
 		owner, err := f.EmailRemoval()

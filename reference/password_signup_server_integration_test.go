@@ -2686,7 +2686,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var changeDeliveries chan emailChangeDelivery
 	if extensions.emailManagementChange {
 		noticeRecipients = make(chan string, 4)
-		if managedEmailChangeLocale || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "totp-change") {
+		if managedEmailChangeLocale || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "totp-change") || strings.HasPrefix(extensions.emailChangeCase, emailCurrentAddressHTTPMode) {
 			changeDeliveries = make(chan emailChangeDelivery, 16)
 		}
 		deps.DeliverySender = emailChangeCaptureSender{messages: messages, recipients: noticeRecipients, deliveries: changeDeliveries}
@@ -2774,7 +2774,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	var emailUpgrade *reference.StoreConfiguration
 	managedEmailLinkLocale := extensions.emailChangeCase == managedEmailLinkLocaleMode
-	if managedEmailLinkLocale || managedEmailChangeLocale || extensions.emailRemoval || extensions.emailChangeCase == "graph" || extensions.emailChangeCase == "graph-upgrade" || extensions.emailChangeCase == "shared-http" || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "totp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-verification") {
+	if managedEmailLinkLocale || managedEmailChangeLocale || extensions.emailRemoval || extensions.emailChangeCase == "graph" || extensions.emailChangeCase == "graph-upgrade" || extensions.emailChangeCase == "shared-http" || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || strings.HasPrefix(extensions.emailChangeCase, emailCurrentAddressHTTPMode) || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "totp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-change") || strings.HasPrefix(extensions.emailChangeCase, "otp-verification") {
 		var retainedTargets []passwordpg.ReauthenticationTarget
 		if strings.HasPrefix(extensions.emailChangeCase, "totp-change") || selectedReferenceEmailLifecycleCheckpoint(t) || extensions.emailLifecycleDeletion != nil || extensions.emailHistoryPrivacyExport != nil || extensions.emailDeliveryMetadataExport != nil {
 			retainedTargets = append(retainedTargets, c.PasswordVerification.Native.Targets...)
@@ -2866,7 +2866,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 				c.HTTPEmailRequests = &reference.HTTPEmailRequestsConfiguration{AddressRemove: true, AdministrativeRemovalTargets: extensions.administrativeEmailRemoval, Origin: origin, PolicyRevision: 9}
 			}
 		}
-		if managedEmailLinkLocale || managedEmailChangeLocale || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "otp-change") {
+		if managedEmailLinkLocale || managedEmailChangeLocale || extensions.emailChangeCase == "keyed-graph" || extensions.emailChangeCase == "request-http" || strings.HasPrefix(extensions.emailChangeCase, emailCurrentAddressHTTPMode) || extensions.emailChangeCase == "change-origin-graph" || strings.HasPrefix(extensions.emailChangeCase, "otp-change") {
 			keys, err := kernel.NewRequestKeyConfig("reference-managed-email", [32]byte{219}, c.OTP.RequestKeys.Policy)
 			if err != nil {
 				t.Fatal(err)
@@ -2887,6 +2887,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			if !extensions.emailManagementChange {
 				c.HTTPRegistrationVerification.ManagedAddresses = true
 			}
+		}
+		if strings.HasPrefix(extensions.emailChangeCase, emailCurrentAddressHTTPMode) {
+			configureReferenceEmailCurrentAddress(t, &c, origin, extensions.emailChangeCase)
 		}
 		if extensions.emailChangeCase == "shared-http" {
 			c.HTTPRegistrationVerification.ManagedAddresses = true
@@ -4511,7 +4514,7 @@ END $$`); err != nil {
 			t.Fatal("selected username sign-in route missing")
 		}
 	}
-	for action, selected := range map[string]bool{"identity.email.verification-send": c.HTTPEmailRequests != nil && c.HTTPEmailRequests.VerificationSend, "identity.email.change-request": c.HTTPEmailRequests != nil && c.HTTPEmailRequests.ChangeRequest, "identity.email.change-confirm": c.HTTPEmailRequests != nil && c.HTTPEmailRequests.ChangeConfirm, "identity.email.address-remove": c.HTTPEmailRequests != nil && c.HTTPEmailRequests.AddressRemove} {
+	for action, selected := range map[string]bool{"identity.email.verification-send": c.HTTPEmailRequests != nil && c.HTTPEmailRequests.VerificationSend, "identity.email.change-request": c.HTTPEmailRequests != nil && (c.HTTPEmailRequests.ChangeRequest || c.HTTPEmailRequests.CurrentAddressChange), "identity.email.change-confirm": c.HTTPEmailRequests != nil && c.HTTPEmailRequests.ChangeConfirm, "identity.email.address-remove": c.HTTPEmailRequests != nil && c.HTTPEmailRequests.AddressRemove} {
 		if selected {
 			wantOperations++
 			if !seen[action] {
@@ -6562,6 +6565,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				if extensions.emailVerificationLocale != nil {
 					*extensions.emailVerificationLocale = true
 				}
+				return
+			}
+			if strings.HasPrefix(extensions.emailChangeCase, emailCurrentAddressHTTPMode) {
+				proveReferenceEmailCurrentAddressHTTPS(t, ctx, f, c, features, workers, messages, changeDeliveries, noticeRecipients, client, network.URL, origin, user, cookies, csrf, fresh, readSession)
 				return
 			}
 			if managedEmailChangeLocale {

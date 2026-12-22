@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into old-address-confirmed email change with
+  `EmailConfiguration.CurrentAddress` and `HTTPEmailRequests.CurrentAddressChange`
+  over the keyed native owner. The existing change-confirm route promotes the
+  new address; unselected graphs expose no current-address stage.
+
 - Add `ComposeStoresWithOAuthResourceVerification` and
   `FeatureSet.VerifyOAuthResourceAccess`. The human code exchange issuer's
   origin becomes the protected resource of one configured Basic human client:

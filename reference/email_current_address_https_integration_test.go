@@ -1,0 +1,327 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"testing"
+	"time"
+
+	auth "github.com/faustbrian/go-authentication/v2"
+	"github.com/faustbrian/go-authorization/v3"
+	"github.com/faustbrian/go-capability/v2"
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/delivery"
+	"github.com/faustbrian/go-identity/email"
+	emailhttp "github.com/faustbrian/go-identity/http/email"
+	"github.com/faustbrian/go-identity/password"
+	"github.com/faustbrian/go-identity/reference"
+	"github.com/faustbrian/go-identity/session"
+	primitive "github.com/faustbrian/go-password/v2"
+)
+
+const (
+	emailCurrentAddressHTTPMode = "current-address-http"
+	emailCurrentAddressOld      = "registered@example.invalid"
+	emailCurrentAddressNew      = "current-new@example.invalid"
+)
+
+// The actual graph owns signup, signin, proof, keyed mapping, counters,
+// issuance, delivery, lifecycle and session effects. Only the external sender
+// seam is observed. The starting address is genuinely registered and verified;
+// its primary flag is explicit starting fixture data, as in the native proof.
+func TestReferencePostgresEmailCurrentAddressHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailManagementChange: true, emailChangeCase: emailCurrentAddressHTTPMode})
+}
+
+// The independent expiry graph configures a two-second challenge lifetime and
+// continues only after it has passed; nothing may attach.
+func TestReferencePostgresEmailCurrentAddressExpiredHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailManagementChange: true, emailChangeCase: emailCurrentAddressHTTPMode + "-expired"})
+}
+
+func configureReferenceEmailCurrentAddress(t *testing.T, c *reference.StoreConfiguration, origin, mode string) {
+	t.Helper()
+	if c.Email == nil || c.Email.Change == nil || c.Email.Change.Keyed == nil || c.HTTPRegistrationVerification == nil {
+		t.Fatal("current-address selection requires the keyed change graph")
+	}
+	selected := *c.Email.Change
+	profile := *selected.Native.Change
+	profile.CurrentAddress = email.RequirePrimaryAddress
+	selected.Native.Change, selected.Native.ResendInterval = &profile, 0
+	if mode == emailCurrentAddressHTTPMode+"-expired" {
+		selected.Native.Lifetime = 2 * time.Second
+	}
+	e := *c.Email
+	e.Change = &selected
+	e.CurrentAddress = &reference.EmailCurrentAddressConfiguration{Endpoint: origin + "/email/current-address", TemplateID: "email-current-address", TemplateVersion: 1}
+	c.Email = &e
+	c.Delivery.Templates = append(c.Delivery.Templates, delivery.Template{ID: "email-current-address", Version: 1, Channel: delivery.ChannelEmail, Locale: "en", Body: "{{.link}}", ContentType: "text/plain", RequiredVariables: []string{"link"}, VariableSchema: []delivery.VariableSchema{{Name: "link", Kind: "url", Sensitive: true}}, AllowedOrigins: []string{origin}, MaxRenderedBytes: 4096})
+	c.HTTPEmailRequests = &reference.HTTPEmailRequestsConfiguration{CurrentAddressChange: true, ChangeConfirm: true, Origin: origin, ActorID: c.HTTPRegistrationVerification.ActorID, PolicyRevision: c.HTTPRegistrationVerification.PolicyRevision}
+}
+
+type currentAddressBrowser struct {
+	t       *testing.T
+	ctx     context.Context
+	client  *http.Client
+	base    string
+	origin  string
+	cookies []*http.Cookie
+	csrf    string
+}
+
+func (b currentAddressBrowser) post(key string, body map[string]string, mutate func(*http.Request)) (int, emailhttp.RequestResponse) {
+	b.t.Helper()
+	wire, err := json.Marshal(body)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	r, err := http.NewRequestWithContext(b.ctx, http.MethodPost, b.base+"/v1/email/change-request", bytes.NewReader(wire))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", b.origin)
+	r.Header.Set("X-CSRF-Token", b.csrf)
+	r.Header.Set("Idempotency-Key", key)
+	for _, cookie := range b.cookies {
+		r.AddCookie(cookie)
+	}
+	if mutate != nil {
+		mutate(r)
+	}
+	response, err := b.client.Do(r)
+	if err != nil {
+		b.t.Fatal("current-address HTTPS request", err)
+	}
+	payload, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
+	closeErr := response.Body.Close()
+	var out emailhttp.RequestResponse
+	decoded := json.Unmarshal(payload, &out) == nil
+	// Shared origin admission answers with its fixed text/plain denial.
+	plain := response.StatusCode == 403 && bytes.Equal(payload, []byte("identity.http.origin_denied\n"))
+	if readErr != nil || closeErr != nil || len(payload) > 16384 || !decoded && !plain || len(response.Cookies()) != 0 || response.Header.Get("Location") != "" || bytes.Contains(payload, []byte(b.csrf)) || bytes.Contains(payload, []byte("@")) || body["token"] != "" && bytes.Contains(payload, []byte(body["token"])) {
+		b.t.Fatal("current-address transport disclosed custody or authority", response.StatusCode)
+	}
+	if response.StatusCode == 202 && response.Header.Get("Cache-Control") != "no-store" {
+		b.t.Fatal("current-address result is cacheable")
+	}
+	clear(payload)
+	clear(wire)
+	return response.StatusCode, out
+}
+
+func proveReferenceEmailCurrentAddressHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, deliveries <-chan emailChangeDelivery, notices <-chan string, client *http.Client, base, origin string, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
+	t.Helper()
+	if !readSession(cookies) {
+		t.Fatal("genuine source session unavailable")
+	}
+	// Starting state: the genuinely registered and verified address is the
+	// primary. No tested proof, candidate, delivery or session effect is seeded.
+	tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.identifiers SET is_primary=true WHERE tenant_id=$1 AND user_id=$2 AND canonical_value=$3 AND verified`, otpTenant, string(user), emailCurrentAddressOld)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("verified starting address unavailable", err)
+	}
+	var oldID string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT identifier_id FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND canonical_value=$3`, otpTenant, string(user), emailCurrentAddressOld).Scan(&oldID); err != nil {
+		t.Fatal(err)
+	}
+	proofOwner, err := features.CookiePasswordVerification()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proofs := 0
+	proofFor := func(cookies []*http.Cookie, csrfWire string) string {
+		t.Helper()
+		proofs++
+		secret, err := primitive.NewSecret([]byte("synthetic-registration-password"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer secret.Destroy()
+		token, err := session.ParseCSRFToken(csrfWire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: "identity.password.verify", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.verify"}}}
+		proof, err := proofOwner.Verify(ctx, password.CookieVerificationRequest{Request: password.VerificationRequest{TenantID: otpTenant, Session: auth.NewBearerCredential(cookies[0].Value), Password: secret, Target: password.VerificationTarget{Purpose: "identity.password.verify", Action: "identity.email.change-request", Audience: "reference-managed-email"}, Caller: caller, Network: "127.0.0.1", Device: "managed-consumer"}, CSRFToken: token})
+		if err != nil {
+			t.Fatal("fresh cookie-bound password proof", proofs, err)
+		}
+		return string(proof.Proof.Proof.ID)
+	}
+	browser := currentAddressBrowser{t: t, ctx: ctx, client: client, base: base, origin: origin, cookies: cookies, csrf: csrf}
+	candidateAbsent := func() {
+		t.Helper()
+		var count int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND canonical_value=$3`, otpTenant, string(user), emailCurrentAddressNew).Scan(&count); err != nil || count != 0 {
+			t.Fatal("candidate attached before old-address confirmation", count, err)
+		}
+	}
+	deliver := func(recipient string) string {
+		t.Helper()
+		if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
+			t.Fatal(err)
+		}
+		var link string
+		select {
+		case observed := <-deliveries:
+			if observed.recipient != recipient {
+				t.Fatal("challenge delivered to another mailbox")
+			}
+			link = observed.body
+		case <-ctx.Done():
+			t.Fatal("challenge delivery missing")
+		}
+		select {
+		case <-messages:
+		case <-ctx.Done():
+			t.Fatal("sender observation missing")
+		}
+		return link
+	}
+	// Earlier signup messages were consumed through messages; drain only the
+	// parallel sender observations, never queued delivery effects.
+drain:
+	for {
+		select {
+		case <-deliveries:
+		default:
+			break drain
+		}
+	}
+	start := map[string]string{"proofID": proofFor(cookies, csrf), "newAddress": emailCurrentAddressNew, "callback": origin + "/login"}
+	// Origin and synchronizer denials are transport-only: no proof is spent.
+	if status, out := browser.post("current-start", start, func(r *http.Request) { r.Header.Set("Origin", "https://foreign.example") }); status != 403 || out.Queued {
+		t.Fatal("foreign Origin admitted current-address request", status)
+	}
+	if status, out := browser.post("current-start", start, func(r *http.Request) { r.Header.Del("X-CSRF-Token") }); status != 403 || out.Queued {
+		t.Fatal("missing CSRF admitted current-address request", status)
+	}
+	status, challenge := browser.post("current-start", start, nil)
+	if status != 202 || !challenge.Queued || challenge.ProofRequired != "current_address" || challenge.CandidateID == "" || challenge.CommandID == "" {
+		t.Fatal("old-address challenge not committed", status, challenge.Error)
+	}
+	if status, replay := browser.post("current-start", start, nil); status != 202 || replay != challenge {
+		t.Fatal("keyed request retry did not return the original result", status, replay.Error)
+	}
+	candidateAbsent()
+	command, err := base64.RawURLEncoding.Strict().DecodeString(string(challenge.CommandID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var messagesForCommand int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.delivery_intents WHERE tenant_id=$1 AND command_id=$2`, otpTenant, command).Scan(&messagesForCommand); err != nil || messagesForCommand != 1 {
+		t.Fatal("old-address challenge has no exactly-once delivery", messagesForCommand, err)
+	}
+	body := deliver(emailCurrentAddressOld)
+	link, err := url.Parse(body)
+	if err != nil || link.Path != "/email/current-address" || link.Query().Get("token") == "" {
+		t.Fatal("old-address link malformed", err, link.Scheme, link.Host, link.Path, link.Query().Has("token"), len(body))
+	}
+	oldToken := link.Query().Get("token")
+	if c.Email.Change.Native.Lifetime < time.Minute {
+		// Expiry profile: the delivered challenge outlives no configured lifetime.
+		time.Sleep(c.Email.Change.Native.Lifetime + time.Second)
+		if status, out := browser.post("current-expired", map[string]string{"proofID": proofFor(cookies, csrf), "token": oldToken, "candidateID": string(challenge.CandidateID)}, nil); status != 403 && status != 409 || out.Queued {
+			t.Fatal("expired old-address challenge continued", status)
+		}
+		candidateAbsent()
+		return
+	}
+	continuation := map[string]string{"proofID": proofFor(cookies, csrf), "token": oldToken, "candidateID": string(challenge.CandidateID)}
+	other, _ := identity.NewCommandID()
+	wrong := map[string]string{"proofID": continuation["proofID"], "token": oldToken, "candidateID": string(other)}
+	if status, out := browser.post("current-wrong-candidate", wrong, nil); status != 403 && status != 409 || out.Queued {
+		t.Fatal("old proof continued another candidate", status)
+	}
+	candidateAbsent()
+	// Another tenant cannot borrow this graph's owner or the original token.
+	owner, err := features.EmailCurrentAddressChange()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := capability.ParseProof(oldToken, capability.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignKey, _ := identity.NewIdempotencyKey([]byte("current-foreign"))
+	if out, err := owner.CurrentAddressChangeConfirm(ctx, emailhttp.CurrentAddressChangeConfirmation{TenantID: "foreign-tenant", CandidateID: challenge.CandidateID, Token: parsed, IdempotencyKey: foreignKey, Network: "127.0.0.1", Caller: authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: "foreign-tenant", Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: "identity.email.change-request", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)}}}}); err == nil || out.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("foreign tenant continued the challenge")
+	}
+	candidateAbsent()
+	if status, out := browser.post("current-continue", continuation, func(r *http.Request) { r.Header.Del("X-CSRF-Token") }); status != 403 || out.Queued {
+		t.Fatal("missing CSRF continued current-address challenge", status)
+	}
+	status, pending := browser.post("current-continue", continuation, nil)
+	if status != 202 || !pending.Queued || pending.ProofRequired != "new_address" || pending.CandidateID != "" || pending.CommandID == "" || pending.CommandID == challenge.CommandID {
+		t.Fatal("old-address confirmation did not queue new-address possession", status, pending.Error)
+	}
+	if status, replay := browser.post("current-continue", continuation, nil); status != 202 || replay != pending {
+		t.Fatal("keyed continuation retry did not return the original result", status, replay.Error)
+	}
+	var attached int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$3 AND canonical_value=$4 AND NOT verified AND NOT is_primary`, otpTenant, string(user), string(challenge.CandidateID), emailCurrentAddressNew).Scan(&attached); err != nil || attached != 1 {
+		t.Fatal("confirmed old address did not attach the original candidate once", attached, err)
+	}
+	// Attachment advanced identifier authority; a genuine new login carries it.
+	currentCookies, currentCSRF := fresh(emailCurrentAddressOld)
+	current := browser
+	current.cookies, current.csrf = currentCookies, currentCSRF
+	if status, out := current.post("current-replayed-token", map[string]string{"proofID": proofFor(currentCookies, currentCSRF), "token": oldToken, "candidateID": string(challenge.CandidateID)}, nil); status != 403 && status != 409 || out.Queued {
+		t.Fatal("spent old-address challenge continued again", status)
+	}
+	newLink, err := url.Parse(deliver(emailCurrentAddressNew))
+	if err != nil {
+		t.Fatal("new-address link malformed")
+	}
+	confirmCommand, _ := identity.NewCommandID()
+	wire, err := json.Marshal(map[string]string{"token": newLink.Query().Get("token"), "callback": origin + "/login", "commandID": string(confirmCommand)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/email/change-confirm", bytes.NewReader(wire))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", origin)
+	response, err := client.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := io.ReadAll(io.LimitReader(response.Body, 16385))
+	_ = response.Body.Close()
+	var confirmed emailhttp.ConfirmationResponse
+	if json.Unmarshal(payload, &confirmed) != nil || response.StatusCode != 200 || !confirmed.Confirmed || len(response.Cookies()) != 0 {
+		t.Fatal("new-address confirmation did not promote", response.StatusCode, confirmed.Error)
+	}
+	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case recipient := <-notices:
+		if recipient != emailCurrentAddressOld {
+			t.Fatal("change notice sent to another mailbox")
+		}
+	case <-ctx.Done():
+		t.Fatal("old-address change notice missing")
+	}
+	var primaries, retained int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND is_primary AND verified AND identifier_id=$3),(SELECT count(*) FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$4 AND NOT is_primary AND verified)`, otpTenant, string(user), string(challenge.CandidateID), oldID).Scan(&primaries, &retained); err != nil || primaries != 1 || retained != 1 {
+		t.Fatal("primary not replaced exactly once", primaries, retained, err)
+	}
+	if readSession(cookies) || readSession(currentCookies) {
+		t.Fatal("identifier-session invalidation left a saved session admitted")
+	}
+	latest, _ := fresh(emailCurrentAddressNew)
+	if !readSession(latest) {
+		t.Fatal("replacement primary cannot authenticate a fresh session")
+	}
+}

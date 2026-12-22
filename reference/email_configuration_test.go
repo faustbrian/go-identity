@@ -12,6 +12,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/email"
+	emailhttp "github.com/faustbrian/go-identity/http/email"
 	"github.com/faustbrian/go-identity/otp"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
@@ -197,7 +198,7 @@ func TestEmailRequestSelectionRequiresNativeOwners(t *testing.T) {
 	if owner, err := composeEmailRequestsHTTP(StoreConfiguration{}, nil, nil, nil, nil, nil); err != nil || owner != nil {
 		t.Fatal("unselected request acquired resources", err)
 	}
-	for _, selected := range []HTTPEmailRequestsConfiguration{{}, {VerificationSend: true}, {ChangeRequest: true}, {ChangeConfirm: true}, {AddressRemove: true}} {
+	for _, selected := range []HTTPEmailRequestsConfiguration{{}, {VerificationSend: true}, {ChangeRequest: true}, {ChangeConfirm: true}, {AddressRemove: true}, {CurrentAddressChange: true}, {CurrentAddressChange: true, ChangeRequest: true}} {
 		c := StoreConfiguration{HTTPEmailRequests: &selected}
 		if owner, err := composeEmailRequestsHTTP(c, nil, nil, nil, nil, nil); err == nil || owner != nil {
 			t.Fatal("request accepted absent native owners")
@@ -215,6 +216,44 @@ func TestEmailRequestSelectionRequiresNativeOwners(t *testing.T) {
 		} else if _, err := h.ChangeRequest(t.Context(), email.ChangeRequestRequest{}); err == nil {
 			t.Fatal("verification handle used change")
 		}
+	}
+}
+
+func TestEmailCurrentAddressSelectionFailsClosed(t *testing.T) {
+	current := &EmailCurrentAddressConfiguration{Endpoint: "https://tenant.example/old", TemplateID: "old-link", TemplateVersion: 1}
+	change := func() *EmailManagementConfiguration {
+		keyed := passwordpg.KeyedEmailManagementConfig{}
+		return &EmailManagementConfiguration{Native: passwordpg.EmailManagementConfig{Change: &email.ChangeProfile{CurrentAddress: email.RequirePrimaryAddress, Sessions: email.InvalidateIdentifierSessions}}, Keyed: &keyed}
+	}
+	selection := func(e *EmailConfiguration) StoreConfiguration {
+		return StoreConfiguration{Email: e, Session: &SessionConfiguration{}, OTP: &OTPSendConfiguration{}, PasswordVerification: &PasswordVerificationConfiguration{}, Delivery: &DeliveryConfiguration{}}
+	}
+	if err := validateEmailSelection(selection(&EmailConfiguration{Change: change(), CurrentAddress: current})); err != nil {
+		t.Fatal("supported current-address selection denied", err)
+	}
+	for name, mutate := range map[string]func(*EmailConfiguration){
+		"no-change":       func(e *EmailConfiguration) { e.Change = nil },
+		"unkeyed":         func(e *EmailConfiguration) { e.Change.Keyed = nil },
+		"sole-verified":   func(e *EmailConfiguration) { e.Change.Native.Change.CurrentAddress = email.PrimaryOrSoleVerifiedAddress },
+		"resend":          func(e *EmailConfiguration) { e.Change.Native.ResendInterval = time.Minute },
+		"stored-locale":   func(e *EmailConfiguration) { e.Change.UseStoredLocale = true },
+		"totp":            func(e *EmailConfiguration) { e.TOTPChange = true },
+		"plain-endpoint":  func(e *EmailConfiguration) { e.CurrentAddress = &EmailCurrentAddressConfiguration{Endpoint: "http://tenant.example/old", TemplateID: "old-link", TemplateVersion: 1} },
+		"absent-template": func(e *EmailConfiguration) { e.CurrentAddress = &EmailCurrentAddressConfiguration{Endpoint: current.Endpoint, TemplateVersion: 1} },
+	} {
+		e := &EmailConfiguration{Change: change(), CurrentAddress: current}
+		mutate(e)
+		var invalid identity.InvalidInputError
+		if err := validateEmailSelection(selection(e)); !errors.As(err, &invalid) || invalid.Field != "reference_email" {
+			t.Fatal("unsupported current-address selection accepted", name, err)
+		}
+	}
+	s := &storeState{features: &featureState{composed: true}}
+	if owner, err := (FeatureSet{state: s}).EmailCurrentAddressChange(); err == nil || owner != nil {
+		t.Fatal("unselected graph exported current-address stages")
+	}
+	if _, err := (guardedEmailCurrentAddress{}).CurrentAddressChangeRequest(t.Context(), emailhttp.CurrentAddressChangeRequest{}); err == nil {
+		t.Fatal("absent graph issued a current-address challenge")
 	}
 }
 

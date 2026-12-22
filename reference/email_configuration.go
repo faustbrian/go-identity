@@ -3,6 +3,7 @@ package reference
 import (
 	"fmt"
 	"io"
+	"net/url"
 	"slices"
 	"time"
 
@@ -44,6 +45,22 @@ type EmailConfiguration struct {
 	// The selected link cannot outlive original proof/freshness/session custody.
 	// New-address OTP and initial-primary variants are not selected by this flag.
 	TOTPChange bool
+	// CurrentAddress selects old-address confirmation before any Change
+	// candidate is attached. It requires Change with a genuine verified
+	// primary (RequirePrimaryAddress), no resend, no stored-locale or TOTP/OTP
+	// change and Keyed custody. Nil keeps the notify-only Change profile.
+	CurrentAddress *EmailCurrentAddressConfiguration
+}
+
+// EmailCurrentAddressConfiguration selects the old-address challenge link.
+// The graph borrows Change's delivery owner, renderer and resolver; Endpoint
+// is an absolute HTTPS link base and TemplateID/TemplateVersion name a graph
+// delivery template with a sensitive "link" URL variable. Change's lifetime
+// applies to both challenges. Retain this selection while commands exist.
+type EmailCurrentAddressConfiguration struct {
+	Endpoint        string
+	TemplateID      string
+	TemplateVersion uint32
 }
 
 // EmailRemovalConfiguration selects protected native self-removal without HTTP.
@@ -104,6 +121,7 @@ type emailState struct {
 	addresses                            *email.AddressQueryService
 	keyedVerification, keyedChange       *passwordpg.KeyedEmailManagementService
 	verificationRequests, changeRequests *passwordpg.EmailRequestWorkflow
+	currentAddressRequests               *emailCurrentAddressPort
 	removal                              *passwordpg.EmailRemovalService
 	otpVerification                      *otppg.EmailVerificationService
 	otpChange                            *otppg.EmailChangeService
@@ -121,6 +139,12 @@ func validateEmailSelection(c StoreConfiguration) error {
 	}
 	if e.TOTPChange && (e.Change == nil || e.OTPChange != nil || c.MFAEnrollment == nil || c.MFAEnrollment.ActiveStepUp == nil || !c.MFAEnrollment.ActiveStepUp.EmailChange || e.Change.Native.Change == nil || e.Change.Native.Change.CurrentAddress != email.RequirePrimaryAddress || e.Change.Primary.Audience != c.MFAEnrollment.ActiveStepUp.Audience) {
 		return invalid
+	}
+	if a := e.CurrentAddress; a != nil {
+		u, err := url.Parse(a.Endpoint)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || a.TemplateID == "" || a.TemplateVersion == 0 || e.Change == nil || e.Change.Keyed == nil || e.TOTPChange || e.OTPChange != nil || e.OTPChangeInitialPrimary || e.Change.UseStoredLocale || e.Change.Native.Change == nil || e.Change.Native.Change.CurrentAddress != email.RequirePrimaryAddress || e.Change.Native.ResendInterval != 0 {
+			return invalid
+		}
 	}
 	if e.Verification == nil && e.Change == nil && e.Addresses == nil && e.Removal == nil && e.OTPVerification == nil && e.OTPChange == nil || c.Session == nil || c.OTP == nil {
 		return invalid
@@ -218,10 +242,21 @@ func composeEmail(c StoreConfiguration, d ReferenceDependencies, evaluation risk
 			return nil, identity.InvalidInputError{Field: "reference_email_keyed"}
 		}
 	}
+	if c.Email.CurrentAddress != nil {
+		// The selected keyed owner exposes only the current-address stages; the
+		// notify-only change workflow is not composed over it.
+		if state.keyedChange == nil {
+			return nil, identity.InvalidInputError{Field: "reference_email_keyed"}
+		}
+		state.currentAddressRequests = &emailCurrentAddressPort{keyed: state.keyedChange}
+	}
 	for _, slot := range []struct {
 		native *passwordpg.KeyedEmailManagementService
 		target **passwordpg.EmailRequestWorkflow
 	}{{state.keyedVerification, &state.verificationRequests}, {state.keyedChange, &state.changeRequests}} {
+		if slot.native != nil && slot.native == state.keyedChange && c.Email.CurrentAddress != nil {
+			continue
+		}
 		if slot.native != nil {
 			*slot.target, err = passwordpg.NewEmailRequestWorkflow(slot.native)
 			if err != nil {
@@ -338,6 +373,17 @@ func composeManagedEmail(c StoreConfiguration, d ReferenceDependencies, evaluati
 	n.Delivery.Owner, n.Delivery.Renderer = owner, renderer
 	n.Counters, n.CounterPolicy = counters, selected.Counters.CommandCounters.Policy
 	n.Risk.Evaluation, n.Risk.Keys = evaluation, slices.Clone(c.OTP.RiskKeys)
+	if current := c.Email.CurrentAddress; current != nil && action == "identity.email.change-request" {
+		if factor != nil || selected.UseStoredLocale {
+			return nil, invalid
+		}
+		old := n.Delivery
+		old.Locales = slices.Clone(n.Delivery.Locales)
+		old.Endpoint, old.TemplateID, old.TemplateVersion = current.Endpoint, current.TemplateID, current.TemplateVersion
+		newService = func(primary *passwordpg.EmailPrimarySource, n passwordpg.EmailManagementConfig, keys *keyring.Provider) (*passwordpg.EmailManagementService, error) {
+			return passwordpg.NewEmailCurrentAddressChangeService(primary, n, passwordpg.EmailCurrentAddressConfig{Delivery: old}, keys)
+		}
+	}
 	native, err := newService(primary, n, keys)
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_email_workflow"}

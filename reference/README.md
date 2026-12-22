@@ -4256,6 +4256,12 @@ Agent runs must also set task-owned disposable Go caches and remove the fixture
 afterward. These journeys are selected-profile proof, not UI, provider delivery,
 deployment or complete platform/release qualification.
 
+## Old-address-confirmed email change
+
+See [old-address-confirmed email change](EMAIL_CURRENT_ADDRESS.md) for the
+default-off keyed native and HTTPS stages, their opt-in flags and the actual
+PostgreSQL/HTTPS consumer.
+
 ## Explicit email OTP password recovery
 
 See [selected email OTP reset](EMAIL_OTP_RESET.md) for default-off native/HTTP
