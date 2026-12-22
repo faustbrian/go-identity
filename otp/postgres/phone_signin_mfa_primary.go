@@ -46,6 +46,10 @@ func (MFAPhoneOTPPrimary) MarshalText() ([]byte, error) { return nil, otp.ErrSen
 // recipient must still match the original identifier and epochs. Expired or
 // consumed browser state is history, not a denial. This read consumes nothing
 // and issues no session; the completion owner repeats every fence in Work.
+// The continuation State/AttemptsRemaining and pending checks here are
+// evidence only: the TOTP completion Work re-fences them atomically. Original
+// history is disclosed under the caller's recovery disclosure policy action
+// (identity.phone.signin.recover), so the completion caller must be allowed it.
 func (s *PhoneSigninService) ReadMFAPhoneOTPPrimary(ctx context.Context, proof capability.Proof, continuation mfa.PartialAuthContinuation, cookie auth.BearerCredential, caller authorization.DecisionContext) (MFAPhoneOTPPrimary, error) {
 	deny := func() (MFAPhoneOTPPrimary, error) { return MFAPhoneOTPPrimary{}, identity.ForbiddenError{} }
 	if ctx == nil || s == nil || s.signin == nil || s.signin.phoneMFA == nil || caller.Validate() != nil {
@@ -95,7 +99,12 @@ WHERE tenant_id=$1 AND consumer_command_id=$2 AND consumer_purpose='identity.pho
 	if err != nil {
 		return MFAPhoneOTPPrimary{}, err
 	}
-	if custody.recipient == nil {
+	issued, err := custody.challenge.Bindings()
+	if err != nil || custody.recipient == nil {
+		return deny()
+	}
+	sent, err := issued.Continuation.Bindings()
+	if err != nil || sent.Scope.Purpose != otp.PurposeSignin || sent.Scope.Channel != otp.ChannelSMS {
 		return deny()
 	}
 	original := *custody.recipient

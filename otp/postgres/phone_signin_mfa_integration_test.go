@@ -21,6 +21,7 @@ import (
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
+	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/otp"
 	"github.com/faustbrian/go-identity/phone"
@@ -342,6 +343,83 @@ CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identit
 	foreignTenant.Request.Tenant = "AAAAAAAAAAAAAAAAAAAAAw"
 	if _, err := service.ReadMFAPhoneOTPPrimary(ctx, child(), original, bearer, foreignTenant); err == nil {
 		t.Fatal("foreign tenant rebuilt the SMS primary")
+	}
+	denyPrimary := func(name string, svc *PhoneSigninService, cont mfa.PartialAuthContinuation, proof capability.Proof) {
+		t.Helper()
+		if _, err := svc.ReadMFAPhoneOTPPrimary(ctx, proof, cont, bearer, readCaller); err == nil {
+			t.Fatal("SMS primary rebuilt despite", name)
+		}
+	}
+	// An ordinary phone service has no MFA selection and must not rebuild it.
+	ordinary, err := NewPhoneSigninService(pool, c, crypto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	denyPrimary("unselected service", ordinary, original, child())
+	// Any tampering with the continuation changes its signed scope.
+	tampered := sb
+	tampered.ExpiresAt = tampered.ExpiresAt.Add(-time.Second)
+	changed, err := mfa.NewPartialAuthContinuation(tampered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	denyPrimary("tampered continuation", service, changed, child())
+	// A child prepared for another sign-in was never committed by this one.
+	otherIssuer, err := issuerpg.NewIssuer(m.Issuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherID, _ := identity.NewCommandID()
+	other := sb
+	other.ID = mfa.ContinuationID(otherID)
+	otherContinuation, err := mfa.NewPartialAuthContinuation(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPayload, _ := otherContinuation.CapabilityPayload(m.IssuerURL)
+	otherBinding := identity.CommandBinding{TenantID: tenant, AnonymousFlowID: string(id), CommandID: otherID, CorrelationID: string(otherID), ActorID: identity.ActorID(caller.Request.Subject.ID), ActorKind: caller.Request.Subject.Kind, OperationID: "identity.phone.signin", SchemaID: "identity.phone.signin.native-v1", SchemaVersion: 1, PolicyID: config.PolicyID, PolicyVersion: sb.PolicyVersion}
+	prepared, err := otherIssuer.PrepareMFAContinuation(ctx, otherBinding, otherPayload)
+	if err != nil {
+		t.Fatal("other sign-in child preparation", err)
+	}
+	var otherWire string
+	if err := prepared.TransferForDelivery(ctx, 0, func(_ context.Context, raw []byte) error { otherWire = string(raw); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	otherProof, err := capability.ParseProof(otherWire, capability.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	denyPrimary("child from another sign-in", service, otherContinuation, otherProof)
+	// Recipient drift: the current phone no longer matches the original.
+	if _, err := db.Exec(ctx, `UPDATE identity.identifiers SET version=version+1 WHERE tenant_id=$1 AND user_id=$2 AND kind='phone'`, tenant, user); err != nil {
+		t.Fatal(err)
+	}
+	denyPrimary("recipient version drift", service, original, child())
+	if _, err := db.Exec(ctx, `UPDATE identity.identifiers SET version=version-1 WHERE tenant_id=$1 AND user_id=$2 AND kind='phone'`, tenant, user); err != nil {
+		t.Fatal(err)
+	}
+	// Only the finalized phone-signin consumption counts as the primary. The
+	// challenge guard trigger is bypassed only in this test-owned database.
+	setState := func(state string) {
+		t.Helper()
+		if _, err := db.Exec(ctx, `ALTER TABLE otp_store.challenges DISABLE TRIGGER USER`); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if _, err := db.Exec(ctx, `ALTER TABLE otp_store.challenges ENABLE TRIGGER USER`); err != nil {
+				t.Fatal(err)
+			}
+		}()
+		if _, err := db.Exec(ctx, `UPDATE otp_store.challenges SET state=$3 WHERE tenant_id=$1 AND challenge_id=$2`, tenant, string(sent.CommandID), state); err != nil {
+			t.Fatal("set challenge state", state, err)
+		}
+	}
+	setState("released")
+	denyPrimary("released (unfinalized) SMS challenge", service, original, child())
+	setState("finalized")
+	if _, err := service.ReadMFAPhoneOTPPrimary(ctx, child(), original, bearer, readCaller); err != nil {
+		t.Fatal("restored fixture no longer rebuilds the SMS primary", err)
 	}
 	restarted, err := NewPhoneMFASigninService(pool, c, m, crypto)
 	if err != nil {
