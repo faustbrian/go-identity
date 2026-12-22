@@ -15,6 +15,10 @@
   an administrator already authorized for that user whether the user has a
   usable password, the same trade-off accepted for email removal.
 
+- Export `ActionPrimarySource.PrepareKeyed` so another owner's keyed
+  request-key preparation can return the definite `ProofDeniedError` for a
+  genuine proof, CSRF or actor mismatch or an explicit policy Deny.
+
 - Keyed username rename preparation returns `ProofDeniedError` for a genuine
   proof, CSRF, actor or subject mismatch, a password-only proof on an account
   with an enrolled factor, or an explicit policy Deny. Stale directory and

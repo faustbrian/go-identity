@@ -139,6 +139,15 @@ func (s *ActionPrimarySource) Prepare(ctx context.Context, r ActionPrimaryReques
 	return s.prepareAction(ctx, r, false)
 }
 
+// PrepareKeyed is Prepare for another owner's keyed request-key preparation:
+// a genuine proof, CSRF or actor mismatch or an explicit policy Deny is the
+// definite identity.ProofDeniedError, and an authorization or proof-store
+// outage is identity.UnavailableError rather than identity.ForbiddenError.
+// Unkeyed callers keep Prepare.
+func (s *ActionPrimarySource) PrepareKeyed(ctx context.Context, r ActionPrimaryRequest) (ActionPrimaryAdmission, error) {
+	return s.prepareKeyed(ctx, r)
+}
+
 // prepareKeyed is Prepare for keyed preparation and its fresh rate-source
 // stage: a genuine proof, CSRF or actor mismatch or an explicit policy Deny is
 // the definite ProofDeniedError, and an authorization or proof-store outage is
