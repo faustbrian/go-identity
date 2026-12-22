@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `ProviderCredentialsRotateConfig.EnabledCutover` for the OIDC route.
+  When selected, overlap mode `enabled-immediate` maps to the enabled
+  no-overlap policy and the published schema lists it; unselected routes and
+  OAuth2/SAML routes keep the disabled-only `none` profile.
+
 - Carry every native IdP LogoutRequest local-revocation outcome in the owner
   result without adding session data to SLO wire, replay replies or errors.
 

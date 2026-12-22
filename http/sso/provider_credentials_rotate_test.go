@@ -418,3 +418,44 @@ func TestProviderCredentialsRotateDecodeRejectsUnqualifiedIngressResult(t *testi
 		t.Fatal("zero ingress reference became a qualified request")
 	}
 }
+
+func TestProviderCredentialsRotateEnabledCutoverIsSelectedPerRoute(t *testing.T) {
+	serve := func(t *testing.T, selected bool, mode string) (*httptest.ResponseRecorder, *providerCredentialsRotateTestOwner, *providerCredentialsRotateTestIngress) {
+		t.Helper()
+		c, owner, ingress, _, request, body := providerCredentialsRotateFixture(t)
+		c.EnabledCutover = selected
+		h, err := newProviderCredentialsRotateHTTP(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, request(strings.Replace(body, `{"mode":"none"}`, `{"mode":"`+mode+`"}`, 1)))
+		return w, owner, ingress
+	}
+	if w, owner, ingress := serve(t, false, "enabled-immediate"); w.Code != 400 || owner.calls != 0 || ingress.calls != 0 {
+		t.Fatal("unselected route accepted enabled cutover", w.Code)
+	}
+	w, owner, _ := serve(t, true, "enabled-immediate")
+	if w.Code != 200 || owner.calls != 1 || owner.request.OverlapPolicy.ValidateForEnabledProvider() != nil || owner.request.OverlapPolicy.Validate() == nil {
+		t.Fatal("selected route did not hand the enabled policy to the owner", w.Code)
+	}
+	if w, owner, _ := serve(t, true, "none"); w.Code != 200 || owner.calls != 1 || owner.request.OverlapPolicy.Validate() != nil {
+		t.Fatal("selected route lost the disabled no-overlap profile", w.Code)
+	}
+	if w, owner, _ := serve(t, true, "grace"); w.Code != 400 || owner.calls != 0 {
+		t.Fatal("selected route accepted an unsupported overlap mode", w.Code)
+	}
+	c, _, _, _, _, _ := providerCredentialsRotateFixture(t)
+	c.EnabledCutover = true
+	for _, protocol := range []string{"oauth2", "saml"} {
+		if _, err := newProviderCredentialsRotateHTTPForProtocol(c, protocol); !errors.Is(err, identityhttp.ErrInvalidInput) {
+			t.Fatal("enabled cutover was selected for a non-OIDC route", protocol, err)
+		}
+	}
+	for _, selected := range []bool{false, true} {
+		wire := string(providerCredentialsRotateWire("__Host-session", "oidc", selected).Definition)
+		if strings.Contains(wire, "enabled-immediate") != selected {
+			t.Fatal("published schema does not match the enabled cutover selection", selected)
+		}
+	}
+}
