@@ -51,6 +51,18 @@ func TestReauthenticationNativeSignedProofAndSecretFreeRecovery(t *testing.T) {
 	ctx, s := fixture.ctx, fixture.service
 	before := fixture.source
 	request := fixture.startRequest(t, "native-reauthentication-original")
+	// A wrong synchronizer is the owner's definite denial, not the kernel's
+	// redacted outage, and reaches no provider.
+	wrongCSRF := fixture.startRequest(t, "native-reauthentication-wrong-csrf")
+	var csrfErr error
+	wrongCSRF.CSRFToken, csrfErr = session.ParseCSRFToken(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
+	if csrfErr != nil {
+		t.Fatal(csrfErr)
+	}
+	calls := fixture.provider.calls.Load()
+	if _, err := s.Start(ctx, wrongCSRF); err != (identity.ProofDeniedError{}) || fixture.provider.calls.Load() != calls {
+		t.Fatal("wrong synchronizer was not a definite denial", err)
+	}
 	first, err := s.Start(ctx, request)
 	if err != nil {
 		t.Fatal("original authenticated RP start", err)

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Keyed reauthentication start preparation returns `identity.ProofDeniedError`
+  for a session of another user, failed bearer or CSRF possession, a provider
+  account other than the session's credential or an explicit policy Deny.
+  Authorization outages are unavailable; the output and callback paths keep
+  their existing classification.
+
 - Keyed account link start preparation returns `identity.ProofDeniedError` for
   a genuine session, CSRF or actor mismatch, a primary authentication that is
   no longer fresh or an explicit policy Deny. Authorization outages are

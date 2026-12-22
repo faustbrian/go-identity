@@ -109,6 +109,14 @@ func (s *ReauthenticationService) possesses(tenant identity.TenantID, bearer bea
 	return false
 }
 func (s *ReauthenticationService) readOriginal(ctx context.Context, tenant identity.TenantID, bearer bearerauth.BearerCredential, csrf session.CSRFToken, user identity.UserID) (session.GetResult, error) {
+	return s.readOriginalSession(ctx, tenant, bearer, csrf, user, false)
+}
+
+// readOriginalSession reads and checks the original session. In definite
+// (keyed preparation) mode a session for another user or failed bearer or
+// CSRF possession is ProofDeniedError; an unauthenticated or expired session
+// stays a retryable ForbiddenError.
+func (s *ReauthenticationService) readOriginalSession(ctx context.Context, tenant identity.TenantID, bearer bearerauth.BearerCredential, csrf session.CSRFToken, user identity.UserID, definite bool) (session.GetResult, error) {
 	token, err := session.ParseToken(bearer.Token())
 	if err != nil {
 		return session.GetResult{}, identity.ForbiddenError{}
@@ -122,7 +130,13 @@ func (s *ReauthenticationService) readOriginal(ctx context.Context, tenant ident
 		return session.GetResult{}, err
 	}
 	spec, err := observed.Session.Bindings()
-	if err != nil || !observed.Authenticated || observed.ValidateAt(s.config.Session.Validation.Clock.Now()) != nil || spec.UserID != user || !s.possesses(tenant, bearer, csrf, observed.Session) {
+	if err != nil || !observed.Authenticated || observed.ValidateAt(s.config.Session.Validation.Clock.Now()) != nil {
+		return session.GetResult{}, identity.ForbiddenError{}
+	}
+	if spec.UserID != user || !s.possesses(tenant, bearer, csrf, observed.Session) {
+		if definite {
+			return session.GetResult{}, identity.ProofDeniedError{}
+		}
 		return session.GetResult{}, identity.ForbiddenError{}
 	}
 	if err := mfapg.ReadOAuthSessionFactors(ctx, s.pool, observed.Session, s.config.Session.Repository.MaximumDuration); err != nil {
@@ -200,11 +214,14 @@ func (p *reauthenticationStartPhase) PrepareRequestKey(ctx context.Context, k ke
 		return nil, reauthenticationReadError(ctx)
 	}
 	now = now.UTC()
-	observed, err := s.readOriginal(ctx, r.TenantID, r.Session, r.CSRFToken, identity.UserID(r.Caller.Request.Subject.ID))
+	observed, err := s.readOriginalSession(ctx, r.TenantID, r.Session, r.CSRFToken, identity.UserID(r.Caller.Request.Subject.ID), true)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authorize(ctx, r.Caller, now); err != nil {
+	caller := r.Caller.Clone()
+	caller.Request.Environment.Time = now
+	decision, err := s.config.Coordinator.AdmissionPolicy.Authorization.Decide(ctx, caller)
+	if err := keyedDecisionFailure(ctx, decision, err, s.config.Coordinator.AdmissionPolicy.PolicyVersion); err != nil {
 		return nil, err
 	}
 	spec, _ := observed.Session.Bindings()
@@ -219,7 +236,7 @@ func (p *reauthenticationStartPhase) PrepareRequestKey(ctx context.Context, k ke
 		return nil, err
 	}
 	if account.Credential != credential {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	provider := s.providers[account.Account.Provider]
 	if provider == nil || provider.Profile().Issuer != account.Account.Issuer {
