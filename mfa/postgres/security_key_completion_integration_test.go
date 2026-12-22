@@ -626,7 +626,7 @@ func TestSecurityKeyCompletionPostgres(t *testing.T) {
 	keyID := []byte("selected-security-key")
 	// One issued options call spent one of three attempts: Challenged.
 	pending := securityKeyCompletionState{continuationState: int(mfa.Challenged), remaining: 2, childState: "issued", credentialVersion: 1}
-	completed := securityKeyCompletionState{continuationState: int(mfa.Completed), remaining: 1, uses: 1, childState: "finalized", credentialVersion: 2}
+	completed := securityKeyCompletionState{continuationState: int(mfa.Completed), remaining: 2, uses: 1, childState: "finalized", credentialVersion: 2}
 
 	t.Run("commit-and-replay", func(t *testing.T) {
 		f := newSecurityKeyEnrollmentFixture(t)
@@ -665,21 +665,27 @@ func TestSecurityKeyCompletionPostgres(t *testing.T) {
 		}
 	})
 
+	// Options spend one attempt per round but never the last: with three
+	// attempts two rounds are issued, the third is refused, and an earlier
+	// round still completes at one remaining attempt without another charge.
 	t.Run("options-attempts-bounded", func(t *testing.T) {
 		f := newSecurityKeyEnrollmentFixture(t)
 		sel := f.signin(t, signer, keyID, []string{"security-key"})
-		for i := 0; i < 3; i++ {
-			f.assertionChallenge(t, keyID)
-		}
+		firstCeremony, firstChallenge := f.assertionChallenge(t, keyID)
+		f.assertionChallenge(t, keyID)
 		id, _ := identity.NewCommandID()
 		if _, err := f.service.BeginAssertion(f.ctx, webauthn.BeginAssertionRequest{Context: webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", UserID: "user-a", ActorID: "transport", CorrelationID: "security-key-signin"},
 			UserHandle: bytes.Repeat([]byte{4}, 32), Origin: "https://login.example.com", AllowedCredentials: [][]byte{keyID}}); err == nil {
-			t.Fatal("options issued after the continuation's attempts were exhausted")
+			t.Fatal("options spent the continuation's last attempt")
 		}
-		var remaining int
-		var state int16
-		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT attempts_remaining,state FROM identity_mfa.continuations WHERE continuation_id=$1`, string(sel.scope.ContinuationID)).Scan(&remaining, &state); err != nil || remaining != 0 || (state == int16(mfa.Pending) || state == int16(mfa.Challenged)) {
-			t.Fatal("exhausted continuation still pending", remaining, state, err)
+		if got := f.completionState(t, sel, keyID); got.continuationState != int(mfa.Challenged) || got.remaining != 1 {
+			t.Fatalf("refused round changed the continuation: %+v", got)
+		}
+		if _, _, err := f.assert(t, firstCeremony, securityKeyAssertionResponse(t, signer, keyID, firstChallenge, 2), 1); err != nil {
+			t.Fatalf("earlier option round could not complete at one remaining attempt: %v (native %v)", err, sel.lastErr)
+		}
+		if got := f.completionState(t, sel, keyID); got != (securityKeyCompletionState{continuationState: int(mfa.Completed), remaining: 1, uses: 1, childState: "finalized", credentialVersion: 2}) {
+			t.Fatalf("completion charged another attempt or split effects: %+v", got)
 		}
 	})
 

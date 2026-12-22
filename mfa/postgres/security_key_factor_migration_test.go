@@ -28,7 +28,7 @@ func TestSecurityKeyFactorMigrationAppendsAfterPendingStorage(t *testing.T) {
 	if index.TransactionMode() != migrations.TransactionModeNone || !strings.Contains(index.UpSQL(), "CREATE UNIQUE INDEX CONCURRENTLY mfa_security_key_enrollment_subject") || index.DownSQL() != "" {
 		t.Fatal("pending subject index is not a separate concurrent build")
 	}
-	if !strings.Contains(step.UpSQL(), "UNIQUE USING INDEX mfa_security_key_enrollment_subject") || strings.Contains(step.UpSQL(), "UNIQUE(tenant_id,user_id,factor_id);") {
+	if !strings.HasPrefix(step.UpSQL(), "SET LOCAL lock_timeout") || !strings.Contains(step.UpSQL(), "UNIQUE USING INDEX mfa_security_key_enrollment_subject") || strings.Contains(step.UpSQL(), "UNIQUE(tenant_id,user_id,factor_id);") {
 		t.Fatal("constraint does not attach the prebuilt index")
 	}
 	for _, want := range []string{"identity_mfa.security_key_factors", "CHECK(row_version=2)", "REFERENCES identity_mfa.factor_references", "REFERENCES identity_mfa.security_key_enrollments", "register_factor_reference_v1('security-key')"} {

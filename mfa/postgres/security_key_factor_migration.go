@@ -73,13 +73,18 @@ func (s SecurityKeyFactorMigrationSource) Load(ctx context.Context) ([]migration
 
 // Pending rows are never purged, so the composite unique index the confirmed
 // rows reference is built CONCURRENTLY outside a transaction, without blocking
-// writers. An interrupted build leaves an INVALID index: drop it and rerun.
+// writers. If the build is interrupted it leaves an INVALID index: drop it and
+// rerun the step. If the index already exists and is VALID (the build finished
+// but the runner did not record the step), do not rerun it: record the step as
+// applied and continue with the attach step.
 const securityKeyEnrollmentSubjectIndexSQL = `CREATE UNIQUE INDEX CONCURRENTLY mfa_security_key_enrollment_subject ON identity_mfa.security_key_enrollments(tenant_id,user_id,factor_id);
 `
 
-// Attaching the already valid index takes only a brief lock; the empty table's
-// foreign keys validate against no rows.
-const securityKeyFactorSQL = `ALTER TABLE identity_mfa.security_key_enrollments ADD CONSTRAINT mfa_security_key_enrollment_subject UNIQUE USING INDEX mfa_security_key_enrollment_subject;
+// Attaching the already valid index takes only a brief lock, bounded by
+// lock_timeout so a long-running reader cannot stall writers behind it; the
+// empty table's foreign keys validate against no rows.
+const securityKeyFactorSQL = `SET LOCAL lock_timeout = '5s';
+ALTER TABLE identity_mfa.security_key_enrollments ADD CONSTRAINT mfa_security_key_enrollment_subject UNIQUE USING INDEX mfa_security_key_enrollment_subject;
 CREATE TABLE identity_mfa.security_key_factors (
  tenant_id identity.directory_id NOT NULL,
  user_id identity.directory_id NOT NULL,

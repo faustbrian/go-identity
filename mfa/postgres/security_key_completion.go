@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
@@ -169,8 +170,8 @@ func LockSecurityKeyCompletion(ctx context.Context, w kernel.Work, owner kernel.
 	return LockedSecurityKeyCompletion{custody: func() *lockedSecurityKeyCompletion { return p }}, nil
 }
 
-// RecordSecurityKeyCompletion spends one shared attempt and completes the
-// original continuation after the WebAuthn assertion participant applied in
+// RecordSecurityKeyCompletion completes the original continuation, without
+// charging another attempt (its options already paid one), after the WebAuthn assertion participant applied in
 // this same Work. Counter and ceremony replay state stay with the WebAuthn
 // owner. Errors abort all provisional effects; a handle records once.
 func RecordSecurityKeyCompletion(ctx context.Context, w kernel.Work, owner kernel.MFACompletionContributor, command identity.Command, c LockedSecurityKeyCompletion) error {
@@ -186,14 +187,17 @@ func RecordSecurityKeyCompletion(ctx context.Context, w kernel.Work, owner kerne
 	if err != nil {
 		return err
 	}
-	next, err := p.continuation.RecordAttempt("security-key", now, s.Version)
-	if err != nil {
+	// The attempt was already charged when this ceremony's options were
+	// issued, so completion records the terminal transition without charging
+	// a second attempt.
+	if err := p.continuation.RequirePending(now); err != nil {
 		return err
 	}
-	n, err := next.Bindings()
-	if err != nil {
-		return err
+	if !slices.Contains(s.AllowedMethods, "security-key") {
+		return identity.ForbiddenError{}
 	}
+	n := s
+	n.Version++
 	n.State = mfa.Completed
 	if _, err := mfa.NewPartialAuthContinuation(n); err != nil {
 		return err
@@ -242,7 +246,7 @@ AND f.factor_id=$7 AND f.credential_id=$8 AND f.row_version=2
 AND EXISTS(SELECT 1 FROM webauthn.effects e WHERE e.command_id=$10 AND e.tenant_id=c.tenant_id AND e.purpose='identity.mfa.security-key-assert-verify' AND e.after_credential->>'ID'=$11 AND e.before_credential->>'ID'=$11)
 AND a.version=$9::numeric AND a.active_factors BETWEEN 1 AND 64 AND u.status='active'
 AND j.state='committed' AND NOT k.retired AND k.fingerprint=c.origin_fingerprint AND j.generation=c.origin_generation
-AND c.expires_at>clock_timestamp()`, []any{string(s.TenantID), string(s.SubjectID), string(s.ID), strconv.FormatUint(s.Version+1, 10), int32(s.AttemptsRemaining - 1), p.plan.ScopeDigest[:], p.factor.FactorID, p.factor.CredentialID, strconv.FormatUint(p.factor.FactorAuthorityVersion, 10), string(p.binding.Command.CommandID), base64.StdEncoding.EncodeToString(p.factor.CredentialID)}, &primary, &now)
+AND c.expires_at>clock_timestamp()`, []any{string(s.TenantID), string(s.SubjectID), string(s.ID), strconv.FormatUint(s.Version+1, 10), int32(s.AttemptsRemaining), p.plan.ScopeDigest[:], p.factor.FactorID, p.factor.CredentialID, strconv.FormatUint(p.factor.FactorAuthorityVersion, 10), string(p.binding.Command.CommandID), base64.StdEncoding.EncodeToString(p.factor.CredentialID)}, &primary, &now)
 	if err != nil {
 		return bad(attemptStoreError(ctx, err))
 	}
@@ -261,8 +265,9 @@ AND c.expires_at>clock_timestamp()`, []any{string(s.TenantID), string(s.SubjectI
 // SpendSecurityKeyOptionsAttempt spends one attempt of the original pending
 // continuation that allows "security-key" each time identified assertion
 // options are issued for it, in that options command's own Work, like TOTP's
-// wrong-code path. It caps both failed tries and ceremony churn: once the
-// continuation's attempts are exhausted no further options can be issued.
+// wrong-code path. It caps both failed tries and ceremony churn. The last
+// attempt is never spent: a round at one remaining attempt is refused, so at
+// most MaxAttempts-1 rounds are issued and each can still complete.
 // plan names the continuation exactly as the completion child will. The
 // options owner must call it in protected Apply and propagate every error.
 func SpendSecurityKeyOptionsAttempt(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, plan kernel.MFACompletionPlan) error {
@@ -284,6 +289,17 @@ func SpendSecurityKeyOptionsAttempt(ctx context.Context, w kernel.Work, owner ke
 	c, now, err := lockMFAAttemptContinuation(ctx, store, kernel.MFATOTPAttemptBinding{Command: b, Plan: plan}, "security-key")
 	if err != nil {
 		return err
+	}
+	// Completion charges no attempt of its own, so the continuation must stay
+	// pending after this charge: the last remaining attempt is never spent on
+	// options, and a round that would spend it is refused. MaxAttempts-1
+	// option rounds can each still complete.
+	spec, err := c.Bindings()
+	if err != nil {
+		return invalidAuthority()
+	}
+	if spec.AttemptsRemaining <= 1 {
+		return identity.ForbiddenError{}
 	}
 	return spendMFAAttempt(ctx, store, c, now, "security-key")
 }

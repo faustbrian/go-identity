@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Add StageAdminMFAResetFactorWorkWithSecurityKeys and
+  AdminMFAResetSecurityKeyRemovals. With FactorProfiles.SecurityKeys and the
+  native WebAuthn store, an administrative reset erases confirmed security-key
+  factors in scope with their pending rows, counts them out of the active
+  factors and revokes their protocol credentials in the same Work; the reset
+  owner checks the revocations again in its final precommit. Without the store
+  a confirmed key denies the reset. The set-based pending erase skips pending
+  rows that belong to a confirmed factor.
+
+- Security-key sign-in charges continuation attempts when assertion options
+  are issued, not again at completion: completion records the continuation as
+  Completed without decrementing. Options never spend the last attempt; a
+  round at one remaining attempt is refused, so MaxAttempts-1 option rounds
+  can be issued and each can still complete.
+
 - SecurityKeyFactorMigrationSource now takes IndexVersion: the pending table's
   subject unique index is built CONCURRENTLY in its own non-transactional step
   and then attached with ADD CONSTRAINT ... USING INDEX, so pending writers are
@@ -27,6 +42,7 @@
   WebAuthn registration in one Work. Confirmed keys register their factor
   reference and leave the pending budget and reset fences, so
   FactorProfiles.SecurityKeys now requires both security-key migration steps.
+
 - Add StageAdminMFAResetFactorWorkSelected. With FactorProfiles.SecurityKeys
   selected, the native-all admin reset scopes its unsupported-method guard to
   live security-key state: it locks and erases pending security-key enrollments
@@ -300,8 +316,10 @@
 - Fence the original administrator's confirmed TOTP enrollment and factor
   generation inside anonymization password-proof issuance and use. Neither
   step modifies MFA records or borrows the target's factor authority.
+
 - Advance only the original anonymization target's existing factor authority;
   retain factor and recovery records for the later cleanup cascade.
+
 - Recheck original native session factor authority inside the exact protected
   Audit Export Work. Existing factor, passkey and provider authority rules
   stay in force; selecting an export grants no new session authority.
