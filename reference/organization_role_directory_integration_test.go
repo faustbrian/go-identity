@@ -85,7 +85,11 @@ func proveReferenceOrganizationRoleDirectory(t *testing.T, ctx context.Context, 
 			t.Fatal("genuine dynamic statement resource/effect flattened")
 		}
 	}
-	proveReferenceOrganizationRoleDirectoryHTTP(t, ctx, client, base, owner, member, org, ids)
+	other, err := port.Create(ctx, organization.CreateOperationRequest{Authentication: owner.auth, IdempotencyKey: teamCRUDKey(t, "role-directory-other-org"), Name: "Other role directory", Slug: "role-directory-other", CorrelationID: "role-directory"}, "127.0.0.1")
+	if err != nil || other.Receipt.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("genuine second organization creation", err)
+	}
+	proveReferenceOrganizationRoleDirectoryHTTP(t, ctx, client, base, owner, member, org, other.OrganizationID, ids)
 	r.Limit = 2
 	first, err := port.ListRoleDirectory(ctx, r)
 	if err != nil || first.NextCursor == "" || len(first.NextCursor) > 512 {
@@ -140,7 +144,7 @@ func proveReferenceOrganizationRoleDirectory(t *testing.T, ctx context.Context, 
 // The selected RoleList route serves the same native directory over the real
 // HTTPS graph: static roles first, then the exact custom roles, with the native
 // caller-bound continuation. A plain member is denied without any page.
-func proveReferenceOrganizationRoleDirectoryHTTP(t *testing.T, ctx context.Context, client *http.Client, base string, owner, member organizationTestHuman, org organization.ID, ids []organization.ID) {
+func proveReferenceOrganizationRoleDirectoryHTTP(t *testing.T, ctx context.Context, client *http.Client, base string, owner, member organizationTestHuman, org, other organization.ID, ids []organization.ID) {
 	t.Helper()
 	list := func(h organizationTestHuman, query url.Values) (int, organizationhttp.RoleDirectoryResponse) {
 		t.Helper()
@@ -190,5 +194,13 @@ func proveReferenceOrganizationRoleDirectoryHTTP(t *testing.T, ctx context.Conte
 	}
 	if code, _ := list(member, query); code == http.StatusOK {
 		t.Fatal("owner continuation admitted another caller")
+	}
+	// The same owner manages both organizations; A's cursor is bound to A.
+	replay := url.Values{"organizationID": {string(other)}, "limit": {"4"}, "cursor": {page.NextCursor}}
+	if code, replayed := list(owner, replay); code != http.StatusBadRequest || len(replayed.Roles) != 0 {
+		t.Fatal("organization A cursor admitted on organization B", code)
+	}
+	if code, denied := list(member, url.Values{"organizationID": {string(other)}, "limit": {"4"}}); code != http.StatusForbidden || len(denied.Roles) != 0 {
+		t.Fatal("genuine non-member listed roles over HTTP", code)
 	}
 }
