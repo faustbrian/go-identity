@@ -1,0 +1,157 @@
+//go:build integration
+
+package postgres
+
+import (
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"testing"
+	"time"
+
+	coreoidc "github.com/coreos/go-oidc/v3/oidc"
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/oauth"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+)
+
+// Every open original of a disabled provider must reach retired or settled
+// through the drain alone, across pages, and a rerun must change nothing.
+func TestOneTapRetirementDrainRetiresOrSettlesEveryDisabledOrigin(t *testing.T) {
+	f := newOneTapRetirementFixture(t)
+	ctx, pool, config, start, operator := f.ctx, f.pool, f.config, f.start, f.operator
+	type original struct {
+		flow    identity.PreAuthTransactionID
+		settles bool
+	}
+	var originals []original
+	for i, state := range []string{"pending", "pending", "reserved", "consumed", "pending"} {
+		_, flow, record, binding := f.startOriginal(t, "drain-"+state+"-"+string(rune('a'+i)))
+		if state != "pending" {
+			callback, err := oneTapCallbackBinding(binding)
+			if err != nil {
+				t.Fatal(err)
+			}
+			use := sessionpg.PreAuthUse{Command: callback, Fingerprint: [32]byte{byte(50 + i)}, Generation: 1}
+			tx, err := pool.Raw().Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(context.Background())
+			if err := sessionpg.ReserveAssertionOneTapPreAuth(ctx, oneTapRetirementTestTx{tx}, config.Session, record, start.selected, use); err != nil {
+				t.Fatal(err)
+			}
+			if state == "consumed" {
+				if err := sessionpg.FinalizeAssertionOneTapPreAuth(ctx, oneTapRetirementTestTx{tx}, config.Session, record, start.selected, use); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		originals = append(originals, original{flow: flow, settles: state == "consumed"})
+	}
+	// Another provider's One Tap service shares the custody schema and tenant.
+	foreignConfig := config
+	foreignConfig.ProviderAuthority = nil
+	foreignKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignProvider, err := oauth.NewOIDCProvider(oauth.OIDCConfig{ID: "other-issuer", Version: 3, Issuer: "https://other-issuer.example",
+		AuthorizationEndpoint: "https://other-issuer.example/authorize", TokenEndpoint: "https://other-issuer.example/token", RedirectURI: oneTapStartOrigin + "/other/callback",
+		ClientID: "onetap-other-client", ClientSecret: []byte("test-only-client-secret"), ClientAuthentication: oauth.ClientSecretPost,
+		Scopes: []string{"openid", "email", "profile"}, Algorithms: []string{"RS256"}, Clock: config.Issuance.Clock, Timeout: time.Second,
+		KeySet: &coreoidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&foreignKey.PublicKey}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(foreignProvider.Close)
+	foreignConfig.Provider = foreignProvider
+	foreignStart, err := NewAssertionOneTapStartService(pool, foreignConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, foreignRequest := oneTapStartIntegrationRequest(t, "drain-foreign-provider")
+	foreignResult, err := foreignStart.Start(ctx, foreignRequest)
+	foreignFlow, ok := foreignResult.Browser()
+	if err != nil || !ok {
+		t.Fatal("foreign provider did not issue", err)
+	}
+	disabled, err := operator.ApplyDisableCascade(ctx, ProviderAuthorityChange{Key: f.key, ExpectedVersion: 11,
+		Next: ProviderAuthorityState{Version: 12, ProfileVersion: f.register.Next.ProfileVersion}, CommandID: providerAuthorityCommand(t)}, 0)
+	if err != nil {
+		t.Fatal("commit the authoritative provider-disable generation", err)
+	}
+	request := OneTapRetirementDiscoveryRequest{SourceCommandID: disabled.Disable.CommandID, CascadeID: disabled.CascadeID, ScanLimit: 2}
+	for _, limit := range []uint16{0, oneTapRetirementDiscoveryMaxScan + 1} {
+		bad := request
+		bad.ScanLimit = limit
+		if _, err := start.DrainDisabledProviderOrigins(ctx, operator, bad); err == nil {
+			t.Fatal("unbounded scan was admitted", limit)
+		}
+	}
+	foreign := request
+	if foreign.CascadeID, err = identity.NewCascadeID(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := start.DrainDisabledProviderOrigins(ctx, operator, foreign); err == nil {
+		t.Fatal("a foreign cascade discovered originals")
+	}
+	drain := func(t *testing.T) (retired, settled uint64) {
+		t.Helper()
+		r := request
+		for step := 0; ; step++ {
+			if step > 2*len(originals) {
+				t.Fatal("drain did not exhaust its bounded traversal")
+			}
+			progress, err := start.DrainDisabledProviderOrigins(ctx, operator, r)
+			if err != nil {
+				t.Fatal("drain step failed", err)
+			}
+			retired, settled = retired+progress.Retired, settled+progress.Settled
+			if progress.Exhausted {
+				return retired, settled
+			}
+			if progress.AfterFlowID == "" || progress.AfterFlowID == r.AfterFlowID {
+				t.Fatal("drain cursor did not advance")
+			}
+			r.AfterFlowID = progress.AfterFlowID
+		}
+	}
+	retired, settled := drain(t)
+	if retired != 4 || settled != 1 {
+		t.Fatal("drain did not retire every open original and settle the consumed one", retired, settled)
+	}
+	for _, o := range originals {
+		var consumed, erased bool
+		raw := mustOneTapRetirementBytes(t, string(o.flow))
+		if err := pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT state='consumed' FROM onetap_sessions.preauth_transactions WHERE tenant_id=$1 AND flow_id=$2),
+ (SELECT erased_at IS NOT NULL FROM onetap_oauth.onetap_callback_grants WHERE tenant_id=$1 AND flow_id=$3)`,
+			string(config.TenantID), string(o.flow), raw).Scan(&consumed, &erased); err != nil {
+			t.Fatal(err)
+		}
+		if !consumed || erased == o.settles {
+			t.Fatal("an original was neither retired nor settled", o.flow, consumed, erased)
+		}
+	}
+	retired, settled = drain(t)
+	if retired != 0 || settled != 1 {
+		t.Fatal("a rerun retired again or lost the settled original", retired, settled)
+	}
+	var foreignLive bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT state='issued' FROM onetap_sessions.preauth_transactions WHERE tenant_id=$1 AND flow_id=$2)
+ AND (SELECT erased_at IS NULL FROM onetap_oauth.onetap_callback_grants WHERE tenant_id=$1 AND flow_id=$3)`,
+		string(config.TenantID), string(foreignFlow.FlowID), mustOneTapRetirementBytes(t, string(foreignFlow.FlowID))).Scan(&foreignLive); err != nil || !foreignLive {
+		t.Fatal("the drain touched another provider's original", err)
+	}
+	var journals int
+	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.oauth.onetap-origin-retire' AND state='committed'`,
+		string(config.TenantID)).Scan(&journals); err != nil || journals != 4 {
+		t.Fatal("drain duplicated or lost successful checkpoints", journals, err)
+	}
+}

@@ -48,3 +48,19 @@ provider-disable cascade migrations; this operation introduces no schema.
 The receipt is one local original-flow retirement checkpoint. It is not a
 consumer-wide drain or acknowledgement, provider unlink, privacy deletion,
 external provider outcome, or permission to issue/revoke a session.
+
+## Draining a disabled provider
+
+`ListDisabledProviderOrigins` authenticates the same committed disable cascade
+and pages this service's unerased callback custody by flow ID, at most 32 rows
+per call. It returns only originals whose pre-auth projects onto this service's
+exact provider binding; it makes no writes and opens no sealed custody.
+
+`DrainDisabledProviderOrigins` runs one such page and retires each original with
+a freshly minted command. A definite denial is retried once with another fresh
+command, so an original that lost a race to an in-flight callback settles. The
+Step reports retired and settled originals and the next cursor. On any other
+failure it returns the request cursor unchanged; run it again, and originals
+already finished settle without new effects. The caller keeps the cursor; no
+drain state is stored. An exhausted traversal is a local checkpoint, not a
+whole-consumer acknowledgement, and does not rule out later custody writers.

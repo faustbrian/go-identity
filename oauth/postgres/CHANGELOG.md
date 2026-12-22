@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `OneTapStartService.ListDisabledProviderOrigins` and
+  `DrainDisabledProviderOrigins`. The drain pages a disabled provider's
+  unerased One Tap custody and retires each original with a fresh command,
+  counting already settled originals as done.
+
 - Add `OneTapStartService.RetireDisabledProviderOrigin` for the neutral
   assertion One Tap service. After a committed provider-disable cascade it
   terminalizes the original callback capability, consumes the exact issued or

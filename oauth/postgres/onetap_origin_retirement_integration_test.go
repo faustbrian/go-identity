@@ -15,6 +15,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
+	database "github.com/faustbrian/go-postgres"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -40,7 +41,20 @@ func (tx oneTapRetirementTestTx) Exec(ctx context.Context, statement string, arg
 	return tag.RowsAffected(), err
 }
 
-func TestOneTapOriginRetirementProviderDisableConsumesOriginalPendingAndReserved(t *testing.T) {
+// oneTapRetirementFixture installs the native One Tap, provider-authority and
+// disable-cascade owners and registers one enabled provider connection.
+type oneTapRetirementFixture struct {
+	ctx      context.Context
+	pool     *database.Pool
+	config   OneTapStartConfig
+	start    *OneTapStartService
+	operator *ProviderAuthorityOperator
+	key      ProviderAuthorityKey
+	register ProviderAuthorityChange
+}
+
+func newOneTapRetirementFixture(t *testing.T) oneTapRetirementFixture {
+	t.Helper()
 	ctx, pool, _, _, _, _, config := oneTapNativeCallbackFixtureWithStart(t, true)
 	for _, source := range []migrations.Source{ProviderAuthorityMigrationSource{Schema: config.Schema, Version: 90}, ProviderDisableCascadeMigrationSource{Schema: config.Schema, Version: 91}} {
 		history, err := source.Load(ctx)
@@ -89,6 +103,32 @@ func TestOneTapOriginRetirementProviderDisableConsumesOriginalPendingAndReserved
 	if err != nil {
 		t.Fatal(err)
 	}
+	return oneTapRetirementFixture{ctx: ctx, pool: pool, config: config, start: start, operator: operator, key: key, register: register}
+}
+
+// startOneTapRetirementOriginal issues one original flow through real Start.
+func (f oneTapRetirementFixture) startOriginal(t *testing.T, name string) (identity.CommandID, identity.PreAuthTransactionID, session.PreAuthTransaction, identity.CommandBinding) {
+	t.Helper()
+	_, request := oneTapStartIntegrationRequest(t, name)
+	result, err := f.start.Start(f.ctx, request)
+	flow, ok := result.Browser()
+	if err != nil || !ok {
+		t.Fatal("current original epoch did not issue", err)
+	}
+	record, err := sessionpg.ReadProviderPreAuth(f.ctx, f.pool.Raw(), f.config.Session, f.config.TenantID, flow.FlowID, f.start.selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := kernel.OneTapStartOperation()
+	binding := identity.CommandBinding{CommandID: result.CommandID, CorrelationID: string(result.CommandID), TenantID: f.config.TenantID,
+		ActorID: f.config.Issuance.ActorID, ActorKind: authorization.SubjectServiceAccount, AnonymousFlowID: string(flow.FlowID), RecordID: string(flow.FlowID),
+		OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: f.config.Issuance.PolicyID, PolicyVersion: f.config.Issuance.PolicyVersion}
+	return result.CommandID, flow.FlowID, record, binding
+}
+
+func TestOneTapOriginRetirementProviderDisableConsumesOriginalPendingAndReserved(t *testing.T) {
+	f := newOneTapRetirementFixture(t)
+	ctx, pool, config, start, operator, key, register := f.ctx, f.pool, f.config, f.start, f.operator, f.key, f.register
 	type original struct {
 		request OneTapOriginRetirementRequest
 		record  session.PreAuthTransaction

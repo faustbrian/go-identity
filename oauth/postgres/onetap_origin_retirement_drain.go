@@ -1,0 +1,204 @@
+package postgres
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+
+	identity "github.com/faustbrian/go-identity"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+)
+
+const oneTapRetirementDiscoveryMaxScan = 32
+
+// OneTapRetirementDiscoveryRequest selects one committed provider-disable
+// cascade and a bounded scan of this service's callback custody. Use an empty
+// AfterFlowID to start. ScanLimit counts custody rows, not matches, and must be
+// in [1, 32].
+type OneTapRetirementDiscoveryRequest struct {
+	SourceCommandID identity.CommandID
+	CascadeID       identity.CascadeID
+	AfterFlowID     identity.PreAuthTransactionID
+	ScanLimit       uint16
+}
+
+// OneTapRetirementOrigin identifies one original flow of this service's
+// selected provider. It is not permission to retire it; retirement
+// independently authenticates the source, custody and pre-auth.
+type OneTapRetirementOrigin struct {
+	OriginCommandID identity.CommandID
+	FlowID          identity.PreAuthTransactionID
+}
+
+// OneTapRetirementDiscoveryPage lists matching originals in Origins. Continue
+// with NextAfterFlowID even if Origins is empty; it may name a nonmatching
+// row. An empty cursor ends this traversal, not the cascade: reads pin no
+// snapshot and do not rule out later custody writers.
+type OneTapRetirementDiscoveryPage struct {
+	Origins         []OneTapRetirementOrigin
+	Scanned         uint16
+	NextAfterFlowID identity.PreAuthTransactionID
+}
+
+// ListDisabledProviderOrigins discovers unerased originals of this service's
+// selected provider after authenticating the committed disable cascade. It
+// makes no provider calls or writes and opens no sealed custody.
+func (s *OneTapStartService) ListDisabledProviderOrigins(ctx context.Context, operator *ProviderAuthorityOperator, r OneTapRetirementDiscoveryRequest) (OneTapRetirementDiscoveryPage, error) {
+	if ctx == nil || s == nil || s.config == nil || s.pool == nil || s.pool.Raw() == nil || s.credentialProfile != oneTapSignedAssertion || operator == nil {
+		return OneTapRetirementDiscoveryPage{}, identity.ForbiddenError{}
+	}
+	if r.ScanLimit == 0 || r.ScanLimit > oneTapRetirementDiscoveryMaxScan {
+		return OneTapRetirementDiscoveryPage{}, identity.InvalidInputError{Field: "oauth_onetap_retirement_scan_limit"}
+	}
+	after := []byte{}
+	if r.AfterFlowID != "" {
+		if _, err := identity.ParsePreAuthTransactionID(string(r.AfterFlowID)); err != nil {
+			return OneTapRetirementDiscoveryPage{}, identity.InvalidInputError{Field: "oauth_onetap_retirement_cursor"}
+		}
+		after, _ = base64.RawURLEncoding.Strict().DecodeString(string(r.AfterFlowID))
+	}
+	c := s.config()
+	if c.ProviderAuthority == nil || c.ProviderAuthority.original == nil {
+		return OneTapRetirementDiscoveryPage{}, identity.ForbiddenError{}
+	}
+	selected := c.ProviderAuthority.original()
+	if operator.authority != selected.authority || operator.authority == nil || operator.authority.pool.Raw() != s.pool.Raw() {
+		return OneTapRetirementDiscoveryPage{}, identity.ForbiddenError{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.MaximumDuration)
+	defer cancel()
+	source := OneTapOriginRetirementRequest{SourceCommandID: r.SourceCommandID, CascadeID: r.CascadeID}
+	if _, err := s.oneTapRetirementAdmission(ctx, operator.authority.pool.Raw().QueryRow(ctx,
+		providerDisableCascadeReadSQL(operator.authority.cascadeTable), string(c.TenantID), string(r.SourceCommandID)), operator, source); err != nil {
+		return OneTapRetirementDiscoveryPage{}, err
+	}
+	type row struct {
+		flow, origin []byte
+		erased       bool
+	}
+	n := int(r.ScanLimit)
+	rows, err := s.pool.Raw().Query(ctx, oneTapRetirementDiscoverySQL(c.Schema), string(c.TenantID), after, n+1)
+	if err != nil {
+		return OneTapRetirementDiscoveryPage{}, providerAuthorityFailure(ctx)
+	}
+	found := make([]row, 0, n+1)
+	for rows.Next() {
+		var next row
+		if err := rows.Scan(&next.flow, &next.origin, &next.erased); err != nil {
+			rows.Close()
+			return OneTapRetirementDiscoveryPage{}, providerAuthorityFailure(ctx)
+		}
+		found = append(found, next)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return OneTapRetirementDiscoveryPage{}, providerAuthorityFailure(ctx)
+	}
+	scanned := min(n, len(found))
+	// #nosec G115 -- scanned <= ScanLimit, a uint16 validated to 1..32 above.
+	page := OneTapRetirementDiscoveryPage{Scanned: uint16(scanned)}
+	for i := range scanned {
+		flow, err := identity.ParsePreAuthTransactionID(base64.RawURLEncoding.EncodeToString(found[i].flow))
+		if err != nil {
+			return OneTapRetirementDiscoveryPage{}, providerAuthorityFailure(ctx)
+		}
+		if i == n-1 && len(found) > n {
+			page.NextAfterFlowID = flow
+		}
+		if found[i].erased {
+			continue
+		}
+		// Only this service's exact provider binding projects; another
+		// provider's or mode's flow is Forbidden here and is not a target.
+		_, err = sessionpg.ReadProviderPreAuth(ctx, s.pool.Raw(), c.Session, c.TenantID, flow, s.selected)
+		var forbidden identity.ForbiddenError
+		if errors.As(err, &forbidden) {
+			continue
+		}
+		if err != nil {
+			return OneTapRetirementDiscoveryPage{}, providerAuthorityFailure(ctx)
+		}
+		page.Origins = append(page.Origins, OneTapRetirementOrigin{OriginCommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(found[i].origin)), FlowID: flow})
+	}
+	if err := ctx.Err(); err != nil {
+		return OneTapRetirementDiscoveryPage{}, err
+	}
+	return page, nil
+}
+
+// The primary key bounds the keyset scan. Erasure is filtered in Go so the
+// LIMIT never walks every erased row; no ciphertext is selected.
+func oneTapRetirementDiscoverySQL(schema string) string {
+	return `SELECT flow_id,origin_command_id,erased_at IS NOT NULL FROM ` + rpQuotedSchema(schema) + `.onetap_callback_grants
+ WHERE tenant_id=$1 AND flow_id>$2 ORDER BY flow_id LIMIT $3`
+}
+
+// OneTapRetirementDrainProgress reports one Step. Retired counts originals this
+// Step retired; Settled counts originals a callback or another command had
+// already made terminal. AfterFlowID is the cursor for the next Step, and
+// Exhausted ends this traversal. It is a local checkpoint, not a whole-consumer
+// acknowledgement.
+type OneTapRetirementDrainProgress struct {
+	Exhausted        bool
+	Retired, Settled uint64
+	AfterFlowID      identity.PreAuthTransactionID
+}
+
+// DrainDisabledProviderOrigins discovers one page of r and retires each target with
+// a freshly minted command. A definite denial is retried once with another
+// fresh command, because a denial replays forever under its own command ID;
+// an original that lost a race to a callback then settles. Settled counts as
+// done. On any other failure the Step returns the request cursor unchanged:
+// run it again, and already finished targets settle without new effects.
+// No drain state is stored; the caller keeps the cursor.
+func (s *OneTapStartService) DrainDisabledProviderOrigins(ctx context.Context, operator *ProviderAuthorityOperator, r OneTapRetirementDiscoveryRequest) (OneTapRetirementDrainProgress, error) {
+	page, err := s.ListDisabledProviderOrigins(ctx, operator, r)
+	if err != nil {
+		return OneTapRetirementDrainProgress{AfterFlowID: r.AfterFlowID}, err
+	}
+	progress := OneTapRetirementDrainProgress{AfterFlowID: r.AfterFlowID}
+	for _, target := range page.Origins {
+		settled, err := s.retireOneTapDrainTarget(ctx, operator, r, target)
+		if err != nil {
+			return OneTapRetirementDrainProgress{AfterFlowID: r.AfterFlowID}, err
+		}
+		if settled {
+			progress.Settled++
+		} else {
+			progress.Retired++
+		}
+	}
+	progress.AfterFlowID, progress.Exhausted = page.NextAfterFlowID, page.NextAfterFlowID == ""
+	return progress, nil
+}
+
+func (s *OneTapStartService) retireOneTapDrainTarget(ctx context.Context, operator *ProviderAuthorityOperator, r OneTapRetirementDiscoveryRequest, target OneTapRetirementOrigin) (bool, error) {
+	var last error
+	for range 2 {
+		command, err := identity.NewCommandID()
+		if err != nil {
+			return false, identity.UnavailableError{}
+		}
+		result, err := s.RetireDisabledProviderOrigin(ctx, operator, OneTapOriginRetirementRequest{
+			CommandID: command, OriginCommandID: target.OriginCommandID, FlowID: target.FlowID,
+			SourceCommandID: r.SourceCommandID, CascadeID: r.CascadeID,
+		})
+		switch {
+		case err == nil && result.Outcome == identity.CommitOutcomeCommitted:
+			return false, nil
+		case OneTapOriginRetirementSettled(result, err):
+			return true, nil
+		case result.Outcome != identity.CommitOutcomeNotCommitted:
+			// Uncertain or refused before reservation: retry the Step.
+			if err == nil {
+				err = identity.UnavailableError{}
+			}
+			return false, err
+		}
+		last = err
+	}
+	if last == nil {
+		last = identity.UnavailableError{}
+	}
+	return false, last
+}
