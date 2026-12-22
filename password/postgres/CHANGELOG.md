@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keyed OAuth-source first-password preparation returns `ProofDeniedError` for
+  a genuine origin, caller, session, CSRF or proof mismatch, an absent proof or
+  an explicit policy Deny. Authorization outages and helper errors stay
+  unavailable; the unkeyed OAuth first-password path keeps `ForbiddenError`.
+
 - The keyed rate-source stages keep invalid input as invalid input (400):
   a bare `InvalidInputError`, `phone.ErrInvalidChange`,
   `phone.ErrInvalidVerification` or `phone.ErrNumberInvalid` from fresh
