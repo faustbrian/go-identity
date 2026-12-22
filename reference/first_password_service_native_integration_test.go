@@ -5,6 +5,7 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -34,7 +35,7 @@ import (
 )
 
 func TestReferencePostgresNativeFirstPasswordService(t *testing.T) {
-	for _, mode := range []string{"commit", "wrong-code", "stale-source", "rollback", "lost-ack"} {
+	for _, mode := range []string{"commit", "wrong-code", "stale-source", "rollback", "lost-ack", "authz-outage", "authz-stale"} {
 		t.Run(mode, func(t *testing.T) {
 			fixture := &referenceFirstPasswordSourceFixture{afterSignin: func(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, source referenceFirstPasswordSource) {
 				proveReferenceNativeFirstPassword(t, ctx, f, features, workers, messages, source, mode)
@@ -199,6 +200,13 @@ func proveReferenceNativeFirstPassword(t *testing.T, ctx context.Context, f live
 	fixture := prepareReferenceNativeFirstPassword(t, ctx, f, workers, messages, source)
 	config, evaluation := fixture.config, fixture.evaluation
 	providerCalls := fixture.providerCalls
+	if mode == "authz-outage" || mode == "authz-stale" {
+		// Only the owner's first-password authorization (it names the target
+		// attribute) fails; issuance and kernel admission keep the real policy.
+		admission := *config.Coordinator.AdmissionPolicy
+		admission.Authorization = referenceFirstPasswordAuthorizationOutage{next: admission.Authorization, stale: mode == "authz-stale"}
+		config.Coordinator.AdmissionPolicy = &admission
+	}
 	pool := f.pool
 	var fault *completionCommitFault
 	if mode == "lost-ack" {
@@ -237,6 +245,20 @@ func proveReferenceNativeFirstPassword(t *testing.T, ctx context.Context, f live
 		fault.armed.Store(true)
 	}
 	out, setErr := service.Set(ctx, r)
+	if mode == "authz-outage" || mode == "authz-stale" {
+		if !errors.As(setErr, new(identity.UnavailableError)) || errors.As(setErr, new(identity.ForbiddenError)) || out.Outcome == identity.CommitOutcomeCommitted || out.CredentialVersion != 0 || providerCalls.Load() != 0 {
+			t.Fatal("authorization outage was not a retryable unavailable first password", mode, setErr, out.Outcome)
+		}
+		firstPasswordAssertMaterial(t, ctx, f, source.user, false)
+		var used int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT used_attempts FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, otpTenant, string(fixture.sendCommandID)).Scan(&used); err != nil || used != 0 {
+			t.Fatal("authorization outage charged the one-time code", err, used)
+		}
+		if firstPasswordOriginalSessionSnapshot(t, ctx, f, source) != snapshot {
+			t.Fatal("authorization outage changed the original session or user epochs")
+		}
+		return
+	}
 	if mode == "wrong-code" || mode == "stale-source" || mode == "rollback" {
 		if setErr == nil || out.Outcome == identity.CommitOutcomeCommitted || out.CredentialVersion != 0 {
 			t.Fatal("wrong/stale/failed first-password input reported success", setErr, out.Outcome)
@@ -421,4 +443,21 @@ func (c *firstPasswordNativeCommitConn) Write(p []byte) (int, error) {
 		c.mutation.Store(true)
 	}
 	return c.completionCommitConn.Write(p)
+}
+
+// referenceFirstPasswordAuthorizationOutage fails only the owner's own
+// first-password decision, either with a Decide error or a stale revision.
+type referenceFirstPasswordAuthorizationOutage struct {
+	next  authorization.Service
+	stale bool
+}
+
+func (p referenceFirstPasswordAuthorizationOutage) Decide(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
+	if _, owner := dc.Request.Resource.Attributes["identity.otp.first-password.target"]; owner {
+		if p.stale {
+			return authorization.Decision{Outcome: authorization.Allow, Revision: dc.PolicyRevision + 1}, nil
+		}
+		return authorization.Decision{}, authorization.ErrDecisionUnavailable
+	}
+	return p.next.Decide(ctx, dc)
 }

@@ -500,7 +500,11 @@ func (s *ReauthenticationService) authorizeProofMethod(ctx context.Context, call
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err != nil || !allowed {
+	// A failure to decide is a retryable outage, never a denial.
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	if !allowed {
 		return identity.ForbiddenError{}
 	}
 	return nil

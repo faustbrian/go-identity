@@ -9,6 +9,13 @@
   fences current directory, credential, authorization, session, CSRF and the
   consumed security-key enrollment proof. Nothing is consumed again.
 
+- Report an authorization outage as retryable `UnavailableError` instead of
+  `ForbiddenError` for every caller of the shared proof authorization (change,
+  deletion, verification and the other proof-bound owners) and for first
+  password and administrative password set. A Decide error or a decision
+  from another policy revision is an outage; only an explicit Deny or a
+  foreign actor is forbidden.
+
 - Keyed password-change preparation returns `identity.ProofDeniedError` only
   for genuine mismatches (CSRF, actor, session, absent or stale proof, stable
   proof rejection, explicit policy Deny). Authorization outages, stale policy

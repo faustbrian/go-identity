@@ -118,8 +118,8 @@ func (f decideFunc) Decide(ctx context.Context, c authorization.DecisionContext)
 }
 
 // A failure to decide is not a policy Deny: only an explicit Deny or a foreign
-// actor is a proof denial; outages and stale revisions are unavailable, and the
-// legacy authorize wrapper still fails closed for both.
+// actor is a denial; outages and stale revisions are unavailable, in both the
+// keyed decision and the shared authorize wrapper every other caller uses.
 func TestDecideProofMethodSeparatesDenyFromOutage(t *testing.T) {
 	const revision = 7
 	b := identity.CommandBinding{TenantID: "tenant", UserID: "user", ActorID: "user", OperationID: "identity.password.change"}
@@ -158,9 +158,10 @@ func TestDecideProofMethodSeparatesDenyFromOutage(t *testing.T) {
 		if allowed != c.allowed || (err != nil) != c.failed || c.failed && !errors.As(err, new(identity.UnavailableError)) {
 			t.Fatal("decision misclassified", name, allowed, err)
 		}
-		legacy := service(c.decide).authorizeProofMethod(t.Context(), caller, b, target, "password", "single-factor", 1)
-		if c.allowed != (legacy == nil) || !c.allowed && !errors.As(legacy, new(identity.ForbiddenError)) {
-			t.Fatal("legacy authorize wrapper changed", name, legacy)
+		// The shared wrapper keeps Deny forbidden and reports outages unavailable.
+		shared := service(c.decide).authorizeProofMethod(t.Context(), caller, b, target, "password", "single-factor", 1)
+		if c.allowed != (shared == nil) || !c.allowed && !c.failed && !errors.As(shared, new(identity.ForbiddenError)) || c.failed && !errors.As(shared, new(identity.UnavailableError)) {
+			t.Fatal("shared authorize wrapper misclassified", name, shared)
 		}
 	}
 	foreign := caller
