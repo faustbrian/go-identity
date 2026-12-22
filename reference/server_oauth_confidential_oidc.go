@@ -11,6 +11,8 @@ import (
 )
 
 func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfig) ([]identityhttp.Feature, error) {
+	//glippy:ignore context/no-background -- NewServer has no caller context; this one construction root bounds every feature constructor below, which perform no IO.
+	ctx := context.Background()
 	n := s.state.features.oauthConfidentialOIDC
 	if n == nil || n.transport == nil {
 		return nil, nil
@@ -56,7 +58,7 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 			})
 		}
 	}
-	browser, err := browserFeature(context.Background(), oauthhttp.FeatureConfig{
+	browser, err := browserFeature(ctx, oauthhttp.FeatureConfig{
 		Service: n.core, Token: true, Revoke: true, Introspect: n.humanExchange, Network: network, Rate: rate, Now: time.Now, MaximumDuration: n.maximum,
 	}, oauthhttp.HumanAuthorizationConfig{SessionCookie: n.cookie})
 	if err != nil {
@@ -73,7 +75,7 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		}
 	}
 	if n.discovery {
-		browser, err = oauthhttp.NewFeatureWithOAuthDiscovery(context.Background(), browser, oauthhttp.OAuthDiscoveryConfig{
+		browser, err = oauthhttp.NewFeatureWithOAuthDiscovery(ctx, browser, oauthhttp.OAuthDiscoveryConfig{
 			Service: n.core, Network: network, SafeRate: safe, MaximumDuration: n.maximum,
 		})
 		if err != nil {
@@ -240,32 +242,30 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		if n.public {
 			readWithLogout = oauthhttp.NewPublicOIDCReadFeatureWithLogout
 		}
-		read, err = readWithLogout(context.Background(), readConfig, oauthhttp.OIDCLogoutConfig{
+		read, err = readWithLogout(ctx, readConfig, oauthhttp.OIDCLogoutConfig{
 			SessionCookie: n.cookie, CSRFCookie: n.logout.config.CSRFCookie, Continuation: n.logout.envelope,
 			ContinuationKeyReference: n.logout.config.ContinuationKeyReference, Now: time.Now,
 		})
 	} else if n.humanExchange {
-		read, err = oauthhttp.NewHumanExchangeOIDCReadFeature(context.Background(), readConfig)
+		read, err = oauthhttp.NewHumanExchangeOIDCReadFeature(ctx, readConfig)
 	} else if n.public && n.claims == confidentialOIDCEmail {
-		read, err = oauthhttp.NewPublicEmailOIDCReadFeature(context.Background(), readConfig)
+		read, err = oauthhttp.NewPublicEmailOIDCReadFeature(ctx, readConfig)
 	} else if n.public && n.claims == confidentialOIDCName {
-		read, err = oauthhttp.NewPublicProfileOIDCReadFeature(context.Background(), readConfig)
+		read, err = oauthhttp.NewPublicProfileOIDCReadFeature(ctx, readConfig)
 	} else if n.public && n.pairwise != nil {
-		read, err = oauthhttp.NewPublicPairwiseOIDCReadFeature(context.Background(), readConfig)
+		read, err = oauthhttp.NewPublicPairwiseOIDCReadFeature(ctx, readConfig)
 	} else if n.public {
-		read, err = oauthhttp.NewPublicOIDCReadFeature(context.Background(), readConfig)
+		read, err = oauthhttp.NewPublicOIDCReadFeature(ctx, readConfig)
 	} else if n.pairwise != nil {
-		read, err = oauthhttp.NewPairwiseOIDCReadFeature(context.Background(), readConfig)
+		read, err = oauthhttp.NewPairwiseOIDCReadFeature(ctx, readConfig)
 	} else if n.claims == confidentialOIDCEmail {
-		read, err = oauthhttp.NewEmailOIDCReadFeature(context.Background(), readConfig)
+		read, err = oauthhttp.NewEmailOIDCReadFeature(ctx, readConfig)
 	} else if n.claims == confidentialOIDCName {
-		read, err = oauthhttp.NewProfileOIDCReadFeature(context.Background(), readConfig)
+		read, err = oauthhttp.NewProfileOIDCReadFeature(ctx, readConfig)
 	} else if n.claims == confidentialOIDCPhone {
-		//glippy:ignore context/no-background -- construction-time feature root, like the email and profile read features above.
-		read, err = oauthhttp.NewPhoneOIDCReadFeature(context.Background(), readConfig)
+		read, err = oauthhttp.NewPhoneOIDCReadFeature(ctx, readConfig)
 	} else {
-		//glippy:ignore context/no-background -- construction-time feature root, like the email and profile read features above.
-		read, err = oauthhttp.NewOIDCReadFeature(context.Background(), readConfig)
+		read, err = oauthhttp.NewOIDCReadFeature(ctx, readConfig)
 	}
 	if err != nil {
 		if !n.public {
