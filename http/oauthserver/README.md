@@ -214,6 +214,21 @@ Only issuers without a path are supported: the metadata is served at the
 origin's `/.well-known/oauth-authorization-server`, and the RFC 8414 section 3.1
 path insertion for path-bearing issuers is not implemented.
 
+## Protected-resource metadata
+
+`NewProtectedResourceMetadataOperation(ctx, ProtectedResourceMetadataConfig{...})`
+returns `GET /.well-known/oauth-protected-resource` for one protected resource.
+Pass the single-client `*oauthserver.ResourceVerifier` the resource uses to
+admit access tokens, so the RFC 9728 document and token enforcement come from
+one policy. The session-access verifier is refused. Append the operation to
+the `oauth-server` feature mounted on the resource origin.
+
+The route serves the native document unchanged and no-store, under shared
+safe-read admission. It accepts only a bare HTTPS GET whose origin is the
+resource itself; another selected host receives 421, and nothing is derived
+from the request host. The resource origin's host must be selected in the
+network policy.
+
 ## OIDC discovery, keys and UserInfo
 
 Select `NewOIDCReadFeature` with the native OIDC child and the same protocol

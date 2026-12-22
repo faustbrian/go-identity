@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into `GET /.well-known/oauth-protected-resource` with
+  `NewProtectedResourceMetadataOperation`. It serves a single-client resource
+  verifier's RFC 9728 document on the resource origin only and refuses the
+  session-access verifier.
+
 - Opt into `GET /.well-known/oauth-authorization-server` for an existing
   issuer feature with `NewFeatureWithOAuthDiscovery`. It serves the native
   RFC 8414 metadata unchanged and requires every advertised endpoint to be
