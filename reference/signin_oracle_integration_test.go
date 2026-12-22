@@ -72,6 +72,14 @@ func (p *signinOracleToggle) Decide(ctx context.Context, c authorization.Decisio
 // per-attempt command identity is removed. The flow stays usable afterwards.
 func proveSigninOracle(t *testing.T, toggle *signinOracleToggle, post func(password string) (*http.Response, []byte), wrongPassword, rightPassword string) {
 	t.Helper()
+	r, wire := post(wrongPassword)
+	proveSigninOracleAgainst(t, toggle, r, wire, post, rightPassword)
+}
+
+// proveSigninOracleAgainst compares an already observed wrong-password
+// response on the same flow with the Deny and outage responses.
+func proveSigninOracleAgainst(t *testing.T, toggle *signinOracleToggle, wrongResponse *http.Response, wrongWire []byte, post func(password string) (*http.Response, []byte), rightPassword string) {
+	t.Helper()
 	if toggle == nil {
 		t.Fatal("sign-in oracle toggle not selected")
 	}
@@ -94,7 +102,7 @@ func proveSigninOracle(t *testing.T, toggle *signinOracleToggle, post func(passw
 		}
 		return r.Status + "\n" + r.Header.Get("Content-Type") + "\n" + string(canonical)
 	}
-	wrong := normalize(post(wrongPassword))
+	wrong := normalize(wrongResponse, wrongWire)
 	for _, mode := range []int32{signinOracleDeny, signinOracleOutage} {
 		toggle.mode.Store(mode)
 		got := normalize(post(rightPassword))
