@@ -64,7 +64,11 @@ func (s *EmailPasswordResetIssuer) CheckpointInput(ctx context.Context, input Em
 	if err != nil {
 		return nil, err
 	}
-	p := s.state().store.codec
+	state := s.state()
+	if state == nil {
+		return nil, ErrInvalidCommand
+	}
+	p := state.store.codec
 	sealed, err := p.crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: plain, KeyReference: p.current, Context: aad})
 	if err != nil {
 		return nil, custodyFailure(ctx)
@@ -86,7 +90,11 @@ func (s *EmailPasswordResetIssuer) RestoreInput(ctx context.Context, binding ide
 	if err != nil {
 		return EmailPasswordResetSendInput{}, ErrInvalidCommand
 	}
-	plain, err := s.state().store.codec.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
+	state := s.state()
+	if state == nil {
+		return EmailPasswordResetSendInput{}, ErrInvalidCommand
+	}
+	plain, err := state.store.codec.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
 	defer clear(plain)
 	if err != nil || len(plain) > 16384 {
 		return EmailPasswordResetSendInput{}, ErrInvalidCommand

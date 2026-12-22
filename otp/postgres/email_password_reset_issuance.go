@@ -227,7 +227,11 @@ func (s *EmailPasswordResetIssuer) Prepare(ctx context.Context, root identity.Co
 	if err != nil {
 		return nil, err
 	}
-	return s.state().store.generatePreparedSend(ctx, root, i.record, generation, aad)
+	state := s.state()
+	if state == nil {
+		return nil, ErrInvalidCommand
+	}
+	return state.store.generatePreparedSend(ctx, root, i.record, generation, aad)
 }
 
 // PreparedEmailPasswordResetSend is authenticated original native code/delivery
@@ -264,6 +268,9 @@ func (s *EmailPasswordResetIssuer) Restore(ctx context.Context, root identity.Co
 		return PreparedEmailPasswordResetSend{}, ErrInvalidCommand
 	}
 	p := s.state()
+	if p == nil {
+		return PreparedEmailPasswordResetSend{}, ErrInvalidCommand
+	}
 	phase, generated, err := restoreSendOutputContext(ctx, p.store, p.store.send.delivery, i.binding, generation, bearer, wire, aad)
 	if err != nil {
 		return PreparedEmailPasswordResetSend{}, err

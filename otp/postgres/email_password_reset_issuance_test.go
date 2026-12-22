@@ -136,7 +136,8 @@ func emailOTPResetPreparedSendFixture(t *testing.T) PreparedEmailPasswordResetSe
 func TestEmailOTPResetIssuerGeneratesAndRestoresOriginalNativeCode(t *testing.T) {
 	prepared := emailOTPResetPreparedSendFixture(t)
 	plan, err := prepared.Plan()
-	if err != nil || len(plan.Intents) != 1 || plan.Intents[0].Purpose != "otp-password-reset" || plan.Intents[0].SubjectID != prepared.state().input.binding.AnonymousFlowID {
+	state := prepared.state()
+	if err != nil || state == nil || len(plan.Intents) != 1 || plan.Intents[0].Purpose != "otp-password-reset" || plan.Intents[0].SubjectID != state.input.binding.AnonymousFlowID {
 		t.Fatal("selected code delivery lost original scope", err)
 	}
 }
@@ -152,6 +153,9 @@ func newEmailOTPResetConfirmationFixture(t *testing.T) emailOTPResetConfirmation
 	t.Helper()
 	prepared := emailOTPResetPreparedSendFixture(t)
 	source := prepared.state()
+	if source == nil {
+		t.Fatal("prepared send has no state")
+	}
 	issued, err := source.custody.challenge.Bindings()
 	if err != nil {
 		t.Fatal(err)
