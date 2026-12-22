@@ -187,7 +187,7 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	// The password-change and first-password owners pass only their dedicated
 	// proof denial; a ForbiddenError from any helper stays redacted like any failure.
 	//glippy:ignore error-type-assertion -- only the owner's unwrapped proof denial may pass; wrapped errors stay redacted.
-	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b)) {
+	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b) || oauthLinkStartPreparationDenial(b)) {
 		return nil, identity.ProofDeniedError{}
 	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
@@ -307,4 +307,15 @@ func generatePhonePasswordResetRequestPreparation(ctx context.Context, owner Pho
 		return nil, "", err
 	}
 	return wire, preparer.subject, nil
+}
+
+// oauthLinkStartPreparationDenial admits only the exact native OAuth account
+// link start owner, whose preparation returns ProofDeniedError for a genuine
+// session, CSRF or actor mismatch, a stale primary authentication or an
+// explicit policy Deny.
+func oauthLinkStartPreparationDenial(b RequestKeyPreparationBinding) bool {
+	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.account.link-start" && b.Feature == FeatureRegistration{
+		Contributor: ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.rp-initiation", Version: 1},
+		Operation:   identity.FeatureOperation{Owner: "identity/oauth", OperationID: "identity.account.link-start", SchemaID: "identity.account.link-start.rp-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+	}
 }

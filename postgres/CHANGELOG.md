@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pass through the native keyed OAuth account link start owner's dedicated
+  `ProofDeniedError` from request-key preparation.
+
 - Add the signed-in One Tap link profile: `OneTapLinkStartOperation`,
   `OneTapLinkCallbackOperation`, `OneTapExplicitLinkIntent`/`Field`,
   `Repository.ApplyOneTapExplicitLink`, `Work.OneTapExplicitLinkConsumption` and
