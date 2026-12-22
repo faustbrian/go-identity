@@ -51,7 +51,11 @@ func (s *ChangeWorkflow) Change(ctx context.Context, r password.ChangeRequest) (
 	if err := r.Validate(); err != nil {
 		return password.ChangeResult{}, err
 	}
-	result, err := s.native().Change(ctx, PasswordChangeRequest{TenantID: r.TenantID, Session: r.Session, Proof: r.Proof, Password: r.Password, Caller: r.Caller, Network: r.Network}, r.IdempotencyKey)
+	disposition, err := passwordChangeDisposition(r.RevokePolicy)
+	if err != nil {
+		return password.ChangeResult{}, err
+	}
+	result, err := s.native().Change(ctx, PasswordChangeRequest{TenantID: r.TenantID, Session: r.Session, Proof: r.Proof, Password: r.Password, Caller: r.Caller, Network: r.Network, SessionDisposition: disposition}, r.IdempotencyKey)
 	return portableChangeResult(result), err
 }
 

@@ -254,6 +254,10 @@ func (s *KeyedPasswordChangeService) requestIntent(ctx context.Context, r Passwo
 	if r.Caller.Request.Subject.Kind != authorization.SubjectUser || !reauthenticationText(string(r.Caller.Request.Subject.ID), 128) || !reauthenticationText(string(r.TenantID), 128) || !reauthenticationText(r.Network, 128) || r.Password.Len() < int(s.native.c.Screening.MinimumBytes) || r.Password.Len() > int(s.native.c.Screening.MaximumBytes) || len(r.Session.Token()) > 128 {
 		return identity.RequestIntent{}, password.ErrPasswordWork
 	}
+	disposition, err := passwordChangeRequestedDisposition(s.native.c.SessionDisposition, r.SessionDisposition)
+	if err != nil {
+		return identity.RequestIntent{}, err
+	}
 	// Upstream structure is bounded before serialization; current signed proof
 	// authentication occurs only while preparing the original mapping candidate.
 	if r.Proof.Validate(s.proofUse(r, r.Proof.Proof.IssuedAt)) != nil {
@@ -288,6 +292,7 @@ func (s *KeyedPasswordChangeService) requestIntent(ctx context.Context, r Passwo
 		{Name: "bearer", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest("bearer", []byte(r.Session.Token()))}},
 		{Name: "proof", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest("proof", proof)}},
 		{Name: "network", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: r.Network}},
+		{Name: keyedPasswordDispositionField, Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(disposition)}},
 	}
 	if s.csrf != nil {
 		// A fixed non-authoritative binding provides stable purpose-specific token

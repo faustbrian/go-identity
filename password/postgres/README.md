@@ -1403,11 +1403,14 @@ The sole kernel transaction consumes the original proof exactly once, updates
 password material and credential/user authority, and writes mandatory audit and
 lifecycle outbox effects. Rollback restores proof availability and material;
 the protected risk attempt is not refunded. Original signed record bytes remain
-unchanged. Startup `SessionDisposition` selects preserve, revoke-other or
-revoke-all; `MaximumSessions` limits the complete active-state set, not each page.
-Zero values select **revoke-all**, including the source, and a cap of 100000.
-Requests cannot override policy. The original command freezes the selection and
-limit; exceeding the cap rolls back all effects, including proof consumption.
+unchanged. Each request selects preserve, revoke-other (the source session
+continues) or revoke-all. Startup `SessionDisposition` is the minimum a request
+may select: a weaker selection is denied, never upgraded. `MaximumSessions`
+limits the complete active-state set, not each page. Zero values select a
+**revoke-all** minimum, including the source, and a cap of 100000. The original
+command freezes the selection and limit, and keyed retries restore the original
+selection from its encrypted intent; exceeding the cap rolls back all effects,
+including proof consumption.
 
 Preservation continues eligible single-factor password sessions against the
 exact successor reference and credential epoch without changing historical

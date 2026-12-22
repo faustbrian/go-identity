@@ -17,6 +17,7 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
+	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	primitive "github.com/faustbrian/go-password/v2"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
@@ -27,10 +28,11 @@ import (
 // match an explicitly allowlisted password verification target on Source.
 // MaximumAge is positive and at most 15 minutes. Screening uses Source's exact
 // primitive and trusted clock. History is disabled; current-password reuse is
-// always denied. SessionDisposition and MaximumSessions freeze trusted startup
-// policy in each original command; they are not request-selectable. Zero selects
-// revoke-all and a whole-set cap of 100000, preserving strict invalidation.
-// Explicit preservation supports the source's single-factor password profile.
+// always denied. SessionDisposition is the trusted startup minimum for the
+// request-selected disposition: a weaker request is denied, never upgraded.
+// MaximumSessions is the frozen whole-set cap. Zero selects a revoke-all minimum
+// and a cap of 100000, preserving strict invalidation by default. Explicit
+// preservation supports the source's single-factor password profile.
 type PasswordChangeConfig struct {
 	// PolicyID is trusted original-command/audit attribution. Empty retains
 	// the existing identity-password profile; it is never request-selectable.
@@ -57,15 +59,18 @@ type PasswordChangeScreeningCollector = func(context.Context, identity.CommandBi
 
 // PasswordChangeRequest borrows the original bearer, issued password-specific
 // proof and new raw-byte secret. Caller and Network have trusted transport
-// provenance. No request-selected user, session version, clock or assurance is
-// accepted. Destroy Password after Change returns; it is not retained.
+// provenance. SessionDisposition is the caller's explicit selection, bounded
+// below by the configured minimum and frozen into the original command. No
+// request-selected user, session version, clock or assurance is accepted.
+// Destroy Password after Change returns; it is not retained.
 type PasswordChangeRequest struct {
-	TenantID identity.TenantID
-	Session  bearerauth.BearerCredential
-	Proof    auth.ReauthenticationProof
-	Password primitive.Secret
-	Caller   authorization.DecisionContext
-	Network  string
+	TenantID           identity.TenantID
+	Session            bearerauth.BearerCredential
+	Proof              auth.ReauthenticationProof
+	Password           primitive.Secret
+	Caller             authorization.DecisionContext
+	Network            string
+	SessionDisposition sessionpg.PasswordChangeSessionDisposition
 }
 
 // PasswordChangeResult reports the original journal outcome, never hash/proof
@@ -154,6 +159,36 @@ func passwordChangeSessionPolicy(c PasswordChangeConfig) (PasswordChangeConfig, 
 	return c, nil
 }
 
+// passwordChangeRequestedDisposition admits the explicit request selection only
+// when it is at least as strict as the trusted minimum. Weaker selections are a
+// policy denial; nothing is silently strengthened. Unknown values are invalid.
+func passwordChangeRequestedDisposition(minimum, requested sessionpg.PasswordChangeSessionDisposition) (sessionpg.PasswordChangeSessionDisposition, error) {
+	if requested < sessionpg.PasswordChangePreserveSessions || requested > sessionpg.PasswordChangeRevokeAllSessions || minimum < sessionpg.PasswordChangePreserveSessions || minimum > sessionpg.PasswordChangeRevokeAllSessions {
+		return 0, password.ErrPasswordWork
+	}
+	if requested < minimum {
+		return 0, identity.ForbiddenError{}
+	}
+	return requested, nil
+}
+
+// passwordChangeDisposition maps the portable explicit selection exactly.
+func passwordChangeDisposition(p session.RevokePolicy) (sessionpg.PasswordChangeSessionDisposition, error) {
+	profile, err := p.Profile()
+	if err != nil {
+		return 0, password.ErrPasswordWork
+	}
+	switch profile {
+	case "preserve":
+		return sessionpg.PasswordChangePreserveSessions, nil
+	case "revoke-other":
+		return sessionpg.PasswordChangeRevokeOtherSessions, nil
+	case "revoke-all":
+		return sessionpg.PasswordChangeRevokeAllSessions, nil
+	}
+	return 0, password.ErrPasswordWork
+}
+
 // Only the existing password source is selectable. Unused authority methods
 // fail closed: this private composition cannot validate access/permanent login.
 type passwordProofSource struct{ *Repository }
@@ -202,6 +237,10 @@ func (s *PasswordChangeService) Change(ctx context.Context, r PasswordChangeRequ
 		}
 	}()
 	if err = ctx.Err(); err != nil {
+		return result, err
+	}
+	disposition, err := passwordChangeRequestedDisposition(s.c.SessionDisposition, r.SessionDisposition)
+	if err != nil {
 		return result, err
 	}
 	original, err := s.source.lookup(ctx, r.TenantID, r.Session)
@@ -290,7 +329,7 @@ func (s *PasswordChangeService) Change(ctx context.Context, r PasswordChangeRequ
 	if err != nil {
 		return result, password.ErrPasswordWork
 	}
-	sessionFields, err := sessionpg.PasswordChangeSessionFields(original, s.c.SessionDisposition, s.c.MaximumSessions)
+	sessionFields, err := sessionpg.PasswordChangeSessionFields(original, disposition, s.c.MaximumSessions)
 	if err != nil {
 		return result, err
 	}

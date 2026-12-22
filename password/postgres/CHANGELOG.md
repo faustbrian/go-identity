@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Breaking: password change takes the request-selected session disposition
+  (`PasswordChangeRequest.SessionDisposition`, mapped from the portable
+  `RevokePolicy`). Startup `SessionDisposition` is now a minimum; weaker
+  selections deny. Keyed intent binds the selection, so a changed selection
+  under the same key conflicts and retries restore the original.
+
 - Add opt-in current-address confirmation before pending email attachment,
   using original encrypted candidate intent, existing one-use consumption and
   child issuance in the same Work. Keep default managed-email framing unchanged.

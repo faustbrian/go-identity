@@ -130,7 +130,11 @@ func (p *keyedPasswordChangePhase) originalCommand(c *kernel.Coordinator, regist
 	if err != nil {
 		return identity.Command{}, kernel.CommandPlan{}, err
 	}
-	sessionFields, err := sessionpg.PasswordChangeSessionFields(original, p.service.native.c.SessionDisposition, p.service.native.c.MaximumSessions)
+	disposition, err := keyedPasswordDisposition(p.service.native.c.SessionDisposition, input.RequestInput)
+	if err != nil {
+		return identity.Command{}, kernel.CommandPlan{}, err
+	}
+	sessionFields, err := sessionpg.PasswordChangeSessionFields(original, disposition, p.service.native.c.MaximumSessions)
 	if err != nil {
 		return identity.Command{}, kernel.CommandPlan{}, err
 	}
@@ -155,6 +159,24 @@ func (p *keyedPasswordChangePhase) originalCommand(c *kernel.Coordinator, regist
 	p.command = command
 	plan, err := passwordChangePlan(c, registry, phase, input.Binding, command, counters, input.OccurredAt)
 	return command, plan, err
+}
+
+const keyedPasswordDispositionField = "session-disposition"
+
+// keyedPasswordDisposition restores the original request-selected disposition
+// from the authenticated encrypted intent. Retries never reselect it; a missing,
+// duplicated or now-weaker value denies instead of adopting startup policy.
+func keyedPasswordDisposition(minimum sessionpg.PasswordChangeSessionDisposition, fields []identity.FeatureField) (sessionpg.PasswordChangeSessionDisposition, error) {
+	var found []identity.FeatureField
+	for _, f := range fields {
+		if f.Name == keyedPasswordDispositionField {
+			found = append(found, f)
+		}
+	}
+	if len(found) != 1 || found[0].Value.Kind != identity.FeatureUint64 || found[0].Value.Uint64 > uint64(sessionpg.PasswordChangeRevokeAllSessions) {
+		return 0, password.ErrPasswordWork
+	}
+	return passwordChangeRequestedDisposition(minimum, sessionpg.PasswordChangeSessionDisposition(found[0].Value.Uint64))
 }
 
 func keyedPasswordMetadata(c identity.Command) (identity.FeatureCommandSpec, bool) {

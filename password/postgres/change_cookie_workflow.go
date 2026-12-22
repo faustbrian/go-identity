@@ -54,7 +54,11 @@ func (s *CookieChangeWorkflow) Change(ctx context.Context, r password.CookieChan
 		return password.ChangeResult{}, err
 	}
 	input := r.Request
-	result, err := s.native().Change(ctx, CookiePasswordChangeRequest{Request: PasswordChangeRequest{TenantID: input.TenantID, Session: input.Session, Proof: input.Proof, Password: input.Password, Caller: input.Caller, Network: input.Network}, IdempotencyKey: input.IdempotencyKey, CSRFToken: r.CSRFToken})
+	disposition, err := passwordChangeDisposition(input.RevokePolicy)
+	if err != nil {
+		return password.ChangeResult{}, err
+	}
+	result, err := s.native().Change(ctx, CookiePasswordChangeRequest{Request: PasswordChangeRequest{TenantID: input.TenantID, Session: input.Session, Proof: input.Proof, Password: input.Password, Caller: input.Caller, Network: input.Network, SessionDisposition: disposition}, IdempotencyKey: input.IdempotencyKey, CSRFToken: r.CSRFToken})
 	return portableChangeResult(result), err
 }
 
