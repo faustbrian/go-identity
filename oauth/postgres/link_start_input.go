@@ -148,18 +148,24 @@ func (p *rpStartPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKe
 		return nil, identity.ForbiddenError{}
 	}
 	record, err := observed.Session.Bindings()
-	if err != nil || string(record.UserID) != string(r.Caller.Request.Subject.ID) || !s.possesses(r.TenantID, r.Session, r.CSRFToken, observed.Session) {
+	if err != nil {
 		return nil, identity.ForbiddenError{}
 	}
+	if string(record.UserID) != string(r.Caller.Request.Subject.ID) || !s.possesses(r.TenantID, r.Session, r.CSRFToken, observed.Session) {
+		return nil, identity.ProofDeniedError{}
+	}
 	life, err := observed.Session.Lifetime(c.Session.Validation.Clock.Now())
-	if err != nil || !life.Fresh {
+	if err != nil {
 		return nil, identity.ForbiddenError{}
+	}
+	if !life.Fresh {
+		return nil, identity.ProofDeniedError{}
 	}
 	caller := r.Caller.Clone()
 	caller.Request.Environment.Time = started
 	decision, err := c.Coordinator.AdmissionPolicy.Authorization.Decide(ctx, caller)
-	if err != nil || decision.Outcome != authorization.Allow || uint64(decision.Revision) != c.Coordinator.AdmissionPolicy.PolicyVersion {
-		return nil, identity.ForbiddenError{}
+	if err := keyedDecisionFailure(ctx, decision, err, c.Coordinator.AdmissionPolicy.PolicyVersion); err != nil {
+		return nil, err
 	}
 	factors, err := mfapg.ReadOAuthLinkFactors(ctx, s.pool, r.TenantID, record.UserID, c.Session.Repository.MaximumDuration)
 	if err != nil {

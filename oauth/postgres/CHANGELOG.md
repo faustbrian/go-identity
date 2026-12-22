@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keyed account link start preparation returns `identity.ProofDeniedError` for
+  a genuine session, CSRF or actor mismatch, a primary authentication that is
+  no longer fresh or an explicit policy Deny. Authorization outages are
+  unavailable; an expired session or stale policy revision stays retryable.
+
 - Add `OneTapStartService.ListDisabledProviderOrigins` and
   `DrainDisabledProviderOrigins`. The drain pages a disabled provider's
   unerased One Tap custody and retires each original with a fresh command,
