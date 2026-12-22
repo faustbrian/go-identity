@@ -4,9 +4,12 @@
 
 - Select a fixed single-shard cluster primary with original node and epoch
   continuity, bounded exact all-slot ownership and no replicas. Cross-slot
-  requests fail before IO; redirect, unknown, migration, reset and epoch changes
-  deny without following, retrying or renewing retained evidence. Existing
-  standalone and replicated-primary selections remain distinct and unchanged.
+  requests fail before IO. A positive MOVED, ASK, TRYAGAIN or CLUSTERDOWN reply,
+  migration, reset or epoch change retires the owner without following, retrying
+  or renewing retained evidence; transport loss and caller cancellation remain
+  per-operation unknown outcomes. The `valkey-tls-cluster` testenv service runs
+  the live profile test. Existing standalone and replicated-primary selections
+  remain distinct and unchanged.
 
 - Add explicit single-replica `replicated-primary` selection without changing
   standalone behavior. Retain original server and replication lineage, require

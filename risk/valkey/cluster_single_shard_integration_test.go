@@ -13,16 +13,17 @@ import (
 	"time"
 )
 
-// The task runner converts only its private TLS fixture into one all-slot
-// primary plus an empty peer before this test. Primary custody remains simulated
-// in the shared public native admission fixture, not PostgreSQL/Reference proof.
+// The repository's valkey-tls-cluster harness supplies exactly this task's
+// all-slot primary and its empty primary peer (VALKEY_TLS_PEER_ENDPOINT).
+// Primary custody remains simulated in the shared public native admission
+// fixture, not PostgreSQL/Reference proof.
 func TestClusterSingleShardLiveValkey(t *testing.T) {
 	testOwnedCurrentAdmissionLiveValkey(t, TopologyClusterSingleShard)
 }
 
 func testClusterSingleShardLiveLoss(t *testing.T, original *nativeTransport, probe string) {
 	t.Helper()
-	endpoint := os.Getenv("VALKEY_TLS_REPLICA_ENDPOINT")
+	endpoint := os.Getenv("VALKEY_TLS_PEER_ENDPOINT")
 	if !strings.HasPrefix(endpoint, "rediss://localhost:") || endpoint == original.config.endpoint {
 		t.Fatal("distinct task-owned empty cluster peer required")
 	}
@@ -117,8 +118,13 @@ func testClusterSingleShardLiveLoss(t *testing.T, original *nativeTransport, pro
 		return transport
 	}
 	epochObserver := observe()
-	if frame := command(primary, "CLUSTER", "BUMPEPOCH"); !bytes.HasPrefix(frame, []byte("+BUMPED ")) {
-		t.Fatal("private cluster epoch did not advance")
+	// The valkey-tls-cluster harness fixes the primary's config epoch below the
+	// peer's, so BUMPEPOCH on the primary always advances both of its epochs.
+	if epochObserver.clusterConfigEpoch != "1" || epochObserver.clusterCurrentEpoch != "2" {
+		t.Fatal("harness did not fix primary config epoch 1 below current epoch 2")
+	}
+	if frame := command(primary, "CLUSTER", "BUMPEPOCH"); !bytes.Equal(frame, []byte("+BUMPED 3\r\n")) {
+		t.Fatal("private cluster primary epoch did not advance to 3")
 	}
 	if _, err := epochObserver.executeScript(ctx, "return {'unexpected','epoch'}", nil, nil); err == nil {
 		t.Fatal("changed current/config epoch rebound native admission")

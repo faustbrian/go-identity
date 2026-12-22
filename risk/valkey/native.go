@@ -264,8 +264,14 @@ func (t *nativeTransport) executeScript(ctx context.Context, script string, keys
 	}
 	values, evalErr := cell.eval(script, keys, args)
 	if evalErr != nil {
-		if t.config.topology == TopologyClusterSingleShard {
-			_ = t.loseContinuity()
+		// Only a positive cluster routing reply retires the owner. Transport loss
+		// and caller cancellation stay per-operation unknown outcomes, as in
+		// standalone; the frozen epochs catch real moves at the next profile.
+		if errors.Is(evalErr, errNativeClusterRouting) {
+			if t.config.topology == TopologyClusterSingleShard {
+				_ = t.loseContinuity()
+			}
+			return nil, ErrOutcomeUnknown
 		}
 		return nil, evalErr
 	}
@@ -303,6 +309,9 @@ func (cell *nativeConnection) eval(script string, keys, args []string) ([]string
 		return nil, ErrOutcomeUnknown
 	}
 	defer clear(frame)
+	if nativeClusterRouting(frame) {
+		return nil, errNativeClusterRouting
+	}
 	values, decodeErr := nativeStringArray(frame)
 	if decodeErr != nil || len(values) < 2 || len(values) > 19 {
 		return nil, ErrOutcomeUnknown

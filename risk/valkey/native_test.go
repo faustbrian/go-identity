@@ -541,6 +541,28 @@ func TestNativeTransportRejectsUnprovedStartup(t *testing.T) {
 			t.Fatal("unproved startup reached mutation")
 		}
 	}
+	// HELLO must report the explicitly selected mode, in both directions.
+	for _, tc := range []struct{ topology, mode string }{
+		{TopologyStandalone, "cluster"},
+		{TopologyReplicatedPrimary, "cluster"},
+		{TopologyClusterSingleShard, "standalone"},
+	} {
+		transport, fixture := nativeFixture(t, func([]string) string { return nativeArray([]string{"unavailable", plan.fingerprint}) })
+		if tc.topology == TopologyClusterSingleShard {
+			transport, fixture = clusterSingleShardFixture(t, func([]string) string { return nativeArray([]string{"unavailable", plan.fingerprint}) })
+		}
+		transport.config.topology = tc.topology
+		fixture.startupReply = "+OK\r\n*6\r\n$7\r\nversion\r\n$5\r\n8.0.0\r\n$5\r\nproto\r\n:2\r\n$4\r\nmode\r\n$" + strconv.Itoa(len(tc.mode)) + "\r\n" + tc.mode + "\r\n"
+		if _, err := transport.execute(context.Background(), plan); !errors.Is(err, ErrOutcomeUnknown) {
+			t.Fatal("mismatched HELLO mode admitted", tc.topology, tc.mode, err)
+		}
+		fixture.mu.Lock()
+		requests, profiles := len(fixture.requests), fixture.profiles
+		fixture.mu.Unlock()
+		if requests != 0 || profiles != 0 {
+			t.Fatal("mismatched HELLO mode reached profile or mutation", tc.topology)
+		}
+	}
 }
 
 func TestNativeTransportDrainIncludesLifetimeCallback(t *testing.T) {

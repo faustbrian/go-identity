@@ -252,12 +252,29 @@ facts leave the script. Existing 128-byte element and full-frame bounds remain
 unchanged. Credentials must permit those three read-only cluster subcommands
 in addition to the existing native operations.
 
-An observed redirect, ambiguous effect, reset, node or epoch change permanently
-retires that owner. MOVED/ASK, TRYAGAIN and CLUSTERDOWN are redacted unavailable/
-unknown outcomes, not noncommit declarations, alternate endpoints, ASKING or
-automatic retries. Current primary journal eligibility, exact native confirmation,
+A positive `MOVED`, `ASK`, `TRYAGAIN` or `CLUSTERDOWN` reply, detected before
+redaction, permanently retires that owner, as does a reset, node or epoch change
+seen by the next profile check. These replies are redacted unknown outcomes, not
+noncommit declarations, alternate endpoints, ASKING or automatic retries.
+Transport loss and caller cancellation stay per-operation unknown outcomes, as
+in standalone; they do not retire the shared owner for other tenants. Current primary journal eligibility, exact native confirmation,
 original replay and expiry retain their owners. No cache authority, durable
 lockout, new evidence lifetime or replication guarantee is added.
+
+`TestClusterSingleShardLiveValkey` exercises the same public native recovery,
+store and admission path against the repository's `valkey-tls-cluster` fixture:
+a TLS Valkey 9.1 all-slot primary and an empty primary peer. It also observes
+real MOVED and migration ASK denial, no healing after the slot is restored, and
+separate epoch-bump and HARD-reset denial. Run it from the repository root:
+
+```sh
+(cd tools && GOWORK=off go build -o "${TMPDIR:-/tmp}/testenv" ./testenv)
+"${TMPDIR:-/tmp}/testenv" -services=valkey-tls-cluster -- sh -c 'cd risk/valkey &&
+  IDENTITY_RISK_VALKEY_TEST_ENDPOINT="$VALKEY_TLS_ENDPOINT" \
+  IDENTITY_RISK_VALKEY_TEST_CA="$VALKEY_TLS_CA_FILE" \
+  IDENTITY_RISK_VALKEY_TEST_PASSWORD_FILE="$VALKEY_TLS_PASSWORD_FILE" \
+  GOWORK=off go test -tags=integration -count=1 -run "^TestClusterSingleShardLiveValkey$" .'
+```
 
 The profile follows [CLUSTER INFO](https://valkey.io/commands/cluster-info/),
 [NODES](https://valkey.io/commands/cluster-nodes/) and

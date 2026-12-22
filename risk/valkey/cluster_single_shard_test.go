@@ -179,8 +179,24 @@ func TestClusterSingleShardRedirectAndUnknownNeverRetry(t *testing.T) {
 			if !errors.Is(err, ErrOutcomeUnknown) || declarationErr != nil || outcome != risk.CounterUnknown || strings.Contains(err.Error(), "foreign.test") {
 				t.Fatal("cluster redirect/ambiguity granted noncommit, disclosed routing or granted admission", outcome, err)
 			}
+			if effects.Load() != 1 {
+				t.Fatal("cluster redirect or unknown outcome retried within the operation")
+			}
+			transport.mu.Lock()
+			retired := transport.continuityLost
+			transport.mu.Unlock()
+			if response == "" {
+				// Transport loss is a per-operation unknown, not cluster evidence.
+				if retired {
+					t.Fatal("transport loss retired the cluster owner")
+				}
+				return
+			}
+			if !retired {
+				t.Fatal("positive cluster routing reply did not retire the owner")
+			}
 			if _, err := transport.execute(t.Context(), plan); err == nil || effects.Load() != 1 {
-				t.Fatal("cluster redirect or unknown outcome retried")
+				t.Fatal("retired cluster owner retried after a routing reply")
 			}
 			fixture.mu.Lock()
 			defer fixture.mu.Unlock()
@@ -203,5 +219,104 @@ func TestClusterSingleShardCrossSlotFailsBeforeDial(t *testing.T) {
 	defer fixture.mu.Unlock()
 	if fixture.dials != 0 || len(fixture.requests) != 0 {
 		t.Fatal("cross-slot validation happened after native IO")
+	}
+}
+
+func TestClusterSingleShardCancelledReadOnlyCheckKeepsOwner(t *testing.T) {
+	plan, _, _ := nativePlan(t)
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var calls atomic.Int32
+	transport, fixture := clusterSingleShardFixture(t, func([]string) string {
+		if calls.Add(1) == 1 {
+			entered <- struct{}{}
+			<-release
+			return ""
+		}
+		return nativeArray([]string{"current", "read-only"})
+	})
+	defer close(release)
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() { <-entered; cancel() }()
+	if _, err := transport.executeScript(ctx, "return {'current','read-only'}", []string{plan.keys[0]}, nil); err == nil {
+		t.Fatal("cancelled read-only check admitted")
+	}
+	transport.mu.Lock()
+	retired := transport.continuityLost
+	transport.mu.Unlock()
+	if retired {
+		t.Fatal("one caller's cancellation retired the shared cluster owner")
+	}
+	values, err := transport.executeScript(t.Context(), "return {'current','read-only'}", []string{plan.keys[0]}, nil)
+	if err != nil || !reflect.DeepEqual(values, []string{"current", "read-only"}) {
+		t.Fatal("later read-only check denied after an unrelated cancellation", err)
+	}
+	fixture.mu.Lock()
+	defer fixture.mu.Unlock()
+	if fixture.dials != 2 {
+		t.Fatal("cancelled connection was reused instead of replaced", fixture.dials)
+	}
+}
+
+// The Go owner revalidates the scalar epochs itself; the fixture bypasses Lua.
+func TestClusterSingleShardGoRejectsInvalidEpochFacts(t *testing.T) {
+	for name, epochs := range map[string][2]string{
+		"non_canonical_current": {"02", "1"},
+		"non_canonical_own":     {"2", "01"},
+		"own_after_current":     {"1", "2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			plan, _, _ := nativePlan(t)
+			transport, fixture := clusterSingleShardFixture(t, func([]string) string {
+				t.Error("invalid epoch facts reached the effect")
+				return ""
+			})
+			fixture.profileReply = func() string {
+				return nativeArray([]string{strings.Repeat("b", 40), "0", strings.Repeat("c", 40), epochs[0], epochs[1]})
+			}
+			if _, err := transport.execute(t.Context(), plan); err == nil {
+				t.Fatal("invalid cluster epoch facts admitted")
+			}
+			fixture.mu.Lock()
+			defer fixture.mu.Unlock()
+			if len(fixture.requests) != 0 {
+				t.Fatal("invalid cluster epoch facts reached native effect")
+			}
+		})
+	}
+}
+
+func clusterSingleShardProfileReply(t *testing.T, info, nodes string) []string {
+	t.Helper()
+	db := newScriptDB()
+	db.info = strings.Replace(replicatedPrimaryInfo(), "connected_slaves:1", "connected_slaves:0", 1)
+	db.clusterInfo, db.clusterID, db.clusterNodes = info, strings.Repeat("c", 40), nodes
+	reply := runRecoveryScript(t, db, nativeProfileScript, nil, []string{"cluster-single-shard"})
+	if db.writes != 0 {
+		t.Fatal("cluster profile mutated state")
+	}
+	return reply
+}
+
+// NODES agrees with INFO here, so only the INFO epoch ordering guard can deny.
+func TestClusterSingleShardLuaRejectsOwnEpochAfterCurrent(t *testing.T) {
+	info := strings.Replace(strings.Replace(clusterSingleShardInfo(), "current_epoch:2", "current_epoch:1", 1), "my_epoch:1", "my_epoch:2", 1)
+	info = strings.Replace(info, "known_nodes:2", "known_nodes:1", 1)
+	nodes := strings.Repeat("c", 40) + " 127.0.0.1:6379@16379 myself,master - 0 0 2 connected 0-16383\n"
+	if reply := clusterSingleShardProfileReply(t, info, nodes); reply[0] != "unavailable" {
+		t.Fatal("own epoch after current epoch admitted")
+	}
+	healthy := strings.Replace(info, "current_epoch:1", "current_epoch:2", 1)
+	if reply := clusterSingleShardProfileReply(t, healthy, nodes); reply[0] == "unavailable" {
+		t.Fatal("equal current and own epochs denied")
+	}
+}
+
+// Two rows with the configured ID stay within the two-row and member bounds,
+// so only the duplicate-owner guard can deny.
+func TestClusterSingleShardLuaRejectsDuplicateConfiguredNode(t *testing.T) {
+	row := strings.Repeat("c", 40) + " 127.0.0.1:6379@16379 myself,master - 0 0 1 connected 0-16383\n"
+	if reply := clusterSingleShardProfileReply(t, clusterSingleShardInfo(), row+row); reply[0] != "unavailable" {
+		t.Fatal("duplicate configured node row admitted")
 	}
 }
