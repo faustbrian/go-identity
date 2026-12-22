@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Export `TenantDisabledEvent` and `TenantRestoredEvent`, the lifecycle event
+  types a committed tenant disable or restore publishes.
+
 - Add `ProofDeniedError`, a distinct redacted denial for a presented proof
   that owners return only for genuine mismatches, so durable preparation can
   pass it through while every other error stays unavailable.

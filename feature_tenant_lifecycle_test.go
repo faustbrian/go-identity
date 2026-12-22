@@ -46,3 +46,9 @@ func TestTenantLifecycleCommandKeepsRecordSeparateFromServiceAndUser(t *testing.
 		})
 	}
 }
+
+func TestTenantLifecycleEventNamesAreStable(t *testing.T) {
+	if identity.TenantDisabledEvent != "tenant.disabled.v1" || identity.TenantRestoredEvent != "tenant.restored.v1" {
+		t.Fatal("published tenant lifecycle event names changed")
+	}
+}
