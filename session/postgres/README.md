@@ -620,6 +620,24 @@ continues rejecting phone recipients. No secondary SMS/recovery fallback or
 HTTP route is implicit. Install the selected password/MFA session histories and
 the phone primary/continuation forward suffixes through their actual owners.
 
+## Phone SMS-code primary and confirmed TOTP
+
+`NewMFAPhoneOTPTOTPCompletionEffect` selects only an original phone SMS-code
+primary (`identity.phone.signin`) followed by confirmed TOTP. In the same
+protected Work it rereads the unchanged phone signin browser intent and
+requires the verified phone recipient, the original OTP command and the
+continuation's primary times. Email, password, magic-link origins and
+SMS/recovery factors cannot substitute; other completion effects deny an OTP
+primary.
+
+Install `PhoneOTPMFARecordMigrationSource` last in the record-constraint
+chain before persisting these sessions (schemas 33/34). Read them with
+`NewMFAPhoneOTPSessionService`, which requires the original verified phone and
+current confirmed TOTP; single-factor OTP readers never admit them. Revocation
+needs the `MFAPhoneOTP` revoke executor profile and carries the factor.
+Rotation is intentionally unsupported, as for magic-link MFA sessions: there
+is no factor-bound rotation owner for this primary, so it denies.
+
 ## Provider-bound One Tap session issuance
 
 Install both steps from `OneTapCallbackSessionMigrationSource` after the

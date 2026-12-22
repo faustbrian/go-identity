@@ -118,6 +118,7 @@ type primarySessionReader struct {
 	otp                         *OTPAdmissionConfig
 	magicLink                   *MagicLinkAdmissionConfig
 	mfaMagicLink                *MagicLinkAdmissionConfig
+	mfaPhoneOTP                 *MagicLinkAdmissionConfig
 	mfaFactors                  *mfapg.TOTPSessionFactorReader
 	mfaOTPFactors               *mfapg.OTPSessionFactorReader
 	mfaPassword                 bool
@@ -228,6 +229,12 @@ func (r *primarySessionReader) ObserveSession(ctx context.Context, lookup sessio
 		}
 		if spec.Authentication.Kind == session.AuthenticationVerified && r.mfaPassword && r.mfaFactors != nil {
 			return r.observeCredential(bounded, stored, start)
+		}
+		if spec.Authentication.Kind == session.AuthenticationOTP {
+			if r.mfaPhoneOTP == nil || r.mfaFactors == nil {
+				return session.SessionObservation{}, session.ErrUnauthenticated
+			}
+			return r.observeMFAPhoneOTP(bounded, stored, start)
 		}
 		if spec.Authentication.Kind != session.AuthenticationMagicLink || r.mfaMagicLink == nil || r.mfaFactors == nil {
 			return session.SessionObservation{}, session.ErrUnauthenticated

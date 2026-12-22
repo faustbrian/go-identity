@@ -195,10 +195,27 @@ func (r *Repository) revokeRecordAdmission(record session.Session, b identity.Co
 	a, _ := s.Authority.Bindings()
 	switch s.Authentication.Kind {
 	case session.AuthenticationOTP:
-		if r.revokeAdmission.OTP == nil {
-			return deny()
+		var q kernel.DirectoryAuthorityQuery
+		var scope authorizationpg.AuthorityScope
+		var e error
+		if record.MFAAuthentication() != (session.MFAAuthentication{}) {
+			// The SMS-code primary plus TOTP carries its factor; it never
+			// falls back to single-factor OTP admission.
+			if r.revokeMFAPhoneOTP == nil {
+				return deny()
+			}
+			q, scope, e = mfaPhoneOTPSessionAdmission(*r.revokeMFAPhoneOTP, record)
+			m, me := record.MFAAuthentication().Bindings()
+			if me != nil {
+				return deny()
+			}
+			factor = &m
+		} else {
+			if r.revokeAdmission.OTP == nil {
+				return deny()
+			}
+			q, scope, e = otpSessionAdmission(*r.revokeAdmission.OTP, record)
 		}
-		q, scope, e := otpSessionAdmission(*r.revokeAdmission.OTP, record)
 		if e != nil {
 			return deny()
 		}

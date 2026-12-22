@@ -65,6 +65,7 @@ type Repository struct {
 	cookieUpdate                *revokeCSRFInput
 	revokeAdmission             *SingleFactorSessionAdmissionConfig
 	revokeMFAMagicLink          *MagicLinkAdmissionConfig
+	revokeMFAPhoneOTP           *MagicLinkAdmissionConfig
 	revokeMFAPassword           *IdentifierAdmissionConfig
 	revokeTrustedDevicePassword *IdentifierAdmissionConfig
 	revokePasskey               *passkeySessionSelection

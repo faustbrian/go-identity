@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
-	"github.com/faustbrian/go-identity/session"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -104,7 +104,11 @@ func TestPhoneOTPMFARecordMigrationPostgres(t *testing.T) {
 			"otp-factor":      func(m map[string]any) { m["MFA"].(map[string]any)["Method"] = "otp" },
 			"foreign-primary": func(m map[string]any) { m["MFA"].(map[string]any)["PrimaryCommandID"] = "BwcHBwcHBwcHBwcHBwcHBw" },
 			"factor-outlives": func(m map[string]any) {
-				m["MFA"].(map[string]any)["ValidUntil"] = m["OTP"].(map[string]any)["ValidUntil"].(string)[:19] + ".5Z"
+				until, err := time.Parse(storedTimeLayout, m["OTP"].(map[string]any)["ValidUntil"].(string))
+				if err != nil {
+					t.Fatal(err)
+				}
+				m["MFA"].(map[string]any)["ValidUntil"] = until.Add(time.Second).UTC().Format(storedTimeLayout)
 			},
 			"no-factor-authority": func(m map[string]any) {
 				m["Authority"].(map[string]any)["Factor"].(map[string]any)["Present"] = false
@@ -117,19 +121,15 @@ func TestPhoneOTPMFARecordMigrationPostgres(t *testing.T) {
 			}
 		}
 	}
-	// Historical profiles keep their original admission after cutover.
-	for _, legacy := range []session.Session{otpRecordFixture(t, true), magicLinkRecordFixture(t, true)} {
-		s, _ := legacy.Bindings()
-		if s.FamilyID != spec.FamilyID || s.SessionID != spec.SessionID {
-			continue
-		}
-		payload, expires, err := encodeRecord(legacy)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := write(payload, expires); err != nil && denied(err) {
-			t.Fatal("cutover rejected a historical record profile", err)
-		}
+	// The single-factor OTP profile shares this row's identity and must keep
+	// its original admission after cutover.
+	legacy := otpRecordFixture(t, true)
+	payload, expires, err := encodeRecord(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := write(payload, expires); err != nil {
+		t.Fatal("cutover rejected the historical single-factor OTP profile", err)
 	}
 	var remaining int
 	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM pg_catalog.pg_constraint WHERE conrelid='phone_otp_mfa_sessions.sessions'::regclass AND conname IN ('session_record_binding_v9','session_credential_continuation_v6')`).Scan(&remaining); err != nil || remaining != 0 {

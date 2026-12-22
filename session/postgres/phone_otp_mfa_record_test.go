@@ -6,6 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/faustbrian/go-authorization/v3"
+	authority "github.com/faustbrian/go-authorization/v3/postgres"
+	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
 
@@ -111,4 +116,61 @@ func containsAll(s string, parts ...string) bool {
 		}
 	}
 	return true
+}
+
+// phoneOTPMFAOwnedRecord binds the fixture to real owner scope keys so current
+// admission can derive the same directory, policy and factor owners.
+func phoneOTPMFAOwnedRecord(t *testing.T, c MagicLinkAdmissionConfig) session.Session {
+	t.Helper()
+	record := phoneOTPMFARecordFixture(t, true)
+	s, _ := record.Bindings()
+	a, _ := s.Authority.Bindings()
+	keys, _ := kernel.KernelAuthorityKeys(kernel.DirectoryAuthorityQuery{GlobalAuthorityID: c.GlobalAuthorityID, TenantID: s.TenantID}, s.UserID)
+	sk, _ := SessionAuthorityKeys(s.TenantID, s.UserID, s.FamilyID, s.SessionID)
+	pk, _ := (authority.AuthorityScope{TenantID: authorization.TenantID(s.TenantID), PolicyNamespace: c.PolicyNamespace, SubjectID: authorization.SubjectID(s.UserID)}).Key()
+	fk, _ := mfapg.FactorAuthorityKey(s.TenantID, s.UserID)
+	a.Global.ScopeKey, a.Tenant.ScopeKey, a.User.ScopeKey, a.Identifier.ScopeKey, a.Credential.ScopeKey = keys.Global, keys.Tenant, keys.User, keys.Identifier, keys.Credential
+	a.SessionFamily.ScopeKey, a.Session.ScopeKey, a.Authorization.ScopeKey, a.Factor.Binding.ScopeKey = sk.Family, sk.Session, pk, fk
+	s.Authority, _ = session.NewAuthoritySnapshot(a)
+	owned, err := session.NewSessionWithOTPMFAAndCSRF(s, record.OTPAuthentication(), record.MFAAuthentication(), record.CSRFState())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return owned
+}
+
+func TestPhoneOTPMFAReaderAndRevokeAdmissionCarryTheFactor(t *testing.T) {
+	c := MagicLinkAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "users", Audience: "service-a"}
+	record := phoneOTPMFAOwnedRecord(t, c)
+	s, _ := record.Bindings()
+	if _, _, err := mfaPhoneOTPSessionAdmission(c, record); err != nil {
+		t.Fatal("exact phone OTP MFA owners denied", err)
+	}
+	// Single-factor OTP and magic-link MFA owners must not admit this session.
+	if _, _, err := otpSessionAdmission(OTPAdmissionConfig(c), record); err == nil {
+		t.Fatal("single-factor OTP admission erased the factor")
+	}
+	if _, _, err := mfaMagicLinkSessionAdmission(c, record); err == nil {
+		t.Fatal("magic-link MFA admission accepted an SMS-code primary")
+	}
+	if _, _, err := mfaPhoneOTPSessionAdmission(c, otpRecordFixture(t, true)); err == nil {
+		t.Fatal("phone OTP MFA admission accepted a single-factor OTP session")
+	}
+	foreign := c
+	foreign.Audience = "foreign"
+	if _, _, err := mfaPhoneOTPSessionAdmission(foreign, record); err == nil {
+		t.Fatal("foreign audience admitted")
+	}
+	b := identity.CommandBinding{TenantID: s.TenantID, UserID: s.UserID, ActorID: identity.ActorID(s.UserID), ActorKind: authorization.SubjectUser}
+	verified := IdentifierAdmissionConfig{GlobalAuthorityID: c.GlobalAuthorityID, PolicyNamespace: c.PolicyNamespace, Audience: c.Audience}
+	native := &Repository{revokeAdmission: &SingleFactorSessionAdmissionConfig{Verified: &verified}}
+	if _, err := native.revokeRecordAdmission(record, b); err == nil {
+		t.Fatal("revoke admitted phone OTP MFA without its selected profile")
+	}
+	native.revokeMFAPhoneOTP = &c
+	admitted, err := native.revokeRecordAdmission(record, b)
+	m, _ := record.MFAAuthentication().Bindings()
+	if err != nil || admitted.factor == nil || *admitted.factor != m || admitted.identifier == nil || admitted.identifier.Kind != identity.IdentifierPhone {
+		t.Fatal("revoke dropped the factor or phone provenance", err)
+	}
 }

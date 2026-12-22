@@ -18,6 +18,12 @@ import (
 // checks. Lock waits are bounded to two seconds. Existing rows and predecessor
 // predicates are unchanged. Reverting code can leave this forward history
 // installed; there is no destructive down migration or backfill.
+//
+// Install it last in the record-constraint chain: after the base, CSRF, OTP,
+// continuation, magic-link, MFA, password-MFA, recovery and OTP-factor
+// histories, and after any selected passkey-MFA, trusted-device and
+// security-key record sources. PreviousConstraint names whichever of those
+// replacements is currently installed.
 type PhoneOTPMFARecordMigrationSource struct {
 	Schema, PreviousConstraint string
 	Version                    migrations.Version

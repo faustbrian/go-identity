@@ -37,6 +37,10 @@ type RevokeOneExecutorConfig struct {
 	// magic-link source and target sessions. It never enables single-factor
 	// fallback; the same profile must be selected by Sessions.
 	MFAMagicLink *MagicLinkAdmissionConfig
+	// MFAPhoneOTP explicitly selects current confirmed TOTP authority for phone
+	// SMS-code primary source and target sessions. It never enables single-factor
+	// OTP fallback; select the same profile in NewMFAPhoneOTPSessionService.
+	MFAPhoneOTP *MagicLinkAdmissionConfig
 	// MFAPassword retains current password credential and confirmed TOTP
 	// authority for both caller and target. Select the identical native reader
 	// profile; nil never downgrades an MFA session to single-factor admission.
@@ -124,6 +128,18 @@ func newRevokeOneExecutor(pool *database.Pool, c RevokeOneExecutorConfig, peers 
 		}
 		copied := *p
 		owned.native.revokeMFAMagicLink = &copied
+		if owned.native.revokeAdmission == nil {
+			verified := IdentifierAdmissionConfig(base)
+			owned.native.revokeAdmission = &SingleFactorSessionAdmissionConfig{Verified: &verified}
+		}
+	}
+	if p := c.MFAPhoneOTP; p != nil {
+		base := c.Execution.Profile
+		if !OTPAdmissionConfig(*p).valid() || p.GlobalAuthorityID != base.GlobalAuthorityID || p.PolicyNamespace != base.PolicyNamespace || p.Audience != base.Audience {
+			return nil, session.ErrInvalidInput
+		}
+		copied := *p
+		owned.native.revokeMFAPhoneOTP = &copied
 		if owned.native.revokeAdmission == nil {
 			verified := IdentifierAdmissionConfig(base)
 			owned.native.revokeAdmission = &SingleFactorSessionAdmissionConfig{Verified: &verified}

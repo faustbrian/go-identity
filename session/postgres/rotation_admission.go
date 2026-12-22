@@ -65,6 +65,8 @@ func (r *Repository) rotationRecordAdmission(record session.Session, b identity.
 		return rotationRecordAuthority{directory: directory, credential: &credential, policy: policy}, nil
 	}
 	if s.Authentication.Kind == session.AuthenticationOTP {
+		// Phone SMS-code primary plus TOTP is not rotatable, like magic-link
+		// MFA sessions: rotation would need its own factor-bound owner.
 		if record.MFAAuthentication() != (session.MFAAuthentication{}) {
 			return deny()
 		}
