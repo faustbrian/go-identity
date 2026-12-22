@@ -443,3 +443,17 @@ func TestPasswordChangeRequiresOriginalSessionRevocation(t *testing.T) {
 		}
 	}
 }
+
+// The native owner's dedicated proof denial is a 403 denial; a dependency
+// failure stays 503, and neither reports a change.
+func TestPasswordChangeMapsProofDenialAndOutage(t *testing.T) {
+	for err, status := range map[error]int{identity.ProofDeniedError{}: http.StatusForbidden, identity.UnavailableError{}: http.StatusServiceUnavailable} {
+		f := newChange(t, session.CredentialCookie)
+		f.work.result, f.work.err = password.ChangeResult{}, err
+		w := serveChange(t, f, changeRequest(f))
+		var out passwordhttp.ChangeResponse
+		if w.Code != status || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Changed || out.CommitOutcome != "none" {
+			t.Fatal("proof denial or outage misclassified", err, w.Code)
+		}
+	}
+}

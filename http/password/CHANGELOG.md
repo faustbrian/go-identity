@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Map the native `identity.ProofDeniedError` to `403 denied` on password change.
+
 - A successful change returns `sessionRevocation` with `status`
   (`completed`), `authorityVersion` and the applied `disposition`. A committed
   native result without that exact observation is reported as unavailable.
