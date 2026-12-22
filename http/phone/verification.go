@@ -198,21 +198,7 @@ func newHandler(c VerificationConfig, mode int, middleware []identityhttp.Middle
 		_, _ = w.Write(append(data, '\n'))
 	}
 	reject := func(w http.ResponseWriter, r *http.Request, err error) {
-		f := failure{503, "unavailable", 0}
-		var specific failure
-		var denied identity.ForbiddenError
-		var invalid identity.InvalidInputError
-		var conflict identity.ConflictError
-		switch {
-		case errors.As(err, &specific):
-			f = specific
-		case errors.As(err, &denied), errors.Is(err, session.ErrCSRFDenied), errors.Is(err, auth.ErrInvalidProof):
-			f = failure{403, "denied", 0}
-		case errors.As(err, &conflict):
-			f = failure{409, "conflict", 0}
-		case errors.As(err, &invalid), errors.Is(err, identityhttp.ErrInvalidInput), errors.Is(err, phone.ErrInvalidVerification), errors.Is(err, phone.ErrNumberInvalid):
-			f = failure{400, "invalid_request", 0}
-		}
+		f := verificationFailure(err)
 		if f.status == 405 {
 			w.Header().Set("Allow", http.MethodPost)
 		}
@@ -507,4 +493,25 @@ func (h *verificationHandler) WithOperationMiddleware(m []identityhttp.Middlewar
 		return nil, err
 	}
 	return &verificationHandler{p}, nil
+}
+
+// verificationFailure classifies a phone enrollment or verification owner
+// error. A native proof denial is 403 like any other denial; outages stay 503.
+func verificationFailure(err error) failure {
+	var specific failure
+	var denied identity.ForbiddenError
+	var proofDenied identity.ProofDeniedError
+	var invalid identity.InvalidInputError
+	var conflict identity.ConflictError
+	switch {
+	case errors.As(err, &specific):
+		return specific
+	case errors.As(err, &denied), errors.As(err, &proofDenied), errors.Is(err, session.ErrCSRFDenied), errors.Is(err, auth.ErrInvalidProof):
+		return failure{403, "denied", 0}
+	case errors.As(err, &conflict):
+		return failure{409, "conflict", 0}
+	case errors.As(err, &invalid), errors.Is(err, identityhttp.ErrInvalidInput), errors.Is(err, phone.ErrInvalidVerification), errors.Is(err, phone.ErrNumberInvalid):
+		return failure{400, "invalid_request", 0}
+	}
+	return failure{503, "unavailable", 0}
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A keyed phone enrollment proof denial returns `403 denied` instead of
+  `503 unavailable`; outages stay `503` and conflicts `409`.
+
 - A keyed phone change or update proof denial returns `403 denied` instead of
   `503 unavailable`; outages stay `503` and conflicts `409`.
 
