@@ -79,9 +79,14 @@ func (s *Service) VerifyAndConsume(ctx context.Context, r apikey.AtomicVerificat
 			}
 		}
 	}()
+	var configurationErr error
 	if finite {
-		if err := s.currentQuotaVerificationAuthority(ctx, r.TenantID); err != nil {
+		if err := s.currentVerificationDirectory(ctx, r.TenantID); err != nil {
 			return out, err
+		}
+		configurationErr = s.supersessionAuthority(ctx, r.TenantID)
+		if configurationErr != nil && !errors.Is(configurationErr, errConfigurationSuperseded) {
+			return out, configurationErr
 		}
 	} else {
 		directory, err := s.directory.GetDirectoryAuthority(ctx, kernel.DirectoryAuthorityQuery{GlobalAuthorityID: s.config().Profile.GlobalAuthorityID, TenantID: r.TenantID})
@@ -124,6 +129,20 @@ func (s *Service) VerifyAndConsume(ctx context.Context, r apikey.AtomicVerificat
 	}
 	if err := p.restoreOriginal(ctx); err != nil {
 		return out, nativeError(ctx, err)
+	}
+	if configurationErr != nil {
+		// A changed configuration permits only observation of an exact already
+		// committed original. This path never submits Execute or another debit.
+		kind, target := "identity.user", string(p.binding.UserID)
+		if p.binding.UserID == "" {
+			kind, target = "identity.anonymous-flow", p.binding.AnonymousFlowID
+		}
+		observed, fp, err := p.coordinator.ObserveAPIKeyVerificationCommand(ctx, p.original, p.caller(kind, target))
+		if err != nil || observed.Absent || observed.Record.Outcome != identity.CommitOutcomeCommitted {
+			return out, apikey.ErrDenied
+		}
+		out.Fingerprint, out.Original, out.Outcome, out.State = fp, p.query(), identity.CommitOutcomeCommitted, apikey.VerificationAttemptNotDebited
+		return s.verificationEffect(ctx, out)
 	}
 	plan, err := p.plan()
 	if err != nil {
@@ -192,9 +211,14 @@ func (s *Service) ReconcileVerifyAndConsume(ctx context.Context, q apikey.Verifi
 		return out, nativeError(ctx, err)
 	}
 	s = s.withConfiguration(configuration)
+	var configurationErr error
 	if configuration.Spec().Quota == apikey.QuotaTokenBucket {
-		if err := s.currentQuotaVerificationAuthority(ctx, q.TenantID); err != nil {
+		if err := s.currentVerificationDirectory(ctx, q.TenantID); err != nil {
 			return out, err
+		}
+		configurationErr = s.supersessionAuthority(ctx, q.TenantID)
+		if configurationErr != nil && !errors.Is(configurationErr, errConfigurationSuperseded) {
+			return out, configurationErr
 		}
 		if current.ID != "" {
 			if err := s.currentQuotaVerificationOwner(ctx, current); err != nil {
@@ -212,6 +236,12 @@ func (s *Service) ReconcileVerifyAndConsume(ctx context.Context, q apikey.Verifi
 	kind, target := "identity.user", string(q.Original.UserID)
 	if q.Original.AnonymousFlowID != "" {
 		kind, target = "identity.anonymous-flow", q.Original.AnonymousFlowID
+	}
+	if configurationErr != nil {
+		observed, err := p.coordinator.ObserveCommandAdmission(ctx, q.Original, p.caller(kind, target))
+		if err != nil || observed.Absent || observed.Record.Outcome != identity.CommitOutcomeCommitted {
+			return out, apikey.ErrDenied
+		}
 	}
 	result, recoveryErr := p.coordinator.RecoverAPIKeyVerificationCommand(ctx, q.Original, q.Fingerprint, p.caller(kind, target))
 	out = apikey.AtomicVerificationResult{AttemptID: q.AttemptID, Fingerprint: q.Fingerprint, Original: q.Original, State: apikey.VerificationAttemptNotDebited, Outcome: result.Outcome}
@@ -233,12 +263,12 @@ func (s *Service) ReconcileVerifyAndConsume(ctx context.Context, q apikey.Verifi
 // These existing public primary readers are denial gates, not new authority
 // evidence. They neither query original history nor alter its versions/deadline.
 // Without admission, no absence or original non-debit can safely be inferred.
-func (s *Service) currentQuotaVerificationAuthority(ctx context.Context, tenant identity.TenantID) error {
+func (s *Service) currentVerificationDirectory(ctx context.Context, tenant identity.TenantID) error {
 	directory, err := s.directory.GetDirectoryAuthority(ctx, kernel.DirectoryAuthorityQuery{GlobalAuthorityID: s.config().Profile.GlobalAuthorityID, TenantID: tenant})
 	if err != nil || !directory.Enabled {
 		return apikey.ErrDenied
 	}
-	return s.CheckConfiguration(ctx, tenant)
+	return nil
 }
 
 func (s *Service) currentQuotaVerificationOwner(ctx context.Context, record apikey.Record) error {
@@ -387,7 +417,7 @@ func (p *verificationPhase) originalCommand() (identity.Command, error) {
 		Digest        [32]byte
 		Permissions   []string
 		Debit         uint64
-	}{c.Configuration.Spec(), r.Candidate, p.presented.PepperVersion, p.presented.Sum, slices.Clone(r.RequiredPermissions), r.DebitAmount})
+	}{p.service.verificationConfigurationSpec(), r.Candidate, p.presented.PepperVersion, p.presented.Sum, slices.Clone(r.RequiredPermissions), r.DebitAmount})
 	if err != nil {
 		return identity.Command{}, apikey.ErrInvalid
 	}
@@ -475,16 +505,35 @@ func (s *Service) verificationEffect(ctx context.Context, out apikey.AtomicVerif
 	if !effect.Authenticated {
 		return out, apikey.ErrDenied
 	}
-	result, err := effect.result(s.config().Configuration)
-	if err == nil && result.Owner.Spec().Kind == apikey.OwnerOrganization && (s.organization == nil || s.organization.repository == nil) {
+	if !finite {
+		out.State = apikey.VerificationAttemptNotApplicable
+	}
+	// Original command/effect custody survives a configuration transition. It
+	// does not authorize an old service to return a principal after adoption.
+	if _, err := s.configurationAuthority(ctx, out.Original.TenantID); err != nil {
 		return out, apikey.ErrDenied
 	}
 	now, clockErr := s.primaryTime(ctx)
-	if err != nil || clockErr != nil || result.ValidateAt(s.config().Configuration, now) != nil {
+	configuration := s.config().Configuration
+	if s.isRetainedRevision(configuration) {
+		policy, err := s.revisionPolicy()
+		if err != nil || clockErr != nil {
+			return out, apikey.ErrDenied
+		}
+		configuration, err = policy.ResolveVerification(configuration.Spec().ID, configuration.Spec().Revision, now)
+		if err != nil {
+			return out, apikey.ErrDenied
+		}
+	}
+	result, err := effect.result(configuration)
+	if deadline := configuration.VerificationDeadline(); !deadline.IsZero() {
+		result.ValidUntil = minTime(result.ValidUntil, deadline)
+	}
+	if err == nil && result.Owner.Spec().Kind == apikey.OwnerOrganization && (s.organization == nil || s.organization.repository == nil) {
 		return out, apikey.ErrDenied
 	}
-	if !finite {
-		out.State = apikey.VerificationAttemptNotApplicable
+	if err != nil || clockErr != nil || result.ValidateAt(configuration, now) != nil {
+		return out, apikey.ErrDenied
 	}
 	out.Result = &result
 	return out, nil

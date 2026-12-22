@@ -73,6 +73,10 @@ func (selected *Service) getMetadata(ctx context.Context, r apikey.GetRequest, u
 	if err != nil {
 		return out, err
 	}
+	configuration, err = selected.recordConfiguration(configuration.Spec().ID, wire)
+	if err != nil {
+		return out, identity.UnavailableError{}
+	}
 	record, err := decodeRecord(wire, configuration)
 	if err != nil || record.ID != r.KeyID || !metadataOwnerMatches(record, r.Authentication.TenantID, user, r.OrganizationID) {
 		return out, identity.UnavailableError{}
@@ -159,7 +163,11 @@ func (selected *Service) listMetadata(ctx context.Context, r apikey.ListRequest,
 		if index < 0 || keyID <= previous {
 			return out, identity.UnavailableError{}
 		}
-		record, err := decodeRecord(wire, configurations[index])
+		configuration, err := selected.recordConfiguration(configurationID, wire)
+		if err != nil {
+			return out, identity.UnavailableError{}
+		}
+		record, err := decodeRecord(wire, configuration)
 		if err != nil || record.ID != keyID || !metadataOwnerMatches(record, r.Authentication.TenantID, user, r.OrganizationID) {
 			return out, identity.UnavailableError{}
 		}

@@ -119,6 +119,9 @@ func (s *Service) ObserveSourceAuthority(ctx context.Context, binding apikey.Sou
 	}
 	profile := s.config().Configuration.Spec()
 	until := started.Add(20*time.Second - profile.ClockUncertainty - profile.DecisionRaceBudget).Truncate(time.Microsecond)
+	if deadline := s.config().Configuration.VerificationDeadline(); !deadline.IsZero() {
+		until = minTime(until, deadline)
+	}
 	if !binding.ExpiresAt.IsZero() {
 		until = minTime(until, binding.ExpiresAt)
 	}
@@ -235,11 +238,11 @@ func (s *Service) requireSourceConfiguration(ctx context.Context, w kernel.Work,
 	if err := scanSourceAuthorityRow(rows, err, &version, &digest, &enabled); err != nil {
 		return err
 	}
-	want, err := configurationDigest(s.config().Configuration)
+	want, err := configurationDigest(s.authorityConfiguration(s.config().Configuration))
 	if err != nil || !enabled || version != strconv.FormatUint(expected.Version, 10) || !bytes.Equal(digest, want[:]) {
 		return apikey.ErrDenied
 	}
-	return nil
+	return s.requireRetainedAuthority(ctx, w, binding.Owner.Spec().TenantID, expected.Version)
 }
 
 func scanSourceAuthorityRow(rows *kernel.WorkRows, err error, targets ...any) error {

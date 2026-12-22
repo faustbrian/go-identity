@@ -42,6 +42,9 @@ import (
 // needed by pending original operations. Owners/pool remain caller-owned.
 type ServiceConfig struct {
 	Configuration apikey.Configuration
+	// RetainedRevision selects one explicitly bounded compatible old modern
+	// revision. Durable adoption remains with this configuration repository.
+	RetainedRevision *RetainedRevisionConfig
 	// Usage selects required sampled usage in the original successful Work.
 	// Nil performs no usage I/O. Apply UsageMigrationSource before selection.
 	Usage *apikey.UsageObserver
@@ -89,6 +92,9 @@ type Service struct {
 }
 
 func validateServiceConfigurations(c ServiceConfig) error {
+	if err := validateRetainedRevision(c); err != nil {
+		return err
+	}
 	if c.Usage != nil && c.Usage.Validate() != nil {
 		return apikey.ErrInvalid
 	}
@@ -112,6 +118,11 @@ func validateServiceConfigurations(c ServiceConfig) error {
 func NewService(pool *database.Pool, c ServiceConfig) (*Service, error) {
 	if err := validateServiceConfigurations(c); err != nil {
 		return nil, err
+	}
+	if c.RetainedRevision != nil {
+		retained := *c.RetainedRevision
+		retained.VerifyUntil = retained.VerifyUntil.UTC()
+		c.RetainedRevision = &retained
 	}
 	if c.Usage != nil {
 		observer := *c.Usage

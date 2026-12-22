@@ -1,0 +1,112 @@
+# Bounded modern configuration revision migration
+
+`ServiceConfig.Configuration` remains the sole active modern issuance profile.
+Optional `RetainedRevision` selects one older modern revision with the same ID,
+state `ConfigurationVerifyOnly` or `ConfigurationDeprecated`, and an exclusive
+absolute `VerifyUntil`. The root `ConfigurationRevisionPolicy` checks every
+other policy/digest/issuer field for exact compatibility. This is not arbitrary
+history, changed-policy migration, legacy SHA import or a second authority.
+
+## Deploy and observe
+
+1. Apply `RevisionMigrationSource{Version: ...}` through the composition's real
+   migration history after the base API-key migration. Allocate a permanent
+   unused version, bound the referenced-configuration DDL lock with the runner's
+   deployment deadlines, and verify completion before selecting retained use.
+   This creates only the child table, PK and FK; no existing row or migration
+   checksum changes and no backfill runs. There is no destructive down step.
+2. Construct the current active configuration and the exact older retained
+   configuration. Set `RetainedRevision: &RetainedRevisionConfig{Configuration:
+   retained, VerifyUntil: cutoff}`. The cutoff must be finite UTC/microsecond
+   time. The deadline must not be recomputed on retry, restart or redeployment.
+3. Use trusted deployment code to read the existing primary configuration row's
+   `authority_version` for the exact tenant/configuration. Call
+   `MigrateConfigurationRevision(ctx, tenant, expectedVersion)`. This is explicit
+   provisioning, not caller authentication. The atomic statement compares that
+   epoch, enabled state and exact original active fingerprint, advances current
+   authority once and installs one subordinate retained row with the original
+   cutoff. A stale/foreign/missing parent or already-installed child conflicts.
+   No overwrite, implicit history rollover, enable or fallback is performed.
+4. Call `CheckRevisionMigration(ctx, tenant)` to observe that exact installed
+   current/retained state. Cancellation may leave the CAS committed: inspect
+   before deciding what happened; do not retry with a new cutoff or epoch.
+   This observation remains available after cutoff but grants no authentication.
+
+`InitializeConfiguration` remains absent-only, including after adoption. A
+configuration epoch can advance through existing key operations without changing
+the retained cutoff. The stored child binds exact revisions, canonical digests,
+enabled state and adoption epoch beneath that current parent. Rolling back code
+does not undo durable adoption or make the old active fingerprint current again.
+The selected table contains authority, not a credential, principal or journal.
+
+## Verification and original recovery
+
+Requests select exact stored configuration ID/revision; secret text and prefixes
+never select a profile. Only the current revision issues credentials. Retained
+verification requires the real current tenant, owner, policy and key together
+with the exact installed current/retained configuration. Final Work locks the
+existing parent before its subordinate row and exact key, checks database time
+after waits, and repeats the final fence. Missing/disabled/incompatible state or
+the exclusive cutoff denies. Current active use does not depend on the old
+cutoff and receives no shortened deadline from it.
+
+Retirement preserves the historical active configuration frame in original
+verification intent and preparation AAD. This is custody compatibility, never
+issuance permission. Original snapshots, effects, timestamps, fingerprints and
+debits are not rewritten; returned validity may only narrow to the migration
+cutoff. Repeated original verification/reconciliation never compares or debits a
+second time. Historical metadata selects its exact stored revision for decoding,
+not for authentication.
+
+Every principal return re-reads current configuration authority. After adoption,
+an old unselected service can disclose an already-committed exact original
+receipt/debit only through the existing authorized coordinator custody; it cannot
+execute a new attempt on mismatched authority or return a principal. After the
+retained cutoff, reconciliation still preserves known original receipt/debit but
+returns no principal. Unlimited originals keep their `NotApplicable` state on
+that denial. Only a superseded configuration (enabled current row with another
+fingerprint) permits this observation; a disabled or missing configuration keeps
+the existing undisclosed unknown-outcome denial. Other existing current
+directory/owner/query denial gates continue to apply; missing evidence is not
+fabricated as known non-debit.
+
+`Revoke` of one retained-revision key fences on the current configuration
+authority and the exact installed retained row, then writes the existing
+individual terminal tombstone. It does not change the retained row, its cutoff,
+sibling keys or current-revision keys. Rotate and Update of retained keys are
+not part of this profile.
+
+The existing USER and organization source observations/fences also preserve the
+cutoff. They cannot reset it by copying a selected configuration or taking a
+later owner read. Imported bare SHA configurations retain their separate IDs,
+state and explicit import policy. Nil `RetainedRevision` performs no child I/O.
+
+## Focused proof and limits
+
+`TestGenuineRetainedRevisionMigrationPreservesOriginalAttempt` exercises genuine
+native issuance and finite use before adoption, exact CAS, old unselected replay
+denial with original custody, retained verification/recovery without another
+debit, disabled/cutoff denial and active successor use after cutoff.
+`TestRetainedRevisionReviewRegressions` covers individual retained revocation
+with its original receipt replay and unaffected siblings, and old-service replay
+and reconciliation of an unlimited original after adoption. Offline tests
+cover both retained states, original command/AAD bytes, incompatible selection,
+historical record decoding and exact stored authority binding.
+
+`TestRetainedRevisionNativePointQueriesOnRepresentativeConfigurations` measures
+the exact owner SQL/Go argument types on the real PG18 schema: 20,001 parent and
+20,000 retained rows, 19,000 retained rows in one hot tenant and 1,000 in another.
+Copied planner fingerprints are synthetic context, never authenticated keys.
+Plans exercise positive/absent exact parent and child seeks, final parent/child
+locks, one atomic positive CAS and already-installed/stale no-write CAS. Physical
+parent/child `xmin` confirms native use and replay do not rewrite adoption state.
+
+The isolated PG18.7 run measured positive CAS statements at 0.168/0.058 ms,
+retained seeks at 0.018/0.007 ms, and child shared locks at 0.021/0.013 ms. Actual
+native ordinary verification observations were 12.32/10.70 ms and retained
+verification observations were 10.84/10.80 ms. These are bounded local samples,
+not a throughput, production distribution or statistical performance claim.
+Current authority and child lookups use their tenant/configuration primary keys;
+there is no history scan or unbounded per-key work. Work's direct `ExecParams`
+statement counts are not captured: proof uses exact owner statements/types,
+source call sites, native outcomes and physical row effects, not a wire trace.

@@ -503,13 +503,22 @@ func (p *creationPhase) requireConfigurationFence(ctx context.Context, w kernel.
 	if rows.Next() || rows.Err() != nil {
 		return identity.UnavailableError{}
 	}
-	want, _ := configurationDigest(fence.configuration)
+	rows.Close()
+	configuration := fence.configuration
+	retainedRevocation := p.revocation && p.service.isRetainedRevision(configuration)
+	if retainedRevocation {
+		configuration = p.service.authorityConfiguration(configuration)
+	}
+	want, _ := configurationDigest(configuration)
 	expected := fence.version
 	if p.applied && p.advancesAuthority() {
 		expected++
 	}
 	if !enabled || version != strconv.FormatUint(expected, 10) || !bytes.Equal(fingerprint, want[:]) {
 		return identity.ForbiddenError{}
+	}
+	if retainedRevocation {
+		return p.service.requireRetainedConfigurationAuthority(ctx, w, p.input.Binding.TenantID, expected)
 	}
 	return nil
 }

@@ -1,5 +1,14 @@
 # Native PostgreSQL API keys
 
+## Explicit bounded modern revision migration
+
+Select one current active revision and one compatible retained verify-only or
+deprecated revision through the existing configuration owner. Install the
+additive schema before activation and preserve the original absolute cutoff.
+See [bounded revision migration](revision.md) for deployment CAS, original
+attempt recovery, fail-closed behavior and the measured point-query profile.
+Default and imported legacy configuration selection remain unchanged.
+
 ## Explicit administrator metadata
 
 The existing genuine native `Service` also implements
@@ -58,8 +67,9 @@ comparison, quota debit, key mutation or principal issuance. Missing/disabled/
 foreign/revoked/expired/changed-root state fails closed without stale fallback.
 Current user-policy callbacks run only outside protected transactions. USER
 ownership is required by these existing USER methods. The binding's exact
-configuration ID/revision must select the already configured modern profile or
-explicit verify-only `LegacyConfiguration`; secret text never selects it. Legacy
+configuration ID/revision must select the configured current modern profile,
+explicit bounded retained modern revision, or verify-only `LegacyConfiguration`;
+secret text never selects it. Legacy
 initialization/import still use their existing owners. New issuance remains
 modern. An explicitly permitted absent historical expiry stays absent, while
 current evidence retains its finite read-start deadline of at most twenty seconds.
@@ -80,8 +90,9 @@ observe a still-valid original root, but cannot rewrite those historical times,
 change the root generation, expand its ceiling or revive a revoked key.
 Name-only metadata changes do not become credential rotation. A changed aggregate
 configuration epoch fences an old invocation; a later genuine read can still
-admit another unchanged key. No schema/migration or existing fingerprint changes
-are required. These are source-authority primitives, not a completed OAuth or
+admit another unchanged key. Ordinary source observation requires no additional
+schema/migration or existing fingerprint change. These are source-authority
+primitives, not a completed OAuth or
 HTTP delegation consumer.
 
 For a modern organization source, explicitly compose `NewOrganizationService`

@@ -92,6 +92,9 @@ func (s *Service) ObserveOrganizationSourceAuthority(ctx context.Context, bindin
 	}
 	profile := configuration.Spec()
 	until := started.Add(20*time.Second - profile.ClockUncertainty - profile.DecisionRaceBudget).Truncate(time.Microsecond)
+	if deadline := configuration.VerificationDeadline(); !deadline.IsZero() {
+		until = minTime(until, deadline)
+	}
 	until = minTime(until, observed.ValidUntil)
 	if !binding.ExpiresAt.IsZero() {
 		until = minTime(until, binding.ExpiresAt)

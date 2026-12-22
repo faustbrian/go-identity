@@ -42,6 +42,13 @@ func (s *Service) selectedConfiguration(id string, revision uint64) (apikey.Conf
 			return c, nil
 		}
 	}
+	if retained := s.config().RetainedRevision; retained != nil && id == retained.Configuration.Spec().ID && revision == retained.Configuration.Spec().Revision {
+		policy, err := s.revisionPolicy()
+		if err != nil || s.config().Clock == nil {
+			return apikey.Configuration{}, apikey.ErrInvalid
+		}
+		return policy.ResolveVerification(id, revision, s.config().Clock.Now())
+	}
 	return apikey.Configuration{}, apikey.ErrInvalid
 }
 
@@ -112,7 +119,7 @@ func (s *Service) managementRecord(ctx context.Context, tenant identity.TenantID
 	if err := rows.Err(); err != nil {
 		return apikey.Record{}, apikey.Configuration{}, nativeError(ctx, err)
 	}
-	configuration, err := s.selectedConfiguration(configurationID, 0)
+	configuration, err := s.recordConfiguration(configurationID, wire)
 	if err != nil {
 		return apikey.Record{}, apikey.Configuration{}, apikey.ErrDenied
 	}

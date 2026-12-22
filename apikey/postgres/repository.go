@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 
@@ -119,6 +120,27 @@ func (s *Service) CheckConfiguration(ctx context.Context, tenant identity.Tenant
 	bounded, cancel := context.WithTimeout(ctx, s.config().MaximumDuration)
 	defer cancel()
 	_, err := s.configurationAuthority(bounded, tenant)
+	if errors.Is(err, errConfigurationSuperseded) {
+		return apikey.ErrDenied
+	}
+	return err
+}
+
+// errConfigurationSuperseded denies a service whose configuration an enabled
+// current row no longer matches after a trusted revision adoption. Only that
+// case may still observe an exact committed original; a disabled or missing
+// configuration keeps its existing undisclosed denial.
+var errConfigurationSuperseded = fmt.Errorf("%w: configuration superseded", apikey.ErrDenied)
+
+// supersessionAuthority is CheckConfiguration that keeps the superseded cause
+// for the original-observation path of verification and reconciliation.
+func (s *Service) supersessionAuthority(ctx context.Context, tenant identity.TenantID) error {
+	if !scope(string(tenant)) {
+		return apikey.ErrInvalid
+	}
+	bounded, cancel := context.WithTimeout(ctx, s.config().MaximumDuration)
+	defer cancel()
+	_, err := s.configurationAuthority(bounded, tenant)
 	return err
 }
 
@@ -156,10 +178,18 @@ func (s *Service) configurationAuthority(ctx context.Context, tenant identity.Te
 	if err != nil {
 		return apikey.ConfigurationAuthorityBinding{}, nativeError(ctx, err)
 	}
-	want, _ := configurationDigest(s.config().Configuration)
+	want, _ := configurationDigest(s.authorityConfiguration(s.config().Configuration))
 	n, err := positive(version)
-	if err != nil || !enabled || !bytes.Equal(digest, want[:]) {
+	if err != nil || !enabled {
 		return apikey.ConfigurationAuthorityBinding{}, apikey.ErrDenied
+	}
+	if !bytes.Equal(digest, want[:]) {
+		return apikey.ConfigurationAuthorityBinding{}, errConfigurationSuperseded
+	}
+	if s.isRetainedRevision(s.config().Configuration) {
+		if err := s.retainedAuthority(ctx, tenant, n); err != nil {
+			return apikey.ConfigurationAuthorityBinding{}, err
+		}
 	}
 	return apikey.ConfigurationAuthorityBinding{TenantID: tenant, ConfigurationID: s.config().Configuration.Spec().ID, Version: n}, nil
 }

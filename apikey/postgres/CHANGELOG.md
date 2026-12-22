@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Select one compatible bounded retained modern configuration revision beneath
+  the existing current configuration authority, with explicit deployment CAS,
+  original attempt/debit custody and current-only issuance. Enforce the original
+  cutoff and fresh current authority before returning any principal. Individual
+  Revoke of a retained-revision key writes its terminal tombstone under current
+  authority; a disabled configuration still never discloses an original outcome.
+
 - Select bounded last-used observation in the original successful verification
   Work, with independent per-key sampling state and current Get/List projection.
   Preserve default behavior, canonical key bytes, epochs, quota and original

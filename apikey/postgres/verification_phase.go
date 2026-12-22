@@ -129,7 +129,7 @@ func (p *verificationPhase) snapshotContext(generation uint64) (envelope.Context
 		Binding       storedBinding
 		Generation    uint64
 		Configuration apikey.ConfigurationSpec
-	}{storedBinding(p.binding), generation, p.service.config().Configuration.Spec()})
+	}{storedBinding(p.binding), generation, p.service.verificationConfigurationSpec()})
 	if err != nil {
 		return envelope.Context{}, apikey.ErrInvalid
 	}
@@ -213,6 +213,9 @@ func (p *verificationPhase) GenerateFeaturePreparation(ctx context.Context, comm
 	// fractional budget rather than retain an unrestorable deadline or round
 	// it upward and extend the original authority window.
 	x.Until = started.Add(20*time.Second - c.ClockUncertainty - c.DecisionRaceBudget).Truncate(time.Microsecond)
+	if deadline := s.config().Configuration.VerificationDeadline(); !deadline.IsZero() {
+		x.Until = minTime(x.Until, deadline)
+	}
 	if p.candidate != nil && !p.candidate.ExpiresAt.IsZero() {
 		x.Until = minTime(x.Until, p.candidate.ExpiresAt)
 	}
@@ -370,13 +373,16 @@ func (p *verificationPhase) check(ctx context.Context, w kernel.Work) error {
 		return identity.UnavailableError{}
 	}
 	rows.Close()
-	want, _ := configurationDigest(p.service.config().Configuration)
+	want, _ := configurationDigest(p.service.authorityConfiguration(p.service.config().Configuration))
 	expected := x.ConfigurationVersion
 	if p.applied && p.changed {
 		expected++
 	}
 	if !enabled || version != strconv.FormatUint(expected, 10) || !bytes.Equal(digest, want[:]) {
 		return apikey.ErrDenied
+	}
+	if err := p.service.requireRetainedAuthority(ctx, w, p.binding.TenantID, expected); err != nil {
+		return err
 	}
 	at, err := w.DatabaseTime(ctx)
 	if err != nil {
