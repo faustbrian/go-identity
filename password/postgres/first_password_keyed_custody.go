@@ -67,8 +67,11 @@ func (p *keyedFirstPasswordPhase) PrepareRequestKey(ctx context.Context, k kerne
 	}
 	r := p.request()
 	n := p.service.native.read()
+	// Only a foreign caller or an explicit policy Deny is a definite denial;
+	// the kernel passes ProofDeniedError through for this owner. Every helper
+	// error, including its ForbiddenError, stays redacted as unavailable.
 	if !firstPasswordSelf(r.TenantID, r.UserID, r.Caller) || k.Scope.TenantID != r.TenantID || k.Scope.ActorID != identity.ActorID(r.UserID) {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	confirmation, err := n.c.Issuer.ResolveConfirmation(ctx, otppg.FirstPasswordConfirmationRequest{TenantID: r.TenantID, UserID: r.UserID, Caller: r.Caller, Flow: r.Flow, SendCommandID: r.SendCommandID})
 	if err != nil {
@@ -79,7 +82,7 @@ func (p *keyedFirstPasswordPhase) PrepareRequestKey(ctx context.Context, k kerne
 	}
 	op := kernel.FirstPasswordRegistration().Operation
 	binding := identity.CommandBinding{CommandID: k.Admission.CommandID, TenantID: r.TenantID, UserID: r.UserID, ActorID: identity.ActorID(r.UserID), ActorKind: authorization.SubjectUser, RecordID: string(n.c.CredentialID), OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: n.c.PolicyID, PolicyVersion: n.c.Coordinator.AdmissionPolicy.PolicyVersion, CorrelationID: string(k.Admission.CommandID)}
-	if err := n.authorize(ctx, r.Caller, binding); err != nil {
+	if err := keyedFirstPasswordAuthorizationDenial(n.authorize(ctx, r.Caller, binding)); err != nil {
 		return nil, err
 	}
 	return p.sealInput(ctx, k, keyedFirstPasswordInput{Schema: 1, Binding: binding, SendCommandID: r.SendCommandID})
@@ -151,4 +154,16 @@ func (p *keyedFirstPasswordPhase) RestoreRequestKey(ctx context.Context, k kerne
 		return identity.CommandBinding{}, err
 	}
 	return input.Binding, nil
+}
+
+// keyedFirstPasswordAuthorizationDenial maps authorize's bare ForbiddenError,
+// returned only for a foreign caller or an explicit policy Deny, to the
+// definite proof denial. Its outage, revision and cancellation errors pass
+// unchanged and the kernel keeps them redacted.
+func keyedFirstPasswordAuthorizationDenial(err error) error {
+	//glippy:ignore error-type-assertion -- authorize returns this bare value only for a foreign caller or an explicit Deny.
+	if _, denied := err.(identity.ForbiddenError); denied {
+		return identity.ProofDeniedError{}
+	}
+	return err
 }

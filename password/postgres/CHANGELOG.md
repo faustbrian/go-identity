@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keyed first-password preparation returns `ProofDeniedError` only for a
+  foreign caller or an explicit policy Deny. Authorization outages, stale
+  policy revisions and every confirmation-helper failure stay unavailable.
+
 - Add SecurityKeyEnrollmentPrimarySource.RestoreForActivation, the production
   original-session primary for confirming a pending security key: it restores
   the enrollment's retained session and synchronizer custody for the
