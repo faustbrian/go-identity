@@ -29,6 +29,7 @@ type passwordTOTPLastLoginSnapshot struct {
 
 type passwordTOTPLastLoginFixture struct {
 	selected bool
+	http     *passwordTOTPHTTPPreferencesFixture
 	policy   session.LastLoginMethodPolicy
 	schema   string
 	cookie   string
@@ -139,22 +140,30 @@ func (p *passwordTOTPLastLoginFixture) beforeEnrollment(t *testing.T, ctx contex
 	t.Helper()
 	p.user = user
 	p.authenticated(t, ctx, features, cookies)
+	if p.http != nil {
+		p.http.client, p.http.base, p.http.origin = client, base, origin
+		p.http.initialProof = wireCSRF
+	}
 	service, err := features.SessionLastLoginMethods()
 	if p.selected {
 		if err != nil {
 			t.Fatal("selected durable preference owner unavailable", err)
 		}
-		csrf, err := session.ParseCSRFToken(wireCSRF)
-		if err != nil {
-			t.Fatal(err)
-		}
-		command, _ := identity.NewCommandID()
-		out, err := service.Change(ctx, reference.SessionLastLoginMethodPreferenceRequest{
-			Source: p.source(t, cookies), Proof: csrf, Kind: session.LastLoginMethodOptIn,
-			CommandID: command, CorrelationID: string(command),
-		})
-		if err != nil || out.Outcome != identity.CommitOutcomeCommitted {
-			t.Fatal("real browser could not commit original explicit consent", err)
+		if p.http != nil {
+			p.http.initialConsent(t, ctx, cookies, wireCSRF)
+		} else {
+			csrf, err := session.ParseCSRFToken(wireCSRF)
+			if err != nil {
+				t.Fatal(err)
+			}
+			command, _ := identity.NewCommandID()
+			out, err := service.Change(ctx, reference.SessionLastLoginMethodPreferenceRequest{
+				Source: p.source(t, cookies), Proof: csrf, Kind: session.LastLoginMethodOptIn,
+				CommandID: command, CorrelationID: string(command),
+			})
+			if err != nil || out.Outcome != identity.CommitOutcomeCommitted {
+				t.Fatal("real browser could not commit original explicit consent", err)
+			}
 		}
 	} else if err == nil || service != nil {
 		t.Fatal("retained optional history implicitly activated tracking")
@@ -308,6 +317,10 @@ func (p *passwordTOTPLastLoginFixture) afterCompletion(t *testing.T, ctx context
 	read, err := service.Read(ctx, session.LastLoginMethodReadRequest{TenantID: otpTenant, Credential: source.Credential, CorrelationID: "password-totp-last-login"})
 	if err != nil || !read.Consented || !read.Resolution.Matches("totp") || read.Resolution.Matches("password") || !read.ValidUntil.After(time.Now()) {
 		t.Fatal("configured get/check did not report last completed TOTP through current MFA session", err)
+	}
+	if p.http != nil {
+		p.http.prove(t, ctx, f, features, p, cookies, wireCSRF)
+		return
 	}
 	csrf, err := session.ParseCSRFToken(wireCSRF)
 	if err != nil {

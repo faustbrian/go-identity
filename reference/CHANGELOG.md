@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose explicitly enabled durable HTTP last-method preferences with the
+  original password/TOTP keyed command owner, retaining current cookie/CSRF,
+  Origin, original-key replay and ordinary default behavior.
+
 - Select public pairwise issuer/client metadata updates through the existing
   HTTPS, subject-key, bearer locator and native management owners, retaining
   stable subjects, no-secret custody and original keyed recovery.

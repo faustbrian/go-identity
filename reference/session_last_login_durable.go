@@ -76,7 +76,11 @@ func composeSessionLastLoginMethods(c StoreConfiguration, d ReferenceDependencie
 	state := &sessionLastLoginMethodsState{primary: native.reader, read: read, change: change, policy: policy,
 		policyID: e.PolicyID, policyVersion: e.PolicyVersion, keys: slices.Clone(c.Session.CSRFKeys)}
 	if selected {
-		command, err := sessionpg.NewLastLoginMethodPreferenceCommand(d.PostgreSQL, sessionpg.LastLoginMethodPreferenceCommandConfig{
+		commandConstructor := sessionpg.NewLastLoginMethodPreferenceCommand
+		if passwordTOTPLastLoginSelected(c) {
+			commandConstructor = sessionpg.NewPasswordTOTPLastLoginMethodPreferenceCommand
+		}
+		command, err := commandConstructor(d.PostgreSQL, sessionpg.LastLoginMethodPreferenceCommandConfig{
 			Execution: preferences, RequestKeys: wire.DurableLastLoginMethod.RequestKeys,
 		})
 		if err != nil {

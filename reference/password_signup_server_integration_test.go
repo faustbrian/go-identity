@@ -6699,8 +6699,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		}
 	}
 	if extensions.sessionDurableLastLoginHTTP {
-		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
-			proveReferenceDurableLastLoginHTTP(t, ctx, client, network.URL, origin, cookies, csrf, fresh)
+		if witness := extensions.passwordTOTPLastLogin; witness == nil || witness.http == nil {
+			f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+				proveReferenceDurableLastLoginHTTP(t, ctx, client, network.URL, origin, cookies, csrf, fresh)
+			}
 		}
 	} else if extensions.sessionDurableLastLogin {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {

@@ -22,9 +22,10 @@ store, signing, transaction, replay engine or HTTP route is introduced.
 Explicit user consent is still required through `features.SessionLastLoginMethods()`
 and its original preference Change owner. This selected profile mounts the
 explicit native password/TOTP preference executor for current-MFA-session privacy
-changes; the separately optional preference HTTP command retains its ordinary
-password factory and is not part of this selected profile. Consent must predate
-the successful authentication; it cannot retrospectively record a previous login.
+changes. The separately optional [durable HTTP preference profile](session_last_login_totp_http.md)
+uses the original selected keyed command owner for current password/TOTP cookies;
+ordinary password-only construction remains unchanged. Consent must predate the
+successful authentication; it cannot retrospectively record a previous login.
 
 Known-empty factor authority may complete ordinary password signin. Its original
 native final-session effect records `password` at the trusted password proof
