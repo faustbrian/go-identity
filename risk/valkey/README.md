@@ -45,9 +45,10 @@ are separate; this operation does not resurrect health after loss or restart.
 100ms–10s timeout, 1–200 slots and `Topology: "standalone"`. Configuration and
 credentials are redacted, immutable after copying and non-serializable. No
 network IO or native health is established by construction. Alternatively select
-`Topology: "replicated-primary"` for the fixed primary plus one online replica
-profile below. Sentinel, automatic failover and cluster profiles are rejected,
-not approximated; an empty topology remains invalid.
+`Topology: "replicated-primary"` for the fixed primary plus one online replica,
+or `Topology: "cluster-single-shard"` for the fixed all-slot cluster profile below.
+Sentinel, automatic failover and other cluster profiles are rejected, not
+approximated; an empty topology remains invalid.
 The supported TLS client profile copies trust and bounded cipher/curve
 preferences. It rejects custom clock/entropy, verification, certificate and
 session callbacks, client certificates, ALPN and ECH rather than retaining
@@ -179,8 +180,8 @@ There are no background client workers, discovery, redirects, transparent
 reconnects, caching or automatic mutation retries. A later explicit operation may
 open another connection to the same endpoint, under the original immutable
 continuity baseline; known terminal loss denies before another dial.
-AUTH must receive exact success; HELLO 2
-must confirm RESP2 and standalone mode before any EVAL. Request encoding is
+AUTH must receive exact success; HELLO 2 must confirm RESP2 and the explicitly
+selected standalone or cluster mode before any EVAL. Request encoding is
 binary-safe and bounded to 32768 bytes before allocation. The bounded RESP2
 reader protects startup and mutation replies before decoding. Complete acknowledged outcomes
 survive late cancellation, but cannot grant timely admission.
@@ -233,6 +234,35 @@ restoration and expiry, matching replay, concurrent atomic debits, current/marke
 denial and explicit replica detachment followed by terminal admission denial.
 Primary custody is simulated in this native test; it does not prove PostgreSQL
 composition, automatic failover, cluster routing or complete W2 qualification.
+
+### Explicit single-shard cluster profile
+
+`TopologyClusterSingleShard` is one configured primary owning all 16,384 healthy
+slots, with no replicas and at most one empty connected primary peer. This is
+not a seed, routing client or multi-shard profile. Each complete native decision
+still uses one same-tenant hash tag and one atomic EVAL; cross-slot construction
+fails before dialing. The endpoint must directly serve the selected all-slot
+owner. Another node, partial ownership, migration or multi-shard view denies.
+
+The read-only native profile additionally checks bounded `CLUSTER INFO`, `MYID`
+and `NODES` facts. It freezes original node identity and current/configuration
+epochs; legal initial zero epochs remain original rather than being replaced.
+The membership bound precedes the at-most-two-node view, and only closed scalar
+facts leave the script. Existing 128-byte element and full-frame bounds remain
+unchanged. Credentials must permit those three read-only cluster subcommands
+in addition to the existing native operations.
+
+An observed redirect, ambiguous effect, reset, node or epoch change permanently
+retires that owner. MOVED/ASK, TRYAGAIN and CLUSTERDOWN are redacted unavailable/
+unknown outcomes, not noncommit declarations, alternate endpoints, ASKING or
+automatic retries. Current primary journal eligibility, exact native confirmation,
+original replay and expiry retain their owners. No cache authority, durable
+lockout, new evidence lifetime or replication guarantee is added.
+
+The profile follows [CLUSTER INFO](https://valkey.io/commands/cluster-info/),
+[NODES](https://valkey.io/commands/cluster-nodes/) and
+[RESET](https://valkey.io/commands/cluster-reset/). Complete multi-shard routing,
+replica combinations and topology qualification remain separate required work.
 
 The protocol fields follow [Valkey INFO](https://valkey.io/commands/info/) and
 the [8.0.0 command definition](https://github.com/valkey-io/valkey/blob/8.0.0/src/commands/info.json).
@@ -404,7 +434,7 @@ automatic background recovery. Private dispatch cannot manufacture health.
 The closed native RESP2 profile does not compose cache or rate-limit single-key
 admission into non-atomic decisions. Server-time/TTL/cardinality bounds, no
 hidden retries, `noeviction` readiness and original journal-fenced publication
-remain mandatory. Cluster and automatic failover are unsupported.
+remain mandatory. Multi-shard cluster routing and automatic failover are unsupported.
 
 ## Adoption, examples and FAQ
 

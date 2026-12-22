@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Select a fixed single-shard cluster primary with original node and epoch
+  continuity, bounded exact all-slot ownership and no replicas. Cross-slot
+  requests fail before IO; redirect, unknown, migration, reset and epoch changes
+  deny without following, retrying or renewing retained evidence. Existing
+  standalone and replicated-primary selections remain distinct and unchanged.
+
 - Add explicit single-replica `replicated-primary` selection without changing
   standalone behavior. Retain original server and replication lineage, require
   bounded same-connection acknowledgement after each atomic native operation,

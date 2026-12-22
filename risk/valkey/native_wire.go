@@ -119,9 +119,9 @@ func nativeStringArray(frame []byte) ([]string, error) {
 	return values, nil
 }
 
-// HELLO 2 must confirm RESP2 and standalone operation. Metadata is not health
+// HELLO 2 must confirm RESP2 and the explicitly selected native mode. Metadata is not health
 // authority. Duplicate keys and incomplete/contradictory startup fail closed.
-func nativeHello(frame []byte) bool {
+func nativeHello(frame []byte, expectedMode string) bool {
 	kind, n, rest, err := nativeHeader(frame)
 	if err != nil || kind != '*' || n < 4 || n > 32 || n%2 != 0 {
 		return false
@@ -149,7 +149,7 @@ func nativeHello(frame []byte) bool {
 		}
 		if key == "mode" {
 			value, _, e := nativeString(rest)
-			if e != nil || value != "standalone" {
+			if e != nil || value != expectedMode {
 				return false
 			}
 			mode = true

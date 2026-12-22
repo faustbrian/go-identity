@@ -56,8 +56,8 @@ func (nativeTransportConfig) MarshalText() ([]byte, error) {
 // Each adapter slot owns exactly one client and physical connection, with one
 // operation at a time. Synchronous RESP2 IO has no background client workers,
 // discovery, transparent failover or redirects. Standalone and the explicit
-// single-replica primary profile retain their original continuity; cluster is
-// unsupported. A later explicit operation may open a replacement connection to
+// single-replica and selected single-shard cluster profiles retain original
+// continuity. A later explicit operation may open a replacement connection to
 // the same endpoint, but cannot rebind the original server/replication identity.
 type nativeTransport struct {
 	config                  nativeTransportConfig
@@ -70,6 +70,9 @@ type nativeTransport struct {
 	active                  int
 	boot                    string
 	replicationID           string
+	clusterNodeID           string
+	clusterCurrentEpoch     string
+	clusterConfigEpoch      string
 	evictions               uint64
 	continuityLost          bool
 	closed, cleanupComplete bool
@@ -88,7 +91,7 @@ func (*nativeTransport) MarshalJSON() ([]byte, error) { return nil, risk.ErrSens
 func (*nativeTransport) MarshalText() ([]byte, error) { return nil, risk.ErrSensitiveSerialization }
 
 func newNativeTransport(c nativeTransportConfig) (*nativeTransport, error) {
-	supportedTopology := c.topology == TopologyStandalone || c.topology == TopologyReplicatedPrimary
+	supportedTopology := c.topology == TopologyStandalone || c.topology == TopologyReplicatedPrimary || c.topology == TopologyClusterSingleShard
 	if len(c.endpoint) < 1 || len(c.endpoint) > 512 || c.timeout < 100*time.Millisecond || c.timeout > 10*time.Second || c.poolSize < 1 || c.poolSize > 200 || !supportedTopology || !boundedScope(c.credential.username) || len(c.credential.password) < 1 || len(c.credential.password) > 4096 || c.tls == nil {
 		return nil, risk.ErrInvalidPolicy
 	}
@@ -261,6 +264,9 @@ func (t *nativeTransport) executeScript(ctx context.Context, script string, keys
 	}
 	values, evalErr := cell.eval(script, keys, args)
 	if evalErr != nil {
+		if t.config.topology == TopologyClusterSingleShard {
+			_ = t.loseContinuity()
+		}
 		return nil, evalErr
 	}
 	// WAIT acknowledges this connection's preceding write, not a second debit.
@@ -384,7 +390,11 @@ func (t *nativeTransport) open(ctx context.Context) (*nativeConnection, error) {
 		return nil, ErrOutcomeUnknown
 	}
 	hello, helloErr := readNativeFrame(cell.reader)
-	validHello := helloErr == nil && nativeHello(hello)
+	mode := "standalone"
+	if t.config.topology == TopologyClusterSingleShard {
+		mode = "cluster"
+	}
+	validHello := helloErr == nil && nativeHello(hello, mode)
 	clear(hello)
 	if !validHello || ctx.Err() != nil {
 		cell.close()

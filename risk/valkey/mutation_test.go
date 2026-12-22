@@ -24,6 +24,9 @@ type scriptDB struct {
 	writes          int
 	failAfterWrites int
 	info            string
+	clusterInfo     string
+	clusterID       string
+	clusterNodes    string
 }
 
 func newScriptDB() *scriptDB {
@@ -45,6 +48,22 @@ func (d *scriptDB) call(l *lua.LState) int {
 	pushString := func(s string) int { l.Push(lua.LString(s)); return 1 }
 	pushNumber := func(n int64) int { l.Push(lua.LNumber(n)); return 1 }
 	switch command {
+	case "CLUSTER":
+		if l.GetTop() != 2 {
+			l.RaiseError("unexpected cluster profile scope")
+			return 0
+		}
+		switch l.CheckString(2) {
+		case "INFO":
+			return pushString(d.clusterInfo)
+		case "MYID":
+			return pushString(d.clusterID)
+		case "NODES":
+			return pushString(d.clusterNodes)
+		default:
+			l.RaiseError("unexpected cluster profile command")
+			return 0
+		}
 	case "INFO":
 		if l.GetTop() != 5 || l.CheckString(2) != "server" || l.CheckString(3) != "memory" || l.CheckString(4) != "replication" || l.CheckString(5) != "stats" {
 			l.RaiseError("unexpected profile scope")

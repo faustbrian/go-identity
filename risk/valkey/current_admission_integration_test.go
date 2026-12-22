@@ -326,5 +326,10 @@ func testOwnedCurrentAdmissionLiveValkey(t *testing.T, topology string) {
 	}
 	if topology == TopologyReplicatedPrimary {
 		testReplicatedPrimaryLiveLoss(t, transport, "irv2:{"+plan.slot+"}:replication-probe")
+	} else if topology == TopologyClusterSingleShard {
+		testClusterSingleShardLiveLoss(t, transport, "irv2:{"+plan.slot+"}:cluster-probe")
+		if _, err := reader.Lease(lease); err != nil {
+			t.Fatal("cluster loss changed original immutable primary facts")
+		}
 	}
 }
