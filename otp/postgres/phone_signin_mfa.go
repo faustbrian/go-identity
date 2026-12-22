@@ -64,6 +64,7 @@ type phoneMFAComposition struct {
 	audits          kernel.Contributor
 	lifecycle       kernel.Contributor
 	recovery        *kernel.Coordinator
+	factors         *mfapg.TOTPFactorReader
 	maximumDuration time.Duration
 }
 
@@ -114,8 +115,12 @@ func NewPhoneMFASigninService(pool *database.Pool, c PhoneSigninConfig, m PhoneM
 	if err != nil {
 		return nil, ErrInvalidConfiguration
 	}
+	factors, err := mfapg.NewTOTPFactorReader(s.sender.pool, min(s.sender.timeout, 5*time.Second))
+	if err != nil {
+		return nil, ErrInvalidConfiguration
+	}
 	s.signin.owner.signin.phoneMFA = true
-	composition := &phoneMFAComposition{lifetime: m.Lifetime, maxAttempts: m.MaxAttempts, issuerURL: m.IssuerURL, issuer: issuer, repo: repo, audits: audits, lifecycle: lifecycle, maximumDuration: min(s.sender.timeout, 5*time.Second)}
+	composition := &phoneMFAComposition{lifetime: m.Lifetime, maxAttempts: m.MaxAttempts, issuerURL: m.IssuerURL, issuer: issuer, repo: repo, audits: audits, lifecycle: lifecycle, factors: factors, maximumDuration: min(s.sender.timeout, 5*time.Second)}
 	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{repo, audits, lifecycle, s.signin.owner, issuer})
 	if err != nil {
 		return nil, ErrInvalidConfiguration
@@ -128,12 +133,38 @@ func NewPhoneMFASigninService(pool *database.Pool, c PhoneSigninConfig, m PhoneM
 	return s, nil
 }
 
+// readPhoneMFAFactors observes the recipient's factor generation. Enrolled
+// state must already carry a confirmed TOTP: the kernel's counted callback
+// reports every fence error as Unavailable, so a missing factor is denied here,
+// before any attempt, while the in-phase fences still guard later changes.
 func (s *SigninService) readPhoneMFAFactors(ctx context.Context, recipient kernel.RecipientRecord) (uint64, bool, error) {
 	state, err := mfapg.ReadPhoneOTPMFASigninFactors(ctx, s.sender.pool, recipient.Query.TenantID, recipient.User.ID, s.phoneMFA.maximumDuration)
 	if err != nil {
 		return 0, false, err
 	}
-	return state.Version(), state.RequireEmailRecovery(recipient.Query.TenantID, recipient.User.ID) != nil, nil
+	enrolled := state.RequireEmailRecovery(recipient.Query.TenantID, recipient.User.ID) != nil
+	if enrolled {
+		// The reader's confirmed-TOTP selection is read-only: no secret is
+		// decrypted and no replay or attempt state changes.
+		if _, err := s.phoneMFA.factors.SelectForPhoneRecovery(ctx, recipient.Query.TenantID, recipient.User.ID); err != nil {
+			return 0, false, err
+		}
+	}
+	return state.Version(), enrolled, nil
+}
+
+// requireUnchangedPhoneMFAFactors repeats the observation after policy
+// evaluation, so a generation change during authorization denies before the
+// kernel instead of surfacing as an ambiguous counted-callback failure.
+func (s *SigninService) requireUnchangedPhoneMFAFactors(ctx context.Context, recipient kernel.RecipientRecord, version uint64, enrolled bool) error {
+	current, stillEnrolled, err := s.readPhoneMFAFactors(ctx, recipient)
+	if err != nil {
+		return err
+	}
+	if current != version || stillEnrolled != enrolled {
+		return identity.ForbiddenError{}
+	}
+	return nil
 }
 
 // signinPhoneMFA freezes one continuation and its child before admission, then

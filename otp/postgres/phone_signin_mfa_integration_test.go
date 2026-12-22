@@ -252,8 +252,8 @@ CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identit
 		// effects roll back stays a used, terminally released attempt: the SMS
 		// can never be replayed, and no continuation, child or flow survives.
 		var forbidden identity.ForbiddenError
-		if scenario.mode == "enrolled-no-totp" && !errors.As(signinErr, &forbidden) {
-			t.Fatal("enrolled factors without confirmed TOTP did not deny as forbidden", signinErr)
+		if (scenario.mode == "enrolled-no-totp" || scenario.mode == "stale-factor") && !errors.As(signinErr, &forbidden) {
+			t.Fatal("factor denial before admission was not a definite forbidden", scenario.mode, signinErr)
 		}
 		wantUsed, wantFailed := 0, 0
 		switch scenario.mode {

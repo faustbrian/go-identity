@@ -237,6 +237,11 @@ func (s *SigninService) signin(ctx context.Context, r otp.SigninRequest, token [
 	if err != nil {
 		return result, err
 	}
+	if s.phoneMFA != nil {
+		if err := s.requireUnchangedPhoneMFAFactors(ctx, *custody.recipient, factorVersion, enrolled); err != nil {
+			return result, err
+		}
+	}
 	if s.captcha != nil {
 		var admission risk.AuthenticationAdmission
 		captchaUse, admission, err = s.admitSigninCaptcha(ctx, r, spec.Binding, flow, token)
