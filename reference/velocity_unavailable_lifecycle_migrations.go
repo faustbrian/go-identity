@@ -7,6 +7,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
+	identityoutbox "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
 // VelocityUnavailableLifecycleMigrationNamespace is the independent native
@@ -62,26 +63,13 @@ func (s velocityUnavailableLifecycleSource) Load(ctx context.Context) ([]migrati
 	return slices.Clone(history[len(history)-2:]), nil
 }
 
-// identityOutboxCanonicalIndexSQL mirrors the canonical outbox's own
-// structural proof of its retained event-ID index. Withdrawals stage through
-// that binding, so recovery waits for it rather than failing mid-acquisition.
-const identityOutboxCanonicalIndexSQL = `SELECT EXISTS(
- SELECT 1 FROM pg_catalog.pg_index x
- JOIN pg_catalog.pg_class i ON i.oid=x.indexrelid
- JOIN pg_catalog.pg_namespace n ON n.oid=i.relnamespace
- JOIN pg_catalog.pg_class t ON t.oid=x.indrelid
- JOIN pg_catalog.pg_namespace tn ON tn.oid=t.relnamespace
- JOIN pg_catalog.pg_attribute a ON a.attrelid=t.oid AND a.attname='canonical_event_id'
- WHERE n.nspname='public' AND i.relname='identity_outbox_canonical_event_id'
- AND tn.nspname='public' AND t.relname='identity_outbox_bindings'
- AND x.indisunique AND x.indisvalid AND x.indisready
- AND x.indnatts=1 AND x.indnkeyatts=1 AND x.indkey[0]=a.attnum
- AND x.indexprs IS NULL
- AND pg_catalog.pg_get_expr(x.indpred,x.indrelid)='(canonical_event_id IS NOT NULL)')`
-
+// requireIdentityOutboxCanonicalIndex runs the canonical outbox writer's own
+// exported structural index check, so this gate cannot drift from it.
+// Withdrawals stage through that binding; recovery waits for the index rather
+// than failing mid-acquisition.
 func requireIdentityOutboxCanonicalIndex(ctx context.Context, state *storeState) error {
 	var valid bool
-	if err := state.pool.Raw().QueryRow(ctx, identityOutboxCanonicalIndexSQL).Scan(&valid); err != nil || !valid {
+	if err := state.pool.Raw().QueryRow(ctx, identityoutbox.CanonicalLifecycleIndexSQL).Scan(&valid); err != nil || !valid {
 		return identity.UnavailableError{}
 	}
 	return ctx.Err()

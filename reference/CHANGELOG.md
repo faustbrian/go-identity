@@ -10,7 +10,9 @@
   `VelocityUnavailableLifecycleMigrationNamespace`; recovery also requires
   the canonical outbox index. An outbox outage refuses acquisition;
   `RetainUnavailableLifecycleHistory` keeps the history when deselected. Pin
-  risk/postgres with the withdrawal and root with the retirement event.
+  risk/postgres with the withdrawal, root with the retirement event, and the
+  canonical outbox, whose exported `CanonicalLifecycleIndexSQL` the readiness
+  gate runs.
 
 - Add `StoreConfiguration.SecurityKeys`, the one selection of security-key
   MFA storage for the whole graph. It sets `FactorProfiles.SecurityKeys` on
