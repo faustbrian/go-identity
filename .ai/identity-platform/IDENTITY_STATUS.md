@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 23/67 · W3: 0/67 · slots busy: 12/12 (2026-12-22 08:00 UTC)
+# W1+: 67/67 · W2+: 23/67 · W3: 0/67 · slots busy: 12/12 (2026-12-22 13:50 UTC)
 
-Overall launch-scope estimate: ~70–75% (judgment, not measured). Since 05:50 UTC public on main: password change typed proof 92d878e9; session family replay revocation Reference 486c42b7; MFA security-key pending series e5d7af11 and go-webauthn admin removal 4d49dd7; One Tap retirement ffcb5cb7; go-sso retained Group replay c55e28c. Approved and landing: HIBP Reference repin, CAPTCHA successor + privacy-export fix, phone OTP session/postgres, SCIM next page, org member role sets, API-key retained revision, security-key B-2. Linear deferrals use capex/expense (decided 2026-12-22). Named third-party drivers deferred.
+Overall launch-scope estimate: ~70–75% (judgment). Landed since 08:00 UTC: HIBP tenant lifecycle 040b2450 + directory-bound mutations d17474c1/e10dfa9c; CAPTCHA successor cc2252ba/cd3ea5bd + privacy-export fix 6faa2472; API-key retained revision 9edfb508; password authz outage classes, signin oracle concealment 9e263720; DEVELOP-8801 keyed denials (first password, email, email removal) through 406f174f; MFA security-key reset B-2 04914a4b + DEVELOP-8697 9eaa8e7d; phone OTP MFA sessions e36607a4 + selected reader a71ea03a; session family relay/projection 958825d8; reference fixture resume 5934dbc1 + setup budget a86625ec; go-organization member role sets 2acf593. Heavy-test throughput is the bottleneck (load ~100; phone-graph Reference setup needs a quieter machine).
 
 ## Unit table
 
@@ -81,18 +81,19 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md; one heavy PostgreSQL/Valkey run at a time under heavy-lock.sh (binaries built outside it, -test.timeout=10m). No load gate: runs go through the lock. Every commit gets one independent review before push.
 
 - primary → dispatch, review routing, status
-- mfa_security_key → B-2 hardening + push; DEVELOP-8697; B-3a/b/c Reference
-- apikey_revision → S1 fix + push; Reference retained option and deletion journey
-- session_valkey_family → outbox-to-cache Apply worker
-- sso_registry → SCIM next page push after SSO Reference rerun
-- risk_valkey_topology → HIBP Reference landing; HIBP W2 remainder report
-- passkey_rs256 → go-passkey already-deleted convergence, PRs, then go-identity side
-- totp_pairwise_integration → CAPTCHA successor + privacy fix push; serving proof
-- email_current_address → keyed HTTP current-address regression run
-- impersonation_status → org member role sets push; TeamIDs, HTTP, Reference
-- phone_otp_mfa → session/postgres push; MFAPhoneOTP admission; Reference phone signin
-- password_change → authority outage as Unavailable on all password callers
-- onetap_retirement → drain commit; link outcome; compromise/unlink consumption
+- mfa_security_key → B-3a Reference push; B-3b enrollment; B-3c signin
+- apikey_revision → Reference retained option + deletion journey
+- session_valkey_family → native tenant disable/restore (control-plane decision)
+- sso_registry → SCIM next page push (SessionCache base comparison)
+- risk_valkey_topology → HIBP Reference lifecycle (a) + baseline flag (b,c)
+- passkey_rs256 → go-passkey already-deleted convergence round 2/3, PRs
+- totp_pairwise_integration → CAPTCHA restart-model serving proof
+- email_current_address → keyed current-address push
+- impersonation_status → org team role sets, HTTP member.update, Reference
+- phone_otp_mfa → step (a) primary reader push; (b)-(e) to fresh worker via HANDOFF-phone_otp_mfa.md
+- password_change → fixture budget follow-ups; reset subtest baseline
+- onetap_retirement → drain B1 fix; link profile; compromise/unlink consumption
+- ci_lint_sweep → DEVELOP-8801 phone owners
 
 Held for us by another session: DEVELOP-7861 clock work (ping when postgres lanes land); go-identifier /v3 bump DEVELOP-8715 will be announced before push.
 
