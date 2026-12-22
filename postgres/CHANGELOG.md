@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `FeatureFailureOneTapOriginAlreadySettled` and
+  `Work.MarkOneTapOriginAlreadySettled`, gated to the exact One Tap origin
+  retirement operation and owner. The native owner journals a NotCommitted
+  no-change terminal for an already consumed or released original, and exact
+  retries replay it.
+
 - Expose exact phone-MFA user/version projections on the four owned OTP phases
   so selected factor fences cannot reinterpret ordinary phone signin.
 

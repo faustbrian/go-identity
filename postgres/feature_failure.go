@@ -63,10 +63,13 @@ const (
 	// FeatureFailureOAuthProxyAlreadyRetired retains a no-change conflict when
 	// the OAuth owner confirms that another command already retired the target.
 	FeatureFailureOAuthProxyAlreadyRetired
+	// FeatureFailureOneTapOriginAlreadySettled retains a no-change conflict when
+	// the native One Tap owner confirms the original flow is already terminal.
+	FeatureFailureOneTapOriginAlreadySettled
 )
 
 func (c FeatureFailureCode) valid() bool {
-	return c >= FeatureFailureUniqueness && c <= FeatureFailureOAuthProxyAlreadyRetired
+	return c >= FeatureFailureUniqueness && c <= FeatureFailureOneTapOriginAlreadySettled
 }
 
 // TypedFeatureFailureError reports an acknowledged original NotCommitted
@@ -109,6 +112,9 @@ func featureFailureSubject(op identity.FeatureOperation) string {
 func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailureCode) bool {
 	if code == FeatureFailureOAuthProxyAlreadyRetired {
 		return op == OAuthProxyOriginRetirementOperation()
+	}
+	if code == FeatureFailureOneTapOriginAlreadySettled {
+		return op == OneTapOriginRetirementOperation()
 	}
 	if op.OperationID == scimBulkInvalidChildID {
 		return op == SCIMBulkInvalidChildOperation() && scimBulkInvalidChildDenialCode(code)

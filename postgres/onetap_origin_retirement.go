@@ -192,6 +192,32 @@ func (w Work) OneTapOriginRetirementScope(ctx context.Context, owner FeatureExec
 	return scope, nil
 }
 
+// MarkOneTapOriginAlreadySettled poisons the original retirement Apply with a
+// no-change conflict. The native owner must first authenticate the retirement
+// source and confirm in this Work that the exact original flow is already
+// consumed or released. Close all owned rows first. This method does not read
+// those records or grant retirement authority.
+//
+// Existing failures are not reclassified. The detail is replayable only after
+// the coordinator proves rollback and commits the protected failure terminal;
+// it never acknowledges a retirement by this command or an external outcome.
+func (w Work) MarkOneTapOriginAlreadySettled(ctx context.Context, owner FeatureExecutionContributor, command identity.Command) error {
+	if _, err := w.OneTapOriginRetirementScope(ctx, owner, command); err != nil {
+		return err
+	}
+	if w.state.rows != nil || w.state.featureFailure != 0 {
+		return w.fail(ctx, invalidWork())
+	}
+	err := w.fail(ctx, identity.ConflictError{})
+	// Only this exact unwrapped conflict proves fail accepted the new terminal;
+	// a wrapped or earlier failure must not be reclassified.
+	//glippy:ignore error-type-assertion -- exact unwrapped conflict is the staging proof, as in the proxy retirement
+	if _, ok := err.(identity.ConflictError); ok {
+		w.state.featureFailure = FeatureFailureOneTapOriginAlreadySettled
+	}
+	return err
+}
+
 func oneTapOriginRetirementSelected(p CommandPlan) bool {
 	return p.Feature != nil && p.Feature.Operation.OperationID == oneTapRetirementOperation
 }
