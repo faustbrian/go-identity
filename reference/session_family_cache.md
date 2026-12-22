@@ -123,6 +123,9 @@ unknown confirmation, is returned to the relay, which retries: the retry
 publishes the same envelope again (the relay is at-least-once, so downstream
 consumers must already tolerate duplicates) and repeats `Apply`, which does
 nothing once confirmed. A broker failure skips `Apply` for that attempt.
+The relay cannot tell an `Apply` error from a broker error: it records the
+attempt as a publish failure and leaves it out of `Result.Published`, so
+operators will see publish failures for family events the broker already has.
 
 If `Apply` still fails when the relay reaches `MaxAttempts`, the message is
 dead-lettered after it was already published. Downstream consumers have the
