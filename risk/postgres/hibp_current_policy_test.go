@@ -42,6 +42,7 @@ func (s *hibpPolicyTransport) RoundTrip(r *http.Request) (*http.Response, error)
 	return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("00000000000000000000000000000000000:0\n")), Request: r}, nil
 }
 
+//glippy:ignore unused-identifier -- used by the integration-tagged tests, which lint does not build.
 func (s *hibpPolicyTransport) setHook(hook func() error) {
 	s.mu.Lock()
 	s.hook = hook
@@ -183,6 +184,7 @@ func TestHIBPCurrentPolicyRequiresOwnedCompositionAndRedacts(t *testing.T) {
 		}
 	}
 	var zero *HIBPCurrentPolicyProvider
+	//glippy:ignore nil-flow -- this test proves a nil provider is rejected.
 	if s, err := zero.Assess(t.Context(), hibp.CheckRequest{}); err == nil || s.State != 0 {
 		t.Fatal("zero provider admitted")
 	}

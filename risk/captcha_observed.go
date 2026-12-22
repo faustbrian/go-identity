@@ -181,6 +181,7 @@ func (o *ObservedCaptchaEvidenceIssuer) Issue(ctx context.Context, i CaptchaEvid
 	if !ok {
 		return CaptchaEvidenceResult{}, ErrInvalidEvidenceRequest
 	}
+	//glippy:ignore context/no-background -- the preflight build must finish within its own bound even after caller cancellation, as terminal delivery does.
 	preflight, cancel := context.WithTimeout(context.WithoutCancel(ctx), o.timeout)
 	_, err := o.builder.Build(preflight, input)
 	cancel()
@@ -191,6 +192,7 @@ func (o *ObservedCaptchaEvidenceIssuer) Issue(ctx context.Context, i CaptchaEvid
 		// Terminal delivery deliberately survives caller cancellation, but its
 		// successful acknowledgement must not erase the original caller error.
 		defer func() { rejectionErr = errors.Join(rejectionErr, ctx.Err()) }()
+		//glippy:ignore context/no-background -- terminal delivery deliberately survives caller cancellation under its own bound.
 		terminal, cancel := context.WithTimeout(context.WithoutCancel(ctx), o.timeout)
 		defer cancel()
 		input.OccurredAt = o.issuer.state.config.Clock().UTC()
@@ -217,6 +219,7 @@ func (o *ObservedCaptchaEvidenceIssuer) Issue(ctx context.Context, i CaptchaEvid
 }
 
 func (o *ObservedCaptchaEvidenceIssuer) auditLoss(ctx context.Context, failure *CaptchaAuditError) error {
+	//glippy:ignore context/no-background -- audit-loss reporting must survive caller cancellation under its own bound.
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), o.timeout)
 	defer cancel()
 	// An operational observer cannot change rejection or leak its diagnostics.

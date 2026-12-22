@@ -201,11 +201,8 @@ func (k EvidenceKey) BindCaptchaSecretVerifier(owner CaptchaSecretVerifierOwner)
 		return CaptchaSecretVerifier{}, ErrInvalidPolicy
 	}
 	v := reflect.ValueOf(owner)
-	switch v.Kind() {
-	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-		if v.IsNil() {
-			return CaptchaSecretVerifier{}, ErrInvalidPolicy
-		}
+	if kind := v.Kind(); (kind == reflect.Pointer || kind == reflect.Interface || kind == reflect.Map || kind == reflect.Slice || kind == reflect.Func || kind == reflect.Chan) && v.IsNil() {
+		return CaptchaSecretVerifier{}, ErrInvalidPolicy
 	}
 	credential, err := owner.CaptchaSecretCredential(k)
 	if err != nil || credential.state == nil || credential.state.key != k {
