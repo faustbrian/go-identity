@@ -444,6 +444,10 @@ func (w *referenceSessionFamilyCacheWitness) prove(t *testing.T, ctx context.Con
 		}
 		positives[i] = got
 	}
+	otherPositive, err = owner.Get(ctx, other)
+	if err != nil || !otherPositive.Authenticated {
+		t.Fatal("unrelated cache rewarm", err)
+	}
 
 	// The attacker replays the rotated-away cookie on the real refresh route.
 	// A repeat loses the native family CAS: still denied, still one event.
@@ -471,11 +475,11 @@ func (w *referenceSessionFamilyCacheWitness) prove(t *testing.T, ctx context.Con
 			}
 		}
 	}
-	assertOther := func() {
+	assertOther := func(stage string) {
 		t.Helper()
 		got, err := owner.Get(ctx, other)
 		if err != nil || !got.Authenticated || !got.ValidUntil().Equal(otherPositive.ValidUntil()) {
-			t.Fatal("family effect changed unrelated cache/expiry", err)
+			t.Fatal("family effect changed unrelated cache/expiry", stage, got.Authenticated, got.ValidUntil(), otherPositive.ValidUntil(), err)
 		}
 		if got, err := primary.Get(ctx, other); err != nil || !got.Authenticated {
 			t.Fatal("family effect changed unrelated primary authority", err)
@@ -522,7 +526,7 @@ CREATE CONSTRAINT TRIGGER reference_family_cache_commit_fault AFTER UPDATE ON `+
 	if https.authenticated(t, ctx, successorCookies) {
 		t.Fatal("revoked rotated successor still authenticated over HTTPS")
 	}
-	assertOther()
+	assertOther("after unknown confirmation")
 	if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER reference_family_cache_commit_fault ON `+schema+`.family_revocations; DROP FUNCTION `+schema+`.reference_family_cache_commit_fault()`); err != nil {
 		t.Fatal(err)
 	}
@@ -548,7 +552,14 @@ CREATE CONSTRAINT TRIGGER reference_family_cache_commit_fault AFTER UPDATE ON `+
 	if filled, err := projection.Fill(ctx, checkpoint, otherEvidence); err != nil || !filled {
 		t.Fatal("confirmed family duplicate fenced unrelated fill", err)
 	}
-	assertOther()
+	// The fixture's own successful Fill above writes a new entry, so only
+	// admission (not the earlier deadline) is compared from here on.
+	if got, err := owner.Get(ctx, other); err != nil || !got.Authenticated {
+		t.Fatal("confirmed family duplicate denied the unrelated session", err)
+	}
+	if got, err := primary.Get(ctx, other); err != nil || !got.Authenticated {
+		t.Fatal("family effect changed unrelated primary authority", err)
+	}
 	if !https.authenticated(t, ctx, otherCookies) {
 		t.Fatal("family revocation signed out an unrelated HTTPS session")
 	}
