@@ -213,6 +213,29 @@ Enrollment, password login, reset and MFA continuation are separate selections.
    `identity.phone.signin.recover`, not another code submission. Recovery returns
    history without regenerating SMS, tokens or CSRF material.
 
+### Phone SMS code followed by TOTP
+
+`NewPhoneMFASigninService` takes the same `PhoneSigninConfig` plus
+`PhoneMFAChallengeConfig`. Known-empty factor authority keeps the session above.
+A recipient with confirmed TOTP instead receives `SigninResult.Continuation`,
+an `otp.MFASigninContinuation` holding the MFA owner's pending TOTP-only
+continuation and its one-use `identity.mfa.complete` child proof. No session,
+token or CSRF value is issued. Any other enrolled state, including SMS-only
+factors, denies rather than falling back to single-factor.
+
+SMS comparison, the original pre-auth transition, the continuation and its
+child commit or roll back in one coordinator Work. Every OTP phase fences the
+originally observed factor generation and confirmed TOTP; a change denies
+without charging. Policy sees `identity.authentication.profile` as
+`mfa-continuation`. Lifetime is capped by the SMS and browser deadlines.
+
+Install `mfa/postgres.PhoneOTPContinuationMigrationSource`, then
+`PhoneOTPMFAConfirmedTOTPIndexMigrationSource`, and the complete capability
+issuance history before selecting this service. `RecoverSignin` returns the
+original continuation metadata with a zero proof; the child is never
+redelivered. Completing the second factor and issuing a session belong to the
+MFA completion owner; this module does not complete MFA.
+
 Roll all participating readers forward before producing this profile's new
 target/profile-bound custody. Existing unbound/unprofiled bytes remain unchanged,
 but old readers deliberately reject the new frames. Disabling new initiation

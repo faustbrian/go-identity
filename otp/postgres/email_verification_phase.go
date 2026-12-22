@@ -89,6 +89,12 @@ func (p *Contributor) ManagedEmailVerification(command identity.Command) (kernel
 }
 
 func (p *Contributor) CheckFeatureCommit(ctx context.Context, w kernel.Work, command identity.Command) error {
+	if p != nil && p.phoneMFAInvocation != nil {
+		if ctx == nil || command != p.phoneMFAInvocation.command {
+			return ErrInvalidCommand
+		}
+		return p.requirePhoneMFAPending(ctx, w)
+	}
 	if p != nil && p.signin != nil {
 		return p.checkSigninCaptchaAdmission(ctx, w, command)
 	}

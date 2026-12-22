@@ -69,6 +69,7 @@ type SigninService struct {
 	attemptIssuer    otp.AttemptIssuer
 	policy           kernel.CommandQueryPolicy
 	queryPolicy      kernel.CommandQueryPolicy
+	phoneMFA         *phoneMFAComposition
 }
 
 // NewSigninService performs structural startup validation without IO or policy
@@ -224,11 +225,15 @@ func (s *SigninService) signin(ctx context.Context, r otp.SigninRequest, token [
 	}
 	// Observe the selected user's epoch BEFORE evaluation. A later protected
 	// comparison rejects a policy change rather than adopting a newer epoch.
-	factorVersion, err := s.readSigninFactors(ctx, *custody.recipient)
+	factorVersion, enrolled, err := s.readSigninFactors(ctx, *custody.recipient)
 	if err != nil {
 		return result, err
 	}
-	authority, err := s.authorizeRecipient(ctx, r.Caller, *custody.recipient, false)
+	profile := "single-factor"
+	if enrolled {
+		profile = phoneMFAProfile
+	}
+	authority, err := s.authorizeRecipient(ctx, r.Caller, *custody.recipient, false, profile)
 	if err != nil {
 		return result, err
 	}
@@ -266,6 +271,9 @@ func (s *SigninService) signin(ctx context.Context, r otp.SigninRequest, token [
 	result.Recovery, err = otp.NewSigninRecovery(otp.SigninRecoveryBindings{SendCommandID: r.SendCommandID, Attempt: recovery, ExpectedVersion: version, DigestKeyVersion: issued.Digest.KeyVersion, ScopeDigest: scope.Value})
 	if err != nil {
 		return otp.SigninResult{}, err
+	}
+	if enrolled {
+		return s.signinPhoneMFA(ctx, r, spec, attempt, issued.Digest.KeyVersion, custody, factorVersion, authority, result.Recovery)
 	}
 	recordSpec, metadata, err := s.prepareSession(ctx, spec.Binding, custody, ab, authority)
 	if err != nil {
@@ -306,22 +314,28 @@ func (s *SigninService) signin(ctx context.Context, r otp.SigninRequest, token [
 	return result, err
 }
 
-func (s *SigninService) readSigninFactors(ctx context.Context, recipient kernel.RecipientRecord) (uint64, error) {
+// readSigninFactors reports the observed generation and, only for the selected
+// phone-MFA profile, whether enrolled factors require a continuation.
+func (s *SigninService) readSigninFactors(ctx context.Context, recipient kernel.RecipientRecord) (uint64, bool, error) {
+	if s.phoneMFA != nil {
+		return s.readPhoneMFAFactors(ctx, recipient)
+	}
 	if !s.owner.signin.knownEmptyFactors {
-		return 0, nil
+		return 0, false, nil
 	}
 	state, err := mfapg.ReadOTPSigninFactors(ctx, s.sender.pool, recipient.Query.TenantID, recipient.User.ID, min(s.sender.timeout, 5*time.Second))
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return state.Version(), nil
+	return state.Version(), false, nil
 }
 
 // authorizeRecipient uses the existing policy engine, not a new MFA flag or
 // policy service. Its resource is the actual original recipient while Subject
 // remains the initiating actor. Authentication attributes describe a PROPOSED
-// single-factor session, never a successful check or caller-provided assurance.
-func (s *SigninService) authorizeRecipient(ctx context.Context, caller authorization.DecisionContext, recipient kernel.RecipientRecord, history bool) (uint64, error) {
+// single-factor session or selected phone-MFA continuation, never a
+// successful check or caller-provided assurance.
+func (s *SigninService) authorizeRecipient(ctx context.Context, caller authorization.DecisionContext, recipient kernel.RecipientRecord, history bool, profile string) (uint64, error) {
 	if recipient.Validate() != nil || recipient.Suppressed {
 		return 0, identity.ForbiddenError{}
 	}
@@ -354,7 +368,7 @@ func (s *SigninService) authorizeRecipient(ctx context.Context, caller authoriza
 		c.Request.Attributes = authorization.Attributes{}
 	}
 	c.Request.Attributes["identity.authentication.method"] = authorization.StringValue("otp")
-	c.Request.Attributes["identity.authentication.profile"] = authorization.StringValue("single-factor")
+	c.Request.Attributes["identity.authentication.profile"] = authorization.StringValue(profile)
 	c.Request.Attributes["identity.authentication.phase"] = authorization.StringValue("proposed")
 	c.Request.Attributes["identity.authentication.factor-count"] = authorization.IntValue(1)
 	decision, err := policy.Authorization.Decide(ctx, c)
@@ -527,14 +541,19 @@ func (s *SigninService) RecoverSignin(ctx context.Context, r otp.SigninRecoveryR
 	if custody.recipient == nil || continuation.Scope.Purpose != otp.PurposeSignin {
 		return result, identity.ForbiddenError{}
 	}
-	epoch, err := s.authorizeRecipient(ctx, r.Caller, *custody.recipient, true)
-	if err != nil {
-		return result, err
-	}
 	fingerprint, _ := base64.RawURLEncoding.Strict().DecodeString(string(b.Attempt.Fingerprint))
 	defer clear(fingerprint)
 	plan := kernel.OTPAttemptPlan{AttemptID: string(b.Attempt.AttemptID), AttemptFingerprint: [32]byte(fingerprint), FingerprintKeyVersion: b.Attempt.FingerprintKeyVersion, ChallengeID: string(b.SendCommandID), ScopeDigest: b.ScopeDigest, DigestKeyVersion: b.DigestKeyVersion, ExpectedVersion: b.ExpectedVersion, Mode: kernel.OTPConsume}
 	q := checkQuery(f.Binding, b.Attempt.CommandID, string(s.owner.signin.operation(f.Operation.SubjectRequirement).OperationID), false)
+	if s.phoneMFA != nil {
+		if history, selected, err := s.recoverPhoneMFA(ctx, r, custody, q, plan); selected {
+			return history, err
+		}
+	}
+	epoch, err := s.authorizeRecipient(ctx, r.Caller, *custody.recipient, true, "single-factor")
+	if err != nil {
+		return result, err
+	}
 	receipt, err := s.coordinator.RecoverOTPFeatureCommand(ctx, q, plan, s.source.planCaller(r.Caller, q))
 	if receipt.Feature == nil {
 		return result, err
@@ -547,7 +566,7 @@ func (s *SigninService) RecoverSignin(ctx context.Context, r otp.SigninRecoveryR
 		}
 		sessionID = retained.SessionID
 	}
-	current, e := s.authorizeRecipient(ctx, r.Caller, *custody.recipient, true)
+	current, e := s.authorizeRecipient(ctx, r.Caller, *custody.recipient, true, "single-factor")
 	if e != nil {
 		return result, e
 	}

@@ -234,6 +234,10 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 			t.Fatal(err)
 		}
 	}
+	if signin != nil && signin.phoneMFA != nil {
+		testNativePhoneMFASignin(t, ctx, db, pool, config, crypto, s.Remember, *signin.phoneMFA)
+		return
+	}
 	service, err := NewSendService(pool, config, crypto)
 	if err != nil {
 		t.Fatal("public composition", err)

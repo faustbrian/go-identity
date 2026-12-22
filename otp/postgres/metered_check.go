@@ -49,6 +49,9 @@ func (p *Contributor) ValidateFeatureCommand(command identity.Command, plan kern
 		return p.emailVerify.ValidateFeatureCommand(command, plan)
 	}
 	if p != nil && p.signin != nil && ok && spec.Operation == p.signin.operation(spec.Operation.SubjectRequirement) {
+		if p.signin.phoneMFA && (plan.MFAContinuation != nil || p.phoneMFAInvocation != nil) {
+			return p.validatePhoneMFASigninCommand(command, plan)
+		}
 		return p.validateSigninCommand(command, plan)
 	}
 	if p != nil && p.send != nil && ok && spec.Operation == issuanceOperation(spec.Operation.SubjectRequirement) {
@@ -72,6 +75,9 @@ func (p *Contributor) ApplyFeature(ctx context.Context, w kernel.Work, command i
 		return p.emailVerify.ApplyFeature(ctx, w, command)
 	}
 	if spec, ok := command.Feature(); p != nil && p.signin != nil && ok && spec.Operation == p.signin.operation(spec.Operation.SubjectRequirement) {
+		if p.phoneMFAInvocation != nil {
+			return p.applyPhoneMFASignin(ctx, w, command)
+		}
 		return p.applySignin(ctx, w, command)
 	}
 	if p != nil && p.send != nil {

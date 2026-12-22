@@ -256,12 +256,12 @@ func TestSigninMappingRetainsExactFactorGeneration(t *testing.T) {
 		}
 		for _, nativeMode := range []bool{false, true} {
 			owner := &Contributor{codec: restarted, signin: &signinProfile{knownEmptyFactors: nativeMode}}
-			user, epoch, err := owner.signinFactors(command, plan)
+			user, epoch, phoneMFA, err := owner.signinFactors(command, plan)
 			if nativeMode && generation == 0 {
 				if err == nil {
 					t.Fatal("native factor mode executed legacy unfenced custody")
 				}
-			} else if err != nil || user != original.recipient.User.ID || epoch != generation {
+			} else if err != nil || phoneMFA || user != original.recipient.User.ID || epoch != generation {
 				t.Fatal("restart changed original native factor fence", err)
 			}
 		}

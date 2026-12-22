@@ -257,9 +257,12 @@ func (p *Contributor) RebindOTP(ctx context.Context, w kernel.OTPReservationWork
 }
 
 func (p *Contributor) requireSigninReservationFactors(ctx context.Context, w kernel.OTPReservationWork, command identity.Command, plan kernel.OTPAttemptPlan) error {
-	user, version, err := p.signinFactors(command, plan)
+	user, version, phoneMFA, err := p.signinFactors(command, plan)
 	if err != nil || version == 0 {
 		return err
+	}
+	if phoneMFA {
+		return mfapg.RequirePhoneOTPMFAReservationFactors(ctx, w, p, user, version)
 	}
 	return mfapg.RequireOTPSigninReservationFactors(ctx, w, p, user, version)
 }

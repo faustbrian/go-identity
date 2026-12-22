@@ -20,6 +20,7 @@ type signinProfile struct {
 	captchaUse        *kernel.CaptchaEvidencePlan
 	knownEmptyFactors bool
 	phone             bool
+	phoneMFA          bool
 	effect            *sessionpg.OTPSigninEffect
 	profile           sessionpg.OTPAdmissionConfig
 }
@@ -33,31 +34,47 @@ func (p *signinProfile) operation(subject identity.FeatureSubjectRequirement) id
 
 // Execution in native factor mode cannot borrow old policy-only custody. V2
 // custody keeps its fence even when restarted with policy-only configuration.
-func (p *Contributor) signinFactors(command identity.Command, plan kernel.OTPAttemptPlan) (identity.UserID, uint64, error) {
+// The selected phone-MFA profile reports its own custody so each phase fences
+// confirmed TOTP instead of known-empty factor state.
+func (p *Contributor) signinFactors(command identity.Command, plan kernel.OTPAttemptPlan) (identity.UserID, uint64, bool, error) {
 	f, ok := command.Feature()
 	if p == nil || p.signin == nil || !ok || f.Operation != p.signin.operation(f.Operation.SubjectRequirement) {
-		return "", 0, nil
+		return "", 0, false, nil
+	}
+	if p.signin.phoneMFA && p.codec.phoneMFASigninCommand(f, plan) {
+		c, err := p.codec.restorePhoneMFASignin(command, plan, true)
+		if err != nil {
+			return "", 0, false, ErrInvalidCommand
+		}
+		return c.recipient.User.ID, c.factor, true, nil
 	}
 	_, recipient, version, err := p.codec.restoreSigninWithFactors(command, plan)
 	if err != nil || p.signin.knownEmptyFactors && version == 0 {
-		return "", 0, ErrInvalidCommand
+		return "", 0, false, ErrInvalidCommand
 	}
-	return recipient.User.ID, version, nil
+	return recipient.User.ID, version, false, nil
 }
 
-func (p *Contributor) signinFactorsFromSpec(spec identity.FeatureCommandSpec, plan kernel.OTPAttemptPlan) (identity.UserID, uint64, error) {
+func (p *Contributor) signinFactorsFromSpec(spec identity.FeatureCommandSpec, plan kernel.OTPAttemptPlan) (identity.UserID, uint64, bool, error) {
 	if p == nil || p.signin == nil || spec.Operation != p.signin.operation(spec.Operation.SubjectRequirement) {
-		return "", 0, nil
+		return "", 0, false, nil
 	}
 	command, err := identity.NewFeatureCommand(spec)
 	if err != nil {
-		return "", 0, err
+		return "", 0, false, err
+	}
+	if p.signin.phoneMFA && p.codec.phoneMFASigninCommand(spec, plan) {
+		c, err := p.codec.restorePhoneMFASignin(command, plan, false)
+		if err != nil {
+			return "", 0, false, ErrInvalidCommand
+		}
+		return c.recipient.User.ID, c.factor, true, nil
 	}
 	_, recipient, version, err := p.codec.restoreSigninCustody(command, plan, false)
 	if err != nil || p.signin.knownEmptyFactors && version == 0 {
-		return "", 0, ErrInvalidCommand
+		return "", 0, false, ErrInvalidCommand
 	}
-	return recipient.User.ID, version, nil
+	return recipient.User.ID, version, false, nil
 }
 
 // Keep the raw Contributor as every OTP and feature phase's exact owner. A
@@ -183,6 +200,11 @@ func (p *Contributor) applySignin(ctx context.Context, w kernel.Work, command id
 }
 
 func (p *Contributor) recoverSignin(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
+	if p.signin.phoneMFA {
+		if _, err := w.PhoneOTPMFAChallenge(p); err == nil {
+			return p.recoverPhoneMFASignin(ctx, w)
+		}
+	}
 	status, err := p.recoverConsuming(ctx, w)
 	if err != nil {
 		return kernel.RecoveryUnknown, err

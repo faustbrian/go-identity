@@ -1,0 +1,338 @@
+//go:build integration
+
+package postgres
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"io/fs"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-authorization/v3"
+	issuerpg "github.com/faustbrian/go-capability/postgres/identity"
+	"github.com/faustbrian/go-capability/v2"
+	"github.com/faustbrian/go-clock"
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/delivery"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	"github.com/faustbrian/go-identity/otp"
+	"github.com/faustbrian/go-identity/phone"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+	migrations "github.com/faustbrian/go-migrations/v3"
+	database "github.com/faustbrian/go-postgres"
+	envelope "github.com/faustbrian/go-secret-envelope/v2"
+	"github.com/jackc/pgx/v5"
+)
+
+type phoneMFAScenario struct{ mode string }
+
+func TestNativePhoneMFASigninPostgres(t *testing.T) {
+	for _, mode := range []string{"continuation", "wrong-code", "foreign-cookie", "stale-factor", "rollback", "known-empty", "ordinary-known-empty", "ordinary-enrolled"} {
+		t.Run(mode, func(t *testing.T) {
+			testPublicSendPostgresScenario(t, false, false, &publicSigninScenario{anonymous: true, phoneMFA: &phoneMFAScenario{mode: mode}})
+		})
+	}
+}
+
+// Reuse actual public Send, encrypted captured SMS, native OTP/pre-auth,
+// capability, MFA, audit and lifecycle owners. Only the pre-existing account,
+// browser and independent enrolled TOTP state are native-schema fixtures; they
+// are not proof that an SMS submission or second factor authenticated.
+func testNativePhoneMFASignin(t *testing.T, ctx context.Context, db *pgx.Conn, pool *database.Pool, config SendConfig, crypto *envelope.Service, remember session.RememberPolicy, scenario phoneMFAScenario) {
+	t.Helper()
+	const tenant, user = "AAAAAAAAAAAAAAAAAAAAAQ", "AAAAAAAAAAAAAAAAAAAAAg"
+	base := mfapg.TOTPFactorMigrationSource{Base: mfapg.ContinuationMigrationSource{Base: mfapg.MigrationSource{Version: 1}, Version: 2}, Version: 3}
+	origins := mfapg.PhoneOTPContinuationMigrationSource{Base: base, Version: 4, ValidationVersion: 5}
+	sessionIssue := sessionpg.IssueMigrationSource{Base: sessionpg.RevocationMigrationSource{Base: sessionpg.MigrationSource{Schema: "session_store", Version: 200}, Version: 202}, Version: 203}
+	for _, source := range []migrations.Source{
+		ConsumingMigrationSource{Schema: "otp_store", Version: 104},
+		sessionIssue,
+		sessionpg.PreAuthReleaseMigrationSource{Schema: "session_store", Version: 204},
+		sessionpg.CSRFMigrationSource{Schema: "session_store", Version: 205},
+		sessionpg.OTPMigrationSource{Schema: "session_store", Version: 206},
+		sessionpg.OTPIssueMigrationSource{Schema: "session_store", Version: 207},
+		// The selected phone session purpose follows the installed history.
+		sessionpg.PasswordSigninMigrationSource{Schema: "session_store", Version: 208},
+		sessionpg.PhoneOTPSigninMigrationSource{Schema: "session_store", Version: 209, Predecessor: sessionpg.UsernameSigninAfterPassword},
+		mfapg.PhoneOTPMFAConfirmedTOTPIndexMigrationSource{Base: origins, Version: 6},
+	} {
+		history, err := source.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, stage := range history {
+			if stage.Version() == 200 {
+				continue
+			}
+			if _, err := db.Exec(ctx, stage.UpSQL()); err != nil {
+				t.Fatal("selected native phone-MFA migration", stage.Name(), err)
+			}
+		}
+	}
+	files, err := fs.ReadDir(issuerpg.Migrations(), ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range files {
+		wire, err := fs.ReadFile(issuerpg.Migrations(), entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(ctx, strings.Split(string(wire), "-- +migrations Down")[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	normalization, err := (kernel.IdentifierNormalizationMigrationSource{Base: kernel.MigrationSource{}, Version: 1800}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, normalization[len(normalization)-1].UpSQL()); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := phone.NewNumberPolicy(phone.NumberPolicySpec{Profile: phone.CurrentNumberProfile(), MaximumInputBytes: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	number, err := policy.Canonicalize(ctx, "+12025550123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := policy.Profile()
+	if _, err := db.Exec(ctx, `UPDATE identity.identifiers SET kind='phone',canonical_value='+12025550123',normalization_profile=$1,normalization_version=$2`, profile.ID, int64(profile.Version)); err != nil {
+		t.Fatal(err)
+	}
+	seedCommand := func(purpose string) []byte {
+		t.Helper()
+		id, _ := identity.NewCommandID()
+		raw, _ := base64.RawURLEncoding.DecodeString(string(id))
+		if _, err := db.Exec(ctx, `INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields) VALUES($1,$2,$3,decode(repeat('01',32),'hex'),1,decode('01','hex'))`, raw, tenant, purpose); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(ctx, `INSERT INTO identity.commands(command_id,tenant_id,purpose) VALUES($1,$2,$3)`, raw, tenant, purpose); err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	active := 1
+	if scenario.mode == "known-empty" || scenario.mode == "ordinary-known-empty" {
+		active = 0
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO identity_mfa.factor_authorities VALUES($1,$2,7,$3,$4,'identity.password.signup')`, tenant, user, active, seedCommand("identity.password.signup")); err != nil {
+		t.Fatal(err)
+	}
+	factor, _ := identity.NewCommandID()
+	if active != 0 {
+		if _, err := db.Exec(ctx, `INSERT INTO identity_mfa.totp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,algorithm,digits,period_seconds,skew_steps,issuer,encrypted_secret,created_command_id,created_purpose,created_at,enrollment_expires_at,confirmed_at)
+ VALUES($1,$2,$3,2,1,1,'SHA1',6,30,1,'native-test',decode('01','hex'),$4,'identity.mfa.enable',clock_timestamp(),clock_timestamp()+interval '5 minutes',clock_timestamp())`, tenant, user, string(factor), seedCommand("identity.mfa.enable")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	profileSpec, checks, err := config.Policy.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	codeProfile, err := otp.NewCodeProfile(profileSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The phone profile admits only consuming submissions; metered checks are
+	// not a phone-signin feature.
+	if config.Policy, err = otp.NewAttemptPolicy(codeProfile, otp.CheckPolicySpec{LockoutAfter: checks.LockoutAfter}); err != nil {
+		t.Fatal(err)
+	}
+	config.Session, config.PreAuthAction = nil, "identity.phone.signin"
+	config.Templates = preparedSendTemplates("{{.code}}")
+	config.Templates[0].Channel, config.Templates[0].Subject = delivery.ChannelSMS, ""
+	cookie, _ := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-session", SameSite: http.SameSiteStrictMode})
+	lookup, _ := session.NewDigestKey(11, bytes.Repeat([]byte{0x79}, 32))
+	csrf, _ := session.NewCSRFKey(12, bytes.Repeat([]byte{0x7a}, 32))
+	coordinator := config.Coordinator
+	queryPolicy := config.RequestKeys.Policy
+	admissionPolicy := queryPolicy
+	admissionPolicy.Authorization = &phoneMFAStalePolicy{db: db, change: scenario.mode == "stale-factor"}
+	coordinator.QueryPolicy, coordinator.AdmissionPolicy = &queryPolicy, &admissionPolicy
+	c := PhoneSigninConfig{Policy: policy, Send: config, Signin: SigninConfig{Coordinator: coordinator, CurrentAttemptKeyVersion: 7, Session: sessionpg.Config{Schema: "session_store", MaximumDuration: time.Second}, Profile: sessionpg.OTPAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "users", Audience: "service-a"}, Issuer: session.IssuerConfig{Clock: clock.System{}, MaximumDuration: 3 * time.Second, LookupKey: lookup, TokenSize: 32, Cookie: cookie}, CSRFKey: csrf}}
+	signing := bytes.Repeat([]byte{91}, 32)
+	signer, _ := capability.NewHMACSHA256Signer("phone-mfa-signing", signing)
+	verifier, _ := capability.NewHMACSHA256Verifier(signing)
+	keys, _ := capability.NewKeySet([]capability.Key{{Issuer: "https://identity.test", ID: "phone-mfa-signing", Verifier: verifier}})
+	m := PhoneMFAChallengeConfig{Lifetime: time.Minute, MaxAttempts: 3, IssuerURL: "https://identity.test", Issuer: issuerpg.IssuerConfig{Crypto: capability.ServiceConfig{Issuer: "https://identity.test", Signer: signer, Resolver: keys, Clock: time.Now, Limits: capability.DefaultLimits()}, Audience: c.Signin.Profile.Audience, CurrentReplayKeyVersion: 1, RetainedReplayKeys: map[uint32][32]byte{1: {92}}, PreparationTimeout: time.Second}}
+	service, err := NewPhoneMFASigninService(pool, c, m, crypto)
+	if scenario.mode == "ordinary-enrolled" || scenario.mode == "ordinary-known-empty" {
+		service, err = NewPhoneSigninService(pool, c, crypto)
+	}
+	if err != nil || service.Initialize(ctx) != nil {
+		t.Fatal("selected native phone-MFA factory", err)
+	}
+	id, _ := identity.NewPreAuthTransactionID()
+	bearer := bearerauth.NewBearerCredential(strings.Repeat("A", 42) + "Q")
+	commitment, _ := phone.OTPSigninIdentifierBinding(number, tenant, config.IdentifierKey[:])
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	binding := session.PreAuthBinding{ID: id, Intent: session.PreAuthIntent{TenantID: tenant, Action: "identity.phone.signin", Origin: "https://identity.example.invalid", IdentifierBinding: commitment, Nonce: [32]byte{1}, Remember: remember, PolicyID: config.PolicyID, PolicyVersion: config.PolicyVersion}, IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute)}
+	flowKey, _ := session.NewDigestKey(3, bytes.Repeat([]byte{0x57}, 32))
+	token, _ := session.ParseToken(bearer.Token())
+	digest, _ := token.PreAuthDigest(flowKey, binding)
+	preauth, err := session.NewPreAuthTransaction(session.PreAuthTransactionSpec{Binding: binding, Cookie: digest, Version: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admissionInsert(t, ctx, db, service.signin.owner.preauth, preauth)
+	flow, _ := otp.NewPreAuthSendFlow(id, bearer)
+	caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AAAAAAAAAAAAAAAAAAAAAw"}, Tenant: tenant, Action: "identity.phone.signin", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.phone.signin"}}}
+	idempotency, _ := identity.NewIdempotencyKey([]byte("native-phone-mfa"))
+	send, err := phone.NewSigninSendRequest(phone.SigninSendRequestSpec{TenantID: tenant, Number: number, Caller: caller, Flow: flow, Network: "192.0.2.8", Device: "phone-mfa-test", IdempotencyKey: idempotency})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, err := service.SendSignin(ctx, send)
+	if err != nil || sent.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("actual native phone SendSignin", err)
+	}
+	raw, _ := base64.RawURLEncoding.DecodeString(string(sent.CommandID))
+	message := persistedSendMessage(t, ctx, db, raw)
+	code, err := auth.NewOneTimeCode(message.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := otp.SigninRequest{TenantID: tenant, Caller: caller, Flow: flow, SendCommandID: sent.CommandID, Code: code}
+	if scenario.mode == "wrong-code" {
+		wrong := "000000"
+		if message.Body == wrong {
+			wrong = "000001"
+		}
+		request.Code, _ = auth.NewOneTimeCode(wrong)
+	}
+	if scenario.mode == "foreign-cookie" {
+		request.Flow, _ = otp.NewPreAuthSendFlow(id, bearerauth.NewBearerCredential(strings.Repeat("Z", 42)+"A"))
+	}
+	if scenario.mode == "rollback" {
+		if _, err := db.Exec(ctx, `CREATE SEQUENCE public.phone_mfa_child_fault;
+CREATE FUNCTION public.reject_phone_mfa_child() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN
+ IF NEW.purpose='identity.mfa.complete' THEN
+  IF NOT EXISTS(SELECT 1 FROM identity_mfa.continuations WHERE continuation_id=NEW.capability_id) THEN RAISE EXCEPTION 'missing provisional continuation'; END IF;
+  PERFORM nextval('public.phone_mfa_child_fault'); RAISE EXCEPTION 'owned phone MFA child rollback';
+ END IF; RETURN NEW; END$$;
+CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identity_one_use FOR EACH ROW EXECUTE FUNCTION public.reject_phone_mfa_child()`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, signinErr := service.Signin(ctx, request)
+	var used, failed, children, continuations, issuances, finalized, consumed int
+	if err := db.QueryRow(ctx, `SELECT used_attempts,failed_attempts,
+ (SELECT count(*) FROM public.capability_identity_one_use WHERE purpose='identity.mfa.complete'),
+ (SELECT count(*) FROM identity_mfa.continuations),
+ (SELECT count(*) FROM session_store.session_issuances),
+ (SELECT count(*) FROM otp_store.challenges WHERE state='finalized'),
+ (SELECT count(*) FROM session_store.preauth_transactions WHERE state='consumed')
+ FROM otp_store.challenges WHERE tenant_id=$1 AND challenge_id=$2`, tenant, string(sent.CommandID)).Scan(&used, &failed, &children, &continuations, &issuances, &finalized, &consumed); err != nil {
+		t.Fatal(err)
+	}
+	if scenario.mode == "known-empty" || scenario.mode == "ordinary-known-empty" {
+		if signinErr != nil || result.SessionID == "" || result.Continuation != nil || issuances != 1 || children != 0 || continuations != 0 {
+			t.Fatal("selected service changed native known-empty session fallback", signinErr)
+		}
+		return
+	}
+	if result.SessionID != "" || result.Issuance.Session != (session.Session{}) || result.Issuance.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) || issuances != 0 {
+		t.Fatal("phone primary produced a usable session before MFA")
+	}
+	if scenario.mode != "continuation" {
+		// A wrong code is one charged failure. A correct code whose protected
+		// effects roll back stays a used, terminally released attempt: the SMS
+		// can never be replayed, and no continuation, child or flow survives.
+		wantUsed, wantFailed := 0, 0
+		switch scenario.mode {
+		case "wrong-code":
+			wantUsed, wantFailed = 1, 1
+		case "rollback":
+			wantUsed = 1
+		}
+		if signinErr == nil || result.Continuation != nil || children != 0 || continuations != 0 || used != wantUsed || failed != wantFailed || finalized != 0 || consumed != 0 {
+			t.Fatal("native phone denial/rollback changed original state", signinErr, used, failed, children, continuations, finalized, consumed)
+		}
+		if scenario.mode == "rollback" {
+			if _, err := db.Exec(ctx, `DROP TRIGGER reject_phone_mfa_child ON public.capability_identity_one_use`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// A stale factor generation is not charged; a fresh submission against
+		// current state is a new decision, so only charged/released modes retry.
+		if scenario.mode != "stale-factor" {
+			if replay, err := service.Signin(ctx, request); err == nil || replay.Continuation != nil || replay.SessionID != "" {
+				t.Fatal("denied or rolled-back SMS later produced a continuation or session", err)
+			}
+		}
+		if scenario.mode == "rollback" {
+			var reached bool
+			if err := db.QueryRow(ctx, `SELECT is_called FROM public.phone_mfa_child_fault`).Scan(&reached); err != nil || !reached {
+				t.Fatal("rollback failed before actual continuation and child write", err)
+			}
+		}
+		return
+	}
+	if signinErr != nil || result.ValidateMFAContinuation() != nil || children != 1 || continuations != 1 || used != 1 || failed != 0 || finalized != 1 || consumed != 1 {
+		t.Fatal("correct SMS did not commit exactly one nonfinal continuation", signinErr, used, failed, children, continuations, finalized, consumed)
+	}
+	next, ok := result.Continuation.(otp.MFASigninContinuation)
+	if !ok {
+		t.Fatal("native result lost typed MFA continuation")
+	}
+	original, proof, err := next.Bindings()
+	if err != nil || original.Authorize(capability.Grant{}, m.IssuerURL, time.Now()) == nil {
+		t.Fatal("metadata fabricated factor authority", err)
+	}
+	if err := proof.Transfer(ctx, func(ctx context.Context, raw []byte) error {
+		grant, err := capability.Verify(ctx, string(raw), keys, capability.VerifyOptions{Issuer: m.IssuerURL, Now: time.Now(), Limits: capability.DefaultLimits()})
+		if err != nil {
+			return err
+		}
+		return original.Authorize(grant, m.IssuerURL, time.Now())
+	}); err != nil {
+		t.Fatal("original child custody cannot authorize its MFA scope", err)
+	}
+	restarted, err := NewPhoneMFASigninService(pool, c, m, crypto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller.Request.Action = "identity.phone.signin.recover"
+	for range 2 {
+		history, err := restarted.RecoverSignin(ctx, otp.SigninRecoveryRequest{TenantID: tenant, Caller: caller, Flow: flow, Recovery: result.Recovery})
+		if err != nil || history.ValidateMFAContinuation() != nil || !history.Issuance.Replayed {
+			t.Fatal("original native continuation did not recover without credential retry", err)
+		}
+		retained, held, err := history.Continuation.(otp.MFASigninContinuation).Bindings()
+		want, _ := original.ScopeDigest()
+		got, _ := retained.ScopeDigest()
+		if err != nil || held != (capability.Proof{}) || got != want {
+			t.Fatal("recovery renewed scope or redelivered child proof", err)
+		}
+	}
+	replay, err := restarted.Signin(ctx, request)
+	if err == nil || replay.Continuation != nil || replay.SessionID != "" {
+		t.Fatal("finalized SMS became a second primary/child")
+	}
+}
+
+type phoneMFAStalePolicy struct {
+	db     *pgx.Conn
+	change bool
+}
+
+func (p *phoneMFAStalePolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	profile, _ := c.Request.Attributes["identity.authentication.profile"].String()
+	if p.change && c.Request.Action == "identity.phone.signin" && profile == "mfa-continuation" {
+		p.change = false
+		if _, err := p.db.Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1`); err != nil {
+			return authorization.Decision{}, err
+		}
+	}
+	return authorization.Decision{Outcome: authorization.Allow, Revision: c.PolicyRevision}, nil
+}

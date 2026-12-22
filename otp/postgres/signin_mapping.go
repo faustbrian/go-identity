@@ -243,7 +243,9 @@ func (c *AttemptCodec) restoreSigninCustody(command identity.Command, plan kerne
 	return record, recipient, factorVersion, nil
 }
 
-func (c *AttemptCodec) validateSigninSelection(spec identity.FeatureCommandSpec, attempt otp.AttemptBindings, version uint32, original otp.Challenge, recipient kernel.RecipientRecord, authority AttemptAuthority, record session.Session) error {
+// validateSigninOriginal authenticates the original SMS/OTP challenge, attempt,
+// recipient and browser shared by the session and phone-MFA profiles.
+func (c *AttemptCodec) validateSigninOriginal(spec identity.FeatureCommandSpec, attempt otp.AttemptBindings, version uint32, original otp.Challenge, recipient kernel.RecipientRecord) error {
 	fail := func() error { return ErrInvalidCommand }
 	issued, err := original.Bindings()
 	if err != nil || version != issued.Digest.KeyVersion || issued.State != otp.ChallengeIssued || issued.Version != 1 || issued.UsedAttempts != 0 || issued.FailedAttempts != 0 || issued.Checks != 0 || attempt.CommandID != spec.Binding.CommandID || attempt.Mode != otp.AttemptModeConsume || spec.Operation != signinOperationForBinding(spec.Binding, spec.Operation.SubjectRequirement) || spec.Binding.ValidateFor(spec.Operation) != nil {
@@ -267,6 +269,18 @@ func (c *AttemptCodec) validateSigninSelection(spec identity.FeatureCommandSpec,
 	if spec.Binding.OperationID == "identity.phone.signin" && (flow.Binding.Intent.Action != "identity.phone.signin" || flow.Binding.Intent.IdentifierBinding == ([32]byte{})) {
 		return fail()
 	}
+	return nil
+}
+
+func (c *AttemptCodec) validateSigninSelection(spec identity.FeatureCommandSpec, attempt otp.AttemptBindings, version uint32, original otp.Challenge, recipient kernel.RecipientRecord, authority AttemptAuthority, record session.Session) error {
+	fail := func() error { return ErrInvalidCommand }
+	if c.validateSigninOriginal(spec, attempt, version, original, recipient) != nil {
+		return fail()
+	}
+	issued, _ := original.Bindings()
+	b, _ := issued.Continuation.Bindings()
+	preauth, _ := b.Authorization.PreAuthTransaction()
+	flow, _ := preauth.Bindings()
 	s, err := record.Bindings()
 	if err != nil {
 		return fail()

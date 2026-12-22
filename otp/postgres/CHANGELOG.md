@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `NewPhoneMFASigninService`: SMS-code signin for a recipient with
+  confirmed TOTP returns a non-final MFA continuation and its one-use child
+  instead of a session. SMS consumption, pre-auth, continuation and child
+  commit atomically; factor changes deny. Known-empty recipients keep the
+  existing single-factor session and ordinary phone signin is unchanged.
+
 - Add the selected email-code recovery issuance owner and compound-attempt
   mapping. Preserve original encrypted browser/mailbox/deadline custody and
   reuse existing OTP/delivery phases without opening Kernel runtime gates or

@@ -51,11 +51,15 @@ func (s *SigninService) ResolveSigninSource(ctx context.Context, r otp.SigninSou
 	if err := s.source.requireCurrent(ctx, spec.Binding, custody.authority, flow); err != nil {
 		return result, err
 	}
-	factorVersion, err := s.readSigninFactors(ctx, *custody.recipient)
+	factorVersion, enrolled, err := s.readSigninFactors(ctx, *custody.recipient)
 	if err != nil {
 		return result, err
 	}
-	if _, err := s.authorizeRecipient(ctx, r.Caller, *custody.recipient, false); err != nil {
+	profile := "single-factor"
+	if enrolled {
+		profile = phoneMFAProfile
+	}
+	if _, err := s.authorizeRecipient(ctx, r.Caller, *custody.recipient, false, profile); err != nil {
 		return result, err
 	}
 	// Borrow the same exact primary reader as protected recipient admission.
@@ -72,11 +76,11 @@ func (s *SigninService) ResolveSigninSource(ctx context.Context, r otp.SigninSou
 	if err := s.source.requireCurrent(ctx, spec.Binding, custody.authority, flow); err != nil {
 		return result, err
 	}
-	currentFactorVersion, err := s.readSigninFactors(ctx, *custody.recipient)
+	currentFactorVersion, currentEnrolled, err := s.readSigninFactors(ctx, *custody.recipient)
 	if err != nil {
 		return result, err
 	}
-	if currentFactorVersion != factorVersion {
+	if currentFactorVersion != factorVersion || currentEnrolled != enrolled {
 		return result, identity.ForbiddenError{}
 	}
 	return otp.NewSigninSource(otp.SigninSourceBindings{TenantID: spec.Binding.TenantID, SendCommandID: r.SendCommandID, Channel: continuation.Scope.Channel, Destination: continuation.Scope.Destination})

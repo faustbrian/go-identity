@@ -34,11 +34,15 @@ func (p *Contributor) CheckOTP(ctx context.Context, w kernel.OTPApplyWork) error
 	if err != nil {
 		return err
 	}
-	user, factorVersion, err := p.signinFactorsFromSpec(spec, b.Plan)
+	user, factorVersion, phoneMFA, err := p.signinFactorsFromSpec(spec, b.Plan)
 	if err != nil {
 		return err
 	}
-	if factorVersion != 0 {
+	if phoneMFA {
+		if err := mfapg.RequirePhoneOTPMFAApplyFactors(ctx, w, p, user, factorVersion); err != nil {
+			return err
+		}
+	} else if factorVersion != 0 {
 		if err := mfapg.RequireOTPSigninApplyFactors(ctx, w, p, user, factorVersion); err != nil {
 			return err
 		}
@@ -105,11 +109,15 @@ func (p *Contributor) FinalizeOTP(ctx context.Context, w kernel.OTPFinalizeWork)
 			return ErrInvalidCommand
 		}
 	}
-	user, factorVersion, err := p.signinFactorsFromSpec(spec, b.Plan)
+	user, factorVersion, phoneMFA, err := p.signinFactorsFromSpec(spec, b.Plan)
 	if err != nil {
 		return err
 	}
-	if factorVersion != 0 {
+	if phoneMFA {
+		if err := mfapg.RequirePhoneOTPMFAFinalizeFactors(ctx, w, p, user, factorVersion); err != nil {
+			return err
+		}
+	} else if factorVersion != 0 {
 		if err := mfapg.RequireOTPSigninFinalizeFactors(ctx, w, p, user, factorVersion); err != nil {
 			return err
 		}

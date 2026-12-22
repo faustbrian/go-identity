@@ -442,6 +442,9 @@ func (p *Contributor) ValidateFeaturePreparation(command identity.Command, plan 
 // Rechecks original primary authority/flow and DB expiry after lock waits;
 // generation and all domain effects remain outside this admission transaction.
 func (p *Contributor) AdmitFeaturePreparation(ctx context.Context, w kernel.Work, command identity.Command) error {
+	if p != nil && p.phoneMFAInvocation != nil {
+		return p.admitPhoneMFASignin(ctx, w, command)
+	}
 	if p != nil && p.emailVerify != nil {
 		return p.emailVerify.AdmitFeaturePreparation(ctx, w, command)
 	}

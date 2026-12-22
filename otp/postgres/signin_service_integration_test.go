@@ -112,6 +112,7 @@ type publicSigninScenario struct {
 	commitFault                                                  *signinCommitFault
 	sourceDenialSQL                                              string
 	firstPassword                                                string
+	phoneMFA                                                     *phoneMFAScenario
 }
 
 func TestPublicSigninPostgresLostCommitAcknowledgment(t *testing.T) {

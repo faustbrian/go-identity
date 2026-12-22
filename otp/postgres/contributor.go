@@ -67,6 +67,7 @@ type Contributor struct {
 	phoneSignin               *phoneSigninProfile
 	phoneSignup               *phoneSignupSendOwner
 	phoneRecovery             *phoneRecoveryProfile
+	phoneMFAInvocation        *phoneMFAInvocation
 	emailOTPReset             bool
 	firstPassword             *firstPasswordProfile
 	firstPasswordConfirmation *firstPasswordConfirmation
@@ -225,7 +226,7 @@ func (p *Contributor) recordCountedAttempt(ctx context.Context, w kernel.OTPAtte
 	if err != nil {
 		return 0, err
 	}
-	user, factorVersion, err := p.signinFactors(command, b.Plan)
+	user, factorVersion, phoneMFA, err := p.signinFactors(command, b.Plan)
 	if err != nil {
 		return 0, err
 	}
@@ -250,7 +251,11 @@ func (p *Contributor) recordCountedAttempt(ctx context.Context, w kernel.OTPAtte
 	if err != nil {
 		return 0, err
 	}
-	if factorVersion != 0 {
+	if phoneMFA {
+		if err := mfapg.RequirePhoneOTPMFAAttemptFactors(ctx, w, p, user, factorVersion); err != nil {
+			return 0, err
+		}
+	} else if factorVersion != 0 {
 		if err := mfapg.RequireOTPSigninAttemptFactors(ctx, w, p, user, factorVersion); err != nil {
 			return 0, err
 		}
