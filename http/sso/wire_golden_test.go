@@ -6,8 +6,9 @@ import (
 	"testing"
 )
 
-// The unselected credentials-rotate wires must stay byte-identical to the
-// definitions published before the enabled-cutover selection existed. The
+// The unselected credentials-rotate and update wires must stay byte-identical
+// to the definitions published before the enabled-cutover and SAML-update
+// selections existed. The
 // goldens were produced by the prior implementation.
 func TestUnselectedWireDefinitionsAreByteIdentical(t *testing.T) {
 	for _, protocol := range []string{"oidc", "oauth2", "saml"} {
@@ -18,5 +19,12 @@ func TestUnselectedWireDefinitionsAreByteIdentical(t *testing.T) {
 		if got := providerCredentialsRotateWire("__Host-identity_session", protocol, false).Definition; !bytes.Equal(got, want) {
 			t.Fatal("unselected credentials-rotate wire changed", protocol)
 		}
+	}
+	want, err := os.ReadFile("testdata/provider_update_wire.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := providerUpdateWire("__Host-identity_session", false).Definition; !bytes.Equal(got, want) {
+		t.Fatal("unselected provider update wire changed")
 	}
 }
