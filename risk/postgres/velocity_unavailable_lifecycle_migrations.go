@@ -18,6 +18,13 @@ import (
 // the epoch's lifecycle revision from a publication head, so each activation
 // is withdrawn at most once. Existing rows keep no withdrawal event; none is
 // invented. No backfill or down migration is provided.
+//
+// The Reference installs these two steps as versions 1017 and 1018 in their
+// own ledger namespace, after the publication lifecycle steps 1012..1014 and
+// the replay-completion steps 1015..1016 of the same velocity chain. Ledgers
+// are per namespace, so the kernel's shared-ledger 1012..1019 and every other
+// Reference allocation are untouched; no reserved version in this chain or in
+// that namespace is reused.
 type VelocityUnavailableLifecycleMigrationSource struct {
 	Base    VelocityPublicationLifecycleMigrationSource
 	Version migrations.Version
