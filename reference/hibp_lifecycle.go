@@ -49,6 +49,7 @@ type ManagedHIBPLifecycleControls struct {
 	Configuration  *riskpg.HIBPConfigurationChangeExecutor
 	Policy         *riskpg.RiskPolicyChangeExecutor
 	configuration  riskpg.HIBPConfigurationChangeConfig
+	policyID       string
 	cache          [2]*HIBPCacheScreening
 }
 
@@ -89,7 +90,7 @@ func NewManagedHIBPLifecycle(ctx context.Context, c ManagedHIBPLifecycle, d Refe
 		}
 		return riskpg.NewHIBPCacheResetExecutor(riskpg.HIBPCacheResetExecutorConfig{Pool: d.PostgreSQL, Authority: a, Audit: audit, Lifecycle: outbox, Coordinator: c.Coordinator, Caller: resetCaller, RetentionPolicyVersion: c.RetentionPolicyVersion, GlobalAuthorityID: c.GlobalAuthorityID})
 	}
-	out := &ManagedHIBPLifecycleControls{}
+	out := &ManagedHIBPLifecycleControls{policyID: c.Policy.PolicyID}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, out.Close(ctx))
@@ -136,9 +137,11 @@ func NewManagedHIBPLifecycle(ctx context.Context, c ManagedHIBPLifecycle, d Refe
 // configuration and the attribution's PolicyVersion to the current risk
 // policy, read from the native owners, then calls Screening. Screening checks
 // the full native state again before and after provider IO, so a version
-// changed after this read denies instead of passing. Attribution is required.
+// changed after this read denies instead of passing. Attribution is required
+// and must name the lifecycle risk policy's PolicyID, so the recorded HIBP
+// event pairs that policy with its own version; another policy is refused.
 func (c *ManagedHIBPLifecycleControls) Assess(ctx context.Context, request hibp.CheckRequest) (risk.Signal, error) {
-	if ctx == nil || c == nil || c.Screening == nil || c.Configuration == nil || c.Policy == nil || request.Attribution == nil {
+	if ctx == nil || c == nil || c.Screening == nil || c.Configuration == nil || c.Policy == nil || request.Attribution == nil || request.Attribution.PolicyID != c.policyID {
 		return risk.Signal{}, hibp.ErrInvalidRequest
 	}
 	configuration, err := c.Configuration.CurrentConfiguration(ctx)

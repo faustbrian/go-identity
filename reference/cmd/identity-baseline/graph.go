@@ -365,11 +365,13 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 			if original.ActorKind != authorization.SubjectServiceAccount || binding.Attempt != string(original.CommandID) || binding.Tenant != string(original.TenantID) || string(binding.Operation) != original.OperationID || original.OperationID != "identity.password.reset-complete" {
 				return nil, hibp.ErrInvalidRequest
 			}
+			request := hibp.CheckRequest{OperationID: original.OperationID, Action: binding.Operation, TenantID: original.TenantID, ReplayID: original.CommandID, Purpose: "reset", SubjectScope: "password-reset", PolicyVersion: "local-baseline-v1", Candidate: candidate, Attribution: &hibp.SecurityAttribution{CommandID: original.CommandID, CorrelationID: correlation, Actor: audit.ActorInput{Kind: audit.ActorSystem, ID: string(original.ActorID)}, AttemptID: attempt, PolicyID: original.PolicyID, PolicyVersion: original.PolicyVersion}}
 			assess := resetProvider.Assess
 			if g.lifecycle != nil {
-				assess = g.lifecycle.Assess
+				// The lifecycle records the native risk policy and its version.
+				assess, request.Attribution.PolicyID = g.lifecycle.Assess, baselineHIBPPolicyID
 			}
-			signal, err := assess(ctx, hibp.CheckRequest{OperationID: original.OperationID, Action: binding.Operation, TenantID: original.TenantID, ReplayID: original.CommandID, Purpose: "reset", SubjectScope: "password-reset", PolicyVersion: "local-baseline-v1", Candidate: candidate, Attribution: &hibp.SecurityAttribution{CommandID: original.CommandID, CorrelationID: correlation, Actor: audit.ActorInput{Kind: audit.ActorSystem, ID: string(original.ActorID)}, AttemptID: attempt, PolicyID: original.PolicyID, PolicyVersion: original.PolicyVersion}})
+			signal, err := assess(ctx, request)
 			return []risk.Signal{signal}, err
 		}
 		configured.Delivery.Templates = append(configured.Delivery.Templates, delivery.Template{ID: "password-reset", Version: 1, Channel: delivery.ChannelEmail, Locale: "en", Body: "{{.link}}", ContentType: "text/plain", RequiredVariables: []string{"link"}, VariableSchema: []delivery.VariableSchema{{Name: "link", Kind: "url", Sensitive: true}}, AllowedOrigins: []string{o.origin}, MaxRenderedBytes: 4096})
@@ -429,11 +431,13 @@ func composeBaseline(ctx context.Context, o options, secrets credentials, pool *
 			if original.ActorKind != authorization.SubjectUser || original.ActorID != identity.ActorID(original.UserID) || original.PolicyID != baselineChangePolicy || original.OperationID != "identity.password.change" || scope.Tenant != string(original.TenantID) || scope.Attempt != string(original.CommandID) || string(scope.Operation) != original.OperationID {
 				return nil, hibp.ErrInvalidRequest
 			}
+			request := hibp.CheckRequest{OperationID: original.OperationID, Action: scope.Operation, TenantID: original.TenantID, ReplayID: original.CommandID, Purpose: "change", SubjectScope: "password-change", PolicyVersion: "local-baseline-v1", Candidate: candidate, Attribution: &hibp.SecurityAttribution{CommandID: original.CommandID, CorrelationID: correlation, Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: string(original.ActorID)}, AttemptID: attempt, PolicyID: original.PolicyID, PolicyVersion: original.PolicyVersion}}
 			assess := changeProvider.Assess
 			if g.lifecycle != nil {
-				assess = g.lifecycle.Assess
+				// The lifecycle records the native risk policy and its version.
+				assess, request.Attribution.PolicyID = g.lifecycle.Assess, baselineHIBPPolicyID
 			}
-			signal, err := assess(ctx, hibp.CheckRequest{OperationID: original.OperationID, Action: scope.Operation, TenantID: original.TenantID, ReplayID: original.CommandID, Purpose: "change", SubjectScope: "password-change", PolicyVersion: "local-baseline-v1", Candidate: candidate, Attribution: &hibp.SecurityAttribution{CommandID: original.CommandID, CorrelationID: correlation, Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: string(original.ActorID)}, AttemptID: attempt, PolicyID: original.PolicyID, PolicyVersion: original.PolicyVersion}})
+			signal, err := assess(ctx, request)
 			return []risk.Signal{signal}, err
 		}
 		configured.PasswordChange = &reference.PasswordChangeConfiguration{Native: passwordpg.PasswordChangeConfig{PolicyID: baselineChangePolicy, Audience: "local-password-change", MaximumAge: 2 * time.Minute, Screening: password.HashPreparationConfig{Primitive: crypto, MinimumBytes: 12, MaximumBytes: 128, Timeout: 3 * time.Second, DummyHash: dummy, Policy: changePolicy}, CollectChange: collectChange, SessionDisposition: sessionpg.PasswordChangeRevokeAllSessions}, Keyed: keyed, Counters: configured.PasswordSignup.Counters}

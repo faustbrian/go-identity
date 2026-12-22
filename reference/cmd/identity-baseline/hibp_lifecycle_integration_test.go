@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	auditpg "github.com/faustbrian/go-audit/postgres"
 	"io"
 	"net"
 	"net/http"
@@ -27,6 +29,17 @@ import (
 // restored tenant signs up again, and a native configuration change moves the
 // same running graph to the next provider Client and retires the first.
 func TestBaselineHIBPLifecycleJourney(t *testing.T) {
+	proveBaselineHIBPLifecycle(t, false)
+}
+
+// With reset and change selected, one full walkthrough screens all three
+// password flows through the lifecycle, attributed to its risk policy.
+func TestBaselineHIBPLifecycleResetAndChangeAttribution(t *testing.T) {
+	proveBaselineHIBPLifecycle(t, true)
+}
+
+func proveBaselineHIBPLifecycle(t *testing.T, full bool) {
+	t.Helper()
 	ctx, stop := context.WithTimeout(context.Background(), 60*time.Second)
 	defer stop()
 	dsn, connection := baselineTestDatabase(t, ctx)
@@ -37,6 +50,11 @@ func TestBaselineHIBPLifecycleJourney(t *testing.T) {
 	secrets, err := loadCredentials(directory, time.Now())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if full {
+		if err := prepareChangeCredentials(directory); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var calls atomic.Int32
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +88,11 @@ func TestBaselineHIBPLifecycleJourney(t *testing.T) {
 		t.Fatal("owned loopback listener unavailable")
 	}
 	defer listener.Close()
-	o, err := parseOptions([]string{"serve", "--local-capture", "--directory", directory, "--dsn-file", "private-dsn", "--origin", "https://" + listener.Addr().String(), "--hibp-lifecycle"})
+	args := []string{"serve", "--local-capture", "--directory", directory, "--dsn-file", "private-dsn", "--origin", "https://" + listener.Addr().String(), "--hibp-lifecycle"}
+	if full {
+		args = append(args, "--password-reset", "--password-change")
+	}
+	o, err := parseOptions(args)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,11 +132,45 @@ func TestBaselineHIBPLifecycleJourney(t *testing.T) {
 			t.Error("owned command goroutines did not drain")
 		}
 	}()
-	exercise := func() error {
+	// A full walkthrough signs up, resets and changes a password over HTTPS;
+	// the later steps only need the signup walkthrough.
+	walkthrough := func(full bool) error {
 		var output bytes.Buffer
 		walk := o
 		walk.operation = "exercise"
-		return exerciseBaseline(ctx, walk, secrets, &output)
+		walk.passwordReset, walk.passwordChange = full, full
+		if err := exerciseBaseline(ctx, walk, secrets, &output); err != nil {
+			return err
+		}
+		if !strings.Contains(output.String(), "original session denied") {
+			return errors.New("walkthrough did not complete")
+		}
+		return nil
+	}
+	exercise := func() error { return walkthrough(false) }
+	// Every recorded HIBP query names the lifecycle risk policy at its native
+	// version. Signup, reset or change screening outside the lifecycle would
+	// record its own command policy version instead.
+	recorded := func(minimum int) {
+		t.Helper()
+		store, err := auditpg.New(pool.Raw(), auditpg.Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tenant, _ := audit.Tenant(baselineTenant)
+		query, err := audit.NewQuery(audit.QueryInput{Tenant: tenant, Action: "identity.hibp.query_range", Limit: 64})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := store.Query(ctx, query)
+		if err != nil || len(page.Records) < minimum {
+			t.Fatal("HIBP queries were not recorded", len(page.Records), err)
+		}
+		for _, record := range page.Records {
+			if policy := record.Policy(); policy.PolicyID != baselineHIBPPolicyID || policy.Version != "3" {
+				t.Fatal("HIBP query recorded outside the lifecycle risk policy", policy.PolicyID, policy.Version)
+			}
+		}
 	}
 	setTenant := func(enabled bool) {
 		t.Helper()
@@ -144,9 +200,17 @@ func TestBaselineHIBPLifecycleJourney(t *testing.T) {
 	if signal, err := screen("", "synthetic-direct-lifecycle-screen"); err != nil || signal.State != risk.SignalClean {
 		t.Fatal("direct lifecycle screening failed", err)
 	}
+	if full {
+		if err := walkthrough(true); err != nil || calls.Load() < 3 {
+			t.Fatal("lifecycle signup, reset and change walkthrough did not complete through the provider", calls.Load(), err)
+		}
+		recorded(3)
+		return
+	}
 	if err := exercise(); err != nil || calls.Load() == 0 {
 		t.Fatal("lifecycle signup walkthrough did not complete through the provider", err)
 	}
+	recorded(1)
 	enabled := calls.Load()
 	setTenant(false)
 	if err := exercise(); err == nil {
@@ -179,6 +243,7 @@ func TestBaselineHIBPLifecycleJourney(t *testing.T) {
 	if err := exercise(); err != nil || calls.Load() <= before {
 		t.Fatal("walkthrough after the configuration change did not screen through the next Client", err)
 	}
+	recorded(4)
 	if signal, err := screen(baselineHIBPCurrent, "synthetic-retired-client-candidate"); err == nil || signal != (risk.Signal{}) {
 		t.Fatal("retired provider Client still screened")
 	}

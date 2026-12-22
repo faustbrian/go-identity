@@ -298,6 +298,11 @@ func TestManagedHIBPLifecycleReferencePostgresTLS(t *testing.T) {
 	if signal, err := controls.Assess(ctx, stale); err != nil || signal.State != risk.SignalClean || calls.Load() != 4 {
 		t.Fatal("current-version screening denied", err)
 	}
+	foreign := request(current.PolicyVersion, "synthetic-lifecycle-foreign-policy")
+	foreign.Attribution.PolicyID = "BgYGBgYGBgYGBgYGBgYGBg"
+	if signal, err := controls.Assess(ctx, foreign); !errors.Is(err, hibp.ErrInvalidRequest) || signal != (risk.Signal{}) || calls.Load() != 4 {
+		t.Fatal("attribution naming another policy was screened", err)
+	}
 	setTenant(false)
 	if signal, err := controls.Assess(ctx, request(current.PolicyVersion, "synthetic-lifecycle-filled-disabled")); !forbidden(err) || signal != (risk.Signal{}) || calls.Load() != 4 {
 		t.Fatal("current-version screening ignored tenant disablement", err)

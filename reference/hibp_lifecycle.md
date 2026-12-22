@@ -1,11 +1,14 @@
 # Opt-in managed HIBP lifecycle
 
 This Go-only composition puts one tenant's HIBP screening under the native
-lifecycle owners. Password flows that use its `Screening` provider are
-refused for a missing or disabled kernel directory tenant, follow the current
-native configuration generation and risk policy, and deny a result when any of
-those change during provider IO. It does not change the default Reference
-graph, expose HTTP routes or provision from traffic.
+lifecycle owners. Password flows that screen through it are refused for a
+missing or disabled kernel directory tenant, use the provider Client of the
+current native configuration generation, and deny a result when the
+configuration, risk policy or directory changes during provider IO. The HIBP
+signal's normalization, its audit attribution and these fences follow the
+native risk policy. The flow's own risk decision does not: it still assesses
+the signal with the `Screening.Policy` it was started with. It does not change
+the default Reference graph, expose HTTP routes or provision from traffic.
 
 Supply the provisioned `Profile`, the `Current` provider configuration (its
 `PolicyVersion` is the profile's configuration version) and the reviewed
@@ -58,3 +61,10 @@ both service epochs; rerunning it changes nothing. `serve` routes every
 password candidate through `controls.Assess`, so a disabled tenant is refused
 before any provider request and a native configuration change moves the
 running graph to the next Client.
+
+The selection is one-way once migrated: `migrate --hibp-lifecycle` extends the
+`identity_outbox` ledger with the canonical history and records its own
+migration request, and the Reference migration check then expects
+`CanonicalLifecycleOutboxHistory`. Keep `--hibp-lifecycle` on every later
+`migrate` and `serve`; without it, the baseline's Reference migration check
+refuses the extended ledger.
