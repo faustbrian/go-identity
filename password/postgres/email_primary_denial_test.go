@@ -135,6 +135,7 @@ func TestKeyedEmailRateSourceClassification(t *testing.T) {
 		"stale":        {identity.ForbiddenError{}, identity.UnavailableError{}},
 		"wrapped":      {fmt.Errorf("private: %w", identity.ProofDeniedError{}), identity.UnavailableError{}},
 		"cancelled":    {context.Canceled, context.Canceled},
+		"conflict":     {identity.ConflictError{CommandID: "AwMDAwMDAwMDAwMDAwMDAw"}, identity.ConflictError{CommandID: "AwMDAwMDAwMDAwMDAwMDAw"}},
 	} {
 		if got := keyedEmailRateFailure(c.in); got != c.want {
 			t.Fatal("rate source misclassified", name, got)
