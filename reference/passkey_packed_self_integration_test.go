@@ -74,8 +74,13 @@ func proveReferencePasskeyRegistrationDenied(t *testing.T, ctx context.Context, 
 	}
 	deniedBody["response"] = json.RawMessage(wire)
 	denied := call(deniedBody)
-	if denied.code < 400 || len(denied.cookies) != 0 || denied.header.Get("X-CSRF-Token") != "" {
-		t.Fatal(failure, denied.code)
+	// Native verification denial is the generic 403 "denied" envelope, never
+	// a validation, conflict or unavailable status that could invite a retry.
+	var envelope struct {
+		Error string `json:"error"`
+	}
+	if denied.code != 403 || json.Unmarshal(denied.body, &envelope) != nil || envelope.Error != "denied" || len(denied.cookies) != 0 || denied.header.Get("X-CSRF-Token") != "" {
+		t.Fatal(failure, denied.code, string(denied.body))
 	}
 	if after := counts(); after != before {
 		t.Fatal(failure, "and changed identity, credential or session owners")
