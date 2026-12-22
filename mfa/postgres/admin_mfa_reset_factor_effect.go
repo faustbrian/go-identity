@@ -143,6 +143,20 @@ func lockAdminMFAResetFactorEffect(ctx context.Context, store adminMFAResetFacto
 	return lockAdminMFAResetFactorEffectKeys(ctx, store, command, intent, profiles, false)
 }
 
+// ErrAdminMFAResetSecurityKeyLimit refuses an administrative reset whose scope
+// holds more than one confirmed security key. An account holds at most one
+// security key until multi-key enrollment exists; more than one is refused
+// rather than reset partially. It unwraps to identity.ForbiddenError.
+var ErrAdminMFAResetSecurityKeyLimit error = adminMFAResetSecurityKeyLimitError{}
+
+type adminMFAResetSecurityKeyLimitError struct{}
+
+func (adminMFAResetSecurityKeyLimitError) Error() string {
+	return "identity/mfa/postgres: administrative reset holds more than one security key"
+}
+
+func (adminMFAResetSecurityKeyLimitError) Unwrap() error { return identity.ForbiddenError{} }
+
 // lockAdminMFAResetFactorEffectKeys additionally locks confirmed security-key
 // factors in scope when the caller revokes their protocol credentials in the
 // same Work. Without that ability a confirmed key denies the reset explicitly.
@@ -213,8 +227,13 @@ func lockAdminMFAResetFactorEffectKeys(ctx context.Context, store adminMFAResetF
 		if len(e.securityKeys) > 0 && !removals || len(e.factors)+len(e.securityKeys) > 64 {
 			return adminMFAResetFactorEffect{}, identity.ForbiddenError{}
 		}
+		if len(e.securityKeys) > 1 {
+			return adminMFAResetFactorEffect{}, ErrAdminMFAResetSecurityKeyLimit
+		}
 	}
-	e.erasePendingSecurityKeys = profiles.SecurityKeys && s.Target == mfa.AllFactors
+	// A reset that touches security keys, all-factor or one confirmed key,
+	// erases every unconfirmed pending key of the account with it.
+	e.erasePendingSecurityKeys = profiles.SecurityKeys && (s.Target == mfa.AllFactors || len(e.securityKeys) > 0)
 	e.recoverySets, err = lockAdminMFAResetEffectRows(ctx, store, adminMFAResetEffectRecoveryLockSQL, args, 64, "")
 	if err != nil {
 		return adminMFAResetFactorEffect{}, err

@@ -689,6 +689,25 @@ func TestSecurityKeyCompletionPostgres(t *testing.T) {
 		}
 	})
 
+	// Completion records only a continuation whose options round was charged:
+	// one still Pending, with all attempts unspent, completes nothing.
+	t.Run("uncharged-continuation-refused", func(t *testing.T) {
+		f := newSecurityKeyEnrollmentFixture(t)
+		sel := f.signin(t, signer, keyID, []string{"security-key"})
+		ceremonyID, challenge := f.assertionChallenge(t, keyID)
+		if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.continuations SET state=1,version=1,attempts_remaining=max_attempts WHERE tenant_id='tenant-a' AND continuation_id=$1`, string(sel.scope.ContinuationID)); err != nil {
+			t.Fatal(err)
+		}
+		if _, verified, err := f.assert(t, ceremonyID, securityKeyAssertionResponse(t, signer, keyID, challenge, 2), 1); err == nil {
+			if _, ok := verified.Credential(); ok {
+				t.Fatal("uncharged continuation completed")
+			}
+		}
+		if got := f.completionState(t, sel, keyID); got != (securityKeyCompletionState{continuationState: int(mfa.Pending), remaining: 3, childState: "released", credentialVersion: 1}) {
+			t.Fatalf("refused completion changed state: %+v", got)
+		}
+	})
+
 	t.Run("wrong-key", func(t *testing.T) {
 		f := newSecurityKeyEnrollmentFixture(t)
 		sel := f.signin(t, signer, keyID, []string{"security-key"})

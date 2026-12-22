@@ -3,6 +3,7 @@ package mfapostgres
 import (
 	"context"
 	"encoding/base64"
+	"slices"
 	"strconv"
 
 	identity "github.com/faustbrian/go-identity"
@@ -128,6 +129,11 @@ func persistContinuation(ctx context.Context, w kernel.Work, c mfa.PartialAuthCo
 	s, err := c.Bindings()
 	if err != nil {
 		return invalidAuthority()
+	}
+	// Security-key completion charges its attempt at options and must keep one
+	// in reserve, so a continuation allowing it needs at least two attempts.
+	if slices.Contains(s.AllowedMethods, "security-key") && s.MaxAttempts < 2 {
+		return identity.InvalidInputError{Field: "security_key_max_attempts"}
 	}
 	digest, err := c.ScopeDigest()
 	if err != nil {

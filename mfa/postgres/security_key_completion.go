@@ -193,7 +193,10 @@ func RecordSecurityKeyCompletion(ctx context.Context, w kernel.Work, owner kerne
 	if err := p.continuation.RequirePending(now); err != nil {
 		return err
 	}
-	if !slices.Contains(s.AllowedMethods, "security-key") {
+	// Only a continuation whose options round was charged can complete: the
+	// options step moves it to Challenged, and MaxAttempts must leave that
+	// round one attempt to spare.
+	if !slices.Contains(s.AllowedMethods, "security-key") || s.State != mfa.Challenged || s.MaxAttempts < 2 {
 		return identity.ForbiddenError{}
 	}
 	n := s
@@ -298,7 +301,7 @@ func SpendSecurityKeyOptionsAttempt(ctx context.Context, w kernel.Work, owner ke
 	if err != nil {
 		return invalidAuthority()
 	}
-	if spec.AttemptsRemaining <= 1 {
+	if spec.MaxAttempts < 2 || spec.AttemptsRemaining <= 1 {
 		return identity.ForbiddenError{}
 	}
 	return spendMFAAttempt(ctx, store, c, now, "security-key")

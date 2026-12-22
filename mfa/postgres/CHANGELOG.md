@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- An administrative reset that reaches more than one confirmed security key
+  is refused with ErrAdminMFAResetSecurityKeyLimit (an identity.ForbiddenError)
+  until multi-key enrollment exists. Any reset that erases a security key,
+  one-factor included, also erases the account's unconfirmed pending keys.
+- Security-key completion now requires a Challenged continuation, so an
+  options round was charged, and a continuation that allows security keys
+  must have MaxAttempts of at least 2.
+
 - Add StageAdminMFAResetFactorWorkWithSecurityKeys and
   AdminMFAResetSecurityKeyRemovals. With FactorProfiles.SecurityKeys and the
   native WebAuthn store, an administrative reset erases confirmed security-key
