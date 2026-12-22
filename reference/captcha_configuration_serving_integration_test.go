@@ -46,6 +46,9 @@ type referenceManagedSigninCaptchaJourney struct {
 	managed                                       reference.ManagedCaptchaConfiguration
 	// rebind recomposes the HTTPS server serving the verifier for host.
 	rebind func(t *testing.T, host string)
+	// ready asserts that the Reference migration plan has no pending steps
+	// and that the currently served HTTPS server reports readiness.
+	ready func(t *testing.T)
 }
 
 // referenceManagedCaptchaPolicy admits CAPTCHA issuance for both selected
@@ -110,6 +113,8 @@ func (j *referenceManagedSigninCaptchaJourney) configure(t *testing.T, c *refere
 	caller := authorization.DecisionContext{PolicyRevision: 3, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AwMDAwMDAwMDAwMDAwMDAw"}, Tenant: authorization.TenantID(otpTenant), Action: authorization.Action(identity.CaptchaSiteConfigurationChangeOperation().OperationID), Resource: authorization.Resource{Type: kernel.CaptchaSiteResource, ID: authorization.ResourceID(site.SiteID)}}}
 	query := &kernel.CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 3, Authorization: &captchaReferenceConfigurationPolicy{caller: caller}}
 	j.managed = reference.ManagedCaptchaConfiguration{Site: site, Initial: custody(managedCaptchaHostA), Current: custody(managedCaptchaHostB), Next: custody(managedCaptchaHostC), EvidenceKeys: j.profile.Issuer.Keys, Caller: caller, Coordinator: kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: query, AdmissionPolicy: query}, RetentionPolicyVersion: 1}
+	// The operator's configuration changes publish canonical lifecycle events.
+	c.CanonicalLifecycleOutboxHistory = true
 	next, captcha := j.withHost(*c, managedCaptchaHostA)
 	*c = next
 	return captcha
@@ -193,7 +198,8 @@ func (j *referenceManagedSigninCaptchaJourney) prove(t *testing.T, ctx context.C
 	const address = "managed-captcha-recipient@example.invalid"
 	const candidate = "synthetic-registration-password"
 	j.installSite(t, ctx, f)
-	signup := func(email, token string) (int, string) {
+	j.ready(t)
+	signup := func(email, token string) (int, string, string) {
 		t.Helper()
 		registration, cookies := issue("signup")
 		response, wire := invoke("/v1/password/signup", map[string]any{"flowID": registration.FlowID, "email": email, "password": candidate, "callbackURL": origin + "/confirm", "captchaToken": token}, "reference-managed-captcha-"+token, cookies)
@@ -201,9 +207,9 @@ func (j *referenceManagedSigninCaptchaJourney) prove(t *testing.T, ctx context.C
 		if json.Unmarshal(wire, &out) != nil {
 			t.Fatal("managed CAPTCHA signup response", response.StatusCode)
 		}
-		return response.StatusCode, out.CommitOutcome
+		return response.StatusCode, out.CommitOutcome, out.Error
 	}
-	if status, outcome := signup(address, "managed-captcha-signup-a"); status != http.StatusOK || outcome != "committed" {
+	if status, outcome, _ := signup(address, "managed-captcha-signup-a"); status != http.StatusOK || outcome != "committed" {
 		t.Fatal("revision 1 signup did not admit A", status, outcome)
 	}
 	var response *http.Response
@@ -227,7 +233,7 @@ func (j *referenceManagedSigninCaptchaJourney) prove(t *testing.T, ctx context.C
 		t.Fatal("managed CAPTCHA verified identity", response.StatusCode)
 	}
 
-	signin := func(token string) (int, bool) {
+	signin := func(token string) (int, bool, string) {
 		t.Helper()
 		flow, cookies := issue("password")
 		body := map[string]any{"flowID": flow.FlowID, "identifier": address, "password": candidate, "callbackURL": origin + "/reset", "captchaToken": token}
@@ -236,18 +242,22 @@ func (j *referenceManagedSigninCaptchaJourney) prove(t *testing.T, ctx context.C
 		if json.Unmarshal(wire, &out) != nil {
 			t.Fatal("managed CAPTCHA signin response", response.StatusCode)
 		}
-		return response.StatusCode, out.SignedIn
+		return response.StatusCode, out.SignedIn, out.Error
 	}
 	admitted := func(step, token string) {
 		t.Helper()
-		if status, signedIn := signin(token); status != http.StatusOK || !signedIn {
-			t.Fatal("committed managed verifier was not admitted:", step, status)
+		before := j.verifies.Load()
+		if status, signedIn, _ := signin(token); status != http.StatusOK || !signedIn || j.verifies.Load() != before+1 {
+			t.Fatal("committed managed verifier was not admitted after one verification:", step, status)
 		}
 	}
 	refused := func(step, token string) {
 		t.Helper()
-		if status, signedIn := signin(token); status == http.StatusOK || signedIn {
-			t.Fatal("superseded managed verifier was admitted:", step, status)
+		// The revision fence refuses before any provider verification.
+		before := j.verifies.Load()
+		status, signedIn, class := signin(token)
+		if status != http.StatusServiceUnavailable || class != "unavailable" || signedIn || j.verifies.Load() != before {
+			t.Fatal("superseded managed verifier was not fenced before verification:", step, status, class, j.verifies.Load()-before)
 		}
 	}
 
@@ -274,15 +284,18 @@ func (j *referenceManagedSigninCaptchaJourney) prove(t *testing.T, ctx context.C
 	change(controls.Initial)
 	refused("revision 2 refuses A", "managed-captcha-a-2")
 	j.rebind(t, managedCaptchaHostB)
+	j.ready(t)
 	admitted("revision 2 serves B", "managed-captcha-b-1")
 	change(controls.Successor)
 	refused("revision 3 refuses B", "managed-captcha-b-2")
-	if status, outcome := signup("managed-captcha-b@example.invalid", "managed-captcha-signup-b"); status == http.StatusOK || outcome == "committed" {
-		t.Fatal("revision 3 signup admitted B", status, outcome)
+	before := j.verifies.Load()
+	if status, outcome, class := signup("managed-captcha-b@example.invalid", "managed-captcha-signup-b"); status != http.StatusServiceUnavailable || class != "unavailable" || outcome == "committed" || j.verifies.Load() != before {
+		t.Fatal("revision 3 signup did not fence B before verification", status, outcome, class, j.verifies.Load()-before)
 	}
 	j.rebind(t, managedCaptchaHostC)
+	j.ready(t)
 	admitted("revision 3 serves C", "managed-captcha-c-1")
-	if status, outcome := signup("managed-captcha-c@example.invalid", "managed-captcha-signup-c"); status != http.StatusOK || outcome != "committed" {
+	if status, outcome, _ := signup("managed-captcha-c@example.invalid", "managed-captcha-signup-c"); status != http.StatusOK || outcome != "committed" {
 		t.Fatal("revision 3 signup did not admit C", status, outcome)
 	}
 }

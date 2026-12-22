@@ -30,7 +30,10 @@ type PasswordSignupCaptchaConfiguration struct {
 	// Issuer must be its Initial, Current or Next verifier. Issuance and use
 	// then follow the committed revision: after a change the old verifier is
 	// refused and the new one must be served by recomposing. Supported by
-	// signup and the password, phone, passkey and OTP signin profiles only.
+	// email and username signup and the password, username, phone, passkey
+	// and OTP signin profiles only. Also set
+	// StoreConfiguration.CanonicalLifecycleOutboxHistory: the operator's
+	// configuration changes publish canonical lifecycle events.
 	ManagedSite *ManagedCaptchaConfiguration
 }
 

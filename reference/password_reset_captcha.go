@@ -110,7 +110,7 @@ func bindReferenceResetCaptcha(replay risk.CaptchaReplayPolicyConfig, issuer ris
 func (c PasswordResetCaptchaConfiguration) sharesStorageWith(signup PasswordSignupCaptchaConfiguration, policy risk.Policy, reset risk.CaptchaEvidenceCustody, version uint64) bool {
 	// A shared evidence schema either follows the managed site on every route
 	// or on none; one route must not bypass the committed verifier revision.
-	if c.Schema != signup.Schema || c.CurrentEnvelopeKey != signup.CurrentEnvelopeKey || len(c.EnvelopeKeys) != len(signup.EnvelopeKeys) || (c.ManagedSite == nil) != (signup.ManagedSite == nil) {
+	if c.Schema != signup.Schema || c.CurrentEnvelopeKey != signup.CurrentEnvelopeKey || len(c.EnvelopeKeys) != len(signup.EnvelopeKeys) || !managedSiteMatches(&signup, PasswordSignupCaptchaConfiguration(c)) {
 		return false
 	}
 	for id, key := range c.EnvelopeKeys {

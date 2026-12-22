@@ -5067,6 +5067,16 @@ END $$`); err != nil {
 	if j := extensions.managedSigninCaptcha; j != nil {
 		// Each served verifier is a separate deployment: recompose the graph with
 		// the committed verifier and hand the same HTTPS origin to it.
+		served := server
+		j.ready = func(t *testing.T) {
+			t.Helper()
+			if plan := applyRequest(t, ctx, stores, modules); len(plan.Plan.Steps) != 0 {
+				t.Fatal("managed CAPTCHA left pending Reference migration steps", len(plan.Plan.Steps))
+			}
+			if readiness := served.Readiness(ctx); !readiness.Ready {
+				t.Fatal("managed CAPTCHA HTTPS server not ready", readiness.Failures)
+			}
+		}
 		j.rebind = func(t *testing.T, host string) {
 			t.Helper()
 			selectedConfig, captcha := j.withHost(c, host)
@@ -5100,6 +5110,7 @@ END $$`); err != nil {
 			if err != nil {
 				t.Fatal("managed CAPTCHA recomposed HTTPS server", err)
 			}
+			served = next
 			handler := next.Handler()
 			managedCaptchaHandler.Store(&handler)
 		}

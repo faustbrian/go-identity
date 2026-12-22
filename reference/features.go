@@ -815,6 +815,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		migrationConfig.otpSigninFactors = signinConfig.RequireKnownEmptyFactors || firstPasswordOwner != nil
 		if profiles.otpSigninCaptcha != nil {
 			profile := profiles.otpSigninCaptcha
+			if c.PasswordSignup != nil && !managedSiteMatches(c.PasswordSignup.Captcha, PasswordSignupCaptchaConfiguration(*profile)) {
+				return identity.InvalidInputError{Field: "reference_otp_signin_captcha"}
+			}
 			selected, e := PasswordSigninCaptchaConfiguration(*profile).composeForAction(s.policy, nil, "identity.otp.signin")
 			if e != nil {
 				return e

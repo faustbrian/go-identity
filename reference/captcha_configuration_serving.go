@@ -29,3 +29,11 @@ func managedCaptchaServing(m ManagedCaptchaConfiguration, schema string, served 
 	}
 	return nil, invalid
 }
+
+// managedSiteMatches reports whether a profile on the signup evidence schema
+// follows the managed site exactly when signup does. Without a signup profile
+// there is nothing to share. A one-sided selection would let one route bypass
+// the committed verifier revision on the same evidence.
+func managedSiteMatches(signup *PasswordSignupCaptchaConfiguration, profile PasswordSignupCaptchaConfiguration) bool {
+	return signup == nil || (signup.ManagedSite == nil) == (profile.ManagedSite == nil)
+}

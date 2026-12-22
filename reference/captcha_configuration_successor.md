@@ -40,9 +40,9 @@ not itself establish current verifier authority.
 
 ## Serving the committed verifier
 
-Set `ManagedSite` on the signup or password signin CAPTCHA configuration
-(the phone, passkey and OTP signin profiles share the signin composition) to
-the same `ManagedCaptchaConfiguration` the operator uses. `Site.Schema` must be
+Set `ManagedSite` on the email or username signup, or the password, username,
+phone, passkey or OTP signin CAPTCHA configuration to the same
+`ManagedCaptchaConfiguration` the operator uses. `Site.Schema` must be
 the profile's evidence `Schema`, and the profile's `Issuer` must be exactly the
 `Initial`, `Current` or `Next` verifier. Native issuance and use then admit
 that verifier only while the committed site revision names it.
@@ -50,6 +50,15 @@ that verifier only while the committed site revision names it.
 A process serves one verifier. After `controls.Initial` commits, a process
 serving `Initial` is refused; recompose with `Current` to serve again. After
 `controls.Successor` commits, recompose with `Next`. Install the managed site
-history in the evidence schema before serving. Profiles that share an evidence
+history in the evidence schema before serving. Select
+`StoreConfiguration.CanonicalLifecycleOutboxHistory` as well: configuration
+changes publish canonical lifecycle events. After the Reference migrations, run
+`identityoutbox.CanonicalLifecycleMigrationSource` with the native runner on the
+existing `identity_outbox` ledger, then the managed site history, and confirm
+that the Reference migration plan has no pending steps. `Server.Readiness`
+checks the Reference ledgers, including `identity_outbox` with the canonical
+steps once this history is selected; without the selection the natively
+extended ledger is incompatible. It does not check the managed site history,
+which only its native runner owns, and `FeatureSet.Initialize` checks neither. Profiles that share an evidence
 schema must all set `ManagedSite` or none; password reset, magic link and
 anonymous signin CAPTCHA reject it.
