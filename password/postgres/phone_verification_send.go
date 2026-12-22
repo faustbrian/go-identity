@@ -106,6 +106,10 @@ func (s *phoneVerificationService) resolveEnrollment(ctx context.Context, r phon
 	return p, nil
 }
 
+// prepareEnrollment serves keyed preparation and the fresh rate-source stage,
+// both in definite mode: a genuine proof, CSRF or actor mismatch or an
+// explicit policy Deny is ProofDeniedError; stale directory state stays
+// ForbiddenError.
 func (s *phoneVerificationService) prepareEnrollment(ctx context.Context, r phone.EnrollmentRequestSpec, id identity.CommandID) (*phoneEnrollmentPhase, error) {
 	if r.Validate() != nil {
 		return nil, phone.ErrInvalidVerification
@@ -122,7 +126,7 @@ func (s *phoneVerificationService) prepareEnrollment(ctx context.Context, r phon
 	if err != nil {
 		return nil, err
 	}
-	primary, err := s.primary.Prepare(ctx, ActionPrimaryRequest{TenantID: r.TenantID, CommandID: id, RecordID: string(candidate), Session: r.Session, Proof: r.Proof, Caller: r.Caller, CSRFToken: r.CSRFToken})
+	primary, err := s.primary.prepareKeyed(ctx, ActionPrimaryRequest{TenantID: r.TenantID, CommandID: id, RecordID: string(candidate), Session: r.Session, Proof: r.Proof, Caller: r.Caller, CSRFToken: r.CSRFToken})
 	if err != nil {
 		return nil, err
 	}
@@ -131,8 +135,11 @@ func (s *phoneVerificationService) prepareEnrollment(ctx context.Context, r phon
 		return nil, err
 	}
 	b, err := original.Bindings()
-	if err != nil || b.UserID != r.UserID {
+	if err != nil {
 		return nil, identity.ForbiddenError{}
+	}
+	if b.UserID != r.UserID {
+		return nil, identity.ProofDeniedError{}
 	}
 	state, err := s.directory.GetIdentifierState(ctx, identity.IdentifierQuery{TenantID: r.TenantID, UserID: r.UserID, MaximumIdentifiers: 128})
 	if err != nil {

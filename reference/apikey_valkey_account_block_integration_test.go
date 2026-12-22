@@ -65,7 +65,7 @@ func newReferenceAPIKeyAccountBlockFixture(t *testing.T, ctx context.Context) re
 	t.Cleanup(network.Close)
 	origin := "https://" + network.Listener.Addr().String()
 	c.OTP.PreAuth.Origin = origin
-	c.Velocity.LeaseDuration, c.Velocity.PrimaryTimeout = 10*time.Second, 5*time.Second
+	c.Velocity.LeaseDuration, c.Velocity.PrimaryTimeout = 10*time.Second, referenceFixtureSetupTimeout(t)
 	c.HTTPRate = &reference.HTTPRateConfiguration{Namespace: "reference-apikey-account-block", IdentifierKey: [32]byte{1}, MaximumDuration: time.Second, Timeout: 500 * time.Millisecond, LockTimeout: 250 * time.Millisecond, RollbackTimeout: 250 * time.Millisecond}
 	deviceKey, err := session.NewBrowserDeviceKey(1, bytes.Repeat([]byte{107}, 32))
 	if err != nil {
@@ -164,7 +164,7 @@ func TestReferencePostgresAPIKeyValkeyAccountBlock(t *testing.T) {
 	if os.Getenv("APIKEY_VALKEY_ENDPOINT") == "" {
 		t.Skip("requires an explicit local TLS Valkey fixture")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newReferenceAPIKeyAccountBlockFixture(t, ctx)
 	actorCookies, actorCSRF := referenceImpersonationAdmin(t, ctx, f.client, f.origin, f.origin, f.features, f.workers, f.messages, "valkey-block-administrator")

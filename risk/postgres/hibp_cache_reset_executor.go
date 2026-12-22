@@ -26,6 +26,10 @@ type HIBPCacheResetExecutorConfig struct {
 	Coordinator            kernel.CoordinatorConfig
 	Caller                 authorization.DecisionContext
 	RetentionPolicyVersion uint64
+	// GlobalAuthorityID names the deployment's kernel directory authority. A
+	// reset requires the profile tenant to be present and enabled there, both
+	// at Prepare and again inside Work.
+	GlobalAuthorityID string
 }
 
 // HIBPCacheResetExecutor composes the existing Coordinator only. Prepare owns
@@ -39,6 +43,8 @@ type HIBPCacheResetExecutor struct {
 	registry    *kernel.ContributorRegistry
 	actor       *authority.AuthorityStore
 	caller      authorization.DecisionContext
+	directory   *kernel.Repository
+	global      string
 	retention   uint64
 	timeout     time.Duration
 }
@@ -51,6 +57,9 @@ func NewHIBPCacheResetExecutor(c HIBPCacheResetExecutorConfig) (*HIBPCacheResetE
 		return nil, risk.ErrInvalidPolicy
 	}
 	a, r := c.Authority.config, c.Caller.Request
+	if (kernel.DirectoryAuthorityQuery{GlobalAuthorityID: c.GlobalAuthorityID, TenantID: a.TenantID}).Validate() != nil {
+		return nil, risk.ErrInvalidPolicy
+	}
 	if r.Subject.Kind != authorization.SubjectServiceAccount || r.Tenant != authorization.TenantID(a.TenantID) ||
 		r.Action != authorization.Action(identity.HIBPCacheResetOperation().OperationID) || r.Resource.Type != kernel.HIBPConfigurationResource ||
 		r.Resource.ID != authorization.ResourceID(a.ProfileID) || uint64(c.Caller.PolicyRevision) != a.PolicyVersion ||
@@ -86,7 +95,7 @@ func NewHIBPCacheResetExecutor(c HIBPCacheResetExecutorConfig) (*HIBPCacheResetE
 	if err != nil {
 		return nil, err
 	}
-	return &HIBPCacheResetExecutor{pool: c.Pool, authority: c.Authority, coordinator: coord, registry: registry, actor: actor, caller: c.Caller.Clone(), retention: c.RetentionPolicyVersion, timeout: c.Coordinator.MaximumDuration}, nil
+	return &HIBPCacheResetExecutor{pool: c.Pool, authority: c.Authority, coordinator: coord, registry: registry, actor: actor, caller: c.Caller.Clone(), directory: domain, global: c.GlobalAuthorityID, retention: c.RetentionPolicyVersion, timeout: c.Coordinator.MaximumDuration}, nil
 }
 
 func (e *HIBPCacheResetExecutor) binding(id identity.CommandID) identity.CommandBinding {
@@ -143,7 +152,11 @@ func (e *HIBPCacheResetExecutor) Prepare(ctx context.Context, id identity.Comman
 	if err != nil {
 		return identity.Command{}, err
 	}
-	return e.authority.PrepareReset(b, expected, actor.Version)
+	directory, err := currentHIBPDirectory(ctx, e.directory, e.global, b.TenantID)
+	if err != nil {
+		return identity.Command{}, err
+	}
+	return e.authority.PrepareReset(b, expected, actor.Version, directory)
 }
 
 // Execute preserves original reservation, fingerprint, current-policy and
@@ -153,8 +166,10 @@ func (e *HIBPCacheResetExecutor) Execute(ctx context.Context, c identity.Command
 	if ctx == nil || e == nil || e.coordinator == nil {
 		return identity.CommandResult{}, risk.ErrInvalidEvidenceExecution
 	}
-	s, _, _, _, err := e.authority.decode(c)
-	if err != nil || s.Binding != e.binding(s.Binding.CommandID) {
+	// The command must name this executor's own directory authority; a
+	// foreign deployment's admission cannot be executed here.
+	s, _, _, _, directory, err := e.authority.decodeDirectory(c)
+	if err != nil || s.Binding != e.binding(s.Binding.CommandID) || directory.Query.GlobalAuthorityID != e.global {
 		return identity.CommandResult{}, risk.ErrInvalidEvidenceExecution
 	}
 	ctx, cancel := context.WithTimeout(ctx, e.timeout)

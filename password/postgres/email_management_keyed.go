@@ -14,6 +14,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
+	"github.com/faustbrian/go-identity/phone"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -256,7 +257,7 @@ func (s *KeyedEmailManagementService) RequestRateSource(ctx context.Context, r E
 		// denial) keep their own classes.
 		p, err = s.native.prepareKeyedRequest(ctx, r, s.native.primary.config.Action, resend)
 		if err != nil {
-			return "", "", keyedEmailRateFailure(err)
+			return "", "", keyedRateFailure(err)
 		}
 	}
 	return p.link.Binding.UserID, p.link.Payload.CanonicalAddress.Record().Value, nil
@@ -361,13 +362,13 @@ func (KeyedEmailManagementConfig) MarshalText() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
 }
 
-// keyedEmailRateFailure keeps fresh rate-source preparation on the definite
-// classification: only the bare ProofDeniedError is a denial (403) and a
-// conflict stays a conflict (409); every other failure, including a stale
-// version or proof-store outage that the email primary reports as
-// ForbiddenError, is unavailable (503).
-func keyedEmailRateFailure(err error) error {
-	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, new(identity.ConflictError)) {
+// keyedRateFailure keeps fresh keyed rate-source preparation on the definite
+// classification: only the bare ProofDeniedError is a denial (403), a
+// conflict stays a conflict (409) and invalid input stays invalid input
+// (400); every other failure, including a stale version or proof-store outage
+// that the email primary reports as ForbiddenError, is unavailable (503).
+func keyedRateFailure(err error) error {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || keyedRateClientError(err) {
 		return err
 	}
 	//glippy:ignore error-type-assertion -- only the owner's bare definite denial is a 403; wrapped errors stay unavailable.
@@ -375,4 +376,20 @@ func keyedEmailRateFailure(err error) error {
 		return err
 	}
 	return identity.UnavailableError{}
+}
+
+// keyedRateClientError matches only a bare conflict or input error, like the
+// bare proof-denial rule, so a wrapped or joined outage still reports as
+// unavailable.
+func keyedRateClientError(err error) bool {
+	//glippy:ignore error-type-assertion -- only a bare conflict stays 409; wrapped or joined failures stay unavailable.
+	if _, conflict := err.(identity.ConflictError); conflict {
+		return true
+	}
+	//glippy:ignore error-type-assertion -- only a bare input error stays 400; wrapped or joined failures stay unavailable.
+	if _, invalid := err.(identity.InvalidInputError); invalid {
+		return true
+	}
+	//glippy:ignore sentinel-error-comparison -- only the bare sentinel stays 400; wrapped or joined failures stay unavailable.
+	return err == phone.ErrInvalidChange || err == phone.ErrInvalidVerification || err == phone.ErrNumberInvalid
 }

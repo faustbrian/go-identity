@@ -187,7 +187,7 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	// The password-change and first-password owners pass only their dedicated
 	// proof denial; a ForbiddenError from any helper stays redacted like any failure.
 	//glippy:ignore error-type-assertion -- only the owner's unwrapped proof denial may pass; wrapped errors stay redacted.
-	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b)) {
+	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b)) {
 		return nil, identity.ProofDeniedError{}
 	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
@@ -225,10 +225,10 @@ func passwordChangePreparationDenial(b RequestKeyPreparationBinding) bool {
 }
 
 // firstPasswordPreparationDenial selects only the native keyed first-password
-// owner, whose preparation returns ProofDeniedError for a foreign caller or an
-// explicit policy Deny. The OAuth-source variant stays redacted.
+// owners, email-OTP and OAuth-source, whose preparation returns
+// ProofDeniedError for a genuine mismatch or an explicit policy Deny.
 func firstPasswordPreparationDenial(b RequestKeyPreparationBinding) bool {
-	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.password.set" && b.Feature == FirstPasswordRegistration()
+	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.password.set" && (b.Feature == FirstPasswordRegistration() || b.Feature == OAuthFirstPasswordRegistration())
 }
 
 // emailManagementPreparationDenial selects only the native keyed email add,
@@ -245,6 +245,27 @@ func emailManagementPreparationDenial(b RequestKeyPreparationBinding) bool {
 		{Owner: "identity/email", OperationID: "identity.email.change-request", SchemaID: "identity.email.change-request.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 		{Owner: "identity/email", OperationID: "identity.email.verification-send", SchemaID: "identity.email.verification-send.resend-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 		{Owner: "identity/email", OperationID: "identity.email.address-remove", SchemaID: "identity.email.address-remove.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+	} {
+		if b.Feature.Operation == op {
+			return true
+		}
+	}
+	return false
+}
+
+// phonePreparationDenial selects only the native keyed phone-change send and
+// update, phone enrollment and phone removal owners, whose preparation returns ProofDeniedError for a genuine
+// proof, CSRF, actor or session mismatch or an explicit policy Deny.
+func phonePreparationDenial(b RequestKeyPreparationBinding) bool {
+	if b.Scope.Method != "POST" || b.Scope.ActorKind != authorization.SubjectUser || b.Scope.RouteID != b.Feature.Operation.OperationID ||
+		b.Feature.Contributor != (ContributorDescriptor{Owner: "identity/phone/postgres", ContractID: "identity.phone", Version: 1}) {
+		return false
+	}
+	for _, op := range [...]identity.FeatureOperation{
+		{Owner: "identity/phone", OperationID: "identity.phone.send-verification", SchemaID: "identity.phone.send-verification.change.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+		{Owner: "identity/phone", OperationID: "identity.phone.update", SchemaID: "identity.phone.update.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+		{Owner: "identity/phone", OperationID: "identity.phone.send-verification", SchemaID: "identity.phone.send-verification.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+		{Owner: "identity/phone", OperationID: "identity.phone.remove", SchemaID: "identity.phone.remove.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 	} {
 		if b.Feature.Operation == op {
 			return true

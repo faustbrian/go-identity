@@ -195,7 +195,22 @@ func newLiveStoresAuthenticationWindow(t *testing.T, ctx context.Context, instal
 	if len(postgresOnly) > 1 {
 		t.Fatal("ambiguous fixture profile")
 	}
-	durable := len(postgresOnly) == 1 && postgresOnly[0]
+	return newLiveStoresWithValkey(t, ctx, install, window, len(postgresOnly) == 1 && postgresOnly[0], "")
+}
+
+// newLiveStoresTopology selects a non-standalone native Valkey topology from
+// the repository testenv TLS fixture (valkey-tls for replicated-primary,
+// valkey-tls-cluster for cluster-single-shard) instead of the standalone port.
+func newLiveStoresTopology(t *testing.T, ctx context.Context, topology string) liveStores {
+	t.Helper()
+	if topology != riskvalkey.TopologyReplicatedPrimary && topology != riskvalkey.TopologyClusterSingleShard {
+		t.Fatal("unsupported fixture topology")
+	}
+	return newLiveStoresWithValkey(t, ctx, true, 5*time.Minute, false, topology)
+}
+
+func newLiveStoresWithValkey(t *testing.T, ctx context.Context, install bool, window time.Duration, durable bool, topology string) liveStores {
+	t.Helper()
 	port := func(name string) string {
 		value := os.Getenv(name)
 		n, err := strconv.Atoi(value)
@@ -275,7 +290,7 @@ func newLiveStoresAuthenticationWindow(t *testing.T, ctx context.Context, instal
 		Native: riskvalkey.VelocityRecoveryConfig{Namespace: name, ReplaySecret: bytes.Repeat([]byte{7}, 32), Policy: policy, Keys: []risk.CounterDigestKey{key}},
 		Schema: "risk_store", Tenants: []string{"tenant", "other"}, PrimaryTimeout: time.Second, LeaseDuration: 5 * time.Second, RecoveryTimeout: 4 * time.Second, Batch: 100, MaxRecords: 10000,
 	}}
-	if !durable {
+	if !durable && topology == "" {
 		credential, err := riskvalkey.NewCredential("default", []byte(password))
 		if err != nil {
 			t.Fatal("invalid fixture credential")
@@ -285,6 +300,18 @@ func newLiveStoresAuthenticationWindow(t *testing.T, ctx context.Context, instal
 		c.Velocity.Native.TrustPEM = read("IDENTITY_REFERENCE_TRUST_FILE")
 		c.Velocity.Native.Credential = credential
 		c.Velocity.Native.Timeout, c.Velocity.Native.PoolSize, c.Velocity.Native.Topology = time.Second, 4, "standalone"
+	}
+	if topology != "" {
+		endpoint := os.Getenv("VALKEY_TLS_ENDPOINT")
+		if !strings.HasPrefix(endpoint, "rediss://localhost:") {
+			t.Fatal("explicit testenv TLS Valkey topology fixture required")
+		}
+		credential, err := riskvalkey.NewCredential("default", bytes.TrimSpace(read("VALKEY_TLS_PASSWORD_FILE")))
+		if err != nil {
+			t.Fatal("invalid topology fixture credential")
+		}
+		c.Velocity.Native.Endpoint, c.Velocity.Native.TLS, c.Velocity.Native.TrustPEM, c.Velocity.Native.Credential = endpoint, &tls.Config{ServerName: "localhost", MinVersion: tls.VersionTLS12}, read("VALKEY_TLS_CA_FILE"), credential
+		c.Velocity.Native.Timeout, c.Velocity.Native.PoolSize, c.Velocity.Native.Topology = time.Second, 4, topology
 	}
 	selected := c
 	if durable {
@@ -332,7 +359,7 @@ func selectDurableReferenceAdmission(c *reference.StoreConfiguration) {
 }
 
 func TestReferenceFreshPrimaryAndNativeRemainUnavailable(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStores(t, ctx)
 	if store, err := f.stores.RecoverVelocity(ctx, "tenant"); err == nil || store != nil {
@@ -364,7 +391,7 @@ func TestReferenceFreshPrimaryAndNativeRemainUnavailable(t *testing.T) {
 // This fixture supplies historical origin explicitly. It proves joint recovery
 // mechanics conditioned on established coverage, NOT a genuine fresh warmup.
 func TestReferenceHistoricalFixtureRecoversOriginalOutcome(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStores(t, ctx)
 	if store, err := f.stores.RecoverVelocity(ctx, "tenant"); err == nil || store != nil {
@@ -460,7 +487,7 @@ func TestReferenceHistoricalFixtureRecoversOriginalOutcome(t *testing.T) {
 }
 
 func TestReferenceCompositionRejectsUnsupportedConfigurationWithoutIO(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStores(t, ctx)
 	cases := []struct {
@@ -533,7 +560,7 @@ func sameCounters(a, b []risk.Counter) bool {
 }
 
 func TestReferenceRecoveryCancellationJoinsPrimaryWork(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStores(t, ctx)
 	blocker, err := f.pool.Raw().Begin(ctx)

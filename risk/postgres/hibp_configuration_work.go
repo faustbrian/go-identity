@@ -47,7 +47,7 @@ func (a *HIBPConfigurationChangeAuthority) ValidateFeatureCommand(c identity.Com
 // effect through original Work. Required audit/outbox failure rolls both back.
 // No provider/cache access or independent transaction is performed.
 func (a *HIBPConfigurationChangeAuthority) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
-	s, event, epoch, before, err := a.decode(c)
+	s, event, epoch, before, directory, err := a.decodeDirectory(c)
 	if ctx == nil || err != nil || w.RequireFeatureCommand(ctx, a, c) != nil {
 		return identity.FeatureReceipt{}, risk.ErrInvalidEvidenceExecution
 	}
@@ -56,6 +56,10 @@ func (a *HIBPConfigurationChangeAuthority) ApplyFeature(ctx context.Context, w k
 		return identity.FeatureReceipt{}, risk.ErrInvalidEvidenceExecution
 	}
 	if err := a.profile.requireActor(ctx, w, b, epoch); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	// Disabled, missing or advanced directory authority since Prepare refuses.
+	if err := w.RequireActiveDirectoryAuthority(ctx, a, directory); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	command, _ := base64.RawURLEncoding.DecodeString(string(b.CommandID))

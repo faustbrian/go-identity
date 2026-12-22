@@ -17,9 +17,9 @@ func firstPasswordRequestBinding() RequestKeyPreparationBinding {
 	}
 }
 
-// The keyed first-password owner's proof denial is definite; a ForbiddenError
-// from any helper, wrapped denials, the OAuth-source variant and every other
-// failure stay redacted as unavailable.
+// The keyed email-OTP and OAuth-source first-password owners' proof denial is
+// definite; a ForbiddenError from any helper, wrapped denials, other schemas
+// and every other failure stay redacted as unavailable.
 func TestFirstPasswordRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 	intent, err := identity.NewRequestIntent(nil)
 	if err != nil {
@@ -36,6 +36,9 @@ func TestFirstPasswordRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 		}
 	}
 	run(t, firstPasswordRequestBinding(), nil, identity.ProofDeniedError{}, identity.ProofDeniedError{})
+	oauth := firstPasswordRequestBinding()
+	oauth.Feature = OAuthFirstPasswordRegistration()
+	run(t, oauth, nil, identity.ProofDeniedError{}, identity.ProofDeniedError{})
 	for _, tc := range []struct {
 		name   string
 		change func(*RequestKeyPreparationBinding)
@@ -47,7 +50,10 @@ func TestFirstPasswordRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 		{"helper forbidden", nil, nil, identity.ForbiddenError{}},
 		{"wrapped denial", nil, nil, fmt.Errorf("private diagnostic: %w", identity.ProofDeniedError{})},
 		{"contradictory output", nil, []byte{1}, identity.ProofDeniedError{}},
-		{"oauth source", func(b *RequestKeyPreparationBinding) { b.Feature = OAuthFirstPasswordRegistration() }, nil, identity.ProofDeniedError{}},
+		{"oauth source wrong schema", func(b *RequestKeyPreparationBinding) {
+			b.Feature = OAuthFirstPasswordRegistration()
+			b.Feature.Operation.SchemaVersion++
+		}, nil, identity.ProofDeniedError{}},
 		{"wrong contributor", func(b *RequestKeyPreparationBinding) { b.Feature.Contributor.Owner = "identity/password/other" }, nil, identity.ProofDeniedError{}},
 		{"wrong actor type", func(b *RequestKeyPreparationBinding) { b.Scope.ActorKind = authorization.SubjectServiceAccount }, nil, identity.ProofDeniedError{}},
 		{"wrong route", func(b *RequestKeyPreparationBinding) { b.Scope.RouteID = "identity.password.change" }, nil, identity.ProofDeniedError{}},

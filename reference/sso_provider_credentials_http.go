@@ -94,6 +94,7 @@ func (s *Server) appendSSOProviderCredentialsFeature(contributions []identityhtt
 		Network: network, TrustedOrigins: transport.origins, Cookie: f.session.config.Cookie, Sessions: f.session.reader,
 		AdminRate: transport.admin, Owner: native, Ingress: native, TrustedOrganizationID: native.scope.OrganizationID,
 		EnvelopeKeyID: native.scope.IngressKeyID, Now: time.Now, MaximumDuration: native.provider.MaximumDuration,
+		EnabledCutover: native.scope.EnabledCutover,
 	})
 	if err != nil {
 		return nil, err

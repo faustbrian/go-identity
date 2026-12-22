@@ -133,11 +133,33 @@ func (s *ActionPrimarySource) request(r ActionPrimaryRequest) (EmailPrimaryReque
 // It neither consumes that proof nor grants workflow permission. The command's
 // safe fields retain original provenance for an immutable native contributor.
 func (s *ActionPrimarySource) Prepare(ctx context.Context, r ActionPrimaryRequest) (ActionPrimaryAdmission, error) {
+	if s == nil {
+		return ActionPrimaryAdmission{}, password.ErrPasswordWork
+	}
+	return s.prepareAction(ctx, r, false)
+}
+
+// prepareKeyed is Prepare for keyed preparation and its fresh rate-source
+// stage: a genuine proof, CSRF or actor mismatch or an explicit policy Deny is
+// the definite ProofDeniedError, and an authorization or proof-store outage is
+// unavailable rather than ForbiddenError.
+func (s *ActionPrimarySource) prepareKeyed(ctx context.Context, r ActionPrimaryRequest) (ActionPrimaryAdmission, error) {
+	if s == nil {
+		return ActionPrimaryAdmission{}, password.ErrPasswordWork
+	}
+	return s.prepareAction(ctx, r, true)
+}
+
+func (s *ActionPrimarySource) prepareAction(ctx context.Context, r ActionPrimaryRequest, definite bool) (ActionPrimaryAdmission, error) {
 	request, err := s.request(r)
 	if err != nil {
 		return ActionPrimaryAdmission{}, err
 	}
-	a, err := s.primary.Prepare(ctx, request)
+	prepare := s.primary.Prepare
+	if definite {
+		prepare = s.primary.prepareKeyed
+	}
+	a, err := prepare(ctx, request)
 	if err != nil {
 		return ActionPrimaryAdmission{}, err
 	}

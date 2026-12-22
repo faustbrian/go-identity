@@ -24,9 +24,18 @@ import (
 // preparation is not successful application. After an unknown outcome retry
 // the same key, selector, mapping, generation, batch and predecessor. Local and
 // different-source grants, identities and SCIM projections remain unchanged.
+//
+// Successive Group pages in one generation are separate selections: the next
+// page selects its own one-Group mapping and an Add batch whose predecessor is
+// the previous page's committed checkpoint, under a new key. To keep an earlier
+// page's original result replayable after a later page advanced the
+// generation, supply the contributor from ForGenerationWithRetainedGroupReplay;
+// the ordinary ForGeneration contributor refuses that retry as unavailable.
+// While the generation has a pending batch the retained retry is refused too;
+// retry it with the same key and selector after that batch settles.
 // Construction performs no I/O. Composition snapshots Mapping/Batch; callers
 // must not mutate them concurrently with ComposeStores. User/Group withdrawals,
-// scans, continuation, Group mutation and new HTTP routes are not selected.
+// scans, Group mutation and new HTTP routes are not selected.
 type ManagedSCIMGroupRepairConfiguration struct {
 	Mapping  scimorganization.DirectoryMappingConfig
 	Original scimpg.ManagedConnectionGroupRepairConfig

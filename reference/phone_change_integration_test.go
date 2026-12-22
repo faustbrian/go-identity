@@ -259,6 +259,11 @@ func proveReferencePhoneChangeHTTPS(t *testing.T, ctx context.Context, f liveSto
 		if r.StatusCode < 400 || out.Accepted || out.Updated {
 			t.Fatal("replacement authority denial", denial, r.StatusCode)
 		}
+		// A stale client-supplied predecessor version is current state, which
+		// stays retryable (503) like the native Handle; it is not a denial.
+		if denial == "predecessor" && r.StatusCode != http.StatusServiceUnavailable {
+			t.Fatal("stale predecessor expectation changed class", r.StatusCode)
+		}
 	}
 	r, wire = call("/v1/phone/send-verification", body, "phone-change-original-send", csrf, origin, cookies)
 	sent := decode(r, wire)
@@ -271,6 +276,14 @@ func proveReferencePhoneChangeHTTPS(t *testing.T, ctx context.Context, f liveSto
 	r, wire = call("/v1/phone/send-verification", body, "phone-change-original-send", csrf, origin, cookies)
 	if replay := decode(r, wire); r.StatusCode != 202 || replay.CommandID != sent.CommandID {
 		t.Fatal("replacement sending retry changed original")
+	}
+	// Reusing the original key with a changed body is a request-key conflict
+	// (409) at the rate stage, never an outage or a second send.
+	changed := maps.Clone(body)
+	changed["number"] = "+12025550126"
+	r, wire = call("/v1/phone/send-verification", changed, "phone-change-original-send", csrf, origin, cookies)
+	if conflict := decode(r, wire); r.StatusCode != http.StatusConflict || conflict.Accepted {
+		t.Fatal("reused replacement key with a changed body was not a conflict", r.StatusCode)
 	}
 	if out, err := workers.ProcessDeliveryOne(ctx, 1); err != nil || !out.Claimed {
 		t.Fatal("replacement SMS delivery", err)

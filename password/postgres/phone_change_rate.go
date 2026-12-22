@@ -80,9 +80,11 @@ func (s *PhoneChangeService) PhoneChangeDestination(ctx context.Context, r phone
 		if e != nil {
 			return out, password.ErrPasswordWork
 		}
+		// Only fresh preparation is reclassified; read, restore, conflict and
+		// admission errors above keep their own classes.
 		phase, err = p.prepareSend(ctx, request, id)
 		if err != nil {
-			return out, err
+			return out, keyedRateFailure(err)
 		}
 	}
 	record, err := request.Enrollment.Number.Record()

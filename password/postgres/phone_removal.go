@@ -354,11 +354,15 @@ func (s *PhoneRemovalService) RecoverRemoval(ctx context.Context, q identity.Rec
 	return c.RecoverFeatureCommand(ctx, q, caller)
 }
 
+// prepareRemoval serves only keyed request-key preparation, in definite mode:
+// a genuine proof, CSRF or actor mismatch or an explicit policy Deny is
+// ProofDeniedError; stale directory state stays ForbiddenError, which the
+// kernel keeps retryable.
 func (s *phoneRemovalService) prepareRemoval(ctx context.Context, r phone.RemoveRequestSpec, id identity.CommandID) (*phoneRemovalPhase, error) {
 	if r.Validate() != nil || !validEmailPrimaryCaller(r.Caller) {
 		return nil, phone.ErrInvalidRemoval
 	}
-	primary, err := s.primary.Prepare(ctx, ActionPrimaryRequest{TenantID: r.TenantID, CommandID: id, RecordID: string(r.IdentifierID), Session: r.Session, Proof: r.Proof, Caller: r.Caller.Clone(), CSRFToken: r.CSRFToken})
+	primary, err := s.primary.prepareKeyed(ctx, ActionPrimaryRequest{TenantID: r.TenantID, CommandID: id, RecordID: string(r.IdentifierID), Session: r.Session, Proof: r.Proof, Caller: r.Caller.Clone(), CSRFToken: r.CSRFToken})
 	if err != nil {
 		return nil, err
 	}
@@ -367,8 +371,11 @@ func (s *phoneRemovalService) prepareRemoval(ctx context.Context, r phone.Remove
 		return nil, err
 	}
 	b, err := original.Bindings()
-	if err != nil || b.UserID != r.UserID {
+	if err != nil {
 		return nil, identity.ForbiddenError{}
+	}
+	if b.UserID != r.UserID {
+		return nil, identity.ProofDeniedError{}
 	}
 	state, err := s.directory.GetIdentifierState(ctx, identity.IdentifierQuery{TenantID: r.TenantID, UserID: r.UserID, MaximumIdentifiers: 128})
 	if err != nil {

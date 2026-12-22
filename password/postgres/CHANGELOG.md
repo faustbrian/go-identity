@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- Keyed OAuth-source first-password preparation returns `ProofDeniedError` for
+  a genuine origin, caller, session, CSRF or proof mismatch, an absent proof or
+  an explicit policy Deny. Authorization outages and helper errors stay
+  unavailable; the unkeyed OAuth first-password path keeps `ForbiddenError`.
+
+- The keyed rate-source stages keep invalid input as invalid input (400):
+  a bare `InvalidInputError`, `phone.ErrInvalidChange`,
+  `phone.ErrInvalidVerification` or `phone.ErrNumberInvalid` from fresh
+  preparation is no longer reported as unavailable, and a bare
+  `ConflictError` stays 409; a wrapped or joined one stays unavailable. Note: a composition fault that surfaces as a bare
+  `InvalidInputError`, such as a recipient reader without a pool or duration,
+  now reaches the client as 400 at the rate stage instead of 503.
+
+- Keyed phone removal preparation returns `ProofDeniedError` for a genuine
+  proof, CSRF, actor or subject mismatch or an explicit policy Deny. Stale
+  directory state and outages stay unavailable.
+
+- Keyed phone enrollment preparation returns `ProofDeniedError` for a genuine
+  proof, CSRF or actor mismatch or an explicit policy Deny. Stale directory
+  state stays retryable. The enrollment rate-source stage now classifies only
+  fresh preparation the same way, so an outage there is unavailable instead of
+  403; read, restore, conflict and admission errors keep their classes.
+
+- Keyed phone-change send and update preparation return `ProofDeniedError` for
+  a genuine proof, CSRF, actor or original-session mismatch or an explicit
+  policy Deny. Stale recipient state stays retryable. The phone-change send
+  rate-source stage now classifies only fresh preparation the same way, so an
+  authorization or proof-store outage there is unavailable instead of 403;
+  read, restore, conflict and admission errors keep their classes.
+
 - Fix the keyed email rate-source stage so only fresh preparation uses the
   definite classification. Reading or restoring an existing request key keeps
   its own classes again: a reused key with a changed body is a conflict (409)

@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+- Add `SSOProviderUpdateConfiguration.SAMLTrustedOrigin` so the browser
+  provider-update route also accepts the static SAML profile (IdP
+  HTTP-Redirect endpoint and mapping only) for providers registered under that
+  SP origin, revalidated with `saml.ValidateRegistration`. Unselected routes are
+  unchanged.
+
+- Add `SSOProviderCredentialsConfiguration.EnabledCutover` for the browser
+  credentials route. It accepts overlap mode `enabled-immediate` for an
+  already-enabled static OIDC provider and composes the native aware browser
+  service; OAuth2/SAML compositions reject it and unselected routes are
+  unchanged.
+
+- Prove velocity digest-key rotation across an owner replacement on real
+  Valkey: after rotating to a new key version that retains the old one, the
+  original window keeps counting; removing the old version while replayed
+  history names it refuses recovery with `risk.ErrInvalidCounterCommand`
+  instead of resetting counters, and a tenant without old-key history still
+  recovers. Retiring an old key remains unproven.
+
+- Prove velocity admission on the native replicated-primary and
+  cluster-single-shard Valkey topologies through `StoreConfiguration.Velocity`,
+  each failing closed after a real topology loss (replica detach, cluster epoch
+  change). Pin risk/valkey with both profiles.
+
+- Select the canonical identity outbox history for native lifecycle owners
+  with `StoreConfiguration.CanonicalLifecycleOutboxHistory`, and let the local
+  baseline screen signup, reset and change through the managed HIBP lifecycle
+  with `--hibp-lifecycle`. The selection is one-way once migrated.
+
+- Opt into a [managed HIBP lifecycle](hibp_lifecycle.md): one composition of
+  the native cache-reset, configuration and risk-policy owners with production
+  audit and canonical outbox, its migration source, and the current-policy
+  screening that password flows can use. Screening refuses a disabled or
+  missing directory tenant, uses the current configuration's Client, and its
+  signal normalization, audit attribution and fences follow the native risk
+  policy; the flow's own risk decision keeps its startup policy.
+
+- Add `FeatureSet.CanonicalSessionFamilyCachePublisher`, a wrapper for the
+  deployment's outbox relay publisher. It publishes every envelope first, then
+  applies each served `session_family.revoked.v1` event to the Valkey cache and
+  returns any Apply error so the relay retries. Revoked families leave the cache
+  about one relay poll after revocation.
+
 - Fence HIBP configuration screening on the whole native current
   observation, including the kernel directory versions, before and after
   provider IO, so a tenant disable and restore or a global epoch bump during IO

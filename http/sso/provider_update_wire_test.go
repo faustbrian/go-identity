@@ -49,7 +49,7 @@ func TestProviderUpdateOAuth2EndpointWireBoundary(t *testing.T) {
 		}
 	}
 	var definition map[string]any
-	if json.Unmarshal(providerUpdateWire("__Host-identity_session").Definition, &definition) != nil {
+	if json.Unmarshal(providerUpdateWire("__Host-identity_session", false).Definition, &definition) != nil {
 		t.Fatal("invalid wire")
 	}
 	body := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)

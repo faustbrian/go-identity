@@ -103,7 +103,7 @@ type standalonePasskeyJourney struct {
 func proveReferencePasskeyStandalone(t *testing.T, upgrade bool, selected standalonePasskeyJourney) {
 	t.Helper()
 	conditional, persistent, management, httpManagement := selected.conditional, selected.persistent, selected.management, selected.httpManagement
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false, true)
 	c := standalonePasskeyConfiguration(t, f.config)
@@ -322,7 +322,7 @@ func proveReferencePasskeyStandalone(t *testing.T, upgrade bool, selected standa
 		// Populate the prior public kernel/risk deployment before selecting any
 		// passkey history. No password/OTP/delivery graph supplies prerequisites.
 		prior := f.config
-		prior.Velocity.PrimaryTimeout = 5 * time.Second
+		prior.Velocity.PrimaryTimeout = referenceFixtureSetupTimeout(t)
 		prior.Migrations = c.Migrations
 		selectDurableReferenceAdmission(&prior)
 		old, err := reference.ComposeStores(prior, deps)
@@ -526,7 +526,7 @@ func standalonePasskeyConfiguration(t *testing.T, c reference.StoreConfiguration
 	policy.PasskeyDiscovery = true
 	c.Velocity.Native.Policy, _ = risk.NewPolicy(policy)
 	c.Velocity.Tenants = []string{otpTenant}
-	c.Velocity.PrimaryTimeout = 5 * time.Second
+	c.Velocity.PrimaryTimeout = referenceFixtureSetupTimeout(t)
 	query := kernel.CommandQueryPolicy{Authorization: referenceRegistrationPolicy{}, Clock: clock.System{}, PolicyVersion: 9}
 	coordinator := kernel.CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: 4 * time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &query, AdmissionPolicy: &query}
 	lookup, _ := session.NewDigestKey(11, bytes.Repeat([]byte{0x79}, 32))

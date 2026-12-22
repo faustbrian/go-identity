@@ -59,6 +59,12 @@ func providerCredentialsRotateDecode(ctx context.Context, body map[string]json.R
 }
 
 func providerCredentialsRotateDecodeForProtocol(ctx context.Context, body map[string]json.RawMessage, key identity.IdempotencyKey, tenant identity.TenantID, organization, envelopeKey, protocol string, ingress ProviderCredentialsRotateIngress) (ProviderCredentialsRotateRequest, error) {
+	return providerCredentialsRotateDecodeSelected(ctx, body, key, tenant, organization, envelopeKey, protocol, false, ingress)
+}
+
+// providerCredentialsRotateDecodeSelected also accepts overlap mode
+// "enabled-immediate" when the route selected enabled OIDC cutover.
+func providerCredentialsRotateDecodeSelected(ctx context.Context, body map[string]json.RawMessage, key identity.IdempotencyKey, tenant identity.TenantID, organization, envelopeKey, protocol string, enabledCutover bool, ingress ProviderCredentialsRotateIngress) (ProviderCredentialsRotateRequest, error) {
 	invalid := func() (ProviderCredentialsRotateRequest, error) {
 		return ProviderCredentialsRotateRequest{}, identityhttp.ErrInvalidInput
 	}
@@ -77,7 +83,7 @@ func providerCredentialsRotateDecodeForProtocol(ctx context.Context, body map[st
 		return invalid()
 	}
 	var mode, encoded, generation, issued, expires string
-	if json.Unmarshal(overlap["mode"], &mode) != nil || mode != "none" || json.Unmarshal(reference["envelope"], &encoded) != nil || len(encoded) == 0 || len(encoded) > base64.RawURLEncoding.EncodedLen(32768) || json.Unmarshal(reference["generation"], &generation) != nil || json.Unmarshal(reference["issuedAt"], &issued) != nil || json.Unmarshal(reference["expiresAt"], &expires) != nil {
+	if json.Unmarshal(overlap["mode"], &mode) != nil || mode != "none" && (mode != "enabled-immediate" || !enabledCutover || protocol != "oidc") || json.Unmarshal(reference["envelope"], &encoded) != nil || len(encoded) == 0 || len(encoded) > base64.RawURLEncoding.EncodedLen(32768) || json.Unmarshal(reference["generation"], &generation) != nil || json.Unmarshal(reference["issuedAt"], &issued) != nil || json.Unmarshal(reference["expiresAt"], &expires) != nil {
 		return invalid()
 	}
 	successor, err := strconv.ParseUint(generation, 10, 64)
@@ -124,6 +130,9 @@ func providerCredentialsRotateDecodeForProtocol(ctx context.Context, body map[st
 	}
 	request.CredentialReference = qualified
 	request.OverlapPolicy = sso.NewNoCredentialOverlapPolicy()
+	if mode == "enabled-immediate" {
+		request.OverlapPolicy = sso.NewEnabledNoCredentialOverlapPolicy()
+	}
 	request.Key = key
 	return request, nil
 }

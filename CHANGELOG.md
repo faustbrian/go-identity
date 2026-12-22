@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add the `risk_valkey.replay_completed.v1` lifecycle arm on the new
+  `risk_velocity_replay` aggregate. Its ID is the boot epoch and its version
+  the recovery lease generation; the payload carries only a true completion
+  marker, and every other arm rejects the marker. See
+  `risk-replay-lifecycle.md` for consumer ordering and deduplication.
+
+- Export `TenantDisabledEvent` and `TenantRestoredEvent`, the lifecycle event
+  types a committed tenant disable or restore publishes.
+
 - Add `ProofDeniedError`, a distinct redacted denial for a presented proof
   that owners return only for genuine mismatches, so durable preparation can
   pass it through while every other error stays unavailable.

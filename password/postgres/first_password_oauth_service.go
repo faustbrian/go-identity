@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -237,13 +238,35 @@ func (s *oauthFirstPasswordService) authorize(ctx context.Context, caller author
 }
 
 func (s *oauthFirstPasswordService) prepareOriginal(ctx context.Context, r OAuthFirstPasswordRequest, b identity.CommandBinding) (session.GetResult, auth.SignedReauthenticationRecord, error) {
+	return s.prepareOriginalProof(ctx, r, b, false)
+}
+
+// prepareKeyedOriginal is prepareOriginal for keyed request-key preparation:
+// a genuine origin, caller, session, CSRF or proof mismatch or an explicit
+// policy Deny is the definite ProofDeniedError. Helper and store errors keep
+// their classes, which the kernel redacts as unavailable.
+func (s *oauthFirstPasswordService) prepareKeyedOriginal(ctx context.Context, r OAuthFirstPasswordRequest, b identity.CommandBinding) (session.GetResult, auth.SignedReauthenticationRecord, error) {
+	return s.prepareOriginalProof(ctx, r, b, true)
+}
+
+func (s *oauthFirstPasswordService) prepareOriginalProof(ctx context.Context, r OAuthFirstPasswordRequest, b identity.CommandBinding, definite bool) (session.GetResult, auth.SignedReauthenticationRecord, error) {
+	// The unkeyed path keeps ForbiddenError for every genuine mismatch.
+	denial := error(identity.ForbiddenError{})
+	if definite {
+		denial = identity.ProofDeniedError{}
+	}
 	deny := func() (session.GetResult, auth.SignedReauthenticationRecord, error) {
-		return session.GetResult{}, auth.SignedReauthenticationRecord{}, identity.ForbiddenError{}
+		return session.GetResult{}, auth.SignedReauthenticationRecord{}, denial
 	}
 	if r.Origin != s.c.Origin || !firstPasswordSelf(r.TenantID, r.UserID, r.Caller) {
 		return deny()
 	}
 	if err := s.authorize(ctx, r.Caller, b); err != nil {
+		if definite {
+			// authorize returns a bare ForbiddenError only for a foreign caller or
+			// an explicit Deny; outages are already UnavailableError.
+			err = keyedFirstPasswordAuthorizationDenial(err)
+		}
 		return session.GetResult{}, auth.SignedReauthenticationRecord{}, err
 	}
 	token, err := session.ParseToken(r.Session.Token())
@@ -283,6 +306,9 @@ func (s *oauthFirstPasswordService) prepareOriginal(ctx context.Context, r OAuth
 		return session.GetResult{}, auth.SignedReauthenticationRecord{}, err
 	}
 	record, err := s.c.Proofs.Reauthentication(ctx, r.Proof.Proof.ID)
+	if definite && errors.Is(err, auth.ErrInvalidProof) {
+		return deny()
+	}
 	if err != nil {
 		return session.GetResult{}, auth.SignedReauthenticationRecord{}, err
 	}
@@ -290,7 +316,7 @@ func (s *oauthFirstPasswordService) prepareOriginal(ctx context.Context, r OAuth
 		return deny()
 	}
 	if _, err := oauthFirstPasswordRecordDigest(record); err != nil {
-		return deny()
+		return session.GetResult{}, auth.SignedReauthenticationRecord{}, identity.ForbiddenError{}
 	}
 	if oauthFirstPasswordProof(r.Proof, r.TenantID, r.UserID, s.c.Session.Profile.Audience, s.c.MaximumAge, now) != nil {
 		return deny()

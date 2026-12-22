@@ -73,7 +73,7 @@ func newReferencePhoneSignupHTTPSFixture(t *testing.T, ctx context.Context) refe
 	t.Cleanup(network.Close)
 	origin := "https://" + network.Listener.Addr().String()
 	c.OTP.PreAuth.Origin = origin
-	c.Velocity.LeaseDuration, c.Velocity.PrimaryTimeout = 10*time.Second, 5*time.Second
+	c.Velocity.LeaseDuration, c.Velocity.PrimaryTimeout = 10*time.Second, referenceFixtureSetupTimeout(t)
 	c.HTTPRate = &reference.HTTPRateConfiguration{Namespace: "reference-phone-signup", IdentifierKey: [32]byte{1}, MaximumDuration: time.Second, Timeout: 500 * time.Millisecond, LockTimeout: 250 * time.Millisecond, RollbackTimeout: 250 * time.Millisecond}
 	deviceKey, err := session.NewBrowserDeviceKey(1, bytes.Repeat([]byte{107}, 32))
 	if err != nil {
@@ -229,7 +229,7 @@ func (f referencePhoneSignupHTTPSFixture) call(t *testing.T, method, path string
 func TestReferencePostgresPhoneSignupHTTPS(t *testing.T) {
 	for _, remember := range []bool{false, true} {
 		t.Run(map[bool]string{false: "browser", true: "persistent"}[remember], func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second+referenceFixtureSetupTimeout(t))
 			defer cancel()
 			f := newReferencePhoneSignupHTTPSFixture(t, ctx)
 			const number = "+12025550123"

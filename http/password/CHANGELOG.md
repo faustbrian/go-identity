@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A keyed OAuth-source first-password proof denial returns `403 denied`
+  instead of `503 unavailable`; outages stay `503`.
+
 - A keyed first-password proof denial returns `403 denied` instead of
   `503 unavailable`; outages stay `503`.
 

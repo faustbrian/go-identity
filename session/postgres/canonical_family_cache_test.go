@@ -35,8 +35,17 @@ func TestCanonicalFamilyCacheRequiresExactNativeEventAndConfirmation(t *testing.
 	if got, err := stored.progress(e, projection); err != nil || got != want {
 		t.Fatal("bound pending family event changed", got, err)
 	}
+	moved := stored
+	moved.projection = make([]byte, 32)
+	if got, err := moved.progress(e, projection); err == nil || got != (CanonicalSessionCacheProgress{}) {
+		t.Fatal("pending family event bound to another projection became progress", got, err)
+	}
 	stored.confirmedAt = time.Date(2026, 12, 21, 0, 0, 1, 0, time.UTC)
 	want.CheckpointVersion = 1
+	moved.confirmedAt = stored.confirmedAt
+	if got, err := moved.progress(e, projection); err != nil || got != want {
+		t.Fatal("confirmed family history depended on the current projection", got, err)
+	}
 	if got, err := stored.progress(e, projection); err != nil || got != want {
 		t.Fatal("exact confirmed family event rejected", got, err)
 	}
@@ -48,7 +57,6 @@ func TestCanonicalFamilyCacheRequiresExactNativeEventAndConfirmation(t *testing.
 		"noncanonical version":            func(s *storedCanonicalFamilyCache) { s.after = "08" },
 		"different event":                 func(s *storedCanonicalFamilyCache) { s.eventID = make([]byte, 16) },
 		"conflicting bytes":               func(s *storedCanonicalFamilyCache) { s.eventDigest = make([]byte, 32) },
-		"different projection":            func(s *storedCanonicalFamilyCache) { s.projection = make([]byte, 32) },
 		"confirmation without projection": func(s *storedCanonicalFamilyCache) { s.projection = nil },
 	} {
 		t.Run(name, func(t *testing.T) {

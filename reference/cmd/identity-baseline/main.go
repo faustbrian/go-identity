@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -96,7 +97,7 @@ func runBaseline(ctx context.Context, args []string, output io.Writer) (err erro
 		return err
 	}
 	defer func() { err = errors.Join(err, sender.Close()) }()
-	if o.operation == "migrate" && (o.passwordReset || o.passwordChange || o.registrationFile != "") {
+	if o.operation == "migrate" && (o.passwordReset || o.passwordChange || o.registrationFile != "" || o.hibpLifecycle) {
 		// Optional migrations get a separate original request, only after the
 		// unchanged baseline request is complete. Resume an existing reset
 		// request directly; reverting to the smaller profile after its suffix
@@ -106,6 +107,7 @@ func runBaseline(ctx context.Context, args []string, output io.Writer) (err erro
 			base.passwordReset = false
 			base.passwordChange = false
 			base.registrationFile = ""
+			base.hibpLifecycle = false
 			// A combined upgrade resumes whichever already selected predecessor
 			// has original custody. Never rebuild a smaller graph over its suffix.
 			if o.passwordReset && o.passwordChange {
@@ -151,6 +153,11 @@ func runBaseline(ctx context.Context, args []string, output io.Writer) (err erro
 		if err := migrateBaselineWithRequest(ctx, graph.stores, o.directory, migrationRequestName(o), syncDirectory, additional...); err != nil {
 			return err
 		}
+		if o.hibpLifecycle {
+			if err := migrateBaselineHIBPLifecycle(ctx, pool, graph.lifecycle, graph.hibpLifecycle); err != nil {
+				return err
+			}
+		}
 		_, err := io.WriteString(output, "migrations compatible; no account created or serving started\n")
 		return err
 	}
@@ -189,6 +196,15 @@ func runBaseline(ctx context.Context, args []string, output io.Writer) (err erro
 }
 
 func migrationRequestName(o options) string {
+	name := migrationRequestBaseName(o)
+	if o.hibpLifecycle {
+		// The lifecycle selects the canonical outbox history, a different plan.
+		return strings.TrimSuffix(name, ".json") + "-hibp-lifecycle.json"
+	}
+	return name
+}
+
+func migrationRequestBaseName(o options) string {
 	switch {
 	case o.registrationFile != "":
 		return "migration-request-oauth-registration.json"

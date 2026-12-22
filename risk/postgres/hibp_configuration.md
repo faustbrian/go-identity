@@ -71,6 +71,15 @@ selecting this version. A wrong `GlobalAuthorityID` or an unseeded tenant reads
 as Forbidden, exactly like a disabled tenant, so screening for that tenant
 stops until the directory is correct.
 
-This profile gates current access only. Configuration change and cache reset
-commands do not yet bind tenant directory authority, and the HIBP range API
-has no provider key, so there is no key lifecycle to cascade.
+Configuration change and cache reset bind the same directory authority.
+`Prepare` refuses a missing or disabled tenant and records the global authority
+ID and both versions in the immutable command; `ApplyFeature` requires exactly
+that enabled authority again in the original Work through the kernel's
+`RequireActiveDirectoryAuthority`. A disable, restore or epoch change after
+Prepare is refused as Forbidden, recovers as not committed and leaves the
+profile unchanged; prepare again once the tenant is enabled. Execute refuses a
+command whose directory authority differs from the executor's configured
+`GlobalAuthorityID`. After upgrading, re-prepare only commands that never
+reserved; committed or unknown older commands are read through Recover, since
+re-preparing a committed reset would publish a second reset event. The HIBP range API has no provider key, so there is no key
+lifecycle to cascade.

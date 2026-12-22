@@ -127,8 +127,11 @@ func (p *phoneEnrollmentPhase) PrepareRequestKey(ctx context.Context, k kernel.R
 	}
 	spec, ok := prepared.command.Feature()
 	fields, has := intent.Fields()
-	if !ok || !has || spec.Binding.ActorID != k.Scope.ActorID || spec.Binding.TenantID != k.Scope.TenantID || spec.Binding.ActorKind != k.Scope.ActorKind {
+	if !ok || !has {
 		return nil, identity.ForbiddenError{}
+	}
+	if err := keyedCommandScopeFailure(spec.Binding, k.Scope); err != nil {
+		return nil, err
 	}
 	number, err := p.request.Number.Record()
 	if err != nil {

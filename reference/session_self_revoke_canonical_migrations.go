@@ -17,6 +17,15 @@ func (s StoreSet) canonicalSessionLifecycleMigrationCatalog(ctx context.Context,
 	return canonicalLifecycleOutboxMigrationCatalog(ctx, catalog, "reference_session_canonical_lifecycle")
 }
 
+// canonicalOwnerLifecycleMigrationCatalog selects the same canonical history
+// for native lifecycle owners composed outside the graph.
+func (s StoreSet) canonicalOwnerLifecycleMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	if s.state.features == nil || !s.state.features.canonicalLifecycleOutboxHistory {
+		return catalog, nil
+	}
+	return canonicalLifecycleOutboxMigrationCatalog(ctx, catalog, "reference_canonical_lifecycle_outbox")
+}
+
 // Every selected publication profile shares this existing upstream source and
 // ledger. A second selection must not duplicate guards or rewrite the prefix.
 // The concurrent-index step remains owned by the native migration runner.

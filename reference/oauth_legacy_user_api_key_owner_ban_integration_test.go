@@ -44,7 +44,7 @@ func (p *referenceLegacyOwnerBanPolicy) Decide(ctx context.Context, c authorizat
 }
 
 func TestReferencePostgresOAuthLegacyUserAPIKeyOwnerBanHTTPS(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	live := newLiveStoresProfile(t, ctx, false, true)
 	admin, deps, worker := otpGraphConfiguration(t, live.config)
@@ -55,7 +55,7 @@ func TestReferencePostgresOAuthLegacyUserAPIKeyOwnerBanHTTPS(t *testing.T) {
 	t.Cleanup(network.Close)
 	origin := "https://" + network.Listener.Addr().String()
 	admin.OTP.PreAuth.Origin = origin
-	admin.Velocity.LeaseDuration, admin.Velocity.PrimaryTimeout = 10*time.Second, 5*time.Second
+	admin.Velocity.LeaseDuration, admin.Velocity.PrimaryTimeout = 10*time.Second, referenceFixtureSetupTimeout(t)
 	admin.HTTPRate = &reference.HTTPRateConfiguration{Namespace: "reference-registration", IdentifierKey: [32]byte{1}, MaximumDuration: time.Second, Timeout: 500 * time.Millisecond, LockTimeout: 250 * time.Millisecond, RollbackTimeout: 250 * time.Millisecond}
 	deviceKey, err := session.NewBrowserDeviceKey(1, bytes.Repeat([]byte{107}, 32))
 	if err != nil {

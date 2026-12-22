@@ -160,8 +160,11 @@ and rechecks primary eligibility after the effect. It invokes no replay-only
 checks after activation. A later primary failure preserves any acknowledged
 effect while denying admission; it never retries or renews custody. This is not
 a standalone public store: the owned factory binds this crossing to the primary
-journal and conserves its original result afterward. Full concrete joint recovery
-and reference composition remain unfinished.
+journal and conserves its original result afterward. The Reference composes
+the joint recovery through `reference.StoreConfiguration.Velocity`
+(`ComposeStores`, then `RecoverVelocity`) and proves velocity admission on live
+TLS Valkey for the standalone, replicated-primary and cluster-single-shard
+topologies, with fail-closed loss for the latter two.
 
 ## Private native transport
 
@@ -392,10 +395,10 @@ Failed, late or ambiguous effects expose no acknowledgement and are not resent.
 
 These are private effect boundaries, not a complete recovery service. They do
 not persist applied journal progress, establish cross-store clock bounds or
-publish health. Journal-backed concrete composition, writer-fenced healthy
-publication and public store activation
-remain unfinished. Tests execute the exact Lua and verified TLS using offline
-boundaries; real Valkey interoperability remains unproven.
+publish health on their own; the owned `VelocityRecovery` and the Reference
+composition supply the journal, the writer-fenced publication and public store
+activation. Unit tests run the exact Lua offline; the live integration tests
+above run it against real TLS Valkey 9.1.
 
 The embedded production Lua now implements a single prepared multi-dimension
 debit. Its keys include health, replay, eight capacity probes and up to sixteen
@@ -475,6 +478,9 @@ plan, not a current risk decision, bearer, epoch receipt or execution permission
 **Does missing state mean zero attempts?** No. Loss/reset must remain unavailable
 until the existing PostgreSQL recovery authority proves replay and publication.
 
-**Are release gates passed?** No. Real infrastructure/topology, journal replay,
-rotation history, cancellation/ambiguity, events/lifecycle, exact coverage and
-mutation, clean-consumer/source-pin and release checks remain pending.
+**Are release gates passed?** No. The selected topologies and journal replay
+run on real infrastructure, and the Reference proves digest-key rotation keeps
+history. Retiring an old digest key remains unproven, and
+cancellation/ambiguity, events/lifecycle, a supported Valkey version matrix
+(only 9.1 is tested), exact coverage and mutation, clean-consumer/source-pin
+and release checks remain pending.

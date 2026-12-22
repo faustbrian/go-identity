@@ -23,7 +23,12 @@ together. `Recover` returns historical outcome, never current cache authority.
 `CurrentReset(ctx, originalID)` authenticates the original committed result
 under current query policy, exact native effect/current revision and current
 service epoch. Stale, foreign, missing or unavailable control yields no selection.
-This immutable observation is not a bearer grant or a database lease. Each
+This immutable observation is not a bearer grant or a database lease.
+
+The executor requires the deployment's kernel `GlobalAuthorityID`. Prepare
+refuses a missing or disabled profile tenant and binds the observed directory
+authority into the command; the original Work requires it again, so a tenant
+disabled or restored after Prepare cannot reset its profile. Each
 consumer request must read again; caller-constructed receipts cannot substitute.
 All native IO is bounded; dependencies remain borrowed and concurrent-safe.
 

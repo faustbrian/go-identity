@@ -35,7 +35,6 @@ func installHIBPDirectoryAuthority(t *testing.T, ctx context.Context, pool *data
 
 func installHIBPConfiguration(t *testing.T, ctx context.Context, pool *database.Pool, c HIBPConfigurationChangeConfig, expected uint64) {
 	t.Helper()
-	installHIBPDirectoryAuthority(t, ctx, pool, c.Profile.TenantID)
 	for _, source := range []migrations.Source{HIBPConfigurationMigrationSource{Schema: c.Profile.Schema, Version: 70}, HIBPConfigurationEnrollmentSource{Config: c, ExpectedRevision: expected, Version: 74}} {
 		list, err := source.Load(ctx)
 		if err != nil {

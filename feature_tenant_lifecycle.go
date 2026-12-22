@@ -1,5 +1,13 @@
 package identity
 
+// Lifecycle event types published by committed tenant transitions. Each event
+// is the plain kernel event shape (no versioned envelope payload): subject type
+// "tenant", subject ID the tenant, and the tenant version before and after.
+const (
+	TenantDisabledEvent = "tenant.disabled.v1"
+	TenantRestoredEvent = "tenant.restored.v1"
+)
+
 // TenantDisableOperation selects the existing directory tenant's authoritative
 // disable transition. It targets the tenant record, never a user or anonymous
 // flow. The native directory owner must authenticate the service operator and

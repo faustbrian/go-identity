@@ -1018,6 +1018,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		// individual command and worker deadlines remain unchanged.
 		budget = 17 * time.Minute
 	}
+	// The whole-journey budget also covers fixture setup, whose migration run
+	// has its own generous budget; live journey deadlines are unchanged.
+	budget += referenceFixtureSetupTimeout(t)
 	ctx, cancel := context.WithTimeout(t.Context(), budget)
 	defer cancel()
 	if witness := extensions.passwordTOTPLastLogin; witness != nil {
@@ -1234,9 +1237,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	c.OTP.PreAuth.Origin = origin
 	c.Velocity.LeaseDuration = 10 * time.Second
 	// These account graphs apply many selected histories as one operator run.
-	// Keep that run bounded at five seconds rather than the velocity-only
-	// fixture's one-second budget. Native authentication/read budgets stay capped.
-	c.Velocity.PrimaryTimeout = 5 * time.Second
+	// That setup run uses the shared fixture setup budget rather than the
+	// velocity-only fixture's one-second budget. Native authentication/read
+	// budgets stay capped.
+	c.Velocity.PrimaryTimeout = referenceFixtureSetupTimeout(t)
 	c.HTTPRate = &reference.HTTPRateConfiguration{Namespace: "reference-registration", IdentifierKey: [32]byte{1}, MaximumDuration: time.Second, Timeout: 500 * time.Millisecond, LockTimeout: 250 * time.Millisecond, RollbackTimeout: 250 * time.Millisecond}
 	key, _ := session.NewBrowserDeviceKey(1, bytes.Repeat([]byte{107}, 32))
 	cookie, _ := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-identity_device", SameSite: http.SameSiteLaxMode})
@@ -5353,7 +5357,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			t.Fatal("native velocity activation", err)
 		}
 	}
-	if r := server.Readiness(ctx); !r.Ready {
+	// Readiness is a setup precondition here, bounded per probe by the live
+	// handler budget. Under load a probe can exceed that budget, so retry the
+	// same probe within the fixture setup budget instead of widening it.
+	if r := referenceSetupReadiness(ctx, t, server); !r.Ready {
 		t.Fatal("selected native readiness", r.Failures)
 	}
 	if fixture := extensions.passwordVerificationPublicLocale; fixture != nil {

@@ -75,6 +75,10 @@ type ProviderCredentialsRotateConfig struct {
 	EnvelopeKeyID         string
 	Now                   func() time.Time
 	MaximumDuration       time.Duration
+	// EnabledCutover additionally accepts overlap mode "enabled-immediate" for
+	// an already-enabled static OIDC provider. The bound owner must select the
+	// native enabled cutover; zero keeps the disabled-only "none" profile.
+	EnabledCutover bool
 }
 
 type providerCredentialsRotateHTTP struct {
@@ -124,7 +128,7 @@ func newProviderCredentialsRotateFeature(c ProviderCredentialsRotateConfig, prot
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = providerCredentialsRotateWire(cookie.Name, protocol)
+	op.Wire = providerCredentialsRotateWire(cookie.Name, protocol, c.EnabledCutover)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "sso", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
@@ -133,7 +137,7 @@ func newProviderCredentialsRotateHTTP(c ProviderCredentialsRotateConfig) (http.H
 }
 
 func newProviderCredentialsRotateHTTPForProtocol(c ProviderCredentialsRotateConfig, protocol string) (http.Handler, error) {
-	if !providerCredentialsRotationProtocol(protocol) || !c.Sessions.Configured() || !configuredOwner(c.AdminRate) || !c.AdminRate.Configured() || !configuredOwner(c.Owner) || !configuredOwner(c.Ingress) || !validProviderID(c.TrustedOrganizationID) || !validProviderID(c.EnvelopeKeyID) || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || len(c.Network.TenantHosts) == 0 {
+	if !providerCredentialsRotationProtocol(protocol) || c.EnabledCutover && protocol != "oidc" || !c.Sessions.Configured() || !configuredOwner(c.AdminRate) || !c.AdminRate.Configured() || !configuredOwner(c.Owner) || !configuredOwner(c.Ingress) || !validProviderID(c.TrustedOrganizationID) || !validProviderID(c.EnvelopeKeyID) || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || len(c.Network.TenantHosts) == 0 {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
@@ -230,7 +234,7 @@ func (h providerCredentialsRotateHTTP) execute(w http.ResponseWriter, r *http.Re
 		writeSigninError(w, r, sso.ErrUnavailable)
 		return
 	}
-	request, err := providerCredentialsRotateDecodeForProtocol(r.Context(), s.body, s.key, s.browser.TenantID, h.config.TrustedOrganizationID, h.config.EnvelopeKeyID, h.protocol, h.config.Ingress)
+	request, err := providerCredentialsRotateDecodeSelected(r.Context(), s.body, s.key, s.browser.TenantID, h.config.TrustedOrganizationID, h.config.EnvelopeKeyID, h.protocol, h.config.EnabledCutover, h.config.Ingress)
 	if err != nil {
 		writeSigninError(w, r, err)
 		return

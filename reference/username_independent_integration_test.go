@@ -33,12 +33,12 @@ import (
 // Availability has its own counter owner. Neither the graph's counter schema
 // nor an unrelated registration/email selection may supply its prerequisites.
 func TestReferenceUsernameAvailabilityIndependent(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false, true)
 	c, deps, worker := otpGraphConfiguration(t, f.config)
 	deps.PostgreSQL = f.pool
-	c.Velocity.PrimaryTimeout, c.Velocity.LeaseDuration = 5*time.Second, 10*time.Second
+	c.Velocity.PrimaryTimeout, c.Velocity.LeaseDuration = referenceFixtureSetupTimeout(t), 10*time.Second
 	c.Migrations = &reference.MigrationApplyPolicy{TenantID: "deployment", ActorID: "operator", LookupKey: [32]byte{8}, LockTimeout: time.Second, CleanupTimeout: time.Second}
 	p, err := username.NewPolicy(username.ReferencePolicySpec())
 	if err != nil {
@@ -119,7 +119,7 @@ func TestReferenceUsernameNativeRegistration(t *testing.T) {
 }
 
 func testReferenceUsernameNativeRegistration(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false, true)
 	c, deps, worker := otpGraphConfiguration(t, f.config)
@@ -127,7 +127,7 @@ func testReferenceUsernameNativeRegistration(t *testing.T) {
 	const origin = "https://identity.example.invalid"
 	configureReferencePreAuth(t, &c)
 	configureReferenceSignin(t, &c)
-	c.Velocity.PrimaryTimeout, c.Velocity.LeaseDuration = 5*time.Second, 10*time.Second
+	c.Velocity.PrimaryTimeout, c.Velocity.LeaseDuration = referenceFixtureSetupTimeout(t), 10*time.Second
 	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, 3, true)
 	configureReferenceRegistration(t, &c, origin, referenceUsernamePolicy{})
 	configureReferenceUsername(t, &c, origin)

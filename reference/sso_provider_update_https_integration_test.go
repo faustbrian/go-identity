@@ -48,7 +48,7 @@ func (referenceSSOProviderUpdateSetupPolicy) Decide(ctx context.Context, dc auth
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
 	}
-	return (referenceEnterpriseOIDCPolicy{allowOAuth2: true}).Decide(ctx, dc)
+	return (referenceEnterpriseOIDCPolicy{allowOAuth2: true, allowSAML: true}).Decide(ctx, dc)
 }
 
 // The policy owns a fixed ACL and its real activation deadline. The epoch is
@@ -93,6 +93,8 @@ func referenceSSOProviderUpdatePolicy(t *testing.T, actor identity.UserID, org o
 	}
 	return referenceSSOProviderUpdateAuthorization{policy: policy, epoch: epoch, until: until}
 }
+
+const referenceSSOProviderUpdateSAMLOrigin = identityhttp.Origin("https://provider-settings-sp.example")
 
 func proveReferenceSSOProviderUpdateHTTPS(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
 	config reference.ReferenceConfig, features reference.FeatureSet, workers []deliverypg.WorkerConfig, originalClient *http.Client, originalBase, origin string, cookies []*http.Cookie, csrf string,
@@ -153,7 +155,8 @@ func proveReferenceSSOProviderUpdateHTTPS(t *testing.T, ctx context.Context, f l
 	selectedOrigin := "https://" + api.Listener.Addr().String()
 	c.SSOProviderUpdate = &reference.SSOProviderUpdateConfiguration{TenantID: otpTenant, OrganizationID: string(created.OrganizationID),
 		PolicyID: "reference-provider-settings", KeyReference: "issue-envelope",
-		Authorization: referenceSSOProviderUpdatePolicy(t, actor.UserID, created.OrganizationID, authority.Authorization.Version, now.Add(2*time.Minute))}
+		Authorization:     referenceSSOProviderUpdatePolicy(t, actor.UserID, created.OrganizationID, authority.Authorization.Version, now.Add(2*time.Minute)),
+		SAMLTrustedOrigin: referenceSSOProviderUpdateSAMLOrigin}
 	c.HTTPOrganization, c.HTTPDirectorySync = nil, nil
 	c.HTTPSSOProviderUpdate = &reference.HTTPSSOProviderUpdateConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
 		AdminNamespace: "reference-provider-settings", AdminKey: [32]byte{0xd7}, Denied: func(ctx context.Context, _ organizationhttp.AdminRateEvent) error {
@@ -311,6 +314,68 @@ func proveReferenceSSOProviderUpdateHTTPS(t *testing.T, ctx context.Context, f l
 			lastProvider, lastKey, lastBody = provider, key, body
 		})
 	}
+	t.Run("saml", func(t *testing.T) {
+		samlSetup, provider := referenceSSOProviderEnableSAMLRegister(t, ctx, f, c, deps, bearer, created.OrganizationID, string(referenceSSOProviderUpdateSAMLOrigin), "provider-settings-saml.example.invalid")
+		intent := func(version uint64, endpoint string, extra map[string]any) []byte {
+			t.Helper()
+			configuration := map[string]any{"protocol": "saml", "redirectEndpoint": endpoint}
+			for name, value := range extra {
+				configuration[name] = value
+			}
+			wire, err := json.Marshal(map[string]any{"providerID": provider, "expectedVersion": version, "configuration": configuration,
+				"mapping": map[string]any{"version": version + 1, "subjectClaim": "name_id", "displayNameClaim": "display_name"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return wire
+		}
+		before := referenceSSOProviderUpdateState(t, ctx, f, provider)
+		if out := post(client, api.URL, "provider-settings-saml-certificates", csrf, intent(1, "https://saml-enable-idp.example/next-login", map[string]any{"signingCertificates": []string{"AQID"}})); out.status != http.StatusBadRequest {
+			t.Fatal("SAML settings accepted pinned certificate material", out.status)
+		}
+		if after := referenceSSOProviderUpdateState(t, ctx, f, provider); !reflect.DeepEqual(before, after) {
+			t.Fatal("refused SAML trust material changed provider state")
+		}
+		body, key := intent(1, "https://saml-enable-idp.example/next-login", nil), "provider-settings-saml-first"
+		first := post(client, api.URL, key, csrf, body)
+		var reply struct {
+			ProviderID     string `json:"providerID"`
+			Version        uint64 `json:"version"`
+			MappingVersion uint64 `json:"mappingVersion"`
+		}
+		if first.status != http.StatusOK || json.Unmarshal(first.body, &reply) != nil || reply.ProviderID != provider || reply.Version != 2 || reply.MappingVersion != 2 {
+			t.Fatal("browser settings did not update the disabled SAML provider", first.status, string(first.body))
+		}
+		committed := referenceSSOProviderUpdateState(t, ctx, f, provider)
+		if committed.MetadataVersion != "2" || committed.MappingVersion != "2" || committed.Commands != before.Commands+1 || committed.Effects != before.Effects+1 || committed.Audits != before.Audits+1 || committed.Events != before.Events+1 {
+			t.Fatal("SAML settings did not atomically retain one native command, effect, audit and event")
+		}
+		if retry := post(client, api.URL, key, csrf, body); retry.status != http.StatusOK || !bytes.Equal(first.body, retry.body) {
+			t.Fatal("same-key SAML settings changed its original result", retry.status)
+		}
+		current, err := samlSetup.ProviderGet(ctx, sso.ProviderGetRequest{OrganizationID: string(created.OrganizationID), ProviderID: sso.ProviderID(provider)})
+		if err != nil || current.Provider.Enabled || current.Provider.Version != 2 || current.Provider.Protocol != "saml" {
+			t.Fatal("native provider reader lost the SAML settings successor", err)
+		}
+		// Generic settings stay disabled-only. The enabled installation is
+		// marked directly here; native enablement and its refusal are proven
+		// against real enablement in the go-sso/postgres SAML update tests.
+		if tag, err := f.pool.Raw().Exec(ctx, `UPDATE sso_providers.providers SET enabled=true,enablement_proof=$2,enablement_credential_generation=1 WHERE provider_id=$1 AND metadata_version=2 AND NOT enabled`,
+			provider, []byte("enabled-installation-marker")); err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("mark the SAML provider enabled", err)
+		}
+		enabled := referenceSSOProviderUpdateState(t, ctx, f, provider)
+		if out := post(client, api.URL, "provider-settings-saml-enabled", csrf, intent(2, "https://saml-enable-idp.example/enabled-login", nil)); out.status != http.StatusBadRequest {
+			t.Fatal("browser settings updated an enabled SAML provider", out.status)
+		}
+		if after := referenceSSOProviderUpdateState(t, ctx, f, provider); !reflect.DeepEqual(enabled, after) {
+			t.Fatal("refused enabled SAML settings changed provider state or effects")
+		}
+		// Remove the marker so no later routing can observe a fake enablement.
+		if tag, err := f.pool.Raw().Exec(ctx, `UPDATE sso_providers.providers SET enabled=false,enablement_proof=NULL,enablement_credential_generation=NULL WHERE provider_id=$1 AND enabled`, provider); err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("restore the marked SAML provider to disabled", err)
+		}
+	})
 	if t.Failed() {
 		return
 	}

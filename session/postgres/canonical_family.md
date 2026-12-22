@@ -60,7 +60,11 @@ identity, bytes, version or projection conflict before a cache effect.
 `CanonicalSessionCacheProgress.MutationVersion` is the authoritative family
 successor. `CheckpointVersion` is zero while pending and one after confirmation.
 Confirmed duplicate delivery/reconstruction returns retained history without
-another invalidation. It survives cache eviction, restart or flush, but proves
+another invalidation. Confirmation covers only the projection bound at
+confirmation, not the caller's current one: a deployment on a different
+projection (a rolling deploy with a new epoch or namespace) keeps its
+pre-revocation cached positives until their cache age runs out, at most 20s
+in Reference. It survives cache eviction, restart or flush, but proves
 neither present cache health nor authentication. Cache loss must still use all
 original primary authorities; no event/checkpoint renews a session or its TTL.
 

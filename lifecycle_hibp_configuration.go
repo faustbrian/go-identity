@@ -53,7 +53,7 @@ func readLifecycleHIBPConfigurationChangedPayload(r *lifecycleAcknowledgementRea
 		case "before_version":
 			seen |= 2
 			payload.BeforeVersion = r.unsigned()
-		case "status", "disabled", "published", "configuration_changed", "secret_rotated", "cache_reset", "unavailable", "revoked", "policy_changed":
+		case "status", "disabled", "published", "configuration_changed", "secret_rotated", "cache_reset", "unavailable", "revoked", "policy_changed", "replay_completed":
 			r.valid = false
 		default:
 			extra = true

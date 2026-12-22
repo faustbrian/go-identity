@@ -54,6 +54,7 @@ func hibpNativeProductionFixture(t *testing.T, ctx context.Context, failOutbox b
 			}
 		}
 	}
+	installHIBPDirectoryAuthority(t, ctx, pool, cfg.TenantID)
 	caller := authorization.DecisionContext{PolicyRevision: authorization.Revision(cfg.PolicyVersion), Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "BQUFBQUFBQUFBQUFBQUFBQ"}, Tenant: authorization.TenantID(cfg.TenantID), Action: authorization.Action(identity.HIBPCacheResetOperation().OperationID), Resource: authorization.Resource{Type: kernel.HIBPConfigurationResource, ID: authorization.ResourceID(cfg.ProfileID)}}}
 	scope := authority.AuthorityScope{TenantID: caller.Request.Tenant, PolicyNamespace: cfg.AuthorityNamespace, SubjectID: caller.Request.Subject.ID}
 	tx, err := pool.Raw().Begin(ctx)
@@ -80,7 +81,7 @@ func hibpNativeProductionFixture(t *testing.T, ctx context.Context, failOutbox b
 	if failOutbox {
 		selected = hibpResetProductionOutboxFailure{outbox}
 	}
-	c := HIBPCacheResetExecutorConfig{Pool: pool, Authority: a, Audit: audits, Lifecycle: selected, Caller: caller, RetentionPolicyVersion: 1,
+	c := HIBPCacheResetExecutorConfig{Pool: pool, Authority: a, Audit: audits, Lifecycle: selected, Caller: caller, RetentionPolicyVersion: 1, GlobalAuthorityID: hibpTestGlobalAuthorityID,
 		Coordinator: kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: query, AdmissionPolicy: query}}
 	exec, err := NewHIBPCacheResetExecutor(c)
 	if err != nil {

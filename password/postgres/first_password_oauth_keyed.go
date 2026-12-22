@@ -195,11 +195,13 @@ func (p *keyedOAuthFirstPasswordPhase) PrepareRequestKey(ctx context.Context, k 
 	}
 	r := p.request()
 	n := p.service.native.read()
+	// Only a genuine mismatch or explicit policy Deny is a definite denial;
+	// the kernel passes ProofDeniedError through for this owner.
 	if !firstPasswordSelf(r.TenantID, r.UserID, r.Caller) || k.Scope.TenantID != r.TenantID || k.Scope.ActorID != identity.ActorID(r.UserID) {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	binding := n.binding(k.Admission.CommandID, r.TenantID, r.UserID)
-	if _, _, err := n.prepareOriginal(ctx, keyedOAuthFirstPasswordNativeRequest(r, k.Admission.CommandID), binding); err != nil {
+	if _, _, err := n.prepareKeyedOriginal(ctx, keyedOAuthFirstPasswordNativeRequest(r, k.Admission.CommandID), binding); err != nil {
 		return nil, err
 	}
 	return p.sealInput(ctx, k, keyedOAuthFirstPasswordInput{Schema: 1, Binding: binding, ProofID: r.Proof.Proof.ID})

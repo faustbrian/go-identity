@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -459,6 +460,13 @@ FROM identity.users u WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user
 		replay, again := call("/v1/phone/remove", body, cookies, requestKey, csrfWire)
 		if replay.StatusCode != 200 || !bytes.Equal(payload, again) {
 			t.Fatal("phone removal HTTP original retry changed outcome", replay.StatusCode)
+		}
+		// Reusing the original key with a changed body is a request-key conflict
+		// (409), never an outage or a second removal.
+		changed := maps.Clone(body)
+		changed["reason"] = "user-requested-again"
+		if conflict, _ := call("/v1/phone/remove", changed, cookies, requestKey, csrfWire); conflict.StatusCode != http.StatusConflict {
+			t.Fatal("reused phone removal key with a changed body was not a conflict", conflict.StatusCode)
 		}
 	}
 	if err != nil || out.Outcome != identity.CommitOutcomeCommitted {

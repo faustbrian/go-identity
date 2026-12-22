@@ -102,6 +102,9 @@ type LifecycleEnvelopeSpecV1 struct {
 	// RiskPolicyChanged is the selected native current-policy transition, never
 	// mixed with provider configuration, epoch publication or session effects.
 	RiskPolicyChanged LifecycleRiskPolicyChangedPayloadV1
+	// ReplayCompleted is the separate replay-completion arm on the replay
+	// aggregate, never mixed with epoch publication or any other payload.
+	ReplayCompleted LifecycleRiskReplayCompletedPayloadV1
 }
 
 // LifecycleEnvelopeV1 owns immutable canonical CBOR and scalar metadata. Zero is
@@ -142,7 +145,8 @@ func validLifecycleEnvelope(s LifecycleEnvelopeSpecV1) bool {
 	existing := (known || validRiskEpochUnavailableEnvelope(s)) && s.SessionRevoked == (LifecycleSessionRevokedPayloadV1{})
 	priorSession := (existing || validSessionRevokedEnvelope(s)) && s.SessionFamilyRevoked == (LifecycleSessionFamilyRevokedPayloadV1{})
 	priorPolicy := (priorSession || validSessionFamilyRevokedEnvelope(s)) && s.RiskPolicyChanged == (LifecycleRiskPolicyChangedPayloadV1{})
-	return string(s.EventID) != string(s.CommandID) && (priorPolicy || validRiskPolicyChangedEnvelope(s)) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
+	priorReplay := (priorPolicy || validRiskPolicyChangedEnvelope(s)) && s.ReplayCompleted == (LifecycleRiskReplayCompletedPayloadV1{})
+	return string(s.EventID) != string(s.CommandID) && (priorReplay || validRiskReplayCompletedEnvelope(s)) && s.SchemaMajor == 1 && s.PolicyVersion > 0 &&
 		s.OccurredAtMicroseconds >= -62135596800000000 && s.OccurredAtMicroseconds <= 253402300799999999 &&
 		(s.Actor.Kind == authorization.SubjectUser || s.Actor.Kind == authorization.SubjectAPIKey || s.Actor.Kind == authorization.SubjectServiceAccount)
 }
