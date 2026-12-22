@@ -186,3 +186,29 @@ func TestPhoneOTPMFAReaderAndRevokeAdmissionCarryTheFactor(t *testing.T) {
 		t.Fatal("revoke dropped the factor or phone provenance", err)
 	}
 }
+
+func TestSelectedAdmissionLayersPhoneOTPMFAOverSingleFactorOTP(t *testing.T) {
+	c := MagicLinkAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "users", Audience: "service-a"}
+	otp := OTPAdmissionConfig(c)
+	single, singleProfile, err := selectedSessionAdmission(SelectedSessionAdmissionConfig{SingleFactor: SingleFactorSessionAdmissionConfig{OTP: &otp}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	both, bothProfile, err := selectedSessionAdmission(SelectedSessionAdmissionConfig{SingleFactor: SingleFactorSessionAdmissionConfig{OTP: &otp}, MFAPhoneOTP: &c})
+	if err != nil || len(both) != len(single) || bothProfile == singleProfile {
+		t.Fatal("phone OTP MFA did not extend the single-factor OTP selection with its own cache identity", err)
+	}
+	alone, _, err := selectedSessionAdmission(SelectedSessionAdmissionConfig{MFAPhoneOTP: &c})
+	if err != nil || len(alone) != 1 || alone[0] != session.AuthenticationOTP {
+		t.Fatal("phone OTP MFA alone did not select the OTP method", err)
+	}
+	foreign := otp
+	foreign.Audience = "foreign"
+	if _, _, err := selectedSessionAdmission(SelectedSessionAdmissionConfig{SingleFactor: SingleFactorSessionAdmissionConfig{OTP: &foreign}, MFAPhoneOTP: &c}); err == nil {
+		t.Fatal("phone OTP MFA admitted a foreign single-factor owner")
+	}
+	invalid := MagicLinkAdmissionConfig{}
+	if _, _, err := selectedSessionAdmission(SelectedSessionAdmissionConfig{MFAPhoneOTP: &invalid}); err == nil {
+		t.Fatal("zero phone OTP MFA profile admitted")
+	}
+}

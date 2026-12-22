@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `SelectedSessionAdmissionConfig.MFAPhoneOTP` so one selected reader
+  admits both single-factor phone OTP and SMS-code plus TOTP sessions. All
+  selected owners must share deployment, namespace and audience, and the
+  selection gets its own cache identity; neither profile falls back to the other.
+
 - Persist and complete phone SMS-code primary plus TOTP sessions. Records use
   schemas 33/34, installed by the three-stage
   `PhoneOTPMFARecordMigrationSource` (expand NOT VALID, validate, cutover).

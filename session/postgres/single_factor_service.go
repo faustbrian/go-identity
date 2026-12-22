@@ -96,10 +96,10 @@ func NewSingleFactorSessionService(pool *database.Pool, c SingleFactorSessionSer
 	if err != nil {
 		return nil, err
 	}
-	return newSelectedNativeSessionService(pool, c, nil, nil, nil, nil, nil, nil, nil, enterpriseCookiePeers{}, methods, profile)
+	return newSelectedNativeSessionService(pool, c, nil, nil, nil, nil, nil, nil, nil, nil, enterpriseCookiePeers{}, methods, profile)
 }
 
-func newSelectedNativeSessionService(pool *database.Pool, c SingleFactorSessionServiceConfig, mfa *MagicLinkAdmissionConfig, passwordMFA *IdentifierAdmissionConfig, trustedDevicePassword *IdentifierAdmissionConfig, passkey *PasskeySessionAdmission, mfaPasskey *MFAPasskeySessionAdmission, organization *OrganizationPasswordSessionAdmission, ssoOIDC *SSOOIDCSessionAdmission, peers enterpriseCookiePeers, methods []session.AuthenticationKind, profile string) (*session.SessionService, error) {
+func newSelectedNativeSessionService(pool *database.Pool, c SingleFactorSessionServiceConfig, mfa *MagicLinkAdmissionConfig, mfaPhoneOTP *MagicLinkAdmissionConfig, passwordMFA *IdentifierAdmissionConfig, trustedDevicePassword *IdentifierAdmissionConfig, passkey *PasskeySessionAdmission, mfaPasskey *MFAPasskeySessionAdmission, organization *OrganizationPasswordSessionAdmission, ssoOIDC *SSOOIDCSessionAdmission, peers enterpriseCookiePeers, methods []session.AuthenticationKind, profile string) (*session.SessionService, error) {
 	if c.Repository.MaximumDuration > c.Validation.MaximumDuration {
 		return nil, session.ErrInvalidInput
 	}
@@ -180,7 +180,10 @@ func newSelectedNativeSessionService(pool *database.Pool, c SingleFactorSessionS
 	if p := mfa; p != nil {
 		r.mfaMagicLink = &MagicLinkAdmissionConfig{clone(p.GlobalAuthorityID), clone(p.PolicyNamespace), clone(p.Audience)}
 	}
-	if mfa != nil || passwordMFA != nil || mfaPasskey != nil || trustedDevicePassword != nil {
+	if p := mfaPhoneOTP; p != nil {
+		r.mfaPhoneOTP = &MagicLinkAdmissionConfig{clone(p.GlobalAuthorityID), clone(p.PolicyNamespace), clone(p.Audience)}
+	}
+	if mfa != nil || mfaPhoneOTP != nil || passwordMFA != nil || mfaPasskey != nil || trustedDevicePassword != nil {
 		r.mfaFactors, err = mfapg.NewTOTPSessionFactorReader(pool, c.Repository.MaximumDuration)
 		if err != nil {
 			return nil, session.ErrInvalidInput

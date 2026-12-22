@@ -15,6 +15,10 @@ import (
 type SelectedSessionAdmissionConfig struct {
 	SingleFactor SingleFactorSessionAdmissionConfig
 	MFAMagicLink *MagicLinkAdmissionConfig
+	// MFAPhoneOTP selects original phone SMS-code plus confirmed TOTP. It never
+	// falls back to single-factor OTP, which stays its own SingleFactor.OTP
+	// selection; both must share deployment, namespace and audience.
+	MFAPhoneOTP *MagicLinkAdmissionConfig
 	// MFAPassword selects genuine password-plus-TOTP/OTP/recovery owners independently
 	// of single-factor password and magic-link profiles. No fallback is allowed.
 	MFAPassword *IdentifierAdmissionConfig
@@ -46,6 +50,9 @@ type SelectedSessionServiceConfig struct {
 }
 
 func selectedSessionAdmission(c SelectedSessionAdmissionConfig) ([]session.AuthenticationKind, string, error) {
+	if c.MFAPhoneOTP != nil {
+		return selectedPhoneOTPMFAAdmission(c)
+	}
 	if c.TrustedDevicePassword != nil {
 		return selectedTrustedDeviceSessionAdmission(c)
 	}
@@ -243,7 +250,7 @@ func NewSelectedSessionService(pool *database.Pool, c SelectedSessionServiceConf
 }
 
 func newSelectedSessionService(pool *database.Pool, c SelectedSessionServiceConfig, peers enterpriseCookiePeers, methods []session.AuthenticationKind, profile string) (*session.SessionService, error) {
-	return newSelectedNativeSessionService(pool, SingleFactorSessionServiceConfig{Repository: c.Repository, Admission: c.Admission.SingleFactor, Validation: c.Validation}, c.Admission.MFAMagicLink, c.Admission.MFAPassword, c.Admission.TrustedDevicePassword, c.Admission.Passkey, c.Admission.MFAPasskey, c.Admission.OrganizationPassword, c.Admission.SSOOIDC, peers, methods, profile)
+	return newSelectedNativeSessionService(pool, SingleFactorSessionServiceConfig{Repository: c.Repository, Admission: c.Admission.SingleFactor, Validation: c.Validation}, c.Admission.MFAMagicLink, c.Admission.MFAPhoneOTP, c.Admission.MFAPassword, c.Admission.TrustedDevicePassword, c.Admission.Passkey, c.Admission.MFAPasskey, c.Admission.OrganizationPassword, c.Admission.SSOOIDC, peers, methods, profile)
 }
 
 // Format redacts deployment, profile and key configuration.
@@ -274,4 +281,53 @@ func (SelectedSessionServiceConfig) MarshalJSON() ([]byte, error) {
 // MarshalText rejects implicit configuration export and map-key disclosure.
 func (SelectedSessionServiceConfig) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
+}
+
+// selectedPhoneOTPMFAAdmission layers the SMS-code plus TOTP owner over every
+// other selection. All selected owners must share one deployment, namespace
+// and audience; the cache identity binds this layer and the rest.
+func selectedPhoneOTPMFAAdmission(c SelectedSessionAdmissionConfig) ([]session.AuthenticationKind, string, error) {
+	p := *c.MFAPhoneOTP
+	common := OTPAdmissionConfig(p)
+	if !common.valid() {
+		return nil, "", session.ErrInvalidInput
+	}
+	profiles := []OTPAdmissionConfig{}
+	if v := c.SingleFactor.OTP; v != nil {
+		profiles = append(profiles, *v)
+	}
+	for _, v := range []*MagicLinkAdmissionConfig{c.SingleFactor.MagicLink, c.MFAMagicLink} {
+		if v != nil {
+			profiles = append(profiles, OTPAdmissionConfig(*v))
+		}
+	}
+	for _, v := range []*IdentifierAdmissionConfig{c.SingleFactor.Verified, c.SingleFactor.OAuth, c.MFAPassword, c.TrustedDevicePassword} {
+		if v != nil {
+			profiles = append(profiles, OTPAdmissionConfig{v.GlobalAuthorityID, v.PolicyNamespace, v.Audience})
+		}
+	}
+	for _, v := range profiles {
+		if v != common {
+			return nil, "", session.ErrInvalidInput
+		}
+	}
+	prior := c
+	prior.MFAPhoneOTP = nil
+	var methods []session.AuthenticationKind
+	var previous string
+	if prior.SingleFactor != (SingleFactorSessionAdmissionConfig{}) || prior.MFAMagicLink != nil || prior.MFAPassword != nil || prior.TrustedDevicePassword != nil || prior.Passkey != nil || prior.MFAPasskey != nil || prior.OrganizationPassword != nil || prior.SSOOIDC != nil {
+		var err error
+		methods, previous, err = selectedSessionAdmission(prior)
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	found := false
+	for _, kind := range methods {
+		found = found || kind == session.AuthenticationOTP
+	}
+	if !found {
+		methods = append(methods, session.AuthenticationOTP)
+	}
+	return methods, nativeAdmissionCacheProfile("native-selected-phone-otp-totp-session-v1", previous, p.GlobalAuthorityID, p.PolicyNamespace, p.Audience), nil
 }
