@@ -225,10 +225,10 @@ func passwordChangePreparationDenial(b RequestKeyPreparationBinding) bool {
 }
 
 // firstPasswordPreparationDenial selects only the native keyed first-password
-// owner, whose preparation returns ProofDeniedError for a foreign caller or an
-// explicit policy Deny. The OAuth-source variant stays redacted.
+// owners, email-OTP and OAuth-source, whose preparation returns
+// ProofDeniedError for a genuine mismatch or an explicit policy Deny.
 func firstPasswordPreparationDenial(b RequestKeyPreparationBinding) bool {
-	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.password.set" && b.Feature == FirstPasswordRegistration()
+	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.password.set" && (b.Feature == FirstPasswordRegistration() || b.Feature == OAuthFirstPasswordRegistration())
 }
 
 // emailManagementPreparationDenial selects only the native keyed email add,
