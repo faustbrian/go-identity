@@ -80,6 +80,10 @@ func composeMFAEnrollment(c StoreConfiguration, d ReferenceDependencies, verific
 	if c.MFAEnrollment == nil {
 		return nil, nil
 	}
+	// The graph supplies the one shared FactorProfiles selection.
+	if c.MFAEnrollment.Native.Profiles != (mfapg.FactorProfiles{}) {
+		return nil, identity.InvalidInputError{Field: "reference_mfa_factor_profiles"}
+	}
 	invalid := identity.InvalidInputError{Field: "reference_mfa_enrollment"}
 	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
 	if !ok || keys == nil || d.PostgreSQL == nil || c.PasswordVerification == nil || verification == nil || verification.native == nil || c.OTP == nil {
@@ -101,9 +105,6 @@ func composeMFAEnrollment(c StoreConfiguration, d ReferenceDependencies, verific
 	}
 	cookie, err := passwordpg.NewCookieMFAEnablePrimarySource(primary, p.CSRFKeys)
 	if err != nil {
-		return nil, invalid
-	}
-	if n.Profiles != (mfapg.FactorProfiles{}) {
 		return nil, invalid
 	}
 	n.Primary, n.Profiles = cookie, c.factorProfiles()

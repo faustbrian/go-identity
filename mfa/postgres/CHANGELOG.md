@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- TOTP and OTP factor replacement count live pending factors with the shared
+  `FactorProfiles`, so pending security keys (and OTP factors, when selected)
+  fill the same limit of eight as enrollment.
+
 - Add `OTPEnrollmentConfig.Profiles`, so OTP enrollment and its shared
   disable count the same `FactorProfiles` selection as every other MFA
   owner.

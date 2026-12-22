@@ -13,7 +13,13 @@
   `ReferenceMigrationApply` and before `Initialize`: its subject index is
   built CONCURRENTLY. No enrollment or sign-in route is selected yet.
   `MFAEnrollment.Native.Profiles` and `MFAOTPEnrollment.Native.Profiles` must
-  be left zero; the graph supplies them.
+  be left zero; the graph supplies them and refuses caller-set profiles.
+  `SecurityKeys` with `AdminMFAReset` requires OTP factor storage, which the
+  graph installs.
+- Every MFA owner now counts pending OTP factors whenever the graph installs
+  OTP factor storage, so TOTP enrollment and replacement share the one limit
+  of eight with OTP and security keys. A composed graph whose OTP storage and
+  selection disagree is refused at migration planning.
 
 - Opt into old-address-confirmed email change with
   `EmailConfiguration.CurrentAddress` and `HTTPEmailRequests.CurrentAddressChange`

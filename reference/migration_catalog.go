@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"io/fs"
+	"slices"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	identity "github.com/faustbrian/go-identity"
@@ -406,7 +407,17 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
-	return adminMFARecoveryIssueMigrationCatalog(ctx, catalog, s.state.config.Schema, s.state.features.retainAdminMFARecoveryIssueHistory)
+	catalog, err = adminMFARecoveryIssueMigrationCatalog(ctx, catalog, s.state.config.Schema, s.state.features.retainAdminMFARecoveryIssueHistory)
+	if err != nil {
+		return nil, err
+	}
+	// In a composed graph every MFA owner counts pending OTP factors exactly
+	// when OTP storage is installed; a mismatch would under-count or read
+	// absent storage.
+	if s.state.features.composed && slices.ContainsFunc(catalog, func(h migrationHistory) bool { return h.namespace == "identity_mfa_otp" }) != s.state.features.otpFactorStorage {
+		return nil, identity.InvalidInputError{Field: "reference_mfa_factor_profiles"}
+	}
+	return catalog, nil
 }
 
 func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory, error) {

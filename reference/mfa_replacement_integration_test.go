@@ -34,6 +34,10 @@ func TestReferenceTOTPReplacementBeginsPendingWithoutDisablingPredecessor(t *tes
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{mfaEnrollment: true, mfaListing: true, activeStepUp: true, factorManagement: true, factorReplacement: true, passwordMFA: true}, true)
 }
 
+func TestReferenceTOTPReplacementCountsPendingSecurityKeys(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, mfaEnrollment: true, mfaListing: true, activeStepUp: true, factorManagement: true, factorReplacement: true, passwordMFA: true}, true)
+}
+
 func TestReferenceTOTPReplacementRefreshesAuthorityWithoutRenewingCeremony(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{mfaEnrollment: true, mfaListing: true, activeStepUp: true, factorManagement: true, factorReplacement: true, factorReplacementDelayed: true, passwordMFA: true}, true)
 }
@@ -209,6 +213,23 @@ func proveReferenceFactorReplacementBegin(t *testing.T, ctx context.Context, f l
 	if f.factorManagementDenials {
 		proveReferenceFactorRenameDenials(t, ctx, f, management, sessions, r)
 		return
+	}
+	if f.securityKeys {
+		// The replacement's pending factor shares the limit of eight with
+		// pending security keys: eight refuse it, seven leave room for it.
+		seedReferencePendingSecurityKeys(t, ctx, f, binding.UserID, 8)
+		probe := r
+		probe.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("replacement-security-key-budget"))
+		denied, err := execute(probe, "replacement-security-key-budget")
+		if denied.Replacement != nil {
+			for _, code := range denied.Replacement.RecoveryMaterial.Codes {
+				code.Destroy()
+			}
+		}
+		if err == nil || denied.Outcome == identity.CommitOutcomeCommitted || denied.Replacement != nil {
+			t.Fatal("eight pending security keys did not fill the replacement's shared limit", err)
+		}
+		expireReferencePendingSecurityKeys(t, ctx, f, binding.UserID, 1)
 	}
 	protected := replacementProtectedSnapshot(t, ctx, f)
 	if f.replacementContinuationDenial == "" {

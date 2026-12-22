@@ -383,6 +383,10 @@ func (p *resetRequestPhase) checkCurrent(ctx context.Context, w kernel.Work, c i
 	if _, err = w.RequireResetRecipientCredential(ctx, p, e.selected.recipient, e.selected.credential, e.selected.enabled); err != nil {
 		return err
 	}
+	// The final mutation relies on the factor_authorities generation fence:
+	// every pending TOTP, OTP or security-key writer advances the known-empty
+	// authority version, so a factor that went pending after preparation's
+	// pending-factor fence changes FactorVersion and is denied here.
 	_, err = mfapg.RequireEmailRecovery(ctx, w, p, c, e.selected.origin.UserID, e.selected.origin.FactorVersion)
 	return err
 }

@@ -100,6 +100,8 @@ type featureState struct {
 	canonicalLifecycleOutboxHistory    bool
 	retainAdminMFARecoveryIssueHistory bool
 	securityKeys                       bool
+	// otpFactorStorage is the OTP half of the shared FactorProfiles selection.
+	otpFactorStorage                   bool
 	scimDeletionHistory                SCIMDeletionHistoryPhase
 	scimConnectionDeletionFinalization *scimConnectionDeletionFinalizationState
 
@@ -2190,6 +2192,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.adminPasswordSet = adminPasswordSet
 	s.features.adminMFAReset = adminMFAReset
 	s.features.securityKeys = c.SecurityKeys != nil
+	s.features.otpFactorStorage = c.installsOTPFactorStorage()
 	s.features.adminMFARecoveryIssue = adminMFARecoveryIssue
 	s.features.httpAdminMFARecoveryIssue = httpAdminMFARecoveryIssue
 	s.features.retainAdminMFARecoveryIssueHistory = c.RetainAdminMFARecoveryIssueHistory || adminMFARecoveryIssue != nil

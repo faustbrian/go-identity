@@ -32,11 +32,19 @@ func (SecurityKeyConfiguration) LogValue() slog.Value {
 	return slog.StringValue("reference.SecurityKeyConfiguration(redacted)")
 }
 
-// factorProfiles is the one security-key selection every MFA owner receives.
-// OTP stays as each owner already counts it: OTP enrollment and email-OTP
-// reset always count OTP storage, and TOTP enrollment does not.
+// installsOTPFactorStorage reports whether the graph installs native OTP
+// factor storage (identity_mfa_otp). The migration catalog checks the same
+// fact, so the shared selection cannot drift from the installed storage.
+func (c StoreConfiguration) installsOTPFactorStorage() bool {
+	return c.MFAOTPEnrollment != nil || c.PasswordSignin != nil && c.PasswordSignin.OTP != nil || c.EmailOTPReset != nil ||
+		c.AdminMFAReset != nil || c.RetainAdminMFAResetHistory || c.AdminMFARecoveryIssue != nil || c.RetainAdminMFARecoveryIssueHistory ||
+		c.SecurityKeys != nil
+}
+
+// factorProfiles is the one FactorProfiles value every MFA owner receives, so
+// the shared limit of eight pending factors counts every installed method.
 func (c StoreConfiguration) factorProfiles() mfapg.FactorProfiles {
-	return mfapg.FactorProfiles{SecurityKeys: c.SecurityKeys != nil}
+	return mfapg.FactorProfiles{OTP: c.installsOTPFactorStorage(), SecurityKeys: c.SecurityKeys != nil}
 }
 
 // composeSecurityKeyStore builds the native WebAuthn store administrative reset uses

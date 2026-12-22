@@ -150,8 +150,7 @@ func (p *factorUpdatePhase) applyOTPReplacement(ctx context.Context, w kernel.Wo
 		return bad(err)
 	}
 	rows, err := w.Query(ctx, `SELECT a.active_factors,f.row_version::text,f.label,f.identifier_id,f.identifier_version::text,f.verification_version::text,
-(SELECT count(*) FROM identity_mfa.otp_factors q WHERE q.tenant_id=f.tenant_id AND q.user_id=f.user_id AND q.state=1 AND q.enrollment_expires_at>$4)+
-(SELECT count(*) FROM identity_mfa.totp_factors q WHERE q.tenant_id=f.tenant_id AND q.user_id=f.user_id AND q.state=1 AND q.enrollment_expires_at>$4)
+(`+p.otpReplacementProfiles().livePendingCountSQL("$4")+`)
 FROM identity_mfa.otp_factors f JOIN identity_mfa.factor_authorities a USING(tenant_id,user_id)
 WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 AND f.state=2 AND f.channel='email' AND f.confirmed_at IS NOT NULL FOR UPDATE OF f`, string(b.TenantID), string(b.UserID), string(p.targetID()), now)
 	if err != nil {
@@ -286,4 +285,12 @@ WHERE e.tenant_id=$1 AND e.user_id=$2 AND e.command_id=$3 AND e.purpose='identit
 		return true, kernel.RecoveryUnknown, nil
 	}
 	return true, kernel.RecoveryCommitted, nil
+}
+
+// otpReplacementProfiles is the shared selection with OTP storage, which an
+// OTP replacement always counts.
+func (p *factorUpdatePhase) otpReplacementProfiles() FactorProfiles {
+	profiles := p.state.shared.config.Profiles
+	profiles.OTP = true
+	return profiles
 }

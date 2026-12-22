@@ -95,7 +95,8 @@ func (p *factorUpdatePhase) applyReplacement(ctx context.Context, w kernel.Work,
 		return identity.FeatureReceipt{}, invalidAuthority()
 	}
 	b, r, m := p.input.Binding, p.request, *p.input.Replacement
-	rows, err := w.Query(ctx, `SELECT a.active_factors,t.row_version::text,t.label,(SELECT count(*) FROM identity_mfa.totp_factors q WHERE q.tenant_id=t.tenant_id AND q.user_id=t.user_id AND q.state=1 AND q.enrollment_expires_at>$4) FROM identity_mfa.totp_factors t JOIN identity_mfa.factor_authorities a USING(tenant_id,user_id) WHERE t.tenant_id=$1 AND t.user_id=$2 AND t.factor_id=$3 AND t.state=2 AND t.confirmed_at IS NOT NULL FOR UPDATE OF t`, string(b.TenantID), string(b.UserID), string(r.FactorID), now)
+	// The shared budget counts every selected method's live pending factors.
+	rows, err := w.Query(ctx, `SELECT a.active_factors,t.row_version::text,t.label,(`+p.state.shared.config.Profiles.livePendingCountSQL("$4")+`) FROM identity_mfa.totp_factors t JOIN identity_mfa.factor_authorities a USING(tenant_id,user_id) WHERE t.tenant_id=$1 AND t.user_id=$2 AND t.factor_id=$3 AND t.state=2 AND t.confirmed_at IS NOT NULL FOR UPDATE OF t`, string(b.TenantID), string(b.UserID), string(r.FactorID), now)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}

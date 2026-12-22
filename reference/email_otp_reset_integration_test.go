@@ -33,6 +33,9 @@ type referenceEmailOTPResetFixture struct {
 	wrongCodeOnly bool
 	// pendingSecurityKey seeds a live pending security key before the request.
 	pendingSecurityKey bool
+	// pendingSecurityKeyAtCompletion lets a security key go pending after the
+	// code is delivered and before the reset completes.
+	pendingSecurityKeyAtCompletion bool
 }
 
 type referenceEmailOTPResetPolicy struct{ base authorization.Service }
@@ -266,6 +269,25 @@ func (p *referenceEmailOTPResetFixture) prove(t *testing.T, ctx context.Context,
 		t.Fatal("wrong selected delivery profile")
 	}
 	completion := map[string]any{"flowID": string(flow.FlowID), "sendCommandID": sent.CommandID, "code": code, "newPassword": "synthetic-email-otp-reset-password"}
+	if p.pendingSecurityKeyAtCompletion {
+		// As the pending writer does for a known-empty account, the key also
+		// advances the factor authority generation the completion fences on.
+		seedReferencePendingSecurityKeys(t, ctx, f, user, 1)
+		if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1 WHERE tenant_id=$1 AND user_id=$2 AND active_factors=0`, otpTenant, string(user)); err != nil {
+			t.Fatal(err)
+		}
+		r, body := call("/v1/otp/password-reset", completion, "", browser, origin)
+		var denied otphttp.PasswordResetResponse
+		if r.StatusCode == 200 || json.Unmarshal(body, &denied) != nil || denied.Completed || denied.CredentialVersion != 0 || !readSession(cookies) {
+			t.Fatal("reset completed over a security key that went pending after the request", r.StatusCode, denied.Error)
+		}
+		oldResponse, old := login("synthetic-registration-password")
+		if oldResponse.StatusCode != 200 || !old.SignedIn {
+			t.Fatal("denied completion changed the predecessor password", oldResponse.StatusCode, old.Error)
+		}
+		p.proven = true
+		return
+	}
 	if p.wrongCodeOnly {
 		wrong := "000000"
 		if code == wrong {

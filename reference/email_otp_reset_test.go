@@ -105,7 +105,7 @@ func TestEmailOTPResetMigrationsKeepNativePrefixesAndAllReceiptOwners(t *testing
 
 func TestEmailOTPResetExpansionCannotActivateOrCombineValidation(t *testing.T) {
 	c := featureMigrationConfig{otpSchema: "otp_store", sessionSchema: "session_store", resetSchema: "session_store", global: "deployment"}
-	state := &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}, features: &featureState{migrations: c, composed: true, emailOTPReset: &emailOTPResetState{config: EmailOTPResetConfiguration{MigrationPhase: EmailOTPResetExpand}}}}
+	state := &storeState{config: VelocityStoreConfiguration{Schema: "risk_store"}, features: &featureState{migrations: c, composed: true, otpFactorStorage: true, emailOTPReset: &emailOTPResetState{config: EmailOTPResetConfiguration{MigrationPhase: EmailOTPResetExpand}}}}
 	s := StoreSet{state: state}
 	if owner, err := (FeatureSet{state: state}).EmailOTPReset(); owner != nil || err == nil {
 		t.Fatal("expansion exposed reset runtime")

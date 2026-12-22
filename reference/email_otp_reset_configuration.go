@@ -2,7 +2,6 @@ package reference
 
 import (
 	"fmt"
-	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"slices"
 	"time"
 
@@ -103,7 +102,7 @@ func composeEmailOTPReset(c StoreConfiguration, d ReferenceDependencies, base *p
 		ConfigurationID: p.ConfigurationID, CallbackURL: p.CallbackURL, Issuance: issuance,
 		FlowKeys:      slices.Clone(c.PasswordSignin.Native.FlowKeys),
 		IdentifierKey: p.IdentifierKey, AttemptKeyVersion: p.AttemptKeyVersion,
-		FactorProfiles: mfapg.FactorProfiles{OTP: true, SecurityKeys: c.SecurityKeys != nil},
+		FactorProfiles: c.factorProfiles(),
 	}
 	owner, err := passwordpg.NewEmailOTPResetService(base, selected)
 	if err != nil {

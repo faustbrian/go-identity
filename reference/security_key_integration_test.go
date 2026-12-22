@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/reference"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
@@ -41,6 +42,58 @@ func TestReferencePostgresEmailOTPPasswordResetDeniedByPendingSecurityKey(t *tes
 	if !p.proven {
 		t.Fatal("selected reset journey with a pending security key was not reached")
 	}
+}
+
+// A security key that goes pending between the reset request and its
+// completion denies the completion.
+func TestReferencePostgresEmailOTPPasswordResetCompletionDeniedByPendingSecurityKey(t *testing.T) {
+	p := &referenceEmailOTPResetFixture{pendingSecurityKeyAtCompletion: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, emailOTPReset: p}, true)
+	if !p.proven {
+		t.Fatal("selected reset completion with a late pending security key was not reached")
+	}
+}
+
+// An OTP replacement's pending factor shares the limit of eight with pending
+// security keys: eight refuse it, seven leave room for the genuine journey.
+func TestReferencePostgresOTPFactorReplacementCountsPendingSecurityKeys(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, securityKeys: true, mfaOTPEnrollment: true, mfaOTPActive: true, mfaOTPManage: true,
+		mfaOTPReplacement: func(t *testing.T, ctx context.Context, journey referenceOTPFactorReplacementJourney) {
+			management, err := journey.Features.MFAOTPFactorReplacement()
+			if err != nil {
+				t.Fatal(err)
+			}
+			confirmation, err := journey.Features.MFAOTPReplacementConfirmation()
+			if err != nil {
+				t.Fatal(err)
+			}
+			user := identity.UserID(journey.Request.Caller.Request.Subject.ID)
+			seedReferencePendingSecurityKeys(t, ctx, journey.Stores, user, 8)
+			probe := journey.Request
+			probe.Action, probe.Name = mfa.Replace, ""
+			probe.IdempotencyKey, err = identity.NewIdempotencyKey([]byte("otp-replacement-security-key-budget"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			denied, err := management.FactorUpdate(ctx, probe)
+			if denied.Replacement != nil {
+				for _, code := range denied.Replacement.RecoveryMaterial.Codes {
+					code.Destroy()
+				}
+			}
+			var pending int
+			if countErr := journey.Stores.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=1`, otpTenant, string(user)).Scan(&pending); err == nil || denied.Outcome == identity.CommitOutcomeCommitted || denied.Replacement != nil || countErr != nil || pending != 0 {
+				t.Fatal("eight pending security keys did not fill the OTP replacement's shared limit", err, countErr, pending)
+			}
+			expireReferencePendingSecurityKeys(t, ctx, journey.Stores, user, 1)
+			proveReferenceOTPFactorReplacement(t, ctx, journey.Stores, journey.Workers, journey.Client, journey.Base, journey.Messages, referenceOTPFactorReplacementWitness{
+				Management: management, Confirmation: confirmation, Request: journey.Request,
+				Features:      journey.Features,
+				SourceCookies: journey.SourceCookies, RecoveryCodeCount: referenceOTPReplacementRecoveryCodes,
+			})
+		},
+	}, true)
 }
 
 // The selected security-key factor history builds its subject index

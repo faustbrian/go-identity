@@ -280,6 +280,10 @@ func (p *resetCompletionPhase) ApplyFeature(ctx context.Context, w kernel.Work, 
 	if err := p.current(ctx, w, false); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
+	// The final mutation relies on the factor_authorities generation fence:
+	// every pending TOTP, OTP or security-key writer advances the known-empty
+	// authority version, so a factor that went pending after preparation's
+	// pending-factor fence changes FactorVersion and is denied here.
 	if _, err := mfapg.RequireEmailRecovery(ctx, w, p, c, p.origin.UserID, p.origin.FactorVersion); err != nil {
 		return identity.FeatureReceipt{}, err
 	}

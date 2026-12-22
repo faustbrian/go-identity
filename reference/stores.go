@@ -55,7 +55,10 @@ type ReferenceDependencies struct {
 // construction is forbidden. No optional feature is silently enabled.
 type StoreConfiguration struct {
 	// SecurityKeys selects security-key MFA factor storage for every MFA owner
-	// the graph composes; see SecurityKeyConfiguration.
+	// the graph composes; see SecurityKeyConfiguration. With AdminMFAReset it
+	// requires OTP factor storage, which administrative reset locks with every
+	// other factor. The graph installs that storage and the shared selection
+	// counts it.
 	SecurityKeys *SecurityKeyConfiguration
 	// AdminMFAReset selects the native Go-only reset approval and execution.
 	AdminMFAReset *AdminMFAResetConfiguration
