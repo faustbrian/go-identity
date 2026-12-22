@@ -63,6 +63,10 @@ func NewCanonicalFamilyCacheInvalidator(pool *database.Pool, config Config, cach
 // success under that unchanged binding. Unknown leaves zero/pending for exact
 // retry. Confirmed retries remain historical even after cache loss; they never
 // recreate positive evidence, extend TTL or authenticate a principal.
+// Confirmation covers only the projection bound when it was confirmed, not
+// the caller's current one: a deployment on a different projection, such as a
+// rolling deploy with a new epoch or namespace, keeps its pre-revocation cached
+// positives until their cache age (at most 20s in Reference) runs out.
 func (s *CanonicalFamilyCacheInvalidator) Invalidate(ctx context.Context, envelope identity.LifecycleEnvelopeV1) (CanonicalSessionCacheProgress, error) {
 	var zero CanonicalSessionCacheProgress
 	if !s.valid(ctx, envelope) {
@@ -90,6 +94,10 @@ func (s *CanonicalFamilyCacheInvalidator) Invalidate(ctx context.Context, envelo
 // Status observes only exact retained history, with no cache effect or new
 // projection binding. Missing/unselected native evidence is a conflict, not
 // proof of an absent family or current authentication eligibility.
+// Confirmation covers only the projection bound when it was confirmed, not
+// the caller's current one: a deployment on a different projection, such as a
+// rolling deploy with a new epoch or namespace, keeps its pre-revocation cached
+// positives until their cache age (at most 20s in Reference) runs out.
 func (s *CanonicalFamilyCacheInvalidator) Status(ctx context.Context, envelope identity.LifecycleEnvelopeV1) (CanonicalSessionCacheProgress, error) {
 	if !s.valid(ctx, envelope) {
 		return CanonicalSessionCacheProgress{}, identity.InvalidInputError{Field: "session_canonical_family_cache_status"}
