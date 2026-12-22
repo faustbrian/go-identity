@@ -9,6 +9,12 @@
   fences current directory, credential, authorization, session, CSRF and the
   consumed security-key enrollment proof. Nothing is consumed again.
 
+- Report a sign-in request-admission authorization outage (Decide error,
+  policy panic or stale revision) and a verification-signin outage as
+  retryable `UnavailableError`. The password sign-in selected-user decision
+  runs only after a matching password, so an outage there stays the neutral
+  denial and does not add an outage signal beyond the existing denial.
+
 - Report an authorization outage as retryable `UnavailableError` instead of
   `ForbiddenError` for every caller of the shared proof authorization (change,
   deletion, verification and the other proof-bound owners) and for first

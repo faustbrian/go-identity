@@ -583,7 +583,18 @@ func (s *SigninService) authorizeProfile(ctx context.Context, caller authorizati
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err != nil || decision.Outcome != authorization.Allow || decision.Revision != c.PolicyRevision {
+	// A Decide error (including a policy panic) or a decision from another
+	// revision is a retryable outage; only an explicit Deny is forbidden.
+	// The selected-user decision runs only after a matching password, so an
+	// outage there stays the existing denial: reporting it as unavailable would
+	// add an outage signal beyond that denial for a correct password.
+	if (err != nil || decision.Revision != c.PolicyRevision) && user == "" {
+		return identity.UnavailableError{}
+	}
+	if err != nil || decision.Revision != c.PolicyRevision {
+		return identity.ForbiddenError{}
+	}
+	if decision.Outcome != authorization.Allow {
 		return identity.ForbiddenError{}
 	}
 	return nil
