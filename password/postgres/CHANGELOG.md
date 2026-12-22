@@ -3,9 +3,12 @@
 ## Unreleased
 
 - The keyed rate-source stages keep invalid input as invalid input (400):
-  `InvalidInputError`, `phone.ErrInvalidChange`, `phone.ErrInvalidVerification`
-  and `phone.ErrNumberInvalid` from fresh preparation are no longer reported as
-  unavailable.
+  a bare `InvalidInputError`, `phone.ErrInvalidChange`,
+  `phone.ErrInvalidVerification` or `phone.ErrNumberInvalid` from fresh
+  preparation is no longer reported as unavailable, and a bare
+  `ConflictError` stays 409; a wrapped or joined one stays unavailable. Note: a composition fault that surfaces as a bare
+  `InvalidInputError`, such as a recipient reader without a pool or duration,
+  now reaches the client as 400 at the rate stage instead of 503.
 
 - Keyed phone removal preparation returns `ProofDeniedError` for a genuine
   proof, CSRF, actor or subject mismatch or an explicit policy Deny. Stale

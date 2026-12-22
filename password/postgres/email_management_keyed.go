@@ -368,8 +368,7 @@ func (KeyedEmailManagementConfig) MarshalText() ([]byte, error) {
 // (400); every other failure, including a stale version or proof-store outage
 // that the email primary reports as ForbiddenError, is unavailable (503).
 func keyedRateFailure(err error) error {
-	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, new(identity.ConflictError)) ||
-		errors.As(err, new(identity.InvalidInputError)) || errors.Is(err, phone.ErrInvalidChange) || errors.Is(err, phone.ErrInvalidVerification) || errors.Is(err, phone.ErrNumberInvalid) {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || keyedRateClientError(err) {
 		return err
 	}
 	//glippy:ignore error-type-assertion -- only the owner's bare definite denial is a 403; wrapped errors stay unavailable.
@@ -377,4 +376,20 @@ func keyedRateFailure(err error) error {
 		return err
 	}
 	return identity.UnavailableError{}
+}
+
+// keyedRateClientError matches only a bare conflict or input error, like the
+// bare proof-denial rule, so a wrapped or joined outage still reports as
+// unavailable.
+func keyedRateClientError(err error) bool {
+	//glippy:ignore error-type-assertion -- only a bare conflict stays 409; wrapped or joined failures stay unavailable.
+	if _, conflict := err.(identity.ConflictError); conflict {
+		return true
+	}
+	//glippy:ignore error-type-assertion -- only a bare input error stays 400; wrapped or joined failures stay unavailable.
+	if _, invalid := err.(identity.InvalidInputError); invalid {
+		return true
+	}
+	//glippy:ignore sentinel-error-comparison -- only the bare sentinel stays 400; wrapped or joined failures stay unavailable.
+	return err == phone.ErrInvalidChange || err == phone.ErrInvalidVerification || err == phone.ErrNumberInvalid
 }

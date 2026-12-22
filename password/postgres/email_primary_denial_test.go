@@ -130,17 +130,20 @@ func TestKeyedEmailCommandActorMismatchDenies(t *testing.T) {
 // proof-store outage, stale version or helper ForbiddenError is unavailable.
 func TestKeyedEmailRateSourceClassification(t *testing.T) {
 	for name, c := range map[string]struct{ in, want error }{
-		"none":                 {nil, nil},
-		"denial":               {identity.ProofDeniedError{}, identity.ProofDeniedError{}},
-		"store outage":         {password.ErrPasswordWork, identity.UnavailableError{}},
-		"stale":                {identity.ForbiddenError{}, identity.UnavailableError{}},
-		"wrapped":              {fmt.Errorf("private: %w", identity.ProofDeniedError{}), identity.UnavailableError{}},
-		"cancelled":            {context.Canceled, context.Canceled},
-		"conflict":             {identity.ConflictError{CommandID: "AwMDAwMDAwMDAwMDAwMDAw"}, identity.ConflictError{CommandID: "AwMDAwMDAwMDAwMDAwMDAw"}},
-		"invalid input":        {identity.InvalidInputError{Field: "number"}, identity.InvalidInputError{Field: "number"}},
-		"invalid change":       {phone.ErrInvalidChange, phone.ErrInvalidChange},
-		"invalid verification": {phone.ErrInvalidVerification, phone.ErrInvalidVerification},
-		"invalid number":       {phone.ErrNumberInvalid, phone.ErrNumberInvalid},
+		"none":                       {nil, nil},
+		"denial":                     {identity.ProofDeniedError{}, identity.ProofDeniedError{}},
+		"store outage":               {password.ErrPasswordWork, identity.UnavailableError{}},
+		"stale":                      {identity.ForbiddenError{}, identity.UnavailableError{}},
+		"wrapped":                    {fmt.Errorf("private: %w", identity.ProofDeniedError{}), identity.UnavailableError{}},
+		"cancelled":                  {context.Canceled, context.Canceled},
+		"conflict":                   {identity.ConflictError{CommandID: "AwMDAwMDAwMDAwMDAwMDAw"}, identity.ConflictError{CommandID: "AwMDAwMDAwMDAwMDAwMDAw"}},
+		"invalid input":              {identity.InvalidInputError{Field: "number"}, identity.InvalidInputError{Field: "number"}},
+		"invalid change":             {phone.ErrInvalidChange, phone.ErrInvalidChange},
+		"invalid verification":       {phone.ErrInvalidVerification, phone.ErrInvalidVerification},
+		"invalid number":             {phone.ErrNumberInvalid, phone.ErrNumberInvalid},
+		"joined input and outage":    {errors.Join(identity.InvalidInputError{Field: "number"}, identity.UnavailableError{}), identity.UnavailableError{}},
+		"joined conflict and outage": {errors.Join(identity.ConflictError{}, identity.UnavailableError{}), identity.UnavailableError{}},
+		"wrapped number":             {fmt.Errorf("private: %w", phone.ErrNumberInvalid), identity.UnavailableError{}},
 	} {
 		if got := keyedRateFailure(c.in); got != c.want {
 			t.Fatal("rate source misclassified", name, got)
