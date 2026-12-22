@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- SecurityKeyFactorMigrationSource now takes IndexVersion: the pending table's
+  subject unique index is built CONCURRENTLY in its own non-transactional step
+  and then attached with ADD CONSTRAINT ... USING INDEX, so pending writers are
+  never blocked; an interrupted build leaves an INVALID index to drop and rerun.
+  Load also rejects a history whose first step is not the canonical MFA one.
+  Upgrade order: apply both security-key factor steps before deploying code
+  that selects FactorProfiles.SecurityKeys, because the selected budget, reset
+  and disable statements read security_key_factors.
+
 - Add native security-key second-factor completion:
   LockSecurityKeyCompletion, RecordSecurityKeyCompletion and
   RequireRecordedSecurityKeyCompletion fence the original continuation that

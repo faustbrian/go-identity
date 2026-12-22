@@ -13,16 +13,23 @@ import (
 // namespace. A confirmed factor references its exact pending enrollment and
 // registers its factor reference; the WebAuthn owner keeps the public key and
 // counter. Consumers installing it keep FactorProfiles{SecurityKeys: true}.
+//
+// IndexVersion builds the pending table's subject unique index concurrently in
+// its own non-transactional step; Version then attaches it as a constraint and
+// creates the confirmed-factor table. Apply both before deploying code that
+// selects FactorProfiles.SecurityKeys, because the selected budget, reset and
+// disable statements read security_key_factors.
 type SecurityKeyFactorMigrationSource struct {
-	Base    migrations.Source
-	Version migrations.Version
+	Base         migrations.Source
+	IndexVersion migrations.Version
+	Version      migrations.Version
 }
 
 // Load preserves predecessor bytes and returns one forward-only CREATE step.
 // A history without pending security-key storage, an unordered or conflicting
 // version, typed-nil Base and canceled contexts deny without partial history.
 func (s SecurityKeyFactorMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
-	if ctx == nil || nilEnrollmentPrimary(s.Base) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
+	if ctx == nil || nilEnrollmentPrimary(s.Base) || s.IndexVersion == 0 || s.Version <= s.IndexVersion || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, invalidAuthority()
 	}
 	if err := ctx.Err(); err != nil {
@@ -35,15 +42,23 @@ func (s SecurityKeyFactorMigrationSource) Load(ctx context.Context) ([]migration
 	if len(history) == 0 || len(history) >= migrations.MaxMigrationFiles {
 		return nil, invalidAuthority()
 	}
+	canonical, err := (MigrationSource{Version: history[0].Version()}).Load(ctx)
+	if err != nil || history[0] != canonical[0] {
+		return nil, invalidAuthority()
+	}
 	var previous migrations.Version
 	seen := make(map[string]bool, len(history))
 	for _, step := range history {
-		if step.Version() <= previous || step.Version() >= s.Version || seen[step.Name()] {
+		if step.Version() <= previous || step.Version() >= s.IndexVersion || seen[step.Name()] {
 			return nil, invalidAuthority()
 		}
 		previous, seen[step.Name()] = step.Version(), true
 	}
 	if !seen["identity_mfa_security_key_enrollments"] {
+		return nil, invalidAuthority()
+	}
+	index, err := migrations.NewMigration(s.IndexVersion, "identity_mfa_security_key_enrollment_subject", migrations.TransactionModeNone, securityKeyEnrollmentSubjectIndexSQL, "")
+	if err != nil {
 		return nil, invalidAuthority()
 	}
 	step, err := migrations.NewMigration(s.Version, "identity_mfa_security_key_factors", migrations.TransactionModeDefault, securityKeyFactorSQL, "")
@@ -53,13 +68,18 @@ func (s SecurityKeyFactorMigrationSource) Load(ctx context.Context) ([]migration
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return append(append([]migrations.Migration(nil), history...), step), nil
+	return append(append([]migrations.Migration(nil), history...), index, step), nil
 }
 
-// The empty table needs only brief locks: its foreign keys validate against
-// no rows. The pending table gains the composite unique key the confirmed row
-// references; that index builds under SHARE lock on the small pending table.
-const securityKeyFactorSQL = `ALTER TABLE identity_mfa.security_key_enrollments ADD CONSTRAINT mfa_security_key_enrollment_subject UNIQUE(tenant_id,user_id,factor_id);
+// Pending rows are never purged, so the composite unique index the confirmed
+// rows reference is built CONCURRENTLY outside a transaction, without blocking
+// writers. An interrupted build leaves an INVALID index: drop it and rerun.
+const securityKeyEnrollmentSubjectIndexSQL = `CREATE UNIQUE INDEX CONCURRENTLY mfa_security_key_enrollment_subject ON identity_mfa.security_key_enrollments(tenant_id,user_id,factor_id);
+`
+
+// Attaching the already valid index takes only a brief lock; the empty table's
+// foreign keys validate against no rows.
+const securityKeyFactorSQL = `ALTER TABLE identity_mfa.security_key_enrollments ADD CONSTRAINT mfa_security_key_enrollment_subject UNIQUE USING INDEX mfa_security_key_enrollment_subject;
 CREATE TABLE identity_mfa.security_key_factors (
  tenant_id identity.directory_id NOT NULL,
  user_id identity.directory_id NOT NULL,
