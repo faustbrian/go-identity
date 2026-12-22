@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"encoding/base64"
+	"encoding/hex"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -248,7 +250,32 @@ func TestSSOBreakGlassIssueIntentBindsAShortenedExpiry(t *testing.T) {
 	}
 	exact := intent
 	exact.ExpiresAt = intent.IssuedAt.Add(15 * time.Minute)
-	if _, err := SSOBreakGlassIssueFields(exact); err != nil {
-		t.Fatal("expiry at the bound refused", err)
+	canonical, err := SSOBreakGlassIssueFields(exact)
+	defaults, _ := SSOBreakGlassIssueFields(intent)
+	if err != nil || !slices.EqualFunc(canonical, defaults, equalSAMLIDPLogoutField) {
+		t.Fatal("an expiry exactly at the bound is not the canonical three-field intent", err)
+	}
+	nonCanonical := append([]identity.FeatureField{{Name: "sso.break-glass.expires-at", Value: identity.FeatureValue{Kind: identity.FeatureTime, Time: exact.ExpiresAt}}}, defaults...)
+	command, err = identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: SSOBreakGlassIssueOperation(), Fields: nonCanonical})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := decodeSSOBreakGlassIssue(command); ok {
+		t.Fatal("a second, four-field encoding of the default expiry decoded")
+	}
+}
+
+// The claim fingerprint of the fixture's default intent, computed with the
+// pre-change codec at go-identity da00db93, pins that journaled three-field
+// intents keep their exact identity.
+func TestSSOBreakGlassIssueDefaultIntentKeepsItsPreChangeFingerprint(t *testing.T) {
+	_, _, command, _ := breakGlassIssueFixture(t)
+	claim, err := prepareClaim(command, [32]byte{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint := claimFingerprint([32]byte{1}, claim.canonical)
+	if got := hex.EncodeToString(fingerprint[:]); got != "673e22be7a37c0c58794d40b80ad9e1291d6932d0f4b31e3a252d226cf0ae1a2" {
+		t.Fatal("default break-glass intent fingerprint changed", got)
 	}
 }

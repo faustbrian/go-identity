@@ -50,7 +50,8 @@ func SSOBreakGlassIssueDescriptor() ContributorDescriptor {
 // ExpiresAt optionally shortens the grant: when set it must be a whole-second
 // UTC instant after IssuedAt and at most fifteen minutes after it, and it is
 // bound into the intent so a retry cannot change it. Zero selects exactly
-// fifteen minutes and encodes the original three-field intent unchanged.
+// fifteen minutes and encodes the original three-field intent unchanged; an
+// ExpiresAt exactly at the bound encodes as that same three-field intent.
 type SSOBreakGlassIssueIntent struct {
 	PolicyVersion uint64
 	IssuedAt      time.Time
@@ -76,6 +77,11 @@ func SSOBreakGlassIssueFields(intent SSOBreakGlassIssueIntent) ([]identity.Featu
 	if !intent.ExpiresAt.IsZero() && (!validSAMLLogoutRelayInstant(intent.ExpiresAt) || !intent.ExpiresAt.After(intent.IssuedAt) ||
 		intent.ExpiresAt.After(intent.IssuedAt.Add(ssoBreakGlassLifetime))) {
 		return nil, invalidPlan()
+	}
+	// One canonical form: an expiry exactly at the bound is the default
+	// three-field intent, never a second encoding of the same grant.
+	if intent.ExpiresAt.Equal(intent.IssuedAt.Add(ssoBreakGlassLifetime)) {
+		intent.ExpiresAt = time.Time{}
 	}
 	digest := intent.ReasonDigest
 	fields := []identity.FeatureField{

@@ -14,7 +14,8 @@
   later. It is bound into the intent as `sso.break-glass.expires-at`, so the
   plan and the signed grant must carry exactly that expiry and a retry cannot
   change it. Zero keeps exactly fifteen minutes and the original three-field
-  intent, so existing journaled intents decode unchanged.
+  intent, so existing journaled intents decode unchanged; an expiry exactly at
+  the bound encodes as that same three-field intent, the only canonical form.
 
 - Pass through the native keyed OAuth account link start owner's dedicated
   `ProofDeniedError` from request-key preparation.
