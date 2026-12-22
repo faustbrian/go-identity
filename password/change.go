@@ -12,6 +12,7 @@ import (
 	authproof "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/session"
 	primitive "github.com/faustbrian/go-password/v2"
 )
 
@@ -24,9 +25,13 @@ import (
 // Password is borrowed, not normalized or destroyed; destroy it after return.
 // Treat the request as immutable during a call. The native service independently
 // checks signed proof, current authority, configured risk and raw-byte policy.
-// No clock, assurance, session-revocation policy or recovery bypass is selected
-// by this request. Explicit fields are sensitive: never log their projections
-// or put this input into private diagnostic wrappers that bypass its methods.
+// RevokePolicy is the caller's required explicit session disposition: preserve,
+// revoke-other (the authenticated source session continues) or revoke-all. The
+// native service denies a selection weaker than its trusted startup minimum and
+// never strengthens or weakens it silently. No clock, assurance or recovery
+// bypass is selected by this request. Explicit fields are sensitive: never log
+// their projections or put this input into private diagnostic wrappers that
+// bypass its methods.
 type ChangeRequest struct {
 	TenantID       identity.TenantID
 	Session        auth.BearerCredential
@@ -35,6 +40,7 @@ type ChangeRequest struct {
 	Caller         authorization.DecisionContext
 	Network        string
 	IdempotencyKey identity.IdempotencyKey
+	RevokePolicy   session.RevokePolicy
 }
 
 // Validate checks only intrinsic input bounds, key presence and trusted caller
@@ -47,6 +53,9 @@ type ChangeRequest struct {
 // borrow again and deny concurrent destruction. Zero denies without defaults.
 func (r ChangeRequest) Validate() error {
 	if !boundedChangeText(string(r.TenantID)) || !boundedChangeText(string(r.Caller.Request.Subject.ID)) || !boundedChangeText(r.Network) || r.Caller.Request.Subject.Kind != authorization.SubjectUser || r.Caller.Request.Tenant != authorization.TenantID(r.TenantID) || r.Caller.Validate() != nil || r.IdempotencyKey == (identity.IdempotencyKey{}) || len(r.Session.Token()) == 0 || len(r.Session.Token()) > 128 || r.Password.Len() == 0 || r.Password.Len() > 1<<20 {
+		return ErrPasswordWork
+	}
+	if _, err := r.RevokePolicy.Profile(); err != nil {
 		return ErrPasswordWork
 	}
 	return nil

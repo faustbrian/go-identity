@@ -11,6 +11,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
+	"github.com/faustbrian/go-identity/session"
 	primitive "github.com/faustbrian/go-password/v2"
 )
 
@@ -27,7 +28,7 @@ func TestChangeRequestRequiresOriginalKeyAndTrustedScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := password.ChangeRequest{TenantID: "tenant", Session: auth.NewBearerCredential("synthetic-bearer"), Password: secret, Network: "192.0.2.1", IdempotencyKey: key, Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}, Tenant: "tenant", Action: "identity.password.change", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.change"}}}}
+	r := password.ChangeRequest{TenantID: "tenant", Session: auth.NewBearerCredential("synthetic-bearer"), Password: secret, Network: "192.0.2.1", IdempotencyKey: key, RevokePolicy: session.NewRevokeOtherPolicy(), Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}, Tenant: "tenant", Action: "identity.password.change", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.change"}}}}
 	if err := r.Validate(); err != nil {
 		t.Fatal("portable bounded request rejected", err)
 	}
@@ -42,6 +43,7 @@ func TestChangeRequestRequiresOriginalKeyAndTrustedScope(t *testing.T) {
 		func(r *password.ChangeRequest) { r.Network = "" },
 		func(r *password.ChangeRequest) { r.Network = "private\nnetwork" },
 		func(r *password.ChangeRequest) { r.Password = primitive.Secret{} },
+		func(r *password.ChangeRequest) { r.RevokePolicy = session.RevokePolicy{} },
 	} {
 		bad := r
 		change(&bad)

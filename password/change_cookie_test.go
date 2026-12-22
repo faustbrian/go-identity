@@ -32,7 +32,7 @@ func TestCookieChangeRequestStructuralBoundsAndRedaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Request = password.ChangeRequest{TenantID: "tenant", Session: auth.NewBearerCredential("synthetic-cookie-bearer"), Password: secret, Network: "192.0.2.1", IdempotencyKey: key, Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}, Tenant: "tenant", Action: "identity.password.change", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.change"}}}}
+	r.Request = password.ChangeRequest{TenantID: "tenant", Session: auth.NewBearerCredential("synthetic-cookie-bearer"), Password: secret, Network: "192.0.2.1", IdempotencyKey: key, RevokePolicy: session.NewRevokeOtherPolicy(), Caller: authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}, Tenant: "tenant", Action: "identity.password.change", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.change"}}}}
 	// Structural validation must not accidentally become a second CSRF verifier.
 	if err := r.Validate(); err != nil {
 		t.Fatal("intrinsic cookie input rejected", err)

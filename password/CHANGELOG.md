@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Breaking: `ChangeRequest` now requires an explicit `RevokePolicy`
+  (`preserve`, `revoke-other` or `revoke-all`) as the catalog's request-selected
+  session disposition. Zero denies; the native service enforces its trusted
+  startup minimum.
+
 - Define the selected email-OTP reset capability profile with original browser,
   challenge and policy bindings, without changing ordinary link, phone or
   required-password-change policy or enabling a native reset workflow.
