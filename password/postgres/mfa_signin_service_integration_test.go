@@ -330,7 +330,7 @@ func testPublicPasswordMFAChallenge(t *testing.T, ctx context.Context, pool *dat
 	}
 	denied, deniedErr := upgrading.Signin(ctx, r)
 	// The rolled-back post-credential failure returns the wrong-password result.
-	if !signinPostCredentialDenied(denied, deniedErr) || denied.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || denied.Challenge.Proof != (capability.Proof{}) {
+	if !signinWrongPasswordResult(denied, deniedErr) || denied.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || denied.Challenge.Proof != (capability.Proof{}) {
 		t.Fatal("late failure did not withhold challenge", deniedErr)
 	}
 	var rolledBackVersion, rolledBackFlow string

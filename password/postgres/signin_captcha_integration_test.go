@@ -282,7 +282,7 @@ func TestNativeSigninCaptchaRequiresKnownEmptyFactorsIntegration(t *testing.T) {
 				token := []byte("synthetic-native-signin-captcha-response")
 				defer clear(token)
 				result, err := service.SigninWithCaptcha(ctx, request, token)
-				if !signinPostCredentialDenied(result, err) || comparisons.Load() == 0 || verifications.Load() != 1 || fallbackReads.Load() != 0 || result.Challenge != (password.MFAChallengeResult{}) {
+				if !signinWrongPasswordResult(result, err) || comparisons.Load() == 0 || verifications.Load() != 1 || fallbackReads.Load() != 0 || result.Challenge != (password.MFAChallengeResult{}) {
 					t.Fatal("selected SFA signin did not reject missing or enrolled factor authority", err)
 				}
 				signinCaptchaAssertNoSecrets(t, result)
@@ -492,7 +492,7 @@ func TestNativeSigninCaptchaOriginalFlowIntegration(t *testing.T) {
 						t.Fatal("native final-denial composition", err)
 					}
 					result, err := denying.Signin(ctx, request)
-					if !signinPostCredentialDenied(result, err) || probe.calls != 2 {
+					if !signinWrongPasswordResult(result, err) || probe.calls != 2 {
 						t.Fatal("final policy did not reject staged native effects", err)
 					}
 					signinCaptchaAssertNoSecrets(t, result)
@@ -515,7 +515,7 @@ func TestNativeSigninCaptchaOriginalFlowIntegration(t *testing.T) {
 					t.Fatal("original signin did not persist exactly one native effect set")
 				}
 				duplicate, err := service.Signin(ctx, request)
-				if !signinPostCredentialDenied(duplicate, err) {
+				if !signinWrongPasswordResult(duplicate, err) {
 					t.Fatal("consumed original browser flow admitted duplicate signin")
 				}
 				signinCaptchaAssertNoSecrets(t, duplicate)

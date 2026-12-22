@@ -235,6 +235,30 @@ counter/audit/storage outages and cancellation cannot become an available name.
 No routes are enabled by construction. Rename has its separate explicit
 constructor above; selected HTTP/reference composition remains unfinished.
 
+## Password signin failures after a matching password
+
+`Signin` on the email, username and phone profiles returns the exact
+wrong-password result, with no error, for every failure after the password
+matched that commits nothing: a selected-user Deny or authorization outage,
+factor or policy-authority read failures, the risk admission check, a
+required MFA factor without MFA, rehash or effect failures, a final policy
+denial, a consumed or contended flow, and panics. Ambiguous or committed
+outcomes and cancellation keep their error. Set
+`SigninConfig.ConcealedFailure` to observe these: it receives only the
+failure class (`denied` or `unavailable`) and the attempt's command ID, so an
+outage can be told apart from a wave of wrong passwords.
+
+Two residual differences remain:
+
+- `RecoverSignin` still distinguishes an attempt with no command (a wrong
+  password) from one that was aborted after the password matched. Direct Go
+  embedders, including Reference compositions that surface it, must not
+  expose its result or error to untrusted callers; `http/password` has no
+  password sign-in recovery route.
+- Response latency after a matching password still differs from a wrong
+  password, because hashing, authorization and effect work run only then.
+  This is a known timing residual, not a functional disclosure.
+
 ## Explicit CAPTCHA for email/password browser signin
 
 Compose `NewSigninServiceWithCaptcha` with the selected risk evaluation,

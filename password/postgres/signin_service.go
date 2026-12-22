@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -51,6 +52,13 @@ import (
 // Hash upgrades are atomic with original signin. Other-factor continuation
 // remains in development and must be denied by the selected single-factor policy.
 type SigninConfig struct {
+	// ConcealedFailure optionally observes each failure after a matching
+	// password that Signin returns as the wrong-password result. It receives
+	// only the failure class and the attempt's command ID, never the
+	// identifier, password or underlying error, so operators can tell an
+	// outage from a wave of wrong passwords. It runs synchronously on the
+	// request path; keep it fast and non-blocking. Panics are contained.
+	ConcealedFailure func(SigninFailureClass, identity.CommandID)
 	// SigninPolicy optionally fences additional selected-user admission in
 	// protected Apply and final commit. Omission preserves existing behavior;
 	// supplied typed-nil adapters are invalid. It is borrowed, not owned.
@@ -306,6 +314,7 @@ func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, ca
 			// nothing returns the wrong-password result, so the response does
 			// not reveal that the password matched. Ambiguous or committed
 			// outcomes keep their error: they cannot be reported as nothing.
+			s.observeConcealedFailure(err, rejected.Issuance.CommandID)
 			out, err = rejected, nil
 		}
 		if err != nil {
@@ -540,6 +549,30 @@ func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, ca
 		out.CSRFToken, err = prepared.CSRFToken()
 	}
 	return out, err
+}
+
+// SigninFailureClass is the redacted class of a concealed post-credential
+// sign-in failure.
+type SigninFailureClass string
+
+const (
+	// SigninFailureDenied is an explicit denial after the password matched.
+	SigninFailureDenied SigninFailureClass = "denied"
+	// SigninFailureUnavailable is an outage or other failure that committed
+	// nothing after the password matched.
+	SigninFailureUnavailable SigninFailureClass = "unavailable"
+)
+
+func (s *SigninService) observeConcealedFailure(err error, command identity.CommandID) {
+	if s.c.ConcealedFailure == nil {
+		return
+	}
+	class := SigninFailureUnavailable
+	if errors.As(err, new(identity.ForbiddenError)) {
+		class = SigninFailureDenied
+	}
+	defer func() { _ = recover() }()
+	s.c.ConcealedFailure(class, command)
 }
 
 // concealablePostCredentialOutcome reports outcomes that commit nothing: no

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `SigninConfig.ConcealedFailure`, an optional redacted hook called with
+  the failure class and command ID before a post-credential sign-in failure
+  is returned as the wrong-password result. Document the remaining
+  `RecoverSignin` and timing residuals.
+
 - After a correct password, every sign-in denial or failure that commits
   nothing (selected-user Deny or authorization outage, factor or policy
   authority read failure, risk admission check, MFA requirement, rehash or

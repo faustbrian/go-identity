@@ -129,7 +129,7 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 	query := *c.Coordinator.QueryPolicy
 	var err error
 	var workflow password.SigninService = service
-	for _, mode := range []string{"http-browser", "http-persistent", "commit", "commit-persistent", "wrong", "unknown", "invalid-email", "foreign-cookie", "foreign-origin", "foreign-callback", "changed-remember", "policy-advance", "authz-outage", "authz-stale", "authz-user-outage", "same-flow-concurrent", "rehash", "rehash-persistent", "rehash-wrong", "rehash-policy-advance", "rehash-outbox-failure", "rehash-concurrent", "rehash-expired", "rehash-cancelled", "rehash-disconnect-before", "rehash-disconnect-after"} {
+	for _, mode := range []string{"http-browser", "http-persistent", "commit", "commit-persistent", "wrong", "unknown", "invalid-email", "foreign-cookie", "foreign-origin", "foreign-callback", "changed-remember", "policy-advance", "authz-outage", "authz-stale", "authz-user-outage", "authz-user-deny", "same-flow-concurrent", "rehash", "rehash-persistent", "rehash-wrong", "rehash-policy-advance", "rehash-outbox-failure", "rehash-concurrent", "rehash-expired", "rehash-cancelled", "rehash-disconnect-before", "rehash-disconnect-after"} {
 		if transport == password.BearerSignin && strings.HasPrefix(mode, "http-") {
 			continue // The selected HTTP owner remains cookie-only.
 		}
@@ -303,6 +303,8 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 				})
 			}
 			var authzMutations atomic.Int64
+			var concealed []SigninFailureClass
+			var concealedCommands []identity.CommandID
 			var authzSessions, authzRecords int
 			if strings.HasPrefix(mode, "authz-") {
 				changed := c
@@ -310,6 +312,9 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 				admission.Authorization = signinAuthorizationOutage{next: query.Authorization, mode: mode}
 				changed.Coordinator.AdmissionPolicy = &admission
 				changed.Risk = signinTestRiskCounting(t, &authzMutations)
+				changed.ConcealedFailure = func(class SigninFailureClass, command identity.CommandID) {
+					concealed, concealedCommands = append(concealed, class), append(concealedCommands, command)
+				}
 				attempt, e = NewSigninService(pool, changed)
 				if e != nil {
 					t.Fatal("authorization outage composition", e)
@@ -412,6 +417,23 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 			}
 			if strings.HasPrefix(mode, "authz-") {
 				checkSigninAuthorizationOutage(t, ctx, pool, r, result, signinErr, mode, authzMutations.Load(), authzSessions, authzRecords)
+				// The redacted signal fires once for a concealed post-credential
+				// Deny or outage, with the attempt's command, and never for a
+				// pre-credential outage or a wrong password.
+				want := map[string]SigninFailureClass{"authz-user-outage": SigninFailureUnavailable, "authz-user-deny": SigninFailureDenied}[mode]
+				if want == "" && len(concealed) != 0 || want != "" && (len(concealed) != 1 || concealed[0] != want || concealedCommands[0] != result.Issuance.CommandID) {
+					t.Fatal("concealed failure signal wrong", mode, concealed)
+				}
+				wrong := r
+				wrong.Password, e = primitive.NewSecret([]byte("synthetic-wrong-signal"))
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer wrong.Password.Destroy()
+				before := len(concealed)
+				if denied, e := attempt.Signin(ctx, wrong); e != nil || denied.State != auth.SignInStateRejected || len(concealed) != before {
+					t.Fatal("wrong password fired the concealed failure signal or lost its result", e)
+				}
 				return
 			}
 			if strings.HasPrefix(mode, "rehash-disconnect-") {
@@ -649,6 +671,8 @@ func (p signinAuthorizationOutage) Decide(ctx context.Context, c authorization.D
 	admission := signin && c.Request.Resource.Type == "identity.request-admission"
 	user := signin && c.Request.Resource.Type == "identity.user"
 	switch {
+	case p.mode == "authz-user-deny" && user:
+		return authorization.Decision{Outcome: authorization.Deny, Revision: c.PolicyRevision}, nil
 	case p.mode == "authz-outage" && admission, p.mode == "authz-user-outage" && user:
 		return authorization.Decision{}, authorization.ErrDecisionUnavailable
 	case p.mode == "authz-stale" && admission:
@@ -676,7 +700,7 @@ func checkSigninAuthorizationOutage(t *testing.T, ctx context.Context, pool *dat
 	if result.State == auth.SignInStateAuthenticated || result.Issuance.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) || result.Issuance.CommitOutcome == identity.CommitOutcomeCommitted {
 		t.Fatal("authorization outage authenticated", mode)
 	}
-	if mode == "authz-user-outage" {
+	if mode == "authz-user-outage" || mode == "authz-user-deny" {
 		if err != nil || result.Validate() != nil || result.State != auth.SignInStateRejected || result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted {
 			t.Fatal("post-credential outage was distinguishable from a wrong password", err)
 		}

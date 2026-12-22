@@ -187,7 +187,8 @@ func testPublicUsernamePasswordSignin(t *testing.T, ctx context.Context, pool *d
 			result, err := service.Signin(ctx, request)
 			*config.Username = originalPolicy
 			if mode == "foreign-operation" || mode == "foreign-cookie" || mode == "changed-name" || mode == "nonempty-factors" || mode == "rollback" {
-				if !signinPostCredentialDenied(result, err) || result.State == auth.SignInStateAuthenticated || result.Issuance.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) || result.Issuance.Cookie.Name != "" {
+				strict := mode == "nonempty-factors" || mode == "rollback"
+				if strict && !signinWrongPasswordResult(result, err) || !signinPostCredentialDenied(result, err) || result.State == auth.SignInStateAuthenticated || result.Issuance.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) || result.Issuance.Cookie.Name != "" {
 					t.Fatal("wrong original custody/current name or failed atomic effects issued credentials", err)
 				}
 				var sessionsAfter, recordsAfter int
@@ -249,7 +250,7 @@ func testPublicUsernamePasswordSignin(t *testing.T, ctx context.Context, pool *d
 					t.Fatal("username hash successor unusable under current policy")
 				}
 			}
-			if replay, err := service.Signin(ctx, request); err == nil && (replay.State != auth.SignInStateRejected || replay.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted) || replay.State == auth.SignInStateAuthenticated || replay.Issuance.Token != (session.Token{}) || replay.CSRFToken != (session.CSRFToken{}) || replay.Issuance.Cookie.Name != "" {
+			if replay, err := service.Signin(ctx, request); !signinWrongPasswordResult(replay, err) || replay.State == auth.SignInStateAuthenticated || replay.Issuance.Token != (session.Token{}) || replay.CSRFToken != (session.CSRFToken{}) || replay.Issuance.Cookie.Name != "" {
 				t.Fatal("consumed username browser reissued credentials")
 			}
 			restarted, err := NewSigninService(pool, config)

@@ -86,13 +86,20 @@ func (signinRiskBoundary) AppendBatch(context.Context, []audit.Record) (audit.Ba
 }
 
 // signinPostCredentialDenied accepts a denial that delivered nothing: either
-// an error, or the exact wrong-password result a failure after a matching
-// password now returns when nothing committed.
+// an error, or the exact wrong-password result. Keep it for pre-credential or
+// ambiguous modes; use signinWrongPasswordResult after a matching password.
 func signinPostCredentialDenied(r password.SigninResult, err error) bool {
 	if r.State == auth.SignInStateAuthenticated || r.Issuance.Token != (session.Token{}) || r.CSRFToken != (session.CSRFToken{}) || r.Issuance.Cookie.Name != "" {
 		return false
 	}
 	return err != nil || r.State == auth.SignInStateRejected && r.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted && r.Validate() == nil
+}
+
+// signinWrongPasswordResult requires exactly the wrong-password result: no
+// error, Rejected, NotCommitted and nothing delivered. Use it for failures
+// that happen after the password matched and commit nothing.
+func signinWrongPasswordResult(r password.SigninResult, err error) bool {
+	return err == nil && signinPostCredentialDenied(r, nil) && r.State == auth.SignInStateRejected && r.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted && r.Validate() == nil
 }
 
 func signinTestRisk(t *testing.T) risk.AuthenticationAdmissionCustodyConfig {
@@ -729,7 +736,7 @@ func testNativeSigninLifecyclePosition(t *testing.T, ctx context.Context, pool *
 	}
 	assertPosition("8")
 	replay, err := service.Signin(ctx, request)
-	if !signinPostCredentialDenied(replay, err) || replay.Issuance.CommitOutcome == identity.CommitOutcomeCommitted {
+	if !signinWrongPasswordResult(replay, err) || replay.Issuance.CommitOutcome == identity.CommitOutcomeCommitted {
 		t.Fatal("tracked signin replay issued another session")
 	}
 	assertPosition("8")
