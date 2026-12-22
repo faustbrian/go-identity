@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `NewAssertionOneTapLinkCompletionService` and
+  `OneTapLinkCompletionService.Link`, the signed-in One Tap link callback. It
+  requires the original fresh password session, its CSRF token, the link flow
+  cookie and a valid assertion, all for the user who started the flow, and
+  known-empty MFA. It links a previously unseen provider subject to that user
+  through the kernel's collision policy, consumes the flow and its grant once
+  and issues no session.
+
 - Add `NewAssertionOneTapLinkStartService` and `OneTapStartService.StartLink`,
   the signed-in One Tap link start. It authenticates a fresh single-factor
   password session and its CSRF token, refuses a user with enrolled MFA, and

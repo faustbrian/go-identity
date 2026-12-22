@@ -72,3 +72,55 @@ func oneTapCallbackGrantEraseSQL(schema string) string {
  AND expires_at>pg_catalog.clock_timestamp() AND erased_at IS NULL
  AND pg_catalog.sha256(proof_ciphertext)=$7`
 }
+
+// eraseOneTapLinkCallbackGrant erases a signed-in link flow's sealed grant in
+// the link callback's Work, after the capability owner provisionally consumed
+// that exact grant. Propagate any error so every link effect rolls back.
+func (s *OneTapStartService) eraseOneTapLinkCallbackGrant(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, grant oneTapVerifiedCallbackGrant) error {
+	if ctx == nil || s == nil || s.config == nil || s.link == nil {
+		return identity.InvalidInputError{Field: "oauth_onetap_callback_grant"}
+	}
+	if err := w.RequireFeatureCommand(ctx, owner, command); err != nil {
+		return err
+	}
+	callback, err := oneTapLinkCallbackBinding(grant.Original)
+	if err != nil {
+		return err
+	}
+	consumption, err := w.OneTapExplicitLinkConsumption(owner)
+	if err != nil {
+		return err
+	}
+	if consumption.Command != callback || consumption.Plan != grant.Grant ||
+		grant.CiphertextDigest == ([32]byte{}) || !rpUTCTime(grant.IssuedAt) || grant.IssuedAt.Nanosecond() != 0 ||
+		!grant.Grant.ExpiresAt.Equal(grant.IssuedAt.Add(5*time.Minute)) {
+		return identity.ForbiddenError{}
+	}
+	c := s.config()
+	if grant.Original.TenantID != c.TenantID || grant.Original.PolicyID != c.Issuance.PolicyID || grant.Original.PolicyVersion != c.Issuance.PolicyVersion {
+		return identity.ForbiddenError{}
+	}
+	now := c.Issuance.Clock.Now().UTC()
+	if !rpUTCTime(now) || now.Before(grant.IssuedAt) || !now.Before(grant.Grant.ExpiresAt) {
+		return identity.ForbiddenError{}
+	}
+	flow, err := base64.RawURLEncoding.Strict().DecodeString(grant.Original.RecordID)
+	if err != nil || len(flow) != 16 {
+		return identity.ForbiddenError{}
+	}
+	originalCommand, err := base64.RawURLEncoding.Strict().DecodeString(string(grant.Original.CommandID))
+	if err != nil || len(originalCommand) != 16 {
+		return identity.ForbiddenError{}
+	}
+	bounded, cancel := context.WithTimeout(ctx, c.MaximumDuration)
+	defer cancel()
+	count, err := w.Exec(bounded, oneTapCallbackGrantEraseSQL(c.Schema), string(c.TenantID), flow, originalCommand,
+		grant.Original.OperationID, grant.IssuedAt, grant.Grant.ExpiresAt, grant.CiphertextDigest[:])
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return identity.ConflictError{}
+	}
+	return nil
+}

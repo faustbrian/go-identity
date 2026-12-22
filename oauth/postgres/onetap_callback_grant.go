@@ -33,8 +33,22 @@ type oneTapVerifiedCallbackGrant struct {
 
 // original must come from session/postgres.ReadProviderPreAuth, not browser
 // fields. This read neither locks nor reserves, renews, erases or consumes it.
-func (s *OneTapStartService) loadOneTapCallbackGrant(ctx context.Context, original session.ProviderPreAuthTransactionSpec) (out oneTapVerifiedCallbackGrant, err error) {
-	if ctx == nil || s == nil || s.config == nil || s.pool == nil || s.pool.Raw() == nil || s.envelopes == nil {
+func (s *OneTapStartService) loadOneTapCallbackGrant(ctx context.Context, original session.ProviderPreAuthTransactionSpec) (oneTapVerifiedCallbackGrant, error) {
+	return s.loadCallbackGrant(ctx, original, "")
+}
+
+// loadOneTapLinkCallbackGrant loads a signed-in link flow's grant for the
+// authenticated session user. The sealed custody binds the whole original
+// start, so another user's session cannot open or verify it.
+func (s *OneTapStartService) loadOneTapLinkCallbackGrant(ctx context.Context, original session.ProviderPreAuthTransactionSpec, user identity.UserID) (oneTapVerifiedCallbackGrant, error) {
+	if user == "" {
+		return oneTapVerifiedCallbackGrant{}, identity.ForbiddenError{}
+	}
+	return s.loadCallbackGrant(ctx, original, user)
+}
+
+func (s *OneTapStartService) loadCallbackGrant(ctx context.Context, original session.ProviderPreAuthTransactionSpec, user identity.UserID) (out oneTapVerifiedCallbackGrant, err error) {
+	if ctx == nil || s == nil || s.config == nil || s.pool == nil || s.pool.Raw() == nil || s.envelopes == nil || (s.link != nil) != (user != "") {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_callback_grant"}
 	}
 	if err := ctx.Err(); err != nil {
@@ -90,10 +104,18 @@ func (s *OneTapStartService) loadOneTapCallbackGrant(ctx context.Context, origin
 	// PrepareRequestKey closes every other binding field; only the original
 	// command ID is stored independently beside this exact tenant/flow row.
 	op := kernel.OneTapStartOperation()
+	purpose, subject := capability.Purpose(oneTapCallbackPurpose), string(flow.ID)
+	if user != "" {
+		op, purpose, subject = kernel.OneTapLinkStartOperation(), oneTapLinkCallbackPurpose, string(user)
+	}
 	b := identity.CommandBinding{CommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(commandID)), TenantID: c.TenantID,
 		AnonymousFlowID: string(flow.ID), RecordID: string(flow.ID), CorrelationID: base64.RawURLEncoding.EncodeToString(commandID),
 		ActorID: c.Issuance.ActorID, ActorKind: authorization.SubjectServiceAccount, OperationID: op.OperationID,
 		PolicyID: c.Issuance.PolicyID, PolicyVersion: c.Issuance.PolicyVersion, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion}
+	if user != "" {
+		// The signed-in link start is the user's own; the flow is only its record.
+		b.AnonymousFlowID, b.ActorID, b.ActorKind, b.UserID = "", identity.ActorID(user), authorization.SubjectUser, user
+	}
 	if b.ValidateFor(op) != nil {
 		return out, identity.ForbiddenError{}
 	}
@@ -122,7 +144,7 @@ func (s *OneTapStartService) loadOneTapCallbackGrant(ctx context.Context, origin
 		return out, identity.ForbiddenError{}
 	}
 	meta := kernel.CapabilityPlan(stored.Grant)
-	if identity.CommandBinding(stored.Original) != b || meta.Purpose != oneTapCallbackPurpose || meta.MaxUses != 1 ||
+	if identity.CommandBinding(stored.Original) != b || meta.Purpose != purpose || meta.MaxUses != 1 ||
 		meta.ReplayKeyVersion == 0 || meta.ProofFingerprint == ([32]byte{}) || !meta.ExpiresAt.Equal(flow.ExpiresAt) {
 		return out, identity.ForbiddenError{}
 	}
@@ -137,7 +159,7 @@ func (s *OneTapStartService) loadOneTapCallbackGrant(ctx context.Context, origin
 	if err != nil {
 		return out, identity.UnavailableError{}
 	}
-	grant, err := crypto.Verify(bounded, out.Proof, oneTapCallbackPurpose, c.Capability.Audience)
+	grant, err := crypto.Verify(bounded, out.Proof, purpose, c.Capability.Audience)
 	if err != nil {
 		if bounded.Err() != nil {
 			return out, bounded.Err()
@@ -152,7 +174,7 @@ func (s *OneTapStartService) loadOneTapCallbackGrant(ctx context.Context, origin
 		payload.ID != meta.CapabilityID || payload.CorrelationID != b.CorrelationID || grant.EnvelopeDigest() != meta.ProofFingerprint ||
 		!payload.IssuedAt.Equal(flow.IssuedAt) || !payload.NotBefore.Equal(flow.IssuedAt) || !payload.ExpiresAt.Equal(flow.ExpiresAt) ||
 		grant.Authorize(capability.Use{Issuer: c.Capability.Crypto.Issuer, Audience: c.Capability.Audience,
-			Subject: b.AnonymousFlowID, Tenant: string(b.TenantID), Resource: b.RecordID, Operation: oneTapCallbackPurpose}) != nil {
+			Subject: subject, Tenant: string(b.TenantID), Resource: b.RecordID, Operation: string(purpose)}) != nil {
 		return out, identity.ForbiddenError{}
 	}
 	// Capability clock skew must not extend the original session flow lifetime.

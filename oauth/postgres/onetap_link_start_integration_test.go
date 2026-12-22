@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -44,23 +45,36 @@ type oneTapLinkSignedIn struct {
 	signing    *rsa.PrivateKey
 	bearer     string
 	csrf       session.CSRFToken
+	// other is a second user's own signed-in session.
+	other oneTapLinkTestSession
 }
 
 func oneTapLinkSignedInFixture(t *testing.T) oneTapLinkSignedIn {
 	t.Helper()
 	ctx, pool, start, _, config, signing, c := oneTapNativeCallbackFixtureWithStart(t, true)
-	bearer, csrf, lookup, csrfKey := oneTapLinkPasswordSession(t, ctx, pool, c)
+	sessions, lookup, csrfKey := oneTapLinkPasswordSessions(t, ctx, pool, c)
 	config.CSRF, config.Issuer.LookupKey = csrfKey, lookup
 	link, err := NewAssertionOneTapLinkStartService(pool, oneTapLinkStartConfig(c, config))
 	if err != nil {
 		t.Fatal("configure link start", err)
 	}
-	return oneTapLinkSignedIn{ctx: ctx, pool: pool, signin: start, link: link, completion: config, start: c, signing: signing, bearer: bearer, csrf: csrf}
+	return oneTapLinkSignedIn{ctx: ctx, pool: pool, signin: start, link: link, completion: config, start: c, signing: signing, bearer: sessions[0].bearer, csrf: sessions[0].csrf, other: sessions[1]}
 }
 
 // oneTapLinkUser has an opaque ID, as the risk and audit attribution of a
 // signed-in actor requires.
-const oneTapLinkUser = "AAAAAAAAAAAAAAAAAAAAEw"
+const (
+	oneTapLinkUser      = "AAAAAAAAAAAAAAAAAAAAEw"
+	oneTapLinkOtherUser = "AAAAAAAAAAAAAAAAAAAAFA"
+)
+
+var oneTapLinkTestUsers = []struct{ user, email string }{{oneTapLinkUser, "linker@example.test"}, {oneTapLinkOtherUser, "other@example.test"}}
+
+type oneTapLinkTestSession struct {
+	user   identity.UserID
+	bearer string
+	csrf   session.CSRFToken
+}
 
 type oneTapLinkAllowPolicy struct{}
 
@@ -79,10 +93,10 @@ func (t oneTapLinkPoolTx) Exec(ctx context.Context, sql string, args ...any) (in
 	return tag.RowsAffected(), err
 }
 
-// oneTapLinkPasswordSession signs oneTapLinkUser in with a real password through
-// the native password owner and returns that session's bearer and CSRF token
-// and the keys that verify them.
-func oneTapLinkPasswordSession(t *testing.T, ctx context.Context, pool *database.Pool, c OneTapStartConfig) (string, session.CSRFToken, session.DigestKey, session.CSRFKey) {
+// oneTapLinkPasswordSessions signs each test user in with a real password
+// through the native password owner and returns the sessions' bearers and CSRF
+// tokens and the keys that verify them.
+func oneTapLinkPasswordSessions(t *testing.T, ctx context.Context, pool *database.Pool, c OneTapStartConfig) ([]oneTapLinkTestSession, session.DigestKey, session.CSRFKey) {
 	t.Helper()
 	for _, source := range []migrations.Source{passwordpg.MigrationSource{}} {
 		history, err := source.Load(ctx)
@@ -114,23 +128,27 @@ ALTER TABLE onetap_sessions.session_issuances ADD CONSTRAINT session_issuances_p
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range []string{
-		`INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,'AAAAAAAAAAAAAAAAAAAAEw','active',1)`,
-		`INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields) VALUES(decode(repeat('13',16),'hex'),$1,'identity.password.signup',decode(repeat('13',32),'hex'),1,decode('01','hex'))`,
-		`INSERT INTO identity.commands(command_id,tenant_id,purpose) VALUES(decode(repeat('13',16),'hex'),$1,'identity.password.signup')`,
-		`INSERT INTO identity_mfa.factor_authorities VALUES($1,'AAAAAAAAAAAAAAAAAAAAEw',1,0,decode(repeat('13',16),'hex'),'identity.password.signup')`,
-		`INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled) VALUES($1,'AAAAAAAAAAAAAAAAAAAAEw','password',1,'identity/password',7,true)`,
-		`INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,verified,is_primary,version,verification_state,verification_version,verified_at) VALUES($1,'AAAAAAAAAAAAAAAAAAAAEw','email','email','linker@example.test',true,true,1,2,1,clock_timestamp())`,
-	} {
-		if _, err := pool.Raw().Exec(ctx, statement, oneTapStartTenant); err != nil {
-			t.Fatal("seed the password account", err)
+	for i, u := range oneTapLinkTestUsers {
+		claim := fmt.Sprintf("%02x", 0x13+i)
+		for _, statement := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'active',1)`, []any{u.user}},
+			{`INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields) VALUES(decode(repeat($2,16),'hex'),$1,'identity.password.signup',decode(repeat($2,32),'hex'),1,decode('01','hex'))`, []any{claim}},
+			{`INSERT INTO identity.commands(command_id,tenant_id,purpose) VALUES(decode(repeat($2,16),'hex'),$1,'identity.password.signup')`, []any{claim}},
+			{`INSERT INTO identity_mfa.factor_authorities VALUES($1,$2,1,0,decode(repeat($3,16),'hex'),'identity.password.signup')`, []any{u.user, claim}},
+			{`INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled) VALUES($1,$2,'password',1,'identity/password',7,true)`, []any{u.user}},
+			{`INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,verified,is_primary,version,verification_state,verification_version,verified_at) VALUES($1,$2,$4,'email',$3,true,true,1,2,1,clock_timestamp())`, []any{u.user, u.email, "email-" + claim}},
+			{`INSERT INTO identity_password.credentials(tenant_id,user_id,credential_id,version,algorithm,encoded_hash) VALUES($1,$2,'password',7,'argon2id',$3)`, []any{u.user, hash.String()}},
+		} {
+			if _, err := pool.Raw().Exec(ctx, statement.sql, append([]any{oneTapStartTenant}, statement.args...)...); err != nil {
+				t.Fatal("seed the password account", err)
+			}
 		}
-	}
-	if _, err := policy.InitializeAuthority(ctx, pool.Raw(), policy.AuthorityScope{TenantID: oneTapStartTenant, PolicyNamespace: "users", SubjectID: oneTapLinkUser}, time.Second); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity_password.credentials(tenant_id,user_id,credential_id,version,algorithm,encoded_hash) VALUES($1,'AAAAAAAAAAAAAAAAAAAAEw','password',7,'argon2id',$2)`, oneTapStartTenant, hash.String()); err != nil {
-		t.Fatal("seed password material", err)
+		if _, err := policy.InitializeAuthority(ctx, pool.Raw(), policy.AuthorityScope{TenantID: oneTapStartTenant, PolicyNamespace: "users", SubjectID: authorization.SubjectID(u.user)}, time.Second); err != nil {
+			t.Fatal(err)
+		}
 	}
 	normalization, err := identifier.NewNormalizationProfile(identifier.NormalizationProfileSpec{ID: "link-email", Version: 1, Unicode: identifier.UnicodeNormalizationNFC, MaximumBytes: 512})
 	if err != nil {
@@ -166,42 +184,46 @@ ALTER TABLE onetap_sessions.session_issuances ADD CONSTRAINT session_issuances_p
 	if err != nil {
 		t.Fatal(err)
 	}
-	flowCookie := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{97}, 32))
-	id, err := identity.NewPreAuthTransactionID()
-	if err != nil {
-		t.Fatal(err)
+	var out []oneTapLinkTestSession
+	for i, u := range oneTapLinkTestUsers {
+		flowCookie := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{byte(97 + i)}, 32))
+		id, err := identity.NewPreAuthTransactionID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		b := session.PreAuthBinding{ID: id, Intent: session.PreAuthIntent{TenantID: oneTapStartTenant, Action: "identity.password.signin", Origin: oneTapStartOrigin, CallbackURL: oneTapStartOrigin + "/after", Nonce: [32]byte{98}, Remember: remember, PolicyID: "login", PolicyVersion: 3}, IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute)}
+		token, _ := session.ParseToken(flowCookie)
+		digest, err := token.PreAuthDigest(flowKey, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		flow, err := session.NewPreAuthTransaction(session.PreAuthTransactionSpec{Binding: b, Cookie: digest, Version: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sessionpg.InsertPreAuth(ctx, oneTapLinkPoolTx{pool}, c.Session, flow); err != nil {
+			t.Fatal(err)
+		}
+		secret, err := primitive.NewSecret([]byte("link-password"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(secret.Destroy)
+		result, err := signin.Signin(ctx, password.SigninRequest{TenantID: oneTapStartTenant, PreAuthID: id, Cookie: auth.NewBearerCredential(flowCookie), Identifier: identifier.Input(u.email),
+			Password: secret, Remember: remember, Origin: oneTapStartOrigin, CallbackURL: oneTapStartOrigin + "/after", Network: "192.0.2.19", Device: "trusted-onetap-browser",
+			Caller: authorization.DecisionContext{PolicyRevision: 3, Request: authorization.Request{Tenant: oneTapStartTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "ingress"},
+				Action: "identity.password.signin", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.signin"}}}})
+		if err != nil || result.State != authproof.SignInStateAuthenticated {
+			t.Fatal("password sign-in of the linking user", err)
+		}
+		bearer, err := result.Issuance.Token.Reveal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, oneTapLinkTestSession{user: identity.UserID(u.user), bearer: bearer, csrf: result.CSRFToken})
 	}
-	now := time.Now().UTC().Truncate(time.Microsecond)
-	b := session.PreAuthBinding{ID: id, Intent: session.PreAuthIntent{TenantID: oneTapStartTenant, Action: "identity.password.signin", Origin: oneTapStartOrigin, CallbackURL: oneTapStartOrigin + "/after", Nonce: [32]byte{98}, Remember: remember, PolicyID: "login", PolicyVersion: 3}, IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute)}
-	token, _ := session.ParseToken(flowCookie)
-	digest, err := token.PreAuthDigest(flowKey, b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	flow, err := session.NewPreAuthTransaction(session.PreAuthTransactionSpec{Binding: b, Cookie: digest, Version: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sessionpg.InsertPreAuth(ctx, oneTapLinkPoolTx{pool}, c.Session, flow); err != nil {
-		t.Fatal(err)
-	}
-	secret, err := primitive.NewSecret([]byte("link-password"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(secret.Destroy)
-	result, err := signin.Signin(ctx, password.SigninRequest{TenantID: oneTapStartTenant, PreAuthID: id, Cookie: auth.NewBearerCredential(flowCookie), Identifier: "linker@example.test",
-		Password: secret, Remember: remember, Origin: oneTapStartOrigin, CallbackURL: oneTapStartOrigin + "/after", Network: "192.0.2.19", Device: "trusted-onetap-browser",
-		Caller: authorization.DecisionContext{PolicyRevision: 3, Request: authorization.Request{Tenant: oneTapStartTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "ingress"},
-			Action: "identity.password.signin", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.signin"}}}})
-	if err != nil || result.State != authproof.SignInStateAuthenticated {
-		t.Fatal("password sign-in of the linking user", err)
-	}
-	bearer, err := result.Issuance.Token.Reveal()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return bearer, result.CSRFToken, lookup, csrfKey
+	return out, lookup, csrfKey
 }
 
 func oneTapLinkPasswordProfile(c OneTapStartConfig) sessionpg.IdentifierAdmissionConfig {
