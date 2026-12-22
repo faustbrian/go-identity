@@ -325,6 +325,13 @@ func referenceResourceNamesAuthorizationServer(ctx context.Context, core *oauth.
 	if err != nil {
 		return false
 	}
-	return slices.Contains(authorization.Metadata.ProtectedResources, resource.Metadata.Resource) &&
-		slices.Contains(resource.Metadata.AuthorizationServers, authorization.Metadata.Issuer)
+	return referenceMetadataNameEachOther(authorization.Metadata, resource.Metadata)
+}
+
+// referenceMetadataNameEachOther reports whether the authorization server lists
+// the resource and the resource lists that authorization server's issuer.
+func referenceMetadataNameEachOther(authorization oauth.DiscoveryOauthMetadata, resource oauth.ProtectedResourceMetadata) bool {
+	return resource.Resource != "" && authorization.Issuer != "" &&
+		slices.Contains(authorization.ProtectedResources, resource.Resource) &&
+		slices.Contains(resource.AuthorizationServers, authorization.Issuer)
 }
