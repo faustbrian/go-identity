@@ -104,13 +104,16 @@ func (p *emailManagementPhase) PrepareRequestKey(ctx context.Context, k kernel.R
 		}
 		r.Primary.AddressID = identity.IdentifierID(id)
 	}
-	prepared, err := p.service.prepareRequest(ctx, r, p.service.primary.config.Action, p.keyed.resend)
+	prepared, err := p.service.prepareKeyedRequest(ctx, r, p.service.primary.config.Action, p.keyed.resend)
 	if err != nil {
 		return nil, err
 	}
 	spec, ok := prepared.command.Feature()
-	if !ok || spec.Binding.ActorID != k.Scope.ActorID || spec.Binding.TenantID != k.Scope.TenantID || spec.Binding.ActorKind != k.Scope.ActorKind || spec.Binding.UserID != identity.UserID(k.Scope.ActorID) {
-		return nil, identity.ForbiddenError{}
+	if !ok {
+		return nil, password.ErrPasswordWork
+	}
+	if spec.Binding.ActorID != k.Scope.ActorID || spec.Binding.TenantID != k.Scope.TenantID || spec.Binding.ActorKind != k.Scope.ActorKind || spec.Binding.UserID != identity.UserID(k.Scope.ActorID) {
+		return nil, identity.ProofDeniedError{}
 	}
 	proof, err := encodeReauthenticationRecord(prepared.primary.custody().record)
 	if p.service.primary.factor != nil {

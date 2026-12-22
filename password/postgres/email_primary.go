@@ -3,6 +3,7 @@ package passwordpostgres
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"reflect"
@@ -176,10 +177,32 @@ func (s *EmailPrimarySource) Prepare(ctx context.Context, request EmailPrimaryRe
 	return s.prepare(ctx, request, "")
 }
 
+// prepareKeyed is Prepare for keyed request-key preparation: a genuine proof,
+// CSRF or actor mismatch or an explicit policy Deny is the definite
+// ProofDeniedError, which the kernel passes through for selected owners.
+func (s *EmailPrimarySource) prepareKeyed(ctx context.Context, request EmailPrimaryRequest) (EmailPrimaryAdmission, error) {
+	return s.prepareProof(ctx, request, "", true)
+}
+
 // Only the closed, already validated account command supplies accountSubject;
 // its account ID is not an identifier ID. Other callers keep their original
-// record validation and target-selection rules.
-func (s *EmailPrimarySource) prepare(ctx context.Context, request EmailPrimaryRequest, accountSubject identity.UserID) (out EmailPrimaryAdmission, err error) {
+// record validation and target-selection rules, and every denial stays the
+// ForbiddenError they map today.
+func (s *EmailPrimarySource) prepare(ctx context.Context, request EmailPrimaryRequest, accountSubject identity.UserID) (EmailPrimaryAdmission, error) {
+	out, err := s.prepareProof(ctx, request, accountSubject, false)
+	//glippy:ignore error-type-assertion -- prepareProof returns this bare value only for its own genuine denials.
+	if _, denied := err.(identity.ProofDeniedError); denied {
+		return out, identity.ForbiddenError{}
+	}
+	return out, err
+}
+
+// prepareProof returns ProofDeniedError only for a genuine proof, CSRF or
+// actor mismatch or an explicit policy Deny. Input validation, stale session
+// admission and helper errors keep their classes. Only definite callers
+// separate an authorization outage (unavailable) from a Deny; the others keep
+// the shared fail-closed authorize wrapper.
+func (s *EmailPrimarySource) prepareProof(ctx context.Context, request EmailPrimaryRequest, accountSubject identity.UserID, definite bool) (out EmailPrimaryAdmission, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = EmailPrimaryAdmission{}, password.ErrPasswordWork
@@ -205,7 +228,7 @@ func (s *EmailPrimarySource) prepare(ctx context.Context, request EmailPrimaryRe
 		return out, identity.ForbiddenError{}
 	}
 	if s.config.Transport == session.CredentialCookie && request.CSRFToken == (session.CSRFToken{}) || s.config.Transport == session.CredentialBearer && request.CSRFToken != (session.CSRFToken{}) {
-		return out, identity.ForbiddenError{}
+		return out, identity.ProofDeniedError{}
 	}
 	original, err := s.source.lookup(bounded, request.TenantID, request.Session)
 	if err != nil {
@@ -216,7 +239,7 @@ func (s *EmailPrimarySource) prepare(ctx context.Context, request EmailPrimaryRe
 		return out, password.ErrPasswordWork
 	}
 	if accountSubject != "" && bindings.UserID != accountSubject {
-		return out, identity.ForbiddenError{}
+		return out, identity.ProofDeniedError{}
 	}
 	subject, err := emailPrimarySubject(s, request, bindings.UserID)
 	if err != nil {
@@ -231,8 +254,21 @@ func (s *EmailPrimarySource) prepare(ctx context.Context, request EmailPrimaryRe
 	if s.factor != nil {
 		method, profile, count = "totp", "multi-factor", 2
 	}
-	if err := s.source.authorizeProofMethod(bounded, request.Caller, binding, target, method, profile, count); err != nil {
-		return out, err
+	if !definite {
+		if err := s.source.authorizeProofMethod(bounded, request.Caller, binding, target, method, profile, count); err != nil {
+			return out, err
+		}
+	} else {
+		allowed, err := s.source.decideProofMethod(bounded, request.Caller, binding, target, method, profile, count)
+		if err := bounded.Err(); err != nil {
+			return out, err
+		}
+		if err != nil {
+			return out, identity.UnavailableError{}
+		}
+		if !allowed {
+			return out, identity.ProofDeniedError{}
+		}
 	}
 	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(request.TenantID), Subject: string(bindings.UserID), Purpose: target.Purpose, Audience: target.Audience}, SessionID: bindings.SessionID, SessionVersion: bindings.Version, Action: target.Action, MaximumAge: s.config.MaximumAge}
 	var factor mfapg.EmailChangeFactorAdmission
@@ -247,18 +283,26 @@ func (s *EmailPrimarySource) prepare(ctx context.Context, request EmailPrimaryRe
 			return out, err
 		}
 	} else {
-		if s.validator.ValidateReauthenticationProof(bounded, request.Proof, use) != nil {
+		if err := s.validator.ValidateReauthenticationProof(bounded, request.Proof, use); err != nil {
+			if err := bounded.Err(); err != nil {
+				return out, err
+			}
+			if passwordProofDenial(err) {
+				return out, identity.ProofDeniedError{}
+			}
+			return out, identity.ForbiddenError{}
+		}
+		record, err = s.source.repository.Reauthentication(bounded, request.Proof.Proof.ID)
+		if err != nil && !errors.Is(err, auth.ErrInvalidProof) {
 			if err := bounded.Err(); err != nil {
 				return out, err
 			}
 			return out, identity.ForbiddenError{}
 		}
-		record, err = s.source.repository.Reauthentication(bounded, request.Proof.Proof.ID)
+		// An absent proof, or one issued for another session, issuer or an
+		// earlier credential version, is a genuine proof mismatch.
 		if err != nil || record.Proof != request.Proof || record.Issuer != s.source.c.Issuer || record.Environment != s.source.c.Environment || record.CredentialID != bindings.Authentication.CredentialID || record.CredentialVersion != original.EffectiveCredentialVersion() {
-			if err := bounded.Err(); err != nil {
-				return out, err
-			}
-			return out, identity.ForbiddenError{}
+			return out, identity.ProofDeniedError{}
 		}
 	}
 	actorBinding := binding
@@ -307,7 +351,7 @@ func (s *EmailPrimarySource) prepare(ctx context.Context, request EmailPrimaryRe
 			}
 		}
 		if state.csrfKey.Version() == 0 || original.CSRFState().Check(session.CSRFBinding{TenantID: bindings.TenantID, SessionID: bindings.SessionID, SessionVersion: bindings.Version}, request.CSRFToken, state.csrfKey) != nil {
-			return out, identity.ForbiddenError{}
+			return out, identity.ProofDeniedError{}
 		}
 	}
 	state.request.Caller = request.Caller.Clone()

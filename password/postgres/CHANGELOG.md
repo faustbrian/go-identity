@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Keyed email add, change-request and resend preparation returns
+  `ProofDeniedError` for a genuine proof, CSRF or actor mismatch, a
+  password-only proof for an account with an enrolled factor, or an explicit
+  policy Deny. Stale directory and factor versions and authorization outages
+  stay retryable; unkeyed email-primary callers keep `ForbiddenError`.
+
 - Keyed first-password preparation returns `ProofDeniedError` only for a
   foreign caller or an explicit policy Deny. Authorization outages, stale
   policy revisions and every confirmation-helper failure stay unavailable.

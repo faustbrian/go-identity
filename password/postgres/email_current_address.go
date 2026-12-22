@@ -122,7 +122,7 @@ func (s *EmailManagementService) RequestCurrentAddress(ctx context.Context, r Em
 	// Select the old resource before authenticating original action custody.
 	// The fresh proof is user/session/action bound, not a caller-owned mailbox.
 	r.Primary.AddressID = previous.ID
-	p, err := s.prepareManagedRequest(ctx, r, "identity.email.change-request", false, selected)
+	p, err := s.prepareManagedRequest(ctx, r, "identity.email.change-request", false, selected, false)
 	if err != nil {
 		return out, err
 	}
@@ -196,7 +196,7 @@ func (s *EmailManagementService) ConfirmCurrentAddress(ctx context.Context, r Em
 	if address.Kind != identity.FeatureText || callback.Kind != identity.FeatureText {
 		return out, identity.ForbiddenError{}
 	}
-	p, err = s.prepareManagedRequest(ctx, EmailManagementRequest{Primary: r.Primary, Address: email.AddressInput(address.Text), CallbackURL: callback.Text, Network: r.Network}, op.OperationID, false, selected)
+	p, err = s.prepareManagedRequest(ctx, EmailManagementRequest{Primary: r.Primary, Address: email.AddressInput(address.Text), CallbackURL: callback.Text, Network: r.Network}, op.OperationID, false, selected, false)
 	if err != nil {
 		return out, err
 	}

@@ -294,10 +294,18 @@ func (s *EmailManagementService) request(ctx context.Context, r EmailManagementR
 // The keyed adapter may retain this input before the existing journal starts;
 // signing, provider assessment, counter charges and mutation remain in execution.
 func (s *EmailManagementService) prepareRequest(ctx context.Context, r EmailManagementRequest, action string, resend bool) (out *emailManagementPhase, err error) {
-	return s.prepareManagedRequest(ctx, r, action, resend, nil)
+	return s.prepareManagedRequest(ctx, r, action, resend, nil, false)
 }
 
-func (s *EmailManagementService) prepareManagedRequest(ctx context.Context, r EmailManagementRequest, action string, resend bool, current *emailCurrentAddressInvocation) (out *emailManagementPhase, err error) {
+// prepareKeyedRequest is prepareRequest for keyed request-key preparation. A
+// genuine proof, CSRF or actor mismatch, a proof without the enrolled factor or
+// an explicit policy Deny is the definite ProofDeniedError; stale directory and
+// factor versions stay ForbiddenError, which the kernel keeps retryable.
+func (s *EmailManagementService) prepareKeyedRequest(ctx context.Context, r EmailManagementRequest, action string, resend bool) (*emailManagementPhase, error) {
+	return s.prepareManagedRequest(ctx, r, action, resend, nil, true)
+}
+
+func (s *EmailManagementService) prepareManagedRequest(ctx context.Context, r EmailManagementRequest, action string, resend bool, current *emailCurrentAddressInvocation, definite bool) (out *emailManagementPhase, err error) {
 	if ctx == nil || s == nil || s.primary == nil || s.config == nil || s.primary.config.Action != action || resend && s.config().ResendInterval == 0 {
 		return out, password.ErrPasswordWork
 	}
@@ -315,7 +323,11 @@ func (s *EmailManagementService) prepareManagedRequest(ctx context.Context, r Em
 	if len(r.CallbackURL) == 0 || len(r.CallbackURL) > 2048 || !reauthenticationText(r.Network, 128) {
 		return out, password.ErrPasswordWork
 	}
-	admission, err := s.primary.Prepare(ctx, r.Primary)
+	prepare := s.primary.Prepare
+	if definite {
+		prepare = s.primary.prepareKeyed
+	}
+	admission, err := prepare(ctx, r.Primary)
 	if err != nil {
 		return out, err
 	}
@@ -340,6 +352,10 @@ func (s *EmailManagementService) prepareManagedRequest(ctx context.Context, r Em
 		return out, err
 	}
 	if s.primary.factor == nil && enrolled {
+		// A password-only proof cannot act for an account with an enrolled factor.
+		if definite {
+			return out, identity.ProofDeniedError{}
+		}
 		return out, identity.ForbiddenError{}
 	}
 	if s.primary.factor != nil {
