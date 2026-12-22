@@ -188,21 +188,22 @@ func TestDevicePollResponseDeniesInvalidCompletionBeforeTokenReveal(t *testing.T
 func TestDevicePollResponseMapsProtocolConditionsWithoutPartialCredentials(t *testing.T) {
 	now := time.Unix(1800000000, 0)
 	for _, tc := range []struct {
+		name   string
 		err    error
 		status int
 		code   string
 	}{
-		{device.ErrAuthorizationPending, 400, "authorization_pending"},
-		{device.ErrSlowDown, 400, "slow_down"},
-		{device.ErrAccessDenied, 400, "access_denied"},
-		{device.ErrExpiredToken, 400, "expired_token"},
-		{device.ErrInvalidRequest, 400, "invalid_request"},
-		{oauth.ErrInvalidClient, 401, "invalid_client"},
-		{oauth.ErrInvalidScope, 400, "invalid_scope"},
-		{device.ErrUnavailable, 503, "temporarily_unavailable"},
-		{errors.New("sensitive backend diagnostic"), 503, "temporarily_unavailable"},
+		{"authorization pending", device.ErrAuthorizationPending, 400, "authorization_pending"},
+		{"slow down", device.ErrSlowDown, 400, "slow_down"},
+		{"access denied", device.ErrAccessDenied, 400, "access_denied"},
+		{"expired token", device.ErrExpiredToken, 400, "expired_token"},
+		{"invalid request", device.ErrInvalidRequest, 400, "invalid_request"},
+		{"invalid client", oauth.ErrInvalidClient, 401, "invalid_client"},
+		{"invalid scope", oauth.ErrInvalidScope, 400, "invalid_scope"},
+		{"unavailable", device.ErrUnavailable, 503, "temporarily_unavailable"},
+		{"redacted backend error", errors.New("sensitive backend diagnostic"), 503, "temporarily_unavailable"},
 	} {
-		t.Run(tc.code, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			out := deviceResponsePollResult(t, now, true)
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest(http.MethodPost, "https://issuer.example/token", nil)

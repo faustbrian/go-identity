@@ -64,7 +64,8 @@ func TestLifecycleImplementedOperationMappings(t *testing.T) {
 		{"identity.identifier.verify", "identifier.verified.v1", "identifier", 1},
 		{"identity.identifier.remove", "identifier.removed.v1", "identifier", 1},
 	} {
-		t.Run(partition.operation, func(t *testing.T) {
+		name := partition.operation + " from version " + strconv.FormatUint(partition.before, 10)
+		t.Run(name, func(t *testing.T) {
 			w, r, ap := auditFixture(t)
 			b := &w.state.binding
 			b.OperationID = partition.operation
