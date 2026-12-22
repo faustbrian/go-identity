@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `BuildRiskValkeyRetirement`, the protected
+  `identity.risk_valkey.retire_epoch` security event for a recovery
+  acquisition that ends a published velocity epoch. Its command ID is the
+  cause of the matching `risk_valkey.epoch_unavailable.v1` withdrawal.
+
 - Add the `risk_valkey.replay_completed.v1` lifecycle arm on the new
   `risk_velocity_replay` aggregate. Its ID is the boot epoch and its version
   the recovery lease generation; the payload carries only a true completion
