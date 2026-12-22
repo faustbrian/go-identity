@@ -266,12 +266,17 @@ func (s *EmailRemovalService) AddressRemoveRecover(ctx context.Context, q identi
 	return c.RecoverFeatureCommand(ctx, q, caller)
 }
 
+// prepareRemoval serves only keyed request-key preparation. A genuine proof,
+// CSRF or actor mismatch, a password-only proof for an account with an
+// enrolled factor or an explicit policy Deny is the definite ProofDeniedError;
+// stale directory and credential state stays ForbiddenError, which the kernel
+// keeps retryable.
 func (s *EmailRemovalService) prepareRemoval(ctx context.Context, r email.AddressRemoveRequest, id identity.CommandID) (*emailRemovalPhase, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err
 	}
 	primaryRequest := EmailPrimaryRequest{TenantID: r.TenantID, TargetSubjectID: r.TargetSubjectID, CommandID: id, AddressID: r.AddressID, Session: r.Primary.Session, Proof: r.Primary.Proof, CSRFToken: r.Primary.CSRFToken, Caller: r.Caller.Clone()}
-	primary, err := s.primary.Prepare(ctx, primaryRequest)
+	primary, err := s.primary.prepareKeyed(ctx, primaryRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +305,7 @@ func (s *EmailRemovalService) prepareRemoval(ctx context.Context, r email.Addres
 		return nil, err
 	}
 	if enrolled {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	var actorFactorVersion, targetCredentialVersion uint64
 	var targetCredential identity.CredentialID
@@ -310,7 +315,7 @@ func (s *EmailRemovalService) prepareRemoval(ctx context.Context, r email.Addres
 			return nil, err
 		}
 		if enrolled {
-			return nil, identity.ForbiddenError{}
+			return nil, identity.ProofDeniedError{}
 		}
 		material, e := s.signin.repository.ReadPasswordCredential(ctx, password.CredentialKey{TenantID: r.TenantID, SubjectID: subject})
 		if e != nil {

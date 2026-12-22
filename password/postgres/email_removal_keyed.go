@@ -130,8 +130,11 @@ func (p *emailRemovalPhase) PrepareRequestKey(ctx context.Context, k kernel.Requ
 	}
 	spec, ok := prepared.command.Feature()
 	fields, has := intent.Fields()
-	if !ok || !has || spec.Binding.ActorID != k.Scope.ActorID || spec.Binding.TenantID != k.Scope.TenantID || spec.Binding.ActorKind != k.Scope.ActorKind || spec.Binding.UserID != removalRequestSubject(p.request) {
+	if !ok || !has {
 		return nil, identity.ForbiddenError{}
+	}
+	if spec.Binding.ActorID != k.Scope.ActorID || spec.Binding.TenantID != k.Scope.TenantID || spec.Binding.ActorKind != k.Scope.ActorKind || spec.Binding.UserID != removalRequestSubject(p.request) {
+		return nil, identity.ProofDeniedError{}
 	}
 	proof, err := encodeReauthenticationRecord(prepared.primary.custody().record)
 	if err != nil {

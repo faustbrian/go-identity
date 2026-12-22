@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Keyed email address removal returns `ProofDeniedError` for a genuine
+  proof, CSRF or actor mismatch, a password-only proof on an enrolled actor or
+  target, or an explicit policy Deny. Stale directory and credential state and
+  authorization outages stay retryable. Note: an authorized administrator's
+  keyed removal now reveals a target's factor enrollment as `403` instead of
+  `503`; under tenant-wide authorization that covers every user ID in the
+  tenant.
+
 - The keyed email request rate-source stage now uses the same definite
   classification: a genuine denial is `ProofDeniedError` and a proof-store or
   validator outage or a stale factor version is `UnavailableError`, instead of
