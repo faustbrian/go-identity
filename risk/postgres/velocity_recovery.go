@@ -107,6 +107,10 @@ func NewVelocityRecovery(c VelocityRecoveryConfig) (VelocityRecovery, error) {
 // remain evidence and must be accounted for by the still-unimplemented replay
 // owner; successful acquisition is not a complete scan or stable final cursor.
 func (r VelocityRecovery) Acquire(ctx context.Context, tenant string, epoch [16]byte) (VelocityRecoveryLease, error) {
+	return r.acquire(ctx, tenant, epoch, nil)
+}
+
+func (r VelocityRecovery) acquire(ctx context.Context, tenant string, epoch [16]byte, retirement *velocityWithdrawal) (VelocityRecoveryLease, error) {
 	if r.state == nil || !velocityNamespace(tenant) || epoch == [16]byte{} {
 		return VelocityRecoveryLease{}, identity.InvalidInputError{Field: "velocity_recovery"}
 	}
@@ -120,7 +124,7 @@ func (r VelocityRecovery) Acquire(ctx context.Context, tenant string, epoch [16]
 	if err != nil {
 		return VelocityRecoveryLease{}, identity.UnavailableError{}
 	}
-	defer velocityRollback(tx)
+	defer velocityRollbackContext(bounded, tx)
 	if err := s.lock(bounded, tx, tenant); err != nil {
 		return VelocityRecoveryLease{}, err
 	}
@@ -165,6 +169,11 @@ func (r VelocityRecovery) Acquire(ctx context.Context, tenant string, epoch [16]
 	expires := now.Add(s.leaseDuration)
 	from := now.Add(-s.maximumWindow)
 	if !missing && !bytes.Equal(previous, epoch[:]) {
+		if retirement != nil {
+			if err := s.withdrawRetiredEpoch(bounded, tx, tenant, previous, state, *retirement, now); err != nil {
+				return VelocityRecoveryLease{}, err
+			}
+		}
 		if _, err := tx.Exec(bounded, `UPDATE `+s.journal.schema+`.velocity_epochs SET state='retired',lease_owner=NULL,lease_expires_at=NULL,healthy_at=NULL WHERE tenant_id=$1 AND namespace_digest=$2 AND epoch=$3`, tenant, s.journal.namespace, previous); err != nil {
 			return VelocityRecoveryLease{}, identity.UnavailableError{}
 		}

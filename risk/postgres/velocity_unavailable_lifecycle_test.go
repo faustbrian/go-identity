@@ -55,6 +55,10 @@ func TestPrepareUnavailableLifecycleRejectsInvalidCustody(t *testing.T) {
 	if err := r.InvalidateHealthyLifecycle(context.Background(), VelocityUnavailableLifecycle{}); err == nil {
 		t.Fatal("zero withdrawal invalidated")
 	}
+	input := VelocityRetirementLifecycleInput{CommandID: "AAAAAAAAAAAAAAAAAAAAAA", CorrelationID: "AAAAAAAAAAAAAAAAAAAAAA", WorkerActorID: "AAAAAAAAAAAAAAAAAAAAAA"}
+	if lease, err := r.AcquireRetiringLifecycle(context.Background(), "tenant", [16]byte{1}, input, nil); err == nil || lease.state != nil {
+		t.Fatal("retiring acquisition accepted a missing writer or zero recovery")
+	}
 	if _, err := (VelocityUnavailableLifecycle{}).MarshalJSON(); err == nil {
 		t.Fatal("withdrawal serialized")
 	}

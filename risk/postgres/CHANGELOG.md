@@ -8,7 +8,9 @@
   stage the event through a `RiskEpochUnavailableLifecycleWriter` in the
   audited invalidation transaction. An epoch without a recorded publication
   event emits nothing. `VelocityUnavailableLifecycleMigrationSource` retains
-  the withdrawal head.
+  the withdrawal head. `AcquireRetiringLifecycle` emits the same event once
+  when a new boot epoch retires a published, eligible epoch (healthy, or
+  replaying with a confirmed publication).
 
 - Record each recovery lease generation's replay completion once:
   `PrepareReplayCompletion` and `PrepareCoveredClosureCompleted` insert a

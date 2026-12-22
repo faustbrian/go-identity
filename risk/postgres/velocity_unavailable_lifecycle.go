@@ -191,3 +191,67 @@ func (s *velocityRecovery) persistEpochWithdrawal(ctx context.Context, tx pgx.Tx
 	}
 	return nil
 }
+
+// VelocityRetirementLifecycleInput is trusted service attribution for the
+// withdrawal event a retiring acquisition emits, never request data. IDs use
+// the canonical internal form. Select a distinct command per acquisition.
+type VelocityRetirementLifecycleInput struct {
+	CommandID, CorrelationID identity.CommandID
+	WorkerActorID            identity.SubjectID
+}
+
+// AcquireRetiringLifecycle is Acquire that also withdraws the lifecycle of the
+// epoch it retires. When a new boot epoch replaces a previous epoch whose last
+// state was published and eligible (healthy, or replaying with a current
+// confirmed publication) and whose lifecycle head is a publication event, the
+// same acquisition transaction advances that epoch's lifecycle revision once
+// and stages risk_valkey.epoch_unavailable.v1 through the outbox owner. Any
+// other retirement, a same-epoch takeover and a first acquisition emit
+// nothing. A failure aborts the acquisition. A retried call after an
+// ambiguous result finds the epoch already retired and emits nothing more.
+func (r VelocityRecovery) AcquireRetiringLifecycle(ctx context.Context, tenant string, epoch [16]byte, i VelocityRetirementLifecycleInput, writer RiskEpochUnavailableLifecycleWriter) (VelocityRecoveryLease, error) {
+	invalid := identity.InvalidInputError{Field: "velocity_retirement_lifecycle"}
+	if ctx == nil {
+		return VelocityRecoveryLease{}, invalid
+	}
+	if r.state == nil || writer == nil || writer.RiskEpochUnavailableSchema() != identity.LifecycleRiskEpochUnavailableV1 {
+		return VelocityRecoveryLease{}, invalid
+	}
+	for _, id := range []string{string(i.CommandID), string(i.CorrelationID), string(i.WorkerActorID)} {
+		if _, err := identity.ParseCommandID(id); err != nil {
+			return VelocityRecoveryLease{}, invalid
+		}
+	}
+	admission, err := r.state.journal.policy.Admit("identity.password.signin")
+	if err != nil || admission.PolicyVersion == 0 {
+		return VelocityRecoveryLease{}, invalid
+	}
+	event, err := identity.NewLifecycleEventID()
+	if err != nil {
+		return VelocityRecoveryLease{}, err
+	}
+	return r.acquire(ctx, tenant, epoch, &velocityWithdrawal{writer: writer, event: event, command: i.CommandID, correlation: i.CorrelationID, actor: i.WorkerActorID, policy: admission.PolicyVersion})
+}
+
+// withdrawRetiredEpoch runs in the acquisition transaction before the previous
+// epoch is retired. The occurrence time is that transaction's primary time.
+func (s *velocityRecovery) withdrawRetiredEpoch(ctx context.Context, tx pgx.Tx, tenant string, previous []byte, state string, w velocityWithdrawal, now time.Time) error {
+	if len(previous) != 16 {
+		return identity.UnavailableError{}
+	}
+	var epoch [16]byte
+	copy(epoch[:], previous)
+	eligible := state == "healthy"
+	if state == "replaying" {
+		var confirmed bool
+		if err := tx.QueryRow(ctx, `SELECT publication_confirmed_at IS NOT NULL FROM `+s.journal.schema+`.velocity_epochs WHERE tenant_id=$1 AND namespace_digest=$2 AND epoch=$3`, tenant, s.journal.namespace, previous).Scan(&confirmed); err != nil {
+			return identity.UnavailableError{}
+		}
+		eligible = confirmed
+	}
+	if !eligible {
+		return nil
+	}
+	w.occurred = now
+	return s.persistEpochWithdrawal(ctx, tx, tenant, epoch, w, true)
+}
