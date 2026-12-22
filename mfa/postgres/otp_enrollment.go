@@ -105,6 +105,14 @@ func (p PreparedOTPEnrollment) Fields() ([]identity.FeatureField, error) {
 // opens no transaction. Native risk/CSRF and recovery persistence remain the
 // registered enrollment participant's responsibility; return every error.
 func (p PreparedOTPEnrollment) Persist(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, c identity.Command, primary TOTPEnrollmentPrimaryAdmission) error {
+	return p.PersistSelected(ctx, w, owner, c, primary, FactorProfiles{OTP: true})
+}
+
+// PersistSelected is Persist with the consumer's installed FactorProfiles. OTP
+// storage is always counted here; SecurityKeys adds pending security keys to
+// the shared live pending budget. Pass the same profiles to every MFA owner.
+func (p PreparedOTPEnrollment) PersistSelected(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, c identity.Command, primary TOTPEnrollmentPrimaryAdmission, profiles FactorProfiles) error {
+	profiles.OTP = true
 	if ctx == nil || p.state == nil || nilEnrollmentPrimary(primary) {
 		return invalidAuthority()
 	}
@@ -149,9 +157,7 @@ func (p PreparedOTPEnrollment) Persist(ctx context.Context, w kernel.Work, owner
 	if err := p.checkRecipient(ctx, w); err != nil {
 		return err
 	}
-	rows, err := w.Query(ctx, `SELECT
-(SELECT count(*) FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=1 AND enrollment_expires_at>clock_timestamp())+
-(SELECT count(*) FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=1 AND enrollment_expires_at>clock_timestamp())`, string(m.TenantID), string(m.UserID))
+	rows, err := w.Query(ctx, `SELECT `+profiles.livePendingCountSQL("clock_timestamp()"), string(m.TenantID), string(m.UserID))
 	if err != nil {
 		return err
 	}

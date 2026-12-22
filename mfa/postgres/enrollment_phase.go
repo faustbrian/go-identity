@@ -366,9 +366,9 @@ func (p *totpEnrollmentPhase) ApplyFeature(ctx context.Context, w kernel.Work, c
 	}
 	var persistErr error
 	if p.state.method == "otp" {
-		persistErr = p.output.otp.Persist(ctx, w, p, c, p.primary)
+		persistErr = p.output.otp.PersistSelected(ctx, w, p, c, p.primary, p.state.config.Profiles)
 	} else {
-		persistErr = p.output.pending.Persist(ctx, w, p, c, p.primary)
+		persistErr = p.output.pending.PersistSelected(ctx, w, p, c, p.primary, p.state.config.Profiles)
 	}
 	if persistErr != nil {
 		return identity.FeatureReceipt{}, persistErr

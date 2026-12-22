@@ -47,8 +47,12 @@ type TOTPEnrollmentConfig struct {
 	Counters                  riskpg.Config
 	ActiveEnvelopeKeyID       string
 	RecoveryKeyVersion        uint32
-	intentKey                 func() [32]byte
-	recoveryKey               func() [32]byte
+	// Profiles names the installed optional factor storage counted against
+	// the shared pending budget. It must equal the profiles given to every
+	// other MFA owner; see FactorProfiles.
+	Profiles    FactorProfiles
+	intentKey   func() [32]byte
+	recoveryKey func() [32]byte
 }
 
 // NewTOTPEnrollmentConfig retains independent nonzero intent and recovery

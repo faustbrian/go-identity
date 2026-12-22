@@ -14,6 +14,14 @@ import (
 // The original signed capability must retain this generation, and final Work
 // must independently fence it again. This never initializes factor state.
 func RequireEmailOTPResetRequestPreparation(ctx context.Context, w kernel.Work, owner kernel.FeaturePreparationContributor, command identity.Command, user identity.UserID) (mfa.FactorAuthority, error) {
+	return RequireEmailOTPResetRequestPreparationSelected(ctx, w, owner, command, user, FactorProfiles{OTP: true})
+}
+
+// RequireEmailOTPResetRequestPreparationSelected is the request fence with the
+// consumer's installed FactorProfiles: a pending security key then denies the
+// reset like a pending TOTP or OTP factor. Pass the same profiles to every MFA
+// owner.
+func RequireEmailOTPResetRequestPreparationSelected(ctx context.Context, w kernel.Work, owner kernel.FeaturePreparationContributor, command identity.Command, user identity.UserID, profiles FactorProfiles) (mfa.FactorAuthority, error) {
 	if ctx == nil || owner == nil {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
@@ -28,7 +36,7 @@ func RequireEmailOTPResetRequestPreparation(ctx context.Context, w kernel.Work, 
 	if err != nil || b != spec.Binding || f.Operation != spec.Operation || !emailOTPRecoveryAuthorityScope(b, f, user, 0) {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	return requireEmailOTPResetFactors(ctx, w, b, user, 0)
+	return requireEmailOTPResetFactors(ctx, w, b, user, 0, profiles)
 }
 
 // RequireEmailOTPResetPreparation authenticates the unchanged compound reset
@@ -36,6 +44,12 @@ func RequireEmailOTPResetRequestPreparation(ctx context.Context, w kernel.Work, 
 // lock lasts only through the current Work; final mutation must reacquire it.
 // It confers no OTP, capability, cookie or password authority independently.
 func RequireEmailOTPResetPreparation(ctx context.Context, w kernel.Work, owner kernel.FeaturePreparationContributor, command identity.Command, user identity.UserID, expectedVersion uint64) (mfa.FactorAuthority, error) {
+	return RequireEmailOTPResetPreparationSelected(ctx, w, owner, command, user, expectedVersion, FactorProfiles{OTP: true})
+}
+
+// RequireEmailOTPResetPreparationSelected is the compound reset fence with the
+// consumer's installed FactorProfiles. Pass the same profiles to every owner.
+func RequireEmailOTPResetPreparationSelected(ctx context.Context, w kernel.Work, owner kernel.FeaturePreparationContributor, command identity.Command, user identity.UserID, expectedVersion uint64, profiles FactorProfiles) (mfa.FactorAuthority, error) {
 	if ctx == nil || owner == nil || expectedVersion == 0 {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
@@ -53,19 +67,20 @@ func RequireEmailOTPResetPreparation(ctx context.Context, w kernel.Work, owner k
 	if err != nil || b != spec.Binding || f.Operation != spec.Operation || !emailOTPRecoveryAuthorityScope(b, f, user, expectedVersion) {
 		return mfa.FactorAuthority{}, invalidAuthority()
 	}
-	return requireEmailOTPResetFactors(ctx, w, b, user, expectedVersion)
+	return requireEmailOTPResetFactors(ctx, w, b, user, expectedVersion, profiles)
 }
 
 // Native TOTP/OTP enrollment writers lock the authoritative row before pending
 // mutation and advance its generation (totp_enrollment.go, otp_enrollment.go).
 // Retain that lock while checking both real pending owners; absent owner storage
 // is unknown, never empty. Ordinary email-link recovery keeps its existing policy.
-func requireEmailOTPResetFactors(ctx context.Context, w kernel.Work, b identity.CommandBinding, user identity.UserID, expectedVersion uint64) (mfa.FactorAuthority, error) {
+func requireEmailOTPResetFactors(ctx context.Context, w kernel.Work, b identity.CommandBinding, user identity.UserID, expectedVersion uint64, profiles FactorProfiles) (mfa.FactorAuthority, error) {
+	profiles.OTP = true
 	state, err := readKnownEmptyFactors(ctx, w, b, user, expectedVersion)
 	if err != nil {
 		return mfa.FactorAuthority{}, err
 	}
-	rows, err := w.Query(ctx, emailOTPResetPendingFactorsSQL, string(b.TenantID), string(user))
+	rows, err := w.Query(ctx, profiles.pendingFactorsExistSQL(), string(b.TenantID), string(user))
 	if err != nil {
 		return mfa.FactorAuthority{}, identity.UnavailableError{}
 	}
@@ -80,8 +95,7 @@ func requireEmailOTPResetFactors(ctx context.Context, w kernel.Work, b identity.
 	return state, nil
 }
 
-const emailOTPResetPendingFactorsSQL = `SELECT EXISTS(SELECT 1 FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=1)
-OR EXISTS(SELECT 1 FROM identity_mfa.otp_factors WHERE tenant_id=$1 AND user_id=$2 AND state=1)`
+var emailOTPResetPendingFactorsSQL = FactorProfiles{OTP: true}.pendingFactorsExistSQL()
 
 func emailOTPRecoveryAuthorityScope(b identity.CommandBinding, f kernel.FeatureRegistration, user identity.UserID, expectedVersion uint64) bool {
 	if _, err := identity.ParseIdentifierID(string(user)); err != nil {

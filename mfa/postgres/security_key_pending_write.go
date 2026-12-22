@@ -44,6 +44,7 @@ type SecurityKeyEnrollmentWrite struct {
 	store    *webauthnpg.Store
 	protocol *webauthnpg.SecurityKeyCreation
 	primary  SecurityKeyEnrollmentPrimary
+	profiles FactorProfiles
 	owner    kernel.FeatureExecutionContributor
 	command  identity.Command
 	applied  bool
@@ -57,7 +58,11 @@ func securityKeyEnrollmentOperation() identity.FeatureOperation {
 // original protocol owner without generation or IO. A primary-passkey input,
 // zero native store or missing real primary adapter denies. The caller must
 // defer Discard and retain one instance through protected Apply and final Check.
-func NewSecurityKeyEnrollmentWrite(pending PreparedSecurityKeyEnrollment, store *webauthnpg.Store, primary SecurityKeyEnrollmentPrimary) (*SecurityKeyEnrollmentWrite, error) {
+//
+// profiles must equal the FactorProfiles given to every other MFA owner;
+// SecurityKeys is implied. Pending TOTP, selected OTP and security-key
+// enrollments share one live budget of eight per account.
+func NewSecurityKeyEnrollmentWrite(pending PreparedSecurityKeyEnrollment, store *webauthnpg.Store, primary SecurityKeyEnrollmentPrimary, profiles FactorProfiles) (*SecurityKeyEnrollmentWrite, error) {
 	if pending.state == nil || store == nil || nilEnrollmentPrimary(primary) {
 		return nil, invalidAuthority()
 	}
@@ -65,7 +70,8 @@ func NewSecurityKeyEnrollmentWrite(pending PreparedSecurityKeyEnrollment, store 
 	if err != nil {
 		return nil, err
 	}
-	return &SecurityKeyEnrollmentWrite{pending: pending, store: store, protocol: protocol, primary: primary}, nil
+	profiles.SecurityKeys = true
+	return &SecurityKeyEnrollmentWrite{pending: pending, store: store, protocol: protocol, primary: primary, profiles: profiles}, nil
 }
 
 func (p *SecurityKeyEnrollmentWrite) usable() bool {
@@ -167,8 +173,6 @@ func (p *SecurityKeyEnrollmentWrite) checkTime(ctx context.Context, w kernel.Wor
 	return nil
 }
 
-const securityKeyPendingBudgetSQL = `SELECT count(*) FROM (SELECT 1 FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2 AND expires_at>$3 LIMIT 8) live`
-
 // checkPendingBudget counts live pending enrollments under the authority
 // lock. The pending deadline is fenced by Apply's trailing Check in the same
 // Work, which rolls back the insert, so it is not repeated here.
@@ -177,7 +181,7 @@ func (p *SecurityKeyEnrollmentWrite) checkPendingBudget(ctx context.Context, w k
 	if err != nil {
 		return err
 	}
-	rows, err := w.Query(ctx, securityKeyPendingBudgetSQL, string(b.TenantID), string(b.UserID), now)
+	rows, err := w.Query(ctx, `SELECT `+p.profiles.livePendingCountSQL("$3"), string(b.TenantID), string(b.UserID), now)
 	if err != nil {
 		return err
 	}

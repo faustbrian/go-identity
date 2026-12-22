@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Add FactorProfiles, the installed optional factor storage every MFA owner
+  must share. TOTPEnrollmentConfig.Profiles, PersistSelected on TOTP and OTP
+  enrollment, RequireEmailOTPReset(Request)PreparationSelected and
+  NewSecurityKeyEnrollmentWrite take it: selected owners count pending TOTP,
+  OTP and security-key enrollments against one live budget of eight, and a
+  pending security key denies email-OTP reset. Unselected owners never read the
+  optional storage, and existing functions keep their exact behavior. Pending
+  security keys now register in identity_mfa.factor_references, so
+  SecurityKeyEnrollmentMigrationSource requires FactorReferenceMigrationSource
+  history. Consumers composing owners by hand must pass
+  FactorProfiles{SecurityKeys: true} to all of them when they install
+  SecurityKeyEnrollmentMigrationSource. Until the password/postgres reset path
+  is wired, it does not see pending security keys; nothing can enroll a
+  security key through the Reference yet.
+
 - Add opt-in pending security-key enrollment storage and a native writer that
   composes the original password primary port, the WebAuthn security-key
   creation participant and a known-empty factor fence in one coordinator Work,

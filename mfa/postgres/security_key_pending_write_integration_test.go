@@ -117,6 +117,7 @@ type securityKeyEnrollmentParent struct {
 	config    kernel.CoordinatorConfig
 	primary   *securityKeyPrimaryFixture
 	authority uint64
+	profiles  FactorProfiles
 	created   func(now time.Time) time.Time
 	ttl       time.Duration
 	// afterGenerate and afterApply let a case move the database clock past
@@ -186,7 +187,7 @@ func (s *securityKeyEnrollmentParent) CreateCeremony(ctx context.Context, input 
 	if err != nil {
 		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
 	}
-	write, err := NewSecurityKeyEnrollmentWrite(pending, s.Store, s.primary)
+	write, err := NewSecurityKeyEnrollmentWrite(pending, s.Store, s.primary, s.profiles)
 	if err != nil {
 		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
 	}
@@ -296,12 +297,17 @@ func newSecurityKeyEnrollmentFixture(t *testing.T) *securityKeyEnrollmentFixture
 		}
 	})
 	ctx, pool, _ := newOAuthSigninFactorStore(t)
-	enrollments, err := (SecurityKeyEnrollmentMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}).Load(ctx)
+	native := RecoveryMigrationSource{Base: TOTPFactorMigrationSource{Base: ContinuationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
+	mfaHistory, err := (SecurityKeyEnrollmentMigrationSource{Base: OTPFactorMigrationSource{Base: FactorReferenceMigrationSource{Base: native, Version: 5}, Version: 6}, Version: 7}).Load(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Raw().Exec(ctx, enrollments[len(enrollments)-1].UpSQL()); err != nil {
-		t.Fatal("pending enrollment migration", err)
+	for _, step := range mfaHistory {
+		if step.Version() > 1 {
+			if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+				t.Fatal("native MFA history", step.Name(), err)
+			}
+		}
 	}
 	protocol, err := (webauthnpg.MigrationSource{}).Load(ctx)
 	if err != nil {
@@ -345,7 +351,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','user-a',1,0,decod
 		t.Fatal(err)
 	}
 	f := &securityKeyEnrollmentFixture{ctx: ctx, pool: pool}
-	f.parent = &securityKeyEnrollmentParent{Store: store, pool: pool, config: config, authority: 1, ttl: 5 * time.Minute,
+	f.parent = &securityKeyEnrollmentParent{Store: store, pool: pool, config: config, authority: 1, ttl: 5 * time.Minute, profiles: FactorProfiles{OTP: true},
 		created: func(now time.Time) time.Time { return now }, primary: &securityKeyPrimaryFixture{deadline: time.Now().Add(time.Minute)},
 		retained: map[identity.CommandID]SecurityKeyEnrollmentPreparation{}, results: map[identity.CommandID]securityKeyEnrollmentRun{}}
 	key, err := webauthn.NewChallengeDigestKey(bytes.Repeat([]byte{9}, 32))
@@ -583,4 +589,61 @@ func TestSecurityKeyPendingEnrollmentPostgres(t *testing.T) {
 			t.Fatalf("budget denial left effects: %+v", got)
 		}
 	})
+}
+
+// With security keys selected, a live pending security key registers in the
+// shared factor-reference namespace, counts toward the shared live pending
+// budget the TOTP and OTP owners enforce, and denies the email-OTP reset fence
+// like a pending TOTP or OTP factor. Unselected owners never read its storage.
+func TestSecurityKeyFactorProfilesPostgres(t *testing.T) {
+	f := newSecurityKeyEnrollmentFixture(t)
+	if _, err := f.begin(t); err != nil {
+		t.Fatalf("pending enrollment denied: %v (native %v)", err, f.parent.lastErr)
+	}
+	m, _ := f.parent.last.write.pending.Metadata()
+	var method string
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT method FROM identity_mfa.factor_references WHERE tenant_id='tenant-a' AND user_id='user-a' AND factor_id=$1`, m.FactorID).Scan(&method); err != nil || method != "security-key" {
+		t.Fatal("pending security key not registered as a factor reference", method, err)
+	}
+	selected := FactorProfiles{OTP: true, SecurityKeys: true}
+	count := func(p FactorProfiles) int64 {
+		var n int64
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT `+p.livePendingCountSQL("clock_timestamp()"), "tenant-a", "user-a").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if count(FactorProfiles{OTP: true}) != 0 || count(selected) != 1 {
+		t.Fatal("selected budget does not count the live pending security key", count(FactorProfiles{OTP: true}), count(selected))
+	}
+	for i := 2; i <= 8; i++ {
+		f.parent.authority = uint64(i)
+		if _, err := f.begin(t); err != nil {
+			t.Fatalf("pending enrollment %d denied: %v", i, err)
+		}
+	}
+	if got := count(selected); got != 8 {
+		t.Fatal("eight live pending security keys did not exhaust the shared budget", got)
+	}
+	for _, c := range []struct {
+		name     string
+		profiles FactorProfiles
+		allowed  bool
+	}{{"unselected", FactorProfiles{}, true}, {"selected", selected, false}} {
+		t.Run("email-otp-reset/"+c.name, func(t *testing.T) {
+			coordinator, w, _ := emailOTPResetReaderWork(t, f.ctx, f.pool)
+			defer func() { _, _ = coordinator.Abort(w, identity.ForbiddenError{}) }()
+			binding, err := w.Scope()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = requireEmailOTPResetFactors(f.ctx, w, binding, "user-a", 0, c.profiles)
+			if c.allowed && err != nil {
+				t.Fatal("unselected reset fence read security-key storage or denied", err)
+			}
+			if !c.allowed && !errors.Is(err, identity.ForbiddenError{}) {
+				t.Fatal("pending security key did not deny the selected email-OTP reset", err)
+			}
+		})
+	}
 }

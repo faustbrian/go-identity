@@ -197,6 +197,13 @@ func (p PreparedTOTPEnrollment) Fields() ([]identity.FeatureField, error) {
 // waits and return every error to the coordinator. No transaction, callback
 // registration, entropy, encryption or private journal is created here.
 func (p PreparedTOTPEnrollment) Persist(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, c identity.Command, primary TOTPEnrollmentPrimaryAdmission) error {
+	return p.PersistSelected(ctx, w, owner, c, primary, FactorProfiles{})
+}
+
+// PersistSelected is Persist with the consumer's installed FactorProfiles:
+// the shared live pending budget of eight then also counts pending OTP and
+// security-key enrollments. Pass the same profiles to every MFA owner.
+func (p PreparedTOTPEnrollment) PersistSelected(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, c identity.Command, primary TOTPEnrollmentPrimaryAdmission, profiles FactorProfiles) error {
 	if ctx == nil || p.custody == nil || primary == nil {
 		return invalidAuthority()
 	}
@@ -239,7 +246,7 @@ func (p PreparedTOTPEnrollment) Persist(ctx context.Context, w kernel.Work, owne
 	if _, err = readFactorAuthority(ctx, w, b, b.UserID, m.AuthorityVersion); err != nil {
 		return err
 	}
-	rows, err := w.Query(ctx, `SELECT a.active_factors,(SELECT count(*) FROM identity_mfa.totp_factors t WHERE t.tenant_id=a.tenant_id AND t.user_id=a.user_id AND t.state=1 AND t.enrollment_expires_at>clock_timestamp()) FROM identity_mfa.factor_authorities a WHERE a.tenant_id=$1 AND a.user_id=$2`, string(b.TenantID), string(b.UserID))
+	rows, err := w.Query(ctx, `SELECT a.active_factors,`+profiles.livePendingCountSQL("clock_timestamp()")+` FROM identity_mfa.factor_authorities a WHERE a.tenant_id=$1 AND a.user_id=$2`, string(b.TenantID), string(b.UserID))
 	if err != nil {
 		return err
 	}

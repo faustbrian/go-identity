@@ -106,7 +106,7 @@ func RequireEmailRecoveryRequestPreparation(ctx context.Context, w kernel.Work, 
 
 func requireEmailRecovery(ctx context.Context, w kernel.Work, b identity.CommandBinding, f kernel.FeatureRegistration, user identity.UserID, expectedVersion uint64) (mfa.FactorAuthority, error) {
 	if emailOTPRecoveryAuthorityScope(b, f, user, expectedVersion) {
-		return requireEmailOTPResetFactors(ctx, w, b, user, expectedVersion)
+		return requireEmailOTPResetFactors(ctx, w, b, user, expectedVersion, FactorProfiles{})
 	}
 	request := b.OperationID == "identity.password.reset-request"
 	complete := b.OperationID == "identity.password.reset-complete"

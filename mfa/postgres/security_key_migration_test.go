@@ -9,7 +9,7 @@ import (
 )
 
 func TestSecurityKeyPendingMigrationPreservesNativeHistory(t *testing.T) {
-	base := TOTPFactorMigrationSource{Base: ContinuationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}, Version: 3}
+	base := FactorReferenceMigrationSource{Base: RecoveryMigrationSource{Base: TOTPFactorMigrationSource{Base: ContinuationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}, Version: 5}
 	before, err := base.Load(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +38,8 @@ func TestSecurityKeyPendingMigrationPreservesNativeHistory(t *testing.T) {
 }
 
 func TestSecurityKeyPendingMigrationRejectsMissingAuthorityAndInvalidHistory(t *testing.T) {
-	for _, source := range []SecurityKeyEnrollmentMigrationSource{{}, {Base: MigrationSource{Version: 1}, Version: 1}, {Base: MigrationSource{Version: 1}, Version: ^migrations.Version(0)}} {
+	withoutReferences := TOTPFactorMigrationSource{Base: ContinuationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}, Version: 3}
+	for _, source := range []SecurityKeyEnrollmentMigrationSource{{}, {Base: MigrationSource{Version: 1}, Version: 1}, {Base: MigrationSource{Version: 1}, Version: ^migrations.Version(0)}, {Base: withoutReferences, Version: 4}} {
 		if history, err := source.Load(t.Context()); err == nil || history != nil {
 			t.Fatal("invalid history returned migrations")
 		}

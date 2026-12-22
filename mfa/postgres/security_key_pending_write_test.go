@@ -40,7 +40,7 @@ func TestSecurityKeyPendingWriteZeroCannotMutateOrReveal(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, store := range []*webauthnpg.Store{nil, {}} {
-		if write, err := NewSecurityKeyEnrollmentWrite(pending, store, nil); err == nil || write != nil {
+		if write, err := NewSecurityKeyEnrollmentWrite(pending, store, nil, FactorProfiles{}); err == nil || write != nil {
 			t.Fatal("missing actual native owners created writer")
 		}
 	}

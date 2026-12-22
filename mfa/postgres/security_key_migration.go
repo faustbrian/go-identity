@@ -7,11 +7,15 @@ import (
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
-// SecurityKeyEnrollmentMigrationSource appends pending metadata storage after
-// existing native MFA authority history. Allocate Version permanently in that
-// namespace. It stores no cryptographic key/counter or confirmed factor and
-// initializes no missing account authority. The WebAuthn owner retains protocol
-// state; confirmation and session completion require their own selected owners.
+// SecurityKeyEnrollmentMigrationSource appends pending security-key storage
+// after native MFA history that includes FactorReferenceMigrationSource; each
+// pending row registers its factor reference. Consumers installing it must pass
+// FactorProfiles{SecurityKeys: true} (plus OTP when installed) to every MFA
+// owner so pending security keys share the budget and fence email-OTP reset.
+// Allocate Version permanently in that namespace. It stores no cryptographic
+// key or counter, no confirmed factor and initializes no missing account
+// authority. The WebAuthn owner retains protocol state; confirmation and
+// session completion require their own selected owners.
 type SecurityKeyEnrollmentMigrationSource struct {
 	Base    migrations.Source
 	Version migrations.Version
@@ -46,6 +50,11 @@ func (s SecurityKeyEnrollmentMigrationSource) Load(ctx context.Context) ([]migra
 		}
 		previous, seen[step.Name()] = step.Version(), true
 	}
+	// Pending security keys register in the shared factor-reference namespace
+	// so every owner sees their identity and method.
+	if !seen["identity_mfa_factor_references"] {
+		return nil, invalidAuthority()
+	}
 	step, err := migrations.NewMigration(s.Version, "identity_mfa_security_key_enrollments", migrations.TransactionModeDefault, securityKeyEnrollmentSQL, "")
 	if err != nil {
 		return nil, invalidAuthority()
@@ -76,7 +85,10 @@ const securityKeyEnrollmentSQL = `CREATE TABLE identity_mfa.security_key_enrollm
  PRIMARY KEY(tenant_id,factor_id),
  UNIQUE(tenant_id,created_purpose,created_command_id),
  FOREIGN KEY(tenant_id,user_id) REFERENCES identity_mfa.factor_authorities(tenant_id,user_id),
+ FOREIGN KEY(tenant_id,user_id,factor_id) REFERENCES identity_mfa.factor_references(tenant_id,user_id,factor_id),
  FOREIGN KEY(tenant_id,created_purpose,created_command_id) REFERENCES identity.commands(tenant_id,purpose,command_id)
 );
+CREATE TRIGGER mfa_security_key_factor_reference BEFORE INSERT OR UPDATE OF tenant_id,user_id,factor_id ON identity_mfa.security_key_enrollments
+ FOR EACH ROW EXECUTE FUNCTION identity_mfa.register_factor_reference_v1('security-key');
 CREATE INDEX mfa_security_key_pending_account ON identity_mfa.security_key_enrollments(tenant_id,user_id,expires_at);
 `

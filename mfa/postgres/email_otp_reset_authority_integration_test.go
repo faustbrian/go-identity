@@ -114,7 +114,7 @@ func TestEmailOTPResetAuthorityReaderNativePostgres(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				state, readErr := requireEmailOTPResetFactors(f.ctx, w, binding, user, profile.version)
+				state, readErr := requireEmailOTPResetFactors(f.ctx, w, binding, user, profile.version, FactorProfiles{})
 				allowed := mode == "known-empty" || mode == "advanced" && profile.version == 0
 				if allowed {
 					wantVersion := uint64(1)
@@ -139,7 +139,7 @@ func TestEmailOTPResetAuthorityReaderNativePostgres(t *testing.T) {
 					}
 				}
 				_, _ = coordinator.Abort(w, identity.ForbiddenError{})
-				if _, err := requireEmailOTPResetFactors(f.ctx, w, binding, user, profile.version); err == nil {
+				if _, err := requireEmailOTPResetFactors(f.ctx, w, binding, user, profile.version, FactorProfiles{}); err == nil {
 					t.Fatal("closed Work retained selected recovery authority")
 				}
 				if mode != "missing" {
