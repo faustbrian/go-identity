@@ -65,6 +65,12 @@ after provider IO, so a disable or restore committed during IO denies that
 result. Disable and restore are owned by the kernel directory and each advance
 the tenant version; a restored tenant is admitted only under its new version.
 
+Migration: set `GlobalAuthorityID` to the deployment's kernel directory
+authority and seed a directory row for every HIBP profile tenant before
+selecting this version. A wrong `GlobalAuthorityID` or an unseeded tenant reads
+as Forbidden, exactly like a disabled tenant, so screening for that tenant
+stops until the directory is correct.
+
 This profile gates current access only. Configuration change and cache reset
 commands do not yet bind tenant directory authority, and the HIBP range API
 has no provider key, so there is no key lifecycle to cascade.

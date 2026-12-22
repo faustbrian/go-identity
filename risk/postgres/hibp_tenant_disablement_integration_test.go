@@ -54,6 +54,18 @@ func TestHIBPCurrentConfigurationTenantDisablementPostgres(t *testing.T) {
 	}
 	forbidden := func(err error) bool { return errors.As(err, &identity.ForbiddenError{}) }
 
+	// A GlobalAuthorityID with no directory row reads as Forbidden, the same
+	// as a disabled tenant.
+	foreignConfig := hibpConfigurationExecutorConfig(t, pool, resetConfig, hibpConfig, false)
+	foreignConfig.GlobalAuthorityID = "other-deployment"
+	foreign, err := NewHIBPConfigurationChangeExecutor(foreignConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := foreign.CurrentConfiguration(ctx); !forbidden(err) {
+		t.Fatal("unknown global directory authority admitted", err)
+	}
+
 	current, err := c.Configuration.CurrentConfiguration(ctx)
 	if err != nil || current.TenantAuthorityVersion() != 1 {
 		t.Fatal("enabled tenant current configuration unavailable", err)
@@ -90,6 +102,37 @@ func TestHIBPCurrentConfigurationTenantDisablementPostgres(t *testing.T) {
 		t.Fatal("restored tenant denied", err)
 	}
 
+	// Both crossings leave the tenant enabled, so only the directory versions
+	// recorded in the observation can deny the result.
+	for i, crossing := range []struct {
+		name string
+		hook func() error
+	}{
+		{"disable-restore", func() error {
+			if err := setTenant(ctx, false); err != nil {
+				return err
+			}
+			return setTenant(ctx, true)
+		}},
+		{"global-epoch", func() error {
+			_, err := pool.Raw().Exec(ctx, `UPDATE identity.global_authorities SET version=version+1 WHERE authority_id=$1`, hibpTestGlobalAuthorityID)
+			return err
+		}},
+	} {
+		calls := transport.calls.Load()
+		transport.setHook(crossing.hook)
+		request := hibpCurrentRequest(t, tenant, 3, "synthetic-hibp-tenant-crossing-"+crossing.name)
+		signal, err := provider.Assess(ctx, request)
+		transport.setHook(nil)
+		if !errors.Is(err, risk.ErrInvalidEvidenceExecution) || signal != (risk.Signal{}) || transport.calls.Load() != calls+1 {
+			t.Fatal("directory version change during provider IO returned usable evidence", crossing.name, err)
+		}
+		after, err := c.Configuration.CurrentConfiguration(ctx)
+		if err != nil || (i == 0 && after.TenantAuthorityVersion() != restored.TenantAuthorityVersion()+2) || (i == 1 && after.GlobalAuthorityVersion() != restored.GlobalAuthorityVersion()+1) {
+			t.Fatal("crossing did not advance the expected directory version", crossing.name, err)
+		}
+	}
+
 	// A disable committed during provider IO denies the result.
 	transport.setHook(func() error { return setTenant(ctx, false) })
 	crossing := hibpCurrentRequest(t, tenant, 3, "synthetic-hibp-tenant-crossing")
@@ -97,7 +140,7 @@ func TestHIBPCurrentConfigurationTenantDisablementPostgres(t *testing.T) {
 		t.Fatal("tenant disable during provider IO returned usable evidence", err)
 	}
 	transport.setHook(nil)
-	if transport.calls.Load() != 3 {
+	if transport.calls.Load() != 5 {
 		t.Fatal("crossing request did not reach the provider exactly once")
 	}
 	if _, err := c.Configuration.CurrentConfiguration(ctx); !forbidden(err) {

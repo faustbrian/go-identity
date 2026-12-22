@@ -6,7 +6,10 @@
   deny current HIBP configuration, and therefore screening, for a tenant that is
   missing or disabled in the kernel directory. The observation records the
   directory versions, so a disable or restore during provider IO denies and a
-  restore never revives an earlier observation.
+  restore never revives an earlier observation. Migration: set
+  `GlobalAuthorityID` and seed directory authority for every HIBP tenant; a
+  wrong `GlobalAuthorityID` or an unseeded tenant reads as Forbidden, the same
+  as a disabled tenant.
 
 - Compose the existing observed HIBP checker with actual native current
   configuration and risk-policy/key custody, before and after provider access.
