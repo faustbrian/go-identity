@@ -294,8 +294,10 @@ and `options`, containing the **exact** native `TransferJSON` document with its
 `publicKey` wrapper. Save that original command/ceremony ID for completion.
 Registration `pubKeyCredParams` describes the native supported passkey profile:
 ES256 (`-7`), EdDSA (`-8`, Ed25519 only), explicitly selected RS256 (`-257`), or
-an ordered unique combination of these. The response schema permits one to
-three unique parameters; it does not select an
+an ordered unique combination of these. Set `FeatureConfig.RegistrationAlgorithms`
+to the native `Protocol.Algorithms` so the response schema advertises exactly
+that selection: nil documents only ES256, and an explicit list permits exactly
+its algorithms and parameter count. It does not select an
 algorithm, reorder the native list or authorize an unselected key. Native
 configuration and verification remain authoritative, and the native default
 remains ES256. Other algorithms are not part of this passkey profile.

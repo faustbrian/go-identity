@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Project the native registration algorithm selection into OpenAPI with
+  `FeatureConfig.RegistrationAlgorithms`. The default schema now advertises
+  only ES256, and an explicit selection advertises exactly its algorithms
+  and parameter count instead of every supported algorithm.
+
 - Describe explicitly selected native RS256 registration options in OpenAPI,
   permitting at most three unique supported parameters without changing native
   option generation, algorithm selection, verification or the ES256 default.

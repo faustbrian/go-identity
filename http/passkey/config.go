@@ -269,7 +269,13 @@ type FeatureConfig struct {
 	// direct. This is trusted startup metadata, never a request option or an
 	// authority to change the borrowed native verifier's policy.
 	RegistrationAttestation webauthn.AttestationPolicy
-	Registration            *RegistrationConfig
+	// RegistrationAlgorithms projects the frozen native Protocol.Algorithms
+	// selection into response documentation only. Nil documents the native
+	// ES256 default; an explicit list must be the same ordered unique subset of
+	// ES256, EdDSA and RS256 the native owner verifies. It selects no algorithm
+	// and never overrides native verification.
+	RegistrationAlgorithms []webauthn.Algorithm
+	Registration           *RegistrationConfig
 	// SessionEnrollment selects current-session genuine-UV additional-key
 	// enrollment instead of the legacy password-proof Registration profile.
 	SessionEnrollment *SessionEnrollmentConfig

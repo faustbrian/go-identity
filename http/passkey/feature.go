@@ -2,6 +2,7 @@ package passkeyhttp
 
 import (
 	"net/http"
+	"slices"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 	webauthn "github.com/faustbrian/go-webauthn"
@@ -27,6 +28,10 @@ func NewFeatureWithMiddleware(c FeatureConfig, middleware []identityhttp.Middlew
 	if c.RegistrationAttestation != webauthn.NoneAttestation && c.Registration == nil && c.SessionEnrollment == nil && c.Signup == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
+	if !validRegistrationAlgorithms(c.RegistrationAlgorithms) || c.RegistrationAlgorithms != nil && c.Registration == nil && c.SessionEnrollment == nil && c.Signup == nil {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	c.RegistrationAlgorithms = slices.Clone(c.RegistrationAlgorithms)
 	if c.Update != nil && c.SessionUpdate != nil || c.Registration != nil && c.SessionEnrollment != nil || c.Delete != nil && c.SessionDeletion != nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
@@ -111,4 +116,21 @@ func NewFeatureWithMiddleware(c FeatureConfig, middleware []identityhttp.Middlew
 		}
 	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "passkey", Operations: ops})
+}
+
+// validRegistrationAlgorithms mirrors the native passkey profile: nil is the
+// ES256 default; an explicit list is a non-empty ordered unique subset.
+func validRegistrationAlgorithms(algorithms []webauthn.Algorithm) bool {
+	if algorithms == nil {
+		return true
+	}
+	if len(algorithms) == 0 || len(algorithms) > 3 {
+		return false
+	}
+	for i, algorithm := range algorithms {
+		if algorithm != webauthn.ES256 && algorithm != webauthn.EdDSA && algorithm != webauthn.RS256 || slices.Contains(algorithms[:i], algorithm) {
+			return false
+		}
+	}
+	return true
 }

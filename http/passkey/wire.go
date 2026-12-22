@@ -122,16 +122,16 @@ func passkeyWire(c FeatureConfig, name string) *identityhttp.WireOperation {
 			success = sessionUpdateResultWire(fresh, replay)
 		}
 	case options:
-		var browserOptions any = protocolOptionsWire(registration, c.RegistrationAttestation)
+		var browserOptions any = protocolOptionsWire(registration, c.RegistrationAttestation, c.RegistrationAlgorithms)
 		if registration && c.SessionEnrollment != nil {
-			assertion := protocolOptionsWire(false, webauthn.NoneAttestation)
+			assertion := protocolOptionsWire(false, webauthn.NoneAttestation, nil)
 			key := assertion["properties"].(map[string]any)["publicKey"].(map[string]any)
 			key["properties"].(map[string]any)["allowCredentials"] = map[string]any{"type": "array", "minItems": 1, "maxItems": 1, "items": wireObject([]string{"type", "id"}, map[string]any{"type": map[string]any{"const": "public-key"}, "id": wireText(1366)})}
 			key["required"] = append(key["required"].([]string), "allowCredentials")
 			browserOptions = map[string]any{"oneOf": []any{assertion, browserOptions}}
 		}
 		if !registration && c.Signin.Conditional {
-			conditional := protocolOptionsWire(false, webauthn.NoneAttestation)
+			conditional := protocolOptionsWire(false, webauthn.NoneAttestation, nil)
 			conditional["required"] = []string{"publicKey", "mediation"}
 			conditional["properties"].(map[string]any)["mediation"] = map[string]any{"const": "conditional"}
 			if c.Signin.DiscoverableOnly {
@@ -336,7 +336,7 @@ func sessionUpdateResultWire(fresh, replay map[string]any) any {
 }
 
 func sessionAssertionOptionsWire() map[string]any {
-	options := protocolOptionsWire(false, webauthn.NoneAttestation)
+	options := protocolOptionsWire(false, webauthn.NoneAttestation, nil)
 	key := options["properties"].(map[string]any)["publicKey"].(map[string]any)
 	key["properties"].(map[string]any)["allowCredentials"] = map[string]any{"type": "array", "minItems": 1, "maxItems": 1, "items": wireObject([]string{"type", "id"}, map[string]any{"type": map[string]any{"const": "public-key"}, "id": map[string]any{"type": "string", "minLength": 1, "maxLength": 1366, "pattern": "^[A-Za-z0-9_-]+$"}})}
 	key["required"] = append(key["required"].([]string), "allowCredentials")
@@ -387,14 +387,23 @@ func browserResponseWire(registration bool) any {
 	return wireObject([]string{"id", "rawId", "type", "response"}, map[string]any{"id": encoded, "rawId": encoded, "type": map[string]any{"const": "public-key"}, "response": wireObject(required, fields), "clientExtensionResults": map[string]any{"type": "object", "maxProperties": 16}})
 }
 
-func protocolOptionsWire(registration bool, policy webauthn.AttestationPolicy) map[string]any {
+func protocolOptionsWire(registration bool, policy webauthn.AttestationPolicy, algorithms []webauthn.Algorithm) map[string]any {
 	challenge := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"}
 	fields := map[string]any{"challenge": challenge, "timeout": map[string]any{"const": 300000}, "userVerification": map[string]any{"const": "required"}}
 	required := []string{"challenge", "timeout", "userVerification"}
 	if registration {
 		fields["rp"] = wireObject([]string{"id", "name"}, map[string]any{"id": wireText(253), "name": wireText(256)})
 		fields["user"] = wireObject([]string{"id", "name", "displayName"}, map[string]any{"id": challenge, "name": challenge, "displayName": challenge})
-		fields["pubKeyCredParams"] = map[string]any{"type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true, "items": wireObject([]string{"type", "alg"}, map[string]any{"type": map[string]any{"const": "public-key"}, "alg": map[string]any{"type": "integer", "enum": []int{-7, -8, -257}}})}
+		// The native owner emits exactly its selected list, so the document
+		// advertises only those algorithms and exactly that many parameters.
+		selected := []int{int(webauthn.ES256)}
+		if algorithms != nil {
+			selected = make([]int, len(algorithms))
+			for i, algorithm := range algorithms {
+				selected[i] = int(algorithm)
+			}
+		}
+		fields["pubKeyCredParams"] = map[string]any{"type": "array", "minItems": len(selected), "maxItems": len(selected), "uniqueItems": true, "items": wireObject([]string{"type", "alg"}, map[string]any{"type": map[string]any{"const": "public-key"}, "alg": map[string]any{"type": "integer", "enum": selected}})}
 		attestation := "none"
 		if policy == webauthn.PackedSelfAttestation {
 			attestation = "direct"
