@@ -254,7 +254,7 @@ func emailManagementPreparationDenial(b RequestKeyPreparationBinding) bool {
 }
 
 // phonePreparationDenial selects only the native keyed phone-change send and
-// update owners, whose preparation returns ProofDeniedError for a genuine
+// update and phone enrollment owners, whose preparation returns ProofDeniedError for a genuine
 // proof, CSRF, actor or session mismatch or an explicit policy Deny.
 func phonePreparationDenial(b RequestKeyPreparationBinding) bool {
 	if b.Scope.Method != "POST" || b.Scope.ActorKind != authorization.SubjectUser || b.Scope.RouteID != b.Feature.Operation.OperationID ||
@@ -264,6 +264,7 @@ func phonePreparationDenial(b RequestKeyPreparationBinding) bool {
 	for _, op := range [...]identity.FeatureOperation{
 		{Owner: "identity/phone", OperationID: "identity.phone.send-verification", SchemaID: "identity.phone.send-verification.change.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 		{Owner: "identity/phone", OperationID: "identity.phone.update", SchemaID: "identity.phone.update.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+		{Owner: "identity/phone", OperationID: "identity.phone.send-verification", SchemaID: "identity.phone.send-verification.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 	} {
 		if b.Feature.Operation == op {
 			return true

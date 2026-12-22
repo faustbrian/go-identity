@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pass through the native keyed phone enrollment owner's dedicated
+  `ProofDeniedError` from request-key preparation.
+
 - Pass through the native keyed phone-change send and update owners'
   dedicated `ProofDeniedError` from request-key preparation. Phone enrollment,
   removal and every helper `ForbiddenError` stay redacted.
