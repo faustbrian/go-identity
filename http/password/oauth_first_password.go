@@ -262,8 +262,8 @@ func NewOAuthFirstPasswordHandlerWithMiddleware(c OAuthFirstPasswordConfig, midd
 			if !s.read.Authenticated {
 				return s, failure{status: 401, code: "denied"}
 			}
-			if s.read.ValidateAt(c.Now()) != nil {
-				return s, expiredSession
+			if stale := sessionFailure(s.read, c.Now()); stale != nil {
+				return s, stale
 			}
 			b, err := s.read.Session.Bindings()
 			if err != nil || b.TenantID != s.facts.TenantID() {
@@ -276,8 +276,8 @@ func NewOAuthFirstPasswordHandlerWithMiddleware(c OAuthFirstPasswordConfig, midd
 			return s, nil
 		},
 		Admit: func(r *http.Request, s OAuthFirstPasswordState) error {
-			if s.read.ValidateAt(c.Now()) != nil {
-				return expiredSession
+			if stale := sessionFailure(s.read, c.Now()); stale != nil {
+				return stale
 			}
 			out, err := c.Rate.Admit(r.Context(), s.facts, identityhttp.KeyedSecretRateRequest{OperationID: "identity.password.set", UserID: s.user, IdempotencyKey: s.key})
 			if errors.Is(err, identityhttp.ErrRateLimited) {
@@ -286,8 +286,8 @@ func NewOAuthFirstPasswordHandlerWithMiddleware(c OAuthFirstPasswordConfig, midd
 			if err != nil || !out.Allowed {
 				return identityhttp.ErrUnavailable
 			}
-			if s.read.ValidateAt(c.Now()) != nil {
-				return expiredSession
+			if stale := sessionFailure(s.read, c.Now()); stale != nil {
+				return stale
 			}
 			return nil
 		},
@@ -296,8 +296,8 @@ func NewOAuthFirstPasswordHandlerWithMiddleware(c OAuthFirstPasswordConfig, midd
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			if s.read.ValidateAt(c.Now()) != nil {
-				reject(w, r, expiredSession)
+			if stale := sessionFailure(s.read, c.Now()); stale != nil {
+				reject(w, r, stale)
 				return
 			}
 			b, err := s.read.Session.Bindings()
@@ -332,8 +332,8 @@ func NewOAuthFirstPasswordHandlerWithMiddleware(c OAuthFirstPasswordConfig, midd
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			if s.read.ValidateAt(c.Now()) != nil {
-				reject(w, r, expiredSession)
+			if stale := sessionFailure(s.read, c.Now()); stale != nil {
+				reject(w, r, stale)
 				return
 			}
 			caller := authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{Tenant: authorization.TenantID(s.facts.TenantID()), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(s.user)}, Action: "identity.password.set", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(s.user)}}}
@@ -352,7 +352,7 @@ func NewOAuthFirstPasswordHandlerWithMiddleware(c OAuthFirstPasswordConfig, midd
 					var conflict identity.ConflictError
 					var busy identity.InProgressError
 					switch {
-					case (errors.As(err, &denied) || errors.As(err, &proofDenied)) && s.read.ValidateAt(c.Now()) != nil:
+					case (errors.As(err, &denied) || errors.As(err, &proofDenied)) && result.Outcome != identity.CommitOutcomeCommitted && sessionExpired(s.read, c.Now()):
 						// The owner denies a session that expired during the
 						// attempt; report it as expired, like Authenticate.
 						f = expiredSession

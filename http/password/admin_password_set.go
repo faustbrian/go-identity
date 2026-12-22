@@ -165,9 +165,14 @@ func (h *adminPasswordSetHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		fail(401, "denied")
 		return
 	}
-	if read.ValidateAt(h.c.Now()) != nil {
-		// An expired session is one class across the password handlers.
-		fail(401, "denied")
+	if now := h.c.Now(); read.ValidateAt(now) != nil {
+		// An expired session is one class across the password handlers;
+		// any other validation failure stays unavailable.
+		if sessionExpired(read, now) {
+			fail(401, "denied")
+		} else {
+			fail(503, "unavailable")
+		}
 		return
 	}
 	actor, err := read.Session.Bindings()
@@ -180,11 +185,15 @@ func (h *adminPasswordSetHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 	var admissionErr error
 	var retry time.Duration
 	result, err := h.c.Service.SetWithAdmission(ctx, input, func(bounded context.Context, user identity.UserID) error {
-		if !attempted && read.ValidateAt(h.c.Now()) != nil {
-			expired = true
-		}
-		if attempted || expired || bounded == nil || bounded.Err() != nil || ctx.Err() != nil || user != actor.UserID {
+		if attempted || bounded == nil || bounded.Err() != nil || ctx.Err() != nil || user != actor.UserID {
 			attempted = true
+			admissionErr = identity.UnavailableError{}
+			return admissionErr
+		}
+		// Only a session past its lifetime is reported as expired; a lapsed
+		// read window or a clock fault stays unavailable.
+		if now := h.c.Now(); read.ValidateAt(now) != nil {
+			attempted, expired = true, sessionExpired(read, now)
 			admissionErr = identity.UnavailableError{}
 			return admissionErr
 		}
@@ -220,7 +229,7 @@ func (h *adminPasswordSetHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		fail(429, "rate_limited")
 		return
 	}
-	if expired && admissionErr != nil || err != nil && read.ValidateAt(h.c.Now()) != nil && errors.As(err, new(identity.ForbiddenError)) {
+	if expired && admissionErr != nil || err != nil && result.Outcome != identity.CommitOutcomeCommitted && errors.As(err, new(identity.ForbiddenError)) && sessionExpired(read, h.c.Now()) {
 		// The session expired before admission or during the attempt.
 		fail(401, "denied")
 		return

@@ -92,6 +92,7 @@ func TestAdminPasswordSetTransportRejectsBeforeAuthority(t *testing.T) {
 type expiringAdminPasswordSet struct {
 	calls  int
 	during func()
+	result password.AdminPasswordSetResult
 	err    error
 	admit  bool
 }
@@ -111,32 +112,52 @@ func (o *expiringAdminPasswordSet) SetWithAdmission(ctx context.Context, _ passw
 			return password.AdminPasswordSetResult{}, err
 		}
 	}
-	return password.AdminPasswordSetResult{}, o.err
+	return o.result, o.err
 }
 func (o *expiringAdminPasswordSet) Recover(context.Context, identity.RecoveryQuery, authorization.DecisionContext) (password.AdminPasswordSetResult, error) {
 	panic("HTTP must not create a recovery path")
 }
 
-// An expired session is 401 at every admin set stage: before the owner,
-// at admission and when the owner denies a session that expired meanwhile.
+// Only a session past its lifetime is expired (401) at every admin set stage;
+// a lapsed read window stays 503 before the owner and 403 after an owner
+// denial, and a committed denial is never reclassified. The fixture session
+// idles out 5s after the request starts; its read window is 20s.
 func TestAdminPasswordSetExpiredSessionIsUnauthenticated(t *testing.T) {
+	const nearIdle = 30*time.Minute - 5*time.Second
 	body := `{"userID":"AAAAAAAAAAAAAAAAAAAAAQ","newPassword":" replacement password ","forceChange":false,"sessionDisposition":"revoke-all","reason":"helpdesk reset"}`
-	for _, stage := range []string{"authenticate", "admission", "owner"} {
-		t.Run(stage, func(t *testing.T) {
-			f := newChange(t, session.CredentialCookie)
-			owner := &expiringAdminPasswordSet{}
-			expire := func() { f.clock.now = f.clock.now.Add(21 * time.Second) }
-			switch stage {
-			case "admission":
-				owner.during, owner.admit = expire, true
-			case "owner":
-				owner.during, owner.err = expire, identity.ForbiddenError{}
+	for _, row := range []struct {
+		name      string
+		idle      time.Duration
+		handler   time.Duration
+		during    time.Duration
+		admit     bool
+		committed bool
+		ownerErr  error
+		status    int
+		calls     int
+	}{
+		{name: "lifetime expiry at authenticate", idle: nearIdle, handler: 6 * time.Second, status: http.StatusUnauthorized},
+		{name: "window lapse at authenticate", idle: time.Minute, handler: 21 * time.Second, status: http.StatusServiceUnavailable},
+		{name: "lifetime expiry at admission", idle: nearIdle, during: 6 * time.Second, admit: true, status: http.StatusUnauthorized, calls: 1},
+		{name: "window lapse at admission", idle: time.Minute, during: 21 * time.Second, admit: true, status: http.StatusServiceUnavailable, calls: 1},
+		{name: "owner deny after lifetime expiry", idle: nearIdle, during: 6 * time.Second, ownerErr: identity.ForbiddenError{}, status: http.StatusUnauthorized, calls: 1},
+		{name: "owner deny after window lapse", idle: time.Minute, during: 21 * time.Second, ownerErr: identity.ForbiddenError{}, status: http.StatusForbidden, calls: 1},
+		{name: "committed deny after lifetime expiry", idle: nearIdle, during: 6 * time.Second, ownerErr: identity.ForbiddenError{}, committed: true, status: http.StatusForbidden, calls: 1},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			f := newChangeActive(t, session.CredentialCookie, row.idle)
+			owner := &expiringAdminPasswordSet{admit: row.admit, err: row.ownerErr}
+			if row.committed {
+				owner.result = password.AdminPasswordSetResult{CommandID: changeCommandID, Outcome: identity.CommitOutcomeCommitted}
+			}
+			if row.during != 0 {
+				owner.during = func() { f.clock.now = f.clock.now.Add(row.during) }
 			}
 			c := passwordhttp.AdminPasswordSetConfig{Network: f.config.Network, Sessions: f.config.Sessions, Service: owner, Rate: &unusedAdminPasswordRate{}, Cookie: f.config.Cookie, TrustedOrigins: f.config.TrustedOrigins, PolicyRevision: 1, Now: f.clock.Now, MaximumDuration: time.Second}
-			if stage == "authenticate" {
+			if row.handler != 0 {
 				// The session service reads at the original instant; only the
-				// handler's clock has moved past the read's validity.
-				c.Now = func() time.Time { return f.clock.now.Add(21 * time.Second) }
+				// handler's clock has moved.
+				c.Now = func() time.Time { return f.clock.now.Add(row.handler) }
 			}
 			h, err := passwordhttp.NewAdminPasswordSetHandler(c)
 			if err != nil {
@@ -148,12 +169,8 @@ func TestAdminPasswordSetExpiredSessionIsUnauthenticated(t *testing.T) {
 			r.RequestURI = r.URL.RequestURI()
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
-			wantCalls := 1
-			if stage == "authenticate" {
-				wantCalls = 0
-			}
-			if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"error":"denied"`) || owner.calls != wantCalls {
-				t.Fatal("expired admin session was not unauthenticated", w.Code, owner.calls)
+			if w.Code != row.status || owner.calls != row.calls {
+				t.Fatal("admin session validity misclassified", w.Code, owner.calls)
 			}
 		})
 	}

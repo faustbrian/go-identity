@@ -279,7 +279,7 @@ func TestOAuthFirstPasswordHTTPRetainsOriginalValidityAcrossTypedHooks(t *testin
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, oauthFirstPasswordRequest(f))
-	if w.Code != http.StatusUnauthorized || o.calls != 0 || o.reads != 0 || f.reader.calls != 1 || f.rate.calls != 1 {
+	if w.Code != 503 || o.calls != 0 || o.reads != 0 || f.reader.calls != 1 || f.rate.calls != 1 {
 		t.Fatal("typed middleware renewed original observation")
 	}
 }

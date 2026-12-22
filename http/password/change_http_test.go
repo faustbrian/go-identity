@@ -145,6 +145,13 @@ type changeFixture struct {
 
 func newChange(t *testing.T, mode session.CredentialKind) *changeFixture {
 	t.Helper()
+	return newChangeActive(t, mode, time.Minute)
+}
+
+// newChangeActive builds the change fixture with a session last active
+// idle ago; the fixture's idle limit is 30 minutes.
+func newChangeActive(t *testing.T, mode session.CredentialKind, idle time.Duration) *changeFixture {
+	t.Helper()
 	now := time.Unix(1800000000, 0)
 	f := &changeFixture{clock: &testClock{now: now}, reader: &observationReader{}, rate: &atomicOwner{}, work: &workflow{}, ctx: t.Context()}
 	token, _ := session.NewToken(32)
@@ -160,8 +167,8 @@ func newChange(t *testing.T, mode session.CredentialKind) *changeFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proof := auth.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: "tenant-a", Subject: "user-a", Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: "session-issue", Audience: "identity-service", IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}
-	record, err := session.NewSession(session.SessionSpec{SessionID: "session-a", FamilyID: "family-a", TenantID: "tenant-a", UserID: "user-a", Audience: "identity-service", Version: 1, FamilyVersion: 1, Remember: remember, Authority: authority, Lookup: digest, IssuedAt: now.Add(-time.Minute), LastActivityAt: now.Add(-time.Minute), Authentication: session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: proof, ProofVersion: 1, CredentialID: "password-a", CredentialVersion: 1}})
+	proof := auth.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: "tenant-a", Subject: "user-a", Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: "session-issue", Audience: "identity-service", IssuedAt: now.Add(-idle), ExpiresAt: now.Add(time.Minute)}
+	record, err := session.NewSession(session.SessionSpec{SessionID: "session-a", FamilyID: "family-a", TenantID: "tenant-a", UserID: "user-a", Audience: "identity-service", Version: 1, FamilyVersion: 1, Remember: remember, Authority: authority, Lookup: digest, IssuedAt: now.Add(-idle), LastActivityAt: now.Add(-idle), Authentication: session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: proof, ProofVersion: 1, CredentialID: "password-a", CredentialVersion: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +385,7 @@ func TestPasswordChangeHonorsOriginalValidityAndProtectsHookResponses(t *testing
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, changeRequest(f))
-	if w.Code != http.StatusUnauthorized || f.work.calls != 0 || f.work.proofReads != 0 || w.Header().Get("Set-Cookie") != "" || len(w.Header()["set-cookie"]) != 0 || len(w.Header()["Trailer:X-CSRF-Token"]) != 0 {
+	if w.Code != 503 || f.work.calls != 0 || f.work.proofReads != 0 || w.Header().Get("Set-Cookie") != "" || len(w.Header()["set-cookie"]) != 0 || len(w.Header()["Trailer:X-CSRF-Token"]) != 0 {
 		t.Fatal("expired authority or hook credential escape")
 	}
 }
@@ -462,29 +469,56 @@ func TestPasswordChangeMapsProofDenialAndOutage(t *testing.T) {
 	}
 }
 
-// An expired session is one class at the HTTP boundary: 401, whether the
-// handler finds it expired at Authenticate or the owner denies a session that
-// expired during the attempt. Neither is an outage, and the client must sign
-// in again rather than retry.
+// Only a session past its lifetime is expired: 401 at Authenticate and for an
+// owner denial that committed nothing. A lapsed read-acceptance window inside
+// a valid lifetime, or a broken clock, stays 503, and an owner denial after a
+// lapse stays 403. The fixture session idles out 5s after the request starts;
+// its read window is 20s.
 func TestPasswordChangeExpiredSessionIsUnauthenticated(t *testing.T) {
+	const nearIdle = 30*time.Minute - 5*time.Second
 	for _, mode := range []session.CredentialKind{session.CredentialBearer, session.CredentialCookie} {
-		t.Run("authenticate", func(t *testing.T) {
-			f := newChange(t, mode)
-			f.config.Now = func() time.Time { return f.clock.now.Add(21 * time.Second) }
-			w := serveChange(t, f, changeRequest(f))
-			if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"error":"denied"`) || f.work.calls != 0 || f.work.proofReads != 0 {
-				t.Fatal("expired session at Authenticate was not unauthenticated", mode, w.Code)
-			}
-		})
-		t.Run("owner", func(t *testing.T) {
-			f := newChange(t, mode)
-			f.work.result, f.work.err = password.ChangeResult{}, identity.ProofDeniedError{}
-			f.work.during = func() { f.clock.now = f.clock.now.Add(21 * time.Second) }
-			w := serveChange(t, f, changeRequest(f))
-			var out passwordhttp.ChangeResponse
-			if w.Code != http.StatusUnauthorized || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Changed || out.CommitOutcome != "none" || f.work.calls != 1 {
-				t.Fatal("owner denial of an expired session was not unauthenticated", mode, w.Code)
-			}
-		})
+		for _, row := range []struct {
+			name      string
+			idle      time.Duration
+			handler   time.Duration
+			during    time.Duration
+			broken    bool
+			ownerErr  error
+			committed bool
+			status    int
+			calls     int
+		}{
+			{name: "lifetime expiry at authenticate", idle: nearIdle, handler: 6 * time.Second, status: http.StatusUnauthorized},
+			{name: "window lapse at authenticate", idle: time.Minute, handler: 21 * time.Second, status: http.StatusServiceUnavailable},
+			{name: "broken clock at authenticate", idle: time.Minute, broken: true, status: http.StatusServiceUnavailable},
+			{name: "owner deny after lifetime expiry", idle: nearIdle, during: 6 * time.Second, ownerErr: identity.ProofDeniedError{}, status: http.StatusUnauthorized, calls: 1},
+			{name: "owner deny after window lapse", idle: time.Minute, during: 21 * time.Second, ownerErr: identity.ProofDeniedError{}, status: http.StatusForbidden, calls: 1},
+			{name: "owner forbidden after lifetime expiry", idle: nearIdle, during: 6 * time.Second, ownerErr: identity.ForbiddenError{}, status: http.StatusUnauthorized, calls: 1},
+			{name: "committed deny after lifetime expiry", idle: nearIdle, during: 6 * time.Second, ownerErr: identity.ForbiddenError{}, committed: true, status: http.StatusForbidden, calls: 1},
+		} {
+			t.Run(row.name, func(t *testing.T) {
+				f := newChangeActive(t, mode, row.idle)
+				if row.handler != 0 {
+					f.config.Now = func() time.Time { return f.clock.now.Add(row.handler) }
+				}
+				if row.broken {
+					f.config.Now = func() time.Time { return time.Time{} }
+				}
+				if row.ownerErr != nil {
+					f.work.result, f.work.err = password.ChangeResult{}, row.ownerErr
+					if row.committed {
+						f.work.result = password.ChangeResult{CommandID: changeCommandID, Outcome: identity.CommitOutcomeCommitted}
+					}
+					f.work.during = func() { f.clock.now = f.clock.now.Add(row.during) }
+				}
+				w := serveChange(t, f, changeRequest(f))
+				if w.Code != row.status || f.work.calls != row.calls {
+					t.Fatal("session validity misclassified", mode, w.Code, f.work.calls)
+				}
+				if row.status == http.StatusUnauthorized && !strings.Contains(w.Body.String(), `"error":"denied"`) {
+					t.Fatal("expired session code", w.Body.String())
+				}
+			})
+		}
 	}
 }
