@@ -307,7 +307,9 @@ CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identit
 	if err != nil || original.Authorize(capability.Grant{}, m.IssuerURL, time.Now()) == nil {
 		t.Fatal("metadata fabricated factor authority", err)
 	}
+	var childWire string
 	if err := proof.Transfer(ctx, func(ctx context.Context, raw []byte) error {
+		childWire = string(raw)
 		grant, err := capability.Verify(ctx, string(raw), keys, capability.VerifyOptions{Issuer: m.IssuerURL, Now: time.Now(), Limits: capability.DefaultLimits()})
 		if err != nil {
 			return err
@@ -315,6 +317,31 @@ CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identit
 		return original.Authorize(grant, m.IssuerURL, time.Now())
 	}); err != nil {
 		t.Fatal("original child custody cannot authorize its MFA scope", err)
+	}
+	// The completion owner rebuilds the original SMS first step from durable
+	// history and the original browser; nothing is trusted from the caller.
+	child := func() capability.Proof {
+		t.Helper()
+		p, err := capability.ParseProof(childWire, capability.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	readCaller := caller.Clone()
+	readCaller.Request.Action = "identity.mfa.totp-verify"
+	primary, err := service.ReadMFAPhoneOTPPrimary(ctx, child(), original, bearer, readCaller)
+	sb, _ := original.Bindings()
+	if err != nil || string(primary.CommandID) != string(sb.PrimaryProofID) || primary.Authentication.ChallengeID != string(sent.CommandID) || primary.Authentication.IdentifierKind != identity.IdentifierPhone || !primary.Authentication.AuthenticatedAt.Equal(sb.IssuedAt) || !primary.Authentication.ValidUntil.Equal(sb.PrimaryProofExpiresAt) || primary.Recipient.User.ID != user {
+		t.Fatal("original SMS primary was not rebuilt from durable history", err)
+	}
+	if _, err := service.ReadMFAPhoneOTPPrimary(ctx, child(), original, bearerauth.NewBearerCredential(strings.Repeat("Z", 42)+"A"), readCaller); err == nil {
+		t.Fatal("foreign browser rebuilt the SMS primary")
+	}
+	foreignTenant := readCaller.Clone()
+	foreignTenant.Request.Tenant = "AAAAAAAAAAAAAAAAAAAAAw"
+	if _, err := service.ReadMFAPhoneOTPPrimary(ctx, child(), original, bearer, foreignTenant); err == nil {
+		t.Fatal("foreign tenant rebuilt the SMS primary")
 	}
 	restarted, err := NewPhoneMFASigninService(pool, c, m, crypto)
 	if err != nil {

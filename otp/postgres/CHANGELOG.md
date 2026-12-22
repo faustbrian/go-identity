@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `PhoneSigninService.ReadMFAPhoneOTPPrimary`, which rebuilds the
+  original SMS-code first step behind a phone MFA continuation from durable
+  history: the committed signin, the finalized SMS challenge, original
+  browser possession and the current matching phone recipient. It consumes
+  nothing and issues no session; TOTP completion uses it as evidence.
+
 - Add `NewPhoneMFASigninService`: SMS-code signin for a recipient with
   confirmed TOTP returns a non-final MFA continuation and its one-use child
   instead of a session. SMS consumption, pre-auth, continuation and child
