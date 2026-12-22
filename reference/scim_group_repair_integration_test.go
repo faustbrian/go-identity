@@ -87,7 +87,8 @@ func proveReferenceSCIMGroupRepairHTTPS(t *testing.T, ctx context.Context, f liv
 	policy.target = target
 	policy.mu.Unlock()
 	admit := func(context.Context, scim.ProtocolClient) *scim.Error { return nil }
-	groups := make([]string, 2)
+	// groups[1] is an independent source; groups[2] is the next repair page.
+	groups := make([]string, 3)
 	for i := range groups {
 		out, err := native.ExecuteManagedAdmittedGroupCreate(ctx, otpTenant, scim.Request{Operation: scim.GroupCreate, Credential: bearer,
 			IdempotencyKey: fmt.Sprintf("reference-group-repair-group-%d", i), ContentType: "application/scim+json",
@@ -201,7 +202,7 @@ func proveReferenceSCIMGroupRepairHTTPS(t *testing.T, ctx context.Context, f liv
 		}
 		return worker
 	}
-	for _, group := range groups[1:] {
+	for _, group := range groups[1:2] {
 		selectedMapping := mapping
 		selectedMapping.Groups = []scimorganization.DirectoryGroupTeamMapping{{GroupID: group, TeamID: team}}
 		result, err := workerFor(selectedMapping).Apply(ctx, generation.ID, batchFor(group, sso.DirectoryMembershipAdd))
@@ -256,5 +257,101 @@ func proveReferenceSCIMGroupRepairHTTPS(t *testing.T, ctx context.Context, f liv
  (SELECT count(*) FROM identity.commands WHERE purpose=$2 AND state='committed'),active FROM organization.directory_team_grants WHERE group_id=$1`,
 		groups[0], sso.DirectoryTeamMembershipOperation().OperationID).Scan(&parents, &children, &active); err != nil || parents != 1 || children != 2 || !active {
 		t.Fatal("HTTP Group repair duplicated or bypassed original native custody", parents, children, active, err)
+	}
+	proveReferenceSCIMGroupRepairNextPage(t, ctx, f, c, deps, workers, serverConfig, publish, call, referenceSCIMGroupRepairPages{
+		route: route, request: request, key: key, first: first, groups: groups, mapping: mapping, original: original,
+		generation: generation.ID, status: directory.Status, batchFor: batchFor, workerFor: workerFor, ordinary: contributor})
+}
+
+type referenceSCIMGroupRepairPages struct {
+	route, request, key string
+	first               []byte
+	groups              []string
+	mapping             scimorganization.DirectoryMappingConfig
+	original            sso.DirectoryDeltaBatch
+	generation          identity.CommandID
+	status              func(context.Context, identity.CommandID) (ssopg.DirectorySyncGeneration, error)
+	batchFor            func(string, sso.DirectoryMembershipAction) sso.DirectoryDeltaBatch
+	workerFor           func(scimorganization.DirectoryMappingConfig) *ssopg.DirectoryGroupSyncService
+	ordinary            sso.DirectorySyncContributor
+}
+
+// The next Group page repairs a distinct mapped Group in the same generation,
+// admitted on the first page's committed checkpoint. The first page's original
+// HTTPS result stays exactly replayable only through retained Group replay.
+func proveReferenceSCIMGroupRepairNextPage(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies,
+	workers []deliverypg.WorkerConfig, serverConfig reference.ReferenceConfig, publish func(http.Handler),
+	call func(string, string, string, string, bool, int, ...func(*http.Request)) []byte, x referenceSCIMGroupRepairPages) {
+	t.Helper()
+	selectPage := func(mapping scimorganization.DirectoryMappingConfig, batch sso.DirectoryDeltaBatch, contributor sso.DirectorySyncContributor) {
+		t.Helper()
+		selection := *c.HTTPManagedSCIMConnectionReconcile
+		selection.GroupRepair = &reference.ManagedSCIMGroupRepairConfiguration{Mapping: mapping,
+			Original: scimpg.ManagedConnectionGroupRepairConfig{GenerationID: x.generation, Batch: batch, Contributor: contributor}}
+		c.HTTPManagedSCIMConnectionReconcile = &selection
+		rebindReferenceSCIMGroupWithdrawal(t, ctx, c, deps, workers, serverConfig, publish)
+	}
+	retained := func(mapping scimorganization.DirectoryMappingConfig) sso.DirectorySyncContributor {
+		t.Helper()
+		contributor, err := x.workerFor(mapping).ForGenerationWithRetainedGroupReplay(x.generation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return contributor
+	}
+	firstPage, err := x.status(ctx, x.generation)
+	if err != nil || firstPage.State != ssopg.DirectorySyncRunning || firstPage.Checkpoint == x.original.PredecessorCheckpoint {
+		t.Fatal("first Group page did not advance its running generation", err)
+	}
+	nextMapping := x.mapping
+	nextMapping.Groups = []scimorganization.DirectoryGroupTeamMapping{{GroupID: x.groups[2], TeamID: x.mapping.Groups[0].TeamID}}
+	next := x.batchFor(x.groups[2], sso.DirectoryMembershipAdd)
+	next.PredecessorCheckpoint = firstPage.Checkpoint
+	selectPage(nextMapping, next, retained(nextMapping))
+	var result struct {
+		Result struct {
+			Mode     string
+			Examined uint32
+			Counts   scim.ConnectionReconcileCounts
+		}
+	}
+	second := call(http.MethodPost, x.route, x.request, "reference-group-repair-next-page", true, http.StatusOK)
+	if json.Unmarshal(second, &result) != nil || result.Result.Mode != "apply" || result.Result.Examined != 1 || result.Result.Counts != (scim.ConnectionReconcileCounts{Update: 1}) {
+		t.Fatal("next Group page did not report only its own source repair")
+	}
+	secondPage, err := x.status(ctx, x.generation)
+	if err != nil || secondPage.State != ssopg.DirectorySyncRunning || secondPage.Checkpoint == firstPage.Checkpoint || secondPage.AppliedCount != firstPage.AppliedCount+1 {
+		t.Fatal("next Group page did not advance the same generation exactly once", err)
+	}
+	settled := referenceSCIMGroupWithdrawalProtected(t, ctx, f, x.groups[0])
+	counts := func() (parents, children int) {
+		t.Helper()
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.commands WHERE purpose='identity.scim.connection-reconcile-apply' AND state='committed'),
+ (SELECT count(*) FROM identity.commands WHERE purpose=$1 AND state='committed')`, sso.DirectoryTeamMembershipOperation().OperationID).Scan(&parents, &children); err != nil {
+			t.Fatal(err)
+		}
+		return parents, children
+	}
+	if parents, children := counts(); parents != 2 || children != 3 {
+		t.Fatal("next Group page duplicated or bypassed native custody", parents, children)
+	}
+	// The ordinary first-page owner refuses once a later page advanced the
+	// generation; it neither reports success nor changes authority.
+	selectPage(x.mapping, x.original, x.ordinary)
+	if again := call(http.MethodPost, x.route, x.request, x.key, true, http.StatusServiceUnavailable); bytes.Equal(again, x.first) || referenceSCIMGroupWithdrawalProtected(t, ctx, f, x.groups[0]) != settled {
+		t.Fatal("ordinary first-page retry disclosed success after the generation advanced")
+	}
+	// The retained first-page owner returns the exact original HTTPS result.
+	selectPage(x.mapping, x.original, retained(x.mapping))
+	for range 2 {
+		if again := call(http.MethodPost, x.route, x.request, x.key, true, http.StatusOK); !bytes.Equal(again, x.first) {
+			t.Fatal("first Group page lost its exact original result after the next page")
+		}
+	}
+	if final, err := x.status(ctx, x.generation); err != nil || final != secondPage || referenceSCIMGroupWithdrawalProtected(t, ctx, f, x.groups[0]) != settled {
+		t.Fatal("first-page replay changed the generation or authority", err)
+	}
+	if parents, children := counts(); parents != 2 || children != 3 {
+		t.Fatal("first-page replay repeated native effects", parents, children)
 	}
 }

@@ -921,6 +921,8 @@ github.com/faustbrian/go-sso v0.0.0-20261221044552-052a5bf3c147 h1:8/8R4Gdvz62ZR
 github.com/faustbrian/go-sso v0.0.0-20261221044552-052a5bf3c147/go.mod h1:MBL3zZvF+cxTR5uqZJvvhhict1eiE6fj3I9bJ7ysUto=
 github.com/faustbrian/go-sso v0.0.0-20261221070703-4151171568de h1:+z/u+9gK1d/Jyi/dESYdpVKVfM9qW+Ep6xNiY5cFziA=
 github.com/faustbrian/go-sso v0.0.0-20261221070703-4151171568de/go.mod h1:MBL3zZvF+cxTR5uqZJvvhhict1eiE6fj3I9bJ7ysUto=
+github.com/faustbrian/go-sso v0.0.0-20261221120527-9f6507a0e30d h1:O/KmG2IGQiuBwoEA8KoIezbznqaToenJY1sPnBetmoQ=
+github.com/faustbrian/go-sso v0.0.0-20261221120527-9f6507a0e30d/go.mod h1:MBL3zZvF+cxTR5uqZJvvhhict1eiE6fj3I9bJ7ysUto=
 github.com/faustbrian/go-sso/domain-verification v0.0.0-20261114033730-562e61a62734 h1:wi/Fl8h5KagSJogEvLMKRfY2dkNGRTC1HNcndrUL45o=
 github.com/faustbrian/go-sso/domain-verification v0.0.0-20261114033730-562e61a62734/go.mod h1:WI4BJ4aQ1ki49oDREV0ORq21xMfxr+CvP+fshGTPEkQ=
 github.com/faustbrian/go-sso/oauth2 v0.0.0-20261130012707-b851ca25b0c2 h1:SF35PHnK/+tKaKijqH7E7ASxf3qjNaYvp2OAzLDn4fY=
@@ -971,6 +973,8 @@ github.com/faustbrian/go-sso/postgres v0.0.0-20261221092731-79d9929d257b h1:etjq
 github.com/faustbrian/go-sso/postgres v0.0.0-20261221092731-79d9929d257b/go.mod h1:o5x8UsVRyCz8aVMyDBCXCM9K02Fcg4IIM81PaRBdVWQ=
 github.com/faustbrian/go-sso/postgres v0.0.0-20261221103658-d58b205445e4 h1:7uMPLu2RsDyH+5M1MES2dseKcMximqsyuwAAtnkuMSw=
 github.com/faustbrian/go-sso/postgres v0.0.0-20261221103658-d58b205445e4/go.mod h1:MIgEbwY0FoTSMiBoRILmY5/5YQ24bADZFhiKX5k48YA=
+github.com/faustbrian/go-sso/postgres v0.0.0-20261222055814-c55e28cbd8c6 h1:kqNsN56SbMOQSD+uw5/8NZVDWErgrxbr1LSB4gxTW/8=
+github.com/faustbrian/go-sso/postgres v0.0.0-20261222055814-c55e28cbd8c6/go.mod h1:IhTgwYwhbGWsCv7TiPC/yEe5nU6OvUV/tJ1sIfJlqck=
 github.com/faustbrian/go-sso/saml v0.0.0-20261212090649-5a4015d76d44 h1:0h44r20EgwbxaHl4VrY+MD8hHq5YT6PAPoid9ilOKMI=
 github.com/faustbrian/go-sso/saml v0.0.0-20261212090649-5a4015d76d44/go.mod h1:Cg0cd5R5+Br5bvLF92M79xdxpExH6ks/hxi5iwyDDu8=
 github.com/faustbrian/go-sso/saml v0.0.0-20261220081640-88f98a723517 h1:9qoXvY6LUOtOe9exonlsDfw4wWu8dk2wEd46rW6VCkE=
