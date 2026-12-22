@@ -3,11 +3,13 @@ package reference
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 	oauthhttp "github.com/faustbrian/go-identity/http/oauthserver"
+	oauth "github.com/faustbrian/go-oauth-server"
 )
 
 func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfig) ([]identityhttp.Feature, error) {
@@ -89,6 +91,9 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		op, err := oauthhttp.NewProtectedResourceMetadataOperation(context.Background(), oauthhttp.ProtectedResourceMetadataConfig{
 			Verifier: n.resourceVerifier, Network: network, SafeRate: safe, MaximumDuration: n.maximum,
 		})
+		if err == nil && !referenceResourceNamesAuthorizationServer(context.Background(), n.core, n.resourceVerifier) {
+			err = identityhttp.ErrInvalidInput
+		}
 		if err == nil {
 			browser, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: browser.ID(), Operations: append(browser.Operations(), op)})
 		}
@@ -304,4 +309,22 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		}
 	}
 	return selected, nil
+}
+
+// referenceResourceNamesAuthorizationServer requires the two well-known
+// documents to point at each other: the authorization server lists this
+// resource in protected_resources and the resource lists that issuer in
+// authorization_servers. Both come from the native constructors' own
+// projections, never from request input.
+func referenceResourceNamesAuthorizationServer(ctx context.Context, core *oauth.Service, verifier *oauth.ResourceVerifier) bool {
+	authorization, err := core.DiscoveryOauth(ctx, oauth.DiscoveryOauthRequest{})
+	if err != nil {
+		return false
+	}
+	resource, err := verifier.ProtectedResourceMetadata(ctx, oauth.ProtectedResourceMetadataRequest{})
+	if err != nil {
+		return false
+	}
+	return slices.Contains(authorization.Metadata.ProtectedResources, resource.Metadata.Resource) &&
+		slices.Contains(resource.Metadata.AuthorizationServers, authorization.Metadata.Issuer)
 }
