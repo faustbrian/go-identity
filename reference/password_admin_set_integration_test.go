@@ -4,6 +4,7 @@ package reference_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"testing"
@@ -30,6 +31,9 @@ func TestReferencePostgresNativeAdminPasswordSet(t *testing.T) {
 type referenceAdminPasswordSetPolicy struct {
 	actor, target identity.UserID
 	keyed         bool
+	// outage fails the owner's target decision: "error" with a Decide error,
+	// "stale" with a decision from another policy revision.
+	outage string
 }
 
 func (p *referenceAdminPasswordSetPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
@@ -40,6 +44,12 @@ func (p *referenceAdminPasswordSetPolicy) Decide(ctx context.Context, c authoriz
 		return authorization.Decision{}, ctx.Err()
 	}
 	target := c.Request.Resource.Type == "identity.user" && c.Request.Resource.ID == authorization.ResourceID(p.target)
+	if target && p.outage == "error" {
+		return authorization.Decision{}, authorization.ErrDecisionUnavailable
+	}
+	if target && p.outage == "stale" {
+		return authorization.Decision{Outcome: authorization.Allow, Revision: c.PolicyRevision + 1}, nil
+	}
 	admission := p.keyed && c.Request.Resource.Type == "identity.request-admission" && c.Request.Resource.ID == "identity.admin.user-password-set"
 	allowed := c.PolicyRevision == 9 && c.Request.Tenant == otpTenant && c.Request.Subject.Kind == authorization.SubjectUser && p.actor != "" && c.Request.Subject.ID == authorization.SubjectID(p.actor) && (target || admission)
 	if allowed {
@@ -178,6 +188,20 @@ func proveReferenceAdminPasswordSetNative(t *testing.T, ctx context.Context, f l
 				t.Fatal("denial changed target or reached HIBP")
 			}
 		})
+	}
+	// An authorization outage is a retryable unavailable result with no effects.
+	for _, outage := range []string{"error", "stale"} {
+		retry := request
+		retry.CommandID, _ = identity.NewCommandID()
+		policy.outage = outage
+		out, err := owner.Set(ctx, retry)
+		policy.outage = ""
+		if !errors.As(err, new(identity.UnavailableError)) || errors.As(err, new(identity.ForbiddenError)) || out.CredentialVersion != 0 || out.SessionsRevoked || out.Outcome == identity.CommitOutcomeCommitted {
+			t.Fatal("authorization outage was not a retryable unavailable admin set", outage, err)
+		}
+		if nu, na, nv := readTarget(); nu != u || na != a || nv != v || screens.Load() != 0 {
+			t.Fatal("authorization outage changed target or reached HIBP", outage)
+		}
 	}
 	out, err := owner.Set(ctx, request)
 	if err != nil || out.Outcome != identity.CommitOutcomeCommitted || out.CredentialVersion != v+1 || out.AuthorityVersion != a+1 || !out.SessionsRevoked {

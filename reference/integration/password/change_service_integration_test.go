@@ -158,6 +158,37 @@ func testNativePasswordChange(t *testing.T, ctx context.Context, pool *database.
 	secret, _ := primitive.NewSecret([]byte("new-synthetic-test-password"))
 	defer secret.Destroy()
 	request := passworddb.PasswordChangeRequest{TenantID: verification.TenantID, Session: verification.Session, Proof: issued.Proof, Password: secret, Caller: verification.Caller, Network: verification.Network, SessionDisposition: sessionpg.PasswordChangePreserveSessions}
+	// An authorization outage in the shared proof authorization is a retryable
+	// unavailable result: no proof consumption, material or session effect.
+	for _, outage := range []string{"error", "stale"} {
+		c := sourceConfig
+		base := c.Coordinator.AdmissionPolicy
+		if base == nil {
+			// The source derives admission from the query policy when unset.
+			base = c.Coordinator.QueryPolicy
+		}
+		admission := *base
+		admission.Authorization = changeAuthorizationOutage{next: admission.Authorization, stale: outage == "stale"}
+		c.Coordinator.AdmissionPolicy = &admission
+		native, e := passworddb.NewReauthenticationService(pool, c)
+		if e != nil {
+			t.Fatal("outage source composition failed", e)
+		}
+		service, e := passworddb.NewPasswordChangeService(native, config)
+		if e != nil {
+			t.Fatal(e)
+		}
+		before := calls.Load()
+		out, e := service.Change(ctx, request)
+		if !errors.As(e, new(identity.UnavailableError)) || errors.As(e, new(identity.ForbiddenError)) || out.Outcome == identity.CommitOutcomeCommitted || out.CredentialVersion != 0 || calls.Load() != before {
+			t.Fatal("authorization outage was not a retryable unavailable change", outage, e)
+		}
+		var consumed bool
+		var version string
+		if e := pool.Raw().QueryRow(ctx, `SELECT p.consumed_command_id IS NOT NULL,c.version::text FROM identity_password.reauthentication_records p JOIN identity_password.credentials c USING(tenant_id,user_id) WHERE p.proof_id=$1`, string(issued.Proof.Proof.ID)).Scan(&consumed, &version); e != nil || consumed || version != "7" {
+			t.Fatal("authorization outage consumed the proof or changed material", outage, e)
+		}
+	}
 	for _, kind := range []string{"reuse", "foreign-proof", "wrong-action", "wrong-audience", "wrong-session-version", "altered-time", "foreign-tenant", "foreign-caller", "breached", "outage", "cancelled"} {
 		t.Run(kind, func(t *testing.T) {
 			r := request
@@ -532,4 +563,21 @@ func testNativePasswordChange(t *testing.T, ctx context.Context, pool *database.
 	// Assert the native bearer revocation before synthetic privacy admission,
 	// which would independently deny the unchanged bearer.
 	t.Run("committed-output-erasure", proveOutputErasure)
+}
+
+// changeAuthorizationOutage fails only the shared password-proof authorization,
+// recognized by its authentication-method attribute.
+type changeAuthorizationOutage struct {
+	next  authorization.Service
+	stale bool
+}
+
+func (p changeAuthorizationOutage) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	if _, proof := c.Request.Attributes["identity.authentication.method"]; proof {
+		if p.stale {
+			return authorization.Decision{Outcome: authorization.Allow, Revision: c.PolicyRevision + 1}, nil
+		}
+		return authorization.Decision{}, authorization.ErrDecisionUnavailable
+	}
+	return p.next.Decide(ctx, c)
 }
