@@ -152,7 +152,11 @@ func (e *HIBPConfigurationChangeExecutor) Prepare(ctx context.Context, id identi
 	if err != nil {
 		return identity.Command{}, err
 	}
-	return e.authority.PrepareChange(b, expected, actor.Version)
+	directory, err := currentHIBPDirectory(ctx, e.directory, e.global, b.TenantID)
+	if err != nil {
+		return identity.Command{}, err
+	}
+	return e.authority.PrepareChange(b, expected, actor.Version, directory)
 }
 
 // Execute preserves original reservation, fingerprint, current-policy and

@@ -5,6 +5,7 @@ import (
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/risk/hibp"
 )
@@ -56,8 +57,8 @@ func (a *HIBPConfigurationChangeAuthority) binding(b identity.CommandBinding) bo
 // PrepareChange allocates the independent original event once with exact
 // concrete bindings, expected aggregate/native generation and actor epoch.
 // This immutable intent is not current permission or a configuration result.
-func (a *HIBPConfigurationChangeAuthority) PrepareChange(b identity.CommandBinding, expected, actorEpoch uint64) (identity.Command, error) {
-	if !a.binding(b) || expected == 0 || expected == ^uint64(0) || actorEpoch == 0 {
+func (a *HIBPConfigurationChangeAuthority) PrepareChange(b identity.CommandBinding, expected, actorEpoch uint64, directory kernel.DirectoryAuthorityAdmission) (identity.Command, error) {
+	if !a.binding(b) || expected == 0 || expected == ^uint64(0) || actorEpoch == 0 || !validHIBPDirectory(directory, b.TenantID) {
 		return identity.Command{}, risk.ErrInvalidEvidenceExecution
 	}
 	event, err := identity.NewLifecycleEventID()
@@ -65,24 +66,36 @@ func (a *HIBPConfigurationChangeAuthority) PrepareChange(b identity.CommandBindi
 		return identity.Command{}, err
 	}
 	current, next := a.config.Current.Digest(), a.config.Next.Digest()
-	return identity.NewFeatureCommand(identity.FeatureCommandSpec{Operation: identity.HIBPConfigurationChangeOperation(), Binding: b, Fields: []identity.FeatureField{
+	return identity.NewFeatureCommand(identity.FeatureCommandSpec{Operation: identity.HIBPConfigurationChangeOperation(), Binding: b, Fields: append([]identity.FeatureField{
 		textField("hibp.before-configuration", a.config.Current.Version()), textField("hibp.configuration", a.config.Next.Version()),
 		{Name: "hibp.before-settings", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: current[:]}},
 		{Name: "hibp.settings", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: next[:]}},
 		uintField("hibp.configuration-generation", a.config.ConfigurationGeneration), uintField("hibp.revision", expected),
 		uintField("hibp.actor-epoch", actorEpoch), textField("hibp.event-id", string(event)),
-	}})
+	}, hibpDirectoryFields(directory)...)})
 }
 
 func (a *HIBPConfigurationChangeAuthority) decode(c identity.Command) (identity.FeatureCommandSpec, identity.LifecycleEventID, uint64, uint64, error) {
+	s, event, epoch, before, _, err := a.decodeDirectory(c)
+	return s, event, epoch, before, err
+}
+
+func (a *HIBPConfigurationChangeAuthority) decodeDirectory(c identity.Command) (identity.FeatureCommandSpec, identity.LifecycleEventID, uint64, uint64, kernel.DirectoryAuthorityAdmission, error) {
+	var directory kernel.DirectoryAuthorityAdmission
 	s, ok := c.Feature()
-	if !ok || s.Operation != identity.HIBPConfigurationChangeOperation() || !a.binding(s.Binding) || len(s.Fields) != 8 {
-		return s, "", 0, 0, risk.ErrInvalidEvidenceExecution
+	if !ok || s.Operation != identity.HIBPConfigurationChangeOperation() || !a.binding(s.Binding) || len(s.Fields) != 11 {
+		return s, "", 0, 0, directory, risk.ErrInvalidEvidenceExecution
 	}
 	current, next := a.config.Current.Digest(), a.config.Next.Digest()
 	var event identity.LifecycleEventID
 	var epoch, before uint64
 	for _, field := range s.Fields {
+		if handled, valid := decodeHIBPDirectoryField(field, &directory); handled {
+			if !valid {
+				return s, "", 0, 0, directory, risk.ErrInvalidEvidenceExecution
+			}
+			continue
+		}
 		value := field.Value
 		valid := false
 		switch field.Name {
@@ -108,8 +121,12 @@ func (a *HIBPConfigurationChangeAuthority) decode(c identity.Command) (identity.
 			valid = value.Kind == identity.FeatureText && err == nil && string(event) != string(s.Binding.CommandID)
 		}
 		if !valid {
-			return s, "", 0, 0, risk.ErrInvalidEvidenceExecution
+			return s, "", 0, 0, directory, risk.ErrInvalidEvidenceExecution
 		}
 	}
-	return s, event, epoch, before, nil
+	directory.Query.TenantID = s.Binding.TenantID
+	if !validHIBPDirectory(directory, s.Binding.TenantID) {
+		return s, "", 0, 0, directory, risk.ErrInvalidEvidenceExecution
+	}
+	return s, event, epoch, before, directory, nil
 }

@@ -74,54 +74,70 @@ func (a *HIBPCacheResetAuthority) binding(b identity.CommandBinding) bool {
 // PrepareReset retains one independently allocated canonical event identity
 // with the exact expected profile revision and freshly read actor epoch. This is
 // immutable intent only, not current-state admission or permission to clear cache.
-func (a *HIBPCacheResetAuthority) PrepareReset(b identity.CommandBinding, expected, actorEpoch uint64) (identity.Command, error) {
-	if !a.binding(b) || expected == 0 || expected == ^uint64(0) || actorEpoch == 0 {
+func (a *HIBPCacheResetAuthority) PrepareReset(b identity.CommandBinding, expected, actorEpoch uint64, directory kernel.DirectoryAuthorityAdmission) (identity.Command, error) {
+	if !a.binding(b) || expected == 0 || expected == ^uint64(0) || actorEpoch == 0 || !validHIBPDirectory(directory, b.TenantID) {
 		return identity.Command{}, risk.ErrInvalidEvidenceExecution
 	}
 	event, err := identity.NewLifecycleEventID()
 	if err != nil {
 		return identity.Command{}, err
 	}
-	return identity.NewFeatureCommand(identity.FeatureCommandSpec{Operation: identity.HIBPCacheResetOperation(), Binding: b, Fields: []identity.FeatureField{
+	return identity.NewFeatureCommand(identity.FeatureCommandSpec{Operation: identity.HIBPCacheResetOperation(), Binding: b, Fields: append([]identity.FeatureField{
 		textField("hibp.configuration", a.config.ConfigurationVersion), uintField("hibp.revision", expected),
 		uintField("hibp.actor-epoch", actorEpoch), textField("hibp.event-id", string(event)),
-	}})
+	}, hibpDirectoryFields(directory)...)})
 }
 
 func (a *HIBPCacheResetAuthority) decode(c identity.Command) (identity.FeatureCommandSpec, identity.LifecycleEventID, uint64, uint64, error) {
+	s, event, epoch, before, _, err := a.decodeDirectory(c)
+	return s, event, epoch, before, err
+}
+
+func (a *HIBPCacheResetAuthority) decodeDirectory(c identity.Command) (identity.FeatureCommandSpec, identity.LifecycleEventID, uint64, uint64, kernel.DirectoryAuthorityAdmission, error) {
+	var directory kernel.DirectoryAuthorityAdmission
 	s, ok := c.Feature()
-	if !ok || s.Operation != identity.HIBPCacheResetOperation() || !a.binding(s.Binding) || len(s.Fields) != 4 {
-		return s, "", 0, 0, risk.ErrInvalidEvidenceExecution
+	if !ok || s.Operation != identity.HIBPCacheResetOperation() || !a.binding(s.Binding) || len(s.Fields) != 7 {
+		return s, "", 0, 0, directory, risk.ErrInvalidEvidenceExecution
 	}
 	var event identity.LifecycleEventID
 	var epoch, before uint64
 	for _, f := range s.Fields {
+		if handled, valid := decodeHIBPDirectoryField(f, &directory); handled {
+			if !valid {
+				return s, "", 0, 0, directory, risk.ErrInvalidEvidenceExecution
+			}
+			continue
+		}
 		switch f.Name {
 		case "hibp.configuration":
 			if f.Value.Kind != identity.FeatureText || f.Value.Text != a.config.ConfigurationVersion {
-				return s, "", 0, 0, risk.ErrInvalidEvidenceExecution
+				return s, "", 0, 0, directory, risk.ErrInvalidEvidenceExecution
 			}
 		case "hibp.revision":
 			if f.Value.Kind != identity.FeatureUint64 || f.Value.Uint64 == 0 || f.Value.Uint64 == ^uint64(0) {
-				return s, "", 0, 0, risk.ErrInvalidEvidenceExecution
+				return s, "", 0, 0, directory, risk.ErrInvalidEvidenceExecution
 			}
 			before = f.Value.Uint64
 		case "hibp.actor-epoch":
 			if f.Value.Kind != identity.FeatureUint64 || f.Value.Uint64 == 0 {
-				return s, "", 0, 0, risk.ErrInvalidEvidenceExecution
+				return s, "", 0, 0, directory, risk.ErrInvalidEvidenceExecution
 			}
 			epoch = f.Value.Uint64
 		case "hibp.event-id":
 			var err error
 			event, err = identity.ParseLifecycleEventID(f.Value.Text)
 			if f.Value.Kind != identity.FeatureText || err != nil || string(event) == string(s.Binding.CommandID) {
-				return s, "", 0, 0, risk.ErrInvalidEvidenceExecution
+				return s, "", 0, 0, directory, risk.ErrInvalidEvidenceExecution
 			}
 		default:
-			return s, "", 0, 0, risk.ErrInvalidEvidenceExecution
+			return s, "", 0, 0, directory, risk.ErrInvalidEvidenceExecution
 		}
 	}
-	return s, event, epoch, before, nil
+	directory.Query.TenantID = s.Binding.TenantID
+	if !validHIBPDirectory(directory, s.Binding.TenantID) {
+		return s, "", 0, 0, directory, risk.ErrInvalidEvidenceExecution
+	}
+	return s, event, epoch, before, directory, nil
 }
 
 // ValidateFeatureCommand binds exact original native intent, successor and
@@ -158,7 +174,7 @@ func (a *HIBPCacheResetAuthority) profileArgs() []any {
 // effect evidence in the same Work. Required audit/outbox failure rolls both
 // back. No in-memory cache or external provider is touched inside the transaction.
 func (a *HIBPCacheResetAuthority) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
-	s, event, epoch, before, err := a.decode(c)
+	s, event, epoch, before, directory, err := a.decodeDirectory(c)
 	if ctx == nil || err != nil || w.RequireFeatureCommand(ctx, a, c) != nil {
 		return identity.FeatureReceipt{}, risk.ErrInvalidEvidenceExecution
 	}
@@ -167,6 +183,10 @@ func (a *HIBPCacheResetAuthority) ApplyFeature(ctx context.Context, w kernel.Wor
 		return identity.FeatureReceipt{}, risk.ErrInvalidEvidenceExecution
 	}
 	if err := a.requireActor(ctx, w, b, epoch); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	// Disabled, missing or advanced directory authority since Prepare refuses.
+	if err := w.RequireActiveDirectoryAuthority(ctx, a, directory); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	command, _ := base64.RawURLEncoding.DecodeString(string(b.CommandID))

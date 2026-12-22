@@ -44,7 +44,7 @@ func TestHIBPCacheResetNativeShapeAndOriginalIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := hibpCacheBinding()
-	command, err := a.PrepareReset(b, 7, 9)
+	command, err := a.PrepareReset(b, 7, 9, hibpTestDirectory(b.TenantID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +64,13 @@ func TestHIBPCacheResetNativeShapeAndOriginalIntent(t *testing.T) {
 		func(s *identity.FeatureCommandSpec) {
 			s.Fields = append(s.Fields, textField("hibp.foreign", "unsupported"))
 		},
+		func(s *identity.FeatureCommandSpec) { s.Fields = s.Fields[:len(s.Fields)-1] },
+		func(s *identity.FeatureCommandSpec) {
+			s.Fields[len(s.Fields)-1] = uintField(hibpDirectoryTenantField, 0)
+		},
+		func(s *identity.FeatureCommandSpec) {
+			s.Fields[len(s.Fields)-3] = textField(hibpDirectoryAuthorityField, "")
+		},
 	} {
 		altered := s
 		altered.Fields = append([]identity.FeatureField(nil), s.Fields...)
@@ -76,12 +83,17 @@ func TestHIBPCacheResetNativeShapeAndOriginalIntent(t *testing.T) {
 			t.Fatal("foreign native reset intent admitted")
 		}
 	}
+	for _, directory := range []kernel.DirectoryAuthorityAdmission{{}, hibpTestDirectory("BgYGBgYGBgYGBgYGBgYGBg"), {Query: hibpTestDirectory(b.TenantID).Query, GlobalVersion: 1}} {
+		if _, err := a.PrepareReset(b, 7, 9, directory); err == nil {
+			t.Fatal("reset prepared without exact enabled directory authority")
+		}
+	}
 	for _, expected := range []uint64{0, ^uint64(0)} {
-		if _, err := a.PrepareReset(b, expected, 9); err == nil {
+		if _, err := a.PrepareReset(b, expected, 9, hibpTestDirectory(b.TenantID)); err == nil {
 			t.Fatal("invalid predecessor admitted")
 		}
 	}
-	if _, err := a.PrepareReset(b, 7, 0); err == nil {
+	if _, err := a.PrepareReset(b, 7, 0, hibpTestDirectory(b.TenantID)); err == nil {
 		t.Fatal("missing current actor epoch admitted")
 	}
 	p.Lifecycle.AfterVersion = 9
@@ -105,4 +117,8 @@ func TestHIBPCacheResetNativeConfigRejectsIncompleteScope(t *testing.T) {
 			t.Fatal("incomplete native cache authority admitted")
 		}
 	}
+}
+
+func hibpTestDirectory(tenant identity.TenantID) kernel.DirectoryAuthorityAdmission {
+	return kernel.DirectoryAuthorityAdmission{Query: kernel.DirectoryAuthorityQuery{GlobalAuthorityID: "hibp-deployment", TenantID: tenant}, GlobalVersion: 1, TenantVersion: 1}
 }

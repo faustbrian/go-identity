@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Bind kernel directory authority into HIBP cache reset and configuration
+  change. `HIBPCacheResetExecutorConfig` requires `GlobalAuthorityID`; Prepare
+  refuses a missing or disabled tenant and records the directory authority in
+  the command, and Work requires it again, so a disable, restore or epoch
+  change after Prepare is refused. `PrepareReset` and `PrepareChange` take the
+  directory admission; commands prepared by earlier versions no longer decode.
+
 - Require `GlobalAuthorityID` on `HIBPConfigurationChangeExecutorConfig` and
   deny current HIBP configuration, and therefore screening, for a tenant that is
   missing or disabled in the kernel directory. The observation records the

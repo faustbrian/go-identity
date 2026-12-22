@@ -89,12 +89,12 @@ func TestHIBPConfigurationNativeRetainsExactOriginalIntent(t *testing.T) {
 	b.OperationID = op.OperationID
 	b.SchemaID = op.SchemaID
 	b.SchemaVersion = op.SchemaVersion
-	command, err := a.PrepareChange(b, 7, 9)
+	command, err := a.PrepareChange(b, 7, 9, hibpTestDirectory(b.TenantID))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s, event, epoch, before, err := a.decode(command)
-	if err != nil || s.Binding != b || event == "" || string(event) == string(b.CommandID) || epoch != 9 || before != 7 || len(s.Fields) != 8 {
+	if err != nil || s.Binding != b || event == "" || string(event) == string(b.CommandID) || epoch != 9 || before != 7 || len(s.Fields) != 11 {
 		t.Fatal("actual profile intent lost original custody", err)
 	}
 	for _, edit := range []func(*identity.FeatureCommandSpec){
@@ -123,11 +123,11 @@ func TestHIBPConfigurationNativeRetainsExactOriginalIntent(t *testing.T) {
 		}
 	}
 	for _, expected := range []uint64{0, ^uint64(0)} {
-		if _, err := a.PrepareChange(b, expected, 9); err == nil {
+		if _, err := a.PrepareChange(b, expected, 9, hibpTestDirectory(b.TenantID)); err == nil {
 			t.Fatal("invalid aggregate predecessor admitted")
 		}
 	}
-	if _, err := a.PrepareChange(b, 7, 0); err == nil {
+	if _, err := a.PrepareChange(b, 7, 0, hibpTestDirectory(b.TenantID)); err == nil {
 		t.Fatal("missing current actor epoch admitted")
 	}
 }
