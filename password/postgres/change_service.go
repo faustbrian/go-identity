@@ -20,8 +20,8 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	primitive "github.com/faustbrian/go-password/v2"
-	"github.com/jackc/pgx/v5"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
+	"github.com/jackc/pgx/v5"
 )
 
 // PasswordChangeConfig selects signed-original verification, maximum proof age,

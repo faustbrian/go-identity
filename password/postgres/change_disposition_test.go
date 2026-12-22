@@ -1,9 +1,11 @@
 package passwordpostgres
 
 import (
+	"context"
 	"errors"
 	"testing"
 
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
@@ -83,5 +85,26 @@ func TestPortableChangeResultProjectsOriginalRevocation(t *testing.T) {
 	denied, err := portableChangeResult(PasswordChangeResult{}, identity.ForbiddenError{})
 	if _, e := denied.SessionRevocation.Bindings(); err == nil || e == nil {
 		t.Fatal("pre-command denial fabricated a revocation observation")
+	}
+}
+
+func TestPasswordProofDenialKeepsOnlyStableProofFailures(t *testing.T) {
+	for _, err := range []error{auth.ErrInvalidProof, auth.ErrExpiredProof, auth.ErrProofAudienceMismatch, auth.ErrProofPurposeMismatch} {
+		if !passwordProofDenial(err) {
+			t.Fatal("stable proof failure not a denial", err)
+		}
+	}
+	for _, err := range []error{auth.NewFailure(auth.FailureUnavailable), auth.ErrInvalidConfiguration, context.DeadlineExceeded, context.Canceled, errors.New("private")} {
+		if passwordProofDenial(err) {
+			t.Fatal("dependency failure reported as proof denial", err)
+		}
+	}
+}
+
+func TestPortableChangeResultReportsInvalidRevocation(t *testing.T) {
+	// A non-canonical command cannot form the revocation observation.
+	out, err := portableChangeResult(PasswordChangeResult{CommandID: "not-canonical", Outcome: identity.CommitOutcomeCommitted, CredentialVersion: 3, AuthorityInvalidated: true, AuthorityVersion: 7, SessionDisposition: sessionpg.PasswordChangeRevokeAllSessions}, nil)
+	if err == nil || out.CredentialVersion != 0 || out.AuthorityInvalidated || out.SessionDisposition != (session.RevokePolicy{}) {
+		t.Fatal("commit without its revocation observation returned as success")
 	}
 }

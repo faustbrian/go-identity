@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -79,16 +80,30 @@ func (p *keyedPasswordChangePhase) PrepareRequestKey(ctx context.Context, k kern
 	if err := native.source.authorize(ctx, r.Caller, b, target); err != nil {
 		return nil, err
 	}
+	// Only genuine proof mismatches are a denial: the kernel passes this owner's
+	// ForbiddenError through, so every dependency failure must stay unavailable.
 	use := p.service.proofUse(r, time.Time{})
-	if use.SessionID != spec.SessionID || use.SessionVersion != spec.Version || native.validator.ValidateReauthenticationProof(ctx, r.Proof, use) != nil {
+	if use.SessionID != spec.SessionID || use.SessionVersion != spec.Version {
 		return nil, identity.ForbiddenError{}
 	}
 	record, err := native.source.repository.Reauthentication(ctx, r.Proof.Proof.ID)
+	if errors.Is(err, auth.ErrInvalidProof) {
+		return nil, identity.ForbiddenError{}
+	}
+	if err != nil {
+		return nil, readerFailure(ctx)
+	}
 	// A proof issued for an earlier credential is stale: an earlier change on
 	// this still-active session consumed it. Deny it like the unkeyed service,
-	// before any custody is sealed, instead of failing restored-input checks.
-	if err != nil || record.Proof != r.Proof || record.CredentialID != b.RecordID || record.CredentialVersion != original.EffectiveCredentialVersion() {
+	// before any custody is sealed.
+	if record.Proof != r.Proof || record.CredentialID != b.RecordID || record.CredentialVersion != original.EffectiveCredentialVersion() {
 		return nil, identity.ForbiddenError{}
+	}
+	if err := native.validator.ValidateReauthenticationProof(ctx, r.Proof, use); err != nil {
+		if passwordProofDenial(err) {
+			return nil, identity.ForbiddenError{}
+		}
+		return nil, readerFailure(ctx)
 	}
 	proof, err := encodeReauthenticationRecord(record)
 	if err != nil {
@@ -162,6 +177,12 @@ func (p *keyedPasswordChangePhase) originalCommand(c *kernel.Coordinator, regist
 	p.command = command
 	plan, err := passwordChangePlan(c, registry, phase, input.Binding, command, counters, input.OccurredAt)
 	return command, plan, err
+}
+
+// passwordProofDenial reports the upstream engine's stable proof failures.
+// Configuration, read and timeout failures are not denials.
+func passwordProofDenial(err error) bool {
+	return errors.Is(err, auth.ErrInvalidProof) || errors.Is(err, auth.ErrExpiredProof) || errors.Is(err, auth.ErrProofAudienceMismatch) || errors.Is(err, auth.ErrProofPurposeMismatch)
 }
 
 const keyedPasswordDispositionField = "session-disposition"

@@ -104,7 +104,8 @@ func portableChangeResult(r PasswordChangeResult, err error) (password.ChangeRes
 	}
 	revocation, e := session.NewRevocationResult(spec)
 	if e != nil {
-		return out, nil
+		out.CredentialVersion, out.AuthorityInvalidated, out.SessionDisposition = 0, false, session.RevokePolicy{}
+		return out, e
 	}
 	out.SessionRevocation = revocation
 	return out, nil
