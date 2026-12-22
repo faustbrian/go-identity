@@ -51,8 +51,10 @@ type KeyedEmailManagementService struct {
 
 // NewKeyedEmailManagementService validates additive keyed composition without
 // IO. It preserves the native cookie/bearer profile and existing unkeyed APIs.
+// A selected current-address native exposes only CurrentAddressRequest and
+// CurrentAddressConfirm; its VerificationSend/ChangeRequest/rate source deny.
 func NewKeyedEmailManagementService(native *EmailManagementService, c KeyedEmailManagementConfig) (*KeyedEmailManagementService, error) {
-	if native == nil || native.primary == nil || native.config == nil || native.crypto == nil || native.currentAddress != nil || c.intentKey == nil || c.intentKey() == ([32]byte{}) {
+	if native == nil || native.primary == nil || native.config == nil || native.crypto == nil || c.intentKey == nil || c.intentKey() == ([32]byte{}) {
 		return nil, password.ErrPasswordWork
 	}
 	source := native.primary.source
@@ -115,7 +117,7 @@ func (s *KeyedEmailManagementService) ChangeRequest(ctx context.Context, r Email
 }
 
 func (s *KeyedEmailManagementService) request(ctx context.Context, r EmailManagementRequest, key identity.IdempotencyKey, action string, resend bool) (out EmailManagementResult, err error) {
-	if ctx == nil || s == nil || s.native == nil || s.config == nil || s.native.primary.config.Action != action || resend && s.native.config().ResendInterval == 0 {
+	if ctx == nil || s == nil || s.native == nil || s.config == nil || s.native.currentAddress != nil || s.native.primary.config.Action != action || resend && s.native.config().ResendInterval == 0 {
 		return out, password.ErrPasswordWork
 	}
 	ctx, stop := context.WithTimeout(ctx, s.native.config().MaximumDuration)
@@ -205,7 +207,7 @@ func (s *KeyedEmailManagementService) requestScope(r EmailManagementRequest, res
 // Pool and credentials stay borrowed, earlier cancellation wins, immutable
 // composition supports concurrent calls, and any error returns zero metadata.
 func (s *KeyedEmailManagementService) RequestRateSource(ctx context.Context, r EmailManagementRequest, key identity.IdempotencyKey, resend bool) (user identity.UserID, address string, err error) {
-	if ctx == nil || s == nil || s.native == nil || s.config == nil || resend && (s.native.primary.config.Action != "identity.email.verification-send" || s.native.config().ResendInterval == 0) {
+	if ctx == nil || s == nil || s.native == nil || s.config == nil || s.native.currentAddress != nil || resend && (s.native.primary.config.Action != "identity.email.verification-send" || s.native.config().ResendInterval == 0) {
 		return "", "", password.ErrPasswordWork
 	}
 	ctx, stop := context.WithTimeout(ctx, min(s.native.config().MaximumDuration, 20*time.Second))

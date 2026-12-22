@@ -74,10 +74,22 @@ its existing exact retry and recovery behavior. Do not retry an unknown outcome
 under a new command. An aborted command is never rewritten; a new attempt after
 terminal abort requires a newly issued old-address challenge.
 
-This finite profile does not select keyed request allocation, HTTP routes,
-TOTP/current-address fallback, sole-nonprimary establishment, resend, privacy
-cleanup or new storage authority. `NewKeyedEmailManagementService` rejects this
-selection. Ordinary `NewEmailManagementService` keeps its schemas and output
+`NewKeyedEmailManagementService` over this service exposes only the keyed
+stages. `CurrentAddressRequest` takes empty command and address IDs; the winning
+request mapping selects the command and a server-generated candidate, prepares
+and executes the native challenge, and returns `CandidateID`.
+`CurrentAddressConfirm` takes an empty command ID, that candidate as
+`Primary.AddressID`, a separate fresh proof and the old-address token. The
+mapping retains only authenticated command/record correlation: a matching retry
+observes the original command through the recovery owners above and never
+prepares, consumes, charges or delivers again. Changed intent conflicts. A
+mapping whose original call never reached the journal stays denied; start a
+new attempt with a new key and fresh proof. Keyed `VerificationSend`,
+`ChangeRequest` and `RequestRateSource` deny this selection.
+
+This finite profile does not select TOTP/current-address fallback,
+sole-nonprimary establishment, resend, privacy cleanup or new storage
+authority. Ordinary `NewEmailManagementService` keeps its schemas and output
 bytes; selected and ordinary services must retain their own original encrypted
 configuration rather than fall back after a failed origin read.
 

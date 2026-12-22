@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add keyed current-address stages, `CurrentAddressRequest` and
+  `CurrentAddressConfirm`, on `KeyedEmailManagementService`. The winning
+  request mapping prepares and executes the existing native stage once and
+  returns a server-generated `CandidateID`; a matching retry observes the
+  original command and never prepares, consumes or delivers again.
+
 - Keyed OAuth-source first-password preparation returns `ProofDeniedError` for
   a genuine origin, caller, session, CSRF or proof mismatch, an absent proof or
   an explicit policy Deny. Authorization outages and helper errors stay
@@ -112,6 +118,7 @@
   `RevokePolicy`). Startup `SessionDisposition` is now a minimum; weaker
   selections deny. Keyed intent binds the selection, so a changed selection
   under the same key conflicts and retries restore the original.
+||||||| parent of 3c68ec26 (feat(email): add keyed current-address stages)
 
 - Add opt-in current-address confirmation before pending email attachment,
   using original encrypted candidate intent, existing one-use consumption and

@@ -55,7 +55,13 @@ type RequestResponse struct {
 	CommandID     identity.CommandID `json:"commandID,omitempty"`
 	CommitOutcome string             `json:"commitOutcome"`
 	DeliveryState string             `json:"deliveryState,omitempty"`
-	Error         string             `json:"error,omitempty"`
+	// ProofRequired and CandidateID are set only by the selected
+	// old-address-confirmed change profile: current_address names the next
+	// old-address proof and carries the candidate its continuation requires;
+	// new_address names the existing change-confirm possession proof.
+	ProofRequired string                `json:"proofRequired,omitempty"`
+	CandidateID   identity.IdentifierID `json:"candidateID,omitempty"`
+	Error         string                `json:"error,omitempty"`
 }
 
 type requestAttemptKey struct{}

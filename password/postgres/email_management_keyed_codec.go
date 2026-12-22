@@ -91,6 +91,9 @@ func (p *emailManagementPhase) requestAAD(k kernel.RequestKeyPreparationBinding)
 }
 
 func (p *emailManagementPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, error) {
+	if p != nil && p.keyedCurrent != nil {
+		return p.prepareCurrentAddressKey(ctx, k)
+	}
 	aad, err := p.requestAAD(k)
 	if err != nil {
 		return nil, err

@@ -41,6 +41,7 @@ type emailManagementPhase struct {
 	keyed          *keyedEmailInvocation
 	execution      *emailManagementExecution
 	currentAddress *emailCurrentAddressInvocation
+	keyedCurrent   *keyedCurrentAddressInvocation
 }
 
 type emailManagementExecution struct {

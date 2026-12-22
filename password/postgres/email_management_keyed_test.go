@@ -32,6 +32,14 @@ func TestKeyedEmailRequiresNativeCustody(t *testing.T) {
 			}
 		}
 	}
+	for _, ctx := range []context.Context{nil, t.Context()} {
+		if out, err := owner.CurrentAddressRequest(ctx, passwordpg.EmailManagementRequest{}, identity.IdempotencyKey{}); err == nil || out.CandidateID != "" || out.Outcome != identity.CommitOutcomeInvalid {
+			t.Fatal("absent keyed owner issued a current-address challenge")
+		}
+		if out, err := owner.CurrentAddressConfirm(ctx, passwordpg.EmailCurrentAddressConfirmRequest{}, identity.IdempotencyKey{}); err == nil || out.AddressID != "" || out.Outcome != identity.CommitOutcomeInvalid {
+			t.Fatal("absent keyed owner attached a current-address candidate")
+		}
+	}
 	for _, value := range []any{passwordpg.KeyedEmailManagementConfig{}, passwordpg.KeyedEmailManagementService{}} {
 		if _, err := json.Marshal(value); err == nil {
 			t.Fatal("sensitive keyed custody serialized")

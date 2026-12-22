@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Select the keyed old-address-confirmed change profile of
+  `POST /v1/email/change-request` with
+  `FeatureConfig.CurrentAddressChangeRequest`. Start returns
+  `proofRequired: current_address` and `candidateID`; the continuation with a
+  fresh proof, old-address token and candidate returns `new_address`. It
+  excludes the notify-only `ChangeRequest` profile; unselected wire is unchanged.
+
 - A keyed email request proof denial returns `403 denied` instead of
   `503 unavailable`; outages stay `503`.
 

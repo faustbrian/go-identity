@@ -32,6 +32,10 @@ type EmailCurrentAddressRequestResult struct {
 	CommandID  identity.CommandID
 	Outcome    identity.CommitOutcome
 	RetryAfter time.Duration
+	// CandidateID is the server-generated candidate selected by the keyed
+	// request, required by its continuation. It is not an attached address.
+	// Unkeyed requests and recovery leave it empty.
+	CandidateID identity.IdentifierID
 }
 
 // EmailCurrentAddressConfirmRequest supplies a separate fresh action proof and
@@ -92,21 +96,34 @@ func (s *EmailManagementService) RequestCurrentAddress(ctx context.Context, r Em
 	ctx, cancel := context.WithTimeout(ctx, s.config().MaximumDuration)
 	defer cancel()
 	defer currentAddressRequestFailure(ctx, &err)
-	original, err := s.primary.source.lookup(ctx, r.Primary.TenantID, r.Primary.Session)
+	p, err := s.prepareCurrentAddressRequest(ctx, r)
 	if err != nil {
 		return out, err
+	}
+	result, err := p.executeCurrentAddress(ctx)
+	out.Outcome, out.RetryAfter = result.Outcome, result.RetryAfter
+	return out, err
+}
+
+// prepareCurrentAddressRequest performs only bounded reads and preparation.
+// r.Primary.AddressID names the candidate; the prepared command targets the
+// selected verified primary. No counter, proof, delivery or domain effect runs.
+func (s *EmailManagementService) prepareCurrentAddressRequest(ctx context.Context, r EmailManagementRequest) (*emailManagementPhase, error) {
+	original, err := s.primary.source.lookup(ctx, r.Primary.TenantID, r.Primary.Session)
+	if err != nil {
+		return nil, err
 	}
 	b, err := original.Bindings()
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	state, err := s.directory.GetIdentifierState(ctx, identity.IdentifierQuery{TenantID: r.Primary.TenantID, UserID: b.UserID, MaximumIdentifiers: 128})
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	previous, err := s.config().Change.SelectPrevious(state, r.Primary.AddressID, s.primary.source.c.Coordinator.QueryPolicy.Clock.Now())
 	if err != nil || !previous.Primary {
-		return out, identity.ForbiddenError{}
+		return nil, identity.ForbiddenError{}
 	}
 	var query kernel.RecipientQuery
 	for _, id := range state.Identifiers {
@@ -116,24 +133,23 @@ func (s *EmailManagementService) RequestCurrentAddress(ctx context.Context, r Em
 	}
 	recipient, err := s.directory.ResolveRecipient(ctx, query)
 	if err != nil || recipient.Suppressed || recipient.Identifier.ID != previous.ID || recipient.User.Version != state.User.Version || recipient.IdentifierAuthorityVersion != state.AuthorityVersion {
-		return out, identity.ForbiddenError{}
+		return nil, identity.ForbiddenError{}
 	}
 	selected := &emailCurrentAddressInvocation{original: kernel.CurrentAddressChangeConfirmationIntent{RequestCommandID: r.Primary.CommandID, Previous: recipient}, candidate: r.Primary.AddressID}
 	// Select the old resource before authenticating original action custody.
 	// The fresh proof is user/session/action bound, not a caller-owned mailbox.
 	r.Primary.AddressID = previous.ID
-	p, err := s.prepareManagedRequest(ctx, r, "identity.email.change-request", false, selected, false)
-	if err != nil {
-		return out, err
-	}
+	return s.prepareManagedRequest(ctx, r, "identity.email.change-request", false, selected, false)
+}
+
+// executeCurrentAddress plans and runs one prepared current-address command
+// in the existing sole Work. The receipt outcome is returned unchanged.
+func (p *emailManagementPhase) executeCurrentAddress(ctx context.Context) (identity.CommandResult, error) {
 	plan, err := p.plan(false)
 	if err != nil {
-		return out, err
+		return identity.CommandResult{}, err
 	}
-	out.Outcome = identity.CommitOutcomeUnknown
-	result, err := p.coordinator.ExecutePreparedFeature(ctx, p.command, plan)
-	out.Outcome, out.RetryAfter = result.Outcome, result.RetryAfter
-	return out, err
+	return p.coordinator.ExecutePreparedFeature(ctx, p.command, plan)
 }
 
 // ConfirmCurrentAddress never commits old-proof consumption separately. The
@@ -148,9 +164,26 @@ func (s *EmailManagementService) ConfirmCurrentAddress(ctx context.Context, r Em
 	ctx, cancel := context.WithTimeout(ctx, s.config().MaximumDuration)
 	defer cancel()
 	defer currentAddressRequestFailure(ctx, &err)
-	grant, origin, replay, err := s.issuer.ReadIssuanceOrigin(ctx, s.primary.source.pool, r.Token, "identity.email.change-request")
+	p, err := s.prepareCurrentAddressConfirm(ctx, r)
 	if err != nil {
 		return out, err
+	}
+	result, err := p.executeCurrentAddress(ctx)
+	out.Outcome, out.RetryAfter = result.Outcome, result.RetryAfter
+	if err == nil && result.Outcome == identity.CommitOutcomeCommitted {
+		out.AddressID = p.link.IdentifierID
+		out.IdentifierVersion = p.link.IdentifierVersion
+		out.VerificationVersion = p.link.VerificationVersion
+	}
+	return out, err
+}
+
+// prepareCurrentAddressConfirm reads the original committed challenge and
+// prepares its continuation without consuming the proof or any other effect.
+func (s *EmailManagementService) prepareCurrentAddressConfirm(ctx context.Context, r EmailCurrentAddressConfirmRequest) (*emailManagementPhase, error) {
+	grant, origin, replay, err := s.issuer.ReadIssuanceOrigin(ctx, s.primary.source.pool, r.Token, "identity.email.change-request")
+	if err != nil {
+		return nil, err
 	}
 	g := grant.Payload()
 	caller := r.Primary.Caller.Clone()
@@ -160,63 +193,51 @@ func (s *EmailManagementService) ConfirmCurrentAddress(ctx context.Context, r Em
 	p := &emailManagementPhase{service: s}
 	coordinator, _, err := s.coordinator(p)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	registration := kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: kernel.CurrentAddressChangeRequestOperation()}
 	q := identity.RecoveryQuery{CommandID: origin, TenantID: identity.TenantID(g.Tenant), UserID: identity.UserID(g.Subject), RecordID: g.Resource, ActorID: identity.ActorID(caller.Request.Subject.ID), ActorKind: caller.Request.Subject.Kind, OperationID: "identity.email.change-request"}
 	binding, wire, generation, err := coordinator.QueryManagedEmailPreparation(ctx, q, caller, registration, p)
 	defer clear(wire)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	stored, err := s.readOutput(ctx, binding, generation, wire)
 	defer clear(stored.IssuanceWire)
 	defer clear(stored.DeliveryWire)
 	if err != nil || stored.CurrentAddress == nil {
-		return out, identity.ForbiddenError{}
+		return nil, identity.ForbiddenError{}
 	}
 	selected, err := stored.CurrentAddress.restore()
 	if err != nil || selected.original.RequestCommandID != origin || selected.candidate != r.Primary.AddressID || r.Primary.TenantID != binding.TenantID || r.Primary.CommandID == origin {
-		return out, identity.ForbiddenError{}
+		return nil, identity.ForbiddenError{}
 	}
 	selected.confirmation = true
 	op := kernel.CurrentAddressChangeConfirmationOperation()
 	b := identity.CommandBinding{CommandID: r.Primary.CommandID, TenantID: binding.TenantID, UserID: binding.UserID, ActorID: binding.ActorID, ActorKind: binding.ActorKind, RecordID: string(selected.candidate), OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: s.config().PolicyID, PolicyVersion: s.primary.source.c.Coordinator.AdmissionPolicy.PolicyVersion, CorrelationID: string(r.Primary.CommandID)}
 	scope, err := issuerpg.NewCurrentAddressChangeConsumptionScope(origin, selected.original.Previous, selected.original.CandidateIntent)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	proof, err := s.issuer.PrepareCurrentAddressChangeConsumption(ctx, b, r.Token, grant.EnvelopeDigest(), replay, scope)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	selected.proof = &proof
 	values := currentAddressFieldValues(stored.Spec.Fields)
 	address, callback := values["email-attachment.canonical-address"], values["email.management.callback"]
 	if address.Kind != identity.FeatureText || callback.Kind != identity.FeatureText {
-		return out, identity.ForbiddenError{}
+		return nil, identity.ForbiddenError{}
 	}
 	p, err = s.prepareManagedRequest(ctx, EmailManagementRequest{Primary: r.Primary, Address: email.AddressInput(address.Text), CallbackURL: callback.Text, Network: r.Network}, op.OperationID, false, selected, false)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	actual, _ := p.command.Feature()
 	if actual.Binding != b {
-		return out, identity.ForbiddenError{}
+		return nil, identity.ForbiddenError{}
 	}
-	plan, err := p.plan(false)
-	if err != nil {
-		return out, err
-	}
-	out.Outcome = identity.CommitOutcomeUnknown
-	result, err := p.coordinator.ExecutePreparedFeature(ctx, p.command, plan)
-	out.Outcome, out.RetryAfter = result.Outcome, result.RetryAfter
-	if err == nil && result.Outcome == identity.CommitOutcomeCommitted {
-		out.AddressID = p.link.IdentifierID
-		out.IdentifierVersion = p.link.IdentifierVersion
-		out.VerificationVersion = p.link.VerificationVersion
-	}
-	return out, err
+	return p, nil
 }
 
 func currentAddressRequestFailure(ctx context.Context, err *error) {

@@ -33,7 +33,10 @@ type FeatureConfig struct {
 	AddressList          *AddressQueryConfig
 	VerificationRequest  *RequestConfig
 	ChangeRequest        *RequestConfig
-	AddressRemove        *RemovalConfig
+	// CurrentAddressChangeRequest selects the keyed old-address-confirmed
+	// profile of the same change-request route. It excludes ChangeRequest.
+	CurrentAddressChangeRequest *CurrentAddressRequestConfig
+	AddressRemove               *RemovalConfig
 }
 
 // NewFeature contributes the actual selected handlers in one identity/email
@@ -59,7 +62,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 	if c.ProfiledConfirmation != nil {
 		selections++
 	}
-	if selections > 1 || selections == 0 && c.ChangeConfirmation == nil && c.AddressGet == nil && c.AddressList == nil && c.VerificationRequest == nil && c.ChangeRequest == nil && c.AddressRemove == nil {
+	if selections > 1 || selections == 0 && c.ChangeConfirmation == nil && c.AddressGet == nil && c.AddressList == nil && c.VerificationRequest == nil && c.ChangeRequest == nil && c.CurrentAddressChangeRequest == nil && c.AddressRemove == nil || c.ChangeRequest != nil && c.CurrentAddressChangeRequest != nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	ops := make([]identityhttp.OperationDescriptor, 0, 2)
@@ -108,6 +111,18 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			return identityhttp.Feature{}, err
 		}
 		op.Wire = requestWire(*selected.config, selected.change)
+		ops = append(ops, op)
+	}
+	if c.CurrentAddressChangeRequest != nil {
+		h, err := newCurrentAddressHandler(*c.CurrentAddressChangeRequest, m)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/email", OperationID: currentAddressAction, Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384})
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op.Wire = currentAddressWire(*c.CurrentAddressChangeRequest)
 		ops = append(ops, op)
 	}
 	for _, selected := range []struct {

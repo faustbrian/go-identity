@@ -247,6 +247,16 @@ and requires explicit `NotifyCurrentAddress` startup policy. Select these throug
 `FeatureConfig.VerificationRequest`/`.ChangeRequest` to combine with reads and
 confirmation in one email feature.
 
+`CurrentAddressRequestConfig` with `NewCurrentAddressChangeRequestHandler`, or
+`FeatureConfig.CurrentAddressChangeRequest`, selects the old-address-confirmed
+profile of that same route instead. A `proofID`/`newAddress`/`callback` body
+starts it and returns `proofRequired: current_address` with `candidateID`; a
+`proofID`/`token`/`candidateID` body continues with a fresh proof and the
+delivered old-address token and returns `proofRequired: new_address`. Mixed or
+unknown fields deny. The `CurrentAddressChangeService` owner correlates each
+stage's Idempotency-Key with one original command. Promotion stays
+`change-confirm`. It cannot be combined with `.ChangeRequest`.
+
 Change requests may use the exact `identity.email.change-request` multi-factor
 TOTP proof when both the proof source and native service explicitly select that
 profile. The proof source reads original committed factor evidence; the native
