@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Keyed phone-change send and update preparation return `ProofDeniedError` for
+  a genuine proof, CSRF, actor or original-session mismatch or an explicit
+  policy Deny. Stale recipient state stays retryable. The phone-change send
+  rate-source stage now classifies only fresh preparation the same way, so an
+  authorization or proof-store outage there is unavailable instead of 403;
+  read, restore, conflict and admission errors keep their classes.
+
 - Fix the keyed email rate-source stage so only fresh preparation uses the
   definite classification. Reading or restoring an existing request key keeps
   its own classes again: a reused key with a changed body is a conflict (409)

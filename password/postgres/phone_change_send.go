@@ -138,6 +138,9 @@ func (s *phoneChangeService) sendScope(r phone.ChangeRequestSpec, owner kernel.C
 	return scope, caller, kernel.FeatureRegistration{Contributor: owner, Operation: phoneChangeSendingOperation()}
 }
 
+// prepareSend serves keyed preparation and the fresh rate-source stage, both
+// in definite mode: a genuine proof, CSRF or actor mismatch or an explicit
+// policy Deny is ProofDeniedError; stale recipient state stays ForbiddenError.
 func (s *phoneChangeService) prepareSend(ctx context.Context, r phone.ChangeRequestSpec, id identity.CommandID) (*phoneChangeSendPhase, error) {
 	if r.Validate() != nil {
 		return nil, phone.ErrInvalidChange
@@ -155,7 +158,7 @@ func (s *phoneChangeService) prepareSend(ctx context.Context, r phone.ChangeRequ
 			return nil, err
 		}
 	}
-	primary, err := s.common.primary.Prepare(ctx, ActionPrimaryRequest{TenantID: r.Enrollment.TenantID, CommandID: id, RecordID: string(id), Session: r.Enrollment.Session, Proof: r.Enrollment.Proof, Caller: r.Enrollment.Caller, CSRFToken: r.Enrollment.CSRFToken})
+	primary, err := s.common.primary.prepareKeyed(ctx, ActionPrimaryRequest{TenantID: r.Enrollment.TenantID, CommandID: id, RecordID: string(id), Session: r.Enrollment.Session, Proof: r.Enrollment.Proof, Caller: r.Enrollment.Caller, CSRFToken: r.Enrollment.CSRFToken})
 	if err != nil {
 		return nil, err
 	}
@@ -164,8 +167,11 @@ func (s *phoneChangeService) prepareSend(ctx context.Context, r phone.ChangeRequ
 		return nil, err
 	}
 	b, err := original.Bindings()
-	if err != nil || b.UserID != r.Enrollment.UserID {
+	if err != nil {
 		return nil, identity.ForbiddenError{}
+	}
+	if b.UserID != r.Enrollment.UserID {
+		return nil, identity.ProofDeniedError{}
 	}
 	recipient, err := s.common.directory.ResolveRecipient(ctx, kernel.RecipientQuery{TenantID: b.TenantID, UserID: b.UserID, Kind: identity.IdentifierPhone, CanonicalValue: previous.E164, NormalizationProfile: previous.Profile.ID, NormalizationVersion: previous.Profile.Version, Eligibility: kernel.RecipientVerified})
 	if err != nil {
@@ -246,8 +252,11 @@ func (p *phoneChangeSendPhase) PrepareRequestKey(ctx context.Context, k kernel.R
 	}
 	spec, ok := prepared.command.Feature()
 	fields, has := intent.Fields()
-	if !ok || !has || spec.Binding.ActorID != k.Scope.ActorID || spec.Binding.TenantID != k.Scope.TenantID || spec.Binding.ActorKind != k.Scope.ActorKind {
+	if !ok || !has {
 		return nil, identity.ForbiddenError{}
+	}
+	if err := keyedCommandScopeFailure(spec.Binding, k.Scope); err != nil {
+		return nil, err
 	}
 	next, err := p.request.Enrollment.Number.Record()
 	if err != nil {
@@ -625,4 +634,13 @@ func (p *phoneChangeSendPhase) RecoverParticipant(ctx context.Context, w kernel.
 		return kernel.RecoveryNotCommitted, nil
 	}
 	return kernel.RecoveryUnknown, nil
+}
+
+// keyedCommandScopeFailure denies definitely when a prepared command's actor,
+// tenant or actor kind differs from the request-key scope.
+func keyedCommandScopeFailure(b identity.CommandBinding, scope kernel.RequestKeyScope) error {
+	if b.ActorID != scope.ActorID || b.TenantID != scope.TenantID || b.ActorKind != scope.ActorKind {
+		return identity.ProofDeniedError{}
+	}
+	return nil
 }

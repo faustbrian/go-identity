@@ -191,7 +191,10 @@ func (p *phoneChangeUpdatePhase) prepareLiveUpdate(ctx context.Context, id ident
 	b.OperationID, b.SchemaID, b.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
 	b.CommandID, b.RecordID, b.CorrelationID = id, string(p.intent.Change.ID), string(id)
 	_, sessionID, bearer, _ := p.request.Flow.Bindings()
-	primary, err := p.service.update.Prepare(ctx, ActionPrimaryRequest{TenantID: p.request.TenantID, CommandID: id, RecordID: b.RecordID, Session: bearer, Proof: p.request.Proof, Caller: p.request.Caller, CSRFToken: p.request.CSRFToken})
+	// Keyed preparation only: a genuine proof, CSRF or actor mismatch, a
+	// session other than the original sending session, or an explicit policy
+	// Deny is the definite ProofDeniedError.
+	primary, err := p.service.update.prepareKeyed(ctx, ActionPrimaryRequest{TenantID: p.request.TenantID, CommandID: id, RecordID: b.RecordID, Session: bearer, Proof: p.request.Proof, Caller: p.request.Caller, CSRFToken: p.request.CSRFToken})
 	if err != nil {
 		return err
 	}
@@ -205,8 +208,11 @@ func (p *phoneChangeUpdatePhase) prepareLiveUpdate(ctx context.Context, id ident
 		return identity.ForbiddenError{}
 	}
 	previous, err := sent.Bindings()
-	if err != nil || current.SessionID != sessionID || current.SessionID != previous.SessionID || current.Version != previous.Version || current.UserID != p.request.UserID {
+	if err != nil {
 		return identity.ForbiddenError{}
+	}
+	if err := phoneUpdateSessionFailure(current, previous, sessionID, p.request.UserID); err != nil {
+		return err
 	}
 	fields, err := p.confirmation.Fields()
 	if err != nil {
@@ -224,4 +230,14 @@ func (p *phoneChangeUpdatePhase) prepareLiveUpdate(ctx context.Context, id ident
 	p.primary, p.counter = primary, counter
 	p.command, p.attempt, err = p.confirmation.Prepare(ctx, p.service.update.primary.source.pool, root, p.request.Code, p.service.config().CurrentAttemptKeyVersion)
 	return err
+}
+
+// phoneUpdateSessionFailure denies definitely when the confirming session is
+// not the exact original sending session (identifier or version) or belongs to
+// another user.
+func phoneUpdateSessionFailure(current, sent session.SessionSpec, flowSession string, user identity.UserID) error {
+	if current.SessionID != flowSession || current.SessionID != sent.SessionID || current.Version != sent.Version || current.UserID != user {
+		return identity.ProofDeniedError{}
+	}
+	return nil
 }

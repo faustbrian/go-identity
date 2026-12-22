@@ -256,7 +256,7 @@ func (s *KeyedEmailManagementService) RequestRateSource(ctx context.Context, r E
 		// denial) keep their own classes.
 		p, err = s.native.prepareKeyedRequest(ctx, r, s.native.primary.config.Action, resend)
 		if err != nil {
-			return "", "", keyedEmailRateFailure(err)
+			return "", "", keyedRateFailure(err)
 		}
 	}
 	return p.link.Binding.UserID, p.link.Payload.CanonicalAddress.Record().Value, nil
@@ -361,12 +361,12 @@ func (KeyedEmailManagementConfig) MarshalText() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
 }
 
-// keyedEmailRateFailure keeps fresh rate-source preparation on the definite
+// keyedRateFailure keeps fresh keyed rate-source preparation on the definite
 // classification: only the bare ProofDeniedError is a denial (403) and a
 // conflict stays a conflict (409); every other failure, including a stale
 // version or proof-store outage that the email primary reports as
 // ForbiddenError, is unavailable (503).
-func keyedEmailRateFailure(err error) error {
+func keyedRateFailure(err error) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.As(err, new(identity.ConflictError)) {
 		return err
 	}
