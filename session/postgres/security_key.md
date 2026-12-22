@@ -22,9 +22,10 @@ or change the clock semantics of any installed legacy predicate.
 Upgrade session readers first. Select `SecurityKeyMFARecordMigrationSource`
 with the dedicated schema, its actual installed record constraint and three
 permanently allocated consecutive versions. Supported predecessor pairs are
-the native MFA v6-v9, passkey-MFA or trusted-device record histories. The source
-reads the actual validated checks rather than guessing which optional profiles
-are installed. Unsupported or changed predecessor/replacement custody denies.
+the native MFA v6-v9, passkey-MFA, trusted-device or staged password-MFA
+record histories. The source reads the actual validated checks rather than
+guessing which optional profiles are installed. Unsupported or changed
+predecessor/replacement custody denies.
 
 The existing migration Runner owns these three transactions:
 

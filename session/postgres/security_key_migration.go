@@ -34,6 +34,7 @@ func (s SecurityKeyMFARecordMigrationSource) Load(ctx context.Context) ([]migrat
 		"session_record_binding_v9":                "session_credential_continuation_v6",
 		"session_record_binding_passkey_mfa_v1":    "session_credential_continuation_passkey_mfa_v1",
 		"session_record_binding_trusted_device_v1": "session_credential_continuation_trusted_device_v1",
+		"session_record_binding_password_mfa_v1":   "session_credential_continuation_password_mfa_v1",
 	}[s.PreviousConstraint]
 	if ctx == nil || !validSchema(s.Schema) || !known || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64)-2 {
 		return nil, identity.InvalidInputError{Field: "session_security_key_mfa_migration"}
