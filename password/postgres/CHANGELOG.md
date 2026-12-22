@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Deny a reauthentication proof issued for an earlier credential version
+  explicitly during keyed preparation, before any input is sealed, as the
+  unkeyed service already does.
+- Report the committed successor authority version and applied session
+  disposition on change, keyed replay and recovery; the portable workflows
+  project them as `SessionRevocation` and `SessionDisposition`.
+
 - Breaking: password change takes the request-selected session disposition
   (`PasswordChangeRequest.SessionDisposition`, mapped from the portable
   `RevokePolicy`). Startup `SessionDisposition` is now a minimum; weaker

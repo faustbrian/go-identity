@@ -59,7 +59,7 @@ func (s *CookieChangeWorkflow) Change(ctx context.Context, r password.CookieChan
 		return password.ChangeResult{}, err
 	}
 	result, err := s.native().Change(ctx, CookiePasswordChangeRequest{Request: PasswordChangeRequest{TenantID: input.TenantID, Session: input.Session, Proof: input.Proof, Password: input.Password, Caller: input.Caller, Network: input.Network, SessionDisposition: disposition}, IdempotencyKey: input.IdempotencyKey, CSRFToken: r.CSRFToken})
-	return portableChangeResult(result), err
+	return portableChangeResult(result, err)
 }
 
 // Recover forwards scoped code-free original-result access to native policy.
@@ -73,7 +73,7 @@ func (s *CookieChangeWorkflow) Recover(ctx context.Context, q identity.RecoveryQ
 		return password.ChangeResult{}, err
 	}
 	result, err := s.native().Recover(ctx, q, caller)
-	return portableChangeResult(result), err
+	return portableChangeResult(result, err)
 }
 
 // Format redacts implicit traversal of borrowed runtime owners.

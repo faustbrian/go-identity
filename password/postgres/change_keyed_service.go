@@ -178,7 +178,7 @@ func (s *KeyedPasswordChangeService) change(ctx context.Context, r PasswordChang
 			err = context.Cause(ctx)
 		}
 		if err != nil {
-			result.CredentialVersion, result.AuthorityInvalidated = 0, false
+			result.clearCommitted()
 		}
 	}()
 	intent, err := s.requestIntent(ctx, r, token)
@@ -242,7 +242,14 @@ func (s *KeyedPasswordChangeService) change(ctx context.Context, r PasswordChang
 		result.Outcome = receipt.Outcome
 	}
 	if err == nil && receipt.Outcome == identity.CommitOutcomeCommitted && receipt.Feature != nil {
+		// Successor facts come from the original restored command input, so a
+		// replay reports the same committed authority and applied disposition.
+		disposition, e := keyedPasswordDisposition(s.native.c.SessionDisposition, input.RequestInput)
+		if e != nil || input.Authority.AuthorityVersion == ^uint64(0) {
+			return result, password.ErrPasswordWork
+		}
 		result.CredentialVersion, result.AuthorityInvalidated = receipt.Feature.AfterVersion, true
+		result.AuthorityVersion, result.SessionDisposition = input.Authority.AuthorityVersion+1, disposition
 	}
 	return result, err
 }

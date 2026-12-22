@@ -51,3 +51,37 @@ func TestPasswordChangePortableRevokePolicyMapsExactly(t *testing.T) {
 		t.Fatal("zero portable policy mapped to a disposition")
 	}
 }
+
+// The portable result carries the catalog's revocation observation and the
+// applied disposition only for an error-free known commit.
+func TestPortableChangeResultProjectsOriginalRevocation(t *testing.T) {
+	const id = identity.CommandID("AQEBAQEBAQEBAQEBAQEBAQ")
+	committed := PasswordChangeResult{CommandID: id, Outcome: identity.CommitOutcomeCommitted, CredentialVersion: 3, AuthorityInvalidated: true, AuthorityVersion: 7, SessionDisposition: sessionpg.PasswordChangeRevokeOtherSessions}
+	out, err := portableChangeResult(committed, nil)
+	spec, specErr := out.SessionRevocation.Bindings()
+	if err != nil || specErr != nil || spec != (session.RevocationResultSpec{CommandID: id, Outcome: identity.CommitOutcomeCommitted, Status: identity.RevocationCompleted, AuthorityVersion: 7}) || out.SessionDisposition != session.NewRevokeOtherPolicy() || out.CredentialVersion != 3 {
+		t.Fatal("committed revocation observation lost", err, specErr, spec)
+	}
+	for _, broken := range []func(*PasswordChangeResult){
+		func(r *PasswordChangeResult) { r.AuthorityVersion = 0 },
+		func(r *PasswordChangeResult) { r.SessionDisposition = 0 },
+	} {
+		r := committed
+		broken(&r)
+		if out, err := portableChangeResult(r, nil); err == nil || out.CredentialVersion != 0 || out.SessionDisposition != (session.RevokePolicy{}) {
+			t.Fatal("incomplete commit reported as usable success")
+		}
+	}
+	unknown, err := portableChangeResult(PasswordChangeResult{CommandID: id, Outcome: identity.CommitOutcomeUnknown}, nil)
+	if spec, e := unknown.SessionRevocation.Bindings(); err != nil || e != nil || spec.Status != identity.RevocationUnknown || spec.AuthorityVersion != 0 || unknown.SessionDisposition != (session.RevokePolicy{}) {
+		t.Fatal("unknown outcome lost its unknown revocation observation")
+	}
+	errored, err := portableChangeResult(PasswordChangeResult{CommandID: id, Outcome: identity.CommitOutcomeNotCommitted}, identity.UnavailableError{})
+	if _, e := errored.SessionRevocation.Bindings(); err == nil || e == nil || errored.CommandID != id {
+		t.Fatal("errored observation carried a revocation or lost its command")
+	}
+	denied, err := portableChangeResult(PasswordChangeResult{}, identity.ForbiddenError{})
+	if _, e := denied.SessionRevocation.Bindings(); err == nil || e == nil {
+		t.Fatal("pre-command denial fabricated a revocation observation")
+	}
+}

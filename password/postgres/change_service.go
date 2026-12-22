@@ -20,6 +20,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	primitive "github.com/faustbrian/go-password/v2"
+	"github.com/jackc/pgx/v5"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
@@ -77,6 +78,10 @@ type PasswordChangeRequest struct {
 // material. A nonzero credential successor and AuthorityInvalidated are exposed
 // only after known commit. AuthorityInvalidated refers to the predecessor
 // credential authority; eligible sessions may continue against its successor.
+// AuthorityVersion is the committed successor credential-authority version and
+// SessionDisposition the original command's applied session selection; both
+// are read from the committed command, not current state, and are zero unless
+// the commit is known and error-free.
 // Unknown is not permission to resubmit a password;
 // use Recover with the original command's exact non-secret scope.
 type PasswordChangeResult struct {
@@ -84,6 +89,12 @@ type PasswordChangeResult struct {
 	Outcome              identity.CommitOutcome
 	CredentialVersion    uint64
 	AuthorityInvalidated bool
+	AuthorityVersion     uint64
+	SessionDisposition   sessionpg.PasswordChangeSessionDisposition
+}
+
+func (r *PasswordChangeResult) clearCommitted() {
+	r.CredentialVersion, r.AuthorityInvalidated, r.AuthorityVersion, r.SessionDisposition = 0, false, 0, 0
 }
 
 // PasswordChangeService composes native password change over an immutable
@@ -233,7 +244,7 @@ func (s *PasswordChangeService) Change(ctx context.Context, r PasswordChangeRequ
 			err = cause
 		}
 		if err != nil {
-			result.CredentialVersion, result.AuthorityInvalidated = 0, false
+			result.clearCommitted()
 		}
 	}()
 	if err = ctx.Err(); err != nil {
@@ -378,8 +389,31 @@ func (s *PasswordChangeService) Change(ctx context.Context, r PasswordChangeRequ
 	result.Outcome = receipt.Outcome
 	if err == nil && receipt.Outcome == identity.CommitOutcomeCommitted && receipt.Feature != nil {
 		result.CredentialVersion, result.AuthorityInvalidated = receipt.Feature.AfterVersion, true
+		result.AuthorityVersion, result.SessionDisposition = phase.intent.ExpectedAuthorityVersion+1, disposition
 	}
 	return result, err
+}
+
+// committedChange reads the original committed successor versions and applied
+// session disposition for exactly one command. It discloses no session IDs or
+// counts. The caller must already hold a committed outcome for this command.
+func (s *PasswordChangeService) committedChange(ctx context.Context, q identity.RecoveryQuery) (credential, authority uint64, disposition sessionpg.PasswordChangeSessionDisposition, err error) {
+	id, err := base64.RawURLEncoding.Strict().DecodeString(string(q.CommandID))
+	if err != nil {
+		return 0, 0, 0, password.ErrPasswordWork
+	}
+	var version, after string
+	var mode int64
+	schema := pgx.Identifier{s.source.c.Session.Schema}.Sanitize()
+	if e := s.source.pool.Raw().QueryRow(ctx, `SELECT p.after_version::text,c.after_authority_version::text,s.disposition FROM identity_password.replacements p JOIN identity.credential_replacements c ON c.tenant_id=p.tenant_id AND c.user_id=p.user_id AND c.credential_id=p.credential_id AND c.operation=p.purpose AND c.command_key=p.command_id JOIN `+schema+`.password_changes s ON s.tenant_id=p.tenant_id AND s.command_id=p.command_id AND s.purpose=p.purpose AND s.user_id=p.user_id AND s.credential_id=p.credential_id WHERE p.tenant_id=$1 AND p.user_id=$2 AND p.credential_id=$3 AND p.command_id=$4 AND p.purpose=$5 AND c.command_id=$6`, string(q.TenantID), string(q.UserID), q.RecordID, id, q.OperationID, string(q.CommandID)).Scan(&version, &after, &mode); e != nil {
+		return 0, 0, 0, readerFailure(ctx)
+	}
+	credential, e1 := canonicalVersion(version)
+	authority, e2 := canonicalVersion(after)
+	if e1 != nil || e2 != nil || credential == 0 || authority == 0 || mode < int64(sessionpg.PasswordChangePreserveSessions) || mode > int64(sessionpg.PasswordChangeRevokeAllSessions) {
+		return 0, 0, 0, password.ErrPasswordWork
+	}
+	return credential, authority, sessionpg.PasswordChangeSessionDisposition(mode), nil
 }
 
 func (s *PasswordChangeService) collectChange(ctx context.Context, original identity.CommandBinding, proof auth.ReauthenticationProof, scope risk.Context, candidate primitive.Secret) ([]risk.Signal, error) {
@@ -456,7 +490,7 @@ func (s *PasswordChangeService) Recover(ctx context.Context, q identity.Recovery
 			err = ctx.Err()
 		}
 		if err != nil {
-			result.CredentialVersion, result.AuthorityInvalidated = 0, false
+			result.clearCommitted()
 		}
 	}()
 	coordinator, _, err := s.coordinator(&passwordChangePhase{service: s})
@@ -471,19 +505,11 @@ func (s *PasswordChangeService) Recover(ctx context.Context, q identity.Recovery
 	if receipt.Feature != nil {
 		result.CommandID, result.Outcome = q.CommandID, receipt.Outcome
 		if err == nil && receipt.Outcome == identity.CommitOutcomeCommitted {
-			var version string
-			id, decodeErr := base64.RawURLEncoding.Strict().DecodeString(string(q.CommandID))
-			if decodeErr != nil {
-				return result, password.ErrPasswordWork
-			}
-			if e := s.source.pool.Raw().QueryRow(ctx, `SELECT after_version::text FROM identity_password.replacements WHERE tenant_id=$1 AND user_id=$2 AND credential_id=$3 AND command_id=$4 AND purpose=$5`, string(q.TenantID), string(q.UserID), q.RecordID, id, q.OperationID).Scan(&version); e != nil {
-				return result, readerFailure(ctx)
-			}
-			v, e := canonicalVersion(version)
+			v, authority, disposition, e := s.committedChange(ctx, q)
 			if e != nil {
-				return result, password.ErrPasswordWork
+				return result, e
 			}
-			result.CredentialVersion, result.AuthorityInvalidated = v, true
+			result.CredentialVersion, result.AuthorityInvalidated, result.AuthorityVersion, result.SessionDisposition = v, true, authority, disposition
 		}
 	}
 	return result, err

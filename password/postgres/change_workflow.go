@@ -9,6 +9,8 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
+	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
 // ChangeWorkflow binds the native keyed service to the adapter-neutral password
@@ -56,7 +58,7 @@ func (s *ChangeWorkflow) Change(ctx context.Context, r password.ChangeRequest) (
 		return password.ChangeResult{}, err
 	}
 	result, err := s.native().Change(ctx, PasswordChangeRequest{TenantID: r.TenantID, Session: r.Session, Proof: r.Proof, Password: r.Password, Caller: r.Caller, Network: r.Network, SessionDisposition: disposition}, r.IdempotencyKey)
-	return portableChangeResult(result), err
+	return portableChangeResult(result, err)
 }
 
 // Recover delegates original code-free correlation to native current scoped
@@ -70,12 +72,54 @@ func (s *ChangeWorkflow) Recover(ctx context.Context, q identity.RecoveryQuery, 
 	if err := ctx.Err(); err != nil {
 		return password.ChangeResult{}, err
 	}
-	result, err := s.native().Recover(ctx, q, caller)
-	return portableChangeResult(result), err
+	return portableChangeResult(s.native().Recover(ctx, q, caller))
 }
 
-func portableChangeResult(r PasswordChangeResult) password.ChangeResult {
-	return password.ChangeResult{CommandID: r.CommandID, Outcome: r.Outcome, CredentialVersion: r.CredentialVersion, AuthorityInvalidated: r.AuthorityInvalidated}
+// portableChangeResult adds the catalog's revocation observation. A known
+// commit without successor authority or disposition is not a usable success.
+func portableChangeResult(r PasswordChangeResult, err error) (password.ChangeResult, error) {
+	out := password.ChangeResult{CommandID: r.CommandID, Outcome: r.Outcome, CredentialVersion: r.CredentialVersion, AuthorityInvalidated: r.AuthorityInvalidated}
+	// Like administrative password set, an errored observation carries no
+	// revocation: callers reconcile it through original scoped recovery.
+	if r.CommandID == "" || err != nil {
+		return out, err
+	}
+	spec := session.RevocationResultSpec{CommandID: r.CommandID, Outcome: r.Outcome}
+	switch r.Outcome {
+	case identity.CommitOutcomeCommitted:
+		policy, e := revokePolicyFor(r.SessionDisposition)
+		if e != nil || r.AuthorityVersion == 0 || r.CredentialVersion == 0 {
+			out.CredentialVersion, out.AuthorityInvalidated = 0, false
+			return out, identity.UnavailableError{}
+		}
+		spec.Status, spec.AuthorityVersion = identity.RevocationCompleted, r.AuthorityVersion
+		out.SessionDisposition = policy
+	case identity.CommitOutcomeUnknown:
+		spec.Status = identity.RevocationUnknown
+	case identity.CommitOutcomeNotCommitted, identity.CommitOutcomeConflict, identity.CommitOutcomeInProgress:
+	case identity.CommitOutcomeInvalid:
+		return out, nil
+	default:
+		return out, nil
+	}
+	revocation, e := session.NewRevocationResult(spec)
+	if e != nil {
+		return out, nil
+	}
+	out.SessionRevocation = revocation
+	return out, nil
+}
+
+func revokePolicyFor(d sessionpg.PasswordChangeSessionDisposition) (session.RevokePolicy, error) {
+	switch d {
+	case sessionpg.PasswordChangePreserveSessions:
+		return session.NewPreserveSessionsPolicy(), nil
+	case sessionpg.PasswordChangeRevokeOtherSessions:
+		return session.NewRevokeOtherPolicy(), nil
+	case sessionpg.PasswordChangeRevokeAllSessions:
+		return session.NewRevokeAllPolicy(), nil
+	}
+	return session.RevokePolicy{}, password.ErrPasswordWork
 }
 
 // Format redacts implicit traversal of borrowed native owners.
