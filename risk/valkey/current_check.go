@@ -60,7 +60,7 @@ func (r ownedRecovery) checkCurrentMarker(ctx context.Context, verifier risk.Vel
 	}
 	expected := coveredPublicationMarker(original, b, "confirmed")
 	key := "irv2:{" + r.layout.digest("identity-risk-valkey-slot-v1", lb.Tenant) + "}:health"
-	reply, err := r.transport.executeScript(ctx, currentCheckScript, []string{key}, []string{expected})
+	reply, err := r.transport.executeReadOnlyScript(ctx, currentCheckScript, []string{key}, []string{expected})
 	if err := recoveryAcknowledgement(reply, err, "current", hex.EncodeToString(b.ID[:])); err != nil {
 		return err
 	}

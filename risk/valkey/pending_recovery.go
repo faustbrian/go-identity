@@ -69,7 +69,7 @@ func (r VelocityRecovery) RecoverPendingCounter(ctx context.Context, journal vel
 	}
 	return velocity.RecoverPending(bounded, journal, s.issuer, command, s.transport.config.timeout, check,
 		func(readCtx context.Context, c risk.CounterCommand) (risk.CounterResult, error) {
-			reply, transportErr := s.transport.executeScript(readCtx, pendingRecoveryScript, plan.keys[:2], []string{marker, plan.fingerprint, strconv.Itoa(len(plan.targets))})
+			reply, transportErr := s.transport.executeReadOnlyScript(readCtx, pendingRecoveryScript, plan.keys[:2], []string{marker, plan.fingerprint, strconv.Itoa(len(plan.targets))})
 			lateContext := errors.Is(transportErr, context.Canceled) || errors.Is(transportErr, context.DeadlineExceeded)
 			if transportErr != nil && (!lateContext || errors.Is(transportErr, errNativeContinuity)) {
 				return risk.CounterResult{}, errors.Join(ErrUnavailable, readCtx.Err())

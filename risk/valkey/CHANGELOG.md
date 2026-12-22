@@ -3,8 +3,10 @@
 ## Unreleased
 
 - Keep a caller's own cancellation or deadline during the replicated-primary
-  WAIT as that caller's per-operation outcome instead of retiring the shared
-  owner for every tenant. Any other acknowledgement failure still retires it.
+  WAIT after a read-only script (current check, pending-recovery read) as that
+  caller's outcome instead of retiring the shared owner for every tenant. After
+  any script that can write, every WAIT failure, including the caller's own
+  cancellation or deadline, still retires the owner.
 
 - Select a fixed single-shard cluster primary with original node and epoch
   continuity, bounded exact all-slot ownership and no replicas. Cross-slot

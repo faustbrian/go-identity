@@ -171,7 +171,21 @@ func (t *nativeTransport) execute(ctx context.Context, plan commandPlan) (reply 
 	return t.executeScript(ctx, mutationScript, plan.keys, args)
 }
 
-func (t *nativeTransport) executeScript(ctx context.Context, script string, keys, args []string) (reply []string, err error) {
+// executeScript runs a script that may write. Any replicated WAIT failure after
+// it, including the caller's own cancellation or deadline, retires the owner:
+// the write's replication is unproven and a later read cannot prove it.
+func (t *nativeTransport) executeScript(ctx context.Context, script string, keys, args []string) ([]string, error) {
+	return t.runScript(ctx, script, keys, args, false)
+}
+
+// executeReadOnlyScript runs a script that issues no write. Its WAIT covers no
+// effect of its own, so the caller's own cancellation or deadline during WAIT
+// is that caller's outcome and leaves the shared owner serving other tenants.
+func (t *nativeTransport) executeReadOnlyScript(ctx context.Context, script string, keys, args []string) ([]string, error) {
+	return t.runScript(ctx, script, keys, args, true)
+}
+
+func (t *nativeTransport) runScript(ctx context.Context, script string, keys, args []string, readOnly bool) (reply []string, err error) {
 	if t == nil || t.slots == nil || t.dial == nil {
 		return nil, risk.ErrInvalidPolicy
 	}
@@ -279,10 +293,10 @@ func (t *nativeTransport) executeScript(ctx context.Context, script string, keys
 	// It does not make failover safe. A complete effect reply remains historical
 	// truth even if replication acknowledgement is lost or misses the deadline.
 	if t.config.topology == TopologyReplicatedPrimary && !cell.awaitReplica(deadline) {
-		// The caller's own cancellation or deadline is that caller's unknown
-		// outcome, not replication evidence; it must not retire the shared
-		// owner for every tenant. Any other acknowledgement failure retires it.
-		if callerErr := ctx.Err(); callerErr != nil {
+		// Only a read-only script may treat the caller's own cancellation or
+		// deadline as that caller's outcome. After a possible write, a missed
+		// acknowledgement retires the owner whatever ended the wait.
+		if callerErr := ctx.Err(); readOnly && callerErr != nil {
 			return values, callerErr
 		}
 		return values, t.loseContinuity()

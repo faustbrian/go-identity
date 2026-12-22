@@ -298,45 +298,90 @@ func TestReplicatedPrimaryQueuedCallerCannotDialAfterWaitLoss(t *testing.T) {
 	}
 }
 
-// One caller cancelling during WAIT is that caller's own unknown outcome. It is
-// not replication evidence and must not retire the owner for other callers.
-func TestReplicatedPrimaryCallerCancelledWaitKeepsOwner(t *testing.T) {
-	plan, _, _ := nativePlan(t)
+// replicatedWaitFixture blocks the first WAIT until the caller's context is
+// done, then answers it with wait; later WAITs acknowledge.
+func replicatedWaitFixture(t *testing.T, wait func() string) (*nativeTransport, *nativeWireFixture, chan struct{}) {
+	t.Helper()
 	entered := make(chan struct{}, 1)
-	release := make(chan struct{})
 	var waits atomic.Int32
 	transport, fixture := nativeFixture(t, func(request []string) string {
 		if request[0] == "WAIT" {
 			if waits.Add(1) == 1 {
 				entered <- struct{}{}
-				<-release
-				return ""
+				return wait()
 			}
 			return ":1\r\n"
 		}
 		return nativeArray([]string{"current", "read-only"})
 	})
-	defer close(release)
 	transport.config.topology = "replicated-primary"
 	fixture.profileReply = func() string { return nativeArray([]string{strings.Repeat("b", 40), "0", strings.Repeat("c", 40)}) }
+	return transport, fixture, entered
+}
+
+func replicatedRetired(transport *nativeTransport) bool {
+	transport.mu.Lock()
+	defer transport.mu.Unlock()
+	return transport.continuityLost
+}
+
+// (c) A read-only script has no write for WAIT to prove. One caller cancelling
+// during its WAIT is that caller's outcome and keeps the owner for others.
+func TestReplicatedPrimaryCancelledReadOnlyWaitKeepsOwner(t *testing.T) {
+	plan, _, _ := nativePlan(t)
+	release := make(chan struct{})
+	defer close(release)
+	transport, fixture, entered := replicatedWaitFixture(t, func() string { <-release; return "" })
 	ctx, cancel := context.WithCancel(t.Context())
 	go func() { <-entered; cancel() }()
-	if _, err := transport.executeScript(ctx, "return {'current','read-only'}", []string{plan.keys[0]}, nil); !errors.Is(err, context.Canceled) {
-		t.Fatal("cancelled WAIT did not return the caller's own cancellation", err)
+	if _, err := transport.executeReadOnlyScript(ctx, "return {'current','read-only'}", []string{plan.keys[0]}, nil); !errors.Is(err, context.Canceled) {
+		t.Fatal("cancelled read-only WAIT did not return the caller's own cancellation", err)
 	}
-	transport.mu.Lock()
-	retired := transport.continuityLost
-	transport.mu.Unlock()
-	if retired {
-		t.Fatal("one caller's cancelled WAIT retired the shared replicated owner")
+	if replicatedRetired(transport) {
+		t.Fatal("one caller's cancelled read-only WAIT retired the shared owner")
 	}
-	values, err := transport.executeScript(t.Context(), "return {'current','read-only'}", []string{plan.keys[0]}, nil)
+	values, err := transport.executeReadOnlyScript(t.Context(), "return {'current','read-only'}", []string{plan.keys[0]}, nil)
 	if err != nil || !reflect.DeepEqual(values, []string{"current", "read-only"}) {
-		t.Fatal("later caller denied after an unrelated cancellation", err)
+		t.Fatal("later caller denied after an unrelated read-only cancellation", err)
 	}
 	fixture.mu.Lock()
 	defer fixture.mu.Unlock()
 	if fixture.dials != 2 {
 		t.Fatal("cancelled connection was reused instead of replaced", fixture.dials)
+	}
+}
+
+// (b) After a script that can write, a cancelled WAIT leaves the write's
+// replication unproven, so it retires the owner as any other WAIT failure.
+func TestReplicatedPrimaryCancelledWriteWaitRetiresOwner(t *testing.T) {
+	plan, _, _ := nativePlan(t)
+	release := make(chan struct{})
+	defer close(release)
+	transport, _, entered := replicatedWaitFixture(t, func() string { <-release; return "" })
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() { <-entered; cancel() }()
+	if _, err := transport.executeScript(ctx, "return {'current','read-only'}", []string{plan.keys[0]}, nil); err == nil {
+		t.Fatal("cancelled WAIT after a possible write granted success")
+	}
+	if !replicatedRetired(transport) {
+		t.Fatal("cancelled WAIT after a possible write kept the owner")
+	}
+	if _, err := transport.executeReadOnlyScript(t.Context(), "return {'current','read-only'}", []string{plan.keys[0]}, nil); err == nil {
+		t.Fatal("retired owner served a later read")
+	}
+}
+
+// (a) A lagging replica's :0 that arrives after the shared deadline must still
+// retire the owner after a mutation; the deadline is not the caller's excuse.
+func TestReplicatedPrimaryLateZeroAfterMutationRetiresOwner(t *testing.T) {
+	plan, _, _ := nativePlan(t)
+	transport, _, _ := replicatedWaitFixture(t, func() string { time.Sleep(300 * time.Millisecond); return ":0\r\n" })
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	defer cancel()
+	if _, err := transport.execute(ctx, plan); err == nil {
+		t.Fatal("mutation without replica acknowledgement granted success")
+	}
+	if !replicatedRetired(transport) {
+		t.Fatal("late :0 after the shared deadline kept the owner after a mutation")
 	}
 }
