@@ -1,10 +1,13 @@
 package mfapostgres
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	webauthn "github.com/faustbrian/go-webauthn"
 )
 
 func TestSecurityKeyCompletionZeroCannotRecordOrReveal(t *testing.T) {
@@ -19,12 +22,15 @@ func TestSecurityKeyCompletionZeroCannotRecordOrReveal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		factor     string
-		credential []byte
-	}{{"not-a-factor", []byte("key")}, {string(id), nil}, {string(id), make([]byte, 1024)}} {
-		if _, err := LockSecurityKeyCompletion(t.Context(), kernel.Work{}, nil, identity.Command{}, c.factor, c.credential); err == nil {
+	for _, factor := range []string{"not-a-factor", string(id)} {
+		if _, err := LockSecurityKeyCompletion(t.Context(), kernel.Work{}, nil, identity.Command{}, factor, webauthn.AssertionTransition{}, nil); err == nil {
 			t.Fatal("invalid completion input locked state")
 		}
+	}
+	if err := SpendSecurityKeyOptionsAttempt(t.Context(), kernel.Work{}, nil, identity.Command{}, kernel.MFACompletionPlan{}); err == nil {
+		t.Fatal("zero options attempt spent")
+	}
+	if got := fmt.Sprint(SecurityKeyCompletionFactor{FactorID: string(id), CredentialID: []byte("secret-credential")}); strings.Contains(got, string(id)) || strings.Contains(got, "secret") {
+		t.Fatal("completion factor leaked correlation", got)
 	}
 }

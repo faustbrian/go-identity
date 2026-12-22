@@ -59,6 +59,7 @@ type securityKeyAssertOptionsOwner struct {
 	creation *webauthnpg.SecurityKeyCreation
 	store    *webauthnpg.Store
 	command  identity.Command
+	plan     kernel.MFACompletionPlan
 }
 
 func (*securityKeyAssertOptionsOwner) Descriptor() kernel.ContributorDescriptor {
@@ -74,6 +75,9 @@ func (p *securityKeyAssertOptionsOwner) ValidateFeatureCommand(c identity.Comman
 	return p.creation.Validate(c, plan)
 }
 func (p *securityKeyAssertOptionsOwner) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
+	if err := SpendSecurityKeyOptionsAttempt(ctx, w, p, c, p.plan); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
 	if err := p.creation.Apply(ctx, w, p, c); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -99,6 +103,7 @@ type securityKeyCompletionOwner struct {
 	store        *webauthnpg.Store
 	sel          *securityKeyCompletionSelection
 	credential   []byte
+	input        webauthn.AssertionTransition
 	command      identity.Command
 	plan         kernel.CommandPlan
 	locked       LockedSecurityKeyCompletion
@@ -133,7 +138,7 @@ func (p *securityKeyCompletionOwner) ApplyFeature(ctx context.Context, w kernel.
 	return receipt, err
 }
 func (p *securityKeyCompletionOwner) apply(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
-	locked, err := LockSecurityKeyCompletion(ctx, w, p, c, p.sel.factorID, p.credential)
+	locked, err := LockSecurityKeyCompletion(ctx, w, p, c, p.sel.factorID, p.input, p.store)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -295,16 +300,19 @@ func (s *securityKeyEnrollmentParent) createAssertionOptions(ctx context.Context
 	if err != nil {
 		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
 	}
-	owner := &securityKeyAssertOptionsOwner{creation: creation, store: s.Store, command: command}
-	coordinator, plan, err := s.anonymousDeclaration(owner, b, op, kernel.LifecyclePlan{EventType: "mfa.security-key.challenge-created.v1"}, "factor", false)
+	s.completion.mu.Lock()
+	plan := s.completion.plan
+	s.completion.mu.Unlock()
+	owner := &securityKeyAssertOptionsOwner{creation: creation, store: s.Store, command: command, plan: plan}
+	coordinator, declared, err := s.anonymousDeclaration(owner, b, op, kernel.LifecyclePlan{EventType: "mfa.security-key.challenge-created.v1"}, "factor", false)
 	if err != nil {
 		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
 	}
-	plan, err = coordinator.PrepareCommandPlan(b, command, plan)
+	commandPlan, err := coordinator.PrepareCommandPlan(b, command, declared)
 	if err != nil {
 		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
 	}
-	reservation, result, err := coordinator.ReserveCommand(ctx, b, command, plan)
+	reservation, result, err := coordinator.ReserveCommand(ctx, b, command, commandPlan)
 	if err == nil && reservation != (kernel.Reservation{}) {
 		var now time.Time
 		if err = s.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err == nil {
@@ -325,6 +333,13 @@ func (s *securityKeyEnrollmentParent) createAssertionOptions(ctx context.Context
 		}
 	}
 	record, challenge, resultErr := creation.Result(result)
+	if err == nil && result.Outcome == identity.CommitOutcomeCommitted {
+		// The committed options spent one continuation attempt; the next
+		// command must name the continuation's current version.
+		s.completion.mu.Lock()
+		s.completion.plan.ContinuationVersion++
+		s.completion.mu.Unlock()
+	}
 	s.completion.mu.Lock()
 	s.completion.optionsErr = errors.Join(err, resultErr)
 	s.completion.mu.Unlock()
@@ -356,7 +371,7 @@ func (s *securityKeyEnrollmentParent) FinalizeAssertion(ctx context.Context, inp
 	if err != nil {
 		return webauthn.Credential{}, identity.CommitOutcomeInvalid, err
 	}
-	owner := &securityKeyCompletionOwner{finalization: participant, store: s.Store, sel: sel, credential: bytes.Clone(m.Before.ID), command: command}
+	owner := &securityKeyCompletionOwner{finalization: participant, store: s.Store, sel: sel, credential: bytes.Clone(m.Before.ID), input: input, command: command}
 	coordinator, declaration, err := s.anonymousDeclaration(owner, b, op, kernel.LifecyclePlan{EventType: "session.created.v1"}, "authentication_attempt", true)
 	if err != nil {
 		return webauthn.Credential{}, identity.CommitOutcomeInvalid, err
@@ -382,6 +397,11 @@ func (s *securityKeyEnrollmentParent) FinalizeAssertion(ctx context.Context, inp
 // signin activates one security key for user-a, then seeds an original
 // password partial-authentication continuation allowing it and its MFA child.
 func (f *securityKeyEnrollmentFixture) signin(t *testing.T, signer *ecdsa.PrivateKey, keyID []byte, allowed []string) *securityKeyCompletionSelection {
+	t.Helper()
+	return f.signinFor(t, signer, keyID, allowed, 5*time.Minute)
+}
+
+func (f *securityKeyEnrollmentFixture) signinFor(t *testing.T, signer *ecdsa.PrivateKey, keyID []byte, allowed []string, ttl time.Duration) *securityKeyCompletionSelection {
 	t.Helper()
 	ceremonyID, challenge := f.enroll(t)
 	f.parent.activation.AuthorityVersion = 2
@@ -478,7 +498,7 @@ func (f *securityKeyEnrollmentFixture) signin(t *testing.T, signer *ecdsa.Privat
 	}
 	continuation, err := mfa.NewPartialAuthContinuation(mfa.ContinuationSpec{ID: mfa.ContinuationID(continuationID), PrimaryProofID: auth.ProofID("primary-" + string(origin)), PrimaryProofDigest: fingerprint, PrimaryProofExpiresAt: now.Add(10 * time.Minute),
 		TenantID: "tenant-a", SubjectID: "user-a", SourcePreAuthID: flow, Origin: "https://login.example.com", AllowedMethods: allowed, PolicyVersion: 1, FactorVersion: 3, RememberPolicy: remember,
-		Purpose: "identity.mfa.complete", Audience: "identity", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), MaxAttempts: 3, AttemptsRemaining: 3, State: mfa.Pending, Version: 1})
+		Purpose: "identity.mfa.complete", Audience: "identity", IssuedAt: now, ExpiresAt: now.Add(ttl), MaxAttempts: 3, AttemptsRemaining: 3, State: mfa.Pending, Version: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +511,7 @@ func (f *securityKeyEnrollmentFixture) signin(t *testing.T, signer *ecdsa.Privat
 		t.Fatal(err)
 	}
 	if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity_mfa.continuations(tenant_id,continuation_id,user_id,source_preauth_id,origin_command_id,origin_purpose,origin_fingerprint,origin_generation,scope_digest,original_scope,state,version,max_attempts,attempts_remaining,issued_at,expires_at)
-VALUES('tenant-a',$1,'user-a',$2,$3,'identity.magic-link.consume',$4,$9::numeric,$5,$6,1,1,3,3,$7,$8)`, string(continuationID), string(flow), originRaw, fingerprint[:], digest[:], wire, now, now.Add(5*time.Minute), generation); err != nil {
+VALUES('tenant-a',$1,'user-a',$2,$3,'identity.magic-link.consume',$4,$9::numeric,$5,$6,1,1,3,3,$7,$8)`, string(continuationID), string(flow), originRaw, fingerprint[:], digest[:], wire, now, now.Add(ttl), generation); err != nil {
 		t.Fatal("seed original partial-authentication continuation", err)
 	}
 	sel := &securityKeyCompletionSelection{scope: webauthnpg.SecurityKeyContinuationScope{ContinuationID: continuationID, PreAuthID: flow}, factorID: factorID, primary: origin,
@@ -592,16 +612,21 @@ func (f *securityKeyEnrollmentFixture) assert(t *testing.T, ceremonyID string, r
 // authentication left an original continuation that allows security keys, a
 // genuine signed assertion with the confirmed key completes that continuation,
 // finalizes its child and advances the protocol credential in one Work on
-// PostgreSQL. A wrong key, a continuation that does not allow security keys, a
-// final-check denial and replays complete nothing. Session persistence is the
-// session owner's; this proves the MFA owner's completion and its projections.
+// PostgreSQL. The credential is derived from the verified assertion itself, so
+// another credential of the user, including a primary passkey, cannot complete
+// for the factor. Each issued options spends one attempt. Wrong keys, stale
+// factor generations, inactive users, expired or non-security-key
+// continuations, final denials and replays complete nothing. Session
+// persistence is the session owner's; this proves the MFA owner's completion.
 func TestSecurityKeyCompletionPostgres(t *testing.T) {
 	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	keyID := []byte("selected-security-key")
-	pending := securityKeyCompletionState{continuationState: int(mfa.Pending), remaining: 3, childState: "issued", credentialVersion: 1}
+	// One issued options call spent one of three attempts: Challenged.
+	pending := securityKeyCompletionState{continuationState: int(mfa.Challenged), remaining: 2, childState: "issued", credentialVersion: 1}
+	completed := securityKeyCompletionState{continuationState: int(mfa.Completed), remaining: 1, uses: 1, childState: "finalized", credentialVersion: 2}
 
 	t.Run("commit-and-replay", func(t *testing.T) {
 		f := newSecurityKeyEnrollmentFixture(t)
@@ -614,26 +639,47 @@ func TestSecurityKeyCompletionPostgres(t *testing.T) {
 		if credential, ok := verified.Credential(); !ok || !bytes.Equal(credential.ID, keyID) {
 			t.Fatal("completion returned no verified credential")
 		}
-		owner := sel.last
-		if !owner.applied || owner.recorded.FactorID != sel.factorID || sel.lastResult.Outcome != identity.CommitOutcomeCommitted {
+		owner, original := sel.last, sel.lastResult
+		if !owner.applied || owner.recorded.FactorID != sel.factorID || original.Outcome != identity.CommitOutcomeCommitted {
 			t.Fatal("completion owner did not record the confirmed factor", owner.applyError)
 		}
-		if got := f.completionState(t, sel, keyID); got != (securityKeyCompletionState{continuationState: int(mfa.Completed), remaining: 2, uses: 1, childState: "finalized", credentialVersion: 2}) {
+		if got := f.completionState(t, sel, keyID); got != completed {
 			t.Fatalf("completion did not commit continuation, child and credential together: %+v", got)
 		}
 		if _, _, _, err := RequireRecordedSecurityKeyCompletion(f.ctx, kernel.Work{}, owner, owner.command, owner.locked); err == nil {
 			t.Fatal("returned handle retained completion authority")
 		}
-		retry, err := f.service.VerifyAssertion(f.ctx, request)
-		if _, ok := retry.Credential(); err == nil || ok || sel.last != owner && sel.last.applied {
-			t.Fatal("exact retry re-applied completion", err)
+		// Exact retry: the original command, replayed without Apply.
+		_, retryErr := f.service.VerifyAssertion(f.ctx, request)
+		var replayed webauthn.Replay
+		again := sel.last
+		if again == owner || !errors.As(retryErr, &replayed) || replayed.CommandID != request.Context.CommandID || again.entered || sel.lastErr != nil || sel.lastResult.Outcome != identity.CommitOutcomeCommitted || sel.lastResult.Binding != original.Binding {
+			t.Fatalf("exact retry was not an original-command replay: %T %v (native %v)", retryErr, retryErr, sel.lastErr)
 		}
-		_, replayed, err := f.assert(t, ceremonyID, securityKeyAssertionResponse(t, signer, keyID, challenge, 3), 2)
-		if _, ok := replayed.Credential(); err == nil || ok {
+		_, replay, err := f.assert(t, ceremonyID, securityKeyAssertionResponse(t, signer, keyID, challenge, 3), 2)
+		if _, ok := replay.Credential(); err == nil || ok {
 			t.Fatal("consumed ceremony replay completed again", err)
 		}
-		if got := f.completionState(t, sel, keyID); got != (securityKeyCompletionState{continuationState: int(mfa.Completed), remaining: 2, uses: 1, childState: "finalized", credentialVersion: 2}) {
+		if got := f.completionState(t, sel, keyID); got != completed {
 			t.Fatalf("replays changed completed state: %+v", got)
+		}
+	})
+
+	t.Run("options-attempts-bounded", func(t *testing.T) {
+		f := newSecurityKeyEnrollmentFixture(t)
+		sel := f.signin(t, signer, keyID, []string{"security-key"})
+		for i := 0; i < 3; i++ {
+			f.assertionChallenge(t, keyID)
+		}
+		id, _ := identity.NewCommandID()
+		if _, err := f.service.BeginAssertion(f.ctx, webauthn.BeginAssertionRequest{Context: webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", UserID: "user-a", ActorID: "transport", CorrelationID: "security-key-signin"},
+			UserHandle: bytes.Repeat([]byte{4}, 32), Origin: "https://login.example.com", AllowedCredentials: [][]byte{keyID}}); err == nil {
+			t.Fatal("options issued after the continuation's attempts were exhausted")
+		}
+		var remaining int
+		var state int16
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT attempts_remaining,state FROM identity_mfa.continuations WHERE continuation_id=$1`, string(sel.scope.ContinuationID)).Scan(&remaining, &state); err != nil || remaining != 0 || (state == int16(mfa.Pending) || state == int16(mfa.Challenged)) {
+			t.Fatal("exhausted continuation still pending", remaining, state, err)
 		}
 	})
 
@@ -655,29 +701,141 @@ func TestSecurityKeyCompletionPostgres(t *testing.T) {
 		}
 	})
 
+	// The same user's other credential, shaped like a primary passkey with no
+	// security-key registration provenance, verifies at the protocol layer but
+	// must not complete for the confirmed factor bound to a different key.
+	t.Run("other-credential-for-factor", func(t *testing.T) {
+		f := newSecurityKeyEnrollmentFixture(t)
+		sel := f.signin(t, signer, keyID, []string{"security-key"})
+		other := []byte("primary-passkey")
+		tx, err := f.pool.Raw().Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, st := range []struct {
+			sql  string
+			args []any
+		}{
+			{`CREATE TEMP TABLE cloned_credential ON COMMIT DROP AS SELECT * FROM webauthn.credentials WHERE credential_id=$1`, []any{keyID}},
+			{`UPDATE cloned_credential SET credential_id=$1,record=jsonb_set(record,'{ID}',to_jsonb(encode($1,'base64')))`, []any{other}},
+			{`INSERT INTO webauthn.credentials SELECT * FROM cloned_credential`, nil},
+		} {
+			if _, err := tx.Exec(f.ctx, st.sql, st.args...); err != nil {
+				_ = tx.Rollback(f.ctx)
+				t.Fatal("seed passkey-shaped credential", err)
+			}
+		}
+		if err := tx.Commit(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		ceremonyID, challenge := f.assertionChallenge(t, other)
+		_, verified, err := f.assert(t, ceremonyID, securityKeyAssertionResponse(t, signer, other, challenge, 2), 1)
+		var forbidden identity.ForbiddenError
+		if _, ok := verified.Credential(); err == nil || ok || sel.last == nil || sel.last.applied || !errors.As(sel.last.applyError, &forbidden) {
+			t.Fatal("another credential completed for the security-key factor", err, sel.last)
+		}
+		if got := f.completionState(t, sel, keyID); got != (securityKeyCompletionState{continuationState: int(mfa.Challenged), remaining: 2, childState: "released", credentialVersion: 1}) {
+			t.Fatalf("refused other credential left effects: %+v", got)
+		}
+	})
+
+	released := pending
+	released.childState = "released"
 	for _, c := range []struct {
 		name    string
 		allowed []string
+		ttl     time.Duration
+		setup   func(*securityKeyEnrollmentFixture, *securityKeyCompletionSelection)
 		deny    bool
-	}{{"method-not-allowed", []string{"totp"}, false}, {"final-check-denial", []string{"security-key"}, true}} {
+		applied bool
+		want    securityKeyCompletionState
+	}{
+		{name: "method-not-allowed", allowed: []string{"totp"}},
+		{name: "final-check-denial", allowed: []string{"security-key"}, deny: true, applied: true},
+		{name: "stale-factor-generation", allowed: []string{"security-key"}, setup: func(f *securityKeyEnrollmentFixture, _ *securityKeyCompletionSelection) {
+			if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1 WHERE tenant_id='tenant-a' AND user_id='user-a'`); err != nil {
+				panic(err)
+			}
+		}},
+		{name: "another-factor", allowed: []string{"security-key"}, setup: func(_ *securityKeyEnrollmentFixture, sel *securityKeyCompletionSelection) {
+			other, err := identity.NewCommandID()
+			if err != nil {
+				panic(err)
+			}
+			sel.factorID = string(other)
+		}},
+		{name: "expired-continuation", allowed: []string{"security-key"}, ttl: 3 * time.Second, setup: func(_ *securityKeyEnrollmentFixture, _ *securityKeyCompletionSelection) {
+			time.Sleep(3200 * time.Millisecond)
+		}},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newSecurityKeyEnrollmentFixture(t)
-			sel := f.signin(t, signer, keyID, c.allowed)
+			ttl := c.ttl
+			if ttl == 0 {
+				ttl = 5 * time.Minute
+			}
+			sel := f.signinFor(t, signer, keyID, c.allowed, ttl)
 			sel.denyCheck = c.deny
-			ceremonyID, challenge := f.assertionChallenge(t, keyID)
+			ceremonyID, challenge := "", ""
+			if c.name != "method-not-allowed" {
+				ceremonyID, challenge = f.assertionChallenge(t, keyID)
+			} else {
+				// A continuation that does not allow security keys cannot even
+				// issue options, and the refusal spends no attempt.
+				if _, err := f.service.BeginAssertion(f.ctx, webauthn.BeginAssertionRequest{Context: webauthn.CeremonyContext{CommandID: identity.CommandID(mustNewCommandID(t)), TenantID: "tenant-a", UserID: "user-a", ActorID: "transport", CorrelationID: "security-key-signin"},
+					UserHandle: bytes.Repeat([]byte{4}, 32), Origin: "https://login.example.com", AllowedCredentials: [][]byte{keyID}}); err == nil {
+					t.Fatal("options issued for a continuation that does not allow security keys")
+				}
+				if got := f.completionState(t, sel, keyID); got.remaining != 3 || got.continuationState != int(mfa.Pending) {
+					t.Fatalf("refused options spent an attempt: %+v", got)
+				}
+				return
+			}
+			if c.setup != nil {
+				c.setup(f, sel)
+			}
 			_, verified, err := f.assert(t, ceremonyID, securityKeyAssertionResponse(t, signer, keyID, challenge, 2), 1)
-			if _, ok := verified.Credential(); err == nil || ok || sel.last == nil || !sel.last.entered {
-				t.Fatal("completion was not refused inside the MFA owner", err)
+			if _, ok := verified.Credential(); err == nil || ok {
+				t.Fatal("completion was not refused", err)
 			}
-			var forbidden identity.ForbiddenError
-			if c.deny && !sel.last.applied || !c.deny && (sel.last.applied || !errors.As(sel.last.applyError, &forbidden)) {
-				t.Fatalf("refused at the wrong phase: applied=%t apply-error=%v", sel.last.applied, sel.last.applyError)
+			if sel.last != nil {
+				var forbidden identity.ForbiddenError
+				if c.applied != sel.last.applied || !c.applied && !errors.As(sel.last.applyError, &forbidden) {
+					t.Fatalf("refused at the wrong phase: applied=%t apply-error=%v", sel.last.applied, sel.last.applyError)
+				}
 			}
-			want := pending
-			want.childState = "released"
+			want := released
+			if sel.last == nil {
+				want = pending
+			}
 			if got := f.completionState(t, sel, keyID); got != want {
 				t.Fatalf("refused completion left effects: %+v want %+v (native %v)", got, want, sel.lastErr)
 			}
 		})
 	}
+
+	t.Run("inactive-user", func(t *testing.T) {
+		f := newSecurityKeyEnrollmentFixture(t)
+		sel := f.signin(t, signer, keyID, []string{"security-key"})
+		ceremonyID, challenge := f.assertionChallenge(t, keyID)
+		if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET status='suspended',version=version+1 WHERE tenant_id='tenant-a' AND user_id='user-a'`); err != nil {
+			t.Fatal(err)
+		}
+		_, verified, err := f.assert(t, ceremonyID, securityKeyAssertionResponse(t, signer, keyID, challenge, 2), 1)
+		if _, ok := verified.Credential(); err == nil || ok || sel.last != nil && sel.last.applied {
+			t.Fatal("inactive user completed", err)
+		}
+		if got := f.completionState(t, sel, keyID); got.continuationState != int(mfa.Challenged) || got.uses != 0 || got.credentialVersion != 1 {
+			t.Fatalf("inactive user changed completion state: %+v", got)
+		}
+	})
+}
+
+func mustNewCommandID(t *testing.T) string {
+	t.Helper()
+	id, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(id)
 }

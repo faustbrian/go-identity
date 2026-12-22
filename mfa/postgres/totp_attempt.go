@@ -268,7 +268,7 @@ func spendTOTPAttempt(ctx context.Context, sql totpAttemptSQL, c mfa.PartialAuth
 }
 
 func spendMFAAttempt(ctx context.Context, sql totpAttemptSQL, c mfa.PartialAuthContinuation, now time.Time, method string) error {
-	if ctx == nil || method != "totp" && method != "otp" && method != "recovery-code" {
+	if ctx == nil || method != "totp" && method != "otp" && method != "recovery-code" && method != "security-key" {
 		return invalidAuthority()
 	}
 	if err := ctx.Err(); err != nil {
