@@ -69,8 +69,14 @@ result, or a transient failure (unavailable, cancelled, deadline) that the
 kernel journals as NotCommitted, including an envelope key-provider outage or a
 key the provider no longer holds. The Step then returns the request cursor
 unchanged; run it again, and originals already finished settle without
-new effects. A pre-auth row that cannot be decoded also stops discovery of
-its page as unavailable; repair it before the drain can pass it. An abandoned
+new effects. A held Step returns `OneTapRetirementHeldError` naming the
+original; it is an `UnavailableError`. The same `FlowID` held across retries is
+not an outage but a permanent mismatch: a retired envelope key, a changed
+configuration or profile, a changed `Issuance.ActorID`, a schema change, or a
+decrypt failure from a restricted (FIPS) crypto mode. Report that original and
+skip it by passing its `FlowID` as `AfterFlowID` to the next Step. A pre-auth
+row that cannot be decoded stops discovery of its page as unavailable without
+naming a target; repair it before the drain can pass it. An abandoned
 uncertain command stays in progress until its coordinator lease expires; meanwhile a fresh command waits on its locks. The caller keeps the cursor; no
 drain state is stored. An exhausted traversal is a local checkpoint, not a
 whole-consumer acknowledgement, and does not rule out later custody writers.

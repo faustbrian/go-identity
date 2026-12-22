@@ -209,7 +209,18 @@ func (s *OneTapStartService) sealOneTap(ctx context.Context, aad envelope.Contex
 	return sealed.MarshalBinary()
 }
 
+// openOneTap is the live browser path: every unseal failure, including a
+// moved or substituted ciphertext, is a denial.
 func (s *OneTapStartService) openOneTap(ctx context.Context, aad envelope.Context, wire []byte, limit int, value any) error {
+	if err := s.openOneTapClassified(ctx, aad, wire, limit, value); err != nil {
+		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
+// openOneTapClassified keeps a key-provider, cipher or context failure
+// transient for operator retirement, which must hold rather than refuse it.
+func (s *OneTapStartService) openOneTapClassified(ctx context.Context, aad envelope.Context, wire []byte, limit int, value any) error {
 	if len(wire) == 0 || len(wire) > limit {
 		return identity.ForbiddenError{}
 	}

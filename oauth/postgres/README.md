@@ -292,6 +292,18 @@ an acknowledged local commit can still withhold the result; it does not
 assert that no local row was committed. Retained-state invalidation and
 lifecycle cleanup are separate from the reader and operator.
 
+### Drain a disabled One Tap provider
+
+`OneTapStartService.DrainDisabledProviderOrigins` retires a disabled provider's
+open One Tap originals one bounded page per Step; the caller keeps the cursor.
+Retired, already settled and twice-refused originals advance it. A Step that
+cannot finish returns `OneTapRetirementHeldError` naming the original, with the
+cursor unchanged. When the same original is held across retries, the cause is
+permanent, not an outage: a retired envelope key, a changed configuration ID or
+provider profile, a changed issuance actor, a schema change, or a decrypt
+failure in a restricted (FIPS) crypto mode. Report that original and skip it by
+passing its `FlowID` as `AfterFlowID`. See `onetap_origin_retirement.md`.
+
 ## Google One Tap browser start
 
 Install `OneTapCallbackGrantMigrationSource` after `MigrationSource`, using

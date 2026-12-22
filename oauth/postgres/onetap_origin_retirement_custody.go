@@ -31,7 +31,7 @@ func (s *OneTapStartService) openOneTapRetirementGrant(ctx context.Context, orig
 		Proof    oneTapRetirementDiscardedProof
 		Device   string `json:",omitempty"`
 	}
-	if err := s.openOneTap(ctx, aad, ciphertext, 65536, &stored); err != nil {
+	if err := s.openOneTapClassified(ctx, aad, ciphertext, 65536, &stored); err != nil {
 		return kernel.CapabilityPlan{}, err
 	}
 	grant := kernel.CapabilityPlan(stored.Grant)

@@ -290,7 +290,8 @@ func TestOneTapRetirementDrainHoldsCursorOnTransientEnvelopeFailure(t *testing.T
 	for range 2 {
 		progress, err := degraded.DrainDisabledProviderOrigins(ctx, operator, request)
 		var unavailable identity.UnavailableError
-		if !errors.As(err, &unavailable) || progress.AfterFlowID != request.AfterFlowID || progress.Exhausted || len(progress.Refused) != 0 || progress.Retired != 0 {
+		var held OneTapRetirementHeldError
+		if !errors.As(err, &unavailable) || !errors.As(err, &held) || held.Target.FlowID == "" || progress.AfterFlowID != request.AfterFlowID || progress.Exhausted || len(progress.Refused) != 0 || progress.Retired != 0 {
 			t.Fatal("a transient envelope failure advanced the cursor or refused an original", progress, err)
 		}
 	}
@@ -304,5 +305,56 @@ func TestOneTapRetirementDrainHoldsCursorOnTransientEnvelopeFailure(t *testing.T
 	progress, err := start.DrainDisabledProviderOrigins(ctx, operator, request)
 	if err != nil || !progress.Exhausted || progress.Retired != 2 || len(progress.Refused) != 0 {
 		t.Fatal("the recovered drain did not retire every original", progress, err)
+	}
+}
+
+// A permanent mismatch holds the same original on every retry. The hold names
+// it, and the operator skips it by resuming after its flow.
+func TestOneTapRetirementDrainNamesHeldOriginalAndSkipsIt(t *testing.T) {
+	f := newOneTapRetirementFixture(t)
+	ctx, pool, config, start, operator := f.ctx, f.pool, f.config, f.start, f.operator
+	var originals []OneTapRetirementOrigin
+	for _, name := range []string{"drain-held-a", "drain-held-b"} {
+		origin, flow, _, _ := f.startOriginal(t, name)
+		originals = append(originals, OneTapRetirementOrigin{OriginCommandID: origin, FlowID: flow})
+	}
+	if bytes.Compare(mustOneTapRetirementBytes(t, string(originals[0].FlowID)), mustOneTapRetirementBytes(t, string(originals[1].FlowID))) > 0 {
+		originals[0], originals[1] = originals[1], originals[0]
+	}
+	disabled, err := operator.ApplyDisableCascade(ctx, ProviderAuthorityChange{Key: f.key, ExpectedVersion: 11,
+		Next: ProviderAuthorityState{Version: 12, ProfileVersion: f.register.Next.ProfileVersion}, CommandID: providerAuthorityCommand(t)}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Reconfigure the service after sealing: its profile no longer matches the
+	// encryption context every original was sealed under.
+	changed := config
+	changed.ConfigurationID += "-changed"
+	reconfigured, err := NewAssertionOneTapStartService(pool, changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := OneTapRetirementDiscoveryRequest{SourceCommandID: disabled.Disable.CommandID, CascadeID: disabled.CascadeID, ScanLimit: 1}
+	for range 2 {
+		progress, err := reconfigured.DrainDisabledProviderOrigins(ctx, operator, request)
+		var held OneTapRetirementHeldError
+		var unavailable identity.UnavailableError
+		if !errors.As(err, &held) || !errors.As(err, &unavailable) || held.Target != originals[0] || progress.AfterFlowID != request.AfterFlowID || len(progress.Refused) != 0 {
+			t.Fatal("the hold did not name the same first original with the cursor unchanged", progress, err)
+		}
+	}
+	request.AfterFlowID = originals[0].FlowID
+	progress, err := reconfigured.DrainDisabledProviderOrigins(ctx, operator, request)
+	var held OneTapRetirementHeldError
+	if !errors.As(err, &held) || held.Target != originals[1] {
+		t.Fatal("resuming after the held flow did not move to the next original", progress, err)
+	}
+	// The original service still retires both, which proves the hold was the
+	// reconfiguration and that skipping changed nothing.
+	request.AfterFlowID = ""
+	request.ScanLimit = oneTapRetirementDiscoveryMaxScan
+	progress, err = start.DrainDisabledProviderOrigins(ctx, operator, request)
+	if err != nil || progress.Retired != 2 || !progress.Exhausted {
+		t.Fatal("the original configuration could not retire the held originals", progress, err)
 	}
 }
