@@ -23,6 +23,7 @@ import (
 	email "github.com/faustbrian/go-identity/email"
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	primitive "github.com/faustbrian/go-password/v2"
@@ -128,7 +129,7 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 	query := *c.Coordinator.QueryPolicy
 	var err error
 	var workflow password.SigninService = service
-	for _, mode := range []string{"http-browser", "http-persistent", "commit", "commit-persistent", "wrong", "unknown", "invalid-email", "foreign-cookie", "foreign-origin", "foreign-callback", "changed-remember", "policy-advance", "same-flow-concurrent", "rehash", "rehash-persistent", "rehash-wrong", "rehash-policy-advance", "rehash-outbox-failure", "rehash-concurrent", "rehash-expired", "rehash-cancelled", "rehash-disconnect-before", "rehash-disconnect-after"} {
+	for _, mode := range []string{"http-browser", "http-persistent", "commit", "commit-persistent", "wrong", "unknown", "invalid-email", "foreign-cookie", "foreign-origin", "foreign-callback", "changed-remember", "policy-advance", "authz-outage", "authz-stale", "authz-user-outage", "same-flow-concurrent", "rehash", "rehash-persistent", "rehash-wrong", "rehash-policy-advance", "rehash-outbox-failure", "rehash-concurrent", "rehash-expired", "rehash-cancelled", "rehash-disconnect-before", "rehash-disconnect-after"} {
 		if transport == password.BearerSignin && strings.HasPrefix(mode, "http-") {
 			continue // The selected HTTP owner remains cookie-only.
 		}
@@ -301,6 +302,22 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 					}
 				})
 			}
+			var authzMutations atomic.Int64
+			var authzSessions, authzRecords int
+			if strings.HasPrefix(mode, "authz-") {
+				changed := c
+				admission := query
+				admission.Authorization = signinAuthorizationOutage{next: query.Authorization, mode: mode}
+				changed.Coordinator.AdmissionPolicy = &admission
+				changed.Risk = signinTestRiskCounting(t, &authzMutations)
+				attempt, e = NewSigninService(pool, changed)
+				if e != nil {
+					t.Fatal("authorization outage composition", e)
+				}
+				if e := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM signin_sessions.sessions),(SELECT count(*) FROM identity_password.signin_records)`).Scan(&authzSessions, &authzRecords); e != nil {
+					t.Fatal(e)
+				}
+			}
 			if mode == "same-flow-concurrent" {
 				changed := c
 				admission := query
@@ -392,6 +409,10 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 				}
 			} else {
 				result, signinErr = attempt.Signin(attemptContext, r)
+			}
+			if strings.HasPrefix(mode, "authz-") {
+				checkSigninAuthorizationOutage(t, ctx, pool, r, result, signinErr, mode, authzMutations.Load(), authzSessions, authzRecords)
+				return
 			}
 			if strings.HasPrefix(mode, "rehash-disconnect-") {
 				checkSigninDisconnect(t, ctx, pool, service, r, result, signinErr, fault, hash, mode == "rehash-disconnect-after")
@@ -608,5 +629,59 @@ func checkSigninDisconnect(t *testing.T, ctx context.Context, pool *database.Poo
 	var after string
 	if err := pool.Raw().QueryRow(ctx, `SELECT encoded_hash FROM identity_password.credentials WHERE tenant_id=$1 AND user_id=$2`, signinTestTenant, signinTestUser).Scan(&after); err != nil || after != raw {
 		t.Fatal("recovery replaced password again")
+	}
+}
+
+// signinAuthorizationOutage fails one sign-in decision, recognized by the
+// password authentication attribute: the pre-credential request admission
+// (authz-outage, authz-stale) or the post-credential selected-user grant.
+type signinAuthorizationOutage struct {
+	next authorization.Service
+	mode string
+}
+
+func (p signinAuthorizationOutage) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	_, signin := c.Request.Attributes["identity.authentication.method"]
+	admission := signin && c.Request.Resource.Type == "identity.request-admission"
+	user := signin && c.Request.Resource.Type == "identity.user"
+	switch {
+	case p.mode == "authz-outage" && admission, p.mode == "authz-user-outage" && user:
+		return authorization.Decision{}, authorization.ErrDecisionUnavailable
+	case p.mode == "authz-stale" && admission:
+		return authorization.Decision{Outcome: authorization.Allow, Revision: c.PolicyRevision + 1}, nil
+	}
+	return p.next.Decide(ctx, c)
+}
+
+type signinCountingRisk struct {
+	signinRiskBoundary
+	mutations *atomic.Int64
+}
+
+func (s signinCountingRisk) Mutate(ctx context.Context, c risk.CounterCommand) (risk.CounterResult, error) {
+	s.mutations.Add(1)
+	return s.signinRiskBoundary.Mutate(ctx, c)
+}
+
+// checkSigninAuthorizationOutage proves an outage issues no session, writes no
+// signin record and leaves the flow unconsumed. A pre-credential outage is a
+// retryable unavailable result that spends no counter; a post-credential one
+// stays the neutral denial, so the response cannot reveal a correct password.
+func checkSigninAuthorizationOutage(t *testing.T, ctx context.Context, pool *database.Pool, r password.SigninRequest, result password.SigninResult, err error, mode string, mutations int64, sessions, records int) {
+	t.Helper()
+	if result.State == auth.SignInStateAuthenticated || result.Issuance.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) || result.Issuance.CommitOutcome == identity.CommitOutcomeCommitted {
+		t.Fatal("authorization outage authenticated", mode)
+	}
+	if mode == "authz-user-outage" {
+		if !errors.As(err, new(identity.ForbiddenError)) || errors.As(err, new(identity.UnavailableError)) {
+			t.Fatal("post-credential outage was distinguishable from the neutral denial", err)
+		}
+	} else if !errors.As(err, new(identity.UnavailableError)) || errors.As(err, new(identity.ForbiddenError)) || mutations != 0 {
+		t.Fatal("pre-credential authorization outage was not unavailable or spent counters", mode, err, mutations)
+	}
+	var afterSessions, afterRecords int
+	var state string
+	if e := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM signin_sessions.sessions),(SELECT count(*) FROM identity_password.signin_records),(SELECT state FROM signin_sessions.preauth_transactions WHERE flow_id=$1)`, string(r.PreAuthID)).Scan(&afterSessions, &afterRecords, &state); e != nil || afterSessions != sessions || afterRecords != records || state != "issued" {
+		t.Fatal("authorization outage issued a session, wrote a record or consumed the flow", mode, e, state)
 	}
 }

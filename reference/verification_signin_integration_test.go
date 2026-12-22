@@ -26,7 +26,7 @@ import (
 )
 
 func TestReferencePostgresVerificationSignin(t *testing.T) {
-	for _, profile := range []string{"browser", "persistent", "browser-http", "persistent-http", "missing-factor", "nonempty-factor-authority", "late-factor", "policy-denied", "policy-denied-http", "late-issuer-expiry", "late-issuer-expiry-http", "blocked-user", "rollback", "verification-rollback", "risk-unavailable", "contention", "child-unknown", "verification-unknown"} {
+	for _, profile := range []string{"browser", "persistent", "browser-http", "persistent-http", "missing-factor", "nonempty-factor-authority", "late-factor", "policy-denied", "policy-denied-http", "policy-outage", "policy-stale", "late-issuer-expiry", "late-issuer-expiry-http", "blocked-user", "rollback", "verification-rollback", "risk-unavailable", "contention", "child-unknown", "verification-unknown"} {
 		t.Run(profile, func(t *testing.T) {
 			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, verificationSignin: profile, completionCommitFault: strings.HasSuffix(profile, "-unknown")})
 		})

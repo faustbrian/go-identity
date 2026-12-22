@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -88,7 +89,16 @@ func signinTestRisk(t *testing.T) risk.AuthenticationAdmissionCustodyConfig {
 	return signinTestRiskObservations(t, time.Now, 30*time.Second)
 }
 
+// signinTestRiskCounting is signinTestRisk with every counter mutation counted.
+func signinTestRiskCounting(t *testing.T, mutations *atomic.Int64) risk.AuthenticationAdmissionCustodyConfig {
+	return signinTestRiskStore(t, time.Now, 30*time.Second, signinCountingRisk{mutations: mutations})
+}
+
 func signinTestRiskObservations(t *testing.T, clock func() time.Time, lifetime time.Duration) risk.AuthenticationAdmissionCustodyConfig {
+	return signinTestRiskStore(t, clock, lifetime, signinRiskBoundary{})
+}
+
+func signinTestRiskStore(t *testing.T, clock func() time.Time, lifetime time.Duration, store risk.CounterStore) risk.AuthenticationAdmissionCustodyConfig {
 	t.Helper()
 	policy, err := risk.NewPolicy(risk.PolicyConfig{Version: 3, Limits: risk.VelocityLimits{MaxDimensions: 4, MaxCounters: 16, MaxWindow: time.Hour, MaxLimit: 120, KeyBytes: 64, RetryAfterMax: time.Hour}, Profiles: []risk.Profile{
 		{Class: risk.Authentication, Phase: risk.BeforeCredential, Dimensions: []risk.Dimension{risk.TenantDimension, risk.NetworkDimension, risk.DeviceDimension, risk.IdentifierDimension}, Window: 5 * time.Minute, Limit: 10, ThresholdAction: risk.Throttle, EvidenceTTL: 5 * time.Minute, Unknown: risk.DenyUnknown, MaxCounters: 4, RequiredSignals: []string{"status", "velocity"}},
@@ -100,7 +110,7 @@ func signinTestRiskObservations(t *testing.T, clock func() time.Time, lifetime t
 		t.Fatal(err)
 	}
 	key, _ := risk.NewCounterDigestKey(1, bytes.Repeat([]byte{71}, 32))
-	counters, err := risk.NewCounterCoordinator(risk.CounterCoordinatorConfig{Policy: policy, Store: signinRiskBoundary{}, Clock: time.Now, Timeout: time.Second, Keys: []risk.CounterDigestKey{key}})
+	counters, err := risk.NewCounterCoordinator(risk.CounterCoordinatorConfig{Policy: policy, Store: store, Clock: time.Now, Timeout: time.Second, Keys: []risk.CounterDigestKey{key}})
 	if err != nil {
 		t.Fatal(err)
 	}

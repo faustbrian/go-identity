@@ -301,7 +301,12 @@ func (s *VerificationSigninService) authorize(ctx context.Context, original auth
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err != nil || decision.Outcome != authorization.Allow || decision.Revision != caller.PolicyRevision {
+	// A Decide error (including a policy panic) or a decision from another
+	// revision is a retryable outage; only an explicit Deny is forbidden.
+	if err != nil || decision.Revision != caller.PolicyRevision {
+		return identity.UnavailableError{}
+	}
+	if decision.Outcome != authorization.Allow {
 		return identity.ForbiddenError{}
 	}
 	return nil

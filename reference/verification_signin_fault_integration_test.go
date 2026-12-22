@@ -5,6 +5,7 @@ package reference_test
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,6 +50,20 @@ func (p verificationSigninExpiryPolicy) Decide(ctx context.Context, c authorizat
 func (verificationSigninDenyPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	if c.Request.Action == "identity.email.verification-signin" {
 		return authorization.Decision{Outcome: authorization.Deny, Revision: c.PolicyRevision}, ctx.Err()
+	}
+	return (referenceRegistrationPolicy{}).Decide(ctx, c)
+}
+
+// verificationSigninOutagePolicy fails the signin decision with a Decide error
+// or a decision from another revision: a retryable outage, not a denial.
+type verificationSigninOutagePolicy struct{ stale bool }
+
+func (p verificationSigninOutagePolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	if c.Request.Action == "identity.email.verification-signin" {
+		if p.stale {
+			return authorization.Decision{Outcome: authorization.Allow, Revision: c.PolicyRevision + 1}, ctx.Err()
+		}
+		return authorization.Decision{}, authorization.ErrDecisionUnavailable
 	}
 	return (referenceRegistrationPolicy{}).Decide(ctx, c)
 }
@@ -147,6 +162,14 @@ func proveVerificationSigninFault(t *testing.T, ctx context.Context, f liveStore
 		t.Fatal("failed/unknown verification signin disclosed credentials", err)
 	}
 	verified, sessions, grants := snapshot()
+	if profile == "policy-outage" || profile == "policy-stale" {
+		if !errors.As(err, new(identity.UnavailableError)) || errors.As(err, new(identity.ForbiddenError)) || out.Issuance.CommitOutcome == identity.CommitOutcomeCommitted {
+			t.Fatal("signin authorization outage was not a retryable unavailable result", profile, err)
+		}
+	}
+	if profile == "policy-denied" && !errors.As(err, new(identity.ForbiddenError)) {
+		t.Fatal("explicit signin Deny lost its forbidden classification", err)
+	}
 	if profile == "blocked-user" {
 		if out.Verification.Outcome == identity.CommitOutcomeCommitted || verified != 0 || sessions != 0 || grants != 0 || out.Recovery.CommandID != "" {
 			t.Fatal("blocked account verified or authenticated")

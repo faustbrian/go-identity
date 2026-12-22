@@ -1516,6 +1516,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if strings.HasPrefix(extensions.verificationSignin, "policy-denied") {
 		selectedAuthorization = verificationSigninDenyPolicy{}
 	}
+	if extensions.verificationSignin == "policy-outage" || extensions.verificationSignin == "policy-stale" {
+		selectedAuthorization = verificationSigninOutagePolicy{stale: extensions.verificationSignin == "policy-stale"}
+	}
 	if extensions.verificationSignin == "late-factor" {
 		selectedAuthorization = verificationSigninLateFactorPolicy{pool: f.pool}
 	}
