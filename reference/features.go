@@ -2404,6 +2404,11 @@ func (f FeatureSet) Initialize(ctx context.Context) error {
 			return err
 		}
 	}
+	if owner := s.features.session; owner != nil && owner.familyCache != nil && owner.familyCache.history {
+		if err := (StoreSet{state: s}).requireSessionFamilyCacheMigrations(w); err != nil {
+			return err
+		}
+	}
 	if s.features.retainAdminMFAResetHistory {
 		if err := (StoreSet{state: s}).requireAdminMFAResetMigrations(w); err != nil {
 			return err

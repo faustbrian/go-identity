@@ -29,6 +29,11 @@ type HTTPSessionConfiguration struct {
 	// Refresh explicitly enables the primary-backed browser refresh profile.
 	// Omit it to leave the operation and native rotation history unselected.
 	Refresh *HTTPSessionRefreshConfiguration
+	// FamilyReplayRevocation runs the native retired-token replay guard on the
+	// refresh route: a rotated-away cookie presented there revokes its whole
+	// session family. It requires Refresh, cookie transport and
+	// Session.CanonicalFamilyCache. False leaves retired cookies merely denied.
+	FamilyReplayRevocation bool
 	// Enrichment optionally renders display-only fields on an authenticated
 	// GET. It is not a native session owner, authority source or store.
 	Enrichment *sessionhttp.GetEnrichmentConfig
@@ -146,6 +151,9 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 	}
 	if (h.Refresh != nil) != (owner.refresh != nil) || h.Refresh != nil && h.Transport != session.CredentialCookie {
 		return nil, invalid
+	}
+	if err := validateSessionFamilyReplayHTTP(c); err != nil {
+		return nil, err
 	}
 	h.Refresh = nil        // The native owner holds the validated immutable selection.
 	h.Transfer = nil       // Native transfer owners retain their frozen selection.
@@ -389,6 +397,12 @@ func (s *Server) sessionFeature(network identityhttp.NetworkConfig, f FeatureSet
 		})
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: "reference_http_session_refresh"}
+		}
+		if h.config.FamilyReplayRevocation {
+			refresh.Handler, err = s.guardSessionFamilyReplay(network, owner.config.Cookie, h.config.TrustedOrigins, refresh.Route.Path, refresh.Handler)
+			if err != nil {
+				return nil, err
+			}
 		}
 		ops = append(ops, refresh)
 	}

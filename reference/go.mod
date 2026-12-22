@@ -73,7 +73,7 @@ require (
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220105112-8d40366a04ac
 	github.com/faustbrian/go-identity/session v0.0.0-20261222073154-0fc235c54d2f
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261221111513-1f48f7e6dcee
-	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261130022610-bd61ce6a057a
+	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261221111633-dd75c3011699
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
 	github.com/faustbrian/go-migrations/v3 v3.2.2
 	github.com/faustbrian/go-oauth-server v0.0.0-20261221100156-84f3b513af03

@@ -75,6 +75,10 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	catalog, err = s.sessionFamilyCacheMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.phoneSignupNormalizationMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err

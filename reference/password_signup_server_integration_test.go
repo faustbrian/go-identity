@@ -660,6 +660,7 @@ type signupGraphExtensions struct {
 	sessionSelfRevoke                     bool
 	canonicalSessionLifecycle             *referenceCanonicalSessionLifecycleWitness
 	canonicalSessionCache                 *referenceCanonicalSessionCacheWitness
+	canonicalSessionFamilyCache           *referenceSessionFamilyCacheWitness
 	sessionSelfRevokeSet                  bool
 	sessionCookieLabel                    bool
 	sessionCookieCompanion                *referenceCookieCompanionProof
@@ -977,7 +978,8 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		selectionComposer = reference.ComposeStoresWithOAuthPublicOIDCFreshAccountSelection
 	}
 	refreshConfigured := extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.magicLinkSessionRefresh || extensions.emailOTPSessionRefresh || extensions.passkeySessionRefresh ||
-		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRefresh != nil || extensions.passwordRecoveryRefresh != nil
+		extensions.phoneOTPRefreshCheck || extensions.passwordTOTPRefreshCheck || extensions.passwordOTPRefresh != nil || extensions.passwordRecoveryRefresh != nil ||
+		extensions.canonicalSessionFamilyCache != nil
 	budget := 60 * time.Second
 	if extensions.mfaOTPNonissuedInput != nil {
 		// Three ordinary resend intervals; native deadlines stay intact.
@@ -1081,7 +1083,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.usernameTOTPOnly = extensions.usernameTOTPOnly
 	f.usernameTOTPWithdrawal = extensions.usernameTOTPWithdrawal
 	f.usernameTOTPPersistent = extensions.usernameTOTPPersistent
-	f.passwordSigninPersistent = extensions.socialOIDCPersistent || extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.sessionCookieCompanion != nil && extensions.sessionCookieCompanion.persistent
+	f.passwordSigninPersistent = extensions.socialOIDCPersistent || extensions.sessionRefresh || extensions.sessionRefreshValkey || extensions.canonicalSessionFamilyCache != nil || extensions.sessionCookieCompanion != nil && extensions.sessionCookieCompanion.persistent
 	f.passwordTOTPRefreshCheck = extensions.passwordTOTPRefreshCheck
 	f.passwordTOTPSessionRefresh = extensions.passwordTOTPSessionRefresh
 	f.passwordTOTPPersistent = extensions.passwordTOTPPersistent
@@ -1590,6 +1592,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.emailOTPReset != nil {
 		selectedAuthorization = referenceEmailOTPResetPolicy{base: selectedAuthorization}
+	}
+	if extensions.canonicalSessionFamilyCache != nil {
+		selectedAuthorization = referenceSessionFamilyCachePolicy{fallback: selectedAuthorization}
 	}
 	calls := configureReferenceRegistrationWithField(t, &c, origin, field, selectedAuthorization)
 	var organizationSelectionConfig *reference.StoreConfiguration
@@ -3118,6 +3123,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if witness := extensions.canonicalSessionCache; witness != nil {
 		witness.configure(t, &c)
 	}
+	if witness := extensions.canonicalSessionFamilyCache; witness != nil {
+		witness.configure(t, &c)
+	}
 	if extensions.sessionEnrichment != nil {
 		extensions.sessionEnrichment.configure(t, &c)
 	}
@@ -3856,6 +3864,9 @@ END $$`); err != nil {
 		witness.installHistory(t, ctx, f, stores)
 	}
 	if witness := extensions.canonicalSessionCache; witness != nil {
+		witness.installHistory(t, ctx, f, stores, features)
+	}
+	if witness := extensions.canonicalSessionFamilyCache; witness != nil {
 		witness.installHistory(t, ctx, f, stores, features)
 	}
 	if extensions.adminMFARecoveryIssueGo {
@@ -7509,6 +7520,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				previous(factor, secret, cookies, csrf)
 			}
 			witness.afterCompletion(t, ctx, f, features, cookies, csrf)
+		}
+	}
+	if witness := extensions.canonicalSessionFamilyCache; witness != nil {
+		f.afterEmailSignin = func(ctx context.Context, _ identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
+			witness.prove(t, ctx, f, c, deps, stores, features, workerConfigs, referenceFamilyHTTPS{client: client, base: network.URL, origin: origin}, cookies, csrf, fresh)
 		}
 	}
 	var changeJourney referencePasswordChangeJourney

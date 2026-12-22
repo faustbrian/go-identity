@@ -2079,6 +2079,11 @@ or finalizer selection.
 
 ## Optional session cache
 
+The independently selected [canonical family consumer](session_family_cache.md)
+uses original retired-token authority and native durable confirmation around
+the same cache. `HTTPSession.FamilyReplayRevocation` runs it on the existing
+refresh route, so a replayed rotated-away cookie revokes its whole family.
+
 The [independent-graph membership consumer](session_cache_membership.md)
 demonstrates the original admission cutoff across separately composed graphs
 after native membership removal and readmission.

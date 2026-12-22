@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Opt into the original guarded canonical session-family action and graph-owned
+  TLS cache confirmation, with retained native history and trusted-worker
+  CheckReplay/Apply/Status. `HTTPSession.FamilyReplayRevocation` runs the guard
+  on the existing refresh route, so a replayed rotated-away cookie revokes its
+  whole family. Single-session selection and original expiry stay unchanged.
+
 - Send the required password-change `sessionDisposition` from the baseline
   exercise (`revoke-all`, its startup minimum) and prove request-selected
   revoke-other over HTTPS and PostgreSQL: the source session survives, an

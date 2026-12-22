@@ -48,6 +48,13 @@ type SessionConfiguration struct {
 	// CanonicalSessionCacheMigrationSource after the Reference predecessor.
 	// It requires CanonicalLifecycleHistory and grants no cache authority.
 	CanonicalCacheHistory bool
+	// CanonicalFamilyCacheHistory retains the original native family-row
+	// checkpoint expansion. Requires RotationHistory and CanonicalLifecycleHistory
+	// and must remain selected after disabling the trusted worker.
+	CanonicalFamilyCacheHistory bool
+	// CanonicalFamilyCache opts into the original guarded canonical family
+	// action and graph-owned cache confirmation, independently of single revoke.
+	CanonicalFamilyCache *SessionFamilyCacheConfiguration
 	// Stateless opts into native issuance for read-only offline compatibility.
 	// Leave Source, Clock and Audience unset: the graph supplies them from its
 	// primary cookie-session owner. No HTTPS route or fallback is selected.
@@ -147,6 +154,7 @@ type sessionState struct {
 	canonicalLifecycleHistory   bool
 	canonicalCacheHistory       bool
 	canonicalCacheRepository    sessionpg.Config
+	familyCache                 *sessionFamilyCacheState
 	selfRevokeSet               *sessionSelfRevokeSetState
 	revokeSetHistorySchema      string
 	selfDevicesClock            func() time.Time
@@ -157,6 +165,9 @@ type sessionState struct {
 
 func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthority sessionpg.PasskeySessionAuthority, refresh sessionRefreshProfile) (*sessionState, error) {
 	if err := validateCanonicalSessionCacheSelection(c); err != nil {
+		return nil, err
+	}
+	if err := validateSessionFamilyCacheSelection(c); err != nil {
 		return nil, err
 	}
 	if c.Session == nil {
@@ -468,6 +479,10 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		}
 	}
 	state.refresh, err = composeSessionRefresh(c, d, reader, selection, passkey, refresh)
+	if err != nil {
+		return nil, err
+	}
+	state.familyCache, err = composeSessionFamilyCache(c, d)
 	if err != nil {
 		return nil, err
 	}
