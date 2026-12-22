@@ -1,4 +1,4 @@
-# W1+: 67/67 · W2+: 23/67 · W3: 0/67 · slots busy: 12/12 (11:57 UTC assignments; refills on completion)
+# W1+: 67/67 · W2+: 23/67 · W3: 0/67 · slots busy: 12/12 (2026-12-22 resumed the 12 interrupted lanes; refills on completion)
 
 Overall launch-scope estimate: ~70–75% (judgment, not measured). SAML, API Valkey and MagicLink root functional W2. Real email OTP password reset happy and denied recovery HTTPS both passed and included in this delivery. SCIM Group repair Reference437d15bb, current-address native0e1546b9, security-key primary4a104ed7, replicated risk Valkey c695ee96 and SSO mixed registry10a1e71 public. TOTP preferences actual old RED/new HTTPS PASS; pairwise selected/ordinary HTTPS PASS; both reviewed/queued for final integration. API retained revision actual PG and query PASS, independent review found retained individual revoke and unlimited-original-state issues under correction. Org/SCIM/SSO/OAuth CI source fixes public; hosted reruns pending. Named third-party drivers deferred; last assignment audit 371/371 designated account.
 
@@ -78,18 +78,21 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 ## Running
 
-- primary → original session; integration, delivery, review and refill
-- five_minute_slot_watch → live periodic slot audit and refill reminder
-- generic_proxy_catalog_functional_completion: native organization hold selected RED
-- session_valkey_canonical_lifecycle_consumer: canonical family Reference cache composition
-- organization_recipient_native_public_dependency_pin: native current-address confirmation
-- generic_sso_oauth2_consumer_contract: native SSO registry/lifecycle catalog
-- oauth_server_root_w2: selected public pairwise Reference HTTP construction correction
-- mfa_security_key_second_factor: security-key second-factor protocol/native prerequisite
-- scim_connection_selected_profile_resume: selected Group repair Reference normal HTTP pin
-- apikey_shared_issuer_next_functional_profile: native retained API-key revision custody
-- risk_policy_outbox_adapter: replicated risk Valkey topology
-- passkey_next_functional_catalog_profile: RS256 Reference normal HTTP pin
+Resumed 2026-12-22 after the 2026-12-21 12:05 UTC interruption. Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md; heavy PostgreSQL/Valkey runs hold the single lease in ~/.cache/golib-identity-claude/heavy-lock.sh. Main CI lint fixes pushed: identity 381e4f36, organization 9595832, scim 8a65135.
+
+- primary → dispatch, independent review routing, serialized delivery, status
+- apikey_revision → identity/apikey native retained revision; fix review findings (individual revoke, unlimited-original replay state)
+- mfa_security_key → identity/mfa security-key second factor native final check
+- org_native_hold → organization native hold, only if deletion's W1 path needs it
+- session_valkey_family → identity/session/valkey canonical family revocation in Reference
+- sso_registry → sso/postgres enabled immediate credential rotation, then remaining registry catalog
+- risk_valkey_topology → identity/risk/valkey explicit cluster profile
+- passkey_rs256 → passkey RS256 Reference selected consumer and default denial
+- totp_pairwise_integration → TOTP keyed preference HTTP and pairwise OAuth final integration
+- email_current_address → identity/email selected keyed HTTP current-address composition
+- impersonation_status → identity/impersonation native revocation
+- phone_otp_mfa → identity/phone OTP-to-MFA continuation native + HTTP
+- onetap_retirement → identity/oauth/onetap native preauth retirement CAS
 
 Frozen runtime-ready queue: OTP reset, TOTP preferences, CAPTCHA successor Reference; OneTap, impersonation native query, tenant lifecycle query. SCIM Reference PG/HTTPS passed; final public reconciliation underway. Phone-origin migration PG PASS approved and public; native phone continuation next. Native current-address independent happy run reached final promotion but failed invalid input; separate rollback selector and organization hold native fixtures active. Pairwise ordinary HTTPS PASS, selected HTTP reader correction underway. RS256 schema public. Only one Reference graph/query fixture at a time; isolated native functional fixtures may overlap. No named-provider filler.
 
