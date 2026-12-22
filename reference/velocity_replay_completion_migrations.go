@@ -61,12 +61,30 @@ func (s velocityReplayCompletionSource) Load(ctx context.Context) ([]migrations.
 	return slices.Clone(history[len(history)-2:]), nil
 }
 
-// requireVelocityEpochLineageIndex denies recovery unless the concurrent
-// lineage index is present, unique, valid and ready. An interrupted concurrent
-// build leaves an invalid index that a ledger entry alone would not reveal.
+// velocityEpochLineageIndexSQL proves the exact lineage index: unique, valid
+// and ready, on the schema's velocity_epochs, keyed by exactly
+// (tenant_id, epoch), with no expressions, INCLUDE columns or predicate. A
+// same-named index of another shape, or one left invalid by an interrupted
+// concurrent build, is not proof.
+const velocityEpochLineageIndexSQL = `SELECT EXISTS(
+ SELECT 1 FROM pg_catalog.pg_index x
+ JOIN pg_catalog.pg_class i ON i.oid=x.indexrelid
+ JOIN pg_catalog.pg_namespace n ON n.oid=i.relnamespace
+ JOIN pg_catalog.pg_class t ON t.oid=x.indrelid
+ JOIN pg_catalog.pg_namespace tn ON tn.oid=t.relnamespace
+ JOIN pg_catalog.pg_attribute ta ON ta.attrelid=t.oid AND ta.attname='tenant_id' AND NOT ta.attisdropped
+ JOIN pg_catalog.pg_attribute ea ON ea.attrelid=t.oid AND ea.attname='epoch' AND NOT ea.attisdropped
+ WHERE n.nspname=$1 AND i.relname='velocity_epoch_tenant_lineage'
+ AND tn.nspname=$1 AND t.relname='velocity_epochs'
+ AND x.indisunique AND x.indisvalid AND x.indisready
+ AND x.indnatts=2 AND x.indnkeyatts=2 AND x.indkey[0]=ta.attnum AND x.indkey[1]=ea.attnum
+ AND x.indexprs IS NULL AND x.indpred IS NULL)`
+
+// requireVelocityEpochLineageIndex denies recovery unless the exact lineage
+// index is proven. A ledger entry alone would not reveal an interrupted build.
 func requireVelocityEpochLineageIndex(ctx context.Context, state *storeState) error {
 	var valid bool
-	if err := state.pool.Raw().QueryRow(ctx, `SELECT COALESCE(bool_and(i.indisvalid AND i.indisready AND i.indisunique),false) FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relname='velocity_epoch_tenant_lineage'`, state.config.Schema).Scan(&valid); err != nil {
+	if err := state.pool.Raw().QueryRow(ctx, velocityEpochLineageIndexSQL, state.config.Schema).Scan(&valid); err != nil {
 		return identity.UnavailableError{}
 	}
 	if !valid {

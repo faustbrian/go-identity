@@ -113,6 +113,18 @@ func TestReferenceVelocityReplayCompletionUsesActualOutbox(t *testing.T) {
 	if _, err := f.pool.Raw().Exec(ctx, `UPDATE pg_catalog.pg_index SET indisvalid=true WHERE indexrelid='risk_store.velocity_epoch_tenant_lineage'::regclass`); err != nil {
 		t.Fatal(err)
 	}
+	// A same-named unique index of the wrong shape is not proof either.
+	if _, err := f.pool.Raw().Exec(ctx, `ALTER INDEX risk_store.velocity_epoch_tenant_lineage RENAME TO velocity_epoch_tenant_lineage_original;
+CREATE UNIQUE INDEX velocity_epoch_tenant_lineage ON risk_store.velocity_epochs(epoch,tenant_id)`); err != nil {
+		t.Fatal(err)
+	}
+	if store, err := stores.RecoverVelocity(ctx, config.Velocity.Tenants[1]); err == nil || store != nil {
+		t.Fatal("wrong-shape lineage index enabled recovery")
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `DROP INDEX risk_store.velocity_epoch_tenant_lineage;
+ALTER INDEX risk_store.velocity_epoch_tenant_lineage_original RENAME TO velocity_epoch_tenant_lineage`); err != nil {
+		t.Fatal(err)
+	}
 
 	tenant := config.Velocity.Tenants[0]
 	store, err := stores.RecoverVelocity(ctx, tenant)
