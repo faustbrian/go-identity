@@ -102,11 +102,14 @@ func TestNativeSigninCaptchaHTTPIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("native CAPTCHA signin composition", err)
 		}
+		setup, stopSetup := context.WithTimeout(context.WithoutCancel(ctx), passwordFixtureSetupTimeout(t))
 		for _, migration := range []ratepg.Migration{ratepg.SchemaMigration(), ratepg.AtomicSchemaMigration()} {
-			if _, err := pool.Raw().Exec(ctx, migration.Up); err != nil {
+			if _, err := pool.Raw().Exec(setup, migration.Up); err != nil {
+				stopSetup()
 				t.Fatal("CAPTCHA signin rate migration", err)
 			}
 		}
+		stopSetup()
 		backend, err := ratepg.NewStrict(pool.Raw(), ratepg.StrictOptions{Options: ratepg.Options{Timeout: time.Second, LockTimeout: time.Second, Clock: ratepg.ServerClock}, RollbackTimeout: time.Second})
 		if err != nil {
 			t.Fatal(err)

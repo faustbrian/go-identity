@@ -31,12 +31,16 @@ import (
 // explicit policy and risk callbacks are not provider or durable-risk proof.
 func testNativeSigninHTTP(t *testing.T, ctx context.Context, service *SigninService, c SigninConfig, original password.SigninRequest, persistent bool) {
 	t.Helper()
+	// The rate schema is fixture setup: give it the setup budget instead of
+	// the scenario's hang guard.
+	setup, stopSetup := context.WithTimeout(context.WithoutCancel(ctx), passwordFixtureSetupTimeout(t))
+	defer stopSetup()
 	for _, migration := range []ratepg.Migration{ratepg.SchemaMigration(), ratepg.AtomicSchemaMigration()} {
-		if _, err := service.pool.Raw().Exec(ctx, migration.Up); err != nil {
+		if _, err := service.pool.Raw().Exec(setup, migration.Up); err != nil {
 			t.Fatal("signin rate migration", err)
 		}
 		defer func() {
-			cleanup, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			cleanup, cancel := context.WithTimeout(context.Background(), passwordFixtureSetupTimeout(t))
 			defer cancel()
 			if _, err := service.pool.Raw().Exec(cleanup, migration.Down); err != nil {
 				t.Error("signin rate cleanup", err)

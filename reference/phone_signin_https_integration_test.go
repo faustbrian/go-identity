@@ -106,9 +106,11 @@ func proveReferencePhonePasswordHTTPS(t *testing.T, ctx context.Context, f liveS
 		if r.StatusCode != 403 || json.Unmarshal(wire, &wrong) != nil || wrong.SignedIn || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" {
 			t.Fatal("wrong phone password was not a credential-free denial", r.StatusCode)
 		}
-		if f.signinOracle != nil && !remember {
-			// Once is enough; each extra attempt spends the shared per-number
-			// signin rate budget the later logins in this journey still need.
+		if f.signinOracle != nil && remember {
+			// Once is enough: the per-number signin budget is 10 attempts per
+			// 10 minutes, and this journey makes 8 with one comparison (the
+			// remember login is the 7th). Comparing on both passes would
+			// push the remember login past the limit.
 			proveSigninOracleAgainst(t, f.signinOracle, r, wire, func(password string) (*http.Response, []byte) {
 				body["password"] = password
 				return call("/v1/phone/password-signin", body, original, "")

@@ -347,6 +347,9 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Setup is done; every scenario keeps exactly its 30s hang guard.
+	ctx, stopScenario := context.WithTimeout(ctx, 30*time.Second)
+	defer stopScenario()
 	profile := sessionpg.IdentifierAdmissionConfig{GlobalAuthorityID: "signin-deployment", PolicyNamespace: "users", Audience: "backend", AuthenticationMethod: "password", CredentialKind: identity.CredentialPassword, CredentialOwner: "identity/password"}
 	if scenario == "user anonymize signin record" {
 		testNativeUserAnonymizeSigninRecord(t, ctx, pool, policy, crypto, hash, sessionConfig, profile)

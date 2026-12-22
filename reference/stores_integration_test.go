@@ -262,8 +262,9 @@ func newLiveStoresWithValkey(t *testing.T, ctx context.Context, install bool, wi
 		}
 	})
 	dsn = strings.Replace(dsn, "dbname=identity_test", "dbname="+name, 1)
-	// Pool construction and teardown are fixture setup: give connecting and
-	// the initial ping the setup budget. Acquire and query budgets are unchanged.
+	// ConnectTimeout bounds every new connection dial for the pool's life, and
+	// PingTimeout the construction ping; caller and acquire deadlines still
+	// win, so live calls keep their own budgets.
 	setup := referenceFixtureSetupTimeout(t)
 	pool, err := database.New(ctx, database.Config{DSN: dsn, MaxConns: 4, ConnectTimeout: setup, PingTimeout: setup})
 	if err != nil {
