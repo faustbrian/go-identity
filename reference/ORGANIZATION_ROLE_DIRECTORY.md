@@ -3,7 +3,9 @@
 `FeatureSet.Organizations().ListRoleDirectory` is a direct Go read after graph
 tenant, initialization, cancellation and drain admission. It delegates to the
 same native session, current-manager membership and `identity.organization.role.list`
-policy owner as role management. It does not expose a new HTTP route.
+policy owner as role management. Selecting `HTTPOrganization.RoleListDirectory`
+together with `RoleList` serves the same page on `GET /v1/organization/role/list`;
+without it that route keeps its custom-only page.
 
 Read `RoleDirectoryEntry.Static()` for the actual scoped static role enum and
 deployed policy identity/epoch. Read `Dynamic()` for a copied persisted role,

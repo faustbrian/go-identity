@@ -57,15 +57,19 @@ type HTTPOrganizationConfiguration struct {
 	TeamListMine, TeamMemberList                          bool
 	TeamCreate, TeamUpdate, TeamDelete, TeamList          bool
 	RoleCreate, RoleUpdate, RoleDelete, RoleGet, RoleList bool
-	PermissionCheck                                       bool
-	SafeNamespace                                         string
-	EmergencyMaximumKeys                                  int
-	Degraded                                              func(context.Context, identityhttp.SafeRateEvent) error
-	AdminNamespace                                        string
-	AdminKey                                              [32]byte
-	Denied                                                func(context.Context, organizationhttp.AdminRateEvent) error
-	SecretNamespace                                       string
-	SecretKey                                             [32]byte
+	// RoleListDirectory makes the selected RoleList route return the catalog
+	// role.list page of static and custom roles from the native role
+	// directory, instead of the custom-only page. It requires RoleList.
+	RoleListDirectory    bool
+	PermissionCheck      bool
+	SafeNamespace        string
+	EmergencyMaximumKeys int
+	Degraded             func(context.Context, identityhttp.SafeRateEvent) error
+	AdminNamespace       string
+	AdminKey             [32]byte
+	Denied               func(context.Context, organizationhttp.AdminRateEvent) error
+	SecretNamespace      string
+	SecretKey            [32]byte
 }
 
 // Format redacts shared rate keys and deployment callbacks.
@@ -128,7 +132,7 @@ func composeOrganizationHTTP(c StoreConfiguration, owner *organizationState, sha
 			return nil, invalid
 		}
 	}
-	if h.RecipientInvitationDetails && !h.InvitationGet {
+	if h.RecipientInvitationDetails && !h.InvitationGet || h.RoleListDirectory && !h.RoleList {
 		return nil, invalid
 	}
 	roleRead := h.RoleGet || h.RoleList || h.PermissionCheck
@@ -200,6 +204,9 @@ func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*ident
 		return nil, err
 	}
 	featureConfig.Config.RecipientInvitationDetails = recipientDetails
+	if selected.RoleListDirectory {
+		featureConfig.Config.RoleDirectory = n.operations
+	}
 	fields, err := s.organizationFieldsHTTPConfig(selected)
 	if err != nil {
 		return nil, err

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Serve the static and custom role directory on the selected HTTP role list
+  through `HTTPOrganization.RoleListDirectory`.
+
 - Publish the selected passkey registration algorithms in OpenAPI from the
   native `Protocol.Algorithms`; the default documents only ES256.
 

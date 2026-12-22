@@ -3,8 +3,12 @@
 package reference_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
+	"net/url"
 	"reflect"
 	"sort"
 	"strings"
@@ -12,6 +16,7 @@ import (
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	organizationhttp "github.com/faustbrian/go-identity/http/organization"
 	"github.com/faustbrian/go-identity/reference"
 	organization "github.com/faustbrian/go-organization"
 )
@@ -80,6 +85,7 @@ func proveReferenceOrganizationRoleDirectory(t *testing.T, ctx context.Context, 
 			t.Fatal("genuine dynamic statement resource/effect flattened")
 		}
 	}
+	proveReferenceOrganizationRoleDirectoryHTTP(t, ctx, client, base, owner, member, org, ids)
 	r.Limit = 2
 	first, err := port.ListRoleDirectory(ctx, r)
 	if err != nil || first.NextCursor == "" || len(first.NextCursor) > 512 {
@@ -128,5 +134,61 @@ func proveReferenceOrganizationRoleDirectory(t *testing.T, ctx context.Context, 
 	cancel()
 	if got, err := port.ListRoleDirectory(ctx, r); err == nil || len(got.Roles) != 0 {
 		t.Fatal("canceled graph read returned role data", err)
+	}
+}
+
+// The selected RoleList route serves the same native directory over the real
+// HTTPS graph: static roles first, then the exact custom roles, with the native
+// caller-bound continuation. A plain member is denied without any page.
+func proveReferenceOrganizationRoleDirectoryHTTP(t *testing.T, ctx context.Context, client *http.Client, base string, owner, member organizationTestHuman, org organization.ID, ids []organization.ID) {
+	t.Helper()
+	list := func(h organizationTestHuman, query url.Values) (int, organizationhttp.RoleDirectoryResponse) {
+		t.Helper()
+		r, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/organization/role/list?"+query.Encode(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+h.auth.Bearer.Token())
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire, readErr := io.ReadAll(io.LimitReader(response.Body, 65537))
+		closeErr := response.Body.Close()
+		if readErr != nil || closeErr != nil || len(wire) > 65536 || response.Header.Get("Cache-Control") != "no-store" || len(response.Cookies()) != 0 || bytes.Contains(wire, []byte(h.auth.Bearer.Token())) {
+			t.Fatal("role directory response custody")
+		}
+		var out organizationhttp.RoleDirectoryResponse
+		if response.StatusCode == http.StatusOK && json.Unmarshal(wire, &out) != nil {
+			t.Fatal("role directory response decoding")
+		}
+		return response.StatusCode, out
+	}
+	sorted := append([]organization.ID(nil), ids...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	query := url.Values{"organizationID": {string(org)}, "limit": {"4"}}
+	code, page := list(owner, query)
+	if code != http.StatusOK || page.OrganizationVersion != 5 || page.PolicyID == "" || page.PolicyVersion != 9 || len(page.Roles) != 4 || page.NextCursor == "" {
+		t.Fatal("genuine HTTP role directory page", code)
+	}
+	for index, want := range []organization.Role{organization.RoleAdministrator, organization.RoleMember, organization.RoleOwner} {
+		entry := page.Roles[index]
+		if entry.Kind != "static" || entry.Static == nil || entry.Dynamic != nil || entry.Static.Role != want || entry.Static.PolicyVersion != page.PolicyVersion {
+			t.Fatal("genuine HTTP static role entry", index)
+		}
+	}
+	if entry := page.Roles[3]; entry.Kind != "dynamic" || entry.Dynamic == nil || entry.Dynamic.ID != sorted[0] || len(entry.Dynamic.Statements) != 3 || entry.Dynamic.Statements[2].Effect != "deny" {
+		t.Fatal("genuine HTTP custom role entry")
+	}
+	query.Set("cursor", page.NextCursor)
+	code, next := list(owner, query)
+	if code != http.StatusOK || len(next.Roles) != 1 || next.NextCursor != "" || next.Roles[0].Dynamic == nil || next.Roles[0].Dynamic.ID != sorted[1] {
+		t.Fatal("genuine HTTP role directory continuation", code)
+	}
+	if code, denied := list(member, url.Values{"organizationID": {string(org)}, "limit": {"4"}}); code != http.StatusForbidden || len(denied.Roles) != 0 {
+		t.Fatal("genuine plain member listed roles over HTTP", code)
+	}
+	if code, _ := list(member, query); code == http.StatusOK {
+		t.Fatal("owner continuation admitted another caller")
 	}
 }
