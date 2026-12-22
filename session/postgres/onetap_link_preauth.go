@@ -53,7 +53,18 @@ func StageOneTapLinkStartPreAuth(ctx context.Context, w kernel.Work, owner kerne
 		return err
 	}
 	b, feature, lifecycle, err := w.FeatureScope(owner)
-	if err != nil || !isOneTapLinkStartPreAuthScope(b, feature, lifecycle) || !assertionOneTapProvider(selected) {
+	if err != nil || !isOneTapLinkStartPreAuthScope(b, feature, lifecycle) {
+		return session.ErrInvalidPreAuthTransaction
+	}
+	return stageOneTapLinkStartPreAuth(ctx, w, b, command, c, record, selected)
+}
+
+// stageOneTapLinkStartPreAuth checks the exact link flow against an already
+// scoped binding and its command field, then stages it. Only
+// StageOneTapLinkStartPreAuth derives that binding from the owner's Work.
+func stageOneTapLinkStartPreAuth[R SessionRows](ctx context.Context, w PreAuthWriter[R], b identity.CommandBinding, command identity.Command, c Config,
+	record session.PreAuthTransaction, selected session.PreAuthProviderBinding) error {
+	if !assertionOneTapProvider(selected) {
 		return session.ErrInvalidPreAuthTransaction
 	}
 	projection, err := selectedPreAuthProjection(record, selected)

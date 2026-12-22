@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
@@ -33,16 +35,47 @@ func TestOneTapLinkPreAuthStoresAndConsumesOnlyForItsUser(t *testing.T) {
 	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.commands(command_id,tenant_id,purpose) VALUES($1,$2,$3)`, raw, string(start.TenantID), start.OperationID); err != nil {
 		t.Fatal(err)
 	}
-	tx, err := pool.Raw().Begin(ctx)
+	field, err := OneTapLinkStartPreAuthField(link)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
-	if err := stagePreAuthIssue(ctx, preAuthTestTx{tx}, c, start, link, provider); err != nil {
-		t.Fatal("stage the signed-in link flow", err)
+	command := func(t *testing.T, b identity.CommandBinding, fields ...identity.FeatureField) identity.Command {
+		t.Helper()
+		cmd, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: kernel.OneTapLinkStartOperation(), Fields: fields})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cmd
 	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
+	stage := func(t *testing.T, b identity.CommandBinding, cmd identity.Command) error {
+		t.Helper()
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if err := stageOneTapLinkStartPreAuth(ctx, preAuthTestTx{tx}, b, cmd, c, link, provider); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	// Another signed-in user cannot stage a flow committed to member-a.
+	foreign := start
+	foreign.UserID, foreign.ActorID = "member-b", "member-b"
+	if err := stage(t, foreign, command(t, foreign, field)); err == nil {
+		t.Fatal("member-b staged member-a's link flow")
+	}
+	changed := field
+	changed.Value.Bytes = append([]byte(nil), field.Value.Bytes...)
+	changed.Value.Bytes[0] ^= 0xff
+	if err := stage(t, start, command(t, start, changed)); err == nil {
+		t.Fatal("a changed flow commitment staged the link")
+	}
+	if err := stage(t, start, command(t, start)); err == nil {
+		t.Fatal("a command without the flow commitment staged the link")
+	}
+	if err := stage(t, start, command(t, start, field)); err != nil {
+		t.Fatal("stage the signed-in link flow", err)
 	}
 	bound, _ := link.ProviderBindings()
 	loaded, err := ReadProviderPreAuth(ctx, pool.Raw(), c, start.TenantID, bound.Transaction.Binding.ID, provider)
@@ -70,7 +103,7 @@ func TestOneTapLinkPreAuthStoresAndConsumesOnlyForItsUser(t *testing.T) {
 	if err := attempt(t, use, true); err == nil {
 		t.Fatal("the anonymous callback path reserved a link flow")
 	}
-	tx, err = pool.Raw().Begin(ctx)
+	tx, err := pool.Raw().Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
