@@ -203,6 +203,7 @@ func proveReferencePasskeySignupHTTPRemember(t *testing.T, ctx context.Context, 
 		t.Fatal("opaque signup handle invalid")
 	}
 	referencePasskeyAlgorithmParameters(t, created.Options, c.Passkey.Protocol.Algorithms)
+	referencePasskeyPublishedAlgorithms(t, document, c.Passkey.Protocol.Algorithms)
 	private := referencePasskeyTestSigner(t, c.Passkey.Protocol.Algorithms, 0)
 	id := make([]byte, 32)
 	if _, err := rand.Read(id); err != nil {

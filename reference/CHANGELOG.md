@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Publish the selected passkey registration algorithms in OpenAPI from the
+  native `Protocol.Algorithms`; the default documents only ES256.
+
 - Exercise explicitly selected RS256 passkey compatibility through the
   public HTTPS signup, signin and current-session management graph, and deny
   RSA registration under the default ES256 profile. No algorithm fallback or

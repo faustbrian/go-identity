@@ -93,3 +93,59 @@ func referencePasskeyAlgorithmParameters(t *testing.T, raw []byte, selected []we
 		}
 	}
 }
+
+// referencePasskeyPublishedAlgorithms checks the actual published OpenAPI
+// registration options against the native selection: nil documents only
+// ES256, and an explicit list exactly its algorithms and parameter count.
+func referencePasskeyPublishedAlgorithms(t *testing.T, document []byte, selected []webauthn.Algorithm) {
+	t.Helper()
+	if selected == nil {
+		selected = []webauthn.Algorithm{webauthn.ES256}
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Responses map[string]struct {
+				Content map[string]struct {
+					Schema any `json:"schema"`
+				} `json:"content"`
+			} `json:"responses"`
+		} `json:"paths"`
+	}
+	if json.Unmarshal(document, &doc) != nil {
+		t.Fatal("published OpenAPI document invalid")
+	}
+	schema := doc.Paths["/v1/passkey/register-options"]["post"].Responses["200"].Content["application/json"].Schema
+	found := 0
+	var walk func(any)
+	walk = func(node any) {
+		switch v := node.(type) {
+		case map[string]any:
+			if params, ok := v["pubKeyCredParams"].(map[string]any); ok {
+				found++
+				items, _ := params["items"].(map[string]any)
+				properties, _ := items["properties"].(map[string]any)
+				alg, _ := properties["alg"].(map[string]any)
+				enum, _ := alg["enum"].([]any)
+				if params["minItems"] != float64(len(selected)) || params["maxItems"] != float64(len(selected)) || len(enum) != len(selected) {
+					t.Fatal("published registration algorithms differ from the native selection")
+				}
+				for i, algorithm := range selected {
+					if enum[i] != float64(algorithm) {
+						t.Fatal("published registration algorithm outside the native selection")
+					}
+				}
+			}
+			for _, child := range v {
+				walk(child)
+			}
+		case []any:
+			for _, child := range v {
+				walk(child)
+			}
+		}
+	}
+	walk(schema)
+	if found == 0 {
+		t.Fatal("published registration options omit pubKeyCredParams")
+	}
+}

@@ -28,6 +28,7 @@ func (s *Server) passkeyFeature(network identityhttp.NetworkConfig, f FeatureSet
 	config := passkeyhttp.FeatureConfig{}
 	if h.config.Registration || h.config.SessionEnrollment || h.config.Signup {
 		config.RegistrationAttestation = n.Protocol.Attestation
+		config.RegistrationAlgorithms = n.Protocol.Algorithms
 	}
 	revision := authorization.Revision(n.Flow.PolicyVersion)
 	if h.config.Registration {
