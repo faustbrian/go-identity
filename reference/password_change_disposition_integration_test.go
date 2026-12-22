@@ -45,7 +45,7 @@ type referencePasswordChangeJourney interface {
 type referencePasswordChangeRevokeOtherFixture struct{ completed bool }
 
 func (s *referencePasswordChangeRevokeOtherFixture) prove(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet,
-	client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, _ identity.UserID, screens *atomic.Int32,
+	client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, user identity.UserID, screens *atomic.Int32,
 ) {
 	t.Helper()
 	send := func(path string, body any, key, token string, jar []*http.Cookie) (*http.Response, []byte) {
@@ -189,14 +189,14 @@ func (s *referencePasswordChangeRevokeOtherFixture) prove(t *testing.T, ctx cont
 	if replacements, sessionEffects, consumed := effects(); replacements != 1 || sessionEffects != 1 || consumed != 1 || !authenticated(cookies) {
 		t.Fatal("denied retries changed protected state or the surviving session")
 	}
-	proveReferencePasswordChangeProofReadFailure(t, ctx, f, features, cookies, other[0].Name, csrf)
+	proveReferencePasswordChangeProofReadFailure(t, ctx, f, features, user, cookies, other[0].Name, csrf)
 	s.completed = true
 }
 
 // A proof-store failure during native keyed preparation is a dependency
 // failure, never a proof denial: the owner reports unavailable, not forbidden,
 // and nothing commits. The proof table is hidden only for this one call.
-func proveReferencePasswordChangeProofReadFailure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, cookies []*http.Cookie, sessionCookie, synchronizer string) {
+func proveReferencePasswordChangeProofReadFailure(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, user identity.UserID, cookies []*http.Cookie, sessionCookie, synchronizer string) {
 	t.Helper()
 	var bearer string
 	for _, c := range cookies {
@@ -208,9 +208,8 @@ func proveReferencePasswordChangeProofReadFailure(t *testing.T, ctx context.Cont
 	if err != nil || bearer == "" {
 		t.Fatal("surviving source session custody unavailable", err)
 	}
-	user := ""
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT user_id FROM identity_password.credentials LIMIT 1`).Scan(&user); err != nil {
-		t.Fatal(err)
+	if user == "" {
+		t.Fatal("registered journey user unavailable")
 	}
 	caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{
 		Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)},
