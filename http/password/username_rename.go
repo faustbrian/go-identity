@@ -137,12 +137,13 @@ func NewUsernameRenameHandlerWithMiddleware(c UsernameRenameConfig, m []identity
 		f := failure{status: 503, code: "unavailable"}
 		var specific failure
 		var denied identity.ForbiddenError
+		var proofDenied identity.ProofDeniedError
 		var conflict identity.ConflictError
 		var busy identity.InProgressError
 		switch {
 		case errors.As(err, &specific):
 			f = specific
-		case errors.As(err, &denied), errors.Is(err, auth.ErrInvalidProof), errors.Is(err, username.ErrDenied):
+		case errors.As(err, &denied), errors.As(err, &proofDenied), errors.Is(err, auth.ErrInvalidProof), errors.Is(err, username.ErrDenied):
 			f = failure{status: 403, code: "denied"}
 		case errors.Is(err, identityhttp.ErrInvalidInput), errors.Is(err, username.ErrInvalid):
 			f = failure{status: 400, code: "invalid_request"}

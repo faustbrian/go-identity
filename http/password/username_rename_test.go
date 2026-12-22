@@ -238,3 +238,21 @@ func FuzzUsernameRenameClosedInput(f *testing.F) {
 		}
 	})
 }
+
+// The keyed owner's definite proof denial at the rate stage is a 403 denial
+// and an outage stays 503; neither reaches mutation or the subject rate.
+func TestUsernameRenameMapsProofDenialAndOutage(t *testing.T) {
+	for err, status := range map[error]int{identity.ProofDeniedError{}: http.StatusForbidden, identity.UnavailableError{}: http.StatusServiceUnavailable} {
+		f, owner, c, r := renameFixture(t)
+		owner.sourceErr = err
+		h, e := passwordhttp.NewUsernameRenameHandler(c)
+		if e != nil {
+			t.Fatal(e)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != status || owner.calls != 0 || f.rate.calls != 0 {
+			t.Fatal("username proof denial or outage misclassified", err, w.Code)
+		}
+	}
+}
