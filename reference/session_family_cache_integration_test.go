@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +24,9 @@ import (
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationpg "github.com/faustbrian/go-migrations/v3/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
+	outbox "github.com/faustbrian/go-transactional-outbox/v2"
+	outboxpg "github.com/faustbrian/go-transactional-outbox/v2/postgres"
+	"github.com/faustbrian/go-transactional-outbox/v2/relay"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -33,7 +37,30 @@ type referenceSessionFamilyCacheWitness struct {
 	cache *referenceSessionCacheProof
 	// replay selects HTTPSession.FamilyReplayRevocation on the refresh route.
 	replay bool
+	// relay delivers the event through the real outbox relay and the graph's
+	// publisher wrapper instead of explicit Apply calls.
+	relay  bool
 	proved bool
+}
+
+type referenceFamilyRecordingPublisher struct {
+	mu        sync.Mutex
+	published []outbox.Envelope
+}
+
+func (r *referenceFamilyRecordingPublisher) Publish(_ context.Context, e outbox.Envelope) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.published = append(r.published, e)
+	return nil
+}
+
+func referenceFamilyCacheStatus(ctx context.Context, features reference.FeatureSet, event identity.LifecycleEnvelopeV1) (sessionpg.CanonicalSessionCacheProgress, error) {
+	handle, err := features.CanonicalSessionFamilyCache()
+	if err != nil {
+		return sessionpg.CanonicalSessionCacheProgress{}, err
+	}
+	return handle.Status(ctx, event)
 }
 
 type referenceFamilyHTTPS struct {
@@ -64,6 +91,17 @@ func TestReferencePostgresCanonicalSessionFamilyCache(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, sessionCache: witness.cache, canonicalSessionFamilyCache: witness})
 	if !witness.proved {
 		t.Fatal("actual original family graph consumer did not run")
+	}
+}
+
+// The deployment's outbox relay, wrapped by CanonicalSessionFamilyCachePublisher,
+// carries the HTTPS replay's family event to Valkey without a manual Apply.
+func TestReferencePostgresSessionFamilyCacheOutboxRelay(t *testing.T) {
+	requireReferenceAuthorizationPreloginCluster(t)
+	witness := &referenceSessionFamilyCacheWitness{cache: newReferenceSessionMembershipCacheProof(t), replay: true, relay: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, sessionCache: witness.cache, canonicalSessionFamilyCache: witness})
+	if !witness.proved {
+		t.Fatal("relay family cache journey did not run")
 	}
 }
 
@@ -531,6 +569,65 @@ func (w *referenceSessionFamilyCacheWitness) prove(t *testing.T, ctx context.Con
 		}
 	}
 	assertWarm()
+	if w.relay {
+		// The deployment's own outbox relay, with its broker publisher wrapped
+		// by the graph, delivers the committed event to the cache without any
+		// manual Apply call.
+		next := &referenceFamilyRecordingPublisher{}
+		publisher, err := features.CanonicalSessionFamilyCachePublisher(next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store, err := outboxpg.NewStore(f.pool.Raw(), outboxpg.StoreConfig{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker, err := relay.New(store, publisher, relay.Config{Owner: "reference-family-cache", BatchSize: 100, Workers: 1, MaxAttempts: 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for {
+			result, err := worker.RunOnce(ctx)
+			if err != nil || result.Published != result.Delivered {
+				t.Fatal("actual outbox relay did not deliver", result, err)
+			}
+			if result.Claimed == 0 {
+				break
+			}
+		}
+		published := 0
+		for _, envelope := range next.published {
+			if got, err := identity.ParseLifecycleEnvelopeV1(envelope.Payload); err == nil && got.Record().EventID == event.Record().EventID {
+				published++
+			}
+		}
+		if published != 1 {
+			t.Fatal("relay did not publish the family event downstream exactly once", published)
+		}
+		want := sessionpg.CanonicalSessionCacheProgress{CheckpointVersion: 1, MutationVersion: before.FamilyVersion + 1}
+		if got, err := referenceFamilyCacheStatus(ctx, features, event); err != nil || got != want {
+			t.Fatal("relay delivery did not confirm the family cache checkpoint", got, err)
+		}
+		for i, request := range requests {
+			if got, err := owner.Get(ctx, request); err != nil || got.Authenticated {
+				t.Fatal("relay delivery left a revoked sibling cached", i, err)
+			}
+			if filled, err := projection.Fill(ctx, stale[i], fillEvidence[i]); err != nil || filled {
+				t.Fatal("relay delivery admitted a stale sibling fill", i, err)
+			}
+		}
+		if https.authenticated(t, ctx, successorCookies) {
+			t.Fatal("revoked rotated successor still authenticated over HTTPS after relay")
+		}
+		if got, err := primary.Get(ctx, other); err != nil || !got.Authenticated || !https.authenticated(t, ctx, otherCookies) {
+			t.Fatal("relay delivery signed out an unrelated session", err)
+		}
+		if snapshot() != kept {
+			t.Fatal("relay delivery rewrote native sibling snapshot or expiry")
+		}
+		w.proved = true
+		return
+	}
 	changed := event.Record()
 	changed.EventID = "CQkJCQkJCQkJCQkJCQkJCQ"
 	foreign, err := identity.NewLifecycleEnvelopeV1(changed)

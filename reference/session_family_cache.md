@@ -53,8 +53,9 @@ is never rotated. A repeated replay loses the native family version check and
 publishes no second event. A guard outage answers `503` without rotating.
 
 Revocation cuts primary admission at once. Cached positives for the family
-stay until the published event reaches `Apply` below; nothing delivers it
-automatically yet, so run that delivery from your outbox transport.
+stay until the published event reaches `Apply` below. To deliver it
+automatically, wrap your outbox relay's publisher (see "Automatic delivery
+through the outbox relay"); otherwise cached positives last until they expire.
 
 **Concurrent refreshes can sign a user out.** There is no grace window. If two
 tabs or clients refresh with the same cookie at nearly the same time, one
@@ -102,6 +103,28 @@ set only `CanonicalFamilyCache` nil and retain all three history flags. Retained
 history alone cannot return a guard/consumer handle or activate replay checks;
 clear `HTTPSession.FamilyReplayRevocation` before `CanonicalFamilyCache`.
 
+## Automatic delivery through the outbox relay
+
+`features.CanonicalSessionFamilyCachePublisher(next)` wraps the broker
+publisher your deployment already gives its `relay.Relay`
+(`go-transactional-outbox/v2/relay`):
+
+```go
+publisher, err := features.CanonicalSessionFamilyCachePublisher(brokerPublisher)
+worker, err := relay.New(outboxStore, publisher, relayConfig)
+```
+
+The relay stays the only outbox consumer; the wrapper claims nothing and starts
+no goroutine. For each `session_family.revoked.v1` envelope of a tenant this
+graph serves, it calls `Apply` first and publishes only after the cache effect
+is confirmed. An `Apply` error, including an unknown confirmation, is returned
+to the relay, which retries the exact event; confirmed duplicates do nothing.
+Every other envelope, and family events of other tenants, pass straight to
+`next`. Because the cache effect comes first, an event whose `Apply` keeps
+failing is also held back from the broker until the relay's `MaxAttempts`.
+Cached family positives then disappear one relay poll after the revocation
+instead of at their expiry.
+
 ## Selected acceptance
 
 `TestReferencePostgresCanonicalSessionFamilyCache` uses the existing uniquely
@@ -119,6 +142,11 @@ both siblings, bounded warm positives, conflicting delivery denial, both stale
 sibling fills, uncertain confirmation/pending/exact retry, the successor's
 HTTPS read denial, reconstructed confirmed replay, unrelated-family HTTPS and
 cache eligibility with unchanged expiry, retained-off refusal and Close.
+`TestReferencePostgresSessionFamilyCacheOutboxRelay` sends the same HTTPS
+replay's event through a real `relay.Relay` over the PostgreSQL outbox with the
+wrapped publisher: the event is published downstream once, the checkpoint is
+confirmed, both siblings leave the cache, stale fills are refused, and an
+unrelated session stays signed in, with no manual `Apply`.
 `TestReferencePostgresSessionFamilyReplayDisabled` runs the same rotation and
 replay with the flag off: both denials, no family event, both siblings still
 admitted. Fixed scoped fixture authorization does not replace native current
