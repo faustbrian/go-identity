@@ -220,6 +220,24 @@ require the successor at final commit. Cookie composition needs separately owned
 replacement synchronizer delivery; it cannot be enabled by this constructor.
 Other authority dimensions must be preserved or the unsupported profile denied.
 
+## Phone SMS-code primary with TOTP
+
+`NewMFAPhoneOTPSessionIssuerWithCSRF` explicitly selects
+`PrepareMFAPhoneOTP` followed by the existing one-use `BindMFA`/`Issue` path.
+It completes TOTP only, after an original phone SMS-code primary; OTP,
+recovery-code and security-key factors deny. Password, magic-link and passkey
+issuers do not admit this origin, and this issuer admits none of theirs. Only
+an exact acknowledged new commit can reveal the original bearer/synchronizer;
+replay, ambiguity, failure or expired delivery reveal none.
+
+`NewSessionWithOTPMFA` and its CSRF variant reconstruct trusted historical
+projections without authenticating them. The OTP projection must name a phone
+identifier, and the factor must name that primary command, not predate the
+original code admission and not outlive its deadline. Factor authority must
+match the factor generation. Encrypted cache schemas 15/16 retain both
+projections without/with CSRF; single-factor OTP sessions still deny factor
+authority. Completion cannot renew primary freshness or remember policy.
+
 ## Passkey primary with a separate enrolled factor
 
 `NewMFAPasskeySessionIssuer` and its `WithCSRF` variant explicitly select
@@ -449,11 +467,13 @@ and any `CSRFState().Bindings()` together. `NewSession` deliberately rejects
 an OTP base without its metadata. Original continuation expiry bounds issuance,
 not the subsequently issued session; `RememberPolicy` retains the original
 authentication time for freshness and never extends it on rotation or update.
-Organization, factor and passkey profiles are currently rejected explicitly.
+Organization and passkey profiles are rejected explicitly. Factor authority is
+admitted only with completed TOTP through `NewSessionWithOTPMFA`.
 
 Core reader admission accepts OTP only through its trusted configured reader's
-complete current authority observation. Encrypted cache schemas3/4 retain OTP
-without/with CSRF, while legacy schemas1/2 remain unchanged. Cache copies and
+complete current authority observation. Encrypted cache schemas 3/4 retain OTP
+without/with CSRF, schemas 15/16 retain OTP plus completed TOTP without/with
+CSRF, and legacy schemas 1/2 remain unchanged. Cache copies and
 restart preserve the original authoritative deadline, including during outage.
 Metadata updates and rotation preserve OTP provenance; version changes clear or
 replace exact-version CSRF state. The existing credential-proof issuance route

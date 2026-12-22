@@ -70,8 +70,9 @@ func TestPhoneOTPMFASessionRejectsForeignOrMalformedProvenance(t *testing.T) {
 			m.PrimaryCommandID = "BwcHBwcHBwcHBwcHBwcHBw"
 		},
 		"factor-before-sms": func(_ *session.SessionSpec, p *session.OTPAuthenticationSpec, m *session.MFAAuthenticationSpec) {
+			// Live at issuance, so only the predate rule can reject it.
 			m.VerifiedAt = p.AuthenticatedAt.Add(-time.Second)
-			m.ValidUntil = m.VerifiedAt.Add(4 * time.Minute)
+			m.ValidUntil = p.AuthenticatedAt.Add(4*time.Minute + 30*time.Second)
 		},
 		"factor-outlives": func(_ *session.SessionSpec, p *session.OTPAuthenticationSpec, m *session.MFAAuthenticationSpec) {
 			m.ValidUntil = p.ValidUntil.Add(time.Second)
@@ -199,7 +200,8 @@ func TestPhoneOTPMFAIssuerIsExplicitAndRevealsOnlyFreshCommit(t *testing.T) {
 	if _, err := issuer.PrepareMFAPassword(b, s, factor); err == nil {
 		t.Fatal("phone-OTP MFA issuer accepted password primary")
 	}
-	if _, err := issuer.PrepareMFAMagicLink(b, s, session.MagicLinkAuthentication{}, factor); err == nil {
+	_, magicPrimary, _ := mfaMagicLinkSession(t)
+	if _, err := issuer.PrepareMFAMagicLink(b, s, magicPrimary, factor); err == nil {
 		t.Fatal("phone-OTP MFA issuer accepted magic-link primary")
 	}
 	prepared, err := issuer.PrepareMFAPhoneOTP(b, s, primary, factor)
