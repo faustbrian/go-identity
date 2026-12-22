@@ -45,8 +45,8 @@ func (p *resetRequestPhase) requestEvent() string {
 }
 
 func (p *resetRequestPhase) requestFactors(ctx context.Context, w kernel.Work, c identity.Command, user identity.UserID) (mfa.FactorAuthority, error) {
-	if p.emailOTP() != nil {
-		return mfapg.RequireEmailOTPResetRequestPreparation(ctx, w, p, c, user)
+	if selected := p.emailOTP(); selected != nil {
+		return mfapg.RequireEmailOTPResetRequestPreparationSelected(ctx, w, p, c, user, selected.service.config.FactorProfiles)
 	}
 	return mfapg.RequireEmailRecoveryRequestPreparation(ctx, w, p, c, user)
 }

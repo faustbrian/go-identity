@@ -136,7 +136,7 @@ func (p *resetCompletionPhase) AdmitFeaturePreparation(ctx context.Context, w ke
 				return err
 			}
 		}
-		_, err := mfapg.RequireEmailOTPResetPreparation(ctx, w, p, c, p.origin.UserID, p.origin.FactorVersion)
+		_, err := mfapg.RequireEmailOTPResetPreparationSelected(ctx, w, p, c, p.origin.UserID, p.origin.FactorVersion, selected.service.config.FactorProfiles)
 		return err
 	}
 	_, err := mfapg.RequireEmailRecoveryPreparation(ctx, w, p, c, p.origin.UserID, p.origin.FactorVersion)

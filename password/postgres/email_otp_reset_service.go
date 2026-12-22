@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"slices"
 	"time"
 
@@ -37,6 +38,11 @@ type EmailOTPResetConfig struct {
 	FlowKeys          []session.DigestKey
 	IdentifierKey     [32]byte
 	AttemptKeyVersion uint32
+	// FactorProfiles names the optional MFA factor storage the deployment
+	// installed. It must equal the profiles given to every MFA owner: with
+	// SecurityKeys set, a pending security key denies this reset like a
+	// pending TOTP or OTP factor. The zero value keeps the TOTP/OTP fence.
+	FactorProfiles mfapg.FactorProfiles
 }
 
 // EmailOTPResetService borrows the existing canonical password, capability,
