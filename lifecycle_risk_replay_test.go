@@ -63,14 +63,30 @@ func TestRiskReplayCompletedCanonicalTransition(t *testing.T) {
 }
 
 func TestRiskReplayCompletedForeignMarkersAndMinorRetention(t *testing.T) {
+	site := canonicalLifecycleFixture(t)
+	site.Schema, site.AggregateKind, site.AggregateVersion = identity.LifecycleCaptchaSiteDisabledV1, identity.LifecycleAggregateCaptchaSiteV1, 2
+	site.Payload = identity.LifecycleIdentityCreatedPayloadV1{}
+	site.SiteDisabled.BeforeVersion = 1
+	replay := []string{"replay_completed"}
+	// Every other payload reader, including the shared session reader under
+	// both of its schemas, rejects the replay marker at every minor.
 	cases := []struct {
 		s       identity.LifecycleEnvelopeSpecV1
 		fields  map[string][]byte
 		foreign []string
 	}{
-		{canonicalRiskEpochFixture(t), map[string][]byte{"published": {0xf5}, "before_version": {0}}, []string{"replay_completed"}},
-		{unavailableEpochFixture(t), map[string][]byte{"unavailable": {0xf5}, "before_version": {1}}, []string{"replay_completed"}},
-		{replayCompletedFixture(t), map[string][]byte{"replay_completed": {0xf5}}, []string{"status", "disabled", "published", "configuration_changed", "secret_rotated", "cache_reset", "hibp_configured", "unavailable", "revoked", "policy_changed"}},
+		{canonicalLifecycleFixture(t), map[string][]byte{"status": {0x66, 'a', 'c', 't', 'i', 'v', 'e'}}, replay},
+		{site, map[string][]byte{"disabled": {0xf5}, "before_version": {1}}, replay},
+		{configurationMinorFixture(t), map[string][]byte{"configuration_changed": {0xf5}, "before_version": {1}}, replay},
+		{canonicalRiskEpochFixture(t), map[string][]byte{"published": {0xf5}, "before_version": {0}}, replay},
+		{secretMinorFixture(t), map[string][]byte{"secret_rotated": {0xf5}, "before_version": {1}}, replay},
+		{hibpCacheLifecycleFixture(t), map[string][]byte{"cache_reset": {0xf5}, "before_version": {1}}, replay},
+		{hibpConfigurationFixture(t), map[string][]byte{"hibp_configured": {0xf5}, "before_version": {1}}, replay},
+		{unavailableEpochFixture(t), map[string][]byte{"unavailable": {0xf5}, "before_version": {1}}, replay},
+		{sessionRevokedFixture(t), map[string][]byte{"revoked": {0xf5}, "before_version": {1}}, replay},
+		{sessionFamilyRevokedFixture(t), map[string][]byte{"revoked": {0xf5}, "before_version": {1}}, replay},
+		{riskPolicyLifecycleFixture(t), map[string][]byte{"policy_changed": {0xf5}, "before_version": {1}}, replay},
+		{replayCompletedFixture(t), map[string][]byte{"replay_completed": {0xf5}}, []string{"status", "disabled", "published", "configuration_changed", "secret_rotated", "cache_reset", "hibp_configured", "unavailable", "revoked", "policy_changed", "before_version"}},
 	}
 	for _, minor := range []uint16{0, 1, ^uint16(0)} {
 		for _, c := range cases {
@@ -95,6 +111,18 @@ func TestRiskReplayCompletedForeignMarkersAndMinorRetention(t *testing.T) {
 				}
 			}
 		}
+	}
+	// Minor 0 has no future fields: an unknown payload key is rejected.
+	zero := replayCompletedFixture(t)
+	zeroEnvelope, err := identity.NewLifecycleEnvelopeV1(zero)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zeroWire, _ := zeroEnvelope.MarshalBinary()
+	known := hibpLifecyclePayload(map[string][]byte{"replay_completed": {0xf5}})
+	unknown := hibpLifecyclePayload(map[string][]byte{"replay_completed": {0xf5}, "x": {1}})
+	if value, err := identity.ParseLifecycleEnvelopeV1(bytes.Replace(zeroWire, known, unknown, 1)); !errors.Is(err, identity.ErrInvalidLifecycleEnvelope) || value.Valid() {
+		t.Fatal("unknown payload key accepted at minor 0")
 	}
 	s := replayCompletedFixture(t)
 	s.SchemaMinor = 1
