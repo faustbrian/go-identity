@@ -124,6 +124,15 @@ current sessions and shared administrative (writes) or safe (reads) admission.
 The existing `Service` interface is unchanged. All routes require a tenant-bound
 verified bearer session over HTTPS; disabled flags expose no route or metadata.
 
+Supplying `RoleDirectory` makes the selected `RoleList` route serve the catalog
+`role.list` page instead of the custom-only page: the deployed static roles
+first, then custom roles by ID, each tagged `kind` (`static` or `dynamic`).
+`GET /v1/organization/role/list` then takes `organizationID`, a required `limit`
+of 1..200 and an optional opaque `cursor` of up to 512 printable bytes, returned
+unchanged from the previous page's `nextCursor`. Static entries carry the role
+and the deployed `policyID`/`policyVersion`, never a stored role, version or
+permission list. `RoleLister` is not consulted on that route.
+
 `POST /v1/organization/role/create` requires the original `Idempotency-Key` and
 exactly `organizationID`, caller-chosen canonical `roleID`, positive advanceable
 `organizationVersion`, `name` (1..256 UTF-8 bytes) and `statements`.

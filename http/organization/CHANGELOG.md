@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Serve the catalog `role.list` page of static and custom roles on the
+  selected `RoleList` route when the native `RoleDirectory` owner is supplied;
+  without it the custom-only page is unchanged.
+
 - Select typed ordinary team fields on existing original-key create/update
   routes, preserving raw team and organization-field wire and native authority.
 

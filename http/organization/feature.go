@@ -223,6 +223,10 @@ type Config struct {
 	RoleDeleter DynamicRoleDeleter
 	RoleGetter  DynamicRoleGetter
 	RoleLister  DynamicRoleLister
+	// RoleDirectory selects the catalog role.list page of static and custom
+	// roles for the RoleList route. When set, it replaces the custom-only
+	// RoleLister page on that route; RoleLister is then not consulted.
+	RoleDirectory RoleDirectoryLister
 	// PermissionChecker is independently selected for current member decisions;
 	// it needs shared SafeRate, not an administrative or role-read grant.
 	PermissionChecker PermissionChecker
@@ -355,6 +359,11 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			op.Wire = invitationWire(selected.op, recipientViewSelected)
 		} else if selected.op == organization.InvitationSend {
 			op.Wire = invitationSendWire()
+		} else if selected.op == organization.ListDynamicRoles && !nilService(c.Config.RoleDirectory) {
+			op.Wire, err = roleDirectoryWire()
+			if err != nil {
+				return identityhttp.Feature{}, err
+			}
 		} else {
 			op.Wire = operationWireWithFields(selected.op, c.Config.OrganizationFields, c.Config.TeamFields)
 		}

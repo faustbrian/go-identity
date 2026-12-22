@@ -341,6 +341,21 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 				writeJSON(w, 200, response)
 				return
 			}
+			if in.roleDirectory {
+				page, err := c.RoleDirectory.ListRoleDirectory(r.Context(), in.readRoleDirectory())
+				if err != nil {
+					status, code := domainFailure(err)
+					reject(w, r, requestFailure{status: status, code: code})
+					return
+				}
+				response, err := roleDirectoryResponse(in, page)
+				if err != nil || r.Context().Err() != nil || in.observed.ValidateAt(c.Now()) != nil {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				writeJSON(w, 200, response)
+				return
+			}
 			if roleReadOperation(op) {
 				var view organization.View
 				var err error

@@ -51,6 +51,7 @@ type requestInput struct {
 	dynamicRole                   organization.ID
 	roleVersion                   uint64
 	roleCursor                    string
+	roleDirectory                 bool
 	statements                    []organization.RoleStatement
 
 	permissionAction, permissionType, permissionResource string
@@ -144,7 +145,7 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 	case organization.GetDynamicRole:
 		missingOwner = nilService(c.RoleGetter)
 	case organization.ListDynamicRoles:
-		missingOwner = nilService(c.RoleLister)
+		missingOwner = nilService(c.RoleLister) && nilService(c.RoleDirectory)
 	case organization.CreateDynamicRole:
 		missingOwner = nilService(c.RoleCreator)
 	case organization.UpdateDynamicRole:
@@ -270,7 +271,7 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 		if facts.Scheme() != "https" {
 			return zero, identityhttp.ErrInvalidInput
 		}
-		input := &requestInput{op: op, facts: facts, auth: organization.Authentication{TenantID: facts.TenantID(), Bearer: bearer}, key: key}
+		input := &requestInput{op: op, facts: facts, auth: organization.Authentication{TenantID: facts.TenantID(), Bearer: bearer}, key: key, roleDirectory: op == organization.ListDynamicRoles && !nilService(c.RoleDirectory)}
 		if selectedMutation(op) {
 			if r.URL.RawQuery != "" || r.URL.ForceQuery {
 				return zero, identityhttp.ErrInvalidInput
@@ -304,6 +305,10 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 				}
 			} else if op == organization.CheckPermission {
 				if err := decodePermissionQuery(input, query); err != nil {
+					return zero, err
+				}
+			} else if input.roleDirectory {
+				if err := decodeRoleDirectoryQuery(input, query); err != nil {
 					return zero, err
 				}
 			} else if roleReadOperation(op) {
