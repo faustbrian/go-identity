@@ -119,7 +119,7 @@ func prepareReferenceAnonymizationPasswordChangeOutput(t *testing.T, ctx context
 	if err != nil || original.CommandID == "" || original.Outcome != identity.CommitOutcomeCommitted || original.CredentialVersion != current.Session.EffectiveCredentialVersion()+1 || !original.AuthorityInvalidated {
 		t.Fatal("real target keyed password replacement did not commit", err)
 	}
-	if replay, err := owner.Change(ctx, request); err != nil || replay != original {
+	if replay, err := owner.Change(ctx, request); err != nil || !samePasswordChangeResult(replay, original) {
 		t.Fatal("real target keyed password replacement did not preserve its original receipt", err)
 	}
 	preserved := organizationHumanFromSession(t, ctx, sessions, target.cookies, target.csrf)
@@ -261,7 +261,7 @@ func (s referenceAnonymizationPasswordChangeOutput) assertRecovery(t *testing.T,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := owner.Recover(ctx, s.query, s.caller); err != nil || got != s.original {
+	if got, err := owner.Recover(ctx, s.query, s.caller); err != nil || !samePasswordChangeResult(got, s.original) {
 		t.Fatal("authorized code-free native recovery lost the original password-change receipt", err)
 	}
 }

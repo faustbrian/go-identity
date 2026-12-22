@@ -158,6 +158,11 @@ CREATE TRIGGER password_change_fixture_fail BEFORE INSERT ON public.identity_out
 	if err != nil || historical.CommandID != changed.CommandID || historical.Outcome != identity.CommitOutcomeCommitted || historical.CredentialVersion != 2 {
 		t.Fatal("native change recovery lost committed history", err)
 	}
+	// Recovery reads the original revocation, not current session state.
+	revocation, err := historical.SessionRevocation.Bindings()
+	if err != nil || revocation.CommandID != changed.CommandID || revocation.Status != identity.RevocationCompleted || changed.SessionRevocation == nil || revocation.AuthorityVersion != changed.SessionRevocation.AuthorityVersion || historical.SessionDisposition != session.NewRevokeAllPolicy() || changed.SessionRevocation.Disposition != "revoke-all" {
+		t.Fatal("recovered change lost its original session revocation", err)
+	}
 	foreign := q
 	foreign.TenantID = "foreign"
 	if _, err := owner.Recover(ctx, foreign, caller); err == nil {

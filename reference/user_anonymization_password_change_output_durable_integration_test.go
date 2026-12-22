@@ -95,7 +95,7 @@ func prepareReferenceAnonymizationPasswordChangeOutputDurable(t *testing.T, ctx 
 		original.CredentialVersion != first.original.CredentialVersion+1 || !original.AuthorityInvalidated {
 		t.Fatal("second independent authenticated keyed password replacement did not commit", err)
 	}
-	if replay, err := owner.Change(ctx, request); err != nil || replay != original {
+	if replay, err := owner.Change(ctx, request); err != nil || !samePasswordChangeResult(replay, original) {
 		t.Fatal("second authenticated change did not retain its original receipt", err)
 	}
 	second := referenceAnonymizationPasswordChangeOutput{original: original, caller: caller, query: first.query}

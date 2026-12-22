@@ -14,7 +14,9 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	passwordhttp "github.com/faustbrian/go-identity/http/password"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	"github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/reference"
+	"github.com/faustbrian/go-identity/session"
 )
 
 // The request selects revoke-other over the public Reference HTTPS routes and
@@ -149,6 +151,9 @@ func (s *referencePasswordChangeRevokeOtherFixture) prove(t *testing.T, ctx cont
 	if r.StatusCode != http.StatusOK || !changed.Changed || changed.CommitOutcome != "committed" || changed.CredentialVersion != 2 || !changed.AuthorityInvalidated || screens.Load() == 0 {
 		t.Fatal("revoke-other password change failed", r.StatusCode, changed.Error)
 	}
+	if v := changed.SessionRevocation; v == nil || v.Status != "completed" || v.AuthorityVersion == 0 || v.Disposition != "revoke-other" {
+		t.Fatal("committed change did not report its original session revocation", v)
+	}
 	if replacements, sessionEffects, consumed := effects(); replacements != 1 || sessionEffects != 1 || consumed != 1 {
 		t.Fatal("committed change duplicated or omitted atomic effects")
 	}
@@ -162,7 +167,7 @@ func (s *referencePasswordChangeRevokeOtherFixture) prove(t *testing.T, ctx cont
 	// command; a different selection under that key conflicts without new work.
 	screened := screens.Load()
 	r, replay := change("revoke-other", "revoke-other-committed")
-	if r.StatusCode != http.StatusOK || replay.CommandID != changed.CommandID || replay.CredentialVersion != changed.CredentialVersion || screens.Load() != screened {
+	if r.StatusCode != http.StatusOK || replay.CommandID != changed.CommandID || replay.CredentialVersion != changed.CredentialVersion || replay.SessionRevocation == nil || *replay.SessionRevocation != *changed.SessionRevocation || screens.Load() != screened {
 		t.Fatal("same-key replay lost the original outcome or repeated screening", r.StatusCode, replay.Error)
 	}
 	r, reselected := change("revoke-all", "revoke-other-committed")
@@ -170,13 +175,33 @@ func (s *referencePasswordChangeRevokeOtherFixture) prove(t *testing.T, ctx cont
 		t.Fatal("changed disposition under the original key did not conflict", r.StatusCode, reselected.Error)
 	}
 	// The consumed proof is stale for any new command. The surviving session
-	// reaches native admission, which denies without screening or effects.
+	// reaches native admission, which denies it as a proof failure before any
+	// command, screening or effect.
 	r, stale := change("revoke-other", "revoke-other-stale-proof")
-	if r.StatusCode == http.StatusOK || stale.Changed || stale.CredentialVersion != 0 || screens.Load() != screened {
+	if r.StatusCode != http.StatusForbidden || stale.Error != "denied" || stale.CommitOutcome != "none" || stale.CommandID != "" || stale.Changed || screens.Load() != screened {
 		t.Fatal("consumed proof authorized another change", r.StatusCode, stale.Error)
 	}
 	if replacements, sessionEffects, consumed := effects(); replacements != 1 || sessionEffects != 1 || consumed != 1 || !authenticated(cookies) {
 		t.Fatal("denied retries changed protected state or the surviving session")
 	}
 	s.completed = true
+}
+
+// samePasswordChangeResult compares original command observations, including
+// the revocation result's bindings rather than its opaque custody pointer.
+func samePasswordChangeResult(a, b password.ChangeResult) bool {
+	ar, ae := a.SessionRevocation.Bindings()
+	br, be := b.SessionRevocation.Bindings()
+	return a.CommandID == b.CommandID && a.Outcome == b.Outcome && a.CredentialVersion == b.CredentialVersion && a.AuthorityInvalidated == b.AuthorityInvalidated && a.SessionDisposition == b.SessionDisposition && ar == br && (ae == nil) == (be == nil)
+}
+
+// inProgressPasswordChange is the exact portable observation of a live
+// original preparation: its command, outcome and status-free revocation.
+func inProgressPasswordChange(t *testing.T, id identity.CommandID) password.ChangeResult {
+	t.Helper()
+	revocation, err := session.NewRevocationResult(session.RevocationResultSpec{CommandID: id, Outcome: identity.CommitOutcomeInProgress})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return password.ChangeResult{CommandID: id, Outcome: identity.CommitOutcomeInProgress, SessionRevocation: revocation}
 }

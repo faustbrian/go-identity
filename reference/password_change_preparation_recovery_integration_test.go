@@ -132,7 +132,7 @@ func (p *referencePasswordChangePreparationRecoveryFixture) prove(t *testing.T, 
 		t.Fatal(err)
 	}
 	got, err := recovery.Recover(ctx, query, request.Request.Caller)
-	if err != nil || got != (password.ChangeResult{CommandID: original.CommandID, Outcome: identity.CommitOutcomeInProgress}) ||
+	if err != nil || !samePasswordChangeResult(got, inProgressPasswordChange(t, original.CommandID)) ||
 		observeReferencePasswordChangePreparation(t, ctx, f, query) != live || observeReferencePasswordChangePreparationKeepers(t, ctx, f, user) != before {
 		t.Fatal("live original preparation recovery was not observational", err)
 	}
