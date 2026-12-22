@@ -83,6 +83,7 @@ func TestSSOSAMLJITFactorMigrationRejectsInvalidHistory(t *testing.T) {
 		})
 	}
 	for _, load := range []func(context.Context) ([]migrations.Migration, error){valid.Load, valid.LoadOffline} {
+		//glippy:ignore nil-context -- this test proves a nil context is rejected.
 		if history, err := load(nil); err == nil || history != nil {
 			t.Fatal("nil migration context admitted")
 		}

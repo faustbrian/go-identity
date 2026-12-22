@@ -55,6 +55,7 @@ func TestPhoneOTPMFAFactorFencesRejectUnownedPhases(t *testing.T) {
 			if err := check(ctx); err == nil {
 				t.Fatal("zero/foreign phase read factor authority")
 			}
+			//glippy:ignore nil-context -- this test proves a nil context is rejected.
 			if err := check(nil); err == nil {
 				t.Fatal("nil context read factor authority")
 			}

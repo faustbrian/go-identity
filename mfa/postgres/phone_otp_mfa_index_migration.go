@@ -30,7 +30,7 @@ type PhoneOTPMFAConfirmedTOTPIndexMigrationSource struct {
 // partial result. Cancellation and Base errors are preserved. Concurrent calls
 // are safe when Base is safe.
 func (s PhoneOTPMFAConfirmedTOTPIndexMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
-	history, err := (TOTPFactorMigrationSource{Base: s.Base, Version: s.Version}).Load(ctx)
+	history, err := TOTPFactorMigrationSource(s).Load(ctx)
 	if err != nil {
 		return nil, err
 	}
