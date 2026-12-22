@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,22 +31,52 @@ type securityKeyPrimaryWorkFixture struct {
 	primary                               MFAEnableAdmission
 	command                               identity.Command
 	denyCheck, entered, consumed, checked bool
+	// activation selects the registration verify command, where the primary
+	// is admitted (never consumed) in Apply and checked in the final Check.
+	activation bool
+	applyErr   error
+}
+
+func securityKeyActivationTestOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.security-key-register-verify", SchemaID: "mfa-security-key-register-verify", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+}
+
+func (p *securityKeyPrimaryWorkFixture) operation() identity.FeatureOperation {
+	if p.activation {
+		return securityKeyActivationTestOperation()
+	}
+	return mfaPrimarySecurityKey.operation()
+}
+
+func (p *securityKeyPrimaryWorkFixture) lifecycle() kernel.LifecyclePlan {
+	if p.activation {
+		return kernel.LifecyclePlan{EventType: "factor.enrolled.v1", BeforeVersion: 1, AfterVersion: 2}
+	}
+	return kernel.LifecyclePlan{EventType: "factor.enrollment-created.v1", BeforeVersion: 0, AfterVersion: 1}
 }
 
 func (*securityKeyPrimaryWorkFixture) Descriptor() kernel.ContributorDescriptor {
 	return kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}
 }
-func (*securityKeyPrimaryWorkFixture) FeatureOperations() []identity.FeatureOperation {
-	return []identity.FeatureOperation{mfaPrimarySecurityKey.operation()}
+func (p *securityKeyPrimaryWorkFixture) FeatureOperations() []identity.FeatureOperation {
+	return []identity.FeatureOperation{p.operation()}
 }
 func (p *securityKeyPrimaryWorkFixture) ValidateFeatureCommand(c identity.Command, plan kernel.CommandPlan) error {
-	if c != p.command || plan.Feature == nil || plan.Feature.Operation != mfaPrimarySecurityKey.operation() || plan.Feature.Contributor != p.Descriptor() || plan.Lifecycle == nil || *plan.Lifecycle != (kernel.LifecyclePlan{EventType: "factor.enrollment-created.v1", BeforeVersion: 0, AfterVersion: 1}) {
+	if c != p.command || plan.Feature == nil || plan.Feature.Operation != p.operation() || plan.Feature.Contributor != p.Descriptor() || plan.Lifecycle == nil || *plan.Lifecycle != p.lifecycle() {
 		return password.ErrPasswordWork
 	}
 	return nil
 }
 func (p *securityKeyPrimaryWorkFixture) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
 	p.entered = true
+	if p.activation {
+		if err := p.primary.Admit(ctx, w, p, c); err != nil {
+			p.applyErr = err
+			return identity.FeatureReceipt{}, err
+		}
+		life := p.lifecycle()
+		return identity.FeatureReceipt{Operation: p.operation(), BeforeVersion: life.BeforeVersion, AfterVersion: life.AfterVersion}, nil
+	}
 	if err := p.primary.Consume(ctx, w, p, c); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -122,6 +153,11 @@ func TestSecurityKeyPrimaryConsumptionPostgres(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			parents := map[string]struct {
+				command identity.CommandID
+				factor  string
+				wire    []byte
+			}{}
 			for _, stage := range []string{"predecessor", "expanded", "validated", "rollback", "commit", "replay"} {
 				if stage == "expanded" || stage == "validated" || stage == "rollback" {
 					offset := map[string]int{"expanded": 0, "validated": 1, "rollback": 2}[stage]
@@ -158,6 +194,15 @@ func TestSecurityKeyPrimaryConsumptionPostgres(t *testing.T) {
 					t.Fatal(err)
 				}
 				p := &securityKeyPrimaryWorkFixture{primary: admission, command: command, denyCheck: stage == "rollback"}
+				snapshot, err := admission.Snapshot()
+				if err != nil {
+					t.Fatal(err)
+				}
+				parents[stage] = struct {
+					command identity.CommandID
+					factor  string
+					wire    []byte
+				}{commandID, string(factorID), snapshot}
 				domain, err := kernel.NewRepository(pool, kernel.Config{MaximumDuration: time.Second})
 				if err != nil {
 					t.Fatal(err)
@@ -226,6 +271,91 @@ func TestSecurityKeyPrimaryConsumptionPostgres(t *testing.T) {
 				}
 				clear(retained)
 				t.Log("exact native stage", stage)
+			}
+
+			// The production activation primary: the registration verify command
+			// for the committed enrollment restores its original session and CSRF
+			// custody, is admitted in Apply and checked in the final Check, and
+			// never consumes the proof again. A forged synchronizer and an
+			// enrollment whose proof was never consumed are denied.
+			activate := func(stage string, csrf session.CSRFToken) (*securityKeyPrimaryWorkFixture, identity.CommandResult, error, error) {
+				parent := parents[stage]
+				commandID, err := identity.NewCommandID()
+				if err != nil {
+					t.Fatal(err)
+				}
+				custody, restoreErr := primary.RestoreForActivation(ctx, SecurityKeyActivationPrimaryRequest{TenantID: registration.TenantID, CommandID: commandID, FactorID: parent.factor, Session: bearerauth.NewBearerCredential(wire), CSRFToken: csrf, Caller: caller, Origin: "https://app.example.test", Network: request.Network}, parent.command, parent.wire)
+				if restoreErr != nil {
+					return nil, identity.CommandResult{}, nil, restoreErr
+				}
+				op := securityKeyActivationTestOperation()
+				binding := identity.CommandBinding{CommandID: commandID, TenantID: registration.TenantID, UserID: user, ActorID: identity.ActorID(user), ActorKind: authorization.SubjectUser, RecordID: parent.factor, OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: 1, PolicyID: "security-key-primary-test", PolicyVersion: 3, CorrelationID: string(commandID)}
+				command, err := custody.Command(binding, []identity.FeatureField{{Name: "webauthn.registration.intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: bytes.Repeat([]byte{7}, 32)}}})
+				if err != nil {
+					t.Fatal("session-bound activation command", err)
+				}
+				if _, ok := command.SessionToken(); !ok {
+					t.Fatal("activation command is not bound to the original session")
+				}
+				p := &securityKeyPrimaryWorkFixture{primary: custody, command: command, activation: true}
+				domain, err := kernel.NewRepository(pool, kernel.Config{MaximumDuration: time.Second})
+				if err != nil {
+					t.Fatal(err)
+				}
+				auditing, err := auditpg.NewIdentityContributor(auditpg.Config{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				outbox, err := lifecyclepg.NewContributor()
+				if err != nil {
+					t.Fatal(err)
+				}
+				registry, err := kernel.NewContributorRegistry([]kernel.Contributor{domain, auditing, outbox, p})
+				if err != nil {
+					t.Fatal(err)
+				}
+				coordinator, err := kernel.NewCoordinator(pool, registry, c.Coordinator)
+				if err != nil {
+					t.Fatal(err)
+				}
+				plan, err := resetServiceAuditDeclaration(binding, op, registry.Descriptors(), "factor", 1, 2, time.Now().UTC())
+				if err != nil {
+					t.Fatal(err)
+				}
+				plan.Feature.Contributor, plan.Lifecycle.EventType = p.Descriptor(), "factor.enrolled.v1"
+				plan, err = coordinator.PrepareCommandPlan(binding, command, plan)
+				if err != nil {
+					t.Fatal("activation command declaration", err)
+				}
+				reservation, result, err := coordinator.ReserveCommand(ctx, binding, command, plan)
+				if err != nil || reservation == (kernel.Reservation{}) {
+					t.Fatal("activation reservation", err)
+				}
+				work, err := coordinator.Begin(ctx, reservation)
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, err = coordinator.ApplyFeature(ctx, work, command)
+				if err != nil {
+					result, err = coordinator.Abort(work, err)
+				} else {
+					result, err = coordinator.Commit(work, result)
+				}
+				return p, result, err, nil
+			}
+			p, result, err, restoreErr := activate("commit", signedIn.CSRFToken)
+			if restoreErr != nil || err != nil || result.Outcome != identity.CommitOutcomeCommitted || !p.checked || p.consumed {
+				t.Fatal("production activation primary did not admit the committed enrollment", restoreErr, err, result.Outcome)
+			}
+			forged, err := session.ParseCSRFToken(strings.Repeat("A", 43))
+			if err == nil {
+				if _, _, _, restoreErr := activate("commit", forged); restoreErr == nil {
+					t.Fatal("forged synchronizer restored activation custody")
+				}
+			}
+			p, result, err, restoreErr = activate("rollback", signedIn.CSRFToken)
+			if restoreErr == nil && (err == nil || result.Outcome == identity.CommitOutcomeCommitted || p.applyErr == nil) {
+				t.Fatal("enrollment whose proof was never consumed admitted activation", err)
 			}
 		})
 	})

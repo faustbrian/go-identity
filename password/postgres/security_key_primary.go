@@ -4,6 +4,10 @@ import (
 	"context"
 	"fmt"
 
+	bearerauth "github.com/faustbrian/go-authentication/v2"
+	"github.com/faustbrian/go-authorization/v3"
+	"github.com/faustbrian/go-identity/mfa"
+
 	identity "github.com/faustbrian/go-identity"
 	password "github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/session"
@@ -74,6 +78,53 @@ func (s *SecurityKeyEnrollmentPrimarySource) Restore(ctx context.Context, r MFAE
 		return MFAEnableAdmission{}, password.ErrPasswordWork
 	}
 	return s.primary.Restore(ctx, r, wire)
+}
+
+// SecurityKeyActivationPrimaryRequest is the browser's registration verify
+// request for a pending security key: the verify command, the original session
+// bearer and synchronizer, and the caller. It grants nothing by itself.
+type SecurityKeyActivationPrimaryRequest struct {
+	TenantID  identity.TenantID
+	CommandID identity.CommandID
+	FactorID  string
+	Session   bearerauth.BearerCredential
+	CSRFToken session.CSRFToken
+	Caller    authorization.DecisionContext
+	Origin    string
+	Network   string
+}
+
+// RestoreForActivation authenticates the retained pending-enrollment
+// provenance for the security-key registration verify command that confirms
+// that factor: wire is the enrollment command's retained primary snapshot and
+// parent its committed command, which must have consumed the exact signed
+// security-key action proof. The original session bearer and synchronizer must
+// match. The returned custody implements the MFA activation primary port:
+// Command frames a session-bound command, Admit fences current directory,
+// credential, authorization, session, CSRF and the consumed parent proof in
+// protected Apply, and Check repeats the fences and original freshness in the
+// final Check. Nothing is consumed or renewed, and no IO runs here.
+func (s *SecurityKeyEnrollmentPrimarySource) RestoreForActivation(ctx context.Context, r SecurityKeyActivationPrimaryRequest, parent identity.CommandID, wire []byte) (MFAEnableAdmission, error) {
+	if s == nil || s.primary == nil || r.CSRFToken == (session.CSRFToken{}) || r.FactorID == "" {
+		return MFAEnableAdmission{}, password.ErrPasswordWork
+	}
+	input := mfa.TotpUriRequest{TenantID: r.TenantID, EnrollmentID: mfa.EnrollmentID(r.FactorID), CommandID: r.CommandID, Session: r.Session, CSRFToken: r.CSRFToken, Caller: r.Caller, Origin: r.Origin, Network: r.Network}
+	base, err := s.primary.restoreEnrollmentManagement(ctx, input, parent, 1, wire, false)
+	if err != nil {
+		return MFAEnableAdmission{}, err
+	}
+	a, ok := base.(MFAEnableAdmission)
+	if !ok || a.custody == nil {
+		return MFAEnableAdmission{}, identity.ForbiddenError{}
+	}
+	c := a.custody()
+	if c.uri == nil || c.source == nil || c.source.enrollment != mfaPrimarySecurityKey {
+		return MFAEnableAdmission{}, identity.ForbiddenError{}
+	}
+	u := *c.uri
+	u.securityKeyActivation = true
+	c.uri = &u
+	return MFAEnableAdmission{custody: func() mfaEnablePrimaryCustody { return c }}, nil
 }
 
 // Format prevents diagnostics from traversing source custody.

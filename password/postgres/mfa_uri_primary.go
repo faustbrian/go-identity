@@ -29,6 +29,9 @@ type mfaURIPrimaryCustody struct {
 	confirmation bool
 	otpSend      bool
 	otpConfirm   bool
+	// securityKeyActivation selects the security-key registration verify
+	// command that confirms the pending factor this enrollment created.
+	securityKeyActivation bool
 }
 
 func (s mfaEnablePrimaryCustody) operation() identity.FeatureOperation {
@@ -38,7 +41,16 @@ func (s mfaEnablePrimaryCustody) operation() identity.FeatureOperation {
 		}
 		return s.source.enrollment.operation()
 	}
-	if s.source == nil || s.source.enrollment != mfaPrimaryEnable {
+	if s.source == nil {
+		return identity.FeatureOperation{}
+	}
+	if s.uri.securityKeyActivation {
+		if s.source.enrollment != mfaPrimarySecurityKey {
+			return identity.FeatureOperation{}
+		}
+		return identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.security-key-register-verify", SchemaID: "mfa-security-key-register-verify", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	}
+	if s.source.enrollment != mfaPrimaryEnable {
 		return identity.FeatureOperation{}
 	}
 	if s.uri.confirmation {
@@ -57,7 +69,7 @@ func (s mfaEnablePrimaryCustody) lifecycle(event string, before, after uint64) b
 	if s.uri == nil {
 		return event == "factor.enrollment-created.v1" && before == 0 && after == 1
 	}
-	if s.uri.confirmation || s.uri.otpConfirm {
+	if s.uri.confirmation || s.uri.otpConfirm || s.uri.securityKeyActivation {
 		return event == "factor.enrolled.v1" && before == s.uri.rowVersion && after == before+1
 	}
 	if s.uri.otpSend {
@@ -219,8 +231,8 @@ func (s mfaEnablePrimaryCustody) admitURI(ctx context.Context, w kernel.Work, b 
 FROM identity_password.reauthentication_records p
 JOIN identity.commands issued USING(tenant_id,purpose,command_id)
 JOIN identity.commands parent ON parent.tenant_id=p.tenant_id AND parent.purpose=p.consumed_purpose AND parent.command_id=p.consumed_command_id
-WHERE p.proof_id=$1 AND p.tenant_id=$2 AND p.user_id=$3 AND p.consumed_purpose='identity.mfa.enable' AND p.consumed_command_id=$4
-AND issued.state='committed' AND parent.state='committed' FOR SHARE OF p`, string(s.record.Proof.Proof.ID), string(b.TenantID), string(b.UserID), parent, maximumReauthenticationRecordBytes)
+WHERE p.proof_id=$1 AND p.tenant_id=$2 AND p.user_id=$3 AND p.consumed_purpose=$6 AND p.consumed_command_id=$4
+AND issued.state='committed' AND parent.state='committed' FOR SHARE OF p`, string(s.record.Proof.Proof.ID), string(b.TenantID), string(b.UserID), parent, maximumReauthenticationRecordBytes, s.source.enrollment.operation().OperationID)
 	if err != nil {
 		return err
 	}

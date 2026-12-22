@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add SecurityKeyEnrollmentPrimarySource.RestoreForActivation, the production
+  original-session primary for confirming a pending security key: it restores
+  the enrollment's retained session and synchronizer custody for the
+  registration verify command, frames a session-bound command, and in Admit
+  fences current directory, credential, authorization, session, CSRF and the
+  consumed security-key enrollment proof. Nothing is consumed again.
+
 - Keyed password-change preparation returns `identity.ProofDeniedError` only
   for genuine mismatches (CSRF, actor, session, absent or stale proof, stable
   proof rejection, explicit policy Deny). Authorization outages, stale policy
