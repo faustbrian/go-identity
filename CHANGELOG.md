@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `ProofDeniedError`, a distinct redacted denial for a presented proof
+  that owners return only for genuine mismatches, so durable preparation can
+  pass it through while every other error stays unavailable.
+
 - Add closed record-scoped tenant disable/restore command descriptors for the
   native directory owner. Preserve service-only targeting, sequential epochs
   and rejection of user/anonymous relabeling; descriptors grant no authority.

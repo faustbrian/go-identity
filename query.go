@@ -21,6 +21,16 @@ type ForbiddenError struct{}
 
 func (ForbiddenError) Error() string { return "identity: forbidden" }
 
+// ProofDeniedError is a redacted denial of a presented proof: an absent,
+// stale, mismatched or rejected proof, its session or CSRF binding, or an
+// explicit policy Deny. Owners return it only for such genuine mismatches,
+// never for dependency failures, so durable preparation may pass it through
+// where any other error must stay redacted as UnavailableError. It is not a
+// ForbiddenError; transports map it explicitly.
+type ProofDeniedError struct{}
+
+func (ProofDeniedError) Error() string { return "identity: proof denied" }
+
 // UnavailableError is a redacted dependency, panic or invalid-output failure.
 type UnavailableError struct{}
 
