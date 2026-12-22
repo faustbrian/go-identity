@@ -9,7 +9,7 @@ import (
 )
 
 func TestCanonicalOTPPasswordResetRecoveryRetainsOriginalReadPolicy(t *testing.T) {
-	c := identityhttp.CanonicalOperationConfig{Owner: "identity/otp", OperationID: "identity.otp.password-reset.recover", Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }), CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384}
+	c := identityhttp.CanonicalOperationConfig{Owner: "identity/otp", OperationID: "identity.otp.password-reset.recover", Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }), CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384}
 	op, err := identityhttp.NewCanonicalOperation(c)
 	if err != nil {
 		t.Fatal("native recovery contract unavailable", err)
@@ -26,8 +26,8 @@ func TestCanonicalOTPPasswordResetRecoveryRetainsOriginalReadPolicy(t *testing.T
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, op.Route.Path, nil))
-	if w.Code != 204 {
+	h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, op.Route.Path, nil))
+	if w.Code != http.StatusNoContent {
 		t.Fatal("exact selected dispatch unavailable", w.Code)
 	}
 	for _, policy := range []identityhttp.CSRFPolicy{{Mode: identityhttp.CSRFNone}, {Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackSameOriginHTTPS}, {Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}} {

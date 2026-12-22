@@ -159,6 +159,7 @@ func TestUpgradeNotificationDenialCancellationAndInvalidConfigurationNeverInvoke
 	if _, err := n.NotifyUpgrade(ctx, r); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled call reached recovery or lost cancellation", err)
 	}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if _, err := n.NotifyUpgrade(nil, r); err != anonymous.ErrInvalidInput {
 		t.Fatal("nil context admitted", err)
 	}

@@ -10,6 +10,7 @@ import (
 )
 
 func TestOAuthAuthorizationPreloginUsesOriginalAnonymousAuthIPBudget(t *testing.T) {
+	//glippy:ignore resource-not-closed -- authLimiter registers t.Cleanup for the limiter and its store.
 	limiter, backend := authLimiter(t, func() time.Time { return time.Unix(1800000000, 0) })
 	facts := safeFacts(t, "198.51.100.1")
 	for i := 0; i < 21; i++ {

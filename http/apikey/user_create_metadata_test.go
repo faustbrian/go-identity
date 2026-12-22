@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -26,7 +27,7 @@ func TestUserCreationMetadataPreservesPresenceAtNativePort(t *testing.T) {
 			body := userCreationMetadataBody(value)
 			w := httptest.NewRecorder()
 			fixtureHandler(t, f).ServeHTTP(w, f.request("create", body))
-			if w.Code != 403 || f.native.calls != 1 || f.native.create.Validate() != nil || (f.native.create.Metadata == nil) != (value == "") {
+			if w.Code != http.StatusForbidden || f.native.calls != 1 || f.native.create.Validate() != nil || (f.native.create.Metadata == nil) != (value == "") {
 				t.Fatal("selected USER metadata did not reach current native owner with original presence", w.Code)
 			}
 			if value != "" {
@@ -88,7 +89,7 @@ func TestUserCreationMetadataRequiresCreateAndCompleteBodyBudget(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	fixtureHandler(t, f).ServeHTTP(w, f.request("create", string(body)))
-	if w.Code != 403 || f.native.calls != 1 || len(f.native.create.Permissions) != 64 || f.native.create.Metadata == nil || !maps.Equal(f.native.create.Metadata.Fields(), metadata) {
+	if w.Code != http.StatusForbidden || f.native.calls != 1 || len(f.native.create.Permissions) != 64 || f.native.create.Metadata == nil || !maps.Equal(f.native.create.Metadata.Fields(), metadata) {
 		t.Fatal("complete selected USER body did not reach native creation", w.Code)
 	}
 }

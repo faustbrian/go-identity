@@ -28,7 +28,7 @@ func TestHandlerFixtureReservesUniqueLoopbackOrigin(t *testing.T) {
 			if err != nil || origin.Scheme != "https" || !net.ParseIP(origin.Hostname()).IsLoopback() || origin.Port() == "" {
 				t.Fatal("fixture did not reserve a loopback HTTPS origin")
 			}
-			if listener, err := net.Listen("tcp", origin.Host); err == nil {
+			if listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", origin.Host); err == nil {
 				_ = listener.Close()
 				t.Fatal("fixture did not retain exclusive address custody")
 			}
@@ -38,7 +38,7 @@ func TestHandlerFixtureReservesUniqueLoopbackOrigin(t *testing.T) {
 			if err := fixture.Close(); err != nil {
 				t.Fatal(err)
 			}
-			listener, err := net.Listen("tcp", origin.Host)
+			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", origin.Host)
 			if err != nil {
 				t.Fatal("close did not release reserved listener", err)
 			}
@@ -63,6 +63,7 @@ func TestHandlerFixtureRejectsInvalidSetupAndStart(t *testing.T) {
 	if fixture, err := referencetest.NewHandlerFixture(missingOwner, t.Context()); err == nil || fixture != nil {
 		t.Fatal("typed nil owner accepted")
 	}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if fixture, err := referencetest.NewHandlerFixture(t, nil); err == nil || fixture != nil {
 		t.Fatal("missing context accepted")
 	}
@@ -106,7 +107,7 @@ func TestHandlerFixtureServesSelectedReferenceAndPreservesGraphOwnership(t *test
 		path   string
 		status int
 	}{{"/healthz", http.StatusOK}, {"/readyz", http.StatusServiceUnavailable}} {
-		response, err := client.Get(fixture.Origin() + tc.path)
+		response, err := getWithContext(t, client, fixture.Origin()+tc.path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +133,7 @@ func TestHandlerFixtureServesSelectedReferenceAndPreservesGraphOwnership(t *test
 	if err := fixture.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Get(fixture.Origin() + "/healthz"); err == nil {
+	if _, err := getWithContext(t, client, fixture.Origin()+"/healthz"); err == nil {
 		t.Fatal("closed listener still accepted requests")
 	}
 	if state := server.Readiness(t.Context()); len(state.Failures) != 1 || state.Failures[0] != "not_initialized" {
@@ -149,10 +150,12 @@ func TestHandlerFixtureServesSelectedReferenceAndPreservesGraphOwnership(t *test
 }
 
 func TestHandlerFixtureIndependentClientsAndConcurrentClosure(t *testing.T) {
+	//glippy:ignore resource-not-closed -- NewHandlerFixture registers owner t.Cleanup that closes the fixture.
 	first, err := referencetest.NewHandlerFixture(t, t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
+	//glippy:ignore resource-not-closed -- NewHandlerFixture registers owner t.Cleanup that closes the fixture.
 	second, err := referencetest.NewHandlerFixture(t, t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -167,13 +170,20 @@ func TestHandlerFixtureIndependentClientsAndConcurrentClosure(t *testing.T) {
 	if first.Origin() == second.Origin() || first.Client() == second.Client() {
 		t.Fatal("fixtures shared an origin or client")
 	}
-	if response, err := first.Client().Get(second.Origin() + "/healthz"); err == nil {
+	if response, err := getWithContext(t, first.Client(), second.Origin()+"/healthz"); err == nil {
 		_ = response.Body.Close()
 		t.Fatal("fixture client trusted another fixture's certificate")
 	}
-	address, _ := url.Parse(first.Origin())
-	first.Client().Jar.SetCookies(address, []*http.Cookie{{Name: "fixture_marker", Value: "first", Secure: true}})
-	if len(first.Client().Jar.Cookies(address)) != 1 || len(second.Client().Jar.Cookies(address)) != 0 {
+	address, err := url.Parse(first.Origin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstClient, secondClient := first.Client(), second.Client()
+	if firstClient == nil || secondClient == nil {
+		t.Fatal("started fixtures lack clients")
+	}
+	firstClient.Jar.SetCookies(address, []*http.Cookie{{Name: "fixture_marker", Value: "first", Secure: true}})
+	if len(firstClient.Jar.Cookies(address)) != 1 || len(secondClient.Jar.Cookies(address)) != 0 {
 		t.Fatal("fixture cookie jars shared mutable state")
 	}
 	var callers sync.WaitGroup
@@ -187,7 +197,7 @@ func TestHandlerFixtureIndependentClientsAndConcurrentClosure(t *testing.T) {
 		})
 	}
 	callers.Wait()
-	response, err := second.Client().Get(second.Origin() + "/healthz")
+	response, err := getWithContext(t, second.Client(), second.Origin()+"/healthz")
 	if err != nil {
 		t.Fatal("closing a fixture stopped an independent fixture", err)
 	}
@@ -195,6 +205,7 @@ func TestHandlerFixtureIndependentClientsAndConcurrentClosure(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatal("closing a fixture stopped the borrowed graph")
 	}
+	//glippy:ignore resource-not-closed -- NewHandlerFixture registers owner t.Cleanup that closes the fixture.
 	racing, err := referencetest.NewHandlerFixture(t, t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -223,6 +234,7 @@ func TestHandlerFixtureOwnerCleanupAndCancellationReleaseListener(t *testing.T) 
 			t.Run(fmt.Sprintf("started_%t/canceled_%t", started, canceled), func(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
+				//glippy:ignore resource-not-closed -- NewHandlerFixture registers owner t.Cleanup that closes the fixture.
 				fixture, err := referencetest.NewHandlerFixture(t, ctx)
 				if err != nil {
 					t.Fatal(err)
@@ -238,8 +250,12 @@ func TestHandlerFixtureOwnerCleanupAndCancellationReleaseListener(t *testing.T) 
 					cancel()
 					deadline := time.Now().Add(time.Second)
 					for {
-						address, _ := url.Parse(origin)
-						listener, err := net.Listen("tcp", address.Host)
+						address, err := url.Parse(origin)
+						if err != nil {
+							t.Fatal(err)
+						}
+						//glippy:ignore resource-not-closed -- a listener exists only when err is nil, and that branch closes it.
+						listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", address.Host)
 						if err == nil {
 							_ = listener.Close()
 							break
@@ -251,12 +267,27 @@ func TestHandlerFixtureOwnerCleanupAndCancellationReleaseListener(t *testing.T) 
 					}
 				}
 			})
-			address, _ := url.Parse(origin)
-			listener, err := net.Listen("tcp", address.Host)
+			address, err := url.Parse(origin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", address.Host)
 			if err != nil {
 				t.Fatal("owner cleanup retained listener", err)
 			}
 			_ = listener.Close()
 		}
 	}
+}
+
+func getWithContext(t *testing.T, client *http.Client, target string) (*http.Response, error) {
+	t.Helper()
+	if client == nil {
+		t.Fatal("fixture client unavailable")
+	}
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client.Do(request)
 }

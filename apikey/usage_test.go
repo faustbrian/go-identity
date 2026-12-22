@@ -60,8 +60,8 @@ func TestUsageObserverRejectsAbsentOrNoncanonicalTimesAndPolicies(t *testing.T) 
 }
 
 func TestLastUsedProjectionNeverRenewsOriginalVerificationAuthority(t *testing.T) {
-	result, configuration, now := organizationVerificationResult(t)
-	now = result.Result.VerifiedAt.Add(time.Second)
+	result, configuration, _ := organizationVerificationResult(t)
+	now := result.Result.VerifiedAt.Add(time.Second)
 	originalUntil := result.Result.ValidUntil
 	originalRecord := result.Result.Record
 	result.Result.Record.LastUsedAt = now.Add(24 * time.Hour)

@@ -11,7 +11,7 @@ import (
 
 func TestRetainedRevisionBoundsOrganizationSourceObservation(t *testing.T) {
 	for _, state := range []apikey.ConfigurationState{apikey.ConfigurationVerifyOnly, apikey.ConfigurationDeprecated} {
-		t.Run(map[apikey.ConfigurationState]string{apikey.ConfigurationVerifyOnly: "verify-only", apikey.ConfigurationDeprecated: "deprecated"}[state], func(t *testing.T) {
+		t.Run(configurationStateNames[state], func(t *testing.T) {
 			policy, _, _, record, authority, deadline := selectedRevision(t, state)
 			selected, err := policy.ResolveVerification(record.ConfigurationID, record.ConfigurationRevision, authority.VerifiedAt)
 			if err != nil {

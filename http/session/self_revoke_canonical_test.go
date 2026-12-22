@@ -120,7 +120,7 @@ func TestCanonicalSelfRevokeUnknownPreservesOriginalCommandWithoutRetry(t *testi
 		CommitOutcome string                       `json:"commitOutcome"`
 		Recovery      *sessionhttp.SignOutRecovery `json:"recovery"`
 	}
-	if w.Code != 503 || json.Unmarshal(w.Body.Bytes(), &response) != nil || owner.calls != 1 || owner.event == "" || response.CommandID != owner.input.CommandID || response.CommitOutcome != "unknown" || response.Recovery == nil || response.Recovery.CommandID != owner.input.CommandID {
+	if w.Code != http.StatusServiceUnavailable || json.Unmarshal(w.Body.Bytes(), &response) != nil || owner.calls != 1 || owner.event == "" || response.CommandID != owner.input.CommandID || response.CommitOutcome != "unknown" || response.Recovery == nil || response.Recovery.CommandID != owner.input.CommandID {
 		t.Fatal("ambiguous selected operation retried or lost original custody")
 	}
 }

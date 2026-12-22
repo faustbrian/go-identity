@@ -31,11 +31,12 @@ import (
 // workers or initialization. Independent fixtures are safe in parallel tests;
 // lifecycle methods are concurrency-safe. Do not copy a HandlerFixture.
 type HandlerFixture struct {
-	mu        sync.Mutex
-	origin    string
-	listener  net.Listener
-	server    *http.Server
-	client    *http.Client
+	mu       sync.Mutex
+	origin   string
+	listener net.Listener
+	server   *http.Server
+	client   *http.Client
+	//glippy:ignore context/no-stored-context -- the fixture owns this setup context to bound its listener lifetime; cancellation releases the listener.
 	ctx       context.Context
 	cancel    context.CancelFunc
 	stop      func() bool

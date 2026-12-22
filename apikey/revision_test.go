@@ -144,7 +144,7 @@ func TestConfigurationRevisionPolicyUsesStoredRevisionAndOriginalDigest(t *testi
 
 func TestConfigurationRevisionDeadlineFencesReusedAuthority(t *testing.T) {
 	for _, state := range []apikey.ConfigurationState{apikey.ConfigurationVerifyOnly, apikey.ConfigurationDeprecated} {
-		t.Run(map[apikey.ConfigurationState]string{apikey.ConfigurationVerifyOnly: "verify-only", apikey.ConfigurationDeprecated: "deprecated"}[state], func(t *testing.T) {
+		t.Run(configurationStateNames[state], func(t *testing.T) {
 			policy, _, _, record, authority, deadline := selectedRevision(t, state)
 			selected, err := policy.ResolveVerification(record.ConfigurationID, record.ConfigurationRevision, authority.VerifiedAt)
 			if err != nil {
@@ -254,7 +254,7 @@ func TestConfigurationRevisionPolicyRejectsUnboundedAndIncompatibleSelection(t *
 
 func TestModernRetainedStatesNeedExplicitRevisionSelection(t *testing.T) {
 	for _, state := range []apikey.ConfigurationState{apikey.ConfigurationVerifyOnly, apikey.ConfigurationDeprecated} {
-		t.Run(map[apikey.ConfigurationState]string{apikey.ConfigurationVerifyOnly: "verify-only", apikey.ConfigurationDeprecated: "deprecated"}[state], func(t *testing.T) {
+		t.Run(configurationStateNames[state], func(t *testing.T) {
 			spec := configuration(t).Spec()
 			spec.State = state
 			retained, err := apikey.NewConfiguration(spec)
@@ -274,7 +274,7 @@ func TestModernRetainedStatesNeedExplicitRevisionSelection(t *testing.T) {
 
 func TestRevisionStatesGateFreshIssuanceButPreserveHistoricalStatus(t *testing.T) {
 	for _, state := range []apikey.ConfigurationState{apikey.ConfigurationActive, apikey.ConfigurationVerifyOnly, apikey.ConfigurationDeprecated, apikey.ConfigurationDisabled} {
-		t.Run(map[apikey.ConfigurationState]string{apikey.ConfigurationActive: "active", apikey.ConfigurationVerifyOnly: "verify-only", apikey.ConfigurationDeprecated: "deprecated", apikey.ConfigurationDisabled: "disabled"}[state], func(t *testing.T) {
+		t.Run(configurationStateNames[state], func(t *testing.T) {
 			spec := configuration(t).Spec()
 			spec.State = state
 			selected, err := apikey.NewConfiguration(spec)
@@ -321,4 +321,12 @@ func TestRevisionStatesGateFreshIssuanceButPreserveHistoricalStatus(t *testing.T
 			}
 		})
 	}
+}
+
+var configurationStateNames = map[apikey.ConfigurationState]string{
+	apikey.ConfigurationUnspecified: "unspecified",
+	apikey.ConfigurationActive:      "active",
+	apikey.ConfigurationVerifyOnly:  "verify-only",
+	apikey.ConfigurationDeprecated:  "deprecated",
+	apikey.ConfigurationDisabled:    "disabled",
 }
