@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/netip"
 	"strings"
+	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	auth "github.com/faustbrian/go-authentication/v2"
@@ -234,7 +235,10 @@ func (s *OneTapCompletionService) callback(ctx context.Context, r oneTapCallback
 			err = identity.UnavailableError{}
 		}
 	}()
-	readStarted := c.Issuance.Clock.Now().UTC()
+	// PostgreSQL keeps microseconds. Deadlines derived from this instant are
+	// persisted, so drop any sub-microsecond clock remainder here; rounding
+	// down only shortens the 20-second read window.
+	readStarted := c.Issuance.Clock.Now().UTC().Truncate(time.Microsecond)
 	record, original, digest, err := s.start.readOneTapCallbackBrowser(ctx, r.FlowID, r.FlowCookie, s.config.FlowKeys)
 	if err != nil {
 		return out, err

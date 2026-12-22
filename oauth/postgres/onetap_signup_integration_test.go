@@ -55,6 +55,9 @@ func TestOneTapAssertionSignupAtomicFirstAccountAndDenials(t *testing.T) {
 	if _, err := pool.Raw().Exec(ctx, subjectHistory[len(subjectHistory)-1].UpSQL()); err != nil {
 		t.Fatal(err)
 	}
+	// Linux clocks carry nanoseconds; PostgreSQL keeps microseconds. Pin a
+	// sub-microsecond clock so the callback deadline proves its truncation.
+	config.Issuance.Clock = oneTapSubMicrosecondClock{}
 	provider, err := oauth.NewOIDCProviderWithClaims(oauth.OIDCConfig{ID: "test-issuer", Version: 7, Issuer: "https://issuer.example", AuthorizationEndpoint: "https://issuer.example/authorize", TokenEndpoint: "https://issuer.example/token", RedirectURI: oneTapStartOrigin + "/assertion/callback", ClientID: "onetap-original-client", ClientSecret: []byte("unused-test-secret"), ClientAuthentication: oauth.ClientSecretPost, Scopes: []string{"openid", "email"}, Algorithms: []string{"RS256"}, Clock: config.Issuance.Clock, Timeout: time.Second, KeySet: &coreoidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&signing.PublicKey}}}, oauth.OIDCClaimProjectionConfig{Names: []string{"email", "email_verified"}})
 	if err != nil {
 		t.Fatal(err)
@@ -222,4 +225,12 @@ func oneTapSignupAssertion(t *testing.T, key *rsa.PrivateKey, flow OneTapBrowser
 		t.Fatal(err)
 	}
 	return []byte(message + "." + base64.RawURLEncoding.EncodeToString(signature))
+}
+
+// oneTapSubMicrosecondClock reports real time with a nanosecond remainder,
+// as Linux clocks do, on every platform.
+type oneTapSubMicrosecondClock struct{}
+
+func (oneTapSubMicrosecondClock) Now() time.Time {
+	return time.Now().Truncate(time.Microsecond).Add(123 * time.Nanosecond)
 }
