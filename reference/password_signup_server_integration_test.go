@@ -3828,20 +3828,28 @@ END $$`); err != nil {
 	}
 	migrationResult, migrationErr := stores.ReferenceMigrationApply(ctx, migrationRequest)
 	if extensions.enterpriseOIDCLogout {
-		if migrationErr == nil || migrationResult.Result.State() != reference.MigrationApplyPending {
+		// The interrupted validation stops the original command as Pending, or as
+		// Unknown when the bounded commit outcome is not observed; both resume.
+		if state := migrationResult.Result.State(); migrationErr == nil || state != reference.MigrationApplyPending && state != reference.MigrationApplyUnknown {
 			t.Fatal("expected interrupted logout validation after committed expansion", migrationErr, migrationResult.Result.State())
 		}
 		verifyReferenceLogoutValidationCanResume(t, ctx, stores, deps)
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
 	}
 	if extensions.socialOIDCUnlink == "migration-resume" {
-		if migrationErr == nil || migrationResult.Result.State() != reference.MigrationApplyPending {
+		// The interrupted validation stops the original command as Pending, or as
+		// Unknown when the bounded commit outcome is not observed; both resume.
+		if state := migrationResult.Result.State(); migrationErr == nil || state != reference.MigrationApplyPending && state != reference.MigrationApplyUnknown {
 			t.Fatal("expected interrupted unlink validation after committed expansion", migrationErr, migrationResult.Result.State())
 		}
 		resumeUnlinkMigrationValidation(t, ctx, stores, deps)
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
 	}
-	migrationResult, migrationErr = resumeReferenceMigrationApply(t, ctx, stores, migrationRequest, migrationResult, migrationErr)
+	// The interrupted-validation journeys keep their own oracle: the single
+	// resume above must complete the original command as Applied.
+	if !extensions.enterpriseOIDCLogout && extensions.socialOIDCUnlink != "migration-resume" {
+		migrationResult, migrationErr = resumeReferenceMigrationApply(t, ctx, stores, migrationRequest, migrationResult, migrationErr)
+	}
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
 	}
