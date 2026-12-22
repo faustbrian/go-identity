@@ -64,7 +64,8 @@ receipt/debit only through the existing authorized coordinator custody; it canno
 execute a new attempt on mismatched authority or return a principal. After the
 retained cutoff, reconciliation still preserves known original receipt/debit but
 returns no principal. Unlimited originals keep their `NotApplicable` state on
-that denial. Only a superseded configuration (enabled current row with another
+that denial. A withdrawn configuration or retained row leaves the original
+undisclosed for unlimited profiles too, with `UnknownCommitError`. Only a superseded configuration (enabled current row with another
 fingerprint) permits this observation; a disabled or missing configuration keeps
 the existing undisclosed unknown-outcome denial. Other existing current
 directory/owner/query denial gates continue to apply; missing evidence is not
@@ -78,7 +79,10 @@ re-encode each key under its own stored revision. They fence the current
 configuration row, then the exact installed retained row, then the key. This
 fence ignores the cutoff and the retained row's enabled switch: a retained key
 can always be revoked or expired, and doing so never renews verification. The
-writes leave the retained row, its cutoff and other keys unchanged.
+writes leave the retained row, its cutoff and other keys unchanged. A tenant
+provisioned directly at the current revision has no retained row; its expiry
+and deletion run on current keys only, and any retained-revision row there
+stays unreadable rather than being decoded historically.
 
 A finite attempt committed before the cutoff and retried after it returns its
 original receipt and debit with no principal and no second debit. A fresh

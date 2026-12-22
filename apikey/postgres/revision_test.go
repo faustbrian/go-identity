@@ -220,7 +220,7 @@ func TestRetainedRevisionStoredRecordDecodesEachRevisionForTerminalWork(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		decoded, selected, err := s.storedRecord(profile.Spec().ID, wire)
+		decoded, selected, err := s.storedRecord(profile.Spec().ID, wire, true)
 		if err != nil || decoded.ConfigurationRevision != profile.Spec().Revision || selected.Spec().Revision != profile.Spec().Revision {
 			t.Fatal("stored row did not decode under its own revision", profile.Spec().Revision, err)
 		}
@@ -236,7 +236,17 @@ func TestRetainedRevisionStoredRecordDecodesEachRevisionForTerminalWork(t *testi
 			t.Fatal("current profile decoded a retained row")
 		}
 	}
-	if _, _, err := s.storedRecord("foreign", []byte(`{}`)); err == nil {
+	if _, _, err := s.storedRecord("foreign", []byte(`{}`), true); err == nil {
 		t.Fatal("unparseable row decoded")
+	}
+	// Without an installed retained row only the current profile applies.
+	_, record := recordFixture(t)
+	record.ConfigurationID, record.ConfigurationRevision = old.Spec().ID, old.Spec().Revision
+	wire, err := encodeRecord(record, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.storedRecord(old.Spec().ID, wire, false); err == nil {
+		t.Fatal("retained row decoded without an installed retained revision")
 	}
 }

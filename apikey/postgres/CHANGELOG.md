@@ -12,6 +12,9 @@
   DeleteExpired, and let administrators revoke retained keys after the cutoff.
   A finite attempt retried after the cutoff keeps its original receipt.
   Permission reduction, Rotate and Update of retained keys still fail closed.
+- Keep expiry and deletion working for tenants provisioned at the current
+  revision, revoke retained keys while their retained row is disabled, and
+  leave unlimited originals undisclosed under a withdrawn configuration.
 
 - Select bounded last-used observation in the original successful verification
   Work, with independent per-key sampling state and current Get/List projection.

@@ -88,11 +88,16 @@ func (s *Service) recordConfiguration(id string, wire []byte) (apikey.Configurat
 	return s.historicalConfiguration(id, record.ConfigurationRevision)
 }
 
-// storedRecord decodes one stored key row under its exact stored revision for
-// terminal or narrowing work. Retained and current keys share a configuration
-// ID, so the current profile cannot decode them all. It grants no verification.
-func (s *Service) storedRecord(id string, wire []byte) (apikey.Record, apikey.Configuration, error) {
-	c, err := s.recordConfiguration(id, wire)
+// storedRecord decodes one stored key row for terminal work. With an installed
+// retained revision, retained and current keys share a configuration ID and
+// each row uses its exact stored revision. Without one (a tenant provisioned
+// at the current revision), only the current profile applies and a retained
+// row stays unreadable. It grants no verification.
+func (s *Service) storedRecord(id string, wire []byte, retainedInstalled bool) (apikey.Record, apikey.Configuration, error) {
+	c, err := s.selectedConfiguration(id, 0)
+	if retainedInstalled {
+		c, err = s.recordConfiguration(id, wire)
+	}
 	if err != nil {
 		return apikey.Record{}, apikey.Configuration{}, identity.UnavailableError{}
 	}
@@ -182,6 +187,36 @@ func (s *Service) requireRetainedTerminalAuthority(ctx context.Context, w kernel
 		return err
 	}
 	return r.validateInstalled(s, parent)
+}
+
+// requireInstalledRetainedTerminalAuthority is the terminal fence for work
+// that pages a whole configuration. A tenant provisioned at the current
+// revision has no retained row and never gets one; it reports false so the
+// caller decodes with the current profile only. A present row is held and
+// bound exactly as requireRetainedTerminalAuthority does.
+func (s *Service) requireInstalledRetainedTerminalAuthority(ctx context.Context, w kernel.Work, tenant identity.TenantID, parent uint64) (bool, error) {
+	rows, err := w.Query(ctx, retainedRevisionQuery+` FOR SHARE`, string(tenant), s.issuanceConfiguration.Spec().ID)
+	if err != nil {
+		return false, err
+	}
+	if rows == nil {
+		return false, identity.UnavailableError{}
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return false, rows.Err()
+	}
+	var r retainedRevisionAuthority
+	if err := rows.Scan(&r.currentRevision, &r.currentDigest, &r.retainedRevision, &r.retainedDigest, &r.epoch, &r.until, &r.enabled); err != nil {
+		return false, err
+	}
+	if rows.Next() {
+		return false, identity.UnavailableError{}
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	return true, r.validateInstalled(s, parent)
 }
 
 // retainsConfiguration reports whether id names the retained configuration,

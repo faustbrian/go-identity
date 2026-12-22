@@ -80,9 +80,11 @@ func (p *expiryPhase) admit(ctx context.Context, w kernel.Work, c identity.Comma
 			if p.changed[id] {
 				parent++
 			}
-			if err := p.service.requireRetainedTerminalAuthority(ctx, w, p.binding.TenantID, parent); err != nil {
+			installed, err := p.service.requireInstalledRetainedTerminalAuthority(ctx, w, p.binding.TenantID, parent)
+			if err != nil {
 				return err
 			}
+			p.retainedInstalled = installed
 		}
 	}
 	at, err := w.DatabaseTime(ctx)
@@ -263,7 +265,7 @@ func (p *expiryPhase) ApplyFeature(ctx context.Context, w kernel.Work, c identit
 		for _, row := range page[:processed] {
 			// Retained and current keys share the configuration ID and page;
 			// each row keeps its exact stored revision for decode and encode.
-			record, rowProfile, err := p.service.storedRecord(id, row.wire)
+			record, rowProfile, err := p.service.storedRecord(id, row.wire, p.retainedInstalled && p.service.retainsConfiguration(id))
 			if err != nil || record.ID != row.id {
 				return identity.FeatureReceipt{}, identity.UnavailableError{}
 			}

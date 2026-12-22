@@ -152,7 +152,13 @@ func (p *creationPhase) prepare(ctx context.Context, b kernel.RequestKeyPreparat
 	if status.User.Status != identity.StatusActive {
 		return apikey.ErrDenied
 	}
-	authority, err := s.configurationAuthority(ctx, sessionSpec.TenantID)
+	admission := s
+	if p.revocation && s.isRetainedRevision(s.config().Configuration) {
+		// Revoking a retained key needs current authority, not a verification
+		// lease; the Work's terminal fence holds the exact installed child.
+		admission = s.withConfiguration(s.authorityConfiguration(s.config().Configuration))
+	}
+	authority, err := admission.configurationAuthority(ctx, sessionSpec.TenantID)
 	if err != nil {
 		return err
 	}

@@ -18,17 +18,10 @@ func adoptReviewRevision(t *testing.T, f nativeConsumerFixture, configuration ap
 	return adoptRevisionUntil(t, f, configuration, state, time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond))
 }
 
-func adoptRevisionUntil(t *testing.T, f nativeConsumerFixture, configuration apikeypg.ServiceConfig, state apikey.ConfigurationState, until time.Time) (*apikeypg.Service, apikeypg.ServiceConfig) {
+// retainedRevisionConfig selects the base configuration as the retained
+// revision and its next revision as current, without touching storage.
+func retainedRevisionConfig(t *testing.T, configuration apikeypg.ServiceConfig, state apikey.ConfigurationState, until time.Time) apikeypg.ServiceConfig {
 	t.Helper()
-	installRevisionMigration(t, f)
-	var epochWire string
-	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT authority_version::text FROM identity_api_keys.configurations WHERE tenant_id=$1 AND configuration_id=$2`, string(baselineTenant), configuration.Configuration.Spec().ID).Scan(&epochWire); err != nil {
-		t.Fatal(err)
-	}
-	epoch, err := strconv.ParseUint(epochWire, 10, 64)
-	if err != nil {
-		t.Fatal(err)
-	}
 	retainedSpec := configuration.Configuration.Spec()
 	retainedSpec.State = state
 	retained, err := apikey.NewConfiguration(retainedSpec)
@@ -42,6 +35,21 @@ func adoptRevisionUntil(t *testing.T, f nativeConsumerFixture, configuration api
 		t.Fatal(err)
 	}
 	configuration.RetainedRevision = &apikeypg.RetainedRevisionConfig{Configuration: retained, VerifyUntil: until}
+	return configuration
+}
+
+func adoptRevisionUntil(t *testing.T, f nativeConsumerFixture, configuration apikeypg.ServiceConfig, state apikey.ConfigurationState, until time.Time) (*apikeypg.Service, apikeypg.ServiceConfig) {
+	t.Helper()
+	installRevisionMigration(t, f)
+	var epochWire string
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT authority_version::text FROM identity_api_keys.configurations WHERE tenant_id=$1 AND configuration_id=$2`, string(baselineTenant), configuration.Configuration.Spec().ID).Scan(&epochWire); err != nil {
+		t.Fatal(err)
+	}
+	epoch, err := strconv.ParseUint(epochWire, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configuration = retainedRevisionConfig(t, configuration, state, until)
 	selected, err := apikeypg.NewService(f.pool, configuration)
 	if err != nil {
 		t.Fatal(err)

@@ -116,6 +116,7 @@ func (p *deletionPhase) ApplyFeature(ctx context.Context, w kernel.Work, c ident
 		profiles = append(profiles, legacy.Spec().ID)
 	}
 	sort.Strings(profiles)
+	retainedInstalled := make(map[string]bool)
 	for _, id := range profiles {
 		locked, err := w.Query(ctx, `SELECT configuration_digest,authority_version::text FROM identity_api_keys.configurations WHERE tenant_id=$1 AND configuration_id=$2 FOR UPDATE`, string(p.request.TenantID), id)
 		if err != nil {
@@ -151,9 +152,11 @@ func (p *deletionPhase) ApplyFeature(ctx context.Context, w kernel.Work, c ident
 			if err != nil {
 				return identity.FeatureReceipt{}, err
 			}
-			if err := p.owner.primary.requireRetainedTerminalAuthority(ctx, w, p.request.TenantID, version); err != nil {
+			installed, err := p.owner.primary.requireInstalledRetainedTerminalAuthority(ctx, w, p.request.TenantID, version)
+			if err != nil {
 				return identity.FeatureReceipt{}, err
 			}
+			retainedInstalled[id] = installed
 		}
 	}
 	rows, err := w.Query(ctx, `SELECT configuration_id,key_id,record FROM identity_api_keys.keys WHERE tenant_id=$1 AND user_id=$2 AND (configuration_id,key_id)>($3,$4) ORDER BY configuration_id,key_id LIMIT $5 FOR UPDATE`, string(p.request.TenantID), string(p.request.UserID), cursorConfiguration, string(cursorKey), int64(p.owner.config.BatchSize)+1)
@@ -197,7 +200,7 @@ func (p *deletionPhase) ApplyFeature(ctx context.Context, w kernel.Work, c ident
 	}
 	configurations := make(map[string]bool)
 	for _, e := range entries {
-		before, config, err := p.owner.primary.storedRecord(e.configuration, e.wire)
+		before, config, err := p.owner.primary.storedRecord(e.configuration, e.wire, retainedInstalled[e.configuration])
 		if err != nil || before.ID != e.key {
 			return identity.FeatureReceipt{}, identity.UnavailableError{}
 		}

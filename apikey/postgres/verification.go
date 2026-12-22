@@ -522,9 +522,14 @@ func (s *Service) verificationEffect(ctx context.Context, out apikey.AtomicVerif
 	}
 	// Original command/effect custody survives a configuration transition. It
 	// does not authorize an old service to return a principal after adoption.
+	// Only supersession may disclose the original receipt; a withdrawn
+	// configuration or retained row leaves it undisclosed for every profile.
 	if _, err := s.configurationAuthority(ctx, out.Original.TenantID); err != nil {
-		if errors.Is(err, apikey.ErrDenied) {
+		switch {
+		case errors.Is(err, errConfigurationSuperseded):
 			return out, apikey.ErrDenied
+		case errors.Is(err, apikey.ErrDenied):
+			return s.unknownVerification(out)
 		}
 		return out, nativeError(ctx, err)
 	}
@@ -567,6 +572,9 @@ func (s *Service) unknownVerification(out apikey.AtomicVerificationResult) (apik
 		out.State = apikey.VerificationAttemptPossibleDebit
 		return out, apikey.ErrDebitOutcomeUnknown{AttemptID: out.AttemptID}
 	}
+	// Unlimited profiles never debit, so an undisclosed outcome is NotDebited;
+	// a NotApplicable state would claim a known committed verification.
+	out.State = apikey.VerificationAttemptNotDebited
 	return out, identity.UnknownCommitError{CommandID: identity.CommandID(out.AttemptID)}
 }
 

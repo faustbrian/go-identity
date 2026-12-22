@@ -169,40 +169,120 @@ func TestRetainedRevisionFiniteRetryAcrossCutoffKeepsOriginalReceipt(t *testing.
 // Withdrawing the retained child or the parent configuration leaves an
 // original attempt undisclosed: no receipt, debit claim, principal or quota.
 func TestRetainedRevisionWithdrawnAuthorityDisclosesNoOriginal(t *testing.T) {
-	for _, withdrawal := range []struct{ name, sql string }{
-		{"retained-child", `UPDATE identity_api_keys.retained_revision SET enabled=false WHERE tenant_id=$1 AND configuration_id=$2 AND enabled`},
-		{"parent-configuration", `UPDATE identity_api_keys.configurations SET enabled=false,authority_version=authority_version+1 WHERE tenant_id=$1 AND configuration_id=$2 AND enabled`},
-	} {
-		t.Run(withdrawal.name, func(t *testing.T) {
-			f := setupCreationMetadataConsumer(t)
-			installQuota(t, f)
-			configuration := quotaConfiguration(t, f.config, apikey.TokenBucketPolicy{Capacity: 4, RefillAmount: 1, RefillInterval: time.Hour})
-			_, _, request := quotaKey(t, f, configuration)
-			selected, _ := adoptReviewRevision(t, f, configuration, apikey.ConfigurationVerifyOnly)
-			original, err := selected.VerifyAndConsume(f.ctx, request)
-			if err != nil || original.Result == nil || original.State != apikey.VerificationAttemptDebited {
-				t.Fatal("retained finite verification before withdrawal", err)
+	for _, finite := range []bool{true, false} {
+		for _, withdrawal := range []struct{ name, sql string }{
+			{"retained-child", `UPDATE identity_api_keys.retained_revision SET enabled=false WHERE tenant_id=$1 AND configuration_id=$2 AND enabled`},
+			{"parent-configuration", `UPDATE identity_api_keys.configurations SET enabled=false,authority_version=authority_version+1 WHERE tenant_id=$1 AND configuration_id=$2 AND enabled`},
+		} {
+			name := "unlimited/" + withdrawal.name
+			if finite {
+				name = "finite/" + withdrawal.name
 			}
-			debited := quotaBalance(t, f, request)
-			tag, err := f.pool.Raw().Exec(f.ctx, withdrawal.sql, baselineTenant, request.ConfigurationID)
-			if err != nil || tag.RowsAffected() != 1 {
-				t.Fatal("withdrawal did not address one real authority row", err)
-			}
-			assertUndisclosed := func(label string, out apikey.AtomicVerificationResult, err error) {
-				t.Helper()
-				var unknown apikey.ErrDebitOutcomeUnknown
-				if !errors.As(err, &unknown) || unknown.AttemptID != request.AttemptID || out.Validate() != nil || out.State != apikey.VerificationAttemptPossibleDebit || out.Outcome != identity.CommitOutcomeUnknown || out.Result != nil || out.Quota != nil {
-					t.Errorf("%s disclosed the original under withdrawn authority: error_type=%T outcome=%d state=%d principal=%t quota=%t", label, err, out.Outcome, out.State, out.Result != nil, out.Quota != nil)
+			t.Run(name, func(t *testing.T) {
+				f := setupCreationMetadataConsumer(t)
+				configuration := f.config
+				var request apikey.AtomicVerificationRequest
+				if finite {
+					installQuota(t, f)
+					configuration = quotaConfiguration(t, f.config, apikey.TokenBucketPolicy{Capacity: 4, RefillAmount: 1, RefillInterval: time.Hour})
+					_, _, request = quotaKey(t, f, configuration)
+				} else {
+					old, err := apikeypg.NewService(f.pool, configuration)
+					if err != nil {
+						t.Fatal(err)
+					}
+					_, request = usageKey(t, f, old)
 				}
-			}
-			replay, err := selected.VerifyAndConsume(f.ctx, request)
-			assertUndisclosed("replay", replay, err)
-			query := apikey.VerificationReconcileQuery{AttemptID: request.AttemptID, TenantID: baselineTenant, Fingerprint: original.Fingerprint, Original: original.Original}
-			reconciled, err := selected.ReconcileVerifyAndConsume(f.ctx, query)
-			assertUndisclosed("reconciliation", reconciled, err)
-			if quotaBalance(t, f, request) != debited {
-				t.Fatal("withdrawn replay changed the original bucket")
-			}
-		})
+				selected, _ := adoptReviewRevision(t, f, configuration, apikey.ConfigurationVerifyOnly)
+				original, err := selected.VerifyAndConsume(f.ctx, request)
+				if err != nil || original.Result == nil || original.Outcome != identity.CommitOutcomeCommitted {
+					t.Fatal("retained verification before withdrawal", err)
+				}
+				balance := func() string {
+					if !finite {
+						return ""
+					}
+					return quotaBalance(t, f, request)
+				}
+				debited := balance()
+				tag, err := f.pool.Raw().Exec(f.ctx, withdrawal.sql, baselineTenant, request.ConfigurationID)
+				if err != nil || tag.RowsAffected() != 1 {
+					t.Fatal("withdrawal did not address one real authority row", err)
+				}
+				assertUndisclosed := func(label string, out apikey.AtomicVerificationResult, err error) {
+					t.Helper()
+					var debit apikey.ErrDebitOutcomeUnknown
+					var commit identity.UnknownCommitError
+					shape := finite && errors.As(err, &debit) && debit.AttemptID == request.AttemptID && out.State == apikey.VerificationAttemptPossibleDebit ||
+						!finite && errors.As(err, &commit) && commit.CommandID == identity.CommandID(request.AttemptID)
+					if !shape || out.Validate() != nil || out.Outcome != identity.CommitOutcomeUnknown || out.Result != nil || out.Quota != nil {
+						t.Errorf("%s disclosed the original under withdrawn authority: error_type=%T outcome=%d state=%d principal=%t quota=%t", label, err, out.Outcome, out.State, out.Result != nil, out.Quota != nil)
+					}
+				}
+				replay, err := selected.VerifyAndConsume(f.ctx, request)
+				assertUndisclosed("replay", replay, err)
+				query := apikey.VerificationReconcileQuery{AttemptID: request.AttemptID, TenantID: baselineTenant, Fingerprint: original.Fingerprint, Original: original.Original}
+				reconciled, err := selected.ReconcileVerifyAndConsume(f.ctx, query)
+				assertUndisclosed("reconciliation", reconciled, err)
+				if balance() != debited {
+					t.Fatal("withdrawn replay changed the original bucket")
+				}
+			})
+		}
+	}
+}
+
+// A tenant provisioned directly at the current revision under a service that
+// selects a retained revision has no retained row and never gets one. Its
+// expiry purge must still run on current keys.
+func TestRetainedRevisionDeleteExpiredTenantProvisionedAtCurrent(t *testing.T) {
+	f := setupNativeConsumer(t)
+	installRevisionMigration(t, f)
+	c := retainedRevisionConfig(t, expiryConfig(t, f), apikey.ConfigurationVerifyOnly, time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond))
+	selected, err := apikeypg.NewService(f.pool, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := selected.InitializeConfiguration(f.ctx, baselineTenant); err != nil {
+		t.Fatal(err)
+	}
+	live := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Microsecond)
+	expired, _ := issueRevisionKeyAs(t, f, selected, f.caller, "current-expiring", live)
+	kept, _ := issueRevisionKeyAs(t, f, selected, f.caller, "current-live", live)
+	ageRevisionKey(t, f, expired, 49*time.Hour)
+	out, err := selected.DeleteExpired(f.ctx, apikey.DeleteExpiredRequest{Authentication: f.caller, IdempotencyKey: expiryKey(t, "current-tenant-expiry-page"), Limit: 10})
+	if err != nil || out.Receipt.Outcome != identity.CommitOutcomeCommitted || out.Deleted != 1 || out.NextCursor != "" {
+		t.Fatalf("expiry denied a tenant without a retained revision: error_type=%T deleted=%d", err, out.Deleted)
+	}
+	assertStoredKeyState(t, f.ctx, f.pool, baselineTenant, expired.ID, apikey.KeyRevoked, expired.Version+1, expired.AuthorityVersion+1)
+	assertStoredKeyState(t, f.ctx, f.pool, baselineTenant, kept.ID, apikey.KeyActive, kept.Version, kept.AuthorityVersion)
+}
+
+// Revoking a retained key needs current authority, not a verification lease,
+// so a disabled retained row cannot keep a key alive.
+func TestRetainedRevisionRevokeWithDisabledRetainedRow(t *testing.T) {
+	f := setupCreationMetadataConsumer(t)
+	old, err := apikeypg.NewService(f.pool, f.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, _ := usageKey(t, f, old)
+	sibling, _ := issueReviewRevisionKey(t, f, old, "disabled-child-sibling")
+	selected, _ := adoptReviewRevision(t, f, f.config, apikey.ConfigurationVerifyOnly)
+	tag, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity_api_keys.retained_revision SET enabled=false WHERE tenant_id=$1 AND configuration_id=$2 AND enabled`, baselineTenant, target.ConfigurationID)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("retained row was not disabled", err)
+	}
+	key, _ := identity.NewIdempotencyKey([]byte("retained-revoke-disabled-child"))
+	revoke := apikey.Revocation{Authentication: f.caller, IdempotencyKey: key, KeyID: target.ID, ExpectedVersion: target.Version, Network: "192.0.2.31"}
+	receipt, err := selected.Revoke(f.ctx, revoke)
+	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatalf("revocation refused while the retained row is disabled: error_type=%T outcome=%d", err, receipt.Outcome)
+	}
+	assertStoredKeyState(t, f.ctx, f.pool, baselineTenant, target.ID, apikey.KeyRevoked, target.Version+1, target.AuthorityVersion+1)
+	assertStoredKeyState(t, f.ctx, f.pool, baselineTenant, sibling.ID, apikey.KeyActive, sibling.Version, sibling.AuthorityVersion)
+	var enabled bool
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT enabled FROM identity_api_keys.retained_revision WHERE tenant_id=$1 AND configuration_id=$2`, baselineTenant, target.ConfigurationID).Scan(&enabled); err != nil || enabled {
+		t.Fatal("revocation re-enabled the retained row", err)
 	}
 }

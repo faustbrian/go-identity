@@ -31,24 +31,27 @@ func deleteExpiredOperation() identity.FeatureOperation {
 }
 
 type expiryPhase struct {
-	service     *Service
-	request     expiryPageRequest
-	bearer      auth.BearerCredential
-	cookie      *expiryCookieAdmission
-	observed    session.GetResult
-	status      identity.UserStatusRecord
-	profiles    []apikey.Configuration
-	authorities []apikey.ConfigurationAuthorityBinding
-	started     time.Time
-	verified    time.Time
-	until       time.Time
-	position    expiryPosition
-	intent      identity.RequestIntent
-	binding     identity.CommandBinding
-	command     identity.Command
-	coordinator *kernel.Coordinator
-	registry    *kernel.ContributorRegistry
-	changed     map[string]bool
+	service *Service
+	// retainedInstalled records whether the Work holds an installed retained
+	// row, so retained keys in the shared configuration decode historically.
+	retainedInstalled bool
+	request           expiryPageRequest
+	bearer            auth.BearerCredential
+	cookie            *expiryCookieAdmission
+	observed          session.GetResult
+	status            identity.UserStatusRecord
+	profiles          []apikey.Configuration
+	authorities       []apikey.ConfigurationAuthorityBinding
+	started           time.Time
+	verified          time.Time
+	until             time.Time
+	position          expiryPosition
+	intent            identity.RequestIntent
+	binding           identity.CommandBinding
+	command           identity.Command
+	coordinator       *kernel.Coordinator
+	registry          *kernel.ContributorRegistry
+	changed           map[string]bool
 }
 
 // DeleteExpired performs one tenant-wide administrator page through the native
