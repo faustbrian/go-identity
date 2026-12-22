@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `RetireAssertionOneTapPreAuth`, the native One Tap original-flow
+  retirement step. Inside the registered Kernel retirement Work it consumes the
+  exact issued or reserved original pre-auth with one point compare-and-swap
+  bound to the retained Start issuance commitment. Concurrent or replayed
+  retirements observe the terminal row and are denied; no session is issued.
+
 - Explicitly compose keyed password/TOTP last-method preferences with the
   original selected executor and durable command custody, retaining current
   cookie/CSRF, ordinary defaults and exact retry/rollback behavior.
