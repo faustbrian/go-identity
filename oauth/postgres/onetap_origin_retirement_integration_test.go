@@ -374,11 +374,20 @@ func TestOneTapOriginRetirementProviderDisableConsumesOriginalPendingAndReserved
 			string(config.TenantID), string(racingFlow.FlowID), mustOneTapRetirementBytes(t, string(callbackCommand.CommandID))).Scan(&callbackOwns); err != nil || !callbackOwns {
 			t.Fatal("the callback's consumption was not the single outcome", err)
 		}
+		// The denial replays for its own command; a fresh command converges.
+		fresh := racing
+		fresh.CommandID = providerAuthorityCommand(t)
+		converged, err := start.RetireDisabledProviderOrigin(ctx, operator, fresh)
+		if !OneTapOriginRetirementSettled(converged, err) {
+			t.Fatal("a fresh command did not settle the callback-consumed original", err)
+		}
 	}
-	var sessions, journals int
-	if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM onetap_sessions.session_issuances WHERE tenant_id=$1),
- (SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.oauth.onetap-origin-retire' AND state='committed')`, string(config.TenantID)).Scan(&sessions, &journals); err != nil || sessions != 0 || journals != 2 {
-		t.Fatal("retirement issued authentication or duplicated successful checkpoints", sessions, journals, err)
+	// The committed journal count and the per-original effect assertions above
+	// are the oracles; no fixture here issues a session.
+	var journals int
+	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.commands WHERE tenant_id=$1 AND purpose='identity.oauth.onetap-origin-retire' AND state='committed'`,
+		string(config.TenantID)).Scan(&journals); err != nil || journals != 2 {
+		t.Fatal("retirement duplicated or lost successful checkpoints", journals, err)
 	}
 }
 

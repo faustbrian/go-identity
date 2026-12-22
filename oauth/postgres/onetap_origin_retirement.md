@@ -37,6 +37,11 @@ callback or another retirement already consumed, or that was released, is not a
 failure: the command journals a NotCommitted no-change outcome, which
 `OneTapOriginRetirementSettled` recognises so the cascade can count it as done.
 An exact retry returns that same outcome.
+
+Only an uncertain result is retried unchanged. A definite denial that is not
+settled, for example losing the race to an in-flight callback, is journaled
+under its command ID and replays forever for that ID. The cascade must mint a
+fresh retirement command ID for that original to reach the settled path.
 Install the existing One Tap, session pre-auth/issuance, provider authority and
 provider-disable cascade migrations; this operation introduces no schema.
 
