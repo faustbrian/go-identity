@@ -23,7 +23,11 @@ func (s StoreSet) ssoProviderUpdateMigrationCatalog(ctx context.Context, catalog
 		}
 		catalog = append(catalog, providers)
 	}
-	return ssoProviderOAuth2MigrationCatalog(ctx, catalog)
+	catalog, err = ssoProviderOAuth2MigrationCatalog(ctx, catalog)
+	if err != nil || s.state.features.ssoProviderUpdate.scope.SAMLTrustedOrigin == "" {
+		return catalog, err
+	}
+	return appendSSOSAMLProviderProtocolHistory(ctx, catalog)
 }
 
 func ssoProviderOAuth2MigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {

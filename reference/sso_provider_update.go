@@ -18,6 +18,7 @@ import (
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-sso"
 	ssopg "github.com/faustbrian/go-sso/postgres"
+	"github.com/faustbrian/go-sso/saml"
 )
 
 // SSOProviderUpdateConfiguration binds updates to one trusted tenant and
@@ -31,6 +32,11 @@ type SSOProviderUpdateConfiguration struct {
 	OrganizationID         string
 	PolicyID, KeyReference string
 	Authorization          ssopg.ProviderUpdateAuthorization
+	// SAMLTrustedOrigin, when set, also selects the static SAML update profile
+	// for providers registered under this exact SP origin. Only the IdP
+	// HTTP-Redirect endpoint and mapping change; saml.ValidateRegistration
+	// revalidates the successor. Empty keeps the OIDC/OAuth2-only route.
+	SAMLTrustedOrigin identityhttp.Origin
 }
 
 // HTTPSSOProviderUpdateConfiguration independently opts into the exact keyed
@@ -84,7 +90,8 @@ func validateSSOProviderUpdateSelection(c StoreConfiguration) error {
 		c.Session == nil || c.OTP == nil || c.PasswordSignin == nil || c.Organization == nil ||
 		c.PasswordSignin.Native.Transport != password.CookieSignin ||
 		!validDirectorySelector(string(n.TenantID)) || !validDirectorySelector(n.OrganizationID) ||
-		!validDirectorySelector(n.PolicyID) || !validDirectorySelector(n.KeyReference) || nilServerDependency(n.Authorization) {
+		!validDirectorySelector(n.PolicyID) || !validDirectorySelector(n.KeyReference) || nilServerDependency(n.Authorization) ||
+		n.SAMLTrustedOrigin != "" && !validReferenceSAMLProviderOrigin(n.SAMLTrustedOrigin) {
 		return invalid
 	}
 	if h != nil && (c.HTTPRate == nil || len(h.Origins) == 0 || len(h.Origins) > 128) {
@@ -164,6 +171,12 @@ func (s *ssoProviderUpdateState) UpdateProvider(ctx context.Context, b ssohttp.P
 	if err != nil {
 		return sso.ProviderUpdateResult{}, err
 	}
+	if s.scope.SAMLTrustedOrigin != "" {
+		native, err = native.WithSAMLRegistration(string(s.scope.SAMLTrustedOrigin), saml.ValidateRegistration)
+		if err != nil {
+			return sso.ProviderUpdateResult{}, err
+		}
+	}
 	return native.ProviderUpdate(ctx, ssopg.ProviderUpdateBrowserRequest{ProviderID: r.ProviderID, ExpectedVersion: r.ExpectedVersion,
 		Configuration: r.Configuration, Mapping: r.Mapping, Key: r.Key})
 }
@@ -176,7 +189,7 @@ func (s *Server) appendSSOProviderUpdateFeature(contributions []identityhttp.Fea
 	native := f.ssoProviderUpdate
 	feature, err := ssohttp.NewProviderUpdateFeature(ssohttp.ProviderUpdateConfig{Network: network, TrustedOrigins: native.origins,
 		Cookie: f.session.config.Cookie, Sessions: f.session.reader, Owner: native, AdminRate: native.admin,
-		Now: time.Now, MaximumDuration: native.provider.MaximumDuration})
+		Now: time.Now, MaximumDuration: native.provider.MaximumDuration, SAML: native.scope.SAMLTrustedOrigin != ""})
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `SSOProviderUpdateConfiguration.SAMLTrustedOrigin` so the browser
+  provider-update route also accepts the static SAML profile (IdP
+  HTTP-Redirect endpoint and mapping only) for providers registered under that
+  SP origin, revalidated with `saml.ValidateRegistration`. Unselected routes are
+  unchanged.
+
 - Add `SSOProviderCredentialsConfiguration.EnabledCutover` for the browser
   credentials route. It accepts overlap mode `enabled-immediate` for an
   already-enabled static OIDC provider and composes the native aware browser
