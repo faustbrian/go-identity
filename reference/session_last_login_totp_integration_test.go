@@ -72,6 +72,13 @@ func (p *passwordTOTPLastLoginFixture) configure(t *testing.T, c *reference.Stor
 	if p.selected {
 		c.Session.LastLoginMethod = &p.policy
 	}
+	if p.http != nil {
+		// Keep the held request-key window short but never below one full
+		// execution, so the recovery oracle cannot take over a live attempt.
+		coordinator := &c.Session.Native.Execution.Coordinator
+		coordinator.LeaseDuration = min(coordinator.LeaseDuration, max(3*time.Second, coordinator.MaximumDuration+time.Second))
+		p.http.lease = coordinator.LeaseDuration
+	}
 	p.schema = pgx.Identifier{c.Session.Native.Execution.Repository.Schema}.Sanitize()
 	attrs, err := c.Session.Native.Cookie.DeletionAttributes()
 	if err != nil {

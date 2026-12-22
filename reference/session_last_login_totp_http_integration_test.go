@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/reference"
@@ -18,6 +19,9 @@ import (
 type passwordTOTPHTTPPreferencesFixture struct {
 	client                                     *http.Client
 	base, origin, initialProof, initialCommand string
+	// lease is the shortened session coordinator lease that bounds how long a
+	// rolled-back attempt holds its request key.
+	lease time.Duration
 }
 
 func TestReferencePostgresPasswordTOTPHTTPDurablePreferencesHTTPS(t *testing.T) {
@@ -174,11 +178,17 @@ func (p *passwordTOTPHTTPPreferencesFixture) prove(t *testing.T, ctx context.Con
 CREATE TRIGGER reject_totp_http_preference_audit BEFORE INSERT ON audit.identity_command_bindings FOR EACH ROW EXECUTE FUNCTION public.reject_totp_http_preference_audit()`); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	rejecting := true
+	dropRejection := func() {
+		if !rejecting {
+			return
+		}
+		rejecting = false
 		if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER reject_totp_http_preference_audit ON audit.identity_command_bindings; DROP FUNCTION public.reject_totp_http_preference_audit()`); err != nil {
 			t.Error(err)
 		}
-	}()
+	}
+	defer dropRejection()
 	failed := p.call(t, ctx, http.MethodPost, "opt-in", p.origin, csrf, "totp-http-audit-rollback", cookies, http.StatusServiceUnavailable)
 	if failed["error"] != "unavailable" || failed["commitOutcome"] == "committed" || witness.snapshot(t, ctx, f).exists {
 		t.Fatal("required native audit failure committed HTTP privacy mutation")
@@ -194,6 +204,31 @@ CREATE TRIGGER reject_totp_http_preference_audit BEFORE INSERT ON audit.identity
 		}
 	}
 	p.read(t, ctx, cookies, false, false)
+	// The rolled-back attempt keeps its durable request-key reservation until
+	// the coordinator lease expires; the same key then commits exactly once.
+	dropRejection()
+	held := p.call(t, ctx, http.MethodPost, "opt-in", p.origin, csrf, "totp-http-audit-rollback", cookies, http.StatusConflict)
+	if held["error"] != "in_progress" || witness.snapshot(t, ctx, f).exists {
+		t.Fatal("audit-rollback retry did not observe the held reservation")
+	}
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-time.After(p.lease + 500*time.Millisecond):
+	}
+	recovered := p.change(t, ctx, "opt-in", "totp-http-audit-rollback", cookies, csrf)
+	if recovered == optIn || recovered == clear || recovered == withdraw {
+		t.Fatal("audit-rollback retry borrowed an earlier command")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(recovered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var audits, events int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM audit.identity_command_bindings WHERE command_id=$1),(SELECT count(*) FROM public.identity_outbox_bindings WHERE command_id=$1)`, raw).Scan(&audits, &events); err != nil || audits != 1 || events != 1 {
+		t.Fatal("audit-rollback retry did not commit exactly one audit and lifecycle", audits, events, err)
+	}
+	p.read(t, ctx, cookies, true, false)
 	after := witness.authenticated(t, ctx, features, cookies)
 	afterSpec, _ := after.Bindings()
 	afterMFA, _ := after.MFAAuthentication().Bindings()
