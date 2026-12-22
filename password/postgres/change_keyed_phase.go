@@ -84,7 +84,10 @@ func (p *keyedPasswordChangePhase) PrepareRequestKey(ctx context.Context, k kern
 		return nil, identity.ForbiddenError{}
 	}
 	record, err := native.source.repository.Reauthentication(ctx, r.Proof.Proof.ID)
-	if err != nil || record.Proof != r.Proof {
+	// A proof issued for an earlier credential is stale: an earlier change on
+	// this still-active session consumed it. Deny it like the unkeyed service,
+	// before any custody is sealed, instead of failing restored-input checks.
+	if err != nil || record.Proof != r.Proof || record.CredentialID != b.RecordID || record.CredentialVersion != original.EffectiveCredentialVersion() {
 		return nil, identity.ForbiddenError{}
 	}
 	proof, err := encodeReauthenticationRecord(record)
