@@ -396,7 +396,7 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 					if completed.result.State == auth.SignInStateAuthenticated {
 						winners++
 						r, result, signinErr = completed.request, completed.result, completed.err
-					} else if completed.err == nil || completed.result.Issuance.Token != (session.Token{}) || completed.result.CSRFToken != (session.CSRFToken{}) {
+					} else if completed.err == nil && (completed.result.State != auth.SignInStateRejected || completed.result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted) || completed.result.Issuance.Token != (session.Token{}) || completed.result.CSRFToken != (session.CSRFToken{}) {
 						t.Fatal("concurrent loser disclosed authentication")
 					}
 				}
@@ -446,11 +446,13 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 					if e := pool.Raw().QueryRow(ctx, `SELECT u.version::text,u.credential_version::text,r.version::text,m.version::text,m.encoded_hash FROM identity.users u JOIN identity.credential_references r USING(tenant_id,user_id) JOIN identity_password.credentials m USING(tenant_id,user_id,credential_id) WHERE u.tenant_id=$1 AND u.user_id=$2`, signinTestTenant, signinTestUser).Scan(&uv, &ca, &cv, &mv, &raw); e != nil || uv != "11" || ca != "13" || cv != "7" || mv != "7" || raw != hash.String() {
 						t.Fatal("denied upgrade changed material or authority", e)
 					}
-					if mode == "rehash-outbox-failure" && signinErr == nil {
-						t.Fatal("required outbox failure swallowed")
+					// After a correct password a known not-committed failure returns the
+					// exact wrong-password result; only cancellation keeps its error.
+					if (mode == "rehash-outbox-failure" || mode == "rehash-expired") && (signinErr != nil || result.Validate() != nil || result.State != auth.SignInStateRejected || result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted) {
+						t.Fatal("post-credential failure was distinguishable from a wrong password", mode, signinErr)
 					}
-					if (mode == "rehash-expired" || mode == "rehash-cancelled") && (signinErr == nil || result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted) {
-						t.Fatal("expired or cancelled rehash fabricated outcome")
+					if mode == "rehash-cancelled" && (signinErr == nil || result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted) {
+						t.Fatal("cancelled rehash fabricated outcome")
 					}
 					if mode == "rehash-cancelled" && !fault.hit.Load() {
 						t.Fatal("cancellation missed staged rehash")
@@ -509,9 +511,11 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 					t.Fatal("issued cookie lost original remember choice")
 				}
 			}
+			// After the password matched, a consumed flow returns the exact
+			// wrong-password result rather than a distinguishable error.
 			replay, replayErr := workflow.Signin(ctx, r)
-			if replayErr == nil || replay.Issuance.Token != (session.Token{}) || replay.CSRFToken != (session.CSRFToken{}) || replay.Issuance.Cookie.Name != "" {
-				t.Fatal("consumed pre-auth admitted another secret-bearing login")
+			if replayErr != nil || replay.State != auth.SignInStateRejected || replay.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || replay.Issuance.Token != (session.Token{}) || replay.CSRFToken != (session.CSRFToken{}) || replay.Issuance.Cookie.Name != "" {
+				t.Fatal("consumed pre-auth admitted another secret-bearing login or was distinguishable", replayErr)
 			}
 			// Recreate the native service to ensure recovery relies on durable
 			// original custody and retained history, not an in-memory attempt.
@@ -575,7 +579,7 @@ func testPublicNativeSigninTransport(t *testing.T, ctx context.Context, pool *da
 func checkSigninDisconnect(t *testing.T, ctx context.Context, pool *database.Pool, restarted *SigninService, request password.SigninRequest, original password.SigninResult, originalErr error, fault *signinCommitFault, previous primitive.EncodedHash, committed bool) {
 	t.Helper()
 	if originalErr == nil || fault == nil || !fault.hit.Load() || original.Issuance.CommitOutcome != identity.CommitOutcomeUnknown || original.Issuance.Token != (session.Token{}) || original.CSRFToken != (session.CSRFToken{}) || original.Issuance.Cookie.Name != "" || original.SessionID != "" {
-		t.Fatal("transport ambiguity disclosed authentication or fabricated outcome")
+		t.Fatal("transport ambiguity disclosed authentication or fabricated outcome", originalErr, original.Issuance.CommitOutcome, fault != nil && fault.hit.Load())
 	}
 	id, err := base64.RawURLEncoding.DecodeString(string(original.Issuance.CommandID))
 	if err != nil || len(id) != 16 {
@@ -666,15 +670,15 @@ func (s signinCountingRisk) Mutate(ctx context.Context, c risk.CounterCommand) (
 // checkSigninAuthorizationOutage proves an outage issues no session, writes no
 // signin record and leaves the flow unconsumed. A pre-credential outage is a
 // retryable unavailable result that spends no counter; a post-credential one
-// stays the neutral denial, so the response cannot reveal a correct password.
+// returns the exact wrong-password result.
 func checkSigninAuthorizationOutage(t *testing.T, ctx context.Context, pool *database.Pool, r password.SigninRequest, result password.SigninResult, err error, mode string, mutations int64, sessions, records int) {
 	t.Helper()
 	if result.State == auth.SignInStateAuthenticated || result.Issuance.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) || result.Issuance.CommitOutcome == identity.CommitOutcomeCommitted {
 		t.Fatal("authorization outage authenticated", mode)
 	}
 	if mode == "authz-user-outage" {
-		if !errors.As(err, new(identity.ForbiddenError)) || errors.As(err, new(identity.UnavailableError)) {
-			t.Fatal("post-credential outage was distinguishable from the neutral denial", err)
+		if err != nil || result.Validate() != nil || result.State != auth.SignInStateRejected || result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted {
+			t.Fatal("post-credential outage was distinguishable from a wrong password", err)
 		}
 	} else if !errors.As(err, new(identity.UnavailableError)) || errors.As(err, new(identity.ForbiddenError)) || mutations != 0 {
 		t.Fatal("pre-credential authorization outage was not unavailable or spent counters", mode, err, mutations)

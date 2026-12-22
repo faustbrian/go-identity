@@ -241,7 +241,7 @@ func testNativeVerifiedPhonePasswordSignin(t *testing.T, ctx context.Context, po
 					if completed.err == nil && completed.result.State == auth.SignInStateAuthenticated {
 						winners++
 						result = completed.result
-					} else if completed.err == nil || completed.result.Issuance.Token != (session.Token{}) || completed.result.CSRFToken != (session.CSRFToken{}) {
+					} else if !signinPostCredentialDenied(completed.result, completed.err) || completed.result.Issuance.Token != (session.Token{}) || completed.result.CSRFToken != (session.CSRFToken{}) {
 						t.Error("concurrent phone loser disclosed credentials or no terminal denial")
 					}
 				}
@@ -263,7 +263,7 @@ func testNativeVerifiedPhonePasswordSignin(t *testing.T, ctx context.Context, po
 					if err != nil || result.Validate() != nil || result.State != auth.SignInStateRejected {
 						t.Fatal("phone denial lost uniform public shape", err)
 					}
-				} else if err == nil {
+				} else if !signinPostCredentialDenied(result, err) {
 					t.Fatal("invalid original or withdrawn authority admitted")
 				}
 				var sessionsAfter, recordsAfter int
@@ -325,7 +325,7 @@ func testNativeVerifiedPhonePasswordSignin(t *testing.T, ctx context.Context, po
 			if err != nil || history.State != auth.SignInStateAuthenticated || history.SessionID != spec.SessionID || !history.Issuance.Replayed || history.Issuance.Token != (session.Token{}) || history.CSRFToken != (session.CSRFToken{}) {
 				t.Fatal("phone restart recovery changed original or redelivered credentials", err)
 			}
-			if repeated, err := service.Signin(ctx, request); err == nil || repeated.Issuance.Token != (session.Token{}) || repeated.CSRFToken != (session.CSRFToken{}) {
+			if repeated, err := service.Signin(ctx, request); err == nil && (repeated.State != auth.SignInStateRejected || repeated.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted) || repeated.Issuance.Token != (session.Token{}) || repeated.CSRFToken != (session.CSRFToken{}) {
 				t.Fatal("phone browser replay issued credentials")
 			}
 			validation := session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: config.Profile.Audience, MaximumDuration: 2 * time.Second, ClockUncertainty: time.Millisecond, LookupKeys: []session.DigestKey{config.Issuance.LookupKey}}

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- After a correct password, every sign-in denial or failure that commits
+  nothing (selected-user Deny or authorization outage, factor or policy
+  authority read failure, risk admission check, MFA requirement, rehash or
+  effect failure, panic) returns the exact wrong-password result with no
+  error on the email, username and phone profiles. Ambiguous or committed
+  outcomes and cancellation keep their error. The selected-user authorization
+  outage is now `UnavailableError` internally like every other outage.
+
 - Keyed email address removal returns `ProofDeniedError` for a genuine
   proof, CSRF or actor mismatch, a password-only proof on an enrolled actor or
   target, or an explicit policy Deny. Stale directory and credential state and

@@ -340,7 +340,9 @@ func testPublicNativeBearerSignin(t *testing.T, ctx context.Context, pool *datab
 				if (mode == "wrong" || mode == "unknown" || mode == "suspended" || mode == "unverified") && (err != nil || result.Validate() != nil || result.Transport != password.BearerSignin) {
 					t.Fatal("bearer neutral denial differs", err)
 				}
-				if (mode == "policy-advance" || mode == "expired" || mode == "factor-enrolled" || mode == "late-factor" || mode == "factor-absent") && err == nil {
+				// A failure after the password matched either keeps an error or, when
+				// nothing committed, returns the exact wrong-password result.
+				if (mode == "policy-advance" || mode == "expired" || mode == "factor-enrolled" || mode == "late-factor" || mode == "factor-absent") && err == nil && (result.State != auth.SignInStateRejected || result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || result.Validate() != nil) {
 					t.Fatal("stale original bearer authority accepted")
 				}
 				return
@@ -365,9 +367,11 @@ func testPublicNativeBearerSignin(t *testing.T, ctx context.Context, pool *datab
 				t.Fatal("original bearer delivered twice")
 			}
 			checkNativeBearerSession(t, ctx, pool, c, wire, result.Issuance.Session)
+			// A consumed flow fails after the password matched, so it returns the
+			// exact wrong-password result rather than a distinguishable error.
 			replay, err := service.Signin(ctx, r)
-			if err == nil || replay.Issuance.Token != (session.Token{}) || replay.CSRFToken != (session.CSRFToken{}) {
-				t.Fatal("consumed original flow issued another bearer")
+			if err != nil || replay.State != auth.SignInStateRejected || replay.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || replay.Issuance.Token != (session.Token{}) || replay.CSRFToken != (session.CSRFToken{}) {
+				t.Fatal("consumed original flow issued another bearer or was distinguishable", err)
 			}
 			restarted, err := NewSigninService(pool, c)
 			if err != nil {

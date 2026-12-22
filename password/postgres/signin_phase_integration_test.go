@@ -85,6 +85,16 @@ func (signinRiskBoundary) AppendBatch(context.Context, []audit.Record) (audit.Ba
 	return audit.BatchResult{}, errors.New("unexpected batch")
 }
 
+// signinPostCredentialDenied accepts a denial that delivered nothing: either
+// an error, or the exact wrong-password result a failure after a matching
+// password now returns when nothing committed.
+func signinPostCredentialDenied(r password.SigninResult, err error) bool {
+	if r.State == auth.SignInStateAuthenticated || r.Issuance.Token != (session.Token{}) || r.CSRFToken != (session.CSRFToken{}) || r.Issuance.Cookie.Name != "" {
+		return false
+	}
+	return err != nil || r.State == auth.SignInStateRejected && r.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted && r.Validate() == nil
+}
+
 func signinTestRisk(t *testing.T) risk.AuthenticationAdmissionCustodyConfig {
 	return signinTestRiskObservations(t, time.Now, 30*time.Second)
 }
@@ -719,7 +729,7 @@ func testNativeSigninLifecyclePosition(t *testing.T, ctx context.Context, pool *
 	}
 	assertPosition("8")
 	replay, err := service.Signin(ctx, request)
-	if err == nil || replay.Issuance.Token != (session.Token{}) || replay.CSRFToken != (session.CSRFToken{}) || replay.Issuance.CommitOutcome == identity.CommitOutcomeCommitted {
+	if !signinPostCredentialDenied(replay, err) || replay.Issuance.CommitOutcome == identity.CommitOutcomeCommitted {
 		t.Fatal("tracked signin replay issued another session")
 	}
 	assertPosition("8")

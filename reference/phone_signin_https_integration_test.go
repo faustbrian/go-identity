@@ -106,6 +106,12 @@ func proveReferencePhonePasswordHTTPS(t *testing.T, ctx context.Context, f liveS
 		if r.StatusCode != 403 || json.Unmarshal(wire, &wrong) != nil || wrong.SignedIn || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" {
 			t.Fatal("wrong phone password was not a credential-free denial", r.StatusCode)
 		}
+		if f.signinOracle != nil {
+			proveSigninOracle(t, f.signinOracle, func(password string) (*http.Response, []byte) {
+				body["password"] = password
+				return call("/v1/phone/password-signin", body, original, "")
+			}, "synthetic-wrong-password", "synthetic-registration-password")
+		}
 		body["password"] = "synthetic-registration-password"
 		r, wire = call("/v1/phone/password-signin", body, original, "")
 		var out passwordhttp.SigninResponse

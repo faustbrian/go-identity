@@ -291,12 +291,22 @@ func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, ca
 	}
 	ctx, stop := context.WithTimeout(ctx, s.c.Repository.MaximumDuration)
 	defer stop()
+	// matched is set once the submitted password matched; rejected is the
+	// exact wrong-password result for this attempt.
+	var matched bool
+	var rejected password.SigninResult
 	defer func() {
 		if recover() != nil {
 			err = password.ErrPasswordWork
 		}
 		if ctx.Err() != nil {
 			err = ctx.Err()
+		} else if err != nil && matched && concealablePostCredentialOutcome(out.Issuance.CommitOutcome) {
+			// After a correct password every denial or failure that committed
+			// nothing returns the wrong-password result, so the response does
+			// not reveal that the password matched. Ambiguous or committed
+			// outcomes keep their error: they cannot be reported as nothing.
+			out, err = rejected, nil
 		}
 		if err != nil {
 			out.Issuance.Token, out.CSRFToken = session.Token{}, session.CSRFToken{}
@@ -382,6 +392,7 @@ func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, ca
 	if !comparison.Matched {
 		return out, nil
 	}
+	matched, rejected = true, out
 	var factorVersion uint64
 	var challengeRequired bool
 	if s.mfa != nil || s.c.Username != nil || s.c.Phone != nil || s.c.Transport == password.BearerSignin || s.captcha != nil {
@@ -531,6 +542,12 @@ func (s *SigninService) signin(ctx context.Context, r password.SigninRequest, ca
 	return out, err
 }
 
+// concealablePostCredentialOutcome reports outcomes that commit nothing: no
+// command yet, or a known not-committed one.
+func concealablePostCredentialOutcome(o identity.CommitOutcome) bool {
+	return o == identity.CommitOutcomeInvalid || o == identity.CommitOutcomeNotCommitted
+}
+
 func (s *SigninService) flow(ctx context.Context, r password.SigninRequest) (session.PreAuthTransaction, session.DigestKey, error) {
 	flow, err := sessionpg.ReadPreAuth(ctx, s.pool.Raw(), s.c.Session, r.TenantID, r.PreAuthID)
 	if err != nil {
@@ -584,15 +601,11 @@ func (s *SigninService) authorizeProfile(ctx context.Context, caller authorizati
 		return ctx.Err()
 	}
 	// A Decide error (including a policy panic) or a decision from another
-	// revision is a retryable outage; only an explicit Deny is forbidden.
-	// The selected-user decision runs only after a matching password, so an
-	// outage there stays the existing denial: reporting it as unavailable would
-	// add an outage signal beyond that denial for a correct password.
-	if (err != nil || decision.Revision != c.PolicyRevision) && user == "" {
-		return identity.UnavailableError{}
-	}
+	// revision is a retryable outage; only an explicit Deny is forbidden. The
+	// selected-user decision runs after a matching password, where Signin
+	// returns the wrong-password result for either.
 	if err != nil || decision.Revision != c.PolicyRevision {
-		return identity.ForbiddenError{}
+		return identity.UnavailableError{}
 	}
 	if decision.Outcome != authorization.Allow {
 		return identity.ForbiddenError{}

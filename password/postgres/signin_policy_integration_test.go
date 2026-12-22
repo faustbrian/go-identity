@@ -137,8 +137,9 @@ func TestPasswordSigninPolicyTransactionIntegration(t *testing.T) {
 				wanted := probe.before
 				mustDeny := probe.denyAt != 0 || !probe.expire.IsZero()
 				if mustDeny {
-					if err == nil || result.State == auth.SignInStateAuthenticated || result.Issuance.CommitOutcome == identity.CommitOutcomeCommitted || result.Issuance.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) {
-						t.Fatal("denied policy delivered authentication", err)
+					// A post-credential policy denial returns the wrong-password result.
+					if err != nil || result.State != auth.SignInStateRejected || result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || result.Issuance.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) {
+						t.Fatal("denied policy delivered authentication or was distinguishable", err)
 					}
 					checks := probe.denyAt
 					if !probe.expire.IsZero() {

@@ -304,6 +304,12 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 		captcha.prove(t, ctx, f, features, client, base, origin, verified.Address.UserID, original, cookies)
 		return
 	}
+	if f.signinOracle != nil {
+		flow, cookies := issue("username")
+		proveSigninOracle(t, f.signinOracle, func(password string) (*http.Response, []byte) {
+			return call("POST", "/v1/username/signin", map[string]any{"flowID": string(flow.FlowID), "username": canonicalName, "password": password, "callbackURL": origin + "/reset"}, "", "", cookies)
+		}, "synthetic-wrong-password", "synthetic-registration-password")
+	}
 	r, signed, browser := login(canonicalName, true)
 	originalSignin := r
 	currentCookies, currentCSRF := append(browser, r.Cookies()...), r.Header.Get("X-CSRF-Token")

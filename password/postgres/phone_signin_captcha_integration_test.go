@@ -155,9 +155,10 @@ func TestNativePhoneSigninCaptchaDenialIntegration(t *testing.T) {
 					token = nil
 				}
 				result, err := service.SigninWithCaptcha(ctx, attempt, token)
-				if mode == "wrong-password-and-replay" {
+				if mode == "wrong-password-and-replay" || mode == "commit-denial" {
+					// A post-credential final denial returns the wrong-password result.
 					if err != nil || result.Validate() != nil || result.State != auth.SignInStateRejected || comparisons.Load() == 0 {
-						t.Fatal("phone wrong password lost its neutral rejection after genuine CAPTCHA", err)
+						t.Fatal("phone wrong password or final denial lost its neutral rejection after genuine CAPTCHA", mode, err)
 					}
 				} else if err == nil {
 					t.Fatal("rejected phone CAPTCHA or final policy was admitted")

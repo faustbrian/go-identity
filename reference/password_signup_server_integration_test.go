@@ -638,6 +638,8 @@ type signupGraphExtensions struct {
 	localeMagicLinkWrite                  *referenceMagicLinkLocaleWriteFixture
 	passwordChangeLocalization            *referencePasswordChangeLocalizationFixture
 	passwordChangeRevokeOther             *referencePasswordChangeRevokeOtherFixture
+	signinOracle                          bool
+	signinOracleEmail                     *referenceSigninOracleFixture
 	phoneVerificationLocale               *phoneVerificationLocaleFixture
 	phoneChangeLocale                     *phoneVerificationLocaleFixture
 	localeEmailDenial                     bool
@@ -1598,6 +1600,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.canonicalSessionFamilyCache != nil {
 		selectedAuthorization = referenceSessionFamilyCachePolicy{fallback: selectedAuthorization}
+	}
+	if extensions.signinOracle {
+		f.signinOracle = &signinOracleToggle{base: selectedAuthorization}
+		selectedAuthorization = f.signinOracle
 	}
 	calls := configureReferenceRegistrationWithField(t, &c, origin, field, selectedAuthorization)
 	var organizationSelectionConfig *reference.StoreConfiguration
@@ -7529,6 +7535,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.passwordChangeRevokeOther != nil {
 		changeJourney = extensions.passwordChangeRevokeOther
+	}
+	if extensions.signinOracleEmail != nil {
+		changeJourney = extensions.signinOracleEmail
 	}
 	proveReferenceRegistration(t, ctx, f, features, workers, client, network.URL, origin, policyNamespace, messages, calls, competing, changeScreens, changeJourney, extensions.mfaEnrollment, extensions.passwordMFA, extensions.emailAddressQueries, c.Email != nil && c.Email.Addresses != nil, extensions.oauthConfidentialOIDCLogout || extensions.oauthPublicOIDCLogout, extensions.mfaOTPReplacement, extensions.organizationMFAInvitationMine != nil, extensions.passwordRecovery)
 	if passkeyAuditExport && !passkeyAuditExportProved {
