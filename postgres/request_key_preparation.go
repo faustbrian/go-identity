@@ -187,7 +187,7 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	// The password-change and first-password owners pass only their dedicated
 	// proof denial; a ForbiddenError from any helper stays redacted like any failure.
 	//glippy:ignore error-type-assertion -- only the owner's unwrapped proof denial may pass; wrapped errors stay redacted.
-	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b)) {
+	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b)) {
 		return nil, identity.ProofDeniedError{}
 	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
@@ -229,6 +229,27 @@ func passwordChangePreparationDenial(b RequestKeyPreparationBinding) bool {
 // explicit policy Deny. The OAuth-source variant stays redacted.
 func firstPasswordPreparationDenial(b RequestKeyPreparationBinding) bool {
 	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.password.set" && b.Feature == FirstPasswordRegistration()
+}
+
+// emailManagementPreparationDenial selects only the native keyed email add,
+// change-request and verification-resend owner, whose preparation returns
+// ProofDeniedError for a genuine proof, CSRF or actor mismatch or an explicit
+// policy Deny. Address removal and current-address change stay redacted.
+func emailManagementPreparationDenial(b RequestKeyPreparationBinding) bool {
+	if b.Scope.Method != "POST" || b.Scope.ActorKind != authorization.SubjectUser || b.Scope.RouteID != b.Feature.Operation.OperationID ||
+		b.Feature.Contributor != (ContributorDescriptor{Owner: "identity/email/postgres", ContractID: "identity.email", Version: 1}) {
+		return false
+	}
+	for _, op := range [...]identity.FeatureOperation{
+		{Owner: "identity/email", OperationID: "identity.email.verification-send", SchemaID: "identity.email.verification-send.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+		{Owner: "identity/email", OperationID: "identity.email.change-request", SchemaID: "identity.email.change-request.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+		{Owner: "identity/email", OperationID: "identity.email.verification-send", SchemaID: "identity.email.verification-send.resend-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+	} {
+		if b.Feature.Operation == op {
+			return true
+		}
+	}
+	return false
 }
 
 // This per-invocation adapter reuses the established callback bounds, panic and

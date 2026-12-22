@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Pass through the native keyed email add, change-request and resend owner's
+  dedicated `ProofDeniedError` from request-key preparation. Address removal,
+  current-address change and every helper `ForbiddenError` stay redacted.
+
 - Pass through the native keyed first-password owner's dedicated
   `ProofDeniedError` from request-key preparation, so a foreign caller or an
   explicit policy Deny is a definite denial instead of `UnavailableError`. The
