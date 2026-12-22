@@ -19,6 +19,9 @@ type PreAuthIssueCommand struct {
 	CommandID     identity.CommandID
 	CorrelationID string
 	Record        PreAuthTransaction
+	// UserID is set only for a signed-in One Tap link start; the record
+	// carries its commitment.
+	UserID identity.UserID
 }
 
 // PreAuthIssueExecutor is the storage-neutral owned initiation/recovery seam.

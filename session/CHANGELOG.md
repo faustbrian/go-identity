@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add the signed-in One Tap link pre-auth: `PreAuthIntent.InitiatingSubject`,
+  `OneTapLinkSubjectCommitment`, `OneTapLinkStartPreAuthOperation`,
+  `NewAssertionOneTapLinkStartPreAuthIssuer` and
+  `PreAuthIssuer.PrepareOneTapLinkStart`. A link flow carries a commitment to
+  its tenant, initiating user and flow under a separate cookie domain; every
+  other profile keeps the subject zero and its framing byte-for-byte.
+
 - Add explicit `preserve` and `revoke-other` `RevokePolicy` selections and
   canonical `ParseRevokePolicy`. Zero stays invalid; each owning workflow
   still decides which selections it admits, so administrative password set

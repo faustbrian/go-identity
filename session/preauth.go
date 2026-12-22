@@ -85,6 +85,10 @@ type PreAuthIntent struct {
 	// their exact action and absent Remember. Scoped profiles need their
 	// dedicated projection so legacy owners cannot omit the original scope.
 	Purpose PreAuthPurpose
+	// InitiatingSubject is zero except for a signed-in One Tap link start,
+	// where it is OneTapLinkSubjectCommitment of the tenant, initiating user and
+	// flow. It binds the flow to that user; it is not authentication.
+	InitiatingSubject [32]byte
 }
 
 // PreAuthBinding preserves the original flow identity and timeline. ID alone
@@ -196,6 +200,9 @@ func validPreAuthBinding(b PreAuthBinding) bool {
 	if !authorityKey(string(i.TenantID), 128) || !authorityKey(i.Action, 128) || !authorityKey(i.PolicyID, 128) || i.PolicyVersion == 0 || i.Nonce == ([32]byte{}) || !preAuthURL(i.Origin, true) || i.CallbackURL != "" && !preAuthURL(i.CallbackURL, false) {
 		return false
 	}
+	if i.InitiatingSubject != ([32]byte{}) && (i.Purpose != PreAuthSessionIssuance || i.Action != oneTapStartAction || i.IdentifierBinding != ([32]byte{})) {
+		return false
+	}
 	switch i.Purpose {
 	case PreAuthEmailOTPPasswordRecovery:
 		if i.Action != EmailOTPPasswordRecoveryAction || i.Remember != (RememberPolicy{}) || i.IdentifierBinding == ([32]byte{}) || i.CallbackURL != "" {
@@ -284,7 +291,9 @@ func preAuthURL(raw string, origin bool) bool {
 // Phone recovery instead uses golib-preauth-cookie-phone-recovery-v1 NUL,
 // omits the remember choice/durations and requires the identifier commitment.
 // Transfer targets use golib-preauth-cookie-transfer-v1 NUL and omit both the
-// remember choice/durations and the identifier commitment.
+// remember choice/durations and the identifier commitment. A provider flow with
+// a nonzero InitiatingSubject uses golib-preauth-cookie-provider-subject-v1 NUL
+// and appends its 32 bytes after any identifier commitment.
 // No key fallback, raw-cookie storage, automatic disclosure, time sample or
 // validity renewal occurs. Compute only from authenticated original intent;
 // possession of the result is not an alternate credential or one-use proof.
@@ -336,6 +345,9 @@ func (t Token) preAuthDigestWithOAuth(k DigestKey, b PreAuthBinding, provider Pr
 	}
 	if provider.Mode != 0 {
 		domain = "golib-preauth-cookie-provider-v1\x00"
+		if b.Intent.InitiatingSubject != ([32]byte{}) {
+			domain = "golib-preauth-cookie-provider-subject-v1\x00"
+		}
 	}
 	if isRecovery {
 		domain = "golib-preauth-cookie-sso-recovery-v1\x00"
@@ -365,6 +377,9 @@ func (t Token) preAuthDigestWithOAuth(k DigestKey, b PreAuthBinding, provider Pr
 	}
 	if i.IdentifierBinding != ([32]byte{}) {
 		frame = append(frame, i.IdentifierBinding[:]...)
+	}
+	if i.InitiatingSubject != ([32]byte{}) {
+		frame = append(frame, i.InitiatingSubject[:]...)
 	}
 	if provider.Mode != 0 {
 		for _, value := range []string{provider.ProviderID, provider.ClientID} {

@@ -97,7 +97,7 @@ func (t Token) ProviderPreAuthDigest(k DigestKey, binding PreAuthBinding, select
 
 func validProviderPreAuthProfile(intent PreAuthIntent, selected PreAuthProviderBinding) bool {
 	if selected.ProviderVersion == 0 || !authorityKey(selected.ProviderID, 128) || !authorityKey(selected.ClientID, 1024) ||
-		intent.Action != "identity.oauth.onetap-start" || intent.Purpose != PreAuthSessionIssuance || intent.IdentifierBinding != ([32]byte{}) {
+		intent.Action != oneTapStartAction || intent.Purpose != PreAuthSessionIssuance || intent.IdentifierBinding != ([32]byte{}) {
 		return false
 	}
 	switch selected.Mode {

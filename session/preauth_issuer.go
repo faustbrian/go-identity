@@ -60,6 +60,9 @@ type PreAuthPrepareInput struct {
 	// IdentifierBinding is the workflow owner's original canonical-identifier
 	// commitment. It is retained unchanged, not computed or authenticated here.
 	IdentifierBinding [32]byte
+	// UserID is the signed-in initiating user of a One Tap link start only.
+	// The issuer derives the flow's InitiatingSubject from it.
+	UserID identity.UserID
 }
 
 // PreAuthIssuer owns original entropy and commit-gated flow-cookie delivery.
@@ -132,6 +135,9 @@ func newPreAuthIssuerWithOAuth(executor PreAuthIssuanceExecutor, c PreAuthIssuer
 		input.Remember = RememberPolicy{}
 	case PreAuthSessionIssuance:
 		// Session issuance keeps the resolved remember policy.
+		if operation == OneTapLinkStartPreAuthOperation() {
+			input.UserID = "configuration"
+		}
 	}
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	command, err := s.original(input, "AQEBAQEBAQEBAQEBAQEBAQ", [32]byte{1}, stamp, TokenDigest{KeyVersion: c.LookupKey.state.version, Sum: [32]byte{1}}, recovery)
@@ -158,7 +164,8 @@ type preparedPreAuthState struct {
 // clock and is never refreshed by retries or final-session remember policy.
 // No durable work, authentication, policy callback or proof consumption occurs.
 func (s *PreAuthIssuer) Prepare(input PreAuthPrepareInput) (PreparedPreAuthIssuance, error) {
-	if s != nil && (s.provider.Mode == PreAuthProviderRedirect || s.config.Purpose == PreAuthSSORecovery || s.config.Purpose == PreAuthOAuthAuthorization) {
+	if s != nil && (s.provider.Mode == PreAuthProviderRedirect || s.config.Purpose == PreAuthSSORecovery || s.config.Purpose == PreAuthOAuthAuthorization ||
+		s.operation == OneTapLinkStartPreAuthOperation()) {
 		return PreparedPreAuthIssuance{}, ErrInvalidIssuance
 	}
 	return s.prepare(input, "", nil, SSORecoveryPreAuthScope{})
@@ -231,15 +238,30 @@ func (s *PreAuthIssuer) prepare(input PreAuthPrepareInput, id identity.PreAuthTr
 
 func (s *PreAuthIssuer) original(i PreAuthPrepareInput, id identity.PreAuthTransactionID, nonce [32]byte, now time.Time, digest TokenDigest, recovery SSORecoveryPreAuthScope) (PreAuthIssueCommand, error) {
 	c := s.config
-	record, err := s.newOwnedPreAuthRecord(PreAuthTransactionSpec{Binding: PreAuthBinding{ID: id, Intent: PreAuthIntent{TenantID: i.TenantID, Action: c.Action, Origin: c.Origin, CallbackURL: c.CallbackURL, Nonce: nonce, Remember: i.Remember, PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, IdentifierBinding: i.IdentifierBinding, Purpose: c.Purpose}, IssuedAt: now, ExpiresAt: now.Add(c.FlowTTL)}, Cookie: digest, Version: 1}, recovery)
-	return PreAuthIssueCommand{CommandID: i.CommandID, CorrelationID: strings.Clone(i.CorrelationID), Record: record}, err
+	var subject [32]byte
+	if s.operation == OneTapLinkStartPreAuthOperation() {
+		if i.UserID == "" {
+			return PreAuthIssueCommand{}, ErrInvalidIssuance
+		}
+		subject = OneTapLinkSubjectCommitment(i.TenantID, i.UserID, id)
+	} else if i.UserID != "" {
+		return PreAuthIssueCommand{}, ErrInvalidIssuance
+	}
+	record, err := s.newOwnedPreAuthRecord(PreAuthTransactionSpec{Binding: PreAuthBinding{ID: id, Intent: PreAuthIntent{TenantID: i.TenantID, Action: c.Action, Origin: c.Origin, CallbackURL: c.CallbackURL, Nonce: nonce, Remember: i.Remember, PolicyID: c.PolicyID, PolicyVersion: c.PolicyVersion, IdentifierBinding: i.IdentifierBinding, Purpose: c.Purpose, InitiatingSubject: subject}, IssuedAt: now, ExpiresAt: now.Add(c.FlowTTL)}, Cookie: digest, Version: 1}, recovery)
+	return PreAuthIssueCommand{CommandID: i.CommandID, CorrelationID: strings.Clone(i.CorrelationID), Record: record, UserID: i.UserID}, err
 }
 
 func (s *PreAuthIssuer) binding(c PreAuthIssueCommand) identity.CommandBinding {
 	p, _ := s.projectOwnedPreAuthRecord(c.Record)
 	i := p.Binding.Intent
 	op := s.operation
-	return identity.CommandBinding{CommandID: c.CommandID, TenantID: i.TenantID, AnonymousFlowID: string(p.Binding.ID), ActorID: s.config.ActorID, ActorKind: authorization.SubjectServiceAccount, OperationID: op.OperationID, RecordID: string(p.Binding.ID), PolicyID: i.PolicyID, PolicyVersion: i.PolicyVersion, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, CorrelationID: c.CorrelationID}
+	b := identity.CommandBinding{CommandID: c.CommandID, TenantID: i.TenantID, AnonymousFlowID: string(p.Binding.ID), ActorID: s.config.ActorID, ActorKind: authorization.SubjectServiceAccount, OperationID: op.OperationID, RecordID: string(p.Binding.ID), PolicyID: i.PolicyID, PolicyVersion: i.PolicyVersion, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, CorrelationID: c.CorrelationID}
+	if op == OneTapLinkStartPreAuthOperation() {
+		// The signed-in user is the actor; the record keeps only its commitment,
+		// so the command supplies the user and the owner rechecks the match.
+		b.AnonymousFlowID, b.ActorKind, b.ActorID, b.UserID = "", authorization.SubjectUser, identity.ActorID(c.UserID), c.UserID
+	}
+	return b
 }
 
 func (s *PreAuthIssuer) originalProfile(c PreAuthIssueCommand) bool {

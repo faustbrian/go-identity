@@ -1,6 +1,8 @@
 package session
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"strings"
 	"time"
 
@@ -15,6 +17,53 @@ func OneTapStartPreAuthOperation() identity.FeatureOperation {
 		SchemaID: "oauth-onetap-start-v1", SchemaVersion: 1,
 		RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow,
 	}
+}
+
+const oneTapStartAction = "identity.oauth.onetap-start"
+
+// OneTapLinkStartPreAuthOperation identifies the signed-in One Tap link start.
+// Its flow is bound to the initiating user, not an anonymous flow. It conveys
+// no execution authority.
+func OneTapLinkStartPreAuthOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{
+		Owner: "identity/oauth/onetap", OperationID: oneTapStartAction,
+		SchemaID: "oauth-onetap-start-link-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired,
+	}
+}
+
+// OneTapLinkSubjectCommitment derives the InitiatingSubject of a signed-in One
+// Tap link flow: a domain-separated SHA-256 over the tenant, initiating user and
+// flow, each length-prefixed. It is a binding, not authentication.
+func OneTapLinkSubjectCommitment(tenant identity.TenantID, user identity.UserID, flow identity.PreAuthTransactionID) [32]byte {
+	frame := []byte("golib-preauth-onetap-link-subject-v1\x00")
+	for _, s := range []string{string(tenant), string(user), string(flow)} {
+		frame = binary.BigEndian.AppendUint16(frame, uint16(len(s)))
+		frame = append(frame, s...)
+	}
+	return sha256.Sum256(frame)
+}
+
+// NewAssertionOneTapLinkStartPreAuthIssuer selects the configured generic
+// provider/client for a signed-in, callback-only One Tap link start. Its flow
+// carries the initiating user's commitment. It performs no verification,
+// authentication or storage.
+func NewAssertionOneTapLinkStartPreAuthIssuer(executor PreAuthIssuanceExecutor, c PreAuthIssuerConfig, selected PreAuthProviderBinding) (*PreAuthIssuer, error) {
+	return newProviderPreAuthIssuer(executor, c, selected, OneTapLinkStartPreAuthOperation())
+}
+
+// PrepareOneTapLinkStart generates the nonce and cookie for an exact admitted
+// signed-in One Tap link binding: a user actor, its own UserID, and the flow as
+// RecordID. Only a link issuer accepts it. The flow is bound to that user.
+func (s *PreAuthIssuer) PrepareOneTapLinkStart(binding identity.CommandBinding, remember RememberPolicy) (PreparedPreAuthIssuance, error) {
+	if s == nil || s.operation != OneTapLinkStartPreAuthOperation() || binding.AnonymousFlowID != "" || binding.UserID == "" {
+		return PreparedPreAuthIssuance{}, ErrInvalidIssuance
+	}
+	id, err := identity.ParsePreAuthTransactionID(binding.RecordID)
+	if err != nil {
+		return PreparedPreAuthIssuance{}, ErrInvalidIssuance
+	}
+	input := PreAuthPrepareInput{CommandID: binding.CommandID, TenantID: binding.TenantID, CorrelationID: binding.CorrelationID, Remember: remember, UserID: binding.UserID}
+	return s.prepare(input, id, &binding, SSORecoveryPreAuthScope{})
 }
 
 // NewProviderPreAuthIssuer selects the trusted One Tap callback provider for
