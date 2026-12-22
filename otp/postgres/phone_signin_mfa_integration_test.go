@@ -130,11 +130,22 @@ func testNativePhoneMFASignin(t *testing.T, ctx context.Context, db *pgx.Conn, p
 		t.Fatal(err)
 	}
 	factor, _ := identity.NewCommandID()
+	// A structurally valid sealed secret: the pre-admission reader rejects
+	// corrupt rows, and this flow never decrypts or compares the factor.
+	aad, _ := envelope.NewContext(map[string]string{"purpose": "phone-mfa-test-secret"})
+	sealed, err := crypto.Encrypt(ctx, envelope.EncryptRequest{Plaintext: bytes.Repeat([]byte{7}, 20), KeyReference: "issue-envelope", Context: aad})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storedSecret, err := sealed.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Enrolled factor authority without a confirmed TOTP row must deny rather
 	// than fall back to single-factor or issue a TOTP-only continuation.
 	if active != 0 && scenario.mode != "enrolled-no-totp" {
 		if _, err := db.Exec(ctx, `INSERT INTO identity_mfa.totp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,algorithm,digits,period_seconds,skew_steps,issuer,encrypted_secret,created_command_id,created_purpose,created_at,enrollment_expires_at,confirmed_at)
- VALUES($1,$2,$3,2,1,1,'SHA1',6,30,1,'native-test',decode('01','hex'),$4,'identity.mfa.enable',clock_timestamp(),clock_timestamp()+interval '5 minutes',clock_timestamp())`, tenant, user, string(factor), seedCommand("identity.mfa.enable")); err != nil {
+ VALUES($1,$2,$3,2,1,1,'SHA1',6,30,1,'native-test',$5,$4,'identity.mfa.enable',clock_timestamp(),clock_timestamp()+interval '5 minutes',clock_timestamp())`, tenant, user, string(factor), seedCommand("identity.mfa.enable"), storedSecret); err != nil {
 			t.Fatal(err)
 		}
 	}
