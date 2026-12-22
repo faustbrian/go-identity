@@ -26,7 +26,12 @@ func TestAdminMFAResetFactorEffectNativeRowsPostgres(t *testing.T) {
 	opActivate := f.command(t, "tenant-a", "identity.mfa.otp-verify")
 	setCreate := f.command(t, "tenant-a", "identity.mfa.enable")
 	resetRaw := f.command(t, "tenant-a", "identity.admin.mfa-reset")
-	keyCreate := f.command(t, "tenant-a", "identity.mfa.security-key-register-options")
+	// Command rows for the pending enrollments, created before the fixture
+	// transaction locks identity.commands for its foreign keys.
+	keyCreates := make([][]byte, 70)
+	for i := range keyCreates {
+		keyCreates[i] = f.command(t, "tenant-a", "identity.mfa.security-key-register-options")
+	}
 	newID := func() string {
 		t.Helper()
 		id, err := identity.NewCommandID()
@@ -223,8 +228,14 @@ NOT EXISTS(SELECT 1 FROM identity_mfa.trusted_devices WHERE tenant_id='tenant-a'
 	// surviving immutable reference no longer blocks recovery.
 	for _, c := range []struct {
 		name    string
-		pending bool
-	}{{"selected native all erases abandoned pending security key", true}, {"selected native all ignores stale security-key reference", false}} {
+		pending int
+		expires string
+	}{
+		{"selected native all erases abandoned pending security key", 1, "clock_timestamp()-interval '15 minutes'"},
+		{"selected native all erases live pending security key", 1, "clock_timestamp()+interval '5 minutes'"},
+		{"selected native all erases more than 65 pending security keys", 70, "clock_timestamp()+interval '5 minutes'"},
+		{"selected native all ignores stale security-key reference", 0, ""},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			tx, err := setup.Begin(f.ctx)
 			if err != nil {
@@ -232,13 +243,20 @@ NOT EXISTS(SELECT 1 FROM identity_mfa.trusted_devices WHERE tenant_id='tenant-a'
 			}
 			defer tx.Rollback(context.Background())
 			factor := newID()
-			if c.pending {
-				if _, err := tx.Exec(f.ctx, `INSERT INTO identity_mfa.security_key_enrollments(tenant_id,user_id,factor_id,row_version,authority_version,rp_id,origin,rp_version,user_handle,created_command_id,created_purpose,created_at,expires_at)
-VALUES('tenant-a','storage-owner',$1,1,1,'example.com','https://login.example.com',1,decode(repeat('04',32),'hex'),$2,'identity.mfa.security-key-register-options',clock_timestamp()-interval '20 minutes',clock_timestamp()-interval '15 minutes')`, factor, keyCreate); err != nil {
-					t.Fatal("seed abandoned pending security key", err)
+			for i := 0; i < c.pending; i++ {
+				id := factor
+				if i > 0 {
+					id = newID()
 				}
-			} else if _, err := tx.Exec(f.ctx, `INSERT INTO identity_mfa.factor_references(tenant_id,user_id,factor_id,method) VALUES('tenant-a','storage-owner',$1,'security-key')`, factor); err != nil {
-				t.Fatal("seed stale security-key reference", err)
+				if _, err := tx.Exec(f.ctx, `INSERT INTO identity_mfa.security_key_enrollments(tenant_id,user_id,factor_id,row_version,authority_version,rp_id,origin,rp_version,user_handle,created_command_id,created_purpose,created_at,expires_at)
+VALUES('tenant-a','storage-owner',$1,1,1,'example.com','https://login.example.com',1,decode(repeat('04',32),'hex'),$2,'identity.mfa.security-key-register-options',`+c.expires+`-interval '5 minutes',`+c.expires+`)`, id, keyCreates[i]); err != nil {
+					t.Fatal("seed pending security key", err)
+				}
+			}
+			if c.pending == 0 {
+				if _, err := tx.Exec(f.ctx, `INSERT INTO identity_mfa.factor_references(tenant_id,user_id,factor_id,method) VALUES('tenant-a','storage-owner',$1,'security-key')`, factor); err != nil {
+					t.Fatal("seed stale security-key reference", err)
+				}
 			}
 			intent, err := mfa.NewAdminMFAResetIntent(mfa.AdminMFAResetIntentSpec{TenantID: "tenant-a", UserID: "storage-owner", AdministratorID: "reset-administrator", ApproverID: "reset-approver", Target: mfa.AllFactors, ExpectedAuthorityVersion: 1, Reason: "synthetic private storage reset"})
 			if err != nil {
@@ -258,10 +276,10 @@ VALUES('tenant-a','storage-owner',$1,1,1,'example.com','https://login.example.co
 			var version string
 			var active int32
 			var pending, references int
-			if err := tx.QueryRow(f.ctx, `SELECT a.version::text,a.active_factors,(SELECT count(*) FROM identity_mfa.security_key_enrollments WHERE tenant_id='tenant-a' AND user_id='storage-owner'),(SELECT count(*) FROM identity_mfa.factor_references WHERE tenant_id='tenant-a' AND factor_id=$1) FROM identity_mfa.factor_authorities a WHERE a.tenant_id='tenant-a' AND a.user_id='storage-owner'`, factor).Scan(&version, &active, &pending, &references); err != nil {
+			if err := tx.QueryRow(f.ctx, `SELECT a.version::text,a.active_factors,(SELECT count(*) FROM identity_mfa.security_key_enrollments WHERE tenant_id='tenant-a' AND user_id='storage-owner'),(SELECT count(*) FROM identity_mfa.factor_references WHERE tenant_id='tenant-a' AND user_id='storage-owner' AND method='security-key') FROM identity_mfa.factor_authorities a WHERE a.tenant_id='tenant-a' AND a.user_id='storage-owner'`).Scan(&version, &active, &pending, &references); err != nil {
 				t.Fatal(err)
 			}
-			if version != "2" || active != 0 || pending != 0 || references != 1 {
+			if version != "2" || active != 0 || pending != 0 || references != max(c.pending, 1) {
 				t.Fatal("selected native-all did not reset to known-empty with the reference intact", version, active, pending, references)
 			}
 		})
