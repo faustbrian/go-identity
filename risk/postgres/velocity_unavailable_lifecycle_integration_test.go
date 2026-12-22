@@ -9,11 +9,26 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	identityoutbox "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
 var _ RiskEpochUnavailableLifecycleWriter = (*identityoutbox.Contributor)(nil)
+
+// misreportingUnavailableWriter answers persistence with a fixed inserted
+// flag and writes nothing, standing in for a broken outbox owner.
+type misreportingUnavailableWriter struct{ inserted bool }
+
+func (misreportingUnavailableWriter) RiskEpochUnavailableSchema() identity.LifecycleEventSchemaV1 {
+	return identity.LifecycleRiskEpochUnavailableV1
+}
+
+func (w misreportingUnavailableWriter) PersistRiskEpochUnavailable(context.Context, pgx.Tx, kernel.RiskEpochUnavailableLifecycle) (bool, error) {
+	return w.inserted, nil
+}
 
 func installUnavailableLifecycle(t *testing.T, ctx context.Context, c VelocityJournalConfig) {
 	t.Helper()
@@ -171,6 +186,41 @@ CREATE TRIGGER reject_epoch_unavailable BEFORE INSERT ON public.outbox_messages 
 		}
 		if err := f.r.InvalidateHealthyLifecycle(ctx, lifecycle); err != nil || unavailableMessages(tenant) != 1 {
 			t.Fatal("retry after the outbox recovered did not withdraw once", err)
+		}
+	})
+
+	t.Run("writer-misreports-fails-closed", func(t *testing.T) {
+		f, healthy, tenant := healthyPublishedEpoch(t, ctx, journal, writer, 155)
+		command, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		audit, err := f.r.PrepareUnavailableAudit(ctx, healthy, VelocityUnavailableAuditInput{CommandID: command, CorrelationID: command, WorkerActorID: identity.SubjectID(command), PolicyID: string(command)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A first withdrawal reported as a retained duplicate is refused.
+		broken, err := f.r.PrepareUnavailableLifecycle(ctx, audit, misreportingUnavailableWriter{inserted: false})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.r.InvalidateHealthyLifecycle(ctx, broken); err == nil {
+			t.Fatal("first withdrawal accepted a duplicate report")
+		}
+		if state, revision, withdrawn := epochState(f); state != "healthy" || revision != "1" || withdrawn != nil {
+			t.Fatal("refused withdrawal changed the epoch", state, revision)
+		}
+		real, err := f.r.PrepareUnavailableLifecycle(ctx, audit, writer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.r.InvalidateHealthyLifecycle(ctx, real); err != nil || unavailableMessages(tenant) != 1 {
+			t.Fatal("real withdrawal after the refused one failed", err)
+		}
+		// A reconcile reported as new persistence is refused too.
+		replay := VelocityUnavailableLifecycle{state: &velocityUnavailableLifecycle{owner: real.state.owner, audit: real.state.audit, writer: misreportingUnavailableWriter{inserted: true}, event: real.state.event}}
+		if err := f.r.InvalidateHealthyLifecycle(ctx, replay); err == nil {
+			t.Fatal("reconcile accepted a new-persistence report")
 		}
 	})
 
