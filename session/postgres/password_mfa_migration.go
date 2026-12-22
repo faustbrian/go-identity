@@ -29,14 +29,14 @@ import (
 // briefly locks and drops the predecessor pair. Lock acquisition is bounded to
 // two seconds. Password MFA records are admitted only after all three steps.
 //
-// Only PhoneOTPMFARecordMigrationSource can follow the password_mfa_v1 pair;
-// trusted-device records, security-key MFA, passkey MFA, recovery codes and
-// the OTP factor cannot. Install trusted-device records before password MFA when a history
-// needs them. Security-key MFA cannot be combined with this predecessor path
-// in either order, because this source does not accept its record check. A
-// history that needs password and security-key MFA installs password MFA
-// through the single-step v6 path directly after MFAMigrationSource, then
-// security-key MFA, which accepts session_record_binding_v7.
+// Only SecurityKeyMFARecordMigrationSource and PhoneOTPMFARecordMigrationSource
+// can follow the password_mfa_v1 pair; trusted-device records, passkey MFA,
+// recovery codes and the OTP factor cannot be installed after it, so install
+// trusted-device records before password MFA when a history needs them. When a
+// history needs both, install security-key MFA after password MFA: this source
+// does not accept the security-key record check, so the reverse order is
+// unsupported. Install phone OTP last, after security-key MFA, because the
+// security-key source does not accept the phone_otp_mfa_v1 check.
 type PasswordMFAMigrationSource struct {
 	Schema             string
 	Version            migrations.Version

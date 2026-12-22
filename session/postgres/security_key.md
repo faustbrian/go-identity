@@ -27,6 +27,11 @@ record histories. The source reads the actual validated checks rather than
 guessing which optional profiles are installed. Unsupported or changed
 predecessor/replacement custody denies.
 
+With password MFA, install security-key MFA after it: the password MFA source
+does not accept the security-key record check, so the reverse order is
+unsupported. Install phone OTP MFA after security-key MFA, because this source
+does not accept the phone OTP record check.
+
 The existing migration Runner owns these three transactions:
 
 1. Expansion briefly takes `ACCESS EXCLUSIVE` and adds `NOT VALID` replacements
