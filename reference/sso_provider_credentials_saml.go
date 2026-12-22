@@ -32,5 +32,10 @@ func (s *ssoProviderCredentialsState) rotateSAMLProviderCredentials(ctx context.
 	if err != nil {
 		return sso.ProviderCredentialsRotateResult{}, err
 	}
+	if s.cutsOver(request.OverlapPolicy) {
+		if native, err = native.WithEnabledCredentialCutover(); err != nil {
+			return sso.ProviderCredentialsRotateResult{}, err
+		}
+	}
 	return native.ProviderCredentialsRotate(ctx, request)
 }

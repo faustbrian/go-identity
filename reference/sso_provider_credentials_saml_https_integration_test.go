@@ -124,6 +124,7 @@ func proveReferenceSSOProviderCredentialsSAMLHTTPS(t *testing.T, ctx context.Con
 	if result, err := stores.ReferenceMigrationApply(ctx, apply); err != nil || result.Result.State() != reference.MigrationApplied {
 		t.Fatal("apply original credential and SAML protocol histories", err)
 	}
+	cutoverDomain := prepareReferenceCutoverDomain(t, ctx, f, &ownerFixture, bearer, actor.UserID, created.OrganizationID, "saml-credentials.example.invalid")
 	if err := selectedFeatures.Initialize(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -287,6 +288,37 @@ func proveReferenceSSOProviderCredentialsSAMLHTTPS(t *testing.T, ctx context.Con
 	if status, retry := post(client, api.URL, string(selectedOrigin), key); status != http.StatusOK || !bytes.Equal(retry, first) || !reflect.DeepEqual(state(), after) {
 		t.Fatal("expired original SAML signing ciphertext lost exact keyed recovery", status)
 	}
+	org := string(created.OrganizationID)
+	proveReferenceCredentialsCutoverHTTPS(t, ctx, f, cutoverDomain, cookies, csrf, referenceCredentialsCutover{
+		provider: provider, version: 3, generation: 2, state: state,
+		ordinary: referenceCutoverGraph{client: client, base: api.URL, origin: string(selectedOrigin)},
+		cutover: startReferenceCredentialsCutoverGraph(t, ctx, config, deps, workers, selected, func(c reference.StoreConfiguration, _ identityhttp.Origin) (reference.StoreSet, error) {
+			return reference.ComposeStoresWithSAMLSSOProviderCredentials(c, deps, selectedOrigin)
+		}),
+		body: func(version, generation uint64) []byte {
+			_, body, _ := referenceSSOProviderCredentialsSAMLReference(t, ctx, deps, org, provider, version, generation, time.Minute)
+			return body
+		},
+		enable: func(domain organization.DomainProof) {
+			enabler, err := setup.WithProviderEnableAuthorization(referenceEnterpriseOIDCPolicy{allowSAML: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Protocol enablement also requires its configured disable owner.
+			if enabler, err = enabler.WithProviderDisableAuthorization(referenceEnterpriseOIDCPolicy{allowSAML: true}); err != nil {
+				t.Fatal(err)
+			}
+			checkpoint, err := enabler.ObserveSAMLProviderCredentialCheckpoint(ctx, provider, 3)
+			if err != nil {
+				t.Fatal("observe the browser-rotated SAML signer", err)
+			}
+			enabled, err := enabler.ProviderEnable(ctx, sso.ProviderEnableRequest{ProviderID: provider, ExpectedVersion: 3, CredentialCheckpoint: checkpoint,
+				DomainProofCheckpoint: sso.DomainProofCheckpoint{Key: organization.DomainProofKey(domain), ProofVersion: domain.ProofVersion}, IdempotencyKey: enterpriseKey(t, "saml-provider-credentials-enable")})
+			if err != nil || enabled.Completion.Outcome != identity.CommitOutcomeCommitted || !enabled.Provider.Enabled {
+				t.Fatal("native owner did not enable the rotated SAML provider", err)
+			}
+		},
+	})
 	if providerConnections.Load() != 0 {
 		t.Fatal("local SAML registration or signing rotation contacted the configured provider")
 	}

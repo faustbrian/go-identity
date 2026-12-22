@@ -34,12 +34,13 @@ type SSOProviderCredentialsConfiguration struct {
 	IngressKeyID             string
 	MaximumReferenceLifetime time.Duration
 	Authorization            ssopg.ProviderCredentialsAuthorization
-	// EnabledCutover also selects immediate credential cutover of an
-	// already-enabled static OIDC provider, without grace or usable
-	// predecessor. The route then accepts overlap mode "enabled-immediate";
-	// sign-ins bound to the predecessor are refused after commit and static
-	// login profiles must select the successor version and generation.
-	// OAuth2 and SAML compositions reject it.
+	// EnabledCutover also selects immediate cutover of an already-enabled
+	// static provider's installed credential (OIDC or OAuth2 client secret, or
+	// SAML SP signing key), without grace or usable predecessor. The route then
+	// accepts overlap mode "enabled-immediate"; sign-ins bound to the
+	// predecessor are refused after commit and static login profiles must
+	// select the successor version and generation. SAML IdP trust is never
+	// cut over this way.
 	EnabledCutover bool
 }
 
@@ -115,9 +116,6 @@ func composeSSOProviderCredentialsForSelection(c StoreConfiguration, d Reference
 	if c.SSOProviderCredentials == nil {
 		return nil, nil
 	}
-	if c.SSOProviderCredentials.EnabledCutover && protocol != "oidc" {
-		return nil, identity.InvalidInputError{Field: "reference_sso_provider_credentials"}
-	}
 	invalid := identity.InvalidInputError{Field: "reference_sso_provider_credentials"}
 	if d.PostgreSQL == nil || crypto == nil || sessions == nil || sessions.cookie == nil || org == nil || len(c.Session.CSRFKeys) < 1 || len(c.Session.CSRFKeys) > 4 {
 		return nil, invalid
@@ -190,6 +188,11 @@ func (s *ssoProviderCredentialsState) RotateProviderCredentials(ctx context.Cont
 		if err != nil {
 			return sso.ProviderCredentialsRotateResult{}, err
 		}
+		if s.cutsOver(r.OverlapPolicy) {
+			if native, err = native.WithEnabledCredentialCutover(); err != nil {
+				return sso.ProviderCredentialsRotateResult{}, err
+			}
+		}
 		return native.ProviderCredentialsRotate(ctx, request)
 	}
 	if s.protocol != "oidc" {
@@ -199,13 +202,19 @@ func (s *ssoProviderCredentialsState) RotateProviderCredentials(ctx context.Cont
 	if err != nil {
 		return sso.ProviderCredentialsRotateResult{}, err
 	}
-	if s.scope.EnabledCutover && r.OverlapPolicy.ValidateForEnabledProvider() == nil {
+	if s.cutsOver(r.OverlapPolicy) {
 		native, err = native.WithEnabledCredentialCutover()
 		if err != nil {
 			return sso.ProviderCredentialsRotateResult{}, err
 		}
 	}
 	return native.ProviderCredentialsRotate(ctx, request)
+}
+
+// cutsOver selects the native aware copy only for a selected composition and
+// an enabled-policy request; every other request keeps the ordinary service.
+func (s *ssoProviderCredentialsState) cutsOver(policy sso.CredentialOverlapPolicy) bool {
+	return s.scope.EnabledCutover && policy.ValidateForEnabledProvider() == nil
 }
 
 var _ ssohttp.ProviderCredentialsRotateOwner = (*ssoProviderCredentialsState)(nil)

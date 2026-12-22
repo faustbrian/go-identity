@@ -136,6 +136,7 @@ func proveReferenceSSOProviderCredentialsOAuth2HTTPS(t *testing.T, ctx context.C
 	if result, err := stores.ReferenceMigrationApply(ctx, apply); err != nil || result.Result.State() != reference.MigrationApplied {
 		t.Fatal("apply selected native provider and incumbent OAuth2 protocol histories", err)
 	}
+	cutoverDomain := prepareReferenceCutoverDomain(t, ctx, f, &ownerFixture, bearer, actor.UserID, created.OrganizationID, "oauth2-credentials.example.invalid")
 	if err := selectedFeatures.Initialize(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -280,6 +281,37 @@ func proveReferenceSSOProviderCredentialsOAuth2HTTPS(t *testing.T, ctx context.C
 	if status, retry := post(client, api.URL, selectedOrigin, body); status != http.StatusOK || !bytes.Equal(retry, first) || !reflect.DeepEqual(state(), after) {
 		t.Fatal("original OAuth2 ciphertext/key retry changed its durable result", status)
 	}
+	org := string(created.OrganizationID)
+	proveReferenceCredentialsCutoverHTTPS(t, ctx, f, cutoverDomain, cookies, csrf, referenceCredentialsCutover{
+		provider: provider, version: 3, generation: 2, state: state,
+		ordinary: referenceCutoverGraph{client: client, base: api.URL, origin: selectedOrigin},
+		cutover: startReferenceCredentialsCutoverGraph(t, ctx, config, deps, workers, selected, func(c reference.StoreConfiguration, _ identityhttp.Origin) (reference.StoreSet, error) {
+			return reference.ComposeStoresWithOAuth2SSOProviderCredentials(c, deps)
+		}),
+		body: func(version, generation uint64) []byte {
+			_, body := referenceSSOProviderCredentialsOAuth2Reference(t, ctx, deps, org, provider, version, generation)
+			return body
+		},
+		enable: func(domain organization.DomainProof) {
+			enabler, err := setup.WithProviderEnableAuthorization(referenceEnterpriseOIDCPolicy{allowOAuth2: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Protocol enablement also requires its configured disable owner.
+			if enabler, err = enabler.WithProviderDisableAuthorization(referenceEnterpriseOIDCPolicy{allowOAuth2: true}); err != nil {
+				t.Fatal(err)
+			}
+			checkpoint, err := enabler.ObserveOAuth2ProviderCredentialCheckpoint(ctx, provider, 3)
+			if err != nil {
+				t.Fatal("observe the browser-rotated OAuth2 credential", err)
+			}
+			enabled, err := enabler.ProviderEnable(ctx, sso.ProviderEnableRequest{ProviderID: provider, ExpectedVersion: 3, CredentialCheckpoint: checkpoint,
+				DomainProofCheckpoint: sso.DomainProofCheckpoint{Key: organization.DomainProofKey(domain), ProofVersion: domain.ProofVersion}, IdempotencyKey: enterpriseKey(t, "oauth2-provider-credentials-enable")})
+			if err != nil || enabled.Completion.Outcome != identity.CommitOutcomeCommitted || !enabled.Provider.Enabled {
+				t.Fatal("native owner did not enable the rotated OAuth2 provider", err)
+			}
+		},
+	})
 	if providerConnections.Load() != 0 {
 		t.Fatal("local OAuth2 credential registration or rotation contacted the configured provider")
 	}

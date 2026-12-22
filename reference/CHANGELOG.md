@@ -17,6 +17,12 @@
   discovery projection under the shared safe-read admission. Other routes are
   unchanged.
 
+- Let `SSOProviderCredentialsConfiguration.EnabledCutover` also select the
+  OAuth2 and SAML SP-signing credentials routes. Each composes the native aware
+  browser copy only for an `enabled-immediate` request; revoke OAuth2 grants
+  before a cutover, because pre-cutover grants can no longer be refreshed or
+  revoked.
+
 - Add `SSOProviderUpdateConfiguration.SAMLTrustedOrigin` so the browser
   provider-update route also accepts the static SAML profile (IdP
   HTTP-Redirect endpoint and mapping only) for providers registered under that
