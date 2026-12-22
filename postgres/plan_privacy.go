@@ -26,7 +26,7 @@ func encodePrivacyExportRequestPlan(binding identity.CommandBinding, fingerprint
 		plan.MagicLinkRegistration != nil || plan.PasskeyRegistration != nil || plan.SignupAcceptance || plan.SignupCaptchaRequired ||
 		plan.MagicLinkRequestAcceptance || plan.IdentifierAdmission != nil || plan.Lifecycle != nil || plan.Delivery != nil ||
 		plan.CapabilityIssuance != nil || plan.AccountLinkState != nil || plan.OTP != nil || plan.RiskEvidence != nil || plan.CaptchaEvidence != nil ||
-		plan.CommandCounters != nil || plan.CaptchaReplayReservation || plan.Feature != nil || plan.SubjectType != "" {
+		plan.CommandCounters != nil || plan.CaptchaReplayReservation || plan.CaptchaConfigurationSuccessor || plan.Feature != nil || plan.SubjectType != "" {
 		return nil, invalidPlan()
 	}
 	// go-audit/postgres IdentityContributor.Descriptor (identity.go, source
