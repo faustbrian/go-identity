@@ -919,7 +919,7 @@ func (p *factorUpdatePhase) checkRemoval(ctx context.Context, w kernel.Work) err
 		rows.Close()
 		sql := `SELECT NOT EXISTS(SELECT 1 FROM ` + p.state.factorTable() + ` WHERE tenant_id=$1 AND user_id=$2 AND state<>3) AND NOT EXISTS(SELECT 1 FROM identity_mfa.recovery_sets WHERE tenant_id=$1 AND user_id=$2 AND state<>3)`
 		if p.state.shared.config.Profiles.SecurityKeys {
-			sql += ` AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2)`
+			sql += ` AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_enrollments e WHERE e.tenant_id=$1 AND e.user_id=$2 AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_factors f WHERE f.tenant_id=e.tenant_id AND f.factor_id=e.factor_id))`
 		}
 		all, err := w.Query(ctx, sql, string(b.TenantID), string(b.UserID))
 		if err != nil {
@@ -998,7 +998,7 @@ func (p *factorUpdatePhase) revokePendingForDisable(ctx context.Context, w kerne
 	return nil
 }
 
-const securityKeyDisablePendingSQL = `DELETE FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2`
+const securityKeyDisablePendingSQL = `DELETE FROM identity_mfa.security_key_enrollments e WHERE e.tenant_id=$1 AND e.user_id=$2 AND NOT EXISTS(SELECT 1 FROM identity_mfa.security_key_factors f WHERE f.tenant_id=e.tenant_id AND f.factor_id=e.factor_id)`
 
 func (p *factorUpdatePhase) destroy() {
 	if p.replacement != nil {

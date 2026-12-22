@@ -9,13 +9,11 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/faustbrian/go-audit"
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
@@ -128,6 +126,13 @@ type securityKeyEnrollmentParent struct {
 	results                   map[identity.CommandID]securityKeyEnrollmentRun
 	last                      *securityKeyEnrollmentOwner
 	lastErr                   error
+	// Activation selection for FinalizeRegistration; FactorID defaults to the
+	// pending factor created by the verified ceremony.
+	activation        SecurityKeyActivationPreparation
+	denyActivation    bool
+	activationPrimary *securityKeyActivationPrimaryFixture
+	expiry            time.Time
+	activations       map[identity.CommandID]securityKeyActivationRun
 }
 
 // securityKeyEnrollmentRun is one native execution's coordinator result,
@@ -138,7 +143,7 @@ type securityKeyEnrollmentRun struct {
 	native, resultErr error
 }
 
-func (s *securityKeyEnrollmentParent) coordinator(owner *securityKeyEnrollmentOwner) (*kernel.Coordinator, *kernel.ContributorRegistry, error) {
+func (s *securityKeyEnrollmentParent) coordinator(owner kernel.Contributor) (*kernel.Coordinator, *kernel.ContributorRegistry, error) {
 	directory, err := kernel.NewRepository(s.pool, kernel.Config{MaximumDuration: 5 * time.Second})
 	if err != nil {
 		return nil, nil, err
@@ -222,54 +227,8 @@ func (s *securityKeyEnrollmentParent) execute(ctx context.Context, owner *securi
 		return identity.CommandResult{}, err
 	}
 	owner.command = command
-	coordinator, registry, err := s.coordinator(owner)
-	if err != nil {
-		return identity.CommandResult{}, err
-	}
 	life := kernel.LifecyclePlan{EventType: "factor.enrollment-created.v1", BeforeVersion: 0, AfterVersion: 1}
-	builder, _ := audit.NewBuilder(audit.BuilderConfig{})
-	seed, err := builder.Build(audit.RecordInput{OccurredAt: time.Now().UTC().Truncate(time.Microsecond), Action: b.OperationID, Outcome: audit.OutcomeSucceeded,
-		Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: "factor", ID: b.RecordID},
-		Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: "1"},
-		Changes: audit.ChangeSetInput{Redacted: true}, Attributes: map[string]string{"command.id": string(b.CommandID), "aggregate.type": "factor", "aggregate.id": b.RecordID,
-			"aggregate.before_version": strconv.FormatUint(life.BeforeVersion, 10), "aggregate.after_version": strconv.FormatUint(life.AfterVersion, 10), "retention.class": "protected"}})
-	if err != nil {
-		return identity.CommandResult{}, err
-	}
-	digest, err := kernel.FeatureAuditBindingDigest(b, op, "factor", seed)
-	if err != nil {
-		return identity.CommandResult{}, err
-	}
-	declaration := kernel.CommandPlan{Contributors: registry.Descriptors(), SubjectType: "factor", Feature: &kernel.FeatureRegistration{Contributor: owner.Descriptor(), Operation: op}, Lifecycle: &life,
-		Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}}
-	plan, err := coordinator.PrepareCommandPlan(b, command, declaration)
-	if err != nil {
-		return identity.CommandResult{}, err
-	}
-	return s.run(ctx, coordinator, owner, b, command, plan, now)
-}
-
-func (s *securityKeyEnrollmentParent) run(ctx context.Context, coordinator *kernel.Coordinator, owner *securityKeyEnrollmentOwner, b identity.CommandBinding, command identity.Command, plan kernel.CommandPlan, now time.Time) (identity.CommandResult, error) {
-	reservation, result, err := coordinator.ReserveCommand(ctx, b, command, plan)
-	if err != nil || reservation == (kernel.Reservation{}) {
-		return result, err
-	}
-	if err := owner.write.Generate(ctx, now); err != nil {
-		return identity.CommandResult{}, err
-	}
-	if s.afterGenerate != nil {
-		s.afterGenerate()
-	}
-	w, err := coordinator.Begin(ctx, reservation)
-	if err != nil {
-		return identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeUnknown}, err
-	}
-	defer coordinator.Abort(w, identity.UnavailableError{})
-	provisional, err := coordinator.ApplyFeature(ctx, w, command)
-	if err != nil {
-		return coordinator.Abort(w, err)
-	}
-	return coordinator.Commit(w, provisional)
+	return s.runFeature(ctx, owner, b, command, op, life, func(ctx context.Context) error { return owner.write.Generate(ctx, now) })
 }
 
 type securityKeyEnrollmentFixture struct {
@@ -298,7 +257,7 @@ func newSecurityKeyEnrollmentFixture(t *testing.T) *securityKeyEnrollmentFixture
 	})
 	ctx, pool, _ := newOAuthSigninFactorStore(t)
 	native := RecoveryMigrationSource{Base: TOTPFactorMigrationSource{Base: ContinuationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
-	mfaHistory, err := (SecurityKeyEnrollmentMigrationSource{Base: OTPFactorMigrationSource{Base: FactorReferenceMigrationSource{Base: native, Version: 5}, Version: 6}, Version: 7}).Load(ctx)
+	mfaHistory, err := (SecurityKeyFactorMigrationSource{Base: SecurityKeyEnrollmentMigrationSource{Base: OTPFactorMigrationSource{Base: FactorReferenceMigrationSource{Base: native, Version: 5}, Version: 6}, Version: 7}, Version: 8}).Load(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +312,8 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','user-a',1,0,decod
 	f := &securityKeyEnrollmentFixture{ctx: ctx, pool: pool}
 	f.parent = &securityKeyEnrollmentParent{Store: store, pool: pool, config: config, authority: 1, ttl: 5 * time.Minute, profiles: FactorProfiles{OTP: true},
 		created: func(now time.Time) time.Time { return now }, primary: &securityKeyPrimaryFixture{deadline: time.Now().Add(time.Minute)},
-		retained: map[identity.CommandID]SecurityKeyEnrollmentPreparation{}, results: map[identity.CommandID]securityKeyEnrollmentRun{}}
+		retained: map[identity.CommandID]SecurityKeyEnrollmentPreparation{}, results: map[identity.CommandID]securityKeyEnrollmentRun{},
+		activations: map[identity.CommandID]securityKeyActivationRun{}, activationPrimary: &securityKeyActivationPrimaryFixture{}}
 	key, err := webauthn.NewChallengeDigestKey(bytes.Repeat([]byte{9}, 32))
 	if err != nil {
 		t.Fatal(err)

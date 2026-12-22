@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add SecurityKeyFactorMigrationSource, a new step after the pending
+  security-key history, and SecurityKeyActivationWrite: the genuine verified
+  registration of the ceremony that created a pending enrollment confirms that
+  factor (factor version 1 to 2) with a mandatory original session and CSRF
+  primary in Apply and final Check, a factor-generation compare-and-set and the
+  WebAuthn registration in one Work. Confirmed keys register their factor
+  reference and leave the pending budget and reset fences, so
+  FactorProfiles.SecurityKeys now requires both security-key migration steps.
 - Add StageAdminMFAResetFactorWorkSelected. With FactorProfiles.SecurityKeys
   selected, the native-all admin reset scopes its unsupported-method guard to
   live security-key state: it locks and erases pending security-key enrollments
