@@ -53,10 +53,6 @@ func oneTapRedirectCSRFValue(value string) bool {
 
 // Keep the deployed popup intent frame unchanged. Redirect has a separate
 // domain and length-framed exact registered endpoint in addition to that frame.
-func oneTapRedirectCallbackIntent(key [32]byte, browser session.TokenDigest, c onetap.Callback) [32]byte {
-	return oneTapSubmittedRedirectIntent(key, browser, oneTapLegacySubmission(c))
-}
-
 func oneTapSubmittedRedirectIntent(key [32]byte, browser session.TokenDigest, c oneTapSubmittedCallback) [32]byte {
 	original := oneTapSubmittedCallbackIntent(key, browser, c)
 	mac := hmac.New(sha256.New, key[:])

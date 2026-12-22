@@ -88,6 +88,7 @@ func (p *ProxyGlobalCompromisePair) source(ctx context.Context, scope kernel.OAu
 	if err != nil {
 		return kernel.OAuthProxyGlobalConsumerAdmission{}, providerAuthorityFailure(work)
 	}
+	//glippy:ignore discarded-error -- safety net; after Commit, Rollback only reports the closed transaction.
 	defer tx.Rollback(work)
 	admission, err := kernel.PrepareOAuthProxyGlobalConsumer(work, tx, scope, p.contract, p.settle)
 	if err != nil {
@@ -188,6 +189,7 @@ func (p *ProxyGlobalCompromisePair) Acknowledge(ctx context.Context, scope kerne
 	if err != nil {
 		return kernel.OAuthProxyGlobalConsumerAdmission{}, providerAuthorityFailure(work)
 	}
+	//glippy:ignore discarded-error -- safety net; after Commit, Rollback only reports the closed transaction.
 	defer tx.Rollback(work)
 	ack, err := kernel.AcknowledgeOAuthProxyGlobalConsumer(work, tx, scope, p.contract)
 	if err != nil {

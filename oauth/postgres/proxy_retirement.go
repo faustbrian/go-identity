@@ -158,6 +158,7 @@ func (p *proxyRetirementPhase) executeCommand(ctx context.Context, pool *databas
 	if err != nil {
 		return identity.CommandResult{}, err
 	}
+	//glippy:ignore discarded-error -- safety net for early returns; after Commit it only reports closed Work.
 	defer coordinator.Abort(work, identity.UnavailableError{})
 	applied, err := coordinator.ApplyFeature(ctx, work, command)
 	if err != nil {

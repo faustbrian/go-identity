@@ -160,10 +160,6 @@ func (p *oneTapCallbackPhase) validUntil(provider, observed time.Time) time.Time
 	return until
 }
 
-func oneTapCallbackFields(record session.Session, account kernel.ProviderAccountAdmission) ([]identity.FeatureField, error) {
-	return oneTapCallbackSignupFields(record, account, nil)
-}
-
 func oneTapCallbackSignupFields(record session.Session, account kernel.ProviderAccountAdmission, signup *kernel.OAuthSignupIntent) ([]identity.FeatureField, error) {
 	fields, err := sessionpg.OneTapCallbackSessionFields(record)
 	if err != nil {
