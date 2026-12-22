@@ -232,14 +232,20 @@ func TestEmailCurrentAddressSelectionFailsClosed(t *testing.T) {
 		t.Fatal("supported current-address selection denied", err)
 	}
 	for name, mutate := range map[string]func(*EmailConfiguration){
-		"no-change":       func(e *EmailConfiguration) { e.Change = nil },
-		"unkeyed":         func(e *EmailConfiguration) { e.Change.Keyed = nil },
-		"sole-verified":   func(e *EmailConfiguration) { e.Change.Native.Change.CurrentAddress = email.PrimaryOrSoleVerifiedAddress },
-		"resend":          func(e *EmailConfiguration) { e.Change.Native.ResendInterval = time.Minute },
-		"stored-locale":   func(e *EmailConfiguration) { e.Change.UseStoredLocale = true },
-		"totp":            func(e *EmailConfiguration) { e.TOTPChange = true },
-		"plain-endpoint":  func(e *EmailConfiguration) { e.CurrentAddress = &EmailCurrentAddressConfiguration{Endpoint: "http://tenant.example/old", TemplateID: "old-link", TemplateVersion: 1} },
-		"absent-template": func(e *EmailConfiguration) { e.CurrentAddress = &EmailCurrentAddressConfiguration{Endpoint: current.Endpoint, TemplateVersion: 1} },
+		"no-change": func(e *EmailConfiguration) { e.Change = nil },
+		"unkeyed":   func(e *EmailConfiguration) { e.Change.Keyed = nil },
+		"sole-verified": func(e *EmailConfiguration) {
+			e.Change.Native.Change.CurrentAddress = email.PrimaryOrSoleVerifiedAddress
+		},
+		"resend":        func(e *EmailConfiguration) { e.Change.Native.ResendInterval = time.Minute },
+		"stored-locale": func(e *EmailConfiguration) { e.Change.UseStoredLocale = true },
+		"totp":          func(e *EmailConfiguration) { e.TOTPChange = true },
+		"plain-endpoint": func(e *EmailConfiguration) {
+			e.CurrentAddress = &EmailCurrentAddressConfiguration{Endpoint: "http://tenant.example/old", TemplateID: "old-link", TemplateVersion: 1}
+		},
+		"absent-template": func(e *EmailConfiguration) {
+			e.CurrentAddress = &EmailCurrentAddressConfiguration{Endpoint: current.Endpoint, TemplateVersion: 1}
+		},
 	} {
 		e := &EmailConfiguration{Change: change(), CurrentAddress: current}
 		mutate(e)

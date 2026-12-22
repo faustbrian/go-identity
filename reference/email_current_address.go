@@ -12,7 +12,9 @@ import (
 // emailCurrentAddressPort forwards the storage-neutral HTTP stages to the
 // selected keyed native owner. It owns no transaction, journal, retry or
 // goroutine; native custody, CSRF, authority and recovery stay authoritative.
-type emailCurrentAddressPort struct{ keyed *passwordpg.KeyedEmailManagementService }
+type emailCurrentAddressPort struct {
+	keyed *passwordpg.KeyedEmailManagementService
+}
 
 var _ emailhttp.CurrentAddressChangeService = guardedEmailCurrentAddress{}
 

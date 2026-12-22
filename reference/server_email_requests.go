@@ -31,10 +31,10 @@ type HTTPEmailRequestsConfiguration struct {
 	// EmailConfiguration.CurrentAddress; false exposes no current-address
 	// stage. Select ChangeConfirm too for the final new-address promotion.
 	CurrentAddressChange bool
-	AddressRemove                                  bool
-	Origin                                         string
-	ActorID                                        identity.ActorID
-	PolicyRevision                                 authorization.Revision
+	AddressRemove        bool
+	Origin               string
+	ActorID              identity.ActorID
+	PolicyRevision       authorization.Revision
 	// AdministrativeRemovalTargets selects targetSubjectID only for removal.
 	// The native removal owner must independently select this capability.
 	AdministrativeRemovalTargets bool
