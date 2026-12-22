@@ -353,11 +353,12 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 
 func requestOwnerFailure(err error) error {
 	var denied identity.ForbiddenError
+	var proofDenied identity.ProofDeniedError
 	var conflict identity.ConflictError
 	if errors.As(err, &conflict) {
 		return failure{409, "conflict", 0}
 	}
-	if errors.As(err, &denied) || errors.Is(err, auth.ErrInvalidProof) || errors.Is(err, email.ErrInvalidVerification) {
+	if errors.As(err, &denied) || errors.As(err, &proofDenied) || errors.Is(err, auth.ErrInvalidProof) || errors.Is(err, email.ErrInvalidVerification) {
 		return failure{403, "denied", 0}
 	}
 	return identityhttp.ErrUnavailable

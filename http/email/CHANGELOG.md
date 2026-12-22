@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A keyed email request proof denial returns `403 denied` instead of
+  `503 unavailable`; outages stay `503`.
+
 - Select optional explicit-locale and opaque browser-cookie display hints with
   `AddressQueryConfig.GetDenialLocaleHints` for the existing localized self get
   denial. Pass original canonical effective origin and unchanged hints to the
