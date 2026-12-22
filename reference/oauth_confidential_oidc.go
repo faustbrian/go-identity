@@ -256,7 +256,9 @@ func ComposeStoresWithOAuthServerDiscovery(c StoreConfiguration, d ReferenceDepe
 
 // OAuthResourceVerificationConfiguration selects the single configured Basic
 // human code client whose opaque access tokens this Reference origin accepts
-// as a protected resource. Scopes is the OAuth-only subset the resource
+// as a protected resource. ClientID and ClientVersion must name a configured
+// non-public client_secret_basic client; public and managed clients are
+// refused at composition. Scopes is the OAuth-only subset the resource
 // enforces and publishes. The resource and issuer are the protocol values.
 type OAuthResourceVerificationConfiguration struct {
 	ClientID      string
@@ -593,7 +595,12 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	if selection := profiles.oauthResourceVerification; selection != nil {
 		// The protected resource is this Reference origin, so the RFC 9728
 		// route it publishes and the audience it enforces are one value.
-		if public || profiles.oidcHumanExchangeClientNamespace == "" || protocol.Resource != protocol.Issuer.String() || protocol.MaximumDuration > 5*time.Second {
+		// The selected client must be a configured confidential (Basic) client;
+		// a public or managed client is refused before the native verifier.
+		configured := slices.IndexFunc(protocol.Clients, func(client oauth.Client) bool {
+			return client.ID == selection.ClientID && client.Version == selection.ClientVersion && !client.Public && client.AuthenticationMethod == "client_secret_basic"
+		}) >= 0
+		if public || !configured || profiles.oidcHumanExchangeClientNamespace == "" || protocol.Resource != protocol.Issuer.String() || protocol.MaximumDuration > 5*time.Second {
 			return nil, identity.InvalidInputError{Field: "reference_oauth_resource_verification"}
 		}
 		policy := oauth.ResourceVerificationConfig{Issuer: protocol.Issuer, Environment: protocol.Environment, TenantID: selection.TenantID,

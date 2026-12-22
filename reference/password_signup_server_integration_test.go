@@ -7030,7 +7030,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			if witness := extensions.oauthResourceAccess; witness != nil {
-				witness.prove(t, ctx, features, client, origin, cookies, csrf)
+				witness.prove(t, ctx, c, features, client, origin, cookies, csrf)
 				return
 			}
 			if extensions.oauthOIDCAuthenticatedPublicClient {
