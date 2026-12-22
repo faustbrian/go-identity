@@ -22,6 +22,7 @@ const (
 	ssoBreakGlassPolicyVersion         = "sso.break-glass.policy-version"
 	ssoBreakGlassIssuedAt              = "sso.break-glass.issued-at"
 	ssoBreakGlassReasonDigest          = "sso.break-glass.reason-digest"
+	ssoBreakGlassExpiresAt             = "sso.break-glass.expires-at"
 	ssoBreakGlassLifetime              = 15 * time.Minute
 	ssoBreakGlassKeyedIssuePrefix      = "sso-issue-keyed-v1_"
 )
@@ -45,10 +46,25 @@ func SSOBreakGlassIssueDescriptor() ContributorDescriptor {
 // authorization revision), original issuance time and a protected reason
 // commitment. The SSO owner must key the commitment and retain any required
 // reason evidence separately. Neither a raw reason nor a secret enters Work.
+//
+// ExpiresAt optionally shortens the grant: when set it must be a whole-second
+// UTC instant after IssuedAt and at most fifteen minutes after it, and it is
+// bound into the intent so a retry cannot change it. Zero selects exactly
+// fifteen minutes and encodes the original three-field intent unchanged.
 type SSOBreakGlassIssueIntent struct {
 	PolicyVersion uint64
 	IssuedAt      time.Time
 	ReasonDigest  [32]byte
+	ExpiresAt     time.Time
+}
+
+// expiry returns the grant's exact expiry: ExpiresAt when set, otherwise the
+// fifteen-minute bound.
+func (i SSOBreakGlassIssueIntent) expiry() time.Time {
+	if i.ExpiresAt.IsZero() {
+		return i.IssuedAt.Add(ssoBreakGlassLifetime)
+	}
+	return i.ExpiresAt
 }
 
 // SSOBreakGlassIssueFields encodes the only accepted original issuance intent.
@@ -57,12 +73,21 @@ func SSOBreakGlassIssueFields(intent SSOBreakGlassIssueIntent) ([]identity.Featu
 		!validSAMLLogoutRelayInstant(intent.IssuedAt) || !validSAMLLogoutRelayInstant(intent.IssuedAt.Add(ssoBreakGlassLifetime)) {
 		return nil, invalidPlan()
 	}
+	if !intent.ExpiresAt.IsZero() && (!validSAMLLogoutRelayInstant(intent.ExpiresAt) || !intent.ExpiresAt.After(intent.IssuedAt) ||
+		intent.ExpiresAt.After(intent.IssuedAt.Add(ssoBreakGlassLifetime))) {
+		return nil, invalidPlan()
+	}
 	digest := intent.ReasonDigest
-	return []identity.FeatureField{
+	fields := []identity.FeatureField{
 		{Name: ssoBreakGlassIssuedAt, Value: identity.FeatureValue{Kind: identity.FeatureTime, Time: intent.IssuedAt}},
 		{Name: ssoBreakGlassPolicyVersion, Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: intent.PolicyVersion}},
 		{Name: ssoBreakGlassReasonDigest, Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest[:]}},
-	}, nil
+	}
+	if !intent.ExpiresAt.IsZero() {
+		// Feature commands keep fields in name order; expires-at sorts first.
+		fields = append([]identity.FeatureField{{Name: ssoBreakGlassExpiresAt, Value: identity.FeatureValue{Kind: identity.FeatureTime, Time: intent.ExpiresAt}}}, fields...)
+	}
+	return fields, nil
 }
 
 func validSSOBreakGlassIssueBinding(b identity.CommandBinding) bool {
@@ -131,7 +156,7 @@ func decodeSSOBreakGlassIssue(command identity.Command) (SSOBreakGlassIssueInten
 	_, code := command.OneTimeCode()
 	_, recovery := command.RecoveryCode()
 	if !ok || f.Operation != SSOBreakGlassIssueOperation() || !validSSOBreakGlassIssueBinding(f.Binding) ||
-		len(f.Fields) != 3 || token || cookie || code || recovery {
+		len(f.Fields) < 3 || len(f.Fields) > 4 || token || cookie || code || recovery {
 		return SSOBreakGlassIssueIntent{}, false
 	}
 	var intent SSOBreakGlassIssueIntent
@@ -146,6 +171,8 @@ func decodeSSOBreakGlassIssue(command identity.Command) (SSOBreakGlassIssueInten
 				return SSOBreakGlassIssueIntent{}, false
 			}
 			intent.ReasonDigest = [32]byte(field.Value.Bytes)
+		case ssoBreakGlassExpiresAt:
+			intent.ExpiresAt = field.Value.Time
 		}
 	}
 	exact, err := SSOBreakGlassIssueFields(intent)
@@ -163,7 +190,7 @@ func validSSOBreakGlassIssueCommand(command identity.Command, plan CommandPlan) 
 	f, _ := command.Feature()
 	return validSSOBreakGlassIssuePlan(f.Binding, plan) &&
 		plan.SSOBreakGlassPolicyVersion == intent.PolicyVersion &&
-		plan.CapabilityIssuance.Grants[0].ExpiresAt.Equal(intent.IssuedAt.Add(ssoBreakGlassLifetime))
+		plan.CapabilityIssuance.Grants[0].ExpiresAt.Equal(intent.expiry())
 }
 
 func validSSOBreakGlassIssueGrant(b identity.CommandBinding, intent SSOBreakGlassIssueIntent, p capability.Payload) bool {
@@ -174,6 +201,6 @@ func validSSOBreakGlassIssueGrant(b identity.CommandBinding, intent SSOBreakGlas
 	return p.Version == 1 && p.Operation == ssoBreakGlassConsumeID && p.Resource == b.RecordID && p.Subject == string(b.UserID) &&
 		p.Tenant == string(b.TenantID) && p.CorrelationID == correlation && !p.Bearer && p.MaxUses == 1 &&
 		len(p.Audiences) == 1 && p.Audiences[0] == ssoBreakGlassAudience &&
-		p.IssuedAt == intent.IssuedAt && p.NotBefore == intent.IssuedAt && p.ExpiresAt == intent.IssuedAt.Add(ssoBreakGlassLifetime) &&
+		p.IssuedAt == intent.IssuedAt && p.NotBefore == intent.IssuedAt && p.ExpiresAt == intent.expiry() &&
 		len(p.Caveats) == 1 && p.Caveats[ssoBreakGlassPolicyVersion] == strconv.FormatUint(intent.PolicyVersion, 10)
 }

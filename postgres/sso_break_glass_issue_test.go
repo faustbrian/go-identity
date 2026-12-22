@@ -187,3 +187,68 @@ func TestSSOBreakGlassKeyedIssueGrantUsesCanonicalOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestSSOBreakGlassIssueIntentBindsAShortenedExpiry(t *testing.T) {
+	b, intent, _, plan := breakGlassIssueFixture(t)
+	if fields, err := SSOBreakGlassIssueFields(intent); err != nil || len(fields) != 3 {
+		t.Fatal("default intent no longer encodes the original three fields", err)
+	}
+	shortened := intent
+	shortened.ExpiresAt = intent.IssuedAt.Add(5 * time.Minute)
+	fields, err := SSOBreakGlassIssueFields(shortened)
+	if err != nil || len(fields) != 4 || fields[0].Name != "sso.break-glass.expires-at" || !fields[0].Value.Time.Equal(shortened.ExpiresAt) {
+		t.Fatal("shortened expiry not bound into the intent", err)
+	}
+	command, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: SSOBreakGlassIssueOperation(), Fields: fields})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, ok := decodeSSOBreakGlassIssue(command)
+	if !ok || decoded != shortened {
+		t.Fatalf("shortened intent did not round-trip: ok=%t decoded=%#v want=%#v", ok, decoded, shortened)
+	}
+	if validSSOBreakGlassIssueCommand(command, plan) {
+		t.Fatal("fifteen-minute plan accepted for a shortened intent")
+	}
+	plan.CapabilityIssuance.Grants[0].ExpiresAt = shortened.ExpiresAt
+	if !validSSOBreakGlassIssueCommand(command, plan) {
+		t.Fatal("plan with the bound shortened expiry refused")
+	}
+	plan.CapabilityIssuance.Grants[0].ExpiresAt = shortened.ExpiresAt.Add(-time.Second)
+	if validSSOBreakGlassIssueCommand(command, plan) {
+		t.Fatal("plan shorter than the bound expiry accepted")
+	}
+	correlation, err := SSOBreakGlassIssueGrantCorrelation(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := capability.Payload{Version: 1, Operation: "identity.sso.break-glass.consume", Resource: b.RecordID, Subject: string(b.UserID),
+		Tenant: string(b.TenantID), CorrelationID: correlation, MaxUses: 1, Audiences: []string{"identity.sso.break-glass"},
+		IssuedAt: shortened.IssuedAt, NotBefore: shortened.IssuedAt, ExpiresAt: shortened.ExpiresAt,
+		Caveats: map[string]string{"sso.break-glass.policy-version": "7"}}
+	if !validSSOBreakGlassIssueGrant(b, shortened, payload) {
+		t.Fatal("grant signed with the bound expiry refused")
+	}
+	payload.ExpiresAt = shortened.IssuedAt.Add(15 * time.Minute)
+	if validSSOBreakGlassIssueGrant(b, shortened, payload) {
+		t.Fatal("fifteen-minute grant accepted for a shortened intent")
+	}
+	for name, expiresAt := range map[string]time.Time{
+		"above the bound": intent.IssuedAt.Add(15*time.Minute + time.Second),
+		"at issuance":     intent.IssuedAt,
+		"in the past":     intent.IssuedAt.Add(-time.Second),
+		"subsecond":       intent.IssuedAt.Add(time.Minute + time.Millisecond),
+		"non-UTC":         intent.IssuedAt.Add(time.Minute).In(time.FixedZone("east", 3600)),
+	} {
+		bad := intent
+		bad.ExpiresAt = expiresAt
+		if _, err := SSOBreakGlassIssueFields(bad); err == nil {
+			t.Fatalf("%s expiry encoded", name)
+		}
+	}
+	exact := intent
+	exact.ExpiresAt = intent.IssuedAt.Add(15 * time.Minute)
+	if _, err := SSOBreakGlassIssueFields(exact); err != nil {
+		t.Fatal("expiry at the bound refused", err)
+	}
+}
