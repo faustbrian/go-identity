@@ -24,6 +24,12 @@ type VelocityPublicationLifecycleConfiguration struct {
 	// same trusted worker/policy and existing canonical recovery readiness.
 	// False preserves the existing publication-only profile.
 	ReplayAudit bool
+	// ReplayCompletion additionally records each recovery lease generation's
+	// replay completion and its risk_valkey.replay_completed.v1 event in the
+	// first durable covered closure, with this same trusted worker. Install
+	// VelocityReplayCompletionMigrationSource first. False keeps the plain
+	// covered closure.
+	ReplayCompletion bool
 }
 
 func (VelocityPublicationLifecycleConfiguration) Format(w fmt.State, _ rune) {
@@ -39,12 +45,16 @@ func (VelocityPublicationLifecycleConfiguration) MarshalText() ([]byte, error) {
 type velocityPublicationLifecycleState struct {
 	workerActor identity.SubjectID
 	policy      string
-	writer      *identityoutbox.Contributor
-	replayAudit bool
+	writer           *identityoutbox.Contributor
+	replayAudit      bool
+	replayCompletion bool
 }
 
 func newVelocityPublicationLifecycle(c StoreConfiguration) (*velocityPublicationLifecycleState, error) {
 	v := c.Velocity
+	if v.RetainReplayCompletionHistory && v.PublicationLifecycle == nil && !v.RetainPublicationLifecycleHistory {
+		return nil, risk.ErrInvalidPolicy
+	}
 	if v.PublicationLifecycle == nil && !v.RetainPublicationLifecycleHistory {
 		return nil, nil
 	}
@@ -65,7 +75,7 @@ func newVelocityPublicationLifecycle(c StoreConfiguration) (*velocityPublication
 	if err != nil {
 		return nil, err
 	}
-	return &velocityPublicationLifecycleState{workerActor: selected.WorkerActorID, policy: selected.PolicyID, writer: writer, replayAudit: selected.ReplayAudit}, nil
+	return &velocityPublicationLifecycleState{workerActor: selected.WorkerActorID, policy: selected.PolicyID, writer: writer, replayAudit: selected.ReplayAudit, replayCompletion: selected.ReplayCompletion}, nil
 }
 
 func (s *storeState) confirmVelocityPublication(ctx context.Context, lease riskpg.VelocityRecoveryLease, owned risk.VelocityLease, cut riskpg.VelocityRecoveryClosure, exported risk.VelocityClosure, publication risk.VelocityPublication) error {
@@ -90,4 +100,27 @@ func (s *storeState) confirmVelocityPublication(ctx context.Context, lease riskp
 	// Do not prepare a replacement after ambiguity. RecoverVelocity returns no
 	// store, and its existing live primary lease fences another recovery attempt.
 	return s.primary.ConfirmPublicationLifecycle(ctx, original)
+}
+
+// prepareVelocityClosure closes the covered journal cut. With replay completion
+// selected, the same closure transaction records this lease generation's
+// completion once and stages its canonical event through the outbox owner.
+func (s *storeState) prepareVelocityClosure(ctx context.Context, lease riskpg.VelocityRecoveryLease) (riskpg.VelocityRecoveryClosure, error) {
+	selected := s.velocityPublication
+	if selected == nil || !selected.replayCompletion {
+		return s.primary.PrepareCoveredClosure(ctx, lease)
+	}
+	command, err := identity.NewCommandID()
+	if err != nil {
+		return riskpg.VelocityRecoveryClosure{}, identity.UnavailableError{}
+	}
+	completion, err := s.primary.PrepareReplayCompletion(ctx, lease, riskpg.VelocityReplayCompletionInput{
+		CommandID: command, CorrelationID: command, WorkerActorID: selected.workerActor,
+	}, selected.writer)
+	if err != nil {
+		return riskpg.VelocityRecoveryClosure{}, err
+	}
+	// Do not prepare a replacement after ambiguity: a committed completion is
+	// found by its generation, and RecoverVelocity returns no store.
+	return s.primary.PrepareCoveredClosureCompleted(ctx, completion)
 }

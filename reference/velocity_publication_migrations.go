@@ -74,6 +74,21 @@ func (s StoreSet) velocityPublicationMigrationCatalog(ctx context.Context, catal
 		},
 		nativeOnly: true, nativeAfterReference: true,
 	})
+	if s.replayCompletionSelected() {
+		completion, err := s.VelocityReplayCompletionMigrationSource().Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, migrationHistory{
+			namespace: VelocityReplayCompletionMigrationNamespace, history: completion,
+			owners: map[migrations.Version]ModuleID{1015: "identity/risk/postgres", 1016: "identity/risk/postgres"},
+			guards: []migrationGuard{
+				{version: 1015, schema: s.state.config.Schema, tables: []string{"velocity_replay_completions"}},
+				{version: 1016, schema: s.state.config.Schema, tables: []string{"velocity_epoch_tenant_lineage"}},
+			},
+			nativeOnly: true, nativeAfterReference: true,
+		})
+	}
 	// Bare velocity graphs have no feature infrastructure histories. Reuse the
 	// same existing owner catalog; never install a second audit/outbox authority.
 	counts := map[string]int{"audit": 0, "outbox": 0, "identity_outbox": 0}
@@ -113,11 +128,15 @@ func (s StoreSet) requireVelocityPublicationMigrations(ctx context.Context) erro
 	}
 	var selected []migrationHistory
 	for _, h := range catalog {
-		if h.namespace == VelocityPublicationLifecycleMigrationNamespace || h.namespace == "audit" || h.namespace == "outbox" || h.namespace == "identity_outbox" {
+		if h.namespace == VelocityPublicationLifecycleMigrationNamespace || h.namespace == VelocityReplayCompletionMigrationNamespace || h.namespace == "audit" || h.namespace == "outbox" || h.namespace == "identity_outbox" {
 			selected = append(selected, h)
 		}
 	}
-	if len(selected) != 4 {
+	want := 4
+	if s.replayCompletionSelected() {
+		want = 5
+	}
+	if len(selected) != want {
 		return identity.UnavailableError{}
 	}
 	present, err := readinessSchemaPresent(ctx, s.state, selected)
@@ -126,6 +145,11 @@ func (s StoreSet) requireVelocityPublicationMigrations(ctx context.Context) erro
 	}
 	if !present {
 		return identity.UnavailableError{}
+	}
+	if s.state.velocityPublication != nil && s.state.velocityPublication.replayCompletion {
+		if err := requireVelocityEpochLineageIndex(ctx, s.state); err != nil {
+			return err
+		}
 	}
 	return ctx.Err()
 }

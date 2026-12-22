@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `VelocityPublicationLifecycleConfiguration.ReplayCompletion`, which
+  records each recovery lease generation's replay completion and its
+  `risk_valkey.replay_completed.v1` event through the canonical outbox in the
+  covered closure. Install `VelocityReplayCompletionMigrationSource` (versions
+  1015 and 1016) in `VelocityReplayCompletionMigrationNamespace`; recovery
+  also requires a valid `velocity_epoch_tenant_lineage` index.
+  `RetainReplayCompletionHistory` keeps the history when unselected. Pin
+  risk/postgres and the canonical outbox with the replay completion arm.
+
 - Add `ComposeStoresWithOAuthServerDiscovery`, which mounts RFC 8414
   authorization-server metadata at `/.well-known/oauth-authorization-server`
   on the selected managed Basic or public HTTPS issuer. It serves the native
