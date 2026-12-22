@@ -348,10 +348,11 @@ func TestSecurityKeyPrimaryConsumptionPostgres(t *testing.T) {
 				t.Fatal("production activation primary did not admit the committed enrollment", restoreErr, err, result.Outcome)
 			}
 			forged, err := session.ParseCSRFToken(strings.Repeat("A", 43))
-			if err == nil {
-				if _, _, _, restoreErr := activate("commit", forged); restoreErr == nil {
-					t.Fatal("forged synchronizer restored activation custody")
-				}
+			if err != nil || forged == signedIn.CSRFToken {
+				t.Fatal("forged synchronizer fixture unavailable", err)
+			}
+			if _, _, _, restoreErr := activate("commit", forged); restoreErr == nil {
+				t.Fatal("forged synchronizer restored activation custody")
 			}
 			p, result, err, restoreErr = activate("rollback", signedIn.CSRFToken)
 			if restoreErr == nil && (err == nil || result.Outcome == identity.CommitOutcomeCommitted || p.applyErr == nil) {
