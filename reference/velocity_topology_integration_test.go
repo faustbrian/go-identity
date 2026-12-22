@@ -20,7 +20,7 @@ import (
 )
 
 // The Reference composition selects the native replicated-primary profile and
-// admits through it; a detached replica then fails velocity admission closed.
+// admits through it; after a replica detaches, no debit is admitted.
 // Run with the repository testenv valkey-tls fixture.
 func TestReferenceVelocityReplicatedPrimaryTopology(t *testing.T) {
 	proveReferenceVelocityTopology(t, riskvalkey.TopologyReplicatedPrimary, func(t *testing.T) {
@@ -31,8 +31,8 @@ func TestReferenceVelocityReplicatedPrimaryTopology(t *testing.T) {
 }
 
 // The Reference composition selects the native single-shard cluster profile
-// and admits through it; an epoch change on the configured primary then fails
-// velocity admission closed. Run with the testenv valkey-tls-cluster fixture,
+// and admits through it; after an epoch change on the configured primary, no
+// debit is admitted. Run with the testenv valkey-tls-cluster fixture,
 // which fixes the primary's config epoch below the peer's.
 func TestReferenceVelocityClusterSingleShardTopology(t *testing.T) {
 	proveReferenceVelocityTopology(t, riskvalkey.TopologyClusterSingleShard, func(t *testing.T) {
@@ -78,7 +78,7 @@ func proveReferenceVelocityTopology(t *testing.T, topology string, loss func(*te
 	lost := liveCommand(t, coordinator, "topology-after-loss")
 	if result, err := store.Mutate(ctx, lost); err == nil {
 		if outcome, _, _ := result.Declaration(lost); outcome == risk.CounterCommitted {
-			t.Fatal("topology loss still committed a velocity debit")
+			t.Fatal("topology loss still admitted a velocity debit")
 		}
 	}
 	denied, err := coordinator.Mutate(ctx, liveCommand(t, coordinator, "topology-denied"))

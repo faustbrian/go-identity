@@ -5615,8 +5615,13 @@ minute, batch (1–1000; reference 100) and maximum records (1–100000). Recove
 timeout must be less than the lease. `Native` selects the deployment namespace,
 stable replay secret, risk policy, complete retained digest-key history,
 canonical `rediss://DNS:port` endpoint, TLS name/preferences, explicit PEM trust,
-opaque copied credential, bounded native timeout/pool and `standalone` topology.
+opaque copied credential, bounded native timeout/pool and the native topology:
+`standalone`, `replicated-primary` or `cluster-single-shard`.
 The primary receives those exact namespace/secret/policy/key values internally.
+The two non-standalone topology tests need separate fixture leases: run
+`TestReferenceVelocityReplicatedPrimaryTopology` under
+`testenv -services=valkey-tls`, and `TestReferenceVelocityClusterSingleShardTopology`
+under `testenv -services=valkey-tls-cluster`.
 
 Construction performs no network IO or migration. Explicitly install the
 returned `MigrationSource()` using the existing `go-migrations/v3` PostgreSQL
