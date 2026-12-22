@@ -62,9 +62,11 @@ func (s *PhoneVerificationService) PhoneEnrollmentDestination(ctx context.Contex
 		if e != nil {
 			return out, password.ErrPasswordWork
 		}
+		// Only fresh preparation is reclassified; read, restore, conflict and
+		// admission errors above keep their own classes.
 		phase, err = p.prepareEnrollment(ctx, request, id)
 		if err != nil {
-			return out, err
+			return out, keyedRateFailure(err)
 		}
 	}
 	// restoreRequest binds the complete NumberRecord, including optional retained

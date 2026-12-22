@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Keyed phone enrollment preparation returns `ProofDeniedError` for a genuine
+  proof, CSRF or actor mismatch or an explicit policy Deny. Stale directory
+  state stays retryable. The enrollment rate-source stage now classifies only
+  fresh preparation the same way, so an outage there is unavailable instead of
+  403; read, restore, conflict and admission errors keep their classes.
+
 - Keyed phone-change send and update preparation return `ProofDeniedError` for
   a genuine proof, CSRF, actor or original-session mismatch or an explicit
   policy Deny. Stale recipient state stays retryable. The phone-change send
