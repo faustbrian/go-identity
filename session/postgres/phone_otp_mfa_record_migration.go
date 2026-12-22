@@ -40,6 +40,7 @@ func (s PhoneOTPMFARecordMigrationSource) Load(ctx context.Context) ([]migration
 		"session_record_binding_passkey_mfa_v1":      "session_credential_continuation_passkey_mfa_v1",
 		"session_record_binding_trusted_device_v1":   "session_credential_continuation_trusted_device_v1",
 		"session_record_binding_security_key_mfa_v1": "session_credential_continuation_security_key_mfa_v1",
+		"session_record_binding_password_mfa_v1":     "session_credential_continuation_password_mfa_v1",
 	}[s.PreviousConstraint]
 	if ctx == nil || !validSchema(s.Schema) || !known || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64)-2 {
 		return nil, identity.InvalidInputError{Field: "session_phone_otp_mfa_migration"}
