@@ -97,7 +97,7 @@ func TestAccountSelectionContinuationClosedBodyRequiresExplicitProfile(t *testin
 	body := map[string]any{"client_id": "public-client", "continuation": wire, "approve": true, "selection_slot": 2, "selection_session_id": "original-selected-session"}
 	request := func() *http.Request {
 		encoded, _ := json.Marshal(body)
-		r := httptest.NewRequest(http.MethodPost, "/oauth2/continue", strings.NewReader(string(encoded)))
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth2/continue", strings.NewReader(string(encoded)))
 		r.Header.Set("Content-Type", "application/json")
 		return r
 	}

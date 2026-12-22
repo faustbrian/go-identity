@@ -22,7 +22,10 @@ func authorizationPreloginFlowScheme() identityhttp.WireComponent {
 
 func authorizationPreloginHumanWire(wire *identityhttp.WireOperation, action string) *identityhttp.WireOperation {
 	var definition map[string]any
-	_ = json.Unmarshal(wire.Definition, &definition)
+	if err := json.Unmarshal(wire.Definition, &definition); err != nil || definition == nil {
+		//glippy:ignore lifecycle/no-process-control -- the definition is this package's own json.Marshal output; a non-object is a programming error that previously panicked on the nil map write
+		panic("oauthserver: generated human authorization wire definition is not a JSON object")
+	}
 	definition["description"] = definition["description"].(string) + " Explicit signed prelogin selection: an anonymous managed-client authorize call commits one original five-minute OAuth flow before returning its signed authorize_context and separate host cookie. Configured legacy clients retain the bare login_required response. Login does not renew either. POST continue may instead supply exactly client_id and authorize_context with the original flow cookie and the genuine issuer session/CSRF. This consumes the original flow atomically into the existing consent interaction; it never creates a session or substitutes consent approval."
 	client := map[string]any{"type": "string", "minLength": 1, "maxLength": 128}
 	if action == "authorize" {

@@ -47,7 +47,7 @@ func TestAuthorizationPreloginHTTPDisplayIsCookieBoundHeaderOnlyAndMinimal(t *te
 			const client = "managed.AQEBAQEBAQEBAQEBAQEBAQ"
 			cookie, _ := session.NewToken(32)
 			wire, _ := cookie.Reveal()
-			r := httptest.NewRequest(http.MethodGet, authorizationPreloginDisplayPath+"?clientID="+client, nil)
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, authorizationPreloginDisplayPath+"?clientID="+client, nil)
 			r.Host, r.RemoteAddr, r.TLS = "issuer.example", "192.0.2.1:1234", &tls.ConnectionState{}
 			r.Header.Set(authorizationContextHeader, "original.signed.context")
 			r.AddCookie(&http.Cookie{Name: session.OAuthAuthorizationPreAuthCookieName, Value: wire})
@@ -151,7 +151,7 @@ func TestAuthorizationPreloginHTTPResumeKeepsOriginalCookieSessionAndCSRF(t *tes
 				body["tenant"] = "foreign"
 			}
 			wire, _ := json.Marshal(body)
-			r := httptest.NewRequest(http.MethodPost, "/oauth2/continue", strings.NewReader(string(wire)))
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth2/continue", strings.NewReader(string(wire)))
 			r.Host, r.RemoteAddr, r.TLS = "issuer.example", "192.0.2.1:1234", &tls.ConnectionState{}
 			r.Header.Set("Origin", "https://issuer.example")
 			r.Header.Set("Content-Type", "application/json")

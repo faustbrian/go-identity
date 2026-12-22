@@ -176,7 +176,7 @@ func TestAuthorizationPreloginHTTPDeliversOriginalRealSignedContextAndSeparateCo
 	withheld := httptest.NewRecorder()
 	profile := &authorizationPreloginHTTPProfile{native: selected, rate: rate}
 	profile.begin(withheld, r, func() time.Time { return time.Time{} }, config.Issuer.String(), oauth.AuthorizeRequest{TenantID: "tenant", Request: bound.Request, Network: facts.ClientIP().String()}, facts)
-	if withheld.Code != 503 || len(withheld.Result().Cookies()) != 0 || strings.Contains(withheld.Body.String(), "authorize_context") {
+	if withheld.Code != http.StatusServiceUnavailable || len(withheld.Result().Cookies()) != 0 || strings.Contains(withheld.Body.String(), "authorize_context") {
 		t.Fatal("invalid delivery clock returned original cookie/context", withheld.Code)
 	}
 }

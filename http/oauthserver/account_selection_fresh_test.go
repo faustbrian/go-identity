@@ -27,7 +27,7 @@ func TestAccountSelectionFreshRoutingRetainsOriginalActorAndIndependentProof(t *
 	csrfWire, _ := csrf.Reveal()
 	for _, variant := range []string{"selected", "unselected", "missing original slot", "missing proof", "duplicate slot", "noncanonical slot", "foreign slot"} {
 		t.Run(variant, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodPost, "/oauth2/continue", nil)
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth2/continue", nil)
 			r.AddCookie(&http.Cookie{Name: "__Host-identity-account-slot-1", Value: actorWire})
 			r.Header.Set("X-Account-Set-Actor-Slot", "1")
 			r.Header.Set("X-Account-Set-Reauthentication-CSRF", csrfWire)
