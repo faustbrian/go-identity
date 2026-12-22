@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keyed phone removal preparation returns `ProofDeniedError` for a genuine
+  proof, CSRF, actor or subject mismatch or an explicit policy Deny. Stale
+  directory state and outages stay unavailable.
+
 - Keyed phone enrollment preparation returns `ProofDeniedError` for a genuine
   proof, CSRF or actor mismatch or an explicit policy Deny. Stale directory
   state stays retryable. The enrollment rate-source stage now classifies only
