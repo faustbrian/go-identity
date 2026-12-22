@@ -14,6 +14,7 @@ import (
 // no receipt. Other authority failures and durable outcomes are not evidence
 // of a risk decision; never reinterpret them or a cancelled invocation.
 func (p *consumePhase) consumePreparationError(ctx context.Context, result identity.CommandResult, cause error) error {
+	//glippy:ignore error-type-assertion -- only the kernel's bare sanitized Forbidden is evidence of this refusal; a wrapped Forbidden must not be reinterpreted.
 	_, sanitized := cause.(identity.ForbiddenError)
 	if p.riskRefused && sanitized && result.Outcome == identity.CommitOutcomeInvalid && ctx.Err() == nil {
 		return magiclink.RiskDeniedError{}

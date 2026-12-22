@@ -3,6 +3,7 @@ package magiclinkpostgres
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"strconv"
 	"time"
 
@@ -241,7 +242,8 @@ func (p *consumePhase) PrepareFeatureAdmission(ctx context.Context, c identity.C
 		return nil, identity.UnavailableError{}
 	}
 	if err := consumeRiskDecision(evaluated.Decision.Action); err != nil {
-		_, p.riskRefused = err.(magiclink.RiskDeniedError)
+		var denied magiclink.RiskDeniedError
+		p.riskRefused = errors.As(err, &denied)
 		return nil, err
 	}
 	a, err := p.service.request.custody.Prepare(ctx, evaluated, scope, p.subject)
