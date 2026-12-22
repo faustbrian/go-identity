@@ -161,8 +161,13 @@ func TestOneTapPreAuthRetirementAgainstStagedStartAndCallback(t *testing.T) {
 		if err := retireCommitted(t, live); err != nil {
 			t.Fatal(err)
 		}
-		if done, err := settled(t, live.scope); err != nil || !done {
-			t.Fatal("retired original was not settled", done, err)
+		if _, err := settled(t, live.scope); err == nil {
+			t.Fatal("the retiring command read its own retirement as settled by another")
+		}
+		competing := live.scope
+		competing.RetirementCommand.CommandID = live.callback.Command.CommandID
+		if done, err := settled(t, competing); err != nil || !done {
+			t.Fatal("original retired by another command was not settled", done, err)
 		}
 	})
 

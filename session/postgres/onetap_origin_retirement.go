@@ -90,8 +90,8 @@ func oneTapPreAuthRetirementSQL(schema string) string {
 }
 
 // OneTapOriginPreAuthSettled reports, inside the registered native retirement
-// Apply, whether the exact original One Tap flow is already terminal: consumed
-// by a callback or another retirement, or released. It locks that row for the
+// Apply, whether the exact original One Tap flow is already terminal under a
+// different command: consumed by a callback or another retirement, or released. It locks that row for the
 // rest of the Work. A live issued/reserved original reports false; a missing
 // flow or one not issued by the original Start command denies. The answer is
 // not retirement authority; settle only through the Kernel's matching mark.
@@ -113,19 +113,24 @@ func oneTapOriginPreAuthSettled[R SessionRows](ctx context.Context, q SessionQue
 	}
 	bounded, stop := context.WithTimeout(ctx, c.MaximumDuration)
 	defer stop()
-	rows, err := q.Query(bounded, oneTapOriginPreAuthStateSQL(pgx.Identifier{c.Schema}.Sanitize()), string(scope.TenantID), string(scope.FlowID), origin)
+	retirement, err := base64.RawURLEncoding.Strict().DecodeString(string(scope.RetirementCommand.CommandID))
+	if err != nil {
+		return false, identity.ForbiddenError{}
+	}
+	rows, err := q.Query(bounded, oneTapOriginPreAuthStateSQL(pgx.Identifier{c.Schema}.Sanitize()), string(scope.TenantID), string(scope.FlowID), origin, retirement)
 	if err != nil {
 		return false, readError(bounded, err)
 	}
 	defer rows.Close()
 	var state string
+	var own bool
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
 			return false, readError(bounded, err)
 		}
 		return false, identity.ForbiddenError{}
 	}
-	if err := rows.Scan(&state); err != nil {
+	if err := rows.Scan(&state, &own); err != nil {
 		return false, readError(bounded, err)
 	}
 	if rows.Next() {
@@ -134,10 +139,14 @@ func oneTapOriginPreAuthSettled[R SessionRows](ctx context.Context, q SessionQue
 	if err := rows.Err(); err != nil {
 		return false, readError(bounded, err)
 	}
-	switch state {
-	case "consumed", "released":
+	switch {
+	case own:
+		// Only another command may have settled it; this command's own
+		// committed retirement replays from its journal, never through here.
+		return false, identity.ForbiddenError{}
+	case state == "consumed" || state == "released":
 		return true, nil
-	case "issued", "reserved":
+	case state == "issued" || state == "reserved":
 		return false, nil
 	default:
 		return false, identity.ForbiddenError{}
@@ -146,7 +155,7 @@ func oneTapOriginPreAuthSettled[R SessionRows](ctx context.Context, q SessionQue
 
 // Both point keys bound the read; the issuance binds the original Start.
 func oneTapOriginPreAuthStateSQL(schema string) string {
-	return `SELECT p.state FROM ` + schema + `.preauth_transactions p JOIN ` + schema + `.preauth_issuances i
+	return `SELECT p.state,p.command_id IS NOT DISTINCT FROM $4 FROM ` + schema + `.preauth_transactions p JOIN ` + schema + `.preauth_issuances i
  ON i.tenant_id=p.tenant_id AND i.flow_id=p.flow_id
  WHERE p.tenant_id=$1 AND p.flow_id=$2 AND i.command_id=$3 AND i.purpose='identity.oauth.onetap-start'
  FOR UPDATE OF p`
