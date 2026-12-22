@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Breaking: `PasswordChangeRequest` requires `SessionDisposition`
+  (`preserve`, `revoke-other` or `revoke-all`), sent unchanged as the change
+  body's `sessionDisposition`; non-canonical values deny before any request.
+
 - Create ordinary disposable users through the existing public creation
   service, preserving original typed requests, native outcomes and the test's
   cleanup ownership without adding credentials or authority.

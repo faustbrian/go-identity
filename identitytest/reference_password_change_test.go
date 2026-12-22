@@ -17,7 +17,7 @@ func completeReferencePasswordChange(t *testing.T, ctx context.Context, browser 
 		t.Fatal("could not generate native change request key")
 	}
 	request := identitytest.PasswordChangeRequest{Client: browser, Origin: origin.String(), CurrentPassword: oldPassword,
-		NewPassword: newPassword, Synchronizer: synchronizer, RequestKey: "change-" + string(command)}
+		NewPassword: newPassword, SessionDisposition: "revoke-all", Synchronizer: synchronizer, RequestKey: "change-" + string(command)}
 	wrong := request
 	wrong.CurrentPassword = "incorrect-" + oldPassword
 	wrong.RequestKey += "-denied"

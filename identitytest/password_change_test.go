@@ -46,7 +46,7 @@ func TestIdentitytestPasswordChangePreservesOriginalBrowserAndFinalResponse(t *t
 					}
 					io.WriteString(w, passwordChangeVerification())
 				case "/v1/password/change":
-					if len(body) != 2 || body["proofID"] != loginFlow || body["newPassword"] != "synthetic-private-new-password" || len(r.Header.Values("Idempotency-Key")) != 1 || r.Header.Get("Idempotency-Key") != "stable-private-change-key" {
+					if len(body) != 3 || body["proofID"] != loginFlow || body["newPassword"] != "synthetic-private-new-password" || body["sessionDisposition"] != "revoke-other" || len(r.Header.Values("Idempotency-Key")) != 1 || r.Header.Get("Idempotency-Key") != "stable-private-change-key" {
 						t.Error("replacement lost the original proof, key or unmodified password")
 					}
 					w.Header().Set("Location", "https://foreign.invalid/private")
@@ -156,6 +156,8 @@ func TestIdentitytestPasswordChangeRejectsInvalidInputsBeforeNetwork(t *testing.
 		{"expanded verification JSON", func(r *identitytest.PasswordChangeRequest) { r.CurrentPassword = strings.Repeat("\x00", 3000) }},
 		{"expanded replacement JSON", func(r *identitytest.PasswordChangeRequest) { r.NewPassword = strings.Repeat("\x00", 3000) }},
 		{"oversized replacement", func(r *identitytest.PasswordChangeRequest) { r.NewPassword = strings.Repeat("x", 16385) }},
+		{"no session disposition", func(r *identitytest.PasswordChangeRequest) { r.SessionDisposition = "" }},
+		{"aliased session disposition", func(r *identitytest.PasswordChangeRequest) { r.SessionDisposition = "none" }},
 		{"no synchronizer", func(r *identitytest.PasswordChangeRequest) { r.Synchronizer = "" }},
 		{"bad synchronizer", func(r *identitytest.PasswordChangeRequest) { r.Synchronizer = "synthetic-private\r\nheader" }},
 		{"no request key", func(r *identitytest.PasswordChangeRequest) { r.RequestKey = "" }},
@@ -264,5 +266,5 @@ func passwordChangeFixtureRequest(t testing.TB, server *httptest.Server) identit
 		{Name: "__Host-session", Value: "synthetic-original-session", Path: "/", Secure: true, HttpOnly: true},
 		{Name: "__Host-identity_device", Value: "synthetic-original-device", Path: "/", Secure: true, HttpOnly: true},
 	})
-	return identitytest.PasswordChangeRequest{Client: login.Client, Origin: server.URL, CurrentPassword: "synthetic-private-current-password", NewPassword: "synthetic-private-new-password", Synchronizer: changeSynchronizer, RequestKey: "stable-private-change-key"}
+	return identitytest.PasswordChangeRequest{Client: login.Client, Origin: server.URL, CurrentPassword: "synthetic-private-current-password", NewPassword: "synthetic-private-new-password", SessionDisposition: "revoke-other", Synchronizer: changeSynchronizer, RequestKey: "stable-private-change-key"}
 }

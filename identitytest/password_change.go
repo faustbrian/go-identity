@@ -29,14 +29,17 @@ import (
 // Password bytes and the original change key are sent without normalization.
 // Retain the key and original inputs after any uncertain result: failure is not
 // proof of rollback. The server alone owns authentication, proof consumption,
-// password policy and session disposition.
+// password policy and enforcement of its minimum session disposition.
+// SessionDisposition is the required explicit selection sent unchanged:
+// "preserve", "revoke-other" or "revoke-all".
 type PasswordChangeRequest struct {
-	Client          *http.Client
-	Origin          string
-	CurrentPassword string
-	NewPassword     string
-	Synchronizer    string
-	RequestKey      string
+	Client             *http.Client
+	Origin             string
+	CurrentPassword    string
+	NewPassword        string
+	SessionDisposition string
+	Synchronizer       string
+	RequestKey         string
 }
 
 // Format prevents diagnostics from traversing credential and fixture custody.
@@ -64,8 +67,9 @@ type passwordChangeVerificationBody struct {
 }
 
 type passwordChangeBody struct {
-	ProofID     string `json:"proofID"`
-	NewPassword string `json:"newPassword"`
+	ProofID            string `json:"proofID"`
+	NewPassword        string `json:"newPassword"`
+	SessionDisposition string `json:"sessionDisposition"`
 }
 
 // IdentitytestPasswordChange makes one fresh public password verification,
@@ -110,7 +114,7 @@ func IdentitytestPasswordChange(owner testing.TB, ctx context.Context, req Passw
 		cancel()
 		return nil, err
 	}
-	body, err := json.Marshal(passwordChangeBody{proofID, req.NewPassword})
+	body, err := json.Marshal(passwordChangeBody{proofID, req.NewPassword, req.SessionDisposition})
 	if err != nil || len(body) > maximumPasswordLoginBytes {
 		cancel()
 		return nil, identity.InvalidInputError{Field: "password_change"}
@@ -137,6 +141,9 @@ func validatePasswordChange(req PasswordChangeRequest) (*url.URL, *http.Transpor
 	if _, err := session.ParseCSRFToken(req.Synchronizer); err != nil {
 		return nil, nil, invalid
 	}
+	if _, err := session.ParseRevokePolicy(req.SessionDisposition); err != nil {
+		return nil, nil, invalid
+	}
 	if _, err := identity.NewIdempotencyKey([]byte(req.RequestKey)); err != nil {
 		return nil, nil, invalid
 	}
@@ -148,7 +155,7 @@ func validatePasswordChange(req PasswordChangeRequest) (*url.URL, *http.Transpor
 	if err != nil || len(verification) > maximumPasswordLoginBytes {
 		return nil, nil, invalid
 	}
-	change, err := json.Marshal(passwordChangeBody{NewPassword: req.NewPassword})
+	change, err := json.Marshal(passwordChangeBody{NewPassword: req.NewPassword, SessionDisposition: req.SessionDisposition})
 	// Native verification's proofID equals its canonical CommandID (22 plain
 	// bytes), so reserve it before sending even the current password.
 	if err != nil || len(change)+22 > maximumPasswordLoginBytes {
