@@ -238,6 +238,23 @@ server must also bound raw request and response IO. Caller policy is composition
 context, not user authentication; the native owner authenticates actual original
 cookie possession. Responses are no-store/nosniff; no private errors escape.
 
+## Non-consuming code check
+
+`NewCheckFeature` selects `GET /v1/otp/check` for an original-flow code. The
+query holds exactly `flowID` and `sendCommandID`. The code goes only in the
+`X-Identity-OTP-Code` header: a custom header forces a CORS preflight, so a
+cross-site page cannot send it as a simple request, and a code in the query
+is refused with 400 before any rate debit or native work. The original
+`__Host-identity_flow` cookie is required; an `Origin`, when a browser sends
+one, must be the configured origin.
+
+Every call that reaches the native owner charges one counted attempt and one
+check, whether the code is right or wrong, under the code profile's attempt
+and check caps. A correct check returns 200 `valid: true` and consumes
+nothing else, so the same code can still complete signin. A wrong, expired
+or exhausted code returns 403 `invalid_code`. Responses are no-store and
+carry no code, session, cookie or recovery.
+
 ## Selected email-code password reset
 
 `NewPasswordResetFeature(PasswordResetConfig)` independently selects exactly

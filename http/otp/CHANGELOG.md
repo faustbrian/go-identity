@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `NewCheckFeature` and `NewCheckHandler` for `GET /v1/otp/check`: a
+  non-consuming original-flow code check. The code travels only in the
+  `X-Identity-OTP-Code` header; a code in the query is refused before any
+  rate debit or native work. Each admitted call charges one counted attempt
+  and one check. Responses are no-store and carry no session or recovery.
+
 - Opt in to sessionless email-code password reset Send, completion and original
   code-free recovery through the native joint reset owner, with credential-free
   responses and exact browser, Origin and shared rate custody.
