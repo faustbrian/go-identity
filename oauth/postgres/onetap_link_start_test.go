@@ -17,8 +17,8 @@ import (
 func TestOneTapLinkStartConfigurationRefusesMissingSessionCustody(t *testing.T) {
 	var invalid identity.InvalidInputError
 	for name, c := range map[string]OneTapLinkStartConfig{
-		"no CSRF keys":      {Session: sessionpg.SessionServiceConfig{Repository: sessionpg.Config{Schema: "sessions"}}, Start: OneTapStartConfig{Session: sessionpg.Config{Schema: "sessions"}}},
-		"foreign sessions":  {CSRFKeys: make([]session.CSRFKey, 1), Session: sessionpg.SessionServiceConfig{Repository: sessionpg.Config{Schema: "other"}}, Start: OneTapStartConfig{Session: sessionpg.Config{Schema: "sessions"}}},
+		"no CSRF keys":       {Session: sessionpg.SessionServiceConfig{Repository: sessionpg.Config{Schema: "sessions"}}, Start: OneTapStartConfig{Session: sessionpg.Config{Schema: "sessions"}}},
+		"foreign sessions":   {CSRFKeys: make([]session.CSRFKey, 1), Session: sessionpg.SessionServiceConfig{Repository: sessionpg.Config{Schema: "other"}}, Start: OneTapStartConfig{Session: sessionpg.Config{Schema: "sessions"}}},
 		"too many CSRF keys": {CSRFKeys: make([]session.CSRFKey, 5)},
 	} {
 		if _, err := NewAssertionOneTapLinkStartService(nil, c); !errors.As(err, &invalid) {

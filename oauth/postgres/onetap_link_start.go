@@ -13,8 +13,8 @@ import (
 	auth "github.com/faustbrian/go-authentication/v2"
 	authorization "github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
-	"github.com/faustbrian/go-identity/oauth/onetap"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	"github.com/faustbrian/go-identity/oauth/onetap"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
@@ -74,9 +74,9 @@ func NewAssertionOneTapLinkStartService(pool *database.Pool, c OneTapLinkStartCo
 	}
 	profile := c.Session.Profile
 	frame, err := json.Marshal(struct {
-		Start                                                       [32]byte
+		Start                                                      [32]byte
 		Namespace, Audience, Method, Owner, Profile, SessionSchema string
-		Kind                                                        identity.CredentialKind
+		Kind                                                       identity.CredentialKind
 	}{start.profile, profile.PolicyNamespace, profile.Audience, profile.AuthenticationMethod, profile.CredentialOwner, "onetap-signed-assertion-link-v1", c.Session.Repository.Schema, profile.CredentialKind})
 	if err != nil {
 		return nil, invalid
@@ -379,10 +379,14 @@ func (OneTapLinkStartConfig) Format(s fmt.State, _ rune) {
 }
 
 // MarshalJSON refuses automatic serialization of the trusted configuration.
-func (OneTapLinkStartConfig) MarshalJSON() ([]byte, error) { return nil, session.ErrSecretSerialization }
+func (OneTapLinkStartConfig) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
 
 // MarshalText refuses automatic serialization of the trusted configuration.
-func (OneTapLinkStartConfig) MarshalText() ([]byte, error) { return nil, session.ErrSecretSerialization }
+func (OneTapLinkStartConfig) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
 
 // Format hides the borrowed session bearer and CSRF token.
 func (OneTapLinkStartRequest) Format(s fmt.State, _ rune) {
@@ -390,7 +394,11 @@ func (OneTapLinkStartRequest) Format(s fmt.State, _ rune) {
 }
 
 // MarshalJSON refuses accidental export of the session bearer.
-func (OneTapLinkStartRequest) MarshalJSON() ([]byte, error) { return nil, session.ErrSecretSerialization }
+func (OneTapLinkStartRequest) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
 
 // MarshalText refuses accidental export of the session bearer.
-func (OneTapLinkStartRequest) MarshalText() ([]byte, error) { return nil, session.ErrSecretSerialization }
+func (OneTapLinkStartRequest) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
