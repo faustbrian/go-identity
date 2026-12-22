@@ -26,7 +26,7 @@ func (p *oneTapStartPhase) plan(ctx context.Context, issuance *kernel.Capability
 		return kernel.CommandPlan{}, identity.ForbiddenError{}
 	}
 	b := identity.CommandBinding(p.input.Binding)
-	auditing, err := oneTapStartAudit(ctx, b, p.input.ObservedAt, p.service.config().AuditRetentionPolicyVersion)
+	auditing, err := oneTapStartAudit(ctx, b, p.operation(), p.input.ObservedAt, p.service.config().AuditRetentionPolicyVersion)
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
@@ -42,7 +42,7 @@ func (p *oneTapStartPhase) plan(ctx context.Context, issuance *kernel.Capability
 		Audits: []kernel.AuditPlan{auditing}, Lifecycle: &lifecycle, CapabilityIssuance: issuance}, nil
 }
 
-func oneTapStartAudit(ctx context.Context, b identity.CommandBinding, now time.Time, retention uint64) (kernel.AuditPlan, error) {
+func oneTapStartAudit(ctx context.Context, b identity.CommandBinding, op identity.FeatureOperation, now time.Time, retention uint64) (kernel.AuditPlan, error) {
 	const action = "identity.session.preauth-issue"
 	builder, err := audit.NewBuilder(audit.BuilderConfig{IDGenerator: func() (string, error) { return "onetap-declaration", nil }})
 	if err != nil || retention == 0 {
@@ -50,8 +50,13 @@ func oneTapStartAudit(ctx context.Context, b identity.CommandBinding, now time.T
 	}
 	attrs := map[string]string{"identity.profile": "identity.security.v1", "command.id": string(b.CommandID), "retention.class": "standard",
 		"aggregate.type": oneTapSubject, "aggregate.id": b.RecordID, "aggregate.before_version": "0", "aggregate.after_version": "1"}
+	// The signed-in link start is the user's own action; sign-in is the service's.
+	actor := audit.ActorService
+	if op == kernel.OneTapLinkStartOperation() {
+		actor = audit.ActorHuman
+	}
 	record, err := builder.Build(audit.RecordInput{Action: action, OccurredAt: now, Outcome: audit.OutcomeSucceeded, ReasonCode: "completed",
-		Actor: audit.ActorInput{Kind: audit.ActorService, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: oneTapSubject, ID: b.RecordID},
+		Actor: audit.ActorInput{Kind: actor, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: oneTapSubject, ID: b.RecordID},
 		Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)},
 		Changes: audit.ChangeSetInput{Redacted: true}, Attributes: attrs})
 	if err != nil {
@@ -65,7 +70,7 @@ func oneTapStartAudit(ctx context.Context, b identity.CommandBinding, now time.T
 	if err != nil {
 		return kernel.AuditPlan{}, err
 	}
-	digest, err := kernel.FeatureAuditBindingDigest(b, kernel.OneTapStartOperation(), oneTapSubject, record)
+	digest, err := kernel.FeatureAuditBindingDigest(b, op, oneTapSubject, record)
 	if err != nil {
 		return kernel.AuditPlan{}, err
 	}
@@ -86,6 +91,13 @@ func (p *oneTapStartPhase) ValidateFeatureCommand(command identity.Command, plan
 	}
 	if !sameRPFields(fields, want.Fields) {
 		return identity.ForbiddenError{}
+	}
+	if p.link != nil {
+		bearer, ok := command.SessionToken()
+		original, err := p.originalSession()
+		if !ok || err != nil || !p.service.linkPossesses(actual.Binding.TenantID, bearer, p.link.csrf, original) {
+			return identity.ForbiddenError{}
+		}
 	}
 	if plan.Feature != nil && (*plan.Feature != p.registration() || (plan.CapabilityIssuance != nil) != prepared ||
 		plan.SubjectType != oneTapSubject || plan.Lifecycle == nil || *plan.Lifecycle != oneTapLifecycle()) {
@@ -123,6 +135,9 @@ func (p *oneTapStartPhase) check(ctx context.Context, w kernel.Work, command ide
 	if now.Before(p.input.ObservedAt) || !now.Before(p.input.ValidUntil) {
 		return identity.ForbiddenError{}
 	}
+	if p.link != nil {
+		return p.checkLinkSession(ctx, w, command, b, now)
+	}
 	return nil
 }
 
@@ -150,7 +165,11 @@ func (p *oneTapStartPhase) ApplyFeature(ctx context.Context, w kernel.Work, comm
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if err := p.service.stagePreAuth(ctx, w, p, command, record); err != nil {
+	if p.link != nil {
+		if err := p.stageLinkPreAuth(ctx, w, command, record); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+	} else if err := p.service.stagePreAuth(ctx, w, p, command, record); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	if err := p.service.issuer.Stage(ctx, w, grant); err != nil {
@@ -165,7 +184,7 @@ func (p *oneTapStartPhase) ApplyFeature(ctx context.Context, w kernel.Work, comm
 		stored, _ := record.ProviderBindings()
 		p.applied = original == stored
 	}
-	return identity.FeatureReceipt{Operation: kernel.OneTapStartOperation(), AfterVersion: 1}, nil
+	return identity.FeatureReceipt{Operation: p.operation(), AfterVersion: 1}, nil
 }
 
 func (p *oneTapStartPhase) riskInputs() (risk.Context, risk.Subject) {
@@ -209,8 +228,12 @@ func (p *oneTapStartPhase) PrepareFeatureAdmission(ctx context.Context, command 
 	}
 	b := identity.CommandBinding(p.input.Binding)
 	scope, subject := p.riskInputs()
+	actor := audit.ActorInput{Kind: audit.ActorAnonymous}
+	if p.link != nil {
+		actor = audit.ActorInput{Kind: audit.ActorHuman, ID: string(b.ActorID)}
+	}
 	result, err := p.service.config().Risk.Evaluation.Evaluate(ctx, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: subject,
-		Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous},
+		Attribution: &risk.DecisionAttribution{CommandID: b.CommandID, CorrelationID: b.CommandID, Actor: actor,
 			Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(b.CommandID)}})
 	if err != nil {
 		return nil, identity.UnavailableError{}

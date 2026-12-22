@@ -72,6 +72,8 @@ type OneTapStartService struct {
 	redirectValidator *onetap.ProviderBoundValidator
 	credentialProfile oneTapCredentialProfile
 	signup            *signupState
+	// link selects the signed-in link start instead of anonymous sign-in.
+	link *oneTapLinkState
 }
 
 // NewOneTapStartService validates trusted startup inputs without I/O or flow
@@ -233,6 +235,9 @@ func newSelectedOneTapStartService(pool *database.Pool, c OneTapStartConfig, mod
 }
 
 func (s *OneTapStartService) newSessionIssuer(p *oneTapStartPhase) (*session.PreAuthIssuer, error) {
+	if s.link != nil {
+		return session.NewAssertionOneTapLinkStartPreAuthIssuer(p, s.sessionIssuance(), s.selected)
+	}
 	if s.credentialProfile == oneTapSignedAssertion {
 		return session.NewAssertionOneTapStartPreAuthIssuer(p, s.sessionIssuance(), s.selected)
 	}
@@ -335,14 +340,14 @@ func (r OneTapStartResult) RedirectBrowser() (OneTapRedirectBrowserStart, bool) 
 // lifecycle under the same coordinator. It calls no Google endpoint. If
 // commitment is unknown, use only the same original key or authorized recovery.
 func (s *OneTapStartService) Start(ctx context.Context, request onetap.BrowserStartRequest) (out OneTapStartResult, err error) {
-	if s == nil || s.config == nil || s.selected.Mode != session.PreAuthProviderCallback {
+	if s == nil || s.config == nil || s.selected.Mode != session.PreAuthProviderCallback || s.link != nil {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_start"}
 	}
 	spec, err := request.Bindings()
 	if err != nil {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_start"}
 	}
-	return s.start(ctx, spec)
+	return s.start(ctx, spec, nil)
 }
 
 // StartRedirect admits only an immutable redirect-button request on a service
@@ -350,17 +355,19 @@ func (s *OneTapStartService) Start(ctx context.Context, request onetap.BrowserSt
 // keyed admission, risk, coordinator and atomic staging owners; no provider
 // endpoint is called. Unknown commitment requires the original key or recovery.
 func (s *OneTapStartService) StartRedirect(ctx context.Context, request onetap.BrowserRedirectStartRequest) (out OneTapStartResult, err error) {
-	if s == nil || s.config == nil || s.selected.Mode != session.PreAuthProviderRedirect {
+	if s == nil || s.config == nil || s.selected.Mode != session.PreAuthProviderRedirect || s.link != nil {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_start"}
 	}
 	spec, err := request.Bindings()
 	if err != nil {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_start"}
 	}
-	return s.start(ctx, spec)
+	return s.start(ctx, spec, nil)
 }
 
-func (s *OneTapStartService) start(ctx context.Context, spec onetap.BrowserStartRequestSpec) (out OneTapStartResult, err error) {
+// start runs one admitted start; link is the authenticated original session
+// of a signed-in link start and nil for anonymous sign-in.
+func (s *OneTapStartService) start(ctx context.Context, spec onetap.BrowserStartRequestSpec, link *oneTapLinkStart) (out OneTapStartResult, err error) {
 	c := s.config()
 	options, optionErr := spec.Options.Projection()
 	redirect := options.Experience == onetap.BrowserStartRedirectButton && options.Button != nil && options.Button.UXMode == onetap.ButtonRedirect
@@ -378,7 +385,10 @@ func (s *OneTapStartService) start(ctx context.Context, spec onetap.BrowserStart
 			err = identity.UnavailableError{}
 		}
 	}()
-	p := &oneTapStartPhase{service: s, request: spec}
+	p := &oneTapStartPhase{service: s, request: spec, link: link}
+	if (link != nil) != (s.link != nil) {
+		return out, identity.InvalidInputError{Field: "oauth_onetap_start"}
+	}
 	p.sessionIssuer, err = s.newSessionIssuer(p)
 	if err != nil {
 		return out, err
@@ -392,8 +402,11 @@ func (s *OneTapStartService) start(ctx context.Context, spec onetap.BrowserStart
 	if err != nil {
 		return out, err
 	}
-	scope := kernel.RequestKeyScope{TenantID: c.TenantID, ActorID: c.Issuance.ActorID, ActorKind: authorization.SubjectServiceAccount, Method: http.MethodPost, RouteID: oneTapStartOperationID}
-	caller := s.caller(oneTapStartOperationID, "identity.request-admission", oneTapStartOperationID)
+	scope, err := p.requestScope()
+	if err != nil {
+		return out, err
+	}
+	caller := p.requestCaller()
 	key, wire, err := coordinator.ResolvePreparedRequestKey(ctx, scope, spec.Key, intent, caller, p.registration(), p)
 	if err != nil {
 		return out, err

@@ -13,7 +13,6 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
-	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 )
 
@@ -62,7 +61,12 @@ func (p *oneTapStartPhase) generateOutput(ctx context.Context, generation uint64
 		return nil, identity.ForbiddenError{}
 	}
 	b, s := identity.CommandBinding(p.input.Binding), p.service
-	prepared, err := p.sessionIssuer.PrepareOneTapStart(b, p.request.Remember)
+	var prepared session.PreparedPreAuthIssuance
+	if p.link != nil {
+		prepared, err = p.sessionIssuer.PrepareOneTapLinkStart(b, p.request.Remember)
+	} else {
+		prepared, err = p.sessionIssuer.PrepareOneTapStart(b, p.request.Remember)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -76,8 +80,14 @@ func (p *oneTapStartPhase) generateOutput(ctx context.Context, generation uint64
 	}
 	flow := original.Transaction.Binding
 	c := s.config()
+	// A link grant is scoped to the signed-in user; a sign-in grant to its
+	// anonymous flow. The flow is always the resource.
+	subject := b.AnonymousFlowID
+	if p.link != nil {
+		subject = string(b.UserID)
+	}
 	grant, err := s.issuer.Prepare(ctx, b, []capability.Payload{{Version: 1, Issuer: c.Capability.Crypto.Issuer, Audiences: []string{c.Capability.Audience},
-		Subject: b.AnonymousFlowID, Resource: b.RecordID, Operation: oneTapCallbackPurpose, IssuedAt: flow.IssuedAt, NotBefore: flow.IssuedAt,
+		Subject: subject, Resource: b.RecordID, Operation: p.purpose(), IssuedAt: flow.IssuedAt, NotBefore: flow.IssuedAt,
 		ExpiresAt: flow.ExpiresAt, Tenant: string(b.TenantID), CorrelationID: b.CorrelationID, MaxUses: 1}})
 	if err != nil {
 		return nil, err
@@ -133,7 +143,7 @@ func (p *oneTapStartPhase) restoreOutput(ctx context.Context, generation uint64,
 	}
 	plan = out.Plan.native()
 	meta := plan.Grants[0]
-	if meta.Purpose != oneTapCallbackPurpose || meta.MaxUses != 1 || !meta.ExpiresAt.Equal(out.ExpiresAt) {
+	if string(meta.Purpose) != p.purpose() || meta.MaxUses != 1 || !meta.ExpiresAt.Equal(out.ExpiresAt) {
 		return oneTapStartOutput{}, record, grant, kernel.CapabilityIssuancePlan{}, identity.ForbiddenError{}
 	}
 	b := identity.CommandBinding(p.input.Binding)
@@ -141,9 +151,13 @@ func (p *oneTapStartPhase) restoreOutput(ctx context.Context, generation uint64,
 	if err != nil {
 		return oneTapStartOutput{}, record, grant, kernel.CapabilityIssuancePlan{}, err
 	}
-	flow := session.PreAuthBinding{ID: identity.PreAuthTransactionID(b.AnonymousFlowID), IssuedAt: out.IssuedAt, ExpiresAt: out.ExpiresAt,
+	id := identity.PreAuthTransactionID(b.RecordID)
+	flow := session.PreAuthBinding{ID: id, IssuedAt: out.IssuedAt, ExpiresAt: out.ExpiresAt,
 		Intent: session.PreAuthIntent{TenantID: b.TenantID, Action: b.OperationID, Origin: p.request.Origin, CallbackURL: p.service.config().Issuance.CallbackURL, Nonce: out.Nonce, Remember: p.request.Remember,
 			PolicyID: b.PolicyID, PolicyVersion: b.PolicyVersion, Purpose: session.PreAuthSessionIssuance}}
+	if p.link != nil {
+		flow.Intent.InitiatingSubject = session.OneTapLinkSubjectCommitment(b.TenantID, b.UserID, id)
+	}
 	record, err = session.NewProviderPreAuthTransaction(session.ProviderPreAuthTransactionSpec{Provider: p.service.selected,
 		Transaction: session.PreAuthTransactionSpec{Binding: flow, Cookie: out.CookieDigest, Version: 1}})
 	return out, record, grant, plan, err
@@ -151,7 +165,7 @@ func (p *oneTapStartPhase) restoreOutput(ctx context.Context, generation uint64,
 
 func (p *oneTapStartPhase) stageCallbackGrant(ctx context.Context, w kernel.Work, out oneTapStartOutput) error {
 	b := identity.CommandBinding(p.input.Binding)
-	flow, _ := base64.RawURLEncoding.Strict().DecodeString(b.AnonymousFlowID)
+	flow, _ := base64.RawURLEncoding.Strict().DecodeString(b.RecordID)
 	command, _ := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
 	if len(flow) != 16 || len(command) != 16 {
 		return identity.ForbiddenError{}
@@ -169,7 +183,7 @@ func (p *oneTapStartPhase) stageCallbackGrant(ctx context.Context, w kernel.Work
 }
 
 func (p *oneTapStartPhase) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
-	status, err := sessionpg.RecoverOneTapStartPreAuth(ctx, w, p, p.service.config().Session)
+	status, err := p.service.recoverStartPreAuth(ctx, w, p)
 	if err != nil || status == kernel.RecoveryUnknown {
 		return status, err
 	}
@@ -177,7 +191,7 @@ func (p *oneTapStartPhase) RecoverParticipant(ctx context.Context, w kernel.Reco
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}
-	flow, _ := base64.RawURLEncoding.Strict().DecodeString(b.AnonymousFlowID)
+	flow, _ := base64.RawURLEncoding.Strict().DecodeString(b.RecordID)
 	command, _ := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
 	if len(flow) != 16 || len(command) != 16 {
 		return kernel.RecoveryUnknown, identity.ForbiddenError{}
@@ -201,7 +215,7 @@ func (p *oneTapStartPhase) RecoverParticipant(ctx context.Context, w kernel.Reco
 }
 
 func (p *oneTapStartPhase) deliver(ctx context.Context, result OneTapStartResult, receipt identity.CommandResult) (OneTapStartResult, error) {
-	if receipt.Outcome != identity.CommitOutcomeCommitted || result.Outcome != identity.CommitOutcomeCommitted || receipt.Binding != identity.CommandBinding(p.input.Binding) || receipt.Feature == nil || receipt.Feature.Operation != kernel.OneTapStartOperation() || receipt.Feature.AfterVersion != 1 {
+	if receipt.Outcome != identity.CommitOutcomeCommitted || result.Outcome != identity.CommitOutcomeCommitted || receipt.Binding != identity.CommandBinding(p.input.Binding) || receipt.Feature == nil || receipt.Feature.Operation != p.operation() || receipt.Feature.AfterVersion != 1 {
 		return result, identity.UnavailableError{}
 	}
 	if !p.applied {
@@ -263,12 +277,19 @@ func (p *oneTapStartPhase) ExecutePreAuthIssuance(ctx context.Context, command s
 	if ctx == nil || ctx.Err() != nil || p.delivery == nil || !ok || original != command {
 		return session.PreAuthIssueExecution{}, identity.ForbiddenError{}
 	}
+	// A link flow is released only to its own authenticated session user.
+	if p.link != nil && (command.UserID != p.link.user || p.requireLinkSubject(command.Record) != nil) {
+		return session.PreAuthIssueExecution{}, identity.ForbiddenError{}
+	}
 	receipt := *p.delivery
 	p.delivery = nil
 	return session.PreAuthIssueExecution{Receipt: receipt}, nil
 }
 
 func (p *oneTapStartPhase) RecoverPreAuthIssue(ctx context.Context, q identity.RecoveryQuery) (identity.CommandResult, error) {
+	if p.link != nil {
+		return p.service.recoverOneTapLink(ctx, q)
+	}
 	return p.service.recoverOneTap(ctx, q)
 }
 

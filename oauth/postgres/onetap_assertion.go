@@ -105,6 +105,9 @@ func (v oneTapAssertionValidator) validate(ctx context.Context, b onetap.Provide
 }
 
 func (s *OneTapStartService) preAuthCommitment(record session.PreAuthTransaction) (identity.FeatureField, error) {
+	if s.link != nil {
+		return sessionpg.OneTapLinkStartPreAuthField(record)
+	}
 	if s.credentialProfile == oneTapSignedAssertion {
 		return sessionpg.AssertionOneTapStartPreAuthField(record)
 	}

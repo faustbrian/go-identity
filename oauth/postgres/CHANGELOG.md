@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `NewAssertionOneTapLinkStartService` and `OneTapStartService.StartLink`,
+  the signed-in One Tap link start. It authenticates a fresh single-factor
+  password session and its CSRF token, refuses a user with enrolled MFA, and
+  commits a callback-mode flow and a one-use link grant bound to that
+  session's own user. It links nothing; a link service refuses anonymous
+  `Start` and `StartRedirect`.
+
 - Keyed sign-in start preparation returns `identity.ProofDeniedError` for an
   explicit policy Deny and `identity.UnavailableError` for an authorization
   outage. Browser custody is still checked before preparation.

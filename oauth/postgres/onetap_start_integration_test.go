@@ -51,15 +51,19 @@ func (oneTapStartApplicationPolicy) Evaluate(ctx context.Context, r authorizatio
 	if err := ctx.Err(); err != nil {
 		return deny, err
 	}
-	if r.Tenant != oneTapStartTenant || r.Subject.Kind != authorization.SubjectServiceAccount || r.Subject.ID != oneTapStartActor {
+	service := r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == oneTapStartActor
+	// The signed-in link profile acts as the linking user itself.
+	user := r.Subject.Kind == authorization.SubjectUser && r.Subject.ID == oneTapLinkUser
+	if r.Tenant != oneTapStartTenant || !service && !user {
 		return deny, nil
 	}
 	if r.Action != oneTapStartOperationID && r.Action != oneTapCallbackPurpose {
 		return deny, nil
 	}
 	requestAdmission := r.Resource.Type == "identity.request-admission" && r.Resource.ID == authorization.ResourceID(r.Action)
-	originalFlow := r.Resource.Type == "identity.anonymous-flow" && r.Resource.ID != ""
-	if requestAdmission || originalFlow {
+	originalFlow := service && r.Resource.Type == "identity.anonymous-flow" && r.Resource.ID != ""
+	linkFlow := user && r.Resource.Type == "preauth_transaction" && r.Resource.ID != ""
+	if requestAdmission || originalFlow || linkFlow {
 		return authorization.Decision{Outcome: authorization.Allow}, nil
 	}
 	return deny, nil
