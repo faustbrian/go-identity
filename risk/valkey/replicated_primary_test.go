@@ -297,3 +297,46 @@ func TestReplicatedPrimaryQueuedCallerCannotDialAfterWaitLoss(t *testing.T) {
 		t.Fatal("queued caller opened a new connection or dispatched after terminal WAIT loss", fixture.dials, effects.Load(), waits.Load())
 	}
 }
+
+// One caller cancelling during WAIT is that caller's own unknown outcome. It is
+// not replication evidence and must not retire the owner for other callers.
+func TestReplicatedPrimaryCallerCancelledWaitKeepsOwner(t *testing.T) {
+	plan, _, _ := nativePlan(t)
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var waits atomic.Int32
+	transport, fixture := nativeFixture(t, func(request []string) string {
+		if request[0] == "WAIT" {
+			if waits.Add(1) == 1 {
+				entered <- struct{}{}
+				<-release
+				return ""
+			}
+			return ":1\r\n"
+		}
+		return nativeArray([]string{"current", "read-only"})
+	})
+	defer close(release)
+	transport.config.topology = "replicated-primary"
+	fixture.profileReply = func() string { return nativeArray([]string{strings.Repeat("b", 40), "0", strings.Repeat("c", 40)}) }
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() { <-entered; cancel() }()
+	if _, err := transport.executeScript(ctx, "return {'current','read-only'}", []string{plan.keys[0]}, nil); !errors.Is(err, context.Canceled) {
+		t.Fatal("cancelled WAIT did not return the caller's own cancellation", err)
+	}
+	transport.mu.Lock()
+	retired := transport.continuityLost
+	transport.mu.Unlock()
+	if retired {
+		t.Fatal("one caller's cancelled WAIT retired the shared replicated owner")
+	}
+	values, err := transport.executeScript(t.Context(), "return {'current','read-only'}", []string{plan.keys[0]}, nil)
+	if err != nil || !reflect.DeepEqual(values, []string{"current", "read-only"}) {
+		t.Fatal("later caller denied after an unrelated cancellation", err)
+	}
+	fixture.mu.Lock()
+	defer fixture.mu.Unlock()
+	if fixture.dials != 2 {
+		t.Fatal("cancelled connection was reused instead of replaced", fixture.dials)
+	}
+}

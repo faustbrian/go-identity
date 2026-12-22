@@ -216,6 +216,9 @@ replica acknowledgement and second profile check are both required. A complete
 Lua committed reply remains original historical commit truth if the later WAIT
 fails; the error denies admission and does not permit another debit or turn that
 truth into retryable Unknown. Lost effect replies remain unresolved as before.
+A WAIT failure retires the owner for every tenant, except when the caller's own
+context was cancelled or reached its deadline: that caller receives its context
+error and the shared owner keeps serving other callers.
 Neither WAIT nor profile checks renew marker, replay, counter or evidence expiry.
 The original current PostgreSQL eligibility and native confirmation remain
 mandatory; replication never supplies another authority or durable lockout.

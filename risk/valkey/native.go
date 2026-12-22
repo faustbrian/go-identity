@@ -279,6 +279,12 @@ func (t *nativeTransport) executeScript(ctx context.Context, script string, keys
 	// It does not make failover safe. A complete effect reply remains historical
 	// truth even if replication acknowledgement is lost or misses the deadline.
 	if t.config.topology == TopologyReplicatedPrimary && !cell.awaitReplica(deadline) {
+		// The caller's own cancellation or deadline is that caller's unknown
+		// outcome, not replication evidence; it must not retire the shared
+		// owner for every tenant. Any other acknowledgement failure retires it.
+		if callerErr := ctx.Err(); callerErr != nil {
+			return values, callerErr
+		}
 		return values, t.loseContinuity()
 	}
 	// A late profile failure cannot rewrite an acknowledged native effect into

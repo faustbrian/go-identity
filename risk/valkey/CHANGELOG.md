@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep a caller's own cancellation or deadline during the replicated-primary
+  WAIT as that caller's per-operation outcome instead of retiring the shared
+  owner for every tenant. Any other acknowledgement failure still retires it.
+
 - Select a fixed single-shard cluster primary with original node and epoch
   continuity, bounded exact all-slot ownership and no replicas. Cross-slot
   requests fail before IO. A positive MOVED, ASK, TRYAGAIN or CLUSTERDOWN reply,
