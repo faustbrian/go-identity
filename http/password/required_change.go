@@ -220,6 +220,8 @@ func NewRequiredPasswordChangeHandler(c RequiredPasswordChangeConfig) (http.Hand
 					f = failure{status: 409, code: "in_progress"}
 				case identity.CommitOutcomeNotCommitted:
 					f = failure{status: 403, code: "denied"}
+				case identity.CommitOutcomeInvalid, identity.CommitOutcomeCommitted, identity.CommitOutcomeUnknown:
+					// Invalid and unknown outcomes stay unavailable; committed was handled above.
 				}
 				reject(w, r, f)
 				return
@@ -269,6 +271,7 @@ func (p *requiredChangeHTTPPipeline) ServeHTTP(w http.ResponseWriter, r *http.Re
 	a := &requiredChangeHTTPAttempt{out: RequiredPasswordChangeResponse{CommitOutcome: "none"}}
 	defer func() {
 		a.request.Password.Destroy()
+		//glippy:ignore context/no-background -- deferred custody erasure must survive request cancellation; this synchronous no-op performs no I/O.
 		_ = a.request.Proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
 	}()
 	r = r.WithContext(context.WithValue(r.Context(), requiredChangeHTTPKey{}, a))

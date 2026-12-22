@@ -142,6 +142,7 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.secret.Destroy()
 		clear(a.captcha)
 		_ = a.child.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
+		//glippy:ignore context/no-background -- deferred custody erasure must survive request cancellation; this synchronous no-op performs no I/O.
 		_ = a.requiredChild.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
 		a.challenge = ""
 		a.requiredChange = ""
