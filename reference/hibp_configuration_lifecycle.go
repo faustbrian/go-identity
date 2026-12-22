@@ -132,7 +132,7 @@ func (s *HIBPConfigurationScreening) assess(ctx context.Context, request hibp.Ch
 		if err != nil {
 			return risk.Signal{}, err
 		}
-		if index != selected || confirmed.Version() != before.Version() || confirmed.AuthorityVersion() != before.AuthorityVersion() {
+		if index != selected || confirmed != before {
 			return risk.Signal{}, risk.ErrInvalidEvidenceExecution
 		}
 	}
@@ -144,7 +144,7 @@ func (s *HIBPConfigurationScreening) assess(ctx context.Context, request hibp.Ch
 	if err != nil {
 		return risk.Signal{}, err
 	}
-	if index != selected || before.Version() != after.Version() || before.AuthorityVersion() != after.AuthorityVersion() {
+	if index != selected || before != after {
 		return risk.Signal{}, risk.ErrInvalidEvidenceExecution
 	}
 	return signal, nil

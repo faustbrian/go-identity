@@ -619,6 +619,8 @@ github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261220131601-71bdc385ce
 github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261220131601-71bdc385cedf/go.mod h1:6JtC0srZDRxtIkLF3RxOxL5RZCM2bc2q6KEKL8CFAVE=
 github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261221104151-344ff342632e h1:lisaA7rF7mlvkyfOsbmL5IaLBEfOOBO6RxmIGOpOgCQ=
 github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261221104151-344ff342632e/go.mod h1:XHl+NVCR4TT4W5sd5eU/Jrrycd8wK2t4WdODlpyWSWE=
+github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261222042420-7cf0f00c5b9c h1:wAi/ASJvp0sicIfNTNWIhH27qyOkuWlB858CDrwzHlQ=
+github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261222042420-7cf0f00c5b9c/go.mod h1:XHl+NVCR4TT4W5sd5eU/Jrrycd8wK2t4WdODlpyWSWE=
 github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261130022610-bd61ce6a057a h1:vO2Phrg8cOgcszRuiFjGtw3/JDQBBQzS2YAdsP3VQU4=
 github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261130022610-bd61ce6a057a/go.mod h1:Dr+TKiY24feF9p9vYuWnsDaRE+Bnxlx7earFFjKNOLE=
 github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220053530-9615b06ebf2e h1:XwaG8MNsDfX76kyysjwNfiqMYDMDmvrZGOEOJchEriQ=

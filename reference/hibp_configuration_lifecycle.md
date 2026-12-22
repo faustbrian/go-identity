@@ -51,5 +51,11 @@ The host owns the borrowed transport, observation dependencies, native control
 and both cache owners. Stop and join callers before closing them. Closing the
 old Client is irreversible; failure or rollback must not reactivate it locally.
 A subsequent configuration transition requires another exact native generation
-and reviewed actual pair, not a local version-label update. Tenant disablement
-and provider key changes are outside this selected profile.
+and reviewed actual pair, not a local version-label update.
+
+Screening compares the whole native current observation before and after
+provider IO, including the kernel directory versions. A disabled or missing
+tenant is Forbidden before IO, and a disable and restore or a global epoch bump
+during IO denies that result. The configuration executor needs the
+deployment's `GlobalAuthorityID` and a seeded directory row for the tenant.
+The HIBP range API has no provider key, so there is no key lifecycle here.

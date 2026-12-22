@@ -51,8 +51,9 @@ borrowed dependencies. Admission remains bounded by the smaller Client's
 MaxWaiters; native and leaf owners retain their existing context and IO bounds.
 No observation, provider validity or original command receipt is renewed here.
 
-This finite composition selects current native risk policy/configuration, not
-tenant disable/restore, actual digest-key rotation or whole-HIBP W2/W3. See the
+This finite composition selects current native risk policy/configuration and
+denies for a disabled or missing directory tenant, not actual digest-key
+rotation or whole-HIBP W2/W3. See the
 [configuration handoff](hibp_configuration_lifecycle.md) and published native
 [current-policy provider](../risk/postgres/hibp_current_policy.md) for owner
 installation and authority boundaries. Retain all installed histories when

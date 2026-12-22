@@ -94,9 +94,20 @@ func hibpConfigurationReset(t *testing.T, pool *database.Pool, scope authority.A
 	return exec
 }
 
+// hibpGlobalAuthorityID is the fixture deployment's kernel directory authority.
+const hibpGlobalAuthorityID = "hibp-deployment"
+
 func hibpConfigurationControl(t *testing.T, ctx context.Context, pool *database.Pool, scope authority.AuthorityScope, current, next hibp.ConfigurationBinding) *riskpg.HIBPConfigurationChangeExecutor {
 	t.Helper()
 	cfg := riskpg.HIBPConfigurationChangeConfig{Profile: hibpConfigurationProfile(scope, current.Version()), Current: current, Next: next, ConfigurationGeneration: 1}
+	// Only the directory step: the fixture already installed the kernel base.
+	directory, err := kernel.DirectoryAuthorityMigrationSource{Base: kernel.MigrationSource{}, Version: 69, GlobalAuthorityID: hibpGlobalAuthorityID, TenantIDs: []identity.TenantID{cfg.Profile.TenantID}}.Load(ctx)
+	if err != nil || len(directory) == 0 || directory[len(directory)-1].Version() != 69 {
+		t.Fatal("directory authority migration unavailable", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, directory[len(directory)-1].UpSQL()); err != nil {
+		t.Fatal("directory authority migration", err)
+	}
 	for _, source := range []migrations.Source{riskpg.HIBPConfigurationMigrationSource{Schema: cfg.Profile.Schema, Version: 70}, riskpg.HIBPConfigurationEnrollmentSource{Config: cfg, ExpectedRevision: 1, Version: 74}} {
 		list, err := source.Load(ctx)
 		if err != nil {
@@ -130,7 +141,7 @@ func hibpConfigurationControl(t *testing.T, ctx context.Context, pool *database.
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec, err := riskpg.NewHIBPConfigurationChangeExecutor(riskpg.HIBPConfigurationChangeExecutorConfig{Pool: pool, Authority: a, Audit: audits, Lifecycle: writer, Caller: caller, RetentionPolicyVersion: 1, Coordinator: kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: policy, AdmissionPolicy: policy}})
+	exec, err := riskpg.NewHIBPConfigurationChangeExecutor(riskpg.HIBPConfigurationChangeExecutorConfig{Pool: pool, Authority: a, Audit: audits, Lifecycle: writer, Caller: caller, RetentionPolicyVersion: 1, GlobalAuthorityID: hibpGlobalAuthorityID, Coordinator: kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: policy, AdmissionPolicy: policy}})
 	if err != nil {
 		t.Fatal(err)
 	}

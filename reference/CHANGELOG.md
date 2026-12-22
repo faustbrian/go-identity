@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fence HIBP configuration screening on the whole native current
+  observation, including the kernel directory versions, before and after
+  provider IO, so a tenant disable and restore or a global epoch bump during IO
+  denies. Pin risk/postgres with tenant disablement; the executor now needs
+  `GlobalAuthorityID` and seeded directory authority for each HIBP tenant.
+
 - Opt into [managed CAPTCHA configuration](captcha_configuration_successor.md)
   revisions 1 to 2 and 2 to 3 through the original native command, audit,
   canonical outbox, migration and recovery owners. No HTTP or provider calls.
