@@ -37,8 +37,27 @@ lifecycle expansion. It reserves two versions: the
 `velocity_replay_completions` table, keyed by tenant, boot epoch and lease
 generation, then a separate concurrent unique index on
 `velocity_epochs(tenant_id, epoch)` so two namespaces of one tenant cannot share
-a boot epoch. The index step runs outside a transaction; after an interrupted
-build, drop the invalid index concurrently before retrying.
+a boot epoch. The index step runs outside a transaction. Completion rows
+reference their epoch with `ON DELETE RESTRICT`, so any future epoch pruning
+must delete the epoch's completion rows first.
+
+Runbook for the lineage index. Before installing it, check for duplicates
+(replace `risk_store` with the configured schema); the result must be empty:
+
+```sql
+SELECT tenant_id, encode(epoch, 'hex'), count(*)
+FROM risk_store.velocity_epochs
+GROUP BY tenant_id, epoch
+HAVING count(*) > 1;
+```
+
+`CREATE INDEX CONCURRENTLY` waits for every transaction holding an older
+snapshot, so a long-running transaction stalls the migration runner until it
+ends. If the build fails, for example with a uniqueness violation, it leaves an
+invalid index behind. Drop it immediately with
+`DROP INDEX CONCURRENTLY risk_store.velocity_epoch_tenant_lineage;`, resolve
+the duplicate epochs found by the query above, then rerun the migration. An
+invalid index shows as `indisvalid = false` in `pg_index`.
 
 To record that a lease generation replayed the journal to its closed cut, call
 `PrepareReplayCompletion` with the live lease, trusted command, correlation and

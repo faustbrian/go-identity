@@ -19,7 +19,9 @@ import (
 // share a boot epoch. The index step runs without a transaction. An interrupted
 // build may leave an invalid index: inspect pg_index.indisvalid and drop it
 // concurrently before retrying. Existing rows are not backfilled; no
-// destructive or down migration is provided.
+// destructive or down migration is provided. Completion rows reference their
+// epoch with ON DELETE RESTRICT: any future epoch pruning must delete the
+// epoch's completion rows first.
 type VelocityReplayCompletionMigrationSource struct {
 	Base    VelocityPublicationLifecycleMigrationSource
 	Version migrations.Version
@@ -74,7 +76,7 @@ CREATE TABLE @schema@.velocity_replay_completions(
  completed_at timestamptz NOT NULL CHECK(isfinite(completed_at)),
  PRIMARY KEY(tenant_id,epoch,generation),
  UNIQUE(event_id),
- FOREIGN KEY(tenant_id,namespace_digest,epoch) REFERENCES @schema@.velocity_epochs(tenant_id,namespace_digest,epoch)
+ FOREIGN KEY(tenant_id,namespace_digest,epoch) REFERENCES @schema@.velocity_epochs(tenant_id,namespace_digest,epoch) ON DELETE RESTRICT
 );
 `
 

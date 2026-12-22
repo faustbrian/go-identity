@@ -17,7 +17,7 @@ require (
 	github.com/faustbrian/go-password/v2 v2.1.0
 	github.com/faustbrian/go-postgres v1.1.1-0.20260912090843-61261695bcc7
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.3
-	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261221092141-76ef6fda2e4f
+	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261222162701-01a44d64ea1b
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
 	github.com/faustbrian/go-webauthn v0.0.0-20261020074004-ed89b240ab20
 	github.com/jackc/pgx/v5 v5.13.0

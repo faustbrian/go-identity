@@ -71,6 +71,13 @@ func TestReplayCompletionBindsThroughFeatureSnapshotPath(t *testing.T) {
 			t.Fatal("completion admitted a predecessor or a zero generation", versions)
 		}
 	}
+	// The kernel transport operation ID is not a valid feature operation ID,
+	// so the local descriptor cannot share it.
+	aligned := op
+	aligned.OperationID = "identity.risk_valkey.complete_replay"
+	if aligned.Validate() == nil {
+		t.Fatal("kernel transport operation ID became a valid feature operation ID; align the local descriptor")
+	}
 	// The ordinary sequential path rejects a zero predecessor with a jump.
 	sequential := op
 	sequential.VersionPolicy = identity.FeatureVersionSequential

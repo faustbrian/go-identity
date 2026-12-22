@@ -9,7 +9,8 @@
   `VelocityReplayCompletionMigrationSource` adds the completion table, unique
   per tenant, boot epoch and generation, and a concurrent unique index making
   a boot epoch unique per tenant across namespaces. Pin the root and kernel
-  modules with the replay completion arm.
+  modules with the replay completion arm, and the canonical outbox with its
+  replay completion writer.
 
 - Bind kernel directory authority into HIBP cache reset and configuration
   change. `HIBPCacheResetExecutorConfig` requires `GlobalAuthorityID`; Prepare

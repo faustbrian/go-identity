@@ -70,6 +70,10 @@ func (VelocityReplayCompletion) MarshalText() ([]byte, error) {
 // velocityReplayCompletionOperation binds the completion through the feature
 // record path: the version is an imported, positive lease generation with no
 // local predecessor, never a sequential successor of an earlier completion.
+// It is local-only: it validates versions here and is never registered,
+// staged or journaled. Its OperationID cannot equal the kernel transport
+// operation identity.risk_valkey.complete_replay, because feature operation
+// IDs admit only letters, digits and hyphens in each segment.
 func velocityReplayCompletionOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "identity/risk", OperationID: "identity.risk-valkey.replay-completed", SchemaID: "identity-risk-valkey-replay-completed-v1", SchemaVersion: 1,
 		RecordRequirement: identity.FeatureRecordRequired, VersionPolicy: identity.FeatureVersionSnapshotImport}

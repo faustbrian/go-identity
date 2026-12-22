@@ -11,16 +11,19 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
+	identityoutbox "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
+
+var _ RiskReplayCompletedLifecycleWriter = (*identityoutbox.Contributor)(nil)
 
 // replayCompletionWriter stands in for the canonical outbox owner: it writes
 // the projection into a table inside the borrowed closure transaction, so a
 // rollback removes it together with the native completion row.
 type replayCompletionWriter struct {
-	fail  bool
-	calls int
+	fail, duplicate bool
+	calls           int
 }
 
 func (*replayCompletionWriter) RiskReplayCompletedSchema() identity.LifecycleEventSchemaV1 {
@@ -31,6 +34,9 @@ func (w *replayCompletionWriter) PersistRiskReplayCompleted(ctx context.Context,
 	w.calls++
 	if w.fail {
 		return false, errors.New("outbox unavailable")
+	}
+	if w.duplicate {
+		return false, nil
 	}
 	r, err := p.StagedLifecycle()
 	if err != nil {
@@ -224,5 +230,135 @@ func TestVelocityReplayCompletionUniquenessConstraints(t *testing.T) {
 	}
 	if err := insertCompletion(ns(2), other, 1, 3); !violates(err, "velocity_replay_completions_event_id_key") {
 		t.Fatal("event identity reused", err)
+	}
+}
+
+func TestVelocityReplayCompletionUsesActualCanonicalOutbox(t *testing.T) {
+	ctx, config, _, _ := velocityUnavailableAuditFixture(t)
+	installReplayCompletion(t, ctx, config)
+	journal, err := NewVelocityJournal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := identityoutbox.NewContributor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, _, _, v := risk.NewVelocityRecoveryAuthorities()
+	r, err := NewVelocityRecovery(VelocityRecoveryConfig{Journal: journal, MaximumWindow: time.Hour, LeaseDuration: 20 * time.Second, JournalIssuer: j, NativeVerifier: v})
+	if err != nil {
+		t.Fatal(err)
+	}
+	epoch := [16]byte{202}
+	lease, err := r.Acquire(ctx, string(tenant), epoch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Controlled fixture provenance only; production cannot backdate coverage.
+	if _, err := config.Pool.Raw().Exec(ctx, `UPDATE risk_store.velocity_epochs SET journal_started_at=clock_timestamp()-interval '1 hour 1 second' WHERE tenant_id=$1 AND epoch=$2`, string(tenant), epoch[:]); err != nil {
+		t.Fatal(err)
+	}
+	c, err := r.PrepareReplayCompletion(ctx, lease, VelocityReplayCompletionInput{CommandID: tenant, CorrelationID: tenant, WorkerActorID: identity.SubjectID(tenant)}, writer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := func() int {
+		t.Helper()
+		var n int
+		if err := config.Pool.Raw().QueryRow(ctx, `SELECT count(*) FROM public.outbox_messages WHERE metadata->>'identity.command_id'=$1 AND topic='risk_valkey.replay_completed.v1'`, string(tenant)).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for range 2 {
+		if _, err := r.PrepareCoveredClosureCompleted(ctx, c); err != nil || messages() != 1 {
+			t.Fatal("actual outbox did not retain exactly one completion", err)
+		}
+	}
+	var raw []byte
+	if err := config.Pool.Raw().QueryRow(ctx, `SELECT payload FROM public.outbox_messages WHERE metadata->>'identity.command_id'=$1`, string(tenant)).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := identity.ParseLifecycleEnvelopeV1(raw)
+	s := parsed.Record()
+	if err != nil || s.Schema != identity.LifecycleRiskReplayCompletedV1 || s.EventID != c.EventID() || s.AggregateVersion != lease.state.generation || s.TenantID != identity.TenantID(tenant) {
+		t.Fatal("actual outbox payload is not the original replay completion", err)
+	}
+}
+
+func TestVelocityReplayCompletionFailsClosed(t *testing.T) {
+	ctx, config, dsn, databaseName := velocityUnavailableAuditFixture(t)
+	installReplayCompletion(t, ctx, config)
+	count := func(query, tenant string) int {
+		t.Helper()
+		var n int
+		if err := config.Pool.Raw().QueryRow(ctx, query, tenant).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	prepare := func(selected VelocityJournalConfig, epoch [16]byte, writer RiskReplayCompletedLifecycleWriter) (VelocityRecovery, VelocityReplayCompletion, identity.CommandID) {
+		t.Helper()
+		journal, err := NewVelocityJournal(selected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tenant, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		j, _, _, v := risk.NewVelocityRecoveryAuthorities()
+		r, err := NewVelocityRecovery(VelocityRecoveryConfig{Journal: journal, MaximumWindow: time.Hour, LeaseDuration: 20 * time.Second, JournalIssuer: j, NativeVerifier: v})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lease, err := r.Acquire(ctx, string(tenant), epoch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Controlled fixture provenance only; production cannot backdate coverage.
+		if _, err := config.Pool.Raw().Exec(ctx, `UPDATE risk_store.velocity_epochs SET journal_started_at=clock_timestamp()-interval '1 hour 1 second' WHERE tenant_id=$1 AND epoch=$2`, string(tenant), epoch[:]); err != nil {
+			t.Fatal(err)
+		}
+		c, err := r.PrepareReplayCompletion(ctx, lease, VelocityReplayCompletionInput{CommandID: tenant, CorrelationID: tenant, WorkerActorID: identity.SubjectID(tenant)}, writer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, c, tenant
+	}
+	completions := `SELECT count(*) FROM risk_store.velocity_replay_completions WHERE tenant_id=$1`
+	events := `SELECT count(*) FROM risk_store.test_replay_events WHERE tenant_id=$1`
+
+	// A writer that reports a retained duplicate for a brand-new completion
+	// row cannot be trusted: the closure fails and the row rolls back.
+	duplicate := &replayCompletionWriter{duplicate: true}
+	r, c, tenant := prepare(config, [16]byte{211}, duplicate)
+	if _, err := r.PrepareCoveredClosureCompleted(ctx, c); err == nil || duplicate.calls != 1 || count(completions, string(tenant)) != 0 {
+		t.Fatal("new completion accepted a duplicate report from the outbox", err)
+	}
+
+	// A lost commit acknowledgement is ambiguous and names the original
+	// command. The commit happened: a retry finds the row and emits nothing.
+	selected := config
+	var fault *commitAckFault
+	selected.Pool, fault = newCommitAckPool(t, ctx, dsn, databaseName, nil)
+	writer := &replayCompletionWriter{}
+	epoch := [16]byte{212}
+	r, c, tenant = prepare(selected, epoch, writer)
+	fault.velocityClosure.Store(&epoch)
+	var unknown identity.UnknownCommitError
+	if _, err := r.PrepareCoveredClosureCompleted(ctx, c); !errors.As(err, &unknown) || unknown.CommandID != tenant || fault.hits.Load() != 1 {
+		t.Fatal("lost closure commit was not reported as unknown for the original command", err, fault.hits.Load())
+	}
+	fault.velocityClosure.Store(nil)
+	if count(completions, string(tenant)) != 1 || count(events, string(tenant)) != 1 {
+		t.Fatal("committed completion and event were not retained together")
+	}
+	if _, err := r.PrepareCoveredClosureCompleted(ctx, c); err != nil || writer.calls != 1 || count(events, string(tenant)) != 1 {
+		t.Fatal("reconciling the unknown commit completed the generation twice", err, writer.calls)
 	}
 }
