@@ -514,24 +514,27 @@ func (s *Service) verificationEffect(ctx context.Context, out apikey.AtomicVerif
 			out.State = apikey.VerificationAttemptDebited
 		}
 	}
+	// Original command/effect custody survives a configuration transition. It
+	// does not authorize an old service to return a principal after adoption.
+	// Only supersession may disclose the original receipt, authenticated or
+	// denied; a withdrawn configuration or retained row leaves it undisclosed
+	// for every profile.
+	_, authorityErr := s.configurationAuthority(ctx, out.Original.TenantID)
+	superseded := errors.Is(authorityErr, errConfigurationSuperseded)
+	if authorityErr != nil && !superseded {
+		if errors.Is(authorityErr, apikey.ErrDenied) {
+			return s.unknownVerification(out)
+		}
+		return out, nativeError(ctx, authorityErr)
+	}
 	if !effect.Authenticated {
 		return out, apikey.ErrDenied
 	}
 	if !finite {
 		out.State = apikey.VerificationAttemptNotApplicable
 	}
-	// Original command/effect custody survives a configuration transition. It
-	// does not authorize an old service to return a principal after adoption.
-	// Only supersession may disclose the original receipt; a withdrawn
-	// configuration or retained row leaves it undisclosed for every profile.
-	if _, err := s.configurationAuthority(ctx, out.Original.TenantID); err != nil {
-		switch {
-		case errors.Is(err, errConfigurationSuperseded):
-			return out, apikey.ErrDenied
-		case errors.Is(err, apikey.ErrDenied):
-			return s.unknownVerification(out)
-		}
-		return out, nativeError(ctx, err)
+	if superseded {
+		return out, apikey.ErrDenied
 	}
 	now, clockErr := s.primaryTime(ctx)
 	configuration := s.config().Configuration

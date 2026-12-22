@@ -169,16 +169,16 @@ func TestRetainedRevisionFiniteRetryAcrossCutoffKeepsOriginalReceipt(t *testing.
 // Withdrawing the retained child or the parent configuration leaves an
 // original attempt undisclosed: no receipt, debit claim, principal or quota.
 func TestRetainedRevisionWithdrawnAuthorityDisclosesNoOriginal(t *testing.T) {
-	for _, finite := range []bool{true, false} {
+	for _, profile := range []struct {
+		name           string
+		finite, denied bool
+	}{{"finite", true, false}, {"unlimited", false, false}, {"unlimited-denied", false, true}} {
+		finite := profile.finite
 		for _, withdrawal := range []struct{ name, sql string }{
 			{"retained-child", `UPDATE identity_api_keys.retained_revision SET enabled=false WHERE tenant_id=$1 AND configuration_id=$2 AND enabled`},
 			{"parent-configuration", `UPDATE identity_api_keys.configurations SET enabled=false,authority_version=authority_version+1 WHERE tenant_id=$1 AND configuration_id=$2 AND enabled`},
 		} {
-			name := "unlimited/" + withdrawal.name
-			if finite {
-				name = "finite/" + withdrawal.name
-			}
-			t.Run(name, func(t *testing.T) {
+			t.Run(profile.name+"/"+withdrawal.name, func(t *testing.T) {
 				f := setupCreationMetadataConsumer(t)
 				configuration := f.config
 				var request apikey.AtomicVerificationRequest
@@ -194,8 +194,16 @@ func TestRetainedRevisionWithdrawnAuthorityDisclosesNoOriginal(t *testing.T) {
 					_, request = usageKey(t, f, old)
 				}
 				selected, _ := adoptReviewRevision(t, f, configuration, apikey.ConfigurationVerifyOnly)
+				if profile.denied {
+					// A permission the key lacks commits a denied original.
+					request.RequiredPermissions = []string{"invoice.delete"}
+				}
 				original, err := selected.VerifyAndConsume(f.ctx, request)
-				if err != nil || original.Result == nil || original.Outcome != identity.CommitOutcomeCommitted {
+				if profile.denied {
+					if !errors.Is(err, apikey.ErrDenied) || original.Result != nil || original.Outcome != identity.CommitOutcomeCommitted {
+						t.Fatal("committed denied original before withdrawal", err)
+					}
+				} else if err != nil || original.Result == nil || original.Outcome != identity.CommitOutcomeCommitted {
 					t.Fatal("retained verification before withdrawal", err)
 				}
 				balance := func() string {
