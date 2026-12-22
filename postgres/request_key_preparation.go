@@ -187,7 +187,7 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	// The password-change and first-password owners pass only their dedicated
 	// proof denial; a ForbiddenError from any helper stays redacted like any failure.
 	//glippy:ignore error-type-assertion -- only the owner's unwrapped proof denial may pass; wrapped errors stay redacted.
-	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b)) {
+	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b)) {
 		return nil, identity.ProofDeniedError{}
 	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
@@ -272,6 +272,16 @@ func phonePreparationDenial(b RequestKeyPreparationBinding) bool {
 		}
 	}
 	return false
+}
+
+// usernamePreparationDenial selects only the native keyed username rename
+// owner, whose preparation returns ProofDeniedError for a genuine proof, CSRF
+// or actor mismatch or an explicit policy Deny.
+func usernamePreparationDenial(b RequestKeyPreparationBinding) bool {
+	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.username.update" && b.Feature == FeatureRegistration{
+		Contributor: ContributorDescriptor{Owner: "identity/username/postgres", ContractID: "identity.username", Version: 1},
+		Operation:   identity.FeatureOperation{Owner: "identity/username", OperationID: "identity.username.update", SchemaID: "identity.username.update.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+	}
 }
 
 // This per-invocation adapter reuses the established callback bounds, panic and
