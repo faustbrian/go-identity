@@ -141,9 +141,9 @@ func oneTapRetirementDiscoverySQL(schema string) string {
 
 // OneTapRetirementDrainProgress reports one Step. Retired counts originals this
 // Step retired; Settled counts originals a callback or another command had
-// already made terminal. Refused lists originals retirement definitely denied
-// twice, each under a fresh command; they need operator attention and do not
-// hold the cursor. AfterFlowID is the cursor for the next Step, and Exhausted
+// already made terminal. Refused lists originals retirement denied as
+// Forbidden or Conflict twice, each under a fresh command; they need operator
+// attention and do not hold the cursor. AfterFlowID is the cursor for the next Step, and Exhausted
 // ends this traversal. It is a local checkpoint, not a whole-consumer
 // acknowledgement.
 type OneTapRetirementDrainProgress struct {
@@ -154,12 +154,12 @@ type OneTapRetirementDrainProgress struct {
 }
 
 // DrainDisabledProviderOrigins discovers one page of r and retires each target with
-// a freshly minted command. A definite denial is retried once with another
-// fresh command, because a denial replays forever under its own command ID;
+// a freshly minted command. A Forbidden or Conflict denial is retried once with
+// another fresh command, because a denial replays forever under its own command ID;
 // an original that lost a race to a callback then settles. Settled counts as
-// done, and a second definite denial is reported in Refused while the cursor
-// advances. On an uncertain or unavailable outcome the Step returns the request
-// cursor unchanged: run it again, and already finished targets settle without
+// done, and a second Forbidden or Conflict denial is reported in Refused while
+// the cursor advances. On any transient, uncertain or unavailable outcome the
+// Step returns the request cursor unchanged: run it again, and already finished targets settle without
 // new effects. No drain state is stored; the caller keeps the cursor.
 func (s *OneTapStartService) DrainDisabledProviderOrigins(ctx context.Context, operator *ProviderAuthorityOperator, r OneTapRetirementDiscoveryRequest) (OneTapRetirementDrainProgress, error) {
 	page, err := s.ListDisabledProviderOrigins(ctx, operator, r)
@@ -193,10 +193,10 @@ const (
 	oneTapDrainRefused
 )
 
-// A definite denial is retried once with a fresh command, since it replays
-// forever under its own; a second definite denial is a refusal. Anything
-// uncertain or refused before reservation returns an error and holds the
-// cursor. An abandoned uncertain command stays in progress until its
+// A Forbidden or Conflict denial is retried once with a fresh command, since
+// it replays forever under its own; a second such denial is a refusal. Any
+// other outcome, including a transient failure the kernel journaled as
+// NotCommitted, returns an error and holds the cursor. An abandoned uncertain command stays in progress until its
 // coordinator lease expires; a fresh command meanwhile waits on its locks.
 func (s *OneTapStartService) retireOneTapDrainTarget(ctx context.Context, operator *ProviderAuthorityOperator, r OneTapRetirementDiscoveryRequest, target OneTapRetirementOrigin) (oneTapDrainOutcome, error) {
 	for range 2 {
@@ -213,7 +213,9 @@ func (s *OneTapStartService) retireOneTapDrainTarget(ctx context.Context, operat
 			return oneTapDrainRetired, nil
 		case OneTapOriginRetirementSettled(result, err):
 			return oneTapDrainSettled, nil
-		case result.Outcome != identity.CommitOutcomeNotCommitted:
+		case result.Outcome != identity.CommitOutcomeNotCommitted || !oneTapDefiniteRefusal(err):
+			// The kernel also journals transient Apply failures as NotCommitted;
+			// only an authority or conflict denial may become a refusal.
 			if err == nil {
 				err = identity.UnavailableError{}
 			}
@@ -221,4 +223,10 @@ func (s *OneTapStartService) retireOneTapDrainTarget(ctx context.Context, operat
 		}
 	}
 	return oneTapDrainRefused, nil
+}
+
+func oneTapDefiniteRefusal(err error) bool {
+	var forbidden identity.ForbiddenError
+	var conflict identity.ConflictError
+	return errors.As(err, &forbidden) || errors.As(err, &conflict)
 }

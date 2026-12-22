@@ -8,6 +8,7 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"errors"
 	"testing"
 	"time"
 
@@ -223,7 +224,7 @@ func TestOneTapRetirementDrainReportsRefusalsAndHoldsOnlyUncertainCursors(t *tes
 		t.Fatal("hold the later target's capability", held, err)
 	}
 	interrupted, err := start.DrainDisabledProviderOrigins(ctx, operator, request)
-	if err == nil || interrupted.AfterFlowID != request.AfterFlowID || interrupted.Exhausted {
+	if err == nil || interrupted.AfterFlowID != request.AfterFlowID || interrupted.Exhausted || len(interrupted.Refused) != 0 {
 		t.Fatal("an uncertain outcome mid-page advanced the cursor", interrupted, err)
 	}
 	var earlierRetired bool
@@ -258,5 +259,50 @@ func TestOneTapRetirementDrainReportsRefusalsAndHoldsOnlyUncertainCursors(t *tes
 			string(config.TenantID), string(o.flow)).Scan(&consumed); err != nil || !consumed {
 			t.Fatal("a healthy original was not retired", err)
 		}
+	}
+}
+
+// A transient failure inside retirement is journaled NotCommitted by the
+// kernel, yet must hold the cursor and refuse nothing; the drain converges
+// once the dependency recovers.
+func TestOneTapRetirementDrainHoldsCursorOnTransientEnvelopeFailure(t *testing.T) {
+	f := newOneTapRetirementFixture(t)
+	ctx, pool, config, start, operator := f.ctx, f.pool, f.config, f.start, f.operator
+	var flows []identity.PreAuthTransactionID
+	for _, name := range []string{"drain-transient-a", "drain-transient-b"} {
+		_, flow, _, _ := f.startOriginal(t, name)
+		flows = append(flows, flow)
+	}
+	disabled, err := operator.ApplyDisableCascade(ctx, ProviderAuthorityChange{Key: f.key, ExpectedVersion: 11,
+		Next: ProviderAuthorityState{Version: 12, ProfileVersion: f.register.Next.ProfileVersion}, CommandID: providerAuthorityCommand(t)}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := OneTapRetirementDiscoveryRequest{SourceCommandID: disabled.Disable.CommandID, CascadeID: disabled.CascadeID, ScanLimit: oneTapRetirementDiscoveryMaxScan}
+	// The same service, but its envelope key provider no longer holds the key
+	// the custody was sealed with: every unseal is a provider failure.
+	outage := config
+	outage.CurrentEnvelopeKey, outage.EnvelopeKeys = "replacement", map[string][]byte{"replacement": bytes.Repeat([]byte{91}, 32)}
+	degraded, err := NewAssertionOneTapStartService(pool, outage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		progress, err := degraded.DrainDisabledProviderOrigins(ctx, operator, request)
+		var unavailable identity.UnavailableError
+		if !errors.As(err, &unavailable) || progress.AfterFlowID != request.AfterFlowID || progress.Exhausted || len(progress.Refused) != 0 || progress.Retired != 0 {
+			t.Fatal("a transient envelope failure advanced the cursor or refused an original", progress, err)
+		}
+	}
+	for _, flow := range flows {
+		var live bool
+		if err := pool.Raw().QueryRow(ctx, `SELECT state='issued' FROM onetap_sessions.preauth_transactions WHERE tenant_id=$1 AND flow_id=$2`,
+			string(config.TenantID), string(flow)).Scan(&live); err != nil || !live {
+			t.Fatal("a transient failure changed an original", err)
+		}
+	}
+	progress, err := start.DrainDisabledProviderOrigins(ctx, operator, request)
+	if err != nil || !progress.Exhausted || progress.Retired != 2 || len(progress.Refused) != 0 {
+		t.Fatal("the recovered drain did not retire every original", progress, err)
 	}
 }

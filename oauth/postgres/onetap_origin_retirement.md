@@ -38,8 +38,8 @@ failure: the command journals a NotCommitted no-change outcome, which
 `OneTapOriginRetirementSettled` recognises so the cascade can count it as done.
 An exact retry returns that same outcome.
 
-Only an uncertain result is retried unchanged. A definite denial that is not
-settled, for example losing the race to an in-flight callback, is journaled
+Only an uncertain result is retried unchanged. A Forbidden or Conflict denial
+that is not settled, for example losing the race to an in-flight callback, is journaled
 under its command ID and replays forever for that ID. The cascade must mint a
 fresh retirement command ID for that original to reach the settled path.
 Install the existing One Tap, session pre-auth/issuance, provider authority and
@@ -60,13 +60,17 @@ older policy, is not a target here. It makes no writes and opens no sealed
 custody.
 
 `DrainDisabledProviderOrigins` runs one such page and retires each original with
-a freshly minted command. A definite denial is retried once with another fresh
-command, so an original that lost a race to an in-flight callback settles. A
-second definite denial is reported in `Refused` for operator attention and does
-not hold the cursor. The Step reports retired, settled and refused originals and
-the next cursor. On an uncertain or unavailable outcome it returns the request
-cursor unchanged; run it again, and originals already finished settle without
-new effects. An abandoned uncertain command stays in progress until its
-coordinator lease expires; meanwhile a fresh command waits on its locks. The caller keeps the cursor; no
+a freshly minted command. A Forbidden or Conflict denial is retried once with
+another fresh command, so an original that lost a race to an in-flight callback
+settles. A second such denial is reported in `Refused` for operator attention
+and does not hold the cursor. The Step reports retired, settled and refused
+originals and the next cursor. Any other outcome holds the cursor: an uncertain
+result, or a transient failure (unavailable, cancelled, deadline) that the
+kernel journals as NotCommitted, including an envelope key-provider outage or a
+key the provider no longer holds. The Step then returns the request cursor
+unchanged; run it again, and originals already finished settle without
+new effects. A pre-auth row that cannot be decoded also stops discovery of
+its page as unavailable; repair it before the drain can pass it. An abandoned
+uncertain command stays in progress until its coordinator lease expires; meanwhile a fresh command waits on its locks. The caller keeps the cursor; no
 drain state is stored. An exhausted traversal is a local checkpoint, not a
 whole-consumer acknowledgement, and does not rule out later custody writers.

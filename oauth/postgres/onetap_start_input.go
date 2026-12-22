@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -218,8 +219,29 @@ func (s *OneTapStartService) openOneTap(ctx context.Context, aad envelope.Contex
 	}
 	plain, err := s.envelopes.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
 	defer clear(plain)
-	if err != nil || len(plain) > limit || decodeRPOutput(plain, value) != nil {
+	if err != nil {
+		return oneTapEnvelopeFailure(err)
+	}
+	if len(plain) > limit || decodeRPOutput(plain, value) != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil
+}
+
+// oneTapEnvelopeFailure keeps a definite authentication failure Forbidden but
+// reports a key-provider, cipher or context failure as transient, so callers
+// can retry instead of treating an outage as a permanent denial. A key the
+// provider no longer holds is indistinguishable from an outage and is transient.
+func oneTapEnvelopeFailure(err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return identity.CancelledError{}
+	case errors.Is(err, context.DeadlineExceeded):
+		return identity.DeadlineExceededError{}
+	case errors.Is(err, envelope.ErrAuthentication), errors.Is(err, envelope.ErrInvalidEnvelope),
+		errors.Is(err, envelope.ErrInvalidRequest), errors.Is(err, envelope.ErrInvalidContext):
+		return identity.ForbiddenError{}
+	default:
+		return identity.UnavailableError{}
+	}
 }
