@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"strconv"
+	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -86,4 +87,67 @@ func oneTapPreAuthRetirementSQL(schema string) string {
  WHERE p.tenant_id=$1 AND p.flow_id=$2 AND p.record=$3 AND p.issued_version=$4::numeric
  AND p.state IN ('issued','reserved') AND i.tenant_id=p.tenant_id AND i.flow_id=p.flow_id
  AND i.command_id=$5 AND i.purpose='identity.oauth.onetap-start' AND i.record_digest=$6 AND i.binding_digest=$7`
+}
+
+// OneTapOriginPreAuthSettled reports, inside the registered native retirement
+// Apply, whether the exact original One Tap flow is already terminal: consumed
+// by a callback or another retirement, or released. It locks that row for the
+// rest of the Work. A live issued/reserved original reports false; a missing
+// flow or one not issued by the original Start command denies. The answer is
+// not retirement authority; settle only through the Kernel's matching mark.
+func OneTapOriginPreAuthSettled(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, c Config) (bool, error) {
+	scope, err := w.OneTapOriginRetirementScope(ctx, owner, command)
+	if err != nil {
+		return false, err
+	}
+	return oneTapOriginPreAuthSettled(ctx, w, scope, c)
+}
+
+func oneTapOriginPreAuthSettled[R SessionRows](ctx context.Context, q SessionQueryer[R], scope kernel.OneTapOriginRetirementScope, c Config) (bool, error) {
+	if ctx == nil || nilSessionHandle(q) || !validSchema(c.Schema) || c.MaximumDuration <= 0 || c.MaximumDuration > time.Minute {
+		return false, identity.InvalidInputError{Field: "session_preauth"}
+	}
+	origin, err := base64.RawURLEncoding.Strict().DecodeString(string(scope.OriginCommandID))
+	if err != nil {
+		return false, identity.ForbiddenError{}
+	}
+	bounded, stop := context.WithTimeout(ctx, c.MaximumDuration)
+	defer stop()
+	rows, err := q.Query(bounded, oneTapOriginPreAuthStateSQL(pgx.Identifier{c.Schema}.Sanitize()), string(scope.TenantID), string(scope.FlowID), origin)
+	if err != nil {
+		return false, readError(bounded, err)
+	}
+	defer rows.Close()
+	var state string
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return false, readError(bounded, err)
+		}
+		return false, identity.ForbiddenError{}
+	}
+	if err := rows.Scan(&state); err != nil {
+		return false, readError(bounded, err)
+	}
+	if rows.Next() {
+		return false, identity.ForbiddenError{}
+	}
+	if err := rows.Err(); err != nil {
+		return false, readError(bounded, err)
+	}
+	switch state {
+	case "consumed", "released":
+		return true, nil
+	case "issued", "reserved":
+		return false, nil
+	default:
+		return false, identity.ForbiddenError{}
+	}
+}
+
+// Both point keys bound the read; the issuance binds the original Start.
+func oneTapOriginPreAuthStateSQL(schema string) string {
+	return `SELECT p.state FROM ` + schema + `.preauth_transactions p JOIN ` + schema + `.preauth_issuances i
+ ON i.tenant_id=p.tenant_id AND i.flow_id=p.flow_id
+ WHERE p.tenant_id=$1 AND p.flow_id=$2 AND i.command_id=$3 AND i.purpose='identity.oauth.onetap-start'
+ FOR UPDATE OF p`
 }

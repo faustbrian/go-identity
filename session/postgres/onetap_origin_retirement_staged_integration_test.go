@@ -106,6 +106,66 @@ func TestOneTapPreAuthRetirementAgainstStagedStartAndCallback(t *testing.T) {
 		return current, record
 	}
 
+	settled := func(t *testing.T, scope kernel.OneTapOriginRetirementScope) (bool, error) {
+		t.Helper()
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		return oneTapOriginPreAuthSettled(ctx, preAuthTestTx{tx}, scope, c)
+	}
+
+	t.Run("settled state follows the exact original", func(t *testing.T) {
+		live, finalized := staged(t), staged(t)
+		if done, err := settled(t, live.scope); err != nil || done {
+			t.Fatal("live issued original reported settled", done, err)
+		}
+		foreign := live.scope
+		foreign.OriginCommandID = finalized.scope.OriginCommandID
+		if _, err := settled(t, foreign); err == nil {
+			t.Fatal("foreign Start command read another original's state")
+		}
+		missing := live.scope
+		missing.FlowID = identity.PreAuthTransactionID(finalized.callback.Command.CommandID)
+		if _, err := settled(t, missing); err == nil {
+			t.Fatal("missing original reported a state")
+		}
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		if err := ReserveAssertionOneTapPreAuth(ctx, preAuthTestTx{tx}, c, finalized.record, finalized.provider, finalized.callback); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if done, err := settled(t, finalized.scope); err != nil || done {
+			t.Fatal("reserved original reported settled", done, err)
+		}
+		tx, err = pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := FinalizeAssertionOneTapPreAuth(ctx, preAuthTestTx{tx}, c, finalized.record, finalized.provider, finalized.callback); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if done, err := settled(t, finalized.scope); err != nil || !done {
+			t.Fatal("callback-consumed original was not settled", done, err)
+		}
+		if err := retireCommitted(t, live); err != nil {
+			t.Fatal(err)
+		}
+		if done, err := settled(t, live.scope); err != nil || !done {
+			t.Fatal("retired original was not settled", done, err)
+		}
+	})
+
 	t.Run("staged original retires once and replay is denied", func(t *testing.T) {
 		f := staged(t)
 		_, before := state(t, f)

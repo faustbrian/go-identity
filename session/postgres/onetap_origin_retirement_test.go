@@ -74,4 +74,7 @@ func TestOneTapOriginRetirementPreAuthKeepsOriginalSelectedScope(t *testing.T) {
 	if err := RetireAssertionOneTapPreAuth(t.Context(), kernel.Work{}, nil, identity.Command{}, Config{}, original, record, provider); err == nil {
 		t.Fatal("original scalar metadata manufactured native retirement authority")
 	}
+	if _, err := OneTapOriginPreAuthSettled(t.Context(), kernel.Work{}, nil, identity.Command{}, Config{}); err == nil {
+		t.Fatal("structural Work read original settlement")
+	}
 }
