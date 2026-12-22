@@ -147,6 +147,12 @@ func mfaCompletionRecord(record session.Session, method string) bool {
 		return false
 	}
 	switch s.Authentication.Kind {
+	case session.AuthenticationOTP:
+		// Only the selected SMS-code primary followed by TOTP is admitted.
+		p, err := record.OTPAuthentication().Bindings()
+		if err != nil || method != "totp" || m.PrimaryCommandID != p.CommandID || p.IdentifierKind != identity.IdentifierPhone || a.Passkey.Present {
+			return false
+		}
 	case session.AuthenticationMagicLink:
 		p, err := record.MagicLinkAuthentication().Bindings()
 		if err != nil || m.PrimaryCommandID != p.CommandID || a.Passkey.Present {

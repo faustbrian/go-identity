@@ -49,7 +49,7 @@ func sessionFromCSRFFieldsWithMFA(values map[string]identity.FeatureValue, prefi
 	continued := hasCommand || hasAuthority || hasCredential
 	_, factorErr := factor.Bindings()
 	hasFactor := factorErr == nil
-	if hasFactor && (continued || base.Authentication.Kind != session.AuthenticationMagicLink && base.Authentication.Kind != session.AuthenticationVerified) {
+	if hasFactor && (continued || base.Authentication.Kind != session.AuthenticationMagicLink && base.Authentication.Kind != session.AuthenticationVerified && base.Authentication.Kind != session.AuthenticationOTP) {
 		return session.Session{}, session.ErrInvalidSessionCommand
 	}
 	if continued && (!hasCommand || !hasAuthority || !hasCredential || command.Kind != identity.FeatureText || authority.Kind != identity.FeatureUint64 || credential.Kind != identity.FeatureUint64) {
@@ -65,6 +65,9 @@ func sessionFromCSRFFieldsWithMFA(values map[string]identity.FeatureValue, prefi
 			return session.NewContinuedPasswordSession(base, session.CSRFState{}, c)
 		}
 		if base.Authentication.Kind == session.AuthenticationOTP {
+			if hasFactor {
+				return session.NewSessionWithOTPMFA(base, metadata, factor)
+			}
 			return session.NewSessionWithOTP(base, metadata)
 		}
 		if base.Authentication.Kind == session.AuthenticationMagicLink {
@@ -94,6 +97,9 @@ func sessionFromCSRFFieldsWithMFA(values map[string]identity.FeatureValue, prefi
 		return session.NewContinuedPasswordSession(base, state, c)
 	}
 	if base.Authentication.Kind == session.AuthenticationOTP {
+		if hasFactor {
+			return session.NewSessionWithOTPMFAAndCSRF(base, metadata, factor, state)
+		}
 		return session.NewSessionWithOTPAndCSRF(base, metadata, state)
 	}
 	if base.Authentication.Kind == session.AuthenticationMagicLink {

@@ -29,6 +29,7 @@ type MFATOTPCompletionEffect struct {
 	password     *IdentifierAdmissionConfig
 	verification bool
 	phone        bool
+	phoneOTP     bool
 	passkey      *mfaPasskeySessionSelection
 	lastLogin    *session.LastLoginMethodPolicy
 }
@@ -106,6 +107,21 @@ func NewMFAPhonePasswordTOTPCompletionEffect(c Config, p IdentifierAdmissionConf
 	return e, nil
 }
 
+// NewMFAPhoneOTPTOTPCompletionEffect selects an original phone SMS-code
+// primary plus independent TOTP. The protected Work must read the unchanged
+// identity.phone.signin browser intent and the original verified phone
+// recipient; email, password, magic-link origins and SMS/recovery factors
+// cannot substitute. Install the phone OTP signin session purpose and MFA
+// session histories first. Ownership follows NewMFATOTPCompletionEffect.
+func NewMFAPhoneOTPTOTPCompletionEffect(c Config, p MagicLinkAdmissionConfig) (*MFATOTPCompletionEffect, error) {
+	e, err := NewMFATOTPCompletionEffect(c, p)
+	if err != nil {
+		return nil, err
+	}
+	e.phoneOTP = true
+	return e, nil
+}
+
 // Apply persists the exact command-bound session after a recorded TOTP
 // completion on this same live native handle. Projection-only factor metadata
 // cannot substitute the handle. The native owner must first authenticate the
@@ -156,7 +172,7 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 	} else if method != "totp" {
 		return deny()
 	}
-	if e.lastLogin != nil && (method != "totp" || e.password == nil || e.verification || e.phone || e.passkey != nil) {
+	if e.lastLogin != nil && (method != "totp" || e.password == nil || e.verification || e.phone || e.phoneOTP || e.passkey != nil) {
 		return deny()
 	}
 	_, browser := command.PreAuthCookie()
@@ -184,6 +200,11 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 		return deny()
 	}
 	s, _ := record.Bindings()
+	// The SMS-code primary is selected only by its explicit effect, and that
+	// effect admits no other primary or factor method.
+	if e.phoneOTP != (s.Authentication.Kind == session.AuthenticationOTP) || e.phoneOTP && (method != "totp" || e.password != nil || e.verification || e.phone || e.passkey != nil) {
+		return deny()
+	}
 	a, _ := s.Authority.Bindings()
 	m, _ := record.MFAAuthentication().Bindings()
 	p, _ := record.MagicLinkAuthentication().Bindings()
@@ -198,6 +219,19 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 		return deny()
 	}
 	kind := identity.IdentifierEmail
+	if e.phoneOTP {
+		// The SMS-code primary must come from the unchanged phone signin
+		// browser intent read under this same Work, not caller metadata.
+		flow, err := ReadPreAuth(bounded, w, e.config, scope.TenantID, scope.SourcePreAuthID)
+		if err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+		original, err := flow.Bindings()
+		if err != nil || original.Binding.Intent.Action != "identity.phone.signin" {
+			return deny()
+		}
+		kind = identity.IdentifierPhone
+	}
 	if e.phone {
 		if e.password == nil || method != "totp" || e.verification {
 			return deny()
@@ -240,6 +274,15 @@ func (e *MFATOTPCompletionEffect) applyNativeMFA(ctx context.Context, w kernel.W
 			return deny()
 		}
 		query, credential, policy = directory.Query, admitted, authorizationScope.Scope
+	} else if e.phoneOTP {
+		o, err := record.OTPAuthentication().Bindings()
+		if err != nil || o.CommandID != primaryCommand || string(scope.PrimaryProofID) != string(primaryCommand) || !o.AuthenticatedAt.Equal(scope.IssuedAt) || !o.ValidUntil.Equal(scope.PrimaryProofExpiresAt) || recipient.Identifier.ID != o.IdentifierID || recipient.Identifier.Kind != identity.IdentifierPhone || o.IdentifierKind != identity.IdentifierPhone || recipient.Identifier.Version != o.IdentifierVersion || recipient.Verification.Version != o.VerificationVersion || recipient.Verification.State != identity.VerificationVerified {
+			return deny()
+		}
+		query, policy, err = verifiedIdentifierSessionAdmissionWithFactor(OTPAdmissionConfig(e.profile), s, expectedFactor)
+		if err != nil {
+			return deny()
+		}
 	} else {
 		if s.Authentication.Kind != session.AuthenticationMagicLink || p.CommandID != primaryCommand || p.CapabilityID != string(scope.PrimaryProofID) || !p.AuthenticatedAt.Equal(scope.IssuedAt) || !p.ValidUntil.Equal(scope.PrimaryProofExpiresAt) || recipient.Identifier.ID != p.IdentifierID || recipient.Identifier.Kind != identity.IdentifierEmail || recipient.Identifier.Version != p.IdentifierVersion || recipient.Verification.Version != p.VerificationVersion || recipient.Verification.State != identity.VerificationVerified {
 			return deny()
@@ -344,6 +387,14 @@ func requireMFAPrimaryIssueTime(ctx context.Context, w kernel.Work, record sessi
 	if s.Authentication.Kind == session.AuthenticationVerified {
 		life, err := record.Lifetime(now)
 		if err != nil || now.Before(s.IssuedAt) || !life.Fresh || s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: purpose, Audience: s.Audience, Now: now}) != nil {
+			return identity.ForbiddenError{}
+		}
+		return nil
+	}
+	if s.Authentication.Kind == session.AuthenticationOTP {
+		o, err := record.OTPAuthentication().Bindings()
+		life, lifeErr := record.Lifetime(now)
+		if err != nil || lifeErr != nil || now.Before(s.IssuedAt) || now.Before(o.AuthenticatedAt) || !now.Before(o.ValidUntil) || !life.Fresh {
 			return identity.ForbiddenError{}
 		}
 		return nil

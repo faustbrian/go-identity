@@ -73,17 +73,26 @@ func encodeRecord(s session.Session) ([]byte, string, error) {
 		record.MagicLink = &metadata
 	}
 	if metadata, e := s.MFAAuthentication().Bindings(); e == nil {
-		if spec.Authentication.Kind == session.AuthenticationVerified {
-			record.Schema += 10
-		} else {
-			record.Schema += 2
-		}
 		record.MFA = &metadata
-		offset, ok := mfaRecordMethodOffset(metadata.Method)
-		if !ok {
-			return nil, "", ErrInvalidRecord
+		if spec.Authentication.Kind == session.AuthenticationOTP {
+			// SMS-code primary plus TOTP: schemas 33/34, outside every
+			// historical primary/method allocation.
+			if metadata.Method != "totp" {
+				return nil, "", ErrInvalidRecord
+			}
+			record.Schema += 30
+		} else {
+			if spec.Authentication.Kind == session.AuthenticationVerified {
+				record.Schema += 10
+			} else {
+				record.Schema += 2
+			}
+			offset, ok := mfaRecordMethodOffset(metadata.Method)
+			if !ok {
+				return nil, "", ErrInvalidRecord
+			}
+			record.Schema += offset
 		}
-		record.Schema += offset
 	}
 	if continuation, ok := s.CredentialContinuation(); ok {
 		record.Schema += 4
@@ -183,7 +192,9 @@ func decodeRecord(b []byte) (session.Session, error) {
 		}
 	}
 	if hasMFA {
-		if hasOTP || hasContinuation {
+		// An OTP projection accompanies MFA only for the TOTP-only SMS-code
+		// primary; the schema and method checks below enforce that pairing.
+		if hasContinuation {
 			return invalid()
 		}
 		var method struct{ Method string }
@@ -295,18 +306,26 @@ func decodeRecord(b []byte) (session.Session, error) {
 		expectedSchema += 6
 	}
 	if hasMFA {
-		if record.Authentication.Kind == session.AuthenticationVerified && !hasMagicLink {
+		switch {
+		case record.Authentication.Kind == session.AuthenticationOTP && hasOTP && !hasMagicLink:
+			if record.MFA.Method != "totp" {
+				return invalid()
+			}
+			expectedSchema += 30
+		case record.Authentication.Kind == session.AuthenticationVerified && !hasMagicLink:
 			expectedSchema += 10
-		} else if record.Authentication.Kind == session.AuthenticationMagicLink && hasMagicLink {
+		case record.Authentication.Kind == session.AuthenticationMagicLink && hasMagicLink:
 			expectedSchema += 2
-		} else {
+		default:
 			return invalid()
 		}
-		offset, ok := mfaRecordMethodOffset(record.MFA.Method)
-		if !ok {
-			return invalid()
+		if record.Authentication.Kind != session.AuthenticationOTP {
+			offset, ok := mfaRecordMethodOffset(record.MFA.Method)
+			if !ok {
+				return invalid()
+			}
+			expectedSchema += offset
 		}
-		expectedSchema += offset
 	}
 	if hasTrustedDevice {
 		expectedSchema += 20
@@ -374,7 +393,17 @@ func decodeRecord(b []byte) (session.Session, error) {
 		if e != nil {
 			return invalid()
 		}
-		if hasCSRF {
+		if hasMFA {
+			factor, e := session.NewMFAAuthentication(*record.MFA)
+			if e != nil {
+				return invalid()
+			}
+			if hasCSRF {
+				result, err = session.NewSessionWithOTPMFAAndCSRF(spec, metadata, factor, state)
+			} else {
+				result, err = session.NewSessionWithOTPMFA(spec, metadata, factor)
+			}
+		} else if hasCSRF {
 			result, err = session.NewSessionWithOTPAndCSRF(spec, metadata, state)
 		} else {
 			result, err = session.NewSessionWithOTP(spec, metadata)

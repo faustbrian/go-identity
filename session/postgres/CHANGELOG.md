@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Persist and complete phone SMS-code primary plus TOTP sessions. Records use
+  schemas 33/34, installed by the three-stage
+  `PhoneOTPMFARecordMigrationSource` (expand NOT VALID, validate, cutover).
+  `NewMFAPhoneOTPTOTPCompletionEffect` requires the original
+  `identity.phone.signin` browser intent and verified phone recipient, and
+  MFA pre-auth admission accepts that first step. Other effects deny it.
+
 - Add NewAdminMFAResetExecutorWithSecurityKeys. A deployment that selected
   security-key factors passes its FactorProfiles and native WebAuthn store; the
   administrative reset then erases confirmed security-key factors and revokes
