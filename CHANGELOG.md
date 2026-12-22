@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the `risk_valkey.replay_completed.v1` lifecycle arm on the new
+  `risk_velocity_replay` aggregate. Its ID is the boot epoch and its version
+  the recovery lease generation; the payload carries only a true completion
+  marker, and every other arm rejects the marker.
+
 - Export `TenantDisabledEvent` and `TenantRestoredEvent`, the lifecycle event
   types a committed tenant disable or restore publishes.
 
