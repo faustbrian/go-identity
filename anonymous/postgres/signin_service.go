@@ -394,6 +394,12 @@ func signinPublicError(ctx context.Context, err error) error {
 	if errors.As(err, &forbidden) {
 		return forbidden
 	}
+	// The kernel passes only its bare, allowlisted keyed upgrade denial; the
+	// public error set stays closed, so it surfaces as a definite 403.
+	//glippy:ignore error-type-assertion -- only a bare definite denial is a 403; wrapped errors stay unavailable.
+	if _, denied := err.(identity.ProofDeniedError); denied {
+		return identity.ForbiddenError{}
+	}
 	if errors.As(err, &conflict) {
 		return conflict
 	}

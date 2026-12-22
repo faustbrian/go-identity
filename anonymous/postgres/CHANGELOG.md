@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Keyed upgrade preparation returns a definite denial for a guest or target
+  possession or CSRF mismatch, a target session for another user, a remember
+  mismatch, a target proof denial or an explicit policy Deny. It reaches
+  callers as `identity.ForbiddenError` (403) instead of a redacted 503.
+  Authorization outages are unavailable; expired guests, stale subjects and
+  stale policy revisions stay retryable.
+
 - Opt in to `KeepSource` for `profile.display_name` with
   `NewUpgradeServiceWithDisplayNameTransfer`. The existing protected upgrade
   copies only the admitted public anonymous display name through Kernel's

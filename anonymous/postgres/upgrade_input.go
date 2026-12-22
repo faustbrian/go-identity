@@ -138,8 +138,11 @@ func (p *upgradePreparation) PrepareRequestKey(ctx context.Context, k kernel.Req
 	if err != nil {
 		return nil, err
 	}
-	if !guest.Recognized || guest.ValidateAt(c.Guest.Validation.Clock.Now()) != nil || !s.guest.possesses(r.TenantID, r.Guest, r.GuestCSRF, guest.Session) {
+	if !guest.Recognized || guest.ValidateAt(c.Guest.Validation.Clock.Now()) != nil {
 		return nil, identity.ForbiddenError{}
+	}
+	if !s.guest.possesses(r.TenantID, r.Guest, r.GuestCSRF, guest.Session) {
+		return nil, identity.ProofDeniedError{}
 	}
 	gs, _ := guest.Session.Bindings()
 	plan, err := r.Plan.Validated()
@@ -164,17 +167,20 @@ func (p *upgradePreparation) PrepareRequestKey(ctx context.Context, k kernel.Req
 		return nil, identity.UnavailableError{}
 	}
 	b := identity.CommandBinding{CommandID: finalID, TenantID: r.TenantID, UserID: identity.UserID(plan.Target), ActorID: identity.ActorID(plan.Target), ActorKind: authorization.SubjectUser, OperationID: upgradeOperation().OperationID, SchemaID: upgradeOperation().SchemaID, SchemaVersion: 1, PolicyID: c.Guest.PolicyID, PolicyVersion: k.PolicyVersion, CorrelationID: string(k.Admission.CommandID), RecordID: string(gs.UserID)}
-	primary, err := s.primary.Prepare(ctx, passwordpg.ActionPrimaryRequest{TenantID: r.TenantID, CommandID: finalID, RecordID: b.RecordID, Session: r.TargetSession, Proof: r.TargetProof, Caller: r.Caller, CSRFToken: r.TargetCSRF})
+	primary, err := s.primary.PrepareKeyed(ctx, passwordpg.ActionPrimaryRequest{TenantID: r.TenantID, CommandID: finalID, RecordID: b.RecordID, Session: r.TargetSession, Proof: r.TargetProof, Caller: r.Caller, CSRFToken: r.TargetCSRF})
 	if err != nil {
 		return nil, err
 	}
 	target, err := primary.Original()
-	if err != nil || !s.targetPossession(r.TenantID, r.TargetSession, r.TargetCSRF, target) {
+	if err != nil {
 		return nil, identity.ForbiddenError{}
+	}
+	if !s.targetPossession(r.TenantID, r.TargetSession, r.TargetCSRF, target) {
+		return nil, identity.ProofDeniedError{}
 	}
 	ts, _ := target.Bindings()
 	if ts.UserID != b.UserID || ts.UserID == gs.UserID || ts.Remember != r.Remember || gs.Remember != r.Remember {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	until := started.Add(20 * time.Second)
 	deadline, err := primary.Deadline()
@@ -191,8 +197,8 @@ func (p *upgradePreparation) PrepareRequestKey(ctx context.Context, k kernel.Req
 	// earliest deadline rather than keeping a fractional post-grant window.
 	until = until.Truncate(time.Second)
 	decision, err := c.Guest.Coordinator.AdmissionPolicy.Authorization.Decide(ctx, s.guest.caller(r.TenantID, b.UserID, b.OperationID, "identity.anonymous", b.RecordID))
-	if err != nil || decision.Outcome != authorization.Allow || decision.Revision != authorization.Revision(b.PolicyVersion) {
-		return nil, identity.ForbiddenError{}
+	if err := upgradeDecisionFailure(ctx, decision, err, b.PolicyVersion); err != nil {
+		return nil, err
 	}
 	factors, err := mfapg.ReadAnonymousUpgradeFactors(ctx, s.guest.pool, b.TenantID, b.UserID, c.Guest.Repository.MaximumDuration)
 	if err != nil {
@@ -335,4 +341,24 @@ func (p *upgradePreparation) restoreInput(ctx context.Context, k kernel.RequestK
 	p.input, p.merge, p.guest, p.target, p.primary, p.original = input, merge, guest, target, primary, original
 	p.issuer, err = session.NewAnonymousUpgradeSessionIssuerWithCSRF(p.final, p.service.config().Issuer, p.service.config().CSRF)
 	return err
+}
+
+// upgradeDecisionFailure classifies the keyed upgrade policy decision: an
+// explicit Deny at the bound revision is the definite ProofDeniedError, an
+// outage is unavailable and a stale revision stays a retryable ForbiddenError.
+func upgradeDecisionFailure(ctx context.Context, decision authorization.Decision, err error, revision uint64) error {
+	if e := ctx.Err(); e != nil {
+		return e
+	}
+	switch {
+	case err != nil:
+		return identity.UnavailableError{}
+	case decision.Revision != authorization.Revision(revision):
+		return identity.ForbiddenError{}
+	case decision.Outcome == authorization.Deny:
+		return identity.ProofDeniedError{}
+	case decision.Outcome != authorization.Allow:
+		return identity.ForbiddenError{}
+	}
+	return nil
 }
