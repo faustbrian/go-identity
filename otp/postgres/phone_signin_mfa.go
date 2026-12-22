@@ -257,6 +257,12 @@ func applyPhoneMFA(ctx context.Context, coordinator *kernel.Coordinator, reserve
 
 func phoneMFAResult(ctx context.Context, out otp.SigninResult, b identity.CommandBinding, receipt identity.CommandResult, dependency error, continuation mfa.PartialAuthContinuation, prepared issuerpg.PreparedIssuance) (otp.SigninResult, error) {
 	if receipt.Validate() != nil || receipt.Binding != b || receipt.Feature == nil || receipt.Feature.Operation != phoneSigninOperation(identity.FeatureSubjectAnonymousFlow) {
+		// A pre-admission denial, such as a failed factor fence, has no
+		// command receipt; keep its definite error instead of Unknown.
+		var forbidden identity.ForbiddenError
+		if errors.As(dependency, &forbidden) {
+			return out, identity.ForbiddenError{}
+		}
 		return out, identity.UnknownCommitError{CommandID: b.CommandID}
 	}
 	out.Issuance.CommitOutcome, out.Issuance.RetryAfter = receipt.Outcome, receipt.RetryAfter
