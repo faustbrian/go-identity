@@ -1,0 +1,122 @@
+package postgres
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+)
+
+// This decoder deliberately discards the proof's JSON value. Retirement opens
+// authenticated original metadata but never parses or returns a usable proof.
+type oneTapRetirementDiscardedProof struct{}
+
+func (*oneTapRetirementDiscardedProof) UnmarshalJSON([]byte) error { return nil }
+
+func (s *OneTapStartService) openOneTapRetirementGrant(ctx context.Context, original identity.CommandBinding, expires time.Time, ciphertext []byte) (kernel.CapabilityPlan, error) {
+	aad, err := s.callbackAAD(original, expires)
+	if err != nil {
+		return kernel.CapabilityPlan{}, err
+	}
+	var stored struct {
+		Original rpStoredBinding
+		Grant    rpStoredGrant
+		Proof    oneTapRetirementDiscardedProof
+		Device   string `json:",omitempty"`
+	}
+	if err := s.openOneTap(ctx, aad, ciphertext, 65536, &stored); err != nil {
+		return kernel.CapabilityPlan{}, err
+	}
+	grant := kernel.CapabilityPlan(stored.Grant)
+	if identity.CommandBinding(stored.Original) != original || stored.Device != "" || grant.Purpose != oneTapCallbackPurpose || grant.MaxUses != 1 || !grant.ExpiresAt.Equal(expires) {
+		return kernel.CapabilityPlan{}, identity.ForbiddenError{}
+	}
+	return grant, nil
+}
+
+type oneTapRetirementErasure struct {
+	schema string
+	args   []any
+}
+
+func (p *oneTapRetirementPhase) authenticateOneTapRetirementCustody(ctx context.Context, w kernel.Work, scope kernel.OneTapOriginRetirementScope, grant kernel.CapabilityPlan) (identity.CommandBinding, session.PreAuthTransaction, oneTapRetirementErasure, error) {
+	deny := func(err error) (identity.CommandBinding, session.PreAuthTransaction, oneTapRetirementErasure, error) {
+		return identity.CommandBinding{}, session.PreAuthTransaction{}, oneTapRetirementErasure{}, err
+	}
+	s, c := p.service, p.service.config()
+	record, err := sessionpg.ReadProviderPreAuth(ctx, w, c.Session, scope.TenantID, scope.FlowID, s.selected)
+	if err != nil {
+		return deny(err)
+	}
+	bound, err := record.ProviderBindings()
+	if err != nil {
+		return deny(identity.ForbiddenError{})
+	}
+	flow, intent := bound.Transaction.Binding, bound.Transaction.Binding.Intent
+	if bound.Provider != s.selected || flow.ExpiresAt.Sub(flow.IssuedAt) != 5*time.Minute || flow.IssuedAt.Nanosecond() != 0 ||
+		intent.Action != oneTapStartOperationID || intent.Origin != c.Issuance.Origin || intent.CallbackURL != "" ||
+		intent.PolicyID != c.Issuance.PolicyID || intent.PolicyVersion != c.Issuance.PolicyVersion {
+		return deny(identity.ForbiddenError{})
+	}
+	op := kernel.OneTapStartOperation()
+	original := identity.CommandBinding{CommandID: scope.OriginCommandID, TenantID: scope.TenantID, ActorID: c.Issuance.ActorID,
+		ActorKind: authorization.SubjectServiceAccount, AnonymousFlowID: string(scope.FlowID), RecordID: string(scope.FlowID), CorrelationID: string(scope.OriginCommandID),
+		OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: c.Issuance.PolicyID, PolicyVersion: c.Issuance.PolicyVersion}
+	flowID, _ := base64.RawURLEncoding.Strict().DecodeString(string(scope.FlowID))
+	originID, _ := base64.RawURLEncoding.Strict().DecodeString(string(scope.OriginCommandID))
+	var storedOrigin, ciphertext []byte
+	var operation string
+	var issued, expires time.Time
+	var erased bool
+	err = readRetirementCustody(ctx, w, oneTapRetirementCustodySQL(c.Schema), []any{string(scope.TenantID), flowID}, &storedOrigin, &operation, &issued, &expires, &ciphertext, &erased)
+	defer clear(ciphertext)
+	if err != nil {
+		return deny(err)
+	}
+	if erased || !bytes.Equal(storedOrigin, originID) || operation != oneTapStartOperationID || !issued.Equal(flow.IssuedAt) || !expires.Equal(flow.ExpiresAt) {
+		return deny(identity.ForbiddenError{})
+	}
+	sealedGrant, err := s.openOneTapRetirementGrant(ctx, original, flow.ExpiresAt, ciphertext)
+	if err != nil {
+		return deny(err)
+	}
+	if sealedGrant != grant {
+		return deny(identity.ForbiddenError{})
+	}
+	digest := sha256.Sum256(ciphertext)
+	mutation := oneTapRetirementErasure{schema: c.Schema, args: []any{string(scope.TenantID), flowID, originID, operation, issued, expires, digest[:]}}
+	return original, record, mutation, nil
+}
+
+func oneTapRetirementCustodySQL(schema string) string {
+	return `SELECT origin_command_id,origin_operation,issued_at,expires_at,proof_ciphertext,erased_at IS NOT NULL
+ FROM ` + rpQuotedSchema(schema) + `.onetap_callback_grants WHERE tenant_id=$1 AND flow_id=$2`
+}
+
+func oneTapRetirementEraseSQL(schema string) string {
+	// Unlike live callback erasure, source-authorized retirement must also erase
+	// expired custody. The immutable original deadline is compared, not renewed.
+	return `UPDATE ` + rpQuotedSchema(schema) + `.onetap_callback_grants
+ SET proof_ciphertext=NULL,erased_at=pg_catalog.clock_timestamp()
+ WHERE tenant_id=$1 AND flow_id=$2 AND origin_command_id IS NOT DISTINCT FROM $3 AND origin_operation=$4
+ AND issued_at=$5 AND expires_at=$6 AND issued_at<=pg_catalog.clock_timestamp() AND erased_at IS NULL
+ AND pg_catalog.sha256(proof_ciphertext)=$7`
+}
+
+func (m oneTapRetirementErasure) erase(ctx context.Context, w kernel.Work) error {
+	count, err := w.Exec(ctx, oneTapRetirementEraseSQL(m.schema), m.args...)
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return identity.ConflictError{}
+	}
+	return nil
+}

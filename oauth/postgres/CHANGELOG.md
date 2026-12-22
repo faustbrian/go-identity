@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `OneTapStartService.RetireDisabledProviderOrigin` for the neutral
+  assertion One Tap service. After a committed provider-disable cascade it
+  terminalizes the original callback capability, consumes the exact issued or
+  reserved pre-auth and erases sealed custody in one coordinator transaction.
+  An already consumed or released original settles as a journaled no-change
+  outcome, recognised by `OneTapOriginRetirementSettled`.
+
 - Decode selected preview association IDs through the existing closed Work
   row destinations before restoring their typed identities.
 

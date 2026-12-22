@@ -1,0 +1,45 @@
+# Retiring one neutral One Tap origin
+
+`OneTapStartService.RetireDisabledProviderOrigin` is a trusted operator path,
+separate from browser Start and callback authentication. It selects only the
+neutral direct-assertion service with an explicitly registered
+`OneTapStartConfig.ProviderAuthority`. The default unselected service and
+provider-specific profiles do not acquire this operation.
+
+Retain the original Start command and flow IDs. Commit the real registered
+connection disable with `ProviderAuthorityOperator.ApplyDisableCascade`, then
+supply its original source command and cascade IDs in
+`OneTapOriginRetirementRequest`. The operator must belong to the same authority
+selected at startup. The configured authorization policy must allow
+`identity.oauth.onetap-origin-retire` for that service actor and original
+anonymous flow; existing Start/callback permissions do not implicitly allow it.
+
+The native owner rereads the immutable disable admission before reservation
+and inside the original Work. Its provider, original enabled connection epoch,
+protocol version and cascade generation must match the service's original
+selection. Opening sealed original custody authenticates that exact startup
+profile and epoch. The sole original callback grant comes from the committed
+Start journal; cleanup neither validates a browser credential nor creates a
+replacement proof.
+
+The same coordinator transaction terminalizes the existing capability,
+consumes the exact issued or reserved pre-auth row against its immutable
+issuance commitment, confirms capability terminality, and erases ciphertext.
+It preserves the original record, cookie digest, RememberPolicy and deadlines.
+Expiry does not prevent cleanup and is never extended. All errors must abort
+the original Work, so no partial effects commit.
+
+Retry the unchanged request and retirement command ID after an uncertain
+result. The coordinator returns its original committed receipt even after
+ciphertext erasure; another command cannot claim a second successful
+retirement. Missing, foreign or erased custody fails closed. An original that a
+callback or another retirement already consumed, or that was released, is not a
+failure: the command journals a NotCommitted no-change outcome, which
+`OneTapOriginRetirementSettled` recognises so the cascade can count it as done.
+An exact retry returns that same outcome.
+Install the existing One Tap, session pre-auth/issuance, provider authority and
+provider-disable cascade migrations; this operation introduces no schema.
+
+The receipt is one local original-flow retirement checkpoint. It is not a
+consumer-wide drain or acknowledgement, provider unlink, privacy deletion,
+external provider outcome, or permission to issue/revoke a session.
