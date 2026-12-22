@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -356,5 +357,80 @@ func (j *referenceManagedSigninCaptchaJourney) installSite(t *testing.T, ctx con
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// assertOTPSigninManagedSiteAllOrNone composes the real OTP signin CAPTCHA
+// graph with an email signup CAPTCHA on the same evidence schema. Both or
+// neither selecting the managed site compose; a one-sided selection in
+// either direction is refused by the OTP signin all-or-none rule.
+func assertOTPSigninManagedSiteAllOrNone(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, profile reference.OTPSigninCaptchaConfiguration) {
+	t.Helper()
+	if c.PasswordSignup == nil {
+		t.Fatal("OTP signin fixture has no signup configuration")
+	}
+	policy := c.Velocity.Native.Policy
+	if c.DurableAdmission != nil {
+		policy = c.DurableAdmission.Policy
+	}
+	admission, err := policy.Admit("identity.otp.signin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay := profile.Replay
+	replay.Policy = policy
+	replayPolicy, err := risk.NewCaptchaReplayPolicy(replay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	custody := func(host string) risk.CaptchaEvidenceCustody {
+		t.Helper()
+		issuer := profile.Issuer
+		issuer.Replay, issuer.Hostnames = replayPolicy, []string{host}
+		out, err := risk.NewCaptchaEvidenceCustody(issuer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	managed := reference.ManagedCaptchaConfiguration{
+		Site:    riskpg.CaptchaSiteAuthorityConfig{Schema: profile.Schema, SiteID: "BAQEBAQEBAQEBAQEBAQEBA", TenantID: otpTenant, Provider: replay.Provider, Site: replay.Site, APIProfile: replay.APIProfile, ConfigurationVersion: replay.ConfigurationVersion, PolicyID: "captcha-policy", PolicyVersion: admission.PolicyVersion, AuthorityNamespace: "captcha-site-admin", MaximumDuration: time.Second},
+		Initial: custody(profile.Issuer.Hostnames[0]), Current: custody("second.example.invalid"), Next: custody("third.example.invalid"), EvidenceKeys: profile.Issuer.Keys,
+	}
+	compose := func(signupManaged, otpManaged bool) error {
+		t.Helper()
+		signup := reference.PasswordSignupCaptchaConfiguration(profile)
+		signup.ConfigurationID = "managed-signup-v1"
+		otp := profile
+		if signupManaged {
+			signup.ManagedSite = &managed
+		}
+		if otpManaged {
+			otp.ManagedSite = &managed
+		}
+		next := c
+		configured := *c.PasswordSignup
+		configured.Captcha = &signup
+		next.PasswordSignup = &configured
+		stores, err := reference.ComposeStoresWithOTPSigninCaptcha(next, deps, otp)
+		if err == nil {
+			bounded, stop := context.WithTimeout(ctx, 3*time.Second)
+			defer stop()
+			if closeErr := stores.Close(bounded); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+		}
+		return err
+	}
+	for _, both := range []bool{false, true} {
+		if err := compose(both, both); err != nil {
+			t.Fatal("consistent managed site selection was refused:", both, err)
+		}
+	}
+	for name, sides := range map[string][2]bool{"signup only": {true, false}, "OTP signin only": {false, true}} {
+		var invalid identity.InvalidInputError
+		if err := compose(sides[0], sides[1]); !errors.As(err, &invalid) || invalid.Field != "reference_otp_signin_captcha" {
+			t.Fatal("one-sided managed site was not refused by OTP signin:", name, err)
+		}
 	}
 }

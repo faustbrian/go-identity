@@ -3599,7 +3599,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	} else if journey := extensions.passkeySigninCaptcha; journey != nil {
 		stores, err = reference.ComposeStoresWithPasskeySigninCaptcha(c, deps, journey.configure(t, &c))
 	} else if extensions.otpSigninCaptcha != nil {
-		stores, err = reference.ComposeStoresWithOTPSigninCaptcha(c, deps, extensions.otpSigninCaptcha.configure(t, c))
+		profile := extensions.otpSigninCaptcha.configure(t, c)
+		assertOTPSigninManagedSiteAllOrNone(t, ctx, c, deps, profile)
+		stores, err = reference.ComposeStoresWithOTPSigninCaptcha(c, deps, profile)
 	} else if extensions.managedSigninCaptcha != nil {
 		stores, err = reference.ComposeStoresWithPasswordSigninCaptcha(c, deps, extensions.managedSigninCaptcha.configure(t, &c))
 	} else if extensions.signinCaptcha != nil {
