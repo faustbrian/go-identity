@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `EmailOTPResetConfig.FactorProfiles`. With security keys selected, a
+  pending security key denies email-OTP password reset at request and at
+  completion, like any other unconfirmed factor. Pass the same profiles as
+  every other MFA owner.
+
 - Keyed administrative password set now returns `ForbiddenError` (403)
   instead of a redacted 503 when the target has no password credential, or
   the credential or account is disabled, expired or blocked: these cannot
