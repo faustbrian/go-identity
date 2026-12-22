@@ -70,7 +70,8 @@ ALTER TABLE @schema@.velocity_epochs
  ADD COLUMN unavailable_lifecycle_event_id bytea;
 ALTER TABLE @schema@.velocity_epochs ADD CONSTRAINT velocity_epoch_unavailable_lifecycle_valid CHECK(
  (unavailable_lifecycle_revision IS NULL AND unavailable_lifecycle_event_id IS NULL) OR
- (unavailable_lifecycle_revision>=2 AND unavailable_lifecycle_revision<=lifecycle_revision
+ (unavailable_lifecycle_revision IS NOT NULL AND unavailable_lifecycle_event_id IS NOT NULL AND
+ unavailable_lifecycle_revision>=2 AND unavailable_lifecycle_revision<=lifecycle_revision
  AND octet_length(unavailable_lifecycle_event_id)=16 AND unavailable_lifecycle_event_id<>decode(repeat('00',16),'hex')
  AND unavailable_lifecycle_event_id IS DISTINCT FROM publication_lifecycle_event_id)) NOT VALID;
 `

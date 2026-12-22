@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -191,6 +192,15 @@ CREATE TRIGGER reject_epoch_unavailable BEFORE INSERT ON public.outbox_messages 
 
 	t.Run("writer-misreports-fails-closed", func(t *testing.T) {
 		f, healthy, tenant := healthyPublishedEpoch(t, ctx, journal, writer, 155)
+		audits := func() int {
+			t.Helper()
+			var n int
+			if err := config.Pool.Raw().QueryRow(ctx, `SELECT count(*) FROM audit.records WHERE tenant_id=$1`, string(tenant)).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		before := audits()
 		command, err := identity.NewCommandID()
 		if err != nil {
 			t.Fatal(err)
@@ -207,8 +217,8 @@ CREATE TRIGGER reject_epoch_unavailable BEFORE INSERT ON public.outbox_messages 
 		if err := f.r.InvalidateHealthyLifecycle(ctx, broken); err == nil {
 			t.Fatal("first withdrawal accepted a duplicate report")
 		}
-		if state, revision, withdrawn := epochState(f); state != "healthy" || revision != "1" || withdrawn != nil {
-			t.Fatal("refused withdrawal changed the epoch", state, revision)
+		if state, revision, withdrawn := epochState(f); state != "healthy" || revision != "1" || withdrawn != nil || audits() != before {
+			t.Fatal("refused withdrawal changed the epoch or audit", state, revision)
 		}
 		real, err := f.r.PrepareUnavailableLifecycle(ctx, audit, writer)
 		if err != nil {
@@ -219,8 +229,40 @@ CREATE TRIGGER reject_epoch_unavailable BEFORE INSERT ON public.outbox_messages 
 		}
 		// A reconcile reported as new persistence is refused too.
 		replay := VelocityUnavailableLifecycle{state: &velocityUnavailableLifecycle{owner: real.state.owner, audit: real.state.audit, writer: misreportingUnavailableWriter{inserted: true}, event: real.state.event}}
+		committedAudits := audits()
 		if err := f.r.InvalidateHealthyLifecycle(ctx, replay); err == nil {
 			t.Fatal("reconcile accepted a new-persistence report")
+		}
+		if state, revision, withdrawn := epochState(f); state != "unavailable" || revision != "2" || withdrawn == nil || *withdrawn != "2" || audits() != committedAudits || unavailableMessages(tenant) != 1 {
+			t.Fatal("refused reconcile changed the epoch, audit or outbox", state, revision)
+		}
+	})
+
+	t.Run("reconcile-after-plain-invalidation-refused", func(t *testing.T) {
+		f, healthy, tenant := healthyPublishedEpoch(t, ctx, journal, writer, 156)
+		lifecycle := prepare(f, healthy)
+		if err := f.r.InvalidateHealthy(ctx, healthy); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.r.InvalidateHealthyLifecycle(ctx, lifecycle); err == nil || unavailableMessages(tenant) != 0 {
+			t.Fatal("withdrawal reconciled against a plain invalidation", err)
+		}
+		if state, revision, withdrawn := epochState(f); state != "unavailable" || revision != "1" || withdrawn != nil {
+			t.Fatal("refused reconcile changed the epoch", state, revision)
+		}
+	})
+
+	t.Run("half-null-withdrawal-rejected", func(t *testing.T) {
+		f, _, _ := healthyPublishedEpoch(t, ctx, journal, writer, 157)
+		for name, set := range map[string]string{
+			"revision-only": `lifecycle_revision=2,unavailable_lifecycle_revision=2`,
+			"event-only":    `lifecycle_revision=2,unavailable_lifecycle_event_id=decode(repeat('cd',16),'hex')`,
+		} {
+			_, err := config.Pool.Raw().Exec(ctx, `UPDATE risk_store.velocity_epochs SET `+set+` WHERE tenant_id=$1 AND namespace_digest=$2 AND epoch=$3`, f.l.state.tenant, journal.state.namespace, f.l.state.epoch[:])
+			var pg *pgconn.PgError
+			if !errors.As(err, &pg) || pg.Code != "23514" || pg.ConstraintName != "velocity_epoch_unavailable_lifecycle_valid" {
+				t.Fatal("half-null withdrawal row accepted", name, err)
+			}
 		}
 	})
 
