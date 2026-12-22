@@ -197,6 +197,29 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 		extra := enable
 		extra.Reauthentication = extraProof.Proof
 		extra.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("disable-all-extra-pending"))
+		if f.securityKeys {
+			// Eight live pending security keys fill the shared budget, so a
+			// TOTP enrollment is refused.
+			seedReferencePendingSecurityKeys(t, ctx, f, spec.UserID, 8)
+			probeProof, err := verifier.Verify(ctx, password.CookieVerificationRequest{Request: password.VerificationRequest{TenantID: otpTenant, Session: auth.NewBearerCredential(cookies[0].Value), Password: candidate, Target: password.VerificationTarget{Purpose: "identity.password.verify", Action: "identity.mfa.enable", Audience: "reference-mfa-enable"}, Caller: verifyCaller, Network: "127.0.0.1", Device: "reference-enrollment-device"}, CSRFToken: csrf})
+			if err != nil {
+				t.Fatal("budget probe proof unavailable", err)
+			}
+			probe := extra
+			probe.Reauthentication = probeProof.Proof
+			probe.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("security-key-budget-probe"))
+			denied, err := enrollment.Enable(ctx, probe)
+			for _, code := range denied.RecoveryMaterial.Codes {
+				code.Destroy()
+			}
+			clear(denied.RecoveryMaterial.Codes)
+			var totp int64
+			if countErr := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(spec.UserID)).Scan(&totp); err == nil || denied.Outcome == identity.CommitOutcomeCommitted || countErr != nil || totp != 0 {
+				t.Fatal("eight live pending security keys did not fill the shared budget", err, countErr, totp)
+			}
+			// Two expire, leaving room for this sibling and the HTTP enrollment.
+			expireReferencePendingSecurityKeys(t, ctx, f, spec.UserID, 2)
+		}
 		pendingOther, err := enrollment.Enable(ctx, extra)
 		for _, code := range pendingOther.RecoveryMaterial.Codes {
 			code.Destroy()

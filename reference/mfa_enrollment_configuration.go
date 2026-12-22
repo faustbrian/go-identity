@@ -103,7 +103,10 @@ func composeMFAEnrollment(c StoreConfiguration, d ReferenceDependencies, verific
 	if err != nil {
 		return nil, invalid
 	}
-	n.Primary = cookie
+	if n.Profiles != (mfapg.FactorProfiles{}) {
+		return nil, invalid
+	}
+	n.Primary, n.Profiles = cookie, c.factorProfiles()
 	n.Risk.Evaluation = evaluation
 	enable, err := mfapg.NewTOTPEnrollmentService(d.PostgreSQL, n, keys)
 	if err != nil {

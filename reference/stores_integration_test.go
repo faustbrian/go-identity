@@ -137,6 +137,7 @@ type liveStores struct {
 	disable                            bool
 	disableAll                         bool
 	disablePending                     bool
+	securityKeys                       bool
 	pendingDisableFactor               string
 	disableHTTP                        bool
 	factorManagementHTTP               bool

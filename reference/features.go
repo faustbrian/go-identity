@@ -99,6 +99,7 @@ type featureState struct {
 	retainAdminMFAResetHistory         bool
 	canonicalLifecycleOutboxHistory    bool
 	retainAdminMFARecoveryIssueHistory bool
+	securityKeys                       bool
 	scimDeletionHistory                SCIMDeletionHistoryPhase
 	scimConnectionDeletionFinalization *scimConnectionDeletionFinalizationState
 
@@ -2188,6 +2189,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.adminSessionRevokeAll = adminSessionRevokeAll
 	s.features.adminPasswordSet = adminPasswordSet
 	s.features.adminMFAReset = adminMFAReset
+	s.features.securityKeys = c.SecurityKeys != nil
 	s.features.adminMFARecoveryIssue = adminMFARecoveryIssue
 	s.features.httpAdminMFARecoveryIssue = httpAdminMFARecoveryIssue
 	s.features.retainAdminMFARecoveryIssueHistory = c.RetainAdminMFARecoveryIssueHistory || adminMFARecoveryIssue != nil

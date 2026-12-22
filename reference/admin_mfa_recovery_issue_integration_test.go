@@ -224,12 +224,17 @@ func proveReferenceAdminMFARecoveryIssueJourney(t *testing.T, ctx context.Contex
 		}
 		return key
 	}
+	activeFactors := 1
+	var securityKey []byte
+	if f.securityKeys {
+		securityKey, activeFactors = seedReferenceConfirmedSecurityKey(t, ctx, f, target.user), 2
+	}
 	var factorVersionWire, identifierVersionWire, verificationVersionWire, userAuthorityWire, identifierAuthorityWire, credentialAuthorityWire string
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT a.version::text,i.version::text,i.verification_version::text,u.authority_version::text,u.identifier_version::text,u.credential_version::text
 FROM identity_mfa.factor_authorities a JOIN identity.users u USING(tenant_id,user_id)
 JOIN identity.identifiers i USING(tenant_id,user_id)
-WHERE a.tenant_id=$1 AND a.user_id=$2 AND i.identifier_id=$3 AND i.kind='email' AND i.verified AND i.verification_state=2 AND a.active_factors=1`,
-		otpTenant, string(target.user), string(target.identifier)).Scan(&factorVersionWire, &identifierVersionWire, &verificationVersionWire, &userAuthorityWire, &identifierAuthorityWire, &credentialAuthorityWire); err != nil {
+WHERE a.tenant_id=$1 AND a.user_id=$2 AND i.identifier_id=$3 AND i.kind='email' AND i.verified AND i.verification_state=2 AND a.active_factors=$4`,
+		otpTenant, string(target.user), string(target.identifier), activeFactors).Scan(&factorVersionWire, &identifierVersionWire, &verificationVersionWire, &userAuthorityWire, &identifierAuthorityWire, &credentialAuthorityWire); err != nil {
 		t.Fatal("observe real enrolled target and verified channel authority", err)
 	}
 	parseVersion := func(value string) uint64 {
@@ -258,6 +263,9 @@ WHERE a.tenant_id=$1 AND a.user_id=$2 AND i.identifier_id=$3 AND i.kind='email' 
 	resetResult, err := reset.Execute(ctx, administratorRequest, administratorSync, key("m13-reference-reset"), resetIntent, resetApproval, recovery)
 	if err != nil || resetResult.Outcome != identity.CommitOutcomeCommitted || resetResult.AuthorityVersion != factorVersion+1 {
 		t.Fatal("commit real target reset prerequisite", err)
+	}
+	if f.securityKeys {
+		requireReferenceSecurityKeyReset(t, ctx, f, target.user, securityKey, resetResult.CommandID)
 	}
 	var cascade identity.CascadeID
 	var generationWire string

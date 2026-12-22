@@ -100,7 +100,10 @@ func composeMFAOTPEnrollment(c StoreConfiguration, d ReferenceDependencies, veri
 	if err != nil {
 		return nil, invalid
 	}
-	n.Primary, n.Risk.Evaluation = primary, evaluation
+	if n.Profiles != (mfapg.FactorProfiles{}) {
+		return nil, invalid
+	}
+	n.Primary, n.Risk.Evaluation, n.Profiles = primary, evaluation, c.factorProfiles()
 	enable, err := mfapg.NewOTPEnrollmentService(d.PostgreSQL, n, keys)
 	if err != nil {
 		return nil, invalid

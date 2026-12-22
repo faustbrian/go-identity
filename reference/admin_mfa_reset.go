@@ -3,6 +3,7 @@ package reference
 import (
 	"context"
 	"fmt"
+	webauthnpg "github.com/faustbrian/go-webauthn/postgres"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -88,7 +89,17 @@ func composeAdminMFAReset(c StoreConfiguration, d ReferenceDependencies) (*admin
 	if err != nil {
 		return nil, err
 	}
-	executor, err := sessionpg.NewAdminMFAResetExecutor(capture, n.Cascade)
+	var executor *sessionpg.AdminMFAResetExecutor
+	if c.SecurityKeys == nil {
+		executor, err = sessionpg.NewAdminMFAResetExecutor(capture, n.Cascade)
+	} else {
+		var keys *webauthnpg.Store
+		keys, err = composeSecurityKeyStore(c, d)
+		if err != nil {
+			return nil, err
+		}
+		executor, err = sessionpg.NewAdminMFAResetExecutorWithSecurityKeys(capture, n.Cascade, c.factorProfiles(), keys)
+	}
 	if err != nil {
 		return nil, err
 	}

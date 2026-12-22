@@ -210,6 +210,13 @@ WHERE t.tenant_id=$1 AND t.user_id=$2 AND t.factor_id=$3`, otpTenant, string(b.U
 		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FILTER(WHERE state<>3),count(*) FILTER(WHERE encrypted_secret IS NOT NULL OR last_step IS NOT NULL) FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(b.UserID)).Scan(&live, &present); err != nil || live != 0 || present != 0 {
 			t.Fatal("all-target disable retained genuine pending factor custody", err)
 		}
+		if f.securityKeys {
+			var keys, references int
+			if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2),
+(SELECT count(*) FROM identity_mfa.factor_references WHERE tenant_id=$1 AND user_id=$2 AND method='security-key')`, otpTenant, string(b.UserID)).Scan(&keys, &references); err != nil || keys != 0 || references != 8 {
+				t.Fatal("all-target disable kept a pending security key or dropped its reference", err, keys, references)
+			}
+		}
 	}
 	q := identity.RecoveryQuery{TenantID: otpTenant, UserID: b.UserID, ActorID: identity.ActorID(b.UserID), ActorKind: authorization.SubjectUser, OperationID: "identity.mfa.disable", CommandID: out.CommandID}
 	if f.completionFault != nil {

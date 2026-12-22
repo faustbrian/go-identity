@@ -370,6 +370,8 @@ type referenceSAMLIDPBrowserConsumer func(*testing.T, context.Context, *http.Cli
 	*reference.HTTPEnterpriseSAMLConfiguration, enterpriseProvisioned, referenceSAMLIdPFixture)
 
 type signupGraphExtensions struct {
+	// securityKeys selects security-key MFA storage for every MFA owner.
+	securityKeys                                   bool
 	emailOTPReset                                  *referenceEmailOTPResetFixture
 	socialOIDCSignup                               string
 	identitytestTOTPEnrollment                     bool
@@ -1098,6 +1100,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.passwordRecoveryRefresh = extensions.passwordRecoveryRefresh
 	f.disable, f.disableAll = extensions.disable, extensions.disableAll
 	f.disablePending = extensions.disablePending
+	f.securityKeys = extensions.securityKeys
 	f.disableHTTP = extensions.disableHTTP
 	f.recoveryRace = extensions.recoveryRace
 	f.regenerationRace = extensions.regenerationRace
@@ -2449,6 +2452,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.adminMFARecoveryIssueGo {
 		configureReferenceAdminMFARecoveryIssueGo(t, &c, origin)
 	}
+	if extensions.securityKeys {
+		c.SecurityKeys = &reference.SecurityKeyConfiguration{PolicyID: "reference-security-keys", PolicyVersion: c.OTP.RequestKeys.Policy.PolicyVersion}
+	}
 	if extensions.adminMFARecoveryIssueHTTP {
 		configureReferenceAdminMFARecoveryIssueHTTPS(t, &c, origin)
 	}
@@ -3736,6 +3742,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if c.Passkey != nil {
 		modules = append(modules, "passkey/postgres", "webauthn/postgres")
 	}
+	if c.SecurityKeys != nil && c.Passkey == nil {
+		modules = append(modules, "webauthn/postgres")
+	}
 	if extensions.apiKey && !extensions.apiKeyUpgrade {
 		proveReferenceAPIKeyOnlyRateMigrations(t, ctx, f, c, deps, workerConfigs)
 	}
@@ -3889,6 +3898,9 @@ END $$`); err != nil {
 	}
 	if extensions.adminMFARecoveryIssueGo {
 		installReferenceAdminMFARecoveryIssueCapabilityHistory(t, ctx, f, stores)
+	}
+	if extensions.securityKeys {
+		installReferenceSecurityKeyMFAHistory(t, ctx, f, stores)
 	}
 	if witness := extensions.oauthDynamicRegistration; witness != nil {
 		witness.provisionAndCheckAdmission(t, ctx, c, deps, features, workerConfigs)

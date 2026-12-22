@@ -54,6 +54,9 @@ type ReferenceDependencies struct {
 // invalid. Construction copies configuration. Concurrent input mutation during
 // construction is forbidden. No optional feature is silently enabled.
 type StoreConfiguration struct {
+	// SecurityKeys selects security-key MFA factor storage for every MFA owner
+	// the graph composes; see SecurityKeyConfiguration.
+	SecurityKeys *SecurityKeyConfiguration
 	// AdminMFAReset selects the native Go-only reset approval and execution.
 	AdminMFAReset *AdminMFAResetConfiguration
 	// RetainAdminMFAResetHistory keeps reset storage without selecting reset.

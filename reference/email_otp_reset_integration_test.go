@@ -31,6 +31,8 @@ type referenceEmailOTPResetFixture struct {
 	sessionSchema string
 	otpSchema     string
 	wrongCodeOnly bool
+	// pendingSecurityKey seeds a live pending security key before the request.
+	pendingSecurityKey bool
 }
 
 type referenceEmailOTPResetPolicy struct{ base authorization.Service }
@@ -203,6 +205,31 @@ func (p *referenceEmailOTPResetFixture) prove(t *testing.T, ctx context.Context,
 		return response, out
 	}
 	request := map[string]any{"flowID": string(flow.FlowID), "email": "registered@example.invalid"}
+	if p.pendingSecurityKey {
+		// A pending security key is an unconfirmed factor: the reset request is
+		// accepted without disclosure, but suppressed before any code is issued.
+		seedReferencePendingSecurityKeys(t, ctx, f, user, 1)
+		r, body := call("/v1/otp/send", request, "email-reset-pending-key", browser, origin)
+		var sent otphttp.SendResponse
+		if r.StatusCode != 202 || json.Unmarshal(body, &sent) != nil || !sent.Accepted {
+			t.Fatal("suppressed reset request disclosed the pending factor", r.StatusCode, sent.Error)
+		}
+		processed, err := workers.ProcessDeliveryOne(ctx, 0)
+		if err != nil || processed.Claimed {
+			t.Fatal("pending security key did not suppress reset delivery", err)
+		}
+		select {
+		case <-messages:
+			t.Fatal("pending security key let a reset code through")
+		default:
+		}
+		var challenges int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM `+p.otpSchema+`.challenges WHERE tenant_id=$1`, otpTenant).Scan(&challenges); err != nil || challenges != 0 {
+			t.Fatal("pending security key let the reset issue a challenge", err, challenges)
+		}
+		p.proven = true
+		return
+	}
 	r, _ := call("/v1/otp/send", request, "email-reset-original", browser, "https://foreign.example.invalid")
 	if r.StatusCode != 403 {
 		t.Fatal("foreign initiating Origin admitted", r.StatusCode)

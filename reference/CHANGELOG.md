@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add `StoreConfiguration.SecurityKeys`, the one selection of security-key
+  MFA storage for the whole graph. It sets `FactorProfiles.SecurityKeys` on
+  TOTP and OTP enrollment, their disable, the email-OTP reset fences and
+  administrative reset, which then erases confirmed security keys and revokes
+  their credentials. It installs the WebAuthn protocol history with its
+  security-key effect extension (module `webauthn/postgres`) and the factor
+  history in `SecurityKeyMFAMigrationNamespace`. Apply that history from
+  `StoreSet.SecurityKeyMFAMigrations` with the native runner after
+  `ReferenceMigrationApply` and before `Initialize`: its subject index is
+  built CONCURRENTLY. No enrollment or sign-in route is selected yet.
+  `MFAEnrollment.Native.Profiles` and `MFAOTPEnrollment.Native.Profiles` must
+  be left zero; the graph supplies them.
+
 - Opt into old-address-confirmed email change with
   `EmailConfiguration.CurrentAddress` and `HTTPEmailRequests.CurrentAddressChange`
   over the keyed native owner. The existing change-confirm route promotes the
