@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `Policy.WithOTPSendCaptcha` and `Evaluator.EvaluateOTPSendWithCaptcha`
+  for one-use CAPTCHA evidence on anonymous pre-auth `identity.otp.send`, with
+  the same stricter original-flow custody as OTP signin.
+
 - Add `VelocityGlobalObservation`, the native owner's sealed observation of
   one exact activated chain for a global-authority cascade.
   `VelocityNativeIssuer.ObserveGlobal` opens a handle dated by the chain's
