@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 23/67 · W3: 0/67 · slots busy: 12/12 (2026-12-22 13:50 UTC)
+# W1+: 67/67 · W2+: 24/67 · W3: 0/67 · slots busy: 12/12 (2026-12-22 18:10 UTC)
 
-Overall launch-scope estimate: ~70–75% (judgment). Landed since 08:00 UTC: HIBP tenant lifecycle 040b2450 + directory-bound mutations d17474c1/e10dfa9c; CAPTCHA successor cc2252ba/cd3ea5bd + privacy-export fix 6faa2472; API-key retained revision 9edfb508; password authz outage classes, signin oracle concealment 9e263720; DEVELOP-8801 keyed denials (first password, email, email removal) through 406f174f; MFA security-key reset B-2 04914a4b + DEVELOP-8697 9eaa8e7d; phone OTP MFA sessions e36607a4 + selected reader a71ea03a; session family relay/projection 958825d8; reference fixture resume 5934dbc1 + setup budget a86625ec; go-organization member role sets 2acf593. Heavy-test throughput is the bottleneck (load ~100; phone-graph Reference setup needs a quieter machine).
+Overall launch-scope estimate: ~72–76% (judgment). Landed 13:50–18:10 UTC: risk/valkey replay_completed.v1 (outbox 01a44d6, go-identity 4bde8383..901d5019) and epoch_unavailable.v1 S1+S2 (525fd605, retire_epoch audit 3432e626); OAuth AS discovery aa07b46f, RFC 9728 root (go-oauth-server 22075e3) + HTTP/Reference resource verification 5947e82a/017c0468; SSO OAuth2/SAML enabled cutover (go-sso 3c38722, go-identity da8824fb) closing sso/postgres W2; sso root v1 contracts begun (go-sso 718bba3..955a735: enforcement/break-glass roots, v1 typed + 84 per-operation errors); One Tap link kernel/session root cacc4621; email current-address Reference a7eebb0b; MFA security-key reset B-3a 89ecbe81; go-organization member team sets 8cc5cfc; go-passkey #24 a922af2. Decision: v1 PUBLIC_CONTRACTS shapes are authoritative for sso and apikey roots (facades over native). Proxy anonymize/delete and unlink cascade deferred (privacy/owner).
 
 ## Unit table
 
@@ -23,7 +23,7 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/delivery/postgres | W2 | — | Independent native functional closure: bounded credential-expiry erasure, original retry/reconciliation/audit retained, selected processing Reference18cd4c98. W3 pending; no invented replay-record retirement policy |
 | identity/risk | W1 | policy lifecycle | Immutable executable policy binding and authentication-limit tightening fda30ee1 public |
 | identity/risk/postgres | W1 | authoritative policy lifecycle | Actual current selection/tightening, old denial, same counter windows, rollback, canonical outbox and direct bound query proof passed; public reconciliation/review pending |
-| identity/risk/valkey | W1 | — | Cluster profile 181e60f7/4f475ab1 and replicated-owner fix e78c8442 (DEVELOP-8655) public; multi-shard/replicas/failover deferred |
+| identity/risk/valkey | W1 | risk_valkey_topology | replay_completed + epoch_unavailable emitted (S3 Reference landing); version matrix/multi-shard deferred |
 | identity/risk/captcha | W1 | totp_pairwise_integration | Successor operator approved; restart-model serving proof queued; in-process switching deferred (native) |
 | identity/risk/captcha/recaptcha | W2 | — | Exact classic Siteverify v3 policy and consumer composition confirmed; public-pin tests/vet pass |
 | identity/risk/captcha/turnstile | W2 | — | Exact v0/free policy complete; foreign-profile constructor correction public a361a304 |
@@ -58,16 +58,16 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 | identity/impersonation/postgres | W1 | — | Native status revocation 9e1df53a/36e4e8a8/c57719c3 public (fixed-one profile; quorum/direct deferred DEVELOP-8643) |
 | organization | W1 | impersonation_status | Member role-set replacement approved, docs fix + PG then push; TeamIDs/HTTP/Reference next |
 | organization/postgres | W1 | — | Role snapshot8c36a76, native1810fac, HTTP1dcbe61d and real TEAM Reference c82cd329 public |
-| sso | W1 | — | Configured discovery cache d540d4a/a89a6e0 and Reference f0cb8d58 public; SSO corrective Required green |
+| sso | W1 | sso_registry | v1 root contracts: 95 types/56 missing, Service interface; typed errors 18572f0, 84 variants 955a735; enforcement/break-glass reshape next |
 | sso/domain-verification | W2 | — | Standalone DNS/HTTPS and bounded method/result telemetry composed f1d165c/82b72ff/d18605ef; independent functional W2 recheck; exact latest CI and W3 pending |
 | sso/oidc | W2 | — | Independent functional catalog closure; dynamic Reference9622877d public with selected real PG/TLS rotation/denial; hosted CI and W3 interoperability remain |
 | sso/oauth2 | W2 | — | Native3241543 and Reference role72c88b25 public; linked/JIT, refresh/revocation, default lifecycle and selected role snapshots independently confirmed. W3 pending |
 | sso/saml | W2 | — | Independent six-operation functional closure; actual ordinary and selected HTTPS passed, including signed denials, usable session, exact graph/audit/replay and retained-mode restart. W3 interoperability pending |
-| sso/postgres | W1 | sso_registry | Enabled OIDC immediate credential cutover 1d4a27a..3c2d02d public; directory-sync-status underway |
+| sso/postgres | W2 | — | W2 gap list closed: OAuth2/SAML enabled cutover 7b9e811/9ac9a64/3c38722 + Reference da8824fb; DEVELOP-8925 deferred; W3 pending |
 | scim | W2 | — | Independent root functional catalog closure on0c3f080, native925bcf0 and Reference28227c34; all-eight real PG pass; W3 conformance pending |
 | scim/postgres | W1 | sso_registry | Next Group page approved; SSO regression rerun then push |
 | scim/organization | W1 | — | Group-role exact observation public; broader managed connection target authority dependency identified |
-| oauth-server | W1 | — | Native a004693, signed prelogin Reference6b7f1425 and selected public-pairwise client-update root84f3b51 public; native update composition remains |
+| oauth-server | W1 | password_change | Discovery, RFC 9728 metadata and resource verify proof public; RFC 9728 §5 WWW-Authenticate next |
 | oauth-server/oidc | W1 | — | Selected pairwise immediate/positive composed; OAuth Required green e6538057; Reference qualification pending |
 | oauth-server/device | W2 | — | All five catalog operations and optional Reference profile present on committed source; OAuth Server exact Required green e6538057; Identity CI and W3 pending |
 | oauth-server/postgres | W1 | — | Native public client fixture adoption 8457bd1 pushed; selected pairwise freshness d752fa34/5d121dc0 public |
@@ -78,46 +78,45 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 ## Running
 
-Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md; one heavy PostgreSQL/Valkey run at a time under heavy-lock.sh (binaries built outside it, -test.timeout=10m). No load gate: runs go through the lock. Every commit gets one independent review before push.
+Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md; one heavy PostgreSQL/Valkey run at a time under heavy-lock.sh. Every commit gets one independent review before push; decisions in ~/.cache/golib-identity-claude/decisions.log.
 
 - primary → dispatch, review routing, status
-- mfa_security_key → B-3a Reference push; B-3b enrollment; B-3c signin
-- apikey_revision → Reference retained option + deletion journey
-- session_valkey_family → native tenant disable/restore (control-plane decision)
-- sso_registry → SCIM next page push (SessionCache base comparison)
-- risk_valkey_topology → HIBP Reference lifecycle (a) + baseline flag (b,c)
-- passkey_rs256 → go-passkey already-deleted convergence round 2/3, PRs
+- risk_valkey_topology → epoch_unavailable S3 landing (outbox CanonicalLifecycleIndexSQL export, Reference)
+- sso_registry → sso root v1: enforcement.update (domains table), break-glass issue/consume v1 shapes, go-capability PrepareSSOBreakGlassUntil + kernel bound
+- password_change → oauth-server: resource-verify test follow-ups, RFC 9728 §5 challenge
+- onetap_retirement → go-capability #71 (link grants) + session/postgres b2 landing, then stops
+- onetap_link_c → One Tap link oauth/postgres c1 start, c2 callback (HANDOFF-onetap-link.md)
+- impersonation_status → HTTP member.update role/team sets, Reference
+- mfa_security_key → B-3b security-key enrollment Reference, then B-3c
+- apikey_revision → N3 retained revision landing; W2 gaps (revoke disposition, archive revocation, cleanup, fixed-window, secret profile, v1 facade)
+- email_current_address → email OTP reset W2 denials, /v1/otp/check, email current-address gaps
+- ci_lint_sweep → DEVELOP-8905 keyed denials: admin-set, anonymous upgrade, OAuth link start, then MFA factor + other OAuth owners
+- session_valkey_family → tenant lifecycle control-plane re-review
+- phone_signin_ref → phone sign-in Reference steps (b)-(e)
+- passkey_rs256 → Reference RS256 pins after go-passkey #24 (a922af2)
 - totp_pairwise_integration → CAPTCHA restart-model serving proof
-- email_current_address → keyed current-address push
-- impersonation_status → org team role sets, HTTP member.update, Reference
-- phone_otp_mfa → step (a) primary reader push; (b)-(e) to fresh worker via HANDOFF-phone_otp_mfa.md
-- password_change → fixture budget follow-ups; reset subtest baseline
-- onetap_retirement → drain B1 fix; link profile; compromise/unlink consumption
-- ci_lint_sweep → DEVELOP-8801 phone owners
 
-Held for us by another session: DEVELOP-7861 clock work (ping when postgres lanes land); go-identifier /v3 bump DEVELOP-8715 will be announced before push.
+Held for us by another session: DEVELOP-7861 clock work; go-identifier /v3 bump DEVELOP-8715 announced before push. DEVELOP-7760 contention-oracle fix on its branch.
 
 ## Ready
 
 | Assignment | Unit → W2 | Next profile | Writable paths |
 |---|---|---|---|
-| P2-email-OTP-HTTPS | identity/otp/postgres | Actual selected email OTP reset Reference run | reference/email_otp* |
 | P2-tenant | identity/postgres | Native lifecycle representative bounded query | postgres/tenant_* |
 | P2-impersonation-query | identity/impersonation/postgres | Bounded original-status checkpoint query | impersonation/postgres/status_* |
-| P2-email-history-export | identity/email | Tracked historical verification and delivery metadata export | email native owners; dedicated Reference |
-| P2-risk-cache | identity/risk/valkey | Remaining native recovery/topology catalog | risk/valkey/**; dedicated Reference |
-| P2-keyed-denials | identity/postgres | Keyed owners return definite 403 for preparation denials (DEVELOP-8801) | kernel keyed owners |
-| P2-hibp-baseline | identity/risk/hibp | Baseline graph selects lifecycle-aware HIBP screening | reference/cmd/identity-baseline |
-| P2-session-family-apply | identity/session/valkey | Outbox-to-cache Apply delivery | session/valkey; Reference |
-| P2-onetap-link | identity/oauth/onetap | Callback link outcome (signed-in subject, generic collision policy) | kernel, session/postgres, oauth/postgres |
 | P2-onetap-lifecycle | identity/oauth/onetap | Consume pending/reserved flows on global_compromise and social_provider_unlink | oauth/postgres onetap |
-| P2-org-teams | organization | Team role sets, HTTP and Reference for member roles | go-organization; Reference |
-| P2-mfa-securitykey-enroll | identity/mfa | Reference enrollment (B-3b) | reference mfa_security_key* |
 | P2-mfa-securitykey-signin | identity/mfa | Reference sign-in completion (B-3c) | reference mfa_security_key* |
-| P2-phone-signin | identity/phone | Reference phone signin HTTPS+PG | reference phone* |
-| P2-apikey-reference | identity/apikey | Reference retained revision + deletion journey | reference apikey* |
-| P2-oauth-server-update | oauth-server | Native client-update composition | go-oauth-server postgres |
-| P2-proxy-cascade | identity/oauth/proxy | Terminal cascade ack | oauth/postgres proxy* |
+| P2-sso-multidomain | sso/postgres | Native multi-domain enforcement (v1 VerifiedDomains) | sso/postgres enforcement* |
+| P2-apikey-facade | identity/apikey | v1 Service facade over capability-split native | apikey root |
+| P2-otp-check-http | identity/otp | /v1/otp/check HTTP + Reference mount | http/otp, reference otp* |
+| P2-capability-postgres | capability-postgres | Native composed use of selected OTP recipient/consumption | go-capability postgres |
+| P2-scim-org | scim/organization | Managed connection target authority | go-scim organization |
+| P2-identity-http | identity/http | Native/Reference required-change composition | http, reference |
+| P2-identitytest | identity/identitytest | Organization delete helper (upstream owner) | identitytest |
+| P2-oauth-postgres | identity/oauth/postgres | Inventory W2 gaps vs v1 PUBLIC_CONTRACTS | oauth/postgres (non-onetap) |
+| P2-session-postgres | identity/session/postgres | Inventory W2 gaps vs v1 PUBLIC_CONTRACTS | session/postgres |
+| P2-organization-root | organization | Inventory v1 PUBLIC_CONTRACTS shape gaps | go-organization root |
+| P2-webauthn | webauthn | Inventory W2 gaps vs v1 | go-webauthn |
 
 ## Open deferred Linear issues per unit
 
