@@ -11,13 +11,13 @@ require (
 	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261217113305-43ce46694162
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-clock v1.2.1
-	github.com/faustbrian/go-identity v0.0.0-20261221072034-9f130ea2cfc7
+	github.com/faustbrian/go-identity v0.0.0-20261221085729-6bfcd49173e0
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758
-	github.com/faustbrian/go-identity/mfa v0.0.0-20261220081957-1eef5724f4d1
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261221101354-6bf7465594ea
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261221082013-0c778ebf8724
-	github.com/faustbrian/go-identity/risk v0.0.0-20261215212901-fbc3670f3126
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261221100135-f2723fa26144
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261222084607-b2da0ac53975
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261221102407-7a4288da41f5
+	github.com/faustbrian/go-identity/risk v0.0.0-20261221120007-d4bdcf0b5767
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261015104034-f16881100907
 	github.com/faustbrian/go-identity/session v0.0.0-20261221103721-c078bef47d9d
 	github.com/faustbrian/go-migrations/v3 v3.2.2
@@ -26,13 +26,14 @@ require (
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.3
 	github.com/faustbrian/go-transactional-outbox/postgres/identity v0.0.0-20261221074011-0755ca69e933
 	github.com/faustbrian/go-transactional-outbox/v2 v2.1.2
+	github.com/faustbrian/go-webauthn v0.0.0-20261222070629-4d49dd76443b
+	github.com/faustbrian/go-webauthn/postgres v0.0.0-20261222070629-4d49dd76443b
 	github.com/jackc/pgx/v5 v5.13.0
 )
 
 require (
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
-	github.com/faustbrian/go-webauthn v0.0.0-20261020074004-ed89b240ab20 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.4 // indirect
