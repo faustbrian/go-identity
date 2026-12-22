@@ -34,6 +34,13 @@ type SSOProviderCredentialsConfiguration struct {
 	IngressKeyID             string
 	MaximumReferenceLifetime time.Duration
 	Authorization            ssopg.ProviderCredentialsAuthorization
+	// EnabledCutover also selects immediate credential cutover of an
+	// already-enabled static OIDC provider, without grace or usable
+	// predecessor. The route then accepts overlap mode "enabled-immediate";
+	// sign-ins bound to the predecessor are refused after commit and static
+	// login profiles must select the successor version and generation.
+	// OAuth2 and SAML compositions reject it.
+	EnabledCutover bool
 }
 
 func (SSOProviderCredentialsConfiguration) Format(w fmt.State, _ rune) {
@@ -107,6 +114,9 @@ func composeSSOProviderCredentialsForSelection(c StoreConfiguration, d Reference
 	}
 	if c.SSOProviderCredentials == nil {
 		return nil, nil
+	}
+	if c.SSOProviderCredentials.EnabledCutover && protocol != "oidc" {
+		return nil, identity.InvalidInputError{Field: "reference_sso_provider_credentials"}
 	}
 	invalid := identity.InvalidInputError{Field: "reference_sso_provider_credentials"}
 	if d.PostgreSQL == nil || crypto == nil || sessions == nil || sessions.cookie == nil || org == nil || len(c.Session.CSRFKeys) < 1 || len(c.Session.CSRFKeys) > 4 {
@@ -188,6 +198,12 @@ func (s *ssoProviderCredentialsState) RotateProviderCredentials(ctx context.Cont
 	native, err := ssopg.NewProviderCredentialsBrowserService(s.pool, s.provider, browser)
 	if err != nil {
 		return sso.ProviderCredentialsRotateResult{}, err
+	}
+	if s.scope.EnabledCutover && r.OverlapPolicy.ValidateForEnabledProvider() == nil {
+		native, err = native.WithEnabledCredentialCutover()
+		if err != nil {
+			return sso.ProviderCredentialsRotateResult{}, err
+		}
 	}
 	return native.ProviderCredentialsRotate(ctx, request)
 }

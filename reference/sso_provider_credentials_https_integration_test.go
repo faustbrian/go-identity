@@ -27,6 +27,7 @@ import (
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
 	organization "github.com/faustbrian/go-organization"
+	organizationpg "github.com/faustbrian/go-organization/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-sso"
 	ssopg "github.com/faustbrian/go-sso/postgres"
@@ -129,7 +130,7 @@ func proveReferenceSSOProviderCredentialsHTTPS(t *testing.T, ctx context.Context
 		client       *http.Client
 		base, origin string
 	}
-	compose := func(org string, authorization referenceSSOProviderCredentialsAuthorization, browser, migrate bool, suffix string) graph {
+	compose := func(org string, authorization referenceSSOProviderCredentialsAuthorization, browser, migrate bool, suffix string, cutover ...bool) graph {
 		t.Helper()
 		api := httptest.NewUnstartedServer(nil)
 		t.Cleanup(api.Close)
@@ -137,7 +138,8 @@ func proveReferenceSSOProviderCredentialsHTTPS(t *testing.T, ctx context.Context
 		selected := c
 		selected.HTTPOrganization, selected.HTTPDirectorySync = nil, nil
 		selected.SSOProviderCredentials = &reference.SSOProviderCredentialsConfiguration{TenantID: otpTenant, OrganizationID: org,
-			PolicyID: "reference-provider-credentials", KeyReference: "issue-envelope", IngressKeyID: "issue-envelope", MaximumReferenceLifetime: time.Minute, Authorization: authorization}
+			PolicyID: "reference-provider-credentials", KeyReference: "issue-envelope", IngressKeyID: "issue-envelope", MaximumReferenceLifetime: time.Minute, Authorization: authorization,
+			EnabledCutover: len(cutover) == 1 && cutover[0]}
 		selected.HTTPSSOProviderCredentials = nil
 		if browser {
 			selected.HTTPSSOProviderCredentials = &reference.HTTPSSOProviderCredentialsConfiguration{Origins: []identityhttp.Origin{identityhttp.Origin(selectedOrigin)},
@@ -149,7 +151,7 @@ func proveReferenceSSOProviderCredentialsHTTPS(t *testing.T, ctx context.Context
 		stores, selectedFeatures := composeReferenceAPIKeyGraph(t, selected, deps, workers)
 		if migrate {
 			apply := applyRequest(t, ctx, stores, []reference.ModuleID{"organization/postgres", "sso/postgres"})
-			apply.CommandID, apply.IdempotencyKey = enterpriseCommand(t), enterpriseKey(t, "provider-credentials-migrations")
+			apply.CommandID, apply.IdempotencyKey = enterpriseCommand(t), enterpriseKey(t, "provider-credentials-migrations-"+suffix)
 			if result, err := stores.ReferenceMigrationApply(ctx, apply); err != nil || result.Result.State() != reference.MigrationApplied {
 				t.Fatal("apply actual selected provider-credentials migrations", err)
 			}
@@ -172,6 +174,26 @@ func proveReferenceSSOProviderCredentialsHTTPS(t *testing.T, ctx context.Context
 		return graph{client, api.URL, selectedOrigin}
 	}
 	nativeOnly := compose(string(created.OrganizationID), policy, false, true, "native")
+	cutover := compose(string(created.OrganizationID), policy, true, false, "cutover", true)
+	// Cutover itself needs no domain storage. The fixture installs the
+	// organization-owned domain history only so it can enable the provider
+	// from a real domain proof, taken while the organization is at version 1.
+	domainHistory, err := (organizationpg.DomainClaimMigrationSource{Version: 1}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidenceHistory, err := (organizationpg.DomainEvidenceMigrationSource{Version: 2}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range append(domainHistory, evidenceHistory...) {
+		if _, err := f.pool.Raw().Exec(ctx, migration.UpSQL()); err != nil {
+			t.Fatal("install the fixture's organization domain history", err)
+		}
+	}
+	ownerFixture.organization = created.OrganizationID
+	ownerFixture.activation = &referenceEnforcementActivationFixture{domain: "provider-credentials.example.invalid"}
+	domain := ownerFixture.enforcementDomainProof(t, ctx, f, bearer, referenceEnforcementProvisionPolicy{owner: actor.UserID, org: created.OrganizationID})
 	selected := compose(string(created.OrganizationID), policy, true, false, "selected")
 	foreign := compose("provider-credentials-foreign-organization", policy, true, false, "foreign")
 	foreignPolicy := referenceSSOProviderCredentialsPolicy(t, actor.UserID, "provider-credentials-foreign-organization", authority.Authorization.Version, now.Add(2*time.Minute))
@@ -336,6 +358,65 @@ func proveReferenceSSOProviderCredentialsHTTPS(t *testing.T, ctx context.Context
 	}
 	if out := post(selected, body, "reference-provider-credentials-new-expired", csrf); out.status != http.StatusForbidden || !reflect.DeepEqual(state(), after) {
 		t.Fatal("expired original ciphertext with a new key created fresh credential effects", out.status)
+	}
+	// Enabled immediate cutover: enable the rotated provider from real domain
+	// proof, then cut its credential over through the selected browser route.
+	// Enabled-immediate is refused for a still-disabled provider.
+	_, disabledTarget, _ := referenceSSOProviderCredentialsReference(t, ctx, deps, string(created.OrganizationID), provider, 3, 3, time.Minute)
+	disabledTarget = bytes.Replace(disabledTarget, []byte(`{"mode":"none"}`), []byte(`{"mode":"enabled-immediate"}`), 1)
+	stillDisabled := state()
+	if out := post(cutover, disabledTarget, "reference-provider-credentials-cutover-disabled-provider", csrf); out.status != http.StatusBadRequest || !reflect.DeepEqual(state(), stillDisabled) {
+		t.Fatal("enabled cutover replaced a disabled provider's credential", out.status)
+	}
+	enabler, err := setup.WithProviderEnableAuthorization(referenceEnterpriseOIDCPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkpoint, err := enabler.ObserveProviderCredentialCheckpoint(ctx, provider, 3)
+	if err != nil {
+		t.Fatal("observe the browser-rotated credential", err)
+	}
+	enabled, err := enabler.ProviderEnable(ctx, sso.ProviderEnableRequest{ProviderID: provider, ExpectedVersion: 3, CredentialCheckpoint: checkpoint,
+		DomainProofCheckpoint: sso.DomainProofCheckpoint{Key: organization.DomainProofKey(domain), ProofVersion: domain.ProofVersion}, IdempotencyKey: enterpriseKey(t, "provider-credentials-enable")})
+	if err != nil || enabled.Completion.Outcome != identity.CommitOutcomeCommitted || !enabled.Provider.Enabled || enabled.Provider.Version != 4 {
+		t.Fatal("native owner did not enable the rotated provider", err)
+	}
+	active := state()
+	if !active.enabled || active.version != "4" || active.generation != "2" {
+		t.Fatal("enabled predecessor is not the browser-rotated credential")
+	}
+	_, disabledMode, _ := referenceSSOProviderCredentialsReference(t, ctx, deps, string(created.OrganizationID), provider, 4, 3, time.Minute)
+	cutoverBody := bytes.Replace(disabledMode, []byte(`{"mode":"none"}`), []byte(`{"mode":"enabled-immediate"}`), 1)
+	if bytes.Equal(cutoverBody, disabledMode) {
+		t.Fatal("fixture did not select the enabled overlap mode")
+	}
+	if out := post(selected, cutoverBody, "reference-provider-credentials-cutover-unselected", csrf); out.status != http.StatusBadRequest || !reflect.DeepEqual(state(), active) {
+		t.Fatal("ordinary credentials route accepted enabled cutover", out.status)
+	}
+	if out := post(cutover, disabledMode, "reference-provider-credentials-cutover-disabled-mode", csrf); out.status != http.StatusBadRequest || !reflect.DeepEqual(state(), active) {
+		t.Fatal("disabled-only rotation replaced an enabled provider's credential", out.status)
+	}
+	const cutoverKey = "reference-provider-credentials-cutover"
+	cut := post(cutover, cutoverBody, cutoverKey, csrf)
+	reply.Version = 0
+	if cut.status != http.StatusOK || json.Unmarshal(cut.body, &reply) != nil || reply.ProviderID != provider || reply.Version != 5 || !reply.Active || reply.ReconciliationRequired || reply.Completion.Outcome != "committed" {
+		t.Fatal("selected route did not return the committed enabled successor", cut.status)
+	}
+	successor := state()
+	if !successor.enabled || successor.version != "5" || successor.generation != "3" || successor.credentialVersion != "5" || bytes.Equal(successor.envelope, active.envelope) ||
+		successor.commands != active.commands+1 || successor.effects != active.effects+1 || successor.audits != active.audits+1 || successor.events != active.events+1 {
+		t.Fatal("enabled cutover did not commit exactly one enabled successor and effect set")
+	}
+	var enabledGeneration string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT enablement_credential_generation::text FROM sso_providers.providers WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`,
+		otpTenant, string(created.OrganizationID), provider).Scan(&enabledGeneration); err != nil || enabledGeneration != "3" {
+		t.Fatal("enabled installation still admits the predecessor credential generation", enabledGeneration, err)
+	}
+	if out := post(cutover, cutoverBody, cutoverKey, csrf); out.status != http.StatusOK || !bytes.Equal(out.body, cut.body) || !reflect.DeepEqual(state(), successor) {
+		t.Fatal("exact cutover retry changed the successor or response", out.status)
+	}
+	if out := post(cutover, cutoverBody, "reference-provider-credentials-cutover-stale", csrf); out.status != http.StatusConflict || !reflect.DeepEqual(state(), successor) {
+		t.Fatal("stale enabled cutover crossed the current-provider fence", out.status)
 	}
 	if providerConnections.Load() != 0 {
 		t.Fatal("local credential rotation or denial contacted the configured provider")

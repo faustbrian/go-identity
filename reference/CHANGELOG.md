@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `SSOProviderCredentialsConfiguration.EnabledCutover` for the browser
+  credentials route. It accepts overlap mode `enabled-immediate` for an
+  already-enabled static OIDC provider and composes the native aware browser
+  service; OAuth2/SAML compositions reject it and unselected routes are
+  unchanged.
+
 - Prove velocity admission on the native replicated-primary and
   cluster-single-shard Valkey topologies through `StoreConfiguration.Velocity`,
   each failing closed after a real topology loss (replica detach, cluster epoch
