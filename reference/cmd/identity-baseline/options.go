@@ -17,6 +17,7 @@ type options struct {
 	passwordReset                                  bool
 	passwordChange                                 bool
 	emailOTP                                       bool
+	hibpLifecycle                                  bool
 	registrationFile, registrationOwner            string
 }
 
@@ -38,6 +39,7 @@ func parseOptions(args []string) (options, error) {
 	flags.BoolVar(&out.passwordReset, "password-reset", false, "explicit emailed-capability reset profile")
 	flags.BoolVar(&out.passwordChange, "password-change", false, "explicit fresh-password verification and revoke-all change profile")
 	flags.BoolVar(&out.emailOTP, "email-otp", false, "explicit local email sign-in code profile")
+	flags.BoolVar(&out.hibpLifecycle, "hibp-lifecycle", false, "explicit native HIBP lifecycle screening: tenant directory, configuration generation and risk policy")
 	flags.StringVar(&out.registrationFile, "oauth-registration-file", "", "private original OAuth issuer policy and credentials; explicit local public registration profile")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || !out.localCapture || out.directory == "" || len(out.directory) > 4096 || len(out.dsnFile) > 4096 {
 		return options{}, errLocalProfile
@@ -67,6 +69,9 @@ func parseOptions(args []string) (options, error) {
 		return options{}, errLocalProfile
 	}
 	if len(out.registrationFile) > 4096 || out.registrationFile != "" && (out.passwordReset || out.passwordChange || out.emailOTP || (out.operation != "migrate" && out.operation != "serve" && out.operation != "provision-oauth-registration")) {
+		return options{}, errLocalProfile
+	}
+	if out.hibpLifecycle && (out.emailOTP || out.registrationFile != "" || (out.operation != "migrate" && out.operation != "serve")) {
 		return options{}, errLocalProfile
 	}
 	if out.operation == "provision-oauth-registration" && out.registrationFile == "" {

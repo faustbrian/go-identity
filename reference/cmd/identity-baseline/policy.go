@@ -14,14 +14,19 @@ const (
 	// identifier, not a human-readable label or a fabricated per-check identity.
 	baselineResetPolicy  = "AAAAAAAAAAAAAAAAAAAABQ"
 	baselineChangePolicy = "AAAAAAAAAAAAAAAAAAAABg"
+	// The HIBP lifecycle service subject, provisioned profile and native risk
+	// policy are opaque identifiers selected only by -hibp-lifecycle.
+	baselineHIBPService = "AAAAAAAAAAAAAAAAAAAABw"
+	baselineHIBPProfile = "AAAAAAAAAAAAAAAAAAAACA"
+	baselineHIBPPolicy  = "AAAAAAAAAAAAAAAAAAAACQ"
 )
 
 // This is the selected application's finite policy, evaluated by the existing
 // authorization engine. Native owners still prove current account, credential,
 // original-flow and session ownership inside their protected transactions.
 type baselineEvaluator struct {
-	reset, change, emailOTP bool
-	registrationOwner       string
+	reset, change, emailOTP, hibpLifecycle bool
+	registrationOwner                      string
 }
 
 func (e *baselineEvaluator) Evaluate(ctx context.Context, r authorization.Request) (authorization.Decision, error) {
@@ -51,6 +56,14 @@ func (e *baselineEvaluator) Evaluate(ctx context.Context, r authorization.Reques
 			allow = e.reset && r.Resource.Type == "identity.user" && r.Resource.ID != ""
 		}
 	}
+	if e.hibpLifecycle && r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == baselineHIBPService {
+		switch r.Action {
+		case authorization.Action(identity.HIBPCacheResetOperation().OperationID), authorization.Action(identity.HIBPConfigurationChangeOperation().OperationID):
+			allow = r.Resource.Type == "identity.hibp-configuration" && r.Resource.ID == baselineHIBPProfile
+		case authorization.Action(identity.RiskPolicyChangeOperation().OperationID):
+			allow = r.Resource.Type == "identity.risk-policy" && r.Resource.ID == baselineHIBPPolicy
+		}
+	}
 	if r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == "baseline-worker" && r.Action == "identity.delivery.process" {
 		allow = r.Resource.Type == "identity.delivery-worker" && r.Resource.ID == "baseline-worker"
 	}
@@ -76,7 +89,7 @@ func (e *baselineEvaluator) Evaluate(ctx context.Context, r authorization.Reques
 }
 
 func baselineAuthorization(o options) (authorization.Service, error) {
-	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "local-baseline", Revision: 9, Evaluator: &baselineEvaluator{reset: o.passwordReset, change: o.passwordChange, emailOTP: o.emailOTP, registrationOwner: o.registrationOwner}})
+	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "local-baseline", Revision: 9, Evaluator: &baselineEvaluator{reset: o.passwordReset, change: o.passwordChange, emailOTP: o.emailOTP, hibpLifecycle: o.hibpLifecycle, registrationOwner: o.registrationOwner}})
 	if err != nil {
 		return nil, errLocalProfile
 	}

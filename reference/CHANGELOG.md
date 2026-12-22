@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select the canonical identity outbox history for native lifecycle owners
+  with `StoreConfiguration.CanonicalLifecycleOutboxHistory`, and let the local
+  baseline screen signup, reset and change through the managed HIBP lifecycle
+  with `--hibp-lifecycle`.
+
 - Opt into a [managed HIBP lifecycle](hibp_lifecycle.md): one composition of
   the native cache-reset, configuration and risk-policy owners with production
   audit and canonical outbox, its migration source, and the current-policy

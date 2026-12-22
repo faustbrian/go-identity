@@ -58,6 +58,12 @@ type StoreConfiguration struct {
 	AdminMFAReset *AdminMFAResetConfiguration
 	// RetainAdminMFAResetHistory keeps reset storage without selecting reset.
 	RetainAdminMFAResetHistory bool
+	// CanonicalLifecycleOutboxHistory selects the upstream canonical identity
+	// outbox history for native lifecycle owners composed outside the graph,
+	// such as the managed HIBP lifecycle. Its steps are native-only: run
+	// identityoutbox.CanonicalLifecycleMigrationSource with the native runner
+	// on the existing identity_outbox ledger after the Reference migrations.
+	CanonicalLifecycleOutboxHistory bool
 	// AdminMFARecoveryIssue selects separate Go-only recovery issuance.
 	AdminMFARecoveryIssue *AdminMFARecoveryIssueConfiguration
 	// RetainAdminMFARecoveryIssueHistory keeps issuance storage and its native

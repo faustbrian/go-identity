@@ -37,3 +37,24 @@ next Client and refuses the retired one. `controls.CacheReset` and
 `controls.NextCacheReset` reset the cache under each configuration, and
 `controls.Policy` changes the risk policy. Each mutation requires the same
 enabled directory authority at Prepare and inside its Work.
+
+## Canonical outbox inside a Reference graph
+
+HIBP and risk-policy commands publish canonical lifecycle events. When the
+host also runs a Reference graph, set
+`StoreConfiguration.CanonicalLifecycleOutboxHistory` so the Reference
+migration catalog selects the upstream canonical `identity_outbox` history.
+Its steps are native-only: after the Reference migrations, run
+`identityoutbox.CanonicalLifecycleMigrationSource{}` with the native runner on
+the existing `identity_outbox` ledger, then this profile's history. Without the
+option, the Reference migration check reports the extended ledger as foreign.
+
+## Local baseline
+
+`identity-baseline migrate|serve --hibp-lifecycle` selects this composition
+for the baseline's password signup, reset and change screening. `migrate`
+installs the managed history after the Reference migrations and bootstraps
+both service epochs; rerunning it changes nothing. `serve` routes every
+password candidate through `controls.Assess`, so a disabled tenant is refused
+before any provider request and a native configuration change moves the
+running graph to the next Client.
