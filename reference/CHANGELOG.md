@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Send the required password-change `sessionDisposition` from the baseline
+  exercise (`revoke-all`, its startup minimum) and prove request-selected
+  revoke-other over HTTPS and PostgreSQL: the source session survives, an
+  independent session is revoked, a weaker selection is denied before HIBP
+  screening and a changed selection under the original key conflicts.
+
 - Serve the static and custom role directory on the selected HTTP role list
   through `HTTPOrganization.RoleListDirectory`.
 

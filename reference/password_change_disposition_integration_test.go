@@ -1,0 +1,182 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"sync/atomic"
+	"testing"
+
+	identity "github.com/faustbrian/go-identity"
+	passwordhttp "github.com/faustbrian/go-identity/http/password"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	"github.com/faustbrian/go-identity/reference"
+)
+
+// The request selects revoke-other over the public Reference HTTPS routes and
+// native PostgreSQL owners. The deployment minimum is revoke-other, so a
+// preserve request is denied before screening; the committed change keeps the
+// authenticated source session and revokes an independent second login.
+func TestReferencePostgresPasswordChangeRevokeOther(t *testing.T) {
+	witness := &referencePasswordChangeRevokeOtherFixture{}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, passwordChangeRevokeOther: witness}, true)
+	if !witness.completed {
+		t.Fatal("selected revoke-other password-change journey did not run")
+	}
+}
+
+// referencePasswordChangeJourney replaces the default protected change journey
+// after a genuine registration and login; nil keeps the default.
+type referencePasswordChangeJourney interface {
+	prove(*testing.T, context.Context, liveStores, reference.FeatureSet, *http.Client, string, string, []*http.Cookie, string, identity.UserID, *atomic.Int32)
+}
+
+type referencePasswordChangeRevokeOtherFixture struct{ completed bool }
+
+func (s *referencePasswordChangeRevokeOtherFixture) prove(t *testing.T, ctx context.Context, f liveStores, _ reference.FeatureSet,
+	client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, _ identity.UserID, screens *atomic.Int32,
+) {
+	t.Helper()
+	send := func(path string, body any, key, token string, jar []*http.Cookie) (*http.Response, []byte) {
+		t.Helper()
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer clear(data)
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		if key != "" {
+			r.Header.Set("Idempotency-Key", key)
+		}
+		if token != "" {
+			r.Header.Set("X-CSRF-Token", token)
+		}
+		for _, c := range jar {
+			r.AddCookie(c)
+		}
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, err := io.ReadAll(io.LimitReader(response.Body, 16385))
+		closed := response.Body.Close()
+		if err != nil || closed != nil || len(payload) > 16384 {
+			t.Fatal("unbounded protected response")
+		}
+		return response, payload
+	}
+	authenticated := func(jar []*http.Cookie) bool {
+		t.Helper()
+		r, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/session/get", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range jar {
+			r.AddCookie(c)
+		}
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var read sessionhttp.GetResponse
+		decoded := json.NewDecoder(io.LimitReader(response.Body, 16384)).Decode(&read)
+		closed := response.Body.Close()
+		if decoded != nil || closed != nil || response.StatusCode != http.StatusOK {
+			t.Fatal("session read failed", response.StatusCode)
+		}
+		return read.Authenticated
+	}
+	// An independent second login through the same public signin route. Only
+	// the signed browser-device cookie is carried over from the original jar.
+	r, p := send("/v1/session/preauth-issue", map[string]string{"method": "password"}, "", "", cookies)
+	var flow sessionhttp.PreAuthResponse
+	if r.StatusCode != http.StatusOK || json.Unmarshal(p, &flow) != nil || !flow.Issued {
+		t.Fatal("second login initiation", r.StatusCode)
+	}
+	preauth := r.Cookies()
+	for _, c := range cookies {
+		if c.Name == "__Host-identity_device" {
+			preauth = append(preauth, c)
+		}
+	}
+	r, p = send("/v1/password/signin", map[string]string{"flowID": string(flow.FlowID), "identifier": "registered@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}, "", "", preauth)
+	var signin passwordhttp.SigninResponse
+	if r.StatusCode != http.StatusOK || json.Unmarshal(p, &signin) != nil || signin.SessionID == "" || len(r.Cookies()) != 1 {
+		t.Fatal("second independent login failed", r.StatusCode, signin.Error)
+	}
+	other := r.Cookies()
+	if !authenticated(cookies) || !authenticated(other) {
+		t.Fatal("both sessions must be active before the change")
+	}
+	verification := map[string]string{"password": "synthetic-registration-password", "purpose": "identity.password.verify", "action": "identity.password.change", "audience": "reference-password-change"}
+	r, p = send("/v1/password/verify", verification, "", csrf, cookies)
+	var verified passwordhttp.VerificationResponse
+	if r.StatusCode != http.StatusOK || json.Unmarshal(p, &verified) != nil || !verified.Verified || verified.Proof == nil {
+		t.Fatal("fresh password reauthentication failed", r.StatusCode, verified.Error)
+	}
+	change := func(disposition, key string) (*http.Response, passwordhttp.ChangeResponse) {
+		t.Helper()
+		r, p := send("/v1/password/change", map[string]string{"proofID": verified.Proof.ProofID, "newPassword": "synthetic-changed-password", "sessionDisposition": disposition}, key, csrf, cookies)
+		var out passwordhttp.ChangeResponse
+		if json.Unmarshal(p, &out) != nil || len(r.Cookies()) != 0 || r.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("change response leaked credentials or was cacheable")
+		}
+		return r, out
+	}
+	effects := func() (replacements, sessionEffects, consumed int) {
+		t.Helper()
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.credential_replacements),(SELECT count(*) FROM session_store.password_changes),(SELECT count(*) FROM identity_password.reauthentication_records WHERE consumed_command_id IS NOT NULL)`).Scan(&replacements, &sessionEffects, &consumed); err != nil {
+			t.Fatal(err)
+		}
+		return replacements, sessionEffects, consumed
+	}
+	// A selection weaker than the deployment minimum is a policy denial before
+	// HIBP screening, hashing or any protected effect; it is never upgraded.
+	r, weak := change("preserve", "revoke-other-weak")
+	if replacements, sessionEffects, consumed := effects(); r.StatusCode != http.StatusForbidden || weak.Error != "denied" || weak.Changed || weak.CommitOutcome != "none" || screens.Load() != 0 || replacements != 0 || sessionEffects != 0 || consumed != 0 {
+		t.Fatal("weaker disposition admitted, upgraded or screened", r.StatusCode, weak.Error, weak.CommitOutcome)
+	}
+	r, changed := change("revoke-other", "revoke-other-committed")
+	if r.StatusCode != http.StatusOK || !changed.Changed || changed.CommitOutcome != "committed" || changed.CredentialVersion != 2 || !changed.AuthorityInvalidated || screens.Load() == 0 {
+		t.Fatal("revoke-other password change failed", r.StatusCode, changed.Error)
+	}
+	if replacements, sessionEffects, consumed := effects(); replacements != 1 || sessionEffects != 1 || consumed != 1 {
+		t.Fatal("committed change duplicated or omitted atomic effects")
+	}
+	if !authenticated(cookies) {
+		t.Fatal("revoke-other revoked the authenticated source session")
+	}
+	if authenticated(other) {
+		t.Fatal("revoke-other preserved a competing session")
+	}
+	// The source session survives, so the original key replays the original
+	// command; a different selection under that key conflicts without new work.
+	screened := screens.Load()
+	r, replay := change("revoke-other", "revoke-other-committed")
+	if r.StatusCode != http.StatusOK || replay.CommandID != changed.CommandID || replay.CredentialVersion != changed.CredentialVersion || screens.Load() != screened {
+		t.Fatal("same-key replay lost the original outcome or repeated screening", r.StatusCode, replay.Error)
+	}
+	r, reselected := change("revoke-all", "revoke-other-committed")
+	if r.StatusCode != http.StatusConflict || reselected.CommitOutcome != "conflict" || reselected.Changed || screens.Load() != screened {
+		t.Fatal("changed disposition under the original key did not conflict", r.StatusCode, reselected.Error)
+	}
+	// The consumed proof is stale for any new command. The surviving session
+	// reaches native admission, which denies without screening or effects.
+	r, stale := change("revoke-other", "revoke-other-stale-proof")
+	if r.StatusCode == http.StatusOK || stale.Changed || stale.CredentialVersion != 0 || screens.Load() != screened {
+		t.Fatal("consumed proof authorized another change", r.StatusCode, stale.Error)
+	}
+	if replacements, sessionEffects, consumed := effects(); replacements != 1 || sessionEffects != 1 || consumed != 1 || !authenticated(cookies) {
+		t.Fatal("denied retries changed protected state or the surviving session")
+	}
+	s.completed = true
+}

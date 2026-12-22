@@ -157,7 +157,7 @@ func testNativePasswordChange(t *testing.T, ctx context.Context, pool *database.
 	}
 	secret, _ := primitive.NewSecret([]byte("new-synthetic-test-password"))
 	defer secret.Destroy()
-	request := passworddb.PasswordChangeRequest{TenantID: verification.TenantID, Session: verification.Session, Proof: issued.Proof, Password: secret, Caller: verification.Caller, Network: verification.Network}
+	request := passworddb.PasswordChangeRequest{TenantID: verification.TenantID, Session: verification.Session, Proof: issued.Proof, Password: secret, Caller: verification.Caller, Network: verification.Network, SessionDisposition: sessionpg.PasswordChangePreserveSessions}
 	for _, kind := range []string{"reuse", "foreign-proof", "wrong-action", "wrong-audience", "wrong-session-version", "altered-time", "foreign-tenant", "foreign-caller", "breached", "outage", "cancelled"} {
 		t.Run(kind, func(t *testing.T) {
 			r := request
@@ -468,6 +468,12 @@ func testNativePasswordChange(t *testing.T, ctx context.Context, pool *database.
 	if e != nil {
 		t.Fatal(e)
 	}
+	// Startup policy is a minimum: a weaker request selection is denied before
+	// any read, screening or counter charge, and is never silently upgraded.
+	if out, e := otherService.Change(ctx, second); !errors.As(e, new(identity.ForbiddenError)) || out.CommandID != "" || out.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("request weaker than startup minimum was admitted", e)
+	}
+	second.SessionDisposition = sessionpg.PasswordChangeRevokeOtherSessions
 	changed, e := otherService.Change(ctx, second)
 	if e != nil || changed.Outcome != identity.CommitOutcomeCommitted || changed.CredentialVersion != 9 {
 		t.Fatal("same proof could not survive whole-set rollback", e)
@@ -489,6 +495,7 @@ func testNativePasswordChange(t *testing.T, ctx context.Context, pool *database.
 	defer lastSecret.Destroy()
 	last := request
 	last.Proof, last.Password = lastProof.Proof, lastSecret
+	last.SessionDisposition = sessionpg.PasswordChangeRevokeAllSessions
 	// Zero configuration selects strict revoke-all, not implicit preservation.
 	config.SessionDisposition, config.MaximumSessions = 0, 0
 	allService, e := passworddb.NewPasswordChangeService(source, config)

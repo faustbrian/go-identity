@@ -239,14 +239,16 @@ runs reset and then change against the reset's replacement credential.
 even when both feature flags are present.
 
 POST /v1/password/verify accepts current password plus the exact selected
-purpose/action/audience; POST /v1/password/change accepts proofID/newPassword and
-one Idempotency-Key header. Both require the original browser/session custody,
-exact HTTPS Origin and CSRF. Subject identity comes from current native
-authentication, not a caller-selected subject. Change consumes the original
-issued proof in the protected transaction; revoke-all policy is trusted startup
-configuration, not a request override. This adopts the supported public change
-contract rather than the historical catalog's subject/current-password/
-revocation fields in the change body.
+purpose/action/audience; POST /v1/password/change accepts proofID, newPassword
+and sessionDisposition plus one Idempotency-Key header. Both require the
+original browser/session custody, exact HTTPS Origin and CSRF. Subject identity
+comes from current native authentication, not a caller-selected subject. Change
+consumes the original issued proof in the protected transaction. The baseline's
+trusted startup minimum is revoke-all, so the exercise selects `revoke-all`;
+weaker selections are denied, never upgraded. Deployments with a lower minimum
+may select `revoke-other` to keep the current session and revoke the others.
+Subject and current password stay out of the change body: the proof carries
+them.
 
 A same-key HTTP retry after successful revoke-all change denies because its
 cookie is revoked; idempotency does not restore authentication. Original keyed

@@ -126,7 +126,7 @@ func testNativeKeyedPasswordChange(t *testing.T, ctx context.Context, pool *data
 	caller.Request.Tenant = authorization.TenantID(request.TenantID)
 	caller.Request.Action = "identity.password.change"
 	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: "identity.password.change"}
-	portable := password.ChangeRequest{TenantID: request.TenantID, Session: request.Session, Proof: request.Proof, Password: request.Password, Caller: caller, Network: request.Network, IdempotencyKey: key}
+	portable := password.ChangeRequest{TenantID: request.TenantID, Session: request.Session, Proof: request.Proof, Password: request.Password, Caller: caller, Network: request.Network, IdempotencyKey: key, RevokePolicy: session.NewRevokeAllPolicy()}
 	before := calls.Load()
 	type completion struct {
 		result passworddb.PasswordChangeResult

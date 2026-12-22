@@ -88,7 +88,7 @@ func (s *referencePasswordChangeLocalizationFixture) prove(t *testing.T, ctx con
 			t.Fatal(err)
 		}
 		data, err := json.Marshal(map[string]string{
-			"proofID": string(missingProof), "newPassword": "synthetic-changed-password",
+			"proofID": string(missingProof), "newPassword": "synthetic-changed-password", "sessionDisposition": "revoke-all",
 		})
 		if err != nil {
 			t.Fatal(err)

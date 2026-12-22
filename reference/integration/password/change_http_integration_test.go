@@ -100,10 +100,18 @@ func testCookiePasswordChangeHTTP(t *testing.T, ctx context.Context, pool *datab
 	if err != nil {
 		t.Fatal(err)
 	}
-	var body []byte
+	disposition, err := input.Request.RevokePolicy.Profile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body, otherDisposition []byte
 	err = input.Request.Password.Use(func(raw []byte) error {
 		var e error
-		body, e = json.Marshal(map[string]string{"proofID": string(input.Request.Proof.Proof.ID), "newPassword": string(raw)})
+		body, e = json.Marshal(map[string]string{"proofID": string(input.Request.Proof.Proof.ID), "newPassword": string(raw), "sessionDisposition": disposition})
+		if e == nil {
+			// Same key, proof and password with only another permitted disposition.
+			otherDisposition, e = json.Marshal(map[string]string{"proofID": string(input.Request.Proof.Proof.ID), "newPassword": string(raw), "sessionDisposition": "revoke-all"})
+		}
 		return e
 	})
 	if err != nil {
@@ -150,11 +158,27 @@ func testCookiePasswordChangeHTTP(t *testing.T, ctx context.Context, pool *datab
 		t.Fatalf("native HTTP replay lost original outcome: status=%d", w.Code)
 	}
 	changed := request()
-	changedBody, err := json.Marshal(map[string]string{"proofID": string(input.Request.Proof.Proof.ID), "newPassword": "different-synthetic-password"})
+	changedBody, err := json.Marshal(map[string]string{"proofID": string(input.Request.Proof.Proof.ID), "newPassword": "different-synthetic-password", "sessionDisposition": disposition})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer clear(changedBody)
+	defer clear(otherDisposition)
+	if disposition == "revoke-all" {
+		t.Fatal("disposition conflict fixture needs a weaker original selection")
+	}
+	// The keyed intent binds the request-selected disposition: replaying the
+	// original key with only a different selection conflicts without new work.
+	reselected := httptest.NewRequest(http.MethodPost, request().URL.String(), bytes.NewReader(otherDisposition)).WithContext(ctx)
+	base := request()
+	reselected.Header, reselected.Host, reselected.RemoteAddr, reselected.TLS = base.Header, base.Host, base.RemoteAddr, base.TLS
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, reselected)
+	validateResponse(w)
+	var reselectedOut passwordhttp.ChangeResponse
+	if json.Unmarshal(w.Body.Bytes(), &reselectedOut) != nil || w.Code != 409 || reselectedOut.CommitOutcome != "conflict" || reselectedOut.Changed {
+		t.Fatalf("changed disposition under the original key did not conflict: status=%d", w.Code)
+	}
 	changed.Body = http.NoBody
 	changed = httptest.NewRequest(http.MethodPost, changed.URL.String(), bytes.NewReader(changedBody)).WithContext(ctx)
 	original := request()

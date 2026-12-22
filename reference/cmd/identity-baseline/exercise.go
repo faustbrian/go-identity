@@ -328,13 +328,13 @@ func exerciseBaseline(ctx context.Context, o options, secrets credentials, outpu
 			return errLocalProfile
 		}
 		newPassword := hex.EncodeToString(replacement[:])
-		change := map[string]string{"proofID": verified.Proof.ProofID, "newPassword": newPassword}
+		change := map[string]string{"proofID": verified.Proof.ProofID, "newPassword": newPassword, "sessionDisposition": "revoke-all"}
 		key := "change-" + hex.EncodeToString(unique[:])
 		missing, err := call(http.MethodPost, "/v1/password/change", change, key, "", nil)
 		if err != nil || missing.status != 403 || len(missing.cookie) != 0 {
 			return fmt.Errorf("password change CSRF denial status %d: %w", missing.status, errLocalProfile)
 		}
-		reused, err := call(http.MethodPost, "/v1/password/change", map[string]string{"proofID": verified.Proof.ProofID, "newPassword": password}, key+"-reuse", csrf, nil)
+		reused, err := call(http.MethodPost, "/v1/password/change", map[string]string{"proofID": verified.Proof.ProofID, "newPassword": password, "sessionDisposition": "revoke-all"}, key+"-reuse", csrf, nil)
 		if err != nil || reused.status == 200 || len(reused.cookie) != 0 {
 			return fmt.Errorf("password reuse denial status %d: %w", reused.status, errLocalProfile)
 		}
@@ -367,7 +367,7 @@ func exerciseBaseline(ctx context.Context, o options, secrets credentials, outpu
 		}
 		// A previously consumed/session-bound proof cannot authorize another
 		// change under the new credential/session, even with its fresh CSRF.
-		stale, err := call(http.MethodPost, "/v1/password/change", map[string]string{"proofID": verified.Proof.ProofID, "newPassword": newPassword + "-stale"}, key+"-stale", result.header.Get("X-CSRF-Token"), nil)
+		stale, err := call(http.MethodPost, "/v1/password/change", map[string]string{"proofID": verified.Proof.ProofID, "newPassword": newPassword + "-stale", "sessionDisposition": "revoke-all"}, key+"-stale", result.header.Get("X-CSRF-Token"), nil)
 		if err != nil || stale.status == 200 || len(stale.cookie) != 0 {
 			return fmt.Errorf("stale password-change proof status %d: %w", stale.status, errLocalProfile)
 		}

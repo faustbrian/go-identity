@@ -113,7 +113,7 @@ func proveReferencePasswordProtection(t *testing.T, ctx context.Context, f liveS
 	if r.StatusCode != 200 || json.Unmarshal(p, &verified) != nil || !verified.Verified || verified.Proof == nil || verified.Proof.ProofID == "" || verified.CommitOutcome != "committed" {
 		t.Fatal("public native password verification failed", r.StatusCode, verified.Error)
 	}
-	change := map[string]string{"proofID": verified.Proof.ProofID, "newPassword": "synthetic-changed-password"}
+	change := map[string]string{"proofID": verified.Proof.ProofID, "newPassword": "synthetic-changed-password", "sessionDisposition": "revoke-all"}
 	r, _ = call("/v1/password/change", change, "password-change-missing-csrf", "")
 	if r.StatusCode != 403 || screens.Load() != 0 {
 		t.Fatal("change bypassed CSRF or screened before admission", r.StatusCode)

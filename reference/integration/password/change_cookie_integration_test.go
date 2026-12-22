@@ -96,7 +96,7 @@ func testCookiePasswordChangeCommit(t *testing.T, ctx context.Context, pool *dat
 	// authority from client fields. Change consumes precisely that original.
 	httpVerified := testCookiePasswordVerificationHTTP(t, ctx, pool, sourceConfig, verificationOwner, verification, tokenWire)
 	request.Proof = httpVerified.Proof
-	input := password.CookieChangeRequest{Request: password.ChangeRequest{TenantID: request.TenantID, Session: request.Session, Proof: request.Proof, Password: request.Password, Caller: caller, Network: request.Network, IdempotencyKey: key}, CSRFToken: token}
+	input := password.CookieChangeRequest{Request: password.ChangeRequest{TenantID: request.TenantID, Session: request.Session, Proof: request.Proof, Password: request.Password, Caller: caller, Network: request.Network, IdempotencyKey: key, RevokePolicy: session.NewPreserveSessionsPolicy()}, CSRFToken: token}
 	if err := input.Validate(); err != nil {
 		t.Fatal("portable cookie fixture invalid", err)
 	}

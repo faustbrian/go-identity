@@ -88,7 +88,7 @@ func prepareReferenceAnonymizationPasswordChangeOutputDurable(t *testing.T, ctx 
 	caller.Request.Action = "identity.password.change"
 	request := password.CookieChangeRequest{Request: password.ChangeRequest{
 		TenantID: otpTenant, Session: auth.NewBearerCredential(target.cookies[0].Value), Proof: verified.Proof,
-		Password: changed, Caller: caller, Network: "127.0.0.1", IdempotencyKey: key,
+		Password: changed, Caller: caller, Network: "127.0.0.1", IdempotencyKey: key, RevokePolicy: session.NewPreserveSessionsPolicy(),
 	}, CSRFToken: csrf}
 	original, err := owner.Change(ctx, request)
 	if err != nil || original.CommandID == "" || original.CommandID == first.original.CommandID || original.Outcome != identity.CommitOutcomeCommitted ||
