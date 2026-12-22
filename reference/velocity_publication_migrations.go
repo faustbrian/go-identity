@@ -89,6 +89,21 @@ func (s StoreSet) velocityPublicationMigrationCatalog(ctx context.Context, catal
 			nativeOnly: true, nativeAfterReference: true,
 		})
 	}
+	if s.unavailableLifecycleSelected() {
+		withdrawal, err := s.VelocityUnavailableLifecycleMigrationSource().Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, migrationHistory{
+			namespace: VelocityUnavailableLifecycleMigrationNamespace, history: withdrawal,
+			owners: map[migrations.Version]ModuleID{1017: "identity/risk/postgres", 1018: "identity/risk/postgres"},
+			guards: []migrationGuard{
+				{version: 1017, schema: s.state.config.Schema, columns: []string{"velocity_epochs.unavailable_lifecycle_revision", "velocity_epochs.unavailable_lifecycle_event_id"}},
+				{version: 1017, schema: s.state.config.Schema, constraints: []string{"velocity_epochs.velocity_epoch_unavailable_lifecycle_valid"}},
+			},
+			nativeOnly: true, nativeAfterReference: true,
+		})
+	}
 	// Bare velocity graphs have no feature infrastructure histories. Reuse the
 	// same existing owner catalog; never install a second audit/outbox authority.
 	counts := map[string]int{"audit": 0, "outbox": 0, "identity_outbox": 0}
@@ -128,13 +143,16 @@ func (s StoreSet) requireVelocityPublicationMigrations(ctx context.Context) erro
 	}
 	var selected []migrationHistory
 	for _, h := range catalog {
-		if h.namespace == VelocityPublicationLifecycleMigrationNamespace || h.namespace == VelocityReplayCompletionMigrationNamespace || h.namespace == "audit" || h.namespace == "outbox" || h.namespace == "identity_outbox" {
+		if h.namespace == VelocityPublicationLifecycleMigrationNamespace || h.namespace == VelocityReplayCompletionMigrationNamespace || h.namespace == VelocityUnavailableLifecycleMigrationNamespace || h.namespace == "audit" || h.namespace == "outbox" || h.namespace == "identity_outbox" {
 			selected = append(selected, h)
 		}
 	}
 	want := 4
 	if s.replayCompletionSelected() {
-		want = 5
+		want++
+	}
+	if s.unavailableLifecycleSelected() {
+		want++
 	}
 	if len(selected) != want {
 		return identity.UnavailableError{}
@@ -148,6 +166,11 @@ func (s StoreSet) requireVelocityPublicationMigrations(ctx context.Context) erro
 	}
 	if s.state.velocityPublication != nil && s.state.velocityPublication.replayCompletion {
 		if err := requireVelocityEpochLineageIndex(ctx, s.state); err != nil {
+			return err
+		}
+	}
+	if s.state.velocityPublication != nil && s.state.velocityPublication.unavailableLifecycle {
+		if err := requireIdentityOutboxCanonicalIndex(ctx, s.state); err != nil {
 			return err
 		}
 	}

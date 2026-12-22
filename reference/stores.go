@@ -624,14 +624,18 @@ type VelocityStoreConfiguration struct {
 	// history without recording completions at runtime. It requires
 	// RetainPublicationLifecycleHistory or a selected publication lifecycle.
 	RetainReplayCompletionHistory bool
-	Native                        riskvalkey.VelocityRecoveryConfig
-	Schema                        string
-	Tenants                       []string
-	PrimaryTimeout                time.Duration
-	LeaseDuration                 time.Duration
-	RecoveryTimeout               time.Duration
-	Batch                         int
-	MaxRecords                    int
+	// RetainUnavailableLifecycleHistory preserves the installed epoch
+	// withdrawal history without emitting withdrawals at runtime. It requires
+	// RetainPublicationLifecycleHistory or a selected publication lifecycle.
+	RetainUnavailableLifecycleHistory bool
+	Native                            riskvalkey.VelocityRecoveryConfig
+	Schema                            string
+	Tenants                           []string
+	PrimaryTimeout                    time.Duration
+	LeaseDuration                     time.Duration
+	RecoveryTimeout                   time.Duration
+	Batch                             int
+	MaxRecords                        int
 }
 
 // StoreSet is sealed deployment composition. Copies share one lifetime and
@@ -983,7 +987,7 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	close(drained)
 	// Resource owners already copied the sensitive configuration. Retain only
 	// traversal bounds; no caller TLS objects, secret slices or tenant slices.
-	retained := VelocityStoreConfiguration{Schema: v.Schema, Batch: v.Batch, MaxRecords: v.MaxRecords, RecoveryTimeout: v.RecoveryTimeout, PrimaryTimeout: v.PrimaryTimeout, RetainPublicationLifecycleHistory: v.RetainPublicationLifecycleHistory, RetainReplayCompletionHistory: v.RetainReplayCompletionHistory}
+	retained := VelocityStoreConfiguration{Schema: v.Schema, Batch: v.Batch, MaxRecords: v.MaxRecords, RecoveryTimeout: v.RecoveryTimeout, PrimaryTimeout: v.PrimaryTimeout, RetainPublicationLifecycleHistory: v.RetainPublicationLifecycleHistory, RetainReplayCompletionHistory: v.RetainReplayCompletionHistory, RetainUnavailableLifecycleHistory: v.RetainUnavailableLifecycleHistory}
 	state := &storeState{pool: d.PostgreSQL, drained: drained, lifetime: lifetime, cancel: cancel, tenants: tenants, native: native, primary: primary, velocityPublication: publicationProfile, config: retained, policy: v.Native.Policy, keys: slices.Clone(v.Native.Keys), migrations: migrationPolicy, httpRate: httpRate, proxyPreviewAuthority: proxyAuthority, proxyPreviewRetirement: proxyRetirement, proxyMaintenance: maintenance}
 	if err := state.composeSelectedFeatureStores(c, d, profiles); err != nil {
 		cancel()
@@ -1059,7 +1063,7 @@ func (s StoreSet) RecoverVelocity(ctx context.Context, tenant string) (store ris
 	if _, err := rand.Read(boot[:]); err != nil || boot == [16]byte{} {
 		return nil, identity.UnavailableError{}
 	}
-	lease, err := state.primary.Acquire(bounded, tenant, boot)
+	lease, err := state.acquireVelocity(bounded, tenant, boot)
 	if err != nil {
 		return nil, err
 	}

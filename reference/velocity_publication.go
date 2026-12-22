@@ -30,6 +30,13 @@ type VelocityPublicationLifecycleConfiguration struct {
 	// VelocityReplayCompletionMigrationSource first. False keeps the plain
 	// covered closure.
 	ReplayCompletion bool
+	// UnavailableLifecycle additionally withdraws a published epoch's
+	// lifecycle when recovery ends it: every acquisition uses the retiring
+	// acquisition, which emits risk_valkey.epoch_unavailable.v1 and the
+	// retire_epoch audit with this same trusted worker and policy. Install
+	// VelocityUnavailableLifecycleMigrationSource first. False keeps the plain
+	// acquisition, which emits no withdrawal.
+	UnavailableLifecycle bool
 }
 
 func (VelocityPublicationLifecycleConfiguration) Format(w fmt.State, _ rune) {
@@ -46,13 +53,14 @@ type velocityPublicationLifecycleState struct {
 	workerActor identity.SubjectID
 	policy      string
 	writer           *identityoutbox.Contributor
-	replayAudit      bool
-	replayCompletion bool
+	replayAudit          bool
+	replayCompletion     bool
+	unavailableLifecycle bool
 }
 
 func newVelocityPublicationLifecycle(c StoreConfiguration) (*velocityPublicationLifecycleState, error) {
 	v := c.Velocity
-	if v.RetainReplayCompletionHistory && v.PublicationLifecycle == nil && !v.RetainPublicationLifecycleHistory {
+	if (v.RetainReplayCompletionHistory || v.RetainUnavailableLifecycleHistory) && v.PublicationLifecycle == nil && !v.RetainPublicationLifecycleHistory {
 		return nil, risk.ErrInvalidPolicy
 	}
 	if v.PublicationLifecycle == nil && !v.RetainPublicationLifecycleHistory {
@@ -75,7 +83,7 @@ func newVelocityPublicationLifecycle(c StoreConfiguration) (*velocityPublication
 	if err != nil {
 		return nil, err
 	}
-	return &velocityPublicationLifecycleState{workerActor: selected.WorkerActorID, policy: selected.PolicyID, writer: writer, replayAudit: selected.ReplayAudit, replayCompletion: selected.ReplayCompletion}, nil
+	return &velocityPublicationLifecycleState{workerActor: selected.WorkerActorID, policy: selected.PolicyID, writer: writer, replayAudit: selected.ReplayAudit, replayCompletion: selected.ReplayCompletion, unavailableLifecycle: selected.UnavailableLifecycle}, nil
 }
 
 func (s *storeState) confirmVelocityPublication(ctx context.Context, lease riskpg.VelocityRecoveryLease, owned risk.VelocityLease, cut riskpg.VelocityRecoveryClosure, exported risk.VelocityClosure, publication risk.VelocityPublication) error {
@@ -123,4 +131,26 @@ func (s *storeState) prepareVelocityClosure(ctx context.Context, lease riskpg.Ve
 	// Do not prepare a replacement after ambiguity: a committed completion is
 	// found by its generation, and RecoverVelocity returns no store.
 	return s.primary.PrepareCoveredClosureCompleted(ctx, completion)
+}
+
+// acquireVelocity takes the recovery lease. With the unavailable lifecycle
+// selected it always uses the retiring acquisition, which withdraws an ended
+// publication head once, with its retire_epoch audit, in the same transaction.
+// An outbox outage refuses the acquisition (fail closed) rather than ending a
+// publication silently; deselecting UnavailableLifecycle restores availability
+// and accepts that withdrawal as missing.
+func (s *storeState) acquireVelocity(ctx context.Context, tenant string, boot [16]byte) (riskpg.VelocityRecoveryLease, error) {
+	selected := s.velocityPublication
+	if selected == nil || !selected.unavailableLifecycle {
+		return s.primary.Acquire(ctx, tenant, boot)
+	}
+	command, err := identity.NewCommandID()
+	if err != nil {
+		return riskpg.VelocityRecoveryLease{}, identity.UnavailableError{}
+	}
+	// A fresh command per acquisition keeps each withdrawal's outbox binding
+	// distinct; a retry after ambiguity finds the head already withdrawn.
+	return s.primary.AcquireRetiringLifecycle(ctx, tenant, boot, riskpg.VelocityRetirementLifecycleInput{
+		CommandID: command, CorrelationID: command, WorkerActorID: selected.workerActor, PolicyID: selected.policy,
+	}, selected.writer)
 }

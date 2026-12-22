@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `VelocityPublicationLifecycleConfiguration.UnavailableLifecycle`, which
+  makes every velocity acquisition withdraw an ended publication head once
+  through the canonical outbox (`risk_valkey.epoch_unavailable.v1`) with its
+  `identity.risk_valkey.retire_epoch` audit. Install
+  `VelocityUnavailableLifecycleMigrationSource` (versions 1017 and 1018) in
+  `VelocityUnavailableLifecycleMigrationNamespace`; recovery also requires
+  the canonical outbox index. An outbox outage refuses acquisition;
+  `RetainUnavailableLifecycleHistory` keeps the history when deselected. Pin
+  risk/postgres with the withdrawal and root with the retirement event.
+
 - Add `StoreConfiguration.SecurityKeys`, the one selection of security-key
   MFA storage for the whole graph. It sets `FactorProfiles.SecurityKeys` on
   TOTP and OTP enrollment, their disable, the email-OTP reset fences and
