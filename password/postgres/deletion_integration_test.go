@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -101,6 +103,12 @@ func testDeletionNativePassword(t *testing.T, ctx context.Context, pool *databas
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The shared proof authorization alone (it adds the authentication-method
+	// attribute) can be switched into an outage; kernel admission is unaffected.
+	outage := &atomic.Bool{}
+	admission := *config.Coordinator.AdmissionPolicy
+	admission.Authorization = proofAuthorizationOutage{next: admission.Authorization, on: outage}
+	config.Coordinator.AdmissionPolicy = &admission
 	target := ReauthenticationTarget{Purpose: "identity.password.verify", Action: identity.DeletionRequestOperation, Audience: "self-deletion"}
 	signing, err := NewReauthenticationSigningKey("deletion-password", ed25519.NewKeyFromSeed(bytes.Repeat([]byte{215}, 32)))
 	if err != nil {
@@ -232,6 +240,17 @@ func testDeletionNativePassword(t *testing.T, ctx context.Context, pool *databas
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET version=version-1 WHERE tenant_id=$1 AND user_id=$2`, string(original.TenantID), string(original.UserID)); err != nil {
 		t.Fatal(err)
 	}
+	// An authorization outage while confirming is retryable and changes nothing.
+	outage.Store(true)
+	unavailable, err := owner.Confirm(ctx, confirm, input)
+	outage.Store(false)
+	if !errors.As(err, new(identity.UnavailableError)) || errors.As(err, new(identity.ForbiddenError)) || unavailable.Outcome == identity.CommitOutcomeCommitted || unavailable.Deletion != nil {
+		t.Fatal("authorization outage was not a retryable unavailable confirmation", err)
+	}
+	var outageStatus, outageDisposition string
+	if err := pool.Raw().QueryRow(ctx, `SELECT status,privacy_disposition FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(original.TenantID), string(original.UserID)).Scan(&outageStatus, &outageDisposition); err != nil || outageStatus != "active" || outageDisposition == "deletion-pending" {
+		t.Fatal("authorization outage changed the identity", err, outageStatus, outageDisposition)
+	}
 	confirmed, err := owner.Confirm(ctx, confirm, input)
 	if err != nil || confirmed.Outcome != identity.CommitOutcomeCommitted || confirmed.Deletion == nil || confirmed.Deletion.Status != identity.RevocationPending {
 		t.Fatal("native pending admission", confirmed.Outcome, err)
@@ -298,4 +317,18 @@ func testDeletionNativePassword(t *testing.T, ctx context.Context, pool *databas
 	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.deletion_cascades WHERE tenant_id=$1 AND cascade_id=$2 AND state='pending'`, string(scope.TenantID), string(scope.CascadeID)).Scan(&events); err != nil || events != 1 {
 		t.Fatal("consumer application falsely completed deletion", err)
 	}
+}
+
+// proofAuthorizationOutage fails only the shared password-proof authorization,
+// recognized by its authentication-method attribute, while switched on.
+type proofAuthorizationOutage struct {
+	next authorization.Service
+	on   *atomic.Bool
+}
+
+func (p proofAuthorizationOutage) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	if _, proof := c.Request.Attributes["identity.authentication.method"]; proof && p.on.Load() {
+		return authorization.Decision{}, authorization.ErrDecisionUnavailable
+	}
+	return p.next.Decide(ctx, c)
 }

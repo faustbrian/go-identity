@@ -452,10 +452,11 @@ func (s *firstPasswordService) authorize(ctx context.Context, caller authorizati
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err != nil {
+	// A Decide error or a decision from another revision is an outage, not a Deny.
+	if err != nil || decision.Revision != dc.PolicyRevision {
 		return identity.UnavailableError{}
 	}
-	if decision.Outcome != authorization.Allow || decision.Revision != dc.PolicyRevision {
+	if decision.Outcome != authorization.Allow {
 		return identity.ForbiddenError{}
 	}
 	return nil
