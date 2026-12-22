@@ -46,6 +46,12 @@ func (s StoreSet) apiKeyMigrationCatalog(ctx context.Context, catalog []migratio
 			return nil, err
 		}
 	}
+	if owner.retained {
+		catalog, err = apiKeyRevisionMigrationCatalog(ctx, catalog)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if owner.deletion != nil {
 		catalog, err = apiKeyDeletionMigrationCatalog(ctx, catalog)
 		if err != nil {

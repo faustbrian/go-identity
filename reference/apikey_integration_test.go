@@ -60,9 +60,9 @@ func (referenceAPIKeyPolicy) Decide(ctx context.Context, c authorization.Decisio
 		if r.Subject.Kind == authorization.SubjectUser {
 			switch r.Action {
 			case "identity.apikey.create", "identity.apikey.import", "identity.apikey.rotate", "identity.apikey.delete", "identity.apikey.update", "identity.apikey.get", "identity.apikey.list":
-				allow = r.Resource.Type == "api-key" && (r.Resource.ID == "reference-automation" || r.Resource.ID == "reference-legacy") || r.Resource.Type == "identity.user" && string(r.Resource.ID) == string(r.Subject.ID) || r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action) || r.Action == "identity.apikey.import" && r.Resource.Type == "api-key-import-source" && r.Resource.ID == "reference-import-source"
+				allow = r.Resource.Type == "api-key" && (r.Resource.ID == "reference-automation" || r.Resource.ID == "reference-automation-current" || r.Resource.ID == "reference-legacy") || r.Resource.Type == "identity.user" && string(r.Resource.ID) == string(r.Subject.ID) || r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action) || r.Action == "identity.apikey.import" && r.Resource.Type == "api-key-import-source" && r.Resource.ID == "reference-import-source"
 			case "invoice.read":
-				allow = r.Resource.Type == "api-key" && (r.Resource.ID == "reference-automation" || r.Resource.ID == "reference-legacy")
+				allow = r.Resource.Type == "api-key" && (r.Resource.ID == "reference-automation" || r.Resource.ID == "reference-automation-current" || r.Resource.ID == "reference-legacy")
 			}
 		}
 		if r.Action == "identity.apikey.verify" {

@@ -91,8 +91,12 @@ github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261221063544-e612b
 github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261221063544-e612bfd4c15a/go.mod h1:9YTg/29UTQNorSJ0Nw9tkrSEOp3gEZds2//doJX0gUc=
 github.com/faustbrian/go-identity/apikey v0.0.0-20261221083347-60d9460f67a3 h1:Ie4Rw/t21wNtwOSyKRzkbrm8B7861rZAdIpQjX0nQh4=
 github.com/faustbrian/go-identity/apikey v0.0.0-20261221083347-60d9460f67a3/go.mod h1:0o1sojN53uW/HYg4+piAPC4HjlSAzZ/Y5DqPMPudhBw=
+github.com/faustbrian/go-identity/apikey v0.0.0-20261221110501-9366c84d55e5 h1:FVhNjEkrlXH+NMLk8yMqhEHY1JiwCoUdyei/sNPMCHk=
+github.com/faustbrian/go-identity/apikey v0.0.0-20261221110501-9366c84d55e5/go.mod h1:0o1sojN53uW/HYg4+piAPC4HjlSAzZ/Y5DqPMPudhBw=
 github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261221093047-079fa72bf83c h1:VMyuE0MbUu4/vc8JP+Krob5pitQfsz3c9oVeyN4uuLY=
 github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261221093047-079fa72bf83c/go.mod h1:97hn2WEVMHUBsJ6mTwq9T8367xhvUnUxIJEum5ZhElo=
+github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261222102440-9edfb50820af h1:T2WNnqBC9hX2qoZ0pOGE1KLPXh3rTCPM87Paq5BN/5M=
+github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261222102440-9edfb50820af/go.mod h1:bHln0KCzysbJZRpyFLBSER1RcZhSLs/SvrljiXyIc/Y=
 github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261220061606-fdb9220d183d h1:8hnHrtjMq6dAjAo2C9adR5CEuW2aYtDWoD6Amvj/PSQ=
 github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261220061606-fdb9220d183d/go.mod h1:PiFL/8rz9/6c4ajOrveAqOah7RWTHTvw4siFDPG449c=
 github.com/faustbrian/go-identity/delivery v0.0.0-20261221023301-c8022fb7f0b7 h1:iAMfiWQ9V/GgzLbeQ7qW3pnIgCPl2kJxwiKtGPjrpBE=

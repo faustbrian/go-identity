@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,7 +36,109 @@ func TestReferencePostgresAPIKeyUserDeletionCheckpoint(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organizationKey: true, localePreferences: true, apiKeyUserDeletion: fixture, postgresBaseline: true}, true)
 }
 
+// TestReferencePostgresAPIKeyRetainedRevisionUserDeletion runs the same
+// deletion journey after a retained-revision adoption: the user owns keys of
+// both revisions under one configuration ID and every one is revoked.
+func TestReferencePostgresAPIKeyRetainedRevisionUserDeletion(t *testing.T) {
+	proveReferenceAPIKeyUserDeletionRevision(t, deletionRevisionAdopted)
+}
+
+// TestReferencePostgresAPIKeyCurrentRevisionTenantUserDeletion provisions the
+// configuration directly at the current revision under a service that selects
+// a retained revision. No retained row ever exists, and deletion must still run.
+func TestReferencePostgresAPIKeyCurrentRevisionTenantUserDeletion(t *testing.T) {
+	proveReferenceAPIKeyUserDeletionRevision(t, deletionRevisionCurrentOnly)
+}
+
+func proveReferenceAPIKeyUserDeletionRevision(t *testing.T, mode deletionRevisionMode) {
+	fixture := &referenceAPIKeyUserDeletionFixture{policy: &referenceKeyDeletionPolicy{}, revision: mode}
+	t.Cleanup(func() {
+		if !fixture.proved {
+			t.Error("selected API-key revision deletion proof was not completed")
+		}
+	})
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{organizationKey: true, localePreferences: true, apiKeyUserDeletion: fixture, postgresBaseline: true}, true)
+}
+
+type deletionRevisionMode uint8
+
+const (
+	deletionRevisionNone deletionRevisionMode = iota
+	// deletionRevisionAdopted issues two keys at the original revision, adopts
+	// a retained revision and issues the third key at the current revision.
+	deletionRevisionAdopted
+	// deletionRevisionCurrentOnly selects a retained revision of a fresh
+	// configuration ID, so its row starts at the current revision with no
+	// retained row, and issues every key there.
+	deletionRevisionCurrentOnly
+)
+
+// selectRetainedRevision recomposes the graph with RetainedRevision selected,
+// applies its migration, adopts the tenant when it holds the retained
+// revision, starts the graph and returns the new configuration.
+func (fixture *referenceAPIKeyUserDeletionFixture) selectRetainedRevision(t *testing.T, ctx context.Context, f liveStores, c reference.StoreConfiguration, deps reference.ReferenceDependencies, workers []deliverypg.WorkerConfig) (reference.StoreConfiguration, *reference.APIKeyService) {
+	t.Helper()
+	selection := *c.APIKey
+	spec := selection.Configuration.Spec()
+	if fixture.revision == deletionRevisionCurrentOnly {
+		spec.ID += "-current"
+	}
+	retainedSpec := spec
+	retainedSpec.State = apikey.ConfigurationVerifyOnly
+	retained, err := apikey.NewConfiguration(retainedSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.Revision++
+	selection.Configuration, err = apikey.NewConfiguration(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection.RetainedRevision = &apikeypg.RetainedRevisionConfig{Configuration: retained, VerifyUntil: time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)}
+	c.APIKey = &selection
+	stores, selected := composeReferenceAPIKeyGraph(t, c, deps, workers)
+	apply := applyRequest(t, ctx, stores, []reference.ModuleID{"identity/apikey/postgres"})
+	apply.CommandID = "migration_apikey_retained_revision_0001"
+	apply.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("api-key-retained-revision-history"))
+	if out, err := stores.ReferenceMigrationApply(ctx, apply); err != nil || out.Result.State() != reference.MigrationApplied {
+		t.Fatal("selected retained-revision migration", err)
+	}
+	if fixture.revision == deletionRevisionAdopted {
+		var epoch string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT authority_version::text FROM identity_api_keys.configurations WHERE tenant_id=$1 AND configuration_id=$2`, otpTenant, spec.ID).Scan(&epoch); err != nil {
+			t.Fatal(err)
+		}
+		expected, err := strconv.ParseUint(epoch, 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := selected.AdoptAPIKeyConfigurationRevision(ctx, otpTenant, expected); err != nil {
+			t.Fatal("trusted retained-revision adoption", err)
+		}
+	}
+	if err := selected.Initialize(ctx); err != nil {
+		t.Fatal("retained-revision graph startup", err)
+	}
+	var children int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_api_keys.retained_revision WHERE tenant_id=$1 AND configuration_id=$2`, otpTenant, spec.ID).Scan(&children); err != nil {
+		t.Fatal(err)
+	}
+	want := 0
+	if fixture.revision == deletionRevisionAdopted {
+		want = 1
+	}
+	if children != want {
+		t.Fatalf("retained row count %d, want %d", children, want)
+	}
+	keys, err := selected.APIKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, keys
+}
+
 type referenceAPIKeyUserDeletionFixture struct {
+	revision         deletionRevisionMode
 	originalFeatures reference.FeatureSet
 	originalConfig   reference.StoreConfiguration
 	cookies          []*http.Cookie
@@ -131,10 +234,18 @@ func (fixture *referenceAPIKeyUserDeletionFixture) prove(t *testing.T, ctx conte
 	}
 	var owned []apikey.Record
 	var secrets []apikey.Secret
-	for _, label := range []string{"delete-owned-a", "delete-owned-b", "delete-owned-c"} {
+	for i, label := range []string{"delete-owned-a", "delete-owned-b", "delete-owned-c"} {
+		// The adopted journey issues the first two keys at the original
+		// revision; every later key, and the other modes, use the selected graph.
+		if fixture.revision == deletionRevisionAdopted && i == 2 || fixture.revision == deletionRevisionCurrentOnly && i == 0 {
+			c, keys = fixture.selectRetainedRevision(t, ctx, f, c, deps, workers)
+		}
 		r, s := issue(label, creator, "")
 		owned = append(owned, r)
 		secrets = append(secrets, s)
+	}
+	if fixture.revision == deletionRevisionAdopted && (owned[0].ConfigurationRevision != owned[1].ConfigurationRevision || owned[2].ConfigurationRevision != owned[0].ConfigurationRevision+1 || owned[2].ConfigurationID != owned[0].ConfigurationID) {
+		t.Fatal("adopted journey did not own keys of both revisions under one configuration")
 	}
 	orgRecord, orgSecret := issue("creator-independent-organization", creator, apikey.OrganizationID(orgID))
 	neighborRecord, neighborSecret := issue("unaffected-neighbor", neighbor, "")

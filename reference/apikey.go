@@ -31,6 +31,25 @@ func (f FeatureSet) APIKeys() (*APIKeyService, error) {
 	return &APIKeyService{state: s}, nil
 }
 
+// AdoptAPIKeyConfigurationRevision is the trusted deployment step for a
+// selected RetainedRevision. Run it after the migration apply and before
+// Initialize, once per tenant whose configuration row still holds the retained
+// revision, with that row's current authority version. It moves the row to the
+// current revision and installs the retained one with its original cutoff; it
+// never retries, overwrites an installed retained row or authenticates a caller.
+func (f FeatureSet) AdoptAPIKeyConfigurationRevision(ctx context.Context, tenant identity.TenantID, expectedVersion uint64) error {
+	w, done, err := f.state.enterFeature(ctx, false)
+	if err != nil {
+		return err
+	}
+	defer done()
+	owner := f.state.features.apiKeyStorage()
+	if owner == nil || !owner.retained {
+		return identity.InvalidInputError{Field: "reference_api_key_retained_revision"}
+	}
+	return owner.native.MigrateConfigurationRevision(w, tenant, expectedVersion)
+}
+
 func (a *APIKeyService) enter(ctx context.Context, tenant identity.TenantID) (context.Context, func(), *apiKeyState, error) {
 	if a == nil || a.state == nil {
 		return nil, nil, nil, identity.UnavailableError{}

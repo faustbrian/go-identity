@@ -65,6 +65,13 @@ type APIKeyConfiguration struct {
 	RiskKeys             []risk.EvidenceKey
 	ActiveEnvelopeKeyID  string
 	RetainedEnvelopeKeys map[string][]byte
+	// RetainedRevision selects one older modern revision of Configuration that
+	// stays verify-only or deprecated until its absolute cutoff, beneath the
+	// current configuration row. Nil preserves single-revision storage. It adds
+	// its own migration history; adopt each tenant still at the retained revision
+	// with FeatureSet.AdoptAPIKeyConfigurationRevision before Initialize. It
+	// cannot be combined with Valkey projections or QuotaReduction.
+	RetainedRevision *apikeypg.RetainedRevisionConfig
 	// LegacyConfiguration independently selects one verify-only SHA-256 profile.
 	// Zero preserves modern-only storage, startup and operation selection.
 	LegacyConfiguration apikey.Configuration
@@ -79,6 +86,7 @@ type apiKeyState struct {
 	deletion            *apikeypg.DeletionContributor
 	quotaReduction      bool
 	usage               bool
+	retained            bool
 	native              *apikeypg.Service
 	selfOnly            *apikeypg.Service
 	configuration       apikey.Configuration
@@ -117,6 +125,9 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	if n.QuotaReduction && (n.Configuration.Spec().Quota != apikey.QuotaTokenBucket || n.OrganizationValkey != nil || n.OrganizationOwned || n.LegacyConfiguration != (apikey.Configuration{})) {
 		return nil, invalid
 	}
+	if n.RetainedRevision != nil && (n.Valkey != nil || n.OrganizationValkey != nil || n.QuotaReduction) {
+		return nil, invalid
+	}
 	if n.OrganizationOwned && (organizations == nil || organizations.repository == nil) {
 		return nil, identity.InvalidInputError{Field: "reference_api_key_organization"}
 	}
@@ -149,6 +160,10 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = &query, &query
 	nativeConfig := apikeypg.ServiceConfig{Configuration: n.Configuration, LegacyConfiguration: n.LegacyConfiguration, ValidateCanonicalKeyID: n.ValidateCanonicalKeyID, Clock: clock.System{}, MaximumDuration: n.MaximumDuration, Sessions: sessions.reader, Session: c.Session.Native.Execution.Repository, Profile: *selection.Verified, LookupKeys: lookup, Authorization: query.Authorization, PolicyID: n.PolicyID, PolicyVersion: query.PolicyVersion, Pepper: n.Pepper, Counters: counters, Risk: risk.ProtectedProviderAdmissionCustodyConfig{Evaluation: evaluation, ConfigurationID: n.RiskConfigurationID, Keys: n.RiskKeys}, CounterPolicy: policy, Coordinator: coordinator, RequestKeys: c.OTP.RequestKeys, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID, RetainedEnvelopeKeys: n.RetainedEnvelopeKeys}
 	nativeConfig.Usage = n.Usage
+	if n.RetainedRevision != nil {
+		retained := *n.RetainedRevision
+		nativeConfig.RetainedRevision = &retained
+	}
 	selfOnly, err := apikeypg.NewService(pool, nativeConfig)
 	if err != nil {
 		return nil, invalid
@@ -187,7 +202,7 @@ func composeAPIKeyStorage(c StoreConfiguration, n APIKeyConfiguration, pool *pos
 	}
 	// Both immutable views borrow the same native owners/pool. HTTP selection
 	// must narrow authority before mutation, not merely suppress its response.
-	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction, usage: n.Usage != nil, deletion: deletion, legacyAdministrator: legacyAdministrator}, nil
+	return &apiKeyState{native: native, selfOnly: selfOnly, configuration: n.Configuration, maximum: n.MaximumDuration, legacy: n.LegacyConfiguration != (apikey.Configuration{}), organization: n.OrganizationOwned, metadataPaging: n.MetadataPaging, valkey: projection, quotaReduction: n.QuotaReduction, usage: n.Usage != nil, retained: n.RetainedRevision != nil, deletion: deletion, legacyAdministrator: legacyAdministrator}, nil
 }
 
 func (APIKeyConfiguration) Format(s fmt.State, _ rune) {
