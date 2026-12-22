@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- An expired session returns `401 denied` instead of `503 unavailable` on
+  password change, verification, first-password set (OTP and OAuth source)
+  and administrator set, whether the handler finds it expired or the owner
+  denies a session that expired during the attempt (previously `403`). Device
+  expiry and failures after a commit stay `503`.
+
 - A keyed username rename proof denial returns `403 denied` instead of
   `503 unavailable`; outages stay `503`.
 

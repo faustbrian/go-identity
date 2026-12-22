@@ -125,8 +125,14 @@ func TestCookieVerificationDoesNotDeliverProofAfterExpiredOrFailedWork(t *testin
 			r.AddCookie(device)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
+			// A session that expired before the attempt is unauthenticated;
+			// device expiry and post-commit failures stay unavailable.
+			want := http.StatusServiceUnavailable
+			if scenario == "primary-expiry-hook" {
+				want = http.StatusUnauthorized
+			}
 			var out passwordhttp.VerificationResponse
-			if json.Unmarshal(w.Body.Bytes(), &out) != nil || w.Code != 503 || out.Verified || out.Proof != nil || w.Header().Get("Set-Cookie") != "" {
+			if json.Unmarshal(w.Body.Bytes(), &out) != nil || w.Code != want || out.Verified || out.Proof != nil || w.Header().Get("Set-Cookie") != "" {
 				t.Fatal("stale or failed work disclosed proof")
 			}
 			attempted := scenario == "primary-expiry-native" || scenario == "committed-error"

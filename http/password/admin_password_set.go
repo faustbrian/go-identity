@@ -166,7 +166,8 @@ func (h *adminPasswordSetHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if read.ValidateAt(h.c.Now()) != nil {
-		fail(503, "unavailable")
+		// An expired session is one class across the password handlers.
+		fail(401, "denied")
 		return
 	}
 	actor, err := read.Session.Bindings()
@@ -175,11 +176,14 @@ func (h *adminPasswordSetHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	input.Caller = authorization.DecisionContext{PolicyRevision: h.c.PolicyRevision, Request: authorization.Request{Tenant: authorization.TenantID(input.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(actor.UserID)}, Action: adminPasswordSetOperation, Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(input.TargetSubjectID)}}}
-	var attempted bool
+	var attempted, expired bool
 	var admissionErr error
 	var retry time.Duration
 	result, err := h.c.Service.SetWithAdmission(ctx, input, func(bounded context.Context, user identity.UserID) error {
-		if attempted || bounded == nil || bounded.Err() != nil || ctx.Err() != nil || user != actor.UserID || read.ValidateAt(h.c.Now()) != nil {
+		if !attempted && read.ValidateAt(h.c.Now()) != nil {
+			expired = true
+		}
+		if attempted || expired || bounded == nil || bounded.Err() != nil || ctx.Err() != nil || user != actor.UserID {
 			attempted = true
 			admissionErr = identity.UnavailableError{}
 			return admissionErr
@@ -214,6 +218,11 @@ func (h *adminPasswordSetHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 	if errors.Is(admissionErr, identityhttp.ErrRateLimited) {
 		w.Header().Set("Retry-After", strconv.FormatInt(int64(retry/time.Second), 10))
 		fail(429, "rate_limited")
+		return
+	}
+	if expired && admissionErr != nil || err != nil && read.ValidateAt(h.c.Now()) != nil && errors.As(err, new(identity.ForbiddenError)) {
+		// The session expired before admission or during the attempt.
+		fail(401, "denied")
 		return
 	}
 	if admissionErr != nil {

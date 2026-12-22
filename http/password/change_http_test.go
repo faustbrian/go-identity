@@ -81,6 +81,7 @@ type workflow struct {
 	proofErr          error
 	secret            primitive.Secret
 	cancel            context.CancelFunc
+	during            func()
 }
 
 func (w *workflow) Reauthentication(ctx context.Context, id auth.ProofID) (auth.SignedReauthenticationRecord, error) {
@@ -105,6 +106,9 @@ func (w *workflow) Change(ctx context.Context, r password.ChangeRequest) (passwo
 	}
 	if w.cancel != nil {
 		w.cancel()
+	}
+	if w.during != nil {
+		w.during()
 	}
 	out := w.result
 	// A native commit reports its original revocation for the request's
@@ -374,7 +378,7 @@ func TestPasswordChangeHonorsOriginalValidityAndProtectsHookResponses(t *testing
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, changeRequest(f))
-	if w.Code != 503 || f.work.calls != 0 || f.work.proofReads != 0 || w.Header().Get("Set-Cookie") != "" || len(w.Header()["set-cookie"]) != 0 || len(w.Header()["Trailer:X-CSRF-Token"]) != 0 {
+	if w.Code != http.StatusUnauthorized || f.work.calls != 0 || f.work.proofReads != 0 || w.Header().Get("Set-Cookie") != "" || len(w.Header()["set-cookie"]) != 0 || len(w.Header()["Trailer:X-CSRF-Token"]) != 0 {
 		t.Fatal("expired authority or hook credential escape")
 	}
 }
@@ -455,5 +459,32 @@ func TestPasswordChangeMapsProofDenialAndOutage(t *testing.T) {
 		if w.Code != status || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Changed || out.CommitOutcome != "none" {
 			t.Fatal("proof denial or outage misclassified", err, w.Code)
 		}
+	}
+}
+
+// An expired session is one class at the HTTP boundary: 401, whether the
+// handler finds it expired at Authenticate or the owner denies a session that
+// expired during the attempt. Neither is an outage, and the client must sign
+// in again rather than retry.
+func TestPasswordChangeExpiredSessionIsUnauthenticated(t *testing.T) {
+	for _, mode := range []session.CredentialKind{session.CredentialBearer, session.CredentialCookie} {
+		t.Run("authenticate", func(t *testing.T) {
+			f := newChange(t, mode)
+			f.config.Now = func() time.Time { return f.clock.now.Add(21 * time.Second) }
+			w := serveChange(t, f, changeRequest(f))
+			if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"error":"denied"`) || f.work.calls != 0 || f.work.proofReads != 0 {
+				t.Fatal("expired session at Authenticate was not unauthenticated", mode, w.Code)
+			}
+		})
+		t.Run("owner", func(t *testing.T) {
+			f := newChange(t, mode)
+			f.work.result, f.work.err = password.ChangeResult{}, identity.ProofDeniedError{}
+			f.work.during = func() { f.clock.now = f.clock.now.Add(21 * time.Second) }
+			w := serveChange(t, f, changeRequest(f))
+			var out passwordhttp.ChangeResponse
+			if w.Code != http.StatusUnauthorized || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Changed || out.CommitOutcome != "none" || f.work.calls != 1 {
+				t.Fatal("owner denial of an expired session was not unauthenticated", mode, w.Code)
+			}
+		})
 	}
 }

@@ -420,6 +420,9 @@ Responses are credential-free JSON with no-store/nosniff. Error codes are stable
 and redacted. Invalid input is400; missing/inactive session401; origin/CSRF or
 proof mismatch403; path404; method405; host421; rate429; operational/ambiguous
 failure503 (including proof-source outages); native conflict/in-progress409.
+A session that expires before or during the attempt is inactive too: 401, also
+when the owner denies it for that reason. The same applies to verification and
+first-password set, including administrator set. The client must sign in again.
 A native pre-command conflict has no command or recovery locator; transport
 does not manufacture one. `commitOutcome=none` is not rollback. Known command/outcome/recovery
 metadata survives errors, while `changed` and successor fields require an

@@ -183,6 +183,11 @@ func (ChangeState) LogValue() slog.Value {
 	return slog.StringValue("passwordhttp.ChangeState(redacted)")
 }
 
+// expiredSession is the one class for a session that expired before or
+// during an attempt: the client must sign in again, so it is neither an
+// outage (503) nor a policy denial (403).
+var expiredSession = failure{status: 401, code: "denied"}
+
 type failure struct {
 	status int
 	code   string
@@ -373,7 +378,7 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 				return s, failure{status: 401, code: "denied"}
 			}
 			if read.ValidateAt(c.Now()) != nil {
-				return s, identityhttp.ErrUnavailable
+				return s, expiredSession
 			}
 			b, err := read.Session.Bindings()
 			if err != nil || b.TenantID != s.facts.TenantID() {
@@ -388,14 +393,17 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 			if errors.Is(err, identityhttp.ErrRateLimited) {
 				return failure{status: 429, code: "rate_limited", retry: out.RetryAfter}
 			}
-			if err != nil || !out.Allowed || s.read.ValidateAt(c.Now()) != nil {
+			if err != nil || !out.Allowed {
 				return identityhttp.ErrUnavailable
+			}
+			if s.read.ValidateAt(c.Now()) != nil {
+				return expiredSession
 			}
 			return nil
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s ChangeState) {
 			if s.read.ValidateAt(c.Now()) != nil {
-				reject(w, r, identityhttp.ErrUnavailable)
+				reject(w, r, expiredSession)
 				return
 			}
 			record, err := c.Proofs.Reauthentication(r.Context(), s.proofID)
@@ -407,8 +415,12 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 				reject(w, r, failure{status: 403, code: "denied"})
 				return
 			}
-			if r.Context().Err() != nil || s.read.ValidateAt(c.Now()) != nil {
+			if r.Context().Err() != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
+				return
+			}
+			if s.read.ValidateAt(c.Now()) != nil {
+				reject(w, r, expiredSession)
 				return
 			}
 			caller := authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(s.user)}, Tenant: authorization.TenantID(s.facts.TenantID()), Action: "identity.password.change", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.change"}}}
@@ -432,6 +444,10 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 					var conflict identity.ConflictError
 					var busy identity.InProgressError
 					switch {
+					case (errors.As(err, &denied) || errors.As(err, &proofDenied)) && s.read.ValidateAt(c.Now()) != nil:
+						// The owner denies a session that expired during the
+						// attempt; report it as expired, like Authenticate.
+						f = expiredSession
 					case errors.As(err, &denied), errors.As(err, &proofDenied):
 						f = failure{status: 403, code: "denied"}
 					case errors.As(err, &conflict):

@@ -309,7 +309,7 @@ func TestFirstPasswordOriginalSourceCannotRenewAcrossMiddleware(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, firstPasswordRequest(f))
-	if w.Code != 503 || o.calls != 0 || f.reader.calls != 1 || f.rate.calls != 1 {
+	if w.Code != http.StatusUnauthorized || o.calls != 0 || f.reader.calls != 1 || f.rate.calls != 1 {
 		t.Fatal("original validity was renewed or bypassed")
 	}
 }

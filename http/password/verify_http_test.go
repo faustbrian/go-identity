@@ -215,7 +215,7 @@ func TestBearerVerificationMiddlewareCannotRefreshOriginalValidityOrOutputCookie
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, verificationRequest(f))
-	if w.Code != 503 || work.calls != 0 || f.reader.calls != 1 || f.rate.calls != 1 {
+	if w.Code != http.StatusUnauthorized || work.calls != 0 || f.reader.calls != 1 || f.rate.calls != 1 {
 		t.Fatal("expired original refreshed or bypassed", w.Code)
 	}
 	f, c, work = newVerification(t)
