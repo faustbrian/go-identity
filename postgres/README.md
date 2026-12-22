@@ -3190,9 +3190,46 @@ recovery, never another command or an invented rollback acknowledgement.
 
 These are current kernel checks only. Credential admission, scoped existing
 authorization-owner checks, optional owners and one-time proof finalization
-remain required before session issuance. Public tenant onboarding/transitions
-and global-compromise lifecycle/cascade acknowledgements remain in development;
+remain required before session issuance. Public tenant onboarding and
+global-compromise lifecycle/cascade acknowledgements remain in development;
 consumers must not replace them with SQL callbacks or mutate migration history.
+
+### Disable and restore a tenant
+
+Append `TenantLifecycleMigrationSource{Base: history, Version: next}` after
+`DirectoryAuthorityMigrationSource`; it adds one empty, immutable transition
+table and changes no tenant row. Initialize the operator's go-authorization
+epoch, then compose:
+
+```go
+executor, err := postgres.NewTenantLifecycleExecutor(postgres.TenantLifecycleExecutorConfig{
+	Pool: pool, Audit: auditContributor, Lifecycle: outboxContributor,
+	Coordinator: coordinatorConfig, // QueryPolicy and AdmissionPolicy required
+	ActorID: "tenant-operator", ActorTenantID: "control-plane",
+	AuthorityNamespace: "tenant-operators", PolicyID: "tenant-lifecycle",
+	RetentionPolicyVersion: 1,
+})
+result, err := executor.Disable(ctx, postgres.TenantLifecycleRequest{
+	CommandID: id, TenantID: "tenant-a", ExpectedTenantVersion: observed.TenantVersion,
+	ActorVersion: operatorEpoch, Caller: authenticatedOperatorDecision,
+})
+```
+
+The caller decision must name the configured operator service account, the
+target tenant and the `identity.tenant` resource with that tenant's ID, at the
+coordinator's current policy revision. Audit and lifecycle contributors must
+support recovery. `Disable` requires an enabled tenant at
+`ExpectedTenantVersion`; `Restore` requires a disabled one. Each commit advances
+the version by one, flips `enabled`, rechecks the operator epoch under lock and
+commits the transition row, one protected audit record and one
+`tenant.disabled.v1` or `tenant.restored.v1` event together. Concurrent
+transitions serialize on the tenant row; the loser conflicts.
+
+Every reader using `GetDirectoryAuthority` or `RequireActiveDirectoryAuthority`
+sees the new state at commit, and work admitted against an older tenant version
+is refused even after a restore, because restore never reuses a version. Retry a
+lost response with the same `CommandID` and intent; `Recover` returns the
+original receipt without mutating anything.
 
 ## Locked credential eligibility
 

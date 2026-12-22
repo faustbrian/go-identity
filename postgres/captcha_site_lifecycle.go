@@ -43,6 +43,9 @@ func recordFeatureEvent(reg FeatureRegistration) string {
 	if reg == CaptchaSiteDisableRegistration() {
 		return string(identity.LifecycleCaptchaSiteDisabledV1)
 	}
+	if event := tenantLifecycleRecordEvent(reg); event != "" {
+		return event
+	}
 	return ssoDirectorySyncRecordEvent(reg)
 }
 
@@ -58,6 +61,9 @@ func recordFeatureSubject(reg FeatureRegistration) string {
 	}
 	if ssoDirectorySyncRecordEvent(reg) != "" {
 		return ssoDirectorySyncGenerationSubject
+	}
+	if tenantLifecycleRecordEvent(reg) != "" {
+		return tenantLifecycleSubject
 	}
 	return ""
 }
