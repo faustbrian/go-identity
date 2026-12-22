@@ -31,8 +31,12 @@ type OTPEnrollmentConfig struct {
 	Counters                  riskpg.Config
 	ActiveEnvelopeKeyID       string
 	RecoveryKeyVersion        uint32
-	intentKey                 func() [32]byte
-	recoveryKey               func() [32]byte
+	// Profiles names the installed optional factor storage, as on
+	// TOTPEnrollmentConfig. It must equal the profiles given to every other MFA
+	// owner; OTP is always counted by this service.
+	Profiles    FactorProfiles
+	intentKey   func() [32]byte
+	recoveryKey func() [32]byte
 }
 
 // NewOTPEnrollmentConfig retains independent original-intent and recovery keys
@@ -56,7 +60,7 @@ type OTPEnrollmentService struct{ engine *TOTPEnrollmentService }
 // shared factor references, OTP factors and selected kernel/risk histories.
 // Primary is the same native mfa.enable port used by TOTP, not a new proof owner.
 func NewOTPEnrollmentService(pool *database.Pool, c OTPEnrollmentConfig, keys *keyring.Provider) (*OTPEnrollmentService, error) {
-	common := TOTPEnrollmentConfig{ConfigurationID: c.ConfigurationID, PolicyID: c.PolicyID, MaximumDuration: c.MaximumDuration, TTL: c.TTL, Primary: c.Primary, Coordinator: c.Coordinator, RequestKeys: c.RequestKeys, Risk: c.Risk, Counters: c.Counters, ActiveEnvelopeKeyID: c.ActiveEnvelopeKeyID, RecoveryKeyVersion: c.RecoveryKeyVersion, intentKey: c.intentKey, recoveryKey: c.recoveryKey}
+	common := TOTPEnrollmentConfig{ConfigurationID: c.ConfigurationID, PolicyID: c.PolicyID, MaximumDuration: c.MaximumDuration, TTL: c.TTL, Primary: c.Primary, Coordinator: c.Coordinator, RequestKeys: c.RequestKeys, Risk: c.Risk, Counters: c.Counters, ActiveEnvelopeKeyID: c.ActiveEnvelopeKeyID, RecoveryKeyVersion: c.RecoveryKeyVersion, Profiles: c.Profiles, intentKey: c.intentKey, recoveryKey: c.recoveryKey}
 	engine, err := newEnrollmentService(pool, common, keys, "otp")
 	if err != nil {
 		return nil, err
