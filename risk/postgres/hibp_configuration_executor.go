@@ -18,6 +18,8 @@ import (
 // immutable provisioned profile and existing native command/audit/outbox owners.
 // No request field may replace this trusted composition. All dependencies remain
 // borrowed, bounded and concurrent-safe; construction performs no IO.
+// GlobalAuthorityID names the deployment's kernel directory authority; current
+// HIBP access requires the profile tenant to be present and enabled there.
 type HIBPConfigurationChangeExecutorConfig struct {
 	Pool                   *database.Pool
 	Authority              *HIBPConfigurationChangeAuthority
@@ -26,6 +28,7 @@ type HIBPConfigurationChangeExecutorConfig struct {
 	Coordinator            kernel.CoordinatorConfig
 	Caller                 authorization.DecisionContext
 	RetentionPolicyVersion uint64
+	GlobalAuthorityID      string
 }
 
 // HIBPConfigurationChangeExecutor composes the existing Coordinator only. Prepare owns
@@ -39,6 +42,8 @@ type HIBPConfigurationChangeExecutor struct {
 	registry    *kernel.ContributorRegistry
 	actor       *authority.AuthorityStore
 	caller      authorization.DecisionContext
+	directory   *kernel.Repository
+	global      string
 	retention   uint64
 	timeout     time.Duration
 	policy      kernel.CommandQueryPolicy
@@ -52,6 +57,9 @@ func NewHIBPConfigurationChangeExecutor(c HIBPConfigurationChangeExecutorConfig)
 		return nil, risk.ErrInvalidPolicy
 	}
 	a, r := c.Authority.config.Profile, c.Caller.Request
+	if (kernel.DirectoryAuthorityQuery{GlobalAuthorityID: c.GlobalAuthorityID, TenantID: a.TenantID}).Validate() != nil {
+		return nil, risk.ErrInvalidPolicy
+	}
 	if r.Subject.Kind != authorization.SubjectServiceAccount || r.Tenant != authorization.TenantID(a.TenantID) ||
 		r.Action != authorization.Action(identity.HIBPConfigurationChangeOperation().OperationID) || r.Resource.Type != kernel.HIBPConfigurationResource ||
 		r.Resource.ID != authorization.ResourceID(a.ProfileID) || uint64(c.Caller.PolicyRevision) != a.PolicyVersion ||
@@ -87,7 +95,7 @@ func NewHIBPConfigurationChangeExecutor(c HIBPConfigurationChangeExecutorConfig)
 	if err != nil {
 		return nil, err
 	}
-	return &HIBPConfigurationChangeExecutor{pool: c.Pool, authority: c.Authority, coordinator: coord, registry: registry, actor: actor, caller: c.Caller.Clone(), retention: c.RetentionPolicyVersion, timeout: c.Coordinator.MaximumDuration, policy: *c.Coordinator.QueryPolicy}, nil
+	return &HIBPConfigurationChangeExecutor{pool: c.Pool, authority: c.Authority, coordinator: coord, registry: registry, actor: actor, caller: c.Caller.Clone(), directory: domain, global: c.GlobalAuthorityID, retention: c.RetentionPolicyVersion, timeout: c.Coordinator.MaximumDuration, policy: *c.Coordinator.QueryPolicy}, nil
 }
 
 func (e *HIBPConfigurationChangeExecutor) binding(id identity.CommandID) identity.CommandBinding {

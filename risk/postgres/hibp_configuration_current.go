@@ -6,6 +6,7 @@ import (
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/risk/hibp"
 )
@@ -18,12 +19,22 @@ type HIBPCurrentConfiguration struct {
 	owner                                 *HIBPConfigurationChangeExecutor
 	binding                               hibp.ConfigurationBinding
 	version, generation, authorityVersion uint64
+	globalVersion, tenantVersion          uint64
 }
 
 // Valid reports an issued observation, not its continued currentness.
 func (s HIBPCurrentConfiguration) Valid() bool {
-	return s.owner != nil && s.binding.Valid() && s.version > 0 && s.generation > 0 && s.authorityVersion > 0
+	return s.owner != nil && s.binding.Valid() && s.version > 0 && s.generation > 0 && s.authorityVersion > 0 && s.globalVersion > 0 && s.tenantVersion > 0
 }
+
+// GlobalAuthorityVersion is the kernel directory's deployment epoch observed
+// with this configuration. A change between before/after IO reads denies.
+func (s HIBPCurrentConfiguration) GlobalAuthorityVersion() uint64 { return s.globalVersion }
+
+// TenantAuthorityVersion is the enabled tenant's directory version observed
+// with this configuration. Disable and restore each advance it, so a restore
+// never revives an observation taken before the tenant was disabled.
+func (s HIBPCurrentConfiguration) TenantAuthorityVersion() uint64 { return s.tenantVersion }
 
 // Binding is the exact actual immutable Client configuration selected natively.
 func (s HIBPCurrentConfiguration) Binding() hibp.ConfigurationBinding { return s.binding }
@@ -115,6 +126,8 @@ func (e *HIBPConfigurationChangeExecutor) authorizeCurrentConfiguration(ctx cont
 // CurrentConfiguration performs bounded current service authorization and
 // epoch/primary reads for exactly the selected opaque profile. Missing enrollment,
 // unknown generations, foreign concrete bindings and unavailable state deny.
+// The profile tenant must be present and enabled in the kernel directory; a
+// missing or disabled tenant returns Forbidden before any provider access.
 // It invokes no provider/cache callback and allocates no command/event identity.
 // The same selected backend service controls this opt-in read and mutation;
 // this is not password acceptance or an end-user authorization grant.
@@ -130,6 +143,13 @@ func (e *HIBPConfigurationChangeExecutor) CurrentConfiguration(ctx context.Conte
 	actor, err := e.actor.Get(ctx, e.actorScope())
 	if err != nil {
 		return HIBPCurrentConfiguration{}, err
+	}
+	directory, err := e.directory.GetDirectoryAuthority(ctx, kernel.DirectoryAuthorityQuery{GlobalAuthorityID: e.global, TenantID: e.authority.config.Profile.TenantID})
+	if err != nil {
+		return HIBPCurrentConfiguration{}, err
+	}
+	if !directory.Enabled {
+		return HIBPCurrentConfiguration{}, identity.ForbiddenError{}
 	}
 	state, err := e.currentState(ctx)
 	if err != nil {
@@ -150,5 +170,5 @@ func (e *HIBPConfigurationChangeExecutor) CurrentConfiguration(ctx context.Conte
 	if err := ctx.Err(); err != nil {
 		return HIBPCurrentConfiguration{}, err
 	}
-	return HIBPCurrentConfiguration{owner: e, binding: binding, version: state.revision, generation: state.generation, authorityVersion: actor.Version}, nil
+	return HIBPCurrentConfiguration{owner: e, binding: binding, version: state.revision, generation: state.generation, authorityVersion: actor.Version, globalVersion: directory.GlobalVersion, tenantVersion: directory.TenantVersion}, nil
 }

@@ -52,5 +52,19 @@ authority versions after IO. Old, foreign, unenrolled, unknown or unavailable
 state denies; retained historical recovery does not authorize current access.
 
 No observation timestamp, provider expiry, cached response or cache freshness
-is copied or renewed by a configuration transition. Tenant disablement and
-provider key lifecycle are not implemented by this selected profile.
+is copied or renewed by a configuration transition.
+
+## Tenant disablement
+
+The executor requires the deployment's kernel `GlobalAuthorityID`.
+`CurrentConfiguration` reads the profile tenant's directory authority in the
+same bounded call; a missing or disabled tenant returns Forbidden before any
+cache or provider access. The observation carries the global and tenant
+directory versions, and screening compares the whole observation before and
+after provider IO, so a disable or restore committed during IO denies that
+result. Disable and restore are owned by the kernel directory and each advance
+the tenant version; a restored tenant is admitted only under its new version.
+
+This profile gates current access only. Configuration change and cache reset
+commands do not yet bind tenant directory authority, and the HIBP range API
+has no provider key, so there is no key lifecycle to cascade.

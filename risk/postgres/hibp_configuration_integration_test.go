@@ -17,8 +17,25 @@ import (
 	database "github.com/faustbrian/go-postgres"
 )
 
+// hibpTestGlobalAuthorityID is the fixture deployment's directory authority.
+const hibpTestGlobalAuthorityID = "hibp-deployment"
+
+// installHIBPDirectoryAuthority applies only the kernel directory-authority
+// step for the profile tenant; the fixture already installed the kernel base.
+func installHIBPDirectoryAuthority(t *testing.T, ctx context.Context, pool *database.Pool, tenant identity.TenantID) {
+	t.Helper()
+	list, err := kernel.DirectoryAuthorityMigrationSource{Base: kernel.MigrationSource{}, Version: 69, GlobalAuthorityID: hibpTestGlobalAuthorityID, TenantIDs: []identity.TenantID{tenant}}.Load(ctx)
+	if err != nil || len(list) == 0 || list[len(list)-1].Version() != 69 {
+		t.Fatal("directory authority migration unavailable", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, list[len(list)-1].UpSQL()); err != nil {
+		t.Fatal("directory authority migration", err)
+	}
+}
+
 func installHIBPConfiguration(t *testing.T, ctx context.Context, pool *database.Pool, c HIBPConfigurationChangeConfig, expected uint64) {
 	t.Helper()
+	installHIBPDirectoryAuthority(t, ctx, pool, c.Profile.TenantID)
 	for _, source := range []migrations.Source{HIBPConfigurationMigrationSource{Schema: c.Profile.Schema, Version: 70}, HIBPConfigurationEnrollmentSource{Config: c, ExpectedRevision: expected, Version: 74}} {
 		list, err := source.Load(ctx)
 		if err != nil {
@@ -56,6 +73,15 @@ func (c hibpConfigurationProductionOutboxFailure) RecoverParticipant(ctx context
 
 func hibpConfigurationExecutor(t *testing.T, pool *database.Pool, reset HIBPCacheResetExecutorConfig, cfg HIBPConfigurationChangeConfig, fail bool) *HIBPConfigurationChangeExecutor {
 	t.Helper()
+	exec, err := NewHIBPConfigurationChangeExecutor(hibpConfigurationExecutorConfig(t, pool, reset, cfg, fail))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return exec
+}
+
+func hibpConfigurationExecutorConfig(t *testing.T, pool *database.Pool, reset HIBPCacheResetExecutorConfig, cfg HIBPConfigurationChangeConfig, fail bool) HIBPConfigurationChangeExecutorConfig {
+	t.Helper()
 	a, err := NewHIBPConfigurationChangeAuthority(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -73,11 +99,7 @@ func hibpConfigurationExecutor(t *testing.T, pool *database.Pool, reset HIBPCach
 	if fail {
 		selected = hibpConfigurationProductionOutboxFailure{writer}
 	}
-	exec, err := NewHIBPConfigurationChangeExecutor(HIBPConfigurationChangeExecutorConfig{Pool: pool, Authority: a, Audit: reset.Audit, Lifecycle: selected, Coordinator: cc, Caller: caller, RetentionPolicyVersion: reset.RetentionPolicyVersion})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return exec
+	return HIBPConfigurationChangeExecutorConfig{Pool: pool, Authority: a, Audit: reset.Audit, Lifecycle: selected, Coordinator: cc, Caller: caller, RetentionPolicyVersion: reset.RetentionPolicyVersion, GlobalAuthorityID: hibpTestGlobalAuthorityID}
 }
 
 func TestHIBPConfigurationNativeActualTransitionPreservesOriginalReset(t *testing.T) {

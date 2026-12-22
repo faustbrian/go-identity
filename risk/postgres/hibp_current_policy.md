@@ -55,7 +55,9 @@ preserved. The host stops and joins callers before closing the Client and then
 its borrowed pools, transport, audit and telemetry. This provider owns no workers,
 store, secret or shutdown operation. The default unselected graph is unchanged.
 
-This profile proves tenant binding and existing service policy/epoch denial,
-not tenant disable/restore adoption, actual digest-key rotation, password/OTP
+This profile proves tenant binding and existing service policy/epoch denial.
+Tenant disable/restore is enforced through `CurrentConfiguration` (see
+[tenant disablement](hibp_configuration.md#tenant-disablement)); it does not
+prove actual digest-key rotation, password/OTP
 workflow completion or whole-unit qualification. Reference adoption and those
 separate owner profiles must be delivered before the broader HIBP W2 claim.

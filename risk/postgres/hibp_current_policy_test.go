@@ -125,7 +125,7 @@ func hibpCurrentRiskConfig(t *testing.T) RiskPolicyChangeConfig {
 
 func hibpPolicySnapshots(c HIBPCurrentPolicyProviderConfig) (HIBPCurrentConfiguration, RiskCurrentPolicy) {
 	h, r := c.Configuration.authority.config, c.Policy.authority.config
-	return HIBPCurrentConfiguration{owner: c.Configuration, binding: h.Current, version: 1, generation: h.ConfigurationGeneration, authorityVersion: 7}, RiskCurrentPolicy{tenant: r.TenantID, policyID: r.RiskPolicyID, binding: r.Current.Binding(), revision: 1, generation: r.Generation, authorityVersion: 9, keyReference: r.DigestKeyReference, keyGeneration: r.DigestKeyGeneration}
+	return HIBPCurrentConfiguration{owner: c.Configuration, binding: h.Current, version: 1, generation: h.ConfigurationGeneration, authorityVersion: 7, globalVersion: 1, tenantVersion: 1}, RiskCurrentPolicy{tenant: r.TenantID, policyID: r.RiskPolicyID, binding: r.Current.Binding(), revision: 1, generation: r.Generation, authorityVersion: 9, keyReference: r.DigestKeyReference, keyGeneration: r.DigestKeyGeneration}
 }
 
 func TestHIBPCurrentPolicyBindsActualNativeDefinitionsWithoutIO(t *testing.T) {
@@ -153,7 +153,7 @@ func TestHIBPCurrentPolicyBindsActualNativeDefinitionsWithoutIO(t *testing.T) {
 			t.Fatal("foreign/stale risk or digest custody accepted")
 		}
 	}
-	for _, edit := range []func(*HIBPCurrentConfiguration){func(s *HIBPCurrentConfiguration) { s.owner = &HIBPConfigurationChangeExecutor{} }, func(s *HIBPCurrentConfiguration) { s.generation++ }, func(s *HIBPCurrentConfiguration) { s.binding = c.Configuration.authority.config.Next }, func(s *HIBPCurrentConfiguration) { s.authorityVersion = 0 }} {
+	for _, edit := range []func(*HIBPCurrentConfiguration){func(s *HIBPCurrentConfiguration) { s.owner = &HIBPConfigurationChangeExecutor{} }, func(s *HIBPCurrentConfiguration) { s.generation++ }, func(s *HIBPCurrentConfiguration) { s.binding = c.Configuration.authority.config.Next }, func(s *HIBPCurrentConfiguration) { s.authorityVersion = 0 }, func(s *HIBPCurrentConfiguration) { s.globalVersion = 0 }, func(s *HIBPCurrentConfiguration) { s.tenantVersion = 0 }} {
 		invalid := h
 		edit(&invalid)
 		if _, err := p.selectCurrent(invalid, r); err == nil {

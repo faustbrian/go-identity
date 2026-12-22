@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Require `GlobalAuthorityID` on `HIBPConfigurationChangeExecutorConfig` and
+  deny current HIBP configuration, and therefore screening, for a tenant that is
+  missing or disabled in the kernel directory. The observation records the
+  directory versions, so a disable or restore during provider IO denies and a
+  restore never revives an earlier observation.
+
 - Compose the existing observed HIBP checker with actual native current
   configuration and risk-policy/key custody, before and after provider access.
   Preserve original observation validity and native assessment; add no cache,
