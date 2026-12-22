@@ -653,6 +653,8 @@ github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220053530-9615b06ebf2e
 github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220053530-9615b06ebf2e/go.mod h1:Dr+TKiY24feF9p9vYuWnsDaRE+Bnxlx7earFFjKNOLE=
 github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220105112-8d40366a04ac h1:V1iJ0+3TNkgcfyshxhWFZjVUB0FwrazwxE+ov7cjqhY=
 github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261220105112-8d40366a04ac/go.mod h1:yt5t5fhFc7TSq6tkHlcHqHXx8ebRhUdFHfLrn149tZ0=
+github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261222043254-e78c84424b8b h1:sv9RLaNWi0kuQKYi5lgPsR1a0io42tdta2iG+MWYHVc=
+github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261222043254-e78c84424b8b/go.mod h1:yt5t5fhFc7TSq6tkHlcHqHXx8ebRhUdFHfLrn149tZ0=
 github.com/faustbrian/go-identity/session v0.0.0-20261215203704-a2323a2dfd9e h1:qEsRUfCIY2fNFnl9myuEonV5d5pEDy26iNLNkm3JAmY=
 github.com/faustbrian/go-identity/session v0.0.0-20261215203704-a2323a2dfd9e/go.mod h1:apLRTgaEWBS0mxBdCpAHgmz57xcRBrafE3Q8F+IDT7M=
 github.com/faustbrian/go-identity/session v0.0.0-20261220042824-535fae223e42 h1:S5NCiDrOez4bjgrYIgjlL74FUpOwOAViZWlqphUf+AM=

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Prove velocity admission on the native replicated-primary and
+  cluster-single-shard Valkey topologies through `StoreConfiguration.Velocity`,
+  each failing closed after a real topology loss (replica detach, cluster epoch
+  change). Pin risk/valkey with both profiles.
+
 - Select the canonical identity outbox history for native lifecycle owners
   with `StoreConfiguration.CanonicalLifecycleOutboxHistory`, and let the local
   baseline screen signup, reset and change through the managed HIBP lifecycle
