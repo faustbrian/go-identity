@@ -7,6 +7,8 @@
   instead of a session. SMS consumption, pre-auth, continuation and child
   commit atomically; factor changes deny. Known-empty recipients keep the
   existing single-factor session and ordinary phone signin is unchanged.
+  Completing that continuation into a session is not available yet: the
+  session-side phone-OTP TOTP completion lands separately.
 
 - Add the selected email-code recovery issuance owner and compound-attempt
   mapping. Preserve original encrypted browser/mailbox/deadline custody and

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -35,7 +36,7 @@ import (
 type phoneMFAScenario struct{ mode string }
 
 func TestNativePhoneMFASigninPostgres(t *testing.T) {
-	for _, mode := range []string{"continuation", "wrong-code", "foreign-cookie", "stale-factor", "rollback", "known-empty", "ordinary-known-empty", "ordinary-enrolled"} {
+	for _, mode := range []string{"continuation", "wrong-code", "foreign-cookie", "stale-factor", "rollback", "known-empty", "ordinary-known-empty", "ordinary-enrolled", "enrolled-no-totp"} {
 		t.Run(mode, func(t *testing.T) {
 			testPublicSendPostgresScenario(t, false, false, &publicSigninScenario{anonymous: true, phoneMFA: &phoneMFAScenario{mode: mode}})
 		})
@@ -129,7 +130,9 @@ func testNativePhoneMFASignin(t *testing.T, ctx context.Context, db *pgx.Conn, p
 		t.Fatal(err)
 	}
 	factor, _ := identity.NewCommandID()
-	if active != 0 {
+	// Enrolled factor authority without a confirmed TOTP row must deny rather
+	// than fall back to single-factor or issue a TOTP-only continuation.
+	if active != 0 && scenario.mode != "enrolled-no-totp" {
 		if _, err := db.Exec(ctx, `INSERT INTO identity_mfa.totp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,algorithm,digits,period_seconds,skew_steps,issuer,encrypted_secret,created_command_id,created_purpose,created_at,enrollment_expires_at,confirmed_at)
  VALUES($1,$2,$3,2,1,1,'SHA1',6,30,1,'native-test',decode('01','hex'),$4,'identity.mfa.enable',clock_timestamp(),clock_timestamp()+interval '5 minutes',clock_timestamp())`, tenant, user, string(factor), seedCommand("identity.mfa.enable")); err != nil {
 			t.Fatal(err)
@@ -248,6 +251,10 @@ CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identit
 		// A wrong code is one charged failure. A correct code whose protected
 		// effects roll back stays a used, terminally released attempt: the SMS
 		// can never be replayed, and no continuation, child or flow survives.
+		var forbidden identity.ForbiddenError
+		if scenario.mode == "enrolled-no-totp" && !errors.As(signinErr, &forbidden) {
+			t.Fatal("enrolled factors without confirmed TOTP did not deny as forbidden", signinErr)
+		}
 		wantUsed, wantFailed := 0, 0
 		switch scenario.mode {
 		case "wrong-code":
@@ -315,10 +322,31 @@ CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identit
 			t.Fatal("recovery renewed scope or redelivered child proof", err)
 		}
 	}
+	// A caller whose current query policy denies disclosure must not fall
+	// through to single-factor recovery of the same history.
+	deniedQuery := queryPolicy
+	deniedQuery.Authorization = phoneMFADenyPolicy{}
+	deniedConfig := c
+	deniedConfig.Signin.Coordinator.QueryPolicy = &deniedQuery
+	deniedConfig.Signin.Coordinator.AdmissionPolicy = &admissionPolicy
+	denied, err := NewPhoneMFASigninService(pool, deniedConfig, m, crypto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := denied.RecoverSignin(ctx, otp.SigninRecoveryRequest{TenantID: tenant, Caller: caller, Flow: flow, Recovery: result.Recovery})
+	if err == nil || history.Continuation != nil || history.SessionID != "" || history.Issuance.CommitOutcome == identity.CommitOutcomeCommitted {
+		t.Fatal("denied recovery classification fell through or disclosed history", err)
+	}
 	replay, err := restarted.Signin(ctx, request)
 	if err == nil || replay.Continuation != nil || replay.SessionID != "" {
 		t.Fatal("finalized SMS became a second primary/child")
 	}
+}
+
+type phoneMFADenyPolicy struct{}
+
+func (phoneMFADenyPolicy) Decide(_ context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	return authorization.Decision{Outcome: authorization.Deny, Revision: c.PolicyRevision}, nil
 }
 
 type phoneMFAStalePolicy struct {
