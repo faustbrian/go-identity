@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fix the keyed email rate-source stage so only fresh preparation uses the
+  definite classification. Reading or restoring an existing request key keeps
+  its own classes again: a reused key with a changed body is a conflict (409)
+  and an admission denial or retired claim is a denial (403), not 503.
+
 - Add `SigninConfig.ConcealedFailure`, an optional redacted hook called with
   the failure class and command ID before a post-credential sign-in failure
   is returned as the wrong-password result. Document the remaining
