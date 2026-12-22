@@ -15,6 +15,13 @@
   disable count the same `FactorProfiles` selection as every other MFA
   owner.
 
+- Keyed factor update and disable preparation now returns
+  identity.ProofDeniedError for a signed factor proof that is absent, invalid,
+  expired, too old, bound to another session or, for replacement, to another
+  factor. A proof validator failure other than a proof rejection is
+  identity.UnavailableError. An expired primary session stays
+  identity.ForbiddenError.
+
 - An administrative reset that reaches more than one confirmed security key
   is refused with ErrAdminMFAResetSecurityKeyLimit (an identity.ForbiddenError)
   until multi-key enrollment exists. Any reset that erases a security key,

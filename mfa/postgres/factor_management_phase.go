@@ -174,13 +174,16 @@ func (p *factorUpdatePhase) PrepareRequestKey(ctx context.Context, k kernel.Requ
 	record, err := p.state.source.readRecord(ctx, r.FactorProof.ID)
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidProof) {
-			return nil, identity.ForbiddenError{}
+			return nil, identity.ProofDeniedError{}
 		}
 		return nil, err
 	}
 	defer clear(record.Original.Signature)
-	if record.FactorAuthorityVersion == 0 || record.FactorAuthorityVersion == math.MaxUint64 || record.Original.Proof.SessionID != s.SessionID || record.Original.Proof.SessionVersion != s.Version || record.Original.Proof.Proof.ID != r.FactorProof.ID {
+	if record.FactorAuthorityVersion == 0 || record.FactorAuthorityVersion == math.MaxUint64 {
 		return nil, identity.ForbiddenError{}
+	}
+	if record.Original.Proof.SessionID != s.SessionID || record.Original.Proof.SessionVersion != s.Version || record.Original.Proof.Proof.ID != r.FactorProof.ID {
+		return nil, identity.ProofDeniedError{}
 	}
 	proof := auth.ReauthenticationProof{Proof: r.FactorProof, SessionID: s.SessionID, SessionVersion: s.Version, Action: p.operation().OperationID}
 	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: auth.Purpose(p.operation().OperationID), Audience: p.state.evidenceProfile().audience}, SessionID: s.SessionID, SessionVersion: s.Version, Action: p.operation().OperationID, MaximumAge: p.state.config.MaximumAge}
@@ -188,10 +191,10 @@ func (p *factorUpdatePhase) PrepareRequestKey(ctx context.Context, k kernel.Requ
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if errors.Is(err, auth.ErrAuthenticationUnavailable) {
-			return nil, identity.UnavailableError{}
+		if factorProofDenial(err) {
+			return nil, identity.ProofDeniedError{}
 		}
-		return nil, identity.ForbiddenError{}
+		return nil, identity.UnavailableError{}
 	}
 	var version string
 	var label string
@@ -219,13 +222,16 @@ func (p *factorUpdatePhase) PrepareRequestKey(ctx context.Context, k kernel.Requ
 		return nil, identity.UnavailableError{}
 	}
 	until := observed.ValidUntil()
+	if !now.Before(until) {
+		return nil, identity.ForbiddenError{}
+	}
 	for _, candidate := range []time.Time{record.Original.Proof.Proof.ExpiresAt, record.Original.Proof.Proof.IssuedAt.Add(p.state.config.MaximumAge), s.Authentication.Proof.IssuedAt.Add(p.state.config.PrimaryMaximumAge)} {
 		if candidate.Before(until) {
 			until = candidate
 		}
 	}
 	if now.Before(s.Authentication.Proof.IssuedAt) || !now.Before(until) {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	snapshot, err := primary.Snapshot()
 	if err != nil {
@@ -241,7 +247,7 @@ func (p *factorUpdatePhase) PrepareRequestKey(ctx context.Context, k kernel.Requ
 	in := factorUpdateInput{Schema: 1, Binding: b, Primary: snapshot, Record: record, Intent: fields, Before: before, CreatedAt: now.UTC().Truncate(time.Microsecond), Until: until}
 	if r.Action == mfa.Replace {
 		if factor != mfa.FactorID(record.Original.CredentialID) {
-			return nil, identity.ForbiddenError{}
+			return nil, identity.ProofDeniedError{}
 		}
 		id, err := identity.NewCommandID()
 		if err != nil || string(id) == string(factor) || id == k.Admission.CommandID {
@@ -1010,4 +1016,10 @@ func (p *factorUpdatePhase) destroy() {
 		clear(p.input.Record.Original.Signature)
 		p.input = nil
 	}
+}
+
+// factorProofDenial reports a stable signed-proof rejection: an absent,
+// expired or misdirected proof. Any other validator failure is an outage.
+func factorProofDenial(err error) bool {
+	return errors.Is(err, auth.ErrInvalidProof) || errors.Is(err, auth.ErrExpiredProof) || errors.Is(err, auth.ErrProofAudienceMismatch) || errors.Is(err, auth.ErrProofPurposeMismatch)
 }
