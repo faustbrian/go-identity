@@ -94,11 +94,28 @@ func TestSessionDeletionWireMatchesSelectedPhasesAndActualResponses(t *testing.T
 		}
 		check(w.Body.String(), validate.DirectionResponse, true)
 	}
+	owner.optionsResult, owner.err = passkey.KeyedAssertionOptionsResult{}, passkey.ErrAlreadyDeleted
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, deletionRequest(sessionDeletionOptionsWire, cookie, csrf))
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"alreadyDeleted":true}` {
+		t.Fatal("own removed reference did not report already-deleted", w.Code)
+	}
+	check(w.Body.String(), validate.DirectionResponse, true)
+	check(`{"alreadyDeleted":false}`, validate.DirectionResponse, false)
+	check(`{"alreadyDeleted":true,"commandID":"AAAAAAAAAAAAAAAAAAAAAQ"}`, validate.DirectionResponse, false)
+	contradicted := sessionDeletionObservation(t, identity.CommitOutcomeCommitted, true)
+	owner.optionsResult = passkey.KeyedAssertionOptionsResult{CommandID: contradicted.CommandID, Receipt: contradicted.Receipt}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, deletionRequest(sessionDeletionOptionsWire, cookie, csrf))
+	if w.Code == 200 {
+		t.Fatal("already-deleted with an admitted command was accepted")
+	}
+	owner.optionsResult, owner.err = passkey.KeyedAssertionOptionsResult{}, nil
 	off, offDoc, err := identityhttp.NewDocumentedHandler(t.Context(), identityhttp.DocumentConfig{Title: "Identity", Version: "1"}, identityhttp.FeatureServices{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := httptest.NewRecorder()
+	w = httptest.NewRecorder()
 	off.ServeHTTP(w, deletionRequest(sessionDeletionOptionsWire, cookie, csrf))
 	if w.Code != 404 || strings.Contains(string(offDoc.JSON()), "identity.passkey.delete") {
 		t.Fatal("disabled deletion retained route or metadata")

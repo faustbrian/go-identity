@@ -107,6 +107,14 @@ First request genuine identified UV options for the exact inventory target:
 {"phase":"options","referenceID":"<inventory reference>","expectedVersion":7}
 ```
 
+When that reference is the caller's own already removed key, the response is
+`200 {"alreadyDeleted":true}` with no command, options or cookie change. It is
+reported after the session, CSRF, Origin and native authorization checks, but
+before the native passkey-authority admission; an unowned or unknown reference
+keeps the generic denial. Because the check precedes key admission, a same-key
+options retry for a target that is now revoked also returns
+`{"alreadyDeleted":true}`, not the original command metadata.
+
 Fresh success alone returns browser `options.publicKey` and its original
 `commandID`. Obtain a genuine UV assertion and complete with a **different**
 original header key, repeating the unchanged target and inventory metadata

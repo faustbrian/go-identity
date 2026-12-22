@@ -363,7 +363,8 @@ func sessionDeletionRequestWire() any {
 func sessionDeletionResultWire() any {
 	metadata := wireObject([]string{"commandID", "commitOutcome", "replayed"}, map[string]any{"commandID": wireID(), "commitOutcome": map[string]any{"const": "committed"}, "replayed": map[string]any{"type": "boolean"}})
 	freshOptions := wireObject([]string{"commandID", "commitOutcome", "replayed", "options"}, map[string]any{"commandID": wireID(), "commitOutcome": map[string]any{"const": "committed"}, "replayed": map[string]any{"const": false}, "options": sessionAssertionOptionsWire()})
-	return map[string]any{"oneOf": []any{metadata, freshOptions}}
+	alreadyDeleted := wireObject([]string{"alreadyDeleted"}, map[string]any{"alreadyDeleted": map[string]any{"const": true}})
+	return map[string]any{"oneOf": []any{metadata, freshOptions, alreadyDeleted}}
 }
 
 func metadataWire() any {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Answer session-bound delete options for the caller's own removed reference
+  with `200 {"alreadyDeleted":true}` when the native owner reports
+  `passkey.ErrAlreadyDeleted`, without a command, ceremony or session change.
+
 - Project the native registration algorithm selection into OpenAPI with
   `FeatureConfig.RegistrationAlgorithms`. The default schema now advertises
   only ES256, and an explicit selection advertises exactly its algorithms

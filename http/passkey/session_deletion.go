@@ -2,6 +2,7 @@ package passkeyhttp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -286,9 +287,30 @@ func validSessionDeletionReceipt(out identity.CommandResult, id identity.Command
 	return f.BeforeVersion > 0 && f.BeforeVersion < ^uint64(0) && f.AfterVersion == f.BeforeVersion+1
 }
 
+// alreadyDeletedResponse is the repeat state of the caller's own removal. It
+// carries no command, ceremony, credential or session material.
+type alreadyDeletedResponse struct {
+	AlreadyDeleted bool `json:"alreadyDeleted"`
+}
+
+// sessionDeletionAlreadyDeleted projects the native pre-admission repeat state.
+// Any command, replay or ceremony contradicts it and is withheld.
+func sessionDeletionAlreadyDeleted(w http.ResponseWriter, r *http.Request, out passkey.KeyedAssertionOptionsResult, deliver func() bool) {
+	d := requestDelivery(r)
+	if _, has := out.Options.Ceremony(); has || out.CommandID != "" || out.Replayed || d == nil {
+		reject(w, r, identityhttp.ErrUnavailable)
+		return
+	}
+	d.render(w, r, alreadyDeletedResponse{AlreadyDeleted: true}, deliver)
+}
+
 func sessionDeletionOptions(c SessionDeletionConfig, w http.ResponseWriter, r *http.Request, s SessionDeletionState, fresh func(SessionDeletionState) bool) {
 	p := s.state()
 	out, err := c.Service.DeleteOptions(r.Context(), passkey.SessionDeleteOptionsRequest{SessionDeleteRequest: p.request, IdempotencyKey: p.key})
+	if errors.Is(err, passkey.ErrAlreadyDeleted) {
+		sessionDeletionAlreadyDeleted(w, r, out, func() bool { return fresh(s) })
+		return
+	}
 	valid := validSessionDeletionReceipt(out.Receipt, out.CommandID, p.request, true)
 	if valid {
 		observeSessionUpdate(r, out.Receipt)
