@@ -290,6 +290,12 @@ func TestNativeAnonymousUpgradeDeniesForeignAndChangedAuthority(t *testing.T) {
 			if err == nil || out.Outcome == identity.CommitOutcomeCommitted || out.Session.Token != (session.Token{}) || out.CSRFToken != (session.CSRFToken{}) {
 				t.Fatal("invalid authority upgraded guest", err, out.Outcome)
 			}
+			// Custody, proof, remember and policy refusals are the owner's
+			// definite denial (403), not the kernel's redacted retryable outage.
+			definite := map[string]bool{"guest-csrf": true, "target-csrf": true, "proof": true, "remember": true, "origin": true, "target-blocked": true}
+			if definite[mode] && err != (identity.ForbiddenError{}) {
+				t.Fatal("definite upgrade refusal was not ForbiddenError", err)
+			}
 			j.assertNoUpgrade(t)
 		})
 	}
