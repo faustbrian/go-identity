@@ -68,18 +68,22 @@ func TestResourceChallengerPointsAtMountedDocument(t *testing.T) {
 			t.Fatal("resource_metadata does not fetch the mounted document", name, fetched.Code)
 		}
 	}
+	unavailable := func(name string, w *httptest.ResponseRecorder) {
+		t.Helper()
+		var body map[string]string
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get("WWW-Authenticate") != "" || w.Header().Get("Cache-Control") != "no-store" ||
+			json.Unmarshal(w.Body.Bytes(), &body) != nil || len(body) != 1 || body["error"] != "temporarily_unavailable" {
+			t.Fatal("non-challenge failure response changed", name, w.Code, w.Body.String())
+		}
+	}
 	for name, failure := range map[string]error{"unavailable": oauth.ErrUnavailable, "canceled": context.Canceled, "other": errors.New("other")} {
 		w := httptest.NewRecorder()
 		challenger.Write(w, failure, "identity:read")
-		if w.Code != http.StatusServiceUnavailable || w.Header().Get("WWW-Authenticate") != "" {
-			t.Fatal("non-authentication failure challenged", name, w.Code)
-		}
+		unavailable(name, w)
 	}
 	w := httptest.NewRecorder()
 	challenger.Write(w, oauth.ErrInvalidScope, "identity:admin")
-	if w.Code != http.StatusServiceUnavailable || w.Header().Get("WWW-Authenticate") != "" {
-		t.Fatal("out-of-catalog demand challenged", w.Code)
-	}
+	unavailable("out-of-catalog demand", w)
 	if op, challenger, err := NewProtectedResourceMetadataOperationWithChallenges(t.Context(), ProtectedResourceMetadataConfig{}); !errors.Is(err, identityhttp.ErrInvalidInput) || challenger != nil || op.Handler != nil {
 		t.Fatal("challenger built without its mounted document", err)
 	}
