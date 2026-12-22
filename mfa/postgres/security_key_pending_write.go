@@ -169,10 +169,10 @@ func (p *SecurityKeyEnrollmentWrite) checkTime(ctx context.Context, w kernel.Wor
 
 const securityKeyPendingBudgetSQL = `SELECT count(*) FROM (SELECT 1 FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2 AND expires_at>$3 LIMIT 8) live`
 
+// checkPendingBudget counts live pending enrollments under the authority
+// lock. The pending deadline is fenced by Apply's trailing Check in the same
+// Work, which rolls back the insert, so it is not repeated here.
 func (p *SecurityKeyEnrollmentWrite) checkPendingBudget(ctx context.Context, w kernel.Work, b identity.CommandBinding) error {
-	if err := p.checkTime(ctx, w); err != nil {
-		return err
-	}
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return err
