@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add StageAdminMFAResetFactorWorkSelected. With FactorProfiles.SecurityKeys
+  selected, the native-all admin reset scopes its unsupported-method guard to
+  live security-key state: it locks and erases pending security-key enrollments
+  and ignores the immutable reference a disabled enrollment leaves behind, so an
+  abandoned key no longer blocks recovery. Unselected callers keep the
+  fail-closed reference guard.
+
 - With FactorProfiles.SecurityKeys selected on the shared enrollment config,
   all-target disable also removes unconfirmed security-key enrollments so their
   open ceremony cannot activate, and requires none to remain. Admin all-target

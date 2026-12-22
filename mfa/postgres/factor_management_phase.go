@@ -999,6 +999,7 @@ func (p *factorUpdatePhase) revokePendingForDisable(ctx context.Context, w kerne
 }
 
 const securityKeyDisablePendingSQL = `DELETE FROM identity_mfa.security_key_enrollments WHERE tenant_id=$1 AND user_id=$2`
+
 func (p *factorUpdatePhase) destroy() {
 	if p.replacement != nil {
 		clearEnrollmentOutput(p.replacement)

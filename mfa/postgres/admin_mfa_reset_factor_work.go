@@ -16,6 +16,14 @@ import (
 // this reset. It commits nothing; the same Work must still stage its session,
 // cascade, protected audit and journal outcomes. Propagate every error.
 func StageAdminMFAResetFactorWork(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, approval AdminMFAResetApprovalObservation) (identity.FeatureReceipt, error) {
+	return StageAdminMFAResetFactorWorkSelected(ctx, w, owner, command, approval, FactorProfiles{})
+}
+
+// StageAdminMFAResetFactorWorkSelected is StageAdminMFAResetFactorWork with
+// the consumer's installed FactorProfiles. With SecurityKeys selected, a
+// native-all reset also erases pending security-key enrollments instead of
+// denying on their immutable references. Pass the same profiles to every owner.
+func StageAdminMFAResetFactorWorkSelected(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, approval AdminMFAResetApprovalObservation, profiles FactorProfiles) (identity.FeatureReceipt, error) {
 	var zero identity.FeatureReceipt
 	if ctx == nil || approval.state == nil || approval.state.reset != command {
 		return zero, invalidAuthority()
@@ -53,7 +61,7 @@ func StageAdminMFAResetFactorWork(ctx context.Context, w kernel.Work, owner kern
 		},
 		exec: w.Exec,
 	}
-	effect, err := lockAdminMFAResetFactorEffect(ctx, store, binding, original.intent)
+	effect, err := lockAdminMFAResetFactorEffect(ctx, store, binding, original.intent, profiles)
 	if err != nil {
 		return zero, err
 	}

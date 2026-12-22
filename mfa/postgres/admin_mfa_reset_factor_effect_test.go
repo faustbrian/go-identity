@@ -157,7 +157,7 @@ func TestAdminMFAResetFactorEffectLockDeniesExternalAllBeforeMutation(t *testing
 		},
 		exec: func(context.Context, string, ...any) (int64, error) { writes++; return 1, nil },
 	}
-	if _, err := lockAdminMFAResetFactorEffect(context.Background(), store, e.command, e.intent); !errors.Is(err, identity.ForbiddenError{}) || queries != 1 || writes != 0 {
+	if _, err := lockAdminMFAResetFactorEffect(context.Background(), store, e.command, e.intent, FactorProfiles{}); !errors.Is(err, identity.ForbiddenError{}) || queries != 1 || writes != 0 {
 		t.Fatal("native-all silently selected external key scope")
 	}
 }
@@ -202,7 +202,7 @@ func TestAdminMFAResetFactorEffectLockBindsExactOneAndNativeAllProjection(t *tes
 				return 0, nil
 			},
 		}
-		got, err := lockAdminMFAResetFactorEffect(context.Background(), store, want.command, want.intent)
+		got, err := lockAdminMFAResetFactorEffect(context.Background(), store, want.command, want.intent, FactorProfiles{})
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("lock lost exact provisional native scope: %v", err)
 		}
@@ -225,7 +225,7 @@ func TestAdminMFAResetFactorEffectLockRejectsOverBoundBeforeMutation(t *testing.
 		},
 		exec: func(context.Context, string, ...any) (int64, error) { writes++; return 1, nil },
 	}
-	if _, err := lockAdminMFAResetFactorEffect(context.Background(), store, e.command, e.intent); err == nil || writes != 0 {
+	if _, err := lockAdminMFAResetFactorEffect(context.Background(), store, e.command, e.intent, FactorProfiles{}); err == nil || writes != 0 {
 		t.Fatal("over-bound selection reached mutation")
 	}
 }

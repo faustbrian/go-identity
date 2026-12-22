@@ -26,6 +26,7 @@ func TestAdminMFAResetFactorEffectNativeRowsPostgres(t *testing.T) {
 	opActivate := f.command(t, "tenant-a", "identity.mfa.otp-verify")
 	setCreate := f.command(t, "tenant-a", "identity.mfa.enable")
 	resetRaw := f.command(t, "tenant-a", "identity.admin.mfa-reset")
+	keyCreate := f.command(t, "tenant-a", "identity.mfa.security-key-register-options")
 	newID := func() string {
 		t.Helper()
 		id, err := identity.NewCommandID()
@@ -50,6 +51,7 @@ func TestAdminMFAResetFactorEffectNativeRowsPostgres(t *testing.T) {
 		{"OTP factors", otpFactorSQL},
 		{"OTP proof records", otpFactorVerificationSQL},
 		{"OTP management", otpFactorManagementSQL},
+		{"security-key enrollments", securityKeyEnrollmentSQL},
 	} {
 		if _, err := setup.Exec(f.ctx, migration.sql); err != nil {
 			t.Fatal("apply actual native schema suffix: "+migration.name, err)
@@ -139,7 +141,7 @@ VALUES('tenant-a','storage-owner',$1,$2,1,1,2,1,1,$3,'identity.mfa.enable',clock
 					t.Fatal(err)
 				}
 			}
-			effect, err := lockAdminMFAResetFactorEffect(f.ctx, store(tx), binding, intent)
+			effect, err := lockAdminMFAResetFactorEffect(f.ctx, store(tx), binding, intent, FactorProfiles{})
 			if err != nil {
 				t.Fatal("lock exact constrained native rows", err)
 			}
@@ -205,7 +207,7 @@ NOT EXISTS(SELECT 1 FROM identity_mfa.trusted_devices WHERE tenant_id='tenant-a'
 			t.Fatal(err)
 		}
 		binding := identity.CommandBinding{CommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(resetRaw)), TenantID: "tenant-a", UserID: "storage-owner", ActorID: "reset-administrator", ActorKind: authorization.SubjectUser, OperationID: "identity.admin.mfa-reset"}
-		if _, err := lockAdminMFAResetFactorEffect(f.ctx, store(tx), binding, intent); !errors.Is(err, identity.ForbiddenError{}) {
+		if _, err := lockAdminMFAResetFactorEffect(f.ctx, store(tx), binding, intent, FactorProfiles{}); !errors.Is(err, identity.ForbiddenError{}) {
 			t.Fatalf("native-all accepted unsupported external factor reference: %v", err)
 		}
 		if snapshot(tx) != before {
@@ -215,6 +217,55 @@ NOT EXISTS(SELECT 1 FROM identity_mfa.trusted_devices WHERE tenant_id='tenant-a'
 			t.Fatal(err)
 		}
 	})
+	// With security keys selected the guard follows live security-key state:
+	// an abandoned (expired) pending enrollment is erased by native-all while
+	// TOTP and OTP stay the erased active factors, and a disabled enrollment's
+	// surviving immutable reference no longer blocks recovery.
+	for _, c := range []struct {
+		name    string
+		pending bool
+	}{{"selected native all erases abandoned pending security key", true}, {"selected native all ignores stale security-key reference", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			tx, err := setup.Begin(f.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(context.Background())
+			factor := newID()
+			if c.pending {
+				if _, err := tx.Exec(f.ctx, `INSERT INTO identity_mfa.security_key_enrollments(tenant_id,user_id,factor_id,row_version,authority_version,rp_id,origin,rp_version,user_handle,created_command_id,created_purpose,created_at,expires_at)
+VALUES('tenant-a','storage-owner',$1,1,1,'example.com','https://login.example.com',1,decode(repeat('04',32),'hex'),$2,'identity.mfa.security-key-register-options',clock_timestamp()-interval '20 minutes',clock_timestamp()-interval '15 minutes')`, factor, keyCreate); err != nil {
+					t.Fatal("seed abandoned pending security key", err)
+				}
+			} else if _, err := tx.Exec(f.ctx, `INSERT INTO identity_mfa.factor_references(tenant_id,user_id,factor_id,method) VALUES('tenant-a','storage-owner',$1,'security-key')`, factor); err != nil {
+				t.Fatal("seed stale security-key reference", err)
+			}
+			intent, err := mfa.NewAdminMFAResetIntent(mfa.AdminMFAResetIntentSpec{TenantID: "tenant-a", UserID: "storage-owner", AdministratorID: "reset-administrator", ApproverID: "reset-approver", Target: mfa.AllFactors, ExpectedAuthorityVersion: 1, Reason: "synthetic private storage reset"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			binding := identity.CommandBinding{CommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(resetRaw)), TenantID: "tenant-a", UserID: "storage-owner", ActorID: "reset-administrator", ActorKind: authorization.SubjectUser, OperationID: "identity.admin.mfa-reset"}
+			if _, err := lockAdminMFAResetFactorEffect(f.ctx, store(tx), binding, intent, FactorProfiles{}); !errors.Is(err, identity.ForbiddenError{}) {
+				t.Fatalf("unselected native-all accepted a security-key reference: %v", err)
+			}
+			effect, err := lockAdminMFAResetFactorEffect(f.ctx, store(tx), binding, intent, FactorProfiles{OTP: true, SecurityKeys: true})
+			if err != nil {
+				t.Fatal("selected native-all denied without live security-key state", err)
+			}
+			if err := stageAdminMFAResetFactorEffect(f.ctx, store(tx), effect); err != nil {
+				t.Fatal(err)
+			}
+			var version string
+			var active int32
+			var pending, references int
+			if err := tx.QueryRow(f.ctx, `SELECT a.version::text,a.active_factors,(SELECT count(*) FROM identity_mfa.security_key_enrollments WHERE tenant_id='tenant-a' AND user_id='storage-owner'),(SELECT count(*) FROM identity_mfa.factor_references WHERE tenant_id='tenant-a' AND factor_id=$1) FROM identity_mfa.factor_authorities a WHERE a.tenant_id='tenant-a' AND a.user_id='storage-owner'`, factor).Scan(&version, &active, &pending, &references); err != nil {
+				t.Fatal(err)
+			}
+			if version != "2" || active != 0 || pending != 0 || references != 1 {
+				t.Fatal("selected native-all did not reset to known-empty with the reference intact", version, active, pending, references)
+			}
+		})
+	}
 	if snapshot(setup) != baseline {
 		t.Fatal("storage-only cases left persistent native effects")
 	}
