@@ -30,6 +30,29 @@ primary intent. Ordinary pending replay still denies. Current primary/native
 custody is rechecked around native readback and retention; original snapshots
 remain historical, never new freshness or permission to issue credentials.
 
+## Selected replay completion lifecycle
+
+Install `VelocityReplayCompletionMigrationSource` after the publication
+lifecycle expansion. It reserves two versions: the
+`velocity_replay_completions` table, keyed by tenant, boot epoch and lease
+generation, then a separate concurrent unique index on
+`velocity_epochs(tenant_id, epoch)` so two namespaces of one tenant cannot share
+a boot epoch. The index step runs outside a transaction; after an interrupted
+build, drop the invalid index concurrently before retrying.
+
+To record that a lease generation replayed the journal to its closed cut, call
+`PrepareReplayCompletion` with the live lease, trusted command, correlation and
+worker IDs and a `RiskReplayCompletedLifecycleWriter` (the canonical outbox
+contributor), then `PrepareCoveredClosureCompleted` instead of
+`PrepareCoveredClosure`. The first durable closure of a generation inserts the
+native completion row and stages `risk_valkey.replay_completed.v1` through the
+writer in the same transaction; a failed stage rolls both back. A retried
+closure, or one after renewal of the same generation, finds the row and emits
+nothing. A takeover is a new generation and completes once more. The event's
+version is the lease generation with no predecessor, bound through the feature
+snapshot-import path, and its actor is the worker service account. It is
+history only: it is not coverage, publication, health or admission.
+
 ## Selected canonical unavailable audit
 
 For durable epoch invalidation with audit, keep the genuine `VelocityHealthy`

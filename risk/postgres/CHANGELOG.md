@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Record each recovery lease generation's replay completion once:
+  `PrepareReplayCompletion` and `PrepareCoveredClosureCompleted` insert a
+  native completion row and stage `risk_valkey.replay_completed.v1` through a
+  `RiskReplayCompletedLifecycleWriter` in the closure transaction.
+  `VelocityReplayCompletionMigrationSource` adds the completion table, unique
+  per tenant, boot epoch and generation, and a concurrent unique index making
+  a boot epoch unique per tenant across namespaces. Pin the root and kernel
+  modules with the replay completion arm.
+
 - Bind kernel directory authority into HIBP cache reset and configuration
   change. `HIBPCacheResetExecutorConfig` requires `GlobalAuthorityID`; Prepare
   refuses a missing or disabled tenant and records the directory authority in

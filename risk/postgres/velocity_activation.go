@@ -80,7 +80,7 @@ func (r VelocityRecovery) Activate(ctx context.Context, lease VelocityRecoveryLe
 	if _, err := s.nativeVerifier.Confirmation(bounded, owned, exported, publication, confirmation); err != nil {
 		return VelocityHealthy{}, velocityPublicationError(bounded, err)
 	}
-	activated, err := r.primaryPublicationClosure(bounded, lease, false, true, &velocityPublicationCheck{cut: cut.state, id: b.ID, activate: true})
+	activated, err := r.primaryPublicationClosure(bounded, lease, false, true, &velocityPublicationCheck{cut: cut.state, id: b.ID, activate: true}, nil)
 	if err != nil {
 		return VelocityHealthy{}, velocityPublicationError(bounded, err)
 	}

@@ -94,7 +94,7 @@ func (r VelocityRecovery) publicationLifecycle(ctx context.Context, lease Veloci
 	if b != s.closureBinding(l, cut.state) {
 		return identity.InvalidInputError{Field: "velocity_publication"}
 	}
-	_, err = r.primaryPublicationClosure(bounded, lease, false, true, &velocityPublicationCheck{cut: cut.state, id: b.ID, persist: persist, audit: original, lifecycle: lifecycle})
+	_, err = r.primaryPublicationClosure(bounded, lease, false, true, &velocityPublicationCheck{cut: cut.state, id: b.ID, persist: persist, audit: original, lifecycle: lifecycle}, nil)
 	if original != nil {
 		if unknown, ok := errors.AsType[identity.UnknownCommitError](err); ok {
 			return errors.Join(unknown, bounded.Err())

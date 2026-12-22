@@ -96,10 +96,14 @@ func (r VelocityRecovery) CheckClosure(ctx context.Context, closure VelocityReco
 }
 
 func (r VelocityRecovery) primaryClosure(ctx context.Context, lease VelocityRecoveryLease, prepare, covered bool) (VelocityRecoveryClosure, error) {
-	return r.primaryPublicationClosure(ctx, lease, prepare, covered, nil)
+	return r.primaryPublicationClosure(ctx, lease, prepare, covered, nil, nil)
 }
 
-func (r VelocityRecovery) primaryPublicationClosure(ctx context.Context, lease VelocityRecoveryLease, prepare, covered bool, confirmation *velocityPublicationCheck) (VelocityRecoveryClosure, error) {
+func (r VelocityRecovery) primaryCompletedClosure(ctx context.Context, lease VelocityRecoveryLease, completion *velocityReplayCompletion) (VelocityRecoveryClosure, error) {
+	return r.primaryPublicationClosure(ctx, lease, true, true, nil, completion)
+}
+
+func (r VelocityRecovery) primaryPublicationClosure(ctx context.Context, lease VelocityRecoveryLease, prepare, covered bool, confirmation *velocityPublicationCheck, completion *velocityReplayCompletion) (VelocityRecoveryClosure, error) {
 	// Authenticate applied custody first without retaining its transaction.
 	// Recheck its seal and exact position under the final writer fence below:
 	// concurrent advancement or a newly committed tail must not be skipped.
@@ -187,6 +191,11 @@ func (r VelocityRecovery) primaryPublicationClosure(ctx context.Context, lease V
 		return VelocityRecoveryClosure{}, err
 	}
 	result := &velocityRecoveryClosure{lease: l, position: position, from: from, through: through, started: started}
+	if completion != nil {
+		if err := s.persistReplayCompletion(bounded, tx, l, completion, now); err != nil {
+			return VelocityRecoveryClosure{}, err
+		}
+	}
 	if confirmation != nil {
 		if err := s.confirmPublication(bounded, tx, l, result, confirmation, now); err != nil {
 			return VelocityRecoveryClosure{}, err
@@ -207,6 +216,9 @@ func (r VelocityRecovery) primaryPublicationClosure(ctx context.Context, lease V
 	if err := tx.Commit(bounded); err != nil {
 		if confirmation != nil && confirmation.audit != nil {
 			return VelocityRecoveryClosure{}, errors.Join(identity.UnknownCommitError{CommandID: confirmation.audit.command}, bounded.Err())
+		}
+		if completion != nil {
+			return VelocityRecoveryClosure{}, errors.Join(identity.UnknownCommitError{CommandID: completion.input.CommandID}, bounded.Err())
 		}
 		return VelocityRecoveryClosure{}, identity.UnavailableError{}
 	}
