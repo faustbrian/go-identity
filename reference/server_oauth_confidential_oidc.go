@@ -88,10 +88,10 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 		}
 	}
 	if n.resourceVerifier != nil {
-		op, err := oauthhttp.NewProtectedResourceMetadataOperation(context.Background(), oauthhttp.ProtectedResourceMetadataConfig{
+		op, err := oauthhttp.NewProtectedResourceMetadataOperation(ctx, oauthhttp.ProtectedResourceMetadataConfig{
 			Verifier: n.resourceVerifier, Network: network, SafeRate: safe, MaximumDuration: n.maximum,
 		})
-		if err == nil && !referenceResourceNamesAuthorizationServer(context.Background(), n.core, n.resourceVerifier) {
+		if err == nil && !referenceResourceNamesAuthorizationServer(ctx, n.core, n.resourceVerifier) {
 			err = identityhttp.ErrInvalidInput
 		}
 		if err == nil {
