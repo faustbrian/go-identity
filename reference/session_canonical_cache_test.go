@@ -165,6 +165,7 @@ func TestCanonicalSessionCacheRetainedHandleChecksOriginalGraphAdmission(t *test
 	cancelled, stop := context.WithCancel(t.Context())
 	stop()
 	assertDenied(cancelled, event)
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	assertDenied(nil, event)
 	assertDenied(t.Context(), identity.LifecycleEnvelopeV1{})
 	state.closed = true

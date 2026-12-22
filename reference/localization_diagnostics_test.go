@@ -169,7 +169,7 @@ func TestReferenceLocalizationDiagnosticsSurvivesClosureAndCancellation(t *testi
 	request := ReferenceDiagnosticsRequest{Context: selection}
 	for _, state := range []DiagnosticsStartupState{DiagnosticsStarting, DiagnosticsInitialized, DiagnosticsStopped} {
 		if state == DiagnosticsStopped {
-			if err := (StoreSet{state: features.state}).Close(t.Context()); err != nil {
+			if err := StoreSet(features).Close(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 		}

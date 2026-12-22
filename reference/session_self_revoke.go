@@ -237,6 +237,8 @@ func (s *sessionSelfRevokeState) revokeAdmitted(ctx context.Context, in sessionh
 		return out, identity.ConflictError{CommandID: in.CommandID}
 	case identity.CommitOutcomeInProgress:
 		return out, identity.InProgressError{CommandID: in.CommandID, RetryAfter: receipt.RetryAfter}
+	case identity.CommitOutcomeInvalid, identity.CommitOutcomeNotCommitted, identity.CommitOutcomeUnknown:
+		return out, session.ErrUnavailable
 	default:
 		return out, session.ErrUnavailable
 	}

@@ -169,6 +169,10 @@ func (c sessionEnrichmentSnapshotCallback) Enrich(ctx context.Context, source se
 	return projection, nil
 }
 
+// sessionEnrichmentSnapshotContext keeps the caller's cancellation for one
+// Capture call while hiding its values; it is never retained.
+//
+//glippy:ignore context/no-stored-context -- per-call wrapper that strips context values, never stored beyond the call.
 type sessionEnrichmentSnapshotContext struct{ context.Context }
 
 func (sessionEnrichmentSnapshotContext) Value(any) any { return nil }

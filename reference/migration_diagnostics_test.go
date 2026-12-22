@@ -181,7 +181,7 @@ func migrationDiagnosticsFixture(t *testing.T, operationTimeout time.Duration, a
 	stores.state.features = fixture.state.features
 	serverConfig.Profile = PostgresOnly
 	serverConfig.Migration.LockTimeout = 4 * time.Second
-	server, err := NewServer(serverConfig, dependencies, FeatureSet{state: stores.state})
+	server, err := NewServer(serverConfig, dependencies, FeatureSet(stores))
 	if err != nil {
 		t.Fatal("cannot construct server over migration owner", err)
 	}

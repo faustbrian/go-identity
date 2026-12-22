@@ -331,6 +331,8 @@ func (s *Server) ReferenceDiagnostics(ctx context.Context, req ReferenceDiagnost
 			summary.lifecycle = DiagnosticsInitialized
 		case identityhttp.ServerStopped:
 			summary.lifecycle = DiagnosticsStopped
+		case identityhttp.ServerNew, identityhttp.ServerDraining:
+			return ReferenceDiagnosticsResult{}, identity.UnavailableError{}
 		default:
 			return ReferenceDiagnosticsResult{}, identity.UnavailableError{}
 		}

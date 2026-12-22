@@ -60,7 +60,7 @@ func TestOrganizationFieldsHTTPBorrowsOnlySelectedNativeOwner(t *testing.T) {
 	profile := organization.OrganizationFieldsProfile{SchemaID: "extra", SchemaVersion: 1, Fingerprint: [32]byte{1}}
 	server.state.features.organization.fieldsProfile = profile
 	selected, err := server.organizationFieldsHTTPConfig(server.state.features.httpOrganization.config)
-	if err != nil || selected.Profile != profile {
+	if err != nil || selected == nil || selected.Profile != profile {
 		t.Fatal("selected structural profile changed", err)
 	}
 	borrowed, ok := selected.Service.(*OrganizationFieldsService)

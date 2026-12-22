@@ -32,7 +32,7 @@ func TestReferenceOperationalDiagnosticsComposesRetainedLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stores := StoreSet{state: features.state}
+	stores := StoreSet(features)
 	workers := WorkerSet{state: features.state}
 	wantPool, hasPool := stores.PostgreSQLMetadata()
 	wantWorkers, hasWorkers := workers.DeliveryMetadata()

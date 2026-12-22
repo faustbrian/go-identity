@@ -250,8 +250,10 @@ func (s *Server) oauthConfidentialOIDCFeatures(network identityhttp.NetworkConfi
 	} else if n.claims == confidentialOIDCName {
 		read, err = oauthhttp.NewProfileOIDCReadFeature(context.Background(), readConfig)
 	} else if n.claims == confidentialOIDCPhone {
+		//glippy:ignore context/no-background -- construction-time feature root, like the email and profile read features above.
 		read, err = oauthhttp.NewPhoneOIDCReadFeature(context.Background(), readConfig)
 	} else {
+		//glippy:ignore context/no-background -- construction-time feature root, like the email and profile read features above.
 		read, err = oauthhttp.NewOIDCReadFeature(context.Background(), readConfig)
 	}
 	if err != nil {

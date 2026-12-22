@@ -111,7 +111,7 @@ func (s *Server) guardAdminPasswordSetLifetime(next http.Handler) http.Handler {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(503)
+			w.WriteHeader(http.StatusServiceUnavailable)
 			_ = json.NewEncoder(w).Encode(passwordhttp.AdminPasswordSetResponse{CommitOutcome: "none", Error: "unavailable"})
 			return
 		}

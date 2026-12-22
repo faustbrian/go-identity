@@ -40,7 +40,7 @@ func (f FeatureSet) EmailLifecycleCheckpoints(c emailpg.LifecycleCheckpointConfi
 	if err != nil {
 		return nil, err
 	}
-	return &EmailLifecycleCheckpointWorker{service: UserAnonymizationService{state: f.state}, native: native}, nil
+	return &EmailLifecycleCheckpointWorker{service: UserAnonymizationService(f), native: native}, nil
 }
 
 // ContributeLifecycle conserves original native admission and same-transaction

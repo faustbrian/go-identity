@@ -233,6 +233,9 @@ func TestSessionEnrichmentSnapshotCacheCapacityAndSchemaOwnership(t *testing.T) 
 	defer profile.Close()
 	config.Enrichment.Schema.FieldNames[0] = "caller-owned mutation"
 	selection := profile.HTTPSelection()
+	if selection == nil {
+		t.Fatal("snapshot profile has no HTTP selection")
+	}
 	selection.Config.Schema.FieldNames[0] = "selection-owned mutation"
 	service := selectedSnapshotService(t, profile)
 	for i := 0; i < 2; i++ {
@@ -245,6 +248,9 @@ func TestSessionEnrichmentSnapshotCacheCapacityAndSchemaOwnership(t *testing.T) 
 		t.Fatal("hard retained-byte capacity was not enforced")
 	}
 	altered := profile.HTTPSelection()
+	if altered == nil {
+		t.Fatal("snapshot profile has no HTTP selection")
+	}
 	altered.Config.Schema.Version++
 	other, err := session.NewEnrichmentService(altered.Provider, altered.Config)
 	if err != nil {
@@ -365,6 +371,9 @@ func syntheticDisplaySnapshot(t testing.TB, revision uint64, fields ...session.E
 func selectedSnapshotService(t testing.TB, profile *SessionEnrichmentSnapshotProfile) *session.EnrichmentService {
 	t.Helper()
 	selection := profile.HTTPSelection()
+	if selection == nil {
+		t.Fatal("snapshot profile has no HTTP selection")
+	}
 	service, err := session.NewEnrichmentService(selection.Provider, selection.Config)
 	if err != nil {
 		t.Fatal(err)

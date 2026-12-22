@@ -21,13 +21,13 @@ func (f FeatureSet) MFAOTPRecoveryRegeneration() (mfa.RecoveryRegenerationServic
 	if f.state.features.mfaOTPEnrollment.regenerate == nil {
 		return nil, identity.UnavailableError{}
 	}
-	return composedMFAOTPRegeneration{state: f.state}, nil
+	return composedMFAOTPRegeneration(f), nil
 }
 
 type composedMFAOTPRegeneration struct{ state *storeState }
 
 func (f composedMFAOTPRegeneration) RecoveryRegenerate(ctx context.Context, r mfa.RecoveryRegenerateRequest) (mfa.RecoveryRegenerateResult, error) {
-	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.TenantID)
+	w, done, err := composedPasswordReset(f).enter(ctx, r.TenantID)
 	if err != nil {
 		return mfa.RecoveryRegenerateResult{}, err
 	}
@@ -35,7 +35,7 @@ func (f composedMFAOTPRegeneration) RecoveryRegenerate(ctx context.Context, r mf
 	return f.state.features.mfaOTPEnrollment.regenerate.RecoveryRegenerate(w, r)
 }
 func (f composedMFAOTPRegeneration) RecoverRecoveryRegenerate(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext) (mfa.RecoveryRegenerateResult, error) {
-	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, q.TenantID)
+	w, done, err := composedPasswordReset(f).enter(ctx, q.TenantID)
 	if err != nil {
 		return mfa.RecoveryRegenerateResult{}, err
 	}

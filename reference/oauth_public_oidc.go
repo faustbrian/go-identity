@@ -119,6 +119,9 @@ func validReferencePublicOIDCProtocol(p oauth.Config, graphBudget time.Duration,
 	case confidentialOIDCName:
 		oidcScopes = []string{"openid", "profile"}
 		publicScopes = oidcScopes
+	case confidentialOIDCPhone:
+		// Public OIDC clients cannot select phone claims.
+		return false
 	default:
 		return false
 	}

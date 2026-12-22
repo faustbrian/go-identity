@@ -116,6 +116,7 @@ func composeAdminPasswordSet(c StoreConfiguration, d ReferenceDependencies, rate
 	state := &adminPasswordSetState{keyed: keyed, sessions: sessions, revision: p.RequestKeys.Policy.PolicyVersion, now: clock, cookie: login.Issuance.Cookie, schema: login.Session.Schema}
 	if p.HTTP != nil {
 		h := p.HTTP
+		//glippy:ignore resource-not-closed -- a borrowed limiter is not ours to close; an owned one is closed on error and otherwise transferred to state.http.
 		admin, owns, err := selectReferenceAdminRate(organizationhttp.AdminRateConfig{Shared: rate.backend, Namespace: h.AdminNamespace, Key: h.AdminKey, Denied: h.Denied, Now: clock.Now, MaximumDuration: c.HTTPRate.MaximumDuration}, candidates)
 		if err != nil {
 			return nil, err
@@ -123,7 +124,7 @@ func composeAdminPasswordSet(c StoreConfiguration, d ReferenceDependencies, rate
 		cookie, err := state.cookie.DeletionAttributes()
 		if err != nil {
 			if owns {
-				admin.Close()
+				_ = admin.Close() // Close only marks the limiter closed and always returns nil.
 			}
 			return nil, err
 		}

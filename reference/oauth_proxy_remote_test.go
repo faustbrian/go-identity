@@ -38,7 +38,7 @@ func TestOAuthProxyInitiationOptInRejectsBrowserAndWrongApplication(t *testing.T
 		func(r *http.Request) { r.Header.Add("Authorization", "Bearer duplicate") },
 		func(r *http.Request) { r.URL.RawQuery = "target=other" },
 	} {
-		r := httptest.NewRequest(http.MethodPost, c.Initiation.Endpoint, strings.NewReader(`{}`))
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, c.Initiation.Endpoint, strings.NewReader(`{}`))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer synthetic")
 		change(r)

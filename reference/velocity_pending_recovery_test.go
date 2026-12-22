@@ -49,14 +49,14 @@ func TestPendingVelocityRecoveryUsesOnlyCurrentCapturedConnection(t *testing.T) 
 				}
 				return original, nil
 			}}
-			state.tenants["tenant"].health = health
+			velocityTestTenant(t, state).health = health
 			switch mode {
 			case "unactivated":
-				state.tenants["tenant"].health = nil
+				velocityTestTenant(t, state).health = nil
 			case "unsupported":
 				health.recoverPending = nil
 			case "busy":
-				state.tenants["tenant"].busy = true
+				velocityTestTenant(t, state).busy = true
 			case "foreign":
 				command = routerCommand(t, policy, keys, "foreign")
 			case "closed":
@@ -86,7 +86,7 @@ func TestPendingVelocityRecoveryUsesOnlyCurrentCapturedConnection(t *testing.T) 
 			if (mode == "late_cancel" || mode == "canceled") && !errors.Is(err, context.Canceled) {
 				t.Fatal("original context lost", err)
 			}
-			if mode != "unactivated" && state.tenants["tenant"].health != health {
+			if mode != "unactivated" && velocityTestTenant(t, state).health != health {
 				t.Fatal("recovery replaced captured authority")
 			}
 			if state.active != 0 {
@@ -140,7 +140,16 @@ func TestPendingVelocityRecoveryCancellationDrainsOwnedWork(t *testing.T) {
 	default:
 		t.Fatal("active recovery survived its completion")
 	}
-	if state.active != 0 || state.tenants["tenant"].busy {
+	if state.active != 0 || velocityTestTenant(t, state).busy {
 		t.Fatal("recovery retained busy work after cancellation")
 	}
+}
+
+func velocityTestTenant(t testing.TB, state *storeState) *tenantRecovery {
+	t.Helper()
+	tenant := state.tenants["tenant"]
+	if tenant == nil {
+		t.Fatal("velocity fixture lost its tenant")
+	}
+	return tenant
 }
