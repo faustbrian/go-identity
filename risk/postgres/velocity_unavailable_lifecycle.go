@@ -3,13 +3,17 @@ package postgres
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"strconv"
 	"time"
 
+	"github.com/faustbrian/go-audit"
+	auditpg "github.com/faustbrian/go-audit/postgres"
 	"github.com/faustbrian/go-authorization/v3"
+	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -105,6 +109,7 @@ type velocityWithdrawal struct {
 	correlation identity.CommandID
 	actor       identity.SubjectID
 	policy      uint64
+	policyID    string
 	occurred    time.Time
 }
 
@@ -154,9 +159,10 @@ func (s *velocityRecovery) persistEpochWithdrawal(ctx context.Context, tx pgx.Tx
 	}
 	before, after := revision, revision+1
 	if first {
-		// The head must be a publication, not an earlier withdrawal.
+		// A withdrawal head is not a first withdrawal: emit nothing and let the
+		// owner's state change proceed, as retirement does.
 		if withdrawn == revision {
-			return identity.UnavailableError{}
+			return nil
 		}
 	} else {
 		if withdrawn != revision || string(retained) != string(eventBytes) {
@@ -179,6 +185,10 @@ func (s *velocityRecovery) persistEpochWithdrawal(ctx context.Context, tx pgx.Tx
 		return identity.UnavailableError{}
 	}
 	inserted, err := w.writer.PersistRiskEpochUnavailable(ctx, tx, projection)
+	var conflict identity.ConflictError
+	if errors.As(err, &conflict) {
+		return conflict
+	}
 	if err != nil || inserted != first {
 		return velocityPublicationError(ctx, identity.UnavailableError{})
 	}
@@ -193,11 +203,14 @@ func (s *velocityRecovery) persistEpochWithdrawal(ctx context.Context, tx pgx.Tx
 }
 
 // VelocityRetirementLifecycleInput is trusted service attribution for the
-// withdrawal event a retiring acquisition emits, never request data. IDs use
-// the canonical internal form. Select a distinct command per acquisition.
+// withdrawal event and retirement audit a retiring acquisition emits, never
+// request data. IDs use the canonical internal form. Each emitting acquisition
+// needs a distinct command: the command keys the outbox binding, so reusing
+// one for a second withdrawal is refused with ConflictError.
 type VelocityRetirementLifecycleInput struct {
 	CommandID, CorrelationID identity.CommandID
 	WorkerActorID            identity.SubjectID
+	PolicyID                 string
 }
 
 // AcquireRetiringLifecycle is Acquire that also withdraws the lifecycle of the
@@ -211,7 +224,9 @@ type VelocityRetirementLifecycleInput struct {
 // A head that is already a withdrawal, or no recorded publication, emits
 // nothing. Renew itself never emits. A later publication of the same epoch
 // supersedes an earlier withdrawal with a new head. The event carries no
-// cause; join it to the acquisition through its command ID. An outbox failure
+// cause; the same transaction stages the protected
+// identity.risk_valkey.retire_epoch audit with the same command, worker and
+// correlation, so the cause joins through the command ID. An outbox failure
 // aborts the acquisition. A retried call after an ambiguous result finds the
 // head already withdrawn and emits nothing more.
 func (r VelocityRecovery) AcquireRetiringLifecycle(ctx context.Context, tenant string, epoch [16]byte, i VelocityRetirementLifecycleInput, writer RiskEpochUnavailableLifecycleWriter) (VelocityRecoveryLease, error) {
@@ -222,7 +237,7 @@ func (r VelocityRecovery) AcquireRetiringLifecycle(ctx context.Context, tenant s
 	if r.state == nil || writer == nil || writer.RiskEpochUnavailableSchema() != identity.LifecycleRiskEpochUnavailableV1 {
 		return VelocityRecoveryLease{}, invalid
 	}
-	for _, id := range []string{string(i.CommandID), string(i.CorrelationID), string(i.WorkerActorID)} {
+	for _, id := range []string{string(i.CommandID), string(i.CorrelationID), string(i.WorkerActorID), i.PolicyID} {
 		if _, err := identity.ParseCommandID(id); err != nil {
 			return VelocityRecoveryLease{}, invalid
 		}
@@ -235,7 +250,7 @@ func (r VelocityRecovery) AcquireRetiringLifecycle(ctx context.Context, tenant s
 	if err != nil {
 		return VelocityRecoveryLease{}, err
 	}
-	return r.acquire(ctx, tenant, epoch, &velocityWithdrawal{writer: writer, event: event, command: i.CommandID, correlation: i.CorrelationID, actor: i.WorkerActorID, policy: admission.PolicyVersion})
+	return r.acquire(ctx, tenant, epoch, &velocityWithdrawal{writer: writer, event: event, command: i.CommandID, correlation: i.CorrelationID, actor: i.WorkerActorID, policy: admission.PolicyVersion, policyID: i.PolicyID})
 }
 
 // withdrawEndedPublication runs in the acquisition transaction before the
@@ -256,6 +271,38 @@ func (s *velocityRecovery) withdrawEndedPublication(ctx context.Context, tx pgx.
 	if text == "0" || withdrawnText != nil && *withdrawnText == text {
 		return nil
 	}
-	w.occurred = now
+	w.occurred = now.UTC()
+	if err := stageVelocityRetirementAudit(ctx, tx, tenant, epoch, w); err != nil {
+		return err
+	}
 	return s.persistEpochWithdrawal(ctx, tx, tenant, epoch, w, true)
+}
+
+// stageVelocityRetirementAudit stages the protected retire_epoch audit for one
+// emitting acquisition in its transaction. A duplicate is refused: each
+// emitting acquisition prepares a fresh record.
+func stageVelocityRetirementAudit(ctx context.Context, tx pgx.Tx, tenant string, epoch [16]byte, w velocityWithdrawal) error {
+	builder, err := identity.NewIdentitySecurityEventV1(clock.System{})
+	if err != nil {
+		return err
+	}
+	record, err := builder.BuildRiskValkeyRetirement(ctx, identity.RiskValkeyRetirementEventInput{
+		OccurredAt: w.occurred, TenantID: identity.TenantID(tenant), EpochID: identity.SubjectID(base64.RawURLEncoding.EncodeToString(epoch[:])),
+		CommandID: w.command, CorrelationID: w.correlation, WorkerActorID: w.actor, PolicyID: w.policyID, PolicyVersion: w.policy,
+	})
+	if err != nil {
+		return err
+	}
+	writer, err := auditpg.NewTx(tx, auditpg.Config{MaxBatchRecords: 1, MaxBatchBytes: 16384})
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	result, err := writer.Stage(ctx, []audit.Record{record})
+	if err != nil {
+		return errors.Join(identity.UnavailableError{}, err)
+	}
+	if len(result.Results) != 1 || result.Results[0].RecordID != record.ID() || result.Results[0].Status != audit.AppendAccepted {
+		return identity.ConflictError{CommandID: w.command}
+	}
+	return nil
 }

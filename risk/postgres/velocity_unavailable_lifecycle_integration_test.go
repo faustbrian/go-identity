@@ -252,6 +252,23 @@ CREATE TRIGGER reject_epoch_unavailable BEFORE INSERT ON public.outbox_messages 
 		}
 	})
 
+	t.Run("withdrawal-head-invalidates-without-event", func(t *testing.T) {
+		f, healthy, tenant := healthyPublishedEpoch(t, ctx, journal, writer, 158)
+		lifecycle := prepare(f, healthy)
+		// Mixed mode: a still-healthy epoch whose head is already a withdrawal
+		// (for example republished without a lifecycle event after a takeover
+		// withdrew it). Invalidation proceeds and emits nothing, as retirement does.
+		if _, err := config.Pool.Raw().Exec(ctx, `UPDATE risk_store.velocity_epochs SET lifecycle_revision=2,unavailable_lifecycle_revision=2,unavailable_lifecycle_event_id=decode(repeat('ef',16),'hex') WHERE tenant_id=$1 AND namespace_digest=$2 AND epoch=$3`, f.l.state.tenant, journal.state.namespace, f.l.state.epoch[:]); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.r.InvalidateHealthyLifecycle(ctx, lifecycle); err != nil {
+			t.Fatal("invalidation refused a withdrawal head", err)
+		}
+		if state, revision, _ := epochState(f); state != "unavailable" || revision != "2" || unavailableMessages(tenant) != 0 {
+			t.Fatal("withdrawal head emitted or did not invalidate", state, revision)
+		}
+	})
+
 	t.Run("half-null-withdrawal-rejected", func(t *testing.T) {
 		f, _, _ := healthyPublishedEpoch(t, ctx, journal, writer, 157)
 		for name, set := range map[string]string{

@@ -3,6 +3,8 @@
 package postgres
 
 import (
+	"errors"
+	"github.com/faustbrian/go-audit"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -46,15 +48,35 @@ func TestAcquireRetiringLifecycleWithdrawsUnwithdrawnPublicationHead(t *testing.
 		}
 		return state, revision
 	}
-	retire := func(r VelocityRecovery, tenant string, next byte) error {
+	const worker identity.SubjectID = "AgICAgICAgICAgICAgICAg"
+	const policyID = "AwMDAwMDAwMDAwMDAwMDAw"
+	attribution := func() VelocityRetirementLifecycleInput {
 		t.Helper()
 		command, err := identity.NewCommandID()
 		if err != nil {
 			t.Fatal(err)
 		}
+		correlation, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return VelocityRetirementLifecycleInput{CommandID: command, CorrelationID: correlation, WorkerActorID: worker, PolicyID: policyID}
+	}
+	var last VelocityRetirementLifecycleInput
+	retire := func(r VelocityRecovery, tenant string, next byte) error {
+		t.Helper()
+		last = attribution()
 		expire(tenant)
-		_, err = r.AcquireRetiringLifecycle(ctx, tenant, [16]byte{next}, VelocityRetirementLifecycleInput{CommandID: command, CorrelationID: command, WorkerActorID: identity.SubjectID(command)}, writer)
+		_, err := r.AcquireRetiringLifecycle(ctx, tenant, [16]byte{next}, last, writer)
 		return err
+	}
+	retirementAudits := func(tenant string) int {
+		t.Helper()
+		var n int
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM audit.records WHERE tenant_id=$1 AND action='identity.risk_valkey.retire_epoch'`, tenant).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
 	}
 	confirmedReplaying := func(epoch byte) (velocityActivationCase, string) {
 		t.Helper()
@@ -91,11 +113,24 @@ func TestAcquireRetiringLifecycleWithdrawsUnwithdrawnPublicationHead(t *testing.
 			t.Fatal(err)
 		}
 		event, err := identity.ParseLifecycleEnvelopeV1(raw)
-		if err != nil || event.Record().AggregateVersion != 2 || event.Record().EpochUnavailable.BeforeVersion != 1 {
-			t.Fatal("retirement withdrawal is not the next epoch transition", err)
+		s := event.Record()
+		if err != nil || s.AggregateVersion != 2 || s.EpochUnavailable.BeforeVersion != 1 || s.CommandID != last.CommandID || s.CorrelationID != last.CorrelationID || s.Actor.ID != worker {
+			t.Fatal("retirement withdrawal is not the attributed next epoch transition", err)
 		}
-		// The unpublished successor retires without an event.
-		if err := retire(f.r, string(tenant), 172); err != nil || messages(string(tenant)) != 1 {
+		// The cause joins through the command: one protected retire_epoch audit
+		// with the same command, worker and correlation.
+		var wire []byte
+		if err := db.QueryRow(ctx, `SELECT canonical_record FROM audit.records WHERE tenant_id=$1 AND action='identity.risk_valkey.retire_epoch'`, string(tenant)).Scan(&wire); err != nil {
+			t.Fatal("retirement audit missing", err)
+		}
+		record, err := audit.ParseCanonicalJSON(wire, audit.DefaultLimits())
+		if err != nil || record.Context().CausationID() != string(last.CommandID) || record.Attributes()["command.id"] != string(last.CommandID) ||
+			record.Context().CorrelationID() != string(last.CorrelationID) || record.Actor().ID() != string(worker) || record.Actor().Kind() != audit.ActorSystem ||
+			record.Attributes()["retention.class"] != "protected" || record.Subject().ID() != string(s.AggregateID) {
+			t.Fatal("retirement audit does not carry the withdrawal's attribution", err)
+		}
+		// The unpublished successor retires without an event or audit.
+		if err := retire(f.r, string(tenant), 172); err != nil || messages(string(tenant)) != 1 || retirementAudits(string(tenant)) != 1 {
 			t.Fatal("retiring an unpublished epoch emitted a withdrawal", err)
 		}
 	})
@@ -141,12 +176,8 @@ func TestAcquireRetiringLifecycleWithdrawsUnwithdrawnPublicationHead(t *testing.
 
 	t.Run("same-epoch-takeover", func(t *testing.T) {
 		f, tenant := confirmedReplaying(169)
-		command, err := identity.NewCommandID()
-		if err != nil {
-			t.Fatal(err)
-		}
 		expire(tenant)
-		if _, err := f.r.AcquireRetiringLifecycle(ctx, tenant, f.l.state.epoch, VelocityRetirementLifecycleInput{CommandID: command, CorrelationID: command, WorkerActorID: identity.SubjectID(command)}, writer); err != nil {
+		if _, err := f.r.AcquireRetiringLifecycle(ctx, tenant, f.l.state.epoch, attribution(), writer); err != nil {
 			t.Fatal(err)
 		}
 		state, revision := epochRow(tenant, f.l.state.epoch)
@@ -155,7 +186,7 @@ func TestAcquireRetiringLifecycleWithdrawsUnwithdrawnPublicationHead(t *testing.
 		}
 		// The next generation is a new takeover of an already-withdrawn head.
 		expire(tenant)
-		if _, err := f.r.AcquireRetiringLifecycle(ctx, tenant, f.l.state.epoch, VelocityRetirementLifecycleInput{CommandID: command, CorrelationID: command, WorkerActorID: identity.SubjectID(command)}, writer); err != nil || messages(tenant) != 1 {
+		if _, err := f.r.AcquireRetiringLifecycle(ctx, tenant, f.l.state.epoch, attribution(), writer); err != nil || messages(tenant) != 1 {
 			t.Fatal("withdrawn head emitted again on takeover", err)
 		}
 	})
@@ -213,6 +244,23 @@ CREATE TRIGGER reject_retirement_unavailable BEFORE INSERT ON public.outbox_mess
 		}
 		if err := retire(f.r, string(tenant), 177); err != nil || messages(string(tenant)) != 1 {
 			t.Fatal("retry after the outbox recovered did not withdraw once", err)
+		}
+	})
+
+	t.Run("reused-command-conflicts", func(t *testing.T) {
+		f, _, tenant := healthyPublishedEpoch(t, ctx, journal, writer, 160)
+		if err := retire(f.r, string(tenant), 180); err != nil || messages(string(tenant)) != 1 {
+			t.Fatal(err)
+		}
+		reused := last
+		g, _, other := healthyPublishedEpoch(t, ctx, journal, writer, 159)
+		expire(string(other))
+		var conflict identity.ConflictError
+		if _, err := g.r.AcquireRetiringLifecycle(ctx, string(other), [16]byte{181}, reused, writer); !errors.As(err, &conflict) || messages(string(other)) != 0 || retirementAudits(string(other)) != 0 {
+			t.Fatal("reused command was not refused as a conflict", err)
+		}
+		if state, _ := epochRow(string(other), g.l.state.epoch); state != "healthy" {
+			t.Fatal("refused acquisition retired the epoch", state)
 		}
 	})
 

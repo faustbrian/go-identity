@@ -12,8 +12,12 @@
   when a new boot epoch retires an epoch, or a same-epoch takeover clears its
   publication, while its lifecycle head is an unwithdrawn publication,
   including one a Renew or Restart already cleared. Renew never emits; a later
-  publication supersedes an earlier withdrawal; the cause joins through the
-  event's command ID.
+  publication supersedes an earlier withdrawal. Each emitting acquisition
+  stages the protected `identity.risk_valkey.retire_epoch` audit with the same
+  command, worker and correlation, so the cause joins through the command ID;
+  a reused command is refused with `ConflictError`. Invalidation of a
+  still-healthy epoch whose head is already a withdrawal proceeds without an
+  event. Pin the root with the retirement security event.
 
 - Record each recovery lease generation's replay completion once:
   `PrepareReplayCompletion` and `PrepareCoveredClosureCompleted` insert a
