@@ -3,6 +3,8 @@ package postgres
 import (
 	"testing"
 
+	"github.com/faustbrian/go-authorization/v3"
+
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
@@ -33,9 +35,9 @@ func TestOneTapOriginRetirementPreAuthKeepsOriginalSelectedScope(t *testing.T) {
 	if err := validateOneTapRetirementPreAuth(scope, original, record, provider); err != nil {
 		t.Fatal("original flow did not match its retained Start and provider", err)
 	}
-	for _, kind := range []string{"origin", "tenant", "flow", "provider", "profile", "purpose", "policy"} {
+	for _, kind := range []string{"origin", "tenant", "flow", "provider", "profile", "purpose", "policy", "correlation", "record", "anonymous", "actor", "user", "selected"} {
 		t.Run(kind, func(t *testing.T) {
-			candidate, binding := scope, original
+			candidate, binding, chosen := scope, original, provider
 			switch kind {
 			case "origin":
 				candidate.OriginCommandID = "AwMDAwMDAwMDAwMDAwMDAw"
@@ -51,8 +53,20 @@ func TestOneTapOriginRetirementPreAuthKeepsOriginalSelectedScope(t *testing.T) {
 				candidate.GrantPurpose = "identity.oauth.callback"
 			case "policy":
 				binding.PolicyVersion--
+			case "correlation":
+				binding.CorrelationID = "BQUFBQUFBQUFBQUFBQUFBQ"
+			case "record":
+				binding.RecordID = "BgYGBgYGBgYGBgYGBgYGBg"
+			case "anonymous":
+				binding.AnonymousFlowID = "BgYGBgYGBgYGBgYGBgYGBg"
+			case "actor":
+				binding.ActorKind = authorization.SubjectUser
+			case "user":
+				binding.UserID = "onetap-user"
+			case "selected":
+				chosen.ClientID = "other-client"
 			}
-			if validateOneTapRetirementPreAuth(candidate, binding, record, provider) == nil {
+			if validateOneTapRetirementPreAuth(candidate, binding, record, chosen) == nil {
 				t.Fatal("foreign original selection acquired pre-auth retirement")
 			}
 		})

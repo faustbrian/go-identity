@@ -29,6 +29,13 @@ func RetireAssertionOneTapPreAuth(ctx context.Context, w kernel.Work, owner kern
 	if err != nil {
 		return err
 	}
+	return retireOneTapPreAuth(ctx, w, scope, c, original, record, selected)
+}
+
+// retireOneTapPreAuth runs the exact original CAS for an already derived
+// native retirement scope. Only RetireAssertionOneTapPreAuth derives scope.
+func retireOneTapPreAuth[R SessionRows](ctx context.Context, w PreAuthWriter[R], scope kernel.OneTapOriginRetirementScope, c Config,
+	original identity.CommandBinding, record session.PreAuthTransaction, selected session.PreAuthProviderBinding) error {
 	if err := validateOneTapRetirementPreAuth(scope, original, record, selected); err != nil {
 		return err
 	}

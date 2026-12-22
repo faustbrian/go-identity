@@ -126,13 +126,7 @@ func TestOneTapPreAuthRetirementCASRetiresOriginalExactlyOnce(t *testing.T) {
 			}
 			loser <- tag.RowsAffected()
 		}()
-		var waiting bool
-		for !waiting {
-			if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND wait_event_type='Lock')`, second.Conn().PgConn().PID()).Scan(&waiting); err != nil {
-				t.Fatal(err)
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
+		awaitRetirementLockWait(t, ctx, pool.Raw(), second.Conn().PgConn().PID(), loser)
 		if err := winner.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -171,4 +165,29 @@ func raceRetirement(ctx context.Context, pool *pgxpool.Pool, statement string, a
 		return -1
 	}
 	return tag.RowsAffected()
+}
+
+// awaitRetirementLockWait returns once pid waits on a row lock. It fails
+// instead of hanging when the waiter finishes early or the deadline passes.
+func awaitRetirementLockWait[T any](t *testing.T, ctx context.Context, pool *pgxpool.Pool, pid uint32, finished chan T) {
+	t.Helper()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	for {
+		var waiting bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND wait_event_type='Lock')`, pid).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			return
+		}
+		select {
+		case result := <-finished:
+			finished <- result
+			t.Fatal("concurrent writer finished without waiting on the held row lock", result)
+		case <-deadline.C:
+			t.Fatal("concurrent writer never waited on the held row lock")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 }
