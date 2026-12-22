@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Pass through the native keyed phone-change send and update owners'
+  dedicated `ProofDeniedError` from request-key preparation. Phone enrollment,
+  removal and every helper `ForbiddenError` stay redacted.
+
 - Pass through the native keyed email address-removal owner's dedicated
   `ProofDeniedError` from request-key preparation.
 
