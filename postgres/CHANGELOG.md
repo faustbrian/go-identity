@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add the `identity/risk` global-compromise consumer:
+  `LockRiskGlobalConsumer` reads the original committed compromise and frozen
+  contract, and `AcknowledgeRiskGlobalConsumer` records only that consumer as
+  applied once, without a writer drain. `RiskGlobalConsumerMigrationSource`,
+  installed after the proxy consumer migration, widens the acknowledgement
+  shape (NOT VALID, then validated).
+
 - Pass through the native keyed OAuth account link start owner's dedicated
   `ProofDeniedError` from request-key preparation.
 
