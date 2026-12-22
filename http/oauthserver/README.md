@@ -231,6 +231,18 @@ network policy. A router serves one protected resource: the well-known path is
 fixed, so mount at most one such operation per router, for the resource whose
 origin that router serves.
 
+Use `NewProtectedResourceMetadataOperationWithChallenges` to also get a
+`ResourceChallenger` for the resource's own protected routes. Its
+`Write(w, err, demanded)` answers a failed request: pass
+`oauth.ErrMissingResourceToken` when no bearer token was sent, or the error
+`Verify` returned, and the catalog scope the route demanded. A missing or
+invalid token is 401 and insufficient scope is 403, each with a
+`WWW-Authenticate` Bearer challenge whose `resource_metadata` names the mounted
+document (RFC 9728 section 5). Anything else, including an out-of-catalog
+demand, is 503 without a challenge. The challenger exists only with its
+mounted operation, so it never points clients at a document nobody serves.
+Malformed requests remain the route's own 400.
+
 ## OIDC discovery, keys and UserInfo
 
 Select `NewOIDCReadFeature` with the native OIDC child and the same protocol

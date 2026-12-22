@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `NewProtectedResourceMetadataOperationWithChallenges` and
+  `ResourceChallenger`. Protected routes answer missing or invalid tokens with
+  401 and insufficient scope with 403, each carrying a Bearer challenge whose
+  `resource_metadata` names the mounted RFC 9728 document.
+
 - Opt into `GET /.well-known/oauth-protected-resource` with
   `NewProtectedResourceMetadataOperation`. It serves a single-client resource
   verifier's RFC 9728 document on the resource origin only and refuses the
