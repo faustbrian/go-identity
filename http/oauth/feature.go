@@ -238,12 +238,13 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 		status, code := http.StatusServiceUnavailable, "unavailable"
 		var invalid identity.InvalidInputError
 		var forbidden identity.ForbiddenError
+		var proofDenied identity.ProofDeniedError
 		var conflict identity.ConflictError
 		var oauthError *oauth.Error
 		switch {
 		case errors.As(cause, &invalid), errors.Is(cause, identityhttp.ErrInvalidInput):
 			status, code = 400, "invalid_request"
-		case errors.As(cause, &forbidden):
+		case errors.As(cause, &forbidden), errors.As(cause, &proofDenied):
 			status, code = 403, "denied"
 		case errors.As(cause, &conflict):
 			status, code = 409, "conflict"

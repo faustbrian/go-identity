@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Map an owner's `identity.ProofDeniedError` to 403 `denied`, like
+  `identity.ForbiddenError`, instead of 503.
+
 - Explicitly expose generic direct-assertion One Tap callbacks with original
   HTTPS browser/device/CSRF admission and fresh-commit-only credential delivery.
   The existing Google-only constructor and wire remain unchanged.

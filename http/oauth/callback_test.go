@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	oauthhttp "github.com/faustbrian/go-identity/http/oauth"
 	"github.com/faustbrian/go-identity/oauth"
@@ -23,6 +24,7 @@ import (
 type callbackProbe struct {
 	sources, callbacks int
 	last               oauth.Callback
+	sourceErr          error
 }
 
 type startProbe struct{}
@@ -40,6 +42,9 @@ func (sessionProbe) Get(context.Context, session.GetRequest) (session.GetResult,
 func (p *callbackProbe) CallbackRateSource(_ context.Context, r oauth.CallbackRequest) (oauth.CallbackRateContext, error) {
 	p.sources++
 	p.last = r.Callback
+	if p.sourceErr != nil {
+		return oauth.CallbackRateContext{}, p.sourceErr
+	}
 	return oauth.CallbackRateContext{}, identityhttp.ErrUnavailable
 }
 func (p *callbackProbe) Callback(context.Context, oauth.CallbackRequest) (oauth.CallbackResult, error) {
@@ -121,6 +126,20 @@ func TestCallbackRejectsIssuerMixupBeforeNativeLookupOrExchange(t *testing.T) {
 	if err := input.Use(t.Context(), func(context.Context, []byte, []byte) error { return nil }); err == nil {
 		t.Fatal("failed native lookup retained callback secrets after handler return")
 	}
+	// The shared feature rejection maps an owner's definite proof denial to
+	// 403 like ForbiddenError; an outage stays 503.
+	for _, tc := range []struct {
+		err    error
+		status int
+	}{{identity.ProofDeniedError{}, http.StatusForbidden}, {identity.UnavailableError{}, http.StatusServiceUnavailable}} {
+		probe.sourceErr = tc.err
+		response = httptest.NewRecorder()
+		bound.ServeHTTP(response, valid.Clone(t.Context()))
+		if response.Code != tc.status || !strings.Contains(response.Body.String(), map[int]string{403: `"denied"`, 503: `"unavailable"`}[tc.status]) {
+			t.Fatal("owner failure mapped to the wrong status", tc.err, response.Code)
+		}
+	}
+	probe.sourceErr, probe.sources = nil, 1
 	response = httptest.NewRecorder()
 	bound.ServeHTTP(response, nil)
 	if response.Code != http.StatusBadRequest || probe.sources != 1 {
