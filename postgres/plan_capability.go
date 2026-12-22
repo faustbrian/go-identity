@@ -106,7 +106,7 @@ func validateCapabilityPlan(binding identity.CommandBinding, plan *CapabilityPla
 			return invalidPlan()
 		}
 	case oneTapCallbackPurpose:
-		if !validOneTapCallbackBinding(binding) {
+		if !validOneTapCallbackBinding(binding) && !validOneTapLinkCallbackBinding(binding) {
 			return invalidPlan()
 		}
 	case ssoOIDCSigninPurpose:

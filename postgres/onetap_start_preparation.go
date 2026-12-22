@@ -42,11 +42,11 @@ func oneTapCallbackDescriptor() ContributorDescriptor {
 }
 
 func oneTapStartClaim(q claimRequest) bool {
-	return q.feature != nil && q.purpose == oneTapStartPurpose && *q.feature == OneTapStartOperation()
+	return q.feature != nil && q.purpose == oneTapStartPurpose && oneTapStartOperation(*q.feature)
 }
 
 func oneTapCallbackClaim(q claimRequest) bool {
-	return q.feature != nil && q.purpose == oneTapCallbackPurpose && *q.feature == OneTapCallbackOperation()
+	return q.feature != nil && q.purpose == oneTapCallbackPurpose && oneTapCallbackOperation(*q.feature)
 }
 
 func oneTapStartSelected(p CommandPlan) bool {
@@ -61,9 +61,18 @@ func validOneTapStartBinding(b identity.CommandBinding) bool {
 	return b.ActorKind == authorization.SubjectServiceAccount && b.RecordID == b.AnonymousFlowID && b.ValidateFor(OneTapStartOperation()) == nil
 }
 
+// validOneTapAnyStartBinding admits the anonymous start or the signed-in link
+// start, each only under its own exact schema.
+func validOneTapAnyStartBinding(b identity.CommandBinding) bool {
+	if b.SchemaID == OneTapLinkStartOperation().SchemaID {
+		return validOneTapLinkStartBinding(b)
+	}
+	return validOneTapStartBinding(b)
+}
+
 func validOneTapStartPlan(b identity.CommandBinding, p CommandPlan) bool {
 	lifecycle := LifecyclePlan{EventType: "session.preauth-issued.v1", AfterVersion: 1}
-	if !validOneTapStartBinding(b) || p.Feature == nil || p.Feature.Operation != OneTapStartOperation() || p.Feature.Contributor != oneTapStartDescriptor() ||
+	if p.Feature == nil || !oneTapStartOperation(p.Feature.Operation) || b.SchemaID != p.Feature.Operation.SchemaID || !validOneTapAnyStartBinding(b) || p.Feature.Contributor != oneTapStartDescriptor() ||
 		p.SubjectType != "preauth_transaction" || p.Lifecycle == nil || *p.Lifecycle != lifecycle || p.Capability != nil || p.Delivery != nil || p.CommandCounters != nil {
 		return false
 	}
@@ -77,7 +86,13 @@ func oneTapStartGrantSubject(b identity.CommandBinding, p CommandPlan, payload c
 		return "", invalidWork()
 	}
 	meta := p.CapabilityIssuance.Grants[0]
-	if payload.Subject != b.AnonymousFlowID || payload.Resource != b.RecordID || payload.Tenant != string(b.TenantID) ||
+	// A capability subject is an opaque scope: the anonymous flow, or the
+	// signed-in user who started the link flow. The flow is always the resource.
+	subject := b.AnonymousFlowID
+	if p.Feature.Operation == OneTapLinkStartOperation() {
+		subject = string(b.UserID)
+	}
+	if payload.Subject != subject || payload.Resource != b.RecordID || payload.Tenant != string(b.TenantID) ||
 		payload.CorrelationID != b.CorrelationID || payload.ID != meta.CapabilityID || payload.Operation != oneTapCallbackPurpose ||
 		payload.Bearer || payload.MaxUses != 1 || !payload.ExpiresAt.Equal(meta.ExpiresAt) {
 		return "", invalidWork()
@@ -88,5 +103,5 @@ func oneTapStartGrantSubject(b identity.CommandBinding, p CommandPlan, payload c
 	if issued.Location() != time.UTC || issued.Unix() <= 0 || issued.Nanosecond() != 0 || !payload.NotBefore.Equal(issued) || !payload.ExpiresAt.After(issued) || payload.ExpiresAt.Sub(issued) > 5*time.Minute {
 		return "", invalidWork()
 	}
-	return b.AnonymousFlowID, nil
+	return subject, nil
 }

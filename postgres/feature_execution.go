@@ -238,6 +238,9 @@ func validateFeatureCommand(phase FeatureExecutionContributor, command identity.
 			return invalidPlan()
 		}
 	}
+	if plan.Feature != nil && plan.Feature.Operation == OneTapLinkStartOperation() && !validOneTapLinkStartCommand(command, plan) {
+		return invalidPlan()
+	}
 	if plan.Feature != nil && plan.SCIMBulkDenial == 0 && scimUserUpdateSelected(plan.Feature.Operation) {
 		update, err := scimUserUpdateCommandPlan(command)
 		_, finalCheck := phase.(FeatureCommitContributor)
@@ -808,6 +811,10 @@ func (r *ContributorRegistry) admitFeaturePlanMode(b identity.CommandBinding, fi
 				}
 			case SSOOIDCExplicitLinkCallbackOperation():
 				if _, ok := feature.contributor.(SSOOIDCExplicitLinkContributor); !ok {
+					return nil, invalidPlan()
+				}
+			case OneTapLinkCallbackOperation():
+				if _, ok := feature.contributor.(OneTapExplicitLinkContributor); !ok {
 					return nil, invalidPlan()
 				}
 			case ssoOIDCSigninOperation():
@@ -1669,6 +1676,9 @@ func (c *Coordinator) checkFeatureCommit(w Work) (err error) {
 	}
 	if w.state.feature.Operation == SSOOIDCExplicitLinkCallbackOperation() {
 		return w.checkSSOOIDCExplicitLinkFinal()
+	}
+	if w.state.feature.Operation == OneTapLinkCallbackOperation() {
+		return w.checkOneTapExplicitLinkFinal()
 	}
 	return w.checkPasswordHashUpgradeFinal()
 }

@@ -318,7 +318,7 @@ func validateIssuanceContributor(b identity.CommandBinding, p *CapabilityIssuanc
 		if grant.Purpose == ssoSAMLLogoutRelaySettlePurpose && !validSSOSAMLLogoutRelayIssueBinding(b) {
 			return invalidPlan()
 		}
-		if grant.Purpose == oneTapCallbackPurpose && !validOneTapStartBinding(b) {
+		if grant.Purpose == oneTapCallbackPurpose && !validOneTapAnyStartBinding(b) {
 			return invalidPlan()
 		}
 		if grant.Purpose == oauthProxyForwardPurpose && !validOAuthProxyStartBinding(b) {

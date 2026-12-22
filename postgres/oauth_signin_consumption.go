@@ -92,6 +92,16 @@ type SSOOIDCExplicitLinkContributor interface {
 	ValidateSSOOIDCExplicitLinkConsumption(identity.Command, CapabilityPlan) error
 }
 
+// OneTapExplicitLinkContributor owns only the signed-in One Tap link variant.
+// Validation must bind the original session and one-use One Tap flow to the
+// same user, provider and credential. Its final Work check owns current
+// session and provider authority. It must not create a session or select a
+// local identity from provider claims.
+type OneTapExplicitLinkContributor interface {
+	FeatureCommitContributor
+	ValidateOneTapExplicitLinkConsumption(identity.Command, CapabilityPlan) error
+}
+
 type oauthSigninConsumptionStage uint8
 
 const (
@@ -135,6 +145,12 @@ func validateProviderSigninConsumption(owner FeatureExecutionContributor, comman
 	if feature.Operation == SSOOIDCExplicitLinkCallbackOperation() {
 		if native, ok := owner.(SSOOIDCExplicitLinkContributor); ok && bearer && !cookie && validSSOOIDCExplicitLinkBinding(feature.Binding) {
 			return native.ValidateSSOOIDCExplicitLinkConsumption(command, *plan.Capability)
+		}
+		return invalidPlan()
+	}
+	if feature.Operation == OneTapLinkCallbackOperation() {
+		if native, ok := owner.(OneTapExplicitLinkContributor); ok && bearer && !cookie && validOneTapLinkCallbackBinding(feature.Binding) {
+			return native.ValidateOneTapExplicitLinkConsumption(command, *plan.Capability)
 		}
 		return invalidPlan()
 	}
@@ -189,6 +205,13 @@ func (w Work) OAuthReauthenticationConsumption(owner FeatureExecutionContributor
 // grants no browser, current account or session authority.
 func (w Work) OneTapCallbackConsumption(owner FeatureExecutionContributor) (CapabilityReservationBinding, error) {
 	return w.providerSigninConsumption(owner, OneTapCallbackOperation())
+}
+
+// OneTapExplicitLinkConsumption exposes only the exact provisionally consumed
+// One Tap link grant during the registered native callback's synchronous Apply.
+// It grants no browser, current account or session authority.
+func (w Work) OneTapExplicitLinkConsumption(owner FeatureExecutionContributor) (CapabilityReservationBinding, error) {
+	return w.providerSigninConsumption(owner, OneTapLinkCallbackOperation())
 }
 
 // SSOOIDCSigninConsumption exposes the exact enterprise state already consumed

@@ -215,10 +215,10 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 		return op == OneTapOriginRetirementOperation() && d == OneTapOriginRetirementDescriptor()
 	}
 	if op.OperationID == oneTapStartPurpose {
-		return op == OneTapStartOperation() && d == oneTapStartDescriptor()
+		return oneTapStartOperation(op) && d == oneTapStartDescriptor()
 	}
 	if op.OperationID == oneTapCallbackPurpose {
-		return op == OneTapCallbackOperation() && d == oneTapCallbackDescriptor()
+		return oneTapCallbackOperation(op) && d == oneTapCallbackDescriptor()
 	}
 	if op.OperationID == scimBulkInvalidChildID {
 		return op == SCIMBulkInvalidChildOperation() && d == scimUserCreationDescriptor()

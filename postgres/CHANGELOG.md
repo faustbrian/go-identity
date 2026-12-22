@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add the signed-in One Tap link profile: `OneTapLinkStartOperation`,
+  `OneTapLinkCallbackOperation`, `OneTapExplicitLinkIntent`/`Field`,
+  `Repository.ApplyOneTapExplicitLink`, `Work.OneTapExplicitLinkConsumption` and
+  `OneTapExplicitLinkContributor`. The start issues one callback grant scoped to
+  the signed-in user and flow; the callback consumes it and links a previously
+  unseen provider subject to that user under the generic collision policy,
+  creating no session.
+
 - Add `RiskReplayCompletedLifecycle`, the closed outbox projection of
   `risk_valkey.replay_completed.v1` on the `risk_velocity_replay` subject.
   BeforeVersion is zero because the version is a non-contiguous lease

@@ -71,6 +71,7 @@ type workState struct {
 	ssoOIDCJITCreation                 *ssoOIDCJITCreation
 	oauthSignupCreation                *oauthSignupCreation
 	ssoOIDCExplicitLink                *ssoOIDCExplicitLinkProgress
+	oneTapExplicitLink                 *oneTapExplicitLinkProgress
 	invitationConsumed                 bool
 	invitationFinalized                bool
 	samlLogoutRelayConsumed            bool
@@ -372,6 +373,7 @@ func invalidateWork(w Work) {
 	w.state.featureCommitting = false
 	w.state.issuedSessionPositionSubject = ""
 	w.state.ssoOIDCExplicitLink = nil
+	w.state.oneTapExplicitLink = nil
 	w.state.passkeyRemoval = nil
 	w.state.emailVerification = nil
 	w.state.emailAttachment = nil

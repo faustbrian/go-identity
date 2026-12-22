@@ -404,6 +404,9 @@ func (c *Coordinator) prepareFeaturePreparation(original identity.Command, p Com
 	if s.Operation == SSOOIDCExplicitLinkStartOperation() && !validSSOOIDCExplicitLinkStartCommand(original, p) {
 		return q, nil, nil, invalidPreparation()
 	}
+	if s.Operation == OneTapLinkStartOperation() && !validOneTapLinkStartCommand(original, p) {
+		return q, nil, nil, invalidPreparation()
+	}
 	if s.Operation == SSOOAuth2SigninStartOperation() && !validSSOOAuth2StartCommand(original, p) {
 		return q, nil, nil, invalidPreparation()
 	}
