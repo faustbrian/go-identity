@@ -1,6 +1,7 @@
 package reference
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -30,6 +31,19 @@ func validateSessionFamilyReplayHTTP(c StoreConfiguration) error {
 // active, absent or foreign cookie changes nothing. The refresh owner then
 // answers as usual: a retired cookie is still denied and never rotated.
 func (s *Server) guardSessionFamilyReplay(network identityhttp.NetworkConfig, cookie session.CookiePolicy, origins []identityhttp.Origin, path string, next http.Handler) (http.Handler, error) {
+	service := &CanonicalSessionFamilyCacheService{state: s.state}
+	check := func(ctx context.Context, input sessionpg.FamilyReplayInput) error {
+		_, err := service.CheckReplay(ctx, input)
+		return err
+	}
+	return newSessionFamilyReplayHandler(network, cookie, origins, path, check, next)
+}
+
+// newSessionFamilyReplayHandler wraps next with check, the native replay
+// guard. A check error other than a lost family CAS answers 503 without
+// reaching next, so a guard outage never rotates or silently skips revocation.
+func newSessionFamilyReplayHandler(network identityhttp.NetworkConfig, cookie session.CookiePolicy, origins []identityhttp.Origin, path string,
+	check func(context.Context, sessionpg.FamilyReplayInput) error, next http.Handler) (http.Handler, error) {
 	invalid := identity.InvalidInputError{Field: sessionFamilyReplayHTTPField}
 	resolver, err := identityhttp.NewNetworkResolver(network)
 	if err != nil {
@@ -47,7 +61,6 @@ func (s *Server) guardSessionFamilyReplay(network identityhttp.NetworkConfig, co
 	if err != nil {
 		return nil, invalid
 	}
-	service := &CanonicalSessionFamilyCacheService{state: s.state}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != path || r.URL.EscapedPath() != path {
 			next.ServeHTTP(w, r)
@@ -80,7 +93,7 @@ func (s *Server) guardSessionFamilyReplay(network identityhttp.NetworkConfig, co
 		}
 		// Each request is its own protective command. A repeated replay of an
 		// already revoked family loses the native version CAS and stays denied.
-		_, err = service.CheckReplay(r.Context(), sessionpg.FamilyReplayInput{
+		err = check(r.Context(), sessionpg.FamilyReplayInput{
 			TenantID: facts.TenantID(), Token: token, CommandID: command,
 			CorrelationID: string(command), LifecycleEventID: event,
 		})

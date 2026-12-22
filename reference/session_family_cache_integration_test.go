@@ -449,13 +449,53 @@ func (w *referenceSessionFamilyCacheWitness) prove(t *testing.T, ctx context.Con
 		t.Fatal("unrelated cache rewarm", err)
 	}
 
-	// The attacker replays the rotated-away cookie on the real refresh route.
-	// A repeat loses the native family CAS: still denied, still one event.
+	// The attacker replays the rotated-away cookie on the real refresh route,
+	// twice concurrently and once more afterwards. Distinct commands race for
+	// the same native family CAS: every replay is denied and exactly one
+	// family event commits.
+	type replayOutcome struct {
+		status  int
+		out     sessionhttp.RefreshResponse
+		cookies int
+	}
+	outcomes := make(chan replayOutcome, 2)
+	start := make(chan struct{})
 	for range 2 {
-		response, denied := https.refresh(t, ctx, cookies, csrf, before.Version)
-		if response.StatusCode != http.StatusUnauthorized || denied.Error != "unauthenticated" || denied.CommitOutcome != "none" || len(response.Header.Values("Set-Cookie")) != 0 {
-			t.Fatal("retired-cookie replay was not denied", response.StatusCode, denied.Error)
+		go func() {
+			<-start
+			body, _ := json.Marshal(map[string]uint64{"expectedVersion": before.Version})
+			request, err := http.NewRequestWithContext(ctx, http.MethodPost, https.base+"/v1/session/refresh", bytes.NewReader(body))
+			if err != nil {
+				outcomes <- replayOutcome{}
+				return
+			}
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Origin", https.origin)
+			request.Header.Set("X-CSRF-Token", csrf)
+			for _, cookie := range cookies {
+				request.AddCookie(cookie)
+			}
+			response, err := https.client.Do(request)
+			if err != nil {
+				outcomes <- replayOutcome{}
+				return
+			}
+			defer response.Body.Close()
+			var out sessionhttp.RefreshResponse
+			_ = json.NewDecoder(io.LimitReader(response.Body, 16384)).Decode(&out)
+			outcomes <- replayOutcome{status: response.StatusCode, out: out, cookies: len(response.Header.Values("Set-Cookie"))}
+		}()
+	}
+	close(start)
+	for range 2 {
+		got := <-outcomes
+		if got.status != http.StatusUnauthorized || got.out.Error != "unauthenticated" || got.out.CommitOutcome != "none" || got.cookies != 0 {
+			t.Fatal("concurrent retired-cookie replay was not denied", got.status, got.out.Error)
 		}
+	}
+	response, denied := https.refresh(t, ctx, cookies, csrf, before.Version)
+	if response.StatusCode != http.StatusUnauthorized || denied.Error != "unauthenticated" || denied.CommitOutcome != "none" || len(response.Header.Values("Set-Cookie")) != 0 {
+		t.Fatal("repeat retired-cookie replay was not denied", response.StatusCode, denied.Error)
 	}
 	events := referenceFamilyEvents(t, ctx, f, before.FamilyID)
 	if len(events) != 1 {

@@ -63,6 +63,11 @@ is treated as replay and revokes the whole family, so the user is signed out
 everywhere. Serialize refresh per browser (for example with a shared lock or a
 single refresh owner across tabs) before enabling this flag.
 
+**A lost refresh response must end in sign-in, not a retry.** If the refresh
+commits but its response never arrives (timeout, dropped connection), the
+client still holds the old cookie. Retrying with it is a replay and revokes
+the whole family. Treat a refresh that gets no response as requiring sign-in.
+
 With the flag off the route only denies the retired cookie and every sibling
 keeps its session.
 
