@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pass through the native keyed OAuth reauthentication start owner's
+  dedicated `ProofDeniedError` from request-key preparation.
+
 - Admit exactly two closed API-key verify-time reduction pairs: Narrow with
   `api_key.permissions_changed.v1` and the `identity.api_key.update` audit, and
   Revoke with `api_key.revoked.v1` and the `identity.api_key.delete` audit. The
