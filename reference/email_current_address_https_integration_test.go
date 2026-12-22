@@ -20,6 +20,8 @@ import (
 	"github.com/faustbrian/go-identity/delivery"
 	"github.com/faustbrian/go-identity/email"
 	emailhttp "github.com/faustbrian/go-identity/http/email"
+	passwordhttp "github.com/faustbrian/go-identity/http/password"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
@@ -67,6 +69,7 @@ func configureReferenceEmailCurrentAddress(t *testing.T, c *reference.StoreConfi
 }
 
 type currentAddressBrowser struct {
+	host    string
 	t       *testing.T
 	ctx     context.Context
 	client  *http.Client
@@ -85,6 +88,9 @@ func (b currentAddressBrowser) post(key string, body map[string]string, mutate f
 	r, err := http.NewRequestWithContext(b.ctx, http.MethodPost, b.base+"/v1/email/change-request", bytes.NewReader(wire))
 	if err != nil {
 		b.t.Fatal(err)
+	}
+	if b.host != "" {
+		r.Host = b.host
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", b.origin)
@@ -137,7 +143,7 @@ func proveReferenceEmailCurrentAddressHTTPS(t *testing.T, ctx context.Context, f
 		t.Fatal(err)
 	}
 	proofs := 0
-	proofFor := func(cookies []*http.Cookie, csrfWire string) string {
+	proofAs := func(tenant identity.TenantID, user identity.UserID, cookies []*http.Cookie, csrfWire string) string {
 		t.Helper()
 		proofs++
 		secret, err := primitive.NewSecret([]byte("synthetic-registration-password"))
@@ -149,12 +155,16 @@ func proveReferenceEmailCurrentAddressHTTPS(t *testing.T, ctx context.Context, f
 		if err != nil {
 			t.Fatal(err)
 		}
-		caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: "identity.password.verify", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.verify"}}}
-		proof, err := proofOwner.Verify(ctx, password.CookieVerificationRequest{Request: password.VerificationRequest{TenantID: otpTenant, Session: auth.NewBearerCredential(cookies[0].Value), Password: secret, Target: password.VerificationTarget{Purpose: "identity.password.verify", Action: "identity.email.change-request", Audience: "reference-managed-email"}, Caller: caller, Network: "127.0.0.1", Device: "managed-consumer"}, CSRFToken: token})
+		caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: authorization.TenantID(tenant), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: "identity.password.verify", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.verify"}}}
+		proof, err := proofOwner.Verify(ctx, password.CookieVerificationRequest{Request: password.VerificationRequest{TenantID: tenant, Session: auth.NewBearerCredential(cookies[0].Value), Password: secret, Target: password.VerificationTarget{Purpose: "identity.password.verify", Action: "identity.email.change-request", Audience: "reference-managed-email"}, Caller: caller, Network: "127.0.0.1", Device: "managed-consumer"}, CSRFToken: token})
 		if err != nil {
 			t.Fatal("fresh cookie-bound password proof", proofs, err)
 		}
 		return string(proof.Proof.Proof.ID)
+	}
+	proofFor := func(cookies []*http.Cookie, csrfWire string) string {
+		t.Helper()
+		return proofAs(otpTenant, user, cookies, csrfWire)
 	}
 	browser := currentAddressBrowser{t: t, ctx: ctx, client: client, base: base, origin: origin, cookies: cookies, csrf: csrf}
 	candidateAbsent := func() {
@@ -188,14 +198,7 @@ func proveReferenceEmailCurrentAddressHTTPS(t *testing.T, ctx context.Context, f
 	}
 	// Earlier signup messages were consumed through messages; drain only the
 	// parallel sender observations, never queued delivery effects.
-drain:
-	for {
-		select {
-		case <-deliveries:
-		default:
-			break drain
-		}
-	}
+	drainCurrentAddressDeliveries(deliveries)
 	start := map[string]string{"proofID": proofFor(cookies, csrf), "newAddress": emailCurrentAddressNew, "callback": origin + "/login"}
 	// Origin and synchronizer denials are transport-only: no proof is spent.
 	if status, out := browser.post("current-start", start, func(r *http.Request) { r.Header.Set("Origin", "https://foreign.example") }); status != 403 || out.Queued {
@@ -256,6 +259,23 @@ drain:
 		t.Fatal("foreign tenant continued the challenge")
 	}
 	candidateAbsent()
+	// A genuine same-tenant user B, with B's own session and fresh proof,
+	// presents user A's token and candidate. It must consume neither the token
+	// nor B's proof and attach nothing.
+	for _, other := range []struct{ name, host string }{{"current-other-user", ""}} {
+		human := registerCurrentAddressHuman(t, ctx, client, base, origin, other.host, workers, messages, other.name)
+		drainCurrentAddressDeliveries(deliveries)
+		proof := proofAs(otpTenant, human.user, human.cookies, human.csrf)
+		foreign := currentAddressBrowser{host: other.host, t: t, ctx: ctx, client: client, base: base, origin: origin, cookies: human.cookies, csrf: human.csrf}
+		if status, out := foreign.post(other.name, map[string]string{"proofID": proof, "token": oldToken, "candidateID": string(challenge.CandidateID)}, nil); status != 403 && status != 409 || out.Queued {
+			t.Fatal("another principal continued user A's challenge", other.name, status)
+		}
+		var uses, consumed int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT coalesce(sum(uses),0) FROM capability_identity_one_use WHERE origin_command_id=$1),(SELECT count(*) FROM identity_password.reauthentication_records WHERE proof_id=$2 AND consumed_command_id IS NOT NULL)`, string(challenge.CommandID), proof).Scan(&uses, &consumed); err != nil || uses != 0 || consumed != 0 {
+			t.Fatal("foreign attempt consumed custody", other.name, uses, consumed, err)
+		}
+		candidateAbsent()
+	}
 	if status, out := browser.post("current-continue", continuation, func(r *http.Request) { r.Header.Del("X-CSRF-Token") }); status != 403 || out.Queued {
 		t.Fatal("missing CSRF continued current-address challenge", status)
 	}
@@ -313,6 +333,30 @@ drain:
 	case <-ctx.Done():
 		t.Fatal("old-address change notice missing")
 	}
+	notices1 := countCurrentAddressNotices(t, ctx, f)
+	// A confirm replay returns the original receipt; it stages no second notice.
+	r, err = http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/email/change-confirm", bytes.NewReader(wire))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", origin)
+	response, err = client.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, _ = io.ReadAll(io.LimitReader(response.Body, 16385))
+	_ = response.Body.Close()
+	var replayed emailhttp.ConfirmationResponse
+	if json.Unmarshal(payload, &replayed) != nil || response.StatusCode != 200 || !replayed.Replayed {
+		t.Fatal("confirm replay lost its original receipt", response.StatusCode, replayed.Error)
+	}
+	if notices1 != 1 || countCurrentAddressNotices(t, ctx, f) != 1 {
+		t.Fatal("old-address notice not exactly once", notices1)
+	}
+	if processed, err := workers.ProcessDeliveryOne(ctx, 0); err != nil || processed.Claimed {
+		t.Fatal("confirm replay queued another delivery", err)
+	}
 	var primaries, retained int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND is_primary AND verified AND identifier_id=$3),(SELECT count(*) FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$4 AND NOT is_primary AND verified)`, otpTenant, string(user), string(challenge.CandidateID), oldID).Scan(&primaries, &retained); err != nil || primaries != 1 || retained != 1 {
 		t.Fatal("primary not replaced exactly once", primaries, retained, err)
@@ -324,4 +368,113 @@ drain:
 	if !readSession(latest) {
 		t.Fatal("replacement primary cannot authenticate a fresh session")
 	}
+}
+
+func drainCurrentAddressDeliveries(deliveries <-chan emailChangeDelivery) {
+	for {
+		select {
+		case <-deliveries:
+		default:
+			return
+		}
+	}
+}
+
+func countCurrentAddressNotices(t *testing.T, ctx context.Context, f liveStores) int {
+	t.Helper()
+	var notices int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.delivery_intents WHERE tenant_id=$1 AND purpose='identity.email.change-notification'`, otpTenant).Scan(&notices); err != nil {
+		t.Fatal(err)
+	}
+	return notices
+}
+
+type currentAddressHuman struct {
+	user    identity.UserID
+	cookies []*http.Cookie
+	csrf    string
+}
+
+// registerCurrentAddressHuman signs up, verifies and signs in a genuine user
+// through the public HTTPS routes of the tenant that host selects.
+func registerCurrentAddressHuman(t *testing.T, ctx context.Context, client *http.Client, base, origin, host string, workers reference.WorkerSet, messages <-chan string, name string) currentAddressHuman {
+	t.Helper()
+	address := name + "@example.invalid"
+	post := func(path string, value any, key string, cookies []*http.Cookie) (*http.Response, []byte) {
+		t.Helper()
+		wire, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if host != "" {
+			r.Host = host
+		}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		if key != "" {
+			r.Header.Set("Idempotency-Key", key)
+		}
+		for _, cookie := range cookies {
+			r.AddCookie(cookie)
+		}
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, e := io.ReadAll(io.LimitReader(response.Body, 16385))
+		closed := response.Body.Close()
+		if response.StatusCode != 200 || e != nil || closed != nil {
+			t.Fatal("genuine other-principal operation", name, path, response.StatusCode, string(body))
+		}
+		return response, body
+	}
+	issue := func(method string) (sessionhttp.PreAuthResponse, []*http.Cookie) {
+		t.Helper()
+		r, wire := post("/v1/session/preauth-issue", map[string]string{"method": method}, "", nil)
+		var out sessionhttp.PreAuthResponse
+		if json.Unmarshal(wire, &out) != nil || !out.Issued {
+			t.Fatal("genuine other-principal flow", name)
+		}
+		return out, r.Cookies()
+	}
+	flow, cookies := issue("signup")
+	_, wire := post("/v1/password/signup", map[string]any{"flowID": flow.FlowID, "email": address, "password": "synthetic-registration-password", "callbackURL": origin + "/confirm"}, name+"-signup", cookies)
+	var registered passwordhttp.SignupResponse
+	if json.Unmarshal(wire, &registered) != nil || registered.CommitOutcome != "committed" {
+		t.Fatal("genuine other-principal signup", name)
+	}
+	worker := 0
+	if host != "" {
+		worker = 1
+	}
+	if _, err := workers.ProcessDeliveryOne(ctx, worker); err != nil {
+		t.Fatal(err)
+	}
+	var link string
+	select {
+	case link = <-messages:
+	case <-ctx.Done():
+		t.Fatal("other-principal verification absent")
+	}
+	u, err := url.Parse(link)
+	if err != nil || u.Query().Get("token") == "" {
+		t.Fatal("other-principal verification link")
+	}
+	id, _ := identity.NewCommandID()
+	_, wire = post("/v1/email/verification-confirm", map[string]string{"token": u.Query().Get("token"), "callback": origin + "/confirm", "commandID": string(id)}, "", nil)
+	var confirmed emailhttp.ConfirmationResponse
+	if json.Unmarshal(wire, &confirmed) != nil || !confirmed.Confirmed || confirmed.Address == nil {
+		t.Fatal("other-principal verification", name)
+	}
+	flow, cookies = issue("password")
+	response, wire := post("/v1/password/signin", map[string]any{"flowID": flow.FlowID, "identifier": address, "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}, "", cookies)
+	var signed passwordhttp.SigninResponse
+	if json.Unmarshal(wire, &signed) != nil || !signed.SignedIn {
+		t.Fatal("other-principal signin", name)
+	}
+	return currentAddressHuman{user: confirmed.Address.UserID, cookies: response.Cookies(), csrf: response.Header.Get("X-CSRF-Token")}
 }
