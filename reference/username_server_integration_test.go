@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -414,6 +415,13 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 	var replay passwordhttp.UsernameRenameResponse
 	if r.StatusCode != 200 || json.Unmarshal(data, &replay) != nil || !replay.Changed || replay.CommandID != changed.CommandID || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" {
 		t.Fatal("username original rename recovery", r.StatusCode, replay.Error)
+	}
+	// Reusing the original key with a changed body is a request-key conflict
+	// (409), never an outage or a second rename.
+	changedRename := maps.Clone(rename)
+	changedRename["username"] = renamedName + "x"
+	if r, _ = call("POST", "/v1/username/update", changedRename, renameKey, currentCSRF, currentCookies); r.StatusCode != http.StatusConflict {
+		t.Fatal("reused username rename key with a changed body was not a conflict", r.StatusCode)
 	}
 	available(canonicalName, false)
 	login(canonicalName, false)
