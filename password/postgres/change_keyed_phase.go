@@ -68,27 +68,38 @@ func (p *keyedPasswordChangePhase) PrepareRequestKey(ctx context.Context, k kern
 	if err != nil {
 		return nil, err
 	}
+	// Only genuine mismatches return ProofDeniedError, the sole error the kernel
+	// passes through for this owner. Every dependency failure, including a
+	// ForbiddenError from any helper, stays redacted as unavailable.
 	if p.service.csrf != nil && p.service.csrf().checkSession(original, p.csrfToken()) != nil {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	spec, err := original.Bindings()
-	if err != nil || k.Scope.ActorID != identity.ActorID(spec.UserID) || k.Scope.TenantID != spec.TenantID || spec.UserID != identity.UserID(r.Caller.Request.Subject.ID) {
-		return nil, identity.ForbiddenError{}
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	if k.Scope.ActorID != identity.ActorID(spec.UserID) || k.Scope.TenantID != spec.TenantID || spec.UserID != identity.UserID(r.Caller.Request.Subject.ID) {
+		return nil, identity.ProofDeniedError{}
 	}
 	b := identity.CommandBinding{CommandID: k.Admission.CommandID, TenantID: spec.TenantID, UserID: spec.UserID, ActorID: k.Scope.ActorID, ActorKind: k.Scope.ActorKind, OperationID: replacementOperation().OperationID, SchemaID: replacementOperation().SchemaID, SchemaVersion: replacementOperation().SchemaVersion, PolicyID: native.c.PolicyID, PolicyVersion: native.source.c.Coordinator.AdmissionPolicy.PolicyVersion, RecordID: spec.Authentication.CredentialID, CorrelationID: string(k.Admission.CommandID)}
 	target := ReauthenticationTarget{Purpose: "identity.password.verify", Action: b.OperationID, Audience: native.c.Audience}
-	if err := native.source.authorize(ctx, r.Caller, b, target); err != nil {
-		return nil, err
+	allowed, err := native.source.decideProofMethod(ctx, r.Caller, b, target, "password", "single-factor", 1)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
-	// Only genuine proof mismatches are a denial: the kernel passes this owner's
-	// ForbiddenError through, so every dependency failure must stay unavailable.
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	if !allowed {
+		return nil, identity.ProofDeniedError{}
+	}
 	use := p.service.proofUse(r, time.Time{})
 	if use.SessionID != spec.SessionID || use.SessionVersion != spec.Version {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	record, err := native.source.repository.Reauthentication(ctx, r.Proof.Proof.ID)
 	if errors.Is(err, auth.ErrInvalidProof) {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	if err != nil {
 		return nil, readerFailure(ctx)
@@ -97,11 +108,11 @@ func (p *keyedPasswordChangePhase) PrepareRequestKey(ctx context.Context, k kern
 	// this still-active session consumed it. Deny it like the unkeyed service,
 	// before any custody is sealed.
 	if record.Proof != r.Proof || record.CredentialID != b.RecordID || record.CredentialVersion != original.EffectiveCredentialVersion() {
-		return nil, identity.ForbiddenError{}
+		return nil, identity.ProofDeniedError{}
 	}
 	if err := native.validator.ValidateReauthenticationProof(ctx, r.Proof, use); err != nil {
 		if passwordProofDenial(err) {
-			return nil, identity.ForbiddenError{}
+			return nil, identity.ProofDeniedError{}
 		}
 		return nil, readerFailure(ctx)
 	}

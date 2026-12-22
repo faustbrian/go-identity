@@ -496,9 +496,24 @@ func (s *ReauthenticationService) authorize(ctx context.Context, caller authoriz
 }
 
 func (s *ReauthenticationService) authorizeProofMethod(ctx context.Context, caller authorization.DecisionContext, b identity.CommandBinding, target ReauthenticationTarget, method, profile string, count int64) error {
+	allowed, err := s.decideProofMethod(ctx, caller, b, target, method, profile, count)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil || !allowed {
+		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
+// decideProofMethod separates an explicit policy outcome from a failure to
+// decide. allowed=false with nil error is a genuine Deny (or a foreign actor);
+// a non-nil error means no trustworthy decision exists: a Decide error, a
+// decision from another policy revision, or cancellation.
+func (s *ReauthenticationService) decideProofMethod(ctx context.Context, caller authorization.DecisionContext, b identity.CommandBinding, target ReauthenticationTarget, method, profile string, count int64) (bool, error) {
 	c := caller.Clone()
 	if string(c.Request.Subject.ID) != string(b.ActorID) || c.Request.Subject.Kind != authorization.SubjectUser {
-		return identity.ForbiddenError{}
+		return false, nil
 	}
 	c.PolicyRevision = authorization.Revision(s.c.Coordinator.AdmissionPolicy.PolicyVersion)
 	c.Request.Tenant, c.Request.Action = authorization.TenantID(b.TenantID), authorization.Action(b.OperationID)
@@ -522,12 +537,12 @@ func (s *ReauthenticationService) authorizeProofMethod(ctx context.Context, call
 	c.Request.Attributes["identity.authentication.target-audience"] = authorization.StringValue(target.Audience)
 	decision, err := s.c.Coordinator.AdmissionPolicy.Authorization.Decide(ctx, c)
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
-	if err != nil || decision.Outcome != authorization.Allow || decision.Revision != c.PolicyRevision {
-		return identity.ForbiddenError{}
+	if err != nil || decision.Revision != c.PolicyRevision {
+		return false, identity.UnavailableError{}
 	}
-	return nil
+	return decision.Outcome == authorization.Allow, nil
 }
 
 func (s *ReauthenticationService) coordinator(phase *reauthenticationPhase) (*kernel.Coordinator, *kernel.ContributorRegistry, error) {

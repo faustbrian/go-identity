@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keyed password-change preparation returns `identity.ProofDeniedError` only
+  for genuine mismatches (CSRF, actor, session, absent or stale proof, stable
+  proof rejection, explicit policy Deny). Authorization outages, stale policy
+  revisions and proof-store failures stay unavailable.
+
 - Deny a reauthentication proof issued for an earlier credential version
   explicitly during keyed preparation, before any input is sealed, as the
   unkeyed service already does.

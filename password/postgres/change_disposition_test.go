@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
@@ -106,5 +108,64 @@ func TestPortableChangeResultReportsInvalidRevocation(t *testing.T) {
 	out, err := portableChangeResult(PasswordChangeResult{CommandID: "not-canonical", Outcome: identity.CommitOutcomeCommitted, CredentialVersion: 3, AuthorityInvalidated: true, AuthorityVersion: 7, SessionDisposition: sessionpg.PasswordChangeRevokeAllSessions}, nil)
 	if err == nil || out.CredentialVersion != 0 || out.AuthorityInvalidated || out.SessionDisposition != (session.RevokePolicy{}) {
 		t.Fatal("commit without its revocation observation returned as success")
+	}
+}
+
+type decideFunc func(context.Context, authorization.DecisionContext) (authorization.Decision, error)
+
+func (f decideFunc) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	return f(ctx, c)
+}
+
+// A failure to decide is not a policy Deny: only an explicit Deny or a foreign
+// actor is a proof denial; outages and stale revisions are unavailable, and the
+// legacy authorize wrapper still fails closed for both.
+func TestDecideProofMethodSeparatesDenyFromOutage(t *testing.T) {
+	const revision = 7
+	b := identity.CommandBinding{TenantID: "tenant", UserID: "user", ActorID: "user", OperationID: "identity.password.change"}
+	caller := authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "user"}}}
+	service := func(f decideFunc) *ReauthenticationService {
+		s := &ReauthenticationService{}
+		s.c.Coordinator.AdmissionPolicy = &kernel.CommandQueryPolicy{Authorization: f, PolicyVersion: revision}
+		return s
+	}
+	target := ReauthenticationTarget{Purpose: "identity.password.verify", Action: "identity.password.change", Audience: "audience"}
+	for name, c := range map[string]struct {
+		decide  decideFunc
+		allowed bool
+		failed  bool
+	}{
+		"allow": {func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
+			return authorization.Decision{Outcome: authorization.Allow, Revision: revision}, nil
+		}, true, false},
+		"deny": {func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
+			return authorization.Decision{Outcome: authorization.Deny, Revision: revision}, nil
+		}, false, false},
+		"outage": {func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
+			return authorization.Decision{}, authorization.ErrDecisionUnavailable
+		}, false, true},
+		"conflict": {func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
+			return authorization.Decision{}, authorization.ErrRevisionConflict
+		}, false, true},
+		"panic": {func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
+			return authorization.Decision{}, authorization.ErrPolicyPanic
+		}, false, true},
+		"stale": {func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
+			return authorization.Decision{Outcome: authorization.Allow, Revision: revision - 1}, nil
+		}, false, true},
+	} {
+		allowed, err := service(c.decide).decideProofMethod(t.Context(), caller, b, target, "password", "single-factor", 1)
+		if allowed != c.allowed || (err != nil) != c.failed || c.failed && !errors.As(err, new(identity.UnavailableError)) {
+			t.Fatal("decision misclassified", name, allowed, err)
+		}
+		legacy := service(c.decide).authorizeProofMethod(t.Context(), caller, b, target, "password", "single-factor", 1)
+		if c.allowed != (legacy == nil) || !c.allowed && !errors.As(legacy, new(identity.ForbiddenError)) {
+			t.Fatal("legacy authorize wrapper changed", name, legacy)
+		}
+	}
+	foreign := caller
+	foreign.Request.Subject.ID = "other"
+	if allowed, err := service(nil).decideProofMethod(t.Context(), foreign, b, target, "password", "single-factor", 1); allowed || err != nil {
+		t.Fatal("foreign actor was not a plain denial", err)
 	}
 }
