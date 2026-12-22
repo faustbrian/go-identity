@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into `GET /.well-known/oauth-authorization-server` for an existing
+  issuer feature with `NewFeatureWithOAuthDiscovery`. It serves the native
+  RFC 8414 metadata unchanged and requires every advertised endpoint to be
+  mounted at its canonical path, and every mounted one to be advertised.
+
 - Opt into exact public/pairwise `openid` discovery and bearer-only UserInfo
   with mixed Basic and public-none protocol siblings. Preserve native subject
   and bearer authority without expanding existing read selections.

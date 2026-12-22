@@ -192,6 +192,22 @@ and `completion`; repeat the same key and request to obtain the original
 completion. A changed intent under the same key is rejected. This profile
 does not edit claims or audiences or return credentials.
 
+## OAuth authorization-server metadata
+
+Select `NewFeatureWithOAuthDiscovery(ctx, feature, OAuthDiscoveryConfig{...})`
+to add `GET /.well-known/oauth-authorization-server` to an already constructed
+`oauth-server` issuer feature. Pass the same native service the feature was
+built from, with discovery enabled, plus the shared safe-read admission owner.
+The route serves the native RFC 8414 projection unchanged and no-store.
+
+Construction requires the advertised endpoints and the feature's mounted
+authorization, token, revocation and introspection routes to be the same set,
+each at its canonical path. Advertised public `none` authentication requires
+the mounted public token and revocation wire. A missing or extra route,
+disabled native discovery, an unselected issuer host or a second discovery
+mount returns no feature. The route accepts only a bare HTTPS GET on the issuer
+origin: no query, body, Authorization or Idempotency-Key.
+
 ## OIDC discovery, keys and UserInfo
 
 Select `NewOIDCReadFeature` with the native OIDC child and the same protocol
