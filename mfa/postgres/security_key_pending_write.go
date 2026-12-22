@@ -19,13 +19,12 @@ import (
 
 // SecurityKeyEnrollmentPrimary is the consumer-owned port for the genuine
 // selected password/current-session/CSRF adapter. It is not a callback-based
-// permission grant. Command and Snapshot retain original provenance; Admit and
-// Consume must fence current owners, and Consume uses the original exact-action
-// proof once in the same Work. Check never renews freshness. The public native
+// permission grant. Command and Snapshot retain original provenance; Consume
+// must fence current owners and uses the original exact-action proof once in
+// the same Work. Check never renews freshness. The public native
 // password security-key source returns custody implementing this method set.
 type SecurityKeyEnrollmentPrimary interface {
 	Command(identity.CommandBinding, []identity.FeatureField) (identity.Command, error)
-	Admit(context.Context, kernel.Work, kernel.FeatureExecutionContributor, identity.Command) error
 	Consume(context.Context, kernel.Work, kernel.FeatureExecutionContributor, identity.Command) error
 	Check(context.Context, kernel.Work, kernel.FeatureExecutionContributor, identity.Command) error
 	Deadline() (time.Time, error)
@@ -154,24 +153,6 @@ func (p *SecurityKeyEnrollmentWrite) scope(ctx context.Context, w kernel.Work, o
 		return identity.CommandBinding{}, err
 	}
 	return b, nil
-}
-
-// Admit repeats genuine current-primary/CSRF and known-empty factor fences in
-// the registered workflow's protected preparation. Locks end with that Work;
-// Apply repeats them and consumes the proof. No generation or write runs here.
-func (p *SecurityKeyEnrollmentWrite) Admit(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, c identity.Command) error {
-	b, err := p.scope(ctx, w, owner, c)
-	if err != nil {
-		return err
-	}
-	if err := p.primary.Admit(ctx, w, owner, c); err != nil {
-		return err
-	}
-	m := p.pending.state.metadata
-	if _, err := readKnownEmptyFactors(ctx, w, b, m.UserID, m.AuthorityVersion); err != nil {
-		return err
-	}
-	return p.checkPendingBudget(ctx, w, b)
 }
 
 func (p *SecurityKeyEnrollmentWrite) checkTime(ctx context.Context, w kernel.Work) error {

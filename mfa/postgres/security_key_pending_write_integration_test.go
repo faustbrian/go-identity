@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,9 +48,6 @@ type securityKeyPrimaryFixture struct {
 func (p *securityKeyPrimaryFixture) Command(b identity.CommandBinding, fields []identity.FeatureField) (identity.Command, error) {
 	return identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: securityKeyEnrollmentOperation(), Fields: fields})
 }
-func (p *securityKeyPrimaryFixture) Admit(ctx context.Context, _ kernel.Work, _ kernel.FeatureExecutionContributor, _ identity.Command) error {
-	return ctx.Err()
-}
 func (p *securityKeyPrimaryFixture) Consume(ctx context.Context, w kernel.Work, _ kernel.FeatureExecutionContributor, c identity.Command) error {
 	spec, _ := c.Feature()
 	n, err := w.Exec(ctx, `INSERT INTO security_key_primary_probe(command_id) VALUES($1)`, string(spec.Binding.CommandID))
@@ -76,9 +74,10 @@ func (p *securityKeyPrimaryFixture) Recover(ctx context.Context, w kernel.Recove
 // securityKeyEnrollmentOwner is the registered MFA feature contributor that
 // delegates its whole Apply/final Check to the writer under test.
 type securityKeyEnrollmentOwner struct {
-	write   *SecurityKeyEnrollmentWrite
-	command identity.Command
-	applied int
+	write      *SecurityKeyEnrollmentWrite
+	command    identity.Command
+	applied    int
+	afterApply func()
 }
 
 func (*securityKeyEnrollmentOwner) Descriptor() kernel.ContributorDescriptor {
@@ -98,6 +97,9 @@ func (p *securityKeyEnrollmentOwner) ApplyFeature(ctx context.Context, w kernel.
 		return identity.FeatureReceipt{}, err
 	}
 	p.applied++
+	if p.afterApply != nil {
+		p.afterApply()
+	}
 	return identity.FeatureReceipt{Operation: securityKeyEnrollmentOperation(), BeforeVersion: 0, AfterVersion: 1}, nil
 }
 func (p *securityKeyEnrollmentOwner) CheckFeatureCommit(ctx context.Context, w kernel.Work, c identity.Command) error {
@@ -117,9 +119,22 @@ type securityKeyEnrollmentParent struct {
 	authority uint64
 	created   func(now time.Time) time.Time
 	ttl       time.Duration
-	last      *securityKeyEnrollmentOwner
-	lastPlan  kernel.CommandPlan
-	lastErr   error
+	// afterGenerate and afterApply let a case move the database clock past
+	// the pending deadline between the protected phases.
+	afterGenerate, afterApply func()
+	mu                        sync.Mutex
+	retained                  map[identity.CommandID]SecurityKeyEnrollmentPreparation
+	results                   map[identity.CommandID]securityKeyEnrollmentRun
+	last                      *securityKeyEnrollmentOwner
+	lastErr                   error
+}
+
+// securityKeyEnrollmentRun is one native execution's coordinator result,
+// native error and protocol Result error, keyed by the creation command.
+type securityKeyEnrollmentRun struct {
+	owner             *securityKeyEnrollmentOwner
+	result            identity.CommandResult
+	native, resultErr error
 }
 
 func (s *securityKeyEnrollmentParent) coordinator(owner *securityKeyEnrollmentOwner) (*kernel.Coordinator, *kernel.ContributorRegistry, error) {
@@ -144,16 +159,30 @@ func (s *securityKeyEnrollmentParent) coordinator(owner *securityKeyEnrollmentOw
 }
 
 func (s *securityKeyEnrollmentParent) CreateCeremony(ctx context.Context, input webauthn.CeremonyCreation) (webauthn.CeremonyRecord, webauthn.Challenge, identity.CommitOutcome, error) {
+	intent, err := input.Intent()
+	if err != nil {
+		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
+	}
 	var now time.Time
 	if err := s.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
 	}
-	factorID, err := identity.NewCommandID()
-	if err != nil {
-		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
+	// A retry of the same creation command reuses its original retained
+	// preparation (factor and instants); it is never renewed.
+	s.mu.Lock()
+	preparation, retained := s.retained[intent.Context.CommandID]
+	if !retained {
+		factorID, err := identity.NewCommandID()
+		if err != nil {
+			s.mu.Unlock()
+			return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
+		}
+		preparation = SecurityKeyEnrollmentPreparation{FactorID: string(factorID), AuthorityVersion: s.authority,
+			CreatedAt: s.created(now.UTC().Truncate(time.Microsecond)), TTL: s.ttl}
+		s.retained[intent.Context.CommandID] = preparation
 	}
-	pending, err := NewPreparedSecurityKeyEnrollment(input, SecurityKeyEnrollmentPreparation{FactorID: string(factorID), AuthorityVersion: s.authority,
-		CreatedAt: s.created(now.UTC().Truncate(time.Microsecond)), TTL: s.ttl})
+	s.mu.Unlock()
+	pending, err := NewPreparedSecurityKeyEnrollment(input, preparation)
 	if err != nil {
 		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
 	}
@@ -162,11 +191,13 @@ func (s *securityKeyEnrollmentParent) CreateCeremony(ctx context.Context, input 
 		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
 	}
 	defer write.Discard()
-	owner := &securityKeyEnrollmentOwner{write: write}
-	s.last = owner
+	owner := &securityKeyEnrollmentOwner{write: write, afterApply: s.afterApply}
 	result, runErr := s.execute(ctx, owner, now)
-	s.lastErr = runErr
 	record, challenge, err := write.Result(result)
+	s.mu.Lock()
+	s.last, s.lastErr = owner, runErr
+	s.results[intent.Context.CommandID] = securityKeyEnrollmentRun{owner: owner, result: result, native: runErr, resultErr: err}
+	s.mu.Unlock()
 	if runErr != nil {
 		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, result.Outcome, runErr
 	}
@@ -214,7 +245,6 @@ func (s *securityKeyEnrollmentParent) execute(ctx context.Context, owner *securi
 	if err != nil {
 		return identity.CommandResult{}, err
 	}
-	s.lastPlan = plan
 	return s.run(ctx, coordinator, owner, b, command, plan, now)
 }
 
@@ -226,6 +256,9 @@ func (s *securityKeyEnrollmentParent) run(ctx context.Context, coordinator *kern
 	if err := owner.write.Generate(ctx, now); err != nil {
 		return identity.CommandResult{}, err
 	}
+	if s.afterGenerate != nil {
+		s.afterGenerate()
+	}
 	w, err := coordinator.Begin(ctx, reservation)
 	if err != nil {
 		return identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeUnknown}, err
@@ -236,21 +269,6 @@ func (s *securityKeyEnrollmentParent) run(ctx context.Context, coordinator *kern
 		return coordinator.Abort(w, err)
 	}
 	return coordinator.Commit(w, provisional)
-}
-
-// replay runs the last committed command again through a fresh coordinator.
-func (s *securityKeyEnrollmentParent) replay(ctx context.Context) (identity.CommandResult, error) {
-	owner := s.last
-	coordinator, _, err := s.coordinator(owner)
-	if err != nil {
-		return identity.CommandResult{}, err
-	}
-	spec, _ := owner.command.Feature()
-	var now time.Time
-	if err := s.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
-		return identity.CommandResult{}, err
-	}
-	return s.run(ctx, coordinator, owner, spec.Binding, owner.command, s.lastPlan, now)
 }
 
 type securityKeyEnrollmentFixture struct {
@@ -328,7 +346,8 @@ INSERT INTO identity_mfa.factor_authorities VALUES('tenant-a','user-a',1,0,decod
 	}
 	f := &securityKeyEnrollmentFixture{ctx: ctx, pool: pool}
 	f.parent = &securityKeyEnrollmentParent{Store: store, pool: pool, config: config, authority: 1, ttl: 5 * time.Minute,
-		created: func(now time.Time) time.Time { return now }, primary: &securityKeyPrimaryFixture{deadline: time.Now().Add(time.Minute)}}
+		created: func(now time.Time) time.Time { return now }, primary: &securityKeyPrimaryFixture{deadline: time.Now().Add(time.Minute)},
+		retained: map[identity.CommandID]SecurityKeyEnrollmentPreparation{}, results: map[identity.CommandID]securityKeyEnrollmentRun{}}
 	key, err := webauthn.NewChallengeDigestKey(bytes.Repeat([]byte{9}, 32))
 	if err != nil {
 		t.Fatal(err)
@@ -348,6 +367,10 @@ func (f *securityKeyEnrollmentFixture) begin(t *testing.T) (webauthn.Registratio
 	if err != nil {
 		t.Fatal(err)
 	}
+	return f.beginCommand(id)
+}
+
+func (f *securityKeyEnrollmentFixture) beginCommand(id identity.CommandID) (webauthn.RegistrationOptions, error) {
 	return f.service.BeginRegistration(f.ctx, webauthn.BeginRegistrationRequest{
 		Context:    webauthn.CeremonyContext{CommandID: id, TenantID: "tenant-a", UserID: "user-a", ActorID: "user-a", CorrelationID: "security-key-enrollment"},
 		UserHandle: bytes.Repeat([]byte{4}, 32), Origin: "https://login.example.com"})
@@ -409,15 +432,102 @@ func TestSecurityKeyPendingEnrollmentPostgres(t *testing.T) {
 		if string(m.CreationCommandID) != ceremony.ID {
 			t.Fatal("pending factor not bound to the original protocol ceremony")
 		}
-		result, err := f.parent.replay(f.ctx)
-		if record, _, resultErr := f.parent.last.write.Result(result); err == nil && resultErr == nil && record.ID != "" {
-			t.Fatal("exact replay returned fresh options")
+		original := f.parent.results[m.CreationCommandID]
+		if original.native != nil || original.resultErr != nil || original.result.Outcome != identity.CommitOutcomeCommitted || original.owner.applied != 1 {
+			t.Fatal("original enrollment result is not the committed one", original.result.Outcome, original.native, original.resultErr)
 		}
-		if f.parent.last.applied != 1 {
-			t.Fatal("exact replay re-applied the pending writer", f.parent.last.applied)
+		// Exact retry through the root service with the same creation command
+		// and the retained original preparation.
+		retry, err := f.beginCommand(m.CreationCommandID)
+		var replayed webauthn.Replay
+		if !errors.As(err, &replayed) || replayed.CommandID != m.CreationCommandID {
+			t.Fatalf("exact retry was not an original-command replay: %T %v", err, err)
+		}
+		if _, ok := retry.Ceremony(); ok {
+			t.Fatal("exact retry returned fresh options")
+		}
+		again := f.parent.results[m.CreationCommandID]
+		if again.owner == original.owner || again.native != nil || again.result.Outcome != identity.CommitOutcomeCommitted || again.result.Binding != original.result.Binding || again.owner.applied != 0 {
+			t.Fatal("exact retry did not return the original committed binding without Apply", again.result.Outcome, again.native, again.owner.applied)
+		}
+		if retried, _ := again.owner.write.pending.Metadata(); retried.FactorID != m.FactorID || !retried.CreatedAt.Equal(m.CreatedAt) || !retried.ExpiresAt.Equal(m.ExpiresAt) {
+			t.Fatal("exact retry renewed the retained preparation")
 		}
 		if got := f.counts(t); got != (securityKeyEnrollmentCounts{pending: 1, ceremonies: 1, probes: 1, active: 0, authority: "2"}) {
 			t.Fatalf("exact replay repeated effects: %+v", got)
+		}
+	})
+
+	// Deadline fences inside the transaction: the pending intent expires after
+	// generation but before protected Apply, or after Apply but before the
+	// registered final Check. Either must roll everything back.
+	for _, c := range []struct {
+		name  string
+		setup func(*securityKeyEnrollmentFixture, func())
+	}{
+		{"expires-before-apply", func(f *securityKeyEnrollmentFixture, wait func()) { f.parent.afterGenerate = wait }},
+		{"expires-before-final-check", func(f *securityKeyEnrollmentFixture, wait func()) { f.parent.afterApply = wait }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newSecurityKeyEnrollmentFixture(t)
+			f.parent.ttl = time.Second
+			var deadline time.Time
+			f.parent.created = func(now time.Time) time.Time { deadline = now.Add(time.Second); return now }
+			c.setup(f, func() { time.Sleep(time.Until(deadline) + 200*time.Millisecond) })
+			if _, err := f.begin(t); err == nil {
+				t.Fatal("expired pending intent committed")
+			}
+			var forbidden identity.ForbiddenError
+			if !errors.As(f.parent.lastErr, &forbidden) {
+				t.Fatalf("expiry was not refused by the in-transaction fence: %T %v", f.parent.lastErr, f.parent.lastErr)
+			}
+			if f.parent.last.applied != map[string]int{"expires-before-apply": 0, "expires-before-final-check": 1}[c.name] {
+				t.Fatal("expiry refused at the wrong phase", f.parent.last.applied)
+			}
+			if got := f.counts(t); got != (securityKeyEnrollmentCounts{authority: "1"}) {
+				t.Fatalf("expired enrollment left effects: %+v", got)
+			}
+		})
+	}
+
+	t.Run("concurrent-same-authority", func(t *testing.T) {
+		f := newSecurityKeyEnrollmentFixture(t)
+		ids := make([]identity.CommandID, 2)
+		for i := range ids {
+			id, err := identity.NewCommandID()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids[i] = id
+		}
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i := range ids {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, errs[i] = f.beginCommand(ids[i])
+			}()
+		}
+		wg.Wait()
+		committed := 0
+		for i, err := range errs {
+			if err == nil {
+				committed++
+				continue
+			}
+			native := f.parent.results[ids[i]].native
+			var forbidden identity.ForbiddenError
+			var conflict identity.ConflictError
+			if !errors.As(native, &forbidden) && !errors.As(native, &conflict) {
+				t.Fatalf("losing enrollment failed for another reason: %T %v (service %v)", native, native, err)
+			}
+		}
+		if committed != 1 {
+			t.Fatal("concurrent enrollments on one authority version did not commit exactly once", errs)
+		}
+		if got := f.counts(t); got != (securityKeyEnrollmentCounts{pending: 1, ceremonies: 1, probes: 1, active: 0, authority: "2"}) {
+			t.Fatalf("concurrent enrollment effects: %+v", got)
 		}
 	})
 

@@ -20,9 +20,6 @@ func TestSecurityKeyPendingWriteZeroCannotMutateOrReveal(t *testing.T) {
 		if err := write.Validate(identity.Command{}, kernel.CommandPlan{}); err == nil {
 			t.Fatal("zero write admitted command")
 		}
-		if err := write.Admit(t.Context(), kernel.Work{}, nil, identity.Command{}); err == nil {
-			t.Fatal("zero write admitted preparation")
-		}
 		if err := write.Apply(t.Context(), kernel.Work{}, nil, identity.Command{}); err == nil {
 			t.Fatal("zero write mutated storage")
 		}
