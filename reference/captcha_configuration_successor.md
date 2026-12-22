@@ -32,7 +32,8 @@ executors or recompose from the same immutable settings. First use
 `controls.Initial.Prepare` and `Execute` for revision 1 to 2; then use
 `controls.Successor.Prepare` and `Execute` for revision 2 to 3. Retain the
 original command unchanged: only its corresponding executor may retry or
-recover it. Current authorization and the native retained command/effect history
+execute it. Either executor may read back a finished command's stored result
+unchanged; recovery through the other executor never executes a pending one. Current authorization and the native retained command/effect history
 remain authoritative for each operation. A premature, stale, denied or unknown
 operation does not authorize another transition. Retained command success does
 not itself establish current verifier authority.

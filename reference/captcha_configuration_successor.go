@@ -31,7 +31,8 @@ type ManagedCaptchaConfiguration struct {
 
 // ManagedCaptchaConfigurationControls retains both original native executors.
 // Initial is exclusively revision 1 to 2; Successor is revision 2 to 3.
-// Neither is a replacement authority for the other's retained commands.
+// Either may read back the other's finished result unchanged through the
+// shared Coordinator; neither executes or replaces the other's pending command.
 type ManagedCaptchaConfigurationControls struct {
 	Initial, Successor *riskpg.CaptchaSiteConfigurationChangeExecutor
 }

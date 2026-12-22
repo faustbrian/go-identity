@@ -78,7 +78,7 @@ func TestManagedCaptchaConfigurationNativeReference(t *testing.T) {
 		t.Fatal("unchanged verifier relabeled as successor")
 	}
 
-	// Each actual upstream owner installs through its existing migration runner.
+	// The native owners install through their migration sources; the audit preflight and authority schema are applied directly with Exec.
 	if _, err := f.pool.Raw().Exec(ctx, auditpg.FreshInstallPreflightSQL()); err != nil {
 		t.Fatal(err)
 	}
@@ -149,6 +149,28 @@ func TestManagedCaptchaConfigurationNativeReference(t *testing.T) {
 	if result, err := controls.Successor.Execute(ctx, early); err == nil || result.Outcome != identity.CommitOutcomeNotCommitted {
 		t.Fatal("successor skipped original configuration", err)
 	}
+	// A rolled-back original command stays pending under its lease. The
+	// successor executor's recovery must not execute it: the site keeps
+	// revision 1 and no participant effect appears.
+	if _, err := f.pool.Raw().Exec(ctx, `CREATE FUNCTION public.reject_captcha_configuration_audit() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'fixture audit rejection'; END$$;
+CREATE TRIGGER reject_captcha_configuration_audit BEFORE INSERT ON audit.identity_command_bindings FOR EACH ROW EXECUTE FUNCTION public.reject_captcha_configuration_audit()`); err != nil {
+		t.Fatal(err)
+	}
+	pendingID, pendingCommand := prepare(controls.Initial)
+	if result, err := controls.Initial.Execute(ctx, pendingCommand); err == nil || result.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("required audit failure committed the original configuration", err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER reject_captcha_configuration_audit ON audit.identity_command_bindings; DROP FUNCTION public.reject_captcha_configuration_audit()`); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := controls.Successor.Recover(ctx, pendingID); err == nil && got.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("successor executor executed a pending original command")
+	}
+	var revision string
+	var effects int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT revision::text FROM risk_store.captcha_site_authority),(SELECT count(*) FROM risk_store.captcha_configuration_effects)`).Scan(&revision, &effects); err != nil || revision != "1" || effects != 0 {
+		t.Fatal("cross-executor recovery changed the pending site", revision, effects, err)
+	}
 	firstID, firstCommand := prepare(controls.Initial)
 	first, err := controls.Initial.Execute(ctx, firstCommand)
 	if err != nil || first.Outcome != identity.CommitOutcomeCommitted {
@@ -203,6 +225,18 @@ func TestManagedCaptchaConfigurationNativeReference(t *testing.T) {
 			t.Fatal("canonical configuration event mismatch")
 		}
 	}
+	// A terminal command's retained result is read back unchanged through the
+	// shared Coordinator by either executor; neither can re-run or replace it.
+	if got, err := rebuilt.Successor.Recover(ctx, firstID); err != nil || !reflect.DeepEqual(got, first) {
+		t.Fatal("successor executor changed the original configuration result", err)
+	}
+	if got, err := rebuilt.Initial.Recover(ctx, nextID); err != nil || !reflect.DeepEqual(got, next) {
+		t.Fatal("original executor changed the successor result", err)
+	}
+	_, again := prepare(rebuilt.Successor)
+	if result, err := rebuilt.Successor.Execute(ctx, again); err == nil || result.Outcome != identity.CommitOutcomeNotCommitted {
+		t.Fatal("successor applied a second change at revision three", err)
+	}
 	_, stale := prepare(rebuilt.Initial)
 	if result, err := rebuilt.Initial.Execute(ctx, stale); err == nil || result.Outcome != identity.CommitOutcomeNotCommitted {
 		t.Fatal("predecessor allowed to change revision three", err)
@@ -214,7 +248,7 @@ func TestManagedCaptchaConfigurationNativeReference(t *testing.T) {
 	if _, err := rebuilt.Successor.Recover(ctx, nextID); err == nil {
 		t.Fatal("withdrawn current authorization recovered successor")
 	}
-	assertEffects(2)
+	assertEffects(3)
 }
 
 type captchaReferenceConfigurationPolicy struct {
