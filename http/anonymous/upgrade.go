@@ -122,6 +122,12 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 	}
 	reject := func(w http.ResponseWriter, r *http.Request, e error) {
 		a := attemptFor(r)
+		if a == nil {
+			// Only the browser pipeline installs the attempt; without it there is
+			// no response custody, so deny without credentials.
+			writeResponse(w, http.StatusServiceUnavailable, &UpgradeResponse{CommitOutcome: "none", Error: "unavailable"})
+			return
+		}
 		out := &a.upgrade
 		f := failure{status: 503, code: "unavailable"}
 		var specific failure
@@ -144,7 +150,11 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 	pipeline, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[upgradeState]{MaximumDuration: c.MaximumDuration, Reject: reject,
 		Decode: func(r *http.Request) (upgradeState, error) {
 			var s upgradeState
-			attemptFor(r).ctx = r.Context()
+			a := attemptFor(r)
+			if a == nil {
+				return s, identityhttp.ErrUnavailable
+			}
+			a.ctx = r.Context()
 			if r.URL.Path != "/v1/anonymous/upgrade" || r.URL.EscapedPath() != r.URL.Path {
 				return s, failure{status: 404, code: "not_found"}
 			}
@@ -295,6 +305,10 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s upgradeState) {
 			a := attemptFor(r)
+			if a == nil {
+				reject(w, r, identityhttp.ErrUnavailable)
+				return
+			}
 			out := &a.upgrade
 			if s.target.ValidateAt(c.Now()) != nil || !s.device.ExpiresAt().After(c.Now()) {
 				reject(w, r, identityhttp.ErrUnavailable)
