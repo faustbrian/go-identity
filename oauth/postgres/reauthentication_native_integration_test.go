@@ -114,6 +114,23 @@ func TestReauthenticationNativeSignedProofAndSecretFreeRecovery(t *testing.T) {
 	}
 }
 
+// Authority-epoch drift on the session user's own account is stale state,
+// not a credential mismatch, so the keyed start stays retryable. Session
+// validation already refuses the drifted session; the owner's own split of
+// credential identity from admission drift covers the race after it.
+func TestReauthenticationNativeOwnCredentialDriftStaysRetryable(t *testing.T) {
+	f := reauthenticationNativeFixture(t)
+	changed, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET identifier_version=identifier_version+1 WHERE tenant_id=$1 AND user_id='onetap-user'`, oneTapStartTenant)
+	if err != nil || changed.RowsAffected() != 1 {
+		t.Fatal("owned credential drift fixture", err)
+	}
+	calls := f.provider.calls.Load()
+	_, err = f.service.Start(f.ctx, f.startRequest(t, "native-reauthentication-credential-drift"))
+	if err == nil || err == (identity.ProofDeniedError{}) || f.provider.calls.Load() != calls {
+		t.Fatal("own credential drift was not a retryable refusal", err)
+	}
+}
+
 func TestReauthenticationNativeUnknownNeverReexchangesAndDisabledProviderStopsEarly(t *testing.T) {
 	f := reauthenticationNativeFixture(t)
 	start, err := f.service.Start(f.ctx, f.startRequest(t, "native-reauthentication-unknown"))

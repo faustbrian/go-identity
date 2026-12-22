@@ -37,3 +37,27 @@ func TestKeyedDecisionFailureSeparatesDenyFromOutage(t *testing.T) {
 		t.Fatal("cancellation became a denial", got)
 	}
 }
+
+// Only a different credential is a definite mismatch; version drift on the
+// same credential is not.
+func TestSameCredentialIdentityIgnoresVersionDrift(t *testing.T) {
+	ref := identity.CredentialRef{ID: "credential", TenantID: "tenant", UserID: "user", Kind: 1, Owner: "identity/oauth", Version: 3}
+	drifted := ref
+	drifted.Version++
+	if !sameCredentialIdentity(ref, drifted) {
+		t.Fatal("version drift became a credential mismatch")
+	}
+	for _, change := range []func(*identity.CredentialRef){
+		func(c *identity.CredentialRef) { c.ID = "other" },
+		func(c *identity.CredentialRef) { c.TenantID = "other" },
+		func(c *identity.CredentialRef) { c.UserID = "other" },
+		func(c *identity.CredentialRef) { c.Kind++ },
+		func(c *identity.CredentialRef) { c.Owner = "identity/other" },
+	} {
+		other := ref
+		change(&other)
+		if sameCredentialIdentity(ref, other) {
+			t.Fatal("different credential matched", other)
+		}
+	}
+}

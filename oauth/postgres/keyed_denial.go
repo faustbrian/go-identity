@@ -27,3 +27,10 @@ func keyedDecisionFailure(ctx context.Context, decision authorization.Decision, 
 	}
 	return nil
 }
+
+// sameCredentialIdentity compares which credential two references name, not
+// its version: a different credential is a definite mismatch, while version
+// drift on the same credential is retryable.
+func sameCredentialIdentity(a, b identity.CredentialRef) bool {
+	return a.ID == b.ID && a.TenantID == b.TenantID && a.UserID == b.UserID && a.Kind == b.Kind && a.Owner == b.Owner
+}
