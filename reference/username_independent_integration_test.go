@@ -33,7 +33,7 @@ import (
 // Availability has its own counter owner. Neither the graph's counter schema
 // nor an unrelated registration/email selection may supply its prerequisites.
 func TestReferenceUsernameAvailabilityIndependent(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false, true)
 	c, deps, worker := otpGraphConfiguration(t, f.config)
@@ -119,7 +119,7 @@ func TestReferenceUsernameNativeRegistration(t *testing.T) {
 }
 
 func testReferenceUsernameNativeRegistration(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false, true)
 	c, deps, worker := otpGraphConfiguration(t, f.config)

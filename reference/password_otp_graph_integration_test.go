@@ -15,7 +15,7 @@ import (
 // Real public selected composition and bootstrap, not login acceptance. Account
 // enrollment and delivered-code completion remain separate journey assertions.
 func TestReferencePasswordOTPSelectedGraphBootstrap(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false)
 	c, deps, worker := otpGraphConfiguration(t, f.config)

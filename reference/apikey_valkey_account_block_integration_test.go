@@ -164,7 +164,7 @@ func TestReferencePostgresAPIKeyValkeyAccountBlock(t *testing.T) {
 	if os.Getenv("APIKEY_VALKEY_ENDPOINT") == "" {
 		t.Skip("requires an explicit local TLS Valkey fixture")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newReferenceAPIKeyAccountBlockFixture(t, ctx)
 	actorCookies, actorCSRF := referenceImpersonationAdmin(t, ctx, f.client, f.origin, f.origin, f.features, f.workers, f.messages, "valkey-block-administrator")

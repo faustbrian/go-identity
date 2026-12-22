@@ -44,7 +44,7 @@ func (p *referenceLegacyOwnerBanPolicy) Decide(ctx context.Context, c authorizat
 }
 
 func TestReferencePostgresOAuthLegacyUserAPIKeyOwnerBanHTTPS(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	live := newLiveStoresProfile(t, ctx, false, true)
 	admin, deps, worker := otpGraphConfiguration(t, live.config)

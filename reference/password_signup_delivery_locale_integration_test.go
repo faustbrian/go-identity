@@ -68,7 +68,7 @@ func TestReferencePasswordSignupConfiguredDeliveryLocale(t *testing.T) {
 		{name: "captchafox-withdrawn-issuance", captcha: "captchafox", withdrawCaptcha: true, expectedSubject: "Verify your email address", expectedBodyStart: "Verify your address: "},
 	} {
 		t.Run(profile.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second+referenceFixtureSetupTimeout(t))
 			defer cancel()
 			f := newLiveStoresProfile(t, ctx, false, true)
 			c, deps, worker := otpGraphConfiguration(t, f.config)

@@ -229,7 +229,7 @@ func (f referencePhoneSignupHTTPSFixture) call(t *testing.T, method, path string
 func TestReferencePostgresPhoneSignupHTTPS(t *testing.T) {
 	for _, remember := range []bool{false, true} {
 		t.Run(map[bool]string{false: "browser", true: "persistent"}[remember], func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second+referenceFixtureSetupTimeout(t))
 			defer cancel()
 			f := newReferencePhoneSignupHTTPSFixture(t, ctx)
 			const number = "+12025550123"

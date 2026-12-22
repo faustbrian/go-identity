@@ -332,7 +332,7 @@ func selectDurableReferenceAdmission(c *reference.StoreConfiguration) {
 }
 
 func TestReferenceFreshPrimaryAndNativeRemainUnavailable(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStores(t, ctx)
 	if store, err := f.stores.RecoverVelocity(ctx, "tenant"); err == nil || store != nil {
@@ -364,7 +364,7 @@ func TestReferenceFreshPrimaryAndNativeRemainUnavailable(t *testing.T) {
 // This fixture supplies historical origin explicitly. It proves joint recovery
 // mechanics conditioned on established coverage, NOT a genuine fresh warmup.
 func TestReferenceHistoricalFixtureRecoversOriginalOutcome(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStores(t, ctx)
 	if store, err := f.stores.RecoverVelocity(ctx, "tenant"); err == nil || store != nil {
@@ -460,7 +460,7 @@ func TestReferenceHistoricalFixtureRecoversOriginalOutcome(t *testing.T) {
 }
 
 func TestReferenceCompositionRejectsUnsupportedConfigurationWithoutIO(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStores(t, ctx)
 	cases := []struct {
@@ -533,7 +533,7 @@ func sameCounters(a, b []risk.Counter) bool {
 }
 
 func TestReferenceRecoveryCancellationJoinsPrimaryWork(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStores(t, ctx)
 	blocker, err := f.pool.Raw().Begin(ctx)

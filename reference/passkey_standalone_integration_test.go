@@ -103,7 +103,7 @@ type standalonePasskeyJourney struct {
 func proveReferencePasskeyStandalone(t *testing.T, upgrade bool, selected standalonePasskeyJourney) {
 	t.Helper()
 	conditional, persistent, management, httpManagement := selected.conditional, selected.persistent, selected.management, selected.httpManagement
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute+referenceFixtureSetupTimeout(t))
 	defer cancel()
 	f := newLiveStoresProfile(t, ctx, false, true)
 	c := standalonePasskeyConfiguration(t, f.config)
