@@ -86,3 +86,14 @@ func requireIdentityOutboxCanonicalIndex(ctx context.Context, state *storeState)
 	}
 	return ctx.Err()
 }
+
+// requireVelocityUnavailableLifecycleValidated denies recovery until step 1018
+// has validated the withdrawal-head constraint that step 1017 added NOT VALID;
+// a ledger entry alone does not prove the validation committed.
+func requireVelocityUnavailableLifecycleValidated(ctx context.Context, state *storeState) error {
+	var validated bool
+	if err := state.pool.Raw().QueryRow(ctx, `SELECT COALESCE(bool_and(k.convalidated),false) FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relname='velocity_epochs' AND k.conname='velocity_epoch_unavailable_lifecycle_valid' AND k.contype='c'`, state.config.Schema).Scan(&validated); err != nil || !validated {
+		return identity.UnavailableError{}
+	}
+	return ctx.Err()
+}

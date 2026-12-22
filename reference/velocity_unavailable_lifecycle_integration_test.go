@@ -107,6 +107,42 @@ func TestReferenceVelocityUnavailableLifecycleWithdrawsRetiredEpoch(t *testing.T
 		wait(ctx, t, expires.Sub(now)+20*time.Millisecond)
 	}
 	waitLease()
+	setIndexValid := func(valid bool) {
+		t.Helper()
+		if _, err := f.pool.Raw().Exec(ctx, `UPDATE pg_catalog.pg_index SET indisvalid=$1 WHERE indexrelid='public.identity_outbox_canonical_event_id'::regclass`, valid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// At the warm-up recovery nothing needs withdrawing, so only the
+	// readiness gate can refuse it: an invalid canonical outbox index must.
+	epochSnapshot := func() string {
+		t.Helper()
+		var snapshot string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT COALESCE(string_agg(encode(epoch,'hex')||':'||state||':'||generation::text,',' ORDER BY epoch),'') FROM risk_store.velocity_epochs WHERE tenant_id=$1`, tenant).Scan(&snapshot); err != nil {
+			t.Fatal(err)
+		}
+		return snapshot
+	}
+	before := epochSnapshot()
+	setIndexValid(false)
+	if store, err := stores.RecoverVelocity(ctx, tenant); err == nil || store != nil {
+		t.Fatal("invalid canonical outbox index enabled the warm-up recovery")
+	}
+	// The gate refuses before acquisition: no epoch was retired or acquired.
+	if after := epochSnapshot(); after != before {
+		t.Fatal("refused warm-up recovery acquired or retired an epoch", before, after)
+	}
+	setIndexValid(true)
+	// An unvalidated withdrawal constraint refuses recovery too.
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE pg_catalog.pg_constraint SET convalidated=false WHERE conname='velocity_epoch_unavailable_lifecycle_valid'`); err != nil {
+		t.Fatal(err)
+	}
+	if store, err := stores.RecoverVelocity(ctx, tenant); err == nil || store != nil {
+		t.Fatal("unvalidated withdrawal constraint enabled recovery")
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE pg_catalog.pg_constraint SET convalidated=true WHERE conname='velocity_epoch_unavailable_lifecycle_valid'`); err != nil {
+		t.Fatal(err)
+	}
 	if store, err := stores.RecoverVelocity(ctx, tenant); err != nil || store == nil {
 		t.Fatal("first published recovery did not activate", err)
 	}
@@ -132,15 +168,11 @@ func TestReferenceVelocityUnavailableLifecycleWithdrawsRetiredEpoch(t *testing.T
 	next := compose()
 
 	// An invalid canonical outbox index refuses recovery before acquisition.
-	if _, err := f.pool.Raw().Exec(ctx, `UPDATE pg_catalog.pg_index SET indisvalid=false WHERE indexrelid='public.identity_outbox_canonical_event_id'::regclass`); err != nil {
-		t.Fatal(err)
-	}
+	setIndexValid(false)
 	if store, err := next.RecoverVelocity(ctx, tenant); err == nil || store != nil {
 		t.Fatal("invalid canonical outbox index enabled recovery")
 	}
-	if _, err := f.pool.Raw().Exec(ctx, `UPDATE pg_catalog.pg_index SET indisvalid=true WHERE indexrelid='public.identity_outbox_canonical_event_id'::regclass`); err != nil {
-		t.Fatal(err)
-	}
+	setIndexValid(true)
 	var state string
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT state FROM risk_store.velocity_epochs WHERE tenant_id=$1 AND epoch=$2`, tenant, first).Scan(&state); err != nil || state != "healthy" || withdrawals() != 0 {
 		t.Fatal("refused recovery retired or withdrew the published epoch", state, err)

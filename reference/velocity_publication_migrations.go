@@ -173,6 +173,9 @@ func (s StoreSet) requireVelocityPublicationMigrations(ctx context.Context) erro
 		if err := requireIdentityOutboxCanonicalIndex(ctx, s.state); err != nil {
 			return err
 		}
+		if err := requireVelocityUnavailableLifecycleValidated(ctx, s.state); err != nil {
+			return err
+		}
 	}
 	return ctx.Err()
 }

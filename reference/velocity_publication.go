@@ -50,9 +50,9 @@ func (VelocityPublicationLifecycleConfiguration) MarshalText() ([]byte, error) {
 }
 
 type velocityPublicationLifecycleState struct {
-	workerActor identity.SubjectID
-	policy      string
-	writer           *identityoutbox.Contributor
+	workerActor          identity.SubjectID
+	policy               string
+	writer               *identityoutbox.Contributor
 	replayAudit          bool
 	replayCompletion     bool
 	unavailableLifecycle bool
