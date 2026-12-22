@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into [managed CAPTCHA configuration](captcha_configuration_successor.md)
+  revisions 1 to 2 and 2 to 3 through the original native command, audit,
+  canonical outbox, migration and recovery owners. No HTTP or provider calls.
+
 - Opt into the original guarded canonical session-family action and graph-owned
   TLS cache confirmation, with retained native history and trusted-worker
   CheckReplay/Apply/Status. `HTTPSession.FamilyReplayRevocation` runs the guard
