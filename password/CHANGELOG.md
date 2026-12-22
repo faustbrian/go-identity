@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the catalog's `ChangeResult.SessionRevocation` (original completed or
+  unknown invalidation with the successor authority version) and the applied
+  `SessionDisposition`, both only for the original command.
+
 - Breaking: `ChangeRequest` now requires an explicit `RevokePolicy`
   (`preserve`, `revoke-other` or `revoke-all`) as the catalog's request-selected
   session disposition. Zero denies; the native service enforces its trusted

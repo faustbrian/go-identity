@@ -95,6 +95,13 @@ func (ChangeRequest) LogValue() slog.Value {
 // only on error-free known commitment. AuthorityInvalidated describes the
 // predecessor credential authority, not necessarily revocation of every session:
 // eligible sessions may continue under the configured successor policy.
+// SessionRevocation is the catalog's original session-invalidation observation
+// for an error-free observed command: completed with the successor authority
+// version on commit, unknown for an unknown outcome, otherwise without status.
+// It is zero when an error accompanies the outcome; use scoped recovery.
+// SessionDisposition names which sessions that commit invalidated (preserve,
+// revoke-other or revoke-all); it is zero unless the commit is known and
+// error-free. Neither discloses session IDs or counts.
 // Busy/unknown outcomes must not cause a new key, regeneration or automatic
 // replay. Use original scoped code-free recovery to reconcile ambiguity.
 type ChangeResult struct {
@@ -102,6 +109,8 @@ type ChangeResult struct {
 	Outcome              identity.CommitOutcome
 	CredentialVersion    uint64
 	AuthorityInvalidated bool
+	SessionRevocation    session.RevocationResult
+	SessionDisposition   session.RevokePolicy
 }
 
 // ChangeService is the narrow platform-owned workflow port used by optional
