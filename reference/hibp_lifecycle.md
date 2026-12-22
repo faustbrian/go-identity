@@ -1,0 +1,39 @@
+# Opt-in managed HIBP lifecycle
+
+This Go-only composition puts one tenant's HIBP screening under the native
+lifecycle owners. Password flows that use its `Screening` provider are
+refused for a missing or disabled kernel directory tenant, follow the current
+native configuration generation and risk policy, and deny a result when any of
+those change during provider IO. It does not change the default Reference
+graph, expose HTTP routes or provision from traffic.
+
+Supply the provisioned `Profile`, the `Current` provider configuration (its
+`PolicyVersion` is the profile's configuration version) and the reviewed
+`Next` configuration, which must change `MaxCandidateBytes`. `Policy` is the
+native risk-policy owner for the same tenant, `PolicyID` and `PolicyVersion`.
+`GlobalAuthorityID` names the deployment's kernel directory authority. `Caller`
+is the trusted service subject; each native owner gets its own action and
+resource, and the Coordinator policies must authorize all three operations.
+
+`NewManagedHIBPLifecycle(ctx, config, deps, transport, wall)` builds both
+provider Clients on the borrowed transport, the cache-reset executors for both
+configurations, the configuration and risk-policy executors with production
+audit and canonical outbox contributors, and the current-policy screening over
+them. It performs no database IO. Close the controls after callers stop.
+
+Install with the native migration runner, using
+`controls.MigrationSource(config, versions)` in the
+`ManagedHIBPLifecycleMigrationNamespace` history. It installs the cache-reset
+schema, the profile at revision one, the configuration schema (four
+consecutive versions), the actual current Client enrollment, and the
+risk-policy schema and initial policy. The kernel directory authority with a
+row for the tenant, the service epochs for both authority namespaces, protected
+audit and the canonical outbox are separate prerequisites. A wrong
+`GlobalAuthorityID` or an unseeded tenant reads as Forbidden, like a disabled
+tenant, so password setting stops for that tenant.
+
+Use `controls.Configuration` to move to `Next`; the screening then selects the
+next Client and refuses the retired one. `controls.CacheReset` and
+`controls.NextCacheReset` reset the cache under each configuration, and
+`controls.Policy` changes the risk policy. Each mutation requires the same
+enabled directory authority at Prepare and inside its Work.

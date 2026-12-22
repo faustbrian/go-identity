@@ -104,6 +104,15 @@ func hibpCacheControlFixture(t *testing.T, ctx context.Context) (*riskpg.HIBPCac
 			}
 		}
 	}
+	// The directory authority for the profile tenant, installed once per pool:
+	// every HIBP executor built on this pool requires it.
+	directory, err := kernel.DirectoryAuthorityMigrationSource{Base: kernel.MigrationSource{}, Version: 69, GlobalAuthorityID: hibpGlobalAuthorityID, TenantIDs: []identity.TenantID{cfg.TenantID}}.Load(ctx)
+	if err != nil || len(directory) == 0 || directory[len(directory)-1].Version() != 69 {
+		t.Fatal("directory authority migration unavailable", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, directory[len(directory)-1].UpSQL()); err != nil {
+		t.Fatal("directory authority migration", err)
+	}
 	m, err := authority.AuthoritySchemaMigration(62)
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +189,7 @@ func hibpCacheControlFixture(t *testing.T, ctx context.Context) (*riskpg.HIBPCac
 		t.Fatal(err)
 	}
 	policy := &kernel.CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 3, Authorization: hibpCacheControlPolicy{caller}}
-	exec, err := riskpg.NewHIBPCacheResetExecutor(riskpg.HIBPCacheResetExecutorConfig{Pool: pool, Authority: native, Audit: audits, Lifecycle: writer, Caller: caller, RetentionPolicyVersion: 1, Coordinator: kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: policy, AdmissionPolicy: policy}})
+	exec, err := riskpg.NewHIBPCacheResetExecutor(riskpg.HIBPCacheResetExecutorConfig{Pool: pool, Authority: native, Audit: audits, Lifecycle: writer, Caller: caller, RetentionPolicyVersion: 1, GlobalAuthorityID: hibpGlobalAuthorityID, Coordinator: kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: policy, AdmissionPolicy: policy}})
 	if err != nil {
 		t.Fatal(err)
 	}

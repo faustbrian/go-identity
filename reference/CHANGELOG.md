@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Opt into a [managed HIBP lifecycle](hibp_lifecycle.md): one composition of
+  the native cache-reset, configuration and risk-policy owners with production
+  audit and canonical outbox, its migration source, and the current-policy
+  screening that password flows can use. Screening refuses a disabled or
+  missing directory tenant and follows configuration and policy changes.
+
 - Add `FeatureSet.CanonicalSessionFamilyCachePublisher`, a wrapper for the
   deployment's outbox relay publisher. It publishes every envelope first, then
   applies each served `session_family.revoked.v1` event to the Valkey cache and
