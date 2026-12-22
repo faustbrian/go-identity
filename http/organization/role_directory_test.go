@@ -55,6 +55,12 @@ func (r roleDirectoryRepository) Read(context.Context, organization.Query) (orga
 func (r roleDirectoryRepository) ReadRoleDirectory(_ context.Context, q organization.RoleDirectoryQuery) (organization.View, error) {
 	v := r.view(q)
 	v.DynamicRoles = slices.Clone(r.p.roles)
+	if q.OrganizationID != "organization-a" {
+		// Every other organization holds the same roles under its own scope.
+		for i := range v.DynamicRoles {
+			v.DynamicRoles[i].OrganizationID = q.OrganizationID
+		}
+	}
 	return v, nil
 }
 
@@ -134,6 +140,24 @@ func TestRoleDirectoryListsStaticThenCustomRolesWithNativeCursor(t *testing.T) {
 	}
 }
 
+func TestRoleDirectoryRejectsCursorReplayedOnAnotherOrganization(t *testing.T) {
+	f, p, _, feature := roleDirectoryFixture(t)
+	code, body := roleDirectoryServe(t, f, feature, "organizationID=organization-a&limit=1")
+	var out organizationhttp.RoleDirectoryResponse
+	if code != 200 || json.Unmarshal([]byte(body), &out) != nil || out.NextCursor == "" {
+		t.Fatal("first page", code, body)
+	}
+	code, body = roleDirectoryServe(t, f, feature, "organizationID=organization-b&limit=1&cursor="+url.QueryEscape(out.NextCursor))
+	if code != 400 || strings.Contains(body, `"roles"`) || p.calls != 2 {
+		t.Fatal("organization A cursor admitted on organization B", code, body)
+	}
+}
+
+// The transport re-checks every entry's tenant, organization and dynamic
+// metadata (roleDirectoryResponse). go-organization exposes no constructor for
+// RoleDirectoryEntry, so a hand-built foreign-scope page cannot be injected;
+// these tests reach those checks only through pages the real core produced,
+// which already reject foreign custom roles before the transport sees them.
 func TestRoleDirectoryRejectsClosedQueryBeforeAuthority(t *testing.T) {
 	for _, query := range []string{"", "organizationID=organization-a", "organizationID=organization-a&limit=0", "organizationID=organization-a&limit=201", "organizationID=organization-a&limit=01", "organizationID=organization-a&limit=1&limit=2", "organizationID=organization-a&limit=1&cursor=", "organizationID=organization-a&limit=1&cursor=%00", "organizationID=organization-a&limit=1&cursor=" + strings.Repeat("a", 513), "organizationID=organization-a&limit=1&roleID=reader", "organizationID=organization-a&limit=1&tenantID=other"} {
 		f, p, _, feature := roleDirectoryFixture(t)
