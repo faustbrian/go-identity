@@ -9,6 +9,12 @@ import (
 )
 
 func TestRiskGlobalConsumerSQLSelectsOnlyIdentityRisk(t *testing.T) {
+	// The standalone lock must keep the proxy lock's source predicates.
+	for _, predicate := range []string{"c.generation=1", "c.state='pending'", "g.version>=c.after_version", "j.state='committed'", "FOR UPDATE OF m FOR SHARE OF g"} {
+		if !strings.Contains(lockRiskGlobalConsumerSQL, predicate) || !strings.Contains(lockOAuthProxyGlobalConsumerSQL, predicate) {
+			t.Fatal("risk global consumer lock diverged from the proxy source predicates", predicate)
+		}
+	}
 	if !strings.Contains(lockRiskGlobalConsumerSQL, "m.consumer_id='identity/risk'") || strings.Contains(lockRiskGlobalConsumerSQL, "identity/oauth/proxy") ||
 		strings.Contains(lockRiskGlobalConsumerSQL, "drain_after") || !strings.Contains(lockRiskGlobalConsumerSQL, "authority.global_compromised.v1") {
 		t.Fatal("risk global consumer lock does not select exactly the identity/risk consumer of a compromise")

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"strconv"
-	"strings"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
@@ -102,16 +101,25 @@ func AcknowledgeRiskGlobalConsumer(ctx context.Context, tx pgx.Tx, scope RiskGlo
 	return admission, nil
 }
 
-var lockRiskGlobalConsumerSQL = strings.Replace(strings.Replace(lockOAuthProxyGlobalConsumerSQL,
-	"m.contract_version,m.contract_fingerprint,m.state,m.drain_after,m.acknowledged_at", "m.contract_version,m.contract_fingerprint,m.state,m.acknowledged_at", 1),
-	"m.consumer_id='identity/oauth/proxy'", "m.consumer_id='"+riskGlobalConsumerID+"'", 1)
+const lockRiskGlobalConsumerSQL = `SELECT c.before_version::text,c.after_version::text,c.requested_at,c.event_id,
+ m.contract_version,m.contract_fingerprint,m.state,m.acknowledged_at
+ FROM identity.global_authority_cascades c
+ JOIN identity.global_authority_consumers m USING(cascade_id)
+ JOIN identity.global_authorities g ON g.authority_id=c.authority_id
+ JOIN identity.commands j ON (j.tenant_id,j.purpose,j.command_id)=(c.partition_id,c.operation,c.command_key)
+ WHERE c.authority_id=$1 AND c.cascade_id=$2 AND c.command_key=$3 AND c.generation=1
+ AND c.manifest_version='identity-lifecycle-consumers-v1' AND c.event_type='authority.global_compromised.v1'
+ AND c.state='pending' AND g.version>=c.after_version AND j.state='committed'
+ AND m.consumer_id='identity/risk' FOR UPDATE OF m FOR SHARE OF g`
 
 // RiskGlobalConsumerMigrationSource widens the global consumer acknowledgement
 // shape so identity/risk can record an applied acknowledgement without a
-// writer drain. Install it after OAuthProxyGlobalConsumerMigrationSource, whose
-// columns and constraint it extends: the first step replaces the constraint
-// with a NOT VALID superset, the second validates it. Existing rows remain
-// valid; there is no backfill or down migration.
+// writer drain. It extends the columns and constraint of
+// OAuthProxyGlobalConsumerMigrationSource and must run strictly after both of
+// that source's steps, including its validation, even when the two live in
+// different ledgers: the first step here drops the proxy constraint by name
+// and replaces it with a NOT VALID superset, the second validates it. Existing
+// rows remain valid; there is no backfill or down migration.
 type RiskGlobalConsumerMigrationSource struct{ Version migrations.Version }
 
 func (s RiskGlobalConsumerMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {

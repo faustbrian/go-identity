@@ -19,6 +19,10 @@ import (
 // riskGlobalCompromise commits one real global compromise through the native
 // service and returns its identity/risk consumer scope and frozen contract.
 func riskGlobalCompromise(t *testing.T) (context.Context, *database.Pool, RiskGlobalConsumerScope, StatusConsumerContract, map[string]StatusConsumerContract) {
+	return riskGlobalCascade(t, identity.GlobalAuthorityCompromise)
+}
+
+func riskGlobalCascade(t *testing.T, reason identity.GlobalAuthorityAdvanceReason) (context.Context, *database.Pool, RiskGlobalConsumerScope, StatusConsumerContract, map[string]StatusConsumerContract) {
 	t.Helper()
 	ctx, pool, repo := newAccountAuthorityStore(t)
 	base := AccountMigrationSource{Base: CredentialMigrationSource{Base: StatusMigrationSource{Base: MigrationSource{}, Version: 10}, Version: 11}, Version: 12}
@@ -88,7 +92,7 @@ CREATE TABLE public.identity_test_global_lifecycle(
 	if err != nil {
 		t.Fatal(err)
 	}
-	committed, err := service.Advance(ctx, GlobalAuthorityAdvanceRequest{CommandID: command, ExpectedGlobalVersion: 1, ActorVersion: 1, Reason: identity.GlobalAuthorityCompromise,
+	committed, err := service.Advance(ctx, GlobalAuthorityAdvanceRequest{CommandID: command, ExpectedGlobalVersion: 1, ActorVersion: 1, Reason: reason,
 		Caller: authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{
 			Tenant: "control-plane", Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "global-operator"},
 			Action: identity.GlobalAuthorityAdvanceOperation, Resource: authorization.Resource{Type: "identity.deployment-authority", ID: "deployment-a"},
@@ -193,5 +197,106 @@ func TestRiskGlobalConsumerAcknowledgesOriginalCompromiseOnce(t *testing.T) {
 	// Any other consumer still cannot be applied by a risk-shaped row.
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.global_authority_consumers SET state='applied',acknowledged_at=clock_timestamp() WHERE cascade_id=$1 AND consumer_id='identity/session'`, string(scope.CascadeID)); err == nil {
 		t.Fatal("an unsupported consumer was applied")
+	}
+}
+
+func TestRiskGlobalConsumerRefusesForeignCascadesAndSerializes(t *testing.T) {
+	ctx, pool, scope, contract, contracts := riskGlobalCompromise(t)
+	acknowledge := func(s RiskGlobalConsumerScope, c StatusConsumerContract) (RiskGlobalConsumerAdmission, error) {
+		t.Helper()
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		admission, err := AcknowledgeRiskGlobalConsumer(ctx, tx, s, c)
+		if err == nil {
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return admission, err
+	}
+	foreign, err := identity.NewCascadeID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := scope
+	wrong.CascadeID = foreign
+	var forbidden identity.ForbiddenError
+	if _, err := acknowledge(wrong, contract); !errors.As(err, &forbidden) {
+		t.Fatal("foreign cascade ID acknowledged identity/risk", err)
+	}
+
+	// The proxy consumer still drains and acknowledges under the v2 shape.
+	proxyScope := OAuthProxyGlobalConsumerScope{AuthorityID: scope.AuthorityID, CascadeID: scope.CascadeID, SourceCommandID: scope.SourceCommandID}
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := PrepareOAuthProxyGlobalConsumer(ctx, tx, proxyScope, contracts["identity/oauth/proxy"], time.Millisecond)
+	if err != nil || prepared.DrainAfter.IsZero() {
+		t.Fatal("proxy drain under the v2 shape", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	tx, err = pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyAck, err := AcknowledgeOAuthProxyGlobalConsumer(ctx, tx, proxyScope, contracts["identity/oauth/proxy"])
+	if err != nil || proxyAck.AcknowledgedAt.IsZero() {
+		t.Fatal("proxy acknowledgement under the v2 shape", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Concurrent acknowledgements serialize on the consumer row: both succeed
+	// with the one original acknowledgement time.
+	type result struct {
+		admission RiskGlobalConsumerAdmission
+		err       error
+	}
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			tx, err := pool.Raw().Begin(ctx)
+			if err != nil {
+				results <- result{err: err}
+				return
+			}
+			defer func() { _ = tx.Rollback(context.Background()) }()
+			admission, err := AcknowledgeRiskGlobalConsumer(ctx, tx, scope, contract)
+			if err == nil {
+				err = tx.Commit(ctx)
+			}
+			results <- result{admission, err}
+		}()
+	}
+	first, second := <-results, <-results
+	if first.err != nil || second.err != nil || first.admission.AcknowledgedAt.IsZero() || !first.admission.AcknowledgedAt.Equal(second.admission.AcknowledgedAt) {
+		t.Fatal("concurrent acknowledgements did not serialize to one", first.err, second.err)
+	}
+}
+
+func TestRiskGlobalConsumerRefusesLogoutCascade(t *testing.T) {
+	ctx, pool, scope, contract, _ := riskGlobalCascade(t, identity.GlobalAuthorityLogout)
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var forbidden identity.ForbiddenError
+	if _, err := AcknowledgeRiskGlobalConsumer(ctx, tx, scope, contract); !errors.As(err, &forbidden) {
+		t.Fatal("compromise acknowledgement accepted a logout cascade", err)
+	}
+	_ = tx.Rollback(ctx)
+	// No global cascade can terminalize today: the cascade row admits only
+	// 'pending', so unacknowledged logout consumers block no completion.
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.global_authority_cascades SET state='completed' WHERE cascade_id=$1`, string(scope.CascadeID)); err == nil {
+		t.Fatal("a global cascade reached a terminal state")
 	}
 }
