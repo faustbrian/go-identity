@@ -479,7 +479,8 @@ plan, not a current risk decision, bearer, epoch receipt or execution permission
 until the existing PostgreSQL recovery authority proves replay and publication.
 
 **Are release gates passed?** No. The selected topologies and journal replay
-run on real infrastructure, but digest-key rotation history,
+run on real infrastructure, and the Reference proves digest-key rotation keeps
+history. Retiring an old digest key remains unproven, and
 cancellation/ambiguity, events/lifecycle, a supported Valkey version matrix
 (only 9.1 is tested), exact coverage and mutation, clean-consumer/source-pin
 and release checks remain pending.

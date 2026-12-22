@@ -5618,6 +5618,11 @@ canonical `rediss://DNS:port` endpoint, TLS name/preferences, explicit PEM trust
 opaque copied credential, bounded native timeout/pool and the native topology:
 `standalone`, `replicated-primary` or `cluster-single-shard`.
 The primary receives those exact namespace/secret/policy/key values internally.
+To rotate digest keys, put the new version first and keep every old version
+configured until its history has left journal replay: recovery that replays
+history naming a removed version fails with `risk.ErrInvalidCounterCommand`.
+Replay needs at least one hour of journal coverage, but when old history stops
+being replayed is not proven, so do not retire an old key yet.
 The two non-standalone topology tests need separate fixture leases: run
 `TestReferenceVelocityReplicatedPrimaryTopology` under
 `testenv -services=valkey-tls`, and `TestReferenceVelocityClusterSingleShardTopology`

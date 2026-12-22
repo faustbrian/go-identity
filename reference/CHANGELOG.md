@@ -8,6 +8,13 @@
   service; OAuth2/SAML compositions reject it and unselected routes are
   unchanged.
 
+- Prove velocity digest-key rotation across an owner replacement on real
+  Valkey: after rotating to a new key version that retains the old one, the
+  original window keeps counting; removing the old version while replayed
+  history names it refuses recovery with `risk.ErrInvalidCounterCommand`
+  instead of resetting counters, and a tenant without old-key history still
+  recovers. Retiring an old key remains unproven.
+
 - Prove velocity admission on the native replicated-primary and
   cluster-single-shard Valkey topologies through `StoreConfiguration.Velocity`,
   each failing closed after a real topology loss (replica detach, cluster epoch
