@@ -78,6 +78,7 @@ func open(owner testing.TB, ctx context.Context, config postgrestest.Config, acq
 func registerCleanup(owner testing.TB, parent context.Context, timeout time.Duration, shutdown func(context.Context) error) {
 	owner.Helper()
 	owner.Cleanup(func() {
+		//glippy:ignore context/no-background -- t.Cleanup runs after the test context is canceled; database shutdown keeps its values under the finite cleanup timeout.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), timeout)
 		defer cancel()
 		if err := shutdown(ctx); err != nil {

@@ -66,6 +66,7 @@ func NewValkeyNamespaceFixture(owner testing.TB, cleanupTimeout time.Duration, c
 
 func cleanupValkeyNamespace(owner testing.TB, timeout time.Duration, namespace string, cleanup func(context.Context, string) error) {
 	owner.Helper()
+	//glippy:ignore context/no-background -- t.Cleanup runs after the test context is canceled; namespace removal is bounded by the finite cleanup timeout.
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	defer func() {

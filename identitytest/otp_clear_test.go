@@ -86,6 +86,7 @@ func TestIdentitytestOtpClearRetainsCancellationAndCleanup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		//glippy:ignore resource-not-closed -- the capture helper's t.Cleanup closes this sender; the test below proves it.
 		native, err = capture.Sender()
 		if err != nil {
 			t.Fatal(err)
@@ -119,6 +120,7 @@ func TestIdentitytestOtpClearRetainsCancellationAndCleanup(t *testing.T) {
 		t.Fatal("zero fixture accepted clearing")
 	}
 	var invalid identity.InvalidInputError
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if _, err := capture.IdentitytestOtpClear(nil, identitytest.IdentitytestOtpClearRequest{}); !errors.As(err, &invalid) {
 		t.Fatal("nil context was not rejected")
 	}
