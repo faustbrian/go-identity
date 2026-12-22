@@ -23,7 +23,7 @@ func oneTapLinkFactorFixture(t *testing.T, callback bool) (identity.FeatureComma
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, owner := oneTapLinkStartFactorOperation, oneTapLinkStartFactorOwner
+	op, owner := kernel.OneTapLinkStartOperation(), oneTapLinkStartFactorOwner
 	life := kernel.LifecyclePlan{EventType: "session.preauth-issued.v1", AfterVersion: 1}
 	correlation := string(id)
 	if callback {
@@ -31,7 +31,7 @@ func oneTapLinkFactorFixture(t *testing.T, callback bool) (identity.FeatureComma
 		if err != nil {
 			t.Fatal(err)
 		}
-		op, owner, correlation = oneTapLinkCallbackFactorOperation, oneTapLinkCallbackFactorOwner, string(start)
+		op, owner, correlation = kernel.OneTapLinkCallbackOperation(), oneTapLinkCallbackFactorOwner, string(start)
 		life = kernel.LifecyclePlan{EventType: "social_provider.account_linked.v1", BeforeVersion: 1, AfterVersion: 2}
 	}
 	spec := identity.FeatureCommandSpec{Operation: op, Binding: identity.CommandBinding{
@@ -105,6 +105,21 @@ func TestOneTapLinkFactorScopeIsExact(t *testing.T) {
 			}
 			if coded, err := identity.NewFeatureOneTimeCodeSessionCommand(spec, code, cookie); err == nil && oneTapLinkFactorScope(coded, spec.Binding, registration, life, callback) == nil {
 				t.Fatal("code-bearing session command borrowed the code-free link scope")
+			}
+			recovery, err := auth.NewRecoveryCode("synthetic-recovery-code")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if recovered, err := identity.NewFeatureRecoveryCodePreAuthCommand(spec, recovery, cookie); err != nil || oneTapLinkFactorScope(recovered, spec.Binding, registration, life, callback) == nil {
+				t.Fatal("a recovery-code command borrowed the link scope", err)
+			}
+			foreign := registration
+			foreign.Operation = kernel.OneTapStartOperation()
+			if callback {
+				foreign.Operation = kernel.OneTapCallbackOperation()
+			}
+			if err := oneTapLinkFactorScope(command, spec.Binding, foreign, life, callback); err == nil {
+				t.Fatal("a registration for another operation admitted the link command")
 			}
 			changed := spec.Binding
 			changed.RecordID = "other-flow"

@@ -54,14 +54,9 @@ func requireOneTapLinkFactors(ctx context.Context, w kernel.Work, owner kernel.F
 	return readKnownEmptyFactors(ctx, w, binding, binding.UserID, expectedVersion)
 }
 
-// These mirror identity/postgres OneTapLinkStartOperation and
-// OneTapLinkCallbackOperation and their registered owners without changing the
-// pinned kernel dependency.
+// The native One Tap owners' registered contributors. The operations come
+// from the kernel, so they cannot drift from the registered link profile.
 var (
-	oneTapLinkStartFactorOperation = identity.FeatureOperation{Owner: "identity/oauth/onetap", OperationID: "identity.oauth.onetap-start",
-		SchemaID: "oauth-onetap-start-link-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
-	oneTapLinkCallbackFactorOperation = identity.FeatureOperation{Owner: "identity/oauth/onetap", OperationID: "identity.oauth.onetap-callback",
-		SchemaID: "oauth-onetap-callback-link-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectUser}
 	oneTapLinkStartFactorOwner    = kernel.ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.onetap-initiation", Version: 1}
 	oneTapLinkCallbackFactorOwner = kernel.ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.onetap-completion", Version: 1}
 )
@@ -76,11 +71,11 @@ func oneTapLinkFactorScope(command identity.Command, binding identity.CommandBin
 		binding.ActorKind != authorization.SubjectUser || binding.UserID == "" || string(binding.ActorID) != string(binding.UserID) || binding.AnonymousFlowID != "" {
 		return invalidAuthority()
 	}
-	if !callback && spec.Operation == oneTapLinkStartFactorOperation && feature.Contributor == oneTapLinkStartFactorOwner &&
+	if !callback && spec.Operation == kernel.OneTapLinkStartOperation() && feature.Contributor == oneTapLinkStartFactorOwner &&
 		life == (kernel.LifecyclePlan{EventType: "session.preauth-issued.v1", AfterVersion: 1}) {
 		return nil
 	}
-	if callback && spec.Operation == oneTapLinkCallbackFactorOperation && feature.Contributor == oneTapLinkCallbackFactorOwner &&
+	if callback && spec.Operation == kernel.OneTapLinkCallbackOperation() && feature.Contributor == oneTapLinkCallbackFactorOwner &&
 		life == (kernel.LifecyclePlan{EventType: "social_provider.account_linked.v1", BeforeVersion: 1, AfterVersion: 2}) {
 		return nil
 	}
