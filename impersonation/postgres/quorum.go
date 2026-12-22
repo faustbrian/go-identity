@@ -161,7 +161,11 @@ func (s *Service) quorum(ctx context.Context, input QuorumInput, admit func(cont
 	case configurableApprovalStorage:
 		result, err = loadConfigurableQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
 	default:
-		result, err = loadQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
+		if s.statusRevocation {
+			result, err = loadQuorumSnapshotQuery(bounded, s.pool, spec.TenantID, input.GrantID, now, statusRevocationSnapshotSQL)
+		} else {
+			result, err = loadQuorumSnapshot(bounded, s.pool, spec.TenantID, input.GrantID, now)
+		}
 		result.RequiredApprovals = policy.RequiredApprovals()
 	}
 	if bounded.Err() != nil {

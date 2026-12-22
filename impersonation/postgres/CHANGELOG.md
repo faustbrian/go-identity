@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Revoke every fixed-one grant and active derived session of a suspended or
+  banned actor or target inside the original status Work. Use is denied at
+  once, the terminal cause is recorded per grant, retries return the original
+  receipt and a later restore cannot revive the grant. Opt in through
+  `NewServiceWithStatusRevocation` and `NewStatusRevocationContributor`.
+
 - Add opt-in approved Start admission after original-session, stored-grant
   and exact target/scope authorization, before retained-key or receipt reads
   on both first attempts and retries. Existing direct-Go Start is unchanged.

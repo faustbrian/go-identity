@@ -18,6 +18,7 @@ import (
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	authentication "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-clock"
@@ -269,7 +270,7 @@ func seedM24PasswordTOTPSession(t *testing.T, ctx context.Context, pool *databas
 	sessionKeys := m24Must(sessionpg.SessionAuthorityKeys(spec.TenantID, user, spec.FamilyID, spec.SessionID))
 	bind := func(key string) session.AuthorityBinding { return session.AuthorityBinding{ScopeKey: key, Version: 1} }
 	spec.Authority = m24Must(session.NewAuthoritySnapshot(session.AuthoritySnapshotSpec{Global: bind(directoryKeys.Global), Tenant: bind(directoryKeys.Tenant), User: bind(directoryKeys.User), Identifier: bind(directoryKeys.Identifier), Credential: bind(directoryKeys.Credential), SessionFamily: bind(sessionKeys.Family), Session: bind(sessionKeys.Session), Authorization: bind(m24Must(policyScope.Key())), Factor: session.OptionalAuthorityBinding{Present: true, Binding: bind(m24Must(mfapg.FactorAuthorityKey(spec.TenantID, user)))}}))
-	spec.Authentication = session.AuthenticationMetadata{Kind: session.AuthenticationVerified, ProofVersion: 1, CredentialID: "password", CredentialVersion: 1, Proof: authentication.Proof{ID: authentication.ProofID(primary), Tenant: "m24-tenant", Subject: string(user), Method: "password", Assurance: authentication.AssuranceSingleFactor, Purpose: session.PasswordMFAPrimaryPurpose, Audience: spec.Audience, IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(4 * time.Minute)}}
+	spec.Authentication = session.AuthenticationMetadata{Kind: session.AuthenticationVerified, ProofVersion: 1, CredentialID: "password", CredentialVersion: 1, Proof: proofauth.Proof{ID: proofauth.ProofID(primary), Tenant: "m24-tenant", Subject: string(user), Method: "password", Assurance: proofauth.AssuranceSingleFactor, Purpose: session.PasswordMFAPrimaryPurpose, Audience: spec.Audience, IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(4 * time.Minute)}}
 	rememberSpec := m24Must(remember.Bindings())
 	mfaSpec := session.MFAAuthenticationSpec{CommandID: completion, PrimaryCommandID: primary, ContinuationID: continuation, ContinuationScopeDigest: [32]byte{51}, Method: "totp", FactorID: string(factorID), EnrollmentVersion: 1, FactorAuthorityVersion: 1, ContinuationVersion: 1, Remember: rememberSpec, VerifiedAt: now, ValidUntil: now.Add(4 * time.Minute)}
 	factor := m24Must(session.NewMFAAuthentication(mfaSpec))

@@ -55,15 +55,16 @@ func (Config) MarshalJSON() ([]byte, error) { return nil, session.ErrSecretSeria
 // optional activation, online use and revocation. It borrows all dependencies, owns no
 // background workers, and never treats approval alone as access authority.
 type Service struct {
-	pool       *database.Pool
-	directory  *kernel.Repository
-	sessions   *session.SessionService
-	config     Config
-	activation *activationService
-	revocation bool
-	selfStop   bool
-	denial     bool
-	quorumMode approvalStorageProfile
+	pool             *database.Pool
+	directory        *kernel.Repository
+	sessions         *session.SessionService
+	config           Config
+	activation       *activationService
+	revocation       bool
+	selfStop         bool
+	denial           bool
+	statusRevocation bool
+	quorumMode       approvalStorageProfile
 }
 
 type approvalStorageProfile uint8

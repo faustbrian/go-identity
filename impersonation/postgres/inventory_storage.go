@@ -113,6 +113,14 @@ func (s *Service) readFilteredGrantInventory(ctx context.Context, tenant identit
 			query = mixedGrantInventoryByTargetSQL
 		}
 	case singleApprovalStorage:
+		if s.statusRevocation {
+			query = statusRevocationInventorySQL
+			if filter.actorID != "" {
+				query = statusRevocationInventoryByActorSQL
+			} else if filter.targetID != "" {
+				query = statusRevocationInventoryByTargetSQL
+			}
+		}
 	default:
 		return nil, invalidStorageInput()
 	}
