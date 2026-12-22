@@ -137,6 +137,7 @@ func (p *referenceEmailOTPResetFixture) expand(t *testing.T, ctx context.Context
 		t.Fatal(err)
 	}
 	result, err := stores.ReferenceMigrationApply(ctx, request)
+	result, err = resumeReferenceMigrationApply(t, ctx, stores, request, result, err)
 	if err != nil || result.Result.State() != reference.MigrationApplied {
 		t.Fatal("selected native expansion transaction", err, "state", result.Result.State())
 	}
