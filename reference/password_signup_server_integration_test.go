@@ -3828,34 +3828,27 @@ END $$`); err != nil {
 	}
 	migrationResult, migrationErr := stores.ReferenceMigrationApply(ctx, migrationRequest)
 	if extensions.enterpriseOIDCLogout {
-		if migrationErr == nil || migrationResult.Result.State() != reference.MigrationApplyPending {
+		// The interrupted validation stops the original command as Pending, or as
+		// Unknown when the bounded commit outcome is not observed; both resume.
+		if state := migrationResult.Result.State(); migrationErr == nil || state != reference.MigrationApplyPending && state != reference.MigrationApplyUnknown {
 			t.Fatal("expected interrupted logout validation after committed expansion", migrationErr, migrationResult.Result.State())
 		}
 		verifyReferenceLogoutValidationCanResume(t, ctx, stores, deps)
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
 	}
 	if extensions.socialOIDCUnlink == "migration-resume" {
-		if migrationErr == nil || migrationResult.Result.State() != reference.MigrationApplyPending {
+		// The interrupted validation stops the original command as Pending, or as
+		// Unknown when the bounded commit outcome is not observed; both resume.
+		if state := migrationResult.Result.State(); migrationErr == nil || state != reference.MigrationApplyPending && state != reference.MigrationApplyUnknown {
 			t.Fatal("expected interrupted unlink validation after committed expansion", migrationErr, migrationResult.Result.State())
 		}
 		resumeUnlinkMigrationValidation(t, ctx, stores, deps)
 		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
 	}
-	resumeSelectedGraph := extensions.factorReplacement || extensions.passkeyTOTP || extensions.socialOIDCNativeStart != "" || extensions.socialOIDCNativeSignin || extensions.socialOIDCHTTPSignin || oneTapSelected || extensions.enterpriseOIDC || extensions.enterpriseOAuth2 || extensions.enterpriseSAML || extensions.scimManagedUsersList || extensions.scimManagedUsersGet || extensions.scimManagedUsersCreate || extensions.scimManagedUsersDelete || extensions.scimManagedUsersPatch || extensions.scimManagedUsersReplace || extensions.scimManagedUsersSearch || extensions.scimManagedGroupsRead || extensions.scimManagedGroupsSearch || extensions.scimManagedGroupsCreate || extensions.scimManagedGroupsReplace || extensions.scimManagedGroupsPatch || extensions.scimManagedGroupsDelete || extensions.scimManagedRootSearch
-	if (resumeSelectedGraph || extensions.oauthFirstPassword != nil || extensions.auditList || extensions.auditSearch) && migrationErr != nil && migrationResult.Result.State() == reference.MigrationApplyUnknown {
-		// This larger selected graph can outlive the bounded operator call on a
-		// busy local database. Resume its durable exact prefix, never re-plan or
-		// widen the native authentication/read budgets to get the fixture ready.
-		t.Log("resuming original migration plan after bounded unknown outcome")
-		migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
-	}
-	if extensions.socialOIDCUnlinkHTTPS || extensions.privacyArchiveHolds || extensions.anonymizeRotationSnapshots || extensions.anonymizeOrganizationSelectionSnapshots || extensions.anonymizeSSORecoverySessions || extensions.anonymizeSessionCompletion || extensions.anonymizePendingStatus {
-		// These fixtures include the full signup and additional native histories.
-		// Resume only the original bounded operator command, never replace its
-		// plan, downgrade its checks, or extend a single native call deadline.
-		for i := 0; i < 10 && migrationErr != nil && migrationResult.Result.State() == reference.MigrationApplyUnknown && ctx.Err() == nil; i++ {
-			migrationResult, migrationErr = stores.ReferenceMigrationApply(ctx, migrationRequest)
-		}
+	// The interrupted-validation journeys keep their own oracle: the single
+	// resume above must complete the original command as Applied.
+	if !extensions.enterpriseOIDCLogout && extensions.socialOIDCUnlink != "migration-resume" {
+		migrationResult, migrationErr = resumeReferenceMigrationApply(t, ctx, stores, migrationRequest, migrationResult, migrationErr)
 	}
 	if out, err := migrationResult, migrationErr; err != nil || out.Result.State() != reference.MigrationApplied {
 		t.Fatal("fresh selected registration migration", err, "state", out.Result.State(), "safe-cause", errors.Unwrap(err), "receipts", len(out.Result.Receipts()))
@@ -8244,4 +8237,24 @@ CREATE TRIGGER session_fixture_fail BEFORE INSERT ON public.identity_outbox_bind
 		t.Fatal("repeated logout was not neutral", r.StatusCode)
 	}
 	return command
+}
+
+// resumeReferenceMigrationApply retries only the exact original operator
+// request after a bounded transient outcome. PrimaryTimeout bounds the whole
+// multi-batch apply, so on a loaded machine the deadline can land on a batch
+// commit (Unknown), before execution (Pending) or on the lock (Locked). Each
+// batch is durable and command-attributed, so the same command resumes its
+// exact prefix; the plan, its checks and every native deadline stay unchanged.
+// Dirty, incompatible and applied outcomes are returned as they are.
+func resumeReferenceMigrationApply(t *testing.T, ctx context.Context, stores reference.StoreSet, request reference.ReferenceMigrationApplyRequest, result reference.ReferenceMigrationApplyResult, err error) (reference.ReferenceMigrationApplyResult, error) {
+	t.Helper()
+	for attempt := 1; attempt <= 20 && err != nil && ctx.Err() == nil; attempt++ {
+		state := result.Result.State()
+		if state != reference.MigrationApplyUnknown && state != reference.MigrationApplyPending && state != reference.MigrationApplyLocked {
+			break
+		}
+		t.Log("resuming original migration plan after bounded outcome", state, "attempt", attempt)
+		result, err = stores.ReferenceMigrationApply(ctx, request)
+	}
+	return result, err
 }
