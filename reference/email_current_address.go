@@ -40,7 +40,7 @@ func (g guardedEmailCurrentAddress) enter(ctx context.Context, tenant identity.T
 	if g.state == nil {
 		return nil, nil, nil, identity.InvalidInputError{Field: "reference_email_current_address"}
 	}
-	w, done, err := (composedPasswordReset{state: g.state}).enter(ctx, tenant)
+	w, done, err := composedPasswordReset(g).enter(ctx, tenant)
 	if err != nil {
 		return nil, nil, nil, err
 	}
