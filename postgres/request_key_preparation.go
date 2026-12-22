@@ -232,9 +232,9 @@ func firstPasswordPreparationDenial(b RequestKeyPreparationBinding) bool {
 }
 
 // emailManagementPreparationDenial selects only the native keyed email add,
-// change-request and verification-resend owner, whose preparation returns
-// ProofDeniedError for a genuine proof, CSRF or actor mismatch or an explicit
-// policy Deny. Address removal and current-address change stay redacted.
+// change-request, verification-resend and address-removal owners, whose
+// preparation returns ProofDeniedError for a genuine proof, CSRF or actor
+// mismatch or an explicit policy Deny. Current-address change stays redacted.
 func emailManagementPreparationDenial(b RequestKeyPreparationBinding) bool {
 	if b.Scope.Method != "POST" || b.Scope.ActorKind != authorization.SubjectUser || b.Scope.RouteID != b.Feature.Operation.OperationID ||
 		b.Feature.Contributor != (ContributorDescriptor{Owner: "identity/email/postgres", ContractID: "identity.email", Version: 1}) {
@@ -244,6 +244,7 @@ func emailManagementPreparationDenial(b RequestKeyPreparationBinding) bool {
 		{Owner: "identity/email", OperationID: "identity.email.verification-send", SchemaID: "identity.email.verification-send.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 		{Owner: "identity/email", OperationID: "identity.email.change-request", SchemaID: "identity.email.change-request.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 		{Owner: "identity/email", OperationID: "identity.email.verification-send", SchemaID: "identity.email.verification-send.resend-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+		{Owner: "identity/email", OperationID: "identity.email.address-remove", SchemaID: "identity.email.address-remove.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 	} {
 		if b.Feature.Operation == op {
 			return true

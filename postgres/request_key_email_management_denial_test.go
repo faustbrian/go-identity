@@ -20,8 +20,8 @@ func emailManagementRequestBinding(operation, schema string) RequestKeyPreparati
 	}
 }
 
-// The keyed email add, change-request and resend owner's proof denial is
-// definite; helper ForbiddenError, wrapped denials, address removal and every
+// The keyed email add, change-request, resend and removal owners' proof denial
+// is definite; helper ForbiddenError, wrapped denials, other schemas and every
 // other failure stay redacted as unavailable.
 func TestEmailManagementRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 	intent, err := identity.NewRequestIntent(nil)
@@ -42,6 +42,7 @@ func TestEmailManagementRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 		{"identity.email.verification-send", "identity.email.verification-send.native-v1"},
 		{"identity.email.change-request", "identity.email.change-request.native-v1"},
 		{"identity.email.verification-send", "identity.email.verification-send.resend-v1"},
+		{"identity.email.address-remove", "identity.email.address-remove.native-v1"},
 	}
 	for _, s := range selected {
 		run(t, emailManagementRequestBinding(s[0], s[1]), nil, identity.ProofDeniedError{}, identity.ProofDeniedError{})
@@ -57,8 +58,8 @@ func TestEmailManagementRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 		{"helper forbidden", nil, nil, identity.ForbiddenError{}},
 		{"wrapped denial", nil, nil, fmt.Errorf("private diagnostic: %w", identity.ProofDeniedError{})},
 		{"contradictory output", nil, []byte{1}, identity.ProofDeniedError{}},
-		{"address removal", func(b *RequestKeyPreparationBinding) {
-			*b = emailManagementRequestBinding("identity.email.address-remove", "identity.email.address-remove.native-v1")
+		{"current-address change", func(b *RequestKeyPreparationBinding) {
+			b.Scope.RouteID, b.Feature.Operation = "identity.email.change-request", CurrentAddressChangeRequestOperation()
 		}, nil, identity.ProofDeniedError{}},
 		{"wrong contributor", func(b *RequestKeyPreparationBinding) { b.Feature.Contributor.Owner = "identity/email/other" }, nil, identity.ProofDeniedError{}},
 		{"wrong schema", func(b *RequestKeyPreparationBinding) { b.Feature.Operation.SchemaVersion++ }, nil, identity.ProofDeniedError{}},

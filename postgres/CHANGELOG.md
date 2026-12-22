@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pass through the native keyed email address-removal owner's dedicated
+  `ProofDeniedError` from request-key preparation.
+
 - Pass through the native keyed email add, change-request and resend owner's
   dedicated `ProofDeniedError` from request-key preparation. Address removal,
   current-address change and every helper `ForbiddenError` stay redacted.
