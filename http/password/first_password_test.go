@@ -379,3 +379,17 @@ func FuzzFirstPasswordClosedBody(f *testing.F) {
 		}
 	})
 }
+
+// The keyed owner's preparation proof denial is a 403 denial; a dependency
+// failure stays 503, and neither reports a password set.
+func TestFirstPasswordMapsProofDenialAndOutage(t *testing.T) {
+	for err, status := range map[error]int{identity.ProofDeniedError{}: http.StatusForbidden, identity.UnavailableError{}: http.StatusServiceUnavailable} {
+		f, c, o := newFirstPassword(t)
+		o.result, o.err = password.KeyedFirstPasswordResult{}, err
+		w := serveFirstPassword(t, c, firstPasswordRequest(f))
+		var out passwordhttp.FirstPasswordResponse
+		if w.Code != status || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Set || out.CredentialVersion != 0 || o.calls != 1 {
+			t.Fatal("first-password proof denial or outage misclassified", err, w.Code)
+		}
+	}
+}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A keyed first-password proof denial returns `403 denied` instead of
+  `503 unavailable`; outages stay `503`.
+
 - Map the native `identity.ProofDeniedError` to `403 denied` on password change.
 
 - A successful change returns `sessionRevocation` with `status`
