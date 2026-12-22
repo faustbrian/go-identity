@@ -36,7 +36,7 @@ require (
 	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261217131114-6192a82e8fbd
 	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261220074510-9b94be974115
 	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261221113422-ba01b10a9023
-	github.com/faustbrian/go-identity/http/organization v0.0.0-20261221072622-1dcbe61d3ff3
+	github.com/faustbrian/go-identity/http/organization v0.0.0-20261222055248-dc133d79c705
 	github.com/faustbrian/go-identity/http/otp v0.0.0-20261221105610-5d6dcb3692ea
 	github.com/faustbrian/go-identity/http/passkey v0.0.0-20261222035027-f1be043a4bd2
 	github.com/faustbrian/go-identity/http/password v0.0.0-20261220092523-75eabdfce647

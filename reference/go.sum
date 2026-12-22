@@ -305,6 +305,8 @@ github.com/faustbrian/go-identity/http/organization v0.0.0-20261221051941-0bd616
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261221051941-0bd616105dd9/go.mod h1:6nUkA4rH3G3e4UlxMZndcFYIGeTBc+RGPTfyh/h2CKY=
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261221072622-1dcbe61d3ff3 h1:N4+vQ76fz/I5UAlmy9rGlbNBKi8ZCDwAKVmNpcaEZNo=
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261221072622-1dcbe61d3ff3/go.mod h1:nJF4hE8C5UGdtGiOMSdppG9h5Ng9IEPzuZg8DAGU2UY=
+github.com/faustbrian/go-identity/http/organization v0.0.0-20261222055248-dc133d79c705 h1:E8HH1bKMsrFyuENIEB8F1dvVTL7rTm5Xjv87m1m2Bxs=
+github.com/faustbrian/go-identity/http/organization v0.0.0-20261222055248-dc133d79c705/go.mod h1:nJF4hE8C5UGdtGiOMSdppG9h5Ng9IEPzuZg8DAGU2UY=
 github.com/faustbrian/go-identity/http/otp v0.0.0-20261217135623-9b98ce33010e h1:P2jJr6VK3KQGxf4zT52k9Hz0mCia++qBVqmYcdhNDwo=
 github.com/faustbrian/go-identity/http/otp v0.0.0-20261217135623-9b98ce33010e/go.mod h1:GN4e4W+5TiBRd3qQ24jCwrSR8wXfCGYnFiFHs26yNzY=
 github.com/faustbrian/go-identity/http/otp v0.0.0-20261220061159-9aa073cf4576 h1:O0yOiCY+emMTRPxB9b5kzHq5JoVP6ObyVv+6UnXF7Ms=
