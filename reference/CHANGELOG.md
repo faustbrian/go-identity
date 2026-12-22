@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `ComposeStoresWithOAuthServerDiscovery`, which mounts RFC 8414
+  authorization-server metadata at `/.well-known/oauth-authorization-server`
+  on the selected managed Basic or public HTTPS issuer. It serves the native
+  discovery projection under the shared safe-read admission. Other routes are
+  unchanged.
+
 - Add `SSOProviderUpdateConfiguration.SAMLTrustedOrigin` so the browser
   provider-update route also accepts the static SAML profile (IdP
   HTTP-Redirect endpoint and mapping only) for providers registered under that

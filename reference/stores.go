@@ -766,6 +766,7 @@ type referenceWorkflowProfiles struct {
 	oidcClientMutations               *OAuthOIDCClientMutationsConfiguration
 	oidcClientRotation                bool
 	oidcAuthenticatedPublicClientRead bool
+	oauthServerDiscovery              bool
 	oidcConsentReads                  bool
 	oidcConsentDelete                 bool
 	oidcConsentUpdate                 bool

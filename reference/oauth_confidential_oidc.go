@@ -85,6 +85,7 @@ type oauthConfidentialOIDCState struct {
 	clientMutations    *oauthOIDCClientMutationsState
 	clientRotation     *oauthOIDCClientRotationState
 	publicClientRead   *session.SessionService
+	discovery          bool
 	consentReads       *session.SessionService
 	consentRate        *identityhttp.KeyedSecretRateLimiter
 	consentDelete      bool
@@ -236,6 +237,20 @@ func ComposeStoresWithOAuthOIDCAuthenticatedPublicClientRead(c StoreConfiguratio
 		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_oidc_authenticated_public_client_read"}
 	}
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oidcAuthenticatedPublicClientRead: true})
+}
+
+// ComposeStoresWithOAuthServerDiscovery adds RFC 8414 authorization-server
+// metadata at /.well-known/oauth-authorization-server to the selected managed
+// Basic or public HTTPS issuer. It serves the native discovery projection,
+// which must describe exactly the issuer's mounted protocol routes, under the
+// shared safe-read admission. Other routes and the migration plan are unchanged.
+func ComposeStoresWithOAuthServerDiscovery(c StoreConfiguration, d ReferenceDependencies) (StoreSet, error) {
+	confidential := c.OAuthConfidentialOIDC != nil && c.HTTPOAuthConfidentialOIDC != nil && c.OAuthPublicOIDC == nil
+	public := c.OAuthPublicOIDC != nil && c.HTTPOAuthPublicOIDC != nil && c.OAuthConfidentialOIDC == nil
+	if !confidential && !public {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_oauth_server_discovery"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{oauthServerDiscovery: true})
 }
 
 // ComposeStoresWithOAuthConfidentialOIDCConsentReads adds own-consent list and
@@ -525,6 +540,9 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	}
 	if profiles.oidcAuthenticatedPublicClientRead {
 		state.publicClientRead = primary
+	}
+	if profiles.oauthServerDiscovery {
+		state.discovery = true
 	}
 	if profiles.oidcConsentReads {
 		state.consentReads = primary
