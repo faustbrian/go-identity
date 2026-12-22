@@ -11,7 +11,7 @@ require (
 	github.com/faustbrian/go-identity v0.0.0-20261221040248-6f6d3c406c7f
 	github.com/faustbrian/go-identity/otp v0.0.0-20261213030546-04b258d5cfba
 	github.com/faustbrian/go-identity/risk v0.0.0-20261020133538-6d5c539268df
-	github.com/faustbrian/go-identity/session v0.0.0-20261220092136-eedc5db04e90
+	github.com/faustbrian/go-identity/session v0.0.0-20261222073154-0fc235c54d2f
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff
 )
 
