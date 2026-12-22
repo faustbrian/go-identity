@@ -10,6 +10,7 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -841,6 +842,9 @@ func referencePasskeyRegistration(t *testing.T, key crypto.Signer, id []byte, ch
 		cose = append(cose, bstr(public.Y.FillBytes(make([]byte, 32)))...)
 	case ed25519.PublicKey:
 		cose = append([]byte{0xa4, 1, 1, 3, 0x27, 0x20, 6, 0x21}, bstr(public)...)
+	case *rsa.PublicKey:
+		cose = append([]byte{0xa4, 1, 3, 3, 0x39, 1, 0, 0x20}, bstr(public.N.Bytes())...)
+		cose = append(cose, 0x21, 0x43, 1, 0, 1)
 	default:
 		t.Fatal("unsupported test authenticator key")
 	}
@@ -882,7 +886,8 @@ func referencePasskeyAssertion(t *testing.T, key crypto.Signer, id, handle []byt
 	hash := sha256.Sum256(client)
 	message := append(bytes.Clone(data), hash[:]...)
 	digest, options := message, crypto.Hash(0)
-	if _, es := key.Public().(*ecdsa.PublicKey); es {
+	switch key.Public().(type) {
+	case *ecdsa.PublicKey, *rsa.PublicKey:
 		hashed := sha256.Sum256(message)
 		digest, options = hashed[:], crypto.SHA256
 	}

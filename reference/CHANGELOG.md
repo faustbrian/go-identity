@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Exercise explicitly selected RS256 passkey compatibility through the
+  public HTTPS signup, signin and current-session management graph, and deny
+  RSA registration under the default ES256 profile. No algorithm fallback or
+  HTTP surface is added.
+
 - Compose explicitly enabled durable HTTP last-method preferences with the
   original password/TOTP keyed command owner, retaining current cookie/CSRF,
   Origin, original-key replay and ordinary default behavior.
@@ -472,6 +477,7 @@
 
 - Expose the selected session owner's primary-read freshness gate through the
   initialized Go graph, bypassing optional cached admission.
+||||||| base
 
 - Opt into withdrawing one SCIM-managed membership contribution over HTTPS.
   The existing route defaults to DryRun. The selected profile reuses native

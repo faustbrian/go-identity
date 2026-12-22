@@ -286,10 +286,10 @@ journeys are executable in `TestReferencePostgresPasskeyStandalone`.
 
 ### Selected protocol algorithms
 
-`Passkey.Protocol.Algorithms` accepts Ed25519-only
-`[]webauthn.Algorithm{webauthn.EdDSA}` or either ordered unique combination
-with `webauthn.ES256`. Nil retains ES256; empty, repeated, unknown and RS256
-profiles deny construction. Keep the exact selection unchanged through an
+`Passkey.Protocol.Algorithms` accepts ES256, Ed25519
+(`webauthn.EdDSA`) and explicitly selected RS256 compatibility (`-257`),
+including ordered unique combinations. Nil retains ES256; empty, repeated and
+unknown profiles deny construction. Keep the exact selection unchanged through an
 original ceremony. No new HTTP request field selects or overrides algorithms.
 
 The graph uses that profile for signup, signin, current-key UV enrollment,
@@ -304,6 +304,14 @@ old-session and removed-key denial -> surviving-key signin -> original removal
 metadata recovery -> last-key denial -> read/logout. Only external signed
 authenticators are controlled. This is backend consumer proof, not Ed25519
 browser/physical-device certification or enrolled-MFA qualification.
+
+For an RSA-compatible deployment, select
+`Passkey.Protocol.Algorithms = []webauthn.Algorithm{webauthn.RS256}` before composition.
+No additional route or request flag is needed. The native and WebAuthn owners
+retain the same resident-key, UV, origin, tenant, CSRF, session and recovery
+checks. `TestReferencePostgresPasskeyRS256CompatibilityHTTP` exercises this
+selection through the existing public HTTP journey. This does not claim RSA
+browser/physical-device certification or change the default algorithm policy.
 
 ### Browser interoperability journey
 

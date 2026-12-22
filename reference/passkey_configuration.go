@@ -20,7 +20,8 @@ import (
 )
 
 // PasskeyConfiguration explicitly selects existing-account resident UV
-// enrollment and identified signin with Protocol's ES256/Ed25519 profile.
+// enrollment and identified signin with Protocol's selected ES256/Ed25519 or
+// explicit RS256 compatibility profile.
 // Nil algorithms retain ES256; explicit selections preserve order.
 // Identifier-free signin additionally requires
 // the authentication risk policy's PasskeyDiscovery opt-in; no HTTP or signup

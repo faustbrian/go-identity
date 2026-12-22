@@ -82,6 +82,7 @@ func proveReferenceHTTPSessionDeletion(t *testing.T, ctx context.Context, featur
 		}
 	}
 	intent["referenceID"] = second.ReferenceID
+	intent["expectedVersion"] = second.Version
 	if denied := call("/v1/passkey/delete", intent, "http-removal-retargeted", original, csrf, origin); denied.code != 403 {
 		t.Fatal("HTTP removal retargeted original UV intent", denied.code)
 	}

@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -220,6 +221,11 @@ func proveReferencePasskeySignupHTTPRemember(t *testing.T, ctx context.Context, 
 	completion := map[string]any{"mode": "signup", "flowID": flowID, "commandID": command, "ceremonyID": created.CommandID, "response": json.RawMessage(raw), "label": "HTTP signup key"}
 	if c.Passkey.Protocol.Attestation == webauthn.PackedSelfAttestation {
 		proveReferencePackedSelfDowngradeDenial(t, ctx, pool, completion, referencePasskeyRegistration(t, private, id, protocol.PublicKey.Challenge), func(body any) passkeyDeletionHTTPObservation {
+			return call("/v1/passkey/register-verify", body, "", cookies, "", origin)
+		})
+	}
+	if c.Passkey.Protocol.Attestation == webauthn.NoneAttestation && !slices.Contains(c.Passkey.Protocol.Algorithms, webauthn.RS256) {
+		proveReferencePasskeyUnselectedRS256Denial(t, ctx, pool, completion, protocol.PublicKey.Challenge, func(body any) passkeyDeletionHTTPObservation {
 			return call("/v1/passkey/register-verify", body, "", cookies, "", origin)
 		})
 	}

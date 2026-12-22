@@ -43,6 +43,13 @@ func assertReferencePackedSelfSigninEffects(t *testing.T, ctx context.Context, p
 
 func proveReferencePackedSelfDowngradeDenial(t *testing.T, ctx context.Context, pool *database.Pool, original map[string]any, none []byte, call func(any) passkeyDeletionHTTPObservation) {
 	t.Helper()
+	proveReferencePasskeyRegistrationDenied(t, ctx, pool, original, none, call, "selected HTTP signup accepted a none downgrade")
+}
+
+// The denied response targets the original ceremony; the caller then proves
+// that the same ceremony still completes, so denial consumed no custody.
+func proveReferencePasskeyRegistrationDenied(t *testing.T, ctx context.Context, pool *database.Pool, original map[string]any, registration []byte, call func(any) passkeyDeletionHTTPObservation, failure string) {
+	t.Helper()
 	counts := func() [5]int {
 		t.Helper()
 		var c [5]int
@@ -57,7 +64,7 @@ func proveReferencePackedSelfDowngradeDenial(t *testing.T, ctx context.Context, 
 		deniedBody[k] = v
 	}
 	var response map[string]json.RawMessage
-	if err := json.Unmarshal(none, &response); err != nil {
+	if err := json.Unmarshal(registration, &response); err != nil {
 		t.Fatal(err)
 	}
 	response["clientExtensionResults"] = json.RawMessage(`{"credProps":{"rk":true}}`)
@@ -68,10 +75,10 @@ func proveReferencePackedSelfDowngradeDenial(t *testing.T, ctx context.Context, 
 	deniedBody["response"] = json.RawMessage(wire)
 	denied := call(deniedBody)
 	if denied.code < 400 || len(denied.cookies) != 0 || denied.header.Get("X-CSRF-Token") != "" {
-		t.Fatal("selected HTTP signup accepted a none downgrade", denied.code)
+		t.Fatal(failure, denied.code)
 	}
 	if after := counts(); after != before {
-		t.Fatal("none downgrade changed identity, credential or session owners")
+		t.Fatal(failure, "and changed identity, credential or session owners")
 	}
 }
 
