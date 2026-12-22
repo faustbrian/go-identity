@@ -1,6 +1,7 @@
 package reference
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"slices"
@@ -11,6 +12,8 @@ import (
 	email "github.com/faustbrian/go-identity/email"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	otphttp "github.com/faustbrian/go-identity/http/otp"
+	"github.com/faustbrian/go-identity/otp"
+	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	"github.com/faustbrian/go-identity/session"
 )
 
@@ -35,6 +38,10 @@ type HTTPEmailSigninConfiguration struct {
 	// language from the native OTP locale chain. The default ignores request
 	// language. It does not change response content or store a preference.
 	RequestDeliveryLocales bool
+	// Check opts in to GET /v1/otp/check over the same native Send owner: a
+	// non-consuming, separately capped check of the original-flow code. The
+	// code travels only in a request header. False mounts no check route.
+	Check bool
 }
 
 // Format redacts deployment and normalization policy.
@@ -57,6 +64,37 @@ type emailSigninHTTPState struct {
 	sessionCookie   session.CookiePolicy
 	audience        string
 	deliveryLocales []string
+	check           *otppg.CheckService
+	checkRate       *identityhttp.ChallengeVerificationRateLimiter
+}
+
+func (s *emailSigninHTTPState) close() {
+	if s != nil && s.checkRate != nil {
+		_ = s.checkRate.Close()
+	}
+}
+
+// composeEmailSigninCheck builds the selected native check owner over the
+// graph's own Send owner and its rate.verify limiter. It runs after the Send
+// owner exists; a failure leaves nothing owned.
+func composeEmailSigninCheck(c StoreConfiguration, state *emailSigninHTTPState, sender *otppg.SendService, rate *httpRateState) error {
+	if state == nil || !state.config.Check {
+		return nil
+	}
+	invalid := identity.InvalidInputError{Field: "reference_http_email_signin_check"}
+	if sender == nil || rate == nil || c.HTTPRate == nil || c.OTP == nil || c.OTP.Signin == nil || c.OTP.Signin.Coordinator.QueryPolicy == nil {
+		return invalid
+	}
+	check, err := otppg.NewCheckService(sender, otppg.CheckConfig{Coordinator: c.OTP.Signin.Coordinator, CurrentAttemptKeyVersion: c.OTP.Signin.CurrentAttemptKeyVersion})
+	if err != nil {
+		return invalid
+	}
+	limiter, err := identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{Shared: rate.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey, Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration})
+	if err != nil {
+		return invalid
+	}
+	state.check, state.checkRate = check, limiter
+	return nil
 }
 
 func composeEmailSigninHTTP(c StoreConfiguration, preauth *preAuthHTTPState) (*emailSigninHTTPState, error) {
@@ -138,5 +176,52 @@ func (s *Server) emailSigninFeature(network identityhttp.NetworkConfig, f Featur
 	if err != nil {
 		return nil, err
 	}
+	if h.check != nil {
+		check, err := otphttp.NewCheckFeature(otphttp.CheckConfig{Network: network, Service: guardedOTPCheck{state: s.state}, Rate: h.checkRate, Origin: origin, FlowCookie: p.deployment.Cookie, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, MaximumDuration: timeout})
+		if err != nil {
+			return nil, err
+		}
+		operations := feature.Operations()
+		for _, op := range check.Operations() {
+			// The signin feature already declares the original flow scheme.
+			op.Wire.SecuritySchemes = nil
+			operations = append(operations, op)
+		}
+		feature, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/otp", Operations: operations})
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &feature, nil
+}
+
+// guardedOTPCheck runs the selected check owner inside the graph lifetime.
+type guardedOTPCheck struct{ state *storeState }
+
+// Check meters one non-consuming comparison of the original-flow code.
+func (g guardedOTPCheck) Check(ctx context.Context, r otp.CheckRequest) (otp.CheckResult, error) {
+	w, done, err := g.state.enterFeature(ctx, true)
+	if err != nil {
+		return otp.CheckResult{}, err
+	}
+	defer done()
+	h := g.state.features.httpEmailSignin
+	if h == nil || h.check == nil {
+		return otp.CheckResult{}, identity.UnavailableError{}
+	}
+	return h.check.Check(w, r)
+}
+
+// RecoverCheck observes one original check outcome without comparing again.
+func (g guardedOTPCheck) RecoverCheck(ctx context.Context, r otp.CheckRecoveryRequest) (otp.CheckResult, error) {
+	w, done, err := g.state.enterFeature(ctx, true)
+	if err != nil {
+		return otp.CheckResult{}, err
+	}
+	defer done()
+	h := g.state.features.httpEmailSignin
+	if h == nil || h.check == nil {
+		return otp.CheckResult{}, identity.UnavailableError{}
+	}
+	return h.check.RecoverCheck(w, r)
 }

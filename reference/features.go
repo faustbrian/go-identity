@@ -800,6 +800,15 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	if err := composeEmailSigninCheck(c, httpEmailSignin, otpOwner, s.httpRate); err != nil {
+		return err
+	}
+	defer func() {
+		// A graph that fails to compose owns no check rate limiter.
+		if s.features == nil || s.features.httpEmailSignin != httpEmailSignin {
+			httpEmailSignin.close()
+		}
+	}()
 	firstPasswordOwner, err := composeFirstPassword(c, d, otpConfig, crypto)
 	if err != nil {
 		return err

@@ -1273,6 +1273,9 @@ func (s StoreSet) Close(ctx context.Context) error {
 	if state.features != nil {
 		state.features.httpLocalePreferences.close()
 	}
+	if state.features != nil && state.features.httpEmailSignin != nil {
+		state.features.httpEmailSignin.close()
+	}
 	if state.features != nil && state.features.httpEmailRequests != nil {
 		state.features.httpEmailRequests.close()
 	}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into `GET /v1/otp/check` with `HTTPEmailSigninConfiguration.Check`,
+  composing the native check owner over the graph's own Send owner and a
+  `rate.verify` limiter. False mounts no check route.
+
 - Opt into one retained API-key configuration revision with
   `APIKeyConfiguration.RetainedRevision`, its own migration history and the
   trusted `FeatureSet.AdoptAPIKeyConfigurationRevision` step before startup.

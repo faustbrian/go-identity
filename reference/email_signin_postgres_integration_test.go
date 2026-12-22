@@ -131,6 +131,10 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 		t.Fatal("selected code profile not delivered")
 	}
 	body := map[string]any{"flowID": flow.FlowID, "sendCommandID": sent.CommandID, "code": code}
+	if mode == "check" {
+		proveReferenceEmailOTPCheckHTTPS(t, ctx, f, client, base, origin, flow, browser, sent, code, facts, initial, invoke, body)
+		return
+	}
 	if mode == "missing" {
 		if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM identity_mfa.factor_authorities f USING identity.identifiers i WHERE f.tenant_id=i.tenant_id AND f.user_id=i.user_id AND i.tenant_id=$1 AND i.canonical_value='registered@example.invalid'`, otpTenant); err != nil {
 			t.Fatal("factor authority withdrawal failed", err)

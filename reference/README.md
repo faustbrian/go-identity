@@ -4270,6 +4270,15 @@ Agent runs must also set task-owned disposable Go caches and remove the fixture
 afterward. These journeys are selected-profile proof, not UI, provider delivery,
 deployment or complete platform/release qualification.
 
+## Email OTP code check
+
+`HTTPEmailSigninConfiguration.Check` adds `GET /v1/otp/check` to the email
+signin routes. It composes the native check owner over the graph's own Send
+owner, with the code only in the `X-Identity-OTP-Code` header; each call charges
+one attempt and one check. `TestReferencePostgresEmailOTPCheckHTTPS` proves a
+refused code in the query, a refused request without the header, a foreign
+Origin, a correct and a wrong check, and that a checked code still signs in.
+
 ## Old-address-confirmed email change
 
 See [old-address-confirmed email change](EMAIL_CURRENT_ADDRESS.md) for the

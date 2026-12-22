@@ -111,6 +111,9 @@ func (referenceRegistrationPolicy) Decide(ctx context.Context, c authorization.D
 		switch c.Request.Action {
 		case "identity.mfa.otp-send", "identity.mfa.otp-verify", "identity.mfa.otp-send.recover", "identity.mfa.otp-verify.recover":
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+		case "identity.otp.check":
+			// The deployment explicitly grants the selected non-consuming check.
+			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		case "identity.password.signup", "identity.user.create", "identity.email.verification-confirm", "identity.email.verification-signin", "identity.email.change-confirm", "identity.password.signup.recover", "identity.magic-link.request", "identity.magic-link.consume", "identity.magic-link.request.recover", "identity.magic-link.consume.recover", "identity.mfa.totp-verify", "identity.mfa.totp-verify.recover", "identity.mfa.recovery-use", "identity.mfa.recovery-use.recover":
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
@@ -2709,7 +2712,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 	}
 	if extensions.emailSignin != "" || extensions.firstPasswordSource != nil {
-		c.HTTPEmailSignin = &reference.HTTPEmailSigninConfiguration{ActorID: "AAAAAAAAAAAAAAAAAAAAAw", PolicyRevision: 9, TargetID: "login", Address: c.PasswordSignin.Native.Address}
+		c.HTTPEmailSignin = &reference.HTTPEmailSigninConfiguration{ActorID: "AAAAAAAAAAAAAAAAAAAAAw", PolicyRevision: 9, TargetID: "login", Address: c.PasswordSignin.Native.Address, Check: extensions.emailSignin == "check"}
 	}
 	if fixture := extensions.emailOTPSendDelivery; fixture != nil {
 		fixture.configure(t, &c)
@@ -4520,6 +4523,14 @@ END $$`); err != nil {
 				t.Fatal("selected email OTP signin route missing", id)
 			}
 		}
+		if c.HTTPEmailSignin.Check {
+			wantOperations++
+		}
+		if seen["identity.otp.check"] != c.HTTPEmailSignin.Check {
+			t.Fatal("OTP check route advertised without its opt-in flag, or missing with it")
+		}
+	} else if seen["identity.otp.check"] {
+		t.Fatal("OTP check route advertised without email signin")
 	}
 	if extensions.username {
 		wantOperations += 5
