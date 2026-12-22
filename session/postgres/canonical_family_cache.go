@@ -120,8 +120,8 @@ func (s *CanonicalFamilyCacheInvalidator) checkProjection(ctx context.Context) e
 
 func (s *CanonicalFamilyCacheInvalidator) checkpoint(ctx context.Context, envelope identity.LifecycleEnvelopeV1, mode canonicalCacheCheckpointMode) (CanonicalSessionCacheProgress, error) {
 	var zero CanonicalSessionCacheProgress
-	if err := s.checkProjection(ctx); err != nil {
-		return zero, err
+	if err := ctx.Err(); err != nil {
+		return zero, readError(ctx, err)
 	}
 	tx, err := s.repository.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
@@ -147,7 +147,17 @@ func (s *CanonicalFamilyCacheInvalidator) checkpoint(ctx context.Context, envelo
 	if err != nil {
 		return zero, err
 	}
-	if progress.CheckpointVersion == 1 || mode == canonicalCacheObserve || mode == canonicalCacheBind && len(stored.projection) == 32 {
+	// A confirmed checkpoint is history: it performs no cache effect, so it
+	// needs no projection fence and stays readable after a projection change.
+	if progress.CheckpointVersion == 1 {
+		return progress, nil
+	}
+	// Pending work must still bind, invalidate and confirm one unchanged
+	// projection: refuse it when the live cache projection differs.
+	if err := s.checkProjection(ctx); err != nil {
+		return zero, err
+	}
+	if mode == canonicalCacheObserve || mode == canonicalCacheBind && len(stored.projection) == 32 {
 		return progress, nil
 	}
 	query := canonicalFamilyCacheBindSQL(s.repository.schema)
@@ -191,12 +201,17 @@ func (s storedCanonicalFamilyCache) progress(envelope identity.LifecycleEnvelope
 	sameTransition := s.before == strconv.FormatUint(event.SessionFamilyRevoked.BeforeVersion, 10) && s.after == strconv.FormatUint(event.AggregateVersion, 10)
 	sameProjection := len(s.projection) == 0 || subtle.ConstantTimeCompare(s.projection, projection[:]) == 1
 	validConfirmation := s.confirmedAt.IsZero() || len(s.projection) == 32
-	if !sameIdentity || !sameTransition || !sameProjection || !validConfirmation {
+	if !sameIdentity || !sameTransition || !validConfirmation {
 		return zero, identity.ConflictError{}
 	}
 	progress := CanonicalSessionCacheProgress{MutationVersion: event.AggregateVersion}
 	if !s.confirmedAt.IsZero() {
+		// Confirmed history is independent of the current projection.
 		progress.CheckpointVersion = 1
+		return progress, nil
+	}
+	if !sameProjection {
+		return zero, identity.ConflictError{}
 	}
 	return progress, nil
 }

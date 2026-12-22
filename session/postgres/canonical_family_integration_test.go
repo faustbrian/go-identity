@@ -430,6 +430,18 @@ func testCanonicalFamilyNativeCheckpoint(t *testing.T, ctx context.Context, pool
 		t.Fatal("failed family cache effect confirmed", got, err)
 	}
 	effect.err = nil
+	// The pending row is now bound to projection 0x51. A consumer of another
+	// projection, or one whose live cache projection moved, must still refuse
+	// it before any cache effect.
+	calls := effect.count()
+	effect.projection = [32]byte{0x52}
+	if got, err := consumer().Invalidate(ctx, event); err == nil || got != (CanonicalSessionCacheProgress{}) || effect.count() != calls {
+		t.Fatal("pending family event confirmed under a changed projection", got, err)
+	}
+	if got, err := worker.Invalidate(ctx, event); err == nil || got != (CanonicalSessionCacheProgress{}) || effect.count() != calls {
+		t.Fatal("pending family event ignored a moved live projection", got, err)
+	}
+	effect.projection = [32]byte{0x51}
 	if _, err := pool.Raw().Exec(ctx, `CREATE FUNCTION public.reject_family_cache_confirmation() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN IF NEW.cache_confirmed_at IS NOT NULL THEN RAISE EXCEPTION 'fixture rejection';END IF;RETURN NEW;END$$;CREATE CONSTRAINT TRIGGER reject_family_cache_confirmation AFTER UPDATE ON session_store.family_revocations DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.reject_family_cache_confirmation()`); err != nil {
 		t.Fatal(err)
 	}
@@ -446,13 +458,26 @@ func testCanonicalFamilyNativeCheckpoint(t *testing.T, ctx context.Context, pool
 	if got, err := worker.Invalidate(ctx, event); err != nil || got != want {
 		t.Fatal("exact family confirmation retry", got, err)
 	}
-	calls := effect.count()
+	calls = effect.count()
 	if got, err := consumer().Invalidate(ctx, event); err != nil || got != want || effect.count() != calls {
 		t.Fatal("reconstructed confirmed family delivery repeated cache effect", got, err)
 	}
 	if got, err := consumer().Status(ctx, event); err != nil || got != want {
 		t.Fatal("historical family confirmation lost", got, err)
 	}
+	// After a projection change, a confirmed duplicate is still a no-op that
+	// returns history, both for a reconstructed consumer and a live one.
+	effect.projection = [32]byte{0x53}
+	if got, err := consumer().Invalidate(ctx, event); err != nil || got != want || effect.count() != calls {
+		t.Fatal("confirmed family duplicate failed after a projection change", got, err)
+	}
+	if got, err := worker.Invalidate(ctx, event); err != nil || got != want || effect.count() != calls {
+		t.Fatal("confirmed family duplicate failed after a live projection change", got, err)
+	}
+	if got, err := consumer().Status(ctx, event); err != nil || got != want {
+		t.Fatal("confirmed family history unreadable after a projection change", got, err)
+	}
+	effect.projection = [32]byte{0x51}
 	assertActive(f, false)
 	t.Run("bounded family checkpoint queries", func(t *testing.T) { testCanonicalFamilyQueryBounds(t, ctx, pool) })
 }
