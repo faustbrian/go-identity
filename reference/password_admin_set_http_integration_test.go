@@ -151,6 +151,24 @@ func (x *referenceAdminPasswordSetHTTPFixture) prove(t *testing.T, ctx context.C
 			}
 		})
 	}
+	// A target whose password credential is disabled cannot succeed on retry,
+	// so the restored target-state refusal is 403, not a retryable 503.
+	setEnabled := func(enabled bool) {
+		t.Helper()
+		changed, err := f.pool.Raw().Exec(ctx, `UPDATE identity.credential_references SET enabled=$3 WHERE tenant_id=$1 AND user_id=$2 AND kind=1`, otpTenant, string(target.user), enabled)
+		if err != nil || changed.RowsAffected() != 1 {
+			t.Fatal("owned disabled-credential fixture", err)
+		}
+	}
+	setEnabled(false)
+	status, disabled := post(t, body(), "disabled-target-password-key", actorCSRF, actorCookies, origin)
+	setEnabled(true)
+	if status != 403 || disabled.Error != "denied" || disabled.CommitOutcome == "committed" || disabled.CredentialVersion != 0 || disabled.SessionRevocation != nil {
+		t.Fatal("disabled target credential was not a definite refusal", status, disabled.Error)
+	}
+	if nu, na, nv := versions(); nu != u || na != a || nv != v || x.screens.Load() != 0 {
+		t.Fatal("disabled target refusal reached screening or changed target")
+	}
 	status, out := post(t, body(), "original-administrator-password-key", actorCSRF, actorCookies, origin)
 	if status != 200 || out.CommitOutcome != "committed" || out.CommandID == "" || out.CredentialVersion != v+1 || out.SessionRevocation == nil || out.SessionRevocation.Status != "completed" || out.SessionRevocation.AuthorityVersion != a+1 {
 		t.Fatal("keyed admin password transition", status, out.CommitOutcome)
