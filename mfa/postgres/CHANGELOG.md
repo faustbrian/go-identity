@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add native security-key second-factor completion:
+  LockSecurityKeyCompletion, RecordSecurityKeyCompletion and
+  RequireRecordedSecurityKeyCompletion fence the original continuation that
+  allows "security-key" and the confirmed factor whose credential the WebAuthn
+  assertion names, then complete the continuation in the same Work as the
+  assertion participant and child. Security-key accounts have no self-service
+  recovery codes yet and rely on administrative MFA reset.
+
 - Add SecurityKeyFactorMigrationSource, a new step after the pending
   security-key history, and SecurityKeyActivationWrite: the genuine verified
   registration of the ceremony that created a pending enrollment confirms that

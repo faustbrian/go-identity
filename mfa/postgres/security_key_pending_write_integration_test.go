@@ -133,6 +133,9 @@ type securityKeyEnrollmentParent struct {
 	activationPrimary *securityKeyActivationPrimaryFixture
 	expiry            time.Time
 	activations       map[identity.CommandID]securityKeyActivationRun
+	// assertionOptions and completion select the second-factor sign-in path.
+	assertionOptions func(context.Context, webauthn.CeremonyCreation) (webauthn.CeremonyRecord, webauthn.Challenge, identity.CommitOutcome, error)
+	completion       *securityKeyCompletionSelection
 }
 
 // securityKeyEnrollmentRun is one native execution's coordinator result,
@@ -168,6 +171,9 @@ func (s *securityKeyEnrollmentParent) CreateCeremony(ctx context.Context, input 
 	intent, err := input.Intent()
 	if err != nil {
 		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
+	}
+	if intent.Kind == "get" && s.assertionOptions != nil {
+		return s.assertionOptions(ctx, input)
 	}
 	var now time.Time
 	if err := s.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {

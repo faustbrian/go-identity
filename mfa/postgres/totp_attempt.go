@@ -214,7 +214,7 @@ func lockMFAAttemptContinuation(ctx context.Context, sql totpAttemptSQL, b kerne
 	deny := func() (mfa.PartialAuthContinuation, time.Time, error) {
 		return mfa.PartialAuthContinuation{}, time.Time{}, identity.ForbiddenError{}
 	}
-	if method != "totp" && method != "otp" && method != "recovery-code" {
+	if method != "totp" && method != "otp" && method != "recovery-code" && method != "security-key" {
 		return deny()
 	}
 	p := b.Plan
