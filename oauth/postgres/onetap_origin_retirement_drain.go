@@ -185,12 +185,15 @@ func (s *OneTapStartService) DrainDisabledProviderOrigins(ctx context.Context, o
 	return progress, nil
 }
 
-// OneTapRetirementHeldError names the original that held a drain Step. The
-// cursor is unchanged. It is an UnavailableError, and also carries the
-// underlying transient class. The same Target held across retries is not an
-// outage but a permanent mismatch, such as a retired envelope key or a changed
-// configuration, profile, actor or schema. Report it, and skip it by passing its
-// FlowID as AfterFlowID. Target identifies a row; it grants no authority.
+// OneTapRetirementHeldError names the original that held a drain Step, with
+// the cursor unchanged. Check errors.As for it first. It is an UnavailableError
+// and also carries its cause, which is usually transient but can be a
+// pre-reservation Forbidden or InvalidInput, or the caller's own context
+// error. The same Target held across retries is a permanent mismatch, such as a
+// retired envelope key or a changed configuration, profile, actor or schema.
+// After confirming the key provider is healthy, report it and skip it by
+// passing its FlowID as AfterFlowID; a traversal from an empty cursor retries
+// it. Target identifies a row; it grants no authority.
 type OneTapRetirementHeldError struct {
 	Target OneTapRetirementOrigin
 	cause  error
@@ -198,7 +201,7 @@ type OneTapRetirementHeldError struct {
 
 func (OneTapRetirementHeldError) Error() string { return "identity: One Tap retirement held" }
 
-// Unwrap reports Unavailable plus the retirement's own transient class.
+// Unwrap reports Unavailable plus the retirement's own cause.
 func (e OneTapRetirementHeldError) Unwrap() []error {
 	if e.cause == nil {
 		return []error{identity.UnavailableError{}}

@@ -298,11 +298,17 @@ lifecycle cleanup are separate from the reader and operator.
 open One Tap originals one bounded page per Step; the caller keeps the cursor.
 Retired, already settled and twice-refused originals advance it. A Step that
 cannot finish returns `OneTapRetirementHeldError` naming the original, with the
-cursor unchanged. When the same original is held across retries, the cause is
+cursor unchanged; check `errors.As` for it first. Its cause is usually transient
+but can also be a pre-reservation denial or invalid input, or the caller's own
+context error. When the same original is held across retries, the cause is
 permanent, not an outage: a retired envelope key, a changed configuration ID or
 provider profile, a changed issuance actor, a schema change, or a decrypt
-failure in a restricted (FIPS) crypto mode. Report that original and skip it by
-passing its `FlowID` as `AfterFlowID`. See `onetap_origin_retirement.md`.
+failure in a restricted (FIPS) crypto mode. Before skipping it, confirm the key
+provider is healthy: live callbacks or other originals still decrypt, or a fresh
+traversal from an empty cursor holds on the same original. Then report it and
+skip it by passing its `FlowID` as `AfterFlowID`. A skipped original is retried
+by any later traversal that starts from an empty cursor. See
+`onetap_origin_retirement.md`.
 
 ## Google One Tap browser start
 
