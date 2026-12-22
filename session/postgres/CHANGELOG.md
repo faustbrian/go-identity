@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- `PasswordMFAMigrationSource` accepts `PreviousConstraint`. Naming
+  `session_record_binding_passkey_mfa_v1` or
+  `session_record_binding_trusted_device_v1` turns password MFA on after
+  passkey MFA or trusted-device records replaced the v6 checks. That path
+  takes three versions: it adds the password checks NOT VALID beside the kept
+  predecessor predicates, validates them without blocking reads or writes, then
+  briefly locks to drop the predecessors. Trusted-device records, security-key
+  MFA, passkey MFA, recovery codes and OTP cannot yet follow the resulting
+  `password_mfa_v1` checks, so install trusted-device records first.
+  Security-key MFA cannot be combined with this path in either order; a history
+  that needs both installs password MFA through the single-step v6 path, then
+  security-key MFA. An empty value or `session_record_binding_v6` keeps the unchanged
+  single-step v7 history.
+
 - Add `RetireAssertionOneTapPreAuth`, the native One Tap original-flow
   retirement step. Inside the registered Kernel retirement Work it consumes the
   exact issued or reserved original pre-auth with one point compare-and-swap
