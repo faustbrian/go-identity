@@ -112,8 +112,8 @@ func (p *emailManagementPhase) PrepareRequestKey(ctx context.Context, k kernel.R
 	if !ok {
 		return nil, password.ErrPasswordWork
 	}
-	if spec.Binding.ActorID != k.Scope.ActorID || spec.Binding.TenantID != k.Scope.TenantID || spec.Binding.ActorKind != k.Scope.ActorKind || spec.Binding.UserID != identity.UserID(k.Scope.ActorID) {
-		return nil, identity.ProofDeniedError{}
+	if err := keyedEmailCommandActorFailure(spec.Binding, k.Scope); err != nil {
+		return nil, err
 	}
 	proof, err := encodeReauthenticationRecord(prepared.primary.custody().record)
 	if p.service.primary.factor != nil {
@@ -367,4 +367,13 @@ func restoreEmailPrimary(ctx context.Context, source *EmailPrimarySource, reques
 	}
 	state.request.Caller = request.Caller.Clone()
 	return EmailPrimaryAdmission{custody: func() emailPrimaryCustody { return state }}, nil
+}
+
+// keyedEmailCommandActorFailure denies definitely when the prepared command's
+// actor, tenant or subject differs from the request-key scope.
+func keyedEmailCommandActorFailure(b identity.CommandBinding, scope kernel.RequestKeyScope) error {
+	if b.ActorID != scope.ActorID || b.TenantID != scope.TenantID || b.ActorKind != scope.ActorKind || b.UserID != identity.UserID(scope.ActorID) {
+		return identity.ProofDeniedError{}
+	}
+	return nil
 }

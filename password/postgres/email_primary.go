@@ -260,14 +260,8 @@ func (s *EmailPrimarySource) prepareProof(ctx context.Context, request EmailPrim
 		}
 	} else {
 		allowed, err := s.source.decideProofMethod(bounded, request.Caller, binding, target, method, profile, count)
-		if err := bounded.Err(); err != nil {
+		if err := proofDecisionFailure(bounded, allowed, err); err != nil {
 			return out, err
-		}
-		if err != nil {
-			return out, identity.UnavailableError{}
-		}
-		if !allowed {
-			return out, identity.ProofDeniedError{}
 		}
 	}
 	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(request.TenantID), Subject: string(bindings.UserID), Purpose: target.Purpose, Audience: target.Audience}, SessionID: bindings.SessionID, SessionVersion: bindings.Version, Action: target.Action, MaximumAge: s.config.MaximumAge}
@@ -283,26 +277,15 @@ func (s *EmailPrimarySource) prepareProof(ctx context.Context, request EmailPrim
 			return out, err
 		}
 	} else {
-		if err := s.validator.ValidateReauthenticationProof(bounded, request.Proof, use); err != nil {
-			if err := bounded.Err(); err != nil {
-				return out, err
-			}
-			if passwordProofDenial(err) {
-				return out, identity.ProofDeniedError{}
-			}
-			return out, identity.ForbiddenError{}
-		}
+		// Read the record first, as keyed password change does: an absent proof
+		// is then a definite denial before validation can mask it.
 		record, err = s.source.repository.Reauthentication(bounded, request.Proof.Proof.ID)
-		if err != nil && !errors.Is(err, auth.ErrInvalidProof) {
-			if err := bounded.Err(); err != nil {
-				return out, err
-			}
-			return out, identity.ForbiddenError{}
+		mismatch := err == nil && (record.Proof != request.Proof || record.Issuer != s.source.c.Issuer || record.Environment != s.source.c.Environment || record.CredentialID != bindings.Authentication.CredentialID || record.CredentialVersion != original.EffectiveCredentialVersion())
+		if err := proofRecordFailure(bounded, err, mismatch, definite); err != nil {
+			return out, err
 		}
-		// An absent proof, or one issued for another session, issuer or an
-		// earlier credential version, is a genuine proof mismatch.
-		if err != nil || record.Proof != request.Proof || record.Issuer != s.source.c.Issuer || record.Environment != s.source.c.Environment || record.CredentialID != bindings.Authentication.CredentialID || record.CredentialVersion != original.EffectiveCredentialVersion() {
-			return out, identity.ProofDeniedError{}
+		if err := proofValidationFailure(bounded, s.validator.ValidateReauthenticationProof(bounded, request.Proof, use), definite); err != nil {
+			return out, err
 		}
 	}
 	actorBinding := binding
@@ -693,3 +676,59 @@ func (EmailPrimarySource) MarshalJSON() ([]byte, error) { return nil, password.E
 
 // MarshalText refuses implicit text and map-key export.
 func (EmailPrimarySource) MarshalText() ([]byte, error) { return nil, password.ErrPasswordWork }
+
+// proofDecisionFailure classifies a definite authorization decision: an
+// explicit Deny or foreign actor is ProofDeniedError, and a Decide error,
+// stale revision or failure to decide is unavailable, never a denial.
+func proofDecisionFailure(ctx context.Context, allowed bool, err error) error {
+	if e := ctx.Err(); e != nil {
+		return e
+	}
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	if !allowed {
+		return identity.ProofDeniedError{}
+	}
+	return nil
+}
+
+// proofRecordFailure classifies the signed reauthentication record lookup. An
+// absent proof (auth.ErrInvalidProof) or a record for another proof, session,
+// issuer or an earlier credential version is ProofDeniedError. Any other store
+// failure is unavailable in definite mode and the legacy ForbiddenError
+// otherwise.
+func proofRecordFailure(ctx context.Context, err error, mismatch, definite bool) error {
+	if err != nil && !errors.Is(err, auth.ErrInvalidProof) {
+		if e := ctx.Err(); e != nil {
+			return e
+		}
+		if definite {
+			return readerFailure(ctx)
+		}
+		return identity.ForbiddenError{}
+	}
+	if err != nil || mismatch {
+		return identity.ProofDeniedError{}
+	}
+	return nil
+}
+
+// proofValidationFailure classifies signed proof validation: a stable proof
+// rejection is ProofDeniedError; any other validator failure is unavailable
+// in definite mode and the legacy ForbiddenError otherwise.
+func proofValidationFailure(ctx context.Context, err error, definite bool) error {
+	if err == nil {
+		return nil
+	}
+	if e := ctx.Err(); e != nil {
+		return e
+	}
+	if passwordProofDenial(err) {
+		return identity.ProofDeniedError{}
+	}
+	if definite {
+		return readerFailure(ctx)
+	}
+	return identity.ForbiddenError{}
+}

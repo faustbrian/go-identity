@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The keyed email request rate-source stage now uses the same definite
+  classification: a genuine denial is `ProofDeniedError` and a proof-store or
+  validator outage or a stale factor version is `UnavailableError`, instead of
+  `ForbiddenError` (403) for all of them. Keyed email preparation reads the
+  signed proof record before validating it, so an absent proof is a definite
+  denial.
+
 - Keyed email add, change-request and resend preparation returns
   `ProofDeniedError` for a genuine proof, CSRF or actor mismatch, a
   password-only proof for an account with an enrolled factor, or an explicit

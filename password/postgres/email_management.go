@@ -352,11 +352,7 @@ func (s *EmailManagementService) prepareManagedRequest(ctx context.Context, r Em
 		return out, err
 	}
 	if s.primary.factor == nil && enrolled {
-		// A password-only proof cannot act for an account with an enrolled factor.
-		if definite {
-			return out, identity.ProofDeniedError{}
-		}
-		return out, identity.ForbiddenError{}
+		return out, enrolledFactorDenial(definite)
 	}
 	if s.primary.factor != nil {
 		version, err := admission.custody().factor.AuthorityVersion()
@@ -580,4 +576,14 @@ func (EmailManagementService) MarshalJSON() ([]byte, error) {
 // MarshalText rejects implicit private service export.
 func (EmailManagementService) MarshalText() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
+}
+
+// enrolledFactorDenial is the class for a password-only proof acting for an
+// account with an enrolled factor: a definite proof denial in keyed mode and
+// the legacy ForbiddenError otherwise.
+func enrolledFactorDenial(definite bool) error {
+	if definite {
+		return identity.ProofDeniedError{}
+	}
+	return identity.ForbiddenError{}
 }

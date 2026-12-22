@@ -213,6 +213,7 @@ func (s *KeyedEmailManagementService) RequestRateSource(ctx context.Context, r E
 		if recover() != nil {
 			err = identity.UnavailableError{}
 		}
+		err = keyedEmailRateFailure(err)
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
@@ -251,7 +252,7 @@ func (s *KeyedEmailManagementService) RequestRateSource(ctx context.Context, r E
 			}
 			r.Primary.AddressID = identity.IdentifierID(id)
 		}
-		p, err = s.native.prepareRequest(ctx, r, s.native.primary.config.Action, resend)
+		p, err = s.native.prepareKeyedRequest(ctx, r, s.native.primary.config.Action, resend)
 		if err != nil {
 			return "", "", err
 		}
@@ -356,4 +357,19 @@ func (KeyedEmailManagementConfig) MarshalJSON() ([]byte, error) {
 // MarshalText refuses key configuration export.
 func (KeyedEmailManagementConfig) MarshalText() ([]byte, error) {
 	return nil, password.ErrSensitiveSerialization
+}
+
+// keyedEmailRateFailure keeps the rate-source stage on the definite
+// classification: only the bare ProofDeniedError is a denial (403); every
+// other failure, including a stale version or proof-store outage that the
+// email primary reports as ForbiddenError, is unavailable (503).
+func keyedEmailRateFailure(err error) error {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	//glippy:ignore error-type-assertion -- only the owner's bare definite denial is a 403; wrapped errors stay unavailable.
+	if _, denied := err.(identity.ProofDeniedError); denied {
+		return err
+	}
+	return identity.UnavailableError{}
 }
