@@ -36,6 +36,8 @@ type referenceEmailOTPResetFixture struct {
 	// pendingSecurityKeyAtCompletion lets a security key go pending after the
 	// code is delivered and before the reset completes.
 	pendingSecurityKeyAtCompletion bool
+	// denial selects one W2 denial journey; see email_otp_reset_denials.
+	denial string
 }
 
 type referenceEmailOTPResetPolicy struct{ base authorization.Service }
@@ -90,7 +92,11 @@ func (p *referenceEmailOTPResetFixture) configure(t *testing.T, c *reference.Sto
 	n.Screening.Collect, p.screens = registrationScreening(t, policy, "identity.otp.password-reset")
 	n.CollectReset = nil
 	c.PasswordReset = &reference.PasswordResetConfiguration{Native: n}
-	profile, err := otp.NewCodeProfile(otp.CodeProfileSpec{Purpose: otp.PurposePasswordReset, Alphabet: "0123456789", Length: 6, TTL: time.Minute, ResendInterval: 30 * time.Second, MaximumSends: 3, Attempts: 3, Replacement: otp.ReplacePrevious})
+	ttl := time.Minute
+	if p.denial == "expired" {
+		ttl = 30 * time.Second // the shortest supported code lifetime
+	}
+	profile, err := otp.NewCodeProfile(otp.CodeProfileSpec{Purpose: otp.PurposePasswordReset, Alphabet: "0123456789", Length: 6, TTL: ttl, ResendInterval: 30 * time.Second, MaximumSends: 3, Attempts: 3, Replacement: otp.ReplacePrevious})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,6 +213,10 @@ func (p *referenceEmailOTPResetFixture) prove(t *testing.T, ctx context.Context,
 			t.Fatal("actual password signin response")
 		}
 		return response, out
+	}
+	if p.denial != "" {
+		p.proveDenial(t, ctx, f, workers, origin, call, login, readSession, cookies, messages)
+		return
 	}
 	request := map[string]any{"flowID": string(flow.FlowID), "email": "registered@example.invalid"}
 	if p.pendingSecurityKey {
