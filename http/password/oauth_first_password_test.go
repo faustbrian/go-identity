@@ -455,3 +455,16 @@ func TestOAuthFirstPasswordFeaturePreservesTypedHooksAndExclusiveSelection(t *te
 		t.Fatal("omitted feature exposed the OAuth first-password route")
 	}
 }
+
+// The keyed owner's preparation proof denial is a 403 denial; a dependency
+// failure stays 503, and neither reports a password set.
+func TestOAuthFirstPasswordMapsProofDenialAndOutage(t *testing.T) {
+	for err, status := range map[error]int{identity.ProofDeniedError{}: http.StatusForbidden, identity.UnavailableError{}: http.StatusServiceUnavailable} {
+		f, c, o := newOAuthFirstPassword(t)
+		o.result, o.err = password.OAuthFirstPasswordResult{}, err
+		w := serveOAuthFirstPassword(t, c, oauthFirstPasswordRequest(f))
+		if w.Code != status || strings.Contains(w.Body.String(), `"set":true`) {
+			t.Fatal("OAuth first-password proof denial or outage misclassified", err, w.Code)
+		}
+	}
+}

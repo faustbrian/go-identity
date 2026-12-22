@@ -337,10 +337,11 @@ func NewOAuthFirstPasswordHandlerWithMiddleware(c OAuthFirstPasswordConfig, midd
 				f := failure{status: 503, code: "unavailable"}
 				if r.Context().Err() == nil {
 					var denied identity.ForbiddenError
+					var proofDenied identity.ProofDeniedError
 					var conflict identity.ConflictError
 					var busy identity.InProgressError
 					switch {
-					case errors.As(err, &denied):
+					case errors.As(err, &denied), errors.As(err, &proofDenied):
 						f = failure{status: 403, code: "denied"}
 					case errors.As(err, &conflict):
 						f = failure{status: 409, code: "conflict"}
