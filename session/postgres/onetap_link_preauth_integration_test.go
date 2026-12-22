@@ -3,11 +3,13 @@
 package postgres
 
 import (
+	"errors"
 	"testing"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/session"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
@@ -101,6 +103,23 @@ func TestOneTapLinkPreAuthStoresAndConsumesOnlyForItsUser(t *testing.T) {
 	unstaged.CorrelationID = string(unstaged.CommandID)
 	if status := recovered(t, unstaged); status != kernel.RecoveryNotCommitted {
 		t.Fatal("another link start command recovered the staged flow", status)
+	}
+	// The same command under a changed binding contradicts the stored
+	// evidence: it is unknown, never committed or not committed.
+	member := start
+	member.UserID, member.ActorID = "member-b", "member-b"
+	anonymousSchema := start
+	anonymousSchema.SchemaID = kernel.OneTapStartOperation().SchemaID
+	for name, changed := range map[string]identity.CommandBinding{"member-b": member, "anonymous schema": anonymousSchema} {
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, err := readPreAuthIssueEvidence(ctx, preAuthTestTx{tx}, c, changed)
+		_ = tx.Rollback(ctx)
+		if status != kernel.RecoveryUnknown || !errors.Is(err, session.ErrUnavailable) {
+			t.Fatal("a changed binding recovered the staged link evidence", name, status, err)
+		}
 	}
 	bound, _ := link.ProviderBindings()
 	loaded, err := ReadProviderPreAuth(ctx, pool.Raw(), c, start.TenantID, bound.Transaction.Binding.ID, provider)

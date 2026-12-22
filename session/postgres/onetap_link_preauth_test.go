@@ -88,6 +88,13 @@ func TestOneTapLinkPreAuthBindsOnlyItsOwnUser(t *testing.T) {
 	if isOneTapStartPreAuthScope(start, kernel.FeatureRegistration{Operation: kernel.OneTapLinkStartOperation()}, kernel.LifecyclePlan{EventType: "session.preauth-issued.v1", AfterVersion: 1}) {
 		t.Fatal("the anonymous start's recovery scope admitted a link start")
 	}
+	_, anonymousStart, _, _ := oneTapRetirementPreAuthFixture(t)
+	issued := kernel.LifecyclePlan{EventType: "session.preauth-issued.v1", AfterVersion: 1}
+	for _, op := range []identity.FeatureOperation{kernel.OneTapStartOperation(), kernel.OneTapLinkStartOperation()} {
+		if isOneTapLinkStartPreAuthScope(anonymousStart, kernel.FeatureRegistration{Operation: op}, issued) {
+			t.Fatal("the link start scope admitted an anonymous start binding", op.SchemaID)
+		}
+	}
 	encoded, err := encodePreAuth(link)
 	if err != nil {
 		t.Fatal(err)
