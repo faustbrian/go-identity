@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add ReadOneTapLinkFactors, RequireOneTapLinkStartFactors and
+  RequireOneTapExplicitLinkFactors. The signed-in One Tap link start and
+  callback admit only a user with known-empty MFA, as the RP and enterprise
+  OIDC links do, so enrolled MFA cannot be bypassed by linking a provider.
+
 - TOTP and OTP factor replacement count live pending factors with the shared
   `FactorProfiles`, so pending security keys (and OTP factors, when selected)
   fill the same limit of eight as enrollment.
