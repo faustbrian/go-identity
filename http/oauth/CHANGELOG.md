@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add `NewLogoutFeature` for `POST /v1/oauth/logout-start` and
+  `GET /v1/oauth/logout-complete`. Start passes the cookie, synchronizer and
+  key to the owner, returns `provider_redirect` or `local_only` and clears
+  the session cookie. Both routes key their IP budget by route, not by the
+  client-selected provider. Completion then applies the owner's transaction
+  budget and answers 303 only to a final page in the
+  transport's own allowlist, or 200 with `provider_complete`,
+  `provider_error` or `timeout` and no provider text; an unknown commit is a
+  503 with `commandID` and a conflicting completion a 409. Construction refuses
+  an owner whose final-page allowlist the transport allowlist lacks.
+
 - signin-token answers a consumed transaction with 409 `replayed`, pairs only
   with a token-mode signin-start of the same provider profile, origin, flow
   and device policy and callbacks, and reads the ID token into owned bytes
