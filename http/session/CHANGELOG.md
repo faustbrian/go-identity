@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `NewAdminUserReadFeature` for `GET /v1/user/get` and
+  `GET /v1/user/list` over an `AdminUserReadService` on the shared
+  administrative quota. An unknown user, a user outside the mapped tenant
+  and a refused target all return the same 404; list takes comma-separated
+  statuses, a limit of 1..100, an optional cursor and an optional exact
+  identifier filter.
+
 - Select `POST /v1/user/create` with `AdminUserStatusConfig.Create` over an
   `AdminUserCreateService`: a schema version and 0..64 typed fields, a safe
   initial User with a server-derived ID, 409 for a reused key with another

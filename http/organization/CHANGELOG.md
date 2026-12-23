@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit `identity.user.get` and `identity.user.list` on the shared
+  administrative quota through `AdmitUserStatus`.
+
 - `AdminRateLimiter.AdmitAuthorizationAdministration` admits
   `identity.admin.user-delete` on the shared rate.admin quota.
 
