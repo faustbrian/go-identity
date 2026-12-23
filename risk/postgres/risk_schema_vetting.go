@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	identity "github.com/faustbrian/go-identity"
@@ -82,7 +83,7 @@ func riskSchemaViolations(ctx context.Context, q riskSchemaQuerier, schema strin
 		violations = append(violations, "column of the global authority version type")
 	}
 	sort.Strings(violations)
-	return violations, nil
+	return slices.Compact(violations), nil
 }
 
 // riskContributorGlobalBindings declares, for every kernel contributor this
