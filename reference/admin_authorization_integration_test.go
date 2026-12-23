@@ -314,7 +314,12 @@ func proveReferenceAdminAuthorizationHTTP(t *testing.T, ctx context.Context, f l
 
 	// The platform catalog routes: the second genuine administrator runs
 	// them and the first, whom the platform policy does not allow, is denied.
-	// It ends by revoking the second administrator's session.
+	// It ends by revoking the second administrator's session. The proof
+	// reuses these two because a third password-MFA administrator cannot be
+	// set up here: the fixture's CredentialMutation velocity profile allows
+	// 5 per 15 minutes (its class maximum) and counts on the shared tenant
+	// and network dimensions, so the third administrator's TOTP signin is
+	// denied (403).
 	proveReferencePlatformAuthorityHTTP(t, ctx, f, features, config, policy, &transport, base, origin, otherCookies, otherCSRF, adminCookies, adminCSRF, target.user)
 	// The platform drains rewrote the target's assignment.
 	current = authority(target.user)
