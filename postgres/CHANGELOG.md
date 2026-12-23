@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pass through the native keyed MFA security-key registration options owner's
+  dedicated `ProofDeniedError` from request-key preparation.
+
 - Pass through the native keyed MFA enrollment owner's dedicated
   `ProofDeniedError` from request-key preparation.
 
