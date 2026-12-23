@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Test-only: pin `identitytest` at its user-delete helper. Through minimum
+  version selection this also raises the test-only `session` requirement to
+  `0fc235c54d2f` and the indirect `delivery` requirement to `9dd5ec3f3fc6`;
+  the root module pin is unchanged.
+
 - Allow `FeatureFailureOTPSendLimited` on the MFA OTP enrollment send and
   the MFA login challenge's send, whose plan subject is the factor.
 

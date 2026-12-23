@@ -64,4 +64,21 @@ func TestIdentitytestUserDeletePostgres(t *testing.T) {
 	if cascades, receipts, status, _ := other.written(t, "target"); cascades != 0 || receipts != 0 || status != "active" || len(other.lifecycle.records) != 0 {
 		t.Fatal("deletion leaked into another fixture", cascades, receipts, status)
 	}
+
+	// Misuse: the helper cannot tell which fixture a deleter belongs to, so the
+	// deleter alone selects the namespace. Submitting this fixture's request
+	// through the other fixture's owner deletes there instead, and leaves this
+	// fixture's admission and receipt unchanged. Both fixtures share a key
+	// authority, so the derived command ID may match; the stores stay apart.
+	crossed, err := identitytest.IdentitytestUserDelete(t, other.ctx, other.service, identitytest.UserDeleteRequest(original))
+	if err != nil || crossed.Validate(original) != nil {
+		t.Fatal("cross-fixture submission was not admitted by the other owner", err)
+	}
+	if cascades, receipts, status, _ := other.written(t, "target"); cascades != 1 || receipts != 1 || status != "suspended" {
+		t.Fatal("other fixture did not admit its own deletion", cascades, receipts, status)
+	}
+	assertTarget()
+	if replay, err := identitytest.IdentitytestUserDelete(t, f.ctx, f.service, identitytest.UserDeleteRequest(original)); err != nil || replay != got {
+		t.Fatal("cross-fixture submission changed this fixture's receipt", err)
+	}
 }
