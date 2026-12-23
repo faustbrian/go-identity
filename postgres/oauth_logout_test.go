@@ -178,3 +178,83 @@ func TestOAuthLogoutCompleteUsesExistingServiceActorRecordLifecycle(t *testing.T
 		}
 	}
 }
+
+// The start registration rejects every mutation the completion rejects.
+func TestOAuthLogoutStartRegistryRejectsEveryAlteredRegistration(t *testing.T) {
+	op, descriptor := OAuthLogoutStartOperation(), OAuthLogoutStartDescriptor()
+	owner := &featureRegistryContributor{descriptor: descriptor, operations: []identity.FeatureOperation{op}}
+	registry, err := NewContributorRegistry([]Contributor{owner})
+	if err != nil {
+		t.Fatal("canonical start registration denied", err)
+	}
+	registration := FeatureRegistration{Operation: op, Contributor: descriptor}
+	if entry, err := registry.selectFeatureOperation(registration); err != nil || entry.contributor != owner {
+		t.Fatal("start did not select its original registered owner", err)
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*FeatureRegistration)
+	}{
+		{"completion owner", func(f *FeatureRegistration) { f.Contributor = OAuthLogoutCompleteDescriptor() }},
+		{"sso logout owner", func(f *FeatureRegistration) { f.Contributor = SSOOIDCLogoutDescriptor() }},
+		{"signin owner", func(f *FeatureRegistration) { f.Contributor = ssoOIDCSigninDescriptor() }},
+		{"other contributor owner", func(f *FeatureRegistration) { f.Contributor.Owner = "oauth/other/postgres" }},
+		{"future contributor version", func(f *FeatureRegistration) { f.Contributor.Version++ }},
+		{"future schema", func(f *FeatureRegistration) { f.Operation.SchemaVersion++ }},
+		{"other schema", func(f *FeatureRegistration) { f.Operation.SchemaID = "oauth-rp-logout-complete-v1" }},
+		{"same-owner fallback", func(f *FeatureRegistration) { f.Operation.Owner = "identity" }},
+		{"other operation owner", func(f *FeatureRegistration) { f.Operation.Owner = "identity/oauth/other" }},
+		{"omitted record", func(f *FeatureRegistration) { f.Operation.RecordRequirement = identity.FeatureRecordOmitted }},
+		{"anonymous subject", func(f *FeatureRegistration) { f.Operation.SubjectRequirement = identity.FeatureSubjectAnonymousFlow }},
+		{"snapshot import", func(f *FeatureRegistration) { f.Operation.VersionPolicy = identity.FeatureVersionSnapshotImport }},
+		{"unchanged version", func(f *FeatureRegistration) { f.Operation.VersionPolicy = identity.FeatureVersionSequentialOrUnchanged }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := registration
+			tc.edit(&changed)
+			if featureContributorOwns(changed.Contributor, changed.Operation) {
+				t.Fatal("altered start admitted through owner fallback")
+			}
+			input := &featureRegistryContributor{descriptor: changed.Contributor, operations: []identity.FeatureOperation{changed.Operation}}
+			if got, err := NewContributorRegistry([]Contributor{input}); err == nil || got != nil {
+				t.Fatal("altered start registered", err)
+			}
+			if _, err := registry.selectFeatureOperation(changed); err == nil {
+				t.Fatal("altered start selected from frozen registry")
+			}
+		})
+	}
+}
+
+// Each family's scope admits only its own operation and contributor: the SSO
+// pairs cannot pass the OAuth start scope, and the OAuth pair cannot pass the
+// SSO OIDC logout scope.
+func TestOAuthLogoutScopeRefusesOtherLogoutFamilies(t *testing.T) {
+	ctx := context.Background()
+	b := featureCodecSpec().Binding
+	b.ActorKind, b.ActorID = authorization.SubjectUser, identity.ActorID(b.UserID)
+	lifecycle := LifecyclePlan{EventType: "session.revoked.v1", BeforeVersion: 3, AfterVersion: 4}
+	work := func(op identity.FeatureOperation, d ContributorDescriptor, owner FeatureExecutionContributor) Work {
+		binding := b
+		binding.OperationID, binding.SchemaID, binding.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
+		f := FeatureRegistration{Operation: op, Contributor: d}
+		return Work{state: &workState{ctx: ctx, binding: binding, feature: &f, featureInvocation: owner, subjectType: "session", lifecycle: &workLifecycle{plan: lifecycle}}}
+	}
+	oauthOwner := &oauthLogoutScopeParticipant{}
+	for name, pair := range map[string]struct {
+		op identity.FeatureOperation
+		d  ContributorDescriptor
+	}{
+		"sso oidc pair": {SSOOIDCLogoutOperation(), SSOOIDCLogoutDescriptor()},
+		"sso saml pair": {SSOSAMLLogoutStartOperation(), SSOSAMLLogoutStartDescriptor()},
+	} {
+		w := work(pair.op, pair.d, oauthOwner)
+		if err := w.RequireOAuthLogoutStartScope(ctx, oauthOwner, b.TenantID, b.UserID, b.RecordID, 3); err == nil || w.usable() == nil {
+			t.Fatal("other logout family passed the oauth start scope", name)
+		}
+	}
+	w := work(OAuthLogoutStartOperation(), OAuthLogoutStartDescriptor(), oauthOwner)
+	if err := w.RequireSSOOIDCLogoutScope(ctx, oauthOwner, b.TenantID, b.UserID, b.RecordID, 3); err == nil || w.usable() == nil {
+		t.Fatal("oauth logout start passed the sso oidc scope")
+	}
+}
