@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -88,5 +89,36 @@ func TestAdminRoleSetPhaseRegistersUnderItsOwner(t *testing.T) {
 func TestAdminRoleSetAuditSubjectIsAKernelAuditName(t *testing.T) {
 	if !auditName(adminUserRoleSetRecord) {
 		t.Fatal("plan and audit subject type must be a kernel audit name")
+	}
+}
+
+func TestAdminAssignmentDigestIsCanonicalAndRedacting(t *testing.T) {
+	a := adminAssignment{roles: []authorization.RoleID{"reader"}, statements: []authorization.StatementID{stmtRead}}
+	b := adminAssignment{roles: []authorization.RoleID{"reader"}, statements: []authorization.StatementID{}}
+	if len(a.digest()) != 64 || a.digest() != a.digest() || a.digest() == b.digest() || strings.Contains(a.digest(), "reader") {
+		t.Fatal("assignment digest", a.digest(), b.digest())
+	}
+}
+
+func TestAdminRewriteAppliesDetachAndReassign(t *testing.T) {
+	before := adminAssignment{roles: []authorization.RoleID{"auditor", "reader"}, statements: []authorization.StatementID{stmtRead, stmtWrite}}
+	cases := []struct {
+		rewrite adminRewrite
+		roles   []authorization.RoleID
+		stmts   []authorization.StatementID
+	}{
+		{adminRewrite{role: "auditor"}, []authorization.RoleID{"reader"}, before.statements},
+		{adminRewrite{role: "auditor", replacement: "writer"}, []authorization.RoleID{"reader", "writer"}, before.statements},
+		{adminRewrite{role: "auditor", replacement: "reader"}, []authorization.RoleID{"reader"}, before.statements},
+		{adminRewrite{statement: stmtRead}, before.roles, []authorization.StatementID{stmtWrite}},
+	}
+	for _, c := range cases {
+		got := c.rewrite.apply(before)
+		if !slices.Equal(got.roles, c.roles) || !slices.Equal(got.statements, c.stmts) {
+			t.Fatal("rewrite", c.rewrite, got)
+		}
+	}
+	if !slices.Equal(before.roles, []authorization.RoleID{"auditor", "reader"}) {
+		t.Fatal("rewrite mutated its input")
 	}
 }

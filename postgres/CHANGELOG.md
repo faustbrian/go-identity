@@ -5,21 +5,29 @@
 - Add the native `identity.admin.user-role-set` owner: `AdminRoleService`
   implements go-authorization v5 `AdminUserRoleSet` as a kernel Work
   contributor. An actor can add or remove only roles and statements it holds
-  itself, targeting itself needs a separate policy allow, and every referenced
-  ID must exist in the `AdminRoleCatalog` at the bound policy revision. The
-  catalog's `CurrentRevision` selects that revision per command, and its
-  `ContainsAssignment` runs inside the command's Work before any user row is
-  locked; a moved catalog revision is a conflict, and a retry replays at the
-  revision bound into the original command.
-  `RewriteRoleAssignmentsForRemovedRole` (detach or reassign) and
-  `RewriteRoleAssignmentsForRemovedStatement` (detach) rewrite at most 1000
-  affected assignments inside a catalog deletion's Work and advance each
-  affected user's authority version. A
-  committed change advances `identity.users.authority_version`, which stays
-  the single authority version, so existing sessions re-evaluate.
+  itself, targeting itself needs a separate policy allow, and only active
+  users can be targeted. Inside the Work the actor and target rows are locked
+  in user order before their assignments are read, and the actor's authority
+  version must still be the one checked before reservation, so an actor
+  demoted meanwhile is denied. A same-key retry returns the original result,
+  including an explicit Deny. The catalog's `CurrentRevision` selects the
+  policy revision per command and is frozen into its intent; its
+  `ContainsAssignment` validates every referenced ID inside the Work before
+  any user row is locked. A moved catalog revision is a conflict that also
+  matches `ErrAdminRoleCatalogMoved`. A committed change advances
+  `identity.users.authority_version`, which stays the single authority
+  version, so existing sessions re-evaluate; the audit records the assignment
+  counts and digest. `RewriteRemovedAssignment` drains a catalog-deleted role
+  (detach or reassign) or statement from up to 100 users per call, each as its
+  own role set command with history, audit and version advance.
   `AdminRoleAssignmentMigrationSource` adds the forward-only
   `identity.user_role_assignments` and `identity.user_role_assignment_updates`
   tables; a missing assignment row means no assigned roles.
+
+- Require go-authorization v5.1.0. Through minimal version selection this
+  raises github.com/jackc/pgx/v5 to v5.13.0 (and puddle to v2.2.4,
+  golang.org/x/sys to v0.51.0 and golang.org/x/text to v0.45.0) for consumers
+  of this module.
 
 - Pass through the native keyed anonymous self-deletion owner's dedicated
   `ProofDeniedError` from request-key preparation.

@@ -2,118 +2,186 @@ package postgres
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"slices"
+	"strconv"
 
 	authorization "github.com/faustbrian/go-authorization/v5"
 	identity "github.com/faustbrian/go-identity"
 )
 
-// maxAdminAssignmentRewrite bounds one catalog deletion's assignment rewrite.
-// A deletion that reaches more users must be split by the catalog owner.
-const maxAdminAssignmentRewrite = 1000
+// maxAdminRewriteBatch bounds the users one RewriteRemovedAssignment call
+// rewrites.
+const maxAdminRewriteBatch = 100
 
-// RewriteRoleAssignmentsForRemovedRole removes roleID from every direct user
-// role assignment in w. A non-empty replacement takes its place, and each set
-// stays sorted and free of duplicates. Every affected user's authority_version
-// and version advance, so sessions holding the old assignment re-evaluate.
+// AdminRoleRewrite removes one role or statement the catalog deleted from the
+// tenant's direct user assignments. Exactly one of RoleID and StatementID is
+// set. Replacement applies to a role only: empty detaches the role, and a
+// non-empty replacement takes its place. Limit is 1..100 users per call.
+type AdminRoleRewrite struct {
+	Actor       authorization.Subject
+	RoleID      authorization.RoleID
+	StatementID authorization.StatementID
+	Replacement authorization.RoleID
+	Limit       int
+}
+
+// AdminRoleRewriteResult reports one batch. Remaining is true while more
+// assignments still hold the removed ID.
+type AdminRoleRewriteResult struct {
+	Rewritten int
+	Remaining bool
+}
+
+type adminRewrite struct {
+	role        authorization.RoleID
+	statement   authorization.StatementID
+	replacement authorization.RoleID
+}
+
+func (r *adminRewrite) key() string {
+	if r.role != "" {
+		return "role:" + string(r.role) + "\x00" + string(r.replacement)
+	}
+	return "statement:" + string(r.statement)
+}
+
+func (r *adminRewrite) roles() []authorization.RoleID {
+	if r.role == "" {
+		return nil
+	}
+	return []authorization.RoleID{r.role}
+}
+
+func (r *adminRewrite) statements() []authorization.StatementID {
+	if r.statement == "" {
+		return nil
+	}
+	return []authorization.StatementID{r.statement}
+}
+
+// apply returns the assignment with the removed ID detached or replaced,
+// still sorted and free of duplicates.
+func (r *adminRewrite) apply(a adminAssignment) adminAssignment {
+	out := adminAssignment{roles: slices.Clone(a.roles), statements: slices.Clone(a.statements)}
+	if r.role != "" {
+		out.roles = slices.DeleteFunc(out.roles, func(id authorization.RoleID) bool { return id == r.role })
+		if r.replacement != "" {
+			out.roles = append(out.roles, r.replacement)
+			slices.Sort(out.roles)
+			out.roles = slices.Compact(out.roles)
+		}
+	} else {
+		out.statements = slices.DeleteFunc(out.statements, func(id authorization.StatementID) bool { return id == r.statement })
+	}
+	return out
+}
+
+// RewriteRemovedAssignment rewrites up to Limit users whose direct assignment
+// still holds an ID the catalog deleted. Each user is rewritten by its own
+// role set command through this owner, so each gets the same policy decision,
+// history row, audit record, lifecycle event and authority version advance as
+// an administrator's role set. The actor must be allowed to set roles on each
+// user and must hold any replacement role; removing the deleted ID itself is
+// exempt from the no-escalation rule only while the catalog no longer has it.
 //
-// The caller is the catalog deletion's Work owner. It must already hold the
-// catalog revision exclusively, so no role set can assign roleID meanwhile,
-// and must validate replacement at the new revision. More than 1000 affected
-// users returns identity.ConflictError and writes nothing. It returns the
-// number of rewritten users.
-func RewriteRoleAssignmentsForRemovedRole(ctx context.Context, w Work, roleID, replacement authorization.RoleID) (int, error) {
-	if _, err := authorization.NewRoleID(string(roleID)); err != nil || roleID == replacement {
-		return 0, identity.InvalidInputError{Field: "admin_role_rewrite"}
+// The catalog deletes the ID first; calls then drain the remaining users.
+// Retrying after a failure is safe: a user's command is derived from the
+// removed ID, the replacement, the catalog revision and that user's authority
+// version, so a retry replays it. The first per-user failure stops the batch
+// and is returned with the count rewritten before it.
+func (s *AdminRoleService) RewriteRemovedAssignment(ctx context.Context, r AdminRoleRewrite) (AdminRoleRewriteResult, error) {
+	var zero AdminRoleRewriteResult
+	rewrite, err := newAdminRewrite(r)
+	if s == nil || ctx == nil || err != nil || r.Limit < 1 || r.Limit > maxAdminRewriteBatch {
+		return zero, roleSetError(authorization.AdminUserRoleSetInvalidInput)
 	}
-	if replacement != "" {
-		if _, err := authorization.NewRoleID(string(replacement)); err != nil {
-			return 0, identity.InvalidInputError{Field: "admin_role_rewrite"}
+	bounded, cancel := context.WithTimeout(ctx, s.config.Coordinator.MaximumDuration)
+	defer cancel()
+	rev, err := s.config.Catalog.CurrentRevision(bounded)
+	if err != nil || rev == 0 {
+		return zero, roleSetFailure(bounded, identity.UnavailableError{})
+	}
+	column, id := "role_ids", string(rewrite.role)
+	if rewrite.role == "" {
+		column, id = "statement_ids", string(rewrite.statement)
+	}
+	// column is one of two constants, never caller input.
+	rows, err := s.pool.Raw().Query(bounded, `SELECT user_id FROM identity.user_role_assignments WHERE tenant_id=$1 AND `+column+` @> jsonb_build_array($2::text) ORDER BY user_id COLLATE "C" LIMIT $3`, string(s.tenant), id, r.Limit+1)
+	if err != nil {
+		return zero, roleSetFailure(bounded, err)
+	}
+	var users []identity.UserID
+	for rows.Next() {
+		var user string
+		if err := rows.Scan(&user); err != nil {
+			rows.Close()
+			return zero, roleSetError(authorization.AdminUserRoleSetUnavailable)
 		}
+		users = append(users, identity.UserID(user))
 	}
-	return rewriteAdminAssignments(ctx, w, "role_ids", string(roleID), string(replacement))
-}
-
-// RewriteRoleAssignmentsForRemovedStatement removes statementID from every
-// direct user statement assignment in w, under the same lock, bound and
-// version rules as RewriteRoleAssignmentsForRemovedRole. Statements are only
-// detached; a catalog role's own statements are the catalog owner's rows.
-func RewriteRoleAssignmentsForRemovedStatement(ctx context.Context, w Work, statementID authorization.StatementID) (int, error) {
-	if _, err := authorization.NewStatementID(string(statementID)); err != nil {
-		return 0, identity.InvalidInputError{Field: "admin_statement_rewrite"}
+	rows.Close()
+	if rows.Err() != nil {
+		return zero, roleSetFailure(bounded, rows.Err())
 	}
-	return rewriteAdminAssignments(ctx, w, "statement_ids", string(statementID), "")
-}
-
-// adminRewriteSQL holds the two fixed statements per assignment column. The
-// column is one of two constants, never caller input.
-var adminRewriteSQL = map[string][2]string{
-	"role_ids":      adminRewriteStatements("role_ids"),
-	"statement_ids": adminRewriteStatements("statement_ids"),
-}
-
-func adminRewriteStatements(column string) [2]string {
-	count := `SELECT count(*) FROM (SELECT 1 FROM identity.user_role_assignments WHERE ` + column + ` @> jsonb_build_array($1::text) LIMIT 1001) affected`
-	// Users are locked in (tenant, user) order, the order role sets use.
-	rewrite := `WITH locked AS (
- SELECT u.tenant_id,u.user_id FROM identity.users u JOIN identity.user_role_assignments a ON a.tenant_id=u.tenant_id AND a.user_id=u.user_id
- WHERE a.` + column + ` @> jsonb_build_array($1::text) ORDER BY u.tenant_id,u.user_id FOR UPDATE OF u
-), rewritten AS (
- UPDATE identity.user_role_assignments a SET ` + column + `=(
-  SELECT coalesce(jsonb_agg(v ORDER BY v COLLATE "C"),'[]'::jsonb) FROM (
-   SELECT DISTINCT CASE WHEN e=$1 THEN $2 ELSE e END AS v FROM jsonb_array_elements_text(a.` + column + `) e WHERE e<>$1 OR $2<>''
-  ) s
- ),updated_at=now() FROM locked l WHERE a.tenant_id=l.tenant_id AND a.user_id=l.user_id RETURNING a.tenant_id,a.user_id
-), advanced AS (
- UPDATE identity.users u SET authority_version=authority_version+1,version=version+1 FROM rewritten r WHERE u.tenant_id=r.tenant_id AND u.user_id=r.user_id RETURNING 1
-) SELECT count(*) FROM advanced`
-	return [2]string{count, rewrite}
-}
-
-func rewriteAdminAssignments(ctx context.Context, w Work, column, id, replacement string) (int, error) {
-	if ctx == nil {
-		return 0, identity.InvalidInputError{Field: "context"}
-	}
-	statements := adminRewriteSQL[column]
-	affected, err := adminRewriteCount(ctx, w, statements[0], id)
-	if err != nil {
-		return 0, err
-	}
-	if affected > maxAdminAssignmentRewrite {
-		return 0, identity.ConflictError{}
-	}
-	if affected == 0 {
-		return 0, nil
-	}
-	rewritten, err := adminRewriteCount(ctx, w, statements[1], id, replacement)
-	if err != nil {
-		return 0, err
-	}
-	if rewritten != affected {
-		// The catalog's exclusive revision lock makes the set stable; a
-		// different count means that lock was not held.
-		return 0, identity.ConflictError{}
-	}
-	return rewritten, nil
-}
-
-func adminRewriteCount(ctx context.Context, w Work, sql string, args ...any) (int, error) {
-	rows, err := w.Query(ctx, sql, args...)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	var n int64
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return 0, err
+	out := AdminRoleRewriteResult{Remaining: len(users) > r.Limit}
+	for _, user := range users[:min(len(users), r.Limit)] {
+		version, _, before, err := s.readAssignment(bounded, user)
+		if err != nil {
+			return out, roleSetFailure(bounded, err)
 		}
-		return 0, identity.UnavailableError{}
+		after := rewrite.apply(before)
+		key, err := s.rewriteKey(rewrite, rev, user, version)
+		if err != nil {
+			return out, roleSetError(authorization.AdminUserRoleSetUnavailable)
+		}
+		request := authorization.AdminUserRoleSetRequest{Actor: r.Actor, Target: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, RoleIDs: after.roles, PermissionIDs: after.statements, ExpectedVersion: version, IdempotencyKey: key}
+		result, err := s.roleSet(bounded, request, rewrite)
+		if err != nil {
+			return out, err
+		}
+		if result.Decision.Outcome != authorization.Allow {
+			return out, roleSetError(authorization.AdminUserRoleSetForbidden)
+		}
+		out.Rewritten++
 	}
-	if err := rows.Scan(&n); err != nil {
-		return 0, identity.UnavailableError{}
+	return out, nil
+}
+
+func newAdminRewrite(r AdminRoleRewrite) (*adminRewrite, error) {
+	invalid := identity.InvalidInputError{Field: "admin_role_rewrite"}
+	switch {
+	case r.RoleID != "" && r.StatementID == "":
+		if _, err := authorization.NewRoleID(string(r.RoleID)); err != nil || r.RoleID == r.Replacement {
+			return nil, invalid
+		}
+		if r.Replacement != "" {
+			if _, err := authorization.NewRoleID(string(r.Replacement)); err != nil {
+				return nil, invalid
+			}
+		}
+		return &adminRewrite{role: r.RoleID, replacement: r.Replacement}, nil
+	case r.StatementID != "" && r.RoleID == "" && r.Replacement == "":
+		if _, err := authorization.NewStatementID(string(r.StatementID)); err != nil {
+			return nil, invalid
+		}
+		return &adminRewrite{statement: r.StatementID}, nil
+	default:
+		return nil, invalid
 	}
-	if rows.Next() || rows.Err() != nil {
-		return 0, identity.UnavailableError{}
+}
+
+// rewriteKey derives the per-user idempotency key, so one rewrite of one user
+// at one authority version is one original command.
+func (s *AdminRoleService) rewriteKey(r *adminRewrite, rev authorization.Revision, user identity.UserID, version uint64) (authorization.IdempotencyKey, error) {
+	mac := hmac.New(sha256.New, s.config.KeyAuthority[:])
+	_, _ = mac.Write([]byte("identity.admin.user-role-set.rewrite.v1\x00"))
+	for _, part := range []string{r.key(), strconv.FormatUint(uint64(rev), 10), string(user), strconv.FormatUint(version, 10)} {
+		_, _ = mac.Write([]byte(strconv.Itoa(len(part))))
+		_, _ = mac.Write([]byte{0})
+		_, _ = mac.Write([]byte(part))
 	}
-	return int(n), nil
+	return authorization.NewIdempotencyKey([]byte(base64.RawURLEncoding.EncodeToString(mac.Sum(nil))))
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,16 +41,15 @@ func adminUserRoleSetOperation() identity.FeatureOperation {
 // calls.
 //
 // CurrentRevision returns the positive revision each new role set is decided
-// and validated at. ContainsAssignment runs inside the role set's Work before
-// any user row is locked, through w only, and must hold the catalog revision
-// against concurrent catalog changes (for example FOR SHARE) until the Work
-// ends. It reports false for an unknown or deleted ID, returns
-// authorization.ErrRevisionConflict when rev is no longer current, and returns
-// another error only for an outage or cancellation. A catalog change that
-// deletes a role or statement locks that revision exclusively before calling
-// RewriteRoleAssignmentsForRemovedRole or
-// RewriteRoleAssignmentsForRemovedStatement, so locks are always taken catalog
-// first, then users.
+// and validated at; it is called before the Work. ContainsAssignment runs
+// inside the role set's Work before any user row is locked. It must read only
+// through w's SQL, with no other I/O while the Work holds locks, and must hold
+// the catalog revision against concurrent catalog changes (for example FOR
+// SHARE) until the Work ends. It reports false for an unknown or deleted ID,
+// returns authorization.ErrRevisionConflict when rev is no longer current, and
+// returns another error only for an outage or cancellation. After a catalog
+// deletion commits, AdminRoleService.RewriteRemovedAssignment drains the
+// assignments that still hold the deleted ID.
 type AdminRoleCatalog interface {
 	CurrentRevision(context.Context) (authorization.Revision, error)
 	ContainsAssignment(ctx context.Context, w Work, rev authorization.Revision, roles []authorization.RoleID, statements []authorization.StatementID) (bool, error)
@@ -93,7 +93,7 @@ type AdminRoleService struct {
 
 // NewAdminRoleService borrows the pool and kernel repository.
 func NewAdminRoleService(pool *database.Pool, domain *Repository, tenant identity.TenantID, c AdminRoleServiceConfig) (*AdminRoleService, error) {
-	if pool == nil || pool.Raw() == nil || domain == nil || !adminDirectoryID(string(tenant)) || nilAdminDependency(c.Policy) || nilAdminDependency(c.Catalog) || nilAdminDependency(c.Audit) || nilAdminDependency(c.Lifecycle) || nilAdminDependency(c.Clock) || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || c.PolicyID == "" || c.AuditRetentionVersion == 0 || c.KeyAuthority == ([32]byte{}) {
+	if pool == nil || pool.Raw() == nil || domain == nil || !adminDirectoryID(string(tenant)) || nilAdminDependency(c.Policy) || nilAdminDependency(c.Catalog) || nilAdminDependency(c.Audit) || nilAdminDependency(c.Lifecycle) || nilAdminDependency(c.Clock) || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || !validCommandQueryPolicy(*c.Coordinator.QueryPolicy) || !validCommandQueryPolicy(*c.Coordinator.AdmissionPolicy) || c.PolicyID == "" || c.AuditRetentionVersion == 0 || c.KeyAuthority == ([32]byte{}) {
 		return nil, identity.InvalidInputError{Field: "admin_role_service"}
 	}
 	return &AdminRoleService{pool: pool, domain: domain, config: c, tenant: tenant}, nil
@@ -164,6 +164,24 @@ func (a adminAssignment) wire() (string, string, error) {
 		return "", "", err
 	}
 	return string(roles), string(statements), nil
+}
+
+// digest is the hex SHA-256 of the canonical assignment, recorded in the audit
+// instead of the IDs themselves.
+func (a adminAssignment) digest() string {
+	roles, statements, err := a.wire()
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(roles + "\x00" + statements))
+	return hex.EncodeToString(sum[:])
+}
+
+func (p *adminRoleSetPhase) cause() string {
+	if p.rewrite != nil {
+		return "catalog-rewrite"
+	}
+	return "admin-set"
 }
 
 func decodeAdminAssignment(roles, statements string) (adminAssignment, error) {
@@ -267,6 +285,10 @@ func (s *AdminRoleService) commandID(r authorization.AdminUserRoleSetRequest) (i
 // AdminUserRoleSet implements authorization.AuthorizationService. A policy or
 // escalation denial returns an explicit Deny result without writing.
 func (s *AdminRoleService) AdminUserRoleSet(ctx context.Context, r authorization.AdminUserRoleSetRequest) (authorization.AdminUserRoleSetResult, error) {
+	return s.roleSet(ctx, r, nil)
+}
+
+func (s *AdminRoleService) roleSet(ctx context.Context, r authorization.AdminUserRoleSetRequest, rewrite *adminRewrite) (authorization.AdminUserRoleSetResult, error) {
 	var zero authorization.AdminUserRoleSetResult
 	if s == nil || ctx == nil || r.Validate() != nil || r.Actor.Kind != authorization.SubjectUser || !adminDirectoryID(string(r.Actor.ID)) || !adminDirectoryID(string(r.Target.ID)) {
 		return zero, roleSetError(authorization.AdminUserRoleSetInvalidInput)
@@ -295,7 +317,7 @@ func (s *AdminRoleService) AdminUserRoleSet(ctx context.Context, r authorization
 	if err != nil {
 		return zero, roleSetFailure(bounded, err)
 	}
-	phase := &adminRoleSetPhase{service: s, input: r, revision: rev, actor: actorID, target: targetID, after: adminAssignment{roles: r.RoleIDs, statements: r.PermissionIDs}}
+	phase := &adminRoleSetPhase{service: s, input: r, revision: rev, rewrite: rewrite, actor: actorID, target: targetID, after: adminAssignment{roles: r.RoleIDs, statements: r.PermissionIDs}}
 	if phase.after.roles == nil {
 		phase.after.roles = []authorization.RoleID{}
 	}
@@ -311,6 +333,12 @@ func (s *AdminRoleService) AdminUserRoleSet(ctx context.Context, r authorization
 		{Name: "admin.role-set.roles", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: roles}},
 		{Name: "admin.role-set.statements", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: statements}},
 		{Name: "admin.role-set.expected-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: r.ExpectedVersion}},
+		// The catalog revision is frozen into the intent: a retry of the same
+		// key replays this command at this revision.
+		{Name: "admin.role-set.catalog-revision", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(rev)}},
+	}
+	if rewrite != nil {
+		fields = append(fields, identity.FeatureField{Name: "admin.role-set.removed", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: rewrite.key()}})
 	}
 	phase.command, err = identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: phase.binding, Operation: adminUserRoleSetOperation(), Fields: fields})
 	if err != nil {
@@ -340,27 +368,31 @@ func (s *AdminRoleService) execute(ctx context.Context, p *adminRoleSetPhase) (a
 	query, caller := s.recoveryScope(p, s.config.Coordinator.AdmissionPolicy)
 	admission, err := coordinator.ObserveCommandAdmission(ctx, query, caller)
 	if err != nil {
-		return zero, roleSetFailure(ctx, err)
+		return s.terminal(ctx, p, admission.Record, err)
 	}
 	if !admission.Absent {
 		return s.recover(ctx, p, coordinator, admission.Record)
 	}
 	// Escalation is checked against current state before reserving and again
 	// under the row locks inside Work.
-	version, _, before, err := s.readAssignment(ctx, p.target)
+	version, targetStatus, before, err := s.readAssignment(ctx, p.target)
 	if err != nil {
 		return zero, roleSetFailure(ctx, err)
 	}
-	if version != p.input.ExpectedVersion {
+	// Only an active target can receive assignments; deleted, anonymized,
+	// suspended or pending users are refused before anything is reserved.
+	// A catalog rewrite only drops a deleted ID, so it reaches every user.
+	if version != p.input.ExpectedVersion || !p.targetAdmitted(targetStatus) {
 		return zero, roleSetError(authorization.AdminUserRoleSetConflict)
 	}
-	_, actorStatus, actor, err := s.readAssignment(ctx, p.actor)
+	actorVersion, actorStatus, actor, err := s.readAssignment(ctx, p.actor)
 	if err != nil {
 		return zero, roleSetFailure(ctx, err)
 	}
-	if actorStatus != string(identity.StatusActive) || !withinActor(actor, before, p.after) {
+	if actorStatus != string(identity.StatusActive) || !p.withinActor(actor, before) {
 		return denied(p.revision), nil
 	}
+	p.actorVersion = actorVersion
 	//glippy:ignore callee-drops-context -- This closed kernel mutation selects only the synchronous in-memory codec, never the OAuth callback codecs; reservation retains the bounded caller context.
 	plan, err := p.plan(coordinator, registry)
 	if err != nil {
@@ -370,7 +402,7 @@ func (s *AdminRoleService) execute(ctx context.Context, p *adminRoleSetPhase) (a
 	if reservation == (Reservation{}) && (result.Outcome == identity.CommitOutcomeInProgress || result.Outcome == identity.CommitOutcomeConflict || errors.As(err, new(identity.ConflictError))) {
 		observed, observeErr := coordinator.ObserveCommandAdmission(ctx, query, caller)
 		if observeErr != nil {
-			return zero, roleSetFailure(ctx, observeErr)
+			return s.terminal(ctx, p, observed.Record, observeErr)
 		}
 		if !observed.Absent {
 			return s.recover(ctx, p, coordinator, observed.Record)
@@ -408,13 +440,15 @@ func (s *AdminRoleService) outcome(ctx context.Context, p *adminRoleSetPhase, re
 		return denied(p.revision), nil
 	}
 	if p.rejection != 0 {
-		return zero, roleSetError(p.rejection)
+		return zero, p.rejectionError()
 	}
 	if result.Outcome == identity.CommitOutcomeConflict || errors.As(err, new(identity.ConflictError)) {
 		return zero, roleSetError(authorization.AdminUserRoleSetConflict)
 	}
 	if errors.As(err, new(identity.ForbiddenError)) {
-		return zero, roleSetError(authorization.AdminUserRoleSetForbidden)
+		// An in-Work denial terminalizes the original command; a same-key
+		// retry recovers it as the same explicit Deny as the first call.
+		return denied(p.revision), nil
 	}
 	if result.Outcome == identity.CommitOutcomeNotCommitted && err == nil {
 		return zero, roleSetError(authorization.AdminUserRoleSetUnavailable)
@@ -461,17 +495,36 @@ func roleStrings(ids []authorization.RoleID) []string {
 	return out
 }
 
-func (s *AdminRoleService) recover(ctx context.Context, p *adminRoleSetPhase, c *Coordinator, record CommandRecord) (authorization.AdminUserRoleSetResult, error) {
-	var zero authorization.AdminUserRoleSetResult
-	// A retry may arrive after the catalog advanced. It replays the original
-	// command at the revision bound into it; every other binding field must
-	// match exactly.
+// adopt binds p to the original command a retry observed. A retry may arrive
+// after the catalog advanced: it replays the original command at the revision
+// bound into it, and every other binding field must match exactly.
+func (p *adminRoleSetPhase) adopt(record CommandRecord) bool {
 	original := record.Binding
 	original.PolicyVersion = p.binding.PolicyVersion
 	if record.Feature == nil || *record.Feature != adminUserRoleSetOperation() || original != p.binding || record.Binding.PolicyVersion == 0 {
-		return zero, roleSetError(authorization.AdminUserRoleSetConflict)
+		return false
 	}
 	p.binding, p.revision = record.Binding, authorization.Revision(record.Binding.PolicyVersion)
+	return true
+}
+
+// terminal maps an observation that read the original command's terminal
+// failure, such as an in-Work denial, to that command's original outcome.
+func (s *AdminRoleService) terminal(ctx context.Context, p *adminRoleSetPhase, record CommandRecord, err error) (authorization.AdminUserRoleSetResult, error) {
+	if record.Binding.CommandID != p.binding.CommandID || record.Outcome != identity.CommitOutcomeNotCommitted {
+		return authorization.AdminUserRoleSetResult{}, roleSetFailure(ctx, err)
+	}
+	if !p.adopt(record) {
+		return authorization.AdminUserRoleSetResult{}, roleSetError(authorization.AdminUserRoleSetConflict)
+	}
+	return s.outcome(ctx, p, identity.CommandResult{Binding: record.Binding, Outcome: record.Outcome}, err)
+}
+
+func (s *AdminRoleService) recover(ctx context.Context, p *adminRoleSetPhase, c *Coordinator, record CommandRecord) (authorization.AdminUserRoleSetResult, error) {
+	var zero authorization.AdminUserRoleSetResult
+	if !p.adopt(record) {
+		return zero, roleSetError(authorization.AdminUserRoleSetConflict)
+	}
 	q, caller := s.recoveryScope(p, s.config.Coordinator.QueryPolicy)
 	recovered, err := c.RecoverFeatureCommand(ctx, q, caller)
 	if recovered.Outcome == identity.CommitOutcomeCommitted && err == nil {
@@ -485,13 +538,97 @@ type adminRoleSetPhase struct {
 	input         authorization.AdminUserRoleSetRequest
 	revision      authorization.Revision
 	actor, target identity.UserID
-	after         adminAssignment
-	binding       identity.CommandBinding
-	command       identity.Command
-	denied        bool
+	// actorVersion is the actor's authority version the preflight checked.
+	actorVersion uint64
+	// rewrite is set only for a catalog deletion's per-user rewrite.
+	rewrite *adminRewrite
+	after   adminAssignment
+	binding identity.CommandBinding
+	command identity.Command
+	denied  bool
 	// rejection is the client-facing kind of a catalog rejection inside Work:
 	// unknown IDs or a catalog revision that moved past the bound one.
-	rejection authorization.AdminUserRoleSetErrorKind
+	rejection     authorization.AdminUserRoleSetErrorKind
+	revisionMoved bool
+}
+
+// ErrAdminRoleCatalogMoved marks a role set refused because the catalog
+// revision it was decided at is no longer current. The error is also an
+// *authorization.AdminUserRoleSetError of kind Conflict, so callers that do
+// not distinguish it still map it to 409; the HTTP owner gives it its own
+// error code.
+var ErrAdminRoleCatalogMoved = errors.New("identity: admin role catalog revision moved")
+
+type adminCatalogMovedError struct{ conflict error }
+
+func (e adminCatalogMovedError) Error() string { return e.conflict.Error() }
+func (e adminCatalogMovedError) Unwrap() []error {
+	return []error{e.conflict, ErrAdminRoleCatalogMoved}
+}
+
+func (p *adminRoleSetPhase) rejectionError() error {
+	if p.revisionMoved {
+		return adminCatalogMovedError{conflict: roleSetError(authorization.AdminUserRoleSetConflict)}
+	}
+	return roleSetError(p.rejection)
+}
+
+// withinActor applies the no-escalation rule. A catalog rewrite's removed ID
+// no longer exists in the catalog, so removing it is exempt; anything it
+// adds, such as a replacement role, must still be held by the actor.
+func (p *adminRoleSetPhase) withinActor(actor, before adminAssignment) bool {
+	if p.rewrite == nil {
+		return withinActor(actor, before, p.after)
+	}
+	exempt := before
+	exempt.roles = slices.DeleteFunc(slices.Clone(exempt.roles), func(id authorization.RoleID) bool { return id == p.rewrite.role })
+	exempt.statements = slices.DeleteFunc(slices.Clone(exempt.statements), func(id authorization.StatementID) bool { return id == p.rewrite.statement })
+	return withinActor(actor, exempt, p.after)
+}
+
+func (p *adminRoleSetPhase) targetAdmitted(status string) bool {
+	return p.rewrite != nil || status == string(identity.StatusActive)
+}
+
+func lockAdminUser(ctx context.Context, w Work, tenant string, user identity.UserID) (uint64, string, error) {
+	rows, err := w.Query(ctx, `SELECT authority_version::text,status FROM identity.users WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE`, tenant, string(user))
+	if err != nil {
+		return 0, "", err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return 0, "", err
+		}
+		return 0, "", identity.ForbiddenError{}
+	}
+	var version, status string
+	if rows.Scan(&version, &status) != nil || rows.Next() || rows.Err() != nil {
+		return 0, "", identity.UnavailableError{}
+	}
+	parsed, err := strconv.ParseUint(version, 10, 64)
+	if err != nil || parsed == 0 {
+		return 0, "", identity.UnavailableError{}
+	}
+	return parsed, status, nil
+}
+
+func readAdminAssignment(ctx context.Context, w Work, tenant string, user identity.UserID) (adminAssignment, error) {
+	rows, err := w.Query(ctx, `SELECT role_ids::text,statement_ids::text FROM identity.user_role_assignments WHERE tenant_id=$1 AND user_id=$2`, tenant, string(user))
+	if err != nil {
+		return adminAssignment{}, err
+	}
+	defer rows.Close()
+	roles, statements := "[]", "[]"
+	if rows.Next() {
+		if rows.Scan(&roles, &statements) != nil || rows.Next() {
+			return adminAssignment{}, identity.UnavailableError{}
+		}
+	}
+	if rows.Err() != nil {
+		return adminAssignment{}, identity.UnavailableError{}
+	}
+	return decodeAdminAssignment(roles, statements)
 }
 
 func (*adminRoleSetPhase) Descriptor() ContributorDescriptor {
@@ -528,7 +665,8 @@ func (p *adminRoleSetPhase) plan(c *Coordinator, registry *ContributorRegistry) 
 	if err != nil {
 		return CommandPlan{}, err
 	}
-	record, err := builder.Build(audit.RecordInput{OccurredAt: p.service.config.Clock.Now().UTC().Truncate(time.Microsecond), Action: adminUserRoleSetAction, Outcome: audit.OutcomeSucceeded, ReasonCode: "completed", Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: adminUserRoleSetRecord, ID: b.RecordID}, Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{Redacted: true}, Attributes: map[string]string{"identity.profile": "identity.security.v1", "command.id": string(b.CommandID), "aggregate.id": b.RecordID, "aggregate.type": adminUserRoleSetRecord, "aggregate.before_version": strconv.FormatUint(p.input.ExpectedVersion, 10), "aggregate.after_version": strconv.FormatUint(p.input.ExpectedVersion+1, 10), "retention.class": "protected"}})
+	record, err := builder.Build(audit.RecordInput{OccurredAt: p.service.config.Clock.Now().UTC().Truncate(time.Microsecond), Action: adminUserRoleSetAction, Outcome: audit.OutcomeSucceeded, ReasonCode: "completed", Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: adminUserRoleSetRecord, ID: b.RecordID}, Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{Redacted: true}, Attributes: map[string]string{"identity.profile": "identity.security.v1", "command.id": string(b.CommandID), "aggregate.id": b.RecordID, "aggregate.type": adminUserRoleSetRecord, "aggregate.before_version": strconv.FormatUint(p.input.ExpectedVersion, 10), "aggregate.after_version": strconv.FormatUint(p.input.ExpectedVersion+1, 10), "retention.class": "protected",
+		"admin.role-set.role_count": strconv.Itoa(len(p.after.roles)), "admin.role-set.statement_count": strconv.Itoa(len(p.after.statements)), "admin.role-set.assignment_digest": p.after.digest(), "admin.role-set.cause": p.cause()}})
 	if err != nil {
 		return CommandPlan{}, err
 	}
@@ -563,7 +701,7 @@ func (p *adminRoleSetPhase) ApplyFeature(ctx context.Context, w Work, command id
 	known, err := p.service.config.Catalog.ContainsAssignment(ctx, w, p.revision, slices.Clone(p.after.roles), slices.Clone(p.after.statements))
 	switch {
 	case errors.Is(err, authorization.ErrRevisionConflict):
-		p.rejection = authorization.AdminUserRoleSetConflict
+		p.rejection, p.revisionMoved = authorization.AdminUserRoleSetConflict, true
 		return identity.FeatureReceipt{}, identity.ConflictError{CommandID: p.binding.CommandID}
 	case err != nil:
 		return identity.FeatureReceipt{}, identity.UnavailableError{}
@@ -571,63 +709,57 @@ func (p *adminRoleSetPhase) ApplyFeature(ctx context.Context, w Work, command id
 		p.rejection = authorization.AdminUserRoleSetInvalidInput
 		return identity.FeatureReceipt{}, identity.InvalidInputError{Field: "admin_role_set_catalog"}
 	}
-	tenant := string(p.service.tenant)
-	read := func(user identity.UserID) (uint64, string, adminAssignment, error) {
-		rows, err := w.Query(ctx, adminAssignmentReadSQL+` FOR UPDATE OF u`, tenant, string(user))
-		if err != nil {
-			return 0, "", adminAssignment{}, err
+	if p.rewrite != nil {
+		// The escalation exemption holds only for an ID the catalog no longer
+		// has at the bound revision.
+		removed, err := p.service.config.Catalog.ContainsAssignment(ctx, w, p.revision, p.rewrite.roles(), p.rewrite.statements())
+		if err != nil || removed {
+			p.rejection = authorization.AdminUserRoleSetConflict
+			p.revisionMoved = errors.Is(err, authorization.ErrRevisionConflict)
+			return identity.FeatureReceipt{}, identity.ConflictError{CommandID: p.binding.CommandID}
 		}
-		var version, status, roles, statements string
-		if !rows.Next() {
-			err := rows.Err()
-			rows.Close()
-			if err == nil {
-				err = identity.ForbiddenError{}
-			}
-			return 0, "", adminAssignment{}, err
-		}
-		err = rows.Scan(&version, &status, &roles, &statements)
-		extra := rows.Next()
-		if rowErr := rows.Err(); err == nil {
-			err = rowErr
-		}
-		rows.Close()
-		if err != nil || extra {
-			return 0, "", adminAssignment{}, identity.UnavailableError{}
-		}
-		parsed, err := strconv.ParseUint(version, 10, 64)
-		if err != nil || parsed == 0 {
-			return 0, "", adminAssignment{}, identity.UnavailableError{}
-		}
-		a, err := decodeAdminAssignment(roles, statements)
-		return parsed, status, a, err
 	}
-	// Lock in a fixed user order so concurrent role sets cannot deadlock.
+	tenant := string(p.service.tenant)
+	// Lock both users rows first, in user ID order, the same order every role
+	// set and rewrite takes, so concurrent changes cannot deadlock.
 	users := []identity.UserID{p.actor, p.target}
 	slices.Sort(users)
-	states := map[identity.UserID]struct {
+	users = slices.Compact(users)
+	type lockedUser struct {
 		version uint64
 		status  string
 		value   adminAssignment
-	}{}
-	for _, user := range slices.Compact(users) {
-		version, status, value, err := read(user)
+	}
+	states := make(map[identity.UserID]lockedUser, len(users))
+	for _, user := range users {
+		version, status, err := lockAdminUser(ctx, w, tenant, user)
 		if err != nil {
 			return identity.FeatureReceipt{}, err
 		}
-		states[user] = struct {
-			version uint64
-			status  string
-			value   adminAssignment
-		}{version, status, value}
+		states[user] = lockedUser{version: version, status: status}
+	}
+	// A separate statement after the locks reads the assignments committed
+	// before them, so a concurrent demotion of the actor is seen here.
+	for _, user := range users {
+		value, err := readAdminAssignment(ctx, w, tenant, user)
+		if err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+		state := states[user]
+		state.value = value
+		states[user] = state
 	}
 	actor, target := states[p.actor], states[p.target]
-	if target.version != p.input.ExpectedVersion || target.version == ^uint64(0) {
+	if target.version != p.input.ExpectedVersion || target.version == ^uint64(0) || !p.targetAdmitted(target.status) {
 		return identity.FeatureReceipt{}, identity.ConflictError{CommandID: p.binding.CommandID}
 	}
-	if actor.status != string(identity.StatusActive) || !withinActor(actor.value, target.value, p.after) {
+	if actor.status != string(identity.StatusActive) || !p.withinActor(actor.value, target.value) {
 		p.denied = true
 		return identity.FeatureReceipt{}, identity.ForbiddenError{}
+	}
+	// The actor's authority must be the one the preflight checked.
+	if actor.version != p.actorVersion {
+		return identity.FeatureReceipt{}, identity.ConflictError{CommandID: p.binding.CommandID}
 	}
 	roles, statements, err := p.after.wire()
 	if err != nil {
