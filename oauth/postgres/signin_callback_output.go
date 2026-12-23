@@ -121,8 +121,26 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 			return nil, identity.ForbiddenError{}
 		}
 		input, ok := p.request.Callback.Input()
-		if !ok {
+		if !ok || p.request.Callback.FormPost() != (v.Provider.ResponseMode == "form_post") {
 			return nil, identity.ForbiddenError{}
+		}
+		// A form_post success carries a front-channel ID token. It is proved
+		// here, after acknowledged one-use state reservation and before the
+		// code is exchanged; an unproven token closes the transaction.
+		var front oauth.ProviderIdentity
+		if p.request.Callback.FormPost() {
+			formPost, ok := provider.(formPostVerifier)
+			if !ok {
+				return nil, identity.ForbiddenError{}
+			}
+			front, err = formPost.VerifyFormPostIDToken(ctx, p.request.Callback, v.Nonce, v.IssuedAt)
+			if err != nil {
+				var native *oauth.Error
+				if ctx.Err() == nil && errors.As(err, &native) && (native.Kind() == oauth.InvalidProof || native.Kind() == oauth.InvalidInput) {
+					return p.sealPreparationRefusal(ctx, generation, preparationRefusalFormPost)
+				}
+				return nil, err
+			}
 		}
 		// Only FeaturePreparationAdmission.Generate reaches this exchange after
 		// acknowledged one-use state reservation. No primary Work/lock is retained.
@@ -132,6 +150,10 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 			return nil, err
 		}
 		verified, providerExpiresAt = result.Identity, result.Identity.EvidenceExpiresAt()
+		// The exchanged proof must name the same subject the front channel did.
+		if p.request.Callback.FormPost() && (front.Subject() == "" || verified.Subject() != front.Subject() || verified.Issuer() != front.Issuer()) {
+			return p.sealPreparationRefusal(ctx, generation, preparationRefusalFormPost)
+		}
 	}
 	if verified.ProviderID() != v.Provider.ID || verified.Issuer() != v.Provider.Issuer || verified.Subject() == "" {
 		return nil, identity.ForbiddenError{}
@@ -435,4 +457,9 @@ func (p *signinCallbackPhase) refuseAccount(ctx context.Context, generation uint
 		return p.sealPreparationRefusal(ctx, generation, preparationRefusalAccount)
 	}
 	return nil, err
+}
+
+// formPostVerifier proves a form_post success's front-channel ID token.
+type formPostVerifier interface {
+	VerifyFormPostIDToken(context.Context, oauth.Callback, string, time.Time) (oauth.ProviderIdentity, error)
 }

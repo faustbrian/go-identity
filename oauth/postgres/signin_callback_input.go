@@ -57,7 +57,7 @@ func (s *SigninService) authenticateSigninBrowser(ctx context.Context, r oauth.S
 			out = signinCallbackFlow{}
 		}
 	}()
-	if ctx == nil || s == nil || r.Validate() != nil || !rpUTCTime(now) || s.config.Coordinator.AdmissionPolicy == nil {
+	if ctx == nil || s == nil || !validSigninCallbackRequest(r) || !rpUTCTime(now) || s.config.Coordinator.AdmissionPolicy == nil {
 		return out, identity.InvalidInputError{Field: "oauth_signin_callback"}
 	}
 	if err := ctx.Err(); err != nil {
@@ -66,7 +66,7 @@ func (s *SigninService) authenticateSigninBrowser(ctx context.Context, r oauth.S
 	v := stored.Binding
 	// The mode is frozen into the original start: a redirect transaction is
 	// never completed by a presented token, nor a token one by a callback.
-	if v.Input.TokenMode != r.Callback.Token() || !oauth2CallbackMatches(r.Callback, v.OAuth2, v.OAuth2TokenPolicy) {
+	if v.Input.TokenMode != r.Callback.Token() || r.Callback.FormPost() != (v.Provider.ResponseMode == "form_post") || !oauth2CallbackMatches(r.Callback, v.OAuth2, v.OAuth2TokenPolicy) {
 		return out, identity.ForbiddenError{}
 	}
 	b := identity.CommandBinding(v.Input.Binding)
@@ -174,12 +174,25 @@ func (s *SigninService) authenticateSigninCallback(ctx context.Context, r oauth.
 }
 
 func (s *SigninService) loadSigninCallback(ctx context.Context, r oauth.SigninCallbackRequest) (out signinCallbackFlow, err error) {
-	if ctx == nil || s == nil || r.Validate() != nil || r.Origin != s.config.Origin {
+	return s.loadSigninCallbackDevice(ctx, r, false)
+}
+
+// loadSigninCallbackDevice loads like loadSigninCallback. With storedDevice,
+// for a form_post callback whose cross-site POST carries no device cookie, the
+// request has no device and the one bound at signin-start is used.
+func (s *SigninService) loadSigninCallbackDevice(ctx context.Context, r oauth.SigninCallbackRequest, storedDevice bool) (out signinCallbackFlow, err error) {
+	if storedDevice {
+		if r.Device != "" || !r.Callback.FormPost() {
+			return out, identity.InvalidInputError{Field: "oauth_signin_callback"}
+		}
+		r.Device = "stored"
+	}
+	if ctx == nil || s == nil || !validSigninCallbackRequest(r) || r.Origin != s.config.Origin {
 		return out, identity.InvalidInputError{Field: "oauth_signin_callback"}
 	}
 	defer func() {
 		if err != nil {
-			out.destroy()
+			out.destroyWith(ctx)
 			out = signinCallbackFlow{}
 		}
 	}()
@@ -218,7 +231,7 @@ func (s *SigninService) loadSigninCallback(ctx context.Context, r oauth.SigninCa
 	}
 	rows, err := s.pool.Raw().Query(ctx, `SELECT t.transaction_id,t.origin_command_id,t.preauth_id,t.pkce_key_version,t.pkce_commitment,t.pkce_ciphertext,t.state_proof_ciphertext,t.binding_ciphertext,t.state_key_version,t.state_digest,t.issued_at,t.expires_at,t.version::text,t.secrets_erased_at
  FROM `+rpQuotedSchema(s.config.Schema)+`.transactions t JOIN unnest($3::bigint[],$4::bytea[]) AS selected(key_version,digest) ON t.state_key_version=selected.key_version AND t.state_digest=selected.digest
- WHERE t.tenant_id=$1 AND t.provider_id=$2 AND t.configuration_version=$5::numeric AND t.issuer=$6 AND t.client_id=$7 AND t.redirect_uri=$8 AND t.response_mode='query' AND t.operation='identity.oauth.signin-start' AND t.user_id IS NULL AND t.session_id IS NULL AND t.preauth_id IS NOT NULL LIMIT 2`, string(r.TenantID), profile.ID, versions, digests, profile.Version, profile.Issuer, profile.ClientID, profile.RedirectURI)
+ WHERE t.tenant_id=$1 AND t.provider_id=$2 AND t.configuration_version=$5::numeric AND t.issuer=$6 AND t.client_id=$7 AND t.redirect_uri=$8 AND t.response_mode=$9 AND t.operation='identity.oauth.signin-start' AND t.user_id IS NULL AND t.session_id IS NULL AND t.preauth_id IS NOT NULL LIMIT 2`, string(r.TenantID), profile.ID, versions, digests, profile.Version, profile.Issuer, profile.ClientID, profile.RedirectURI, profile.ResponseMode)
 	if err != nil {
 		return out, identity.UnavailableError{}
 	}
@@ -252,6 +265,9 @@ func (s *SigninService) loadSigninCallback(ctx context.Context, r oauth.SigninCa
 	stored, err := s.openSigninTransaction(ctx, probe, wire)
 	if err != nil {
 		return out, err
+	}
+	if storedDevice {
+		r.Device = stored.Binding.Input.Device
 	}
 	b := identity.CommandBinding(stored.Binding.Input.Binding)
 	commandID, decodeErr := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
@@ -320,4 +336,14 @@ func (s *SigninService) SigninCallbackRateSource(ctx context.Context, r oauth.Si
 	}
 	defer flow.destroy()
 	return oauth.CallbackRateContext{ProviderID: flow.binding.Provider.ID, TransactionID: flow.binding.Input.Binding.RecordID, Lifetime: flow.binding.ExpiresAt.Sub(flow.binding.IssuedAt), Popup: len(flow.binding.Input.Popup) != 0}, nil
+}
+
+// validSigninCallbackRequest accepts every public SigninCallbackRequest
+// shape and, internally, a form_post callback, which callers can only hand
+// over as oauth.FormPostCallbackRequest; its device is the start-bound one.
+func validSigninCallbackRequest(r oauth.SigninCallbackRequest) bool {
+	if !r.Callback.FormPost() {
+		return r.Validate() == nil
+	}
+	return rpASCII(r.Device, 1, 128) && oauth.FormPostCallbackRequest{Callback: r.Callback, TenantID: r.TenantID, FlowCookie: r.FlowCookie, Origin: r.Origin, Network: r.Network}.Validate() == nil
 }

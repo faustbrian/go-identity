@@ -137,3 +137,23 @@ func (*SignupService) MarshalJSON() ([]byte, error) {
 func (*SignupService) MarshalText() ([]byte, error) {
 	return nil, identity.InvalidInputError{Field: "sensitive_configuration"}
 }
+
+// FormPostCallbackRateSource implements oauth.FormPostSignin for this
+// explicitly selected signup owner.
+func (s *SignupService) FormPostCallbackRateSource(ctx context.Context, r oauth.FormPostCallbackRequest) (oauth.CallbackRateContext, error) {
+	if s == nil || s.complete == nil {
+		return oauth.CallbackRateContext{}, identity.InvalidInputError{Field: "oauth_signup_form_post"}
+	}
+	return s.complete.FormPostCallbackRateSource(ctx, r)
+}
+
+// FormPostCallback completes a form_post callback through this signup owner,
+// with the same front-channel proof as signin.
+func (s *SignupService) FormPostCallback(ctx context.Context, r oauth.FormPostCallbackRequest) (oauth.SigninCallbackResult, error) {
+	if s == nil || s.complete == nil {
+		return oauth.SigninCallbackResult{}, identity.InvalidInputError{Field: "oauth_signup_form_post"}
+	}
+	return s.complete.FormPostCallback(ctx, r)
+}
+
+var _ oauth.FormPostSignin = (*SignupService)(nil)

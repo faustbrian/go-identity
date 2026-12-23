@@ -79,7 +79,7 @@ func (b rpVerifierBinding) aad() (secretenvelope.Context, error) {
 	// secret-envelope/v2 NewContext limits each exact value to 1024
 	// bytes. This selected native profile rejects longer values; the core OAuth
 	// profile retains its own URL validation/limits. No hashing or truncation.
-	if !rpDirectoryID(b.tenant) || !rpProviderID(p.ID) || !rpASCII(p.Issuer, 1, 1024) || !rpASCII(p.ClientID, 1, 1024) || !rpASCII(p.RedirectURI, 1, 1024) || !strings.HasPrefix(p.Issuer, "https://") || !strings.HasPrefix(p.RedirectURI, "https://") || txErr != nil || b.stateDigest == [32]byte{} || p.Version == 0 || p.ResponseMode != "query" || p.PKCEMethod != "S256" || !validNonceProfile || p.StateBytes != 32 || !validOperation {
+	if !rpDirectoryID(b.tenant) || !rpProviderID(p.ID) || !rpASCII(p.Issuer, 1, 1024) || !rpASCII(p.ClientID, 1, 1024) || !rpASCII(p.RedirectURI, 1, 1024) || !strings.HasPrefix(p.Issuer, "https://") || !strings.HasPrefix(p.RedirectURI, "https://") || txErr != nil || b.stateDigest == [32]byte{} || p.Version == 0 || !rpResponseMode(p.ResponseMode, b.operation) || p.PKCEMethod != "S256" || !validNonceProfile || p.StateBytes != 32 || !validOperation {
 		return secretenvelope.Context{}, errRPVerifier
 	}
 	c, err := secretenvelope.NewContext(map[string]string{
@@ -331,3 +331,9 @@ func (rpSealedVerifier) Format(s fmt.State, _ rune) {
 }
 func (rpSealedVerifier) MarshalJSON() ([]byte, error) { return nil, errRPVerifier }
 func (rpSealedVerifier) MarshalText() ([]byte, error) { return nil, errRPVerifier }
+
+// rpResponseMode admits the query mode for every RP operation and form_post
+// only for existing-account signin, the one callback that consumes it.
+func rpResponseMode(mode, operation string) bool {
+	return mode == "query" || mode == "form_post" && operation == "identity.oauth.signin-start"
+}

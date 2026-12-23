@@ -133,7 +133,13 @@ func NewLinkService(pool *database.Pool, c LinkServiceConfig) (*LinkService, err
 			return nil, invalid
 		}
 		// Validate the actual selected native AAD limit without minting state.
-		probe, err := newRPVerifierBinding("configuration", profile, "AAAAAAAAAAAAAAAAAAAAAQ", [32]byte{1}, "identity.account.link-start")
+		// A form_post provider is signin-only: it is validated as such and
+		// LinkStart refuses it.
+		operation := "identity.account.link-start"
+		if profile.ResponseMode == "form_post" {
+			operation = "identity.oauth.signin-start"
+		}
+		probe, err := newRPVerifierBinding("configuration", profile, "AAAAAAAAAAAAAAAAAAAAAQ", [32]byte{1}, operation)
 		if err != nil {
 			return nil, invalid
 		}
@@ -358,7 +364,9 @@ func (s *LinkService) LinkStart(ctx context.Context, r oauth.LinkStartRequest) (
 }
 
 func (s *LinkService) validStartRequest(r oauth.LinkStartRequest, p oauth.ProviderProfile) bool {
-	if r.Origin != s.config().Origin || !slices.Equal(r.Scopes.Values(), p.Scopes) {
+	// Linking completes only through the query callback; a form_post
+	// provider is signin-only.
+	if r.Origin != s.config().Origin || !slices.Equal(r.Scopes.Values(), p.Scopes) || p.ResponseMode != "query" {
 		return false
 	}
 	for _, callback := range []oauth.ValidatedCallbackURL{r.Callback, r.ErrorCallback} {

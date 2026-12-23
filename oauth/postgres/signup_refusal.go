@@ -31,6 +31,7 @@ const (
 	preparationRefusalSignupEmail = "email-unverified"
 	preparationRefusalToken       = "token-refused"
 	preparationRefusalAccount     = "account-refused"
+	preparationRefusalFormPost    = "form-post-refused"
 )
 
 func (p *signinCallbackPhase) refusalSelected(reason string) bool {
@@ -44,6 +45,8 @@ func (p *signinCallbackPhase) refusalSelected(reason string) bool {
 		return p.token != nil && p.flow.binding.Input.TokenMode
 	case preparationRefusalAccount:
 		return p.service.signup == nil && p.preview == nil
+	case preparationRefusalFormPost:
+		return p.preview == nil && p.request.Callback.FormPost() && p.flow.binding.Provider.ResponseMode == "form_post"
 	}
 	return false
 }
@@ -98,7 +101,7 @@ func (p *signinCallbackPhase) RestoreOAuthSignupPreparationRefusal(ctx context.C
 // only in the existing coordinator's fenced refusal transaction. It cannot
 // create an identity, consume preauth, issue a session or close Work.
 func (p *signinCallbackPhase) CleanupOAuthSignupPreparationRefusal(ctx context.Context, w kernel.Work) error {
-	if !p.refusalSelected(preparationRefusalSignupEmail) && !p.refusalSelected(preparationRefusalToken) && !p.refusalSelected(preparationRefusalAccount) {
+	if !p.refusalSelected(preparationRefusalSignupEmail) && !p.refusalSelected(preparationRefusalToken) && !p.refusalSelected(preparationRefusalAccount) && !p.refusalSelected(preparationRefusalFormPost) {
 		return identity.ForbiddenError{}
 	}
 	binding, feature, lifecycle, err := w.FeatureScope(p)

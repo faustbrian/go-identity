@@ -29,7 +29,13 @@ func signinCallbackModeFixture(t *testing.T, tokenMode bool) (*signinStartPhase,
 // signinCallbackModesFixture also stores a popup commitment when popup is set.
 func signinCallbackModesFixture(t *testing.T, tokenMode bool, popup []byte) (*signinStartPhase, signinStartOutput, oauth.SigninCallbackRequest, time.Time) {
 	t.Helper()
-	p := signinOutputFixture(t)
+	return signinCallbackModesFixtureFrom(t, signinOutputFixture(t), tokenMode, popup)
+}
+
+// signinCallbackModesFixtureFrom generates the stored transaction from a
+// prepared start phase, whose provider profile may be adjusted first.
+func signinCallbackModesFixtureFrom(t *testing.T, p *signinStartPhase, tokenMode bool, popup []byte) (*signinStartPhase, signinStartOutput, oauth.SigninCallbackRequest, time.Time) {
+	t.Helper()
 	p.input.TokenMode, p.input.Popup = tokenMode, popup
 	_, _, key, now := signinBrowserFixture(t)
 	p.input.Binding.PolicyID = "login"
@@ -50,7 +56,13 @@ func signinCallbackModesFixture(t *testing.T, tokenMode bool, popup []byte) (*si
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := oauth.ParseQueryCallback(context.Background(), (url.Values{"code": {"original-provider-code"}, "state": {out.Binding.State}, "iss": {profile.Issuer}}).Encode(), profile)
+	values := url.Values{"code": {"original-provider-code"}, "state": {out.Binding.State}, "iss": {profile.Issuer}}
+	parse := oauth.ParseQueryCallback
+	if profile.ResponseMode == "form_post" {
+		values.Set("id_token", "a.b.c")
+		parse = oauth.ParseFormPostCallback
+	}
+	parsed, err := parse(context.Background(), values.Encode(), profile)
 	if err != nil {
 		t.Fatal(err)
 	}

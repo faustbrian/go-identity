@@ -1,0 +1,64 @@
+package postgres
+
+import (
+	"context"
+	"math"
+	"strings"
+
+	identity "github.com/faustbrian/go-identity"
+	migrations "github.com/faustbrian/go-migrations/v3"
+	"github.com/jackc/pgx/v5"
+)
+
+// FormPostMigrationSource admits the form_post response mode for
+// existing-account signin transactions in the RP schema. Apply after
+// MigrationSource on the same primary, before configuring a form_post
+// provider. Version and Version+1 are caller-selected unused positive history
+// versions; this source owns no runner or transaction lifetime.
+//
+// The expansion takes two history versions so no step scans the table under
+// an exclusive lock. Version adds the replacement constraint NOT VALID, which
+// skips the scan, and drops the query-only constraint, each under a bounded
+// lock; from then on new rows are checked. Version+1 validates the existing
+// rows on its own, under a lock that does not block reads or writes. Existing
+// rows are all query and stay valid; code that predates the expansion never
+// writes form_post. No down SQL.
+type FormPostMigrationSource struct {
+	Schema  string
+	Version migrations.Version
+}
+
+var _ migrations.Source = FormPostMigrationSource{}
+
+// Load returns both expansion steps without IO. An invalid schema or version,
+// a nil context or cancellation return no partial history.
+func (s FormPostMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64) {
+		return nil, identity.InvalidInputError{Field: "oauth_form_post_migration"}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	schema := pgx.Identifier{s.Schema}.Sanitize()
+	add, err := migrations.NewMigration(s.Version, "identity_oauth_form_post_response_mode", migrations.TransactionModeDefault, strings.ReplaceAll(formPostResponseModeAdd, "@schema@", schema), "")
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	validate, err := migrations.NewMigration(s.Version+1, "identity_oauth_form_post_response_mode_validate", migrations.TransactionModeDefault, strings.ReplaceAll(formPostResponseModeValidate, "@schema@", schema), "")
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	return []migrations.Migration{add, validate}, nil
+}
+
+// form_post is admitted only for existing-account signin; every other RP
+// operation stays query-only. NOT VALID skips the scan; both ALTERs take
+// their brief lock under the bounded lock_timeout.
+const formPostResponseModeAdd = `SET LOCAL lock_timeout='2s';
+ALTER TABLE @schema@.transactions ADD CONSTRAINT transactions_response_mode_form_post_check CHECK(response_mode='query' OR (response_mode='form_post' AND operation='identity.oauth.signin-start')) NOT VALID;
+ALTER TABLE @schema@.transactions DROP CONSTRAINT transactions_response_mode_check;`
+
+// VALIDATE takes SHARE UPDATE EXCLUSIVE, which admits concurrent reads and
+// writes while the existing rows are scanned.
+const formPostResponseModeValidate = `SET LOCAL lock_timeout='2s';
+ALTER TABLE @schema@.transactions VALIDATE CONSTRAINT transactions_response_mode_form_post_check;`

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add form_post signin. `FormPostMigrationSource` admits the form_post
+  response mode for existing-account signin transactions in two history
+  versions: the first adds the replacement constraint NOT VALID and drops
+  the query-only one under a bounded lock, and the second validates
+  existing rows alone, without blocking reads or writes. Signin starts for
+  a form_post provider store its mode; token and popup modes, linking and
+  reauthentication refuse such providers. `SigninCompletionService` and
+  `SignupService` implement `oauth.FormPostSignin`: the callback is
+  authenticated from the frontchannel flow cookie with the device bound at
+  start, and after one-use reservation and before exchange the front-channel
+  ID token is proved; an unproven token, or an exchanged identity with
+  another subject, is a definite refusal that closes the transaction.
+
 - Add `ProviderLoginMethod` ("oidc:<provider>" or, for plain OAuth 2.0
   providers, "oauth:<provider>"), and `LastLoginMethod` on
   `SigninCompletionConfig` and `OneTapCompletionConfig`: successful signins

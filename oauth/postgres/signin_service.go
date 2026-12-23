@@ -250,7 +250,9 @@ func (s *SigninService) SigninStart(ctx context.Context, r oauth.SigninStartRequ
 		}
 	}()
 	profile, ok := s.profiles[string(r.Provider)]
-	if !ok || !slices.Equal(profile.Scopes, r.Scopes.Values()) || r.TokenMode && !s.acceptsTokenCredentials(profile) {
+	// A form_post provider completes only through its form_post callback.
+	formPostMismatch := profile.ResponseMode != "query" && (r.TokenMode || r.Popup != (oauth.PopupCommitment{}))
+	if !ok || !slices.Equal(profile.Scopes, r.Scopes.Values()) || r.TokenMode && !s.acceptsTokenCredentials(profile) || formPostMismatch {
 		return out, identity.InvalidInputError{Field: "oauth_signin_profile"}
 	}
 	for _, callback := range []oauth.ValidatedCallbackURL{r.Callback, r.ErrorCallback} {

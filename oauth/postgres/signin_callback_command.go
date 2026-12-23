@@ -26,7 +26,7 @@ func signinCallbackOperation() identity.FeatureOperation {
 // audience and the ID token in place of the code, under its own domain
 // separator, so another key or token conflicts too.
 func (s *SigninService) signinCallbackCommand(ctx context.Context, r oauth.SigninCallbackRequest, flow signinCallbackFlow, token *signinTokenPresentation) (identity.Command, error) {
-	if ctx == nil || s == nil || s.config.IntentKey == ([32]byte{}) || r.Validate() != nil || flow.statePlan.CapabilityID == "" || r.Callback.Denied() || !reflect.DeepEqual(r.Callback.Profile(), flow.binding.Provider) {
+	if ctx == nil || s == nil || s.config.IntentKey == ([32]byte{}) || !validSigninCallbackRequest(r) || flow.statePlan.CapabilityID == "" || r.Callback.Denied() || !reflect.DeepEqual(r.Callback.Profile(), flow.binding.Provider) {
 		return identity.Command{}, identity.InvalidInputError{Field: "oauth_signin_command"}
 	}
 	input, ok := r.Callback.Input()
