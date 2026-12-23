@@ -29,7 +29,7 @@ func (c *Coordinator) QueryDisposedPhoneResetRequestByKey(ctx context.Context, s
 	defer cancel()
 	mapping, wire, found, err := c.readAuthorizedPreparedRequestKeyMode(ctx, scope, key, intent, caller, feature, nil, func() error {
 		return c.validateRequestPreparation(scope, feature, owner)
-	}, true)
+	}, readCorrelation)
 	retainedInput := len(wire) != 0
 	clear(wire)
 	if err != nil {

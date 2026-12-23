@@ -37,10 +37,23 @@ func (c *Coordinator) readPreparedRequestKey(ctx context.Context, scope RequestK
 // The registered generic feature and typed owner entry points validate their
 // exact owner before selecting this shared immutable read.
 func (c *Coordinator) readAuthorizedPreparedRequestKey(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, feature FeatureRegistration, canonicalLookup *[32]byte, validateFeature func() error) (binding RequestKeyPreparationBinding, wire []byte, found bool, err error) {
-	return c.readAuthorizedPreparedRequestKeyMode(ctx, scope, key, intent, caller, feature, canonicalLookup, validateFeature, false)
+	return c.readAuthorizedPreparedRequestKeyMode(ctx, scope, key, intent, caller, feature, canonicalLookup, validateFeature, readPrepared)
 }
 
-func (c *Coordinator) readAuthorizedPreparedRequestKeyMode(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, feature FeatureRegistration, canonicalLookup *[32]byte, validateFeature func() error, correlationOnly bool) (binding RequestKeyPreparationBinding, wire []byte, found bool, err error) {
+// requestKeyReadMode selects which mapping shape a read accepts.
+type requestKeyReadMode uint8
+
+const (
+	// readPrepared requires the feature's preparation identity and ciphertext.
+	readPrepared requestKeyReadMode = iota
+	// readCorrelation requires the preparation identity; ciphertext may be gone.
+	readCorrelation
+	// readPlain requires a ResolveRequestKey mapping: no preparation identity
+	// and no ciphertext. feature is unused.
+	readPlain
+)
+
+func (c *Coordinator) readAuthorizedPreparedRequestKeyMode(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, feature FeatureRegistration, canonicalLookup *[32]byte, validateFeature func() error, mode requestKeyReadMode) (binding RequestKeyPreparationBinding, wire []byte, found bool, err error) {
 	defer func() {
 		if recover() != nil {
 			err = identity.UnavailableError{}
@@ -99,12 +112,21 @@ func (c *Coordinator) readAuthorizedPreparedRequestKeyMode(ctx context.Context, 
 	var version int64
 	var retired bool
 	var claimTenant, claimPurpose *string
+	// Preparation columns are an opt-in migration. A plain read must work
+	// without them, yet still see a prepared mapping, so it reads only a
+	// presence marker through the row's JSON form, built once.
+	preparationColumns, preparationJoin := `r.request_preparation_identity,
+CASE WHEN octet_length(r.request_preparation_ciphertext) BETWEEN 1 AND 1048576 THEN r.request_preparation_ciphertext END`, ""
+	if mode == readPlain {
+		preparationColumns = `CASE WHEN p.row->>'request_preparation_identity' IS NOT NULL OR p.row->>'request_preparation_ciphertext' IS NOT NULL THEN '\x01'::bytea END,NULL::bytea`
+		preparationJoin = `
+CROSS JOIN LATERAL (SELECT to_jsonb(r) AS row) p`
+	}
 	err = c.pool.Raw().QueryRow(w, `SELECT r.command_id,r.fingerprint,r.fingerprint_key_version,
 CASE WHEN octet_length(r.safe_fields) BETWEEN 1 AND 65536 THEN r.safe_fields END,
-r.request_preparation_identity,
-CASE WHEN octet_length(r.request_preparation_ciphertext) BETWEEN 1 AND 1048576 THEN r.request_preparation_ciphertext END,
+`+preparationColumns+`,
 n.key_identity,coalesce(c.retired,false),c.tenant_id,c.purpose
-FROM identity.request_key_mappings r
+FROM identity.request_key_mappings r`+preparationJoin+`
 LEFT JOIN identity.request_key_namespaces n USING(namespace)
 LEFT JOIN identity.identity_command_id_claims c ON c.command_id=r.command_id
 WHERE r.namespace=$1 AND r.tenant_id=$2 AND r.actor_id=$3 AND r.actor_kind=$4 AND r.method=$5 AND r.route_id=$6 AND r.key_digest=$7`, c.requestKeys.Namespace, string(scope.TenantID), string(scope.ActorID), string(scope.ActorKind), scope.Method, scope.RouteID, lookup[:]).Scan(&raw, &digest, &version, &safe, &preparation, &wire, &namespace, &retired, &claimTenant, &claimPurpose)
@@ -128,7 +150,7 @@ WHERE r.namespace=$1 AND r.tenant_id=$2 AND r.actor_id=$3 AND r.actor_kind=$4 AN
 		return binding, nil, false, readFailure(w, err)
 	}
 	found = true
-	if len(raw) != 16 || len(digest) != 32 || version < 1 || version > 4294967295 || len(safe) == 0 || len(safe) > 65536 || !correlationOnly && len(wire) == 0 || len(wire) > maximumPreparationCiphertext {
+	if len(raw) != 16 || len(digest) != 32 || version < 1 || version > 4294967295 || len(safe) == 0 || len(safe) > 65536 || mode == readPrepared && len(wire) == 0 || len(wire) > maximumPreparationCiphertext {
 		return binding, wire, true, identity.UnavailableError{}
 	}
 	id, err := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(raw))
@@ -139,8 +161,14 @@ WHERE r.namespace=$1 AND r.tenant_id=$2 AND r.actor_id=$3 AND r.actor_kind=$4 AN
 		return binding, wire, true, identity.ForbiddenError{}
 	}
 	namespaceIdentity := c.requestNamespaceIdentity()
-	preparationIdentity := requestPreparationIdentity(feature)
-	if !hmac.Equal(namespace, namespaceIdentity[:]) || !hmac.Equal(preparation, preparationIdentity[:]) {
+	if !hmac.Equal(namespace, namespaceIdentity[:]) {
+		return binding, wire, true, identity.ConflictError{}
+	}
+	if mode == readPlain {
+		if len(preparation) != 0 || len(wire) != 0 {
+			return binding, wire, true, identity.ConflictError{}
+		}
+	} else if preparationIdentity := requestPreparationIdentity(feature); !hmac.Equal(preparation, preparationIdentity[:]) {
 		return binding, wire, true, identity.ConflictError{}
 	}
 	retained, ok := c.keys.retained[uint32(version)]
@@ -180,12 +208,34 @@ func (c *Coordinator) ReadCommittedPreparedRequestKey(ctx context.Context, scope
 	if err != nil || !found {
 		return false, err
 	}
+	return c.committedRequestKeyCommand(ctx, scope, binding.Admission.CommandID, executed)
+}
+
+// ReadCommittedRequestKey is ReadCommittedPreparedRequestKey for a key that
+// ResolveRequestKey correlated without preparation. A prepared mapping under
+// the same key conflicts. executed must name every feature operation the
+// owner may journal for the key; with none it reports false.
+func (c *Coordinator) ReadCommittedRequestKey(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, executed ...identity.FeatureOperation) (bool, error) {
+	if len(executed) == 0 {
+		return false, invalidRequestKey()
+	}
+	binding, wire, found, err := c.readAuthorizedPreparedRequestKeyMode(ctx, scope, key, intent, caller, FeatureRegistration{}, nil, nil, readPlain)
+	clear(wire)
+	if err != nil || !found {
+		return false, err
+	}
+	return c.committedRequestKeyCommand(ctx, scope, binding.Admission.CommandID, executed)
+}
+
+// committedRequestKeyCommand reports whether id's journal record is committed
+// for scope as one of executed.
+func (c *Coordinator) committedRequestKeyCommand(ctx context.Context, scope RequestKeyScope, id identity.CommandID, executed []identity.FeatureOperation) (bool, error) {
 	if c.commandRead == nil || c.maximumDuration <= 0 || c.maximumDuration > time.Minute {
 		return false, coordinatorError()
 	}
 	bounded, cancel := context.WithTimeout(ctx, c.maximumDuration)
 	defer cancel()
-	observed, err := c.commandRead(bounded, binding.Admission.CommandID)
+	observed, err := c.commandRead(bounded, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -196,7 +246,7 @@ func (c *Coordinator) ReadCommittedPreparedRequestKey(ctx context.Context, scope
 		return false, nil
 	}
 	recorded, operation, err := decodeObservedScope(observed.scope)
-	if err != nil || operation == nil || !slices.Contains(executed, *operation) || recorded.CommandID != binding.Admission.CommandID ||
+	if err != nil || operation == nil || !slices.Contains(executed, *operation) || recorded.CommandID != id ||
 		recorded.TenantID != scope.TenantID || recorded.ActorID != scope.ActorID || recorded.ActorKind != scope.ActorKind || recorded.OperationID != scope.RouteID {
 		return false, nil
 	}

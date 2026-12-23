@@ -171,6 +171,35 @@ func TestRequestKeyIntegration(t *testing.T) {
 	if mappings != 1 || claims != 0 || commands != 0 {
 		t.Fatal("correlation fabricated execution authority")
 	}
+	// A plain mapping without a committed journal record is never a
+	// committed replay; a changed intent conflicts and no operation list is
+	// invalid. The read writes nothing.
+	readerConfig := conf
+	readerConfig.AdmissionPolicy = &policy
+	reader, err := NewCoordinatorWithRequestKeys(pool, fixture.registry, readerConfig, requestKeys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executed := identity.OTPPasswordResetRequestOperation()
+	if committed, err := reader.ReadCommittedRequestKey(ctx, scope, key, intent, caller, executed); err != nil || committed {
+		t.Fatal("an unexecuted plain mapping read as committed", err)
+	}
+	if committed, err := reader.ReadCommittedRequestKey(ctx, scope, key, changed, caller, executed); !errors.As(err, &conflict) || committed {
+		t.Fatal("a changed intent read as committed", err)
+	}
+	if committed, err := reader.ReadCommittedRequestKey(ctx, scope, key, intent, caller); err == nil || committed {
+		t.Fatal("an empty operation list was accepted")
+	}
+	if committed, err := c.ReadCommittedRequestKey(ctx, scope, key, intent, caller, executed); err == nil || committed {
+		t.Fatal("a coordinator without command reads answered")
+	}
+	unused, _ := identity.NewIdempotencyKey([]byte("never_resolved"))
+	if committed, err := reader.ReadCommittedRequestKey(ctx, scope, unused, intent, caller, executed); err != nil || committed {
+		t.Fatal("an absent key read as committed", err)
+	}
+	if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.request_key_mappings),(SELECT count(*) FROM identity.identity_command_id_claims),(SELECT count(*) FROM identity.commands)`).Scan(&mappings, &claims, &commands); err != nil || mappings != 1 || claims != 0 || commands != 0 {
+		t.Fatal("the committed read wrote", err)
+	}
 	newCoordinator := func(config CoordinatorConfig) *Coordinator {
 		t.Helper()
 		got, err := NewCoordinatorWithRequestKeys(pool, fixture.registry, config, requestKeys)
@@ -502,6 +531,10 @@ func TestRequestKeyIntegration(t *testing.T) {
 		}
 		if b, out, _, err := restarted.ReadPreparedRequestKey(ctx, preparedScope, keyFor("prepared_original"), changed, preparedCaller, feature, freshOwner); !errors.As(err, &conflict) || out != nil || b != (RequestKeyPreparationBinding{}) {
 			t.Fatal("changed intent recovered read-only input", err)
+		}
+		// The plain committed read never answers for a prepared mapping.
+		if committed, err := restarted.ReadCommittedRequestKey(ctx, preparedScope, keyFor("prepared_original"), intent, preparedCaller, feature.Operation); !errors.As(err, &conflict) || committed {
+			t.Fatal("a plain read answered for a prepared mapping", err)
 		}
 		foreignCaller := preparedCaller.Clone()
 		foreignCaller.Request.Subject.ID = "foreign"

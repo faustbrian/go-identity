@@ -23,7 +23,7 @@ func (c *Coordinator) ReadSignupKeyWithoutInput(ctx context.Context, scope Reque
 	}
 	binding, wire, found, err := c.readAuthorizedPreparedRequestKeyMode(ctx, scope, key, intent, caller, feature, nil, func() error {
 		return c.validateRequestPreparation(scope, feature, owner)
-	}, true)
+	}, readCorrelation)
 	defer clear(wire)
 	if err != nil {
 		return "", err
