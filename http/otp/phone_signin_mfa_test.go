@@ -116,7 +116,7 @@ func TestPhoneSigninMFADeliversChallengeOnlyWhenSelectedAndFresh(t *testing.T) {
 				}
 				return
 			}
-			if w.Code != 503 || out.ChallengeRequired || out.ChallengeID != "" || w.Header().Get("X-MFA-Token") != "" {
+			if w.Code != http.StatusServiceUnavailable || out.ChallengeRequired || out.ChallengeID != "" || w.Header().Get("X-MFA-Token") != "" {
 				t.Fatal("unselected or expired challenge delivered proof", mode, w.Code, out)
 			}
 		})
