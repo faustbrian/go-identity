@@ -81,7 +81,22 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 		if err != nil {
 			return nil, err
 		}
+	} else if p.token != nil {
+		// Reached only after acknowledged one-use state reservation, like the
+		// exchange below; the nonce and start time are the transaction's own.
+		provider, ok := s.tokenVerifier(v.Provider.ID)
+		if !ok || !v.Input.TokenMode || !p.request.Callback.Token() || v.OAuth2 != nil || !reflect.DeepEqual(provider.Profile(), v.Provider) {
+			return nil, identity.ForbiddenError{}
+		}
+		verified, err = provider.VerifyTokenCredential(ctx, *p.token, v.Nonce, v.IssuedAt)
+		if err != nil {
+			return nil, err
+		}
+		providerExpiresAt = verified.EvidenceExpiresAt()
 	} else {
+		if v.Input.TokenMode {
+			return nil, identity.ForbiddenError{}
+		}
 		verifierBinding, err := newRPVerifierBinding(string(b.TenantID), v.Provider, b.RecordID, v.StateDigest, b.OperationID)
 		if err != nil {
 			return nil, err

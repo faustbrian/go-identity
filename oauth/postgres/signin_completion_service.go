@@ -101,9 +101,40 @@ func (s *SigninCompletionService) coordinator(p *signinCallbackPhase) (*kernel.C
 // commit together. Unknown exchange never retries its code. Only the original
 // newly committed invocation can deliver its private bearer and CSRF.
 func (s *SigninCompletionService) Callback(ctx context.Context, r oauth.SigninCallbackRequest) (out oauth.SigninCallbackResult, err error) {
-	if ctx == nil || s == nil || s.start == nil || r.Validate() != nil {
+	if ctx == nil || s == nil || s.start == nil || r.Validate() != nil || r.Callback.Token() {
 		return out, identity.InvalidInputError{Field: "oauth_signin_callback"}
 	}
+	return s.complete(ctx, r, nil)
+}
+
+// SigninToken completes a token-mode signin-start with a directly presented
+// provider ID token through the same state reservation, account, collision,
+// MFA, policy and session path as Callback. The token is verified only after
+// acknowledged one-use state reservation, against the transaction's nonce and
+// start time. A consumed transaction is refused: a replayed token never yields
+// a session or a historical receipt. The caller owns the ID token bytes.
+func (s *SigninCompletionService) SigninToken(ctx context.Context, r oauth.SigninTokenRequest) (out oauth.SigninCallbackResult, err error) {
+	if ctx == nil || s == nil || s.start == nil || r.Validate() != nil {
+		return out, identity.InvalidInputError{Field: "oauth_signin_token"}
+	}
+	profile, ok := s.start.profiles[string(r.Provider)]
+	if !ok || !s.start.acceptsTokenCredentials(profile) {
+		return out, identity.InvalidInputError{Field: "oauth_signin_token"}
+	}
+	callback, err := oauth.NewTokenCallback(profile, r.State)
+	if err != nil {
+		return out, identity.InvalidInputError{Field: "oauth_signin_token"}
+	}
+	defer callback.Destroy()
+	request := oauth.SigninCallbackRequest{Callback: callback, TenantID: r.TenantID, FlowCookie: r.FlowCookie, Origin: r.Origin, Network: r.Network, Device: r.Device}
+	if request.Validate() != nil {
+		return out, identity.InvalidInputError{Field: "oauth_signin_token"}
+	}
+	credential := r.Credential
+	return s.complete(ctx, request, &credential)
+}
+
+func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCallbackRequest, token *oauth.TokenCredential) (out oauth.SigninCallbackResult, err error) {
 	ctx, stop := context.WithTimeout(ctx, s.start.config.MaximumDuration)
 	defer stop()
 	defer func() {
@@ -116,10 +147,13 @@ func (s *SigninCompletionService) Callback(ctx context.Context, r oauth.SigninCa
 		return out, err
 	}
 	defer flow.destroy()
+	if token != nil && flow.erased {
+		return out, identity.ForbiddenError{}
+	}
 	if r.Callback.Denied() {
 		return s.deniedCallback(ctx, r, flow)
 	}
-	original, err := s.start.signinCallbackCommand(ctx, r, flow)
+	original, err := s.start.signinCallbackCommand(ctx, r, flow, token)
 	if err != nil {
 		return out, err
 	}
@@ -129,7 +163,7 @@ func (s *SigninCompletionService) Callback(ctx context.Context, r oauth.SigninCa
 	if err != nil {
 		return out, err
 	}
-	p := &signinCallbackPhase{service: s, request: r, flow: flow, original: original}
+	p := &signinCallbackPhase{service: s, request: r, flow: flow, original: original, token: token}
 	p.issuer, err = session.NewOAuthSessionIssuerWithCSRF(p, s.config.Issuer, s.config.CSRF)
 	if err != nil {
 		return out, err

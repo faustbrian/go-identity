@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -18,5 +19,16 @@ func TestSignupServiceRejectsMissingNativeOwners(t *testing.T) {
 	}
 	if result, err := service.Callback(context.Background(), oauth.SigninCallbackRequest{}); err == nil || result.Session.CommitOutcome != identity.CommitOutcomeInvalid {
 		t.Fatal("nil signup owner returned identity")
+	}
+}
+
+func TestSignupStartRefusesTokenMode(t *testing.T) {
+	p := signinOutputFixture(t)
+	service := &SignupService{complete: &SigninCompletionService{start: p.service}}
+	r := p.request
+	r.TokenMode = true
+	var invalid identity.InvalidInputError
+	if result, err := service.SignupStart(context.Background(), r); !errors.As(err, &invalid) || result.TransactionID != "" {
+		t.Fatal("signup issued direct-token state", err)
 	}
 }

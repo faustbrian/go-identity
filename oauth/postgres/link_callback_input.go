@@ -302,5 +302,8 @@ func useRPCallbackState(ctx context.Context, callback oauth.Callback, consume fu
 	if input, ok := callback.Input(); ok {
 		return input.Use(ctx, func(ctx context.Context, _ []byte, state []byte) error { return consume(ctx, state) })
 	}
+	if callback.Token() {
+		return callback.UseTokenState(ctx, consume)
+	}
 	return callback.UseDeniedState(ctx, consume)
 }

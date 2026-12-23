@@ -59,7 +59,9 @@ func (s *SigninService) authenticateSigninBrowser(ctx context.Context, r oauth.S
 		return out, err
 	}
 	v := stored.Binding
-	if !oauth2CallbackMatches(r.Callback, v.OAuth2, v.OAuth2TokenPolicy) {
+	// The mode is frozen into the original start: a redirect transaction is
+	// never completed by a presented token, nor a token one by a callback.
+	if v.Input.TokenMode != r.Callback.Token() || !oauth2CallbackMatches(r.Callback, v.OAuth2, v.OAuth2TokenPolicy) {
 		return out, identity.ForbiddenError{}
 	}
 	b := identity.CommandBinding(v.Input.Binding)

@@ -27,6 +27,9 @@ type signinStartInput struct {
 	Started, ValidUntil          time.Time
 	GlobalVersion, TenantVersion uint64
 	Intent                       []identity.FeatureField
+	// TokenMode is omitted for redirect starts so their stored input, and the
+	// state-proof caveat digest framed over it, stay byte-identical.
+	TokenMode bool `json:",omitempty"`
 }
 
 type signinStartPhase struct {
@@ -97,7 +100,8 @@ func (p *signinStartPhase) requestIntent() (identity.RequestIntent, error) {
 		Scopes                    []string
 		Caller                    authorization.DecisionContext
 		Origin, Network, Device   string
-	}{p.flowSum, string(r.Provider), callback.String(), failure.String(), r.Scopes.Values(), caller, r.Origin, r.Network, r.Device})
+		Mode                      string `json:",omitempty"`
+	}{p.flowSum, string(r.Provider), callback.String(), failure.String(), r.Scopes.Values(), caller, r.Origin, r.Network, r.Device, signinStartMode(r)})
 	if err != nil {
 		return identity.RequestIntent{}, identity.InvalidInputError{Field: "oauth_signin_intent"}
 	}
@@ -106,6 +110,15 @@ func (p *signinStartPhase) requestIntent() (identity.RequestIntent, error) {
 	_, _ = mac.Write([]byte("identity-oauth-signin-start-intent-v1\x00"))
 	_, _ = mac.Write(wire)
 	return identity.NewRequestIntent([]identity.FeatureField{{Name: "profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.service.profile[:]}}, {Name: "input", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: mac.Sum(nil)}}})
+}
+
+// signinStartMode names the explicit token mode inside the MAC'd intent, so
+// one idempotency key cannot be replayed across modes; redirect stays empty.
+func signinStartMode(r oauth.SigninStartRequest) string {
+	if r.TokenMode {
+		return "token"
+	}
+	return ""
 }
 
 func (p *signinStartPhase) inputAAD(k kernel.RequestKeyPreparationBinding) (envelope.Context, error) {
@@ -164,7 +177,7 @@ func (p *signinStartPhase) PrepareRequestKey(ctx context.Context, k kernel.Reque
 	if flow.Binding.ExpiresAt.Before(until) {
 		until = flow.Binding.ExpiresAt
 	}
-	input := signinStartInput{Binding: rpStoredBinding(b), Profile: s.profile, Flow: p.flowSum, Provider: string(r.Provider), Network: r.Network, Device: r.Device, Callback: callback.String(), ErrorCallback: failure.String(), Started: now, ValidUntil: until, GlobalVersion: directory.GlobalVersion, TenantVersion: directory.TenantVersion, Intent: fields}
+	input := signinStartInput{Binding: rpStoredBinding(b), Profile: s.profile, Flow: p.flowSum, Provider: string(r.Provider), Network: r.Network, Device: r.Device, Callback: callback.String(), ErrorCallback: failure.String(), Started: now, ValidUntil: until, GlobalVersion: directory.GlobalVersion, TenantVersion: directory.TenantVersion, Intent: fields, TokenMode: r.TokenMode}
 	plain, err := json.Marshal(input)
 	if err != nil || len(plain) > 64<<10 {
 		return nil, identity.InvalidInputError{Field: "oauth_signin_input"}
@@ -197,7 +210,7 @@ func (p *signinStartPhase) restoreInput(ctx context.Context, key kernel.RequestK
 	}
 	fields, _ := intent.Fields()
 	callback, failure := p.request.Callback.URL(), p.request.ErrorCallback.URL()
-	if input.Provider != string(p.request.Provider) || input.Callback != callback.String() || input.ErrorCallback != failure.String() || input.Network != p.request.Network || input.Device != p.request.Device || !reflect.DeepEqual(input.Intent, fields) {
+	if input.Provider != string(p.request.Provider) || input.Callback != callback.String() || input.ErrorCallback != failure.String() || input.Network != p.request.Network || input.Device != p.request.Device || input.TokenMode != p.request.TokenMode || !reflect.DeepEqual(input.Intent, fields) {
 		return identity.ConflictError{}
 	}
 	p.input = &input

@@ -250,7 +250,7 @@ func (s *SigninService) SigninStart(ctx context.Context, r oauth.SigninStartRequ
 		}
 	}()
 	profile, ok := s.profiles[string(r.Provider)]
-	if !ok || !slices.Equal(profile.Scopes, r.Scopes.Values()) {
+	if !ok || !slices.Equal(profile.Scopes, r.Scopes.Values()) || r.TokenMode && !s.acceptsTokenCredentials(profile) {
 		return out, identity.InvalidInputError{Field: "oauth_signin_profile"}
 	}
 	for _, callback := range []oauth.ValidatedCallbackURL{r.Callback, r.ErrorCallback} {
@@ -321,4 +321,23 @@ func (*SigninService) MarshalJSON() ([]byte, error) {
 }
 func (*SigninService) MarshalText() ([]byte, error) {
 	return nil, identity.InvalidInputError{Field: "sensitive_configuration"}
+}
+
+// acceptsTokenCredentials selects the direct-token profile only for a generic
+// OIDC provider that requires the nonce and has platform audiences configured.
+func (s *SigninService) acceptsTokenCredentials(profile oauth.ProviderProfile) bool {
+	_, verifier := s.tokenVerifier(profile.ID)
+	return verifier && profile.NonceRequired && !profile.GoogleAccounts && oauth2ProfileDetails(s.oauth2Profiles, profile.ID) == nil && s.oauth2TokenPolicies[profile.ID] == ""
+}
+
+func (s *SigninService) tokenVerifier(id string) (oauth.TokenCredentialVerifier, bool) {
+	provider, ok := s.providers.Lookup(id)
+	if !ok {
+		return nil, false
+	}
+	verifier, ok := provider.(oauth.TokenCredentialVerifier)
+	if !ok || !verifier.AcceptsTokenCredentials() {
+		return nil, false
+	}
+	return verifier, true
 }

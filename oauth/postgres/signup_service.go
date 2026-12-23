@@ -82,9 +82,10 @@ func NewSignupService(pool *database.Pool, c SignupServiceConfig) (*SignupServic
 
 // SignupStart authenticates the original preauth browser and issues state only
 // for this explicit creation profile. SignupDisabled must remain true: implicit
-// creation through ordinary signin is not selected by this operation.
+// creation through ordinary signin is not selected by this operation. The
+// direct-token mode is not selected for signup and is refused.
 func (s *SignupService) SignupStart(ctx context.Context, r oauth.SigninStartRequest) (oauth.SigninStartResult, error) {
-	if s == nil || s.complete == nil {
+	if s == nil || s.complete == nil || r.TokenMode {
 		return oauth.SigninStartResult{}, identity.InvalidInputError{Field: "oauth_signup_start"}
 	}
 	return s.complete.start.SigninStart(ctx, r)

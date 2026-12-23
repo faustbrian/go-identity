@@ -16,7 +16,15 @@ import (
 
 func signinCallbackInputFixture(t *testing.T) (*signinStartPhase, signinStartOutput, oauth.SigninCallbackRequest, time.Time) {
 	t.Helper()
+	return signinCallbackModeFixture(t, false)
+}
+
+// signinCallbackModeFixture generates the stored transaction in redirect or
+// token mode; the returned request always carries a parsed code callback.
+func signinCallbackModeFixture(t *testing.T, tokenMode bool) (*signinStartPhase, signinStartOutput, oauth.SigninCallbackRequest, time.Time) {
+	t.Helper()
 	p := signinOutputFixture(t)
+	p.input.TokenMode = tokenMode
 	_, _, key, now := signinBrowserFixture(t)
 	p.input.Binding.PolicyID = "login"
 	s := p.service

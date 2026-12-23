@@ -339,17 +339,26 @@ func (p *signinStartPhase) committedRedirect(ctx context.Context) (oauth.SigninS
 	if err := sessionpg.RequirePreAuth(ctx, p.service.pool.Raw(), p.service.config.Session, p.flow); err != nil {
 		return oauth.SigninStartResult{}, err
 	}
-	provider, ok := p.service.providers.Lookup(profile.ID)
-	if !ok {
-		return oauth.SigninStartResult{}, identity.ForbiddenError{}
-	}
-	request, err := provider.Authorization(ctx, oauth.AuthorizationParameters{State: v.State, Nonce: protocolNonce(v.Provider, v.Nonce), PKCEChallenge: v.Challenge})
-	if err != nil {
-		return oauth.SigninStartResult{}, err
-	}
-	redirect, err := url.Parse(request.URL())
-	if err != nil || redirect == nil {
-		return oauth.SigninStartResult{}, identity.UnavailableError{}
+	var redirect *url.URL
+	if p.input.TokenMode {
+		// The platform client asks the provider itself; no authorization
+		// request is built and the PKCE verifier is never released.
+		if !p.service.acceptsTokenCredentials(profile) || v.OAuth2 != nil {
+			return oauth.SigninStartResult{}, identity.ForbiddenError{}
+		}
+	} else {
+		provider, ok := p.service.providers.Lookup(profile.ID)
+		if !ok {
+			return oauth.SigninStartResult{}, identity.ForbiddenError{}
+		}
+		request, err := provider.Authorization(ctx, oauth.AuthorizationParameters{State: v.State, Nonce: protocolNonce(v.Provider, v.Nonce), PKCEChallenge: v.Challenge})
+		if err != nil {
+			return oauth.SigninStartResult{}, err
+		}
+		redirect, err = url.Parse(request.URL())
+		if err != nil || redirect == nil {
+			return oauth.SigninStartResult{}, identity.UnavailableError{}
+		}
 	}
 	// A terminal coordinator receipt proves the original write, not current
 	// authority to resume the browser redirect. Replays must retain its frozen
@@ -361,6 +370,9 @@ func (p *signinStartPhase) committedRedirect(ctx context.Context) (oauth.SigninS
 	}
 	if !directory.Enabled || directory.GlobalVersion != p.input.GlobalVersion || directory.TenantVersion != p.input.TenantVersion || time.Since(readStarted) >= 20*time.Second {
 		return oauth.SigninStartResult{}, identity.ForbiddenError{}
+	}
+	if p.input.TokenMode {
+		return oauth.SigninStartResult{State: v.State, Nonce: v.Nonce, TransactionID: b.RecordID, ExpiresAt: expires}, nil
 	}
 	return oauth.SigninStartResult{RedirectURI: *redirect, TransactionID: b.RecordID, ExpiresAt: expires}, nil
 }

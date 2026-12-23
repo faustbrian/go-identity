@@ -21,12 +21,15 @@ func signinCallbackOperation() identity.FeatureOperation {
 // idempotency key or the subsequently selected user. The existing journal
 // fingerprints this secret-free command before any provider exchange. A retry
 // with another code keeps the command ID but conflicts on immutable intent.
-func (s *SigninService) signinCallbackCommand(ctx context.Context, r oauth.SigninCallbackRequest, flow signinCallbackFlow) (identity.Command, error) {
+//
+// A direct-token command binds the presented audience and ID token in place of
+// the code, under its own domain separator, so another token conflicts too.
+func (s *SigninService) signinCallbackCommand(ctx context.Context, r oauth.SigninCallbackRequest, flow signinCallbackFlow, token *oauth.TokenCredential) (identity.Command, error) {
 	if ctx == nil || s == nil || s.config.IntentKey == ([32]byte{}) || r.Validate() != nil || flow.statePlan.CapabilityID == "" || r.Callback.Denied() || !reflect.DeepEqual(r.Callback.Profile(), flow.binding.Provider) {
 		return identity.Command{}, identity.InvalidInputError{Field: "oauth_signin_command"}
 	}
 	input, ok := r.Callback.Input()
-	if !ok {
+	if ok == r.Callback.Token() || r.Callback.Token() != (token != nil) || r.Callback.Token() != flow.binding.Input.TokenMode {
 		return identity.Command{}, identity.InvalidInputError{Field: "oauth_signin_command"}
 	}
 	frame, err := json.Marshal(struct {
@@ -38,19 +41,34 @@ func (s *SigninService) signinCallbackCommand(ctx context.Context, r oauth.Signi
 	}
 	defer clear(frame)
 	mac := hmac.New(sha256.New, s.config.IntentKey[:])
-	_, _ = mac.Write([]byte("identity-oauth-signin-callback-input-v1\x00"))
-	_, _ = mac.Write(binary.BigEndian.AppendUint64(nil, uint64(len(frame))))
-	_, _ = mac.Write(frame)
-	err = input.Use(ctx, func(_ context.Context, code, state []byte) error {
-		if !bytes.Equal(state, []byte(flow.binding.State)) {
-			return identity.ForbiddenError{}
-		}
-		_, _ = mac.Write(binary.BigEndian.AppendUint64(nil, uint64(len(code))))
-		_, _ = mac.Write(code)
-		_, _ = mac.Write(binary.BigEndian.AppendUint64(nil, uint64(len(state))))
-		_, _ = mac.Write(state)
-		return nil
-	})
+	field := func(value []byte) {
+		_, _ = mac.Write(binary.BigEndian.AppendUint64(nil, uint64(len(value))))
+		_, _ = mac.Write(value)
+	}
+	if token != nil {
+		_, _ = mac.Write([]byte("identity-oauth-signin-token-input-v1\x00"))
+		field(frame)
+		field([]byte(token.Audience))
+		field(token.IDToken)
+		err = r.Callback.UseTokenState(ctx, func(_ context.Context, state []byte) error {
+			if !bytes.Equal(state, []byte(flow.binding.State)) {
+				return identity.ForbiddenError{}
+			}
+			field(state)
+			return nil
+		})
+	} else {
+		_, _ = mac.Write([]byte("identity-oauth-signin-callback-input-v1\x00"))
+		field(frame)
+		err = input.Use(ctx, func(_ context.Context, code, state []byte) error {
+			if !bytes.Equal(state, []byte(flow.binding.State)) {
+				return identity.ForbiddenError{}
+			}
+			field(code)
+			field(state)
+			return nil
+		})
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return identity.Command{}, ctx.Err()

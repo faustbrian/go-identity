@@ -17,7 +17,7 @@ func TestSignupRefusalRetainsOnlyOriginalCallbackGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer flow.destroy()
-	command, err := start.service.signinCallbackCommand(context.Background(), request, flow)
+	command, err := start.service.signinCallbackCommand(context.Background(), request, flow, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

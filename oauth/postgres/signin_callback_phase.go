@@ -21,6 +21,7 @@ type signinCallbackPhase struct {
 	request           oauth.SigninCallbackRequest
 	flow              signinCallbackFlow
 	preview           *proxyPreviewCallbackInput
+	token             *oauth.TokenCredential
 	original, command identity.Command
 	coordinator       *kernel.Coordinator
 	registry          *kernel.ContributorRegistry

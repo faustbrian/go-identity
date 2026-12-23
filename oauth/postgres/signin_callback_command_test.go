@@ -20,7 +20,7 @@ func TestSigninCallbackCommandBindsExactCodeWithoutRetargetingAnonymousScope(t *
 		t.Fatal(err)
 	}
 	defer flow.destroy()
-	command, err := p.service.signinCallbackCommand(context.Background(), r, flow)
+	command, err := p.service.signinCallbackCommand(context.Background(), r, flow, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestSigninCallbackCommandBindsExactCodeWithoutRetargetingAnonymousScope(t *
 	if len(feature.Fields) != 1 || feature.Fields[0].Name != "oauth.signin.input" || len(feature.Fields[0].Value.Bytes) != 32 {
 		t.Fatal("callback retained plaintext code/state or omitted original input commitment")
 	}
-	replayed, err := p.service.signinCallbackCommand(context.Background(), r, flow)
+	replayed, err := p.service.signinCallbackCommand(context.Background(), r, flow, nil)
 	again, _ := replayed.Feature()
 	if err != nil || again.Binding != feature.Binding || !sameRPFields(again.Fields, feature.Fields) {
 		t.Fatal("same callback changed replay identity", err)
@@ -50,13 +50,13 @@ func TestSigninCallbackCommandBindsExactCodeWithoutRetargetingAnonymousScope(t *
 	defer changed.Destroy()
 	other := r
 	other.Callback = changed
-	different, err := p.service.signinCallbackCommand(context.Background(), other, flow)
+	different, err := p.service.signinCallbackCommand(context.Background(), other, flow, nil)
 	variant, _ := different.Feature()
 	if err != nil || variant.Binding != feature.Binding || sameRPFields(variant.Fields, feature.Fields) {
 		t.Fatal("different code could adopt original callback claim", err)
 	}
 	r.Callback.Destroy()
-	if _, err := p.service.signinCallbackCommand(context.Background(), r, flow); err == nil {
+	if _, err := p.service.signinCallbackCommand(context.Background(), r, flow, nil); err == nil {
 		t.Fatal("destroyed original input reconstructed exchange custody")
 	}
 }

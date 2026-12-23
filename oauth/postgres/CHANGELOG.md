@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add direct-token signin. `SigninStart` with `TokenMode` returns the
+  transaction's state and nonce instead of a provider redirect, and only for a
+  generic OIDC provider with platform audiences that requires the nonce.
+  `SigninCompletionService.SigninToken` verifies the presented ID token after
+  the one-use state reservation, against that nonce and the transaction start,
+  then shares the callback's account, collision, MFA, policy and session path.
+  A consumed transaction is refused. Redirect and token transactions cannot
+  complete each other, and redirect start intents and stored inputs keep their
+  exact bytes. Signup start refuses token mode.
+
 - Provider-disable retirement covers signed-in One Tap link flows. Install
   `OneTapLinkCallbackGrantMigrationSource` before the link start owner: link
   custody records its user, `ListDisabledProviderOrigins` reports it as
