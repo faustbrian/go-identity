@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `HTTPSocialOAuthConfiguration.Popup` mounts popup signin: the popup mode
+  of signin-start, the popup result page at the callback and
+  `POST /v1/oauth/popup-complete`. It requires SigninStart and
+  existing-account Signin without Signup.
+
 - Add `StoreConfiguration.AdminAuthorization`: the administrative role set
   and permission check owners over one platform authorization catalog, and
   their `/v1/admin/user-role-set` and `/v1/admin/permission-check` routes.

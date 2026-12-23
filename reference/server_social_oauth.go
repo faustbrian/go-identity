@@ -27,6 +27,9 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 		if n.signin.signup != nil {
 			config.Signin.Source, config.Signin.Complete = n.signin.signup, n.signin.signup
 		}
+		if n.http.Popup {
+			config.Signin.Popup = n.signin.complete
+		}
 	}
 	var selection oauthhttp.FeatureConfig
 	if n.http.LinkStart {
@@ -54,6 +57,13 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 			}
 			selection.SigninStart.TokenMode = true
 			selection.SigninToken = &oauthhttp.SigninTokenConfig{Network: network, Provider: n.profile, Source: n.signin.start, Complete: n.signin.complete, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, FlowCookie: n.signin.flowCookie, Device: *f.httpPreAuth.device, CSRFCookie: n.signin.csrfCookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Audience: n.signin.audience, Now: time.Now, MaximumDuration: n.duration}
+		}
+		if n.http.Popup {
+			if n.signin.signup != nil {
+				return nil, identity.InvalidInputError{Field: "reference_http_social_popup"}
+			}
+			selection.SigninStart.PopupMode = true
+			selection.PopupComplete = &oauthhttp.PopupCompleteConfig{Network: network, Provider: n.profile, Popup: n.signin.complete, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, FlowCookie: n.signin.flowCookie, Device: *f.httpPreAuth.device, CSRFCookie: n.signin.csrfCookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Audience: n.signin.audience, Now: time.Now, MaximumDuration: n.duration}
 		}
 	}
 	if n.http.Refresh {

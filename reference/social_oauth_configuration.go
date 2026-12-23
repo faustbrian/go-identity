@@ -76,6 +76,10 @@ type HTTPSocialOAuthConfiguration struct {
 	// requires SigninStart, existing-account Signin without Signup and a
 	// generic OIDC provider with platform audiences.
 	SigninToken bool
+	// Popup adds POST /v1/oauth/popup-complete, the popup mode of
+	// signin-start and the popup result page at the callback. It requires
+	// SigninStart and existing-account Signin without Signup.
+	Popup bool
 	// LinkToken adds POST /v1/account/link-token and the token mode of
 	// link-start for signed-in platform clients that present a provider ID
 	// token. It requires LinkStart and a generic OIDC provider with platform
@@ -140,6 +144,9 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 			if !h.SigninStart || n.Signin.Signup != nil || !ok || !verifier.AcceptsTokenCredentials() {
 				return nil, invalid
 			}
+		}
+		if h.Popup && (!h.SigninStart || n.Signin.Signup != nil) {
+			return nil, invalid
 		}
 		if h.Refresh && (n.Refresh == nil || len(n.Refresh.ProviderIDs) != 1) {
 			return nil, invalid

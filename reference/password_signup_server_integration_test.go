@@ -752,6 +752,9 @@ type signupGraphExtensions struct {
 	linkedAccountList                    bool
 	socialOIDCHTTPSignin                 bool
 	socialOIDCHTTPSigninToken            bool
+	socialOIDCHTTPPopup                  bool
+	socialOIDCPopupRefusals              bool
+	socialOIDCPopupReject                string
 	socialOIDCLinkToken                  bool
 	socialOIDCLinkTokenReject            string
 	socialOIDCSigninTokenReject          string
@@ -3175,8 +3178,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.Organization, c.HTTPOrganization = nil, nil
 		}
 	}
-	if extensions.socialOIDCHTTPSignin || extensions.socialOIDCHTTPSigninToken || extensions.oauthProxyPreview {
+	if extensions.socialOIDCHTTPSignin || extensions.socialOIDCHTTPSigninToken || extensions.socialOIDCHTTPPopup || extensions.oauthProxyPreview {
 		configureReferenceSocialSigninHTTP(t, &c)
+	}
+	if extensions.socialOIDCHTTPPopup {
+		c.HTTPSocialOAuth.Popup = true
+		rejectReferenceSigninToken(t, &c, extensions.socialOIDCPopupReject)
 	}
 	if extensions.socialOIDCHTTPSigninToken {
 		c.HTTPSocialOAuth.SigninToken = true
@@ -3694,7 +3701,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		return
 	}
-	if extensions.socialOIDCRejectSignin || extensions.socialOIDCSigninTokenReject != "" || extensions.socialOIDCLinkTokenReject != "" {
+	if extensions.socialOIDCRejectSignin || extensions.socialOIDCSigninTokenReject != "" || extensions.socialOIDCLinkTokenReject != "" || extensions.socialOIDCPopupReject != "" {
 		var invalid identity.InvalidInputError
 		if !errors.As(err, &invalid) || invalid.Field != "reference_social_oauth" {
 			if err == nil {
@@ -4846,6 +4853,7 @@ END $$`); err != nil {
 		{"identity.account.link-start", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.LinkStart},
 		{"identity.oauth.signin-start", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.SigninStart},
 		{"identity.oauth.signin-token", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.SigninToken},
+		{"identity.oauth.popup-complete", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.Popup},
 		{"identity.account.link-token", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.LinkToken},
 		{"identity.oauth.callback", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.Callback},
 		{"identity.oauth.onetap-start", c.HTTPOneTap != nil && c.HTTPOneTap.EnableStart},
@@ -6372,7 +6380,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					}
 				}
 			}
-			signinEnabled := extensions.socialOIDCHTTPSignin || extensions.socialOIDCHTTPSigninToken || extensions.oauthFirstPassword != nil || extensions.localePreferenceOAuthWrite != nil
+			signinEnabled := extensions.socialOIDCHTTPSignin || extensions.socialOIDCHTTPSigninToken || extensions.socialOIDCHTTPPopup || extensions.oauthFirstPassword != nil || extensions.localePreferenceOAuthWrite != nil
 			proveReferenceSocialOIDC(t, ctx, client, network.URL, origin, socialIssuer, user, cookies, csrf, fresh, readSession, extensions.socialOIDCPersistent, extensions.socialOIDCLinkOnly, accounts, rotate, extensions.socialOIDCCollision, extensions.socialOIDCFailure, awaitExpiry, extensions.socialOIDCConcurrent, signinEnabled)
 			if fixture := extensions.oauthFirstPassword; fixture != nil {
 				fixture.prove(t, ctx, liveStores{pool: f.pool, config: c}, features, deps, origin, socialIssuer, client, network.URL)
@@ -6392,6 +6400,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.socialOIDCHTTPSigninToken {
 				proveReferenceSocialSigninTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, deps, extensions.socialOIDCSigninTokenAccountRefusals)
+			}
+			if extensions.socialOIDCHTTPPopup {
+				proveReferenceSocialPopupHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, deps, extensions.socialOIDCPopupRefusals)
 			}
 			if extensions.socialOIDCHTTPSignin {
 				if witness := extensions.organizationOAuthReadHTTP; witness != nil {
