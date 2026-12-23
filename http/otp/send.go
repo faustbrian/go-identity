@@ -55,8 +55,12 @@ type EmailSigninSendConfig struct {
 // SendCaptchaService is the selected native one-use CAPTCHA Send owner. Empty
 // locales keeps its configured delivery language. Implementations must
 // preserve the original request and bound all work by ctx.
+//
+// CaptchaRejected reports whether a Send error is the owner's definite
+// provider rejection whose idempotency key is usable again at once.
 type SendCaptchaService interface {
 	SendWithLocalesAndCaptcha(context.Context, otp.SendRequest, []string, []byte) (otp.SendResult, error)
+	CaptchaRejected(error) bool
 }
 
 // Format redacts runtime composition and retained key policy.
@@ -417,12 +421,11 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 				reject(w, r, signinFailure{status: 409, code: "in_progress", retry: result.RetryAfter})
 				return
 			}
-			var forbidden identity.ForbiddenError
-			if c.Captcha != nil && result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, &forbidden) {
-				// Definite native refusal before any send effect. Only a
-				// refused CAPTCHA leaves the key usable for a corrected token;
-				// the native owner reports other refusals as it journaled them.
-				reject(w, r, signinFailure{status: 403, code: "denied"})
+			if c.Captcha != nil && result.Outcome == identity.CommitOutcomeNotCommitted && c.Captcha.CaptchaRejected(err) {
+				// The provider rejected the token before any send effect and
+				// the key is usable again at once: retry it with a new token.
+				// Every other refusal keeps its own outcome.
+				reject(w, r, signinFailure{status: 403, code: "captcha_rejected"})
 				return
 			}
 			if err != nil || r.Context().Err() != nil || result.CommandID == "" || result.Outcome != identity.CommitOutcomeCommitted {

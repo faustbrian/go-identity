@@ -2,10 +2,10 @@ package otphttp
 
 import (
 	"encoding/json"
-	"slices"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/i18n"
@@ -14,7 +14,7 @@ import (
 // SendLocalizationConfig selects additive public email-signin Send error text.
 // Catalogs must supply parameter-free identity.otp.send.<code> messages for
 // every public Send error code in DefaultLocale, including
-// identity.otp.send.denied when the Send configuration selects Captcha. Other locales may omit
+// identity.otp.send.captcha_rejected when the Send configuration selects Captcha. Other locales may omit
 // messages and fall back. Only bounded Accept-Language selects a locale;
 // destination, unauthenticated preferences and cookies never participate.
 // Construction freezes catalogs and owns no workflow or delivery state.
@@ -66,7 +66,7 @@ func newSendLocalization(config SendLocalizationConfig, captcha bool) (*sendLoca
 	registry := i18n.NewErrorRegistry()
 	codes := sendPublicErrorCodes
 	if captcha {
-		codes = append(slices.Clone(codes), "denied")
+		codes = append(slices.Clone(codes), "captcha_rejected")
 	}
 	for _, code := range codes {
 		id := sendPublicError(code).ErrorIdentity()

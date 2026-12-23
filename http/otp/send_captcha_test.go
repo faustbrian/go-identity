@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -19,8 +20,13 @@ import (
 
 type captchaSendOwner struct {
 	*sendOwner
-	tokens  []string
-	locales []string
+	tokens   []string
+	locales  []string
+	rejected error
+}
+
+func (s *captchaSendOwner) CaptchaRejected(err error) bool {
+	return s.rejected != nil && errors.Is(err, s.rejected)
 }
 
 func (s *captchaSendOwner) SendWithLocalesAndCaptcha(ctx context.Context, r otp.SendRequest, locales []string, token []byte) (otp.SendResult, error) {
@@ -68,17 +74,26 @@ func TestEmailSigninSendCaptchaRequiresTokenAndNeverFallsBack(t *testing.T) {
 	if bytes.Contains(w.Body.Bytes(), []byte("synthetic-response")) {
 		t.Fatal("provider response echoed")
 	}
-	native.err, native.result = identity.ForbiddenError{}, otp.SendResult{CommandID: native.result.CommandID, Outcome: identity.CommitOutcomeNotCommitted}
+	rejection := errors.New("synthetic provider rejection")
+	selected.rejected = rejection
+	native.err, native.result = rejection, otp.SendResult{CommandID: native.result.CommandID, Outcome: identity.CommitOutcomeNotCommitted}
 	definite := httptest.NewRecorder()
 	handler.ServeHTTP(definite, sendBody(t, r, valid))
 	var refused otphttp.SendResponse
-	if definite.Code != http.StatusForbidden || json.Unmarshal(definite.Body.Bytes(), &refused) != nil || refused.Accepted || refused.Error != "denied" || refused.CommitOutcome != "not_committed" || native.calls != 2 {
-		t.Fatal("definite CAPTCHA denial not reported as a retryable not-committed refusal", definite.Code)
+	if definite.Code != http.StatusForbidden || json.Unmarshal(definite.Body.Bytes(), &refused) != nil || refused.Accepted || refused.Error != "captcha_rejected" || refused.CommitOutcome != "not_committed" || native.calls != 2 {
+		t.Fatal("CAPTCHA rejection not reported as a retryable not-committed refusal", definite.Code)
+	}
+	// Another definite refusal is not a CAPTCHA rejection and keeps its outcome.
+	native.err = identity.ForbiddenError{}
+	other := httptest.NewRecorder()
+	handler.ServeHTTP(other, sendBody(t, r, valid))
+	if other.Code == http.StatusForbidden || strings.Contains(other.Body.String(), "captcha_rejected") || native.calls != 3 {
+		t.Fatal("non-CAPTCHA refusal reported as a CAPTCHA rejection", other.Code)
 	}
 	native.err, native.result = errors.New("synthetic denial"), otp.SendResult{}
 	denied := httptest.NewRecorder()
 	handler.ServeHTTP(denied, sendBody(t, r, valid))
-	if denied.Code != http.StatusServiceUnavailable || native.calls != 3 || len(selected.tokens) != 3 {
+	if denied.Code != http.StatusServiceUnavailable || native.calls != 4 || len(selected.tokens) != 4 {
 		t.Fatal("CAPTCHA denial fell back to ordinary send", denied.Code)
 	}
 	feature, err := otphttp.NewEmailSigninSendFeature(c)
@@ -116,7 +131,7 @@ func TestEmailSigninSendCaptchaRequiresTokenAndNeverFallsBack(t *testing.T) {
 	}
 	extra := httptest.NewRecorder()
 	plain.ServeHTTP(extra, sendBody(t, r, valid))
-	if extra.Code != http.StatusBadRequest || native.calls != 3 {
+	if extra.Code != http.StatusBadRequest || native.calls != 4 {
 		t.Fatal("unselected send accepted a CAPTCHA token")
 	}
 }
@@ -132,14 +147,15 @@ func TestEmailSigninSendCaptchaRejectsNilOwner(t *testing.T) {
 
 func TestEmailSigninSendCaptchaLocalizesDefiniteRefusal(t *testing.T) {
 	c, native, r := sendFixture(t)
-	c.Captcha = &captchaSendOwner{sendOwner: native}
+	rejection := errors.New("synthetic provider rejection")
+	c.Captcha = &captchaSendOwner{sendOwner: native, rejected: rejection}
 	if _, err := otphttp.NewEmailSigninSendHandlerWithLocalization(c, sendLocalization(t)); err == nil {
-		t.Fatal("selected CAPTCHA localization accepted catalogs without identity.otp.send.denied")
+		t.Fatal("selected CAPTCHA localization accepted catalogs without identity.otp.send.captcha_rejected")
 	}
 	config := otphttp.SendLocalizationConfig{DefaultLocale: "en"}
 	for _, locale := range []string{"en", "fi"} {
 		var messages []i18n.Message
-		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "conflict", "in_progress", "rejected", "denied"} {
+		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "conflict", "in_progress", "rejected", "captcha_rejected"} {
 			messages = append(messages, i18n.Message{ID: i18n.MessageID("identity.otp.send." + code), Template: locale + ": " + code})
 		}
 		catalog, err := i18n.NewCatalog(locale, messages)
@@ -152,7 +168,7 @@ func TestEmailSigninSendCaptchaLocalizesDefiniteRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	native.err, native.result = identity.ForbiddenError{}, otp.SendResult{CommandID: native.result.CommandID, Outcome: identity.CommitOutcomeNotCommitted}
+	native.err, native.result = rejection, otp.SendResult{CommandID: native.result.CommandID, Outcome: identity.CommitOutcomeNotCommitted}
 	request := sendBody(t, r, `{"flowID":"AQEBAQEBAQEBAQEBAQEBAQ","email":"user@faß.de","captchaToken":"synthetic-response"}`)
 	request.Header.Set("Accept-Language", "fi")
 	w := httptest.NewRecorder()
@@ -161,7 +177,7 @@ func TestEmailSigninSendCaptchaLocalizesDefiniteRefusal(t *testing.T) {
 		otphttp.SendResponse
 		Message string `json:"message"`
 	}
-	if w.Code != http.StatusForbidden || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Error != "denied" || out.Message != "fi: denied" || w.Header().Get("Content-Language") != "fi" {
+	if w.Code != http.StatusForbidden || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Error != "captcha_rejected" || out.Message != "fi: captcha_rejected" || w.Header().Get("Content-Language") != "fi" {
 		t.Fatal("selected CAPTCHA refusal was not localized", w.Code, w.Body.String())
 	}
 	if _, err := otphttp.NewEmailSigninSendHandlerWithLocalization(func() otphttp.EmailSigninSendConfig { u := c; u.Captcha = nil; return u }(), sendLocalization(t)); err != nil {

@@ -2,13 +2,14 @@
 
 ## Unreleased
 
-- Localized email-signin Send requires `identity.otp.send.denied` when
+- Localized email-signin Send requires `identity.otp.send.captcha_rejected` when
   `Captcha` is selected.
 
 - Select token-required email-signin Send with `EmailSigninSendConfig.Captcha`
   (`SendCaptchaService`). The selected wire requires write-only `captchaToken`;
-  a definite native refusal is 403 `denied` with `not_committed`, and no
-  failure falls back to ordinary Send. The unselected wire is unchanged.
+  a provider rejection is 403 `captcha_rejected` with `not_committed`, and no
+  failure falls back to ordinary Send. `SendCaptchaService.CaptchaRejected`
+  classifies it. The unselected wire is unchanged.
 
 - Answer an OTP send refused by its resend interval or hourly limit with 429
   `rate_limited` and `Retry-After`, instead of 503. The refusal is final for
