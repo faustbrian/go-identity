@@ -125,7 +125,7 @@ func TestAdminRecoveryIssueHTTPConservesNativeScopeAndRetryIdentity(t *testing.T
 		t.Fatal("changed intent was rejected before native conflict resolution", w.Code, owner.calls, quota.calls, len(owner.keys), w.Body.String())
 	}
 	var conflict map[string]any
-	if json.Unmarshal(w.Body.Bytes(), &conflict) != nil || owner.keys[0] != owner.keys[3] || owner.last.Spec().Reason != "changed reason" || w.Code != http.StatusConflict || conflict["error"] != "conflict" || conflict["commitOutcome"] != "none" || conflict["queued"] != nil || conflict["requestCommandID"] != "AAAAAAAAAAAAAAAAAAAAAQ" {
+	if json.Unmarshal(w.Body.Bytes(), &conflict) != nil || owner.keys[0] != owner.keys[3] || owner.last.Spec().Reason != "changed reason" || w.Code != http.StatusConflict || conflict["error"] != "conflict" || conflict["commitOutcome"] != "conflict" || conflict["queued"] != nil || conflict["requestCommandID"] != "AAAAAAAAAAAAAAAAAAAAAQ" {
 		t.Fatal("same-correlation changed intent did not preserve the native conflict", w.Code, w.Body.String())
 	}
 }
@@ -201,62 +201,92 @@ func TestAdminRecoveryIssueHTTPRejectsAlternateAuthorityBeforeNative(t *testing.
 }
 
 func TestAdminRecoveryIssueHTTPKeepsCommitAndAvailabilityDistinct(t *testing.T) {
-	for _, mode := range []string{"unknown", "conflict", "in-progress", "not-committed", "denied", "wrong-scope", "wrong-version", "committed-error", "typed-unknown", "rate-limit", "invalid-rate-hint"} {
-		t.Run(mode, func(t *testing.T) {
-			c, o, rate, r, _ := adminRecoveryIssueFixture(t)
-			wantOutcome, wantStatus := "none", 503
-			switch mode {
-			case "unknown":
-				o.result.Outcome = identity.CommitOutcomeUnknown
-				wantOutcome = "unknown"
-			case "conflict":
-				o.result.Outcome = identity.CommitOutcomeConflict
-				wantOutcome, wantStatus = "conflict", 409
-			case "in-progress":
-				o.result.Outcome = identity.CommitOutcomeInProgress
-				o.result.RetryAfter = time.Second
-				wantOutcome, wantStatus = "in_progress", 409
-			case "not-committed":
-				o.result.Outcome = identity.CommitOutcomeNotCommitted
-				wantOutcome, wantStatus = "not_committed", 409
-			case "denied":
-				o.result = identity.CommandResult{}
-				o.err = identity.ForbiddenError{}
-				wantStatus = 403
-			case "wrong-scope":
-				o.result.Binding.UserID = "foreign"
-			case "wrong-version":
-				o.result.Feature.AfterVersion = 3
-			case "committed-error":
-				o.err = identity.UnavailableError{}
-				wantOutcome = "committed"
-			case "typed-unknown":
-				o.err = identity.UnknownCommitError{CommandID: o.result.Binding.CommandID}
-				o.result = identity.CommandResult{}
-				wantOutcome = "unknown"
-			case "rate-limit":
-				rate.err = identityhttp.ErrRateLimited
-				rate.retry = time.Second
-				wantStatus = 429
-			case "invalid-rate-hint":
-				rate.retry = time.Second
-			}
+	notCommitted := func(o *adminRecoveryIssueOwner) { o.result.Outcome = identity.CommitOutcomeNotCommitted }
+	for _, c := range []struct {
+		mode    string
+		arrange func(*adminRecoveryIssueOwner, *adminRecoveryIssueRate)
+		status  int
+		outcome string
+		command bool
+		retry   string
+	}{
+		{"unknown", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) {
+			o.result.Outcome = identity.CommitOutcomeUnknown
+		}, 202, "unknown", true, ""},
+		{"conflict", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) {
+			o.result.Outcome = identity.CommitOutcomeConflict
+		}, 409, "conflict", true, ""},
+		{"in-progress", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) {
+			o.result.Outcome, o.result.RetryAfter = identity.CommitOutcomeInProgress, time.Second
+		}, 202, "in_progress", true, "1"},
+		{"in-progress-error", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) {
+			o.err = identity.InProgressError{CommandID: o.result.Binding.CommandID, RetryAfter: 2 * time.Second}
+			o.result = identity.CommandResult{}
+		}, 202, "in_progress", true, "2"},
+		{"not-committed", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) { notCommitted(o) }, 503, "not_committed", true, ""},
+		{"journaled-outage", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) {
+			notCommitted(o)
+			o.err = identity.UnavailableError{}
+		}, 503, "not_committed", true, ""},
+		{"journaled-cancellation", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) {
+			notCommitted(o)
+			o.err = identity.CancelledError{}
+		}, 503, "not_committed", true, ""},
+		{"journaled-deadline", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) {
+			notCommitted(o)
+			o.err = identity.DeadlineExceededError{}
+		}, 503, "not_committed", true, ""},
+		{"replayed-denial", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) {
+			notCommitted(o)
+			o.err = identity.ForbiddenError{}
+		}, 403, "none", false, ""},
+		{"unproven-outage", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) {
+			o.result = identity.CommandResult{}
+			o.err = identity.UnavailableError{}
+		}, 202, "unknown", false, ""},
+		{"denied", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) {
+			o.result = identity.CommandResult{}
+			o.err = identity.ForbiddenError{}
+		}, 403, "none", false, ""},
+		{"proof-denied", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) {
+			o.result = identity.CommandResult{}
+			o.err = identity.ProofDeniedError{}
+		}, 403, "none", false, ""},
+		{"wrong-scope", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) { o.result.Binding.UserID = "foreign" }, 202, "unknown", false, ""},
+		{"wrong-version", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) { o.result.Feature.AfterVersion = 3 }, 202, "unknown", false, ""},
+		{"committed-error", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) { o.err = identity.UnavailableError{} }, 202, "unknown", false, ""},
+		{"typed-unknown", func(o *adminRecoveryIssueOwner, _ *adminRecoveryIssueRate) {
+			o.err = identity.UnknownCommitError{CommandID: o.result.Binding.CommandID}
+			o.result = identity.CommandResult{}
+		}, 202, "unknown", true, ""},
+		{"rate-limit", func(_ *adminRecoveryIssueOwner, rate *adminRecoveryIssueRate) {
+			rate.err, rate.retry = identityhttp.ErrRateLimited, time.Second
+		}, 429, "none", false, "1"},
+		{"invalid-rate-hint", func(_ *adminRecoveryIssueOwner, rate *adminRecoveryIssueRate) { rate.retry = time.Second }, 503, "none", false, ""},
+	} {
+		t.Run(c.mode, func(t *testing.T) {
+			config, o, rate, r, _ := adminRecoveryIssueFixture(t)
+			command := o.result.Binding.CommandID
+			c.arrange(o, rate)
 			if o.result.Outcome != identity.CommitOutcomeCommitted && o.result.Feature != nil {
 				o.result.AuditEventID = ""
 				o.result.Feature.BeforeVersion = 0
 				o.result.Feature.AfterVersion = 0
 			}
-			h, err := NewAdminMFARecoveryIssueHandler(c)
+			h, err := NewAdminMFARecoveryIssueHandler(config)
 			if err != nil {
 				t.Fatal(err)
 			}
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
 			var out map[string]any
-			if json.Unmarshal(w.Body.Bytes(), &out) != nil || w.Code != wantStatus || out["commitOutcome"] != wantOutcome || out["queued"] != nil {
-				t.Fatal("outcome scope changed", w.Code, w.Body.String())
+			if json.Unmarshal(w.Body.Bytes(), &out) != nil || w.Code != c.status || out["commitOutcome"] != c.outcome || out["queued"] != nil || w.Header().Get("Retry-After") != c.retry || o.calls != 0 && out["requestCommandID"] != "AAAAAAAAAAAAAAAAAAAAAQ" {
+				t.Fatal("outcome scope changed", w.Code, w.Body.String(), w.Header().Get("Retry-After"))
 			}
-			if (mode == "rate-limit" || mode == "invalid-rate-hint") && o.calls != 0 {
+			if _, has := out["commandID"]; has != c.command || c.command && out["commandID"] != string(command) {
+				t.Fatal("original command correlation mapped wrongly", out)
+			}
+			if (c.mode == "rate-limit" || c.mode == "invalid-rate-hint") && o.calls != 0 {
 				t.Fatal("rate denial reached native issuance")
 			}
 		})

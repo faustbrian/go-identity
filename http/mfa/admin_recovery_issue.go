@@ -213,32 +213,7 @@ func NewAdminMFARecoveryIssueHandlerWithMiddleware(c AdminMFARecoveryIssueConfig
 				return
 			}
 			result, err := c.Native.Issue(r.Context(), session.GetRequest{TenantID: s.facts.TenantID(), Credential: s.credential}, s.csrf, s.key, s.intent, s.approval, s.facts.ClientIP().String())
-			out := adminRecoveryIssueObservation(s, result, err)
-			if err != nil {
-				adminRecoveryIssueWriteFailure(w, err, out)
-				return
-			}
-			// A valid receipt is the native answer: a context or session that
-			// ends after the call must not report a committed issuance as failed.
-			if !adminRecoveryIssueReceipt(s, result) {
-				adminRecoveryIssueWriteFailure(w, identityhttp.ErrUnavailable, out)
-				return
-			}
-			switch result.Outcome {
-			case identity.CommitOutcomeCommitted:
-				out["queued"] = true
-				_ = json.NewEncoder(w).Encode(out)
-			case identity.CommitOutcomeConflict:
-				adminRecoveryIssueWriteFailure(w, identity.ConflictError{}, out)
-			case identity.CommitOutcomeInProgress:
-				adminRecoveryIssueWriteFailure(w, identity.InProgressError{RetryAfter: result.RetryAfter}, out)
-			case identity.CommitOutcomeNotCommitted:
-				adminRecoveryIssueWriteFailure(w, enableFailure{status: 409, code: "not_committed"}, out)
-			case identity.CommitOutcomeInvalid, identity.CommitOutcomeUnknown:
-				fallthrough
-			default:
-				adminRecoveryIssueWriteFailure(w, identityhttp.ErrUnavailable, out)
-			}
+			adminRecoveryIssueWriteOutcome(w, s, result, err)
 		},
 	})
 	if err != nil {
@@ -287,24 +262,72 @@ func adminRecoveryIssueReceipt(s adminRecoveryIssueState, r identity.CommandResu
 	return r.Outcome != identity.CommitOutcomeCommitted || r.Feature.BeforeVersion == spec.ResetFactorAuthorityVersion && r.Feature.AfterVersion == spec.ResetFactorAuthorityVersion
 }
 
-func adminRecoveryIssueObservation(s adminRecoveryIssueState, r identity.CommandResult, err error) map[string]any {
-	out := map[string]any{"requestCommandID": s.clientCommand, "commitOutcome": "none"}
-	if adminRecoveryIssueReceipt(s, r) {
-		observation := enableObservation(mfa.EnableResult{CommandID: r.Binding.CommandID, Outcome: r.Outcome})
-		for k, v := range observation {
-			out[k] = v
-		}
-		return out
+// adminRecoveryIssueWriteOutcome answers only once the native executor was
+// entered, with the reset route's convention. A valid committed receipt is
+// 200 whatever happens after the call. A typed definite refusal keeps its
+// class; a proven non-commit without a class, or a journaled outage,
+// cancellation or deadline with a valid not-committed receipt, is 503 (send
+// again with a fresh commandID); in progress is 202 (repeat the same
+// request); anything else, including a typed ambiguity or a receipt this
+// adapter cannot prove, is 202 unknown.
+func adminRecoveryIssueWriteOutcome(w http.ResponseWriter, s adminRecoveryIssueState, result identity.CommandResult, err error) {
+	receipt := adminRecoveryIssueReceipt(s, result)
+	valid := err == nil && receipt
+	out := map[string]any{"requestCommandID": s.clientCommand, "commitOutcome": "unknown"}
+	if valid {
+		out["commandID"] = result.Binding.CommandID
 	}
-	// Only the trusted native executor's typed ambiguity supplies an original
-	// command when projection fails. It is not a fabricated committed receipt.
 	var unknown identity.UnknownCommitError
-	if errors.As(err, &unknown) {
-		if _, parseErr := identity.ParseCommandID(string(unknown.CommandID)); parseErr == nil {
-			out["commitOutcome"], out["commandID"] = "unknown", unknown.CommandID
+	var busy identity.InProgressError
+	var invalid identity.InvalidInputError
+	var forbidden identity.ForbiddenError
+	var denied identity.ProofDeniedError
+	var conflict identity.ConflictError
+	var unavailable identity.UnavailableError
+	var cancelled identity.CancelledError
+	var deadline identity.DeadlineExceededError
+	command := func(id identity.CommandID) {
+		if _, parseErr := identity.ParseCommandID(string(id)); parseErr == nil {
+			out["commandID"] = id
 		}
 	}
-	return out
+	aborted := errors.As(err, &unavailable) || errors.As(err, &cancelled) || errors.As(err, &deadline)
+	switch {
+	case valid && result.Outcome == identity.CommitOutcomeCommitted:
+		out["commitOutcome"], out["queued"] = "committed", true
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	case errors.As(err, &busy):
+		command(busy.CommandID)
+		out["commitOutcome"] = "in_progress"
+		adminRecoveryIssueWriteFailure(w, enableFailure{status: http.StatusAccepted, code: "in_progress", retry: busy.RetryAfter}, out)
+		return
+	case valid && result.Outcome == identity.CommitOutcomeInProgress:
+		out["commitOutcome"] = "in_progress"
+		adminRecoveryIssueWriteFailure(w, enableFailure{status: http.StatusAccepted, code: "in_progress", retry: result.RetryAfter}, out)
+		return
+	case errors.As(err, &unknown):
+		command(unknown.CommandID)
+	case errors.Is(err, identityhttp.ErrInvalidInput), errors.Is(err, session.ErrInvalidInput), errors.As(err, &invalid),
+		errors.As(err, &forbidden), errors.As(err, &denied):
+		out["commitOutcome"] = "none"
+		adminRecoveryIssueWriteFailure(w, err, out)
+		return
+	case errors.As(err, &conflict):
+		command(conflict.CommandID)
+		out["commitOutcome"] = "conflict"
+		adminRecoveryIssueWriteFailure(w, err, out)
+		return
+	case valid && result.Outcome == identity.CommitOutcomeConflict:
+		out["commitOutcome"] = "conflict"
+		adminRecoveryIssueWriteFailure(w, identity.ConflictError{}, out)
+		return
+	case result.Outcome == identity.CommitOutcomeNotCommitted && receipt && (err == nil || aborted):
+		out["commitOutcome"], out["commandID"] = "not_committed", result.Binding.CommandID
+		adminRecoveryIssueWriteFailure(w, enableFailure{status: http.StatusServiceUnavailable, code: "not_committed"}, out)
+		return
+	}
+	adminRecoveryIssueWriteFailure(w, enableFailure{status: http.StatusAccepted, code: "unknown"}, out)
 }
 
 func adminRecoveryIssueWriteFailure(w http.ResponseWriter, err error, out map[string]any) {
@@ -315,19 +338,17 @@ func adminRecoveryIssueWriteFailure(w http.ResponseWriter, err error, out map[st
 	var specific enableFailure
 	var invalid identity.InvalidInputError
 	var forbidden identity.ForbiddenError
+	var denied identity.ProofDeniedError
 	var conflict identity.ConflictError
-	var busy identity.InProgressError
 	switch {
 	case errors.As(err, &specific):
 		failure = specific
 	case errors.Is(err, identityhttp.ErrInvalidInput), errors.Is(err, session.ErrInvalidInput), errors.As(err, &invalid):
 		failure = enableFailure{status: 400, code: "invalid_request"}
-	case errors.As(err, &forbidden):
+	case errors.As(err, &forbidden), errors.As(err, &denied):
 		failure = enableFailure{status: 403, code: "denied"}
 	case errors.As(err, &conflict):
 		failure = enableFailure{status: 409, code: "conflict"}
-	case errors.As(err, &busy):
-		failure = enableFailure{status: 409, code: "in_progress", retry: busy.RetryAfter}
 	}
 	if failure.status == 405 {
 		w.Header().Set("Allow", http.MethodPost)

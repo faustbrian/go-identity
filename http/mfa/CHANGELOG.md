@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Administrative recovery issuance answers like the reset route once the
+  native issuer was called: an unknown or in-progress outcome is 202 (it was
+  503 or 409; repeat the same commandID), a proven non-commit without a
+  refusal class is 503 (it was 409; send a fresh commandID), a conflict
+  reports commitOutcome `conflict`, and a `ProofDeniedError` is 403.
+
 - Administrative recovery issuance answers a valid committed receipt with
   200 even when the request context or the administrator's session ends
   after the native call; it answered 503 for an issuance that committed.
