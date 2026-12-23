@@ -180,6 +180,16 @@ func (a *magicTOTPAdmission) Generate(ctx context.Context, generation uint64) ([
 		p.prepared, err = p.issuer.PrepareMFAPassword(f.Binding, spec, mfa)
 	} else if p.input.verificationPrimary != nil {
 		p.prepared, err = p.issuer.PrepareMFAVerification(f.Binding, spec, p.input.primary.Authentication, mfa)
+	} else if p.input.phoneOTPPrimary != nil {
+		// The original SMS-code provenance is frozen at continuation issuance;
+		// completion never renews its admission time or deadline.
+		var primary session.OTPAuthentication
+		primary, err = session.NewOTPAuthentication(p.input.phoneOTPPrimary.Authentication)
+		if err != nil {
+			return nil, err
+		}
+		spec.Authentication = session.AuthenticationMetadata{Kind: session.AuthenticationOTP}
+		p.prepared, err = p.issuer.PrepareMFAPhoneOTP(f.Binding, spec, primary, mfa)
 	} else {
 		p.prepared, err = p.issuer.PrepareMFAMagicLink(f.Binding, spec, p.input.primary.Authentication, mfa)
 	}

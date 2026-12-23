@@ -24,6 +24,7 @@ import (
 	magicpg "github.com/faustbrian/go-identity/magiclink/postgres"
 	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -94,6 +95,7 @@ type magicLinkTOTPState struct {
 	password       *passwordpg.SigninService
 	verification   *passwordpg.VerificationSigninService
 	passkey        *passkeypg.SigninService
+	phoneOTP       *otppg.PhoneSigninService
 	config         MagicLinkTOTPCompletionConfig
 	issuer         *capabilitypg.Issuer
 	directory      *kernel.Repository
@@ -144,20 +146,30 @@ func newNativeMFAService(pool *database.Pool, request *magicpg.RequestService, p
 }
 
 func newNativeMFAServiceMode(pool *database.Pool, request *magicpg.RequestService, passwordPrimary *passwordpg.SigninService, verification *passwordpg.VerificationSigninService, c MagicLinkTOTPCompletionConfig, passwordProfile sessionpg.IdentifierAdmissionConfig, keys *keyring.Provider, recoveryKeys map[uint32][32]byte, phone bool) (*magicLinkTOTPService, error) {
-	return newNativeMFAServiceOrigin(pool, request, passwordPrimary, verification, nil, c, passwordProfile, sessionpg.MFAPasskeySessionAdmission{}, keys, recoveryKeys, phone)
+	return newNativeMFAServiceOrigin(pool, request, passwordPrimary, verification, nil, nil, c, passwordProfile, sessionpg.MFAPasskeySessionAdmission{}, keys, recoveryKeys, phone)
 }
 
 func newPasskeyTOTPService(pool *database.Pool, primary *passkeypg.SigninService, c MagicLinkTOTPCompletionConfig, mapping sessionpg.MFAPasskeySessionAdmission, keys *keyring.Provider) (*magicLinkTOTPService, error) {
-	return newNativeMFAServiceOrigin(pool, nil, nil, nil, primary, c, sessionpg.IdentifierAdmissionConfig{}, mapping, keys, nil, false)
+	return newNativeMFAServiceOrigin(pool, nil, nil, nil, primary, nil, c, sessionpg.IdentifierAdmissionConfig{}, mapping, keys, nil, false)
 }
 
-func newNativeMFAServiceOrigin(pool *database.Pool, request *magicpg.RequestService, passwordPrimary *passwordpg.SigninService, verification *passwordpg.VerificationSigninService, passkeyPrimary *passkeypg.SigninService, c MagicLinkTOTPCompletionConfig, passwordProfile sessionpg.IdentifierAdmissionConfig, mapping sessionpg.MFAPasskeySessionAdmission, keys *keyring.Provider, recoveryKeys map[uint32][32]byte, phone bool) (*magicLinkTOTPService, error) {
+// newPhoneOTPTOTPService selects an original phone SMS-code primary. Like the
+// magic-link origin it authenticates only the original recipient and current
+// directory/policy epochs; it has no recovery-code or trusted-device profile.
+func newPhoneOTPTOTPService(pool *database.Pool, primary *otppg.PhoneSigninService, c MagicLinkTOTPCompletionConfig, keys *keyring.Provider) (*magicLinkTOTPService, error) {
+	if primary == nil {
+		return nil, invalidTOTPCompletion()
+	}
+	return newNativeMFAServiceOrigin(pool, nil, nil, nil, nil, primary, c, sessionpg.IdentifierAdmissionConfig{}, sessionpg.MFAPasskeySessionAdmission{}, keys, nil, false)
+}
+
+func newNativeMFAServiceOrigin(pool *database.Pool, request *magicpg.RequestService, passwordPrimary *passwordpg.SigninService, verification *passwordpg.VerificationSigninService, passkeyPrimary *passkeypg.SigninService, phoneOTPPrimary *otppg.PhoneSigninService, c MagicLinkTOTPCompletionConfig, passwordProfile sessionpg.IdentifierAdmissionConfig, mapping sessionpg.MFAPasskeySessionAdmission, keys *keyring.Provider, recoveryKeys map[uint32][32]byte, phone bool) (*magicLinkTOTPService, error) {
 	recovery := recoveryKeys != nil
-	if phone && (passwordPrimary == nil || request != nil || verification != nil || passkeyPrimary != nil || recovery) || passkeyPrimary != nil && recovery {
+	if phone && (passwordPrimary == nil || request != nil || verification != nil || passkeyPrimary != nil || phoneOTPPrimary != nil || recovery) || (passkeyPrimary != nil || phoneOTPPrimary != nil) && recovery {
 		return nil, invalidTOTPCompletion()
 	}
 	origins := 0
-	for _, present := range []bool{request != nil, passwordPrimary != nil, verification != nil, passkeyPrimary != nil} {
+	for _, present := range []bool{request != nil, passwordPrimary != nil, verification != nil, passkeyPrimary != nil, phoneOTPPrimary != nil} {
 		if present {
 			origins++
 		}
@@ -191,7 +203,7 @@ func newNativeMFAServiceOrigin(pool *database.Pool, request *magicpg.RequestServ
 	c.Coordinator.RetainedFingerprintKeys = maps.Clone(c.Coordinator.RetainedFingerprintKeys)
 	query, admission := *c.Coordinator.QueryPolicy, *c.Coordinator.AdmissionPolicy
 	c.Coordinator.QueryPolicy, c.Coordinator.AdmissionPolicy = &query, &admission
-	s := &magicLinkTOTPState{pool: pool, request: request, password: passwordPrimary, verification: verification, passkey: passkeyPrimary, config: c}
+	s := &magicLinkTOTPState{pool: pool, request: request, password: passwordPrimary, verification: verification, passkey: passkeyPrimary, phoneOTP: phoneOTPPrimary, config: c}
 	if recovery {
 		s.recoveryKeys, err = mfapg.NewRecoveryVerificationKeys(recoveryKeys)
 		if err != nil {
@@ -262,6 +274,8 @@ func newNativeMFAServiceOrigin(pool *database.Pool, request *magicpg.RequestServ
 		}
 	} else if verification != nil {
 		s.effect, err = sessionpg.NewMFAVerificationTOTPCompletionEffect(c.Session, c.Profile)
+	} else if phoneOTPPrimary != nil {
+		s.effect, err = sessionpg.NewMFAPhoneOTPTOTPCompletionEffect(c.Session, c.Profile)
 	} else {
 		if recovery {
 			s.recoveryEffect, err = sessionpg.NewMFARecoveryCompletionEffect(c.Session, c.Profile)
@@ -287,6 +301,8 @@ func newNativeMFAServiceOrigin(pool *database.Pool, request *magicpg.RequestServ
 		_, err = session.NewMFAPasswordSessionIssuerWithCSRF(&magicTOTPDelivery{}, c.SessionIssuer, c.CSRF)
 	} else if verification != nil {
 		_, err = session.NewMFAVerificationSessionIssuerWithCSRF(&magicTOTPDelivery{}, c.SessionIssuer, c.CSRF)
+	} else if phoneOTPPrimary != nil {
+		_, err = session.NewMFAPhoneOTPSessionIssuerWithCSRF(&magicTOTPDelivery{}, c.SessionIssuer, c.CSRF)
 	} else {
 		_, err = session.NewMFAMagicLinkSessionIssuerWithCSRF(&magicTOTPDelivery{}, c.SessionIssuer, c.CSRF)
 	}
@@ -308,6 +324,7 @@ type magicTOTPInput struct {
 	passwordPrimary     *passwordpg.MFAPasswordPrimary
 	verificationPrimary *passwordpg.MFAVerificationPrimary
 	passkeyPrimary      *passkeypg.MFAPasskeyPrimary
+	phoneOTPPrimary     *otppg.MFAPhoneOTPPrimary
 	recipient           kernel.RecipientRecord
 	directory           kernel.DirectoryAuthorityRecord
 	policy              policy.AuthorityRecord
@@ -341,6 +358,12 @@ func (i *magicTOTPInput) primaryCommandID() (identity.CommandID, error) {
 	}
 	if i.passkeyPrimary != nil {
 		return i.passkeyPrimary.CommandID, nil
+	}
+	if i.phoneOTPPrimary != nil {
+		if _, err := identity.ParseCommandID(string(i.phoneOTPPrimary.CommandID)); err != nil {
+			return "", err
+		}
+		return i.phoneOTPPrimary.CommandID, nil
 	}
 	p, err := i.primary.Authentication.Bindings()
 	return p.CommandID, err
@@ -541,6 +564,7 @@ func (s *magicLinkTOTPService) readNativeMFAInput(ctx context.Context, r nativeM
 	var passwordPrimary *passwordpg.MFAPasswordPrimary
 	var verificationPrimary *passwordpg.MFAVerificationPrimary
 	var passkeyPrimary *passkeypg.MFAPasskeyPrimary
+	var phoneOTPPrimary *otppg.MFAPhoneOTPPrimary
 	var current kernel.RecipientRecord
 	var user identity.UserID
 	if state.passkey != nil {
@@ -578,6 +602,21 @@ func (s *magicLinkTOTPService) readNativeMFAInput(ctx context.Context, r nativeM
 		}
 		verificationPrimary, current = &verified, verified.Recipient
 		primary = nativeMFAEmailPrimary{Recipient: verified.Recipient, Authentication: verified.Authentication}
+	} else if state.phoneOTP != nil {
+		// The SMS-code origin reads only its own committed signin, finalized
+		// challenge and original browser; the session effect re-fences the
+		// unchanged identity.phone.signin intent and recipient under Work.
+		if f.Binding.Intent.Action != "identity.phone.signin" {
+			return nil, identity.ForbiddenError{}
+		}
+		verified, err := state.phoneOTP.ReadMFAPhoneOTPPrimary(ctx, r.Proof, continuation, r.Cookie, r.Caller)
+		if err != nil {
+			return nil, err
+		}
+		if verified.CommandID != primaryID || verified.Recipient.User.ID != identity.UserID(c.SubjectID) {
+			return nil, identity.ForbiddenError{}
+		}
+		phoneOTPPrimary, current = &verified, verified.Recipient
 	} else {
 		parent, err := state.issuer.ReadMFAMagicLinkParent(ctx, state.pool, r.Proof, string(c.PrimaryProofID), c.PrimaryProofDigest, c.PrimaryProofExpiresAt)
 		if err != nil {
@@ -667,6 +706,7 @@ func (s *magicLinkTOTPService) readNativeMFAInput(ctx context.Context, r nativeM
 	out.primary, out.passwordPrimary, out.recipient, out.directory, out.policy = primary, passwordPrimary, current, directory, epoch
 	out.verificationPrimary = verificationPrimary
 	out.passkeyPrimary = passkeyPrimary
+	out.phoneOTPPrimary = phoneOTPPrimary
 	if r.recovery != nil || r.trustedDevice != nil {
 		return out, nil
 	}

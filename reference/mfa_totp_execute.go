@@ -44,6 +44,8 @@ func (p *magicTOTPPhase) compose() error {
 		p.issuer, err = session.NewMFAPasswordSessionIssuerWithCSRF(p.delivery, p.state.config.SessionIssuer, p.state.config.CSRF)
 	} else if p.state.verification != nil {
 		p.issuer, err = session.NewMFAVerificationSessionIssuerWithCSRF(p.delivery, p.state.config.SessionIssuer, p.state.config.CSRF)
+	} else if p.state.phoneOTP != nil {
+		p.issuer, err = session.NewMFAPhoneOTPSessionIssuerWithCSRF(p.delivery, p.state.config.SessionIssuer, p.state.config.CSRF)
 	} else {
 		p.issuer, err = session.NewMFAMagicLinkSessionIssuerWithCSRF(p.delivery, p.state.config.SessionIssuer, p.state.config.CSRF)
 	}

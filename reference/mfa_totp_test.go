@@ -16,10 +16,13 @@ import (
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
+	otppg "github.com/faustbrian/go-identity/otp/postgres"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
 func TestNativeTOTPProtectedAdmissionPreparesExactCountersWithoutCharging(t *testing.T) {
@@ -260,5 +263,36 @@ func TestNativeTOTPTransactionRejectsZeroCustody(t *testing.T) {
 	}
 	if _, err := phase.ApplyFeature(t.Context(), kernel.Work{}, identity.Command{}); err == nil {
 		t.Fatal("missing native owners admitted completion")
+	}
+}
+
+func TestPhoneOTPTOTPOriginIsExclusiveAndUsesOriginalSMSCommand(t *testing.T) {
+	if service, err := newPhoneOTPTOTPService(nil, nil, MagicLinkTOTPCompletionConfig{}, nil); err == nil || service != nil {
+		t.Fatal("missing SMS-code primary admitted phone OTP TOTP completion")
+	}
+	primary := &otppg.MFAPhoneOTPPrimary{}
+	recovery := map[uint32][32]byte{1: {1}}
+	for name, build := range map[string]func() (*magicLinkTOTPService, error){
+		"recovery": func() (*magicLinkTOTPService, error) {
+			return newNativeMFAServiceOrigin(nil, nil, nil, nil, nil, &otppg.PhoneSigninService{}, MagicLinkTOTPCompletionConfig{}, sessionpg.IdentifierAdmissionConfig{}, sessionpg.MFAPasskeySessionAdmission{}, nil, recovery, false)
+		},
+		"phone-password": func() (*magicLinkTOTPService, error) {
+			return newNativeMFAServiceOrigin(nil, nil, &passwordpg.SigninService{}, nil, nil, &otppg.PhoneSigninService{}, MagicLinkTOTPCompletionConfig{}, sessionpg.IdentifierAdmissionConfig{}, sessionpg.MFAPasskeySessionAdmission{}, nil, nil, true)
+		},
+	} {
+		if service, err := build(); err == nil || service != nil {
+			t.Fatal(name, "combined with an SMS-code primary")
+		}
+	}
+	input := &magicTOTPInput{phoneOTPPrimary: primary}
+	if _, err := input.primaryCommandID(); err == nil {
+		t.Fatal("malformed SMS-code primary command admitted")
+	}
+	primary.CommandID, _ = identity.NewCommandID()
+	if got, err := input.primaryCommandID(); err != nil || got != primary.CommandID {
+		t.Fatal("SMS-code primary command not selected", got, err)
+	}
+	if got, err := input.browserCommandID(); err != nil || got != primary.CommandID {
+		t.Fatal("original browser not bound to SMS-code signin", got, err)
 	}
 }
