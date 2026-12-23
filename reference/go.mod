@@ -12,6 +12,7 @@ require (
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.1.0
 	github.com/faustbrian/go-authorization/v4 v4.0.1-0.20261129161619-ccea0014f4c4
+	github.com/faustbrian/go-authorization/v5 v5.1.0
 	github.com/faustbrian/go-cache/v4 v4.3.2-0.20261217040109-1511de1fda0a
 	github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261223093906-7b5d457dd55b
 	github.com/faustbrian/go-capability/v2 v2.1.1-0.20261220090830-f3d12263605d
@@ -30,6 +31,7 @@ require (
 	github.com/faustbrian/go-identity/http v0.0.0-20261223144720-0e8aa55f7c9a
 	github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261221065325-c5ad41298e03
 	github.com/faustbrian/go-identity/http/apikey v0.0.0-20261221072841-fcc48f1460a7
+	github.com/faustbrian/go-identity/http/authorization v0.0.0-20261223154747-edca679d072e
 	github.com/faustbrian/go-identity/http/email v0.0.0-20261222155206-7bda0e5a7f1b
 	github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261220052738-bbbd61764745
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261221085055-a18ccccd5584
@@ -117,7 +119,6 @@ require (
 	github.com/dlclark/regexp2/v2 v2.14.0 // indirect
 	github.com/faustbrian/go-authentication v1.2.2 // indirect
 	github.com/faustbrian/go-authentication/oidc v1.1.0 // indirect
-	github.com/faustbrian/go-authorization/v5 v5.1.0 // indirect
 	github.com/faustbrian/go-circuit-breaker v1.1.0 // indirect
 	github.com/faustbrian/go-http-middleware/v2 v2.1.1 // indirect
 	github.com/faustbrian/go-json-schema/v2 v2.0.2 // indirect

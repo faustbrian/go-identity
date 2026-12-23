@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add `StoreConfiguration.AdminAuthorization`: the administrative role set
+  and permission check owners over one platform authorization catalog, and
+  their `/v1/admin/user-role-set` and `/v1/admin/permission-check` routes.
+  The role set adapter rechecks the administrator's session, stored CSRF
+  synchronizer and bound request intent inside the role set's Work; HTTP
+  only reaches that admission-checked entry point. Role sets charge the
+  shared administrative quota and permission checks rate.safe. The role
+  assignment, platform catalog and role impact migrations install in one
+  chain. Reference never seeds the catalog: until deploy tooling runs
+  `postgres.PlatformCatalogSetup`, both routes answer unavailable.
+
 - Durable last-login history records successful email OTP signins as
   `email-otp` when the policy allows it, and refuses a policy naming any
   method no wired signin records.

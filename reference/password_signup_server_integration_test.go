@@ -858,6 +858,7 @@ type signupGraphExtensions struct {
 	userUpdateAdminHTTP                  bool
 	adminSessionListHTTP                 bool
 	adminSessionRevokeHTTP               bool
+	adminAuthorizationHTTP               bool
 	adminSessionRevokeAllHTTP            bool
 	adminMFARecoveryIssueGo              bool
 	adminMFARecoveryIssueHTTP            bool
@@ -2480,6 +2481,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.adminSessionRevokeHTTP {
 		configureReferenceAdminSessionRevokeHTTP(t, &c)
+	}
+	var adminAuthorizationPolicy *referenceAdminAuthorizationPolicy
+	if extensions.adminAuthorizationHTTP {
+		adminAuthorizationPolicy = &referenceAdminAuthorizationPolicy{}
+		configureReferenceAdminAuthorizationHTTP(t, &c, adminAuthorizationPolicy)
 	}
 	if extensions.adminSessionRevokeAllHTTP {
 		configureReferenceAdminSessionRevokeAllHTTP(t, &c)
@@ -4381,6 +4387,16 @@ END $$`); err != nil {
 		t.Fatal("administrator session list OpenAPI selection differs from configured HTTP")
 	}
 	if c.HTTPAdminSessionList != nil {
+		wantOperations++
+	}
+	authorizationRoutes := c.AdminAuthorization != nil && c.AdminAuthorization.HTTP != nil
+	if seen["identity.admin.user-role-set"] != (authorizationRoutes && c.AdminAuthorization.HTTP.RoleSet) || seen["identity.admin.permission-check"] != (authorizationRoutes && c.AdminAuthorization.HTTP.PermissionCheck) {
+		t.Fatal("administrative authorization routes differ from the selection")
+	}
+	if authorizationRoutes && c.AdminAuthorization.HTTP.RoleSet {
+		wantOperations++
+	}
+	if authorizationRoutes && c.AdminAuthorization.HTTP.PermissionCheck {
 		wantOperations++
 	}
 	if seen["identity.admin.session-revoke"] != (c.HTTPAdminSessionRevoke != nil) {
@@ -7388,6 +7404,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.adminSessionRevokeHTTP {
 		proveReferenceAdminSessionRevokeHTTP(t, ctx, f, features, workers, c, adminSessionRevokePolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.adminAuthorizationHTTP {
+		proveReferenceAdminAuthorizationHTTP(t, ctx, f, features, workers, c, adminAuthorizationPolicy, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.adminSessionRevokeAllHTTP {

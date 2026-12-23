@@ -146,6 +146,10 @@ type StoreConfiguration struct {
 	HTTPUserAnonymization *HTTPUserAnonymizationConfiguration
 	// HTTPAdminSessionList opts into the same-tenant administrative read only.
 	HTTPAdminSessionList *HTTPAdminSessionListConfiguration
+	// AdminAuthorization opts into the administrative role set and permission
+	// check owners over the platform authorization catalog; see
+	// AdminAuthorizationConfiguration.
+	AdminAuthorization *AdminAuthorizationConfiguration
 	// HTTPAdminSessionRevoke opts into revoking one exact authorized session.
 	HTTPAdminSessionRevoke *HTTPAdminSessionRevokeConfiguration
 	// HTTPAdminSessionRevokeAll opts into session-only invalidation for one authorized user.
@@ -1265,6 +1269,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.auditPolicyHTTP.close()
 		state.features.httpAdminMFARecoveryIssue.close()
 		state.features.adminSessionList.close()
+		state.features.adminAuthorization.close()
 		state.features.adminSessionRevokeAll.close()
 		state.features.adminPasswordSet.close()
 		state.features.adminSessionRevoke.close()

@@ -109,6 +109,8 @@ github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261221065325-c5ad41298
 github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261221065325-c5ad41298e03/go.mod h1:TDwxFyeSR02SdmbifISdkp36WVDhqngD60PR5RQU26A=
 github.com/faustbrian/go-identity/http/apikey v0.0.0-20261221072841-fcc48f1460a7 h1:qpRpnmvhWk7NvrKRq2r+HHgSY2HYBoGzlV6POHwrEa4=
 github.com/faustbrian/go-identity/http/apikey v0.0.0-20261221072841-fcc48f1460a7/go.mod h1:uXXcDcMvStESZkdDd8AgQYdFa3gBVZB+qWL2lJri3CQ=
+github.com/faustbrian/go-identity/http/authorization v0.0.0-20261223154747-edca679d072e h1:q+pdTdCqu7iPU1RJQU3AOnTuDMMR3WfTNx+b8bKdNPE=
+github.com/faustbrian/go-identity/http/authorization v0.0.0-20261223154747-edca679d072e/go.mod h1:mT+Txtv/mkwbqVI5PGhW3ruEEBhljZY5g+8TRTg15rM=
 github.com/faustbrian/go-identity/http/email v0.0.0-20261222155206-7bda0e5a7f1b h1:FR0dOQw+hrYzY22ACYyJAEjQpf1B8LSaiFNHemFFSoM=
 github.com/faustbrian/go-identity/http/email v0.0.0-20261222155206-7bda0e5a7f1b/go.mod h1:B44QyGlVee+lP2R669W+aJaGoe/D3piU+fW6NXIw3A4=
 github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261220052738-bbbd61764745 h1:AFtTYBY/9+lJELrD04PTCGhlbgI7ROXgopsVWuOI4Nc=

@@ -189,6 +189,7 @@ type featureState struct {
 	archiveErasureHistory                 bool
 	adminSessionList                      *adminSessionListState
 	adminSessionRevoke                    *adminSessionRevokeState
+	adminAuthorization                    *adminAuthorizationState
 	adminSessionRevokeAll                 *adminSessionRevokeAllState
 	adminPasswordSet                      *adminPasswordSetState
 	passkey                               *passkeyState
@@ -355,6 +356,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	if err := validateAdminMFARecoveryIssueSelection(c, c.AdminMFARecoveryIssue); err != nil {
+		return err
+	}
+	if err := validateAdminAuthorizationSelection(c); err != nil {
 		return err
 	}
 	if err := validateAdminSessionRevokeSelection(c); err != nil {
@@ -1505,6 +1509,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if adminSessionList != nil {
 		adminCandidates = append(adminCandidates, adminSessionList.admin)
 	}
+	adminAuthorization, err := composeAdminAuthorization(c, d, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			adminAuthorization.close()
+		}
+	}()
+	if adminAuthorization != nil && adminAuthorization.admin != nil {
+		adminCandidates = append(adminCandidates, adminAuthorization.admin)
+	}
 	adminSessionRevoke, err := composeAdminSessionRevoke(c, d, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -2216,6 +2232,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.retainGlobalAuthorityAdvanceHistory = c.RetainGlobalAuthorityAdvanceHistory || globalAuthorityAdvance != nil
 	s.features.adminSessionList = adminSessionList
 	s.features.adminSessionRevoke = adminSessionRevoke
+	s.features.adminAuthorization = adminAuthorization
 	s.features.adminSessionRevokeAll = adminSessionRevokeAll
 	s.features.adminPasswordSet = adminPasswordSet
 	s.features.adminMFAReset = adminMFAReset

@@ -463,6 +463,13 @@ func assembleServer(c ReferenceConfig, f FeatureSet, localization passwordLocali
 	if phoneFeature != nil {
 		contributions = append(contributions, *phoneFeature)
 	}
+	authorizationFeature, err := server.adminAuthorizationFeature(c.HTTP.Network)
+	if err != nil {
+		return nil, err
+	}
+	if authorizationFeature != nil {
+		contributions = append(contributions, *authorizationFeature)
+	}
 	selected, err := server.sessionFeature(c.HTTP.Network, f)
 	if err != nil {
 		return nil, err
