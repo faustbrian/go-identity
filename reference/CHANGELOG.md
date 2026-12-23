@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `HTTPSocialOAuthConfiguration.FormPost` mounts the form_post callback for
+  a provider whose profile selects form_post, installs its migration and
+  admits the provider's cross-site POST from its exact issuer origin. Such a
+  provider completes only there: the query callback, linking, token and
+  popup modes are refused for it.
+
 - Breaking for consumers: go-oauth-server is pinned at b987232, where
   `oauth.Config.AccessFormat` is required. Set `oauth.AccessFormatOpaque` to
   keep opaque access tokens; every Reference configuration selects it.

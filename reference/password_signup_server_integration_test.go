@@ -760,6 +760,7 @@ type signupGraphExtensions struct {
 	socialOIDCHTTPPopup                  bool
 	socialOIDCPopupRefusals              bool
 	socialOIDCPopupReject                string
+	socialOIDCFormPostReject             string
 	socialOIDCLinkToken                  bool
 	socialOIDCLinkTokenReject            string
 	socialOIDCSigninTokenReject          string
@@ -3232,6 +3233,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.socialOIDCSignup != "" {
 		configureReferenceSocialSignup(t, &c, socialIssuer, extensions.socialOIDCSignup)
+		rejectReferenceFormPost(t, &c, extensions.socialOIDCFormPostReject)
 	}
 	var proxyPreview *referenceOAuthProxyPreviewProof
 	if extensions.oauthProxyPreview {
@@ -3755,7 +3757,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		return
 	}
-	if extensions.socialOIDCRejectSignin || extensions.socialOIDCSigninTokenReject != "" || extensions.socialOIDCLinkTokenReject != "" || extensions.socialOIDCPopupReject != "" {
+	if extensions.socialOIDCRejectSignin || extensions.socialOIDCSigninTokenReject != "" || extensions.socialOIDCLinkTokenReject != "" || extensions.socialOIDCPopupReject != "" || extensions.socialOIDCFormPostReject != "" {
 		var invalid identity.InvalidInputError
 		if !errors.As(err, &invalid) || invalid.Field != "reference_social_oauth" {
 			if err == nil {
@@ -4942,6 +4944,7 @@ END $$`); err != nil {
 		{"identity.account.link-start", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.LinkStart},
 		{"identity.oauth.signin-start", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.SigninStart},
 		{"identity.oauth.signin-token", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.SigninToken},
+		{"identity.oauth.callback-form-post", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.FormPost},
 		{"identity.oauth.popup-complete", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.Popup},
 		{"identity.account.link-token", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.LinkToken},
 		{"identity.oauth.callback", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.Callback},
@@ -5610,8 +5613,11 @@ END $$`); err != nil {
 		proveNativeSocialSigninStart(t, ctx, c, deps, origin, extensions.socialOIDCNativeStart)
 		return
 	}
+	if extensions.socialOIDCSignup == "form-post" {
+		proveReferenceFormPostInterruptedMigration(t, ctx, f.stores, f.pool, c.SocialOAuth.Schema)
+	}
 	if extensions.socialOIDCSignup != "" {
-		proveReferenceSocialSignup(t, ctx, client, network.URL, origin, deps, extensions.socialOIDCSignup)
+		proveReferenceSocialSignup(t, ctx, client, network.URL, origin, deps, extensions.socialOIDCSignup, socialIssuer)
 		return
 	}
 	if extensions.socialOIDCFailure == socialVaultRollback || extensions.socialOIDCFailure == socialExpiredCleanup {

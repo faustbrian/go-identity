@@ -200,6 +200,7 @@ func assembleServer(c ReferenceConfig, f FeatureSet, localization passwordLocali
 	}
 	if socialFeature != nil {
 		contributions = append(contributions, *socialFeature)
+		c.HTTP.CORS = append(slices.Clone(c.HTTP.CORS), server.socialOAuthNavigation()...)
 	}
 	if oneTap, navigation, err := server.oneTapFeature(c.HTTP.Network); err != nil {
 		return nil, err

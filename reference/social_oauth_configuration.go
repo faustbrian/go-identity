@@ -76,6 +76,10 @@ type HTTPSocialOAuthConfiguration struct {
 	// requires SigninStart, existing-account Signin without Signup and a
 	// generic OIDC provider with platform audiences.
 	SigninToken bool
+	// FormPost adds POST /v1/oauth/callback/form-post for the configured
+	// form_post provider and installs the form_post response mode. It
+	// requires SigninStart and a provider whose profile selects form_post.
+	FormPost bool
 	// Popup adds POST /v1/oauth/popup-complete, the popup mode of
 	// signin-start and the popup result page at the callback. It requires
 	// SigninStart and existing-account Signin without Signup.
@@ -130,7 +134,9 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 		if !h.LinkStart && !h.SigninStart && !h.Callback && !h.Refresh && !h.ProviderInfo && !h.AccessToken || len(n.Providers) != 1 || c.HTTPRate == nil {
 			return nil, invalid
 		}
-		if h.SigninStart && (n.Signin == nil || !h.Callback || c.HTTPPreAuth == nil || c.HTTPPreAuth.Device == nil) {
+		// A query provider completes at the shared callback; a form_post
+		// provider only at its form_post callback.
+		if h.SigninStart && (n.Signin == nil || h.Callback == h.FormPost || c.HTTPPreAuth == nil || c.HTTPPreAuth.Device == nil) {
 			return nil, invalid
 		}
 		if h.LinkToken {
@@ -144,6 +150,9 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 			if !h.SigninStart || n.Signin.Signup != nil || !ok || !verifier.AcceptsTokenCredentials() {
 				return nil, invalid
 			}
+		}
+		if formPost := n.Providers[0].Profile().ResponseMode == "form_post"; h.FormPost != formPost || formPost && (!h.SigninStart || h.LinkStart || h.LinkToken || h.SigninToken || h.Popup) {
+			return nil, invalid
 		}
 		if h.Popup && (!h.SigninStart || n.Signin.Signup != nil) {
 			return nil, invalid

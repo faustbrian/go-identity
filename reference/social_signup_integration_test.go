@@ -26,8 +26,16 @@ func TestReferenceGenericOIDCFirstAccount(t *testing.T) {
 func configureReferenceSocialSignup(t *testing.T, c *reference.StoreConfiguration, p *referenceSocialOIDCIssuer, mode string) {
 	t.Helper()
 	configureReferenceSocialSigninHTTP(t, c)
-	p.signupEmail, p.signupEmailVerified = "first-oidc@example.test", mode == "verified"
-	provider, err := oauth.NewOIDCProviderWithClaims(oauth.OIDCConfig{ID: "reference-oidc", Version: 1, Issuer: p.server.URL, AuthorizationEndpoint: p.server.URL + "/authorize", TokenEndpoint: p.server.URL + "/token", RedirectURI: p.redirect, ClientID: "reference-social-client", ClientAuthentication: oauth.PublicClient, Scopes: []string{"openid", "profile"}, Algorithms: []string{"ES256"}, KeySet: p, HTTPClient: p.server.Client(), Timeout: 2 * time.Second}, oauth.OIDCClaimProjectionConfig{Names: []string{"email", "email_verified"}})
+	p.signupEmail, p.signupEmailVerified = "first-oidc@example.test", mode != "unverified"
+	redirect, responseMode := p.redirect, ""
+	if mode == "form-post" {
+		// The form_post provider returns only to its own callback route, and
+		// the query callback is not mounted for it.
+		p.formPostRedirect = strings.TrimSuffix(p.redirect, "/v1/oauth/callback") + "/v1/oauth/callback/form-post"
+		redirect, responseMode = p.formPostRedirect, "form_post"
+		c.HTTPSocialOAuth.Callback, c.HTTPSocialOAuth.LinkStart, c.HTTPSocialOAuth.FormPost = false, false, true
+	}
+	provider, err := oauth.NewOIDCProviderWithClaims(oauth.OIDCConfig{ID: "reference-oidc", Version: 1, Issuer: p.server.URL, AuthorizationEndpoint: p.server.URL + "/authorize", TokenEndpoint: p.server.URL + "/token", RedirectURI: redirect, ResponseMode: responseMode, ClientID: "reference-social-client", ClientAuthentication: oauth.PublicClient, Scopes: []string{"openid", "profile"}, Algorithms: []string{"ES256"}, KeySet: p, HTTPClient: p.server.Client(), Timeout: 2 * time.Second}, oauth.OIDCClaimProjectionConfig{Names: []string{"email", "email_verified"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,8 +44,12 @@ func configureReferenceSocialSignup(t *testing.T, c *reference.StoreConfiguratio
 	c.SocialOAuth.Signin.Signup = &reference.SocialOAuthSignupConfiguration{Provider: provider, PolicyVersion: 9}
 }
 
-func proveReferenceSocialSignup(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, deps reference.ReferenceDependencies, mode string) {
+func proveReferenceSocialSignup(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, deps reference.ReferenceDependencies, mode string, provider ...*referenceSocialOIDCIssuer) {
 	t.Helper()
+	if mode == "form-post" {
+		proveReferenceSocialFormPost(t, ctx, base, endpoint, origin, deps, provider[0])
+		return
+	}
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)

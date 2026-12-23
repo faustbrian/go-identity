@@ -143,6 +143,16 @@ func (s StoreSet) socialOAuthMigrationCatalog(ctx context.Context, catalog []mig
 		}
 	}
 	catalog = append(catalog, oauthHistory)
+	if h := f.socialOAuth.http; h != nil && h.FormPost {
+		formPost, err := (oauthpg.FormPostMigrationSource{Schema: schema, Version: 1}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		// The guard belongs to the step that introduces the constraint. A
+		// deployment interrupted after version 1 keeps the constraint with
+		// version 2 pending; that must stay a pending step, not a collision.
+		catalog = append(catalog, migrationHistory{namespace: "identity_social_form_post", history: formPost, owners: map[migrations.Version]ModuleID{1: "identity/oauth/postgres", 2: "identity/oauth/postgres"}, guards: []migrationGuard{{version: 1, schema: schema, constraints: []string{"transactions.transactions_response_mode_form_post_check"}}}})
+	}
 	if refreshHistory {
 		refresh, err := socialOAuthRefreshMigrationHistory(ctx, schema)
 		if err != nil {

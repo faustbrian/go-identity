@@ -1,11 +1,14 @@
 package reference
 
 import (
+	"net/http"
+	"net/url"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	oauthhttp "github.com/faustbrian/go-identity/http/oauth"
+	"github.com/faustbrian/go-identity/oauth"
 )
 
 func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identityhttp.Feature, error) {
@@ -58,6 +61,13 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 			selection.SigninStart.TokenMode = true
 			selection.SigninToken = &oauthhttp.SigninTokenConfig{Network: network, Provider: n.profile, Source: n.signin.start, Complete: n.signin.complete, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, FlowCookie: n.signin.flowCookie, Device: *f.httpPreAuth.device, CSRFCookie: n.signin.csrfCookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Audience: n.signin.audience, Now: time.Now, MaximumDuration: n.duration}
 		}
+		if n.http.FormPost {
+			var complete oauth.FormPostSignin = n.signin.complete
+			if n.signin.signup != nil {
+				complete = n.signin.signup
+			}
+			selection.FormPostCallback = &oauthhttp.FormPostCallbackConfig{Network: network, Provider: n.profile, Complete: complete, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, CSRFCookie: n.signin.csrfCookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Audience: n.signin.audience, Now: time.Now, MaximumDuration: n.duration}
+		}
 		if n.http.Popup {
 			if n.signin.signup != nil {
 				return nil, identity.InvalidInputError{Field: "reference_http_social_popup"}
@@ -106,4 +116,18 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 		return nil, err
 	}
 	return &feature, nil
+}
+
+// socialOAuthNavigation admits the form_post provider's cross-site callback
+// POST from its exact issuer origin; no other social route is a navigation.
+func (s *Server) socialOAuthNavigation() []identityhttp.CORSRoutePolicy {
+	f := s.state.features
+	if f == nil || f.socialOAuth == nil || f.socialOAuth.http == nil || !f.socialOAuth.http.FormPost {
+		return nil
+	}
+	issuer, err := url.Parse(f.socialOAuth.profile.Issuer)
+	if err != nil {
+		return nil
+	}
+	return []identityhttp.CORSRoutePolicy{{Method: http.MethodPost, Path: "/v1/oauth/callback/form-post", Credentials: identityhttp.CORSOAuthFormPostNavigation, Origins: []identityhttp.Origin{identityhttp.Origin(issuer.Scheme + "://" + issuer.Host)}}}
 }

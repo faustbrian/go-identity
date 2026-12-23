@@ -76,6 +76,7 @@ type nativeSigninCompletionFixture struct {
 	provider   *referenceSocialOIDCIssuer
 	user       identity.UserID
 	mode       string
+	formPost   oauth.Provider
 	afterStart func(*testing.T, context.Context, reference.StoreConfiguration, reference.ReferenceDependencies, *oauthpg.SigninService, oauth.SigninStartRequest, oauth.SigninStartResult)
 }
 
@@ -172,12 +173,17 @@ func proveNativeSocialSignin(t *testing.T, ctx context.Context, c reference.Stor
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile := n.Providers[0].Profile()
+	providers := n.Providers
+	if completion != nil && completion.mode == "form-post" {
+		completion.formPost = nativeFormPostProvider(t, ctx, c, d, completion.provider, origin)
+		providers = []oauth.Provider{completion.formPost}
+	}
+	profile := providers[0].Profile()
 	scopes, err := oauth.NewScopeSet(profile.Scopes)
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := oauthpg.SigninServiceConfig{Schema: n.Schema, ConfigurationID: n.ConfigurationID, GlobalAuthorityID: c.OTP.Store.GlobalAuthorityID, PolicyID: n.PolicyID, Origin: origin, Providers: n.Providers, CallbackAllowlist: n.CallbackAllowlist, Session: c.PasswordSignup.Native.Session, FlowKeys: c.PasswordSignup.Native.FlowKeys, Risk: risk.AuthenticationAdmissionCustodyConfig{Evaluation: evaluation, ConfigurationID: "reference-social-authentication-v1", Keys: c.OTP.RiskKeys}, Coordinator: n.Coordinator, Capability: n.Issuer, CapabilityPreparation: c.PasswordSignup.Preparation, MaximumDuration: n.MaximumDuration, StateLifetime: n.StateLifetime, AuditRetentionPolicyVersion: 1, IntentKey: n.IntentKey, CurrentStateKeyVersion: n.CurrentStateKeyVersion, StateKeys: n.StateKeys, CurrentPKCEKeyVersion: n.CurrentPKCEKeyVersion, PKCECommitmentKeys: n.PKCECommitmentKeys, CurrentEnvelopeKey: n.CurrentEnvelopeKey, EnvelopeKeys: n.EnvelopeKeys}
+	config := oauthpg.SigninServiceConfig{Schema: n.Schema, ConfigurationID: n.ConfigurationID, GlobalAuthorityID: c.OTP.Store.GlobalAuthorityID, PolicyID: n.PolicyID, Origin: origin, Providers: providers, CallbackAllowlist: n.CallbackAllowlist, Session: c.PasswordSignup.Native.Session, FlowKeys: c.PasswordSignup.Native.FlowKeys, Risk: risk.AuthenticationAdmissionCustodyConfig{Evaluation: evaluation, ConfigurationID: "reference-social-authentication-v1", Keys: c.OTP.RiskKeys}, Coordinator: n.Coordinator, Capability: n.Issuer, CapabilityPreparation: c.PasswordSignup.Preparation, MaximumDuration: n.MaximumDuration, StateLifetime: n.StateLifetime, AuditRetentionPolicyVersion: 1, IntentKey: n.IntentKey, CurrentStateKeyVersion: n.CurrentStateKeyVersion, StateKeys: n.StateKeys, CurrentPKCEKeyVersion: n.CurrentPKCEKeyVersion, PKCECommitmentKeys: n.PKCECommitmentKeys, CurrentEnvelopeKey: n.CurrentEnvelopeKey, EnvelopeKeys: n.EnvelopeKeys}
 	owner, err := oauthpg.NewSigninService(d.PostgreSQL, config)
 	if err != nil {
 		t.Fatal("native signin construction", err)
@@ -317,6 +323,10 @@ func proveNativeSocialSessionCompletion(t *testing.T, ctx context.Context, c ref
 	}
 	if f.mode == "popup" {
 		proveNativeSocialSigninPopup(t, ctx, c, d, owner, service, r, start, f)
+		return
+	}
+	if f.mode == "form-post" {
+		proveNativeSocialSigninFormPost(t, ctx, d, owner, service, r, start, f)
 		return
 	}
 	provider := *f.provider.server.Client()

@@ -535,6 +535,12 @@ type referenceSocialOIDCIssuer struct {
 	// keySetOutage makes signature verification report an unavailable key
 	// source, not a signature that fails.
 	keySetOutage atomic.Bool
+	// formPostRedirect selects the form_post response mode for this exact
+	// redirect URI: authorize answers with the form the provider page would
+	// POST, carrying a front-channel ID token bound to the code by c_hash.
+	formPostRedirect string
+	// formPostClaims edits the front-channel ID token claims when set.
+	formPostClaims atomic.Pointer[func(map[string]any)]
 }
 
 func configureReferenceSocialOIDC(t *testing.T, c *reference.StoreConfiguration, origin string, linkOnly, postAuthentication bool, proxyRedirect ...string) *referenceSocialOIDCIssuer {
@@ -584,6 +590,11 @@ func (p *referenceSocialOIDCIssuer) serve(w http.ResponseWriter, r *http.Request
 	if r.URL.Path == "/authorize" && r.Method == http.MethodGet {
 		q := r.URL.Query()
 		redirect := q.Get("redirect_uri")
+		formPost := p.formPostRedirect != "" && redirect == p.formPostRedirect
+		if formPost && q.Get("response_mode") == "form_post" {
+			p.serveFormPost(w, q)
+			return
+		}
 		if q.Get("client_id") != "reference-social-client" || (redirect != p.redirect && (p.proxyRedirect == "" || redirect != p.proxyRedirect)) || q.Get("response_type") != "code" || q.Get("response_mode") != "query" || q.Get("code_challenge_method") != "S256" || len(q.Get("code_challenge")) != 43 || len(q.Get("nonce")) != 43 || len(q.Get("state")) != 43 {
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -1187,4 +1198,67 @@ func proveReferenceSocialConcurrentCallbacks(t *testing.T, ctx context.Context, 
 		t.Fatal("concurrent callbacks repeated exchange or lost their original owner")
 	}
 	return first.response
+}
+
+// serveFormPost answers a form_post authorization with the exact
+// application/x-www-form-urlencoded body the provider's page would POST to
+// the callback, in place of rendering that page.
+func (p *referenceSocialOIDCIssuer) serveFormPost(w http.ResponseWriter, q url.Values) {
+	if q.Get("client_id") != "reference-social-client" || q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || len(q.Get("code_challenge")) != 43 || len(q.Get("nonce")) != 43 || len(q.Get("state")) != 43 {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	body := url.Values{"state": {q.Get("state")}, "iss": {p.server.URL}}
+	if p.denyAuthorization.Swap(false) {
+		body.Set("error", "access_denied")
+		body.Set("error_description", "provider text never reflected")
+	} else {
+		id, err := identity.NewCommandID()
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		code := string(id)
+		subject := "stable-provider-subject"
+		if override := p.authorizeSubject.Load(); override != nil {
+			subject = *override
+		}
+		p.mu.Lock()
+		p.grants[code] = referenceSocialOIDCGrant{nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), subject: subject, redirect: p.formPostRedirect}
+		p.mu.Unlock()
+		sum := sha256.Sum256([]byte(code))
+		now := time.Now().UTC()
+		claims := map[string]any{"iss": p.server.URL, "aud": "reference-social-client", "sub": subject, "nonce": q.Get("nonce"), "iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(), "c_hash": base64.RawURLEncoding.EncodeToString(sum[:16])}
+		if edit := p.formPostClaims.Load(); edit != nil {
+			(*edit)(claims)
+		}
+		token, err := p.signClaims(claims)
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		body.Set("code", code)
+		body.Set("id_token", token)
+		body.Set("user", `{"name":{"firstName":"Ignored"}}`)
+	}
+	w.Header().Set("Content-Type", "application/x-www-form-urlencoded")
+	_, _ = w.Write([]byte(body.Encode()))
+}
+
+func (p *referenceSocialOIDCIssuer) signClaims(values map[string]any) (string, error) {
+	claims, err := json.Marshal(values)
+	if err != nil {
+		return "", err
+	}
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"ES256","kid":"social-test-key"}`))
+	input := header + "." + base64.RawURLEncoding.EncodeToString(claims)
+	digest := sha256.Sum256([]byte(input))
+	a, b, err := ecdsa.Sign(rand.Reader, p.key, digest[:])
+	if err != nil {
+		return "", err
+	}
+	signature := make([]byte, 64)
+	a.FillBytes(signature[:32])
+	b.FillBytes(signature[32:])
+	return input + "." + base64.RawURLEncoding.EncodeToString(signature), nil
 }
