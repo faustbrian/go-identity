@@ -118,6 +118,22 @@ func TestOneTapGlobalConsumerAcknowledgesCompromiseAndLogoutOnce(t *testing.T) {
  (SELECT state FROM identity.global_authority_consumers WHERE cascade_id=$1 AND consumer_id='identity/oauth/proxy')`, string(scope.CascadeID)).Scan(&risk, &proxy); err != nil || risk != "pending" || proxy != "pending" {
 				t.Fatal("the One Tap acknowledgement changed another consumer", risk, proxy, err)
 			}
+			if tc.reason == identity.GlobalAuthorityCompromise {
+				// The risk consumer still acknowledges live under v3.
+				tx, err := pool.Raw().Begin(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if a, err := AcknowledgeRiskGlobalConsumer(ctx, tx, riskScope, contracts["identity/risk"]); err != nil || a.AcknowledgedAt.IsZero() {
+					t.Fatal("the risk acknowledgement failed under the v3 shape", err)
+				}
+				if err := tx.Commit(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := pool.Raw().QueryRow(ctx, `SELECT state FROM identity.global_authority_consumers WHERE cascade_id=$1 AND consumer_id='identity/risk'`, string(scope.CascadeID)).Scan(&risk); err != nil || risk != "applied" {
+					t.Fatal("the risk acknowledgement is not durable under the v3 shape", risk, err)
+				}
+			}
 			if _, err := pool.Raw().Exec(ctx, `UPDATE identity.global_authority_consumers SET acknowledged_at=NULL WHERE cascade_id=$1 AND consumer_id='identity/oauth/onetap'`, string(scope.CascadeID)); err == nil {
 				t.Fatal("an applied One Tap consumer without its acknowledgement time was accepted")
 			}
@@ -125,5 +141,26 @@ func TestOneTapGlobalConsumerAcknowledgesCompromiseAndLogoutOnce(t *testing.T) {
 				t.Fatal("an unsupported consumer was applied")
 			}
 		})
+	}
+}
+
+// The One Tap shape replaces the risk shape by name: installing it where the
+// risk shape is absent fails instead of silently widening another shape.
+func TestOneTapGlobalConsumerMigrationRequiresTheRiskShape(t *testing.T) {
+	ctx, pool, _, _, _ := riskGlobalCascade(t, identity.GlobalAuthorityCompromise)
+	h, err := (OneTapGlobalConsumerMigrationSource{Version: 19}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `ALTER TABLE identity.global_authority_consumers DROP CONSTRAINT global_consumer_ack_shape_v2`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, h[0].UpSQL()); err == nil {
+		t.Fatal("the One Tap shape installed without the risk shape")
 	}
 }
