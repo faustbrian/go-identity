@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add `PlatformCatalogService` with the native
+  `identity.platform.permission-statement.create` and `.update` owners. Each
+  is keyed, decided at the catalog's current policy version for a
+  control-plane actor, and commits the statement, its history row and the
+  next policy version with a digest recomputed from storage in one original
+  command. Create assigns the stable statement ID from the command; update
+  fences the expected version, refuses built-in statements and returns the
+  roles that bind the statement. A same-key retry replays the original
+  result, also after the catalog moved. Receipts for these commands are
+  authorized on the `identity.platform` resource and the statement ID.
+
 - Add the native `identity.admin.permission-check` owner:
   `AdminRoleService` now implements the whole go-authorization v5
   `AuthorizationService`. Only an active user the policy allows on

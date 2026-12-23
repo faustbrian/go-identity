@@ -678,6 +678,12 @@ func authorizeCommandObservation(ctx context.Context, q identity.RecoveryQuery, 
 	if q.OperationID == identity.GlobalAuthorityAdvanceOperation {
 		return false, nil
 	}
+	if platformCatalogOperation(q.OperationID) {
+		if !validQuerySubject(q) || q.RecordID == "" {
+			return false, nil
+		}
+		return authorizeCommandResource(ctx, q, caller, policy, admission, platformResourceType, q.RecordID)
+	}
 	if tenantLifecycleOperation(q.OperationID) {
 		if policy == nil || !validQuerySubject(q) || q.RecordID != string(q.TenantID) || !queryScopeText(string(policy.tenantLifecycleDecisionTenant)) {
 			return false, nil
