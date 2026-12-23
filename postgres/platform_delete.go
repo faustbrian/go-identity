@@ -70,7 +70,10 @@ type PlatformDeletionResult struct {
 	HoldersTruncated bool
 	Rewritten        int
 	BlockedTenants   int
-	PolicyVersion    authorization.Revision
+	// DetachedRoles lists, sorted, the roles a statement's removal gave a new
+	// version without it.
+	DetachedRoles []authorization.RoleID
+	PolicyVersion authorization.Revision
 }
 
 // DeleteRole takes the next step of a role delete. The first call marks the
@@ -202,7 +205,7 @@ func (s *PlatformCatalogService) deleteStep(ctx context.Context, actor authoriza
 		if st.startReplacement != d.replacement || st.startDetach != d.detach {
 			return PlatformDeletionResult{}, identity.ConflictError{}
 		}
-		return PlatformDeletionResult{Phase: PlatformDeletionDeleted, PolicyVersion: authorization.Revision(st.finishPolicy)}, nil
+		return s.deletedResult(bounded, d, authorization.Revision(st.finishPolicy))
 	case !st.present:
 		return PlatformDeletionResult{}, identity.InvalidInputError{Field: d.kind + "_id"}
 	case st.builtin:
@@ -213,7 +216,10 @@ func (s *PlatformCatalogService) deleteStep(ctx context.Context, actor authoriza
 			return PlatformDeletionResult{}, identity.ConflictError{}
 		}
 		return s.runDeletionStep(ctx, actor, d, &platformRetireItem{deletion: d}, d.from)
-	case st.startReplacement != d.replacement || st.startDetach != d.detach || !st.retiring || st.version != d.from+1:
+	// A retiring item may have moved past its retire version since: a
+	// statement delete's detach gives a retiring role a new version. The
+	// start row and the retiring flag key the delete, not that version.
+	case st.startReplacement != d.replacement || st.startDetach != d.detach || !st.retiring || st.version <= d.from:
 		return PlatformDeletionResult{}, identity.ConflictError{}
 	}
 	holders, err := s.countHolders(bounded, d)
@@ -230,7 +236,7 @@ func (s *PlatformCatalogService) deleteStep(ctx context.Context, actor authoriza
 		}
 		return PlatformDeletionResult{Phase: PlatformDeletionDraining, Holders: min(holders, PlatformRoleImpactLimit), HoldersTruncated: holders > PlatformRoleImpactLimit, Rewritten: drained.rewritten, BlockedTenants: len(drained.blocked), PolicyVersion: p.revision}, nil
 	}
-	out, err := s.runDeletionStep(ctx, actor, d, &platformRemoveItem{deletion: d}, d.from+1)
+	out, err := s.runDeletionStep(ctx, actor, d, &platformRemoveItem{deletion: d}, st.version)
 	if errors.As(err, new(identity.ConflictError)) {
 		// Holders may have appeared between the read and the locked recount.
 		if holders, countErr := s.countHolders(bounded, d); countErr == nil && holders > 0 {
@@ -472,17 +478,19 @@ func (i *platformRemoveItem) apply(ctx context.Context, w Work, p *platformPhase
 	if holders > 0 {
 		return platformCatalogState{}, nil, platformHoldersError{count: holders}
 	}
-	tombstone := int64(d.from + 2)
+	// The tombstone follows the item's current version, which the delete step
+	// read and bound as the expected version.
+	tombstone := int64(p.expected + 1)
 	if d.kind == "role" {
 		role, _, found := state.role(authorization.RoleID(d.id))
-		if !found || state.builtinRole[role.ID] || !role.Retiring || role.Version != d.from+1 {
+		if !found || state.builtinRole[role.ID] || !role.Retiring || role.Version != p.expected {
 			return platformCatalogState{}, nil, conflict
 		}
 		write := func(ctx context.Context, w Work, to authorization.Revision) error {
 			if _, err := w.Exec(ctx, `DELETE FROM identity.platform_role_statements WHERE global_authority_id=$1 AND role_id=$2`, global, d.id); err != nil {
 				return err
 			}
-			count, err := w.Exec(ctx, `DELETE FROM identity.platform_roles WHERE global_authority_id=$1 AND role_id=$2 AND version=$3 AND retiring AND NOT builtin`, global, d.id, int64(d.from+1))
+			count, err := w.Exec(ctx, `DELETE FROM identity.platform_roles WHERE global_authority_id=$1 AND role_id=$2 AND version=$3 AND retiring AND NOT builtin`, global, d.id, int64(p.expected))
 			if err != nil {
 				return err
 			}
@@ -498,7 +506,7 @@ func (i *platformRemoveItem) apply(ctx context.Context, w Work, p *platformPhase
 	}
 	id := authorization.StatementID(d.id)
 	statement, _, found := state.statement(id)
-	if !found || state.builtin[id] || !statement.Retiring || statement.Version != d.from+1 {
+	if !found || state.builtin[id] || !statement.Retiring || statement.Version != p.expected {
 		return platformCatalogState{}, nil, conflict
 	}
 	// The explicit role disposition: every role still binding the statement
@@ -538,7 +546,7 @@ func (i *platformRemoveItem) apply(ctx context.Context, w Work, p *platformPhase
 		if _, err := w.Exec(ctx, `DELETE FROM identity.platform_role_statements WHERE global_authority_id=$1 AND statement_id=$2`, global, d.id); err != nil {
 			return err
 		}
-		count, err := w.Exec(ctx, `DELETE FROM identity.platform_statements WHERE global_authority_id=$1 AND statement_id=$2 AND version=$3 AND retiring AND NOT builtin`, global, d.id, int64(d.from+1))
+		count, err := w.Exec(ctx, `DELETE FROM identity.platform_statements WHERE global_authority_id=$1 AND statement_id=$2 AND version=$3 AND retiring AND NOT builtin`, global, d.id, int64(p.expected))
 		if err != nil {
 			return err
 		}
@@ -583,8 +591,39 @@ func (i *platformRemoveItem) committed(ctx context.Context, s *PlatformCatalogSe
 	if err := s.pool.Raw().QueryRow(ctx, `SELECT policy_version FROM identity.platform_deletion_finishes WHERE global_authority_id=$1 AND kind=$2 AND item_id=$3 AND from_version=$4 AND command_id=$5`, s.config.Catalog.c.GlobalAuthorityID, i.deletion.kind, i.deletion.id, int64(i.deletion.from), string(p.binding.CommandID)).Scan(&policy); err != nil {
 		return identity.UnknownCommitError{CommandID: p.binding.CommandID}
 	}
-	i.out = PlatformDeletionResult{Phase: PlatformDeletionDeleted, PolicyVersion: authorization.Revision(policy)}
+	out, err := s.deletedResult(ctx, i.deletion, authorization.Revision(policy))
+	if err != nil {
+		return err
+	}
+	i.out = out
 	return nil
+}
+
+// deletedResult rebuilds a finished delete's result from its history: the
+// roles detached are those whose version rows the finish wrote, other than a
+// deleted role's own tombstone.
+func (s *PlatformCatalogService) deletedResult(ctx context.Context, d platformDeletion, policy authorization.Revision) (PlatformDeletionResult, error) {
+	out := PlatformDeletionResult{Phase: PlatformDeletionDeleted, PolicyVersion: policy, DetachedRoles: []authorization.RoleID{}}
+	if d.kind != "statement" {
+		return out, nil
+	}
+	rows, err := s.pool.Raw().Query(ctx, `SELECT role_id FROM identity.platform_role_versions WHERE global_authority_id=$1 AND policy_version=$2 AND name IS NOT NULL LIMIT 257`, s.config.Catalog.c.GlobalAuthorityID, int64(policy))
+	if err != nil {
+		return PlatformDeletionResult{}, platformFailure(ctx, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var role string
+		if err := rows.Scan(&role); err != nil {
+			return PlatformDeletionResult{}, identity.UnavailableError{}
+		}
+		out.DetachedRoles = append(out.DetachedRoles, authorization.RoleID(role))
+	}
+	if err := rows.Err(); err != nil || len(out.DetachedRoles) > PlatformCatalogMaxRoles {
+		return PlatformDeletionResult{}, identity.UnavailableError{}
+	}
+	slices.Sort(out.DetachedRoles)
+	return out, nil
 }
 
 func (i *platformRemoveItem) result() PlatformDeletionResult { return i.out }

@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -81,7 +82,7 @@ func TestPlatformRoleDeleteRetiresDrainsAndRemoves(t *testing.T) {
 	if err != nil || deleted.Phase != PlatformDeletionDeleted || deleted.PolicyVersion != 6 || f.checkDigest(t) != 6 {
 		t.Fatal("remove", deleted, err)
 	}
-	if again, err := f.deleteRole(t, "root", "billing.reader", 1, ""); err != nil || again != deleted {
+	if again, err := f.deleteRole(t, "root", "billing.reader", 1, ""); err != nil || !reflect.DeepEqual(again, deleted) {
 		t.Fatal("repeat after delete", again, err)
 	}
 	var current, bound int
@@ -186,8 +187,11 @@ func TestPlatformStatementDeleteDetachesFromRoles(t *testing.T) {
 		t.Fatal("retire with detach", retired, err)
 	}
 	deleted, err := f.deleteStatement(t, b, 1, true)
-	if err != nil || deleted.Phase != PlatformDeletionDeleted || f.checkDigest(t) != deleted.PolicyVersion {
+	if err != nil || deleted.Phase != PlatformDeletionDeleted || f.checkDigest(t) != deleted.PolicyVersion || !slices.Equal(deleted.DetachedRoles, []authorization.RoleID{"billing.reader"}) {
 		t.Fatal("remove with detach", deleted, err)
+	}
+	if again, err := f.deleteStatement(t, b, 1, true); err != nil || !reflect.DeepEqual(again, deleted) {
+		t.Fatal("repeat after detach delete", again, err)
 	}
 	var version int64
 	var statements string
@@ -259,5 +263,39 @@ func TestPlatformDrainBlocksAndRefusesWithoutAuthority(t *testing.T) {
 	out, err := f.deleteRole(t, "root", "billing.reader", 1, "billing.other")
 	if err != nil || out.Phase != PlatformDeletionDraining || out.Rewritten != 0 || out.BlockedTenants != 2 || out.Holders != 2 {
 		t.Fatal("blocked drain", out, err)
+	}
+}
+
+// TestPlatformRoleDeleteFinishesAfterDetach retires a role, then deletes one
+// of its statements with detach, which gives the retiring role a new version.
+// The role delete still finishes, with its tombstone after that version.
+func TestPlatformRoleDeleteFinishesAfterDetach(t *testing.T) {
+	f := newPlatformStatementFixture(t)
+	a, b := f.twoStatements(t)
+	if _, err := f.createRole(t, "reader", "billing.reader", "Billing reader", a, b); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := f.deleteRole(t, "root", "billing.reader", 1, ""); err != nil || out.Phase != PlatformDeletionRetiring {
+		t.Fatal("retire role", out, err)
+	}
+	if _, err := f.deleteStatement(t, a, 1, true); err != nil {
+		t.Fatal("retire statement", err)
+	}
+	detached, err := f.deleteStatement(t, a, 1, true)
+	if err != nil || detached.Phase != PlatformDeletionDeleted || !slices.Equal(detached.DetachedRoles, []authorization.RoleID{"billing.reader"}) {
+		t.Fatal("detach delete", detached, err)
+	}
+	var version int64
+	var retiring bool
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT version,retiring FROM identity.platform_roles WHERE role_id='billing.reader'`).Scan(&version, &retiring); err != nil || version != 3 || !retiring {
+		t.Fatal("detach did not keep the role retiring at a new version", version, retiring, err)
+	}
+	deleted, err := f.deleteRole(t, "root", "billing.reader", 1, "")
+	if err != nil || deleted.Phase != PlatformDeletionDeleted || f.checkDigest(t) != deleted.PolicyVersion {
+		t.Fatal("role delete after detach", deleted, err)
+	}
+	var tombstone int64
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT max(version) FROM identity.platform_role_versions WHERE role_id='billing.reader' AND name IS NULL`).Scan(&tombstone); err != nil || tombstone != 4 {
+		t.Fatal("tombstone version", tombstone, err)
 	}
 }

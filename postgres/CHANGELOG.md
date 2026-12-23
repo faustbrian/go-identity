@@ -11,7 +11,10 @@
   the item is removed to a tombstone version, a statement is detached from
   every role still binding it, and the finish is recorded. Repeating a
   finished delete returns the same result. Built-ins are refused, and a
-  deleted role ID is never created again.
+  deleted role ID is never created again. A delete is keyed by its start and
+  the retiring flag, so a role that a statement's detach gave a new version
+  still finishes, with its tombstone after that version; a statement delete
+  reports the roles it detached.
 - Drain platform deletes: while holders remain, a delete step rewrites up to
   100 of them, across tenants, each through its own
   `identity.platform.catalog-drain` command in the holder's tenant, with the

@@ -380,6 +380,21 @@ func (q *platformDrainPhase) ApplyFeature(ctx context.Context, w Work, command i
 		return identity.FeatureReceipt{}, conflict
 	}
 	if q.rewrite.replacement != "" {
+		// The replacement's own row is held FOR SHARE as well, so it cannot be
+		// marked retiring or removed before this rewrite commits.
+		locked, err := w.Query(ctx, `SELECT retiring FROM identity.platform_roles WHERE global_authority_id=$1 AND role_id=$2 FOR SHARE`, global, string(q.rewrite.replacement))
+		if err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+		var replacementRetiring bool
+		present := locked.Next() && locked.Scan(&replacementRetiring) == nil
+		locked.Close()
+		if err := locked.Err(); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+		if !present || replacementRetiring {
+			return identity.FeatureReceipt{}, conflict
+		}
 		replacement := []authorization.RoleID{q.rewrite.replacement}
 		known, err := catalog.ContainsAssignment(ctx, w, q.revision, replacement, nil)
 		if err != nil {
