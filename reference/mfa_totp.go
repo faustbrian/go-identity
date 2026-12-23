@@ -90,28 +90,31 @@ func (MagicLinkTOTPCompletionConfig) LogValue() slog.Value {
 // configuration even when fmt suppresses methods on an unexported parent field.
 type magicLinkTOTPService struct{ state func() *magicLinkTOTPState }
 type magicLinkTOTPState struct {
-	pool           *database.Pool
-	request        *magicpg.RequestService
-	password       *passwordpg.SigninService
-	verification   *passwordpg.VerificationSigninService
-	passkey        *passkeypg.SigninService
-	phoneOTP       *otppg.PhoneSigninService
-	config         MagicLinkTOTPCompletionConfig
-	issuer         *capabilitypg.Issuer
-	directory      *kernel.Repository
-	continuation   *mfapg.ContinuationReader
-	factors        *mfapg.TOTPFactorReader
-	policy         *policy.AuthorityStore
-	crypto         *envelope.Service
-	verifier       mfa.TOTPVerifier
-	custody        risk.ProtectedProviderAdmissionCustody
-	counters       *riskpg.Repository
-	effect         *sessionpg.MFATOTPCompletionEffect
-	passkeyEffect  *sessionpg.MFAPasskeyTOTPCompletionEffect
-	recoveryKeys   mfapg.RecoveryVerificationKeys
-	recoveryEffect *sessionpg.MFARecoveryCompletionEffect
-	history        *kernel.Coordinator
-	trustedDevice  *passwordTOTPTrustedDevice
+	pool         *database.Pool
+	request      *magicpg.RequestService
+	password     *passwordpg.SigninService
+	verification *passwordpg.VerificationSigninService
+	passkey      *passkeypg.SigninService
+	phoneOTP     *otppg.PhoneSigninService
+	// phonePolicyVersion is the OTP signin command policy version that a
+	// phone SMS-code continuation records, distinct from completion policy.
+	phonePolicyVersion uint64
+	config             MagicLinkTOTPCompletionConfig
+	issuer             *capabilitypg.Issuer
+	directory          *kernel.Repository
+	continuation       *mfapg.ContinuationReader
+	factors            *mfapg.TOTPFactorReader
+	policy             *policy.AuthorityStore
+	crypto             *envelope.Service
+	verifier           mfa.TOTPVerifier
+	custody            risk.ProtectedProviderAdmissionCustody
+	counters           *riskpg.Repository
+	effect             *sessionpg.MFATOTPCompletionEffect
+	passkeyEffect      *sessionpg.MFAPasskeyTOTPCompletionEffect
+	recoveryKeys       mfapg.RecoveryVerificationKeys
+	recoveryEffect     *sessionpg.MFARecoveryCompletionEffect
+	history            *kernel.Coordinator
+	trustedDevice      *passwordTOTPTrustedDevice
 }
 
 func invalidTOTPCompletion() error {
@@ -541,7 +544,13 @@ func (s *magicLinkTOTPService) readNativeMFAInput(ctx context.Context, r nativeM
 		return nil, err
 	}
 	c, err := continuation.Bindings()
-	if err != nil || c.SourcePreAuthID != r.PreAuthID || c.Origin != r.Origin || c.PolicyVersion != state.config.Coordinator.AdmissionPolicy.PolicyVersion {
+	// Each origin's continuation records the policy version of the command
+	// that issued it: the completion policy, or the phone OTP signin policy.
+	continuationPolicy := state.config.Coordinator.AdmissionPolicy.PolicyVersion
+	if state.phoneOTP != nil {
+		continuationPolicy = state.phonePolicyVersion
+	}
+	if err != nil || c.SourcePreAuthID != r.PreAuthID || c.Origin != r.Origin || c.PolicyVersion != continuationPolicy {
 		return nil, identity.ForbiddenError{}
 	}
 	method := "totp"

@@ -172,7 +172,15 @@ func composePhoneOTPTOTP(c StoreConfiguration, d ReferenceDependencies, primary 
 		Risk:     risk.ProtectedProviderAdmissionCustodyConfig{Evaluation: evaluator, ConfigurationID: n.ConfigurationID, Keys: n.RiskKeys},
 		Counters: n.Counters, ComparisonKey: n.ComparisonKey, ComparisonKeyVersion: n.ComparisonKeyVersion, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID,
 	}
-	return newPhoneOTPTOTPService(d.PostgreSQL, primary, config, keys)
+	service, err := newPhoneOTPTOTPService(d.PostgreSQL, primary, config, keys)
+	if err != nil {
+		return nil, err
+	}
+	if o.PolicyVersion == 0 {
+		return nil, invalid
+	}
+	service.state().phonePolicyVersion = o.PolicyVersion
+	return service, nil
 }
 
 // PhoneOTPSigninService adds original code-free source resolution for trusted
