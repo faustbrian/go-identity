@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `VelocityGlobalObservation`, the native owner's sealed observation of
+  one exact activated chain for a global-authority cascade.
+  `VelocityNativeIssuer.ObserveGlobal` opens a handle dated by the chain's
+  timed eligibility check, and `ReleaseGlobal`, the post-read bracket, seals
+  the chain's tenant, namespace and epoch with that time only while the same
+  closure is current. Only the paired `VelocityNativeVerifier.GlobalObservation`
+  reads it.
+
 - Add `VelocityJournalIssuer.AcknowledgeObservedEligibility` and
   `VelocityNativeVerifier.EligibilityObserved`: an eligibility whose current
   primary check also returns the primary's own UTC time, reported by the
