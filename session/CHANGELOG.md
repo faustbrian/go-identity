@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `SessionService.PrepareAdminRoleSet` and `AdminRoleSetAdmission`: the
+  original administrator cookie session under the administrator-write
+  profile (fresh password session, TOTP under fifteen minutes old) with its
+  stored CSRF synchronizer checked, for `identity.admin.user-role-set`. The
+  actor is the caller's own user; the admission grants no role permission.
+
 - Add `GetResult.Validate()`: `ValidateAt` on the clock of the service that
   accepted the result. A check whose own reading is database time validates
   custody with it and judges the session with `Session.LifetimeAcross`.
