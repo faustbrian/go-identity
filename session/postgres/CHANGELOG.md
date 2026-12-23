@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `RetireAssertionOneTapPreAuth` also retires a signed-in One Tap link flow
+  when the retirement scope names its user: the original must be that user's
+  own link start and the flow committed to that user.
+
 - The active TOTP primary's keyed MFA entry points (`PrepareFactorUpdate`,
   `PrepareDisable` and `PrepareOTPSend`) return `identity.ProofDeniedError` for
   a synchronizer that fails the original session's CSRF check. Other custody

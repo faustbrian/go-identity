@@ -78,3 +78,48 @@ func TestOneTapOriginRetirementPreAuthKeepsOriginalSelectedScope(t *testing.T) {
 		t.Fatal("structural Work read original settlement")
 	}
 }
+
+// A link origin's retirement admits only that user's own link start and a
+// flow committed to that user.
+func TestOneTapLinkOriginRetirementPreAuthKeepsTheUsersScope(t *testing.T) {
+	start, link, provider, _ := oneTapLinkPreAuthFixture(t)
+	bound, err := link.ProviderBindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := kernel.OneTapOriginRetirementScope{TenantID: start.TenantID, OriginCommandID: start.CommandID, FlowID: bound.Transaction.Binding.ID,
+		GrantPurpose: "identity.oauth.onetap-link-callback", OriginUserID: start.UserID,
+		Source: kernel.OneTapOriginRetirementSource{ProviderID: provider.ProviderID, ProviderVersion: provider.ProviderVersion, ProviderEpoch: 11, DisabledVersion: 12, SourceGeneration: 1}}
+	if err := validateOneTapRetirementPreAuth(scope, start, link, provider); err != nil {
+		t.Fatal("the user's own link flow did not match its link start", err)
+	}
+	_, anonymousStart, anonymousRecord, _ := oneTapRetirementPreAuthFixture(t)
+	for name, alter := range map[string]func(*kernel.OneTapOriginRetirementScope, *identity.CommandBinding, *session.PreAuthTransaction){
+		"another user": func(s *kernel.OneTapOriginRetirementScope, b *identity.CommandBinding, _ *session.PreAuthTransaction) {
+			s.OriginUserID = "member-b"
+		},
+		"another user's start": func(_ *kernel.OneTapOriginRetirementScope, b *identity.CommandBinding, _ *session.PreAuthTransaction) {
+			b.UserID, b.ActorID = "member-b", "member-b"
+		},
+		"sign-in purpose": func(s *kernel.OneTapOriginRetirementScope, _ *identity.CommandBinding, _ *session.PreAuthTransaction) {
+			s.GrantPurpose = "identity.oauth.onetap-callback"
+		},
+		"anonymous record": func(_ *kernel.OneTapOriginRetirementScope, _ *identity.CommandBinding, r *session.PreAuthTransaction) {
+			*r = anonymousRecord
+		},
+		"anonymous start": func(_ *kernel.OneTapOriginRetirementScope, b *identity.CommandBinding, _ *session.PreAuthTransaction) {
+			*b = anonymousStart
+		},
+		"no user": func(s *kernel.OneTapOriginRetirementScope, _ *identity.CommandBinding, _ *session.PreAuthTransaction) {
+			s.OriginUserID = ""
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			candidate, binding, record := scope, start, link
+			alter(&candidate, &binding, &record)
+			if validateOneTapRetirementPreAuth(candidate, binding, record, provider) == nil {
+				t.Fatal("a mismatched link retirement was admitted")
+			}
+		})
+	}
+}

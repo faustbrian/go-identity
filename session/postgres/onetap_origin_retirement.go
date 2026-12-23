@@ -63,15 +63,29 @@ func retireOneTapPreAuth[R SessionRows](ctx context.Context, w PreAuthWriter[R],
 
 func validateOneTapRetirementPreAuth(scope kernel.OneTapOriginRetirementScope, original identity.CommandBinding, record session.PreAuthTransaction, selected session.PreAuthProviderBinding) error {
 	bound, err := record.ProviderBindings()
-	if err != nil || bound.Provider != selected || !assertionOneTapProvider(selected) || !validOneTapStartRecord(bound.Transaction, selected.Mode) ||
-		original.ValidateFor(kernel.OneTapStartOperation()) != nil || original.ActorKind != authorization.SubjectServiceAccount || original.UserID != "" ||
+	if err != nil || bound.Provider != selected || !assertionOneTapProvider(selected) ||
 		original.CommandID != scope.OriginCommandID || original.CorrelationID != string(original.CommandID) || original.TenantID != scope.TenantID ||
-		original.AnonymousFlowID != string(scope.FlowID) || original.RecordID != string(scope.FlowID) ||
-		scope.GrantPurpose != "identity.oauth.onetap-callback" || scope.Source.ProviderID != selected.ProviderID || scope.Source.ProviderVersion != selected.ProviderVersion {
+		original.RecordID != string(scope.FlowID) || scope.Source.ProviderID != selected.ProviderID || scope.Source.ProviderVersion != selected.ProviderVersion {
 		return identity.ForbiddenError{}
 	}
 	i := bound.Transaction.Binding.Intent
 	if bound.Transaction.Binding.ID != scope.FlowID || i.TenantID != scope.TenantID || original.PolicyID != i.PolicyID || original.PolicyVersion != i.PolicyVersion {
+		return identity.ForbiddenError{}
+	}
+	if scope.OriginUserID != "" {
+		// A signed-in link start: the user's own command and a flow committed
+		// to that user.
+		if scope.GrantPurpose != "identity.oauth.onetap-link-callback" || !validOneTapLinkStartRecord(bound.Transaction, selected.Mode) ||
+			original.ValidateFor(kernel.OneTapLinkStartOperation()) != nil || original.ActorKind != authorization.SubjectUser ||
+			original.UserID != scope.OriginUserID || string(original.ActorID) != string(original.UserID) || original.AnonymousFlowID != "" ||
+			!oneTapLinkSubjectMatches(i, scope.TenantID, scope.OriginUserID, scope.FlowID) {
+			return identity.ForbiddenError{}
+		}
+		return nil
+	}
+	if scope.GrantPurpose != "identity.oauth.onetap-callback" || !validOneTapStartRecord(bound.Transaction, selected.Mode) ||
+		original.ValidateFor(kernel.OneTapStartOperation()) != nil || original.ActorKind != authorization.SubjectServiceAccount || original.UserID != "" ||
+		original.AnonymousFlowID != string(scope.FlowID) {
 		return identity.ForbiddenError{}
 	}
 	return nil
