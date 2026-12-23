@@ -157,6 +157,13 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 			t.Fatal("foreign/scanner OTP attempt mutated protected state", r.StatusCode)
 		}
 	}
+	if p := f.otpLastLogin; p != nil {
+		var user string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT user_id FROM identity.identifiers WHERE tenant_id=$1 AND kind='email' AND canonical_value='registered@example.invalid'`, otpTenant).Scan(&user); err != nil {
+			t.Fatal("registered user unavailable", err)
+		}
+		p.start(t, ctx, f, user)
+	}
 	wrong := "000000"
 	if code == wrong {
 		wrong = "111111"
@@ -168,6 +175,9 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 	}
 	if localization != nil {
 		localization.assertWrongCode(t, r, payload, sent.CommandID)
+	}
+	if p := f.otpLastLogin; p != nil {
+		p.unchanged(t, ctx, f)
 	}
 	if f.completionFault != nil {
 		f.completionFault.armed.Store(true)
@@ -196,6 +206,9 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 	committed := facts()
 	if committed != [4]int{initial[0] + 2, initial[1] + 1, initial[2] + 1, initial[3] + 1} {
 		t.Fatal("OTP use and session issuance did not commit exactly once")
+	}
+	if p := f.otpLastLogin; p != nil {
+		p.recorded(t, ctx, f, string(signed.SessionID))
 	}
 	for range 2 {
 		recoveryResponse, recoveryPayload := invoke(http.MethodPost, "/v1/otp/signin/recover", map[string]any{"flowID": flow.FlowID, "recovery": signed.Recovery}, browser, "", origin)

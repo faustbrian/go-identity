@@ -825,6 +825,13 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	var signinOwner *otppg.SigninService
 	if o.Signin != nil {
 		signinConfig := *o.Signin
+		if signinConfig.LastLoginMethod != nil || signinConfig.LastLoginMethodID != "" {
+			return identity.InvalidInputError{Field: "reference_session_last_login_method"}
+		}
+		if emailOTPLastLoginSelected(c) {
+			policy := *c.Session.LastLoginMethod
+			signinConfig.LastLoginMethod, signinConfig.LastLoginMethodID = &policy, EmailOTPLoginMethod
+		}
 		if c.HTTPEmailSignin != nil {
 			// Public email login must compose real native factor authority;
 			// a permissive application authorizer cannot downgrade enrolled MFA.

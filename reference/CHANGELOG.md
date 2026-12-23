@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Durable last-login history records successful email OTP signins as
+  `email-otp` when the policy allows it, and refuses a policy naming any
+  method no wired signin records.
+
 - Add the opt-in `HTTPSocialOAuth.LinkToken` selection: token-mode link-start
   and `POST /v1/account/link-token` for signed-in platform clients that
   present a generic OIDC provider ID token. It requires `LinkStart` and a

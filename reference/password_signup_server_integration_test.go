@@ -533,6 +533,7 @@ type signupGraphExtensions struct {
 	magicLinkPolicyRefusal         *referenceMagicLinkPolicyRefusalFixture
 	emailOTPSendDelivery           *referenceEmailOTPSendDeliveryFixture
 	operationHooks                 *referenceOperationHooksFixture
+	otpLastLogin                   *referenceOTPLastLoginFixture
 	deliveryReceipt                *referenceDeliveryReceiptProof
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
@@ -3013,6 +3014,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.operationHooks; fixture != nil {
 		fixture.configure(t, &c)
 		f.operationHooks = fixture
+	}
+	if fixture := extensions.otpLastLogin; fixture != nil {
+		fixture.configure(t, &c)
+		f.otpLastLogin = fixture
 	}
 	// After every provider profile is configured (phone adds its own).
 	if receipt := extensions.deliveryReceipt; receipt != nil {

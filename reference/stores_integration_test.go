@@ -109,6 +109,7 @@ type liveStores struct {
 	usernameTOTP                       bool
 	confirmationHooks                  *confirmationHookProbe
 	operationHooks                     *referenceOperationHooksFixture
+	otpLastLogin                       *referenceOTPLastLoginFixture
 	afterVerificationSignin            func(session.Credential)
 	verificationMFAOriginalExpiry      *verificationMFAOriginalExpiryPolicy
 	verificationMFALateAuthority       *verificationMFALateAuthorityPolicy

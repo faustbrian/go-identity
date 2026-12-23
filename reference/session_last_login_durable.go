@@ -42,7 +42,8 @@ func composeSessionLastLoginMethods(c StoreConfiguration, d ReferenceDependencie
 	invalid := identity.InvalidInputError{Field: "reference_session_last_login_method"}
 	p := c.PasswordSignin
 	if !c.Session.LastLoginMethodHistory || !c.Session.LastLoginMethod.Allows("password") || p == nil ||
-		p.MFA != nil && !passwordTOTPLastLoginSelected(c) || d.PostgreSQL == nil || native == nil || !native.reader.Configured() {
+		p.MFA != nil && !passwordTOTPLastLoginSelected(c) || d.PostgreSQL == nil || native == nil || !native.reader.Configured() ||
+		!lastLoginMethodsRecorded(c) {
 		return nil, invalid
 	}
 	e := c.Session.Native.Execution
