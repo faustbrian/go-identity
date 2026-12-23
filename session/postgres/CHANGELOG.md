@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `NewPasskeySigninEffectWithLastLoginMethod`: passkey signins record the
+  configured method as the durable last-login observation inside their own
+  commit, with no second debit; users without consent get no write.
+
 - Add `NewOTPSigninEffectWithLastLoginMethod`: email and phone OTP signins
   record the configured method as the durable last-login observation inside
   their own commit, with no second debit; users without consent get no

@@ -24,6 +24,8 @@ type PasskeySigninEffect struct {
 	config    Config
 	profile   PasskeyAdmissionConfig
 	authority PasskeySessionAuthority
+	lastLogin *session.LastLoginMethodPolicy
+	method    session.LoginMethodID
 }
 
 // NewPasskeySigninEffect freezes explicit trusted native/RP composition without
@@ -36,6 +38,23 @@ func NewPasskeySigninEffect(c Config, p PasskeyAdmissionConfig, authority Passke
 	}
 	c.Schema = strings.Clone(c.Schema)
 	return &PasskeySigninEffect{native: Repository{schema: pgx.Identifier{c.Schema}.Sanitize(), maximumDuration: c.MaximumDuration}, config: c, profile: freezePasskeyProfile(p), authority: authority}, nil
+}
+
+// NewPasskeySigninEffectWithLastLoginMethod also records method as the
+// durable last-login observation inside each passkey signin's own commit,
+// under the parent signin's admission with no second debit. A user without
+// consent for policy's namespace and notice gets no write. Install both steps
+// of LastLoginMethodMigrationSource first.
+func NewPasskeySigninEffectWithLastLoginMethod(c Config, p PasskeyAdmissionConfig, authority PasskeySessionAuthority, policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*PasskeySigninEffect, error) {
+	if !policy.Allows(method) {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	effect, err := NewPasskeySigninEffect(c, p, authority)
+	if err != nil {
+		return nil, err
+	}
+	effect.lastLogin, effect.method = &policy, method
+	return effect, nil
 }
 
 func passkeyEffectScope(w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command) (identity.CommandBinding, kernel.LifecyclePlan, error) {
@@ -77,6 +96,11 @@ func (e *PasskeySigninEffect) Apply(ctx context.Context, w kernel.Work, owner ke
 	}
 	if err := e.native.writeIssuedSession(bounded, w, b, transition, record, spec); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if e.lastLogin != nil {
+		if err := recordLastLoginMethod(bounded, w, e.native.schema, *e.lastLogin, spec, e.method, spec.Authentication.Proof.IssuedAt); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	if err := RequireSession(bounded, w, e.config, record); err != nil {
 		return identity.FeatureReceipt{}, err

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -192,5 +193,28 @@ func TestPasskeySessionRevocationRequiresExplicitMatchingOwner(t *testing.T) {
 		if !bytes.Contains([]byte(fmt.Sprintf("%#v", value)), []byte("redacted")) {
 			t.Fatal("passkey configuration formatting disclosed scope")
 		}
+	}
+}
+
+func TestPasskeySigninEffectLastLoginMethodRequiresAllowedMethod(t *testing.T) {
+	_, _, profile := passkeySessionFixture(t)
+	policy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
+		Namespace: "application", NoticeVersion: "notice-v1", Retention: time.Hour, Methods: []session.LoginMethodID{"password", "passkey"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := Config{Schema: "session_store", MaximumDuration: time.Second}
+	for name, tc := range map[string]struct {
+		policy session.LastLoginMethodPolicy
+		method session.LoginMethodID
+	}{"zero policy": {session.LastLoginMethodPolicy{}, "passkey"}, "unselected method": {policy, "email-otp"}} {
+		if effect, err := NewPasskeySigninEffectWithLastLoginMethod(config, profile, &passkeyTestAuthority{}, tc.policy, tc.method); effect != nil || !errors.Is(err, session.ErrInvalidSessionCommand) {
+			t.Fatal("passkey recorder accepted an unselected method", name, err)
+		}
+	}
+	effect, err := NewPasskeySigninEffectWithLastLoginMethod(config, profile, &passkeyTestAuthority{}, policy, "passkey")
+	if effect == nil || err != nil || effect.lastLogin == nil || effect.method != "passkey" {
+		t.Fatal("selected passkey method was not recorded", err)
 	}
 }
