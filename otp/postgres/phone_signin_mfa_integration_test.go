@@ -37,7 +37,7 @@ import (
 type phoneMFAScenario struct{ mode string }
 
 func TestNativePhoneMFASigninPostgres(t *testing.T) {
-	for _, mode := range []string{"continuation", "wrong-code", "foreign-cookie", "stale-factor", "rollback", "known-empty", "ordinary-known-empty", "ordinary-enrolled", "enrolled-no-totp"} {
+	for _, mode := range []string{"continuation", "wrong-code", "known-empty-wrong-code", "foreign-cookie", "stale-factor", "rollback", "known-empty", "ordinary-known-empty", "ordinary-enrolled", "enrolled-no-totp"} {
 		t.Run(mode, func(t *testing.T) {
 			testPublicSendPostgresScenario(t, false, false, &publicSigninScenario{anonymous: true, phoneMFA: &phoneMFAScenario{mode: mode}})
 		})
@@ -124,7 +124,7 @@ func testNativePhoneMFASignin(t *testing.T, ctx context.Context, db *pgx.Conn, p
 		return raw
 	}
 	active := 1
-	if scenario.mode == "known-empty" || scenario.mode == "ordinary-known-empty" {
+	if scenario.mode == "known-empty" || scenario.mode == "ordinary-known-empty" || scenario.mode == "known-empty-wrong-code" {
 		active = 0
 	}
 	if _, err := db.Exec(ctx, `INSERT INTO identity_mfa.factor_authorities VALUES($1,$2,7,$3,$4,'identity.password.signup')`, tenant, user, active, seedCommand("identity.password.signup")); err != nil {
@@ -218,7 +218,7 @@ func testNativePhoneMFASignin(t *testing.T, ctx context.Context, db *pgx.Conn, p
 		t.Fatal(err)
 	}
 	request := otp.SigninRequest{TenantID: tenant, Caller: caller, Flow: flow, SendCommandID: sent.CommandID, Code: code}
-	if scenario.mode == "wrong-code" {
+	if scenario.mode == "wrong-code" || scenario.mode == "known-empty-wrong-code" {
 		wrong := "000000"
 		if message.Body == wrong {
 			wrong = "000001"
@@ -269,13 +269,25 @@ CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identit
 		}
 		wantUsed, wantFailed := 0, 0
 		switch scenario.mode {
-		case "wrong-code":
+		case "wrong-code", "known-empty-wrong-code":
 			wantUsed, wantFailed = 1, 1
 		case "rollback":
 			wantUsed = 1
 		}
 		if signinErr == nil || result.Continuation != nil || children != 0 || continuations != 0 || used != wantUsed || failed != wantFailed || finalized != 0 || consumed != 0 {
 			t.Fatal("native phone denial/rollback changed original state", signinErr, used, failed, children, continuations, finalized, consumed)
+		}
+		if scenario.mode == "wrong-code" || scenario.mode == "known-empty-wrong-code" {
+			// The charged denial is retained history: recovery reports it as
+			// not committed for the original command, with no continuation.
+			recoverCaller := caller.Clone()
+			recoverCaller.Request.Action = "identity.phone.signin.recover"
+			recoverCaller.Request.Resource.ID = "identity.phone.signin"
+			history, err := service.RecoverSignin(ctx, otp.SigninRecoveryRequest{TenantID: tenant, Caller: recoverCaller, Flow: flow, Recovery: result.Recovery})
+			b, _ := result.Recovery.Bindings()
+			if err == nil || history.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || !history.Issuance.Replayed || history.Issuance.CommandID != b.Attempt.CommandID || history.Continuation != nil || history.SessionID != "" {
+				t.Fatal("denied phone signin history was not recovered as not committed", scenario.mode, err, history.Issuance.CommitOutcome)
+			}
 		}
 		if scenario.mode == "rollback" {
 			if _, err := db.Exec(ctx, `DROP TRIGGER reject_phone_mfa_child ON public.capability_identity_one_use`); err != nil {

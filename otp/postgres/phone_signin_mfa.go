@@ -339,7 +339,12 @@ func (s *SigninService) recoverPhoneMFA(ctx context.Context, r otp.SigninRecover
 	caller := s.source.planCaller(r.Caller, q)
 	challenge, record, found, err := m.recovery.QueryPhoneOTPMFAChallenge(ctx, q, caller)
 	if err != nil && !found {
-		// Classification failed: never guess the ordinary single-factor history.
+		// A retained definite denial was observed and its plan has no
+		// continuation: it is ordinary single-factor history. Anything else,
+		// including a refused disclosure, failed classification; never guess.
+		if record.Outcome == identity.CommitOutcomeNotCommitted && record.Feature != nil {
+			return otp.SigninResult{}, false, nil
+		}
 		return otp.SigninResult{}, true, err
 	}
 	if !found {
