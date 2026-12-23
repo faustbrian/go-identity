@@ -10,8 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"unicode"
-	"unicode/utf8"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -88,6 +87,16 @@ func TestBreakGlassIssueBodyClosedBoundedNativeProfile(t *testing.T) {
 		{"recipient overflow", change(`named-recipient`, strings.Repeat("r", 129)), false},
 		{"recipient whitespace", change(`named-recipient`, "named recipient"), false},
 		{"recipient control", change(`named-recipient`, `named\u007frecipient`), false},
+		{"recipient utf8", change(`named-recipient`, `empfänger`), true},
+		{"recipient C0 control", change(`named-recipient`, `named\u0007recipient`), false},
+		{"expiry", change(`"policyVersion":7`, `"policyVersion":7,"expiresAt":"2030-01-01T00:10:00Z"`), true},
+		{"expiry offset", change(`"policyVersion":7`, `"policyVersion":7,"expiresAt":"2030-01-01T01:10:00+01:00"`), false},
+		{"expiry subsecond", change(`"policyVersion":7`, `"policyVersion":7,"expiresAt":"2030-01-01T00:10:00.5Z"`), false},
+		{"expiry number", change(`"policyVersion":7`, `"policyVersion":7,"expiresAt":1893456600`), false},
+		{"expiry null", change(`"policyVersion":7`, `"policyVersion":7,"expiresAt":null`), false},
+		{"line separator reason", change(`"  restore owner access  "`, `"restore\u2028access"`), false},
+		{"paragraph separator reason", change(`"  restore owner access  "`, `"restore\u2029access"`), false},
+		{"format character reason", change(`"  restore owner access  "`, `"restore\u200baccess"`), false},
 		{"missing reason", change(`,"reason":"  restore owner access  "`, ""), false},
 		{"null reason", change(`"  restore owner access  "`, `null`), false},
 		{"blank reason", change(`"  restore owner access  "`, `" \u2003 "`), false},
@@ -159,8 +168,10 @@ func TestBreakGlassIssueWireClosedRevealAndRetryProfiles(t *testing.T) {
 		t.Fatal("wire selects a different operation")
 	}
 	body := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
-	if body["additionalProperties"] != false || !slices.Equal(body["required"].([]any), []any{"organizationID", "policyVersion", "recipient", "reason"}) || len(body["properties"].(map[string]any)) != 4 {
-		t.Fatal("wire accepts caller-selected authority, expiry or command identity")
+	bodyProperties := body["properties"].(map[string]any)
+	_, optionalExpiry := bodyProperties["expiresAt"]
+	if body["additionalProperties"] != false || !slices.Equal(body["required"].([]any), []any{"organizationID", "policyVersion", "recipient", "reason"}) || len(bodyProperties) != 5 || !optionalExpiry {
+		t.Fatal("wire accepts caller-selected authority or command identity, or lost the optional bounded expiry")
 	}
 	parameters := definition["parameters"].([]any)
 	if len(parameters) != 1 || parameters[0].(map[string]any)["name"] != "Idempotency-Key" || parameters[0].(map[string]any)["in"] != "header" || parameters[0].(map[string]any)["required"] != true {
@@ -203,7 +214,8 @@ func TestBreakGlassIssueWireClosedRevealAndRetryProfiles(t *testing.T) {
 }
 
 func FuzzBreakGlassIssueBody(f *testing.F) {
-	for _, seed := range []string{breakGlassIssueBody, `{}`, `{"reason":null}`, strings.Replace(breakGlassIssueBody, `"policyVersion":7`, `"policyVersion":18446744073709551615`, 1)} {
+	for _, seed := range []string{breakGlassIssueBody, `{}`, `{"reason":null}`,
+		strings.Replace(breakGlassIssueBody, `"policyVersion":7`, `"policyVersion":7,"expiresAt":"2030-01-01T00:10:00Z"`, 1), strings.Replace(breakGlassIssueBody, `"policyVersion":7`, `"policyVersion":18446744073709551615`, 1)} {
 		f.Add(seed)
 	}
 	key, err := identity.NewIdempotencyKey([]byte("original-browser-issuance"))
@@ -224,13 +236,33 @@ func FuzzBreakGlassIssueBody(f *testing.F) {
 		if request.Key != key || request.PolicyVersion == 0 || request.PolicyVersion == math.MaxUint64 || len(request.OrganizationID) == 0 || len(request.OrganizationID) > 128 || len(request.Recipient) == 0 || len(request.Recipient) > 128 {
 			t.Fatal("accepted unbound request or invalid native identity/revision")
 		}
-		for _, id := range []string{string(request.OrganizationID), string(request.Recipient)} {
-			if strings.IndexFunc(id, func(r rune) bool { return r < '!' || r > '~' }) >= 0 {
-				t.Fatal("accepted noncanonical native identifier")
-			}
+		if strings.IndexFunc(string(request.OrganizationID), func(r rune) bool { return r < '!' || r > '~' }) >= 0 {
+			t.Fatal("accepted noncanonical native organization identifier")
 		}
-		if len(request.Reason) > 1024 || strings.TrimSpace(request.Reason) == "" || !utf8.ValidString(request.Reason) || strings.IndexFunc(request.Reason, unicode.IsControl) >= 0 {
+		if !sso.ValidBreakGlassRecipient(request.Recipient) {
+			t.Fatal("accepted a recipient outside the identity user ID profile")
+		}
+		if sso.ValidateBreakGlassReason(request.Reason) != nil {
 			t.Fatal("accepted reason outside native bounds")
 		}
+		if !request.ExpiresAt.IsZero() && (request.ExpiresAt.Location() != time.UTC || request.ExpiresAt.Nanosecond() != 0) {
+			t.Fatal("accepted an expiry that is not a canonical whole-second UTC instant")
+		}
 	})
+}
+
+func TestBreakGlassIssueBodyDecodesTheExpiryAsUTC(t *testing.T) {
+	key, err := identity.NewIdempotencyKey([]byte("bounded-expiry"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Replace(breakGlassIssueBody, `"policyVersion":7`, `"policyVersion":7,"expiresAt":"2030-01-01T00:10:00Z"`, 1)
+	request, err := breakGlassIssueTestDecode(body, key)
+	want := time.Date(2030, 1, 1, 0, 10, 0, 0, time.UTC)
+	if err != nil || !request.ExpiresAt.Equal(want) || request.ExpiresAt.Location() != time.UTC {
+		t.Fatal("expiry did not decode as the exact UTC instant", err, request.ExpiresAt)
+	}
+	if plain, err := breakGlassIssueTestDecode(breakGlassIssueBody, key); err != nil || !plain.ExpiresAt.IsZero() {
+		t.Fatal("omitted expiry did not select the full bound", err)
+	}
 }

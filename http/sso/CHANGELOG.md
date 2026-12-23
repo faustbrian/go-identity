@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The break-glass issue body accepts an optional `expiresAt`, a whole-second
+  UTC RFC 3339 instant that shortens the grant; the native owner refuses one
+  past the fifteen-minute bound or not after issuance. Recipients follow the
+  identity user ID profile, so UTF-8 IDs are accepted, and the reason check
+  now matches the native rule exactly, refusing Cf, Zl and Zp as well as Cc.
+
 - The enforcement-update disable profile now requires `domain`, the current
   required revision's recorded domain, which native deactivation compares
   under the policy row lock; a different domain is a conflict. Callers must
