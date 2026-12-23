@@ -204,6 +204,11 @@ func composeEnterpriseOIDC(c StoreConfiguration, d ReferenceDependencies, evalua
 	n := *c.EnterpriseOIDC
 	selectedSession := c.Session.Native.Execution
 	invalid := identity.InvalidInputError{Field: "reference_enterprise_oidc"}
+	lastLogin, ok := enterpriseSSOLastLogin(c, n.Completion.LastLoginMethod)
+	if !ok {
+		return nil, invalid
+	}
+	n.Completion.LastLoginMethod = lastLogin
 	if n.Routing.Clock != nil || n.Routing.Envelope != nil || n.Login.Session != (sessionpg.Config{}) || n.Login.GlobalAuthorityID != "" ||
 		n.Login.Envelope != nil || n.Login.AuditRetentionPolicyVersion != 0 || n.Login.Risk.Evaluation != (risk.Evaluator{}) || len(n.Login.Risk.Keys) != 0 ||
 		n.Completion.Issuer.Clock != nil || len(n.Login.Profiles) != 1 || len(n.Completion.Profiles) != 1 {

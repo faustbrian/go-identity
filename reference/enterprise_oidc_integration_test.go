@@ -528,7 +528,9 @@ func proveReferenceEnterpriseOIDCJourney(t *testing.T, ctx context.Context, base
 	proveReferenceEnterpriseOIDCCookieJourney(t, ctx, base, origin, features, provider, selected, nil, nil)
 }
 
-func proveReferenceEnterpriseOIDCCookieJourney(t *testing.T, ctx context.Context, base *http.Client, origin string, features reference.FeatureSet, provider *referenceEnterpriseIssuer, selected enterpriseProvisioned, created func(identity.UserID), whileAuthenticated func(identity.UserID, *http.Cookie, string)) {
+// observe, when present, sees "start" with the exact provider callback URL
+// and browser before the real callback, and "signed" after it commits.
+func proveReferenceEnterpriseOIDCCookieJourney(t *testing.T, ctx context.Context, base *http.Client, origin string, features reference.FeatureSet, provider *referenceEnterpriseIssuer, selected enterpriseProvisioned, created func(identity.UserID), whileAuthenticated func(identity.UserID, *http.Cookie, string), observe ...func(phase, callbackURL string, client *http.Client)) {
 	t.Helper()
 	previousPosts := provider.posts.Load()
 	method, callbackPath := "sso-oidc", "/sso/oidc/callback"
@@ -631,9 +633,15 @@ func proveReferenceEnterpriseOIDCCookieJourney(t *testing.T, ctx context.Context
 		_ = response.Body.Close()
 		return response
 	}
+	for _, hook := range observe {
+		hook("start", callbackURL, &client)
+	}
 	callback := getCallback()
 	if callback.StatusCode != http.StatusSeeOther || callback.Header.Get("Location") != success || provider.posts.Load() != previousPosts+1 || len(callback.Cookies()) != 2 {
 		t.Fatal("linked enterprise login did not deliver one committed browser session", callback.StatusCode, provider.posts.Load())
+	}
+	for _, hook := range observe {
+		hook("signed", callbackURL, &client)
 	}
 	if provider.oauth2 && provider.identities.Load() != previousPosts+1 {
 		t.Fatal("OAuth2 sign-in must authenticate the separate identity endpoint")

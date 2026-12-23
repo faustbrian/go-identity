@@ -203,6 +203,11 @@ func composeEnterpriseSAML(c StoreConfiguration, d ReferenceDependencies, evalua
 	n := *c.EnterpriseSAML
 	selected := c.Session.Native.Execution
 	invalid := identity.InvalidInputError{Field: "reference_enterprise_saml"}
+	lastLogin, ok := enterpriseSSOLastLogin(c, n.Completion.LastLoginMethod)
+	if !ok {
+		return nil, invalid
+	}
+	n.Completion.LastLoginMethod = lastLogin
 	if n.Routing.Clock != nil || n.Routing.Envelope != nil || n.Login.Session != (sessionpg.Config{}) || n.Login.GlobalAuthorityID != "" ||
 		n.Login.Envelope != nil || n.Login.AuditRetentionPolicyVersion != 0 || n.Login.Risk.Evaluation != (risk.Evaluator{}) || len(n.Login.Risk.Keys) != 0 ||
 		len(n.Login.Profiles) != 0 || n.Completion.Issuer.Clock != nil || n.Completion.Verify != nil {

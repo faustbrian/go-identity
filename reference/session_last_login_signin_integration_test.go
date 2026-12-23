@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,6 +93,61 @@ func proveReferenceMagicLinkLastLogin(t *testing.T, consented bool) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{methodLastLogin: fixture}, false, true)
 	if !fixture.proved {
 		t.Fatal("magic-link last-login proof skipped")
+	}
+}
+
+// A successful social OIDC signin records "oidc:<provider>" inside its own
+// commit; a provider denial writes nothing; without consent nothing is
+// written either. All run over real HTTPS against the controlled provider.
+func TestReferenceSocialOIDCLastLoginHTTPS(t *testing.T) {
+	for _, scenario := range []struct {
+		name              string
+		consented, denied bool
+	}{{"recorded", true, false}, {"provider-denial", true, true}, {"privacy-disabled", false, false}} {
+		t.Run(scenario.name, func(t *testing.T) {
+			fixture := &referenceLastLoginFixture{method: "oidc:reference-oidc", consented: scenario.consented}
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCHTTPSignin: true, socialOIDCHTTPDenial: scenario.denied, methodLastLogin: fixture}, true)
+			if !fixture.proved {
+				t.Fatal("social OIDC last-login proof skipped")
+			}
+		})
+	}
+}
+
+// A successful One Tap signin records its provider's "oidc:<provider>"
+// inside its own commit; the foreign-browser, wrong double-submit and forged
+// signature denials before it write nothing.
+func TestReferenceOneTapLastLoginHTTPS(t *testing.T) {
+	for _, consented := range []bool{true, false} {
+		name := "recorded"
+		if !consented {
+			name = "privacy-disabled"
+		}
+		t.Run(name, func(t *testing.T) {
+			fixture := &referenceLastLoginFixture{method: "oidc:google", consented: consented}
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, oneTapPopup: true, methodLastLogin: fixture}, true)
+			if !fixture.proved {
+				t.Fatal("One Tap last-login proof skipped")
+			}
+		})
+	}
+}
+
+// A successful enterprise OIDC signin records the organization-free "sso"
+// inside its own commit; a forged-state callback before it writes nothing.
+func TestReferenceEnterpriseSSOLastLoginHTTPS(t *testing.T) {
+	for _, consented := range []bool{true, false} {
+		name := "recorded"
+		if !consented {
+			name = "privacy-disabled"
+		}
+		t.Run(name, func(t *testing.T) {
+			fixture := &referenceLastLoginFixture{method: "sso", consented: consented}
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, organization: true, enterpriseOIDC: true, methodLastLogin: fixture})
+			if !fixture.proved {
+				t.Fatal("enterprise SSO last-login proof skipped")
+			}
+		})
 	}
 }
 
@@ -227,6 +283,8 @@ func (p *referenceLastLoginFixture) recorded(t *testing.T, ctx context.Context, 
 		}
 		authenticated := stored.OTP.AuthenticatedAt
 		switch {
+		case strings.HasPrefix(string(p.method), "oidc:") || strings.HasPrefix(string(p.method), "oauth:") || p.method == "sso":
+			authenticated = stored.Authentication.Proof.IssuedAt
 		case p.method == reference.PasskeyLoginMethod:
 			authenticated = stored.Authentication.Proof.IssuedAt
 		case p.method == reference.MagicLinkLoginMethod:

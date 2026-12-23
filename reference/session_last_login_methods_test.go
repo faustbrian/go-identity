@@ -5,6 +5,7 @@ import (
 	"time"
 
 	magicpg "github.com/faustbrian/go-identity/magiclink/postgres"
+	"github.com/faustbrian/go-identity/oauth"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
@@ -50,6 +51,13 @@ func TestLastLoginMethodsRequireRecordingOwners(t *testing.T) {
 		}
 		return c
 	}
+	social := func(c StoreConfiguration, signup bool) StoreConfiguration {
+		c.SocialOAuth = &SocialOAuthConfiguration{Providers: []oauth.Provider{lastLoginOIDCProvider{}, lastLoginOAuth2Provider{}}, Signin: &SocialOAuthSigninConfiguration{}}
+		if signup {
+			c.SocialOAuth.Signin.Signup = &SocialOAuthSignupConfiguration{}
+		}
+		return c
+	}
 	for name, tc := range map[string]struct {
 		c  StoreConfiguration
 		ok bool
@@ -69,6 +77,28 @@ func TestLastLoginMethodsRequireRecordingOwners(t *testing.T) {
 		"magic link without owner":  {config(policy("password", MagicLinkLoginMethod), false, ""), false},
 		"magic link other store":    {magicLink(config(policy("password", MagicLinkLoginMethod), false, ""), "other_store", false), false},
 		"magic link mfa challenge":  {magicLink(config(policy("password", MagicLinkLoginMethod), false, ""), "session_store", true), false},
+		"oidc provider wired":       {social(config(policy("password", "oidc:google"), false, ""), false), true},
+		"oauth provider wired":      {social(config(policy("password", "oauth:github", "oidc:google"), false, ""), false), true},
+		"social signup wired":       {social(config(policy("password", "oidc:google"), false, ""), true), true},
+		"provider protocol swapped": {social(config(policy("password", "oauth:google"), false, ""), false), false},
+		"provider not configured":   {social(config(policy("password", "oidc:gitlab"), false, ""), false), false},
+		"provider without signin":   {config(policy("password", "oidc:google"), false, ""), false},
+		"sso oidc wired": {func() StoreConfiguration {
+			c := config(policy("password", "sso"), false, "")
+			c.EnterpriseOIDC = &EnterpriseOIDCConfiguration{}
+			return c
+		}(), true},
+		"sso saml wired": {func() StoreConfiguration {
+			c := config(policy("password", "sso"), false, "")
+			c.EnterpriseSAML = &EnterpriseSAMLConfiguration{}
+			return c
+		}(), true},
+		"sso oauth2 wired": {func() StoreConfiguration {
+			c := config(policy("password", "sso"), false, "")
+			c.EnterpriseOAuth2 = &EnterpriseOAuth2Configuration{}
+			return c
+		}(), true},
+		"sso without owner":         {config(policy("password", "sso"), false, ""), false},
 		"unknown provider":          {config(policy("password", "oidc:custom"), true, "session_store"), false},
 		"totp without password mfa": {config(policy("password", "totp"), false, ""), false},
 	} {
@@ -76,4 +106,16 @@ func TestLastLoginMethodsRequireRecordingOwners(t *testing.T) {
 			t.Fatal("recording-owner check misjudged", name)
 		}
 	}
+}
+
+type lastLoginOIDCProvider struct{ oauth.Provider }
+
+func (lastLoginOIDCProvider) ID() string { return "google" }
+
+type lastLoginOAuth2Provider struct{ oauth.Provider }
+
+func (lastLoginOAuth2Provider) ID() string { return "github" }
+
+func (lastLoginOAuth2Provider) OAuth2Profile() oauth.OAuth2UserInfoProfile {
+	return oauth.OAuth2UserInfoProfile{}
 }

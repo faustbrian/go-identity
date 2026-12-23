@@ -123,14 +123,26 @@ func composeOneTap(c StoreConfiguration, d ReferenceDependencies, selectedSessio
 	} else if n.DirectAssertion {
 		newStart, newCompletion = oauthpg.NewAssertionOneTapStartService, oauthpg.NewAssertionOneTapCompletionService
 	}
+	var selectedCompletion *oauthpg.OneTapCompletionConfig
+	if n.Completion != nil {
+		if n.Completion.LastLoginMethod != nil {
+			return nil, invalid
+		}
+		owned := *n.Completion
+		if _, selected := oneTapLastLoginMethod(c); selected {
+			lastLogin := *c.Session.LastLoginMethod
+			owned.LastLoginMethod = &lastLogin
+		}
+		selectedCompletion = &owned
+	}
 	var service *oauthpg.OneTapStartService
 	var complete *oauthpg.OneTapCompletionService
 	var err error
 	if n.Signup != nil {
-		if !n.DirectAssertion || n.Redirect || n.Completion == nil {
+		if !n.DirectAssertion || n.Redirect || selectedCompletion == nil {
 			return nil, invalid
 		}
-		service, complete, err = composeOneTapSignup(c, d, start, *n.Completion)
+		service, complete, err = composeOneTapSignup(c, d, start, *selectedCompletion)
 	} else {
 		service, err = newStart(d.PostgreSQL, start)
 	}
@@ -139,8 +151,8 @@ func composeOneTap(c StoreConfiguration, d ReferenceDependencies, selectedSessio
 	}
 	state := &oneTapState{start: service, complete: complete, profile: start.Provider.Profile(), issuance: start.Issuance, signup: n.Signup != nil,
 		schema: start.Schema, session: execution.Repository, tenant: start.TenantID, audience: execution.Profile.Audience, duration: start.MaximumDuration, redirect: n.Redirect, directAssertion: n.DirectAssertion}
-	if n.Completion != nil {
-		completion := *n.Completion
+	if selectedCompletion != nil {
+		completion := *selectedCompletion
 		if completion.PolicyNamespace != execution.Profile.PolicyNamespace || completion.Audience != execution.Profile.Audience ||
 			!sessionIssuanceMatches(*c.Session, completion.Issuer, completion.CSRF) || !oneTapFlowKeyRetained(start.Issuance.LookupKey, completion.FlowKeys) {
 			return nil, invalid

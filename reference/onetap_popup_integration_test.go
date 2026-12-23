@@ -18,6 +18,7 @@ import (
 
 	coreoidc "github.com/coreos/go-oidc/v3/oidc"
 	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	"github.com/faustbrian/go-identity/reference"
@@ -144,7 +145,14 @@ type referenceOneTapPopupStart struct {
 // existing linked human through the established account fixture; all browser
 // issuance, provider validation, admission, persistence and session reads use
 // the assembled Reference server over TLS.
-func proveReferenceOneTapPopupTLS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, baseClient *http.Client, endpoint, origin string, signing *rsa.PrivateKey) {
+// lastLogin, when present, observes the durable last-login row at "start"
+// (before the denials), "denied" (after them) and "signed" (after success).
+func proveReferenceOneTapPopupTLS(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, baseClient *http.Client, endpoint, origin string, signing *rsa.PrivateKey, lastLogin ...func(string, identity.UserID)) {
+	observe := func(phase string, user identity.UserID) {
+		for _, hook := range lastLogin {
+			hook(phase, user)
+		}
+	}
 	t.Helper()
 	user, _ := seedEnterpriseAdministrator(t, ctx, deps.PostgreSQL, c)
 	profile := c.OneTap.Start.Provider.Profile()
@@ -241,6 +249,7 @@ func proveReferenceOneTapPopupTLS(t *testing.T, ctx context.Context, c reference
 		}
 	}
 	readSession([]*http.Cookie{device}, false)
+	observe("start", user)
 	deny([]*http.Cookie{device, foreign, google}, body)
 	wrongGoogle := *google
 	wrongGoogle.Value = "foreign-google-double-submit"
@@ -255,6 +264,7 @@ func proveReferenceOneTapPopupTLS(t *testing.T, ctx context.Context, c reference
 	invalid := map[string]string{"flowId": foreignFlow.FlowID, "credential": referenceOneTapCredentialForIssuer(t, foreignSigning, foreignFlow, profile.Issuer), "g_csrf_token": google.Value, "client_id": foreignFlow.ClientID}
 	deny([]*http.Cookie{device, foreign, google}, invalid)
 	readSession([]*http.Cookie{device}, false)
+	observe("denied", user)
 	response, payload := call(http.MethodPost, "/v1/oauth/onetap-callback", body, "", "", []*http.Cookie{device, original, google})
 	var result struct {
 		Status string `json:"status"`
@@ -263,6 +273,7 @@ func proveReferenceOneTapPopupTLS(t *testing.T, ctx context.Context, c reference
 	if response.StatusCode != 200 || json.Unmarshal(payload, &result) != nil || result.Status != "signed_in" || len(issued) != 2 || response.Header.Get("Location") != "" {
 		t.Fatal("configured native One Tap callback did not deliver a signed-in session", response.StatusCode)
 	}
+	observe("signed", user)
 	csrf := ""
 	for _, cookie := range issued {
 		if !cookie.Secure || cookie.Path != "/" || cookie.Domain != "" || cookie.MaxAge != 0 || !cookie.Expires.IsZero() || bytes.Contains(payload, []byte(cookie.Value)) {

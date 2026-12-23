@@ -173,6 +173,11 @@ func composeEnterpriseOAuth2(c StoreConfiguration, d ReferenceDependencies, eval
 	n := *c.EnterpriseOAuth2
 	selected := c.Session.Native.Execution
 	invalid := identity.InvalidInputError{Field: "reference_enterprise_oauth2"}
+	lastLogin, ok := enterpriseSSOLastLogin(c, n.Completion.LastLoginMethod)
+	if !ok {
+		return nil, invalid
+	}
+	n.Completion.LastLoginMethod = lastLogin
 	if n.Routing.Clock != nil || n.Routing.Envelope != nil || n.Login.Session != (sessionpg.Config{}) ||
 		n.Login.GlobalAuthorityID != "" || n.Login.Envelope != nil || n.Login.AuditRetentionPolicyVersion != 0 ||
 		n.Login.Risk.Evaluation != (risk.Evaluator{}) || len(n.Login.Risk.Keys) != 0 ||

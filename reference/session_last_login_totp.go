@@ -85,6 +85,7 @@ func lastLoginMethodsRecorded(c StoreConfiguration) bool {
 		case method == PhoneOTPLoginMethod && phoneOTPLastLoginSelected(c):
 		case method == PasskeyLoginMethod && passkeyLastLoginSelected(c):
 		case method == MagicLinkLoginMethod && magicLinkLastLoginSelected(c):
+		case providerLastLoginRecorded(c, method):
 		default:
 			return false
 		}

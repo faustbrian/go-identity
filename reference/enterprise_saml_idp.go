@@ -56,6 +56,7 @@ func composeEnterpriseSAMLIDP(router *ssopg.ProviderRouter, n EnterpriseSAMLConf
 	}
 	confirmation, err := ssopg.NewProviderSAMLIDPConfirmationService(arrival, ssopg.ProviderSAMLIDPConfirmationConfig{
 		Audience: n.Completion.Audience, Session: n.Login.Session, Issuer: n.Completion.Issuer, CSRFKey: n.Completion.CSRFKey, Remember: remember,
+		LastLoginMethod: n.Completion.LastLoginMethod,
 	})
 	if err != nil {
 		return nil, err

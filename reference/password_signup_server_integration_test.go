@@ -5655,6 +5655,34 @@ END $$`); err != nil {
 				})
 			return
 		}
+		if p := f.methodLastLogin; p != nil {
+			proveReferenceEnterpriseOIDCCookieJourney(t, ctx, client, origin, features, enterpriseIssuer, selected, nil, nil, func(phase, callbackURL string, browser *http.Client) {
+				if phase == "signed" {
+					p.recorded(t, ctx, f)
+					return
+				}
+				p.start(t, ctx, f, string(selected.user))
+				// A callback with a foreign state fails before the original
+				// flow is consumed and writes no observation.
+				forged, err := url.Parse(callbackURL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				query := forged.Query()
+				query.Set("state", "reference-foreign-state")
+				forged.RawQuery = query.Encode()
+				response, err := browser.Get(forged.String())
+				if err != nil {
+					t.Fatal("forged enterprise callback request failed")
+				}
+				_ = response.Body.Close()
+				if len(response.Cookies()) != 0 || strings.HasSuffix(response.Header.Get("Location"), "/enterprise/complete") {
+					t.Fatal("forged enterprise callback signed in", response.StatusCode)
+				}
+				p.unchanged(t, ctx, f)
+			})
+			return
+		}
 		proveReferenceEnterpriseOIDCJourney(t, ctx, client, origin, features, enterpriseIssuer, selected)
 		if extensions.enterpriseOAuth2Upgrade {
 			upgraded, upgradedFeatures := proveReferenceEnterpriseOAuth2Upgrade(t, ctx, c, deps, config, selected, workerConfigs, modules, origin)
@@ -5863,7 +5891,20 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveReferenceOneTapRedirectTLS(t, ctx, c, deps, client, network.URL, origin, oneTapSigning)
 				return
 			}
-			proveReferenceOneTapPopupTLS(t, ctx, c, deps, client, network.URL, origin, oneTapSigning)
+			proveReferenceOneTapPopupTLS(t, ctx, c, deps, client, network.URL, origin, oneTapSigning, func(phase string, user identity.UserID) {
+				p := f.methodLastLogin
+				if p == nil {
+					return
+				}
+				switch phase {
+				case "start":
+					p.start(t, ctx, f, string(user))
+				case "denied":
+					p.unchanged(t, ctx, f)
+				case "signed":
+					p.recorded(t, ctx, f)
+				}
+			})
 		}
 	}
 	if extensions.ssoProviderUpdateHTTPS {
@@ -6587,7 +6628,16 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 							return witness.prove(t, ctx, liveStores{pool: f.pool, config: c}, browser, network.URL, cookie, user)
 						})
 				} else {
+					if p := f.methodLastLogin; p != nil {
+						p.start(t, ctx, f, string(user))
+					}
 					proveReferenceSocialSigninHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, extensions.socialOIDCHTTPRemember, extensions.socialOIDCHTTPDenial)
+					if p := f.methodLastLogin; p != nil && extensions.socialOIDCHTTPDenial {
+						p.unchanged(t, ctx, f)
+						p.proved = true
+					} else if p != nil {
+						p.recorded(t, ctx, f)
+					}
 				}
 			}
 			if extensions.socialOIDCLogout {

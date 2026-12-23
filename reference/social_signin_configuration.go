@@ -66,6 +66,13 @@ func composeSocialSignin(c StoreConfiguration, d ReferenceDependencies, evaluati
 		return nil, invalid
 	}
 	completion := p.Completion
+	if completion.LastLoginMethod != nil {
+		return nil, invalid
+	}
+	if len(socialOAuthLastLoginMethods(c)) != 0 {
+		lastLogin := *c.Session.LastLoginMethod
+		completion.LastLoginMethod = &lastLogin
+	}
 	if completion.PolicyNamespace != sessions.Profile.PolicyNamespace || completion.Audience != sessions.Profile.Audience || !sessionIssuanceMatches(*c.Session, completion.Issuer, completion.CSRF) {
 		return nil, invalid
 	}

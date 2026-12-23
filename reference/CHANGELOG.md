@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Durable last-login history records social OAuth and One Tap signins as
+  `oidc:<provider>` (or `oauth:<provider>` for plain OAuth 2.0 providers)
+  and every enterprise OIDC, OAuth 2.0 and SAML signin as `sso`, when the
+  policy allows them. A policy naming a provider or `sso` with no wired
+  signin is refused at composition.
+
 - Durable last-login history records successful phone OTP signins as
   `phone-otp`, passkey signins as `passkey` and magic-link signins as
   `magic-link` when the policy allows them. Phone OTP TOTP, passkey TOTP
