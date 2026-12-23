@@ -230,7 +230,13 @@ func (p *factorUpdatePhase) PrepareRequestKey(ctx context.Context, k kernel.Requ
 			until = candidate
 		}
 	}
-	if now.Before(s.Authentication.Proof.IssuedAt) || !now.Before(until) {
+	// A clock inversion is not the caller's proof failure; it stays retryable.
+	if now.Before(s.Authentication.Proof.IssuedAt) {
+		return nil, identity.ForbiddenError{}
+	}
+	// An expired or too-old factor proof, or primary authentication older than
+	// PrimaryMaximumAge, cannot succeed on retry: the caller must reauthenticate.
+	if !now.Before(until) {
 		return nil, identity.ProofDeniedError{}
 	}
 	snapshot, err := primary.Snapshot()
