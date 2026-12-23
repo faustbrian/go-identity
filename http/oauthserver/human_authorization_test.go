@@ -169,7 +169,7 @@ func humanAuthorizationFixture(t *testing.T, changes ...func(*oauth.Config)) (Fe
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := oauth.Config{Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes, OIDCScopes: humanOIDCPolicy{}.Scopes(),
+	config := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes, OIDCScopes: humanOIDCPolicy{}.Scopes(),
 		Clients: []oauth.Client{{ID: "web-client", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Redirects: []string{"https://client.example/cb"}, Scopes: scopes.Scopes(), Resource: "https://resource.example"}}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true,
 		Discovery: oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: issuer.String() + "/oauth2/authorize", TokenEndpoint: issuer.String() + "/oauth2/token", RevocationEndpoint: issuer.String() + "/oauth2/revoke", IntrospectionEndpoint: issuer.String() + "/oauth2/introspect"},
 		Clock:     wire.clock, MaximumDuration: time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: 5 * time.Minute, RefreshTTL: time.Hour}

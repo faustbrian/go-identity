@@ -82,7 +82,7 @@ func publicOIDCLogoutFixture(t *testing.T) (OIDCReadFeatureConfig, OIDCLogoutCon
 	}
 	store := &publicOIDCLogoutBoundaryStore{oidcReadStore: reads}
 	issuer := childConfig.Issuer.String()
-	core, err := oauth.NewService(oauth.Config{
+	core, err := oauth.NewService(oauth.Config{AccessFormat: oauth.AccessFormatOpaque, 
 		Issuer: childConfig.Issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes, OIDCScopes: c.Service.Scopes(),
 		Clients: []oauth.Client{
 			{ID: "web-client", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Redirects: []string{"https://client.example/cb"}, Scopes: []string{"openid"}, Resource: "https://resource.example"},

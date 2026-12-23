@@ -96,7 +96,7 @@ func featureFixture(t *testing.T, changes ...func(*oauth.Config)) (FeatureConfig
 		t.Fatal(err)
 	}
 	store := &wireStore{clock: clock}
-	native := oauth.Config{Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes,
+	native := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes,
 		Clients: []oauth.Client{{ID: "machine", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Scopes: scopes.Scopes(), Resource: "https://resource.example", Workload: workload}}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true,
 		Discovery: oauth.DiscoveryConfig{Enabled: true, TokenEndpoint: issuer.String() + "/oauth2/token", RevocationEndpoint: issuer.String() + "/oauth2/revoke", IntrospectionEndpoint: issuer.String() + "/oauth2/introspect"},
 		Clock:     clock, MaximumDuration: time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}

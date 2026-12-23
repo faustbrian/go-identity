@@ -50,7 +50,7 @@ func oidcReadHumanExchangeFixture(t *testing.T) (OIDCReadFeatureConfig, *oidcRea
 	if err != nil {
 		t.Fatal(err)
 	}
-	native := oauth.Config{Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes, OIDCScopes: openid,
+	native := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes, OIDCScopes: openid,
 		Clients: []oauth.Client{{ID: "web-client", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Redirects: []string{"https://client.example/cb"},
 			Scopes: []string{"openid"}, Resource: "https://resource.example", HumanCodeExchange: true}}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true,
 		HumanCodeExchange: &oauth.HumanCodeExchangePolicy{MaximumDepth: 4, ClockUncertainty: time.Second},

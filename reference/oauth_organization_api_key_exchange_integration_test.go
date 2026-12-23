@@ -139,7 +139,7 @@ func configureReferenceOAuthOrganizationAPIKeyExchange(t *testing.T, c *referenc
 	if err != nil {
 		t.Fatal(err)
 	}
-	protocol := oauth.Config{
+	protocol := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, 
 		Issuer: issuer, Environment: referenceOAuthOrganizationAPIKeyEnvironment, Resource: client.Resource, Scopes: scopes,
 		Clients: []oauth.Client{client}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true,
 		APIKeyExchange: &oauth.APIKeyExchangePolicy{MaximumDepth: 4, ClockUncertainty: time.Millisecond},

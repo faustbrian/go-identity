@@ -72,7 +72,7 @@ func TestWorkloadExchangeRequiresSeparateClientAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	protocol := oauth.Config{Clients: []oauth.Client{{ID: "client", Version: 2, Workload: workload}}}
+	protocol := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Clients: []oauth.Client{{ID: "client", Version: 2, Workload: workload}}}
 	if _, err := selectedWorkloadExchangeClients(protocol, "machines", "clients"); err == nil {
 		t.Fatal("client namespace selected without workload exchange")
 	}

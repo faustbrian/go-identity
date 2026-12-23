@@ -99,7 +99,7 @@ func modernOrganizationAPIKeyHTTPFixture(t *testing.T, legacy bool) (FeatureConf
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := oauth.Config{Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes,
+	config := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes,
 		Clients: []oauth.Client{{ID: "organization-key-client", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Redirects: []string{"https://client.example/cb"},
 			Scopes: scopes.Scopes(), Resource: "https://resource.example", APIKeyExchange: true}}, ClientSecrets: []oauth.ClientSecretVerifier{verifier},
 		APIKeyExchange: &oauth.APIKeyExchangePolicy{LegacySHA256: legacy}, OwningClientIntrospection: true,

@@ -165,7 +165,7 @@ func configureReferenceConfidentialOIDC(t *testing.T, c *reference.StoreConfigur
 	counters.CommandCounters = &risk.CommandCounterPolicyConfig{Policy: registrationRiskPolicy(t, 9, false)}
 	counters.EnforceLockouts = true
 	c.OAuthConfidentialOIDC = &reference.OAuthConfidentialOIDCConfiguration{
-		Protocol: oauth.Config{Issuer: issuer, Environment: referenceOIDCOwner, Resource: "https://resource.example", Scopes: scopes, OIDCScopes: openid,
+		Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: referenceOIDCOwner, Resource: "https://resource.example", Scopes: scopes, OIDCScopes: openid,
 			Clients: []oauth.Client{configured}, ClientSecrets: []oauth.ClientSecretVerifier{verifier},
 			ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, TenantID: otpTenant, Redirects: []string{referenceOIDCRedirect}, Scopes: scopes, ConfidentialOIDC: true},
 			Discovery:      oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: origin + "/oauth2/authorize", TokenEndpoint: origin + "/oauth2/token", RevocationEndpoint: origin + "/oauth2/revoke"},

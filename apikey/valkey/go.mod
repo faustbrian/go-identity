@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/faustbrian/go-authorization/v3 v3.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261205082907-133b39edc2dd
+	github.com/faustbrian/go-identity v0.0.0-20261221040248-6f6d3c406c7f
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/identitytest v0.0.0-20261221032609-696edf07a653
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.2
@@ -23,9 +23,9 @@ require (
 	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a // indirect
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d // indirect
 	github.com/faustbrian/go-identity/risk v0.0.0-20261020133538-6d5c539268df // indirect
-	github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c // indirect
+	github.com/faustbrian/go-identity/session v0.0.0-20261221054058-d09552b74f62 // indirect
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be // indirect
-	github.com/faustbrian/go-oauth-server v0.0.0-20261220111143-7c5758add5ca // indirect
+	github.com/faustbrian/go-oauth-server v0.0.0-20261223080216-b98723283bbf // indirect
 	github.com/faustbrian/go-password/v2 v2.1.0 // indirect
 	github.com/nyaruka/phonenumbers/v2 v2.1.0 // indirect
 	golang.org/x/crypto v0.59.0 // indirect

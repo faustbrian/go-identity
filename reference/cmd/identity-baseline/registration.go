@@ -174,7 +174,7 @@ func configureBaselineRegistration(ctx context.Context, c *reference.StoreConfig
 	counters.EnforceLockouts = true
 	counters.CommandCounters = &risk.CommandCounterPolicyConfig{Policy: counters.CommandCounters.Policy}
 	c.OAuthPublicOIDC = &reference.OAuthPublicOIDCConfiguration{
-		Protocol: oauth.Config{Issuer: issuer, Environment: input.Environment, Resource: input.Resource, Scopes: scopes, OIDCScopes: openid,
+		Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: input.Environment, Resource: input.Resource, Scopes: scopes, OIDCScopes: openid,
 			Clients: []oauth.Client{{ID: input.ConfiguredClientID, Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Redirects: input.Redirects, Scopes: input.Scopes, Resource: input.Resource}}, ClientSecrets: []oauth.ClientSecretVerifier{verifier},
 			ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, TenantID: baselineTenant, Redirects: input.Redirects, Scopes: scopes, PublicClients: true, PublicOIDC: true,
 				DynamicRegistration: &oauth.DynamicRegistrationPolicy{Audience: o.origin + "/oauth2/register", Version: input.PolicyVersion, AllowedScopes: input.AllowedScopes}},

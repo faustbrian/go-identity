@@ -111,7 +111,7 @@ func configureReferenceDevice(t *testing.T, c *reference.StoreConfiguration, ori
 			t.Fatal("device graph lacks native protected velocity policy")
 		}
 	}
-	protocol := oauth.Config{Issuer: issuer, Environment: "reference-device", Resource: "https://resource.example", Scopes: scopes,
+	protocol := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "reference-device", Resource: "https://resource.example", Scopes: scopes,
 		Clients:   []oauth.Client{{ID: referenceDeviceClient, Owner: owner, Version: 1, Public: true, AuthenticationMethod: "none", DeviceAuthorization: true, Redirects: []string{"https://client.example/callback"}, Scopes: scopes.Scopes(), Resource: "https://resource.example"}},
 		Discovery: oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: origin + "/oauth2/authorize", TokenEndpoint: origin + "/oauth2/token", RevocationEndpoint: origin + "/oauth2/revoke"},
 		Clock:     clock.System{}, MaximumDuration: c.OTP.Timeout, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}

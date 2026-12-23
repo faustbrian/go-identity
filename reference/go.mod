@@ -79,10 +79,10 @@ require (
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261221111633-dd75c3011699
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
 	github.com/faustbrian/go-migrations/v3 v3.2.2
-	github.com/faustbrian/go-oauth-server v0.0.0-20261222182237-52eb18702303
-	github.com/faustbrian/go-oauth-server/device v0.0.0-20261220073952-213e7af88969
-	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220132905-1ba50a5a7d4f
-	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261221110205-a5874af47932
+	github.com/faustbrian/go-oauth-server v0.0.0-20261223080216-b98723283bbf
+	github.com/faustbrian/go-oauth-server/device v0.0.0-20261223080216-b98723283bbf
+	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261223080216-b98723283bbf
+	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261223080216-b98723283bbf
 	github.com/faustbrian/go-openapi/v2 v2.1.0
 	github.com/faustbrian/go-organization v0.0.0-20261223223012-3e318e3c84c0
 	github.com/faustbrian/go-organization/postgres v0.0.0-20261223223321-99cebff1ae99

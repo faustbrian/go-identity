@@ -82,7 +82,7 @@ func humanExchangeFixture(t *testing.T, changes ...func(*oauth.Config)) (Feature
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := oauth.Config{Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes,
+	config := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes,
 		Clients: []oauth.Client{{ID: "web-client", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Redirects: []string{"https://client.example/cb"},
 			Scopes: scopes.Scopes(), Resource: "https://resource.example", HumanCodeExchange: true}}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true,
 		HumanCodeExchange: &oauth.HumanCodeExchangePolicy{MaximumDepth: 4, ClockUncertainty: time.Second},

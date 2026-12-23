@@ -13,7 +13,7 @@ import (
 func TestOAuthServerConfidentialClaimsUpdateSelection(t *testing.T) {
 	issuer, _ := oauth.NewIssuer("https://issuer.example")
 	scopes, _ := oauth.NewOIDCScopeCatalog([]string{"openid", "email"})
-	p := oauth.Config{Clock: clock.System{}, Issuer: issuer, MaximumDuration: time.Second, OIDCScopes: scopes,
+	p := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Clock: clock.System{}, Issuer: issuer, MaximumDuration: time.Second, OIDCScopes: scopes,
 		ManagedClients: &oauth.ManagedClientPolicy{ConfidentialOIDC: true, ConfidentialOIDCUpdates: true, ConfidentialOIDCClaimsUpdates: true, ConfidentialOIDCScopes: []string{"email", "openid"}},
 		Discovery:      oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: issuer.String() + "/oauth2/authorize", TokenEndpoint: issuer.String() + "/oauth2/token", RevocationEndpoint: issuer.String() + "/oauth2/revoke"}}
 	if !validReferenceConfidentialOIDCProtocol(p, 2*time.Second, false, confidentialOIDCEmail, false, true) {

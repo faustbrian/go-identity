@@ -21,7 +21,7 @@ func TestReferenceOAuthDeviceRejectsUnregisteredVerificationURI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	protocol, err := (oauth.Config{
+	protocol, err := (oauth.Config{AccessFormat: oauth.AccessFormatOpaque, 
 		Issuer: issuer, Environment: "reference-device", Resource: "https://resource.example", Scopes: scopes,
 		Clients: []oauth.Client{{ID: "screen", Owner: owner, Version: 1, Public: true, AuthenticationMethod: "none", DeviceAuthorization: true,
 			Redirects: []string{"https://client.example/callback"}, Scopes: scopes.Scopes(), Resource: "https://resource.example"}},

@@ -96,7 +96,7 @@ func referenceWorkloadConfiguration(t *testing.T, c reference.StoreConfiguration
 	if err != nil {
 		t.Fatal(err)
 	}
-	protocol := oauth.Config{Issuer: issuer, Environment: "reference-workload", Resource: client.Resource, Scopes: scopes, Clients: []oauth.Client{client}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true,
+	protocol := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "reference-workload", Resource: client.Resource, Scopes: scopes, Clients: []oauth.Client{client}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true,
 		Discovery: oauth.DiscoveryConfig{Enabled: true, TokenEndpoint: origin + "/oauth2/token", RevocationEndpoint: origin + "/oauth2/revoke", IntrospectionEndpoint: origin + "/oauth2/introspect"},
 		Clock:     clock.System{}, MaximumDuration: 4 * time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}
 	snapshot, err := authorization.NewSnapshot(3, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "reference-workload", Revision: 3, Evaluator: referenceWorkloadPolicy{}})

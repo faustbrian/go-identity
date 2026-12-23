@@ -18,7 +18,7 @@ func TestOAuthPublicPairwiseClientUpdatesRequireExactExplicitProfile(t *testing.
 	registered, _ := oauth.NewOIDCSubjectRegistration("pairwise", "client.example", "subjects", 1)
 	for _, variant := range []string{"selected", "unselected", "without-updates", "without-registration", "claims", "dynamic-registration"} {
 		t.Run(variant, func(t *testing.T) {
-			p := oauth.Config{Clock: clock.System{}, Issuer: issuer, MaximumDuration: time.Second, OIDCScopes: scopes,
+			p := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Clock: clock.System{}, Issuer: issuer, MaximumDuration: time.Second, OIDCScopes: scopes,
 				ManagedClients: &oauth.ManagedClientPolicy{PublicClients: true, PublicOIDC: true, PublicOIDCUpdates: true, PublicPairwiseRegistrations: []oauth.OIDCSubjectRegistration{registered}},
 				Discovery:      oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: issuer.String() + "/oauth2/authorize", TokenEndpoint: issuer.String() + "/oauth2/token", RevocationEndpoint: issuer.String() + "/oauth2/revoke"}}
 			// The published root selector is consumed through its public wire
@@ -53,7 +53,7 @@ func TestOAuthPublicPairwiseClientUpdatesRequireExactExplicitProfile(t *testing.
 func TestOAuthPublicPairwiseClientUpdatesKeepOrdinaryPublicAndNativePairwiseSeparate(t *testing.T) {
 	issuer, _ := oauth.NewIssuer("https://issuer.example")
 	scopes, _ := oauth.NewOIDCScopeCatalog([]string{"openid"})
-	p := oauth.Config{Clock: clock.System{}, Issuer: issuer, MaximumDuration: time.Second, OIDCScopes: scopes,
+	p := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Clock: clock.System{}, Issuer: issuer, MaximumDuration: time.Second, OIDCScopes: scopes,
 		ManagedClients: &oauth.ManagedClientPolicy{PublicClients: true, PublicOIDC: true},
 		Discovery:      oauth.DiscoveryConfig{Enabled: true, AuthorizationEndpoint: issuer.String() + "/oauth2/authorize", TokenEndpoint: issuer.String() + "/oauth2/token", RevocationEndpoint: issuer.String() + "/oauth2/revoke"}}
 	if !validReferencePublicOIDCProtocol(p, 2*time.Second, false, confidentialOIDCSubjectOnly, false, false, false) {
