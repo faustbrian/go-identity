@@ -38,7 +38,7 @@ require (
 	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261223040916-4b1606af684f
 	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261223161631-dfa40628e38a
 	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261222182941-b6975255100f
-	github.com/faustbrian/go-identity/http/organization v0.0.0-20261223154747-edca679d072e
+	github.com/faustbrian/go-identity/http/organization v0.0.0-20261223171013-495cd0e8ec9b
 	github.com/faustbrian/go-identity/http/otp v0.0.0-20261223125135-70ba4e385f09
 	github.com/faustbrian/go-identity/http/passkey v0.0.0-20261223104506-e464e6b1ae26
 	github.com/faustbrian/go-identity/http/password v0.0.0-20261223125135-70ba4e385f09
@@ -121,6 +121,7 @@ require (
 	github.com/faustbrian/go-authentication/oidc v1.1.0 // indirect
 	github.com/faustbrian/go-circuit-breaker v1.1.0 // indirect
 	github.com/faustbrian/go-http-middleware/v2 v2.1.1 // indirect
+	github.com/faustbrian/go-identity/http/platform v0.0.0-20261223152827-0e953d0225a3 // indirect
 	github.com/faustbrian/go-json-schema/v2 v2.0.2 // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
