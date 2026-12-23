@@ -268,3 +268,34 @@ func platformTokenWithNonce(t *testing.T, key *ecdsa.PrivateKey, nonce string) s
 	claims["nonce"] = nonce
 	return esToken(t, key, claims)
 }
+
+type erroringKeySet struct{ err error }
+
+func (k erroringKeySet) VerifySignature(context.Context, string) ([]byte, error) { return nil, k.err }
+
+func TestVerifyTokenCredentialKeySetOutageIsUnavailable(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct {
+		err  error
+		want oauth.ErrorKind
+	}{
+		"key set outage":     {fmt.Errorf("fetch keys: %w", oauth.ErrKeySetUnavailable), oauth.Unavailable},
+		"signature mismatch": {errors.New("signature does not verify"), oauth.InvalidProof},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := providerConfig(t, "https://issuer.example/token", nil, key)
+			c.PlatformAudiences = []string{platformAudience}
+			c.KeySet = erroringKeySet{err: test.err}
+			p, err := oauth.NewOIDCProvider(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(p.Close)
+			_, err = p.VerifyTokenCredential(t.Context(), oauth.TokenCredential{IDToken: []byte(esToken(t, key, platformClaims())), Audience: platformAudience}, testNonce, testNow.Add(-30*time.Second))
+			requireTokenKind(t, err, test.want, name)
+		})
+	}
+}

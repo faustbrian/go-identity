@@ -6,10 +6,13 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"time"
 
+	authentication "github.com/faustbrian/go-authentication"
 	authoidc "github.com/faustbrian/go-authentication/oidc"
 )
 
@@ -34,6 +37,28 @@ func (TokenCredential) MarshalJSON() ([]byte, error) { return nil, failure(Inval
 
 // MarshalText refuses credential serialization.
 func (TokenCredential) MarshalText() ([]byte, error) { return nil, failure(InvalidInput, nil) }
+
+// ErrKeySetUnavailable is what a SigningKeySet wraps when it cannot verify
+// because its keys are temporarily unavailable, as opposed to a signature that
+// does not verify. VerifyTokenCredential then reports Unavailable, a retryable
+// outage, instead of InvalidProof.
+var ErrKeySetUnavailable = errors.New("oauth: signing keys unavailable")
+
+// reportingKeySet records, for one verification, whether the configured key
+// set signalled an outage; the strict validator otherwise folds every key-set
+// error into a rejected token.
+type reportingKeySet struct {
+	set         SigningKeySet
+	unavailable atomic.Bool
+}
+
+func (k *reportingKeySet) VerifySignature(ctx context.Context, token string) ([]byte, error) {
+	payload, err := k.set.VerifySignature(ctx, token)
+	if err != nil && errors.Is(err, ErrKeySetUnavailable) {
+		k.unavailable.Store(true)
+	}
+	return payload, err
+}
 
 // TokenCredentialVerifier is a provider that can verify directly presented
 // ID tokens. AcceptsTokenCredentials reports whether this configuration
@@ -134,9 +159,12 @@ func (p *OIDCProvider) VerifyTokenCredential(ctx context.Context, c TokenCredent
 	}
 	config := validatorConfig(p.config, authoidc.NonceValidatorFunc(nonceCheck))
 	config.ClientID = c.Audience
-	validator, err := authoidc.NewWithKeySet(config, p.config.KeySet)
+	keys := &reportingKeySet{set: p.config.KeySet}
+	validator, err := authoidc.NewWithKeySet(config, keys)
 	if err != nil {
-		return ProviderIdentity{}, failure(InvalidInput, nil)
+		// The provider's own configuration was accepted at construction; a
+		// per-call validator failure is ours, not the token's.
+		return ProviderIdentity{}, failure(Unavailable, nil)
 	}
 	token := bytes.Clone(c.IDToken)
 	defer clear(token)
@@ -144,6 +172,12 @@ func (p *OIDCProvider) VerifyTokenCredential(ctx context.Context, c TokenCredent
 	if err != nil {
 		if ctx.Err() != nil {
 			return ProviderIdentity{}, failure(Unknown, ctx)
+		}
+		// A key-set outage is retryable and must not be read as an unproven
+		// token, which would close the one-use transaction.
+		var authFailure *authentication.Failure
+		if keys.unavailable.Load() || errors.As(err, &authFailure) && authFailure.Kind() == authentication.FailureUnavailable {
+			return ProviderIdentity{}, failure(Unavailable, nil)
 		}
 		return ProviderIdentity{}, failure(InvalidProof, nil)
 	}

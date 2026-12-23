@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `VerifyTokenCredential` reports a key-set outage as `Unavailable`, a
+  retryable outage, instead of `InvalidProof`: a `SigningKeySet` signals it by
+  wrapping `ErrKeySetUnavailable`, and an authentication `FailureUnavailable`
+  or a per-call validator construction failure map the same way.
+
 - Add `SigninTokenReplayedError`, the definite signin-token outcome for a
   consumed transaction, and document that token-mode starts keep their
   callbacks.
