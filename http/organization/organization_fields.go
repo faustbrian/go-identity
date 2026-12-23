@@ -147,6 +147,11 @@ func (in *requestInput) commandDescriptor() identity.FeatureOperation {
 	if in.teamFields != nil {
 		input.TeamFields = *in.teamFields
 	}
+	if in.memberRoleSet {
+		// Only selection matters to the descriptor; the native owner binds
+		// the actual deployed role policy.
+		input.MemberRoles = organization.MemberRolesInput{Policy: "selected"}
+	}
 	return input.Descriptor()
 }
 

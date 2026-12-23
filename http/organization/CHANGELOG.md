@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Accept optional `dynamicRoleIDs` and `teamIDs` on the selected member.update
+  route when a `MemberRoles` owner is supplied, replacing the member's direct
+  custom roles and teams in the same original command. Bodies without them
+  keep the static-only `MemberUpdater`.
+
 - Serve the catalog `role.list` page of static and custom roles on the
   selected `RoleList` route when the native `RoleDirectory` owner is supplied;
   without it the custom-only page is unchanged.

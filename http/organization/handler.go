@@ -175,7 +175,11 @@ func newHandler(c Config, op organization.Operation, m []identityhttp.Middleware
 				case organization.RemoveTeamMember:
 					out, err = c.TeamMemberRemover.RemoveTeamMember(r.Context(), in.teamRemove(), in.facts.ClientIP().String())
 				case organization.UpdateMember:
-					out, err = c.MemberUpdater.UpdateMember(r.Context(), in.updateMember(), in.facts.ClientIP().String())
+					if in.memberRoleSet {
+						out, err = c.MemberRoles.UpdateMemberRoles(r.Context(), in.updateMemberRoles(), in.facts.ClientIP().String())
+					} else {
+						out, err = c.MemberUpdater.UpdateMember(r.Context(), in.updateMember(), in.facts.ClientIP().String())
+					}
 				case organization.RemoveMember:
 					out, err = c.Service.RemoveMember(r.Context(), in.remove(), in.facts.ClientIP().String())
 				case organization.LeaveMember:

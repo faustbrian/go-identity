@@ -117,6 +117,16 @@ caller `Actor`, `TenantID`, `Context` and `PolicyVersion` request shape does not
 override that authority. Context/conditional profiles remain unselected rather
 than accepting ignored attributes or duplicating the authorization engine.
 
+Supplying `MemberRoles` lets `POST /v1/organization/member/update` also take
+`dynamicRoleIDs` (up to 31 custom role IDs) and, only together with it,
+`teamIDs` (up to 32 team IDs). Each is the complete replacement set; an empty
+array ends every direct custom role or team membership. With an unchanged
+static role the member epoch is kept, so team, provider and directory grants
+keep granting; a static-role change starts a new epoch and ends them. The
+native owner also requires the individual role assign/revoke and team
+add/remove decisions, and both sets are part of the original key's intent.
+Bodies without the sets still go to `MemberUpdater`.
+
 Custom-role CRUD is independently opt-in through `RoleCreate`, `RoleUpdate`,
 `RoleDelete`, `RoleGet` and `RoleList`. Supply only the corresponding narrow
 `RoleCreator`, `RoleUpdater`, `RoleDeleter`, `RoleGetter` or `RoleLister` owner,

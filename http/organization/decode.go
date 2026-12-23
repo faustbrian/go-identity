@@ -52,6 +52,9 @@ type requestInput struct {
 	roleVersion                   uint64
 	roleCursor                    string
 	roleDirectory                 bool
+	memberRolesSelected           bool
+	memberRoleSet, memberTeams    bool
+	memberRoleIDs, memberTeamIDs  []organization.ID
 	statements                    []organization.RoleStatement
 
 	permissionAction, permissionType, permissionResource string
@@ -271,7 +274,7 @@ func newDecoder(c Config, op organization.Operation) (func(*http.Request) (State
 		if facts.Scheme() != "https" {
 			return zero, identityhttp.ErrInvalidInput
 		}
-		input := &requestInput{op: op, facts: facts, auth: organization.Authentication{TenantID: facts.TenantID(), Bearer: bearer}, key: key, roleDirectory: op == organization.ListDynamicRoles && !nilService(c.RoleDirectory)}
+		input := &requestInput{op: op, facts: facts, auth: organization.Authentication{TenantID: facts.TenantID(), Bearer: bearer}, key: key, roleDirectory: op == organization.ListDynamicRoles && !nilService(c.RoleDirectory), memberRolesSelected: op == organization.UpdateMember && !nilService(c.MemberRoles)}
 		if selectedMutation(op) {
 			if r.URL.RawQuery != "" || r.URL.ForceQuery {
 				return zero, identityhttp.ErrInvalidInput
@@ -422,6 +425,11 @@ func decodeMutation(in *requestInput, body map[string]json.RawMessage) error {
 		names = []string{"organizationID", "organizationVersion", "invitationID", "invitationVersion"}
 	} else {
 		names = []string{"organizationID", "userID", "organizationVersion", "memberVersion"}
+		if in.op == organization.UpdateMember {
+			if err := decodeMemberRoleSets(in, body, in.memberRolesSelected); err != nil {
+				return err
+			}
+		}
 		if in.op == organization.AddMember || in.op == organization.UpdateMember {
 			names = append(names, "role")
 		}
@@ -511,6 +519,9 @@ func (in *requestInput) validate() error {
 	case organization.AddMember:
 		return in.add().Validate()
 	case organization.UpdateMember:
+		if in.memberRoleSet {
+			return in.updateMemberRoles().Validate()
+		}
 		return in.updateMember().Validate()
 	case organization.RemoveMember:
 		return in.remove().Validate()

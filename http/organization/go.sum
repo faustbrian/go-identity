@@ -48,6 +48,8 @@ github.com/faustbrian/go-organization v0.0.0-20261221041957-07e948fa8e85 h1:L9Lb
 github.com/faustbrian/go-organization v0.0.0-20261221041957-07e948fa8e85/go.mod h1:DCS18Rgij1bM3v+J2f5g87O1D01y2/yJ4di5JJCojZo=
 github.com/faustbrian/go-organization v0.0.0-20261221063641-a7ee8649b002 h1:ykqnRIgiUkDDOLSfYAEdqQJr7nPhsyV3fd/TmRoIAaM=
 github.com/faustbrian/go-organization v0.0.0-20261221063641-a7ee8649b002/go.mod h1:DCS18Rgij1bM3v+J2f5g87O1D01y2/yJ4di5JJCojZo=
+github.com/faustbrian/go-organization v0.0.0-20261222203713-1fc635db4278 h1:b5JYF/KbNVR/eoXaOq+KfizhdZpK/O1QKUHDBtvm+2w=
+github.com/faustbrian/go-organization v0.0.0-20261222203713-1fc635db4278/go.mod h1:DCS18Rgij1bM3v+J2f5g87O1D01y2/yJ4di5JJCojZo=
 github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff h1:8BIB469appqyn79T6j/sJQAS3dN6+budadfpPLwtqIg=
 github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff/go.mod h1:Tqc83xc8RVAsi6JAW3dkKM1OFVos7cfayeNHBbWstsA=
 github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1 h1:wClLzW8mUPmV7ilNALEIP0wJZ8LFWjb0nmGKh7LmDGw=

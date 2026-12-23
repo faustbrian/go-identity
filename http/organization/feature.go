@@ -243,6 +243,10 @@ type Config struct {
 	LifecycleAudience string
 	MetadataUpdater   MetadataUpdater
 	MemberUpdater     MemberUpdater
+	// MemberRoles additionally accepts dynamicRoleIDs (and optionally teamIDs)
+	// on the selected MemberUpdate route. MemberUpdater still serves bodies
+	// without them.
+	MemberRoles MemberRolesUpdater
 	Invitations       InvitationReader
 	// RecipientInvitationDetails explicitly enables view=recipient on the
 	// selected InvitationGet route. Omission retains its manager-only contract;
@@ -359,6 +363,11 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			op.Wire = invitationWire(selected.op, recipientViewSelected)
 		} else if selected.op == organization.InvitationSend {
 			op.Wire = invitationSendWire()
+		} else if selected.op == organization.UpdateMember && !nilService(c.Config.MemberRoles) {
+			op.Wire, err = memberRolesWire(c.Config.OrganizationFields, c.Config.TeamFields)
+			if err != nil {
+				return identityhttp.Feature{}, err
+			}
 		} else if selected.op == organization.ListDynamicRoles && !nilService(c.Config.RoleDirectory) {
 			op.Wire, err = roleDirectoryWire()
 			if err != nil {
