@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -278,6 +279,54 @@ func (p *referenceEmailOTPResetFixture) prove(t *testing.T, ctx context.Context,
 	}
 	if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
 		t.Fatal("wrong selected delivery profile")
+	}
+	// A fresh send inside the resend interval is a definite 429 with the
+	// remaining wait, for a registered and for an absent address alike: the
+	// family is keyed on the address and a reset without an account charges
+	// it too. The bodies are identical, the same-key retry is the same
+	// refusal, and the registered address's delivered code stays current.
+	freshFlow := func(identifier string) (sessionhttp.PreAuthResponse, []*http.Cookie) {
+		t.Helper()
+		r, body := call("/v1/session/preauth-issue", map[string]any{"method": "email-reset", "identifier": identifier}, "", nil, origin)
+		var flow sessionhttp.PreAuthResponse
+		if r.StatusCode != 200 || json.Unmarshal(body, &flow) != nil || !flow.Issued || flow.FlowID == "" {
+			t.Fatal("actual purpose-bound browser", r.StatusCode)
+		}
+		return flow, r.Cookies()
+	}
+	resend := func(identifier, key string) (int, []byte) {
+		t.Helper()
+		flow, browser := freshFlow(identifier)
+		body := map[string]any{"flowID": string(flow.FlowID), "email": identifier}
+		r, first := call("/v1/otp/send", body, key, browser, origin)
+		retry, err := strconv.Atoi(r.Header.Get("Retry-After"))
+		if r.StatusCode == http.StatusTooManyRequests && (err != nil || retry < 1 || retry > 30) {
+			t.Fatal("reset 429 without a bounded Retry-After", identifier, r.Header.Get("Retry-After"))
+		}
+		if again, replay := call("/v1/otp/send", body, key, browser, origin); again.StatusCode != r.StatusCode || !bytes.Equal(replay, first) {
+			t.Fatal("same-key reset retry changed its answer", identifier, r.StatusCode, again.StatusCode)
+		}
+		return r.StatusCode, first
+	}
+	if status, _ := resend("absent@example.invalid", "email-reset-absent-first"); status != http.StatusAccepted {
+		t.Fatal("first reset for an absent address not accepted", status)
+	}
+	registeredStatus, registeredBody := resend("registered@example.invalid", "email-reset-registered-resend")
+	absentStatus, absentBody := resend("absent@example.invalid", "email-reset-absent-resend")
+	// Each request has its own command ID; apart from it the bodies are
+	// byte-identical.
+	withoutCommand := func(body []byte) []byte {
+		t.Helper()
+		var out map[string]any
+		if json.Unmarshal(body, &out) != nil || len(out["commandID"].(string)) != 22 {
+			t.Fatal("reset 429 body without its command", string(body))
+		}
+		delete(out, "commandID")
+		wire, _ := json.Marshal(out)
+		return wire
+	}
+	if registeredStatus != http.StatusTooManyRequests || absentStatus != http.StatusTooManyRequests || !bytes.Equal(withoutCommand(registeredBody), withoutCommand(absentBody)) || len(registeredBody) != len(absentBody) {
+		t.Fatal("reset resend inside the interval depends on the account", registeredStatus, absentStatus, string(registeredBody), string(absentBody))
 	}
 	completion := map[string]any{"flowID": string(flow.FlowID), "sendCommandID": sent.CommandID, "code": code, "newPassword": "synthetic-email-otp-reset-password"}
 	if p.pendingSecurityKeyAtCompletion {
