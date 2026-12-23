@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `ErrAdminDeleteOwnershipUnbounded`: an ownership port's refusal of a
+  target owning more organizations than it reads, journaled as
+  `FeatureFailureAdminDeleteOwnershipUnbounded` and returned as
+  `AdminUserDeleteOwnershipUnbounded`.
+
 - An `AdminUserDeleteOwnership` port's `identity.ConflictError` is a
   definite refusal: the admin user deletion journals it and a same-key retry
   returns the same Conflict.

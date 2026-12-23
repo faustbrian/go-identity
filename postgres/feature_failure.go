@@ -108,10 +108,14 @@ const (
 	// by its send family's resend interval or hourly send limit (HTTP 429).
 	// The waiting time is not journaled; owners recompute it on replay.
 	FeatureFailureOTPSendLimited
+	// FeatureFailureAdminDeleteOwnershipUnbounded retains an original admin
+	// user deletion refused because the target owns more organizations than
+	// the sole-owner check reads in one bound.
+	FeatureFailureAdminDeleteOwnershipUnbounded
 )
 
 func (c FeatureFailureCode) valid() bool {
-	return c >= FeatureFailureUniqueness && c <= FeatureFailureOTPSendLimited
+	return c >= FeatureFailureUniqueness && c <= FeatureFailureAdminDeleteOwnershipUnbounded
 }
 
 // adminRoleFailureCode reports the four codes only the admin role set owner,
@@ -129,7 +133,7 @@ func platformFailureCode(c FeatureFailureCode) bool {
 // adminDeleteFailureCode reports the codes only the admin user deletion
 // owner, acting for a user, may journal.
 func adminDeleteFailureCode(c FeatureFailureCode) bool {
-	return c == FeatureFailureAdminDeleteSessionRefused || c == FeatureFailureAdminDeleteSoleOwner || c == FeatureFailureAdminDeleteLastAdministrator
+	return c == FeatureFailureAdminDeleteSessionRefused || c == FeatureFailureAdminDeleteSoleOwner || c == FeatureFailureAdminDeleteLastAdministrator || c == FeatureFailureAdminDeleteOwnershipUnbounded
 }
 
 // userFailureCode reports the codes journaled for a user actor rather than a

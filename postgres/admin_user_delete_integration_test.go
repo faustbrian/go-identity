@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"sync"
@@ -352,7 +353,19 @@ func TestAdminUserDeleteRefusesSoleOwnerAndReplaysIt(t *testing.T) {
 	if cascades, receipts, status, _ := f.written(t, "owner"); cascades != 0 || receipts != 0 || status != "active" {
 		t.Fatal("sole owner wrote", cascades, receipts, status)
 	}
-	// A port's definite refusal is a journaled Conflict, replayed on the same key.
+	// The unbounded-ownership refusal has its own journaled kind.
+	f.ownership.fail = fmt.Errorf("owner bound: %w", ErrAdminDeleteOwnershipUnbounded)
+	unbounded := f.request(t, "operator", "target", "port-unbounded")
+	for range 2 {
+		if _, err := f.service.AdminUserDelete(f.ctx, unbounded); adminDeleteKind(err) != identity.AdminUserDeleteOwnershipUnbounded {
+			t.Fatal("unbounded ownership", err)
+		}
+	}
+	f.ownership.fail = nil
+	if _, err := f.service.AdminUserDelete(f.ctx, unbounded); adminDeleteKind(err) != identity.AdminUserDeleteOwnershipUnbounded {
+		t.Fatal("unbounded ownership not journaled", err)
+	}
+	// Any other port Conflict is a journaled Conflict, replayed on the same key.
 	f.ownership.fail = identity.ConflictError{}
 	bounded := f.request(t, "operator", "target", "port-bound")
 	for range 2 {

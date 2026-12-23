@@ -62,10 +62,16 @@ type AdminUserDeleteCatalog interface {
 // catalog lock and before the user rows are locked, must read only through w
 // and must lock what it reads (for example FOR SHARE on the owner
 // memberships) until the Work ends, so an owner change cannot commit between
-// the check and the deletion. identity.ConflictError is a definite refusal,
-// such as a user owning more organizations than the port reads in one bound:
-// it is journaled and a same-key retry returns the same Conflict. Any other
-// error refuses the deletion as an outage. Neither ever skips the check.
+// the check and the deletion. Two errors are definite refusals, journaled
+// and replayed on the same key: ErrAdminDeleteOwnershipUnbounded, for a user
+// owning more organizations than the port reads in one bound
+// (AdminUserDeleteOwnershipUnbounded), and any other identity.ConflictError
+// (AdminUserDeleteConflict). Any other error refuses the deletion as an
+// outage. None ever skips the check.
+// ErrAdminDeleteOwnershipUnbounded is an AdminUserDeleteOwnership port's
+// refusal of a user owning more organizations than it reads in one bound.
+var ErrAdminDeleteOwnershipUnbounded = errors.New("identity: organization ownership exceeds the sole-owner bound")
+
 type AdminUserDeleteOwnership interface {
 	SoleOrganizationOwner(ctx context.Context, w Work, tenant identity.TenantID, user identity.UserID) (bool, error)
 }
@@ -428,6 +434,9 @@ func (s *AdminUserDeleteService) outcome(ctx context.Context, p *adminUserDelete
 	if errors.As(err, &typed) && typed.Code == FeatureFailureAdminDeleteLastAdministrator {
 		return zero, adminDeleteError(identity.AdminUserDeleteLastAdministrator)
 	}
+	if errors.As(err, &typed) && typed.Code == FeatureFailureAdminDeleteOwnershipUnbounded {
+		return zero, adminDeleteError(identity.AdminUserDeleteOwnershipUnbounded)
+	}
 	if result.Outcome == identity.CommitOutcomeConflict || errors.As(err, new(identity.ConflictError)) {
 		return zero, adminDeleteError(identity.AdminUserDeleteConflict)
 	}
@@ -707,6 +716,8 @@ func (p *adminUserDeletePhase) ApplyFeature(ctx context.Context, w Work, command
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return identity.FeatureReceipt{}, err
+	case errors.Is(err, ErrAdminDeleteOwnershipUnbounded):
+		return identity.FeatureReceipt{}, w.DenyFeature(ctx, p, command, FeatureFailureAdminDeleteOwnershipUnbounded)
 	case errors.As(err, new(identity.ConflictError)):
 		return identity.FeatureReceipt{}, identity.ConflictError{CommandID: p.binding.CommandID}
 	case err != nil:
