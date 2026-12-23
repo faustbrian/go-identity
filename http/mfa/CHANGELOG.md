@@ -6,6 +6,16 @@
   200 even when the request context or the administrator's session ends
   after the native call; it answered 503 for an issuance that committed.
 
+- Add `POST /v1/admin/mfa-reset` through `FeatureConfig.AdminMFAReset` and
+  `NewAdminMFAResetFeature`. It takes exactly one `Idempotency-Key`, the
+  administrator's session cookie, Origin and `X-CSRF-Token`, and a closed
+  body naming the target, factor scope, expected factor authority, reason,
+  independently captured approval and verified recovery channel. The native
+  `AdminMFAResetService` stays the authority; approval capture has no route.
+  A committed reset is 200; an unknown or in-progress outcome is 202 (repeat
+  the same key); a proven non-commit without a refusal class is 503 (send
+  again with a new key).
+
 - Answer an MFA OTP send refused by the factor's resend interval or hourly
   limit with 429 `rate_limited` and `Retry-After`, instead of 503. The
   refusal is final for its `Idempotency-Key`; send again with a new key.
