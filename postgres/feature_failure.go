@@ -92,10 +92,22 @@ const (
 	// catalog or drain command refused because the administrator session
 	// custody failed its recheck inside the Work.
 	FeatureFailurePlatformSessionRefused
+	// FeatureFailureAdminDeleteSessionRefused retains an original admin user
+	// deletion refused because the administrator session custody failed its
+	// recheck inside the Work (unauthenticated).
+	FeatureFailureAdminDeleteSessionRefused
+	// FeatureFailureAdminDeleteSoleOwner retains an original admin user
+	// deletion refused because the target is the sole owner of an active
+	// organization.
+	FeatureFailureAdminDeleteSoleOwner
+	// FeatureFailureAdminDeleteLastAdministrator retains an original admin
+	// user deletion refused because the target is the last active holder of
+	// the administrator role.
+	FeatureFailureAdminDeleteLastAdministrator
 )
 
 func (c FeatureFailureCode) valid() bool {
-	return c >= FeatureFailureUniqueness && c <= FeatureFailurePlatformSessionRefused
+	return c >= FeatureFailureUniqueness && c <= FeatureFailureAdminDeleteLastAdministrator
 }
 
 // adminRoleFailureCode reports the four codes only the admin role set owner,
@@ -110,10 +122,16 @@ func platformFailureCode(c FeatureFailureCode) bool {
 	return c == FeatureFailurePlatformCatalogMoved || c == FeatureFailurePlatformActorMoved || c == FeatureFailurePlatformSessionRefused
 }
 
+// adminDeleteFailureCode reports the codes only the admin user deletion
+// owner, acting for a user, may journal.
+func adminDeleteFailureCode(c FeatureFailureCode) bool {
+	return c == FeatureFailureAdminDeleteSessionRefused || c == FeatureFailureAdminDeleteSoleOwner || c == FeatureFailureAdminDeleteLastAdministrator
+}
+
 // userFailureCode reports the codes journaled for a user actor rather than a
 // service account.
 func userFailureCode(c FeatureFailureCode) bool {
-	return adminRoleFailureCode(c) || platformFailureCode(c)
+	return adminRoleFailureCode(c) || platformFailureCode(c) || adminDeleteFailureCode(c)
 }
 
 // userFailureSubject is the plan subject type a user-actor code requires of
@@ -121,6 +139,9 @@ func userFailureCode(c FeatureFailureCode) bool {
 func userFailureSubject(op identity.FeatureOperation) string {
 	if op == adminUserRoleSetOperation() || op == platformDrainOperation() {
 		return adminUserRoleSetRecord
+	}
+	if op == adminUserDeleteOperation() {
+		return adminUserDeleteRecord
 	}
 	return platformSubject(op.OperationID)
 }
@@ -163,6 +184,9 @@ func featureFailureSubject(op identity.FeatureOperation) string {
 }
 
 func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailureCode) bool {
+	if adminDeleteFailureCode(code) || op == adminUserDeleteOperation() {
+		return adminDeleteFailureCode(code) && op == adminUserDeleteOperation()
+	}
 	if adminRoleFailureCode(code) || op == adminUserRoleSetOperation() {
 		return adminRoleFailureCode(code) && op == adminUserRoleSetOperation()
 	}

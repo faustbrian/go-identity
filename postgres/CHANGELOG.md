@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Add `AdminUserDeleteService`, the owner of `identity.admin.user-delete`.
+  One original command, decided by policy at the catalog revision, suspends
+  an active, suspended or banned target as deletion-pending, advances its
+  user, authority, privacy, identifier and credential versions, clears its
+  role assignment and admits the existing identity_delete cascade with every
+  consumer pending, audited and with its lifecycle event. The existing
+  consumers drain it through `LockDeletionConsumerAdmission` unchanged. An
+  administrator cannot delete themselves (they use the self-service deletion
+  request). The required `AdminUserDeleteOwnership` port refuses the sole
+  owner of an active organization, and deleting the last active holder of
+  the catalog's administrator role is refused: the other holders' users rows
+  are share-locked before they are counted, and the catalog revision is
+  locked exclusively against role sets. The receipt records the target's
+  prior status and suspension expiry, and a same-key retry with another
+  reason is a conflict. Both refusals, and a failed session recheck through
+  `AdminUserDeleteWithAdmission`, are journaled and replayed on the same
+  key. `PlatformCatalog.LockAdministrators` implements the catalog side.
+- Add `AdminUserDeleteMigrationSource`: widens the deletion cascade operation
+  to the admin operation, lets only admin rows omit `request_key` (both NOT
+  VALID, validated in the next migration) and adds the
+  `identity.admin_user_deletions` receipt table.
 - Add `Work.CompromisePasskeyCredential`, `CheckCompromisedPasskeyCredential`
   and `PasskeyCredentialCompromiseFields`. A passkey signin whose verified
   assertion proves a cloned authenticator disables and advances the exact

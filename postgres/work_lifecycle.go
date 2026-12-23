@@ -264,6 +264,10 @@ func lifecycleCascadeForEvent(w Work) (identity.CascadeID, uint64, error) {
 		purpose = w.state.feature.Operation.OperationID
 	}
 	switch purpose {
+	case identity.AdminUserDeleteOperation:
+		if !validAdminUserDeleteLifecycle(w) {
+			return "", 0, invalidLifecycle()
+		}
 	case providerDeletionPurpose:
 		if !validProviderDeletionLifecycle(w) {
 			return "", 0, invalidLifecycle()
