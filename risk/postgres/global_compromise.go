@@ -97,7 +97,9 @@ const (
 // GlobalCompromisePendingError is the typed ErrGlobalCompromisePending:
 // errors.Is(err, ErrGlobalCompromisePending) holds for every reason. Schema
 // names the schema for the two schema reasons; it is configuration, never
-// tenant data.
+// tenant data. For PendingSchemaUnconfigured it may name another
+// application's schema on a shared primary whose table name coincides with
+// a risk table.
 type GlobalCompromisePendingError struct {
 	Reason GlobalCompromisePendingReason
 	Schema string
@@ -250,9 +252,11 @@ func (r *GlobalCompromiseReconciler) Reconcile(ctx context.Context, event Global
 
 func (r *GlobalCompromiseReconciler) lock(ctx context.Context, tx pgx.Tx, event GlobalCascadeEvent, scope kernel.RiskGlobalConsumerScope) (kernel.RiskGlobalConsumerAdmission, error) {
 	admission, err := r.lockConsumer(ctx, tx, event, scope)
-	if err != nil {
-		// The kernel redacts storage failures; report the caller's own
-		// cancellation or deadline instead.
+	// The kernel already reports a cancellation it observed. A storage
+	// failure it redacted as unavailable while the context was ending is
+	// reported as that cancellation or deadline; refusals stay as they are.
+	var unavailable identity.UnavailableError
+	if errors.As(err, &unavailable) {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return kernel.RiskGlobalConsumerAdmission{}, ctxErr
 		}
