@@ -803,9 +803,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err := composeEmailSigninCheck(c, httpEmailSignin, otpOwner, s.httpRate); err != nil {
 		return err
 	}
+	checkRetained := false
 	defer func() {
-		// A graph that fails to compose owns no check rate limiter.
-		if s.features == nil || s.features.httpEmailSignin != httpEmailSignin {
+		// Any error return, before or after the feature state is published,
+		// leaves no check rate limiter open.
+		if !checkRetained {
 			httpEmailSignin.close()
 		}
 	}()
@@ -2250,6 +2252,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.phoneSignup, s.features.httpPhoneSignup = phoneSignup, httpPhoneSignup
 	s.features.httpEmailOTPChange = httpEmailOTPChange
 	retainedResetHTTP = true
+	checkRetained = true
 	return nil
 }
 

@@ -255,6 +255,13 @@ nothing else, so the same code can still complete signin. A wrong, expired
 or exhausted code returns 403 `invalid_code`. Responses are no-store and
 carry no code, session, cookie or recovery.
 
+The route has no CSRF token: its cross-site protection is the custom header.
+A deployment's CORS policy must therefore never allow `X-Identity-OTP-Code`
+from an untrusted origin; allowing it there would let another site charge
+attempts against a user's code. Deployments must also grant the
+`identity.otp.check` authorization action to the route's actor, or every
+check is denied.
+
 ## Selected email-code password reset
 
 `NewPasswordResetFeature(PasswordResetConfig)` independently selects exactly

@@ -8,11 +8,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	otphttp "github.com/faustbrian/go-identity/http/otp"
 	"github.com/faustbrian/go-identity/otp"
+	ratelimit "github.com/faustbrian/go-rate-limit/v2"
 )
 
 // Transport-only double; native metering is proved by the Reference journey.
@@ -130,4 +132,30 @@ func TestCheckHTTPWrongCodeIsDefiniteDenial(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = identityhttp.ErrInvalidInput
+}
+
+// limitedCheckRate rejects every atomic admission as an exhausted bucket.
+type limitedCheckRate struct{ *shared }
+
+func (*limitedCheckRate) AdmitAtomicStrict(_ context.Context, r ratelimit.AtomicBatchRequest) (ratelimit.AtomicBatchDecision, error) {
+	out := ratelimit.AtomicBatchDecision{CommandID: r.CommandID, Decisions: make([]ratelimit.Decision, len(r.Requests))}
+	for n, request := range r.Requests {
+		out.Decisions[n] = ratelimit.Decision{Limit: request.Policy.Limit(), Reset: request.Now.Add(time.Minute), RetryAfter: time.Minute, Reason: ratelimit.ReasonLimited}
+	}
+	return out, ratelimit.ErrRejected
+}
+
+func TestCheckHTTPRateLimitChargesNothing(t *testing.T) {
+	c, owner, build := checkFixture(t)
+	_, ordinary, _ := fixture(t)
+	rate, err := identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{Shared: &limitedCheckRate{&shared{ordinary.backend}}, Namespace: "check-http", Key: [32]byte{4}, Now: time.Now, MaximumDuration: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rate.Close() })
+	c.Rate = rate
+	status, out, header := serveCheck(t, c, build(""))
+	if status != 429 || out.Error != "rate_limited" || out.Valid || header.Get("Retry-After") == "" || owner.calls != 0 {
+		t.Fatal("rate-limited check", status, out.Error, header.Get("Retry-After"), owner.calls)
+	}
 }
