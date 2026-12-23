@@ -16,12 +16,18 @@ import (
 // synchronizer and compares the intent with the request it executes.
 type AdminRoleSetAdmission struct{ state *adminRoleSetAdmissionState }
 
-type adminRoleSetAdmissionState struct {
-	caller GetResult
-	tenant identity.TenantID
-	actor  identity.UserID
-	csrf   CSRFToken
-	intent [32]byte
+// adminRoleSetAdmissionState is this admission's own state type, so the admission cannot be
+// converted to another operation's.
+type adminRoleSetAdmissionState struct{ adminWriteAdmissionState }
+
+const adminRoleSetOperation = "identity.admin.user-role-set"
+
+// shared returns the state only when it was prepared for this operation.
+func (a AdminRoleSetAdmission) shared() *adminWriteAdmissionState {
+	if a.state == nil {
+		return nil
+	}
+	return a.state.of(adminRoleSetOperation)
 }
 
 // PrepareAdminRoleSet checks that caller is this service's original
@@ -38,77 +44,40 @@ func (s *SessionService) PrepareAdminRoleSet(caller GetResult, tenant identity.T
 			out, err = AdminRoleSetAdmission{}, ErrUnavailable
 		}
 	}()
-	if !s.Configured() || caller.Session.state == nil || intent == ([32]byte{}) {
-		return out, ErrUnauthenticated
-	}
-	source, err := caller.Session.Bindings()
+	state, err := s.prepareAdminWrite(adminRoleSetOperation, caller, tenant, intent, token, key)
 	if err != nil {
-		return out, ErrUnauthenticated
-	}
-	binding := identity.CommandBinding{TenantID: tenant, ActorID: identity.ActorID(source.UserID)}
-	if err := validateAdminSessionCaller(s, caller, binding, s.config.Clock.Now()); err != nil {
 		return out, err
 	}
-	csrf := CSRFBinding{TenantID: source.TenantID, SessionID: source.SessionID, SessionVersion: source.Version}
-	if caller.Session.CSRFState().Check(csrf, token, key) != nil {
-		return out, ErrCSRFDenied
-	}
-	return AdminRoleSetAdmission{state: &adminRoleSetAdmissionState{caller: caller, tenant: tenant, actor: source.UserID, csrf: token, intent: intent}}, nil
+	return AdminRoleSetAdmission{state: &adminRoleSetAdmissionState{state}}, nil
 }
 
 // Validate checks this service's original, still-fresh administrator
 // admission at trusted current time. It neither reads the primary nor renews
 // the original cutoff.
 func (a AdminRoleSetAdmission) Validate(service *SessionService, now time.Time) error {
-	if a.state == nil {
-		return ErrUnauthenticated
-	}
-	return validateAdminSessionCaller(service, a.state.caller, identity.CommandBinding{TenantID: a.state.tenant, ActorID: identity.ActorID(a.state.actor)}, now)
+	return a.shared().validate(service, now)
 }
 
 // Actor returns the administrator user the admission was prepared for.
 func (a AdminRoleSetAdmission) Actor() (identity.TenantID, identity.UserID, bool) {
-	if a.state == nil {
-		return "", "", false
-	}
-	return a.state.tenant, a.state.actor, true
+	return a.shared().actorOf()
 }
 
 // Caller returns the original administrator session, not fresh primary
 // state. The native owner rechecks it and CSRFToken against the stored
 // session inside its protected Work.
-func (a AdminRoleSetAdmission) Caller() Session {
-	if a.state == nil {
-		return Session{}
-	}
-	return a.state.caller.Session
-}
+func (a AdminRoleSetAdmission) Caller() Session { return a.shared().session() }
 
 // CSRFToken returns opaque input for the trusted native transactional owner.
 // It is not proof; do not reveal, serialize or retain it after the attempt.
-func (a AdminRoleSetAdmission) CSRFToken() CSRFToken {
-	if a.state == nil {
-		return CSRFToken{}
-	}
-	return a.state.csrf
-}
+func (a AdminRoleSetAdmission) CSRFToken() CSRFToken { return a.shared().token() }
 
 // Intent returns the request intent digest the admission is bound to; the
 // native owner compares it with the request it executes.
-func (a AdminRoleSetAdmission) Intent() [32]byte {
-	if a.state == nil {
-		return [32]byte{}
-	}
-	return a.state.intent
-}
+func (a AdminRoleSetAdmission) Intent() [32]byte { return a.shared().boundIntent() }
 
 // ValidUntil returns the original exclusive deadline, never current permission.
-func (a AdminRoleSetAdmission) ValidUntil() time.Time {
-	if a.state == nil {
-		return time.Time{}
-	}
-	return a.state.caller.ValidUntil()
-}
+func (a AdminRoleSetAdmission) ValidUntil() time.Time { return a.shared().validUntil() }
 
 // Format redacts administrator custody.
 func (AdminRoleSetAdmission) Format(s fmt.State, _ rune) {

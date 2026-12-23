@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `SessionService.PrepareAdminUserDelete` and `AdminUserDeleteAdmission`,
+  the administrator-write admission for `identity.admin.user-delete`, bound
+  to the request intent. It shares the role set admission's checks; the two
+  admissions are distinct types, so one cannot stand in for the other.
+
 - Add `SessionService.PreparePlatformAdmin` and `PlatformAdminAdmission`:
   original password/TOTP cookie custody of a control-plane administrator,
   bound to one platform catalog request intent and checked against the stored
