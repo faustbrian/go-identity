@@ -98,7 +98,7 @@ func publicCodeFixture(t *testing.T) (FeatureConfig, *publicCodeStore, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, 
+	config := oauth.Config{AccessFormat: oauth.AccessFormatOpaque,
 		Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes,
 		Clients: []oauth.Client{
 			{ID: "public-client", Owner: owner, Version: 1, Public: true, AuthenticationMethod: "none",

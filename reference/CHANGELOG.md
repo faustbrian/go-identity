@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Breaking for consumers: go-oauth-server is pinned at b987232, where
+  `oauth.Config.AccessFormat` is required. Set `oauth.AccessFormatOpaque` to
+  keep opaque access tokens; every Reference configuration selects it.
+
 - Organizations now compose with password/TOTP sign-in: completed TOTP
   sessions and single-factor password sessions both mutate organizations.
   In an MFA graph, active selection, active team selection, owner transfer
@@ -106,6 +110,7 @@
   assignment, platform catalog and role impact migrations install in one
   chain. Reference never seeds the catalog: until deploy tooling runs
   `postgres.PlatformCatalogSetup`, both routes answer unavailable.
+||||||| parent of 46a4541c (style: gofmt the access format literals)
 
 - Durable last-login history records successful email OTP signins as
   `email-otp` when the policy allows it, and refuses a policy naming any
@@ -130,6 +135,7 @@
 - Prove over HTTPS and PostgreSQL that password-proof passkey delete with a
   fresh key for the caller's own removed key reports already-deleted while
   the original key keeps its committed metadata.
+||||||| parent of ea722fe9 (style: gofmt the access format literals)
 
 - Add `FeatureSet.RecordDeliveryReceipt` and `FeatureSet.ReconcileDelivery`:
   signed provider receipts and outcome reconciliation for user-bound and
