@@ -5,16 +5,17 @@ package postgres
 import (
 	"context"
 	"errors"
-	"strconv"
 	"testing"
-	"time"
 
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/identitytest"
 )
 
 // TestIdentitytestPostgresStoreConformance runs the identitytest
-// store-conformance directory suites against the native repository. Each
+// store-conformance directory suites against the native repository. Seeds
+// are created through the native user-creation Work, so the numeric-ID and
+// UUID suites prove the creation-to-read round trip, not only reads. Each
 // run gets its own owned database through the existing fixture.
 func TestIdentitytestPostgresStoreConformance(t *testing.T) {
 	for name, capability := range map[string]identitytest.StoreConformanceCapability{
@@ -31,13 +32,15 @@ func TestIdentitytestPostgresStoreConformance(t *testing.T) {
 }
 
 // TestIdentitytestPostgresStoreConformanceDetectsMissingUser proves the suite
-// is sensitive: a store missing one seeded user fails it.
+// is sensitive: a store missing one seeded user fails the get comparison,
+// not fixture setup.
 func TestIdentitytestPostgresStoreConformanceDetectsMissingUser(t *testing.T) {
 	factory := func(owner testing.TB, ctx context.Context, seed identitytest.StoreConformanceSeed) (identity.UserDirectoryRepository, error) {
 		return nativeStoreConformanceFixtureUsers(owner, ctx, seed.Users[:1])
 	}
-	if err := identitytest.IdentitytestStoreConformance(t, t.Context(), identitytest.StoreConformanceDirectoryReads, factory); err == nil {
-		t.Fatal("a store missing a seeded user passed the directory suite")
+	err := identitytest.IdentitytestStoreConformance(t, t.Context(), identitytest.StoreConformanceDirectoryReads, factory)
+	if err == nil || err.Error() != "identitytest: store conformance get mismatch" {
+		t.Fatal("a store missing a seeded user did not fail the get comparison", err)
 	}
 }
 
@@ -45,8 +48,8 @@ func nativeStoreConformanceFixture(owner testing.TB, ctx context.Context, seed i
 	return nativeStoreConformanceFixtureUsers(owner, ctx, seed.Users[:])
 }
 
-// The seed is provisioned with the same direct inserts as the existing
-// profile-join fixture; the synthetic rows carry no credentials or authority.
+// The seed is created through the existing native user-creation service and
+// Work against the owned database; the synthetic users carry no credentials.
 func nativeStoreConformanceFixtureUsers(owner testing.TB, ctx context.Context, users []identity.User) (identity.UserDirectoryRepository, error) {
 	owner.Helper()
 	t, ok := owner.(*testing.T)
@@ -54,15 +57,29 @@ func nativeStoreConformanceFixtureUsers(owner testing.TB, ctx context.Context, u
 		return nil, errors.New("store conformance fixture requires a test owner")
 	}
 	_, pool, _ := newAccountAuthorityStore(t)
+	if _, err := pool.Raw().Exec(ctx, `CREATE TABLE public.identity_test_audits(event_id text PRIMARY KEY,command_id text NOT NULL UNIQUE);
+CREATE TABLE public.identity_test_lifecycle(event_id text PRIMARY KEY,command_id text NOT NULL UNIQUE)`); err != nil {
+		return nil, err
+	}
+	fixture := newProfileUpdateFixture(t, pool, []string{"https://profiles.example.invalid"})
 	for _, u := range users {
-		if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,$3,$4::numeric)`, string(u.TenantID), string(u.ID), string(u.Status), strconv.FormatUint(u.Version, 10)); err != nil {
+		command, err := identity.NewCommandID()
+		if err != nil {
 			return nil, err
 		}
+		b := codecBinding()
+		b.CommandID, b.TenantID, b.UserID = command, u.TenantID, u.ID
+		b.ActorID, b.OperationID = identity.ActorID(u.ID), "identity.user.create"
+		_, scope := queryInputs(b)
+		scope.PolicyRevision = 1
+		scope.Request.Subject = authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(u.ID)}
+		created, err := fixture.creation.UserCreate(ctx, identity.UserCreateRequest{CommandID: command, TenantID: u.TenantID, UserID: u.ID, SchemaVersion: 1, Fields: storageValues(), ActorScope: scope, CorrelationID: string(command)})
+		if err != nil {
+			return nil, err
+		}
+		if created.CommitOutcome != identity.CommitOutcomeCommitted || created.User != u {
+			return nil, errors.New("native creation did not produce the seeded user")
+		}
 	}
-	schema := storageSchema()
-	return NewRepository(pool, Config{
-		MaximumDuration:  2 * time.Second,
-		AttributeSchemas: []identity.AttributeSchema{schema},
-		ProfileSchema:    ProfileSchemaRef{ID: schema.ID, Version: schema.Version},
-	})
+	return fixture.repo, nil
 }
