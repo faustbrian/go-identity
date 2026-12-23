@@ -2,7 +2,11 @@ package reference
 
 import (
 	"context"
+
+	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
+	otppg "github.com/faustbrian/go-identity/otp/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -188,5 +192,37 @@ func TestMFAEnrollmentHTTPPreservesHooksAndGraphLifetime(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "https://login.example/v1/mfa/enable", nil))
 	if w.Code != 503 || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("closed graph retained enrollment authority")
+	}
+}
+
+func TestPhoneOTPTOTPRouteBindsTheSigninActor(t *testing.T) {
+	query := kernel.CommandQueryPolicy{PolicyVersion: 9}
+	c := StoreConfiguration{
+		OTP:                &OTPSendConfiguration{Signin: &otppg.SigninConfig{Coordinator: kernel.CoordinatorConfig{QueryPolicy: &query, AdmissionPolicy: &query}}, PreAuth: &OTPPreAuthConfiguration{ActorID: "preauth-service", Origin: "https://login.example", CallbackURL: "https://login.example/reset"}},
+		PhoneOTPSignin:     &PhoneOTPSigninConfiguration{TOTP: &PhoneOTPTOTPConfiguration{}},
+		HTTPPhoneOTPSignin: &HTTPPhoneOTPSigninConfiguration{ActorID: "AAAAAAAAAAAAAAAAAAAAAw"},
+	}
+	base := &preAuthHTTPState{deployment: browserFlowDeployment{Origin: "https://login.example"}}
+	for name, row := range map[string]struct {
+		actor  identity.ActorID
+		accept bool
+	}{
+		"signin actor":   {"AAAAAAAAAAAAAAAAAAAAAw", true},
+		"pre-auth actor": {"preauth-service", false},
+		"other actor":    {"AAAAAAAAAAAAAAAAAAAAAg", false},
+	} {
+		profile, err := phoneOTPTOTPHTTPProfile(c, base, HTTPMFAConfiguration{PhoneOTPTOTPVerify: true, ActorID: row.actor, PolicyRevision: 9})
+		if (err == nil) != row.accept || (profile != nil) != row.accept {
+			t.Fatal("phone OTP TOTP route actor binding", name, err)
+		}
+	}
+	noCallback := c
+	preauth := *c.OTP.PreAuth
+	preauth.CallbackURL = ""
+	otp := *c.OTP
+	otp.PreAuth = &preauth
+	noCallback.OTP = &otp
+	if _, err := phoneOTPTOTPHTTPProfile(noCallback, base, HTTPMFAConfiguration{PhoneOTPTOTPVerify: true, ActorID: "AAAAAAAAAAAAAAAAAAAAAw", PolicyRevision: 9}); err == nil {
+		t.Fatal("phone OTP TOTP route accepted a pre-auth deployment without a callback")
 	}
 }

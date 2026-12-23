@@ -237,7 +237,8 @@ Readiness reports the schema as incompatible until that index exists.
 
 With `HTTPPhoneOTPSignin`, `PhoneOTPSignin.TOTP` also requires
 `HTTPMFA.PhoneOTPTOTPVerify`, and that route requires an `OTP.PreAuth`
-`CallbackURL`, which the original phone flow binds. `POST /v1/phone/signin`
+`CallbackURL`, which the original phone flow binds, and an `HTTPMFA.ActorID`
+equal to `HTTPPhoneOTPSignin.ActorID`, whose signin history completion reads. `POST /v1/phone/signin`
 then returns `challengeRequired`, `challengeID`, `challengeMethod: totp` and
 `challengeExpiresAt`, with the one-use continuation proof in `X-MFA-Token` and
 no session cookie or CSRF token. Complete it at `POST /v1/mfa/totp-verify` with

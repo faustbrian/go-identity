@@ -2864,7 +2864,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.OTP.Signin.Coordinator.AdmissionPolicy = c.OTP.Signin.Coordinator.QueryPolicy
 			c.OTP.PreAuth.CallbackURL = origin + "/reset"
 			c.PasswordSignin.MFA, c.PasswordSignin.TOTP = nil, nil
-			c.HTTPMFA = &reference.HTTPMFAConfiguration{PhoneOTPTOTPVerify: true, ActorID: c.OTP.PreAuth.ActorID, PolicyRevision: authorization.Revision(c.OTP.Signin.Coordinator.QueryPolicy.PolicyVersion), VerificationNamespace: quota.VerificationNamespace, VerificationKey: quota.VerificationKey}
+			c.HTTPMFA = &reference.HTTPMFAConfiguration{PhoneOTPTOTPVerify: true, ActorID: c.HTTPPhoneOTPSignin.ActorID, PolicyRevision: authorization.Revision(c.OTP.Signin.Coordinator.QueryPolicy.PolicyVersion), VerificationNamespace: quota.VerificationNamespace, VerificationKey: quota.VerificationKey}
 		}
 		if fixture := extensions.phoneOTPSendLocalization; fixture != nil {
 			fixture.configure(t, &c)

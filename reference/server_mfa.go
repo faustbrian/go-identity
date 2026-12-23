@@ -35,8 +35,8 @@ type HTTPMFAConfiguration struct {
 	PasskeyTOTPVerify bool
 	// PhoneOTPTOTPVerify independently selects original phone SMS-code plus
 	// TOTP completion, always through singleton X-MFA-Variant: phone-otp. It
-	// requires PhoneOTPSignin.TOTP and an OTP pre-auth CallbackURL, and accepts
-	// no other primary's continuation.
+	// requires PhoneOTPSignin.TOTP, an OTP pre-auth CallbackURL and the same
+	// ActorID as HTTPPhoneOTPSignin, and accepts no other primary's continuation.
 	PhoneOTPTOTPVerify bool
 	// PasswordRecoveryUse independently selects original password recovery.
 	PasswordRecoveryUse bool
@@ -97,16 +97,11 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 		out.passkey = &passwordTOTPHTTPProfile{origin: p.Flow.Origin, callback: p.Flow.CallbackURL, audience: n.Profile.Audience, cookie: p.Issuer.Cookie, timeout: p.TOTP.Completion.MaximumDuration}
 	}
 	if h.PhoneOTPTOTPVerify {
-		if c.PhoneOTPSignin == nil || c.PhoneOTPSignin.TOTP == nil || c.OTP == nil || c.OTP.Signin == nil || c.OTP.PreAuth == nil {
-			return nil, invalid
+		profile, err := phoneOTPTOTPHTTPProfile(c, base, h)
+		if err != nil {
+			return nil, err
 		}
-		n, p := c.OTP.Signin, *c.OTP.PreAuth
-		// The completion route binds the original flow's callback, so the OTP
-		// pre-auth deployment must name one.
-		if p.CallbackURL == "" || p.Origin != base.deployment.Origin || p.ActorID != h.ActorID || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || uint64(h.PolicyRevision) != n.Coordinator.QueryPolicy.PolicyVersion || uint64(h.PolicyRevision) != n.Coordinator.AdmissionPolicy.PolicyVersion {
-			return nil, invalid
-		}
-		out.phoneOTP = &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuer.Cookie, timeout: c.PhoneOTPSignin.TOTP.Completion.MaximumDuration}
+		out.phoneOTP = profile
 	}
 	if h.UsernameTOTPVerify {
 		if c.Username == nil || !c.Username.Signin || c.Username.TOTP == nil || c.PasswordSignin == nil || c.PasswordSignin.PreAuth == nil {
@@ -390,4 +385,20 @@ func (HTTPMFAConfiguration) MarshalText() ([]byte, error) { return nil, session.
 // LogValue emits only a fixed redacted marker.
 func (HTTPMFAConfiguration) LogValue() slog.Value {
 	return slog.StringValue("reference.HTTPMFAConfiguration(redacted)")
+}
+
+// phoneOTPTOTPHTTPProfile binds the phone SMS-code completion route to the OTP
+// signin deployment. The route binds the original flow's callback, so the OTP
+// pre-auth deployment must name one, and completion reads the SMS-code
+// signin's history, which is scoped to the HTTP phone signin actor.
+func phoneOTPTOTPHTTPProfile(c StoreConfiguration, base *preAuthHTTPState, h HTTPMFAConfiguration) (*passwordTOTPHTTPProfile, error) {
+	invalid := identity.InvalidInputError{Field: "reference_http_mfa"}
+	if base == nil || c.PhoneOTPSignin == nil || c.PhoneOTPSignin.TOTP == nil || c.OTP == nil || c.OTP.Signin == nil || c.OTP.PreAuth == nil || c.HTTPPhoneOTPSignin == nil {
+		return nil, invalid
+	}
+	n, p := c.OTP.Signin, *c.OTP.PreAuth
+	if p.CallbackURL == "" || p.Origin != base.deployment.Origin || c.HTTPPhoneOTPSignin.ActorID != h.ActorID || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || uint64(h.PolicyRevision) != n.Coordinator.QueryPolicy.PolicyVersion || uint64(h.PolicyRevision) != n.Coordinator.AdmissionPolicy.PolicyVersion {
+		return nil, invalid
+	}
+	return &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuer.Cookie, timeout: c.PhoneOTPSignin.TOTP.Completion.MaximumDuration}, nil
 }
