@@ -44,12 +44,21 @@ func (UserDeleteRequest) MarshalText() ([]byte, error) {
 // through the fixture's existing native owner and returns its result and
 // error unchanged. The native result is the committed pending admission: the
 // target is suspended and deletion-pending and its consumers start pending;
-// the helper does not drain them or report terminal deletion. Deletion stays
-// bounded to the fixture's isolated tenant and store because the owner is the
-// fixture's own. A repeat with the same request
-// returns the native receipt of the original command; the helper adds no
+// the helper does not drain them or report terminal deletion. The caller must
+// pass a deleter bound to its own isolated fixture store; the helper cannot
+// check that. A repeat with the same request returns the native receipt of the
+// original command; the helper adds no
 // retry, recovery, route, authority, cascade drain or SQL of its own, and does
 // not infer a durable outcome from an error.
+//
+// Reviewed deviation from the v1 catalog: identity.identitytest.user-delete is
+// a key-forbidden repeat taking only a test identity ID. This helper instead
+// takes the native keyed administrative request, because deletion is admitted
+// only through the native owner's keyed, version-fenced command, and the
+// helper must not invent an administrator, reason or versions. Repeat is met by
+// exact same-request replay; a fresh request against a target that is already
+// deletion-pending returns the native AdminUserDeleteConflict. Keep the
+// original request when a test deletes again, for example in cleanup.
 //
 // No resource is acquired here. The test owns its isolated owner and store and
 // must register their cleanup before calling. Parallel callers need

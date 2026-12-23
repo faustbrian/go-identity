@@ -7,6 +7,8 @@
   returns its pending-admission result or typed error unchanged. It adds no
   retry, recovery, cascade drain, SQL or authority; requests redact and refuse
   serialization. Requires the root module with `AdminUserDeleteRequest`.
+  Reviewed deviation: it takes the native keyed request instead of the v1
+  key-forbidden test identity ID; repeat is exact same-request replay.
 
 - Add `OTPCapture.IdentitytestOtpGet` and `IdentitytestDeliveryCapture`,
   reading the same instance-scoped capture that `IdentitytestOtpClear`

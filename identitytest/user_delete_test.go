@@ -71,8 +71,13 @@ func TestIdentitytestUserDeletePreservesNativeErrors(t *testing.T) {
 func TestIdentitytestUserDeleteRefusesMissingOwnerOrDeleter(t *testing.T) {
 	request := userDeleteRequest(t)
 	var nilT *testing.T
-	if _, err := identitytest.IdentitytestUserDelete(nilT, t.Context(), &recordingDeleter{}, request); !errors.As(err, new(identity.InvalidInputError)) {
-		t.Fatal("typed-nil owner was accepted", err)
+	for name, owner := range map[string]testing.TB{"nil": nil, "typed nil": nilT} {
+		deleter := &recordingDeleter{}
+		_, err := identitytest.IdentitytestUserDelete(owner, t.Context(), deleter, request)
+		var invalid identity.InvalidInputError
+		if !errors.As(err, &invalid) || invalid.Field != "owner" || deleter.calls != 0 {
+			t.Fatal(name, "owner was accepted", err)
+		}
 	}
 	var typedNil *recordingDeleter
 	for name, deleter := range map[string]identitytest.UserDeleter{"nil": nil, "typed nil": typedNil} {
