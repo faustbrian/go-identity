@@ -432,9 +432,10 @@ func (l *AdminRateLimiter) AdmitEnforcementUpdate(ctx context.Context, facts ide
 	return 0, nil
 }
 
-// AdmitUserStatus admits only identity.admin.user-ban and
-// identity.admin.user-unban using this owner's existing atomic actor, tenant
-// and trusted full-IP budgets, as selected by http/catalog.json's rate.admin.
+// AdmitUserStatus admits only identity.admin.user-ban, user-unban and
+// identity.user.suspend, restore, update-admin and create using this owner's
+// existing atomic actor, tenant and trusted full-IP budgets, as selected by
+// http/catalog.json's rate.admin.
 // The caller must supply resolver-owned tenant facts and the actual current
 // authenticated ordinary user, not the target user; admission grants no
 // administrative authority. Each call charges a fresh attempt. Nil error means
@@ -445,7 +446,7 @@ func (l *AdminRateLimiter) AdmitEnforcementUpdate(ctx context.Context, facts ide
 // aliases and generic organization/directory admission remain unsupported.
 func (l *AdminRateLimiter) AdmitUserStatus(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (retryAfter time.Duration, err error) {
 	switch operationID {
-	case "identity.admin.user-ban", "identity.admin.user-unban", "identity.user.suspend", "identity.user.restore", "identity.user.update-admin":
+	case "identity.admin.user-ban", "identity.admin.user-unban", "identity.user.suspend", "identity.user.restore", "identity.user.update-admin", "identity.user.create":
 	default:
 		return 0, identityhttp.ErrInvalidInput
 	}

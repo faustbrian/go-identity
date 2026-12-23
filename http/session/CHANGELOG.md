@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select `POST /v1/user/create` with `AdminUserStatusConfig.Create` over an
+  `AdminUserCreateService`: a schema version and 0..64 typed fields, a safe
+  initial User with a server-derived ID, 409 for a reused key with another
+  intent and 403 for a field the administrator may not write.
+
 - Select `POST /v1/user/update-admin` with `AdminUserStatusConfig.UpdateAdmin`
   over an `AdminUserUpdateService`: versioned typed fields, a safe User
   result, 409 for a stale version and 403 for a field the administrator may

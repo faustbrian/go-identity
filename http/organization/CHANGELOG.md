@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit `identity.user.create` on the shared administrative quota through
+  `AdmitUserStatus`.
+
 - Admit `identity.user.update-admin` on the shared administrative quota.
 
 - Admit `identity.user.suspend` and `identity.user.restore` on the shared
