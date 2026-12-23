@@ -29,6 +29,8 @@ type platformCatalogState struct {
 	statements []platformCatalogStatement
 	builtin    map[authorization.StatementID]bool
 	roles      []platformCatalogRole
+	// builtinRole marks the immutable built-in roles.
+	builtinRole map[authorization.RoleID]bool
 }
 
 func (s platformCatalogState) statement(id authorization.StatementID) (platformCatalogStatement, int, bool) {
@@ -44,7 +46,7 @@ func (s platformCatalogState) statement(id authorization.StatementID) (platformC
 // withStatement returns a copy of s with statement put in ID order,
 // replacing any current statement with its ID.
 func (s platformCatalogState) withStatement(statement platformCatalogStatement) platformCatalogState {
-	out := platformCatalogState{statements: slices.Clone(s.statements), builtin: s.builtin, roles: s.roles}
+	out := platformCatalogState{statements: slices.Clone(s.statements), builtin: s.builtin, roles: s.roles, builtinRole: s.builtinRole}
 	if _, i, found := s.statement(statement.ID); found {
 		out.statements[i] = statement
 	} else {
@@ -53,11 +55,33 @@ func (s platformCatalogState) withStatement(statement platformCatalogStatement) 
 	return out
 }
 
+func (s platformCatalogState) role(id authorization.RoleID) (platformCatalogRole, int, bool) {
+	i, found := slices.BinarySearchFunc(s.roles, id, func(item platformCatalogRole, id authorization.RoleID) int {
+		return strings.Compare(string(item.ID), string(id))
+	})
+	if !found {
+		return platformCatalogRole{}, i, false
+	}
+	return s.roles[i], i, true
+}
+
+// withRole returns a copy of s with role put in ID order, replacing any
+// current role with its ID.
+func (s platformCatalogState) withRole(role platformCatalogRole) platformCatalogState {
+	out := platformCatalogState{statements: s.statements, builtin: s.builtin, roles: slices.Clone(s.roles), builtinRole: s.builtinRole}
+	if _, i, found := s.role(role.ID); found {
+		out.roles[i] = role
+	} else {
+		out.roles = slices.Insert(out.roles, i, role)
+	}
+	return out
+}
+
 // loadPlatformCatalogState reads the whole current catalog through w in
 // keyset pages that stay inside Work's row and byte budgets. The caller must
 // already hold the revision row FOR UPDATE.
 func loadPlatformCatalogState(ctx context.Context, w Work, global string) (platformCatalogState, error) {
-	state := platformCatalogState{builtin: map[authorization.StatementID]bool{}}
+	state := platformCatalogState{builtin: map[authorization.StatementID]bool{}, builtinRole: map[authorization.RoleID]bool{}}
 	after := ""
 	for {
 		rows, err := w.Query(ctx, `SELECT statement_id,version,body,builtin,retiring FROM identity.platform_statements WHERE global_authority_id=$1 AND statement_id>$2 ORDER BY statement_id LIMIT 15`, global, after)
@@ -93,7 +117,7 @@ func loadPlatformCatalogState(ctx context.Context, w Work, global string) (platf
 	}
 	after = ""
 	for {
-		rows, err := w.Query(ctx, `SELECT role_id,version,name,retiring FROM identity.platform_roles WHERE global_authority_id=$1 AND role_id>$2 ORDER BY role_id LIMIT 200`, global, after)
+		rows, err := w.Query(ctx, `SELECT role_id,version,name,builtin,retiring FROM identity.platform_roles WHERE global_authority_id=$1 AND role_id>$2 ORDER BY role_id LIMIT 200`, global, after)
 		if err != nil {
 			return platformCatalogState{}, err
 		}
@@ -101,12 +125,15 @@ func loadPlatformCatalogState(ctx context.Context, w Work, global string) (platf
 		for rows.Next() {
 			var id, name string
 			var version int64
-			var retiring bool
-			if err := rows.Scan(&id, &version, &name, &retiring); err != nil || version < 1 {
+			var builtin, retiring bool
+			if err := rows.Scan(&id, &version, &name, &builtin, &retiring); err != nil || version < 1 {
 				rows.Close()
 				return platformCatalogState{}, identity.UnavailableError{}
 			}
 			state.roles = append(state.roles, platformCatalogRole{ID: authorization.RoleID(id), Version: uint64(version), Name: name, Statements: []authorization.StatementID{}, Retiring: retiring})
+			if builtin {
+				state.builtinRole[authorization.RoleID(id)] = true
+			}
 			after = id
 			page++
 		}

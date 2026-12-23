@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add the native `identity.platform.role.create` and `.update` owners to
+  `PlatformCatalogService` (`CreateRole`, `UpdateRole`). Create takes the
+  caller's stable role ID (the `platform.` prefix is reserved for built-ins),
+  name and sorted statement IDs, which must exist and not be retiring. Update
+  fences the expected version, refuses built-in roles, may drop but not add
+  retiring statements, and returns the assignment impact: added and removed
+  statements and the number of direct assignments holding the role, across
+  tenants, counted under the exclusive catalog lock and truncated past 1000.
+  `PlatformRoleImpactMigrationSource` adds the append-only impact history a
+  same-key retry replays. Role commands use a digest of the role ID as their
+  RecordID and audit subject, since role IDs may hold characters audit
+  subject IDs refuse; their receipts are authorized on that key.
+
 - Add `AdminRoleService.AdminUserRoleSetWithAdmission`: an `admit` hook runs
   first inside the role set's Work, before the catalog check and the user
   locks, and receives the exact request, so a transport can recheck the

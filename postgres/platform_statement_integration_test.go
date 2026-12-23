@@ -17,6 +17,7 @@ import (
 	authorization "github.com/faustbrian/go-authorization/v5"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
+	migrations "github.com/faustbrian/go-migrations/v3"
 	database "github.com/faustbrian/go-postgres"
 )
 
@@ -36,7 +37,7 @@ func (p *platformPolicy) Decide(_ context.Context, d authorization.DecisionConte
 		p.before = nil
 		before()
 	}
-	allow := strings.HasPrefix(string(d.Request.Action), "identity.platform.permission-statement.") && d.Request.Tenant == authorization.TenantID(platformControlPlane) && d.Request.Resource.Type == platformResourceType && p.admins[d.Request.Subject.ID]
+	allow := strings.HasPrefix(string(d.Request.Action), "identity.platform.") && d.Request.Tenant == authorization.TenantID(platformControlPlane) && d.Request.Resource.Type == platformResourceType && p.admins[d.Request.Subject.ID]
 	outcome := authorization.Deny
 	if allow {
 		outcome = authorization.Allow
@@ -47,7 +48,7 @@ func (p *platformPolicy) Decide(_ context.Context, d authorization.DecisionConte
 type platformReceiptPolicy struct{}
 
 func (platformReceiptPolicy) Decide(_ context.Context, d authzv3.DecisionContext) (authzv3.Decision, error) {
-	if strings.HasPrefix(string(d.Request.Action), "identity.platform.permission-statement.") && d.Request.Resource.Type == platformResourceType {
+	if strings.HasPrefix(string(d.Request.Action), "identity.platform.") && d.Request.Resource.Type == platformResourceType {
 		return authzv3.Decision{Outcome: authzv3.Allow, Revision: d.PolicyRevision}, nil
 	}
 	return authzv3.Decision{Outcome: authzv3.Deny, Revision: d.PolicyRevision}, nil
@@ -65,12 +66,20 @@ type platformStatementFixture struct {
 func newPlatformStatementFixture(t *testing.T) *platformStatementFixture {
 	t.Helper()
 	ctx, pool, repository := anonymousKernelDatabase(t)
-	history, err := (PlatformCatalogMigrationSource{Base: MigrationSource{}, Version: 50}).Load(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Raw().Exec(ctx, history[len(history)-1].UpSQL()); err != nil {
-		t.Fatal("platform catalog migration", err)
+	for _, source := range []interface {
+		Load(context.Context) ([]migrations.Migration, error)
+	}{
+		AdminRoleAssignmentMigrationSource{Base: MigrationSource{}, Version: 49},
+		PlatformCatalogMigrationSource{Base: MigrationSource{}, Version: 50},
+		PlatformRoleImpactMigrationSource{Base: MigrationSource{}, Version: 51},
+	} {
+		history, err := source.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Raw().Exec(ctx, history[len(history)-1].UpSQL()); err != nil {
+			t.Fatal("platform migration", err)
+		}
 	}
 	for _, user := range []string{"root", "reader", "suspended"} {
 		status := "active"

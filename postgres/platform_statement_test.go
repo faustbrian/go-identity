@@ -57,9 +57,9 @@ func TestPlatformGlobalRefusesControlCharacters(t *testing.T) {
 }
 
 func TestPlatformFailureCodesStayWithPlatformOperations(t *testing.T) {
-	statement := platformStatementOperation(platformStatementCreateAction)
+	statement := platformOperation(platformStatementCreateAction)
 	for _, code := range []FeatureFailureCode{FeatureFailurePlatformCatalogMoved, FeatureFailurePlatformActorMoved} {
-		if !code.valid() || !featureFailureCodeAllowed(statement, code) || featureFailureCodeAllowed(adminUserRoleSetOperation(), code) || !userFailureCode(code) || userFailureSubject(code) != platformStatementRecord {
+		if !code.valid() || !featureFailureCodeAllowed(statement, code) || featureFailureCodeAllowed(adminUserRoleSetOperation(), code) || !userFailureCode(code) || userFailureSubject(statement) != platformStatementRecord || userFailureSubject(platformOperation(platformRoleUpdateAction)) != platformRoleRecord {
 			t.Fatal("platform code scope", code)
 		}
 	}

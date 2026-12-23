@@ -112,12 +112,13 @@ func userFailureCode(c FeatureFailureCode) bool {
 	return adminRoleFailureCode(c) || platformFailureCode(c)
 }
 
-// userFailureSubject is the plan subject type a user-actor code requires.
-func userFailureSubject(c FeatureFailureCode) string {
-	if platformFailureCode(c) {
-		return platformStatementRecord
+// userFailureSubject is the plan subject type a user-actor code requires of
+// its operation, or empty for any other operation.
+func userFailureSubject(op identity.FeatureOperation) string {
+	if op == adminUserRoleSetOperation() {
+		return adminUserRoleSetRecord
 	}
-	return adminUserRoleSetRecord
+	return platformSubject(op.OperationID)
 }
 
 // TypedFeatureFailureError reports an acknowledged original NotCommitted
@@ -162,7 +163,7 @@ func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailure
 		return adminRoleFailureCode(code) && op == adminUserRoleSetOperation()
 	}
 	if platformFailureCode(code) || platformCatalogOperation(op.OperationID) {
-		return platformFailureCode(code) && platformCatalogOperation(op.OperationID) && op == platformStatementOperation(op.OperationID)
+		return platformFailureCode(code) && platformCatalogOperation(op.OperationID) && op == platformOperation(op.OperationID)
 	}
 	if code == FeatureFailureOAuthProxyAlreadyRetired {
 		return op == OAuthProxyOriginRetirementOperation()
@@ -279,7 +280,7 @@ func (w Work) DenyFeature(ctx context.Context, p FeatureExecutionContributor, co
 		return reject(invalidWork())
 	}
 	if userFailureCode(code) {
-		if s.feature == nil || !featureFailureCodeAllowed(s.feature.Operation, code) || s.subjectType != userFailureSubject(code) || s.binding.ActorKind != authorization.SubjectUser {
+		if s.feature == nil || !featureFailureCodeAllowed(s.feature.Operation, code) || s.subjectType != userFailureSubject(s.feature.Operation) || s.binding.ActorKind != authorization.SubjectUser {
 			return reject(invalidWork())
 		}
 	} else {
