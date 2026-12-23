@@ -17,12 +17,10 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
-	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
-	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
 
 func TestNativeTOTPProtectedAdmissionPreparesExactCountersWithoutCharging(t *testing.T) {
@@ -266,24 +264,35 @@ func TestNativeTOTPTransactionRejectsZeroCustody(t *testing.T) {
 	}
 }
 
-func TestPhoneOTPTOTPOriginIsExclusiveAndUsesOriginalSMSCommand(t *testing.T) {
+func TestTOTPOriginSelectionAdmitsExactlyOneCompatiblePrimary(t *testing.T) {
+	names := []string{"magic-link", "password", "verification", "passkey", "phone-otp"}
+	for mask := range 1 << 7 {
+		bit := func(i int) bool { return mask&(1<<i) != 0 }
+		var selected []string
+		for i, name := range names {
+			if bit(i) {
+				selected = append(selected, name)
+			}
+		}
+		recovery, phone := bit(5), bit(6)
+		want := len(selected) == 1
+		if want && recovery {
+			want = selected[0] == "magic-link" || selected[0] == "password"
+		}
+		if want && phone {
+			want = selected[0] == "password" && !recovery
+		}
+		if got := validTOTPOriginSelection(bit(0), bit(1), bit(2), bit(3), bit(4), recovery, phone); got != want {
+			t.Fatal("TOTP origin selection", selected, "recovery", recovery, "phone", phone, "got", got)
+		}
+	}
+}
+
+func TestPhoneOTPTOTPOriginUsesOriginalSMSCommand(t *testing.T) {
 	if service, err := newPhoneOTPTOTPService(nil, nil, MagicLinkTOTPCompletionConfig{}, nil); err == nil || service != nil {
 		t.Fatal("missing SMS-code primary admitted phone OTP TOTP completion")
 	}
 	primary := &otppg.MFAPhoneOTPPrimary{}
-	recovery := map[uint32][32]byte{1: {1}}
-	for name, build := range map[string]func() (*magicLinkTOTPService, error){
-		"recovery": func() (*magicLinkTOTPService, error) {
-			return newNativeMFAServiceOrigin(nil, nil, nil, nil, nil, &otppg.PhoneSigninService{}, MagicLinkTOTPCompletionConfig{}, sessionpg.IdentifierAdmissionConfig{}, sessionpg.MFAPasskeySessionAdmission{}, nil, recovery, false)
-		},
-		"phone-password": func() (*magicLinkTOTPService, error) {
-			return newNativeMFAServiceOrigin(nil, nil, &passwordpg.SigninService{}, nil, nil, &otppg.PhoneSigninService{}, MagicLinkTOTPCompletionConfig{}, sessionpg.IdentifierAdmissionConfig{}, sessionpg.MFAPasskeySessionAdmission{}, nil, nil, true)
-		},
-	} {
-		if service, err := build(); err == nil || service != nil {
-			t.Fatal(name, "combined with an SMS-code primary")
-		}
-	}
 	input := &magicTOTPInput{phoneOTPPrimary: primary}
 	if _, err := input.primaryCommandID(); err == nil {
 		t.Fatal("malformed SMS-code primary command admitted")

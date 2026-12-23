@@ -165,16 +165,10 @@ func newPhoneOTPTOTPService(pool *database.Pool, primary *otppg.PhoneSigninServi
 
 func newNativeMFAServiceOrigin(pool *database.Pool, request *magicpg.RequestService, passwordPrimary *passwordpg.SigninService, verification *passwordpg.VerificationSigninService, passkeyPrimary *passkeypg.SigninService, phoneOTPPrimary *otppg.PhoneSigninService, c MagicLinkTOTPCompletionConfig, passwordProfile sessionpg.IdentifierAdmissionConfig, mapping sessionpg.MFAPasskeySessionAdmission, keys *keyring.Provider, recoveryKeys map[uint32][32]byte, phone bool) (*magicLinkTOTPService, error) {
 	recovery := recoveryKeys != nil
-	if phone && (passwordPrimary == nil || request != nil || verification != nil || passkeyPrimary != nil || phoneOTPPrimary != nil || recovery) || (passkeyPrimary != nil || phoneOTPPrimary != nil) && recovery {
+	if !validTOTPOriginSelection(request != nil, passwordPrimary != nil, verification != nil, passkeyPrimary != nil, phoneOTPPrimary != nil, recovery, phone) {
 		return nil, invalidTOTPCompletion()
 	}
-	origins := 0
-	for _, present := range []bool{request != nil, passwordPrimary != nil, verification != nil, passkeyPrimary != nil, phoneOTPPrimary != nil} {
-		if present {
-			origins++
-		}
-	}
-	if pool == nil || pool.Raw() == nil || origins != 1 || verification != nil && recovery || keys == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || c.Coordinator.MaximumDuration <= 0 || c.Coordinator.MaximumDuration > c.MaximumDuration || c.Session.MaximumDuration <= 0 || c.Session.MaximumDuration > c.MaximumDuration || !recovery && c.ComparisonKeyVersion == 0 || len(c.CookieKeys) == 0 || len(c.CookieKeys) > 32 || c.Issuer.Audience != c.Profile.Audience {
+	if pool == nil || pool.Raw() == nil || keys == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || c.Coordinator.MaximumDuration <= 0 || c.Coordinator.MaximumDuration > c.MaximumDuration || c.Session.MaximumDuration <= 0 || c.Session.MaximumDuration > c.MaximumDuration || !recovery && c.ComparisonKeyVersion == 0 || len(c.CookieKeys) == 0 || len(c.CookieKeys) > 32 || c.Issuer.Audience != c.Profile.Audience {
 		return nil, invalidTOTPCompletion()
 	}
 	if c.Counters.CommandCounters == nil {
@@ -310,6 +304,22 @@ func newNativeMFAServiceOrigin(pool *database.Pool, request *magicpg.RequestServ
 		return nil, identity.InvalidInputError{Field: "reference_mfa_totp_session_issuer"}
 	}
 	return &magicLinkTOTPService{state: func() *magicLinkTOTPState { return s }}, nil
+}
+
+// validTOTPOriginSelection admits exactly one original primary. Recovery codes
+// follow only magic-link or password primaries; the phone/password profile
+// requires the password primary and no recovery.
+func validTOTPOriginSelection(request, password, verification, passkey, phoneOTP, recovery, phone bool) bool {
+	origins := 0
+	for _, present := range []bool{request, password, verification, passkey, phoneOTP} {
+		if present {
+			origins++
+		}
+	}
+	if origins != 1 || recovery && (verification || passkey || phoneOTP) {
+		return false
+	}
+	return !phone || password && !recovery
 }
 
 type magicTOTPInput struct {
