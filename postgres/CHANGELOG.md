@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pass through the native keyed MFA OTP enrollment send owner's dedicated
+  `ProofDeniedError` from request-key preparation.
+
 - Resolve keyed administrator suspend and restore through
   `ResolveAdminStatusKey`: suspend binds a reason and optional expiry, restore
   the caller's exact expected version.

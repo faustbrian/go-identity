@@ -53,7 +53,9 @@ func TestMFAOTPStepUpSendRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 		{"wrong schema", func(b *RequestKeyPreparationBinding) { b.Feature.Operation.SchemaVersion++ }, nil, identity.ProofDeniedError{}},
 		{"wrong actor type", func(b *RequestKeyPreparationBinding) { b.Scope.ActorKind = authorization.SubjectServiceAccount }, nil, identity.ProofDeniedError{}},
 		{"wrong route", func(b *RequestKeyPreparationBinding) { b.Scope.RouteID = "identity.mfa.otp-verify" }, nil, identity.ProofDeniedError{}},
-		{"enrollment send schema", func(b *RequestKeyPreparationBinding) { b.Feature.Operation.SchemaID = "mfa-otp-send" }, nil, identity.ProofDeniedError{}},
+		{"login send subject", func(b *RequestKeyPreparationBinding) {
+			b.Feature.Operation.SchemaID, b.Feature.Operation.SubjectRequirement = "mfa-otp-send", identity.FeatureSubjectAnonymousFlow
+		}, nil, identity.ProofDeniedError{}},
 		{"wrong method", func(b *RequestKeyPreparationBinding) { b.Scope.Method = "GET" }, nil, identity.ProofDeniedError{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
