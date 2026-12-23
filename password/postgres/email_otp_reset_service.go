@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"slices"
@@ -247,7 +248,20 @@ func (s *EmailOTPResetService) Send(ctx context.Context, r otp.SendRequest) (out
 		return out, err
 	}
 	result, err := coordinator.ExecutePreparedFeature(ctx, p.original, plan)
-	return otp.SendResult{CommandID: key.CommandID, Outcome: result.Outcome}, err
+	out = otp.SendResult{CommandID: key.CommandID, Outcome: result.Outcome}
+	var typed kernel.TypedFeatureFailureError
+	if errors.As(err, &typed) && typed.Code == kernel.FeatureFailureOTPSendLimited {
+		// The address's send family refused it, definitely, whether or not
+		// the address has an account. The wait is read again on the call and
+		// on every same-key replay of the journaled refusal.
+		retry, retryErr := s.codes.SendRetryAfter(ctx, s.base.pool.Raw(), r.TenantID, p.canonical)
+		if retryErr != nil {
+			return out, retryErr
+		}
+		out.Outcome = identity.CommitOutcomeNotCommitted
+		return out, otp.NewSendLimitedError(retry)
+	}
+	return out, err
 }
 
 func (EmailOTPResetConfig) Format(s fmt.State, _ rune) {

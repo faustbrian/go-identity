@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- An email OTP password reset sent again inside the resend interval or over
+  the hourly limit is refused as `otp.SendLimitedError` (HTTP 429 with
+  Retry-After) for a registered and an absent address alike. It used to be
+  a 503 for a registered address and accepted for an absent one, which told
+  a caller whether the account existed.
+
 - `RestoreEnrollmentForOTPSend` returns `ProofDeniedError` for a synchronizer
   that fails the original enrollment session's CSRF check, so keyed OTP
   enrollment send refuses it definitely at both the preparation stage and a

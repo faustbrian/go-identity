@@ -416,9 +416,26 @@ func (p *resetRequestPhase) ApplyFeature(ctx context.Context, w kernel.Work, c i
 		if err = p.execution.artifacts.stageDelivery(ctx, w, p, c, p.runtime.delivery.owner); err != nil {
 			return identity.FeatureReceipt{}, err
 		}
+	} else if s := p.emailOTP(); s != nil {
+		// An email OTP reset for an address without an account charges the
+		// same send family as a real one, so the route throttles both alike.
+		if err = s.service.codes.ChargeSuppressed(ctx, w, p, c, s.flow, p.canonical, func() error { return p.recheckAdmission(ctx, w) }); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	return identity.FeatureReceipt{Operation: p.operation()}, nil
 }
+
+// recheckAdmission checks the original admission again at database time,
+// after a lock wait inside the Work.
+func (p *resetRequestPhase) recheckAdmission(ctx context.Context, w kernel.Work) error {
+	now, err := w.DatabaseTime(ctx)
+	if err != nil {
+		return err
+	}
+	return p.execution.admission.CheckAt(ctx, now)
+}
+
 func (p *resetRequestPhase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c identity.Command) error {
 	// Apply retained the primary account/identifier/credential/directory share
 	// locks and factor update lock through this same transaction. The Apply-only
