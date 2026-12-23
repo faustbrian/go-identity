@@ -204,10 +204,27 @@ func TestMetadataSelectedSnapshotAndCoverageAreDeterministicAndConcurrent(t *tes
 		t.Fatal(err)
 	}
 	var catalog struct {
-		Operations []json.RawMessage `json:"operations"`
+		Operations []struct {
+			ID string `json:"id"`
+		} `json:"operations"`
 	}
 	if err := json.Unmarshal(raw, &catalog); err != nil {
 		t.Fatal(err)
+	}
+	want := make(map[string]bool, len(catalog.Operations)+1)
+	for _, row := range catalog.Operations {
+		want[row.ID] = true
+	}
+	want[op.Record.OperationID] = true
+	seen := make(map[string]bool, len(want))
+	for _, row := range d.Coverage() {
+		if seen[row.OperationID] || !want[row.OperationID] {
+			t.Fatal("coverage repeats a row or reports one outside the catalog and extension", row.OperationID)
+		}
+		seen[row.OperationID] = true
+	}
+	if len(seen) != len(want) {
+		t.Fatal("coverage omits a catalog operation or the extension", len(seen), len(want))
 	}
 	if selected != 4 || len(d.Coverage()) != len(catalog.Operations)+1 || !verificationRecoveryUnselected || !changeRecoveryUnselected || !phoneRecoveryUnselected || !phoneSigninSendUnselected || !phoneSigninRecoveryUnselected || !phoneChangeRecoveryUnselected {
 		t.Fatal("selection report mismatched", selected)

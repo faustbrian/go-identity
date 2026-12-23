@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
@@ -26,6 +27,8 @@ func TestManagedSCIMReconcileSelectsOriginalStoredSynchronizer(t *testing.T) {
 	for _, policy := range []identityhttp.CSRFPolicy{
 		{Mode: identityhttp.CSRFNone},
 		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackSameOriginHTTPS},
+		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-Alternate-CSRF", RefererFallback: identityhttp.RefererFallbackDeny},
+		{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", TokenMaximumAge: time.Minute, RefererFallback: identityhttp.RefererFallbackDeny},
 	} {
 		config.CSRF = policy
 		if _, err := identityhttp.NewCanonicalOperation(config); !errors.Is(err, identityhttp.ErrInvalidInput) {
