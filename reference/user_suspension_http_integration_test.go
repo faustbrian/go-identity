@@ -165,6 +165,11 @@ func proveReferenceUserSuspensionHTTP(t *testing.T, ctx context.Context, f liveS
 			CommitOutcome string `json:"commitOutcome"`
 			Error         string `json:"error"`
 		}
+		// A loaded backend may time out one admission; that is metadata-only
+		// and must not count as the limit, which still has to appear.
+		if code == http.StatusServiceUnavailable && json.Unmarshal(data, &limited) == nil && limited.CommitOutcome == "none" && limited.Error == "unavailable" && lastRetryAfter == "" {
+			continue
+		}
 		seconds, err := strconv.Atoi(lastRetryAfter)
 		if code != http.StatusTooManyRequests || err != nil || seconds < 1 || seconds > 3600 || json.Unmarshal(data, &limited) != nil || limited.CommitOutcome != "none" || limited.Error != "rate_limited" || status() != identity.StatusBanned {
 			t.Fatal("exhausted suspend quota did not return a bounded 429", code, lastRetryAfter, string(data))

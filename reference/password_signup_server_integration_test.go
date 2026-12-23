@@ -7356,7 +7356,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.userStatusAdministration {
 		if extensions.userUpdateAdminHTTP {
-			proveReferenceUserUpdateAdminHTTP(t, ctx, f, features, workers, userStatusPolicy, client, network.URL, origin, messages)
+			proveReferenceUserUpdateAdminHTTP(t, ctx, f, features, workers, c, userStatusPolicy, client, network.URL, origin, messages)
 		} else if extensions.userSuspensionHTTP {
 			proveReferenceUserSuspensionHTTP(t, ctx, f, features, workers, c, userStatusPolicy, client, network.URL, origin, messages)
 		} else if extensions.userStatusHTTP {
