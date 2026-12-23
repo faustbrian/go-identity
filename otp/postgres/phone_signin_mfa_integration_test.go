@@ -288,6 +288,27 @@ CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identit
 			if err == nil || history.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted || !history.Issuance.Replayed || history.Issuance.CommandID != b.Attempt.CommandID || history.Continuation != nil || history.SessionID != "" {
 				t.Fatal("denied phone signin history was not recovered as not committed", scenario.mode, err, history.Issuance.CommitOutcome)
 			}
+			// Neither a caller whose query policy denies disclosure nor a
+			// foreign browser may learn that same denial history.
+			deniedQuery := queryPolicy
+			deniedQuery.Authorization = phoneMFADenyPolicy{}
+			deniedConfig := c
+			deniedConfig.Signin.Coordinator.QueryPolicy = &deniedQuery
+			deniedConfig.Signin.Coordinator.AdmissionPolicy = &admissionPolicy
+			deniedService, err := NewPhoneMFASigninService(pool, deniedConfig, m, crypto)
+			if err != nil {
+				t.Fatal(err)
+			}
+			foreign, _ := otp.NewPreAuthSendFlow(id, bearerauth.NewBearerCredential(strings.Repeat("Z", 42)+"A"))
+			for name, attempt := range map[string]struct {
+				owner *PhoneSigninService
+				flow  otp.SendFlow
+			}{"denied-caller": {deniedService, flow}, "foreign-flow": {service, foreign}} {
+				history, err := attempt.owner.RecoverSignin(ctx, otp.SigninRecoveryRequest{TenantID: tenant, Caller: recoverCaller, Flow: attempt.flow, Recovery: result.Recovery})
+				if err == nil || history.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted || history.Issuance.CommitOutcome == identity.CommitOutcomeCommitted || history.Continuation != nil {
+					t.Fatal("denial history disclosed to", name, scenario.mode, history.Issuance.CommitOutcome)
+				}
+			}
 		}
 		if scenario.mode == "rollback" {
 			if _, err := db.Exec(ctx, `DROP TRIGGER reject_phone_mfa_child ON public.capability_identity_one_use`); err != nil {

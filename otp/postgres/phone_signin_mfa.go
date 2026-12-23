@@ -342,7 +342,7 @@ func (s *SigninService) recoverPhoneMFA(ctx context.Context, r otp.SigninRecover
 		// A retained definite denial was observed and its plan has no
 		// continuation: it is ordinary single-factor history. Anything else,
 		// including a refused disclosure, failed classification; never guess.
-		if record.Outcome == identity.CommitOutcomeNotCommitted && record.Feature != nil {
+		if record.Outcome == identity.CommitOutcomeNotCommitted && record.Feature != nil && *record.Feature == s.owner.signin.operation(identity.FeatureSubjectAnonymousFlow) && record.Binding.CommandID == q.CommandID && record.Binding.TenantID == q.TenantID {
 			return otp.SigninResult{}, false, nil
 		}
 		return otp.SigninResult{}, true, err
