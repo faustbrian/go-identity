@@ -166,7 +166,7 @@ func TestEmailSigninSendHookRejectionIsForbiddenWithoutReasons(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	var out otphttp.SendResponse
-	if w.Code != 403 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Accepted || out.Error != "rejected" || out.CommandID != "" || out.CommitOutcome != "not_committed" || s.calls != 1 || strings.Contains(w.Body.String(), "private") {
+	if w.Code != http.StatusForbidden || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Accepted || out.Error != "rejected" || out.CommandID != "" || out.CommitOutcome != "not_committed" || s.calls != 1 || strings.Contains(w.Body.String(), "private") {
 		t.Fatal("hook rejection not mapped to a reasonless 403", w.Code, w.Body.String())
 	}
 }
