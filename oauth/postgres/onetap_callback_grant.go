@@ -59,7 +59,8 @@ func (s *OneTapStartService) loadCallbackGrant(ctx context.Context, original ses
 			err = identity.UnavailableError{}
 		}
 		if err != nil {
-			_ = out.Proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
+			//glippy:ignore context/no-background -- proof destruction must run even after the caller is cancelled.
+			_ = out.Proof.Transfer(context.WithoutCancel(ctx), func(context.Context, []byte) error { return nil })
 			out = oneTapVerifiedCallbackGrant{}
 		}
 	}()

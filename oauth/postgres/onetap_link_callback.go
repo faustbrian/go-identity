@@ -149,7 +149,10 @@ func (s *OneTapLinkCompletionService) Link(ctx context.Context, r OneTapLinkCall
 	if err != nil {
 		return out, err
 	}
-	defer p.grant.Proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
+	defer func() {
+		//glippy:ignore context/no-background -- proof destruction must run even after the caller is cancelled.
+		_ = p.grant.Proof.Transfer(context.WithoutCancel(ctx), func(context.Context, []byte) error { return nil })
+	}()
 	coordinator, err := s.coordinator(p)
 	if err != nil {
 		return out, err
@@ -197,7 +200,8 @@ func (s *OneTapLinkCompletionService) authenticate(ctx context.Context, r OneTap
 	ok := false
 	defer func() {
 		if !ok {
-			_ = grant.Proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
+			//glippy:ignore context/no-background -- proof destruction must run even after the caller is cancelled.
+			_ = grant.Proof.Transfer(context.WithoutCancel(ctx), func(context.Context, []byte) error { return nil })
 		}
 	}()
 	b, err := oneTapLinkCallbackBinding(grant.Original)
