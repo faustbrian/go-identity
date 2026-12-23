@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -13,6 +15,7 @@ import (
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	auth "github.com/faustbrian/go-authentication/v2"
+	"github.com/faustbrian/go-authorization/v3"
 	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
 	identity "github.com/faustbrian/go-identity"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
@@ -21,6 +24,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
+	"github.com/jackc/pgx/v5"
 )
 
 // OneTapLinkCompletionConfig selects completion of the link start owner's
@@ -119,8 +123,11 @@ func (s *OneTapLinkCompletionService) coordinator(p *oneTapLinkCallbackPhase) (*
 // link flow cookie and the submitted assertion, then links the asserted
 // provider subject to that session's own user, consuming the flow and its
 // one-use grant atomically. The flow must have been started by the same user;
-// a subject linked anywhere in the tenant or retired is refused. A retry
-// returns the known outcome; it never links twice.
+// a subject linked anywhere in the tenant or retired is refused. Credentials
+// are single use: once a link commits, its flow is consumed and its grant
+// erased, so a retry is refused and never links twice. After an unknown
+// outcome or a lost response, use LinkRecoveryQuery and RecoverLink, not
+// another Link.
 func (s *OneTapLinkCompletionService) Link(ctx context.Context, r OneTapLinkCallbackRequest) (out OneTapLinkCallbackResult, err error) {
 	if ctx == nil || s == nil || s.start == nil || s.start.link == nil {
 		return out, identity.InvalidInputError{Field: "oauth_onetap_link_callback"}
@@ -253,6 +260,78 @@ func (s *OneTapLinkCompletionService) authenticate(ctx context.Context, r OneTap
 	return &oneTapLinkCallbackPhase{service: s, request: r, submitted: x, original: cmd, binding: b, browser: record, browserSpec: original, cookie: digest,
 		grant: grant, link: link, readStarted: readStarted, factorVersion: factors.Version(), actor: actor, policy: policy, sessionDirectory: sessionDirectory,
 		directory: kernel.DirectoryAuthorityAdmission{Query: q, GlobalVersion: directory.GlobalVersion, TenantVersion: directory.TenantVersion}}, nil
+}
+
+// LinkRecoveryQuery derives the exact link callback command of the flow that
+// user started, from the original start command stored beside the flow's
+// custody. It needs no browser, provider or session credential and grants no
+// recovery authority; RecoverLink authorizes the caller. A flow that was never
+// started by this owner is refused.
+func (s *OneTapLinkCompletionService) LinkRecoveryQuery(ctx context.Context, flow identity.PreAuthTransactionID, user identity.UserID) (identity.RecoveryQuery, error) {
+	if ctx == nil || s == nil || s.start == nil || s.start.link == nil || user == "" {
+		return identity.RecoveryQuery{}, identity.InvalidInputError{Field: "oauth_onetap_link_recovery"}
+	}
+	c := s.start.config()
+	id, err := base64.RawURLEncoding.Strict().DecodeString(string(flow))
+	if err != nil || len(id) != 16 {
+		return identity.RecoveryQuery{}, identity.ForbiddenError{}
+	}
+	bounded, cancel := context.WithTimeout(ctx, c.MaximumDuration)
+	defer cancel()
+	var command []byte
+	err = s.start.pool.Raw().QueryRow(bounded, `SELECT origin_command_id FROM `+rpQuotedSchema(c.Schema)+`.onetap_callback_grants
+ WHERE tenant_id=$1 AND flow_id=$2 AND origin_operation=$3`, string(c.TenantID), id, oneTapStartOperationID).Scan(&command)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return identity.RecoveryQuery{}, identity.ForbiddenError{}
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return identity.RecoveryQuery{}, ctx.Err()
+		}
+		return identity.RecoveryQuery{}, identity.UnavailableError{}
+	}
+	if len(command) != 16 {
+		return identity.RecoveryQuery{}, identity.UnavailableError{}
+	}
+	op := kernel.OneTapLinkStartOperation()
+	startID := identity.CommandID(base64.RawURLEncoding.EncodeToString(command))
+	start := identity.CommandBinding{CommandID: startID, CorrelationID: string(startID), TenantID: c.TenantID, UserID: user, ActorID: identity.ActorID(user),
+		ActorKind: authorization.SubjectUser, OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion,
+		RecordID: string(flow), PolicyID: c.Issuance.PolicyID, PolicyVersion: c.Issuance.PolicyVersion}
+	b, err := oneTapLinkCallbackBinding(start)
+	if err != nil {
+		return identity.RecoveryQuery{}, err
+	}
+	return identity.RecoveryQuery{CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, ActorID: b.ActorID, ActorKind: b.ActorKind,
+		OperationID: b.OperationID, RecordID: b.RecordID}, nil
+}
+
+// RecoverLink returns the original link command's historical outcome through
+// current recovery policy and the user-bound flow scope. It never needs a
+// browser, provider or session credential, and it links nothing.
+func (s *OneTapLinkCompletionService) RecoverLink(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext) (OneTapLinkCallbackResult, error) {
+	if ctx == nil || s == nil || s.start == nil || s.start.link == nil {
+		return OneTapLinkCallbackResult{}, identity.InvalidInputError{Field: "oauth_onetap_link_recovery"}
+	}
+	c := s.start.config()
+	if q.OperationID != oneTapCallbackPurpose || q.TenantID != c.TenantID || q.ActorKind != authorization.SubjectUser || q.UserID == "" ||
+		string(q.ActorID) != string(q.UserID) || q.AnonymousFlowID != "" || q.RecordID == "" || q.LinkMode != 0 {
+		return OneTapLinkCallbackResult{}, identity.ForbiddenError{}
+	}
+	ctx, stop := context.WithTimeout(ctx, c.MaximumDuration)
+	defer stop()
+	coordinator, err := s.coordinator(&oneTapLinkCallbackPhase{service: s})
+	if err != nil {
+		return OneTapLinkCallbackResult{}, err
+	}
+	receipt, err := coordinator.RecoverFeatureCommand(ctx, q, caller)
+	if receipt.Binding.CommandID == "" {
+		return OneTapLinkCallbackResult{}, err
+	}
+	if receipt.Feature == nil || receipt.Feature.Operation != kernel.OneTapLinkCallbackOperation() || receipt.Binding.UserID != q.UserID || receipt.Binding.RecordID != q.RecordID {
+		return OneTapLinkCallbackResult{}, identity.UnavailableError{}
+	}
+	return OneTapLinkCallbackResult{CommandID: receipt.Binding.CommandID, Outcome: receipt.Outcome, Replayed: true}, err
 }
 
 func (OneTapLinkCompletionConfig) Format(s fmt.State, _ rune) { _, _ = s.Write([]byte("[REDACTED]")) }

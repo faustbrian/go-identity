@@ -368,7 +368,8 @@ func (s *OneTapStartService) recoverOneTapLink(ctx context.Context, q identity.R
 	if err != nil {
 		return identity.CommandResult{}, err
 	}
-	caller := s.caller(oneTapStartOperationID, "preauth_transaction", q.RecordID)
+	// The kernel authorizes a user-bound command query on that user.
+	caller := s.caller(oneTapStartOperationID, "identity.user", string(q.UserID))
 	caller.Request.Subject = authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(q.UserID)}
 	return coordinator.RecoverFeatureCommand(ctx, q, caller)
 }

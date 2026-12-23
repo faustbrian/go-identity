@@ -108,3 +108,14 @@ func TestOneTapLinkCompletionRefusesSigninOwner(t *testing.T) {
 		t.Fatal("formatting exposed the session bearer")
 	}
 }
+
+func TestOneTapLinkRecoveryRefusesUnselectedOwner(t *testing.T) {
+	var invalid identity.InvalidInputError
+	s := &OneTapLinkCompletionService{}
+	if _, err := s.LinkRecoveryQuery(context.Background(), "AQEBAQEBAQEBAQEBAQEBAQ", "member-a"); !errors.As(err, &invalid) {
+		t.Fatal("an unconfigured owner derived a recovery query", err)
+	}
+	if _, err := s.RecoverLink(context.Background(), identity.RecoveryQuery{}, authorization.DecisionContext{}); !errors.As(err, &invalid) {
+		t.Fatal("an unconfigured owner recovered a link", err)
+	}
+}

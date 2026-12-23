@@ -62,7 +62,8 @@ func (oneTapStartApplicationPolicy) Evaluate(ctx context.Context, r authorizatio
 	}
 	requestAdmission := r.Resource.Type == "identity.request-admission" && r.Resource.ID == authorization.ResourceID(r.Action)
 	originalFlow := service && r.Resource.Type == "identity.anonymous-flow" && r.Resource.ID != ""
-	linkFlow := user && r.Resource.Type == "preauth_transaction" && r.Resource.ID != ""
+	// Recovery of a user-bound command is scoped to that user.
+	linkFlow := user && r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(r.Subject.ID)
 	if requestAdmission || originalFlow || linkFlow {
 		return authorization.Decision{Outcome: authorization.Allow}, nil
 	}
@@ -72,11 +73,21 @@ func (oneTapStartApplicationPolicy) Evaluate(ctx context.Context, r authorizatio
 // This is the documented external velocity-store seam. The real policy,
 // coordinator, evaluator, evidence custody and PostgreSQL security audit remain
 // in use. The values model an admitted first request, not authentication.
-type oneTapStartCounterBoundary struct{ calls int }
+type oneTapStartCounterBoundary struct {
+	calls int
+	// before optionally runs at the counter seam, after the owner's
+	// pre-Work reads and before its protected Work.
+	before func(context.Context) error
+}
 
 func (s *oneTapStartCounterBoundary) Mutate(ctx context.Context, c risk.CounterCommand) (risk.CounterResult, error) {
 	if err := ctx.Err(); err != nil {
 		return risk.CounterResult{}, err
+	}
+	if s.before != nil {
+		if err := s.before(ctx); err != nil {
+			return risk.CounterResult{}, err
+		}
 	}
 	s.calls++
 	b := c.Bindings()

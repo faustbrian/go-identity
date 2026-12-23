@@ -36,29 +36,31 @@ import (
 // oneTapLinkSignedIn is a real password session for oneTapLinkUser and
 // a link-enabled start owner over the same stores.
 type oneTapLinkSignedIn struct {
-	ctx        context.Context
-	pool       *database.Pool
-	signin     *OneTapStartService
-	link       *OneTapStartService
-	completion OneTapCompletionConfig
-	start      OneTapStartConfig
-	signing    *rsa.PrivateKey
-	bearer     string
-	csrf       session.CSRFToken
+	ctx    context.Context
+	pool   *database.Pool
+	signin *OneTapStartService
+	// signinCompletion completes only anonymous sign-in flows.
+	signinCompletion *OneTapCompletionService
+	link             *OneTapStartService
+	completion       OneTapCompletionConfig
+	start            OneTapStartConfig
+	signing          *rsa.PrivateKey
+	bearer           string
+	csrf             session.CSRFToken
 	// other is a second user's own signed-in session.
 	other oneTapLinkTestSession
 }
 
 func oneTapLinkSignedInFixture(t *testing.T) oneTapLinkSignedIn {
 	t.Helper()
-	ctx, pool, start, _, config, signing, c := oneTapNativeCallbackFixtureWithStart(t, true)
+	ctx, pool, start, signinCompletion, config, signing, c := oneTapNativeCallbackFixtureWithStart(t, true)
 	sessions, lookup, csrfKey := oneTapLinkPasswordSessions(t, ctx, pool, c)
 	config.CSRF, config.Issuer.LookupKey = csrfKey, lookup
 	link, err := NewAssertionOneTapLinkStartService(pool, oneTapLinkStartConfig(c, config))
 	if err != nil {
 		t.Fatal("configure link start", err)
 	}
-	return oneTapLinkSignedIn{ctx: ctx, pool: pool, signin: start, link: link, completion: config, start: c, signing: signing, bearer: sessions[0].bearer, csrf: sessions[0].csrf, other: sessions[1]}
+	return oneTapLinkSignedIn{ctx: ctx, pool: pool, signin: start, signinCompletion: signinCompletion, link: link, completion: config, start: c, signing: signing, bearer: sessions[0].bearer, csrf: sessions[0].csrf, other: sessions[1]}
 }
 
 // oneTapLinkUser has an opaque ID, as the risk and audit attribution of a

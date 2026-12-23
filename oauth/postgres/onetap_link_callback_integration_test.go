@@ -3,17 +3,21 @@
 package postgres
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
 	"github.com/faustbrian/go-identity/oauth/onetap"
@@ -154,9 +158,27 @@ func TestOneTapLinkCallbackLinksOnlyTheSignedInUser(t *testing.T) {
 		t.Fatal("the link did not commit exactly its grant, audit and lifecycle without a session", grants, audits, events, sessions, err)
 	}
 
-	replay, err := f.completion.Link(ctx, request)
-	if err == nil && (replay.Outcome != identity.CommitOutcomeCommitted || !replay.Replayed) {
-		t.Fatal("a link retry changed the known outcome")
+	// The flow and grant are single use: a retry after a lost response is
+	// refused, and the outcome is recovered from the original command.
+	var forbidden identity.ForbiddenError
+	if _, err := f.completion.Link(ctx, request); !errors.As(err, &forbidden) {
+		t.Fatal("a link retry was not refused", err)
+	}
+	query, err := f.completion.LinkRecoveryQuery(ctx, flow.FlowID, oneTapLinkUser)
+	if err != nil || query.CommandID != result.CommandID {
+		t.Fatal("the recovery query did not derive the original link command", err)
+	}
+	recovered, err := f.completion.RecoverLink(ctx, query, oneTapLinkRecoveryCaller(oneTapLinkUser, flow.FlowID))
+	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || !recovered.Replayed || recovered.CommandID != result.CommandID {
+		t.Fatal("the committed link outcome was not recovered", err)
+	}
+	// Another user's derivation names a different command with no outcome.
+	foreignQuery, err := f.completion.LinkRecoveryQuery(ctx, flow.FlowID, oneTapLinkOtherUser)
+	if err != nil || foreignQuery.CommandID == result.CommandID {
+		t.Fatal("another user derived the original link command", err)
+	}
+	if foreignOutcome, err := f.completion.RecoverLink(ctx, foreignQuery, oneTapLinkRecoveryCaller(oneTapLinkOtherUser, flow.FlowID)); err == nil && foreignOutcome.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("another user recovered the link outcome")
 	}
 	if f.linked(t, oneTapLinkUser, "linked-subject") != 1 {
 		t.Fatal("a link retry linked again")
@@ -196,6 +218,16 @@ func TestOneTapLinkCallbackRefusals(t *testing.T) {
 		t.Fatal("a refused sign-in flow was consumed", state, erased)
 	}
 
+	// A link flow cannot be completed as an anonymous sign-in.
+	linkFlow, linkRequest := f.started(t, "link-into-signin", "fresh-subject")
+	if _, err := f.signinCompletion.AssertionCallback(ctx, OneTapAssertionCallbackRequest{FlowID: linkFlow.FlowID, FlowCookie: linkRequest.FlowCookie,
+		Network: linkRequest.Network, Device: linkRequest.Device, Callback: linkRequest.Callback}); err == nil {
+		t.Fatal("a link flow was completed as an anonymous sign-in")
+	}
+	if state, erased := f.flowState(t, linkFlow.FlowID); state != "issued" || erased {
+		t.Fatal("a refused anonymous completion consumed the link flow", state, erased)
+	}
+
 	// MFA enrolled between the start and the callback refuses the link.
 	enrolled, request := f.started(t, "link-mfa-after-start", "fresh-subject")
 	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=1 WHERE tenant_id=$1 AND user_id=$2`, oneTapStartTenant, oneTapLinkUser); err != nil {
@@ -206,5 +238,61 @@ func TestOneTapLinkCallbackRefusals(t *testing.T) {
 	}
 	if state, erased := f.flowState(t, enrolled.FlowID); state != "issued" || erased || f.linked(t, oneTapLinkUser, "fresh-subject") != 0 {
 		t.Fatal("a refused MFA-enrolled link left effects", state, erased)
+	}
+}
+
+func oneTapLinkRecoveryCaller(user identity.UserID, flow identity.PreAuthTransactionID) authorization.DecisionContext {
+	return authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: oneTapStartTenant,
+		Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: oneTapCallbackPurpose,
+		Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)}, Environment: authorization.Environment{Time: time.Now().UTC()}}}
+}
+
+// A factor generation that changes after the owner's factor read is refused
+// by the Work-level fence in the start and in the link callback, with no
+// effects.
+func TestOneTapLinkFactorFenceRefusesChangesInsideWork(t *testing.T) {
+	f := newOneTapLinkCallbackFixture(t)
+	ctx := f.ctx
+	// The counter seam runs in risk admission: after the owner's own factor
+	// read and before its protected Work.
+	var armed atomic.Bool
+	c := f.start
+	c.Risk = oneTapStartIntegrationRisk(t, f.pool, &oneTapStartCounterBoundary{before: func(ctx context.Context) error {
+		if !armed.Load() {
+			return nil
+		}
+		_, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1 WHERE tenant_id=$1 AND user_id=$2`, oneTapStartTenant, oneTapLinkUser)
+		return err
+	}})
+	link, err := NewAssertionOneTapLinkStartService(f.pool, oneTapLinkStartConfig(c, f.oneTapLinkSignedIn.completion))
+	if err != nil {
+		t.Fatal(err)
+	}
+	completion, err := NewAssertionOneTapLinkCompletionService(link, OneTapLinkCompletionConfig{ConfigurationID: "onetap-link-completion-v1", FlowKeys: map[uint32]session.DigestKey{1: c.Issuance.LookupKey}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	flows, grants, linkGrants := oneTapLinkStartCounts(t, f.oneTapLinkSignedIn)
+	armed.Store(true)
+	if _, err := link.StartLink(ctx, f.request(t, "link-factor-race-start")); err == nil {
+		t.Fatal("a factor change inside the start's Work was not refused")
+	}
+	armed.Store(false)
+	if after, afterGrants, afterLink := oneTapLinkStartCounts(t, f.oneTapLinkSignedIn); after != flows || afterGrants != grants || afterLink != linkGrants {
+		t.Fatal("a refused start left effects", after, afterGrants, afterLink)
+	}
+	started, err := link.StartLink(ctx, f.request(t, "link-factor-race-callback"))
+	flow, delivered := started.Browser()
+	if err != nil || !delivered {
+		t.Fatal("start the link flow", err)
+	}
+	request := f.callback(t, flow, "raced-subject")
+	armed.Store(true)
+	if _, err := completion.Link(ctx, request); err == nil {
+		t.Fatal("a factor change inside the callback's Work was not refused")
+	}
+	armed.Store(false)
+	if state, erased := f.flowState(t, flow.FlowID); state != "issued" || erased || f.linked(t, oneTapLinkUser, "raced-subject") != 0 {
+		t.Fatal("a refused callback left effects", state, erased)
 	}
 }
