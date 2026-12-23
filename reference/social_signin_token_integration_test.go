@@ -189,8 +189,15 @@ func proveNativeSocialSigninToken(t *testing.T, ctx context.Context, c reference
 		t.Fatal("redirect idempotency key adopted token mode", err)
 	}
 	profile := c.SocialOAuth.Providers[0].Profile()
+	presentKeyed := func(key, state string, token []byte) (oauth.SigninCallbackResult, error) {
+		idempotency, err := identity.NewIdempotencyKey([]byte(key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return service.SigninToken(ctx, oauth.SigninTokenRequest{TenantID: r.TenantID, Provider: r.Provider, State: state, Credential: oauth.TokenCredential{IDToken: token, Audience: referencePlatformAudience}, IdempotencyKey: idempotency, FlowCookie: r.FlowCookie, Origin: r.Origin, Network: r.Network, Device: r.Device})
+	}
 	present := func(state string, token []byte) (oauth.SigninCallbackResult, error) {
-		return service.SigninToken(ctx, oauth.SigninTokenRequest{TenantID: r.TenantID, Provider: r.Provider, State: state, Credential: oauth.TokenCredential{IDToken: token, Audience: referencePlatformAudience}, FlowCookie: r.FlowCookie, Origin: r.Origin, Network: r.Network, Device: r.Device})
+		return presentKeyed("native-signin-token-attempt", state, token)
 	}
 	noSession := func(result oauth.SigninCallbackResult) bool {
 		return result.Session.Token == (session.Token{}) && result.CSRFToken == (session.CSRFToken{})
@@ -284,8 +291,20 @@ func proveNativeSocialSigninToken(t *testing.T, ctx context.Context, c reference
 		if !errors.As(err, &forbidden) || !noSession(result) || !erased(out.TransactionID) {
 			t.Fatal("rejected token was not a definite refusal closing its transaction", row.name, err)
 		}
-		for _, retry := range [][]byte{rejected, f.provider.platformIDToken(t, "stable-provider-subject", out.Nonce)} {
-			again, err := present(out.State, retry)
+		// The same key and token replay the original refusal; a corrected
+		// token or another key is replayed and opens nothing.
+		if again, err := present(out.State, rejected); !errors.As(err, &forbidden) || !noSession(again) {
+			t.Fatal("same-key retry did not replay the original refusal", row.name, err)
+		}
+		for _, retry := range []func() (oauth.SigninCallbackResult, error){
+			func() (oauth.SigninCallbackResult, error) {
+				return present(out.State, f.provider.platformIDToken(t, "stable-provider-subject", out.Nonce))
+			},
+			func() (oauth.SigninCallbackResult, error) {
+				return presentKeyed("native-signin-token-other-key", out.State, rejected)
+			},
+		} {
+			again, err := retry()
 			var replayed oauth.SigninTokenReplayedError
 			if !errors.As(err, &replayed) || !noSession(again) || again.Session.CommandID != "" {
 				t.Fatal("retry after a rejected token was not replayed", row.name, err)
@@ -349,10 +368,21 @@ func proveNativeSocialSigninToken(t *testing.T, ctx context.Context, c reference
 	if !erased(tokenOut.TransactionID) {
 		t.Fatal("token signin retained one-use state custody")
 	}
-	// The nonce is one-use: the same token, or another token for the same
-	// transaction, gets the replayed outcome and no session or receipt.
-	for _, replay := range [][]byte{token, f.provider.platformIDToken(t, "stable-provider-subject", tokenOut.Nonce)} {
-		replayed, err := present(tokenOut.State, replay)
+	// The same key and token replay the committed signin without credentials;
+	// another token or key for the consumed transaction is replayed.
+	historical, err := present(tokenOut.State, token)
+	if err != nil || !historical.Session.Replayed || historical.Session.CommitOutcome != identity.CommitOutcomeCommitted || historical.Session.CommandID != result.Session.CommandID || !noSession(historical) {
+		t.Fatal("same-key retry did not replay the committed signin without credentials", err)
+	}
+	for _, replay := range []func() (oauth.SigninCallbackResult, error){
+		func() (oauth.SigninCallbackResult, error) {
+			return present(tokenOut.State, f.provider.platformIDToken(t, "stable-provider-subject", tokenOut.Nonce))
+		},
+		func() (oauth.SigninCallbackResult, error) {
+			return presentKeyed("native-signin-token-other-key", tokenOut.State, token)
+		},
+	} {
+		replayed, err := replay()
 		var typed oauth.SigninTokenReplayedError
 		if !errors.As(err, &typed) || !noSession(replayed) || replayed.Session.CommandID != "" {
 			t.Fatal("replayed token was not refused", err)
@@ -433,7 +463,7 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 		t.Helper()
 		token := provider.platformIDToken(t, subject, nonce)
 		defer clear(token)
-		return post("/v1/oauth/signin-token", requestOrigin, map[string]any{"state": state, "idToken": string(token), "audience": referencePlatformAudience}, nil)
+		return post("/v1/oauth/signin-token", requestOrigin, map[string]any{"state": state, "idToken": string(token), "audience": referencePlatformAudience}, map[string]string{"Idempotency-Key": "reference-signin-token-attempt"})
 	}
 	refused := func(out *http.Response, status int, why string, code ...string) {
 		t.Helper()
@@ -462,9 +492,13 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 		t.Fatal(err)
 	}
 	forged := provider.signPlatformToken(t, platformToken{subject: "stable-provider-subject", nonce: forgedNonce, key: otherKey, issuer: "https://other-provider.example"})
+	presentKeyed := func(key, state string, token []byte) *http.Response {
+		t.Helper()
+		return post("/v1/oauth/signin-token", origin, map[string]any{"state": state, "idToken": string(token), "audience": referencePlatformAudience}, map[string]string{"Idempotency-Key": key})
+	}
 	present := func(state string, token []byte) *http.Response {
 		t.Helper()
-		return post("/v1/oauth/signin-token", origin, map[string]any{"state": state, "idToken": string(token), "audience": referencePlatformAudience}, nil)
+		return presentKeyed("reference-signin-token-attempt", state, token)
 	}
 	refused(present(forgedState, forged), http.StatusForbidden, "forged token was not a definite denial", "denied")
 	// Within the verifier's clock skew but already past its own expiry: the
@@ -472,8 +506,9 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 	expiredState, expiredNonce := startToken("reference-http-token-expired")
 	refused(present(expiredState, provider.signPlatformToken(t, platformToken{subject: "stable-provider-subject", nonce: expiredNonce, expiresAt: time.Now().Add(-20 * time.Second)})), http.StatusForbidden, "expired evidence was not a definite denial", "denied")
 	refused(signinToken(origin, expiredState, "stable-provider-subject", expiredNonce), http.StatusConflict, "corrected token reopened an expired-evidence refusal", "replayed")
-	refused(present(forgedState, forged), http.StatusConflict, "same forged token retry was not replayed", "replayed")
+	refused(present(forgedState, forged), http.StatusForbidden, "same-key forged retry did not replay its refusal", "denied")
 	refused(signinToken(origin, forgedState, "stable-provider-subject", forgedNonce), http.StatusConflict, "corrected token reopened a refused transaction", "replayed")
+	refused(presentKeyed("reference-signin-token-other-key", forgedState, forged), http.StatusConflict, "another key reopened a refused transaction", "replayed")
 
 	// An unlinked subject, a disabled provider credential and an MFA-enrolled
 	// user are indistinguishable to the caller: the same definite refusal,
@@ -504,7 +539,8 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 		t.Fatalf("account refusals are distinguishable over HTTPS:\n%s\n---\n%s\n---\n%s", unlinkedResponse, disabledResponse, mfaResponse)
 	}
 
-	out := signinToken(origin, state, "stable-provider-subject", nonce)
+	successToken := provider.platformIDToken(t, "stable-provider-subject", nonce)
+	out := present(state, successToken)
 	var status struct{ Status string }
 	err = json.NewDecoder(out.Body).Decode(&status)
 	out.Body.Close()
@@ -543,7 +579,14 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 		}
 	}
 	read(true)
+	historical := present(state, successToken)
+	historicalBody, err := io.ReadAll(historical.Body)
+	historical.Body.Close()
+	if err != nil || historical.StatusCode != 200 || strings.TrimSpace(string(historicalBody)) != `{"status":"signed_in","replayed":true}` || len(historical.Cookies()) != 0 {
+		t.Fatal("same-key retry did not replay the committed signin without cookies", historical.StatusCode, string(historicalBody))
+	}
 	refused(signinToken(origin, state, "stable-provider-subject", nonce), http.StatusConflict, "replayed platform token was not refused", "replayed")
+	refused(presentKeyed("reference-signin-token-other-key", state, successToken), http.StatusConflict, "another key replayed a committed signin", "replayed")
 	logout := post("/v1/session/signout", origin, map[string]any{}, map[string]string{"X-CSRF-Token": csrf})
 	logout.Body.Close()
 	if logout.StatusCode != 200 {
