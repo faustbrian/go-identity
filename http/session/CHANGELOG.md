@@ -9,6 +9,22 @@
   statuses, a limit of 1..100, an optional cursor and an optional exact
   identifier filter.
 
+- Add `NewDeletionOperations`: POST `/v1/deletion/request` and POST
+  `/v1/deletion/confirm` for the fresh ordinary password-browser
+  self-service deletion. Request takes `{"proof": ...}`, the unchanged
+  proof object POST `/v1/password/verify` returned for action
+  `identity.deletion.request`, with the original cookie, stored synchronizer
+  and one Idempotency-Key. It loads the original signed record through
+  `DeletionConfig.Proofs`, refuses one that does not match the object with
+  the owner's own 403 `forbidden`, so the answer does not say which layer
+  refused, and passes it to the owner as `DeletionRequestInput.Proof`. No
+  password reaches this route. It releases the one-use confirmation only in
+  the response that issued it. Confirm takes it from the same session,
+  without a retry key, answers deletion-pending and clears the session
+  cookie, and also clears it on a 401. The owner must call each route's
+  admit exactly once before committing; both answer 503 only when nothing
+  was committed.
+
 - Select `POST /v1/user/create` with `AdminUserStatusConfig.Create` over an
   `AdminUserCreateService`: a schema version and 0..64 typed fields, a safe
   initial User with a server-derived ID, 409 for a reused key with another

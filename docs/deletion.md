@@ -56,9 +56,38 @@ Apply `postgres.DeletionMigrationSource` after the existing native status,
 privacy and validated privacy-active fence. It only adds empty tables.
 Apply all three `password/postgres.DeletionConsumptionMigrationSource` phases
 before enabling the writer. That source accepts authenticated native password
-histories before the optional anonymization consumption suffix; an installation
-already carrying that suffix is not this profile and fails closed. Earlier
-migrations and proof records are never rewritten.
+histories, with or without the anonymization consumption suffix installed
+before it; that suffix must then be the last step changing consumption.
+Earlier migrations and proof records are never rewritten.
+
+## HTTP
+
+`http/session.NewDeletionOperations` serves POST `/v1/deletion/request` and
+POST `/v1/deletion/confirm` for this profile only, with the original session
+cookie, exact HTTPS Origin and stored session synchronizer in `X-CSRF-Token`.
+
+1. The client calls POST `/v1/password/verify` for purpose
+   `identity.password.verify` and action `identity.deletion.request`.
+2. It sends that response's unchanged `proof` object as
+   `{"proof": {...}}` to POST `/v1/deletion/request` with one
+   Idempotency-Key. The route loads the original signed record by its
+   `proofID` through `DeletionConfig.Proofs` and refuses one whose tenant,
+   purpose, action, audience or timing differs from the object with the
+   owner's own 403 `forbidden`, so the answer does not say which layer
+   refused. The
+   object grants nothing; the owner verifies the record against the session
+   and consumes it once. No password reaches this route and there is no
+   second password verification endpoint. The confirmation token is in the
+   response body of the call that issued it only.
+3. It sends `{"confirmationToken": "..."}` to POST `/v1/deletion/confirm`
+   without an Idempotency-Key. A committed confirmation answers
+   deletion-pending and clears the session cookie; a 401 clears it too.
+
+Each route's owner must call its admit callback exactly once, after
+authenticating the session and before consuming a proof or committing. An
+outcome reported without that call answers 202 unknown. A 503 always means
+nothing was committed; an outcome that may have committed answers 202
+unknown.
 
 ## Consumer boundary
 
