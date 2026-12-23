@@ -64,6 +64,8 @@ func open(owner testing.TB, ctx context.Context, config postgrestest.Config, acq
 	if config.CleanupTimeout <= 0 {
 		config.CleanupTimeout = 30 * time.Second
 	}
+	var ownership fixtureOwnership
+	config.Setup = ownSetup(config.Setup, &ownership)
 	database, err := acquire(ctx, config)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -72,6 +74,10 @@ func open(owner testing.TB, ctx context.Context, config postgrestest.Config, acq
 		return nil, ErrOpen
 	}
 	registerCleanup(owner, ctx, config.CleanupTimeout, database.Shutdown)
+	if ownership.marker != "" {
+		owned.Store(database, ownership)
+		owner.Cleanup(func() { owned.Delete(database) })
+	}
 	return database, nil
 }
 

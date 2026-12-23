@@ -52,6 +52,21 @@ Early `database.Shutdown` is allowed: the underlying primitive makes repeated
 shutdown calls share the same result. Do not copy the returned database or
 coordinate its container through unrelated global state.
 
+## Reset a fixture namespace
+
+`IdentitytestReset(t, ctx, database, IdentitytestResetRequest{Namespace: "identity"})`
+removes every row from the tables of one schema and returns the count. It runs
+only in a test binary and only on a database this package's `Open` created:
+`Open` records the schemas the caller's Setup created and writes a random
+marker into the database comment, and Reset checks both. It refuses
+`pg_catalog`, `information_schema`, `public`, `pg_toast`, every other `pg_`
+schema, schemas that existed before Setup or were created after it, and a
+changed marker (`ErrNotFixture`, `ErrNamespace`). Tables are locked under
+`SET LOCAL lock_timeout`; more than 100000 rows returns `ErrLimit` and an empty
+namespace returns `ErrNotFound`, both without deleting anything. Rows are
+removed with `TRUNCATE ... RESTRICT`, so a reference from another schema fails
+the reset (`ErrReset`) instead of cascading outside the namespace.
+
 ## Focused unit checks
 
 ```sh
