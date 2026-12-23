@@ -169,6 +169,13 @@ func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, f
 		t.Fatal("actual phone action proof failed", r.StatusCode, proof.Error)
 	}
 	body := map[string]string{"flowID": flowID, "number": "+12025550123", "proofID": proof.Proof.ProofID}
+	// A second proof minted now, before the send below advances the user's
+	// identifier authority; it is stale afterwards.
+	r, wire = call("POST", "/v1/password/verify", map[string]string{"password": "synthetic-registration-password", "purpose": "identity.password.verify", "action": "identity.phone.send-verification", "audience": "reference-phone"}, "", csrf, origin, ownedCookies)
+	var staleProof passwordhttp.VerificationResponse
+	if r.StatusCode != 200 || json.Unmarshal(wire, &staleProof) != nil || !staleProof.Verified || staleProof.Proof == nil {
+		t.Fatal("second phone action proof failed", r.StatusCode, staleProof.Error)
+	}
 	for _, denial := range []string{"origin", "csrf", "override"} {
 		input := map[string]string{}
 		for k, v := range body {
@@ -229,6 +236,39 @@ func proveReferencePhoneHTTPS(t *testing.T, ctx context.Context, f liveStores, f
 	r, _ = call("POST", "/v1/phone/send-verification", changed, "phone-https-original", csrf, origin, ownedCookies)
 	if r.StatusCode != 409 {
 		t.Fatal("same-key changed phone input did not conflict", r.StatusCode)
+	}
+	// The send attached a pending identifier and advanced the identifier
+	// authority. A send with the proof minted before it is a definite stale
+	// proof refusal (403), not an outage.
+	r, wire = call("POST", "/v1/phone/send-verification", map[string]string{"flowID": flowID, "number": "+12025550123", "proofID": staleProof.Proof.ProofID}, "phone-https-stale-proof", csrf, origin, ownedCookies)
+	if stale := decode(r, wire); r.StatusCode != http.StatusForbidden || stale.Accepted || stale.Error != "denied" {
+		t.Fatal("a stale phone action proof was not a definite 403", r.StatusCode, stale.Error)
+	}
+	// A fresh signin with a fresh proof and key sending the pending number
+	// again is a conflict with that pending enrollment (409).
+	resendCookies, resendCSRF := fresh()
+	r, wire = call("GET", "/v1/session/get", nil, "", "", origin, resendCookies)
+	var resendSession sessionhttp.GetResponse
+	if r.StatusCode != 200 || json.Unmarshal(wire, &resendSession) != nil || !resendSession.Authenticated || resendSession.Session == nil {
+		t.Fatal("fresh session for the phone resend unavailable", r.StatusCode)
+	}
+	resendOwned := append([]*http.Cookie{}, resendCookies...)
+	for _, cookie := range ownedCookies {
+		if cookie.Name == "__Host-identity_device" {
+			resendOwned = append(resendOwned, cookie)
+		}
+	}
+	r, wire = call("POST", "/v1/password/verify", map[string]string{"password": "synthetic-registration-password", "purpose": "identity.password.verify", "action": "identity.phone.send-verification", "audience": "reference-phone"}, "", resendCSRF, origin, resendOwned)
+	var resendProof passwordhttp.VerificationResponse
+	if r.StatusCode != 200 || json.Unmarshal(wire, &resendProof) != nil || !resendProof.Verified || resendProof.Proof == nil {
+		t.Fatal("phone resend action proof failed", r.StatusCode, resendProof.Error)
+	}
+	r, wire = call("POST", "/v1/phone/send-verification", map[string]string{"flowID": resendSession.Session.ID, "number": "+12025550123", "proofID": resendProof.Proof.ProofID}, "phone-https-resend", resendCSRF, origin, resendOwned)
+	if pending := decode(r, wire); r.StatusCode != http.StatusConflict || pending.Accepted || pending.Error != "conflict" {
+		t.Fatal("a resend for the pending number was not a 409 conflict", r.StatusCode, pending.Error)
+	}
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM otp_store.challenges WHERE purpose='phone-verification'`).Scan(&codes); err != nil || codes != 1 {
+		t.Fatal("a refused phone enrollment send issued a code", codes, err)
 	}
 	if locales != nil {
 		locales.beforeDelivery(t, ctx, features, user, fresh, readSession)
