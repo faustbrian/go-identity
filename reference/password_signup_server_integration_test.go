@@ -859,6 +859,7 @@ type signupGraphExtensions struct {
 	userStatusHTTP                       bool
 	userSuspensionHTTP                   bool
 	userUpdateAdminHTTP                  bool
+	userCreateHTTP                       bool
 	adminSessionListHTTP                 bool
 	adminSessionRevokeHTTP               bool
 	adminAuthorizationHTTP               bool
@@ -2519,6 +2520,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			}
 			if extensions.userUpdateAdminHTTP {
 				configureReferenceUserUpdateAdmin(&c)
+			}
+			if extensions.userCreateHTTP {
+				configureReferenceUserCreate(&c)
 			}
 		}
 	}
@@ -4966,6 +4970,7 @@ END $$`); err != nil {
 		{"identity.user.suspend", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.Suspend},
 		{"identity.user.restore", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.Restore},
 		{"identity.user.update-admin", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.UpdateAdmin},
+		{"identity.user.create", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.Create},
 		{"identity.user.anonymize", c.HTTPUserAnonymization != nil},
 	} {
 		if operation.selected {
@@ -5081,6 +5086,12 @@ END $$`); err != nil {
 		initial := server.Handler()
 		socialHandler.Store(&initial)
 		network.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*socialHandler.Load()).ServeHTTP(w, r) })
+	}
+	var userCreateHandler atomic.Pointer[http.Handler]
+	if extensions.userCreateHTTP {
+		initial := server.Handler()
+		userCreateHandler.Store(&initial)
+		network.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*userCreateHandler.Load()).ServeHTTP(w, r) })
 	}
 	var managedCaptchaHandler atomic.Pointer[http.Handler]
 	if extensions.managedSigninCaptcha != nil {
@@ -7476,7 +7487,12 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userStatusAdministration {
-		if extensions.userUpdateAdminHTTP {
+		if extensions.userCreateHTTP {
+			rotate := func() {
+				rotateReferenceUserCreateKey(t, ctx, &c, deps, workerConfigs, config, func(next http.Handler) { userCreateHandler.Store(&next) })
+			}
+			proveReferenceUserCreateHTTP(t, ctx, f, workers, features, userStatusPolicy, client, network.URL, origin, messages, rotate)
+		} else if extensions.userUpdateAdminHTTP {
 			proveReferenceUserUpdateAdminHTTP(t, ctx, f, features, workers, c, userStatusPolicy, client, network.URL, origin, messages)
 		} else if extensions.userSuspensionHTTP {
 			proveReferenceUserSuspensionHTTP(t, ctx, f, features, workers, c, userStatusPolicy, client, network.URL, origin, messages)

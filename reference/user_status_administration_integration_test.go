@@ -3,6 +3,7 @@
 package reference_test
 
 import (
+	"sync/atomic"
 	"context"
 	"errors"
 	"net/http"
@@ -30,12 +31,24 @@ func TestReferencePostgresAuthenticatedKeyedUserBanUnban(t *testing.T) {
 // ordinary registration/enrollment policy remains unchanged for other actions.
 type referenceUserStatusAdministrationPolicy struct {
 	actor, target identity.UserID
+	// denyCreatedTarget refuses the derived identity.user target of a create
+	// while still admitting its request key.
+	denyCreatedTarget atomic.Bool
 }
 
 func (p *referenceUserStatusAdministrationPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	request := c.Request
 	switch request.Action {
 	case "identity.admin.user-ban", "identity.admin.user-unban", "identity.user.suspend", "identity.user.restore", "identity.user.update-admin":
+	case "identity.user.create":
+		// The catalog shares identity.user.create between administrative
+		// creation (an authenticated user subject) and signup (a service
+		// account subject), so the policy branches on subject kind: every user
+		// subject takes the administrative branch, which admits only the
+		// fixture administrator.
+		if request.Subject.Kind != authorization.SubjectUser {
+			return (referenceRegistrationPolicy{}).Decide(ctx, c)
+		}
 	default:
 		return (referenceRegistrationPolicy{}).Decide(ctx, c)
 	}
@@ -45,7 +58,8 @@ func (p *referenceUserStatusAdministrationPolicy) Decide(ctx context.Context, c 
 	if c.PolicyRevision != 9 || request.Tenant != otpTenant || request.Subject.Kind != authorization.SubjectUser || p.actor == "" || string(request.Subject.ID) != string(p.actor) {
 		return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
 	}
-	if request.Resource.Type == "identity.user" && string(request.Resource.ID) == string(p.target) || request.Resource.Type == "identity.request-admission" && string(request.Resource.ID) == string(request.Action) {
+	// Creation targets a server-derived ID that no fixture can know in advance.
+	if request.Resource.Type == "identity.user" && (string(request.Resource.ID) == string(p.target) || request.Action == "identity.user.create" && !p.denyCreatedTarget.Load()) || request.Resource.Type == "identity.request-admission" && string(request.Resource.ID) == string(request.Action) {
 		return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 	}
 	return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil

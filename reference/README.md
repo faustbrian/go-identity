@@ -1688,6 +1688,22 @@ to the exact schema registration writes, normally
 must share one immutable schema. A batch with any field the administrator may not write is
 refused whole.
 
+`Create` mounts `POST /v1/user/create` with `{ "schemaVersion": 1, "fields":
+[…] }`, 0 to 64 fields, over `UserStatusAdministration.Create` with the
+same schema rule. Clients never choose the ID: the server derives it from the
+request key's CommandID with `CreateUserIDKey`, so an exact retry returns the
+original user. Rotating `CreateUserIDKey` changes that derivation, so a retry
+of a key first used before the rotation returns 409 and creates nothing; use
+a new key after rotating. Before rotating, settle every in-flight key: retry
+it until it returns its committed user or a definite failure. Use a value
+that no other configured key in the graph shares.
+
+**Authorization:** administrative creation and password signup both authorize
+the catalog action `identity.user.create`. Administrative creation presents an
+authenticated user subject and signup a service-account subject. Write the
+creation policy to branch on subject kind: admit user subjects only through
+your administrative rule, and service accounts only through your signup rule.
+
 ## Impersonation
 
 For an explicit no-approval profile, set `Impersonation.Policy` with

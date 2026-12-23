@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Compose keyed `POST /v1/user/create` behind
+  `UserStatusAdministration.Create` and `HTTPUserStatusAdministration.Create`.
+  The new user's ID is derived from the request key's CommandID with
+  `CreateUserIDKey`; rotating that key makes a retry of an earlier key
+  conflict instead of creating a second user.
+
 - Add `AdminAuthorizationConfiguration.UserDelete` and
   `HTTPAdminAuthorizationConfiguration.UserDelete`: the native admin user
   deletion owner and POST `/v1/admin/user-delete`, with the same in-Work

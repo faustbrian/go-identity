@@ -1,7 +1,10 @@
 package reference
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 
 	"context"
@@ -30,7 +33,10 @@ type HTTPUserStatusAdministrationConfiguration struct {
 	Suspend, Restore bool
 	// UpdateAdmin selects /v1/user/update-admin over the composed
 	// UserStatusAdministration.UpdateAdmin owner.
-	UpdateAdmin    bool
+	UpdateAdmin bool
+	// Create selects /v1/user/create over the composed
+	// UserStatusAdministration.Create owner.
+	Create         bool
 	TrustedOrigins []identityhttp.Origin
 	AdminNamespace string
 	AdminKey       [32]byte
@@ -53,6 +59,7 @@ type userStatusHTTPState struct {
 	ban, unban       bool
 	suspend, restore bool
 	updateAdmin      bool
+	create           bool
 	origins          []identityhttp.Origin
 	cookie           string
 	admin            *organizationhttp.AdminRateLimiter
@@ -78,10 +85,10 @@ func composeUserStatusHTTP(c StoreConfiguration, n *userStatusAdministrationStat
 	if err != nil {
 		return invalid
 	}
-	if h.UpdateAdmin && n.update == nil {
+	if h.UpdateAdmin && n.update == nil || h.Create && n.create == nil {
 		return invalid
 	}
-	selected := &userStatusHTTPState{ban: h.Ban, unban: h.Unban, suspend: h.Suspend, restore: h.Restore, updateAdmin: h.UpdateAdmin, origins: slices.Clone(h.TrustedOrigins), cookie: cookie.Name}
+	selected := &userStatusHTTPState{ban: h.Ban, unban: h.Unban, suspend: h.Suspend, restore: h.Restore, updateAdmin: h.UpdateAdmin, create: h.Create, origins: slices.Clone(h.TrustedOrigins), cookie: cookie.Name}
 	options := organizationhttp.AdminRateConfig{
 		Shared: rate.backend, Namespace: h.AdminNamespace, Key: h.AdminKey, Denied: h.Denied,
 		Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
@@ -139,7 +146,7 @@ func (s *Server) userStatusFeature(network identityhttp.NetworkConfig) (*identit
 	}
 	h := n.http
 	feature, err := sessionhttp.NewAdminUserStatusFeature(sessionhttp.AdminUserStatusConfig{
-		Ban: h.ban, Unban: h.unban, Suspend: h.suspend, Restore: h.restore, Suspension: httpUserStatusOwner{state: s.state}, UpdateAdmin: h.updateAdmin, Update: httpUserStatusOwner{state: s.state}, Network: network, TrustedOrigins: h.origins, OriginalCookieName: h.cookie,
+		Ban: h.ban, Unban: h.unban, Suspend: h.suspend, Restore: h.restore, Suspension: httpUserStatusOwner{state: s.state}, UpdateAdmin: h.updateAdmin, Update: httpUserStatusOwner{state: s.state}, Create: h.create, Creation: httpUserStatusOwner{state: s.state}, Network: network, TrustedOrigins: h.origins, OriginalCookieName: h.cookie,
 		Native: httpUserStatusOwner{state: s.state}, Rate: h.admin, MaximumDuration: n.status.Query.MaximumDuration,
 	})
 	if err != nil {
@@ -311,5 +318,114 @@ func userUpdateRequestIntent(input sessionhttp.AdminUserUpdateInput, schema iden
 		{Name: "update.schema", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: schema.ID}},
 		{Name: "update.schema-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(schema.Version)}},
 		{Name: "update.fields", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest[:]}},
+	})
+}
+
+// CreateUserWithAdmission creates one keyed user. The authenticated
+// administrator, quota and request-key mapping precede ID derivation; the
+// derived target is authorized before the native creation.
+func (s httpUserStatusOwner) CreateUserWithAdmission(ctx context.Context, input sessionhttp.AdminUserCreateInput, admit func(context.Context, identity.UserID) error) (result identity.UserCreateResult, err error) {
+	defer func() {
+		if recover() != nil {
+			result, err = identity.UserCreateResult{}, identity.UnavailableError{}
+		}
+	}()
+	request, done, err := s.state.enterFeature(ctx, true)
+	if err != nil {
+		return result, err
+	}
+	defer done()
+	n := s.state.features.userStatusAdministration
+	if n == nil || n.http == nil || !n.http.create || n.create == nil || admit == nil {
+		return result, identity.UnavailableError{}
+	}
+	work, cancel := context.WithTimeout(request, n.status.Query.MaximumDuration)
+	defer cancel()
+	if input.Key == (identity.IdempotencyKey{}) {
+		return result, identity.InvalidInputError{Field: "creation_request"}
+	}
+	req := AdminUserStatusRequest{TenantID: input.TenantID, Bearer: input.Bearer, CSRF: input.CSRF, Key: input.Key}
+	observed, actor, err := n.authenticate(work, req)
+	if err != nil {
+		return result, err
+	}
+	if input.SchemaVersion != n.createSet.Version {
+		return result, identity.InvalidInputError{Field: "creation_request"}
+	}
+	work, expire := context.WithTimeout(work, observed.ValidUntil().Sub(n.clock.Now()))
+	defer expire()
+	if err := admit(work, actor); err != nil {
+		return result, err
+	}
+	intent, err := userCreateRequestIntent(input, n.createSet)
+	if err != nil {
+		return result, err
+	}
+	keyCaller := n.actorScope(userCreateAction, req, actor)
+	keyCaller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(userCreateAction)}
+	key, err := n.createKeys.ResolveRequestKey(work, kernel.RequestKeyScope{
+		TenantID: req.TenantID, ActorID: identity.ActorID(actor), ActorKind: authorization.SubjectUser, Method: "POST", RouteID: userCreateAction,
+	}, input.Key, intent, keyCaller)
+	if err != nil {
+		var unknown identity.UnknownCommitError
+		if errors.As(err, &unknown) && unknown.CommandID != "" {
+			result.CommandID, result.CommitOutcome = unknown.CommandID, identity.CommitOutcomeUnknown
+		}
+		return result, err
+	}
+	req.UserID, err = deriveCreatedUserID(n.createKey, req.TenantID, key.CommandID)
+	if err != nil {
+		return result, err
+	}
+	scope := n.actorScope(userCreateAction, req, actor)
+	if err := n.authorizeTarget(work, scope); err != nil {
+		return result, err
+	}
+	if err := checkAdminStatusFreshness(observed, n.clock.Now()); err != nil {
+		return result, err
+	}
+	// The mapping fixes the command and therefore the derived user; a retry
+	// observes the original receipt rather than writing again.
+	return n.create.UserCreate(work, identity.UserCreateRequest{
+		CommandID: key.CommandID, TenantID: req.TenantID, UserID: req.UserID,
+		SchemaVersion: input.SchemaVersion, Fields: input.Fields, ActorScope: scope,
+	})
+}
+
+// deriveCreatedUserID returns the canonical 16-byte ID
+// HMAC-SHA256(key, "identity.user.create/v1" || tenant || CommandID)[:16].
+// The CommandID mapping is immutable, so a retry derives the same ID.
+func deriveCreatedUserID(key [32]byte, tenant identity.TenantID, command identity.CommandID) (identity.UserID, error) {
+	var message []byte
+	for _, part := range []string{"identity.user.create/v1", string(tenant), string(command)} {
+		message = binary.BigEndian.AppendUint32(message, uint32(len(part)))
+		message = append(message, part...)
+	}
+	mac := hmac.New(sha256.New, key[:])
+	if _, err := mac.Write(message); err != nil {
+		return "", identity.UnavailableError{}
+	}
+	sum := mac.Sum(nil)
+	id, err := identity.ParseSubjectID(base64.RawURLEncoding.EncodeToString(sum[:16]))
+	if err != nil {
+		return "", identity.UnavailableError{}
+	}
+	return identity.UserID(id), nil
+}
+
+// userCreateRequestIntent binds the tenant, schema and exact ordered field
+// values; a changed body under the same key conflicts.
+func userCreateRequestIntent(input sessionhttp.AdminUserCreateInput, schema identity.AttributeSchema) (identity.RequestIntent, error) {
+	values, err := json.Marshal(input.Fields)
+	if err != nil {
+		return identity.RequestIntent{}, identity.InvalidInputError{Field: "creation_fields"}
+	}
+	digest := sha256.Sum256(values)
+	clear(values)
+	return identity.NewRequestIntent([]identity.FeatureField{
+		{Name: "create.tenant", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(input.TenantID)}},
+		{Name: "create.schema", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: schema.ID}},
+		{Name: "create.schema-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(schema.Version)}},
+		{Name: "create.fields", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest[:]}},
 	})
 }

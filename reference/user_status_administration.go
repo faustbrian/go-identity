@@ -24,6 +24,7 @@ const (
 	userSuspendAction     = "identity.user.suspend"
 	userRestoreAction     = "identity.user.restore"
 	userUpdateAdminAction = "identity.user.update-admin"
+	userCreateAction      = "identity.user.create"
 	adminStatusFreshness  = 15 * time.Minute
 )
 
@@ -41,6 +42,20 @@ type UserStatusAdministrationConfiguration struct {
 	// over its own field schema. Query must use Status.Query's policy version.
 	// Nil composes no update owner.
 	UpdateAdmin *identity.UserCreationConfig
+	// Create selects native administrative user creation over its own field
+	// schema; Query must use Status.Query's policy version. CreateUserIDKey
+	// derives each new user's ID from the request key's server CommandID, so a
+	// retry recreates the same ID. Rotating the key changes that ID: a retry
+	// of a key first used under the old key conflicts rather than creating a
+	// second user. Nil composes no creation owner.
+	//
+	// The catalog shares the identity.user.create action with signup.
+	// Administrative creation authorizes an authenticated user subject, while
+	// signup authorizes a service account. The selected policy must branch on
+	// subject kind, or a rule written for signup can admit administrative
+	// creation and the reverse.
+	Create          *identity.UserCreationConfig
+	CreateUserIDKey [32]byte
 }
 
 // AdminUserStatusRequest submits one keyed operation using the original
@@ -85,10 +100,14 @@ type userStatusAdministrationState struct {
 	update      *identity.UserUpdateAdminService
 	updateKeys  *kernel.Coordinator
 	updateSet   identity.AttributeSchema
+	create      *identity.UserCreationService
+	createKeys  *kernel.Coordinator
+	createSet   identity.AttributeSchema
+	createKey   [32]byte
 }
 
 func validateUserStatusAdministrationSelection(c StoreConfiguration) error {
-	if h := c.HTTPUserStatusAdministration; h != nil && (c.UserStatusAdministration == nil || c.HTTPRate == nil || !h.Ban && !h.Unban && !h.Suspend && !h.Restore && !h.UpdateAdmin || len(h.TrustedOrigins) < 1 || len(h.TrustedOrigins) > 128) {
+	if h := c.HTTPUserStatusAdministration; h != nil && (c.UserStatusAdministration == nil || c.HTTPRate == nil || !h.Ban && !h.Unban && !h.Suspend && !h.Restore && !h.UpdateAdmin && !h.Create || len(h.TrustedOrigins) < 1 || len(h.TrustedOrigins) > 128) {
 		return identity.InvalidInputError{Field: "reference_http_user_status"}
 	}
 	if c.UserStatusAdministration == nil {
@@ -180,6 +199,35 @@ func composeUserStatusAdministration(c StoreConfiguration, d ReferenceDependenci
 		}
 		updateSchema = u.Schema
 	}
+	var create *identity.UserCreationService
+	var createKeys *kernel.Coordinator
+	var createSchema identity.AttributeSchema
+	if u := n.Create; u != nil {
+		if u.Query.PolicyVersion != n.Status.Query.PolicyVersion || n.CreateUserIDKey == ([32]byte{}) {
+			return nil, identity.InvalidInputError{Field: "reference_user_create"}
+		}
+		fields, err := kernel.NewRepository(d.PostgreSQL, kernel.Config{MaximumDuration: u.Query.MaximumDuration, AttributeSchemas: []identity.AttributeSchema{u.Schema}})
+		if err != nil {
+			return nil, err
+		}
+		createRegistry, err := kernel.NewContributorRegistry([]kernel.Contributor{fields, audit, outbox})
+		if err != nil {
+			return nil, err
+		}
+		createKeys, err = kernel.NewCoordinatorWithRequestKeys(d.PostgreSQL, createRegistry, c.OTP.Coordinator, c.OTP.RequestKeys)
+		if err != nil {
+			return nil, err
+		}
+		createWork, err := kernel.NewCreationUnitOfWork(createKeys, fields, kernel.CreationUnitOfWorkConfig{RetentionPolicyVersion: n.RetentionPolicyVersion})
+		if err != nil {
+			return nil, err
+		}
+		create, err = identity.NewUserCreationService(createWork, auth, n.Redact, *u)
+		if err != nil {
+			return nil, err
+		}
+		createSchema = u.Schema
+	}
 	status := n.Status
 	status.Reasons = slices.Clone(status.Reasons)
 	status.Policy.AllowedTransitions = slices.Clone(status.Policy.AllowedTransitions)
@@ -187,6 +235,7 @@ func composeUserStatusAdministration(c StoreConfiguration, d ReferenceDependenci
 	return &userStatusAdministrationState{
 		native: native, sessions: sessions, keys: keys, preparation: uow, auth: auth, clock: validation.Clock, csrf: login.CSRFKey, status: status,
 		update: update, updateKeys: updateKeys, updateSet: updateSchema,
+		create: create, createKeys: createKeys, createSet: createSchema, createKey: n.CreateUserIDKey,
 	}, nil
 }
 
