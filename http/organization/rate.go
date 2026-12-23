@@ -634,9 +634,10 @@ func (l *AdminRateLimiter) AdmitSessionAdministration(ctx context.Context, facts
 	return 0, nil
 }
 
-// AdmitAuthorizationAdministration admits only identity.admin.user-role-set
-// and identity.admin.permission-check using this owner's existing atomic
-// actor, tenant and trusted full-IP budgets, the shared administrative quota.
+// AdmitAuthorizationAdministration admits only identity.admin.user-role-set,
+// which http/catalog.json selects for rate.admin, using this owner's existing
+// atomic actor, tenant and trusted full-IP budgets, the shared administrative
+// quota. identity.admin.permission-check is rate.safe and is not admitted.
 // The caller must supply resolver-owned HTTPS tenant facts and the actual
 // current authenticated user, not the target or evaluated subject; admission grants
 // no administrative authority. Each call charges a fresh attempt, including a
@@ -645,7 +646,7 @@ func (l *AdminRateLimiter) AdmitSessionAdministration(ctx context.Context, facts
 // or failed auditing returns ErrRateUnavailable without a retry hint. Invalid
 // inputs and nil/closed owners return ErrInvalidInput before backend access.
 func (l *AdminRateLimiter) AdmitAuthorizationAdministration(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (retryAfter time.Duration, err error) {
-	if operationID != "identity.admin.user-role-set" && operationID != "identity.admin.permission-check" {
+	if operationID != "identity.admin.user-role-set" {
 		return 0, identityhttp.ErrInvalidInput
 	}
 	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {

@@ -252,7 +252,7 @@ func TestAuthorizationAdministrationRateAuditsFailuresAndFailsClosed(t *testing.
 	}
 }
 
-func TestAuthorizationAdministrationRateAdmitsOnlyItsTwoOperations(t *testing.T) {
+func TestAuthorizationAdministrationRateAdmitsOnlyUserRoleSet(t *testing.T) {
 	f := newFixture(t)
 	resolver, err := identityhttp.NewNetworkResolver(f.c.Network)
 	if err != nil {
@@ -262,11 +262,9 @@ func TestAuthorizationAdministrationRateAdmitsOnlyItsTwoOperations(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if retry, err := f.c.AdminRate.AdmitAuthorizationAdministration(t.Context(), facts, "identity.admin.permission-check", "user-a"); err != nil || retry != 0 || f.rate.calls != 1 {
-		t.Fatal("permission check not admitted on the shared quota", retry, err)
-	}
-	for _, other := range []string{"identity.admin.user-ban", "identity.audit.get", "identity.admin.session-list", ""} {
-		if retry, err := f.c.AdminRate.AdmitAuthorizationAdministration(t.Context(), facts, other, "user-a"); !errors.Is(err, identityhttp.ErrInvalidInput) || retry != 0 || f.rate.calls != 1 {
+	// permission-check is rate.safe in http/catalog.json, not this quota.
+	for _, other := range []string{"identity.admin.permission-check", "identity.admin.user-ban", "identity.audit.get", "identity.admin.session-list", ""} {
+		if retry, err := f.c.AdminRate.AdmitAuthorizationAdministration(t.Context(), facts, other, "user-a"); !errors.Is(err, identityhttp.ErrInvalidInput) || retry != 0 || f.rate.calls != 0 {
 			t.Fatal("authorization admission broadened", other, retry, err)
 		}
 	}
