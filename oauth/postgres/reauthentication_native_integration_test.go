@@ -219,6 +219,10 @@ func (f *reauthenticationNative) assertUnchangedSource(t *testing.T) {
 // it grants no proof, native owner, linked credential or provider authority.
 type reauthenticationApplicationPolicy struct{}
 
+// denyNativeSigninFlow makes the fixture policy deny only the sign-in start
+// decision on the browser flow, leaving request admission allowed.
+var denyNativeSigninFlow atomic.Bool
+
 func (reauthenticationApplicationPolicy) Evaluate(ctx context.Context, r authorization.Request) (authorization.Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return authorization.Decision{}, err
@@ -227,6 +231,9 @@ func (reauthenticationApplicationPolicy) Evaluate(ctx context.Context, r authori
 	if r.Tenant == oneTapStartTenant {
 		if r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == oneTapStartActor {
 			allow = (r.Action == "identity.session.preauth-issue" || r.Action == "identity.oauth.signin-start" || r.Action == "identity.oauth.callback") && (r.Resource.Type == "identity.anonymous-flow" || r.Resource.Type == "identity.request-admission" || r.Resource.Type == "identity.command")
+			if denyNativeSigninFlow.Load() && r.Action == "identity.oauth.signin-start" && r.Resource.Type == "identity.anonymous-flow" {
+				allow = false
+			}
 		}
 		if r.Subject.Kind == authorization.SubjectUser && r.Subject.ID == "onetap-user" {
 			allow = (r.Action == "identity.oauth.reauthentication-start" || r.Action == "identity.oauth.reauthenticate") && (r.Resource.Type == "identity.user" && r.Resource.ID == "onetap-user" || r.Resource.Type == "identity.request-admission" && r.Resource.ID == "identity.oauth.reauthentication-start" || r.Resource.Type == "identity.command")
@@ -366,6 +373,16 @@ func reauthenticationNativeFixture(t *testing.T) *reauthenticationNative {
 	scopes, _ := oauth.NewScopeSet(provider.provider.Profile().Scopes)
 	sourceCaller := authorization.DecisionContext{PolicyRevision: 9, CorrelationID: string(id), Request: authorization.Request{Tenant: oneTapStartTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: oneTapStartActor}, Action: "identity.oauth.signin-start", Resource: authorization.Resource{Type: "identity.anonymous-flow", ID: authorization.ResourceID(flow.Binding.ID)}}}
 	request := oauth.SigninStartRequest{TenantID: oneTapStartTenant, FlowID: flow.Binding.ID, FlowCookie: bearerauth.NewBearerCredential(cookie), Provider: "generic", Callback: callback, ErrorCallback: failure, Scopes: scopes, SignupDisabled: true, IdempotencyKey: key, Remember: remember, Caller: sourceCaller, Origin: oneTapStartOrigin, Network: "192.0.2.19", Device: "native-generic-device"}
+	// An explicit policy Deny of the browser flow is the sign-in start owner's
+	// definite denial, not the kernel's redacted outage.
+	denied := request
+	denied.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("generic-source-denied"))
+	denyNativeSigninFlow.Store(true)
+	_, deniedErr := owner.SigninStart(ctx, denied)
+	denyNativeSigninFlow.Store(false)
+	if deniedErr != (identity.ProofDeniedError{}) {
+		t.Fatal("policy Deny of sign-in start was not a definite denial", deniedErr)
+	}
 	started, err := owner.SigninStart(ctx, request)
 	if err != nil {
 		t.Fatal("genuine source start", err)
