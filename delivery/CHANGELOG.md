@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `CaptureSender.Captured`, returning each captured attempt with the UTC
+  instant Send retained it, so test helpers can report capture time.
+
 - Add opt-in `Worker.ProcessNotification` for an exact reconciled ordinary
   notification through an owned selected queue, sharing ordinary worker
   capacity, bounded Sender invocation and generation-fenced completion.

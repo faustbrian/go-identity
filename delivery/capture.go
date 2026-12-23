@@ -39,8 +39,10 @@ type CaptureSender struct {
 	mu       sync.Mutex
 	config   CaptureConfig
 	attempts []Attempt
-	bytes    uint32
-	closed   bool
+	// capturedAt[i] is the UTC instant Send retained attempts[i].
+	capturedAt []time.Time
+	bytes      uint32
+	closed     bool
 }
 
 // NewCaptureSender validates a bounded explicit test scope. Zero is invalid.
@@ -51,7 +53,7 @@ func NewCaptureSender(c CaptureConfig) (*CaptureSender, error) {
 		return nil, ErrInvalidInput
 	}
 	c.TenantID = TenantID(strings.Clone(string(c.TenantID)))
-	return &CaptureSender{config: c, attempts: make([]Attempt, 0, int(c.MaxAttempts))}, nil
+	return &CaptureSender{config: c, attempts: make([]Attempt, 0, int(c.MaxAttempts)), capturedAt: make([]time.Time, 0, int(c.MaxAttempts))}, nil
 }
 
 // The package-private marker cannot be accidentally omitted by consumers
@@ -109,6 +111,7 @@ func (s *CaptureSender) Send(ctx context.Context, a Attempt) (DeliveryResult, er
 		return DeliveryResult{}, ErrExpired
 	}
 	s.attempts = append(s.attempts, a)
+	s.capturedAt = append(s.capturedAt, now)
 	s.bytes += n
 	return DeliveryResult{State: StateAccepted, ObservedAt: now}, nil
 }
@@ -139,6 +142,41 @@ func (s *CaptureSender) Snapshot(ctx context.Context) ([]Attempt, error) {
 	return out, nil
 }
 
+// CapturedAttempt pairs one captured Attempt with the UTC instant Send
+// retained it. It is sensitive test content with the same redaction as Attempt.
+type CapturedAttempt struct {
+	Attempt    Attempt
+	CapturedAt time.Time
+}
+
+// Captured is Snapshot plus each attempt's capture instant, in capture order.
+// It returns a caller-owned bounded slice under the same rules as Snapshot:
+// cancelled calls return nothing and closed captures expose no payloads.
+func (s *CaptureSender) Captured(ctx context.Context) ([]CapturedAttempt, error) {
+	if s == nil || !s.config.valid() || ctx == nil {
+		return nil, ErrInvalidInput
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.closed {
+		return nil, ErrUnavailable
+	}
+	out := make([]CapturedAttempt, len(s.attempts))
+	for i, a := range s.attempts {
+		out[i] = CapturedAttempt{Attempt: a, CapturedAt: s.capturedAt[i]}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // Close atomically prevents further captures and clears every owned payload
 // reference. It is idempotent for constructed senders, performs no IO, and does
 // not revoke or erase caller-owned snapshots or claim secure Go heap erasure.
@@ -150,6 +188,7 @@ func (s *CaptureSender) Close() error {
 	defer s.mu.Unlock()
 	clear(s.attempts)
 	s.attempts = nil
+	s.capturedAt = nil
 	s.bytes = 0
 	s.closed = true
 	return nil
@@ -158,6 +197,14 @@ func (s *CaptureSender) Close() error {
 // Format and LogValue never expose the captured memory or configured scope.
 func (*CaptureSender) Format(s fmt.State, _ rune) { redact(s) }
 func (*CaptureSender) LogValue() slog.Value       { return slog.StringValue("delivery(redacted)") }
+
+// Format and LogValue never expose captured content.
+func (CapturedAttempt) Format(s fmt.State, _ rune) { redact(s) }
+func (CapturedAttempt) LogValue() slog.Value       { return slog.StringValue("delivery(redacted)") }
+
+// MarshalJSON and MarshalText forbid implicit captured-content serialization.
+func (CapturedAttempt) MarshalJSON() ([]byte, error) { return nil, ErrSerializationForbidden }
+func (CapturedAttempt) MarshalText() ([]byte, error) { return nil, ErrSerializationForbidden }
 
 // MarshalJSON and MarshalText forbid implicit test-payload serialization.
 func (*CaptureSender) MarshalJSON() ([]byte, error) { return nil, ErrSerializationForbidden }

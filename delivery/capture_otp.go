@@ -29,17 +29,19 @@ func (s *CaptureSender) ClearOTP(ctx context.Context) (uint32, error) {
 	}
 	kept := 0
 	var cleared uint32
-	for _, attempt := range s.attempts {
+	for i, attempt := range s.attempts {
 		if attempt.MessagePurpose.IsOTP() {
 			s.bytes -= capturedAttemptBytes(attempt)
 			cleared++
 			continue
 		}
 		s.attempts[kept] = attempt
+		s.capturedAt[kept] = s.capturedAt[i]
 		kept++
 	}
 	clear(s.attempts[kept:])
 	s.attempts = s.attempts[:kept]
+	s.capturedAt = s.capturedAt[:kept]
 	return cleared, nil
 }
 
