@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `MFAActiveIssuer.StepUpSendRetryAfter`.
+
 - Journal an MFA OTP enrollment or login send refused by the factor's
   resend interval or hourly limit as a definite refusal, and add
   `MFAEnrollmentIssuer.EnrollmentSendRetryAfter` and

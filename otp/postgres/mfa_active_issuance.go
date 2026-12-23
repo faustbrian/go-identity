@@ -197,6 +197,16 @@ func (s *MFAActiveIssuer) RestoreStepUpSend(ctx context.Context, root identity.C
 	return n.RestoreEnrollmentSend(ctx, root, input, generation, output)
 }
 
+// StepUpSendRetryAfter reads the step-up send family's remaining wait, as
+// MFAEnrollmentIssuer.EnrollmentSendRetryAfter.
+func (s *MFAActiveIssuer) StepUpSendRetryAfter(ctx context.Context, pool *database.Pool, root identity.Command, input []byte) (time.Duration, error) {
+	n, err := s.owner()
+	if err != nil {
+		return 0, err
+	}
+	return n.EnrollmentSendRetryAfter(ctx, pool, root, input)
+}
+
 // RecoverStepUpSend contributes the existing OTP owner's code-free recovery
 // vote. Only the original coordinator journal can establish commitment.
 func (s *MFAActiveIssuer) RecoverStepUpSend(ctx context.Context, w kernel.RecoveryWork, owner kernel.FeatureExecutionContributor) (kernel.RecoveryStatus, error) {
