@@ -40,6 +40,8 @@ github.com/faustbrian/go-identity/oauth v0.0.0-20261223095446-1591f31f05e1 h1:BS
 github.com/faustbrian/go-identity/oauth v0.0.0-20261223095446-1591f31f05e1/go.mod h1:I0TgnXvUaKvXbUi+bJNJLYw32BdHIMAIyJd8dkb7Pxc=
 github.com/faustbrian/go-identity/oauth v0.0.0-20261223144221-b4401140b31c h1:GG9kUOuBeYbUaSizUOXSnrhToBCtWJkjcaCOBvjSjC4=
 github.com/faustbrian/go-identity/oauth v0.0.0-20261223144221-b4401140b31c/go.mod h1:I0TgnXvUaKvXbUi+bJNJLYw32BdHIMAIyJd8dkb7Pxc=
+github.com/faustbrian/go-identity/oauth v0.0.0-20261223150524-e2c966800eb4 h1:qD1IFqt/RFicg7Ae76ScdTycWea20lLbs3ZG/7oRK+k=
+github.com/faustbrian/go-identity/oauth v0.0.0-20261223150524-e2c966800eb4/go.mod h1:I0TgnXvUaKvXbUi+bJNJLYw32BdHIMAIyJd8dkb7Pxc=
 github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca h1:q72STNHTk5ahQC3K6yADgsjv2h+7+sKI3/YugHmHpX4=
 github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca/go.mod h1:bwUoGynva8cfi1bl3HyQJkZLtdNBphMHHVEOHM2vSsE=
 github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261126135002-a348d77d3a7d h1:uvXELTmqPm4UL6u/VufQpLRO9lHsMSdRVSsHLHOdJ68=
