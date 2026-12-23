@@ -84,6 +84,12 @@ func (a MFAEnableAdmission) Snapshot() ([]byte, error) {
 // compares the exact source session and original signed record with primary SQL
 // and fences all current owners. No preparation or return value grants mutation.
 func (s *MFAEnablePrimarySource) Restore(ctx context.Context, r MFAEnablePrimaryRequest, wire []byte) (MFAEnableAdmission, error) {
+	return s.restore(ctx, r, wire, false)
+}
+
+// restore is Restore; in definite (keyed preparation) mode a synchronizer that
+// fails the original session's CSRF check is ProofDeniedError.
+func (s *MFAEnablePrimarySource) restore(ctx context.Context, r MFAEnablePrimaryRequest, wire []byte, definite bool) (MFAEnableAdmission, error) {
 	bad := func() (MFAEnableAdmission, error) { return MFAEnableAdmission{}, password.ErrPasswordWork }
 	if ctx == nil || s == nil || s.source == nil || s.source.repository == nil || !s.source.repository.configuredWriter() || s.validator == nil || len(wire) == 0 || len(wire) > maximumMFAEnableSnapshot {
 		return bad()
@@ -154,7 +160,7 @@ func (s *MFAEnablePrimarySource) Restore(ctx context.Context, r MFAEnablePrimary
 	fields = append(fields, identity.FeatureField{Name: "mfa.primary.proof.digest", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: slices.Clone(digest[:])}})
 	r.Caller = r.Caller.Clone()
 	c := mfaEnablePrimaryCustody{source: s, request: r, original: original, record: record, use: use, fields: fields}
-	if err = attachMFAEnableCSRF(&c, false); err != nil {
+	if err = attachMFAEnableCSRF(&c, definite); err != nil {
 		return MFAEnableAdmission{}, err
 	}
 	if err := ctx.Err(); err != nil {
