@@ -183,6 +183,16 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Co
 		}
 		return out
 	}
+	// Native velocity attempts for the send: every admission attempt is
+	// counted, including a released same-key retry; a committed replay is not.
+	attempts := func() int {
+		t.Helper()
+		var n int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM risk_store.durable_counter_attempts`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
 	type outcome struct {
 		status int
 		sent   otphttp.SendResponse
@@ -219,12 +229,16 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Co
 
 	// A provider outage is a retryable failure that keeps its live lease: an
 	// immediate same-key attempt is in progress and reaches no provider.
+	counted := attempts()
 	outageKnown := send(known, knownBrowser, "registered@example.invalid", "outage-proof", "otp-send-captcha-outage-known")
 	// Separate absent mailboxes keep each recipient within the shared
 	// per-identifier delivery budget across every row.
 	outageUnknown := send(unknown, unknownBrowser, "absent-outage@example.invalid", "outage-proof", "otp-send-captcha-outage-unknown")
 	if outageKnown.status != http.StatusServiceUnavailable || outageKnown.sent.Accepted || public(outageKnown) != public(outageUnknown) || j.verifies.Load() != 2 || facts() != initial {
 		t.Fatal("provider outage was not a retryable effect-free failure, or revealed the recipient", public(outageKnown), public(outageUnknown), j.verifies.Load(), facts(), initial)
+	}
+	if attempts() != counted+2 {
+		t.Fatal("outage attempts were not counted")
 	}
 	// One held row: the transport delivery budget is ten sends per IP an hour.
 	held := send(known, knownBrowser, "registered@example.invalid", "solved-proof-held", "otp-send-captcha-outage-known")
@@ -241,12 +255,18 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Co
 		public(rejectedKnown) != public(rejectedUnknown) || j.verifies.Load() != 4 || facts() != initial {
 		t.Fatal("rejected CAPTCHA was not a definite effect-free denial, or revealed the recipient", public(rejectedKnown), public(rejectedUnknown), j.verifies.Load(), facts(), initial)
 	}
+	if attempts() != counted+4 {
+		t.Fatal("held or rejected attempts were miscounted", attempts()-counted)
+	}
 
 	// Corrected token under the same key: exactly one delivery and one
 	// finalized evidence.
 	accepted := send(known, knownBrowser, "registered@example.invalid", "solved-proof-known", "otp-send-captcha-known")
 	if accepted.status != http.StatusAccepted || !accepted.sent.Accepted || accepted.sent.CommitOutcome != "committed" || accepted.sent.CommandID == "" || j.verifies.Load() != 5 {
 		t.Fatal("corrected token under the rejected key did not send at once", accepted.status)
+	}
+	if attempts() != counted+5 {
+		t.Fatal("released same-key retry was not counted by send velocity")
 	}
 	delivered := facts()
 	if delivered != [3]int{initial[0] + 1, initial[1] + 1, initial[2] + 1} {
@@ -255,8 +275,9 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Co
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal(err)
 	}
+	var code string
 	select {
-	case code := <-messages:
+	case code = <-messages:
 		if code == "" {
 			t.Fatal("OTP delivery empty")
 		}
@@ -267,8 +288,8 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Co
 	// Same-key retry restores the original outcome without a second provider
 	// call, challenge, delivery or evidence, even with another token.
 	retry := send(known, knownBrowser, "registered@example.invalid", "different-proof", "otp-send-captcha-known")
-	if retry != accepted || j.verifies.Load() != 5 || facts() != delivered {
-		t.Fatal("same-key retry repeated provider work or effects", retry.status)
+	if retry != accepted || j.verifies.Load() != 5 || facts() != delivered || attempts() != counted+5 {
+		t.Fatal("same-key retry repeated provider work, effects or velocity", retry.status)
 	}
 
 	// A consumed provider response is refused under a fresh key.
@@ -289,5 +310,16 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Co
 	retry = send(unknown, unknownBrowser, "absent@example.invalid", "different-proof", "otp-send-captcha-unknown")
 	if retry != suppressed || j.verifies.Load() != verified+1 {
 		t.Fatal("suppressed same-key retry repeated provider work", retry.status)
+	}
+	if attempts() != counted+7 {
+		t.Fatal("replayed or suppressed attempts were miscounted", attempts()-counted)
+	}
+
+	// The delivered code signs in: the consuming signin reads the CAPTCHA
+	// send's challenge through the custody strip path.
+	response, wire = invoke("/v1/otp/signin", map[string]any{"flowID": known.FlowID, "sendCommandID": accepted.sent.CommandID, "code": code}, "", knownBrowser)
+	var signed otphttp.SigninResponse
+	if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &signed) != nil || !signed.SignedIn || signed.CommitOutcome != "committed" || len(response.Cookies()) != 1 {
+		t.Fatal("delivered code from the CAPTCHA send did not sign in", response.StatusCode, string(wire))
 	}
 }

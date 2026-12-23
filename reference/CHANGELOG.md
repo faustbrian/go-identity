@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Document the OTP send CAPTCHA profile in `otp_send_captcha.md`, including
+  its rollout note.
+
 - Compose CAPTCHA-required email OTP send with
   `ComposeStoresWithOTPSendCaptcha` and `FeatureSet.OTPSendCaptcha`. The HTTPS
   send route then requires `captchaToken`. The OTP coordinator needs an
