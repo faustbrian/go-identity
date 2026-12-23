@@ -4428,6 +4428,13 @@ enabled by this selection. The same guide describes independently selected
 phone/password and phone SMS-code login, original target-bound initiation and
 the resulting session read/logout journeys.
 
+`PhoneOTPSignin.TOTP` makes SMS-code signin require a confirmed TOTP factor
+through `FeatureSet.PhoneOTPTOTP()`. With HTTP signin it also requires
+`HTTPMFA.PhoneOTPTOTPVerify`, completed at `POST /v1/mfa/totp-verify` with
+`X-MFA-Variant: phone-otp`, and an `OTP.PreAuth` `CallbackURL`. Apply the
+native-only `StoreSet.PhoneOTPMFAIndexMigrationSource()` after the Reference
+histories. See [SMS code followed by TOTP](PHONE.md#sms-code-followed-by-totp).
+
 ## Optional delivered email OTP signin
 
 See [email OTP composition and consumer journey](EMAIL_OTP.md) for native/HTTP

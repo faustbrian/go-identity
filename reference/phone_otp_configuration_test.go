@@ -178,3 +178,27 @@ func TestPhoneOTPSigninSelectionAndLifetime(t *testing.T) {
 	deny("foreign")
 	deny("selected")
 }
+
+func TestPhoneOTPSigninHTTPRequiresCompletionRouteWithTOTP(t *testing.T) {
+	query := kernel.CommandQueryPolicy{Authorization: phoneOTPLocalizationUncalledPolicy{}, PolicyVersion: 1}
+	config := StoreConfiguration{
+		OTP:                &OTPSendConfiguration{Signin: &otppg.SigninConfig{Coordinator: kernel.CoordinatorConfig{QueryPolicy: &query}}, PreAuth: &OTPPreAuthConfiguration{}},
+		PhoneOTPSignin:     &PhoneOTPSigninConfiguration{RequestKeys: kernel.RequestKeyConfig{Policy: query}, TOTP: &PhoneOTPTOTPConfiguration{}},
+		HTTPPhoneOTPSignin: &HTTPPhoneOTPSigninConfiguration{PolicyRevision: 1},
+		HTTPRate:           &HTTPRateConfiguration{},
+	}
+	compose := func(c StoreConfiguration) (*phoneOTPSigninHTTPState, error) {
+		return composePhoneOTPSigninHTTP(c, new(phoneOTPSigninState), &preAuthHTTPState{device: new(session.BrowserDeviceConfig)})
+	}
+	for name, mfa := range map[string]*HTTPMFAConfiguration{"no-http-mfa": nil, "other-route": {PasswordTOTPVerify: true}} {
+		c := config
+		c.HTTPMFA = mfa
+		if selected, err := compose(c); err == nil || selected != nil {
+			t.Fatal("phone OTP TOTP signin served a challenge with no completion route", name)
+		}
+	}
+	config.HTTPMFA = &HTTPMFAConfiguration{PhoneOTPTOTPVerify: true}
+	if selected, err := compose(config); err != nil || selected == nil {
+		t.Fatal("phone OTP TOTP signin with its completion route was refused", err)
+	}
+}

@@ -58,6 +58,11 @@ func composePhoneOTPSigninHTTP(c StoreConfiguration, native *phoneOTPSigninState
 	if native == nil || c.OTP == nil || c.OTP.Signin == nil || c.OTP.PreAuth == nil || original == nil || original.device == nil || c.HTTPRate == nil || c.OTP.Signin.Coordinator.QueryPolicy == nil {
 		return nil, invalid
 	}
+	// A TOTP challenge from HTTP signin is only completable over HTTP when the
+	// phone-otp totp-verify route is selected too; refuse the dead end.
+	if c.PhoneOTPSignin.TOTP != nil && (c.HTTPMFA == nil || !c.HTTPMFA.PhoneOTPTOTPVerify) {
+		return nil, invalid
+	}
 	p := *c.HTTPPhoneOTPSignin
 	query := c.OTP.Signin.Coordinator.QueryPolicy
 	if p.PolicyRevision == 0 || uint64(p.PolicyRevision) != c.PhoneOTPSignin.RequestKeys.Policy.PolicyVersion || uint64(p.PolicyRevision) != query.PolicyVersion || !sameServerAuthorization(c.PhoneOTPSignin.RequestKeys.Policy.Authorization, query.Authorization) {

@@ -212,6 +212,40 @@ Nil selection advertises no routes or initiation method.
    never compares, charges, renews or returns credentials. Do not submit the
    same code as a new attempt to resolve an unknown outcome.
 
+### SMS code followed by TOTP
+
+Set `PhoneOTPSignin.TOTP` to make SMS-code signin require a confirmed TOTP
+factor when the user has one. `Challenge` configures the non-final MFA
+continuation (lifetime, attempts, issuer URL and capability issuer) and
+`Completion` the native TOTP owner with the same counter, comparison-key and
+envelope settings as other TOTP completions. Completion reuses the OTP signin
+coordinator, session store, issuer, CSRF key and `OTP.Store.PreAuthCookieKeys`;
+that coordinator needs an `AdmissionPolicy`. A user with known-empty factors
+still receives the single-factor session; a user enrolled without confirmed
+TOTP is denied. Recovery codes, a second SMS and trusted devices are not
+offered. `FeatureSet.PhoneOTPTOTP()` exposes the native completion owner and
+the selected session reader and revoker admit SMS-code plus TOTP sessions.
+
+The graph's migration catalog adds the shared MFA, counter and session-record
+predecessors before the SMS-code purpose, then a phone continuation origin and
+the phone OTP session-record suffix after every other selected record or origin
+replacement. One more history, `PhoneOTPMFAIndexMigrationNamespace`, is a
+`CREATE INDEX CONCURRENTLY` that the Reference runner cannot execute: after
+applying the Reference histories, apply `StoreSet.PhoneOTPMFAIndexMigrationSource()`
+with a native go-migrations runner that supports `TransactionModeNone`.
+Readiness reports the schema as incompatible until that index exists.
+
+With `HTTPPhoneOTPSignin`, `PhoneOTPSignin.TOTP` also requires
+`HTTPMFA.PhoneOTPTOTPVerify`, and that route requires an `OTP.PreAuth`
+`CallbackURL`, which the original phone flow binds. `POST /v1/phone/signin`
+then returns `challengeRequired`, `challengeID`, `challengeMethod: totp` and
+`challengeExpiresAt`, with the one-use continuation proof in `X-MFA-Token` and
+no session cookie or CSRF token. Complete it at `POST /v1/mfa/totp-verify` with
+singleton `X-MFA-Variant: phone-otp`, the original flow and device cookies and
+`{commandID, preAuthID, challengeID, factorID, token, code, callbackURL,
+trustDevice: false}`. Signin recovery reports the frozen challenge metadata,
+never the proof.
+
 Phone enrollment, password signin and SMS-code signin can be composed together
 under one `identity/phone` HTTP owner. Email OTP remains a separate selection.
 Additional predecessor profiles enabled after the final phone suffix still need

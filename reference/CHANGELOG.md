@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add opt-in `PhoneOTPSignin.TOTP`: SMS-code signin for a user with
+  confirmed TOTP returns a challenge-only continuation, and
+  `FeatureSet.PhoneOTPTOTP()` completes it into an SMS-code plus TOTP session
+  that the selected session reader and revoker admit. `HTTPMFA.PhoneOTPTOTPVerify`
+  serves the completion at `POST /v1/mfa/totp-verify` behind
+  `X-MFA-Variant: phone-otp`; it requires an `OTP.PreAuth` `CallbackURL`, and
+  `HTTPPhoneOTPSignin` with `PhoneOTPSignin.TOTP` requires it. Apply
+  `StoreSet.PhoneOTPMFAIndexMigrationSource()` (namespace
+  `PhoneOTPMFAIndexMigrationNamespace`, a concurrent index) with a native
+  runner after the Reference histories. Proved over HTTPS and PostgreSQL.
+
 - Add `SocialOAuthConfiguration.Logout` and `HTTPSocialOAuthConfiguration.Logout`
   for OAuth RP-Initiated Logout of social sign-in sessions. Its session
   revocation expansion selects the installed predecessor at execution time,
