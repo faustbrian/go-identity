@@ -105,6 +105,40 @@ jobs:
           (cd impersonation && go test -run='^$' -fuzz='^FuzzReasonAndScope$' -fuzztime=3s -timeout=60s .)
           (cd oauth/onetap && go test -run='^$' -fuzz='^FuzzCSRF$' -fuzztime=3s -timeout=60s .)
 
+  # The reference module's integration tests, host proofs included, against a
+  # task-owned PostgreSQL cluster and the TLS Valkey fixture. Shards split by
+  # test-name hash. Not required yet: it reports while its failures are fixed.
+  reference:
+    name: reference (${{ matrix.shard }}/16)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+      - name: PostgreSQL 18
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-18 >/dev/null
+      - name: Reference integration tests
+        env:
+          PG_BIN: /usr/lib/postgresql/18/bin
+          SHARD: ${{ matrix.shard }}
+        run: |
+          (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/testenv" ./testenv)
+          "$RUNNER_TEMP/testenv" -services=valkey-tls -- scripts/reference-ci.sh "$SHARD" 16
+
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
