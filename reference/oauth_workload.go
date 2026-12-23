@@ -222,11 +222,18 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 		if accessSigning, err = oauth.NewSigningService(p.AccessSigning, store); err != nil {
 			return invalid
 		}
-		selection := "SELECT kid FROM " + pgx.Identifier{p.Schema}.Sanitize() + ".signing_selection WHERE singleton"
+		// A selected key that is durably retired or compromised reads NULL, so
+		// readiness fails closed instead of trusting stale local custody.
+		schema := pgx.Identifier{p.Schema}.Sanitize()
+		selection := "SELECT s.kid FROM " + schema + ".signing_selection s JOIN " + schema + ".signing_keys k ON k.kid=s.kid AND k.state='published' WHERE s.singleton"
 		pool := d.PostgreSQL
 		accessCustody = func(ctx context.Context) (string, error) {
 			var kid *string
-			if err := pool.Raw().QueryRow(ctx, selection).Scan(&kid); err != nil || kid == nil {
+			err := pool.Raw().QueryRow(ctx, selection).Scan(&kid)
+			if errors.Is(err, pgx.ErrNoRows) || err == nil && kid == nil {
+				return "", nil
+			}
+			if err != nil {
 				return "", identity.UnavailableError{}
 			}
 			return *kid, nil

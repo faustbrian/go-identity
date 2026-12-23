@@ -274,4 +274,30 @@ func TestReferencePostgresOAuthWorkloadJWTAccess(t *testing.T) {
 	if err := restartedAdmin.ActivateAccessSigningKey(ctx, "workload-access"); err != nil || !rs.Readiness(ctx).Ready {
 		t.Fatal("re-installed custody not ready", err, rs.Readiness(ctx))
 	}
+	// A durable selection naming another kid than this process signs with is
+	// not ready: the restarted process rotates to a new key, so the original
+	// process, still active on the old key, must report custody failure.
+	next, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := restartedAdmin.InstallAccessSigningKey(ctx, "workload-next", next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restartedAdmin.PublishAccessSigningKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := restartedAdmin.ActivateAccessSigningKey(ctx, "workload-next"); err != nil || !rs.Readiness(ctx).Ready {
+		t.Fatal("rotated custody not ready", err)
+	}
+	if !custody(server) {
+		t.Fatal("process active on a key other than the durable selection reported ready", server.Readiness(ctx))
+	}
+	// A durably compromised selected key fails closed even with local custody.
+	if _, err := f.pool.Raw().Exec(ctx, "UPDATE oauth_store.signing_keys SET state='compromised' WHERE kid='workload-next'"); err != nil {
+		t.Fatal("durable compromise", err)
+	}
+	if !custody(rs) {
+		t.Fatal("durably compromised selected key reported ready", rs.Readiness(ctx))
+	}
 }
