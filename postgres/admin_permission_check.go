@@ -52,7 +52,8 @@ func permissionCheckFailure(ctx context.Context) error {
 // The check evaluates the supplied facts as written: the subject, its groups
 // and attributes are hypothetical, never looked up. Resolving a real user's
 // current attributes before asking is the caller's job. An allowed check is
-// recorded at info level with the actor and the evaluated subject ID only.
+// recorded at info level with the tenant, the actor and the evaluated
+// subject's kind and ID only.
 func (s *AdminRoleService) AdminPermissionCheck(ctx context.Context, r authorization.AdminPermissionCheckRequest) (authorization.AdminPermissionCheckResult, error) {
 	var zero authorization.AdminPermissionCheckResult
 	if s == nil || ctx == nil || r.Validate() != nil || r.Actor.Kind != authorization.SubjectUser || !adminDirectoryID(string(r.Actor.ID)) || r.Context.Request.Tenant != authorization.TenantID(s.tenant) {
@@ -108,7 +109,9 @@ func (s *AdminRoleService) AdminPermissionCheck(ctx context.Context, r authoriza
 	// Who asked about whom, and nothing about the question or its answer.
 	s.config.SecurityLog.LogAttrs(bounded, slog.LevelInfo, "identity.admin.permission-check.allowed",
 		slog.String("event", "identity.admin.permission-check.allowed"),
+		slog.String("tenant_id", string(s.tenant)),
 		slog.String("actor_id", string(r.Actor.ID)),
+		slog.String("subject_kind", string(r.Context.Request.Subject.Kind)),
 		slog.String("subject_id", string(r.Context.Request.Subject.ID)),
 	)
 	return out, nil

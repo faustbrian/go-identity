@@ -53,7 +53,7 @@ func TestAdminPermissionCheckReturnsOnlyTheDecision(t *testing.T) {
 	}
 	for _, line := range lines {
 		var entry map[string]any
-		if err := json.Unmarshal(line, &entry); err != nil || entry["level"] != "INFO" || entry["event"] != "identity.admin.permission-check.allowed" || entry["actor_id"] != "admin" || len(entry) != 6 {
+		if err := json.Unmarshal(line, &entry); err != nil || entry["level"] != "INFO" || entry["event"] != "identity.admin.permission-check.allowed" || entry["actor_id"] != "admin" || entry["tenant_id"] != string(adminRoleTenant) || entry["subject_kind"] != string(authorization.SubjectUser) || len(entry) != 8 {
 			t.Fatal("allowed check record", string(line), err)
 		}
 	}
