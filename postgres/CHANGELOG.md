@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add the platform authority catalog foundation: `PlatformCatalogMigrationSource`
+  (deployment-wide current revision, append-only immutable policy version and
+  item version history, current roles, statements and their bindings) and
+  `PlatformCatalog`. `InitializePlatformCatalog` seeds the built-in
+  `platform.administrator` role and its statements at policy version 1 inside
+  the caller's command and refuses an existing catalog. `CurrentRevision`,
+  Work-scoped `ContainsAssignment` (FOR SHARE on the revision, stale revision is
+  `authorization.ErrRevisionConflict`) and `Retiring` implement the
+  administrative role catalog port. `Snapshot` reports the policy version,
+  counts and the catalog digest.
+
 - Support two-phase catalog deletion in the admin role set owner:
   `AdminRoleCatalog.Retiring` reports which IDs are retiring at a revision.
   A role set may keep a retiring role or statement a user already holds but
