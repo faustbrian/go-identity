@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `CaptchaDenialOutage`, which tells a retryable provider outage from a
+  definite provider answer in an `IssueObserving` denial, including adapters
+  that return their error alongside a rejected observation.
+
+- `EvaluateMagicLinkRequestWithCaptcha` takes the consuming request command
+  apart from `Context.Attempt`, so velocity counts every admission attempt.
+
 - `EvaluateOTPSendWithCaptcha` takes the consuming send command separately
   from `Context.Attempt`, so velocity counts every admission attempt. Add
   `CaptchaEvidenceIssuer.IssueObserving`, which reports each post-verification

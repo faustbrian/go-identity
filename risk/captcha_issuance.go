@@ -469,6 +469,27 @@ func (s CaptchaEvidenceIssuer) Issue(ctx context.Context, i CaptchaEvidenceInten
 	return s.issue(ctx, i, token, nil)
 }
 
+// CaptchaDenialOutage classifies one observed denial from IssueObserving. It
+// reports true for a retryable outage: cancellation, deadline or local clock
+// failure, a transient or unusable provider outcome, or a provider error with
+// no normalized outcome. A definite provider answer (rejected, binding
+// mismatch, or solved but refused by the issuer's own policy) is false even
+// when the provider adapter returns its error alongside the observation.
+func CaptchaDenialOutage(o CaptchaObservation, cause error) bool {
+	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, ErrInvalidContext) {
+		return true
+	}
+	switch o.Outcome {
+	case CaptchaRejected, CaptchaBindingMismatch, CaptchaSolved:
+		return false
+	case CaptchaUnavailable, CaptchaMalformed, CaptchaThrottled, CaptchaCancelled, CaptchaAmbiguous, CaptchaUnsupported:
+		return true
+	default:
+		// No normalized outcome: only a provider error makes it an outage.
+		return cause != nil
+	}
+}
+
 // IssueObserving is Issue that also reports each denial after verification
 // to observe: the provider's normalized observation and the joined provider
 // or local cause, which is non-nil for provider errors, cancellation and

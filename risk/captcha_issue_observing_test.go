@@ -64,3 +64,27 @@ func TestCaptchaIssueObservingClassifiesSecretVerifierDenials(t *testing.T) {
 		t.Fatal("missing observer accepted")
 	}
 }
+
+func TestCaptchaDenialOutageSeparatesProviderAnswers(t *testing.T) {
+	invalid := errors.New("synthetic adapter rejection")
+	for name, tc := range map[string]struct {
+		o      CaptchaObservation
+		cause  error
+		outage bool
+	}{
+		"adapter rejection with its error": {CaptchaObservation{Outcome: CaptchaRejected}, invalid, false},
+		"binding mismatch":                 {CaptchaObservation{Outcome: CaptchaBindingMismatch}, invalid, false},
+		"solved but refused by policy":     {CaptchaObservation{Outcome: CaptchaSolved}, nil, false},
+		"deadline after solve":             {CaptchaObservation{Outcome: CaptchaSolved}, context.DeadlineExceeded, true},
+		"cancelled":                        {CaptchaObservation{Outcome: CaptchaRejected}, context.Canceled, true},
+		"clock failure":                    {CaptchaObservation{Outcome: CaptchaSolved}, ErrInvalidContext, true},
+		"provider unavailable":             {CaptchaObservation{Outcome: CaptchaUnavailable}, invalid, true},
+		"malformed":                        {CaptchaObservation{Outcome: CaptchaMalformed}, nil, true},
+		"throttled":                        {CaptchaObservation{Outcome: CaptchaThrottled}, nil, true},
+		"no observation":                   {CaptchaObservation{}, invalid, true},
+	} {
+		if got := CaptchaDenialOutage(tc.o, tc.cause); got != tc.outage {
+			t.Fatal(name, got)
+		}
+	}
+}
