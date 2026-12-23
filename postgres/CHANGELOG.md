@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keyed request preparation passes the signed-in One Tap link start owner's
+  bare `ProofDeniedError` (a user with enrolled MFA or no MFA authority row) instead of
+  redacting it. The anonymous One Tap start stays redacted.
+
 - Add the native `identity.admin.user-role-set` owner: `AdminRoleService`
   implements go-authorization v5 `AdminUserRoleSet` as a kernel Work
   contributor. An actor can add or remove only roles and statements it holds
