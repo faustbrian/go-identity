@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Declare the identity/oauth RP-Initiated Logout operations:
+  `OAuthLogoutStartOperation` (`identity.oauth.logout-start`) and
+  `OAuthLogoutCompleteOperation` (`identity.oauth.logout-complete`) with their
+  `oauth/postgres` contributor descriptors and exact registry entries, and
+  `Work.RequireOAuthLogoutStartScope`, which admits only the original self-user
+  session revocation, as the enterprise OIDC logout does.
+
 - Add `NewOneTapLinkOriginRetirementCommand` and
   `OneTapOriginRetirementScope.OriginUserID`. A provider-disable retirement
   can now name a signed-in One Tap link start's user; its scope retires the

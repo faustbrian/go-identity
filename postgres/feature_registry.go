@@ -243,6 +243,12 @@ func featureContributorOwns(d ContributorDescriptor, op identity.FeatureOperatio
 	if op.OperationID == ssoEnterpriseGrantRefreshPurpose {
 		return op == SSOEnterpriseGrantRefreshOperation() && d == ssoEnterpriseGrantRefreshDescriptor()
 	}
+	if op.OperationID == oauthLogoutStartPurpose {
+		return op == OAuthLogoutStartOperation() && d == OAuthLogoutStartDescriptor()
+	}
+	if op.OperationID == oauthLogoutCompletePurpose {
+		return op == OAuthLogoutCompleteOperation() && d == OAuthLogoutCompleteDescriptor()
+	}
 	if op.OperationID == ssoOIDCLogoutPurpose {
 		return op == SSOOIDCLogoutOperation() && d == SSOOIDCLogoutDescriptor()
 	}
