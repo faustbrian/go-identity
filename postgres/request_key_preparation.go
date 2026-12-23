@@ -187,7 +187,7 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	// The password-change and first-password owners pass only their dedicated
 	// proof denial; a ForbiddenError from any helper stays redacted like any failure.
 	//glippy:ignore error-type-assertion -- only the owner's unwrapped proof denial may pass; wrapped errors stay redacted.
-	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b) || oauthLinkStartPreparationDenial(b) || anonymousUpgradePreparationDenial(b) || mfaFactorPreparationDenial(b) || oauthReauthenticationStartPreparationDenial(b) || oauthSigninStartPreparationDenial(b) || mfaOTPStepUpSendPreparationDenial(b)) {
+	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b) || oauthLinkStartPreparationDenial(b) || anonymousUpgradePreparationDenial(b) || mfaFactorPreparationDenial(b) || oauthReauthenticationStartPreparationDenial(b) || oauthSigninStartPreparationDenial(b) || mfaOTPStepUpSendPreparationDenial(b) || mfaEnrollmentPreparationDenial(b)) {
 		return nil, identity.ProofDeniedError{}
 	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
@@ -378,5 +378,16 @@ func mfaOTPStepUpSendPreparationDenial(b RequestKeyPreparationBinding) bool {
 	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.mfa.otp-send" && b.Feature == FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1},
 		Operation:   identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.otp-send", SchemaID: "mfa-otp-step-up-send", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+	}
+}
+
+// mfaEnrollmentPreparationDenial admits only the exact native MFA enrollment
+// owner, whose preparation returns ProofDeniedError for a session of another
+// user, a rejected, absent or mismatched signed reauthentication proof or an
+// explicit policy Deny.
+func mfaEnrollmentPreparationDenial(b RequestKeyPreparationBinding) bool {
+	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.mfa.enable" && b.Feature == FeatureRegistration{
+		Contributor: ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1},
+		Operation:   identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.enable", SchemaID: "mfa-enable", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 	}
 }

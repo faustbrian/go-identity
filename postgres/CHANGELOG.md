@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pass through the native keyed MFA enrollment owner's dedicated
+  `ProofDeniedError` from request-key preparation.
+
 - Pass through the native keyed MFA OTP step-up send owner's dedicated
   `ProofDeniedError` from request-key preparation.
 
