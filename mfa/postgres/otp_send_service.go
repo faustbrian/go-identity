@@ -5,7 +5,9 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/faustbrian/go-identity/otp"
 	"net/url"
 	"slices"
 
@@ -182,11 +184,27 @@ func (s *OTPEnrollmentSendService) OtpSend(ctx context.Context, r mfa.OtpSendReq
 	if result.Outcome != 0 {
 		out.Outcome = result.Outcome
 	}
+	if limited(err) && p.sendInput != nil {
+		// The factor's send family refused it, definitely; the wait is read
+		// again on the call and on every same-key replay.
+		retry, retryErr := state.issuance.EnrollmentSendRetryAfter(ctx, state.common.enrollment.pool, p.command, p.sendInput.NativeInput)
+		if retryErr != nil {
+			return out, retryErr
+		}
+		out.Outcome = identity.CommitOutcomeNotCommitted
+		return out, otp.NewSendLimitedError(retry)
+	}
 	if err == nil && result.Outcome == identity.CommitOutcomeCommitted {
 		out.ChallengeID = string(out.CommandID)
 		out.DeliveryState = delivery.StateQueued
 	}
 	return out, err
+}
+
+// limited reports a journaled send-limited refusal.
+func limited(err error) bool {
+	var typed kernel.TypedFeatureFailureError
+	return errors.As(err, &typed) && typed.Code == kernel.FeatureFailureOTPSendLimited
 }
 
 // RecoverOtpSend reconciles the exact original code/proof-free outcome. It

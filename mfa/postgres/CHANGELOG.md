@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `OTPEnrollmentIssuanceOwner` gains `EnrollmentSendRetryAfter`.
+  `OTPEnrollmentSendService.OtpSend` refuses a send inside the factor's
+  resend interval or over its hourly limit as `otp.SendLimitedError`, with
+  the remaining wait, instead of an outage.
+
 - Add `RequireOAuthLogoutStartFactors`, retaining an identity/oauth session's
   known-empty factor generation only for the kernel-admitted
   `identity.oauth.logout-start` self revocation.

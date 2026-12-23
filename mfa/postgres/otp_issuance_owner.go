@@ -24,6 +24,9 @@ type OTPEnrollmentIssuanceOwner interface {
 	RecoverEnrollmentSend(context.Context, kernel.RecoveryWork, kernel.FeatureExecutionContributor) (kernel.RecoveryStatus, error)
 	DeliveryContributor() *deliverypg.Contributor
 	Configuration() ([32]byte, error)
+	// EnrollmentSendRetryAfter reads the retained input's send family wait
+	// at database time, at least one second, without locking.
+	EnrollmentSendRetryAfter(context.Context, *database.Pool, identity.Command, []byte) (time.Duration, error)
 }
 
 // OTPEnrollmentPreparedSend retains the real OTP/delivery effect, not an
