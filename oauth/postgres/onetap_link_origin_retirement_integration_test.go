@@ -118,6 +118,14 @@ func TestOneTapLinkOriginRetirementProviderDisableConsumesLinkFlows(t *testing.T
 		}
 	}
 	pending, _ := start("link-retire-pending")
+	unattributed, _ := start("link-retire-unattributed")
+	unattributedFlow, err := base64.RawURLEncoding.Strict().DecodeString(string(unattributed.flow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `UPDATE onetap_oauth.onetap_callback_grants SET origin_user_id=NULL WHERE tenant_id=$1 AND flow_id=$2`, oneTapStartTenant, unattributedFlow); err != nil {
+		t.Fatal(err)
+	}
 	reserved, reservedBinding := start("link-retire-reserved")
 	transition(reserved, reservedBinding, false)
 	consumed, consumedBinding := start("link-retire-consumed")
@@ -141,6 +149,35 @@ func TestOneTapLinkOriginRetirementProviderDisableConsumesLinkFlows(t *testing.T
 			t.Fatal("discovery did not name the link flow's user", o.flow)
 		}
 	}
+	if _, found := listed[unattributed.flow]; found || page.Unattributed != 1 {
+		t.Fatal("a link row without its user was listed or not counted", page.Unattributed)
+	}
+	var forbiddenUnattributed identity.ForbiddenError
+	for _, user := range []identity.UserID{oneTapLinkUser, oneTapLinkOtherUser} {
+		if _, err := f.link.RetireDisabledProviderOrigin(ctx, operator, OneTapOriginRetirementRequest{CommandID: providerAuthorityCommand(t), OriginCommandID: unattributed.origin,
+			FlowID: unattributed.flow, SourceCommandID: disabled.Disable.CommandID, CascadeID: disabled.CascadeID, OriginUserID: user}); !errors.As(err, &forbiddenUnattributed) {
+			t.Fatal("a link row without its user was retired", user, err)
+		}
+	}
+
+	// An anonymous owner of the same provider shares the custody table but
+	// neither lists nor retires link flows.
+	anonymousOwner, err := NewAssertionOneTapStartService(pool, f.start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anonymousPage, err := anonymousOwner.ListDisabledProviderOrigins(ctx, operator, OneTapRetirementDiscoveryRequest{SourceCommandID: disabled.Disable.CommandID, CascadeID: disabled.CascadeID, ScanLimit: 32})
+	if err != nil || len(anonymousPage.Origins) != 0 {
+		t.Fatal("an anonymous owner listed link flows", len(anonymousPage.Origins), err)
+	}
+	if _, err := anonymousOwner.RetireDisabledProviderOrigin(ctx, operator, OneTapOriginRetirementRequest{CommandID: providerAuthorityCommand(t), OriginCommandID: pending.origin,
+		FlowID: pending.flow, SourceCommandID: disabled.Disable.CommandID, CascadeID: disabled.CascadeID}); !errors.As(err, &forbiddenUnattributed) {
+		t.Fatal("an anonymous owner retired a link flow", err)
+	}
+	anonymousDrain, err := anonymousOwner.DrainDisabledProviderOrigins(ctx, operator, OneTapRetirementDiscoveryRequest{SourceCommandID: disabled.Disable.CommandID, CascadeID: disabled.CascadeID, ScanLimit: 32})
+	if err != nil || anonymousDrain.Retired != 0 || anonymousDrain.Settled != 0 || len(anonymousDrain.Refused) != 0 {
+		t.Fatal("an anonymous drain acted on link flows", anonymousDrain, err)
+	}
 
 	// A retirement naming another user, or no user, is refused with no effects.
 	var forbidden identity.ForbiddenError
@@ -156,7 +193,7 @@ func TestOneTapLinkOriginRetirementProviderDisableConsumesLinkFlows(t *testing.T
 	}
 
 	progress, err := f.link.DrainDisabledProviderOrigins(ctx, operator, OneTapRetirementDiscoveryRequest{SourceCommandID: disabled.Disable.CommandID, CascadeID: disabled.CascadeID, ScanLimit: 32})
-	if err != nil || progress.Retired != 2 || progress.Settled != 1 || len(progress.Refused) != 0 {
+	if err != nil || progress.Retired != 2 || progress.Settled != 1 || len(progress.Refused) != 0 || progress.Unattributed != 1 {
 		t.Fatal("the drain did not retire the pending and reserved link flows and settle the consumed one", progress, err)
 	}
 	for _, o := range []original{pending, reserved} {
@@ -168,6 +205,44 @@ func TestOneTapLinkOriginRetirementProviderDisableConsumesLinkFlows(t *testing.T
 			oneTapStartTenant, string(o.origin), oneTapLinkUser).Scan(&revoked); err != nil || !revoked {
 			t.Fatal("the link grant was not revoked", err)
 		}
+	}
+}
+
+// The user column is added without rewriting the custody table, and new
+// writes still enforce the directory ID shape.
+func TestOneTapLinkCallbackGrantMigrationDoesNotRewrite(t *testing.T) {
+	f := oneTapLinkSignedInFixture(t)
+	ctx, pool := f.ctx, f.pool
+	if _, err := f.link.StartLink(ctx, f.request(t, "link-migration-row")); err != nil {
+		t.Fatal(err)
+	}
+	var before, after uint32
+	if err := pool.Raw().QueryRow(ctx, `SELECT pg_relation_filenode('onetap_oauth.onetap_callback_grants')`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `ALTER TABLE onetap_oauth.onetap_callback_grants DROP CONSTRAINT onetap_callback_grants_origin_user_v1, DROP COLUMN origin_user_id`); err != nil {
+		t.Fatal(err)
+	}
+	history, err := (OneTapLinkCallbackGrantMigrationSource{Schema: "onetap_oauth", Version: 42}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	if _, err := tx.Exec(ctx, history[0].UpSQL()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.QueryRow(ctx, `SELECT pg_relation_filenode('onetap_oauth.onetap_callback_grants')`).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatal("adding the user column rewrote the custody table", before, after)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE onetap_oauth.onetap_callback_grants SET origin_user_id=' bad'`); err == nil {
+		t.Fatal("a malformed user ID was written")
 	}
 }
 

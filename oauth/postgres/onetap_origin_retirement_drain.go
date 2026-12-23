@@ -41,6 +41,9 @@ type OneTapRetirementDiscoveryPage struct {
 	Origins         []OneTapRetirementOrigin
 	Scanned         uint16
 	NextAfterFlowID identity.PreAuthTransactionID
+	// Unattributed counts this link owner's unerased link rows without a
+	// recorded user, which retirement cannot name and so skips. They expire.
+	Unattributed uint16
 }
 
 // ListDisabledProviderOrigins discovers unerased originals of this service's
@@ -140,6 +143,7 @@ func (s *OneTapStartService) ListDisabledProviderOrigins(ctx context.Context, op
 		if s.link != nil {
 			// A link flow without its recorded user cannot be retired here.
 			if found[i].user == nil || *found[i].user == "" {
+				page.Unattributed++
 				continue
 			}
 			origin.OriginUserID = identity.UserID(*found[i].user)
@@ -174,8 +178,10 @@ func oneTapLinkRetirementDiscoverySQL(schema string) string {
 type OneTapRetirementDrainProgress struct {
 	Exhausted        bool
 	Retired, Settled uint64
-	Refused          []OneTapRetirementOrigin
-	AfterFlowID      identity.PreAuthTransactionID
+	// Unattributed counts skipped link rows without a recorded user.
+	Unattributed uint64
+	Refused      []OneTapRetirementOrigin
+	AfterFlowID  identity.PreAuthTransactionID
 }
 
 // DrainDisabledProviderOrigins discovers one page of r and retires each target with
@@ -206,6 +212,7 @@ func (s *OneTapStartService) DrainDisabledProviderOrigins(ctx context.Context, o
 			progress.Refused = append(progress.Refused, target)
 		}
 	}
+	progress.Unattributed = uint64(page.Unattributed)
 	progress.AfterFlowID, progress.Exhausted = page.NextAfterFlowID, page.NextAfterFlowID == ""
 	return progress, nil
 }

@@ -118,6 +118,11 @@ func (p *oneTapRetirementPhase) authenticateOneTapRetirementCustody(ctx context.
 func (s *OneTapStartService) oneTapRetirementRecordAdmitted(bound session.ProviderPreAuthTransactionSpec) bool {
 	c := s.config()
 	flow, intent := bound.Transaction.Binding, bound.Transaction.Binding.Intent
+	// A link owner and an anonymous owner of the same provider share one
+	// selected binding and custody table; each retires only its own flows.
+	if (intent.InitiatingSubject != ([32]byte{})) != (s.link != nil) {
+		return false
+	}
 	return bound.Provider == s.selected && flow.ExpiresAt.Sub(flow.IssuedAt) == 5*time.Minute && flow.IssuedAt.Nanosecond() == 0 &&
 		intent.Action == oneTapStartOperationID && intent.Origin == c.Issuance.Origin && intent.CallbackURL == "" &&
 		intent.PolicyID == c.Issuance.PolicyID && intent.PolicyVersion == c.Issuance.PolicyVersion

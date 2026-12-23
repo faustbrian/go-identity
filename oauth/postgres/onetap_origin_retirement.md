@@ -86,3 +86,19 @@ naming a target; repair it before the drain can pass it. An abandoned
 uncertain command stays in progress until its coordinator lease expires; meanwhile a fresh command waits on its locks. The caller keeps the cursor; no
 drain state is stored. An exhausted traversal is a local checkpoint, not a
 whole-consumer acknowledgement, and does not rule out later custody writers.
+
+## Signed-in link flows
+
+A link start owner (`NewAssertionOneTapLinkStartService`) retires its own link
+flows the same way. Install `OneTapLinkCallbackGrantMigrationSource` first:
+link custody records the initiating user, discovery reports it as
+`OriginUserID`, and the request must carry it. The kernel checks it against
+the committed link start, so naming another user, or none, is refused.
+
+A link owner and an anonymous owner of the same provider and client share one
+selected provider binding (provider, version, client and callback mode) and
+one custody table, so each owner's discovery sees the other's rows. Each owner
+lists and retires only its own kind: anonymous flows carry no initiating
+subject and link flows always do. A link row without a recorded user, which
+only a write without the migration could leave, is counted in `Unattributed`
+and skipped; it ends by expiry.

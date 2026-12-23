@@ -90,8 +90,13 @@ func (s OneTapLinkCallbackGrantMigrationSource) Load(ctx context.Context) ([]mig
 	return []migrations.Migration{migration}, nil
 }
 
-// A nullable column without a default is a catalog-only change; bound the
-// wait for the table lock.
+// PostgreSQL rewrites existing rows when it adds a column of a constrained
+// domain, even without a default. Add collated base text, which is a
+// catalog-only change, and enforce the directory_id predicate on new writes
+// with a NOT VALID check; existing rows hold NULL. Bound the table-lock wait.
 const oneTapLinkCallbackGrantSchema = `SET LOCAL lock_timeout = '5s';
-ALTER TABLE @schema@.onetap_callback_grants ADD COLUMN origin_user_id identity.directory_id;
+ALTER TABLE @schema@.onetap_callback_grants
+ ADD COLUMN origin_user_id text COLLATE "C",
+ ADD CONSTRAINT onetap_callback_grants_origin_user_v1 CHECK(
+  origin_user_id IS NULL OR (octet_length(origin_user_id) BETWEEN 1 AND 128 AND origin_user_id !~ '[[:cntrl:] ]')) NOT VALID;
 `
