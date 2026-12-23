@@ -83,12 +83,17 @@ func (r SigninStartRequest) Validate() error {
 // and presents it with State to SigninToken. Both are one-use secrets.
 // A popup start returns RedirectURI for the popup window and Channel, the
 // popup result channel the opener listens on.
+// A form_post start also returns FormPostCorrelation, the secret that binds
+// the provider's cross-site POST to this browser for this one transaction.
+// The transport delivers it only in the path-scoped frontchannel cookie and
+// never returns or logs it otherwise; it is zero for every other mode.
 type SigninStartResult struct {
-	RedirectURI   url.URL
-	State, Nonce  string
-	Channel       PopupChannel
-	TransactionID string
-	ExpiresAt     time.Time
+	RedirectURI         url.URL
+	State, Nonce        string
+	Channel             PopupChannel
+	FormPostCorrelation auth.BearerCredential
+	TransactionID       string
+	ExpiresAt           time.Time
 }
 
 // SigninStarter supplies native existing-account initiation. Implementations

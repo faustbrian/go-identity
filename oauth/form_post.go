@@ -156,27 +156,42 @@ func formPostAuthorizedParty(token []byte, clientID string) bool {
 }
 
 // FormPostCallbackRequest carries a form_post provider callback and the
-// original browser. FlowCookie is the original preauth bearer, which the
+// original browser's one-transaction correlation. Correlation is the
+// SigninStartResult.FormPostCorrelation of the same transaction, which the
 // cross-site POST delivers only in the path-scoped SameSite=None frontchannel
-// cookie that the form_post signin-start issued. There is no Device: the POST
-// carries no device cookie, so the native owner uses the device bound at
-// signin-start. Origin is the trusted application origin and Network the
-// canonical client IP. Destroy Callback after the bounded native call.
+// cookie the form_post signin-start issued. It is never the multi-use flow
+// bearer: the native owner refuses any other value, a pre-correlation flow
+// bearer included. There is no Device: the POST carries no device cookie, so
+// the native owner uses the device bound at signin-start. Origin is the
+// trusted application origin and Network the canonical client IP. Destroy
+// Callback after the bounded native call.
 type FormPostCallbackRequest struct {
 	Callback        Callback
 	TenantID        identity.TenantID
-	FlowCookie      auth.BearerCredential
+	Correlation     auth.BearerCredential
 	Origin, Network string
 }
 
-// Validate requires a parsed form_post success or denial and bounded browser
-// custody, without IO.
+// Validate requires a parsed form_post success or denial, a canonical
+// 32-byte correlation and bounded browser attribution, without IO.
 func (r FormPostCallbackRequest) Validate() error {
 	_, success := r.Callback.Input()
-	if !r.Callback.FormPost() || !r.Callback.validProfile() || success == r.Callback.Denied() || r.Callback.Token() {
+	if !r.Callback.FormPost() || !r.Callback.validProfile() || success == r.Callback.Denied() || r.Callback.Token() || !validFormPostCorrelation(r.Correlation) {
 		return failure(InvalidInput, nil)
 	}
-	return validateRPBrowser(r.TenantID, r.FlowCookie, r.Origin, r.Network)
+	return validateRPBrowser(r.TenantID, r.Correlation, r.Origin, r.Network)
+}
+
+// validFormPostCorrelation accepts exactly the canonical unpadded base64url
+// encoding of 32 bytes.
+func validFormPostCorrelation(c auth.BearerCredential) bool {
+	wire := c.Token()
+	if len(wire) != 43 {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(wire)
+	defer clear(raw)
+	return err == nil && len(raw) == 32 && base64.RawURLEncoding.EncodeToString(raw) == wire
 }
 
 // Format redacts the callback and browser custody.

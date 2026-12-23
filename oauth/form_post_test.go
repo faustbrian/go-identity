@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	auth "github.com/faustbrian/go-authentication/v2"
 	oauth "github.com/faustbrian/go-identity/oauth"
 )
 
@@ -253,7 +254,7 @@ func TestVerifyFormPostIDTokenRefusesWrongModesAndOutages(t *testing.T) {
 func TestFormPostCallbackRequestShape(t *testing.T) {
 	start := signinStartRequest(t)
 	callback := parseFormPost(t, formPostProfile(), formPostBody(url.Values{"code": {formPostCode}, "id_token": {"a.b.c"}}))
-	r := oauth.FormPostCallbackRequest{Callback: callback, TenantID: start.TenantID, FlowCookie: start.FlowCookie, Origin: start.Origin, Network: start.Network}
+	r := oauth.FormPostCallbackRequest{Callback: callback, TenantID: start.TenantID, Correlation: start.FlowCookie, Origin: start.Origin, Network: start.Network}
 	if err := r.Validate(); err != nil {
 		t.Fatal("complete form_post request refused", err)
 	}
@@ -267,6 +268,19 @@ func TestFormPostCallbackRequestShape(t *testing.T) {
 		"no callback":      func(r *oauth.FormPostCallbackRequest) { r.Callback = oauth.Callback{} },
 		"origin with path": func(r *oauth.FormPostCallbackRequest) { r.Origin += "/" },
 		"network port":     func(r *oauth.FormPostCallbackRequest) { r.Network += ":443" },
+		"no correlation":   func(r *oauth.FormPostCallbackRequest) { r.Correlation = auth.BearerCredential{} },
+		"padded": func(r *oauth.FormPostCallbackRequest) {
+			r.Correlation = auth.NewBearerCredential(r.Correlation.Token() + "=")
+		},
+		"short": func(r *oauth.FormPostCallbackRequest) {
+			r.Correlation = auth.NewBearerCredential(r.Correlation.Token()[:42])
+		},
+		"48 bytes": func(r *oauth.FormPostCallbackRequest) {
+			r.Correlation = auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(make([]byte, 48)))
+		},
+		"noncanonical": func(r *oauth.FormPostCallbackRequest) {
+			r.Correlation = auth.NewBearerCredential(r.Correlation.Token()[:42] + "B")
+		},
 	} {
 		bad := r
 		change(&bad)
@@ -386,7 +400,7 @@ func TestFormPostCallbackTravelsOnlyInItsOwnRequest(t *testing.T) {
 	if link.Validate() == nil {
 		t.Fatal("CallbackRequest carried a form_post callback")
 	}
-	if (oauth.FormPostCallbackRequest{Callback: callback, TenantID: start.TenantID, FlowCookie: start.FlowCookie, Origin: start.Origin, Network: start.Network}).Validate() != nil {
+	if (oauth.FormPostCallbackRequest{Callback: callback, TenantID: start.TenantID, Correlation: start.FlowCookie, Origin: start.Origin, Network: start.Network}).Validate() != nil {
 		t.Fatal("FormPostCallbackRequest refused its callback")
 	}
 }

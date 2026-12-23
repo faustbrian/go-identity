@@ -2,9 +2,13 @@
 
 ## Unreleased
 
-- Add `FormPostCallbackRequest`, a form_post callback with the original flow
-  bearer from the frontchannel cookie and no device, and the `FormPostSignin`
-  owner contract. It is the only carrier of a form_post callback:
+- Add `FormPostCallbackRequest`, a form_post callback with the
+  transaction's `Correlation` from the frontchannel cookie and no device,
+  and the `FormPostSignin` owner contract. A form_post
+  `SigninStartResult` carries `FormPostCorrelation`, a 32-byte secret bound
+  to that one transaction, so the multi-use flow bearer never travels in
+  the cross-site cookie. `FormPostCallbackRequest` is the only carrier of a
+  form_post callback:
   `SigninCallbackRequest.Validate` and `CallbackRequest.Validate` refuse one.
   OAuth2 profile validation refuses `ResponseIssuerUnadvertised`.
 
