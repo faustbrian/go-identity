@@ -315,6 +315,11 @@ func (s *securityKeyEnrollmentState) userCaller(r authorization.DecisionContext,
 
 // BeginEnrollment admits the original options request, creates the pending
 // security key and returns the registration options from that commit.
+//
+// The factor generation is sealed when the request is first admitted. If it
+// advances before Apply (another factor change for the account), the writer's
+// fence refuses with a permanent ForbiddenError: a retry with the same key
+// recovers that not-committed outcome, and the client starts new options.
 func (s *SecurityKeyEnrollmentService) BeginEnrollment(ctx context.Context, r SecurityKeyOptionsRequest) (out SecurityKeyOptionsResult, err error) {
 	if ctx == nil || s == nil || s.state == nil || r.IdempotencyKey == (identity.IdempotencyKey{}) || r.TenantID != s.state.config.Protocol.TenantID || len(r.Origin) == 0 || len(r.Origin) > 2048 || len(r.Network) == 0 || len(r.Network) > 128 {
 		return out, invalidEnrollment()
@@ -347,6 +352,11 @@ func (s *SecurityKeyEnrollmentService) BeginEnrollment(ctx context.Context, r Se
 	binding, wire, err := coordinator.ResolvePreparedRequestKey(ctx, scope, r.IdempotencyKey, intent, caller, kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, p)
 	defer clear(wire)
 	if err != nil {
+		// The kernel redacts the preparation owner's error; this owner's own
+		// denial keeps its class.
+		if p.prepErr != nil {
+			return out, p.prepErr
+		}
 		return out, err
 	}
 	id := binding.Admission.CommandID
@@ -386,7 +396,7 @@ func (s *SecurityKeyEnrollmentService) BeginEnrollment(ctx context.Context, r Se
 		return out, p.runErr
 	}
 	if nativeErr != nil {
-		return out, nativeErr
+		return out, securityKeyProtocolError(nativeErr)
 	}
 	if out.Outcome != identity.CommitOutcomeCommitted {
 		return out, identity.UnknownCommitError{CommandID: id}
@@ -397,7 +407,9 @@ func (s *SecurityKeyEnrollmentService) BeginEnrollment(ctx context.Context, r Se
 
 // VerifyEnrollment admits the original verify request, verifies the browser's
 // registration and confirms the pending security key in the same Work. A
-// matching retry recovers only the original command's metadata.
+// matching retry recovers only the original command's metadata. As for
+// options, a factor generation that advances before Apply is a permanent
+// ForbiddenError for this verify command.
 func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r SecurityKeyVerifyRequest) (out SecurityKeyVerifyResult, err error) {
 	if ctx == nil || s == nil || s.state == nil || r.IdempotencyKey == (identity.IdempotencyKey{}) || r.TenantID != s.state.config.Protocol.TenantID || len(r.Response) == 0 || len(r.Origin) == 0 || len(r.Origin) > 2048 || len(r.Network) == 0 || len(r.Network) > 128 {
 		return out, invalidEnrollment()
@@ -436,6 +448,11 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 	binding, wire, err := coordinator.ResolvePreparedRequestKey(ctx, scope, r.IdempotencyKey, intent, caller, kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, p)
 	defer clear(wire)
 	if err != nil {
+		// The kernel redacts the preparation owner's error; this owner's own
+		// denial keeps its class.
+		if p.prepErr != nil {
+			return out, p.prepErr
+		}
 		return out, err
 	}
 	id := binding.Admission.CommandID
@@ -482,13 +499,39 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 		return out, p.runErr
 	}
 	if nativeErr != nil {
-		return out, nativeErr
+		return out, securityKeyProtocolError(nativeErr)
 	}
 	if out.Outcome != identity.CommitOutcomeCommitted {
 		return out, identity.UnknownCommitError{CommandID: id}
 	}
 	out.Activated = true
 	return out, nil
+}
+
+// securityKeyProtocolError maps the WebAuthn owner's errors to identity
+// errors at the service boundary: a denied or replayed ceremony is a
+// definite denial, a malformed response invalid input. No protocol field
+// name reaches the caller.
+func securityKeyProtocolError(err error) error {
+	var denied webauthn.Denied
+	var replay webauthn.Replay
+	var invalid webauthn.Invalid
+	var unavailable webauthn.Unavailable
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return err
+	case errors.As(err, &denied):
+		return identity.ProofDeniedError{}
+	case errors.As(err, &replay):
+		return identity.ForbiddenError{}
+	case errors.As(err, &invalid):
+		return identity.InvalidInputError{Field: "security_key_response"}
+	case errors.As(err, &unavailable):
+		return identity.UnavailableError{}
+	}
+	return identity.UnavailableError{}
 }
 
 func digestBytes(b []byte) []byte {
@@ -559,6 +602,8 @@ type securityKeyOptionsPhase struct {
 	// runErr is the kernel's own error for this command; the protocol owner
 	// redacts callback errors, so the service returns this one instead.
 	runErr error
+	// prepErr is this owner's own error from PrepareRequestKey.
+	prepErr error
 }
 
 func (*securityKeyOptionsPhase) Descriptor() kernel.ContributorDescriptor {
@@ -643,7 +688,11 @@ func (s *securityKeyEnrollmentState) admitSecurityKeyCommand(ctx context.Context
 	if err != nil {
 		return identity.Command{}, kernel.CommandCounterPlan{}, nil, err
 	}
-	if err := admission.CheckAt(ctx, time.Now().UTC()); err != nil {
+	now, err := securityKeyDatabaseTime(ctx, s.pool)
+	if err != nil {
+		return identity.Command{}, kernel.CommandCounterPlan{}, nil, err
+	}
+	if err := admission.CheckAt(ctx, now); err != nil {
 		return identity.Command{}, kernel.CommandCounterPlan{}, nil, err
 	}
 	return command, counters, &admission, nil
@@ -712,7 +761,13 @@ func (s *securityKeyEnrollmentState) open(ctx context.Context, aad envelope.Cont
 // PrepareRequestKey authenticates the original options request, selects the
 // pending factor and its WebAuthn user handle, and seals them with the
 // primary snapshot. It runs once per original command.
-func (p *securityKeyOptionsPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, _ identity.RequestIntent) ([]byte, error) {
+func (p *securityKeyOptionsPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, error) {
+	wire, err := p.prepareRequestKey(ctx, k, intent)
+	p.prepErr = err
+	return wire, err
+}
+
+func (p *securityKeyOptionsPhase) prepareRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, _ identity.RequestIntent) ([]byte, error) {
 	aad, err := p.inputAAD(k)
 	if err != nil {
 		return nil, err
@@ -975,6 +1030,8 @@ type securityKeyActivationPhase struct {
 	// runErr is the kernel's own error for this command; the protocol owner
 	// redacts callback errors, so the service returns this one instead.
 	runErr error
+	// prepErr is this owner's own error from PrepareRequestKey.
+	prepErr error
 }
 
 func (*securityKeyActivationPhase) Descriptor() kernel.ContributorDescriptor {
@@ -1040,7 +1097,13 @@ func (p *securityKeyActivationPhase) inputAAD(k kernel.RequestKeyPreparationBind
 
 // PrepareRequestKey selects the original pending factor and its generation
 // once per original verify command and seals them.
-func (p *securityKeyActivationPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, _ identity.RequestIntent) ([]byte, error) {
+func (p *securityKeyActivationPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, error) {
+	wire, err := p.prepareRequestKey(ctx, k, intent)
+	p.prepErr = err
+	return wire, err
+}
+
+func (p *securityKeyActivationPhase) prepareRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, _ identity.RequestIntent) ([]byte, error) {
 	aad, err := p.inputAAD(k)
 	if err != nil {
 		return nil, err

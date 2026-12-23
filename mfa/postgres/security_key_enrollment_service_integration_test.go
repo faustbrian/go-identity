@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -30,8 +31,8 @@ import (
 
 // securityKeyServicePrimary is a labeled test adapter for the consumer-owned
 // primary source: it returns the one-use probe fixtures, bound to a genuine
-// session of the caller. The production password source is proven in
-// password/postgres and through the Reference HTTPS journey.
+// session of the caller. It proves no password, session or CSRF check; the
+// production adapter has its own PostgreSQL tests.
 type securityKeyServicePrimary struct {
 	enrollment      *securityKeyPrimaryFixture
 	activation      *securityKeyActivationPrimaryFixture
@@ -486,5 +487,94 @@ func TestSecurityKeyEnrollmentServiceForeignSessionPostgres(t *testing.T) {
 	var pending int
 	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM identity_mfa.security_key_enrollments`).Scan(&pending); err != nil || pending != 0 {
 		t.Fatal("foreign session created a pending key", err, pending)
+	}
+}
+
+func securityKeyServiceVerifyRequest(t *testing.T, key, ceremony string, response []byte) SecurityKeyVerifyRequest {
+	return SecurityKeyVerifyRequest{TenantID: "tenant-a", IdempotencyKey: securityKeyServiceKey(t, key), CeremonyID: ceremony, Response: response,
+		Caller: securityKeyServiceCaller("identity.mfa.security-key-register-verify"), Origin: "https://login.example.com", Network: "127.0.0.1"}
+}
+
+// Negative enrollment cases: one key per account under concurrent verifies,
+// verify refused for another user's, an uncommitted or a confirmed ceremony,
+// and a retry whose origin changed refused as a different request.
+func TestSecurityKeyEnrollmentServiceNegativesPostgres(t *testing.T) {
+	f, service, _ := newSecurityKeyEnrollmentServiceFixture(t)
+	begin := func(key string) (SecurityKeyOptionsResult, string) {
+		t.Helper()
+		out, err := service.BeginEnrollment(f.ctx, securityKeyServiceOptionsRequest(t, key))
+		if err != nil || out.Outcome != identity.CommitOutcomeCommitted {
+			t.Fatal("options unavailable", key, err)
+		}
+		return out, securityKeyOptionsChallenge(t, f.ctx, out.Options)
+	}
+	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(err error) bool {
+		var forbidden identity.ForbiddenError
+		return errors.As(err, &forbidden)
+	}
+	// A retry of the same options key with a changed origin is a different
+	// request under the original key: the kernel refuses it as a conflict.
+	first, firstChallenge := begin("negative-a")
+	changed := securityKeyServiceOptionsRequest(t, "negative-a")
+	changed.Origin = "https://other.example.com"
+	if out, err := service.BeginEnrollment(f.ctx, changed); err == nil || out.Replayed && out.Outcome == identity.CommitOutcomeCommitted && out.Options != (webauthn.RegistrationOptions{}) {
+		t.Fatal("options retry with a changed origin was accepted", err)
+	} else {
+		var conflict identity.ConflictError
+		if !errors.As(err, &conflict) {
+			t.Fatalf("options retry with a changed origin was not a request-key conflict: %T %v", err, err)
+		}
+	}
+	// Another user cannot verify this user's ceremony.
+	foreign := securityKeyServiceVerifyRequest(t, "negative-foreign", string(first.CommandID), securityKeyRegistrationResponse(t, signer, []byte("foreign-key"), firstChallenge, 0))
+	foreign.Caller.Request.Subject.ID, foreign.Caller.Request.Resource.ID = "user-b", "user-b"
+	if _, err := service.VerifyEnrollment(f.ctx, foreign); !refused(err) {
+		t.Fatalf("another user's ceremony was not refused: %T %v", err, err)
+	}
+	// A ceremony that never committed has no pending key to confirm.
+	missing, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.VerifyEnrollment(f.ctx, securityKeyServiceVerifyRequest(t, "negative-uncommitted", string(missing), []byte(`{}`))); !refused(err) {
+		t.Fatalf("an uncommitted ceremony was not refused: %T %v", err, err)
+	}
+	// Two pending keys verified concurrently: one key per account, so only
+	// one confirmation commits.
+	second, secondChallenge := begin("negative-b")
+	requests := []SecurityKeyVerifyRequest{
+		securityKeyServiceVerifyRequest(t, "negative-verify-a", string(first.CommandID), securityKeyRegistrationResponse(t, signer, []byte("concurrent-key-a"), firstChallenge, 0)),
+		securityKeyServiceVerifyRequest(t, "negative-verify-b", string(second.CommandID), securityKeyRegistrationResponse(t, signer, []byte("concurrent-key-b"), secondChallenge, 0)),
+	}
+	results := make([]SecurityKeyVerifyResult, 2)
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := range requests {
+		wg.Go(func() { results[i], errs[i] = service.VerifyEnrollment(f.ctx, requests[i]) })
+	}
+	wg.Wait()
+	activated := 0
+	for i := range results {
+		if results[i].Activated {
+			activated++
+		} else if errs[i] == nil {
+			t.Fatal("a concurrent verify neither activated nor failed")
+		}
+	}
+	var confirmed, active int
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT (SELECT count(*) FROM identity_mfa.security_key_factors),a.active_factors FROM identity_mfa.factor_authorities a WHERE a.tenant_id='tenant-a' AND a.user_id='user-a'`).Scan(&confirmed, &active); err != nil || activated != 1 || confirmed != 1 || active != 1 {
+		t.Fatal("concurrent verifies did not confirm exactly one key", err, activated, confirmed, active, errs)
+	}
+	// A confirmed ceremony cannot be verified again under a new key.
+	winner := first
+	if !results[0].Activated {
+		winner = second
+	}
+	if _, err := service.VerifyEnrollment(f.ctx, securityKeyServiceVerifyRequest(t, "negative-confirmed", string(winner.CommandID), []byte(`{}`))); !refused(err) {
+		t.Fatalf("a confirmed ceremony was not refused: %T %v", err, err)
 	}
 }
