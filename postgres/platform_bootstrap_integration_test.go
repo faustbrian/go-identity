@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -27,7 +28,13 @@ func (f *platformStatementFixture) bootstraps(t *testing.T) int {
 
 func TestPlatformBootstrapSeedsAssignsAndDisables(t *testing.T) {
 	f := newPlatformFixture(t, false)
+	if _, found, err := f.setup.BootstrapStatus(f.ctx); err != nil || found {
+		t.Fatal("status before bootstrap", found, err)
+	}
 	out, err := f.setup.BootstrapAdministrator(f.ctx, platformBootstrap("deployer", "root"))
+	if status, found, err := f.setup.BootstrapStatus(f.ctx); err != nil || !found || !reflect.DeepEqual(status, out) {
+		t.Fatal("status does not confirm the bootstrap", status, found, err)
+	}
 	if err != nil || !out.Disabled || out.Administrator != "root" || !slices.Equal(out.Roles, []authorization.RoleID{PlatformAdministratorRoleID}) || out.CatalogPolicyVersion != 1 || out.UserAuthorityVersion != 2 || out.AuditEventID == "" {
 		t.Fatal("bootstrap", out, err)
 	}

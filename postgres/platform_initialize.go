@@ -35,9 +35,13 @@ func platformInitializeOperation() identity.FeatureOperation {
 
 // PlatformCatalogSetupConfig selects the deployment-setup owner of the
 // platform catalog. Coordinator must set QueryPolicy and AdmissionPolicy;
-// they must allow the setup operator identity.platform.catalog.initialize on
-// identity.platform. KeyAuthority derives each command identity from the
-// setup tool's idempotency key.
+// they must allow the setup operator, a service account, both
+// identity.platform.catalog.initialize and
+// identity.platform.bootstrap-administrator on resource type
+// identity.platform, whose resource ID is a digest of the global authority
+// ID, so grant them type-level. Without that the commands' receipts cannot be
+// observed and the commands are refused. KeyAuthority derives each initialize
+// command identity from the setup tool's idempotency key.
 type PlatformCatalogSetupConfig struct {
 	Coordinator           CoordinatorConfig
 	Audit                 Contributor

@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	authzv3 "github.com/faustbrian/go-authorization/v3"
 	authorization "github.com/faustbrian/go-authorization/v5"
 	identity "github.com/faustbrian/go-identity"
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -34,6 +37,21 @@ type PlatformBootstrapRequest struct {
 	Capability    []byte
 	Administrator identity.UserID
 	Roles         []authorization.RoleID
+}
+
+// Format redacts the bootstrap capability.
+func (PlatformBootstrapRequest) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("postgres.PlatformBootstrapRequest(redacted)"))
+}
+
+// MarshalJSON refuses to serialize the bootstrap capability.
+func (PlatformBootstrapRequest) MarshalJSON() ([]byte, error) {
+	return nil, identity.InvalidInputError{Field: "platform_bootstrap_capability"}
+}
+
+// MarshalText refuses to serialize the bootstrap capability.
+func (PlatformBootstrapRequest) MarshalText() ([]byte, error) {
+	return nil, identity.InvalidInputError{Field: "platform_bootstrap_capability"}
 }
 
 // PlatformBootstrapResult is the committed, disabled-after-use bootstrap: the
@@ -231,6 +249,30 @@ func (s *PlatformCatalogSetup) applyBootstrap(ctx context.Context, w Work, q *pl
 		return identity.ConflictError{CommandID: command}
 	}
 	return nil
+}
+
+// BootstrapStatus reports the deployment's recorded bootstrap, if any, so
+// deploy tooling can confirm an attempt whose outcome was unknown. It reads
+// only and needs no capability: the record holds no secret.
+func (s *PlatformCatalogSetup) BootstrapStatus(ctx context.Context) (PlatformBootstrapResult, bool, error) {
+	if s == nil || ctx == nil {
+		return PlatformBootstrapResult{}, false, identity.InvalidInputError{Field: "platform_bootstrap_status"}
+	}
+	bounded, cancel := context.WithTimeout(ctx, s.config.Coordinator.MaximumDuration)
+	defer cancel()
+	var command string
+	err := s.pool.Raw().QueryRow(bounded, `SELECT command_id FROM identity.platform_bootstraps WHERE global_authority_id=$1`, s.config.Catalog.c.GlobalAuthorityID).Scan(&command)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PlatformBootstrapResult{}, false, nil
+	}
+	if err != nil {
+		return PlatformBootstrapResult{}, false, platformFailure(bounded, err)
+	}
+	out, err := s.bootstrapResult(bounded, identity.CommandID(command))
+	if err != nil {
+		return PlatformBootstrapResult{}, false, identity.UnavailableError{}
+	}
+	return out, true, nil
 }
 
 // bootstrapResult reads the recorded bootstrap the command wrote.

@@ -12,7 +12,9 @@
   authority version and records the bootstrap in the new append-only
   `PlatformBootstrapMigrationSource` table, after which bootstrap is disabled.
   It returns the catalog policy version, the user authority version and the
-  audit record ID. The setup phase is shared with `InitializeCatalog`.
+  audit record ID. `BootstrapStatus` reports the recorded bootstrap so deploy
+  tooling can confirm an unknown outcome, and the request redacts its
+  capability. The setup phase is shared with `InitializeCatalog`.
 
 - Add `PlatformAdmission`, an optional `Admission` on every platform catalog
   request (statement and role create, update and delete). It runs first in
