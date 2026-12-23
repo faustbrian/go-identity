@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -44,6 +45,10 @@ func TestReferencePostgresEmailOTPSendDeliveryLanguageHTTPS(t *testing.T) {
 // Registration supplies the verified identity. Every flow, challenge, delivery
 // and session below comes from the real Reference graph and HTTPS routes.
 type referenceEmailOTPSendDeliveryFixture struct {
+	// receipt, when set, records a signed provider receipt for the delivered OTP.
+	receipt *referenceDeliveryReceiptProof
+	// reconcile, when set, makes the provider outcome unknown and settles it.
+	reconcile          *referenceDeliveryReconcileProof
 	selected, finnish  bool
 	language           string
 	configured, proved bool
@@ -70,6 +75,12 @@ func (f *referenceEmailOTPSendDeliveryFixture) configure(t *testing.T, c *refere
 	}
 	if !found {
 		t.Fatal("existing English OTP delivery template unavailable")
+	}
+	if f.receipt != nil {
+		f.receipt.configure(c)
+	}
+	if f.reconcile != nil {
+		f.reconcile.configure(c)
 	}
 	f.configured = true
 }
@@ -164,7 +175,7 @@ func (f *referenceEmailOTPSendDeliveryFixture) prove(t *testing.T, ctx context.C
 	if response.StatusCode != http.StatusAccepted || json.Unmarshal(payload, &replay) != nil || replay != sent || snapshot() != frozen || counts() != accepted || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 		t.Fatal("changed display hint replaced the original native command or encrypted delivery")
 	}
-	if result, err := workers.ProcessDeliveryOne(ctx, 0); err != nil || !result.Claimed {
+	if result, err := workers.ProcessDeliveryOne(ctx, 0); (err != nil && (f.reconcile == nil || !errors.Is(err, delivery.ErrOutcomeUnknown))) || !result.Claimed {
 		t.Fatal("native worker did not deliver the retained encrypted OTP", err)
 	}
 	var delivered string
@@ -172,6 +183,12 @@ func (f *referenceEmailOTPSendDeliveryFixture) prove(t *testing.T, ctx context.C
 	case delivered = <-messages:
 	case <-ctx.Done():
 		t.Fatal("native delivery sender did not receive the retained OTP")
+	}
+	if f.receipt != nil {
+		f.receipt.prove(t, ctx, stores, features)
+	}
+	if f.reconcile != nil {
+		f.reconcile.prove(t, ctx, stores, features)
 	}
 	code := delivered
 	if f.finnish {

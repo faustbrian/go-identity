@@ -533,6 +533,7 @@ type signupGraphExtensions struct {
 	magicLinkPolicyRefusal         *referenceMagicLinkPolicyRefusalFixture
 	emailOTPSendDelivery           *referenceEmailOTPSendDeliveryFixture
 	operationHooks                 *referenceOperationHooksFixture
+	deliveryReceipt                *referenceDeliveryReceiptProof
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
 	oauthProxyPreviewConsumer      func(*testing.T, context.Context, *referenceOAuthProxyPreviewProof, reference.StoreConfiguration, reference.FeatureSet, *httptest.Server, string, identity.UserID)
@@ -1623,6 +1624,15 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.canonicalSessionFamilyCache != nil {
 		selectedAuthorization = referenceSessionFamilyCachePolicy{fallback: selectedAuthorization}
 	}
+	if fixture := extensions.emailOTPSendDelivery; fixture != nil && fixture.receipt != nil {
+		selectedAuthorization = fixture.receipt.authorize(selectedAuthorization)
+	}
+	if receipt := extensions.deliveryReceipt; receipt != nil {
+		selectedAuthorization = receipt.authorize(selectedAuthorization)
+	}
+	if fixture := extensions.emailOTPSendDelivery; fixture != nil && fixture.reconcile != nil {
+		selectedAuthorization = fixture.reconcile.authorize(selectedAuthorization)
+	}
 	if extensions.signinOracle {
 		f.signinOracle = &signinOracleToggle{base: selectedAuthorization}
 		selectedAuthorization = f.signinOracle
@@ -2689,6 +2699,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	messages := make(chan string, 4)
 	deps.DeliverySender = nativeBrowserCodeSender{codes: messages}
+	if fixture := extensions.emailOTPSendDelivery; fixture != nil && fixture.reconcile != nil {
+		deps.DeliverySender = fixture.reconcile.sender(deps.DeliverySender)
+	}
 	if extensions.adminMFARecoveryIssueGo {
 		ctx = selectReferenceAdminMFARecoveryDeliveryCapture(ctx, &deps)
 	}
@@ -2994,6 +3007,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if fixture := extensions.operationHooks; fixture != nil {
 		fixture.configure(t, &c)
 		f.operationHooks = fixture
+	}
+	// After every provider profile is configured (phone adds its own).
+	if receipt := extensions.deliveryReceipt; receipt != nil {
+		receipt.configure(&c)
 	}
 	if extensions.verificationHooks != "" {
 		verificationHooks = configureReferenceVerificationHooks(t, &c, f, extensions.verificationHooks)
@@ -7742,6 +7759,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.phonePasswordReset && !*f.phoneResetCompleted {
 		t.Fatal("selected phone reset consumer was skipped")
+	}
+	if receipt := extensions.deliveryReceipt; receipt != nil {
+		receipt.prove(t, ctx, f, features)
 	}
 	// The native send-family cooldown survives consuming signin and logout
 	// (otp/postgres/send_window.go). The unchanged incumbent browser scenario
