@@ -23,7 +23,7 @@ func TestGlobalCompromiseCheckpointFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"healthy", "zero_owner", "zero_journal", "zero_cascade", "nil_context", "canceled", "closed", "primary_before", "untimed", "missing", "published", "lost_reply", "changed_boot"} {
+	for _, mode := range []string{"healthy", "zero_owner", "zero_journal", "zero_cascade", "nil_context", "canceled", "closed", "primary_before", "primary_after", "untimed", "missing", "published", "lost_reply", "changed_boot"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newConfirmationFixture(t, 1)
 			owner := VelocityRecovery{state: &f.owner}
@@ -33,11 +33,11 @@ func TestGlobalCompromiseCheckpointFailsClosed(t *testing.T) {
 			}
 			var unavailable atomic.Bool
 			var checks atomic.Int64
-			var markerRead atomic.Bool
+			var markerRead, primaryAfter atomic.Bool
 			var calls []string
 			primary := time.Date(2026, 12, 23, 1, 2, 3, 0, time.UTC)
 			eligible, err := f.journal.AcknowledgeObservedEligibility(t.Context(), f.lease, f.closure, f.publication, f.confirmation, ack, func(context.Context) (time.Time, error) {
-				if unavailable.Load() {
+				if unavailable.Load() || primaryAfter.Load() && markerRead.Load() {
 					return time.Time{}, errors.New("simulated primary unavailable")
 				}
 				n := checks.Add(1)
@@ -91,6 +91,8 @@ func TestGlobalCompromiseCheckpointFailsClosed(t *testing.T) {
 				}
 			case "primary_before":
 				unavailable.Store(true)
+			case "primary_after":
+				primaryAfter.Store(true)
 			case "untimed":
 				plain, err := f.journal.AcknowledgeEligibility(t.Context(), f.lease, f.closure, f.publication, f.confirmation, ack, func(context.Context) error { return nil })
 				if err != nil {

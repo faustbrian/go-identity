@@ -293,7 +293,8 @@ func (s *ownedRecovery) currentBinding(ctx context.Context, journal velocity.Jou
 }
 
 // currentBindingAt is currentBinding; with observe it also returns the
-// primary time of the post-marker authenticated check.
+// primary time of the pre-marker EligibilityObserved check, a lower bound on
+// the native marker read. The post-marker check never dates the read.
 func (s *ownedRecovery) currentBindingAt(ctx context.Context, journal velocity.Journal, observe bool) (risk.VelocityLeaseBinding, time.Time, error) {
 	chain, err := velocity.Current(ctx, journal, s.issuer)
 	if err != nil {
