@@ -25,8 +25,12 @@ const (
 	platformCatalogRecord = "platform_catalog"
 )
 
+func platformSetupOperation(action string) identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "identity/authorization", OperationID: action, SchemaID: action + ".native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+}
+
 func platformInitializeOperation() identity.FeatureOperation {
-	return identity.FeatureOperation{Owner: "identity/authorization", OperationID: platformInitializeAction, SchemaID: platformInitializeAction + ".native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	return platformSetupOperation(platformInitializeAction)
 }
 
 // PlatformCatalogSetupConfig selects the deployment-setup owner of the
@@ -44,9 +48,13 @@ type PlatformCatalogSetupConfig struct {
 	AuditRetentionVersion uint64
 	KeyAuthority          [32]byte
 	Clock                 clock.Clock
+	// BootstrapCapability is the SHA-256 of the one-time bootstrap secret
+	// the deployment provisioned; zero leaves BootstrapAdministrator
+	// disabled.
+	BootstrapCapability [32]byte
 }
 
-// Format redacts the key authority.
+// Format redacts the key authority and the bootstrap capability digest.
 func (PlatformCatalogSetupConfig) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("postgres.PlatformCatalogSetupConfig(redacted)"))
 }
@@ -116,9 +124,14 @@ func (s *PlatformCatalogSetup) InitializeCatalog(ctx context.Context, r Platform
 	if err != nil {
 		return PlatformCatalogSnapshot{}, identity.UnavailableError{}
 	}
-	q := &platformInitPhase{service: s, operator: identity.ActorID(r.Operator.ID), record: platformCatalogKey(global)}
-	q.binding = identity.CommandBinding{CommandID: id, TenantID: s.config.ControlPlaneTenantID, UserID: r.Administrator, ActorID: q.operator, ActorKind: authzv3.SubjectServiceAccount, OperationID: platformInitializeAction, PolicyID: s.config.PolicyID, PolicyVersion: 1, SchemaID: platformInitializeOperation().SchemaID, SchemaVersion: 1, CorrelationID: string(id), RecordID: q.record}
-	q.command, err = identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: q.binding, Operation: platformInitializeOperation(), Fields: []identity.FeatureField{
+	q := &platformInitPhase{service: s, operator: identity.ActorID(r.Operator.ID), record: platformCatalogKey(global), action: platformInitializeAction, subject: platformCatalogRecord, event: "identity.platform.catalog.initialized.v1",
+		exists: `SELECT EXISTS(SELECT 1 FROM identity.platform_policy_versions WHERE global_authority_id=$1 AND policy_version=1 AND command_id=$2)`}
+	q.apply = func(ctx context.Context, w Work) error {
+		_, err := s.config.Catalog.InitializePlatformCatalog(ctx, w)
+		return err
+	}
+	q.binding = identity.CommandBinding{CommandID: id, TenantID: s.config.ControlPlaneTenantID, UserID: r.Administrator, ActorID: q.operator, ActorKind: authzv3.SubjectServiceAccount, OperationID: platformInitializeAction, PolicyID: s.config.PolicyID, PolicyVersion: 1, SchemaID: q.operation().SchemaID, SchemaVersion: 1, CorrelationID: string(id), RecordID: q.record}
+	q.command, err = identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: q.binding, Operation: q.operation(), Fields: []identity.FeatureField{
 		{Name: "platform.catalog.global-authority", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: global}},
 	}})
 	if err != nil {
@@ -141,17 +154,33 @@ func platformCatalogKey(global string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:16])
 }
 
+// platformInitPhase is one deployment-setup command: catalog initialize or
+// administrator bootstrap. apply writes inside the Work; exists reports, in
+// recovery, whether the command's own durable row exists.
 type platformInitPhase struct {
-	service  *PlatformCatalogSetup
-	operator identity.ActorID
-	record   string
-	binding  identity.CommandBinding
-	command  identity.Command
+	service    *PlatformCatalogSetup
+	operator   identity.ActorID
+	record     string
+	action     string
+	subject    string
+	event      string
+	attributes map[string]string
+	apply      func(context.Context, Work) error
+	// exists is the recovery query over ($1 global, $2 command).
+	exists string
+	// auditID is the audit record the plan built.
+	auditID string
+	binding identity.CommandBinding
+	command identity.Command
+}
+
+func (q *platformInitPhase) operation() identity.FeatureOperation {
+	return platformSetupOperation(q.action)
 }
 
 func (q *platformInitPhase) recoveryScope(receipts *CommandQueryPolicy) (identity.RecoveryQuery, authzv3.DecisionContext) {
 	b := q.binding
-	caller := authzv3.DecisionContext{PolicyRevision: authzv3.Revision(receipts.PolicyVersion), CorrelationID: string(b.CommandID), Request: authzv3.Request{Subject: authzv3.Subject{Kind: authzv3.SubjectServiceAccount, ID: authzv3.SubjectID(q.operator)}, Action: authzv3.Action(platformInitializeAction), Tenant: authzv3.TenantID(b.TenantID), Resource: authzv3.Resource{Type: platformResourceType, ID: authzv3.ResourceID(q.record)}}}
+	caller := authzv3.DecisionContext{PolicyRevision: authzv3.Revision(receipts.PolicyVersion), CorrelationID: string(b.CommandID), Request: authzv3.Request{Subject: authzv3.Subject{Kind: authzv3.SubjectServiceAccount, ID: authzv3.SubjectID(q.operator)}, Action: authzv3.Action(q.action), Tenant: authzv3.TenantID(b.TenantID), Resource: authzv3.Resource{Type: platformResourceType, ID: authzv3.ResourceID(q.record)}}}
 	return identity.RecoveryQuery{CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, ActorID: b.ActorID, ActorKind: b.ActorKind, OperationID: b.OperationID, RecordID: b.RecordID}, caller
 }
 
@@ -219,7 +248,7 @@ func (q *platformInitPhase) outcome(ctx context.Context, result identity.Command
 	// Work leaves the command pending and stays an unknown commit below.
 	case result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, new(identity.CancelledError)):
 		return identity.CancelledError{}
-	case err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding != q.binding || result.Feature == nil || result.Feature.Operation != platformInitializeOperation() || result.Feature.BeforeVersion != 0 || result.Feature.AfterVersion != 1:
+	case err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding != q.binding || result.Feature == nil || result.Feature.Operation != q.operation() || result.Feature.BeforeVersion != 0 || result.Feature.AfterVersion != 1:
 		if errors.As(err, new(identity.NotCommittedError)) {
 			return platformFailure(ctx, err)
 		}
@@ -231,7 +260,7 @@ func (q *platformInitPhase) outcome(ctx context.Context, result identity.Command
 // adopt accepts only the exact original command: another operator's
 // initialize is a different binding and conflicts.
 func (q *platformInitPhase) adopt(record CommandRecord) bool {
-	return record.Feature != nil && *record.Feature == platformInitializeOperation() && record.Binding == q.binding
+	return record.Feature != nil && *record.Feature == q.operation() && record.Binding == q.binding
 }
 
 func (q *platformInitPhase) terminal(ctx context.Context, record CommandRecord, err error) error {
@@ -269,33 +298,33 @@ func (q *platformInitPhase) committed(ctx context.Context) (PlatformCatalogSnaps
 	return platformSnapshot(version, digest, statements, roles)
 }
 
-func (*platformInitPhase) Descriptor() ContributorDescriptor {
-	return ContributorDescriptor{Owner: "identity/authorization/postgres", ContractID: platformInitializeAction, Version: 1}
+func (q *platformInitPhase) Descriptor() ContributorDescriptor {
+	return ContributorDescriptor{Owner: "identity/authorization/postgres", ContractID: q.action, Version: 1}
 }
 
-func (*platformInitPhase) FeatureOperations() []identity.FeatureOperation {
-	return []identity.FeatureOperation{platformInitializeOperation()}
+func (q *platformInitPhase) FeatureOperations() []identity.FeatureOperation {
+	return []identity.FeatureOperation{q.operation()}
 }
 
-func (*platformInitPhase) lifecycle() LifecyclePlan {
-	return LifecyclePlan{EventType: "identity.platform.catalog.initialized.v1", BeforeVersion: 0, AfterVersion: 1}
+func (q *platformInitPhase) lifecycle() LifecyclePlan {
+	return LifecyclePlan{EventType: q.event, BeforeVersion: 0, AfterVersion: 1}
 }
 
 func (q *platformInitPhase) ValidateFeatureCommand(command identity.Command, plan CommandPlan) error {
-	invalid := identity.InvalidInputError{Field: "platform_catalog_initialize_command"}
+	invalid := identity.InvalidInputError{Field: "platform_setup_command"}
 	if q == nil || q.service == nil || command != q.command {
 		return invalid
 	}
 	spec, ok := command.Feature()
-	if !ok || spec.Binding != q.binding || spec.Operation != platformInitializeOperation() {
+	if !ok || spec.Binding != q.binding || spec.Operation != q.operation() {
 		return invalid
 	}
-	feature := FeatureRegistration{Contributor: q.Descriptor(), Operation: platformInitializeOperation()}
+	feature := FeatureRegistration{Contributor: q.Descriptor(), Operation: q.operation()}
 	lifecycle := q.lifecycle()
-	if plan.SubjectType != platformCatalogRecord || plan.Feature == nil || *plan.Feature != feature || plan.Lifecycle == nil || *plan.Lifecycle != lifecycle || len(plan.Audits) != 1 {
+	if plan.SubjectType != q.subject || plan.Feature == nil || *plan.Feature != feature || plan.Lifecycle == nil || *plan.Lifecycle != lifecycle || len(plan.Audits) != 1 {
 		return invalid
 	}
-	if a := plan.Audits[0]; a.EventType != platformInitializeAction || a.RetentionClass != "protected" || a.RetentionPolicyVersion != q.service.config.AuditRetentionVersion {
+	if a := plan.Audits[0]; a.EventType != q.action || a.RetentionClass != "protected" || a.RetentionPolicyVersion != q.service.config.AuditRetentionVersion {
 		return invalid
 	}
 	return nil
@@ -307,21 +336,26 @@ func (q *platformInitPhase) plan(c *Coordinator, registry *ContributorRegistry) 
 	if err != nil {
 		return CommandPlan{}, err
 	}
-	record, err := builder.Build(audit.RecordInput{OccurredAt: q.service.config.Clock.Now().UTC().Truncate(time.Microsecond), Action: platformInitializeAction, Outcome: audit.OutcomeSucceeded, ReasonCode: "completed", Actor: audit.ActorInput{Kind: audit.ActorService, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: platformCatalogRecord, ID: b.RecordID}, Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{Redacted: true}, Attributes: map[string]string{"identity.profile": "identity.security.v1", "command.id": string(b.CommandID), "aggregate.id": b.RecordID, "aggregate.type": platformCatalogRecord, "aggregate.before_version": "0", "aggregate.after_version": "1", "retention.class": "protected", "platform.global_authority_id": q.service.config.Catalog.c.GlobalAuthorityID}})
+	attributes := map[string]string{"identity.profile": "identity.security.v1", "command.id": string(b.CommandID), "aggregate.id": b.RecordID, "aggregate.type": q.subject, "aggregate.before_version": "0", "aggregate.after_version": "1", "retention.class": "protected", "platform.global_authority_id": q.service.config.Catalog.c.GlobalAuthorityID}
+	for name, value := range q.attributes {
+		attributes[name] = value
+	}
+	record, err := builder.Build(audit.RecordInput{OccurredAt: q.service.config.Clock.Now().UTC().Truncate(time.Microsecond), Action: q.action, Outcome: audit.OutcomeSucceeded, ReasonCode: "completed", Actor: audit.ActorInput{Kind: audit.ActorService, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: q.subject, ID: b.RecordID}, Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{Redacted: true}, Attributes: attributes})
 	if err != nil {
 		return CommandPlan{}, err
 	}
-	digest, err := FeatureAuditBindingDigest(b, platformInitializeOperation(), platformCatalogRecord, record)
+	q.auditID = record.ID()
+	digest, err := FeatureAuditBindingDigest(b, q.operation(), q.subject, record)
 	if err != nil {
 		return CommandPlan{}, err
 	}
 	lifecycle := q.lifecycle()
-	return c.PrepareCommandPlan(b, q.command, CommandPlan{Contributors: registry.Descriptors(), SubjectType: platformCatalogRecord, Feature: &FeatureRegistration{Contributor: q.Descriptor(), Operation: platformInitializeOperation()}, Lifecycle: &lifecycle, Audits: []AuditPlan{{EventType: platformInitializeAction, SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: q.service.config.AuditRetentionVersion, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}})
+	return c.PrepareCommandPlan(b, q.command, CommandPlan{Contributors: registry.Descriptors(), SubjectType: q.subject, Feature: &FeatureRegistration{Contributor: q.Descriptor(), Operation: q.operation()}, Lifecycle: &lifecycle, Audits: []AuditPlan{{EventType: q.action, SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: q.service.config.AuditRetentionVersion, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}})
 }
 
 func (q *platformInitPhase) check(ctx context.Context, w Work, command identity.Command, applying bool) error {
 	b, feature, _, err := w.FeatureScope(q)
-	if err != nil || command != q.command || b != q.binding || feature.Operation != platformInitializeOperation() {
+	if err != nil || command != q.command || b != q.binding || feature.Operation != q.operation() {
 		return identity.ForbiddenError{}
 	}
 	if applying {
@@ -330,16 +364,15 @@ func (q *platformInitPhase) check(ctx context.Context, w Work, command identity.
 	return nil
 }
 
-// ApplyFeature seeds the catalog at top level; an existing catalog is
-// ConflictError and writes nothing.
+// ApplyFeature runs the setup command's writes at top level.
 func (q *platformInitPhase) ApplyFeature(ctx context.Context, w Work, command identity.Command) (identity.FeatureReceipt, error) {
 	if err := q.check(ctx, w, command, true); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if _, err := q.service.config.Catalog.InitializePlatformCatalog(ctx, w); err != nil {
+	if err := q.apply(ctx, w); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	return identity.FeatureReceipt{Operation: platformInitializeOperation(), BeforeVersion: 0, AfterVersion: 1}, nil
+	return identity.FeatureReceipt{Operation: q.operation(), BeforeVersion: 0, AfterVersion: 1}, nil
 }
 
 func (q *platformInitPhase) CheckFeatureCommit(ctx context.Context, w Work, command identity.Command) error {
@@ -348,10 +381,10 @@ func (q *platformInitPhase) CheckFeatureCommit(ctx context.Context, w Work, comm
 
 func (q *platformInitPhase) RecoverParticipant(ctx context.Context, w RecoveryWork) (RecoveryStatus, error) {
 	b, feature, _, err := w.FeatureScope(q)
-	if err != nil || feature.Operation != platformInitializeOperation() {
-		return RecoveryUnknown, identity.InvalidInputError{Field: "platform_catalog_initialize_recovery"}
+	if err != nil || feature.Operation != q.operation() {
+		return RecoveryUnknown, identity.InvalidInputError{Field: "platform_setup_recovery"}
 	}
-	rows, err := w.Query(ctx, `SELECT EXISTS(SELECT 1 FROM identity.platform_policy_versions WHERE global_authority_id=$1 AND policy_version=1 AND command_id=$2)`, q.service.config.Catalog.c.GlobalAuthorityID, string(b.CommandID))
+	rows, err := w.Query(ctx, q.exists, q.service.config.Catalog.c.GlobalAuthorityID, string(b.CommandID))
 	if err != nil {
 		return RecoveryUnknown, err
 	}

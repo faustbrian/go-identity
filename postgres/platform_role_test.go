@@ -28,7 +28,7 @@ func TestPlatformSubjectsCoverEveryCatalogAction(t *testing.T) {
 	if platformSubject(platformRoleDeleteAction) != platformRoleRecord || platformSubject(platformStatementDeleteAction) != platformStatementRecord {
 		t.Fatal("delete actions lack their subjects")
 	}
-	if platformCatalogOperation(adminUserRoleSetAction) || platformSubject("identity.platform.bootstrap-administrator") != "" {
+	if platformCatalogOperation(adminUserRoleSetAction) || platformSubject("identity.platform.unknown") != "" || platformSubject(platformBootstrapAction) != platformBootstrapRecord {
 		t.Fatal("non-catalog operation treated as a platform catalog command")
 	}
 }

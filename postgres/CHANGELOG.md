@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Add `PlatformCatalogSetup.BootstrapAdministrator`, the out-of-band
+  `identity.platform.bootstrap-administrator` operation, never routed. A
+  one-time capability whose SHA-256 the deployment provisions
+  (`PlatformCatalogSetupConfig.BootstrapCapability`) admits one original
+  command, audited with the operator as service actor, that seeds the catalog
+  when absent, gives an existing active control-plane user the platform roles
+  (platform.administrator by default) beside any it holds, advances its user
+  authority version and records the bootstrap in the new append-only
+  `PlatformBootstrapMigrationSource` table, after which bootstrap is disabled.
+  It returns the catalog policy version, the user authority version and the
+  audit record ID. The setup phase is shared with `InitializeCatalog`.
+
 - Add `PlatformAdmission`, an optional `Admission` on every platform catalog
   request (statement and role create, update and delete). It runs first in
   each command's Work, including every drain command, so a transport can

@@ -5,6 +5,7 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"log/slog"
 	"reflect"
@@ -22,6 +23,9 @@ import (
 )
 
 const platformControlPlane = identity.TenantID("control-plane")
+
+// platformBootstrapSecret is the fixture's one-time bootstrap capability.
+const platformBootstrapSecret = "bootstrap-secret-0123456789"
 
 // platformPolicy allows platform statement actions for listed actors in the
 // control-plane tenant on the identity.platform resource type. before runs
@@ -99,6 +103,7 @@ func newPlatformFixture(t *testing.T, initialize bool) *platformStatementFixture
 		AdminRoleAssignmentMigrationSource{Base: MigrationSource{}, Version: 49},
 		PlatformCatalogMigrationSource{Base: MigrationSource{}, Version: 50},
 		PlatformDeletionMigrationSource{Base: MigrationSource{}, Version: 52},
+		PlatformBootstrapMigrationSource{Base: MigrationSource{}, Version: 53},
 		PlatformRoleImpactMigrationSource{Base: MigrationSource{}, Version: 51},
 	} {
 		history, err := source.Load(ctx)
@@ -142,6 +147,7 @@ func newPlatformFixture(t *testing.T, initialize bool) *platformStatementFixture
 		Coordinator: CoordinatorConfig{MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &receipts, AdmissionPolicy: &receipts},
 		Audit:       &anonymousCreationAuditPhase{}, Lifecycle: &recoveryLifecyclePhase{}, Catalog: catalog,
 		ControlPlaneTenantID: platformControlPlane, PolicyID: "identity-platform", AuditRetentionVersion: 1, KeyAuthority: [32]byte{9}, Clock: clock.System{},
+		BootstrapCapability: sha256.Sum256([]byte(platformBootstrapSecret)),
 	})
 	if err != nil {
 		t.Fatal(err)

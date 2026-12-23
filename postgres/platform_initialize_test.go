@@ -14,7 +14,7 @@ import (
 // that is not definite stays an unknown commit.
 func TestPlatformInitOutcomeMapsJournaledAborts(t *testing.T) {
 	binding := identity.CommandBinding{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", TenantID: "control-plane", UserID: "root", ActorID: "deployer", OperationID: platformInitializeAction}
-	q := &platformInitPhase{binding: binding}
+	q := &platformInitPhase{binding: binding, action: platformInitializeAction}
 	operation := platformInitializeOperation()
 	record := CommandRecord{Binding: binding, Outcome: identity.CommitOutcomeNotCommitted, Feature: &operation}
 	for name, c := range map[string]struct {
