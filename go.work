@@ -26,6 +26,7 @@ use (
 	./http/password
 	./http/passkey
 	./http/phone
+	./http/platform
 	./http/scim
 	./http/session
 	./http/sso
