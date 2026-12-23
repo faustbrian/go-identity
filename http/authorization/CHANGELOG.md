@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bind the target kind into `RoleSetIntent`.
+
 - Answer `409 revision_conflict` for a refused filled-in permission-check
   revision only when the catalog's current revision moved; otherwise `400`.
 

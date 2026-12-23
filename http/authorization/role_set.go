@@ -68,7 +68,7 @@ type roleSetState struct {
 var roleSetIntentAuthority = sha256.Sum256([]byte("identity.admin.user-role-set.intent-key.v1"))
 
 // RoleSetIntent is the digest that binds a session admission to one exact
-// role set request: tenant, actor, target, both complete sets, the expected
+// role set request: tenant, actor, target kind and ID, both complete sets, the expected
 // version and the request key. The route binds the admission to it, and the
 // native owner's in-Work recheck compares it with the request it executes.
 func RoleSetIntent(tenant identity.TenantID, r authorization.AdminUserRoleSetRequest) ([32]byte, error) {
@@ -89,6 +89,7 @@ func RoleSetIntent(tenant identity.TenantID, r authorization.AdminUserRoleSetReq
 	write(string(tenant))
 	write(string(r.Actor.Kind))
 	write(string(r.Actor.ID))
+	write(string(r.Target.Kind))
 	write(string(r.Target.ID))
 	write(strconv.Itoa(len(r.RoleIDs)))
 	for _, id := range r.RoleIDs {

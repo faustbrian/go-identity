@@ -189,6 +189,11 @@ func TestRoleSetSendsTheSessionActorAndAdmissionToTheOwner(t *testing.T) {
 	if foreign, err := authorizationhttp.RoleSetIntent("tenant-b", got); err != nil || foreign == intent {
 		t.Fatal("intent does not distinguish another tenant", err)
 	}
+	kind := got
+	kind.Target.Kind = authorization.SubjectServiceAccount
+	if _, err := authorizationhttp.RoleSetIntent("tenant-a", kind); err == nil {
+		t.Fatal("intent accepted a non-user target kind")
+	}
 	if len(f.rate.calls) != 1 || f.rate.calls[0] != "identity.admin.user-role-set|tenant-a|admin-a" {
 		t.Fatal("rate.admin not charged for the actor", f.rate.calls)
 	}
