@@ -165,6 +165,12 @@ func (p *oneTapStartPhase) PrepareRequestKey(ctx context.Context, key kernel.Req
 		// Like the RP link start, a user with enrolled MFA cannot add a
 		// single-factor provider login; the generation is fenced again in Work.
 		factors, err := mfapg.ReadOneTapLinkFactors(ctx, p.service.pool, c.TenantID, p.link.user, min(c.MaximumDuration, 5*time.Second))
+		var refused identity.ForbiddenError
+		if errors.As(err, &refused) {
+			// Enrolled or absent MFA authority is a definite refusal of this
+			// user, not an outage; the kernel passes only this bare denial.
+			return nil, identity.ProofDeniedError{}
+		}
 		if err != nil {
 			return nil, err
 		}

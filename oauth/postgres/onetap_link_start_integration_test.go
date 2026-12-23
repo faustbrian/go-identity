@@ -291,8 +291,9 @@ func TestOneTapLinkStartBindsFlowToSignedInUser(t *testing.T) {
 	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=1 WHERE tenant_id=$1 AND user_id='AAAAAAAAAAAAAAAAAAAAEw'`, oneTapStartTenant); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.link.StartLink(ctx, f.request(t, "link-mfa-enrolled")); err == nil {
-		t.Fatal("an MFA-enrolled user started a link")
+	var denied identity.ProofDeniedError
+	if _, err := f.link.StartLink(ctx, f.request(t, "link-mfa-enrolled")); !errors.As(err, &denied) {
+		t.Fatal("an MFA-enrolled user's link start was not a definite denial", err)
 	}
 	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=0 WHERE tenant_id=$1 AND user_id='AAAAAAAAAAAAAAAAAAAAEw'`, oneTapStartTenant); err != nil {
 		t.Fatal(err)
