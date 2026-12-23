@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Organizations now compose with password/TOTP sign-in: completed TOTP
+  sessions and single-factor password sessions both mutate organizations.
+  In an MFA graph, active selection, active team selection, owner transfer
+  and lifecycle are still refused (`reference_organization_profile`).
+
 - Expose the administrative MFA reset over HTTPS with
   `StoreConfiguration.HTTPAdminMFAReset`, mounted on `AdminMFAResetService`.
   It needs `AdminMFAReset`, `Session` and `HTTPRate`, and an explicit

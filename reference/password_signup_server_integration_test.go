@@ -913,6 +913,7 @@ type signupGraphExtensions struct {
 	mfaOTPListingHTTP                    bool
 	organizationMFARead                  func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
 	organizationMFAInvitationMine        *referenceOrganizationMFAInvitationMineWitness
+	organizationMFA                      bool
 	organizationMFAReadHTTP              organizationMFAReadHTTPWitness
 	organizationMFASelfListHTTP          bool
 	organizationMFATeamListHTTP          bool
@@ -7501,6 +7502,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.selfDeletionHTTP {
 		proveReferenceSelfDeletionHTTP(t, ctx, f, features, workers, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.organizationMFA {
+		proveReferenceOrganizationMFAHTTPS(t, ctx, f, features, workers, c, deps, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.adminUserDeleteHTTP {

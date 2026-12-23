@@ -228,10 +228,13 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	if c.OTP == nil || c.PasswordSignin == nil || sessions == nil || d.PostgreSQL == nil || c.Delivery == nil || queue == nil || n.Core.Clock != nil || n.Core.PolicyVersion != c.OTP.RequestKeys.Policy.PolicyVersion || n.Counters.PolicyVersion != n.Core.PolicyVersion || n.Counters.Schema != c.Velocity.Schema || n.Counters.CommandCounters == nil || !n.Counters.EnforceLockouts || n.Repository.MaximumDuration > n.Core.MaximumDuration || n.Core.Teams.Validate() != nil || n.Core.DynamicRoles.Validate() != nil || n.Core.DynamicRoles.TeamBindingsVersion != 0 && n.Core.Teams.LifecycleVersion != 1 || n.Core.Lifecycle != (organization.LifecycleConfig{}) || n.Core.OwnerTransferAudience != "" {
 		return nil, invalid
 	}
-	// The native organization contributor currently admits this exact profile;
-	// selecting another graph authenticator must not silently downgrade it.
+	// The native organization contributor admits the verified password profile
+	// and, in a password/TOTP graph, completed TOTP sessions. Active selection,
+	// active team, owner transfer and lifecycle keep single-factor profiles, so
+	// an MFA graph refuses them rather than silently downgrading.
 	selection, err := sessionAdmissionSelection(c)
-	if err != nil || selection.Verified == nil || c.PasswordSignin.MFA != nil {
+	mfa := c.PasswordSignin.MFA != nil
+	if err != nil || selection.Verified == nil || mfa && (n.ActiveSelection || n.ActiveTeamSelection || n.OwnerTransfer != nil || n.Lifecycle != nil) {
 		return nil, identity.InvalidInputError{Field: "reference_organization_profile"}
 	}
 	n.Core.Clock = clock.System{}
@@ -252,6 +255,8 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		lookup[digest.KeyVersion] = key
 	}
 	admission := organizationpg.ContributorConfig{Session: e.Repository, Profile: *selection.Verified, LookupKeys: lookup, PolicyID: n.Core.PolicyID, PolicyVersion: n.Core.PolicyVersion, MaximumMembers: n.Core.MaximumMembers, MaximumPerUser: n.Core.MaximumPerUser, MaximumPerTenant: n.Core.MaximumPerTenant}
+	admission.MFAPassword = mfa
+	n.Core.MFAPassword = mfa
 	admission.OrganizationFields = n.OrganizationFields
 	admission.TeamFields = n.TeamFields
 	admission.ActiveOrganization = n.ActiveSelection
