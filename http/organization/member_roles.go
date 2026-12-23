@@ -40,10 +40,18 @@ func decodeMemberRoleSets(in *requestInput, body map[string]json.RawMessage, sel
 	if in.memberRoleIDs, err = decodeMemberIDSet(roles, organization.MaximumMemberDynamicRoles); err != nil {
 		return err
 	}
+	// Sets are unordered: forward their canonical order so a reordered retry
+	// carries the same intent.
+	if in.memberRoleIDs, err = organization.CanonicalMemberRoleIDs(in.memberRoleIDs); err != nil {
+		return identityhttp.ErrInvalidInput
+	}
 	in.memberRoleSet = true
 	if hasTeams {
 		if in.memberTeamIDs, err = decodeMemberIDSet(teams, organization.MaximumMemberTeams); err != nil {
 			return err
+		}
+		if in.memberTeamIDs, err = organization.CanonicalMemberTeamIDs(in.memberTeamIDs); err != nil {
+			return identityhttp.ErrInvalidInput
 		}
 		in.memberTeams = true
 	}

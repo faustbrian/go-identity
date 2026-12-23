@@ -19,10 +19,12 @@ type memberRolesPort struct {
 	*updatePort
 	sets         organization.MemberRolesUpdateOperationRequest
 	staticSchema bool
+	history      []organization.MemberRolesUpdateOperationRequest
 }
 
 func (p *memberRolesPort) UpdateMemberRoles(ctx context.Context, r organization.MemberRolesUpdateOperationRequest, network string) (organization.StoreResult, error) {
 	p.sets, p.network = r, network
+	p.history = append(p.history, r)
 	out, err := p.mutation(ctx, organization.UpdateMember, r.Authentication, r.OrganizationID, r.UserID)
 	if out.Receipt.Feature != nil {
 		if !p.staticSchema {
@@ -67,7 +69,7 @@ func TestMemberUpdateRoutesRoleAndTeamSetsToTheirOwner(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || !out.Committed || out.AfterVersion != 8 || out.Recovery == nil || out.Recovery.SchemaID != organization.MemberRolesCommandSchema {
 		t.Fatal("role and team set update", w.Code, w.Body.String())
 	}
-	if !reflect.DeepEqual(p.sets.DynamicRoleIDs, []organization.ID{"writer", "reader"}) || !p.sets.ReplaceTeams || !reflect.DeepEqual(p.sets.TeamIDs, []organization.ID{"support"}) || p.sets.UserID != "user-b" || p.sets.Role != organization.RoleMember || p.member.UserID != "" {
+	if !reflect.DeepEqual(p.sets.DynamicRoleIDs, []organization.ID{"reader", "writer"}) || !p.sets.ReplaceTeams || !reflect.DeepEqual(p.sets.TeamIDs, []organization.ID{"support"}) || p.sets.UserID != "user-b" || p.sets.Role != organization.RoleMember || p.member.UserID != "" {
 		t.Fatal("sets not forwarded exactly to the role-set owner", p.sets.DynamicRoleIDs, p.sets.TeamIDs)
 	}
 	w = serve(t, h, request(f, "/v1/organization/member/update", `{`+memberUpdateBase+`,"dynamicRoleIDs":[]}`, true))
@@ -118,8 +120,64 @@ func TestMemberUpdateRoleSetRequiresItsOwnReceiptSchema(t *testing.T) {
 	f := newFixture(t)
 	p := &memberRolesPort{updatePort: &updatePort{nativePort: f.port}, staticSchema: true}
 	w := serve(t, memberRolesHandler(t, f, p, true), request(f, "/v1/organization/member/update", `{`+memberUpdateBase+`,"dynamicRoleIDs":["reader"]}`, true))
-	if w.Code == 200 || strings.Contains(w.Body.String(), `"committed":true`) {
+	if w.Code != 503 || strings.Contains(w.Body.String(), `"committed":true`) || p.calls != 1 {
 		t.Fatal("static-schema receipt accepted for a role-set update", w.Code)
+	}
+}
+
+// staticRolesSchemaPort answers a static-only update with a role-set receipt.
+type staticRolesSchemaPort struct{ *memberRolesPort }
+
+func (p staticRolesSchemaPort) UpdateMember(ctx context.Context, r organization.UpdateMemberOperationRequest, network string) (organization.StoreResult, error) {
+	out, err := p.updatePort.UpdateMember(ctx, r, network)
+	if out.Receipt.Feature != nil {
+		d := organization.UpdateMember.Descriptor()
+		d.SchemaID = organization.MemberRolesCommandSchema
+		out.Receipt.Feature.Operation = d
+		out.Receipt.Binding.SchemaID = d.SchemaID
+	}
+	return out, err
+}
+
+func TestMemberUpdateStaticBodyRefusesRoleSetReceipt(t *testing.T) {
+	f := newFixture(t)
+	p := &memberRolesPort{updatePort: &updatePort{nativePort: f.port}}
+	f.c.Service = nil
+	f.c.MemberUpdater, f.c.MemberRoles = staticRolesSchemaPort{p}, p
+	feature, err := organizationhttp.NewFeature(organizationhttp.FeatureConfig{Config: f.c, MemberUpdate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := identityhttp.NewSelectedHandler(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := serve(t, h, request(f, "/v1/organization/member/update", `{"organizationID":"organization-a","organizationVersion":7,"userID":"user-b","memberVersion":2,"role":"administrator"}`, true))
+	if w.Code != 503 || strings.Contains(w.Body.String(), `"committed":true`) || p.calls != 1 {
+		t.Fatal("role-set receipt accepted for a static-only update", w.Code)
+	}
+}
+
+func TestMemberUpdateSetsAreUnorderedAndTeamsNeedNoRoles(t *testing.T) {
+	f := newFixture(t)
+	p := &memberRolesPort{updatePort: &updatePort{nativePort: f.port}}
+	h := memberRolesHandler(t, f, p, true)
+	for _, order := range []string{`["writer","reader"],"teamIDs":["support","engineering"]`, `["reader","writer"],"teamIDs":["engineering","support"]`} {
+		if w := serve(t, h, request(f, "/v1/organization/member/update", `{`+memberUpdateBase+`,"dynamicRoleIDs":`+order+`}`, true)); w.Code != 200 {
+			t.Fatal("reordered set update", w.Code)
+		}
+	}
+	if len(p.history) != 2 || !reflect.DeepEqual(p.history[0].DynamicRoleIDs, p.history[1].DynamicRoleIDs) || !reflect.DeepEqual(p.history[0].TeamIDs, p.history[1].TeamIDs) || !reflect.DeepEqual(p.history[0].TeamIDs, []organization.ID{"engineering", "support"}) {
+		t.Fatal("reordered sets changed the forwarded intent", p.history)
+	}
+	first, _ := p.history[0].IdempotencyKey.Digest([32]byte{1})
+	second, _ := p.history[1].IdempotencyKey.Digest([32]byte{1})
+	if first != second {
+		t.Fatal("same Idempotency-Key not forwarded unchanged")
+	}
+	w := serve(t, h, request(f, "/v1/organization/member/update", `{`+memberUpdateBase+`,"dynamicRoleIDs":[],"teamIDs":["support"]}`, true))
+	if w.Code != 200 || len(p.sets.DynamicRoleIDs) != 0 || !p.sets.ReplaceTeams || !reflect.DeepEqual(p.sets.TeamIDs, []organization.ID{"support"}) {
+		t.Fatal("empty role set with a team set", w.Code)
 	}
 }
 
