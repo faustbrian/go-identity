@@ -10,6 +10,7 @@ import (
 
 	auth "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/otp"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 )
@@ -176,22 +177,32 @@ func (p *authenticationSendContributor) chargeSendWithoutIssuance(ctx context.Co
 	if err != nil {
 		return ErrInvalidCommand
 	}
+	return p.store.chargeSendFamily(ctx, w, continuation.Scope, request.policy, recheck)
+}
+
+// chargeSendFamily charges scope's send family for a send that issues
+// nothing, under the same locks, predecessor admission and window as an
+// issuance, so a suppressed send is limited exactly as a real one.
+func (p *Contributor) chargeSendFamily(ctx context.Context, w kernel.Work, scope otp.DigestScopeSpec, policy otp.AttemptPolicy, recheck func() error) error {
 	query := func(ctx context.Context, sql string, args ...any) (challengeRows, error) {
 		return w.Query(ctx, sql, args...)
 	}
-	// Match issuance's lock order: original primary/flow, shared abuse,
-	// family, predecessors. Taking different subsets would expose populated
-	// legacy state or allow reservation races to distinguish recipients.
-	if err := p.store.lockout.initializeLockouts(ctx, query, w.Exec, p.store.schema, continuation.Scope); err != nil {
+	// Match issuance's lock order. The caller has already taken its own
+	// primary and flow locks (the OTP owner its original send primary, the
+	// reset owner its reset request's admission), so this takes the rest in
+	// issuance's order: shared abuse, family, predecessors. Taking different
+	// subsets would expose populated legacy state or allow reservation races
+	// to distinguish recipients.
+	if err := p.lockout.initializeLockouts(ctx, query, w.Exec, p.schema, scope); err != nil {
 		return err
 	}
-	if _, _, err := p.store.lockout.loadLockouts(ctx, query, p.store.schema, continuation.Scope); err != nil {
+	if _, _, err := p.lockout.loadLockouts(ctx, query, p.schema, scope); err != nil {
 		return err
 	}
-	if err := p.store.lockout.initializeSendFamily(ctx, query, w.Exec, p.store.schema, continuation.Scope); err != nil {
+	if err := p.lockout.initializeSendFamily(ctx, query, w.Exec, p.schema, scope); err != nil {
 		return err
 	}
-	family, err := p.store.lockout.loadSendFamily(ctx, query, p.store.schema, continuation.Scope)
+	family, err := p.lockout.loadSendFamily(ctx, query, p.schema, scope)
 	if err != nil {
 		return err
 	}
@@ -203,11 +214,11 @@ func (p *authenticationSendContributor) chargeSendWithoutIssuance(ctx context.Co
 	if err != nil {
 		return err
 	}
-	profile, _, err := request.policy.Bindings()
+	profile, _, err := policy.Bindings()
 	if err != nil {
 		return ErrInvalidCommand
 	}
-	if _, err := admitSendPredecessors(ctx, query, family, continuation.Scope, profile, now); err != nil {
+	if _, err := admitSendPredecessors(ctx, query, family, scope, profile, now); err != nil {
 		return err
 	}
 	if err := recheck(); err != nil {

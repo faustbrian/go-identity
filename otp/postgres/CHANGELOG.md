@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Key an email password reset's send family on the address alone, and add
+  `EmailPasswordResetIssuer.ChargeSuppressed`, which charges that family for
+  a reset that found no account, and `EmailPasswordResetIssuer.SendRetryAfter`.
+  `PreparedEmailPasswordResetSend.Persist` journals a send-limited refusal.
+  Previously only a registered address was throttled, so the reset route
+  answered a resend differently depending on whether the account existed.
+  Deploy transition: reset families were keyed on the user, so for up to an
+  hour after the deploy an address's earlier sends are not counted. A resend
+  right after the deploy is accepted once, and the hourly limit restarts from
+  the first send after it.
+
 - Refuse an OTP send that its send family's resend interval or hourly limit
   forbids as `otp.SendLimitedError` instead of an outage. The refusal is
   journaled as `FeatureFailureOTPSendLimited` on the OTP send paths, so it is

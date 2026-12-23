@@ -26,9 +26,27 @@ func (p lockoutProfile) sendIdentity(scope otp.DigestScopeSpec) ([32]byte, error
 	if _, err := otp.NewDigestScope(scope); err != nil {
 		return [32]byte{}, ErrInvalidCommand
 	}
+	return p.sendFamilyDigest(scope.TenantID, scope.Purpose, sendFamilySubject(scope), scope.Channel, scope.Destination.Value())
+}
+
+// sendFamilySubject is the subject a family is keyed on. An email password
+// reset keys on its address alone: the same family then throttles a
+// registered and an absent address, and a suppressed reset charges it
+// without knowing a user, so the reset route answers identically for both.
+func sendFamilySubject(scope otp.DigestScopeSpec) string {
+	if scope.Purpose == otp.PurposePasswordReset && scope.Channel == otp.ChannelEmail {
+		return ""
+	}
+	return scope.SubjectID
+}
+
+func (p lockoutProfile) sendFamilyDigest(tenant string, purpose otp.Purpose, subject string, channel otp.Channel, destination string) ([32]byte, error) {
+	if p.key == ([32]byte{}) || tenant == "" || destination == "" {
+		return [32]byte{}, ErrInvalidCommand
+	}
 	h := hmac.New(sha256.New, p.key[:])
 	_, _ = h.Write([]byte("identity-otp-send-family-v1\x00"))
-	for _, value := range []string{scope.TenantID, string(scope.Purpose), scope.SubjectID, string(scope.Channel), scope.Destination.Value()} {
+	for _, value := range []string{tenant, string(purpose), subject, string(channel), destination} {
 		var size [2]byte
 		binary.BigEndian.PutUint16(size[:], uint16(len(value)))
 		_, _ = h.Write(size[:])
@@ -133,8 +151,13 @@ func (p *Contributor) SendRetryAfter(ctx context.Context, db SendFamilyReader, s
 	if err != nil {
 		return 0, err
 	}
+	return p.familyRetryAfter(ctx, db, scope.TenantID, digest, profile)
+}
+
+// familyRetryAfter reads the family's remaining wait under profile.
+func (p *Contributor) familyRetryAfter(ctx context.Context, db SendFamilyReader, tenant string, digest [32]byte, profile otp.CodeProfileSpec) (time.Duration, error) {
 	quoted := pgx.Identifier{p.schema}.Sanitize()
-	rows, err := db.Query(ctx, `SELECT s.at,clock_timestamp() FROM `+quoted+`.send_families f LEFT JOIN LATERAL unnest(f.sent_at) WITH ORDINALITY AS s(at,n) ON true WHERE f.tenant_id=$1 AND f.scope_digest=$2 ORDER BY s.n`, scope.TenantID, digest[:])
+	rows, err := db.Query(ctx, `SELECT s.at,clock_timestamp() FROM `+quoted+`.send_families f LEFT JOIN LATERAL unnest(f.sent_at) WITH ORDINALITY AS s(at,n) ON true WHERE f.tenant_id=$1 AND f.scope_digest=$2 ORDER BY s.n`, tenant, digest[:])
 	if err != nil {
 		return 0, challengeFailure(ctx)
 	}

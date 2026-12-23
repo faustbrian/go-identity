@@ -311,14 +311,88 @@ func (p PreparedEmailPasswordResetSend) Plan() (kernel.DeliveryPlan, error) {
 // conjunction. No private transaction, code comparison or provider call runs.
 func (p PreparedEmailPasswordResetSend) Persist(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, root identity.Command) error {
 	s := p.state()
-	if ctx == nil || s == nil || owner == nil || owner.Descriptor() != (kernel.ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}) {
+	if ctx == nil || s == nil || owner == nil || owner.Descriptor() != passwordResetOwner {
 		return ErrInvalidCommand
 	}
 	if err := w.RequireFeatureCommand(ctx, owner, root); err != nil {
 		return err
 	}
 	_, err := s.phase.applyIssuance(ctx, w, s.generated, owner)
-	return err
+	return denySendLimited(ctx, w, owner, root, err)
+}
+
+// passwordResetOwner is the native password owner that runs reset requests.
+var passwordResetOwner = kernel.ContributorDescriptor{Owner: "identity/password/postgres", ContractID: "identity.password", Version: 1}
+
+// ChargeSuppressed charges the send family of a reset request that found no
+// recipient, in the owner's Work, exactly as a real reset send is charged:
+// the family is keyed on the address alone, so an absent and a registered
+// address are throttled identically. A refusal by the resend interval or the
+// hourly limit is journaled as FeatureFailureOTPSendLimited through owner
+// and root; nothing is issued or delivered. original is the reset's own
+// bound browser and canonical its canonical address. recheck runs after
+// every lock wait, as for an issuance.
+func (s *EmailPasswordResetIssuer) ChargeSuppressed(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, root identity.Command, original session.PreAuthTransaction, canonical string, recheck func() error) error {
+	p := s.state()
+	if ctx == nil || p == nil || p.store == nil || p.store.send == nil || owner == nil || owner.Descriptor() != passwordResetOwner || recheck == nil {
+		return ErrInvalidCommand
+	}
+	if err := w.RequireFeatureCommand(ctx, owner, root); err != nil {
+		return err
+	}
+	spec, ok := root.Feature()
+	f, err := original.Bindings()
+	if !ok || err != nil || spec.Operation != identity.OTPPasswordResetRequestOperation() || spec.Binding.AnonymousFlowID != string(f.Binding.ID) {
+		return ErrInvalidCommand
+	}
+	flow, err := otp.NewBoundPreAuthAuthorization(original)
+	if err != nil {
+		return ErrInvalidCommand
+	}
+	destination, err := otp.NewDestinationInput(canonical)
+	if err != nil {
+		return ErrInvalidCommand
+	}
+	b := spec.Binding
+	continuation, err := otp.NewContinuation(otp.DigestScopeSpec{TenantID: string(b.TenantID), SubjectID: suppressedPasswordResetSubject, Purpose: otp.PurposePasswordReset, Channel: otp.ChannelEmail, Destination: destination, ChallengeID: string(b.CommandID), TargetID: suppressedPasswordResetSubject, PolicyVersion: b.PolicyVersion, Generation: 1}, flow, session.RememberPolicy{})
+	if err != nil {
+		return ErrInvalidCommand
+	}
+	c, err := continuation.Bindings()
+	if err != nil {
+		return ErrInvalidCommand
+	}
+	return denySendLimited(ctx, w, owner, root, p.store.chargeSendFamily(ctx, w, c.Scope, p.store.send.policy, recheck))
+}
+
+// suppressedPasswordResetSubject stands in for the user and credential a
+// suppressed reset has none of. An email reset family is keyed on the
+// address alone (sendFamilySubject), so it charges the registered
+// address's family exactly; only its lockout rows carry this subject.
+const suppressedPasswordResetSubject = "identity.otp.password-reset.suppressed"
+
+// SendRetryAfter reads, without locking, how long the reset send family of
+// canonical must still wait at database time; at least one second, and one
+// second when the family no longer exists. The reset owner calls it on a
+// journaled send-limited refusal and on every same-key replay of it.
+func (s *EmailPasswordResetIssuer) SendRetryAfter(ctx context.Context, db SendFamilyReader, tenant identity.TenantID, canonical string) (time.Duration, error) {
+	p := s.state()
+	if ctx == nil || p == nil || p.store == nil || p.store.send == nil || db == nil {
+		return 0, ErrInvalidCommand
+	}
+	destination, err := otp.NewDestinationInput(canonical)
+	if err != nil {
+		return 0, ErrInvalidCommand
+	}
+	profile, _, err := p.store.send.policy.Bindings()
+	if err != nil {
+		return 0, ErrInvalidCommand
+	}
+	digest, err := p.store.lockout.sendFamilyDigest(string(tenant), otp.PurposePasswordReset, "", otp.ChannelEmail, destination.Value())
+	if err != nil {
+		return 0, err
+	}
+	return p.store.familyRetryAfter(ctx, db, string(tenant), digest, profile)
 }
 
 func (EmailPasswordResetIssuerConfig) Format(s fmt.State, _ rune) {
