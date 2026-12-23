@@ -110,6 +110,17 @@ func TestIdentitytestDeliveryCaptureFailsClosed(t *testing.T) {
 			t.Fatalf("%s: invalid selector accepted: %v", name, err)
 		}
 	}
+	var closed identitytest.OTPCapture
+	var closedID identitytest.TestInstanceID
+	t.Run("owner", func(t *testing.T) {
+		closed, closedID = newOwnedOTPCapture(t)
+		sendCaptured(t, closed, a)
+	})
+	if _, err := closed.IdentitytestDeliveryCapture(t.Context(), identitytest.IdentitytestDeliveryCaptureRequest{
+		Selector: identitytest.DeliveryIntentSelector{InstanceID: closedID, Recipient: a.Recipient, Purpose: a.MessagePurpose},
+	}); !errors.As(err, new(identity.ConflictError)) {
+		t.Fatal("closed capture served a message", err)
+	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, err := capture.IdentitytestDeliveryCapture(cancelled, identitytest.IdentitytestDeliveryCaptureRequest{

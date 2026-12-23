@@ -167,6 +167,50 @@ func TestIdentitytestOtpGetStopsAtCleanup(t *testing.T) {
 	}
 }
 
+func TestIdentitytestOtpGetRefusesExpiredCode(t *testing.T) {
+	capture, id := newOwnedOTPCapture(t)
+	a := otpCaptureAttempt(delivery.MessagePurposeOTPSignin)
+	a.Body, a.ValidUntil = "975310", time.Now().UTC().Add(50*time.Millisecond)
+	sendCaptured(t, capture, a)
+	time.Sleep(100 * time.Millisecond)
+	if got, err := capture.IdentitytestOtpGet(t.Context(), identitytest.IdentitytestOtpGetRequest{Identifier: a.Recipient}); !errors.As(err, new(identity.ConflictError)) || got.Found {
+		t.Fatal("an expired captured OTP was returned", err)
+	}
+	// delivery-capture still returns the expired message; only its code refuses.
+	got, err := capture.IdentitytestDeliveryCapture(t.Context(), identitytest.IdentitytestDeliveryCaptureRequest{
+		Selector: identitytest.DeliveryIntentSelector{InstanceID: id, Recipient: a.Recipient, Purpose: a.MessagePurpose},
+	})
+	if err != nil || got.Message.Body != a.Body {
+		t.Fatal("expired message was not returned as captured content", err)
+	}
+	if _, err := got.OTP.Code(); !errors.As(err, new(identity.ConflictError)) {
+		t.Fatal("expired message's code was usable", err)
+	}
+}
+
+func TestIdentitytestCaptureRequestsAndResultsRefuseSerialization(t *testing.T) {
+	type marshaler interface {
+		MarshalJSON() ([]byte, error)
+		MarshalText() ([]byte, error)
+	}
+	for name, v := range map[string]marshaler{
+		"otp-get request":          identitytest.IdentitytestOtpGetRequest{Identifier: "fixture@example.invalid"},
+		"otp-get result":           identitytest.IdentitytestOtpGetResult{},
+		"selector":                 identitytest.DeliveryIntentSelector{Recipient: "fixture@example.invalid"},
+		"delivery-capture request": identitytest.IdentitytestDeliveryCaptureRequest{},
+		"delivery-capture result":  identitytest.IdentitytestDeliveryCaptureResult{},
+		"captured delivery":        identitytest.CapturedDelivery{Body: "secret"},
+		"captured OTP":             identitytest.CapturedOTP{},
+	} {
+		if b, err := v.MarshalJSON(); !errors.Is(err, delivery.ErrSerializationForbidden) || b != nil {
+			t.Fatalf("%s allowed JSON serialization", name)
+		}
+		if b, err := v.MarshalText(); !errors.Is(err, delivery.ErrSerializationForbidden) || b != nil {
+			t.Fatalf("%s allowed text serialization", name)
+		}
+	}
+}
+
 func mustInstance(t *testing.T, c identitytest.OTPCapture) identitytest.TestInstanceID {
 	t.Helper()
 	id, err := c.InstanceID()

@@ -637,6 +637,17 @@ therefore proves only current rendered fixture delivery, not server acceptance,
 purpose binding, challenge selection or one-time use. Submit the code through
 the public endpoint to prove those outcomes.
 
+## Read an in-memory OTP capture
+
+`OTPCapture.IdentitytestOtpGet` returns the single captured OTP for an exact
+recipient (optionally one registered purpose), or `Found: false`.
+`IdentitytestDeliveryCapture` returns the single captured message for an exact
+instance, recipient and purpose, including its capture time. Both read the
+same capture that `IdentitytestOtpClear` clears, and fail closed on ambiguous
+matches or a body that is not a bare code. A selector naming another capture's
+instance returns `ForbiddenError`. This is an intentional variance from the v1
+error list, kept consistent with `IdentitytestOtpClear`.
+
 ## Confirm an original primary-email change by OTP
 
 Use `IdentitytestEmailOTPChange` only after the existing native fresh-password

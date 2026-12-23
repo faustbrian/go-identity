@@ -2,6 +2,7 @@ package identitytest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"testing"
@@ -102,6 +103,9 @@ type IdentitytestDeliveryCaptureResult struct {
 // matches the selector. Another instance's ID returns ForbiddenError, like
 // IdentitytestOtpClear; no match returns delivery.ErrNotFound; two or more
 // matches, or a body over 64 KiB, return ConflictError. It changes no state.
+// Unlike IdentitytestOtpGet it also returns a message whose delivered expiry
+// has passed; the message is still captured content, but Code on its OTP then
+// returns ConflictError.
 func (c OTPCapture) IdentitytestDeliveryCapture(ctx context.Context, req IdentitytestDeliveryCaptureRequest) (IdentitytestDeliveryCaptureResult, error) {
 	sel := req.Selector
 	if !testing.Testing() || ctx == nil || c.state == nil || !validTestInstanceID(sel.InstanceID) || !boundedText(sel.Recipient, maxCapturedIdentifier) || !boundedText(string(sel.Purpose), maxCapturedIdentifier) {
@@ -157,6 +161,10 @@ func (c OTPCapture) captured(ctx context.Context) ([]delivery.CapturedAttempt, <
 	sender, done := c.state.sender, c.state.done
 	c.state.mu.Unlock()
 	captured, err := sender.Captured(ctx)
+	if errors.Is(err, delivery.ErrUnavailable) {
+		// Cleanup closed the native sender after the fixture check above.
+		return nil, nil, identity.ConflictError{}
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -208,7 +216,25 @@ func (IdentitytestDeliveryCaptureResult) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "identitytest.IdentitytestDeliveryCaptureResult([REDACTED])")
 }
 
-// MarshalJSON and MarshalText deny implicit export of captured content.
+// MarshalJSON and MarshalText deny implicit export of selectors and captured content.
+func (IdentitytestOtpGetRequest) MarshalJSON() ([]byte, error) {
+	return nil, delivery.ErrSerializationForbidden
+}
+func (IdentitytestOtpGetRequest) MarshalText() ([]byte, error) {
+	return nil, delivery.ErrSerializationForbidden
+}
+func (DeliveryIntentSelector) MarshalJSON() ([]byte, error) {
+	return nil, delivery.ErrSerializationForbidden
+}
+func (DeliveryIntentSelector) MarshalText() ([]byte, error) {
+	return nil, delivery.ErrSerializationForbidden
+}
+func (IdentitytestDeliveryCaptureRequest) MarshalJSON() ([]byte, error) {
+	return nil, delivery.ErrSerializationForbidden
+}
+func (IdentitytestDeliveryCaptureRequest) MarshalText() ([]byte, error) {
+	return nil, delivery.ErrSerializationForbidden
+}
 func (CapturedOTP) MarshalJSON() ([]byte, error) { return nil, delivery.ErrSerializationForbidden }
 func (CapturedOTP) MarshalText() ([]byte, error) { return nil, delivery.ErrSerializationForbidden }
 func (IdentitytestOtpGetResult) MarshalJSON() ([]byte, error) {
