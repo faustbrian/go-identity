@@ -21,6 +21,7 @@ type QueryCallback struct {
 	input            identity.OAuthCallbackInput
 	denial           func() *queryDeniedState
 	token            func() *queryDeniedState
+	idToken          func() *queryDeniedState
 	profile          ProviderProfile
 	success          bool
 	oauth2           *OAuth2UserInfoDetails
@@ -29,8 +30,9 @@ type QueryCallback struct {
 	protocol         queryCallbackProtocol
 }
 
-// Callback is the selected query-only callback contract. It is an alias, not a
-// second custody owner, and does not accept hybrid or form-post responses.
+// Callback is the selected callback contract. It is an alias, not a second
+// custody owner. ParseQueryCallback never accepts hybrid or form-post
+// responses; ParseFormPostCallback accepts only form-post ones.
 type Callback = QueryCallback
 
 // queryDeniedState owns only denial lookup state; it cannot mint callback/code
@@ -47,6 +49,7 @@ const (
 	queryCallbackOIDC queryCallbackProtocol = iota
 	queryCallbackDistinctOAuth2
 	queryCallbackSharedOAuth2
+	queryCallbackFormPost
 )
 
 // ParseQueryCallback parses a raw URL query (without '?') under the exact trusted
@@ -70,6 +73,27 @@ const (
 // truncate. Nil/malformed profiles/contexts deny; cancellation is Unavailable.
 func ParseQueryCallback(ctx context.Context, rawQuery string, profile ProviderProfile) (QueryCallback, error) {
 	return parseQueryCallback(ctx, rawQuery, profile, nil, "", queryCallbackOIDC, "")
+}
+
+// ParseFormPostCallback parses an OAuth 2.0 Form Post Response Mode body, the
+// raw application/x-www-form-urlencoded bytes as a string, under the exact
+// trusted transaction-bound form_post ProviderProfile. The same bounded form
+// decoding, duplicate refusal and exact RFC 9207 issuer comparison as
+// ParseQueryCallback apply. Exactly one closed variant is accepted: success
+// carries code, id_token, state and iss; error carries error, state and iss
+// and permits error_description and error_uri. Cross-variant members are
+// refused; other members, such as Apple's first-login user, are bounded and
+// discarded, never trusted. The ID token stays unverified custody for
+// VerifyFormPostIDToken after native state reservation. Content-Type and the
+// HTTP method are transport checks. No IO, authentication or reservation
+// happens here.
+//
+// A profile with ResponseIssuerUnadvertised, for a provider whose metadata
+// does not advertise RFC 9207, also accepts either variant without iss. A
+// present iss must still match exactly, and a success's front-channel ID
+// token must then prove the issuer before its code is exchanged.
+func ParseFormPostCallback(ctx context.Context, body string, profile ProviderProfile) (QueryCallback, error) {
+	return parseQueryCallback(ctx, body, profile, nil, "", queryCallbackFormPost, "")
 }
 
 // ParseSharedOAuth2QueryCallback selects a nonce-free OAuth2 code/query/S256
@@ -141,6 +165,8 @@ func parseQueryCallback(ctx context.Context, rawQuery string, profile ProviderPr
 		profileValid = details != nil && oauth2QueryProfileValid(profile) && receivedRedirect == profile.RedirectURI
 	case queryCallbackSharedOAuth2:
 		profileValid = details == nil && sharedOAuth2QueryProfileValid(profile) && receivedRedirect == profile.RedirectURI
+	case queryCallbackFormPost:
+		profileValid = details == nil && formPostProfileValid(profile)
 	}
 	if ctx == nil || !profileValid {
 		return QueryCallback{}, failure(InvalidInput, ctx)
@@ -149,7 +175,11 @@ func parseQueryCallback(ctx context.Context, rawQuery string, profile ProviderPr
 		return QueryCallback{}, failure(Unavailable, ctx)
 	}
 	profile = queryProfileSnapshot(profile)
-	if len(rawQuery) == 0 || len(rawQuery) > 3*profile.MaxCodeBytes+16*1024 || rawQuery[0] == '?' || strings.ContainsAny(rawQuery, "#") || strings.Count(rawQuery, "&") >= 32 {
+	limit := 3*profile.MaxCodeBytes + 16*1024
+	if protocol == queryCallbackFormPost {
+		limit += profile.MaxTokenBytes
+	}
+	if len(rawQuery) == 0 || len(rawQuery) > limit || rawQuery[0] == '?' || strings.ContainsAny(rawQuery, "#") || strings.Count(rawQuery, "&") >= 32 {
 		return QueryCallback{}, failure(InvalidInput, ctx)
 	}
 	// Count and size checks precede Split/decoding; at most 32 bounded entries
@@ -186,7 +216,12 @@ func parseQueryCallback(ctx context.Context, rawQuery string, profile ProviderPr
 			limit = 256
 		case "error_description":
 			limit = 1024
-		case "access_token", "id_token", "token_type", "expires_in", "response":
+		case "id_token":
+			if protocol != queryCallbackFormPost {
+				return QueryCallback{}, failure(InvalidInput, ctx)
+			}
+			limit = profile.MaxTokenBytes
+		case "access_token", "token_type", "expires_in", "response":
 			return QueryCallback{}, failure(InvalidInput, ctx)
 		}
 		value, ok := queryDecode(valueRaw, limit)
@@ -194,7 +229,7 @@ func parseQueryCallback(ctx context.Context, rawQuery string, profile ProviderPr
 			return QueryCallback{}, failure(InvalidInput, ctx)
 		}
 		switch key {
-		case "code", "state", "iss", "error", "error_description", "error_uri":
+		case "code", "state", "iss", "error", "error_description", "error_uri", "id_token":
 			values[key] = value
 		default:
 			clear(value)
@@ -206,11 +241,23 @@ func parseQueryCallback(ctx context.Context, rawQuery string, profile ProviderPr
 	if protocol == queryCallbackDistinctOAuth2 && policy != OAuth2DiscordOAuthAppPolicy {
 		issuerInvalid = seen["iss"]
 	}
+	// A form_post provider whose metadata does not advertise RFC 9207 may
+	// omit iss. A present iss must still match exactly; an absent one is
+	// safe only because a success's front-channel ID token must prove the
+	// issuer before exchange, and a denial issues nothing.
+	if protocol == queryCallbackFormPost && profile.ResponseIssuerUnadvertised && !seen["iss"] {
+		issuerInvalid = false
+	}
 	if issuerInvalid || !canonical32(string(values["state"])) || seen["code"] == seen["error"] {
 		return QueryCallback{}, failure(InvalidInput, ctx)
 	}
 	if ctx.Err() != nil {
 		return QueryCallback{}, failure(Unavailable, ctx)
+	}
+	// A form-post success carries exactly the front-channel ID token beside its
+	// code; a form-post error, like every query response, carries none.
+	if protocol == queryCallbackFormPost && seen["id_token"] != seen["code"] {
+		return QueryCallback{}, failure(InvalidInput, ctx)
 	}
 	if seen["code"] {
 		if seen["error_description"] || seen["error_uri"] {
@@ -220,7 +267,18 @@ func parseQueryCallback(ctx context.Context, rawQuery string, profile ProviderPr
 		if err != nil {
 			return QueryCallback{}, failure(InvalidInput, ctx)
 		}
-		return QueryCallback{input: input, profile: profile, success: true, oauth2: details, receivedRedirect: receivedRedirect, protocol: protocol}, nil
+		out := QueryCallback{input: input, profile: profile, success: true, oauth2: details, receivedRedirect: receivedRedirect, protocol: protocol}
+		if protocol == queryCallbackFormPost {
+			if !compactJWT(values["id_token"]) {
+				input.Destroy()
+				return QueryCallback{}, failure(InvalidInput, ctx)
+			}
+			token := make([]byte, len(values["id_token"]))
+			copy(token, values["id_token"])
+			owner := &queryDeniedState{value: token}
+			out.idToken = func() *queryDeniedState { return owner }
+		}
+		return out, nil
 	}
 	if !queryErrorText(values["error"]) || seen["error_description"] && !queryErrorText(values["error_description"]) || seen["error_uri"] && !queryErrorURI(values["error_uri"]) {
 		return QueryCallback{}, failure(InvalidInput, ctx)
@@ -231,7 +289,31 @@ func parseQueryCallback(ctx context.Context, rawQuery string, profile ProviderPr
 	return QueryCallback{denial: func() *queryDeniedState { return owner }, profile: profile, oauth2: details, receivedRedirect: receivedRedirect, protocol: protocol}, nil
 }
 
+// compactJWT accepts only three non-empty unpadded base64url segments; it
+// proves nothing about the token.
+func compactJWT(token []byte) bool {
+	segments := 1
+	run := 0
+	for _, b := range token {
+		switch {
+		case b == '.':
+			if run == 0 {
+				return false
+			}
+			segments, run = segments+1, 0
+		case b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-' || b == '_':
+			run++
+		default:
+			return false
+		}
+	}
+	return segments == 3 && run > 0
+}
+
 func (q QueryCallback) validProfile() bool {
+	if q.protocol == queryCallbackFormPost {
+		return formPostProfileValid(q.profile)
+	}
 	if q.oauth2 == nil {
 		return queryProfileValid(q.profile)
 	}
@@ -257,10 +339,34 @@ func (p ProviderProfile) ValidateQueryCallback() error {
 }
 
 func queryProfileValid(p ProviderProfile) bool {
+	return p.ResponseMode == "query" && !p.ResponseIssuerUnadvertised && oidcProfileValid(p)
+}
+
+// formPostProfileValid is the generic OIDC code/S256 profile delivered by the
+// OAuth 2.0 Form Post Response Mode. The Google Accounts profile is query-only.
+func formPostProfileValid(p ProviderProfile) bool {
+	if p.ResponseMode != "form_post" || p.GoogleAccounts {
+		return false
+	}
+	p.ResponseMode = "query"
+	return oidcProfileValid(p)
+}
+
+// ValidateFormPostCallback checks the complete supported code/form_post/S256
+// profile without parsing input or performing IO, as ValidateQueryCallback
+// does for the query profile.
+func (p ProviderProfile) ValidateFormPostCallback() error {
+	if !formPostProfileValid(p) {
+		return failure(InvalidInput, nil)
+	}
+	return nil
+}
+
+func oidcProfileValid(p ProviderProfile) bool {
 	if p.GoogleAccounts && p.Issuer != googleAccountsIssuer || !validLogout(p.EndSessionEndpoint, p.PostLogoutRedirectURIs) {
 		return false
 	}
-	if !identifier(p.ID) || p.Version == 0 || !httpsURL(p.Issuer) || !httpsURL(p.AuthorizationEndpoint) || !httpsURL(p.TokenEndpoint) || !httpsURL(p.RedirectURI) || !visible(p.ClientID, 1, 1024) || !p.ClientAuthentication.valid() || !validScopes(p.Scopes) || !slices.Contains(p.Scopes, "openid") || len(p.Algorithms) < 1 || len(p.Algorithms) > 2 || p.ResponseMode != "query" || p.PKCEMethod != "S256" || !p.NonceRequired || p.StateBytes != 32 || p.NonceBytes != 32 || p.Timeout < time.Second || p.Timeout > 30*time.Second || p.ClockSkew <= 0 || p.ClockSkew > 5*time.Minute || p.MaxResponseBytes < 1024 || p.MaxResponseBytes > 1<<20 || p.MaxTokenBytes < 256 || p.MaxTokenBytes > 16<<10 || p.MaxCodeBytes < 1 || p.MaxCodeBytes > 64<<10 {
+	if !identifier(p.ID) || p.Version == 0 || !httpsURL(p.Issuer) || !httpsURL(p.AuthorizationEndpoint) || !httpsURL(p.TokenEndpoint) || !httpsURL(p.RedirectURI) || !visible(p.ClientID, 1, 1024) || !p.ClientAuthentication.valid() || !validScopes(p.Scopes) || !slices.Contains(p.Scopes, "openid") || len(p.Algorithms) < 1 || len(p.Algorithms) > 2 || p.PKCEMethod != "S256" || !p.NonceRequired || p.StateBytes != 32 || p.NonceBytes != 32 || p.Timeout < time.Second || p.Timeout > 30*time.Second || p.ClockSkew <= 0 || p.ClockSkew > 5*time.Minute || p.MaxResponseBytes < 1024 || p.MaxResponseBytes > 1<<20 || p.MaxTokenBytes < 256 || p.MaxTokenBytes > 16<<10 || p.MaxCodeBytes < 1 || p.MaxCodeBytes > 64<<10 {
 		return false
 	}
 	for i, alg := range p.Algorithms {
@@ -444,6 +550,17 @@ func (q QueryCallback) UseDeniedState(ctx context.Context, consume func(context.
 	return useQueryState(ctx, q.denial, consume)
 }
 
+// FormPost identifies a callback parsed by ParseFormPostCallback.
+func (q QueryCallback) FormPost() bool { return q.protocol == queryCallbackFormPost }
+
+// UseFormPostIDToken lends a form-post success's front-channel ID token with
+// the same borrow rules as UseDeniedState. The token is unverified provider
+// input: only VerifyFormPostIDToken, after the native owner reserved the
+// transaction, may accept it, and only together with this callback's code.
+func (q QueryCallback) UseFormPostIDToken(ctx context.Context, consume func(context.Context, []byte) error) error {
+	return useQueryState(ctx, q.idToken, consume)
+}
+
 // UseTokenState lends the token variant's exact state with the same borrow
 // rules as UseDeniedState. It is lookup custody only, never admission or proof.
 func (q QueryCallback) UseTokenState(ctx context.Context, consume func(context.Context, []byte) error) error {
@@ -495,7 +612,7 @@ func (c queryStateCause) Unwrap() error { return c() }
 // idempotent and safe during a borrow; no asynchronous work is started or awaited.
 func (q QueryCallback) Destroy() {
 	q.input.Destroy()
-	for _, state := range []func() *queryDeniedState{q.denial, q.token} {
+	for _, state := range []func() *queryDeniedState{q.denial, q.token, q.idToken} {
 		if state == nil {
 			continue
 		}

@@ -87,6 +87,19 @@ type OIDCConfig struct {
 	// Empty means the provider offers no logout and a local logout stays
 	// local-only. No discovery is performed.
 	EndSessionEndpoint string
+	// ResponseIssuerUnadvertised is explicit configuration, never discovery:
+	// set it only when the provider's published metadata does not advertise
+	// RFC 9207 authorization_response_iss_parameter_supported, as Apple's
+	// does not. It requires ResponseMode "form_post". A present iss must still
+	// match exactly; an absent one is accepted only on a denial, or on a
+	// success whose front-channel ID token's signed iss VerifyFormPostIDToken
+	// proves equal to Issuer.
+	ResponseIssuerUnadvertised bool
+	// ResponseMode selects the authorization response transport: "" or
+	// "query" (the default), or "form_post", the OAuth 2.0 Form Post Response
+	// Mode, which only ParseFormPostCallback accepts and whose front-channel
+	// ID token VerifyFormPostIDToken checks. Google Accounts stays query-only.
+	ResponseMode string
 	// PostLogoutRedirectURIs is the exact allowlist of post_logout_redirect_uri
 	// values (at most 8, unique, explicit HTTPS). A logout redirect is only
 	// ever to one of these byte for byte. It requires EndSessionEndpoint.
@@ -149,6 +162,12 @@ func NewOIDCProvider(c OIDCConfig) (*OIDCProvider, error) {
 	}
 	if c.MaxCodeBytes == 0 {
 		c.MaxCodeBytes = 4096
+	}
+	if c.ResponseMode == "" {
+		c.ResponseMode = "query"
+	}
+	if c.ResponseMode != "query" && c.ResponseMode != "form_post" || c.ResponseIssuerUnadvertised && c.ResponseMode != "form_post" {
+		return nil, failure(InvalidInput, nil)
 	}
 	if c.Version == 0 || !identifier(c.ID) || !visible(c.ClientID, 1, 1024) || !httpsURL(c.Issuer) || !httpsURL(c.AuthorizationEndpoint) || !httpsURL(c.TokenEndpoint) || !httpsURL(c.RedirectURI) || c.KeySet == nil || c.Timeout < time.Second || c.Timeout > 30*time.Second || c.ClockSkew <= 0 || c.ClockSkew > 5*time.Minute || c.MaxResponseBytes < 1024 || c.MaxResponseBytes > 1<<20 || c.MaxTokenBytes < 256 || c.MaxTokenBytes > 16<<10 || c.MaxCodeBytes < 1 || c.MaxCodeBytes > 64<<10 {
 		return nil, failure(InvalidInput, nil)
@@ -253,7 +272,7 @@ const googleAccountsIssuer = "https://accounts.google.com"
 // Configuration, defaults, resource ownership and concurrency are NewOIDCProvider's.
 // Construction performs no network IO. Existing NewOIDCProvider stays strict.
 func NewGoogleAccountsProvider(c OIDCConfig) (*OIDCProvider, error) {
-	if c.Issuer != googleAccountsIssuer {
+	if c.Issuer != googleAccountsIssuer || c.ResponseMode != "" && c.ResponseMode != "query" {
 		return nil, failure(InvalidInput, nil)
 	}
 	p, err := NewOIDCProvider(c)
@@ -357,7 +376,7 @@ func OIDCAuthorization(ctx context.Context, profile ProviderProfile, a Authoriza
 	if ctx.Err() != nil {
 		return AuthorizationRequest{}, failure(Unavailable, ctx)
 	}
-	return renderOIDCAuthorization(profile.AuthorizationEndpoint, profile.ClientID, profile.RedirectURI, profile.Scopes, a), nil
+	return renderOIDCAuthorization(profile.AuthorizationEndpoint, profile.ClientID, profile.RedirectURI, profile.Scopes, "query", a), nil
 }
 
 // Authorization builds fixed code/query/S256 parameters with exact configured
@@ -375,11 +394,11 @@ func (p *OIDCProvider) Authorization(ctx context.Context, a AuthorizationParamet
 	if closed || !canonical32(a.State) || !canonical32(a.Nonce) || !canonical32(a.PKCEChallenge) {
 		return AuthorizationRequest{}, failure(InvalidInput, ctx)
 	}
-	return renderOIDCAuthorization(p.config.AuthorizationEndpoint, p.config.ClientID, p.config.RedirectURI, p.config.Scopes, a), nil
+	return renderOIDCAuthorization(p.config.AuthorizationEndpoint, p.config.ClientID, p.config.RedirectURI, p.config.Scopes, p.config.ResponseMode, a), nil
 }
 
-func renderOIDCAuthorization(endpoint, clientID, redirectURI string, scopes []string, a AuthorizationParameters) AuthorizationRequest {
-	q := url.Values{"response_type": {"code"}, "response_mode": {"query"}, "client_id": {clientID}, "redirect_uri": {redirectURI}, "scope": {strings.Join(scopes, " ")}, "state": {a.State}, "nonce": {a.Nonce}, "code_challenge": {a.PKCEChallenge}, "code_challenge_method": {"S256"}}
+func renderOIDCAuthorization(endpoint, clientID, redirectURI string, scopes []string, mode string, a AuthorizationParameters) AuthorizationRequest {
+	q := url.Values{"response_type": {"code"}, "response_mode": {mode}, "client_id": {clientID}, "redirect_uri": {redirectURI}, "scope": {strings.Join(scopes, " ")}, "state": {a.State}, "nonce": {a.Nonce}, "code_challenge": {a.PKCEChallenge}, "code_challenge_method": {"S256"}}
 	return AuthorizationRequest{endpoint + "?" + q.Encode()}
 }
 
@@ -736,6 +755,12 @@ type ProviderProfile struct {
 	// canonical native profile bytes.
 	EndSessionEndpoint     string   `json:",omitempty"`
 	PostLogoutRedirectURIs []string `json:",omitempty"`
+	// ResponseIssuerUnadvertised records that the provider's metadata does
+	// not advertise RFC 9207 authorization_response_iss_parameter_supported.
+	// Only a form_post profile may set it; then a form_post response may omit
+	// iss (see ParseFormPostCallback). Omitted false preserves existing
+	// canonical native profile bytes.
+	ResponseIssuerUnadvertised bool `json:",omitempty"`
 }
 
 // Profile returns a fresh projection with cloned slices. Nil/zero providers
@@ -745,8 +770,8 @@ func (p *OIDCProvider) Profile() ProviderProfile {
 		return ProviderProfile{}
 	}
 	c := p.config
-	return ProviderProfile{ID: c.ID, Version: c.Version, Issuer: c.Issuer, ClientID: c.ClientID, AuthorizationEndpoint: c.AuthorizationEndpoint, TokenEndpoint: c.TokenEndpoint, RedirectURI: c.RedirectURI, ClientAuthentication: c.ClientAuthentication, Scopes: slices.Clone(c.Scopes), Algorithms: slices.Clone(c.Algorithms), ResponseMode: "query", PKCEMethod: "S256", NonceRequired: true, StateBytes: 32, NonceBytes: 32, Timeout: c.Timeout, ClockSkew: c.ClockSkew, MaxResponseBytes: c.MaxResponseBytes, MaxTokenBytes: c.MaxTokenBytes, MaxCodeBytes: c.MaxCodeBytes, GoogleAccounts: p.googleAccounts,
-		EndSessionEndpoint: c.EndSessionEndpoint, PostLogoutRedirectURIs: slices.Clone(c.PostLogoutRedirectURIs)}
+	return ProviderProfile{ID: c.ID, Version: c.Version, Issuer: c.Issuer, ClientID: c.ClientID, AuthorizationEndpoint: c.AuthorizationEndpoint, TokenEndpoint: c.TokenEndpoint, RedirectURI: c.RedirectURI, ClientAuthentication: c.ClientAuthentication, Scopes: slices.Clone(c.Scopes), Algorithms: slices.Clone(c.Algorithms), ResponseMode: c.ResponseMode, PKCEMethod: "S256", NonceRequired: true, StateBytes: 32, NonceBytes: 32, Timeout: c.Timeout, ClockSkew: c.ClockSkew, MaxResponseBytes: c.MaxResponseBytes, MaxTokenBytes: c.MaxTokenBytes, MaxCodeBytes: c.MaxCodeBytes, GoogleAccounts: p.googleAccounts,
+		EndSessionEndpoint: c.EndSessionEndpoint, PostLogoutRedirectURIs: slices.Clone(c.PostLogoutRedirectURIs), ResponseIssuerUnadvertised: c.ResponseIssuerUnadvertised}
 }
 
 func (p *OIDCProvider) ready() bool {

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Add the OAuth 2.0 Form Post Response Mode for generic OIDC providers.
+  `OIDCConfig.ResponseMode` selects `"form_post"` (the default stays
+  `"query"`; Google Accounts stays query-only), and authorization requests
+  carry it. `ParseFormPostCallback` accepts exactly one closed variant:
+  success with code, id_token, state and the RFC 9207 iss, or error with
+  error, state and iss. Cross-variant members are refused and others, such
+  as Apple's first-login `user`, are bounded and discarded.
+  `ProviderProfile.ValidateFormPostCallback`, `Callback.FormPost` and
+  `Callback.UseFormPostIDToken` expose the profile and custody.
+  `OIDCProvider.VerifyFormPostIDToken` proves the front-channel ID token
+  before exchange: issuer, signature, single audience equal to the client
+  ID, azp when present, the transaction nonce, time, subject, and a required
+  c_hash binding it to the callback's code, derived from the token's own
+  ES256 or RS256 algorithm; the callback must have been parsed under this
+  provider's profile. Unproven tokens are `InvalidProof`; outages stay
+  `Unavailable`. `OIDCConfig.ResponseIssuerUnadvertised` (and the profile's
+  `ResponseIssuerUnadvertised`), explicit configuration for a form_post
+  provider whose metadata does not advertise RFC 9207, such as Apple,
+  admits a form_post response without iss: a denial, or a success whose
+  front-channel ID token proves the issuer. A present iss must still match.
+
 - Add `PopupAcknowledgement.Destroy`, which zeroes one copy of the secret,
   and document that openers must draw the secret from a CSPRNG such as
   `crypto.getRandomValues`.

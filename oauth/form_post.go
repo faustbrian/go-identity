@@ -1,0 +1,174 @@
+package oauth
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"slices"
+	"time"
+
+	authentication "github.com/faustbrian/go-authentication"
+	authoidc "github.com/faustbrian/go-authentication/oidc"
+)
+
+// VerifyFormPostIDToken proves the front-channel ID token of a form_post
+// success before its code is exchanged, as OpenID Connect Core section
+// 3.3.2.12 requires for a token delivered beside a code. It makes no network
+// call and grants nothing alone: the native owner must have reserved the
+// one-use transaction holding nonce, must exchange the code only after this
+// succeeds, and must require the exchanged identity to carry the same subject.
+//
+// The token's issuer, signature by the configured KeySet with the pinned
+// algorithms, exp, iat and nbf are checked by the provider's strict validator
+// with its bounded clock skew. Its aud must be exactly the configured client
+// ID, a single value; azp, when present, must equal it too. nonce must equal
+// the transaction nonce, and a token issued more than the clock skew before
+// issuedAfter, the transaction start, is refused. c_hash is required and must
+// be the base64url left half of the SHA-256 of the callback's code, so the
+// token is bound to the code it travelled with.
+//
+// The callback must have been parsed under this provider's exact profile, and
+// the token's header alg must be one of the pinned ES256 and RS256, whose
+// SHA-256 c_hash is checked. A profile with ResponseIssuerUnadvertised may
+// deliver a success without the iss parameter; the token's signed iss is
+// then the issuer proof, and it is always required to equal Issuer.
+//
+// An unproven token is InvalidProof. A closed provider, an unready one or a
+// key-set outage is Unavailable and must keep the transaction retryable.
+func (p *OIDCProvider) VerifyFormPostIDToken(ctx context.Context, callback Callback, nonce string, issuedAfter time.Time) (ProviderIdentity, error) {
+	if ctx == nil || p == nil {
+		return ProviderIdentity{}, failure(InvalidInput, nil)
+	}
+	p.mu.Lock()
+	closed := p.closed
+	p.mu.Unlock()
+	if closed || !p.ready() {
+		return ProviderIdentity{}, failure(Unavailable, nil)
+	}
+	input, ok := callback.Input()
+	// The callback must have been parsed under exactly this provider's
+	// profile, so a token is never checked against another configuration.
+	if p.config.ResponseMode != "form_post" || p.googleAccounts || !callback.FormPost() || !ok || !canonical32(nonce) || issuedAfter.IsZero() || !reflect.DeepEqual(callback.Profile(), p.Profile()) {
+		return ProviderIdentity{}, failure(InvalidInput, nil)
+	}
+	if err := ctx.Err(); err != nil {
+		return ProviderIdentity{}, failure(Unknown, ctx)
+	}
+	var codeHash [sha256.Size / 2]byte
+	if err := input.Use(ctx, func(_ context.Context, code, _ []byte) error {
+		sum := sha256.Sum256(code)
+		copy(codeHash[:], sum[:len(codeHash)])
+		clear(sum[:])
+		return nil
+	}); err != nil {
+		if ctx.Err() != nil {
+			return ProviderIdentity{}, failure(Unknown, ctx)
+		}
+		return ProviderIdentity{}, failure(InvalidInput, nil)
+	}
+	var token []byte
+	defer func() { clear(token) }()
+	if err := callback.UseFormPostIDToken(ctx, func(_ context.Context, value []byte) error {
+		token = bytes.Clone(value)
+		return nil
+	}); err != nil || len(token) == 0 || len(token) > p.config.MaxTokenBytes {
+		if ctx.Err() != nil {
+			return ProviderIdentity{}, failure(Unknown, ctx)
+		}
+		return ProviderIdentity{}, failure(InvalidInput, nil)
+	}
+	// c_hash uses the hash of the token's own signing algorithm. Only the
+	// pinned SHA-256 algorithms are admitted; any other is refused here
+	// rather than hashed with an assumed function.
+	if alg, ok := formPostTokenAlgorithm(token); !ok || alg != "ES256" && alg != "RS256" || !slices.Contains(p.config.Algorithms, alg) {
+		return ProviderIdentity{}, failure(InvalidProof, nil)
+	}
+	nonceCheck := func(_ context.Context, actual string) error {
+		if subtle.ConstantTimeCompare([]byte(actual), []byte(nonce)) != 1 {
+			return failure(InvalidProof, nil)
+		}
+		return nil
+	}
+	keys := &reportingKeySet{set: p.config.KeySet}
+	validator, err := authoidc.NewWithKeySet(validatorConfig(p.config, authoidc.NonceValidatorFunc(nonceCheck)), keys)
+	if err != nil {
+		return ProviderIdentity{}, failure(Unavailable, nil)
+	}
+	principal, err := validator.ValidateBearer(ctx, string(token))
+	if err != nil {
+		if ctx.Err() != nil {
+			return ProviderIdentity{}, failure(Unknown, ctx)
+		}
+		var authFailure *authentication.Failure
+		if keys.unavailable.Load() || errors.As(err, &authFailure) && authFailure.Kind() == authentication.FailureUnavailable {
+			return ProviderIdentity{}, failure(Unavailable, nil)
+		}
+		return ProviderIdentity{}, failure(InvalidProof, nil)
+	}
+	metadata, ok := validatedMetadata(token)
+	if !ok || !singleAudience(token) || !formPostCodeHash(metadata.CodeHash, codeHash) || !formPostAuthorizedParty(token, p.config.ClientID) {
+		return ProviderIdentity{}, failure(InvalidProof, nil)
+	}
+	verified, ok := p.projectValidatedIdentity(token, principal, metadata)
+	if !ok || verified.Subject() == "" || verified.IDTokenIssuedAt().Before(issuedAfter.Add(-p.config.ClockSkew)) {
+		return ProviderIdentity{}, failure(InvalidProof, nil)
+	}
+	verified.exchangeClientID, verified.exchangeProviderVersion = p.config.ClientID, p.config.Version
+	return verified, nil
+}
+
+// formPostCodeHash requires c_hash to be exactly the canonical encoding of
+// the code's SHA-256 left half.
+func formPostCodeHash(raw json.RawMessage, want [sha256.Size / 2]byte) bool {
+	var claimed string
+	if len(raw) == 0 || json.Unmarshal(raw, &claimed) != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(claimed), []byte(base64.RawURLEncoding.EncodeToString(want[:]))) == 1
+}
+
+// formPostAuthorizedParty accepts an absent azp or one equal to clientID.
+func formPostAuthorizedParty(token []byte, clientID string) bool {
+	parts := bytes.Split(token, []byte("."))
+	if len(parts) != 3 {
+		return false
+	}
+	payload, err := base64.RawURLEncoding.Strict().DecodeString(string(parts[1]))
+	defer clear(payload)
+	if err != nil {
+		return false
+	}
+	var claims struct {
+		AuthorizedParty *string `json:"azp"`
+	}
+	if json.Unmarshal(payload, &claims) != nil {
+		return false
+	}
+	return claims.AuthorizedParty == nil || *claims.AuthorizedParty == clientID
+}
+
+// formPostTokenAlgorithm reads the unverified header alg; the validator then
+// verifies the signature with the pinned algorithms.
+func formPostTokenAlgorithm(token []byte) (string, bool) {
+	header, _, ok := bytes.Cut(token, []byte("."))
+	if !ok {
+		return "", false
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(string(header))
+	defer clear(raw)
+	if err != nil {
+		return "", false
+	}
+	var fields struct {
+		Algorithm string `json:"alg"`
+	}
+	if json.Unmarshal(raw, &fields) != nil {
+		return "", false
+	}
+	return fields.Algorithm, true
+}
