@@ -43,6 +43,7 @@ require (
 	github.com/faustbrian/go-identity/http/passkey v0.0.0-20261223104506-e464e6b1ae26
 	github.com/faustbrian/go-identity/http/password v0.0.0-20261223125135-70ba4e385f09
 	github.com/faustbrian/go-identity/http/phone v0.0.0-20261215144937-fc4f60987e12
+	github.com/faustbrian/go-identity/http/platform v0.0.0-20261223152827-0e953d0225a3
 	github.com/faustbrian/go-identity/http/scim v0.0.0-20261221111812-68a17b70e416
 	github.com/faustbrian/go-identity/http/session v0.0.0-20261223044937-591d0f520a9a
 	github.com/faustbrian/go-identity/http/sso v0.0.0-20261223123401-abd2806e218f
@@ -121,7 +122,6 @@ require (
 	github.com/faustbrian/go-authentication/oidc v1.1.0 // indirect
 	github.com/faustbrian/go-circuit-breaker v1.1.0 // indirect
 	github.com/faustbrian/go-http-middleware/v2 v2.1.1 // indirect
-	github.com/faustbrian/go-identity/http/platform v0.0.0-20261223152827-0e953d0225a3 // indirect
 	github.com/faustbrian/go-json-schema/v2 v2.0.2 // indirect
 	github.com/faustbrian/go-migrations/v2 v2.0.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect

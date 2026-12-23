@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,10 @@ type referenceAdminAuthorizationPolicy struct {
 	admin, target identity.UserID
 	onDecide      func()
 	decided       []string
+	// platformAdmin may run the platform catalog actions on the control
+	// plane; onPlatformDecide runs once inside the next platform decision.
+	platformAdmin    identity.UserID
+	onPlatformDecide func()
 }
 
 func (p *referenceAdminAuthorizationPolicy) Decide(ctx context.Context, d authorization.DecisionContext) (authorization.Decision, error) {
@@ -61,6 +66,14 @@ func (p *referenceAdminAuthorizationPolicy) Decide(ctx context.Context, d author
 		allow = r.Subject.ID == authorization.SubjectID(p.admin) && r.Tenant == otpTenant
 	case "document.read":
 		allow = r.Subject.ID == authorization.SubjectID(p.target)
+	default:
+		if strings.HasPrefix(string(r.Action), "identity.platform.") {
+			if hook := p.onPlatformDecide; hook != nil {
+				p.onPlatformDecide = nil
+				hook()
+			}
+			allow = p.platformAdmin != "" && r.Subject.ID == authorization.SubjectID(p.platformAdmin) && r.Tenant == otpTenant && r.Resource.Type == "identity.platform"
+		}
 	}
 	outcome := authorization.Deny
 	if allow {
@@ -83,6 +96,13 @@ func (referenceRoleSetReceiptPolicy) Decide(ctx context.Context, d authzv3.Decis
 	if r.Subject.Kind == authzv3.SubjectUser && r.Action == "identity.admin.user-role-set" && r.Resource.Type == "identity.user" && r.Tenant == otpTenant {
 		return authzv3.Decision{Outcome: authzv3.Allow, Revision: d.PolicyRevision}, nil
 	}
+	// Platform catalog commands are observed on identity.platform; their
+	// drain rewrites on the holder. The kernel binds each observation to the
+	// command's own actor and record.
+	platform := strings.HasPrefix(string(r.Action), "identity.platform.") && r.Resource.Type == "identity.platform" || r.Action == "identity.platform.catalog-drain" && r.Resource.Type == "identity.user"
+	if r.Subject.Kind == authzv3.SubjectUser && platform && r.Tenant == otpTenant {
+		return authzv3.Decision{Outcome: authzv3.Allow, Revision: d.PolicyRevision}, nil
+	}
 	return authzv3.Decision{Outcome: authzv3.Deny, Revision: d.PolicyRevision}, nil
 }
 
@@ -92,14 +112,14 @@ func configureReferenceAdminAuthorizationHTTP(t *testing.T, c *reference.StoreCo
 	coordinator := c.PasswordSignin.Native.Coordinator
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = &receipts, &receipts
 	c.AdminAuthorization = &reference.AdminAuthorizationConfiguration{
-		Coordinator: coordinator, Policy: policy, PolicyID: "reference-admin-authorization",
+		Coordinator: coordinator, Policy: policy, PolicyID: "reference-admin-authorization", ControlPlaneTenantID: otpTenant,
 		GlobalAuthorityID: c.OTP.Store.GlobalAuthorityID, AuditRetentionVersion: 1, KeyAuthority: [32]byte{231},
 		CatalogDuration: 2 * time.Second, SecurityLog: slog.New(slog.NewJSONHandler(io.Discard, nil)),
 		HTTP: &reference.HTTPAdminAuthorizationConfiguration{
-			RoleSet: true, PermissionCheck: true, MaximumDuration: 3 * time.Second,
+			RoleSet: true, PermissionCheck: true, Platform: true, MaximumDuration: 3 * time.Second,
 			AdminNamespace: "reference-authorization-admin", AdminKey: [32]byte{232},
 			Denied: func(ctx context.Context, event organizationhttp.AdminRateEvent) error {
-				if event.Operation != "identity.admin.user-role-set" {
+				if event.Operation != "identity.admin.user-role-set" && !strings.HasPrefix(string(event.Operation), "identity.platform.") {
 					t.Error("authorization quota lost its exact operation")
 				}
 				return ctx.Err()
@@ -291,6 +311,13 @@ func proveReferenceAdminAuthorizationHTTP(t *testing.T, ctx context.Context, f l
 	if authority(target.user) != current {
 		t.Fatal("refused intent swap changed the target")
 	}
+
+	// The platform catalog routes: the second genuine administrator runs
+	// them and the first, whom the platform policy does not allow, is denied.
+	// It ends by revoking the second administrator's session.
+	proveReferencePlatformAuthorityHTTP(t, ctx, f, features, config, policy, &transport, base, origin, otherCookies, otherCSRF, adminCookies, adminCSRF, target.user)
+	// The platform drains rewrote the target's assignment.
+	current = authority(target.user)
 
 	// The administrator's session is revoked after the route prepared its
 	// admission and before the Work: the in-Work recheck refuses.

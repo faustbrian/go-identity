@@ -25,8 +25,10 @@ import (
 )
 
 // AdminAuthorizationConfiguration selects the administrative authorization
-// owners and their HTTP routes: identity.admin.user-role-set and
-// identity.admin.permission-check. It is the one composition point for the
+// owners and their HTTP routes: identity.admin.user-role-set,
+// identity.admin.permission-check and, with HTTP.Platform, the platform
+// catalog's permission statement and role create, update and delete routes
+// on the control-plane tenant. It is the one composition point for the
 // platform authorization catalog in Reference; later catalog owners extend
 // this file rather than compose a second PlatformCatalog. Reference never
 // seeds the catalog: until postgres.PlatformCatalogSetup has initialized it
@@ -53,14 +55,29 @@ type AdminAuthorizationConfiguration struct {
 	KeyAuthority          [32]byte
 	CatalogDuration       time.Duration
 	SecurityLog           *slog.Logger
-	HTTP                  *HTTPAdminAuthorizationConfiguration
+	// ControlPlaneTenantID is the tenant whose administrators run the
+	// platform catalog routes; required when HTTP.Platform is set.
+	ControlPlaneTenantID identity.TenantID
+	HTTP                 *HTTPAdminAuthorizationConfiguration
 }
 
 // HTTPAdminAuthorizationConfiguration selects the routes. Role sets charge
 // the shared administrative quota (AdminNamespace, AdminKey); permission
 // checks charge rate.safe (SafeNamespace).
+//
+// Platform selects the platform catalog routes on the control-plane tenant;
+// they also charge the administrative quota, once per call. A delete is
+// repeated until it reports deleted, and every repeat (the retire, each drain
+// batch of up to 100 holders, the remove) is one call: deleting an item with
+// the reported maximum of 1000 holders takes 12 calls, inside the
+// administrator's default 30 calls a minute. A larger drain is answered 429
+// with Retry-After and continues. PlatformFreshMaximumAge bounds
+// the administrator's TOTP confirmation age for them, 0 meaning fifteen
+// minutes.
 type HTTPAdminAuthorizationConfiguration struct {
 	RoleSet, PermissionCheck bool
+	Platform                 bool
+	PlatformFreshMaximumAge  time.Duration
 	MaximumDuration          time.Duration
 	AdminNamespace           string
 	AdminKey                 [32]byte
@@ -100,15 +117,19 @@ type adminAuthorizationState struct {
 	ownsAdmin bool
 	safe      *identityhttp.SafeRateLimiter
 	owners    sync.Map // identity.TenantID -> *kernel.AdminRoleService
+	// platform is the platform catalog owner, set when HTTP.Platform is.
+	platform *kernel.PlatformCatalogService
 }
 
 const (
 	adminRoleAssignmentHistory = "identity_admin_role_assignments"
 	platformCatalogHistory     = "identity_platform_catalog"
 	platformRoleImpactHistory  = "identity_platform_role_impacts"
+	platformDeletionHistory    = "identity_platform_deletions"
 	adminRoleAssignmentVersion = 10100
 	platformCatalogVersion     = 10200
 	platformRoleImpactVersion  = 10300
+	platformDeletionVersion    = 10400
 )
 
 func validateAdminAuthorizationSelection(c StoreConfiguration) error {
@@ -125,7 +146,10 @@ func validateAdminAuthorizationSelection(c StoreConfiguration) error {
 	if h == nil {
 		return nil
 	}
-	if !h.RoleSet && !h.PermissionCheck || c.HTTPRate == nil || c.Session == nil || c.PasswordSignin == nil || c.PasswordSignin.TOTP == nil ||
+	if h.Platform && a.ControlPlaneTenantID == "" || h.PlatformFreshMaximumAge < 0 || h.PlatformFreshMaximumAge > session.PlatformAdminMaximumAge {
+		return invalid
+	}
+	if !h.RoleSet && !h.PermissionCheck && !h.Platform || c.HTTPRate == nil || c.Session == nil || c.PasswordSignin == nil || c.PasswordSignin.TOTP == nil ||
 		c.PasswordSignin.PreAuth == nil || c.PasswordSignin.PreAuth.Origin == "" || c.PasswordSignin.Native.Transport != password.CookieSignin ||
 		h.MaximumDuration < time.Millisecond || h.MaximumDuration > 30*time.Second {
 		return invalid
@@ -167,7 +191,7 @@ func composeAdminAuthorization(c StoreConfiguration, d ReferenceDependencies, ra
 	}
 	state.sessionDB, state.csrf, state.cookie, state.clock = login.Session, login.CSRFKey, login.Issuance.Cookie, validation.Clock
 	state.origin = identityhttp.Origin(c.PasswordSignin.PreAuth.Origin)
-	if h.RoleSet {
+	if h.RoleSet || h.Platform {
 		state.admin, state.ownsAdmin, err = selectReferenceAdminRate(organizationhttp.AdminRateConfig{
 			Shared: rate.backend, Namespace: h.AdminNamespace, Key: h.AdminKey, Denied: h.Denied, Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
 		}, candidates)
@@ -180,6 +204,12 @@ func composeAdminAuthorization(c StoreConfiguration, d ReferenceDependencies, ra
 			Shared: rate.backend, Namespace: h.SafeNamespace, Now: time.Now, Degraded: h.Degraded, MaximumDuration: c.HTTPRate.MaximumDuration, EmergencyMaximumKeys: h.EmergencyMaximumKeys,
 		})
 		if err != nil {
+			state.close()
+			return nil, invalid
+		}
+	}
+	if h.Platform {
+		if state.platform, err = state.platformService(); err != nil {
 			state.close()
 			return nil, invalid
 		}
@@ -291,7 +321,8 @@ func (o adminRoleSetOwner) AdminUserRoleSetWithAdmission(ctx context.Context, r 
 func (o adminRoleSetOwner) admit(admission session.AdminRoleSetAdmission) func(context.Context, kernel.Work, authorization.AdminUserRoleSetRequest) error {
 	return func(ctx context.Context, w kernel.Work, executed authorization.AdminUserRoleSetRequest) error {
 		intent, err := authorizationhttp.RoleSetIntent(o.tenant, executed)
-		if admitted, _, ok := admission.Actor(); err != nil || !ok || admitted != o.tenant || admission.Intent() != intent {
+		tenant, user, ok := admission.Actor()
+		if err != nil || !ok || tenant != o.tenant || executed.Actor.Kind != authorization.SubjectUser || string(executed.Actor.ID) != string(user) || admission.Intent() != intent {
 			return identity.ForbiddenError{}
 		}
 		return requireAdminSession(ctx, w, o.recheck, admission.Caller(), admission.CSRFToken(), admission.Validate)
@@ -377,17 +408,18 @@ func (s StoreSet) adminAuthorizationMigrationCatalog(ctx context.Context, catalo
 		return nil, identity.InvalidInputError{Field: "reference_admin_authorization_migrations"}
 	}
 	// One chain: role assignments, then the platform catalog, then the role
-	// impact history, which requires both.
+	// impact history, which requires both, then the deletion history.
 	assignments := kernel.AdminRoleAssignmentMigrationSource{Base: fixedMigrationSource(catalog[0].history), Version: adminRoleAssignmentVersion}
 	platform := kernel.PlatformCatalogMigrationSource{Base: assignments, Version: platformCatalogVersion}
-	history, err := (kernel.PlatformRoleImpactMigrationSource{Base: platform, Version: platformRoleImpactVersion}).Load(ctx)
+	impacts := kernel.PlatformRoleImpactMigrationSource{Base: platform, Version: platformRoleImpactVersion}
+	history, err := (kernel.PlatformDeletionMigrationSource{Base: impacts, Version: platformDeletionVersion}).Load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(history) < 3 {
+	if len(history) < 4 {
 		return nil, identity.InvalidInputError{Field: "reference_admin_authorization_migrations"}
 	}
-	steps := history[len(history)-3:]
+	steps := history[len(history)-4:]
 	for i, item := range []struct {
 		namespace string
 		guard     migrationGuard
@@ -395,6 +427,7 @@ func (s StoreSet) adminAuthorizationMigrationCatalog(ctx context.Context, catalo
 		{adminRoleAssignmentHistory, migrationGuard{version: adminRoleAssignmentVersion, schema: "identity", tables: []string{"user_role_assignments", "user_role_assignment_updates"}}},
 		{platformCatalogHistory, migrationGuard{version: platformCatalogVersion, schema: "identity", tables: []string{"platform_authorities", "platform_roles"}}},
 		{platformRoleImpactHistory, migrationGuard{version: platformRoleImpactVersion, schema: "identity", tables: []string{"platform_role_impacts"}}},
+		{platformDeletionHistory, migrationGuard{version: platformDeletionVersion, schema: "identity", tables: []string{"platform_deletion_starts", "platform_deletion_finishes"}}},
 	} {
 		step := steps[i]
 		if step.Version() != item.guard.version {

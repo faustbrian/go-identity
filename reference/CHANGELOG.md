@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Serve the platform catalog routes (permission statement and role create,
+  update and delete) on the control-plane tenant when
+  `HTTPAdminAuthorizationConfiguration.Platform` is set, with
+  `AdminAuthorizationConfiguration.ControlPlaneTenantID`. Each command
+  rechecks the administrator's session and request intent inside its Work.
+  Adds the platform deletion history at migration 10400.
+
 - `HTTPSocialOAuthConfiguration.Popup` mounts popup signin: the popup mode
   of signin-start, the popup result page at the callback and
   `POST /v1/oauth/popup-complete`. It requires SigninStart and

@@ -126,6 +126,12 @@ func (s *Server) auditHTTPFeature(network identityhttp.NetworkConfig) (*identity
 		return nil, err
 	}
 	ops = append(ops, holds...)
+	// The platform catalog routes are identity/reference operations too.
+	platform, err := s.platformAuthorityOperations(network)
+	if err != nil {
+		return nil, err
+	}
+	ops = append(ops, platform...)
 	if len(ops) == 0 {
 		return nil, nil
 	}

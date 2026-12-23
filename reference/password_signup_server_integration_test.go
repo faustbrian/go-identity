@@ -4406,6 +4406,15 @@ END $$`); err != nil {
 	if authorizationRoutes && c.AdminAuthorization.HTTP.PermissionCheck {
 		wantOperations++
 	}
+	platformRoutes := authorizationRoutes && c.AdminAuthorization.HTTP.Platform
+	for _, operation := range []string{"identity.platform.permission-statement.create", "identity.platform.permission-statement.update", "identity.platform.permission-statement.delete", "identity.platform.role.create", "identity.platform.role.update", "identity.platform.role.delete"} {
+		if seen[operation] != platformRoutes {
+			t.Fatal("platform catalog routes differ from the selection", operation)
+		}
+		if platformRoutes {
+			wantOperations++
+		}
+	}
 	if seen["identity.admin.session-revoke"] != (c.HTTPAdminSessionRevoke != nil) {
 		t.Fatal("administrator session revoke OpenAPI selection differs from configured HTTP")
 	}
