@@ -26,6 +26,10 @@ type oneTapVerifiedCallbackGrant struct {
 	Grant            kernel.CapabilityPlan
 	IssuedAt         time.Time
 	CiphertextDigest [32]byte
+	// GlobalVersion and TenantVersion are the directory authority versions
+	// the original start was admitted under, carried in the AEAD-authenticated
+	// custody.
+	GlobalVersion, TenantVersion uint64
 	// Keep private original device context behind a closure so diagnostic
 	// traversal cannot disclose it before a trusted completion uses it.
 	device func() string
@@ -187,7 +191,13 @@ func (s *OneTapStartService) loadCallbackGrant(ctx context.Context, original ses
 	if bounded.Err() != nil {
 		return out, bounded.Err()
 	}
+	if stored.GlobalVersion == 0 || stored.TenantVersion == 0 {
+		// Custody sealed before the start recorded its authority versions
+		// cannot prove it survived an authority advance; fail closed.
+		return out, identity.ForbiddenError{}
+	}
 	out.Original, out.Grant = b, meta
+	out.GlobalVersion, out.TenantVersion = stored.GlobalVersion, stored.TenantVersion
 	out.IssuedAt, out.CiphertextDigest = flow.IssuedAt, sha256.Sum256(ciphertext)
 	if s.selected.Mode == session.PreAuthProviderRedirect {
 		device := stored.Device

@@ -35,6 +35,11 @@ type oneTapStoredCallbackGrant struct {
 	// Redirect POST cannot supply the start's trusted stable device. Keep it
 	// sealed for future original-cookie-bound completion, never as a public hint.
 	Device string `json:",omitempty"`
+	// Directory authority versions the start was admitted under. A callback
+	// completes only while they are still current, so a flow started before a
+	// global or tenant authority advance, such as a compromise or logout, dies
+	// with it. Custody without them predates this rule and is refused.
+	GlobalVersion, TenantVersion uint64 `json:",omitempty"`
 }
 
 func (p *oneTapStartPhase) outputAAD(generation uint64) (envelope.Context, error) {
@@ -106,7 +111,8 @@ func (p *oneTapStartPhase) generateOutput(ctx context.Context, generation uint64
 			return identity.ForbiddenError{}
 		}
 		var err error
-		stored := oneTapStoredCallbackGrant{Original: rpStoredBinding(b), Grant: rpStoredGrant(plan.Grants[0]), Proof: proof}
+		stored := oneTapStoredCallbackGrant{Original: rpStoredBinding(b), Grant: rpStoredGrant(plan.Grants[0]), Proof: proof,
+			GlobalVersion: p.input.GlobalVersion, TenantVersion: p.input.TenantVersion}
 		if s.selected.Mode == session.PreAuthProviderRedirect {
 			stored.Device = p.request.Device
 		}

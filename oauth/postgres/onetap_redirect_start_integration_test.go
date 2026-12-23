@@ -140,8 +140,11 @@ func TestOneTapRedirectStartCommitsOriginalAndEncryptedDevice(t *testing.T) {
 		Grant    rpStoredGrant
 		Proof    []byte
 		Device   string `json:",omitempty"`
+		// The start's admitted directory authority versions.
+		GlobalVersion, TenantVersion uint64 `json:",omitempty"`
 	}
-	if err := owner.openOneTap(ctx, aad, ciphertext, 65536, &sealed); err != nil || sealed.Device != spec.Device || len(sealed.Proof) == 0 {
+	if err := owner.openOneTap(ctx, aad, ciphertext, 65536, &sealed); err != nil || sealed.Device != spec.Device || len(sealed.Proof) == 0 ||
+		sealed.GlobalVersion == 0 || sealed.TenantVersion == 0 {
 		t.Fatal("sealed callback grant did not retain original trusted device", err)
 	}
 	clear(sealed.Proof)

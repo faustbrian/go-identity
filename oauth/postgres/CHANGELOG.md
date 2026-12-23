@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A One Tap callback, sign-in or link, completes only while the directory
+  authority its start was admitted under is current. A global or tenant
+  authority advance, such as a compromise or a global logout, ends every
+  earlier flow. The start's AEAD-authenticated custody now carries those
+  versions; custody sealed before this change is refused at the callback and
+  simply expires.
+
 - Add form_post signin. `FormPostMigrationSource` admits the form_post
   response mode for existing-account signin transactions in two history
   versions: the first adds the replacement constraint NOT VALID and drops

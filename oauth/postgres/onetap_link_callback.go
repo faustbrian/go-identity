@@ -229,7 +229,9 @@ func (s *OneTapLinkCompletionService) authenticate(ctx context.Context, r OneTap
 	if err != nil {
 		return nil, err
 	}
-	if !directory.Enabled {
+	// The start's authority must still be current: a global or tenant
+	// advance after it, such as a compromise or logout, ends the flow.
+	if !directory.Enabled || directory.GlobalVersion != grant.GlobalVersion || directory.TenantVersion != grant.TenantVersion {
 		return nil, identity.ForbiddenError{}
 	}
 	sessionDirectory, actor, policy, err := sessionpg.OriginalSessionAdmission(start.link.session.Profile, link.observed, b)

@@ -282,7 +282,9 @@ func (s *OneTapCompletionService) callback(ctx context.Context, r oneTapCallback
 	if err != nil {
 		return out, err
 	}
-	if !directory.Enabled {
+	// The start's authority must still be current: a global or tenant
+	// advance after it, such as a compromise or logout, ends the flow.
+	if !directory.Enabled || directory.GlobalVersion != grant.GlobalVersion || directory.TenantVersion != grant.TenantVersion {
 		return out, identity.ForbiddenError{}
 	}
 	intent := oneTapSubmittedCallbackIntent(c.IntentKey, digest, x)

@@ -31,6 +31,9 @@ func (s *OneTapStartService) openOneTapRetirementGrant(ctx context.Context, orig
 		Grant    rpStoredGrant
 		Proof    oneTapRetirementDiscardedProof
 		Device   string `json:",omitempty"`
+		// Retirement does not depend on the start's authority versions, and
+		// retires custody sealed before they were recorded.
+		GlobalVersion, TenantVersion uint64 `json:",omitempty"`
 	}
 	if err := s.openOneTapClassified(ctx, aad, ciphertext, 65536, &stored); err != nil {
 		return kernel.CapabilityPlan{}, err
