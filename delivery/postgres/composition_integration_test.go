@@ -415,6 +415,7 @@ func testPublicComposition(t *testing.T, mode string) {
 				return
 			}
 			testPublicReconciliation(t, ctx, pool, owned, public, config, policy, templates, request, first, queryFixture, &permit)
+			testFlowReconciliation(t, ctx, pool, public, b, input, queryFixture, &permit)
 			return
 		}
 		if mode == "public-worker" {
@@ -825,6 +826,7 @@ func testPublicComposition(t *testing.T, mode string) {
 				t.Fatal("metadata-only receipt composition", err)
 			}
 			testReceiptAwareStatus(t, ctx, pool, public, retired, request, &permit)
+			testFlowReceipt(t, ctx, pool, public, b, input, &permit)
 		}
 		return
 	}

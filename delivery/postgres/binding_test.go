@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -270,5 +271,19 @@ func TestTargetBindingMatchesSubjectKindNotText(t *testing.T) {
 	}
 	if got := bindingTarget(identity.CommandBinding{UserID: "user-a"}); got != userTarget("user-a") {
 		t.Fatal("user binding target", got)
+	}
+}
+
+func TestFlowIDsPassSubjectValidation(t *testing.T) {
+	flow, err := identity.NewSubjectID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent := strings.Repeat("a", 64)
+	// Generated subject IDs and base64url pre-auth IDs.
+	for _, id := range []string{string(flow), "AQEBAQEBAQEBAQEBAQEB-_"} {
+		if !safeID(id, false) || validateCancellation(delivery.CancelRequest{TenantID: "tenant-a", IntentID: delivery.IntentID(intent), Reason: "provider-receipt"}, id) != nil {
+			t.Fatal("flow ID refused as a delivery subject", id)
+		}
 	}
 }

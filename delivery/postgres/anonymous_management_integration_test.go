@@ -41,7 +41,7 @@ func reserveIntentAuditRoles(t *testing.T, ctx context.Context, pool *pgxpool.Po
 // durable effects use the real owners and an isolated PostgreSQL database.
 func TestAnonymousDeliveryUserManagementIsolation(t *testing.T) {
 	ctx, pool := intentDatabase(t)
-	for _, sql := range []string{attemptSchemaSQL, stateSchemaSQL, receiptSchemaSQL} {
+	for _, sql := range []string{attemptSchemaSQL, stateSchemaSQL, receiptSchemaSQL, reconciliationSchemaSQL} {
 		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +166,8 @@ func TestAnonymousDeliveryUserManagementIsolation(t *testing.T) {
 			} else {
 				_, err = receipts.recordIn(ctx, receiptTestSQL(tx), q, target)
 			}
-			if errors.Is(err, delivery.ErrNotFound) || err == nil {
+			// The kind check passed; only the unattempted state refuses it.
+			if !errors.Is(err, delivery.ErrConflict) {
 				t.Fatal("flow target did not reach its own flow-bound effect", err)
 			}
 		})

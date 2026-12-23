@@ -545,7 +545,9 @@ use `ReceiptFlowOperation` / `ReconcileFlowOperation` and authorize resource
 `identity.anonymous-flow/<flow>`, decided for the provider service account.
 The retained binding's own subject kind must match: a flow and a user spelled
 alike never cross. Status-get and cancel stay user-only, and ordinary
-notification retry stays user-bound.
+notification retry stays user-bound: with a retry profile selected, a
+transient-failure observation for a flow-bound effect is refused with
+`ErrConflict` and writes nothing.
 
 `EnqueueService.RecordReceipt` accepts `ReceiptCommandRequest`: trusted binding
 and current actor policy plus untrusted `SignedReceiptCallback` and the original
