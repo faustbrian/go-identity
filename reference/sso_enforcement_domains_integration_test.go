@@ -175,7 +175,7 @@ func (f *referenceEnforcementAdminFixture) proveLegacyRecoveryAfterEmergencyDisa
 
 // proveEnforcementUpdateV1 drives the v1 operation through the real native
 // owners from the disabled policy at revision 3.
-func (f *referenceEnforcementAdminFixture) proveEnforcementUpdateV1(t *testing.T, ctx context.Context, stores liveStores, activation *ssopg.EnforcementActivationService,
+func (f *referenceEnforcementAdminFixture) proveEnforcementUpdateV1(t *testing.T, ctx context.Context, stores liveStores, activation, receiptDenying *ssopg.EnforcementActivationService,
 	admin ssopg.EnforcementAdminRequest, factor session.MFAAuthenticationSpec, crypto *envelope.Service,
 ) {
 	t.Helper()
@@ -224,6 +224,33 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementUpdateV1(t *testing.T
 	if err != nil || !reflect.DeepEqual(replay, first) {
 		t.Fatal("same CommandID and key did not return the original completion", err)
 	}
+	// Drift the routed provider's version between the attempts: recomputing the
+	// intent would now differ, so only the journaled lookup returns the original.
+	f.execEnforcementFixture(t, ctx, stores, `UPDATE sso_providers.providers SET metadata_version=metadata_version+1
+ WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`, otpTenant, string(f.organization), string(f.activation.provider))
+	drifted, err := service.EnforcementUpdate(ctx, admin, activate)
+	f.execEnforcementFixture(t, ctx, stores, `UPDATE sso_providers.providers SET metadata_version=metadata_version-1
+ WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`, otpTenant, string(f.organization), string(f.activation.provider))
+	if err != nil || !reflect.DeepEqual(drifted, first) {
+		t.Fatal("a same-CommandID retry after provider version drift did not return the original completion", err)
+	}
+	// An owner whose receipt QueryPolicy denies enforcement receipts cannot
+	// find the command, so the same drifted retry recomputes and fails closed:
+	// no success, no disclosed completion and no new revision.
+	denied, err := ssopg.NewEnforcementUpdateKeyedService(receiptDenying, f.enforcementDeactivationForDomains(t, ctx, stores),
+		ssopg.EnforcementUpdateKeyedConfig{RequestKeys: requestKeys, Envelope: crypto, KeyReference: "issue-envelope"})
+	if err != nil {
+		t.Fatal("compose the receipt-denying v1 owner", err)
+	}
+	f.execEnforcementFixture(t, ctx, stores, `UPDATE sso_providers.providers SET metadata_version=metadata_version+1
+ WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`, otpTenant, string(f.organization), string(f.activation.provider))
+	blind, blindErr := denied.EnforcementUpdate(ctx, admin, activate)
+	f.execEnforcementFixture(t, ctx, stores, `UPDATE sso_providers.providers SET metadata_version=metadata_version-1
+ WHERE tenant_id=$1 AND organization_id=$2 AND provider_id=$3`, otpTenant, string(f.organization), string(f.activation.provider))
+	if blindErr == nil || blind.PolicyVersion != 0 || blind.Completion.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("a receipt-denying owner disclosed or reapplied the drifted retry", blindErr)
+	}
+	f.assertEnforcementPolicy(t, ctx, stores, "4", "required")
 	otherKey := activate
 	otherKey.IdempotencyKey = key("v1-activate-other")
 	if result, err := service.EnforcementUpdate(ctx, admin, otherKey); !errors.Is(err, sso.ConflictError{}) || result.PolicyVersion != 0 {

@@ -43,6 +43,8 @@ func requiredSSOMigrationCatalog(ctx context.Context, catalog []migrationHistory
 	}
 	if err := appendEnterpriseMigration(ctx, &enforcement, "sso/postgres", ssopg.EnforcementPolicyDomainsMigrationSource{Version: 3}, migrationGuard{
 		version: 3, schema: "sso_providers", tables: []string{"enforcement_policy_domains"},
+		constraints: []string{"enforcement_policy_domains.enforcement_policy_domains_pkey",
+			"enforcement_policy_domains.enforcement_policy_domains_tenant_id_organization_id_fkey"},
 	}); err != nil {
 		return nil, err
 	}

@@ -177,6 +177,13 @@ func (f *referenceEnforcementAdminFixture) enforcementNativeBearerSignin(t *test
 	features reference.FeatureSet, mailbox identifier.Input, device string, witness *referenceEnforcementSigninWitness,
 ) (password.SigninResult, error) {
 	t.Helper()
+	return f.enforcementNativeBearerSigninWith(t, ctx, stores, features, mailbox, device, witness, "synthetic-registration-password")
+}
+
+func (f *referenceEnforcementAdminFixture) enforcementNativeBearerSigninWith(t *testing.T, ctx context.Context, stores liveStores,
+	features reference.FeatureSet, mailbox identifier.Input, device string, witness *referenceEnforcementSigninWitness, plain string,
+) (password.SigninResult, error) {
+	t.Helper()
 	c := f.configuration
 	if c.DurableAdmission == nil {
 		t.Fatal("native bearer setup requires the real durable risk owner")
@@ -243,7 +250,7 @@ func (f *referenceEnforcementAdminFixture) enforcementNativeBearerSignin(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	secret, err := primitive.NewSecret([]byte("synthetic-registration-password"))
+	secret, err := primitive.NewSecret([]byte(plain))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -661,6 +668,21 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementActivation(t *testing
 			denied.Issuance.Token != (session.Token{}) || denied.Issuance.Session != (session.Session{}) {
 			t.Fatal("required SSO did not deny the genuine password-only attempt through the selected native policy", err)
 		}
+		// The concealed denial must be indistinguishable from a genuine wrong
+		// password for the same user, field by field. Each attempt allocates its
+		// own command and pre-auth flow, so only those correlation values differ.
+		wrong, wrongErr := f.enforcementNativeBearerSigninWith(t, ctx, stores, fixture.features, "enforcement-recipient@example.invalid", "enforcement-required-wrong-password", nil, "not-the-registration-password")
+		wrongIssue, deniedIssue := wrong.Issuance, denied.Issuance
+		attemptIDs := wrongIssue.CommandID != "" && deniedIssue.CommandID != "" && wrongIssue.CommandID != deniedIssue.CommandID
+		wrongIssue.CommandID, deniedIssue.CommandID = "", ""
+		if (wrongErr == nil) != (err == nil) || wrong.Transport != denied.Transport || wrong.State != denied.State || wrong.SessionID != denied.SessionID ||
+			!attemptIDs || !reflect.DeepEqual(wrongIssue, deniedIssue) || wrong.CSRFToken != denied.CSRFToken ||
+			reflect.ValueOf(wrong.Recovery).IsZero() != reflect.ValueOf(denied.Recovery).IsZero() ||
+			!reflect.DeepEqual(wrong.Challenge, denied.Challenge) || !reflect.DeepEqual(wrong.RequiredChange, denied.RequiredChange) {
+			t.Fatalf("required-SSO denial is distinguishable from a wrong password: wrongErr=%v err=%v outcome=%v/%v replayed=%t/%t retry=%v/%v attemptIDs=%t recoveryZero=%t/%t",
+				wrongErr, err, wrong.Issuance.CommitOutcome, denied.Issuance.CommitOutcome, wrong.Issuance.Replayed, denied.Issuance.Replayed,
+				wrong.Issuance.RetryAfter, denied.Issuance.RetryAfter, attemptIDs, reflect.ValueOf(wrong.Recovery).IsZero(), reflect.ValueOf(denied.Recovery).IsZero())
+		}
 	}
 	if fixture.recoveryOwnerSignin {
 		if fixture.afterRequired == nil {
@@ -670,7 +692,18 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementActivation(t *testing
 	}
 	if fixture.deactivation {
 		f.proveOrdinaryEnforcementDeactivation(t, ctx, stores, request.Authentication)
-		f.proveEnforcementUpdateV1(t, ctx, stores, service, request.Authentication, factor, crypto)
+		// The v1 owner's receipt query must authorize the administrator's own
+		// enforcement.update receipts: a same-CommandID retry looks its command
+		// up before recomputing the intent.
+		receipts := coordinator
+		receipts.QueryPolicy = &kernel.CommandQueryPolicy{Clock: admin.Session.Validation.Clock, PolicyVersion: 9,
+			Authorization: referenceEnforcementUpdateReceiptPolicy{f.owner}}
+		v1, err := ssopg.NewEnforcementActivationService(stores.pool, ssopg.EnforcementActivationConfig{Administration: admin,
+			ProviderRouter: router, BreakGlassIssuer: issue, PolicyID: "reference-required-sso", Coordinator: receipts})
+		if err != nil {
+			t.Fatal("compose the v1 activation owner", err)
+		}
+		f.proveEnforcementUpdateV1(t, ctx, stores, v1, service, request.Authentication, factor, crypto)
 		return
 	}
 	f.proveLegacyRequiredPolicyBlocksOrdinaryDisable(t, ctx, stores, request.Authentication)

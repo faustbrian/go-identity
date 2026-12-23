@@ -218,7 +218,7 @@ func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, 
 	}
 
 	wrongDomain := map[string]any{"organizationID": org, "expectedVersion": 2, "mode": "disabled", "domain": "other-enforcement.example.invalid"}
-	status, _, _ = invoke(wrongDomain, "reference-enforcement-https-disabled-wrong", csrf, cookies)
+	status, wrongWire, _ := invoke(wrongDomain, "reference-enforcement-https-disabled-wrong", csrf, cookies)
 	// The refused command is journaled as aborted, with no audit or event.
 	afterConflict := read()
 	expected := requiredState
@@ -226,7 +226,16 @@ func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, 
 	if status != http.StatusConflict || afterConflict != expected {
 		t.Fatal("HTTPS disable with a domain other than the recorded one did not conflict without effects", status)
 	}
-	baseline.commands++
+	stale := map[string]any{"organizationID": org, "expectedVersion": 1, "mode": "disabled", "domain": domain}
+	status, staleWire, _ := invoke(stale, "reference-enforcement-https-disabled-stale", csrf, cookies)
+	if status != http.StatusConflict || !bytes.Equal(staleWire, wrongWire) {
+		t.Fatal("wrong-domain 409 body differs from a stale-revision 409 body", status)
+	}
+	if afterStale := read(); afterStale.version != "2" || afterStale.mode != "required" || afterStale.audits != requiredState.audits {
+		t.Fatal("stale-revision disable changed the required policy")
+	}
+	// Count the aborted commands both refusals journaled.
+	baseline.commands += read().commands - requiredState.commands
 	disabled := map[string]any{"organizationID": org, "expectedVersion": 2, "mode": "disabled", "domain": domain}
 	status, disabledWire, deactivated := invoke(disabled, "reference-enforcement-https-disabled", csrf, cookies)
 	if status != http.StatusOK || deactivated.Version != 3 || deactivated.Mode != "disabled" || deactivated.Completion.CommandID == activated.Completion.CommandID {
