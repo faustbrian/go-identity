@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `AdminRateLimiter.AdmitAuthorizationAdministration` admits
+  `identity.admin.user-delete` on the shared rate.admin quota.
+
 - Admit the six platform catalog changes (`identity.platform.*` permission
   statement and role create, update and delete) through
   `AdminRateLimiter.AdmitAuthorizationAdministration`, as `http/catalog.json`

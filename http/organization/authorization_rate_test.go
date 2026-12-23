@@ -274,7 +274,8 @@ func TestAuthorizationAdministrationRateAdmitsOnlyRateAdminOperations(t *testing
 }
 
 // Every operation http/catalog.json selects for rate.admin among the
-// authorization routes is admitted on the shared quota.
+// authorization routes and the admin user deletion is admitted on the shared
+// quota.
 func TestAuthorizationAdministrationRateAdmitsTheCatalogRateAdminOperations(t *testing.T) {
 	var catalog struct {
 		Operations []struct {
@@ -288,7 +289,7 @@ func TestAuthorizationAdministrationRateAdmitsTheCatalogRateAdminOperations(t *t
 	}
 	selected := 0
 	for _, op := range catalog.Operations {
-		if op.RatePolicy == nil || *op.RatePolicy != "rate.admin" || op.ID != "identity.admin.user-role-set" && !strings.HasPrefix(op.ID, "identity.platform.") {
+		if op.RatePolicy == nil || *op.RatePolicy != "rate.admin" || op.ID != "identity.admin.user-role-set" && op.ID != "identity.admin.user-delete" && !strings.HasPrefix(op.ID, "identity.platform.") {
 			continue
 		}
 		selected++
@@ -305,7 +306,7 @@ func TestAuthorizationAdministrationRateAdmitsTheCatalogRateAdminOperations(t *t
 			t.Fatal("rate.admin authorization operation refused", op.ID, retry, err)
 		}
 	}
-	if selected != 7 {
+	if selected != 8 {
 		t.Fatal("catalog rate.admin authorization operations changed", selected)
 	}
 }

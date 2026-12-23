@@ -650,8 +650,10 @@ func (l *AdminRateLimiter) AdmitSessionAdministration(ctx context.Context, facts
 // or failed auditing returns ErrRateUnavailable without a retry hint. Invalid
 // inputs and nil/closed owners return ErrInvalidInput before backend access.
 // authorizationAdministrationOperations are the rate.admin authorization
-// operations of http/catalog.json.
+// operations of http/catalog.json, with the admin user deletion, which the
+// authorization routes' administrator session admission also guards.
 var authorizationAdministrationOperations = map[string]bool{
+	"identity.admin.user-delete":                    true,
 	"identity.admin.user-role-set":                  true,
 	"identity.platform.permission-statement.create": true,
 	"identity.platform.permission-statement.update": true,
