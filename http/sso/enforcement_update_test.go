@@ -19,7 +19,7 @@ import (
 )
 
 const enforcementRequiredBody = `{"organizationID":"configured-organization","expectedVersion":3,"mode":"required","providerID":"configured-provider","domain":"login.example.com"}`
-const enforcementDisabledBody = `{"organizationID":"configured-organization","expectedVersion":3,"mode":"disabled"}`
+const enforcementDisabledBody = `{"organizationID":"configured-organization","expectedVersion":3,"mode":"disabled","domain":"login.example.com"}`
 
 // These doubles delimit transport proof. Real factor custody, lockout safety,
 // organization authorization and durable key recovery belong to Reference.
@@ -132,8 +132,8 @@ func TestEnforcementUpdateHTTPExactProfilesCustodyAndSafeResult(t *testing.T) {
 			if tc.mode == "required" && (owner.request.ProviderID != "configured-provider" || owner.request.Domain != "login.example.com") {
 				t.Fatal("activation lost explicit verified-route selection")
 			}
-			if tc.mode == "disabled" && (owner.request.ProviderID != "" || owner.request.Domain != "") {
-				t.Fatal("deactivation invented provider dependency")
+			if tc.mode == "disabled" && (owner.request.ProviderID != "" || owner.request.Domain != "login.example.com") {
+				t.Fatal("deactivation invented a provider or lost its recorded domain")
 			}
 		})
 	}
@@ -164,6 +164,8 @@ func TestEnforcementUpdateHTTPRejectsBeforeNativeWork(t *testing.T) {
 		{"missing domain", strings.Replace(enforcementRequiredBody, `,"domain":"login.example.com"`, ``, 1), nil, 400},
 		{"noncanonical domain", strings.Replace(enforcementRequiredBody, `login.example.com`, `Login.example.com`, 1), nil, 400},
 		{"disabled route", strings.Replace(enforcementRequiredBody, `"required"`, `"disabled"`, 1), nil, 400},
+		{"disabled without domain", strings.Replace(enforcementDisabledBody, `,"domain":"login.example.com"`, ``, 1), nil, 400},
+		{"disabled noncanonical domain", strings.Replace(enforcementDisabledBody, `login.example.com`, `Login.example.com`, 1), nil, 400},
 		{"caller recovery", strings.Replace(enforcementRequiredBody, `"expectedVersion":3`, `"expectedVersion":3,"recoveryExclusions":["other"]`, 1), nil, 400},
 		{"caller command", strings.Replace(enforcementRequiredBody, `"expectedVersion":3`, `"expectedVersion":3,"commandID":"other"`, 1), nil, 400},
 		{"version zero", strings.Replace(enforcementRequiredBody, `"expectedVersion":3`, `"expectedVersion":0`, 1), nil, 400},

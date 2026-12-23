@@ -48,7 +48,8 @@ func (EnforcementUpdateBrowser) MarshalText() ([]byte, error) {
 
 // EnforcementUpdateRequest selects only the native disabled-to-required or
 // required-to-disabled profile. Required mode carries one explicit OIDC provider
-// and verified domain; disabled mode carries neither. OrganizationID only
+// and verified domain; disabled mode carries no provider and the current
+// required revision's recorded domain. OrganizationID only
 // corroborates the native owner's trusted scope and grants no authority.
 // Preserve all fields and Key across retries; the owner retains command identity.
 type EnforcementUpdateRequest struct {
@@ -265,7 +266,13 @@ func enforcementUpdateDecode(body map[string]json.RawMessage, key identity.Idemp
 		}
 		request.ProviderID = sso.ProviderID(provider)
 	case "disabled":
-		if len(body) != 3 {
+		// Native deactivation compares this domain with the current revision's
+		// recorded domain under the policy row lock; a mismatch is a conflict.
+		if len(body) != 4 || !providerUpdateString(body, "domain", &request.Domain, true) {
+			return invalid()
+		}
+		canonical, err := organization.CanonicalDomain(request.Domain)
+		if err != nil || canonical != request.Domain {
 			return invalid()
 		}
 	}

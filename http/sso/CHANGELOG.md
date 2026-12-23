@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The enforcement-update disable profile now requires `domain`, the current
+  required revision's recorded domain, which native deactivation compares
+  under the policy row lock; a different domain is a conflict. Callers must
+  send it; a disable without it is invalid.
+
 - Open `ProviderCredentialsRotateConfig.EnabledCutover` to the OAuth2 and SAML
   credential routes. Each selected route accepts `enabled-immediate` for its
   own installed credential; unselected routes keep byte-identical schemas.

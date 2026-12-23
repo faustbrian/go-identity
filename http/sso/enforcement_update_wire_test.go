@@ -46,9 +46,9 @@ func TestEnforcementUpdateWireMatchesHTTPAndCanonicalProfiles(t *testing.T) {
 	for i, mode := range []string{"required", "disabled"} {
 		profile := profiles[i].(map[string]any)
 		properties := profile["properties"].(map[string]any)
-		fields := []any{"organizationID", "expectedVersion", "mode"}
+		fields := []any{"organizationID", "expectedVersion", "mode", "domain"}
 		if mode == "required" {
-			fields = append(fields, "providerID", "domain")
+			fields = []any{"organizationID", "expectedVersion", "mode", "providerID", "domain"}
 		}
 		if profile["additionalProperties"] != false || !slices.Equal(profile["required"].([]any), fields) || len(properties) != len(fields) || properties["mode"].(map[string]any)["const"] != mode {
 			t.Fatal("open or mistagged native profile", mode)
@@ -121,7 +121,7 @@ func FuzzEnforcementUpdateWire(f *testing.F) {
 				t.Fatal("invalid activation profile accepted")
 			}
 		case "disabled":
-			if len(body) != 3 || request.ProviderID != "" || request.Domain != "" {
+			if len(body) != 4 || request.ProviderID != "" || request.Domain == "" {
 				t.Fatal("invalid deactivation profile accepted")
 			}
 		default:
