@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `GlobalCompromiseReconciler`, the only production caller of the
+  identity/risk global-cascade acknowledgements. `RecordCheckpoint` persists
+  a risk/valkey observation for a configured tenant's current healthy epoch;
+  `Reconcile` acknowledges a compromise or logout cascade once only when every
+  tenant has a checkpoint observed at or after the request, within the
+  freshness window and still on its healthy epoch, and the installed risk
+  schema passes the no-global-binding proof. Otherwise it returns
+  `ErrGlobalCompromisePending`. `GlobalCompromiseCheckpointMigrationSource`
+  adds the checkpoint table.
+
 - Add the risk schema no-global-binding proof used by the identity/risk
   global-compromise acknowledgement: a closed allowlist of every risk table
   and column with its exact type, a check that no foreign key leaves the risk

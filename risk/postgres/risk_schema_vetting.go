@@ -104,6 +104,13 @@ var riskContributorGlobalBindings = map[string]string{
 // with exact types, the union across every documented risk migration source.
 // Adding a table, column or type requires reviewing it for a global binding.
 var riskSchemaAllowlist = map[string]map[string]string{
+	"global_compromise_checkpoints": {
+		"cascade_id":       "text",
+		"epoch":            "bytea",
+		"namespace_digest": "bytea",
+		"observed_at":      "timestamp with time zone",
+		"tenant_id":        "text",
+	},
 	"captcha_configuration_effects": {
 		"after_revision":       "smallint",
 		"command_id":           "bytea",

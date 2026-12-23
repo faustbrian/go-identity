@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	kernel "github.com/faustbrian/go-identity/postgres"
 )
 
 // Every kernel contributor this package defines must declare its global
@@ -69,5 +71,15 @@ func TestRiskSchemaAllowlistHasNoGlobalAuthorityType(t *testing.T) {
 				t.Fatal("allowlist admits a global-authority binding", table, column, typ)
 			}
 		}
+	}
+}
+
+func TestGlobalCompromiseReconcilerRejectsInvalidConfiguration(t *testing.T) {
+	if r, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{}); err == nil || r != nil {
+		t.Fatal("zero reconciler configuration accepted")
+	}
+	var r *GlobalCompromiseReconciler
+	if _, err := r.Reconcile(t.Context(), GlobalCompromiseCascade, kernel.RiskGlobalConsumerScope{}); err == nil {
+		t.Fatal("nil reconciler reconciled")
 	}
 }

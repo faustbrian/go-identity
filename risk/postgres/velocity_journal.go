@@ -51,14 +51,16 @@ func (VelocityJournalConfig) MarshalText() ([]byte, error) {
 // reconciliation and fenced replay remain separate authorities.
 type VelocityJournal struct{ state *velocityJournal }
 type velocityJournal struct {
-	pool      *database.Pool
-	schema    string
-	namespace []byte
-	key       []byte
-	policy    risk.Policy
-	keys      []risk.CounterDigestKey
-	timeout   time.Duration
-	replay    risk.VelocityReplayIdentity
+	pool   *database.Pool
+	schema string
+	// schemaName is the unquoted configured schema, for catalog queries.
+	schemaName string
+	namespace  []byte
+	key        []byte
+	policy     risk.Policy
+	keys       []risk.CounterDigestKey
+	timeout    time.Duration
+	replay     risk.VelocityReplayIdentity
 }
 
 func (VelocityJournal) Format(s fmt.State, _ rune) {
@@ -104,7 +106,7 @@ func NewVelocityJournal(c VelocityJournalConfig) (VelocityJournal, error) {
 	}
 	key := slices.Clone(c.JournalKey)
 	namespace := replay.Namespace()
-	return VelocityJournal{state: &velocityJournal{pool: c.Pool, schema: pgx.Identifier{c.Schema}.Sanitize(), namespace: namespace[:], key: key, policy: c.Policy, keys: slices.Clone(c.Keys), timeout: c.Timeout, replay: replay}}, nil
+	return VelocityJournal{state: &velocityJournal{pool: c.Pool, schema: pgx.Identifier{c.Schema}.Sanitize(), schemaName: c.Schema, namespace: namespace[:], key: key, policy: c.Policy, keys: slices.Clone(c.Keys), timeout: c.Timeout, replay: replay}}, nil
 }
 
 func velocityNamespace(s string) bool {
