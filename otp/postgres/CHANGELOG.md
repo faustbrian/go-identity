@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Journal a phone signup verification send refused by the number's resend
+  interval or hourly limit as a definite refusal, for an available and an
+  already taken number alike; `SendService` returns `otp.SendLimitedError`.
+
 - Key an email password reset's send family on the address alone, and add
   `EmailPasswordResetIssuer.ChargeSuppressed`, which charges that family for
   a reset that found no account, and `EmailPasswordResetIssuer.SendRetryAfter`.

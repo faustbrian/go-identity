@@ -484,7 +484,10 @@ func (p *authenticationSendContributor) ValidateFeatureCommand(command identity.
 }
 func (p *authenticationSendContributor) ApplyFeature(ctx context.Context, w kernel.Work, command identity.Command) (identity.FeatureReceipt, error) {
 	if p.store.phoneSignup != nil {
-		return p.applyPhoneSignupSend(ctx, w, command)
+		// A taken number charges the same family as an available one, so a
+		// limited resend is the same refusal for both.
+		receipt, err := p.applyPhoneSignupSend(ctx, w, command)
+		return receipt, denySendLimited(ctx, w, p, command, err)
 	}
 	if isSuppressedSend(command) {
 		return p.applySuppressedSend(ctx, w, command)

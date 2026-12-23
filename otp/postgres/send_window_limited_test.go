@@ -134,3 +134,9 @@ func TestEmailPasswordResetFamilyIgnoresTheSubject(t *testing.T) {
 		}
 	}
 }
+
+func TestKernelAllowsTheOTPSendLimitedCodeForPhoneSignup(t *testing.T) {
+	if !kernel.OTPSendLimitedOperation(phoneSignupSendOperation()) {
+		t.Fatal("kernel refuses the OTP send-limited code for the phone signup send")
+	}
+}
