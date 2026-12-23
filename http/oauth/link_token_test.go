@@ -94,6 +94,7 @@ func linkTokenFixture(t *testing.T) (oauthhttp.LinkTokenConfig, oauthhttp.Config
 	r.Header.Set("Origin", "https://app.example")
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("X-CSRF-Token", base64.RawURLEncoding.EncodeToString(make([]byte, 32)))
+	r.Header.Set("Idempotency-Key", "link-token-key")
 	r.AddCookie(&http.Cookie{Name: "__Host-identity_session", Value: strings.Repeat("A", 43)})
 	return config, link, owner, func() int { return len(backend.requests) }, r
 }
@@ -118,7 +119,7 @@ func TestLinkTokenLinksThroughNativeOwner(t *testing.T) {
 		t.Fatal("committed token link was not projected", w.Code, w.Body.String())
 	}
 	got := owner.last
-	if owner.calls != 1 || owner.sources != 1 || requests() != 2 || got.Provider != "configured" || got.TenantID != "tenant" || got.Origin != "https://app.example" || got.Network != "192.0.2.1" || got.Session.Token() != strings.Repeat("A", 43) || got.CSRFToken == (session.CSRFToken{}) || owner.token != "header.payload.signature" || got.Credential.Audience != "com.example.ios" {
+	if owner.calls != 1 || owner.sources != 1 || requests() != 2 || got.Provider != "configured" || got.TenantID != "tenant" || got.Origin != "https://app.example" || got.Network != "192.0.2.1" || got.Session.Token() != strings.Repeat("A", 43) || got.CSRFToken == (session.CSRFToken{}) || got.IdempotencyKey == (identity.IdempotencyKey{}) || owner.token != "header.payload.signature" || got.Credential.Audience != "com.example.ios" {
 		t.Fatal("link-token lost its original request scope")
 	}
 	if !owner.sourceVariant.Token() {
@@ -160,9 +161,9 @@ func TestLinkTokenAdmissionOrderAndShape(t *testing.T) {
 		}
 	})
 	for name, change := range map[string]func(*http.Request){
-		"missing csrf":    func(r *http.Request) { r.Header.Del("X-CSRF-Token") },
-		"other origin":    func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
-		"idempotency key": func(r *http.Request) { r.Header.Set("Idempotency-Key", "key") },
+		"missing csrf":            func(r *http.Request) { r.Header.Del("X-CSRF-Token") },
+		"other origin":            func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
+		"missing idempotency key": func(r *http.Request) { r.Header.Del("Idempotency-Key") },
 		"no session": func(r *http.Request) {
 			r.Header.Del("Cookie")
 		},

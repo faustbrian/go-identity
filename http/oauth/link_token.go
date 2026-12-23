@@ -77,10 +77,11 @@ func newLinkTokenOperation(c LinkTokenConfig) (identityhttp.OperationDescriptor,
 }
 
 // NewLinkTokenHandler selects only POST /v1/account/link-token. It requires
-// exact HTTPS tenant and Origin, the session cookie, its X-CSRF-Token and
-// closed bounded JSON {state, idToken, audience}. No Idempotency-Key, query,
-// nonce, user or callback alternatives are accepted: the transaction's own
-// one-use state and nonce key the operation. Provider/IP admission precedes
+// exact HTTPS tenant and Origin, the session cookie, its X-CSRF-Token, exactly
+// one Idempotency-Key and closed bounded JSON {state, idToken, audience}. The
+// key and token replay the original outcome; another key or token for a
+// consumed transaction is 409 replayed. No query, nonce, user or callback
+// alternatives are accepted. Provider/IP admission precedes
 // native attribution and per-transaction admission; the native owner links
 // after one-use state reservation. A committed link returns 200 with the
 // linked account; replay, refusal and collision are redacted and no-store.
@@ -122,7 +123,8 @@ func NewLinkTokenHandler(c LinkTokenConfig) (http.Handler, error) {
 			if err != nil || s.facts.Realm() != identityhttp.RealmTenant || s.facts.Scheme() != "https" || s.facts.Origin() != string(c.Origin) {
 				return s, identity.ForbiddenError{}
 			}
-			if _, _, err := decoder.IdempotencyKey(r, identityhttp.HeaderForbidden); err != nil {
+			key, _, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			bearer, present, err := decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderRequired)
@@ -140,7 +142,7 @@ func NewLinkTokenHandler(c LinkTokenConfig) (http.Handler, error) {
 			if err != nil {
 				return s, err
 			}
-			s.request = oauth.LinkTokenRequest{TenantID: s.facts.TenantID(), Provider: oauth.ProviderID(c.Provider.ID), State: state, Credential: oauth.TokenCredential{IDToken: token, Audience: audience}, Session: bearer, CSRFToken: csrfToken, Origin: string(c.Origin), Network: s.facts.ClientIP().String()}
+			s.request = oauth.LinkTokenRequest{TenantID: s.facts.TenantID(), Provider: oauth.ProviderID(c.Provider.ID), State: state, Credential: oauth.TokenCredential{IDToken: token, Audience: audience}, IdempotencyKey: key, Session: bearer, CSRFToken: csrfToken, Origin: string(c.Origin), Network: s.facts.ClientIP().String()}
 			return s, s.request.Validate()
 		},
 		Authenticate: func(r *http.Request, s linkTokenState) (linkTokenState, error) {
