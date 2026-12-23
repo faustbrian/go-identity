@@ -4,13 +4,17 @@
 
 - Add `POST /v1/oauth/callback/form-post` (`NewFormPostCallbackHandler`,
   `FeatureConfig.FormPostCallback`) for a form_post provider: exact provider
-  Origin, bounded `application/x-www-form-urlencoded`, the original flow
-  bearer only from the path-scoped SameSite=None frontchannel cookie, and
-  no Idempotency-Key, header CSRF or query. A fresh commit redirects 303
+  Origin, bounded `application/x-www-form-urlencoded`, the transaction's
+  one-use correlation only from the path-scoped SameSite=None frontchannel
+  cookie (never the flow bearer, which is refused there), and no
+  Idempotency-Key, header CSRF or query. A fresh commit redirects 303
   with the session and synchronizer cookies; a denial redirects to the error
   callback; the frontchannel cookie is cleared on every delivered outcome.
-  A form_post signin-start issues that cookie, bounded by the transaction
-  and five minutes. Start and callback must be composed together, and the
+  A form_post signin-start issues that cookie from the native start's
+  correlation, bounded by the transaction and five minutes. A native start
+  projection without a canonical correlation is a 503 after the native
+  commit: nothing is delivered and the stored transaction expires unused.
+  Start and callback must be composed together, and the
   provider's authorization endpoint must share its issuer's origin. A
   provider page that sends `Origin: null` cannot complete form_post.
 

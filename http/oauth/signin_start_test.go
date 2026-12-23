@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -423,4 +424,69 @@ func TestSigninStartRejectsIncompleteOrUnsupportedComposition(t *testing.T) {
 			t.Fatal("unsupported signin composition enabled")
 		}
 	}
+}
+
+// formPostStartFixture selects a form_post provider whose start projection
+// carries the transaction's correlation.
+func formPostStartFixture(t *testing.T) (oauthhttp.SigninStartConfig, *signinStartProbe, *http.Cookie) {
+	t.Helper()
+	c, p, _, cookie, _ := signinStartFixture(t)
+	c.Provider.ResponseMode, c.Provider.RedirectURI = "form_post", "https://app.example/v1/oauth/callback/form-post"
+	redirect := p.result.RedirectURI
+	query := redirect.Query()
+	query.Set("response_mode", "form_post")
+	query.Set("redirect_uri", c.Provider.RedirectURI)
+	redirect.RawQuery = query.Encode()
+	p.result.RedirectURI = redirect
+	p.result.FormPostCorrelation = auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("c", 32))))
+	return c, p, cookie
+}
+
+// A form_post start sends the provider's cross-site POST only the
+// transaction's correlation, never the multi-use flow bearer. A native
+// projection without a canonical correlation is refused after the native
+// commit: the 503 delivers no cookie or result, and the transaction expires
+// unused.
+func TestFormPostSigninStartSetsOnlyTheCorrelationCookie(t *testing.T) {
+	c, p, cookie := formPostStartFixture(t)
+	w := serveSigninStart(t, c, signinStartRequest(signinStartBody, cookie))
+	if w.Code != http.StatusOK || p.calls != 1 {
+		t.Fatal("form_post start refused", w.Code, w.Body.String())
+	}
+	correlation := p.result.FormPostCorrelation.Token()
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != "__Secure-identity_frontchannel" || cookies[0].Value != correlation || cookies[0].Path != "/v1/oauth/callback/form-post" || cookies[0].SameSite != http.SameSiteNoneMode || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].MaxAge <= 0 || cookies[0].MaxAge > 300 {
+		t.Fatal("form_post start did not set exactly the correlation cookie", cookies)
+	}
+	if strings.Contains(w.Header().Get("Set-Cookie"), strings.Repeat("A", 43)) || strings.Contains(w.Body.String(), correlation) {
+		t.Fatal("flow bearer or correlation escaped the frontchannel cookie")
+	}
+	for name, value := range map[string]auth.BearerCredential{
+		"missing":      {},
+		"flow length":  auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("c", 64)))),
+		"noncanonical": auth.NewBearerCredential(strings.Repeat("B", 43)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, p, cookie := formPostStartFixture(t)
+			p.result.FormPostCorrelation = value
+			w := serveSigninStart(t, c, signinStartRequest(signinStartBody, cookie))
+			if w.Code != http.StatusServiceUnavailable || w.Header().Get("Set-Cookie") != "" {
+				t.Fatal("form_post start without a canonical correlation was delivered", w.Code)
+			}
+		})
+	}
+	query, p, cookie := signinStartFixtureWithCorrelation(t)
+	w = serveSigninStart(t, query, signinStartRequest(signinStartBody, cookie))
+	if w.Code != http.StatusServiceUnavailable || p.calls != 1 || w.Header().Get("Set-Cookie") != "" {
+		t.Fatal("query start delivered a form_post correlation", w.Code)
+	}
+}
+
+// signinStartFixtureWithCorrelation is a query-mode start whose native
+// projection wrongly carries a correlation.
+func signinStartFixtureWithCorrelation(t *testing.T) (oauthhttp.SigninStartConfig, *signinStartProbe, *http.Cookie) {
+	t.Helper()
+	c, p, _, cookie, _ := signinStartFixture(t)
+	p.result.FormPostCorrelation = auth.NewBearerCredential(base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("c", 32))))
+	return c, p, cookie
 }

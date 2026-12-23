@@ -24,9 +24,9 @@ const formPostCallbackOperation = "identity.oauth.callback-form-post"
 // form_post provider at POST /v1/oauth/callback/form-post. Complete is the
 // borrowed concurrency-safe native owner. Cookie, CSRFCookie and Audience
 // describe the issued session exactly as the query callback does. The
-// original flow bearer arrives only in the path-scoped frontchannel cookie a
-// form_post signin-start issued. Rate is the shared provider owner.
-// MaximumDuration is 1ms..30s. Construction performs no IO.
+// transaction's correlation arrives only in the path-scoped frontchannel
+// cookie a form_post signin-start issued; a flow bearer there is refused.
+// Rate is the shared provider owner. MaximumDuration is 1ms..30s. Construction performs no IO.
 type FormPostCallbackConfig struct {
 	Network           identityhttp.NetworkConfig
 	Provider          oauth.ProviderProfile
@@ -67,7 +67,7 @@ func (formPostCallbackState) Format(s fmt.State, _ rune) {
 // the transport's CORSOAuthFormPostNavigation policy must name; construction
 // fails otherwise. It requires exact HTTPS tenant, an Origin exactly the
 // provider issuer's origin, application/x-www-form-urlencoded with a bounded body, and the
-// original path-scoped frontchannel flow cookie. Idempotency-Key, header
+// path-scoped frontchannel correlation cookie. Idempotency-Key, header
 // CSRF and query are refused. Provider/IP admission precedes native
 // attribution and per-transaction admission. Native completion proves the
 // front-channel ID token after one-use reservation and before exchange. Only
@@ -145,7 +145,7 @@ func NewFormPostCallbackHandler(c FormPostCallbackConfig) (http.Handler, error) 
 			}
 			// The provider's own page submits this form: its exact origin is
 			// the only sender accepted. The original browser is proved by the
-			// frontchannel flow cookie, not by the sender.
+			// frontchannel correlation cookie, not by the sender.
 			if origins := r.Header.Values("Origin"); len(origins) != 1 || origins[0] != providerOrigin {
 				return s, identity.ForbiddenError{}
 			}
@@ -161,11 +161,8 @@ func NewFormPostCallbackHandler(c FormPostCallbackConfig) (http.Handler, error) 
 			if err != nil || media != "application/x-www-form-urlencoded" || len(params) > 1 || len(params) == 1 && !strings.EqualFold(params["charset"], "utf-8") {
 				return s, identityhttp.ErrInvalidInput
 			}
-			bearer, _, err := decoder.CookieBearer(r, flow.Name, identityhttp.HeaderRequired)
-			if err != nil {
-				return s, identity.ForbiddenError{}
-			}
-			if _, err := session.ParseToken(bearer.Token()); err != nil {
+			correlation, _, err := decoder.CookieBearer(r, flow.Name, identityhttp.HeaderRequired)
+			if err != nil || !validFormPostCorrelation(correlation) {
 				return s, identity.ForbiddenError{}
 			}
 			body, err := io.ReadAll(io.LimitReader(r.Body, bodyLimit+1))
@@ -178,7 +175,7 @@ func NewFormPostCallbackHandler(c FormPostCallbackConfig) (http.Handler, error) 
 			if err != nil {
 				return s, err
 			}
-			s.request = oauth.FormPostCallbackRequest{Callback: callback, TenantID: s.facts.TenantID(), FlowCookie: bearer, Origin: string(c.Origin), Network: s.facts.ClientIP().String()}
+			s.request = oauth.FormPostCallbackRequest{Callback: callback, TenantID: s.facts.TenantID(), Correlation: correlation, Origin: string(c.Origin), Network: s.facts.ClientIP().String()}
 			return s, s.request.Validate()
 		},
 		Authenticate: func(r *http.Request, s formPostCallbackState) (formPostCallbackState, error) {
@@ -228,7 +225,7 @@ func NewFormPostCallbackHandler(c FormPostCallbackConfig) (http.Handler, error) 
 				formPostCallbackReject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			// The frontchannel flow cookie is spent on every delivered outcome.
+			// The frontchannel correlation cookie is spent on every delivered outcome.
 			cookies = append(cookies, flow.String())
 			owner.cookies, owner.redirect, owner.ctx, owner.current = cookies, redirect.String(), r.Context(), current
 			http.Redirect(w, r, redirect.String(), http.StatusSeeOther)

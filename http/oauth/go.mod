@@ -11,7 +11,7 @@ require (
 	github.com/faustbrian/go-identity v0.0.0-20261222073154-0fc235c54d2f
 	github.com/faustbrian/go-identity/http v0.0.0-20261223230807-05d9f87f23b8
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e
-	github.com/faustbrian/go-identity/oauth v0.0.0-20261223230922-25a65dc53a1b
+	github.com/faustbrian/go-identity/oauth v0.0.0-20261223234432-fde0bef84aa8
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca
 	github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261126135002-a348d77d3a7d
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261127040344-2e5e19bf1b03

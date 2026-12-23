@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -81,9 +82,10 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 	}
 	c.Provider.Scopes, c.Provider.Algorithms = slices.Clone(c.Provider.Scopes), slices.Clone(c.Provider.Algorithms)
 	c.CallbackAllowlist = slices.Clone(c.CallbackAllowlist)
-	// A form_post provider returns to its own callback route and receives
-	// the original flow bearer there in a path-scoped SameSite=None cookie,
-	// because the provider's cross-site POST carries no Lax cookie.
+	// A form_post provider returns to its own callback route, and the
+	// provider's cross-site POST carries no Lax cookie. The transaction's
+	// one-use correlation travels there in a path-scoped SameSite=None
+	// cookie; the multi-use flow bearer never does.
 	formPost := c.Provider.ResponseMode == "form_post"
 	var frontchannel session.FrontchannelCookiePolicy
 	var profileErr error
@@ -311,8 +313,13 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 				reject(w, r, err)
 				return
 			}
+			// The native start has already committed its transaction. A
+			// projection that does not match the selected mode, a form_post
+			// one without a canonical correlation included, delivers nothing:
+			// the 503 issues no cookie or result and the transaction expires
+			// unused.
 			popup := s.request.Popup != (oauth.PopupCommitment{})
-			if r.Context().Err() != nil || s.request.TokenMode && !validSigninTokenStartProjection(out, c.Now()) || !s.request.TokenMode && !validSigninStartProjection(out, c.Provider, c.Now()) || popup != out.Channel.Valid() || !popup && out.Channel != "" {
+			if r.Context().Err() != nil || s.request.TokenMode && !validSigninTokenStartProjection(out, c.Now()) || !s.request.TokenMode && !validSigninStartProjection(out, c.Provider, c.Now()) || popup != out.Channel.Valid() || !popup && out.Channel != "" || formPost != validFormPostCorrelation(out.FormPostCorrelation) || !formPost && out.FormPostCorrelation.Token() != "" {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
@@ -343,9 +350,9 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 				return
 			}
 			if formPost {
-				// The original flow bearer, scoped to the form_post callback
-				// path, expiring with the transaction and at most in five
-				// minutes; it is never renewed.
+				// The transaction's correlation, scoped to the form_post
+				// callback path, expiring with the transaction and at most in
+				// five minutes; it is never renewed.
 				now := c.Now()
 				expires := out.ExpiresAt
 				if limit := now.Add(5 * time.Minute); limit.Before(expires) {
@@ -357,7 +364,7 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
-				cookie.Value = s.request.FlowCookie.Token()
+				cookie.Value = out.FormPostCorrelation.Token()
 				w.Header().Add("Set-Cookie", cookie.String())
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -392,6 +399,18 @@ func validSigninTokenStartProjection(out oauth.SigninStartResult, now time.Time)
 // Native state/nonce/PKCE generation remains the provider owner's contract.
 // This projection guard only prevents malformed native output from selecting a
 // different redirect destination or exporting an unrelated credential field.
+// validFormPostCorrelation accepts exactly the canonical unpadded base64url
+// encoding of 32 bytes.
+func validFormPostCorrelation(c auth.BearerCredential) bool {
+	wire := c.Token()
+	if len(wire) != 43 {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(wire)
+	defer clear(raw)
+	return err == nil && len(raw) == 32 && base64.RawURLEncoding.EncodeToString(raw) == wire
+}
+
 func validSigninStartProjection(out oauth.SigninStartResult, profile oauth.ProviderProfile, now time.Time) bool {
 	if _, err := identity.ParseCommandID(out.TransactionID); err != nil || now.IsZero() || !out.ExpiresAt.After(now) {
 		return false

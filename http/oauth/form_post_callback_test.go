@@ -72,6 +72,18 @@ func TestFormPostFeatureRoutesWithNavigationPolicy(t *testing.T) {
 	}
 }
 
+// setFrontchannel replaces the request's frontchannel cookie value.
+func setFrontchannel(t *testing.T, r *http.Request, value string) {
+	t.Helper()
+	policy, err := session.NewFrontchannelCookiePolicy("/v1/oauth/callback/form-post")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie, _ := policy.DeletionAttributes()
+	r.Header.Del("Cookie")
+	r.AddCookie(&http.Cookie{Name: cookie.Name, Value: value})
+}
+
 func formPostRequest(t *testing.T, form url.Values, mutate func(*http.Request)) *http.Request {
 	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://app.example/v1/oauth/callback/form-post", strings.NewReader(form.Encode()))
@@ -106,7 +118,7 @@ func serveFormPost(t *testing.T, config oauthhttp.FeatureConfig, r *http.Request
 	return w
 }
 
-func TestFormPostCallbackDeliversFreshCommitAndSpendsTheFlowCookie(t *testing.T) {
+func TestFormPostCallbackDeliversFreshCommitAndSpendsTheCorrelationCookie(t *testing.T) {
 	config, owner, callbackConfig := formPostFixture(t)
 	result, _, _ := signinDeliveryResult(t, callbackConfig, session.BrowserSession)
 	owner.result = result
@@ -115,7 +127,7 @@ func TestFormPostCallbackDeliversFreshCommitAndSpendsTheFlowCookie(t *testing.T)
 		t.Fatal("fresh form_post signin not delivered", w.Code, w.Body.String())
 	}
 	got := owner.last
-	if !got.Callback.FormPost() || got.FlowCookie.Token() != strings.Repeat("B", 42)+"A" || got.TenantID != "tenant" || got.Origin != "https://app.example" || got.Network != "192.0.2.1" {
+	if !got.Callback.FormPost() || got.Correlation.Token() != strings.Repeat("B", 42)+"A" || got.TenantID != "tenant" || got.Origin != "https://app.example" || got.Network != "192.0.2.1" {
 		t.Fatal("form_post request lost its scope or frontchannel custody")
 	}
 	sessionCookies, spent := 0, false
@@ -138,6 +150,9 @@ func TestFormPostCallbackRefusesOpenRequests(t *testing.T) {
 		status int
 	}{
 		"no frontchannel cookie": {formPostSuccess(), func(r *http.Request) { r.Header.Del("Cookie") }, http.StatusForbidden},
+		"64-byte bearer cookie":  {formPostSuccess(), func(r *http.Request) { setFrontchannel(t, r, strings.Repeat("B", 85)+"A") }, http.StatusForbidden},
+		"padded correlation":     {formPostSuccess(), func(r *http.Request) { setFrontchannel(t, r, strings.Repeat("B", 42)+"A=") }, http.StatusForbidden},
+		"noncanonical":           {formPostSuccess(), func(r *http.Request) { setFrontchannel(t, r, strings.Repeat("B", 43)) }, http.StatusForbidden},
 		"foreign sender":         {formPostSuccess(), func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") }, http.StatusForbidden},
 		"application sender":     {formPostSuccess(), func(r *http.Request) { r.Header.Set("Origin", "https://app.example") }, http.StatusForbidden},
 		"no sender":              {formPostSuccess(), func(r *http.Request) { r.Header.Del("Origin") }, http.StatusForbidden},
