@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	auth "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
@@ -69,9 +70,9 @@ func TestReferenceGenericOIDCFormPostFirstAccount(t *testing.T) {
 }
 
 // proveReferenceSocialFormPost drives a form_post signin over HTTPS. The
-// provider's cross-site POST carries only the path-scoped frontchannel flow
-// cookie, never the Lax flow or device cookies, so the callback is sent with
-// that cookie alone. Every refusal runs first on its own transaction; the
+// provider's cross-site POST carries only the path-scoped frontchannel
+// correlation cookie, never the Lax flow or device cookies, so the callback is
+// sent with that cookie alone. Every refusal runs first on its own transaction; the
 // successful first-account signin consumes the original flow last.
 func proveReferenceSocialFormPost(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, deps reference.ReferenceDependencies, provider *referenceSocialOIDCIssuer) {
 	t.Helper()
@@ -98,6 +99,22 @@ func proveReferenceSocialFormPost(t *testing.T, ctx context.Context, base *http.
 			t.Fatal(err)
 		}
 		return out
+	}
+	// flowBearer is the browser's Lax flow cookie value, the multi-use
+	// bearer that must never reach the cross-site cookie.
+	flowBearer := func(t *testing.T) string {
+		t.Helper()
+		u, err := url.Parse(endpoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cookie := range jar.Cookies(u) {
+			if strings.HasSuffix(cookie.Name, "identity_flow") && cookie.Value != "" {
+				return cookie.Value
+			}
+		}
+		t.Fatal("browser holds no flow cookie")
+		return ""
 	}
 	preauth := post("/v1/session/preauth-issue", `{"method":"oauth","remember":false}`, nil)
 	var flow struct{ FlowID string }
@@ -134,7 +151,10 @@ func proveReferenceSocialFormPost(t *testing.T, ctx context.Context, base *http.
 			}
 		}
 		if frontchannel == nil || !frontchannel.Secure || !frontchannel.HttpOnly || frontchannel.SameSite != http.SameSiteNoneMode || frontchannel.Domain != "" || frontchannel.MaxAge <= 0 || frontchannel.MaxAge > 300 || frontchannel.Value == "" {
-			t.Fatal("form_post start did not issue the path-scoped SameSite=None flow cookie", frontchannel)
+			t.Fatal("form_post start did not issue the path-scoped SameSite=None correlation cookie", frontchannel)
+		}
+		if frontchannel.Value == flowBearer(t) {
+			t.Fatal("form_post start put the flow bearer in the cross-site cookie")
 		}
 		page, err := client.Get(result.RedirectURI)
 		if err != nil {
@@ -194,7 +214,17 @@ func proveReferenceSocialFormPost(t *testing.T, ctx context.Context, base *http.
 
 	// Transport refusals leave the transaction intact.
 	intact := start("form-post-transport")
-	refused(callback(intact.form, nil, providerOrigin), http.StatusForbidden, "a callback without the frontchannel flow cookie was accepted")
+	refused(callback(intact.form, nil, providerOrigin), http.StatusForbidden, "a callback without the frontchannel cookie was accepted")
+	// A frontchannel cookie issued before the correlation held the flow
+	// bearer: it is a definite refusal, not an outage.
+	refused(callback(intact.form, &http.Cookie{Name: intact.frontchannel.Name, Value: flowBearer(t)}, providerOrigin), http.StatusForbidden, "a pre-correlation flow bearer cookie was accepted")
+	// The same browser's correlation for another transaction does not
+	// complete this one.
+	foreign := start("form-post-foreign-transaction")
+	refused(callback(intact.form, foreign.frontchannel, providerOrigin), http.StatusForbidden, "another transaction's correlation was accepted")
+	if !socialTransactionIntact(t, ctx, deps, foreign.transaction) {
+		t.Fatal("a foreign-correlation refusal consumed the other transaction")
+	}
 	refused(callback(intact.form, intact.frontchannel, "https://foreign.example"), http.StatusForbidden, "a foreign sender origin was accepted")
 	refused(callback(intact.form, intact.frontchannel, origin), http.StatusForbidden, "the application's own origin was accepted as the provider")
 	// Another browser B, with its own valid flow and frontchannel cookie,
@@ -368,8 +398,12 @@ func proveNativeSocialSigninFormPost(t *testing.T, ctx context.Context, d refere
 		t.Fatal("native form_post start did not request form_post")
 	}
 	client := *f.provider.server.Client()
-	// complete runs the provider page for one start and posts its form.
-	complete := func(redirect url.URL) (oauth.SigninCallbackResult, error) {
+	if start.FormPostCorrelation.Token() == "" || start.FormPostCorrelation.Token() == r.FlowCookie.Token() {
+		t.Fatal("native form_post start returned no correlation distinct from the flow bearer")
+	}
+	// complete runs the provider page for one start and posts its form with
+	// the given frontchannel cookie value.
+	complete := func(redirect url.URL, frontchannel auth.BearerCredential) (oauth.SigninCallbackResult, error) {
 		t.Helper()
 		page, err := client.Get(redirect.String())
 		if err != nil {
@@ -385,7 +419,7 @@ func proveNativeSocialSigninFormPost(t *testing.T, ctx context.Context, d refere
 			t.Fatal(err)
 		}
 		defer callback.Destroy()
-		return service.FormPostCallback(ctx, oauth.FormPostCallbackRequest{Callback: callback, TenantID: r.TenantID, FlowCookie: r.FlowCookie, Origin: r.Origin, Network: r.Network})
+		return service.FormPostCallback(ctx, oauth.FormPostCallbackRequest{Callback: callback, TenantID: r.TenantID, Correlation: frontchannel, Origin: r.Origin, Network: r.Network})
 	}
 	closed := func(transaction string) bool {
 		t.Helper()
@@ -419,15 +453,36 @@ func proveNativeSocialSigninFormPost(t *testing.T, ctx context.Context, d refere
 		edit := row.edit
 		f.provider.formPostClaims.Store(&edit)
 		before := f.provider.exchanges.Load()
-		out, err := complete(refusedStart.RedirectURI)
+		out, err := complete(refusedStart.RedirectURI, refusedStart.FormPostCorrelation)
 		f.provider.formPostClaims.Store(nil)
 		var forbidden identity.ForbiddenError
 		if !errors.As(err, &forbidden) || out.Session.Token != (session.Token{}) || f.provider.exchanges.Load() != before+row.exchanges || !closed(refusedStart.TransactionID) {
 			t.Fatal(row.name, "was not a definite refusal that closes the transaction", err)
 		}
 	}
+	// The browser proof is the transaction's correlation only. The flow
+	// bearer, which a frontchannel cookie issued before the correlation held,
+	// and another transaction's correlation are definite refusals before any
+	// reservation, leaving the transaction to complete.
 	before := f.provider.exchanges.Load()
-	out, err := complete(start.RedirectURI)
+	otherRequest := r
+	otherKey, err := identity.NewIdempotencyKey([]byte("native-form-post-other-transaction"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherRequest.IdempotencyKey = otherKey
+	other, err := owner.SigninStart(ctx, otherRequest)
+	if err != nil || other.TransactionID == start.TransactionID || other.FormPostCorrelation.Token() == start.FormPostCorrelation.Token() {
+		t.Fatal("second native form_post start", err)
+	}
+	for name, frontchannel := range map[string]auth.BearerCredential{"flow bearer": r.FlowCookie, "another transaction's correlation": other.FormPostCorrelation} {
+		out, err := complete(start.RedirectURI, frontchannel)
+		var forbidden identity.ForbiddenError
+		if !errors.As(err, &forbidden) || out.Session.Token != (session.Token{}) || f.provider.exchanges.Load() != before || closed(start.TransactionID) {
+			t.Fatal(name, "was not a definite refusal that leaves the transaction intact", err)
+		}
+	}
+	out, err := complete(start.RedirectURI, start.FormPostCorrelation)
 	if err != nil || out.Session.Token == (session.Token{}) || out.CSRFToken == (session.CSRFToken{}) || out.Session.Replayed || f.provider.exchanges.Load() != before+1 {
 		t.Fatal("existing-account form_post signin did not issue one session", err)
 	}
