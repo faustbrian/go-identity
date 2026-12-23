@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `OrganizationArchiveRevoker`: a trusted service-actor worker that durably
+  revokes an organization's keys once its credential epoch advanced past them
+  (archive or deletion; restore never rewinds the epoch). Bounded batches run
+  through the original coordinator journal with `api_key.organization_archive_revoked.v1`
+  and the `identity.api_key.organization_archive_revoke` audit, resume from a
+  per-epoch checkpoint (`OrganizationArchiveMigrationSource`) and replay exactly
+  on retry. Keys of the current epoch and user-owned keys are untouched. Pin the
+  go-organization credential-epoch reader.
+
 - Support the `PermissionReductionRevoke` disposition for modern user and
   organization keys. The reduction stores revoke the key (deny-all grant,
   revoked status, `api_key.revoked.v1`, `identity.api_key.delete` audit) and

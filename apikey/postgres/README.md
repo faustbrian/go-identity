@@ -615,3 +615,23 @@ decision or noncommit claim. Retry only the exact retained decision/command to
 retrieve its original coordinator receipt; do not issue a replacement command
 or re-decide current state. A zero captured fingerprint has no fabricated handle
 and retains the existing `identity.UnknownCommitError` classification.
+
+## Organization archive revocation
+
+Archiving or deleting an organization advances its credential epoch, and
+restore never rewinds it, so its earlier keys deny verification at once.
+`NewOrganizationArchiveRevoker(primary, repository.CredentialAuthority(),
+config)` writes their durable tombstones. Install
+`OrganizationArchiveMigrationSource` first and provision the service actor's
+authority scope; application policy must allow that actor
+`identity.apikey.organization-archive-revoke` on resource `organization`.
+`RevokeArchivedKeys` runs one batch of at most `BatchSize` keys (1..8): it
+fences the actor epoch and the organization row at the observed credential
+epoch, then the configuration rows, an installed retained revision, and the
+keys, and revokes organization-owned keys whose owner epoch is below the
+organization's epoch. Each batch commits `api_key.organization_archive_revoked.v1`
+with its audit and returns `Pending` with the next `CheckpointVersion`, or
+`Complete`. Start every credential epoch at checkpoint zero; an exact retry
+replays the original batch, a stale checkpoint conflicts, and an unknown
+commit returns `ErrOrganizationArchiveOutcomeUnknown` for a retry. Install the
+optional organization metadata index for large organizations.
