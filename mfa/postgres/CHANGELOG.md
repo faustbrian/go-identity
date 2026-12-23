@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `RequireOrganizationActorTOTPSessionFactor`, which fences the acting
+  user's original TOTP enrollment and factor generation in native
+  go-organization membership or invitation Work, so organization mutations
+  can admit completed password/TOTP sessions.
+
 - `OTPActiveIssuanceOwner` gains `StepUpSendRetryAfter`.
   `OTPActiveStepUpService.OtpSend` refuses a step-up send inside the
   factor's resend interval or over its hourly limit as
