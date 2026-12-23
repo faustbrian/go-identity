@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add the popup signin contracts: `SigninStartRequest.Popup`, the opener's
+  `PopupCommitment` that selects popup delivery and excludes `TokenMode`;
+  `SigninStartResult.Channel`; `PopupAcknowledgement`, the opener-held secret
+  whose SHA-256 is that commitment; `PopupChannel`; the sealed
+  `EncryptedIdentityResult`; `PopupCallbackRequest`, `PopupCallbackResult`,
+  `PopupCompleteRequest`, `PopupReplayedError` and the `PopupSignin` owner.
+  `CallbackRateContext.Popup` routes a popup transaction's callback.
+
 - Breaking: `SigninTokenRequest` requires an `IdempotencyKey`, per the v1
   catalog; a request without one fails validation. The same key and token
   replay the original outcome; another key or token for a consumed

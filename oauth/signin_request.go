@@ -33,7 +33,13 @@ type SigninStartRequest struct {
 	// Callback and ErrorCallback stay required and validated in token mode:
 	// the original preauth intent binds the callback, and the issued signin
 	// result carries it as its allowlisted destination.
-	TokenMode      bool
+	TokenMode bool
+	// Popup, when nonzero, selects popup delivery: the provider callback in
+	// the popup window yields only a sealed result for the opener, and only
+	// PopupComplete with the PopupAcknowledgement hashing to this commitment
+	// can complete the transaction. It is exclusive with TokenMode, and
+	// redirect-mode or token-mode transactions never complete by popup.
+	Popup          PopupCommitment
 	IdempotencyKey identity.IdempotencyKey
 	FlowID         identity.PreAuthTransactionID
 	FlowCookie     auth.BearerCredential
@@ -49,7 +55,7 @@ type SigninStartRequest struct {
 // authority reads, state issuance or consumption. Remember must already be
 // resolved; default inference or lifetime renewal at callback is forbidden.
 func (r SigninStartRequest) Validate() error {
-	if !identifier(string(r.Provider)) || r.Callback.raw == "" || r.ErrorCallback.raw == "" || !r.Scopes.Valid() || !r.SignupDisabled || r.IdempotencyKey == (identity.IdempotencyKey{}) || !visible(r.Device, 1, 128) {
+	if !identifier(string(r.Provider)) || r.Callback.raw == "" || r.ErrorCallback.raw == "" || !r.Scopes.Valid() || !r.SignupDisabled || r.IdempotencyKey == (identity.IdempotencyKey{}) || !visible(r.Device, 1, 128) || r.TokenMode && r.Popup != (PopupCommitment{}) {
 		return failure(InvalidInput, nil)
 	}
 	if _, err := identity.ParsePreAuthTransactionID(string(r.FlowID)); err != nil {
@@ -75,9 +81,12 @@ func (r SigninStartRequest) Validate() error {
 // A token-mode start returns State and Nonce instead and leaves RedirectURI
 // zero: the platform client asks the provider for an ID token bound to Nonce
 // and presents it with State to SigninToken. Both are one-use secrets.
+// A popup start returns RedirectURI for the popup window and Channel, the
+// popup result channel the opener listens on.
 type SigninStartResult struct {
 	RedirectURI   url.URL
 	State, Nonce  string
+	Channel       PopupChannel
 	TransactionID string
 	ExpiresAt     time.Time
 }

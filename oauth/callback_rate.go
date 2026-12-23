@@ -10,9 +10,13 @@ import (
 // provider proof or a renewable lease. Transport uses it only for the original
 // tenant/provider/transaction rate bucket before its separate Callback call.
 // Lifetime is the original configured interval, never remaining time or Now.
+// Popup reports that the original signin start selected popup delivery, so
+// transport routes the callback to PopupCallback instead of Callback; the
+// native owners refuse the other mode regardless.
 type CallbackRateContext struct {
 	ProviderID, TransactionID string
 	Lifetime                  time.Duration
+	Popup                     bool
 }
 
 // Format hides transaction correlation in diagnostics.
