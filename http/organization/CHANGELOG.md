@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit `identity.admin.mfa-reset` on the shared administrative quota
+  through `AdminRateLimiter.AdmitMFAReset`.
+
 - Admit `identity.user.get` and `identity.user.list` on the shared
   administrative quota through `AdmitUserStatus`.
 
