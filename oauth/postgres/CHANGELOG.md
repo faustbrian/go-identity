@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Provider-disable retirement covers signed-in One Tap link flows. Install
+  `OneTapLinkCallbackGrantMigrationSource` before the link start owner: link
+  custody records its user, `ListDisabledProviderOrigins` reports it as
+  `OriginUserID`, and `RetireDisabledProviderOrigin` and the drain retire the
+  link grant and flow for that user only.
+
 - A signed-in One Tap link start by a user without known-empty MFA is now a
   definite `identity.ProofDeniedError` instead of a redacted unavailable
   error. A user with no MFA authority row is denied the same way, since that

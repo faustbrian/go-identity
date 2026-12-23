@@ -53,7 +53,17 @@ type oneTapLinkSignedIn struct {
 
 func oneTapLinkSignedInFixture(t *testing.T) oneTapLinkSignedIn {
 	t.Helper()
+	return oneTapLinkSignedInFixtureWith(t, nil)
+}
+
+// oneTapLinkSignedInFixtureWith lets a test adjust the start configuration,
+// such as its provider authority, before the link owner is built.
+func oneTapLinkSignedInFixtureWith(t *testing.T, prepare func(context.Context, *database.Pool, *OneTapStartConfig)) oneTapLinkSignedIn {
+	t.Helper()
 	ctx, pool, start, signinCompletion, config, signing, c := oneTapNativeCallbackFixtureWithStart(t, true)
+	if prepare != nil {
+		prepare(ctx, pool, &c)
+	}
 	sessions, lookup, csrfKey := oneTapLinkPasswordSessions(t, ctx, pool, c)
 	config.CSRF, config.Issuer.LookupKey = csrfKey, lookup
 	link, err := NewAssertionOneTapLinkStartService(pool, oneTapLinkStartConfig(c, config))

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"github.com/faustbrian/go-capability/v2"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -35,7 +36,11 @@ func (s *OneTapStartService) openOneTapRetirementGrant(ctx context.Context, orig
 		return kernel.CapabilityPlan{}, err
 	}
 	grant := kernel.CapabilityPlan(stored.Grant)
-	if identity.CommandBinding(stored.Original) != original || stored.Device != "" || grant.Purpose != oneTapCallbackPurpose || grant.MaxUses != 1 || !grant.ExpiresAt.Equal(expires) {
+	purpose := capability.Purpose(oneTapCallbackPurpose)
+	if s.link != nil {
+		purpose = oneTapLinkCallbackPurpose
+	}
+	if identity.CommandBinding(stored.Original) != original || stored.Device != "" || grant.Purpose != purpose || grant.MaxUses != 1 || !grant.ExpiresAt.Equal(expires) {
 		return kernel.CapabilityPlan{}, identity.ForbiddenError{}
 	}
 	return grant, nil
@@ -60,22 +65,38 @@ func (p *oneTapRetirementPhase) authenticateOneTapRetirementCustody(ctx context.
 		return deny(identity.ForbiddenError{})
 	}
 	flow := bound.Transaction.Binding
+	if (s.link != nil) != (scope.OriginUserID != "") {
+		return deny(identity.ForbiddenError{})
+	}
 	op := kernel.OneTapStartOperation()
 	original := identity.CommandBinding{CommandID: scope.OriginCommandID, TenantID: scope.TenantID, ActorID: c.Issuance.ActorID,
 		ActorKind: authorization.SubjectServiceAccount, AnonymousFlowID: string(scope.FlowID), RecordID: string(scope.FlowID), CorrelationID: string(scope.OriginCommandID),
 		OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: c.Issuance.PolicyID, PolicyVersion: c.Issuance.PolicyVersion}
+	if s.link != nil {
+		// The signed-in link start is its user's own; the sealed custody binds
+		// that exact start, so another user's name cannot open it.
+		link := kernel.OneTapLinkStartOperation()
+		original.AnonymousFlowID, original.ActorID, original.ActorKind, original.UserID = "", identity.ActorID(scope.OriginUserID), authorization.SubjectUser, scope.OriginUserID
+		original.SchemaID, original.SchemaVersion = link.SchemaID, link.SchemaVersion
+	}
 	flowID, _ := base64.RawURLEncoding.Strict().DecodeString(string(scope.FlowID))
 	originID, _ := base64.RawURLEncoding.Strict().DecodeString(string(scope.OriginCommandID))
 	var storedOrigin, ciphertext []byte
 	var operation string
 	var issued, expires time.Time
 	var erased bool
-	err = readRetirementCustody(ctx, w, oneTapRetirementCustodySQL(c.Schema), []any{string(scope.TenantID), flowID}, &storedOrigin, &operation, &issued, &expires, &ciphertext, &erased)
+	var storedUser *string
+	if s.link != nil {
+		err = readRetirementCustody(ctx, w, oneTapLinkRetirementCustodySQL(c.Schema), []any{string(scope.TenantID), flowID}, &storedOrigin, &operation, &issued, &expires, &ciphertext, &erased, &storedUser)
+	} else {
+		err = readRetirementCustody(ctx, w, oneTapRetirementCustodySQL(c.Schema), []any{string(scope.TenantID), flowID}, &storedOrigin, &operation, &issued, &expires, &ciphertext, &erased)
+	}
 	defer clear(ciphertext)
 	if err != nil {
 		return deny(err)
 	}
-	if erased || !bytes.Equal(storedOrigin, originID) || operation != oneTapStartOperationID || !issued.Equal(flow.IssuedAt) || !expires.Equal(flow.ExpiresAt) {
+	if erased || !bytes.Equal(storedOrigin, originID) || operation != oneTapStartOperationID || !issued.Equal(flow.IssuedAt) || !expires.Equal(flow.ExpiresAt) ||
+		s.link != nil && (storedUser == nil || *storedUser != string(scope.OriginUserID)) {
 		return deny(identity.ForbiddenError{})
 	}
 	sealedGrant, err := s.openOneTapRetirementGrant(ctx, original, flow.ExpiresAt, ciphertext)
@@ -104,6 +125,11 @@ func (s *OneTapStartService) oneTapRetirementRecordAdmitted(bound session.Provid
 
 func oneTapRetirementCustodySQL(schema string) string {
 	return `SELECT origin_command_id,origin_operation,issued_at,expires_at,proof_ciphertext,erased_at IS NOT NULL
+ FROM ` + rpQuotedSchema(schema) + `.onetap_callback_grants WHERE tenant_id=$1 AND flow_id=$2`
+}
+
+func oneTapLinkRetirementCustodySQL(schema string) string {
+	return `SELECT origin_command_id,origin_operation,issued_at,expires_at,proof_ciphertext,erased_at IS NOT NULL,origin_user_id
  FROM ` + rpQuotedSchema(schema) + `.onetap_callback_grants WHERE tenant_id=$1 AND flow_id=$2`
 }
 

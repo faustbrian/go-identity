@@ -172,7 +172,14 @@ func (p *oneTapStartPhase) stageCallbackGrant(ctx context.Context, w kernel.Work
 	}
 	statement := `INSERT INTO ` + rpQuotedSchema(p.service.config().Schema) + `.onetap_callback_grants
 	 (tenant_id,flow_id,origin_command_id,origin_operation,issued_at,expires_at,proof_ciphertext) VALUES($1,$2,$3,$4,$5,$6,$7)`
-	count, err := w.Exec(ctx, statement, string(b.TenantID), flow, command, b.OperationID, out.IssuedAt, out.ExpiresAt, out.Callback)
+	args := []any{string(b.TenantID), flow, command, b.OperationID, out.IssuedAt, out.ExpiresAt, out.Callback}
+	if p.link != nil {
+		// A link flow's custody names its user, for provider-disable retirement.
+		statement = `INSERT INTO ` + rpQuotedSchema(p.service.config().Schema) + `.onetap_callback_grants
+	 (tenant_id,flow_id,origin_command_id,origin_operation,issued_at,expires_at,proof_ciphertext,origin_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`
+		args = append(args, string(b.UserID))
+	}
+	count, err := w.Exec(ctx, statement, args...)
 	if err != nil {
 		return err
 	}

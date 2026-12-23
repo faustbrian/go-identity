@@ -24,6 +24,10 @@ type OneTapOriginRetirementRequest struct {
 	CommandID, OriginCommandID, SourceCommandID identity.CommandID
 	FlowID                                      identity.PreAuthTransactionID
 	CascadeID                                   identity.CascadeID
+	// OriginUserID is the initiating user of a signed-in link flow, as
+	// ListDisabledProviderOrigins reports it. It is required on a link start
+	// owner and must be empty otherwise.
+	OriginUserID identity.UserID
 }
 
 // RetireDisabledProviderOrigin consumes one original pending/reserved neutral
@@ -62,7 +66,15 @@ func (s *OneTapStartService) RetireDisabledProviderOrigin(ctx context.Context, o
 	binding := identity.CommandBinding{CommandID: r.CommandID, TenantID: c.TenantID, ActorID: c.Issuance.ActorID,
 		ActorKind: authorization.SubjectServiceAccount, AnonymousFlowID: string(r.FlowID), RecordID: string(r.FlowID), CorrelationID: string(r.OriginCommandID),
 		OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: c.Issuance.PolicyID, PolicyVersion: c.Issuance.PolicyVersion}
-	command, err := kernel.NewOneTapOriginRetirementCommand(binding, oneTapRetirementSource(admission))
+	if (s.link != nil) != (r.OriginUserID != "") {
+		return identity.CommandResult{}, identity.ForbiddenError{}
+	}
+	var command identity.Command
+	if s.link != nil {
+		command, err = kernel.NewOneTapLinkOriginRetirementCommand(binding, oneTapRetirementSource(admission), r.OriginUserID)
+	} else {
+		command, err = kernel.NewOneTapOriginRetirementCommand(binding, oneTapRetirementSource(admission))
+	}
 	if err != nil {
 		return identity.CommandResult{}, err
 	}

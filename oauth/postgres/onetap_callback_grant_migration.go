@@ -61,3 +61,37 @@ CREATE TABLE @schema@.onetap_callback_grants(
 CREATE INDEX onetap_callback_grants_expiry ON @schema@.onetap_callback_grants(expires_at,tenant_id,flow_id)
  WHERE proof_ciphertext IS NOT NULL;
 `
+
+// OneTapLinkCallbackGrantMigrationSource records the initiating user of a
+// signed-in One Tap link flow beside its callback custody, so provider-disable
+// retirement can name that user. Install it after
+// OneTapCallbackGrantMigrationSource and before enabling the link start owner.
+// Anonymous rows keep a NULL user; there is no backfill or downgrade.
+type OneTapLinkCallbackGrantMigrationSource struct {
+	Schema  string
+	Version migrations.Version
+}
+
+var _ migrations.Source = OneTapLinkCallbackGrantMigrationSource{}
+
+// Load returns the forward-only column addition without I/O.
+func (s OneTapLinkCallbackGrantMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
+		return nil, identity.InvalidInputError{Field: "oauth_onetap_link_grant_migration"}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	sql := strings.ReplaceAll(oneTapLinkCallbackGrantSchema, "@schema@", rpQuotedSchema(s.Schema))
+	migration, err := migrations.NewMigration(s.Version, "identity_oauth_onetap_link_callback_grants", migrations.TransactionModeDefault, sql, "")
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	return []migrations.Migration{migration}, nil
+}
+
+// A nullable column without a default is a catalog-only change; bound the
+// wait for the table lock.
+const oneTapLinkCallbackGrantSchema = `SET LOCAL lock_timeout = '5s';
+ALTER TABLE @schema@.onetap_callback_grants ADD COLUMN origin_user_id identity.directory_id;
+`

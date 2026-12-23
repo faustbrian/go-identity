@@ -28,6 +28,9 @@ type OneTapRetirementDiscoveryRequest struct {
 type OneTapRetirementOrigin struct {
 	OriginCommandID identity.CommandID
 	FlowID          identity.PreAuthTransactionID
+	// OriginUserID is a signed-in link flow's initiating user, empty for an
+	// anonymous flow.
+	OriginUserID identity.UserID
 }
 
 // OneTapRetirementDiscoveryPage lists matching originals in Origins. Continue
@@ -75,16 +78,25 @@ func (s *OneTapStartService) ListDisabledProviderOrigins(ctx context.Context, op
 	type row struct {
 		flow, origin []byte
 		erased       bool
+		user         *string
 	}
 	n := int(r.ScanLimit)
-	rows, err := s.pool.Raw().Query(ctx, oneTapRetirementDiscoverySQL(c.Schema), string(c.TenantID), after, n+1)
+	discovery := oneTapRetirementDiscoverySQL(c.Schema)
+	if s.link != nil {
+		discovery = oneTapLinkRetirementDiscoverySQL(c.Schema)
+	}
+	rows, err := s.pool.Raw().Query(ctx, discovery, string(c.TenantID), after, n+1)
 	if err != nil {
 		return OneTapRetirementDiscoveryPage{}, providerAuthorityFailure(ctx)
 	}
 	found := make([]row, 0, n+1)
 	for rows.Next() {
 		var next row
-		if err := rows.Scan(&next.flow, &next.origin, &next.erased); err != nil {
+		targets := []any{&next.flow, &next.origin, &next.erased}
+		if s.link != nil {
+			targets = append(targets, &next.user)
+		}
+		if err := rows.Scan(targets...); err != nil {
 			rows.Close()
 			return OneTapRetirementDiscoveryPage{}, providerAuthorityFailure(ctx)
 		}
@@ -124,7 +136,15 @@ func (s *OneTapStartService) ListDisabledProviderOrigins(ctx context.Context, op
 		if err != nil || !s.oneTapRetirementRecordAdmitted(bound) {
 			continue
 		}
-		page.Origins = append(page.Origins, OneTapRetirementOrigin{OriginCommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(found[i].origin)), FlowID: flow})
+		origin := OneTapRetirementOrigin{OriginCommandID: identity.CommandID(base64.RawURLEncoding.EncodeToString(found[i].origin)), FlowID: flow}
+		if s.link != nil {
+			// A link flow without its recorded user cannot be retired here.
+			if found[i].user == nil || *found[i].user == "" {
+				continue
+			}
+			origin.OriginUserID = identity.UserID(*found[i].user)
+		}
+		page.Origins = append(page.Origins, origin)
 	}
 	if err := ctx.Err(); err != nil {
 		return OneTapRetirementDiscoveryPage{}, err
@@ -136,6 +156,11 @@ func (s *OneTapStartService) ListDisabledProviderOrigins(ctx context.Context, op
 // LIMIT never walks every erased row; no ciphertext is selected.
 func oneTapRetirementDiscoverySQL(schema string) string {
 	return `SELECT flow_id,origin_command_id,erased_at IS NOT NULL FROM ` + rpQuotedSchema(schema) + `.onetap_callback_grants
+ WHERE tenant_id=$1 AND flow_id>$2 ORDER BY flow_id LIMIT $3`
+}
+
+func oneTapLinkRetirementDiscoverySQL(schema string) string {
+	return `SELECT flow_id,origin_command_id,erased_at IS NOT NULL,origin_user_id FROM ` + rpQuotedSchema(schema) + `.onetap_callback_grants
  WHERE tenant_id=$1 AND flow_id>$2 ORDER BY flow_id LIMIT $3`
 }
 
@@ -229,7 +254,7 @@ func (s *OneTapStartService) retireOneTapDrainTarget(ctx context.Context, operat
 			return 0, identity.UnavailableError{}
 		}
 		result, err := s.RetireDisabledProviderOrigin(ctx, operator, OneTapOriginRetirementRequest{
-			CommandID: command, OriginCommandID: target.OriginCommandID, FlowID: target.FlowID,
+			CommandID: command, OriginCommandID: target.OriginCommandID, FlowID: target.FlowID, OriginUserID: target.OriginUserID,
 			SourceCommandID: r.SourceCommandID, CascadeID: r.CascadeID,
 		})
 		switch {

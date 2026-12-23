@@ -154,6 +154,7 @@ func oneTapStartIntegrationFixture(t *testing.T) (context.Context, *database.Poo
 		sessionpg.OneTapStartPreAuthMigrationSource{Schema: "onetap_sessions", Version: 34, ValidationVersion: 35},
 		MigrationSource{Schema: "onetap_oauth", Version: 40},
 		OneTapCallbackGrantMigrationSource{Schema: "onetap_oauth", Version: 41},
+		OneTapLinkCallbackGrantMigrationSource{Schema: "onetap_oauth", Version: 42},
 	} {
 		items, err := source.Load(ctx)
 		if err != nil {
