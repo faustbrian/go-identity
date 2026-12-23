@@ -734,38 +734,55 @@ func TestAdminUserRoleSetConflictsWhenActorAuthorityChangesDuringDecision(t *tes
 func TestAdminUserRoleSetWithAdmissionRechecksSessionInsideWork(t *testing.T) {
 	f := newAdminRoleFixture(t)
 	calls := 0
-	refuse := true
-	admit := func(ctx context.Context, w Work) error {
+	var result error
+	var seen []authorization.AdminUserRoleSetRequest
+	admit := func(ctx context.Context, w Work, r authorization.AdminUserRoleSetRequest) error {
 		calls++
+		seen = append(seen, r)
 		// The recheck reads through the role set's own transaction.
 		rows, err := w.Query(ctx, `SELECT 1`)
 		if err != nil {
 			return err
 		}
 		rows.Close()
-		if refuse {
-			return identity.ForbiddenError{}
-		}
-		return nil
+		return result
 	}
-	r := adminRoleRequest(t, "admin", "target", "session-refused", 1, []authorization.RoleID{"reader"}, nil)
+	// An outage is not a refusal. Nothing was written before admit, so the
+	// original command is left for recovery (Unknown), never journaled as a
+	// refusal: neither the attempt nor its retry is Unauthenticated.
+	result = errors.New("private session store outage")
+	outage := adminRoleRequest(t, "admin", "target", "session-outage", 1, []authorization.RoleID{"auditor"}, nil)
 	for attempt := range 2 {
-		if out, err := f.service.AdminUserRoleSetWithAdmission(f.ctx, r, admit); adminRoleKind(err) != authorization.AdminUserRoleSetUnauthenticated {
+		if _, err := f.service.AdminUserRoleSetWithAdmission(f.ctx, outage, admit); adminRoleKind(err) == authorization.AdminUserRoleSetUnauthenticated || err == nil {
+			t.Fatal("admit outage became a refusal or a commit", attempt, err)
+		}
+	}
+	if !reflect.DeepEqual(seen[0], outage) {
+		t.Fatal("admit did not receive the exact request it guards", seen[0])
+	}
+	if version, _, updates := f.state(t, "target"); version != 1 || updates != 0 {
+		t.Fatal("admit outage changed the target", version, updates)
+	}
+	result = nil
+	accepted := adminRoleRequest(t, "admin", "target", "session-accepted", 1, []authorization.RoleID{"reader"}, nil)
+	if out, err := f.service.AdminUserRoleSetWithAdmission(f.ctx, accepted, admit); err != nil || out.Decision.Outcome != authorization.Allow {
+		t.Fatal("accepted session custody did not commit", out, err)
+	}
+	// A definite refusal is journaled and replayed without another recheck.
+	calls, result = 0, identity.ForbiddenError{}
+	refused := adminRoleRequest(t, "admin", "target", "session-refused", 2, []authorization.RoleID{"auditor"}, nil)
+	for attempt := range 2 {
+		if out, err := f.service.AdminUserRoleSetWithAdmission(f.ctx, refused, admit); adminRoleKind(err) != authorization.AdminUserRoleSetUnauthenticated {
 			t.Fatal("refused session custody did not refuse the role set", attempt, out, err)
 		}
 	}
 	if calls != 1 {
 		t.Fatal("the journaled refusal was not replayed without a second session recheck", calls)
 	}
-	if version, _, updates := f.state(t, "target"); version != 1 || updates != 0 {
-		t.Fatal("refused session changed the target", version, updates)
+	if version, value, updates := f.state(t, "target"); version != 2 || !slices.Equal(value.roles, []authorization.RoleID{"reader"}) || updates != 1 {
+		t.Fatal("refused session changed the target", version, value, updates)
 	}
-	refuse = false
-	accepted := adminRoleRequest(t, "admin", "target", "session-accepted", 1, []authorization.RoleID{"reader"}, nil)
-	if out, err := f.service.AdminUserRoleSetWithAdmission(f.ctx, accepted, admit); err != nil || out.Decision.Outcome != authorization.Allow || out.AuthorityVersion != 2 {
-		t.Fatal("accepted session custody did not commit", out, err)
-	}
-	if _, err := f.service.AdminUserRoleSetWithAdmission(f.ctx, accepted, nil); adminRoleKind(err) != authorization.AdminUserRoleSetInvalidInput {
+	if _, err := f.service.AdminUserRoleSetWithAdmission(f.ctx, refused, nil); adminRoleKind(err) != authorization.AdminUserRoleSetInvalidInput {
 		t.Fatal("missing admission hook admitted", err)
 	}
 }

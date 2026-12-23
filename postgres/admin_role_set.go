@@ -306,18 +306,32 @@ func (s *AdminRoleService) AdminUserRoleSet(ctx context.Context, r authorization
 // AdminUserRoleSetWithAdmission is AdminUserRoleSet for a transport whose
 // administrator session custody must hold inside the protected Work, as the
 // admin session revoke owner requires. admit runs first in the Work, before
-// the catalog check and the user locks, reading only through w. Any error
-// refuses the command; it is journaled, so a same-key retry returns the same
-// Unauthenticated error. admit is called at most once per attempt and must
-// not retain w.
-func (s *AdminRoleService) AdminUserRoleSetWithAdmission(ctx context.Context, r authorization.AdminUserRoleSetRequest, admit func(context.Context, Work) error) (authorization.AdminUserRoleSetResult, error) {
+// the catalog check and the user locks, reading only through w, and receives
+// the exact request the Work executes so it can compare the admission's
+// bound request intent with it.
+//
+// admit returns identity.ForbiddenError for a definite refusal: a session
+// that is not current, a stored synchronizer that does not match, or an
+// intent that differs. That refusal is journaled, so a same-key retry returns
+// the same Unauthenticated error. Any other error is an outage: no refusal
+// is journaled. Nothing was written before admit, but the kernel cannot
+// prove a terminal failure without a failure audit, so the attempt reports
+// an unknown commit for recovery to settle; a retry never becomes
+// Unauthenticated.
+//
+// Locks: admit may take FOR SHARE locks on the administrator's own session
+// rows (the session store's CSRF recheck does), and nothing else. They are
+// taken before the catalog revision and the user rows, the same order an
+// administrator session revocation uses (sessions, then users), so the two
+// cannot deadlock. admit must not take FOR UPDATE locks or retain w.
+func (s *AdminRoleService) AdminUserRoleSetWithAdmission(ctx context.Context, r authorization.AdminUserRoleSetRequest, admit func(context.Context, Work, authorization.AdminUserRoleSetRequest) error) (authorization.AdminUserRoleSetResult, error) {
 	if admit == nil {
 		return authorization.AdminUserRoleSetResult{}, roleSetError(authorization.AdminUserRoleSetInvalidInput)
 	}
 	return s.roleSet(ctx, r, nil, admit)
 }
 
-func (s *AdminRoleService) roleSet(ctx context.Context, r authorization.AdminUserRoleSetRequest, rewrite *adminRewrite, admit func(context.Context, Work) error) (authorization.AdminUserRoleSetResult, error) {
+func (s *AdminRoleService) roleSet(ctx context.Context, r authorization.AdminUserRoleSetRequest, rewrite *adminRewrite, admit func(context.Context, Work, authorization.AdminUserRoleSetRequest) error) (authorization.AdminUserRoleSetResult, error) {
 	var zero authorization.AdminUserRoleSetResult
 	if s == nil || ctx == nil || r.Validate() != nil || r.Actor.Kind != authorization.SubjectUser || !adminDirectoryID(string(r.Actor.ID)) || !adminDirectoryID(string(r.Target.ID)) {
 		return zero, roleSetError(authorization.AdminUserRoleSetInvalidInput)
@@ -607,7 +621,7 @@ type adminRoleSetPhase struct {
 	// before is the target's assignment the preflight read.
 	before adminAssignment
 	// admit rechecks transport session custody inside the Work, or is nil.
-	admit func(context.Context, Work) error
+	admit func(context.Context, Work, authorization.AdminUserRoleSetRequest) error
 	// rewrite is set only for a catalog deletion's per-user rewrite.
 	rewrite *adminRewrite
 	after   adminAssignment
@@ -834,9 +848,13 @@ func (p *adminRoleSetPhase) ApplyFeature(ctx context.Context, w Work, command id
 	}
 	// Transport session custody is rechecked first, inside this Work.
 	if p.admit != nil {
-		if err := p.admit(ctx, w); err != nil {
+		err := p.admit(ctx, w, p.input.Clone())
+		switch {
+		case errors.As(err, new(identity.ForbiddenError)):
 			p.rejection = authorization.AdminUserRoleSetUnauthenticated
 			return identity.FeatureReceipt{}, w.DenyFeature(ctx, p, command, FeatureFailureAdminRoleSessionRefused)
+		case err != nil:
+			return identity.FeatureReceipt{}, identity.UnavailableError{}
 		}
 	}
 	// The catalog revision is locked before any user row, the same order a
