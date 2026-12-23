@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add the opt-in `HTTPSocialOAuth.SigninToken` selection: token-mode
+  signin-start and `POST /v1/oauth/signin-token` for platform clients that
+  present a generic OIDC provider ID token. It requires `SigninStart`,
+  existing-account signin without signup and a provider with platform
+  audiences, with PostgreSQL and HTTPS proofs of success, one-use replay
+  refusal and cross-mode refusal in both directions.
+
 - Add `StoreSet.RiskGlobalCascade`, the identity/risk consumer of the
   global compromise and logout cascades over the store set's own velocity
   journal and native owner. `Checkpoint` records a sealed observation of

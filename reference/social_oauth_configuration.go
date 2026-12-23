@@ -71,6 +71,11 @@ type HTTPSocialOAuthConfiguration struct {
 	// AccessToken requires the native access-token selection. The HTTP
 	// request consumes its own provider/IP admission without a second debit.
 	AccessToken bool
+	// SigninToken adds POST /v1/oauth/signin-token and the token mode of
+	// signin-start for platform clients that present a provider ID token. It
+	// requires SigninStart, existing-account Signin without Signup and a
+	// generic OIDC provider with platform audiences.
+	SigninToken bool
 }
 
 type socialOAuthState struct {
@@ -118,6 +123,12 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 		}
 		if h.SigninStart && (n.Signin == nil || !h.Callback || c.HTTPPreAuth == nil || c.HTTPPreAuth.Device == nil) {
 			return nil, invalid
+		}
+		if h.SigninToken {
+			verifier, ok := n.Providers[0].(oauth.TokenCredentialVerifier)
+			if !h.SigninStart || n.Signin.Signup != nil || !ok || !verifier.AcceptsTokenCredentials() {
+				return nil, invalid
+			}
 		}
 		if h.Refresh && (n.Refresh == nil || len(n.Refresh.ProviderIDs) != 1) {
 			return nil, invalid

@@ -43,6 +43,13 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 		if n.signin.signup != nil {
 			selection.SigninStart.Start = n.signin.signup
 		}
+		if n.http.SigninToken {
+			if n.signin.signup != nil {
+				return nil, identity.InvalidInputError{Field: "reference_http_social_signin_token"}
+			}
+			selection.SigninStart.TokenMode = true
+			selection.SigninToken = &oauthhttp.SigninTokenConfig{Network: network, Provider: n.profile, Source: n.signin.start, Complete: n.signin.complete, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, FlowCookie: n.signin.flowCookie, Device: *f.httpPreAuth.device, CSRFCookie: n.signin.csrfCookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Audience: n.signin.audience, Now: time.Now, MaximumDuration: n.duration}
+		}
 	}
 	if n.http.Refresh {
 		if n.refresh == nil || n.sessionNow == nil {

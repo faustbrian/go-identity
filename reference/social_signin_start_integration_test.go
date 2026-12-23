@@ -64,6 +64,10 @@ func TestNativeSocialSigninConcurrentCallback(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCNativeSignin: true, socialOIDCNativeMode: "concurrent"}, true)
 }
 
+func TestNativeSocialSigninToken(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCNativeSignin: true, socialOIDCNativeMode: "token"}, true)
+}
+
 func TestNativeSocialSigninUnknownExchangeDoesNotRetry(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCNativeSignin: true, socialOIDCNativeMode: "unknown-exchange"}, true)
 }
@@ -306,6 +310,10 @@ func proveNativeSocialSessionCompletion(t *testing.T, ctx context.Context, c ref
 	service, err := oauthpg.NewSigninCompletionService(owner, oauthpg.SigninCompletionConfig{ConfigurationID: "reference-social-signin-v1", PolicyNamespace: n.Profile.PolicyNamespace, Audience: n.Profile.Audience, Issuer: n.Issuance, CSRF: n.CSRFKey})
 	if err != nil {
 		t.Fatal("native signin completion construction", err)
+	}
+	if f.mode == "token" {
+		proveNativeSocialSigninToken(t, ctx, c, d, owner, service, r, start, f)
+		return
 	}
 	provider := *f.provider.server.Client()
 	if f.mode == "denial" {

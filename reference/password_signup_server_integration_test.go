@@ -748,6 +748,7 @@ type signupGraphExtensions struct {
 	socialOIDCUnlinkHTTPS              bool
 	linkedAccountList                  bool
 	socialOIDCHTTPSignin               bool
+	socialOIDCHTTPSigninToken          bool
 	socialOIDCHTTPRemember             bool
 	socialOIDCHTTPDenial               bool
 	socialOIDCHTTPForeignOrigin        bool
@@ -3133,8 +3134,11 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			c.Organization, c.HTTPOrganization = nil, nil
 		}
 	}
-	if extensions.socialOIDCHTTPSignin || extensions.oauthProxyPreview {
+	if extensions.socialOIDCHTTPSignin || extensions.socialOIDCHTTPSigninToken || extensions.oauthProxyPreview {
 		configureReferenceSocialSigninHTTP(t, &c)
+	}
+	if extensions.socialOIDCHTTPSigninToken {
+		c.HTTPSocialOAuth.SigninToken = true
 	}
 	if extensions.socialOIDCSignup != "" {
 		configureReferenceSocialSignup(t, &c, socialIssuer, extensions.socialOIDCSignup)
@@ -4789,6 +4793,7 @@ END $$`); err != nil {
 	}{
 		{"identity.account.link-start", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.LinkStart},
 		{"identity.oauth.signin-start", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.SigninStart},
+		{"identity.oauth.signin-token", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.SigninToken},
 		{"identity.oauth.callback", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.Callback},
 		{"identity.oauth.onetap-start", c.HTTPOneTap != nil && c.HTTPOneTap.EnableStart},
 		{"identity.oauth.onetap-callback", c.HTTPOneTap != nil && c.HTTPOneTap.EnableCallback},
@@ -6306,7 +6311,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					}
 				}
 			}
-			signinEnabled := extensions.socialOIDCHTTPSignin || extensions.oauthFirstPassword != nil || extensions.localePreferenceOAuthWrite != nil
+			signinEnabled := extensions.socialOIDCHTTPSignin || extensions.socialOIDCHTTPSigninToken || extensions.oauthFirstPassword != nil || extensions.localePreferenceOAuthWrite != nil
 			proveReferenceSocialOIDC(t, ctx, client, network.URL, origin, socialIssuer, user, cookies, csrf, fresh, readSession, extensions.socialOIDCPersistent, extensions.socialOIDCLinkOnly, accounts, rotate, extensions.socialOIDCCollision, extensions.socialOIDCFailure, awaitExpiry, extensions.socialOIDCConcurrent, signinEnabled)
 			if fixture := extensions.oauthFirstPassword; fixture != nil {
 				fixture.prove(t, ctx, liveStores{pool: f.pool, config: c}, features, deps, origin, socialIssuer, client, network.URL)
@@ -6323,6 +6328,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if extensions.socialOIDCNativeSignin {
 				proveNativeSocialSignin(t, ctx, c, deps, origin, "complete", &nativeSigninCompletionFixture{provider: socialIssuer, user: user, mode: extensions.socialOIDCNativeMode})
+			}
+			if extensions.socialOIDCHTTPSigninToken {
+				proveReferenceSocialSigninTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user)
 			}
 			if extensions.socialOIDCHTTPSignin {
 				if witness := extensions.organizationOAuthReadHTTP; witness != nil {
