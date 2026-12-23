@@ -401,7 +401,9 @@ func (s *PreAuthIssuer) Recover(ctx context.Context, c PreAuthIssueCommand) (out
 	if err = ctx.Err(); err != nil {
 		return out, err
 	}
-	q := identity.RecoveryQuery{CommandID: b.CommandID, TenantID: b.TenantID, AnonymousFlowID: b.AnonymousFlowID, ActorID: b.ActorID, ActorKind: b.ActorKind, OperationID: b.OperationID, RecordID: b.RecordID}
+	// A signed-in link start is the user's own command; every other profile is
+	// an anonymous flow's, whose binding carries no user or link mode.
+	q := identity.RecoveryQuery{CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, AnonymousFlowID: b.AnonymousFlowID, ActorID: b.ActorID, ActorKind: b.ActorKind, OperationID: b.OperationID, RecordID: b.RecordID, LinkMode: b.LinkMode}
 	entered, out.CommitOutcome = true, identity.CommitOutcomeUnknown
 	receipt, dependencyErr := s.executor.RecoverPreAuthIssue(ctx, q)
 	out, err = s.finishPreAuth(ctx, c, PreAuthIssueExecution{Receipt: receipt, Replayed: true}, dependencyErr)

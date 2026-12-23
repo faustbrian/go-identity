@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `PreAuthIssuer.Recover` now queries a signed-in One Tap link start under its
+  initiating user (`UserID`, `LinkMode`), so its outcome can be recovered.
+  Every other profile's query is unchanged.
+
 - Add the signed-in One Tap link pre-auth: `PreAuthIntent.InitiatingSubject`,
   `OneTapLinkSubjectCommitment`, `OneTapLinkStartPreAuthOperation`,
   `NewAssertionOneTapLinkStartPreAuthIssuer` and

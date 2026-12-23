@@ -206,3 +206,31 @@ func TestOneTapLinkIssuerRejectsAMismatchedSubject(t *testing.T) {
 		t.Fatal("a link command without a user matched")
 	}
 }
+
+// Recovery of a signed-in link start queries the initiating user's own
+// command namespace; without the user the kernel cannot select or authorize it.
+func TestOneTapLinkStartRecoveryQueriesTheInitiatingUser(t *testing.T) {
+	link, _, _, _, binding, intent, executor := oneTapLinkIssuerFixture(t)
+	prepared, err := link.PrepareOneTapLinkStart(binding, intent.Remember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, _ := prepared.Command()
+	op := OneTapLinkStartPreAuthOperation()
+	expected := identity.CommandResult{Binding: binding, Outcome: identity.CommitOutcomeCommitted, AuditEventID: "audit", Feature: &identity.FeatureReceipt{Operation: op, AfterVersion: 1}}
+	var asked identity.RecoveryQuery
+	executor.recover = func(_ context.Context, q identity.RecoveryQuery) (identity.CommandResult, error) {
+		asked = q
+		return expected, nil
+	}
+	out, err := link.Recover(context.Background(), original)
+	want := identity.RecoveryQuery{CommandID: binding.CommandID, TenantID: binding.TenantID, UserID: binding.UserID, ActorID: binding.ActorID,
+		ActorKind: binding.ActorKind, OperationID: binding.OperationID, RecordID: binding.RecordID, LinkMode: binding.LinkMode}
+	if asked != want {
+		t.Fatal("link start recovery did not query the initiating user's command", asked)
+	}
+	if err != nil || out.CommitOutcome != identity.CommitOutcomeCommitted || !out.Replayed {
+		t.Fatal("the committed link start was not recovered", err)
+	}
+	noPreAuthDelivery(t, out)
+}
