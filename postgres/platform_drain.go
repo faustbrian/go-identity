@@ -2,9 +2,6 @@ package postgres
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"slices"
 	"strconv"
@@ -145,6 +142,9 @@ func (s *PlatformCatalogService) drain(ctx context.Context, p *platformPhase, d 
 		case errors.Is(err, ErrPlatformDrainReceiptPolicy):
 			out.block = PlatformDrainBlockReceiptPolicy
 			return out, err
+		case errors.Is(err, ErrPlatformSessionRefused):
+			// The caller's own session failed: no holder can proceed.
+			return out, err
 		case ctx.Err() != nil:
 			return out, platformFailure(ctx, err)
 		case errors.As(err, new(identity.UnavailableError)):
@@ -222,19 +222,13 @@ type platformDrainPhase struct {
 	command  identity.Command
 }
 
-// commandID derives one rewrite of one user at one authority version from
-// the deletion, so a retry replays it and a later version is a new command.
+// commandID is a fresh command per attempt. The rewrite is fenced in its
+// Work by the user's authority version and assignment, so an attempt after
+// an earlier one committed conflicts instead of applying twice, and an
+// attempt refused inside its Work, such as by a session recheck, never
+// blocks a later one for the same user.
 func (q *platformDrainPhase) commandID() (identity.CommandID, error) {
-	mac := hmac.New(sha256.New, q.service.config.KeyAuthority[:])
-	_, _ = mac.Write([]byte(platformDrainAction + ".command.v1\x00"))
-	for _, part := range []string{q.service.config.Catalog.c.GlobalAuthorityID, string(q.start), q.rewrite.key(), string(q.tenant), string(q.target), strconv.FormatUint(q.expected, 10), string(q.actor)} {
-		_, _ = mac.Write([]byte(strconv.Itoa(len(part))))
-		_, _ = mac.Write([]byte{0})
-		_, _ = mac.Write([]byte(part))
-	}
-	raw := mac.Sum(nil)[:16]
-	raw[0] |= 1
-	return identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(raw))
+	return identity.NewCommandID()
 }
 
 func (q *platformDrainPhase) recoveryScope(receipts *CommandQueryPolicy) (identity.RecoveryQuery, authzv3.DecisionContext) {
@@ -305,7 +299,10 @@ func (q *platformDrainPhase) execute(ctx context.Context) error {
 }
 
 func (q *platformDrainPhase) outcome(ctx context.Context, result identity.CommandResult, err error) error {
+	var typed TypedFeatureFailureError
 	switch {
+	case errors.As(err, &typed) && typed.Code == FeatureFailurePlatformSessionRefused:
+		return platformSessionRefusedError{}
 	case errors.As(err, new(identity.ForbiddenError)):
 		return identity.ForbiddenError{}
 	case result.Outcome == identity.CommitOutcomeConflict || errors.As(err, new(identity.ConflictError)):
@@ -433,6 +430,9 @@ func (q *platformDrainPhase) check(ctx context.Context, w Work, command identity
 // and the user's authority advance.
 func (q *platformDrainPhase) ApplyFeature(ctx context.Context, w Work, command identity.Command) (identity.FeatureReceipt, error) {
 	if err := q.check(ctx, w, command, true); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	if err := runPlatformAdmission(ctx, w, q, command, q.deletion.admit); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	conflict := identity.ConflictError{CommandID: q.binding.CommandID}

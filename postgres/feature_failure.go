@@ -88,10 +88,14 @@ const (
 	// refused because the administrator session custody failed its recheck
 	// inside the Work (unauthenticated).
 	FeatureFailureAdminRoleSessionRefused
+	// FeatureFailurePlatformSessionRefused retains an original platform
+	// catalog or drain command refused because the administrator session
+	// custody failed its recheck inside the Work.
+	FeatureFailurePlatformSessionRefused
 )
 
 func (c FeatureFailureCode) valid() bool {
-	return c >= FeatureFailureUniqueness && c <= FeatureFailureAdminRoleSessionRefused
+	return c >= FeatureFailureUniqueness && c <= FeatureFailurePlatformSessionRefused
 }
 
 // adminRoleFailureCode reports the four codes only the admin role set owner,
@@ -103,7 +107,7 @@ func adminRoleFailureCode(c FeatureFailureCode) bool {
 // platformFailureCode reports the codes only the platform catalog owners,
 // acting for a control-plane user, may journal.
 func platformFailureCode(c FeatureFailureCode) bool {
-	return c == FeatureFailurePlatformCatalogMoved || c == FeatureFailurePlatformActorMoved
+	return c == FeatureFailurePlatformCatalogMoved || c == FeatureFailurePlatformActorMoved || c == FeatureFailurePlatformSessionRefused
 }
 
 // userFailureCode reports the codes journaled for a user actor rather than a
@@ -115,7 +119,7 @@ func userFailureCode(c FeatureFailureCode) bool {
 // userFailureSubject is the plan subject type a user-actor code requires of
 // its operation, or empty for any other operation.
 func userFailureSubject(op identity.FeatureOperation) string {
-	if op == adminUserRoleSetOperation() {
+	if op == adminUserRoleSetOperation() || op == platformDrainOperation() {
 		return adminUserRoleSetRecord
 	}
 	return platformSubject(op.OperationID)
@@ -161,6 +165,10 @@ func featureFailureSubject(op identity.FeatureOperation) string {
 func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailureCode) bool {
 	if adminRoleFailureCode(code) || op == adminUserRoleSetOperation() {
 		return adminRoleFailureCode(code) && op == adminUserRoleSetOperation()
+	}
+	if op == platformDrainOperation() {
+		// A drain command journals only its session refusal.
+		return code == FeatureFailurePlatformSessionRefused
 	}
 	if platformFailureCode(code) || platformCatalogOperation(op.OperationID) {
 		return platformFailureCode(code) && platformCatalogOperation(op.OperationID) && op == platformOperation(op.OperationID)

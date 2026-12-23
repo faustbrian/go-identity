@@ -39,6 +39,9 @@ type PlatformRoleCreateRequest struct {
 	RoleID         authorization.RoleID
 	Name           string
 	StatementIDs   []authorization.StatementID
+	// Admission, when set, rechecks the caller's session custody inside
+	// every Work this request runs; see PlatformAdmission.
+	Admission PlatformAdmission
 }
 
 // PlatformRoleCreateResult is the created role at version 1 and the catalog
@@ -58,6 +61,9 @@ type PlatformRoleUpdateRequest struct {
 	ExpectedVersion uint64
 	Name            string
 	StatementIDs    []authorization.StatementID
+	// Admission, when set, rechecks the caller's session custody inside
+	// every Work this request runs; see PlatformAdmission.
+	Admission PlatformAdmission
 }
 
 // PlatformRoleImpact is what a role update changes for its holders. The
@@ -93,7 +99,7 @@ func (s *PlatformCatalogService) CreateRole(ctx context.Context, r PlatformRoleC
 		return PlatformRoleCreateResult{}, identity.InvalidInputError{Field: "platform_role_create"}
 	}
 	item := &platformRoleItem{name: r.Name, statements: slices.Clone(r.StatementIDs)}
-	p := &platformPhase{service: s, action: platformRoleCreateAction, key: r.IdempotencyKey, actorSubject: r.Actor, record: string(r.RoleID), item: item}
+	p := &platformPhase{service: s, action: platformRoleCreateAction, key: r.IdempotencyKey, actorSubject: r.Actor, record: string(r.RoleID), item: item, admit: r.Admission}
 	if err := s.run(ctx, p); err != nil {
 		return PlatformRoleCreateResult{}, err
 	}
@@ -109,7 +115,7 @@ func (s *PlatformCatalogService) UpdateRole(ctx context.Context, r PlatformRoleU
 		return PlatformRoleUpdateResult{}, identity.InvalidInputError{Field: "platform_role_update"}
 	}
 	item := &platformRoleItem{name: r.Name, statements: slices.Clone(r.StatementIDs)}
-	p := &platformPhase{service: s, action: platformRoleUpdateAction, key: r.IdempotencyKey, actorSubject: r.Actor, record: string(r.RoleID), expected: r.ExpectedVersion, item: item}
+	p := &platformPhase{service: s, action: platformRoleUpdateAction, key: r.IdempotencyKey, actorSubject: r.Actor, record: string(r.RoleID), expected: r.ExpectedVersion, item: item, admit: r.Admission}
 	if err := s.run(ctx, p); err != nil {
 		return PlatformRoleUpdateResult{}, err
 	}

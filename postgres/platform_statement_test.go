@@ -115,3 +115,13 @@ func TestPlatformOutcomesMapJournaledAborts(t *testing.T) {
 		}
 	}
 }
+
+func TestPlatformSessionRefusalCodeScope(t *testing.T) {
+	code := FeatureFailurePlatformSessionRefused
+	if !code.valid() || !userFailureCode(code) || !featureFailureCodeAllowed(platformOperation(platformRoleUpdateAction), code) || !featureFailureCodeAllowed(platformDrainOperation(), code) {
+		t.Fatal("session refusal code not allowed for platform commands and drains")
+	}
+	if featureFailureCodeAllowed(adminUserRoleSetOperation(), code) || featureFailureCodeAllowed(platformDrainOperation(), FeatureFailurePlatformCatalogMoved) || userFailureSubject(platformDrainOperation()) != adminUserRoleSetRecord {
+		t.Fatal("session refusal code scope too wide")
+	}
+}

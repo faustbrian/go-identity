@@ -128,6 +128,40 @@ func NewPlatformCatalogService(pool *database.Pool, domain *Repository, c Platfo
 	return &PlatformCatalogService{pool: pool, domain: domain, config: c}, nil
 }
 
+// PlatformAdmission rechecks, inside a platform command's Work and before any
+// catalog or user lock, that the caller's administrator session custody is
+// still the one the transport admitted, for example the session store's
+// stored session and synchronizer recheck. It must read only through w. A
+// definite refusal is identity.ForbiddenError, journaled so a same-key retry
+// returns ErrPlatformSessionRefused again; any other error aborts as an
+// outage.
+type PlatformAdmission func(context.Context, Work) error
+
+// ErrPlatformSessionRefused marks a platform command whose PlatformAdmission
+// refused the caller's session inside the Work. It is also an
+// identity.ForbiddenError.
+var ErrPlatformSessionRefused = errors.New("identity: platform administrator session refused")
+
+type platformSessionRefusedError struct{}
+
+func (platformSessionRefusedError) Error() string { return ErrPlatformSessionRefused.Error() }
+func (platformSessionRefusedError) Unwrap() []error {
+	return []error{identity.ForbiddenError{}, ErrPlatformSessionRefused}
+}
+
+// runPlatformAdmission runs admit for contributor's command; a definite
+// refusal is journaled with its finite code.
+func runPlatformAdmission(ctx context.Context, w Work, contributor FeatureExecutionContributor, command identity.Command, admit PlatformAdmission) error {
+	if admit == nil {
+		return nil
+	}
+	err := admit(ctx, w)
+	if errors.As(err, new(identity.ForbiddenError)) {
+		return w.DenyFeature(ctx, contributor, command, FeatureFailurePlatformSessionRefused)
+	}
+	return err
+}
+
 // ErrPlatformCatalogMoved marks a platform catalog command refused because the
 // policy version it was decided at is no longer current. The error is also an
 // identity.ConflictError, so callers that do not distinguish it map it to 409.
@@ -196,8 +230,10 @@ type platformPhase struct {
 	// expected is the item's current version: 0 for a create.
 	expected uint64
 	// event overrides the action's lifecycle event, for a delete's steps.
-	event    string
-	item     platformItem
+	event string
+	item  platformItem
+	// admit is the request's session recheck, run first in every Work.
+	admit    PlatformAdmission
 	revision authorization.Revision
 	binding  identity.CommandBinding
 	command  identity.Command
@@ -382,12 +418,15 @@ func (s *PlatformCatalogService) execute(ctx context.Context, p *platformPhase) 
 }
 
 func (s *PlatformCatalogService) outcome(ctx context.Context, p *platformPhase, result identity.CommandResult, err error) error {
+	var typed TypedFeatureFailureError
+	if errors.As(err, &typed) && typed.Code == FeatureFailurePlatformSessionRefused {
+		return platformSessionRefusedError{}
+	}
 	if p.denied || errors.As(err, new(identity.ForbiddenError)) {
 		// An in-Work denial terminalizes the original command; a same-key
 		// retry recovers it as the same ForbiddenError.
 		return identity.ForbiddenError{}
 	}
-	var typed TypedFeatureFailureError
 	if errors.As(err, &typed) && typed.Code == FeatureFailurePlatformCatalogMoved {
 		return platformMovedError{conflict: identity.ConflictError{CommandID: p.binding.CommandID}, cause: ErrPlatformCatalogMoved}
 	}
@@ -583,6 +622,9 @@ func (p *platformPhase) lockActor(ctx context.Context, w Work) (uint64, string, 
 // catalog's next policy version and the item's rows.
 func (p *platformPhase) ApplyFeature(ctx context.Context, w Work, command identity.Command) (identity.FeatureReceipt, error) {
 	if err := p.check(ctx, w, command, true); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	if err := runPlatformAdmission(ctx, w, p, command, p.admit); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	catalog := p.service.config.Catalog

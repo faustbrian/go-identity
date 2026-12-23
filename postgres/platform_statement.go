@@ -30,6 +30,9 @@ type PlatformStatementCreateRequest struct {
 	IdempotencyKey authorization.IdempotencyKey
 	Actor          authorization.Subject
 	Statement      authorization.PermissionStatement
+	// Admission, when set, rechecks the caller's session custody inside
+	// every Work this request runs; see PlatformAdmission.
+	Admission PlatformAdmission
 }
 
 // PlatformStatementCreateResult is the created statement at version 1 and
@@ -49,6 +52,9 @@ type PlatformStatementUpdateRequest struct {
 	StatementID     authorization.StatementID
 	ExpectedVersion uint64
 	Replacement     authorization.PermissionStatement
+	// Admission, when set, rechecks the caller's session custody inside
+	// every Work this request runs; see PlatformAdmission.
+	Admission PlatformAdmission
 }
 
 // PlatformStatementUpdateResult is the replaced statement, the roles that
@@ -71,7 +77,7 @@ func (s *PlatformCatalogService) CreatePermissionStatement(ctx context.Context, 
 		return PlatformStatementCreateResult{}, identity.InvalidInputError{Field: "platform_statement_create"}
 	}
 	item := &platformStatementItem{body: r.Statement.Clone()}
-	p := &platformPhase{service: s, action: platformStatementCreateAction, key: r.IdempotencyKey, actorSubject: r.Actor, item: item}
+	p := &platformPhase{service: s, action: platformStatementCreateAction, key: r.IdempotencyKey, actorSubject: r.Actor, item: item, admit: r.Admission}
 	if err := s.run(ctx, p); err != nil {
 		return PlatformStatementCreateResult{}, err
 	}
@@ -89,7 +95,7 @@ func (s *PlatformCatalogService) UpdatePermissionStatement(ctx context.Context, 
 		return PlatformStatementUpdateResult{}, identity.InvalidInputError{Field: "platform_statement_update"}
 	}
 	item := &platformStatementItem{body: r.Replacement.Clone()}
-	p := &platformPhase{service: s, action: platformStatementUpdateAction, key: r.IdempotencyKey, actorSubject: r.Actor, record: string(r.StatementID), expected: r.ExpectedVersion, item: item}
+	p := &platformPhase{service: s, action: platformStatementUpdateAction, key: r.IdempotencyKey, actorSubject: r.Actor, record: string(r.StatementID), expected: r.ExpectedVersion, item: item, admit: r.Admission}
 	if err := s.run(ctx, p); err != nil {
 		return PlatformStatementUpdateResult{}, err
 	}

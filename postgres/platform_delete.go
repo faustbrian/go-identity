@@ -43,6 +43,9 @@ type PlatformRoleDeleteRequest struct {
 	RoleID          authorization.RoleID
 	ExpectedVersion uint64
 	Replacement     authorization.RoleID
+	// Admission, when set, rechecks the caller's session custody inside
+	// every Work this request runs; see PlatformAdmission.
+	Admission PlatformAdmission
 }
 
 // PlatformStatementDeleteRequest deletes one statement in bounded steps.
@@ -54,6 +57,9 @@ type PlatformStatementDeleteRequest struct {
 	StatementID     authorization.StatementID
 	ExpectedVersion uint64
 	DetachFromRoles bool
+	// Admission, when set, rechecks the caller's session custody inside
+	// every Work this request runs; see PlatformAdmission.
+	Admission PlatformAdmission
 }
 
 // PlatformDeletionResult reports one delete step. Holders counts the direct
@@ -96,7 +102,7 @@ func (s *PlatformCatalogService) DeleteRole(ctx context.Context, r PlatformRoleD
 			return PlatformDeletionResult{}, identity.InvalidInputError{Field: "replacement"}
 		}
 	}
-	d := platformDeletion{kind: "role", action: platformRoleDeleteAction, id: string(r.RoleID), from: r.ExpectedVersion, replacement: string(r.Replacement)}
+	d := platformDeletion{kind: "role", action: platformRoleDeleteAction, id: string(r.RoleID), from: r.ExpectedVersion, replacement: string(r.Replacement), admit: r.Admission}
 	return s.deleteStep(ctx, r.Actor, d)
 }
 
@@ -111,7 +117,7 @@ func (s *PlatformCatalogService) DeletePermissionStatement(ctx context.Context, 
 	if _, err := authorization.NewStatementID(string(r.StatementID)); err != nil {
 		return PlatformDeletionResult{}, identity.InvalidInputError{Field: "platform_statement_delete"}
 	}
-	d := platformDeletion{kind: "statement", action: platformStatementDeleteAction, id: string(r.StatementID), from: r.ExpectedVersion, detach: r.DetachFromRoles}
+	d := platformDeletion{kind: "statement", action: platformStatementDeleteAction, id: string(r.StatementID), from: r.ExpectedVersion, detach: r.DetachFromRoles, admit: r.Admission}
 	return s.deleteStep(ctx, r.Actor, d)
 }
 
@@ -122,6 +128,8 @@ type platformDeletion struct {
 	from             uint64
 	replacement      string
 	detach           bool
+	// admit is the request's session recheck, run in every step's Work.
+	admit PlatformAdmission
 }
 
 // platformDeletionState is what the catalog holds for a deletion, read
@@ -267,7 +275,7 @@ func (s *PlatformCatalogService) runDeletionStep(ctx context.Context, actor auth
 	if err != nil {
 		return PlatformDeletionResult{}, identity.InvalidInputError{Field: "platform_delete"}
 	}
-	p := &platformPhase{service: s, action: d.action, key: key, actorSubject: actor, record: d.id, expected: expected, item: item, event: platformDeletionEvent(d.kind, step)}
+	p := &platformPhase{service: s, action: d.action, key: key, actorSubject: actor, record: d.id, expected: expected, item: item, event: platformDeletionEvent(d.kind, step), admit: d.admit}
 	if d.kind == "role" {
 		p.recordKey = platformRoleKey(s.config.Catalog.c.GlobalAuthorityID, authorization.RoleID(d.id))
 	}

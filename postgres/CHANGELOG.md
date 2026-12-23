@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `PlatformAdmission`, an optional `Admission` on every platform catalog
+  request (statement and role create, update and delete). It runs first in
+  each command's Work, including every drain command, so a transport can
+  recheck the administrator's session custody there. A definite refusal is
+  journaled as `FeatureFailurePlatformSessionRefused` and returned as
+  `ErrPlatformSessionRefused` (also `identity.ForbiddenError`) on the call and
+  a same-key retry; a refusal stops a drain batch. Drain commands are now a
+  fresh command per attempt, fenced by the user's authority version, so a
+  refused attempt never blocks a holder.
+
 - Add the two-phase platform deletes `DeleteRole` and
   `DeletePermissionStatement` to `PlatformCatalogService`, carrying no request
   key. Each call takes the next step: the first marks the item retiring and
