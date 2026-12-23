@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	issuerpg "github.com/faustbrian/go-capability/postgres/identity"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/otp"
+	"github.com/faustbrian/go-identity/session"
 )
 
 func TestPhoneMFASigninRequiresExplicitNativeComposition(t *testing.T) {
@@ -42,5 +44,30 @@ func TestPhoneMFAResultWithoutReceipt(t *testing.T) {
 				t.Fatal("receipt-free failure misclassified", err)
 			}
 		})
+	}
+}
+
+func TestPhoneMFASigninServiceRefusesLastLoginSelection(t *testing.T) {
+	policy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
+		Namespace: "application", NoticeVersion: "notice-v1", Retention: time.Hour, Methods: []session.LoginMethodID{"password", "phone-otp"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, signin := range map[string]SigninConfig{
+		"selected":    {LastLoginMethod: &policy, LastLoginMethodID: "phone-otp"},
+		"method only": {LastLoginMethodID: "phone-otp"},
+		"policy only": {LastLoginMethod: &policy},
+	} {
+		if phoneMFALastLoginUnselected(signin) {
+			t.Fatal("phone MFA last-login selection judged unselected", name)
+		}
+		valid := PhoneMFAChallengeConfig{IssuerURL: "https://identity.example", Lifetime: time.Minute, MaxAttempts: 3}
+		if service, err := NewPhoneMFASigninService(nil, PhoneSigninConfig{Signin: signin}, valid, nil); service != nil || !errors.Is(err, ErrInvalidConfiguration) {
+			t.Fatal("phone MFA signin accepted a last-login selection", name, err)
+		}
+	}
+	if !phoneMFALastLoginUnselected(SigninConfig{}) {
+		t.Fatal("unselected phone MFA signin refused")
 	}
 }

@@ -90,6 +90,11 @@ type phoneMFAInvocation struct {
 // the complete capability issuance history before use. Pool, envelope and
 // policies are borrowed and must outlive bounded concurrent calls.
 func NewPhoneMFASigninService(pool *database.Pool, c PhoneSigninConfig, m PhoneMFAChallengeConfig, crypto *envelope.Service) (*PhoneSigninService, error) {
+	// Enrolled recipients complete in the MFA owner, which records no phone
+	// method, so a selected last-login history would be silently partial.
+	if !phoneMFALastLoginUnselected(c.Signin) {
+		return nil, ErrInvalidConfiguration
+	}
 	u, err := url.Parse(m.IssuerURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawFragment != "" || u.Opaque != "" || len(m.IssuerURL) > 2048 ||
 		m.Lifetime < time.Second || m.Lifetime > 5*time.Minute || m.Lifetime%time.Second != 0 || m.MaxAttempts < 1 || m.MaxAttempts > 100 || m.Issuer.Audience != c.Signin.Profile.Audience {
@@ -534,3 +539,7 @@ func (p *Contributor) recoverPhoneMFASignin(ctx context.Context, w kernel.Recove
 }
 
 var _ kernel.PhoneOTPMFAChallengeContributor = (*Contributor)(nil)
+
+func phoneMFALastLoginUnselected(c SigninConfig) bool {
+	return c.LastLoginMethod == nil && c.LastLoginMethodID == ""
+}
