@@ -289,6 +289,13 @@ func setupNativeConsumer(t *testing.T) nativeConsumerFixture {
 // each original migration operation keeps its own unchanged bounded deadline.
 func setupNativeConsumerWithMigrationBatches(t *testing.T, batches [][]reference.ModuleID) nativeConsumerFixture {
 	t.Helper()
+	return setupNativeConsumerWithSessionClock(t, batches, clock.System{})
+}
+
+// setupNativeConsumerWithSessionClock selects the clock that session
+// admission reads, so a consumer can run it at nanosecond precision.
+func setupNativeConsumerWithSessionClock(t *testing.T, batches [][]reference.ModuleID, sessionClock session.IssuerClock) nativeConsumerFixture {
+	t.Helper()
 	ctx, pool, db := consumerDatabase(t)
 	names := []string{"fingerprint", "request", "counter", "risk-evidence", "risk-seal", "preauth-cookie", "session-token", "session-csrf", "http-device", "delivery-envelope", "dummy-password", "capability-binding", "capability-signing", "signin-proof", "migration", "counter-replay", "http-rate", "otp-lockout", "otp-wrap", "otp-attempt", "otp-code", "otp-intent", "identifier", "delivery-digest", "delivery-namespace", "password-flow", "signup-binding", "signup-intent", "verification-scope", "capability-replay", "capability-envelope", "counter-envelope", "verification-http", "api-key-pepper", "api-key-envelope"}
 	keys := make(map[string][32]byte, len(names))
@@ -398,7 +405,7 @@ func setupNativeConsumerWithMigrationBatches(t *testing.T, batches [][]reference
 	}
 	profile := sessionpg.IdentifierAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "users", Audience: "local-baseline", AuthenticationMethod: "password", CredentialKind: identity.CredentialPassword, CredentialOwner: "identity/password"}
 	sessionStore := sessionpg.Config{Schema: "session_store", MaximumDuration: time.Second}
-	sessions, err := sessionpg.NewSessionService(pool, sessionpg.SessionServiceConfig{Repository: sessionStore, Profile: profile, Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: profile.Audience, Clock: clock.System{}, MaximumDuration: 2 * time.Second, ClockUncertainty: time.Millisecond, LookupKeys: []session.DigestKey{lookup}}})
+	sessions, err := sessionpg.NewSessionService(pool, sessionpg.SessionServiceConfig{Repository: sessionStore, Profile: profile, Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: profile.Audience, Clock: sessionClock, MaximumDuration: 2 * time.Second, ClockUncertainty: time.Millisecond, LookupKeys: []session.DigestKey{lookup}}})
 	if err != nil {
 		t.Fatal(err)
 	}
