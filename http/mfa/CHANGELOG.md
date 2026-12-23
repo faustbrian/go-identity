@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Enable maps the keyed owner's `identity.ProofDeniedError` to 403 `denied`,
+  like `identity.ForbiddenError`.
+
 - Factor update and disable map the keyed owner's identity.ProofDeniedError
   to 403 `denied`, like identity.ForbiddenError.
 

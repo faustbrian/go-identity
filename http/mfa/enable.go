@@ -256,10 +256,11 @@ func NewEnableHandlerWithMiddleware(c EnableConfig, middleware []identityhttp.Mi
 			}
 			if err != nil {
 				var denied identity.ForbiddenError
+				var proofDenied identity.ProofDeniedError
 				var conflict identity.ConflictError
 				var busy identity.InProgressError
 				switch {
-				case errors.As(err, &denied):
+				case errors.As(err, &denied), errors.As(err, &proofDenied):
 					resultReject(enableFailure{status: 403, code: "denied"})
 				case errors.As(err, &conflict):
 					resultReject(enableFailure{status: 409, code: "conflict"})

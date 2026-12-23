@@ -223,6 +223,27 @@ func TestEnableHTTPConservesNativeCustodyAndDestroysOutput(t *testing.T) {
 	}
 }
 
+// A keyed owner's definite proof denial is 403 like ForbiddenError; an owner
+// outage stays 503.
+func TestEnableHTTPMapsProofDenialAndOutage(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+	}{{identity.ProofDeniedError{}, 403}, {identity.UnavailableError{}, 503}} {
+		c, owner, _, _, r := enableFixture(t)
+		owner.err = tc.err
+		h, err := NewEnableHandler(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.status || owner.calls != 1 {
+			t.Fatal("owner failure mapped to the wrong status", tc.err, w.Code)
+		}
+	}
+}
+
 func TestEnableHTTPRejectsHostileInputBeforeOwners(t *testing.T) {
 	for _, mode := range []string{"origin", "authorization", "csrf", "key", "cookie", "duplicate-cookie", "unknown-field", "duplicate-field", "null", "query", "escaped-path", "method", "tenant"} {
 		t.Run(mode, func(t *testing.T) {
