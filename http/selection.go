@@ -685,9 +685,10 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			csrfMatches = true
 		}
 		// Administrative recovery issuance checks the original stored-session
-		// synchronizer in its native executor. It has no aged-token, login
-		// variant, bearer or Referer fallback profile; reset remains separate.
-		if r.OperationID == "identity.admin.mfa-recovery-issue" {
+		// synchronizer in its native executor, as does the administrative
+		// reset. Neither has an aged-token, login variant, bearer or Referer
+		// fallback profile.
+		if r.OperationID == "identity.admin.mfa-recovery-issue" || r.OperationID == "identity.admin.mfa-reset" {
 			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
 		}
 		// Trusted-device revocation uses only the native source session's

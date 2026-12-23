@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select `identity.admin.mfa-reset` with the original stored session
+  synchronizer (`CSRFSessionState`), as recovery issuance is, since its
+  native executor checks the administrator's session CSRF token in
+  protected Work.
+
 - Select `identity.deletion.request` and `identity.deletion.confirm` with
   the original stored session synchronizer (`CSRFSessionState`), as the
   privacy request is, since both authorize their proof and confirmation
