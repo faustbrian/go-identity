@@ -41,3 +41,46 @@ func TestOAuthLogoutEffectSelectionAndFields(t *testing.T) {
 		t.Fatal("non-oauth session frozen for oauth logout", err)
 	}
 }
+
+// An OAuth session can carry neither completed MFA nor a credential
+// continuation: the session owner refuses to construct one, and the logout
+// freeze refuses the MFA-completed and continued records it does construct.
+func TestOAuthLogoutFieldsRefuseMFAAndContinuedSessions(t *testing.T) {
+	_, record, _ := oauthSigninEffectFixture(t)
+	record = withCSRFState(t, record, 9)
+	spec, _ := record.Bindings()
+	until := spec.LastActivityAt.Add(time.Second).Truncate(time.Microsecond)
+	// The genuine single-factor OAuth record freezes, so the refusals below
+	// are about MFA and continuation alone.
+	if fields, err := OAuthLogoutFields(record, until); err != nil || len(fields) == 0 {
+		t.Fatal("genuine oauth session not frozen for oauth logout", err)
+	}
+
+	// Completed MFA: a password-MFA record cannot be relabeled as OAuth, and
+	// the real password-MFA record is refused by the logout freeze.
+	request, _ := passwordTOTPRotationFixture(t)
+	command, _ := request.Command()
+	rotation, _ := command.Rotation()
+	mfaSpec, _ := rotation.Source.Bindings()
+	if fields, err := OAuthLogoutFields(rotation.Source, mfaSpec.LastActivityAt.Add(time.Second).Truncate(time.Microsecond)); err == nil || fields != nil {
+		t.Fatal("MFA-completed session frozen for oauth logout", err)
+	}
+	relabeled := mfaSpec
+	relabeled.Authentication.Proof.Method = "oauth"
+	if s, err := session.NewSessionWithPasswordMFAAndCSRF(relabeled, rotation.Source.MFAAuthentication(), rotation.Source.CSRFState()); err == nil {
+		if fields, err := OAuthLogoutFields(s, until); err == nil || fields != nil {
+			t.Fatal("oauth session with MFA frozen for oauth logout", err)
+		}
+	}
+
+	// Continuation: only password sessions continue; a continued record is
+	// refused by the logout freeze.
+	if _, err := session.ContinuePasswordSession(record, session.CredentialContinuationSpec{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", BeforeAuthorityVersion: 7, BeforeCredentialVersion: 9}); err == nil {
+		t.Fatal("oauth session continued")
+	}
+	continued := continuedRecordFixture(t, true)
+	cs, _ := continued.Bindings()
+	if fields, err := OAuthLogoutFields(continued, cs.LastActivityAt.Add(time.Second).Truncate(time.Microsecond)); err == nil || fields != nil {
+		t.Fatal("continued session frozen for oauth logout", err)
+	}
+}

@@ -343,3 +343,61 @@ INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account
 	}
 	return ssoSessionAccessFixture{ctx: ctx, pool: pool, profile: profile, repository: config, validation: validation, reader: reader, csrfKey: csrfKey, request: session.GetRequest{TenantID: spec.TenantID, Credential: credential}, csrf: csrf, record: record}
 }
+
+// Regression: the ordinary cookie revoke-one of an identity/oauth session is
+// unchanged by the logout-start dispatch; it still commits through the
+// existing known-empty factor guard.
+func TestOAuthSessionCookieRevokeOneStillCommits(t *testing.T) {
+	f := newOAuthLogoutSessionFixture(t)
+	for _, step := range mustLoad(t, OAuthLogoutMigrationSource{Schema: f.repository.Schema, Version: 100, ValidationVersion: 101}) {
+		if _, err := f.pool.Raw().Exec(f.ctx, step.UpSQL()); err != nil {
+			t.Fatal("install the oauth logout purpose beside revoke-one", err)
+		}
+	}
+	caller, err := f.reader.Get(f.ctx, f.request)
+	if err != nil || !caller.Authenticated {
+		t.Fatal("admit actual original session", err)
+	}
+	spec, _ := caller.Session.Bindings()
+	password := f.profile
+	password.AuthenticationMethod, password.CredentialKind, password.CredentialOwner = "password", identity.CredentialPassword, "identity/password"
+	social := f.profile
+	execution := IssueExecutorConfig{Repository: f.repository, Profile: IssueAdmissionConfig(password), Coordinator: kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}}, Authorization: revokeQueryPolicy{}, Clock: clock.System{}, PolicyID: revokeBinding().PolicyID, PolicyVersion: 1, AuditRetentionVersion: 1}
+	executor, err := NewCookieRevokeOneExecutor(f.pool, RevokeOneExecutorConfig{Execution: execution, Sessions: f.reader, Admission: &SingleFactorSessionAdmissionConfig{Verified: &password, OAuth: &social}}, []session.CSRFKey{f.csrfKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := revokeBinding()
+	op := session.RevokeOneOperation()
+	b.OperationID, b.SchemaID, b.RecordID = op.OperationID, op.SchemaID, spec.SessionID
+	b.TenantID, b.UserID, b.ActorID = spec.TenantID, spec.UserID, identity.ActorID(spec.UserID)
+	b.CommandID, _ = identity.NewCommandID()
+	command, err := session.NewRevokeOneCommand(b, caller.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := f.reader.PrepareRevokeOneWithCSRF(caller, command, f.csrf, f.csrfKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := executor.ExecuteRevokeOneWithCSRF(f.ctx, request)
+	if err != nil || result.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("ordinary revoke-one of an oauth session no longer commits", result.Outcome, err)
+	}
+	if after, err := f.reader.Get(f.ctx, f.request); err != nil || after.Authenticated {
+		t.Fatal("revoked oauth session still authenticates", err)
+	}
+	var purpose string
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT purpose FROM session_store.session_revocations WHERE tenant_id=$1 AND session_id=$2`, string(spec.TenantID), spec.SessionID).Scan(&purpose); err != nil || purpose != op.OperationID {
+		t.Fatal("revoke-one journal purpose changed", purpose, err)
+	}
+}
+
+func mustLoad(t *testing.T, source migrations.Source) []migrations.Migration {
+	t.Helper()
+	history, err := source.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return history
+}
