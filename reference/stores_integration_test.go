@@ -107,6 +107,7 @@ type liveStores struct {
 	usernameTOTPPersistent             bool
 	usernameTOTPWithdrawal             string
 	usernameTOTP                       bool
+	usernameStaleProof                 bool
 	confirmationHooks                  *confirmationHookProbe
 	operationHooks                     *referenceOperationHooksFixture
 	otpLastLogin                       *referenceOTPLastLoginFixture

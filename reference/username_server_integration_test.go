@@ -111,6 +111,13 @@ func TestReferencePostgresUsernameHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, username: true})
 }
 
+// A rename proof minted before another rename advanced the identifier
+// authority is a definite 403 with nothing written; a fresh sign-in's proof
+// proceeds.
+func TestReferencePostgresUsernameRenameStaleProofHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, username: true, usernameStaleProof: true})
+}
+
 func TestReferencePostgresUsernameTOTPHTTPS(t *testing.T) {
 	for _, persistent := range []bool{false, true} {
 		name := "browser"
@@ -333,6 +340,15 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 	if r.StatusCode != 200 || json.Unmarshal(data, &proof) != nil || !proof.Verified || proof.Proof == nil {
 		t.Fatal("username fresh proof", r.StatusCode, proof.Error)
 	}
+	var spare passwordhttp.VerificationResponse
+	if f.usernameStaleProof {
+		// A second proof minted now, before the rename below advances the
+		// user's identifier authority; it is stale afterwards.
+		r, data = call("POST", "/v1/password/verify", map[string]string{"password": "synthetic-registration-password", "purpose": "identity.password.verify", "action": "identity.username.update", "audience": "reference-username-rename"}, "", currentCSRF, currentCookies)
+		if r.StatusCode != 200 || json.Unmarshal(data, &spare) != nil || !spare.Verified || spare.Proof == nil {
+			t.Fatal("username spare proof", r.StatusCode, spare.Error)
+		}
+	}
 	// Trusted backend composition reads the actual public directory snapshot
 	// for this freshly authenticated self principal. No application SQL/store
 	// or caller-selected subject manufactures identifier/version custody.
@@ -423,6 +439,10 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 	if r, _ = call("POST", "/v1/username/update", changedRename, renameKey, currentCSRF, currentCookies); r.StatusCode != http.StatusConflict {
 		t.Fatal("reused username rename key with a changed body was not a conflict", r.StatusCode)
 	}
+	if f.usernameStaleProof {
+		proveReferenceUsernameRenameStaleProof(t, ctx, f, call, login, available, spare.Proof.ProofID, identifier, version+1, verification, renamedName, currentCookies, currentCSRF)
+		return
+	}
 	available(canonicalName, false)
 	login(canonicalName, false)
 	if t.Name() == referenceUsernamePrivacyExportTest {
@@ -431,4 +451,54 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 	}
 	r, signed, browser = login(strings.ToUpper(renamedName), true)
 	proveRegistrationSessionLogout(t, ctx, client, base, origin, append(browser, r.Cookies()...), r.Header.Get("X-CSRF-Token"), signed.SessionID, f, features)
+}
+
+// proveReferenceUsernameRenameStaleProof submits a rename with a proof minted
+// before the committed rename advanced the identifier authority: a definite
+// 403 that renames nothing. A fresh sign-in's proof then renames once more.
+func proveReferenceUsernameRenameStaleProof(t *testing.T, ctx context.Context, f liveStores,
+	call func(string, string, any, string, string, []*http.Cookie) (*http.Response, []byte),
+	login func(string, bool) (*http.Response, passwordhttp.SigninResponse, []*http.Cookie),
+	available func(string, bool), staleProof any, identifier identity.IdentifierID, version, verification uint64, current string, cookies []*http.Cookie, csrf string) {
+	t.Helper()
+	identifierVersion := func() uint64 {
+		t.Helper()
+		var v uint64
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT version FROM identity.identifiers WHERE tenant_id=$1 AND identifier_id=$2`, otpTenant, string(identifier)).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if identifierVersion() != version {
+		t.Fatal("committed rename did not advance the identifier", version)
+	}
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT verification_version FROM identity.identifiers WHERE tenant_id=$1 AND identifier_id=$2`, otpTenant, string(identifier)).Scan(&verification); err != nil {
+		t.Fatal(err)
+	}
+	next := current + "2"
+	stale := map[string]any{"proofID": staleProof, "identifierID": identifier, "expectedIdentifierVersion": version, "expectedVerificationVersion": verification, "username": next}
+	r, data := call("POST", "/v1/username/update", stale, "username-rename-stale-proof", csrf, cookies)
+	var denied passwordhttp.UsernameRenameResponse
+	if r.StatusCode != http.StatusForbidden || json.Unmarshal(data, &denied) != nil || denied.Changed || len(r.Cookies()) != 0 {
+		t.Fatal("a stale rename proof was not a definite 403", r.StatusCode, denied.Error)
+	}
+	if identifierVersion() != version {
+		t.Fatal("a stale rename proof wrote the identifier")
+	}
+	available(next, true)
+	// A fresh sign-in under the current name mints a current proof.
+	r, _, browser := login(current, true)
+	cookies, csrf = append(browser, r.Cookies()...), r.Header.Get("X-CSRF-Token")
+	r, data = call("POST", "/v1/password/verify", map[string]string{"password": "synthetic-registration-password", "purpose": "identity.password.verify", "action": "identity.username.update", "audience": "reference-username-rename"}, "", csrf, cookies)
+	var proof passwordhttp.VerificationResponse
+	if r.StatusCode != 200 || json.Unmarshal(data, &proof) != nil || !proof.Verified || proof.Proof == nil {
+		t.Fatal("fresh rename proof", r.StatusCode, proof.Error)
+	}
+	stale["proofID"] = proof.Proof.ProofID
+	r, data = call("POST", "/v1/username/update", stale, "username-rename-fresh-proof", csrf, cookies)
+	var changed passwordhttp.UsernameRenameResponse
+	if r.StatusCode != 200 || json.Unmarshal(data, &changed) != nil || !changed.Changed || changed.IdentifierVersion != version+1 {
+		t.Fatal("a fresh sign-in proof did not proceed", r.StatusCode, changed.Error)
+	}
+	available(next, false)
 }
