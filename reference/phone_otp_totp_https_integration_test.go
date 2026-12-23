@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -252,9 +253,12 @@ func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveSt
 	if _, uses := attempts(a); uses != 1 {
 		t.Fatal("phone OTP continuation child not consumed exactly once")
 	}
-	var kind, method, purpose string
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT s.record->'Authentication'->>'Kind',s.record->'MFA'->>'Method',i.purpose FROM session_store.sessions s JOIN session_store.session_issuances i ON i.session_id=s.session_id AND i.tenant_id=s.tenant_id WHERE s.tenant_id=$1 AND s.session_id=$2`, otpTenant, signed.SessionID).Scan(&kind, &method, &purpose); err != nil || method != "totp" || kind == "" {
-		t.Fatal("phone OTP TOTP session lost its SMS-code and factor provenance", kind, method, purpose, err)
+	// The session keeps OTP authentication from the phone SMS-code primary
+	// that returned this challenge, and its TOTP factor names that primary.
+	var kind, identifierKind, primaryCommand, method, factorPrimary string
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT s.record->'Authentication'->>'Kind',s.record->'OTP'->>'IdentifierKind',s.record->'OTP'->>'CommandID',s.record->'MFA'->>'Method',s.record->'MFA'->>'PrimaryCommandID' FROM session_store.sessions s WHERE s.tenant_id=$1 AND s.session_id=$2`, otpTenant, signed.SessionID).Scan(&kind, &identifierKind, &primaryCommand, &method, &factorPrimary); err != nil ||
+		kind != strconv.Itoa(int(session.AuthenticationOTP)) || identifierKind != string(identity.IdentifierPhone) || primaryCommand != string(a.signin.CommandID) || method != "totp" || factorPrimary != primaryCommand {
+		t.Fatal("phone OTP TOTP session lost its SMS-code and factor provenance", kind, identifierKind, primaryCommand, a.signin.CommandID, method, factorPrimary, err)
 	}
 	for name, replay := range map[string]map[string]any{"same-command": accepted, "new-command": body(a, now())} {
 		r, out := verify(replay, a.browser, origin)

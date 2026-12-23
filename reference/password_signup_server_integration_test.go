@@ -4176,9 +4176,6 @@ END $$`); err != nil {
 	if extensions.anonymizeExpiredDelivery {
 		installReferenceExpiredDeliveryAnonymizationIndex(t, ctx, f, stores, features)
 	}
-	if extensions.phoneOTPTOTP {
-		installReferencePhoneOTPTOTPNativeIndex(t, ctx, f, stores)
-	}
 	if extensions.anonymizeSessionCompletion {
 		installReferenceSessionCompletionNativeIndexes(t, ctx, f, stores, features)
 		proveReferenceSessionCompletionRequiresPhysicalStorage(t, ctx, f, features, c.Session.Native.Execution.Repository.Schema)
@@ -5718,6 +5715,13 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		if _, err := stores.RecoverVelocity(ctx, otpTenant); err != nil {
 			t.Fatal("native velocity activation", err)
 		}
+	}
+	if extensions.phoneOTPTOTP {
+		// Readiness must name the missing native-only index before it exists.
+		if r := server.Readiness(ctx); r.Ready || !slices.Contains(r.Failures, "schema_incompatible") {
+			t.Fatal("readiness ignored the missing phone OTP TOTP index", r.Failures)
+		}
+		installReferencePhoneOTPTOTPNativeIndex(t, ctx, f, stores)
 	}
 	// Readiness is a setup precondition here, bounded per probe by the live
 	// handler budget. Under load a probe can exceed that budget, so retry the
