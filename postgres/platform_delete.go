@@ -203,6 +203,10 @@ func (s *PlatformCatalogService) deleteStep(ctx context.Context, actor authoriza
 		p.recordKey = platformRoleKey(s.config.Catalog.c.GlobalAuthorityID, authorization.RoleID(d.id))
 	}
 	// Every step, including a report that writes nothing, is authorized first.
+	// A step that runs no command, such as a report of the holders left or a
+	// repeat after the delete finished, reads only and does not run the
+	// request's Admission: the admission rechecks session custody inside a
+	// Work, and such a step has none.
 	if err := s.authorize(bounded, p, ""); err != nil {
 		return PlatformDeletionResult{}, err
 	}

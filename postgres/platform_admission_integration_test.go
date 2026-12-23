@@ -108,3 +108,37 @@ func TestPlatformDrainRetriesAfterASessionRefusal(t *testing.T) {
 		t.Fatal("drain after a refused attempt", out, err)
 	}
 }
+
+// TestPlatformDrainFencesAStaleHolderRead drains a holder, then replays a
+// rewrite read at the holder's old authority version: the Work refuses it
+// and only the first rewrite is recorded.
+func TestPlatformDrainFencesAStaleHolderRead(t *testing.T) {
+	f := newPlatformStatementFixture(t)
+	if _, err := f.createRole(t, "reader", "billing.reader", "Billing reader"); err != nil {
+		t.Fatal(err)
+	}
+	f.holdRole(t, "tenant-a", "u1", `["billing.reader"]`)
+	if _, err := f.deleteRole(t, "root", "billing.reader", 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := f.deleteRole(t, "root", "billing.reader", 1, ""); err != nil || out.Rewritten != 1 {
+		t.Fatal("drain", out, err)
+	}
+	var start string
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT command_id FROM identity.platform_deletion_starts WHERE item_id='billing.reader'`).Scan(&start); err != nil {
+		t.Fatal(err)
+	}
+	p := &platformPhase{service: f.service, action: platformRoleDeleteAction, actorSubject: platformActor("root"), record: "billing.reader"}
+	if err := f.service.authorize(f.ctx, p, ""); err != nil {
+		t.Fatal(err)
+	}
+	d := platformDeletion{kind: "role", action: platformRoleDeleteAction, id: "billing.reader", from: 1}
+	stale := adminAssignment{roles: []authorization.RoleID{"billing.reader"}, statements: []authorization.StatementID{}}
+	if err := f.service.rewriteHolder(f.ctx, p, d, identity.CommandID(start), "tenant-a", "u1", 1, stale); !errors.As(err, new(identity.ConflictError)) {
+		t.Fatal("stale rewrite admitted", err)
+	}
+	var updates int
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM identity.user_role_assignment_updates WHERE tenant_id='tenant-a' AND user_id='u1'`).Scan(&updates); err != nil || updates != 1 {
+		t.Fatal("rewrite applied twice", updates, err)
+	}
+}

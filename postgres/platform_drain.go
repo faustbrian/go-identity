@@ -177,6 +177,12 @@ func (s *PlatformCatalogService) drainUser(ctx context.Context, p *platformPhase
 	if err != nil || expected == 0 || expected == ^uint64(0) || decodeErr != nil {
 		return identity.UnavailableError{}
 	}
+	return s.rewriteHolder(ctx, p, d, start, tenant, user, expected, before)
+}
+
+// rewriteHolder rewrites one holder whose assignment was read as before at
+// authority version expected; its Work refuses the rewrite if either moved.
+func (s *PlatformCatalogService) rewriteHolder(ctx context.Context, p *platformPhase, d platformDeletion, start identity.CommandID, tenant identity.TenantID, user identity.UserID, expected uint64, before adminAssignment) error {
 	rewrite := &adminRewrite{role: authorization.RoleID(d.id), replacement: authorization.RoleID(d.replacement)}
 	if d.kind == "statement" {
 		rewrite = &adminRewrite{statement: authorization.StatementID(d.id)}
