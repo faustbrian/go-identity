@@ -45,6 +45,8 @@ func platformSubject(action string) string {
 		return platformStatementRecord
 	case platformRoleCreateAction, platformRoleUpdateAction:
 		return platformRoleRecord
+	case platformInitializeAction:
+		return platformCatalogRecord
 	}
 	return ""
 }

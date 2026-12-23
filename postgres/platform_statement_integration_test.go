@@ -65,6 +65,13 @@ type platformStatementFixture struct {
 
 func newPlatformStatementFixture(t *testing.T) *platformStatementFixture {
 	t.Helper()
+	return newPlatformFixture(t, true)
+}
+
+// newPlatformFixture prepares the kernel, the platform migrations and the
+// control-plane users; initialize seeds the catalog through a bare Work.
+func newPlatformFixture(t *testing.T, initialize bool) *platformStatementFixture {
+	t.Helper()
 	ctx, pool, repository := anonymousKernelDatabase(t)
 	for _, source := range []interface {
 		Load(context.Context) ([]migrations.Migration, error)
@@ -94,8 +101,10 @@ func newPlatformStatementFixture(t *testing.T) *platformStatementFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := platformWork(t, ctx, pool, func(w Work) error { _, err := catalog.InitializePlatformCatalog(ctx, w); return err }); err != nil {
-		t.Fatal("initialize", err)
+	if initialize {
+		if err := platformWork(t, ctx, pool, func(w Work) error { _, err := catalog.InitializePlatformCatalog(ctx, w); return err }); err != nil {
+			t.Fatal("initialize", err)
+		}
 	}
 	policy := &platformPolicy{admins: map[authorization.SubjectID]bool{"root": true, "suspended": true, "ghost": true}}
 	receipts := CommandQueryPolicy{Authorization: platformReceiptPolicy{}, Clock: clock.System{}, PolicyVersion: 9}

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `PlatformCatalogService.InitializeCatalog`, the deployment-setup entry
+  that seeds the platform catalog inside its own original command, journaled
+  in the control-plane tenant for the first administrator user and audited
+  with the setup service account as actor. It decides no policy. A repeat
+  replays the original version 1 snapshot, a concurrent call observes the
+  same command, an existing catalog is a conflict, and another operator is
+  refused.
+
 - Add the native `identity.platform.role.create` and `.update` owners to
   `PlatformCatalogService` (`CreateRole`, `UpdateRole`). Create takes the
   caller's stable role ID (the `platform.` prefix is reserved for built-ins),

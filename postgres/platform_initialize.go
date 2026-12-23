@@ -1,0 +1,307 @@
+package postgres
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"strconv"
+	"time"
+
+	"github.com/faustbrian/go-audit"
+	authzv3 "github.com/faustbrian/go-authorization/v3"
+	authorization "github.com/faustbrian/go-authorization/v5"
+	identity "github.com/faustbrian/go-identity"
+)
+
+const (
+	platformInitializeAction = "identity.platform.catalog.initialize"
+	// platformCatalogRecord is the initialize command's plan and audit
+	// subject type.
+	platformCatalogRecord = "platform_catalog"
+)
+
+func platformInitializeOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "identity/authorization", OperationID: platformInitializeAction, SchemaID: platformInitializeAction + ".native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+}
+
+// PlatformCatalogInitializeRequest seeds the platform catalog once per
+// deployment. Operator is the service account that runs deployment setup.
+// Administrator is the existing control-plane user the deployment will make
+// its first platform administrator; the command is journaled for that user,
+// as bootstrap-administrator's assignment later is, but grants it nothing.
+type PlatformCatalogInitializeRequest struct {
+	Operator      authorization.Subject
+	Administrator identity.UserID
+}
+
+// InitializeCatalog seeds the built-in platform.administrator role and its
+// statements at policy version 1, inside one original command journaled in
+// the control-plane tenant and audited with the operator as its service
+// actor. It is a deployment-setup step, not an administrative action: it
+// decides no policy, because no catalog exists to decide with yet, and it
+// must not be exposed to callers the deployment does not trust to set it up.
+//
+// The command is derived from the deployment's global authority, so a repeat
+// by the same operator for the same administrator replays the original
+// snapshot, and a concurrent second call observes the same command. A catalog
+// that already exists from another command is ConflictError; another
+// operator, who cannot observe the original command, gets ForbiddenError.
+func (s *PlatformCatalogService) InitializeCatalog(ctx context.Context, r PlatformCatalogInitializeRequest) (PlatformCatalogSnapshot, error) {
+	if s == nil || ctx == nil || r.Operator.Kind != authorization.SubjectServiceAccount || !adminDirectoryID(string(r.Operator.ID)) || !adminDirectoryID(string(r.Administrator)) {
+		return PlatformCatalogSnapshot{}, identity.InvalidInputError{Field: "platform_catalog_initialize"}
+	}
+	bounded, cancel := context.WithTimeout(ctx, s.config.Coordinator.MaximumDuration)
+	defer cancel()
+	global := s.config.Catalog.c.GlobalAuthorityID
+	sum := sha256.Sum256([]byte("identity.platform.catalog-initialize.v1\x00" + global))
+	raw := sum[:16]
+	raw[0] |= 1
+	id, err := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(raw))
+	if err != nil {
+		return PlatformCatalogSnapshot{}, identity.UnavailableError{}
+	}
+	q := &platformInitPhase{service: s, operator: identity.ActorID(r.Operator.ID), record: platformCatalogKey(global)}
+	q.binding = identity.CommandBinding{CommandID: id, TenantID: s.config.ControlPlaneTenantID, UserID: r.Administrator, ActorID: q.operator, ActorKind: authzv3.SubjectServiceAccount, OperationID: platformInitializeAction, PolicyID: s.config.PolicyID, PolicyVersion: 1, SchemaID: platformInitializeOperation().SchemaID, SchemaVersion: 1, CorrelationID: string(id), RecordID: q.record}
+	q.command, err = identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: q.binding, Operation: platformInitializeOperation(), Fields: []identity.FeatureField{
+		{Name: "platform.catalog.global-authority", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: global}},
+	}})
+	if err != nil {
+		return PlatformCatalogSnapshot{}, identity.InvalidInputError{Field: "platform_catalog_initialize"}
+	}
+	if _, status, err := s.readActor(bounded, r.Administrator); err != nil || status != string(identity.StatusActive) {
+		return PlatformCatalogSnapshot{}, identity.InvalidInputError{Field: "administrator"}
+	}
+	if err := q.execute(bounded); err != nil {
+		return PlatformCatalogSnapshot{}, err
+	}
+	return q.committed(bounded)
+}
+
+// platformCatalogKey is the initialize command's RecordID and audit subject
+// ID: a digest of the global authority ID, which audit subject IDs may refuse.
+func platformCatalogKey(global string) string {
+	sum := sha256.Sum256([]byte("identity.platform.catalog-key.v1\x00" + global))
+	return base64.RawURLEncoding.EncodeToString(sum[:16])
+}
+
+type platformInitPhase struct {
+	service  *PlatformCatalogService
+	operator identity.ActorID
+	record   string
+	binding  identity.CommandBinding
+	command  identity.Command
+}
+
+func (q *platformInitPhase) recoveryScope(receipts *CommandQueryPolicy) (identity.RecoveryQuery, authzv3.DecisionContext) {
+	b := q.binding
+	caller := authzv3.DecisionContext{PolicyRevision: authzv3.Revision(receipts.PolicyVersion), CorrelationID: string(b.CommandID), Request: authzv3.Request{Subject: authzv3.Subject{Kind: authzv3.SubjectServiceAccount, ID: authzv3.SubjectID(q.operator)}, Action: authzv3.Action(platformInitializeAction), Tenant: authzv3.TenantID(b.TenantID), Resource: authzv3.Resource{Type: platformResourceType, ID: authzv3.ResourceID(q.record)}}}
+	return identity.RecoveryQuery{CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, ActorID: b.ActorID, ActorKind: b.ActorKind, OperationID: b.OperationID, RecordID: b.RecordID}, caller
+}
+
+func (q *platformInitPhase) execute(ctx context.Context) error {
+	s := q.service
+	registry, err := NewContributorRegistry([]Contributor{s.domain, q, s.config.Audit, s.config.Lifecycle})
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	coordinator, err := NewCoordinator(s.pool, registry, s.config.Coordinator)
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	query, caller := q.recoveryScope(s.config.Coordinator.AdmissionPolicy)
+	admission, err := coordinator.ObserveCommandAdmission(ctx, query, caller)
+	if err != nil {
+		return q.terminal(ctx, admission.Record, err)
+	}
+	if !admission.Absent {
+		return q.recover(ctx, coordinator, admission.Record)
+	}
+	//glippy:ignore callee-drops-context -- This closed kernel mutation selects only the synchronous in-memory codec, never the OAuth callback codecs; reservation retains the bounded caller context.
+	plan, err := q.plan(coordinator, registry)
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	reservation, result, err := coordinator.ReserveCommand(ctx, q.binding, q.command, plan)
+	if reservation == (Reservation{}) && (result.Outcome == identity.CommitOutcomeInProgress || result.Outcome == identity.CommitOutcomeConflict || errors.As(err, new(identity.ConflictError))) {
+		observed, observeErr := coordinator.ObserveCommandAdmission(ctx, query, caller)
+		if observeErr != nil {
+			return q.terminal(ctx, observed.Record, observeErr)
+		}
+		if !observed.Absent {
+			return q.recover(ctx, coordinator, observed.Record)
+		}
+		return identity.UnknownCommitError{CommandID: q.binding.CommandID}
+	}
+	if err != nil || reservation == (Reservation{}) {
+		return platformFailure(ctx, err)
+	}
+	work, err := coordinator.Begin(ctx, reservation)
+	if err != nil {
+		return identity.UnknownCommitError{CommandID: q.binding.CommandID}
+	}
+	//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
+	defer func() { _, _ = coordinator.Abort(work, identity.UnavailableError{}) }()
+	provisional, err := coordinator.ApplyFeature(ctx, work, q.command)
+	if err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
+		result, err = coordinator.Abort(work, err)
+		return q.outcome(ctx, result, err)
+	}
+	//glippy:ignore callee-drops-context -- Commit uses the original execution deadline; only failure rollback uses Abort's bounded detached cleanup.
+	result, err = coordinator.Commit(work, provisional)
+	return q.outcome(ctx, result, err)
+}
+
+func (q *platformInitPhase) outcome(ctx context.Context, result identity.CommandResult, err error) error {
+	switch {
+	case result.Outcome == identity.CommitOutcomeConflict || errors.As(err, new(identity.ConflictError)):
+		return identity.ConflictError{CommandID: q.binding.CommandID}
+	case result.Outcome == identity.CommitOutcomeNotCommitted && (err == nil || errors.As(err, new(identity.UnavailableError))):
+		return identity.UnavailableError{}
+	case err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding != q.binding || result.Feature == nil || result.Feature.Operation != platformInitializeOperation() || result.Feature.BeforeVersion != 0 || result.Feature.AfterVersion != 1:
+		if errors.As(err, new(identity.NotCommittedError)) {
+			return platformFailure(ctx, err)
+		}
+		return identity.UnknownCommitError{CommandID: q.binding.CommandID}
+	}
+	return nil
+}
+
+// adopt accepts only the exact original command: another operator's
+// initialize is a different binding and conflicts.
+func (q *platformInitPhase) adopt(record CommandRecord) bool {
+	return record.Feature != nil && *record.Feature == platformInitializeOperation() && record.Binding == q.binding
+}
+
+func (q *platformInitPhase) terminal(ctx context.Context, record CommandRecord, err error) error {
+	if record.Binding.CommandID != q.binding.CommandID || record.Outcome != identity.CommitOutcomeNotCommitted {
+		return platformFailure(ctx, err)
+	}
+	if !q.adopt(record) {
+		return identity.ConflictError{CommandID: q.binding.CommandID}
+	}
+	return q.outcome(ctx, identity.CommandResult{Binding: record.Binding, Outcome: record.Outcome}, err)
+}
+
+func (q *platformInitPhase) recover(ctx context.Context, c *Coordinator, record CommandRecord) error {
+	if !q.adopt(record) {
+		return identity.ConflictError{CommandID: q.binding.CommandID}
+	}
+	rq, caller := q.recoveryScope(q.service.config.Coordinator.QueryPolicy)
+	recovered, err := c.RecoverFeatureCommand(ctx, rq, caller)
+	if recovered.Outcome == identity.CommitOutcomeCommitted && err == nil {
+		return nil
+	}
+	return q.outcome(ctx, recovered, err)
+}
+
+// committed returns version 1's snapshot from its immutable history row,
+// recorded by this command, never the catalog's later state.
+func (q *platformInitPhase) committed(ctx context.Context) (PlatformCatalogSnapshot, error) {
+	var version int64
+	var digest []byte
+	var statements, roles int32
+	err := q.service.pool.Raw().QueryRow(ctx, `SELECT policy_version,catalog_digest,statement_count,role_count FROM identity.platform_policy_versions WHERE global_authority_id=$1 AND policy_version=1 AND command_id=$2`, q.service.config.Catalog.c.GlobalAuthorityID, string(q.binding.CommandID)).Scan(&version, &digest, &statements, &roles)
+	if err != nil {
+		return PlatformCatalogSnapshot{}, identity.UnknownCommitError{CommandID: q.binding.CommandID}
+	}
+	return platformSnapshot(version, digest, statements, roles)
+}
+
+func (*platformInitPhase) Descriptor() ContributorDescriptor {
+	return ContributorDescriptor{Owner: "identity/authorization/postgres", ContractID: platformInitializeAction, Version: 1}
+}
+
+func (*platformInitPhase) FeatureOperations() []identity.FeatureOperation {
+	return []identity.FeatureOperation{platformInitializeOperation()}
+}
+
+func (*platformInitPhase) lifecycle() LifecyclePlan {
+	return LifecyclePlan{EventType: "identity.platform.catalog.initialized.v1", BeforeVersion: 0, AfterVersion: 1}
+}
+
+func (q *platformInitPhase) ValidateFeatureCommand(command identity.Command, plan CommandPlan) error {
+	invalid := identity.InvalidInputError{Field: "platform_catalog_initialize_command"}
+	if q == nil || q.service == nil || command != q.command {
+		return invalid
+	}
+	spec, ok := command.Feature()
+	if !ok || spec.Binding != q.binding || spec.Operation != platformInitializeOperation() {
+		return invalid
+	}
+	feature := FeatureRegistration{Contributor: q.Descriptor(), Operation: platformInitializeOperation()}
+	lifecycle := q.lifecycle()
+	if plan.SubjectType != platformCatalogRecord || plan.Feature == nil || *plan.Feature != feature || plan.Lifecycle == nil || *plan.Lifecycle != lifecycle || len(plan.Audits) != 1 {
+		return invalid
+	}
+	if a := plan.Audits[0]; a.EventType != platformInitializeAction || a.RetentionClass != "protected" || a.RetentionPolicyVersion != q.service.config.AuditRetentionVersion {
+		return invalid
+	}
+	return nil
+}
+
+func (q *platformInitPhase) plan(c *Coordinator, registry *ContributorRegistry) (CommandPlan, error) {
+	b := q.binding
+	builder, err := audit.NewBuilder(audit.BuilderConfig{})
+	if err != nil {
+		return CommandPlan{}, err
+	}
+	record, err := builder.Build(audit.RecordInput{OccurredAt: q.service.config.Clock.Now().UTC().Truncate(time.Microsecond), Action: platformInitializeAction, Outcome: audit.OutcomeSucceeded, ReasonCode: "completed", Actor: audit.ActorInput{Kind: audit.ActorService, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: platformCatalogRecord, ID: b.RecordID}, Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{Redacted: true}, Attributes: map[string]string{"identity.profile": "identity.security.v1", "command.id": string(b.CommandID), "aggregate.id": b.RecordID, "aggregate.type": platformCatalogRecord, "aggregate.before_version": "0", "aggregate.after_version": "1", "retention.class": "protected", "platform.global_authority_id": q.service.config.Catalog.c.GlobalAuthorityID}})
+	if err != nil {
+		return CommandPlan{}, err
+	}
+	digest, err := FeatureAuditBindingDigest(b, platformInitializeOperation(), platformCatalogRecord, record)
+	if err != nil {
+		return CommandPlan{}, err
+	}
+	lifecycle := q.lifecycle()
+	return c.PrepareCommandPlan(b, q.command, CommandPlan{Contributors: registry.Descriptors(), SubjectType: platformCatalogRecord, Feature: &FeatureRegistration{Contributor: q.Descriptor(), Operation: platformInitializeOperation()}, Lifecycle: &lifecycle, Audits: []AuditPlan{{EventType: platformInitializeAction, SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: q.service.config.AuditRetentionVersion, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}})
+}
+
+func (q *platformInitPhase) check(ctx context.Context, w Work, command identity.Command, applying bool) error {
+	b, feature, _, err := w.FeatureScope(q)
+	if err != nil || command != q.command || b != q.binding || feature.Operation != platformInitializeOperation() {
+		return identity.ForbiddenError{}
+	}
+	if applying {
+		return w.RequireFeatureCommand(ctx, q, command)
+	}
+	return nil
+}
+
+// ApplyFeature seeds the catalog at top level; an existing catalog is
+// ConflictError and writes nothing.
+func (q *platformInitPhase) ApplyFeature(ctx context.Context, w Work, command identity.Command) (identity.FeatureReceipt, error) {
+	if err := q.check(ctx, w, command, true); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	if _, err := q.service.config.Catalog.InitializePlatformCatalog(ctx, w); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	return identity.FeatureReceipt{Operation: platformInitializeOperation(), BeforeVersion: 0, AfterVersion: 1}, nil
+}
+
+func (q *platformInitPhase) CheckFeatureCommit(ctx context.Context, w Work, command identity.Command) error {
+	return q.check(ctx, w, command, false)
+}
+
+func (q *platformInitPhase) RecoverParticipant(ctx context.Context, w RecoveryWork) (RecoveryStatus, error) {
+	b, feature, _, err := w.FeatureScope(q)
+	if err != nil || feature.Operation != platformInitializeOperation() {
+		return RecoveryUnknown, identity.InvalidInputError{Field: "platform_catalog_initialize_recovery"}
+	}
+	rows, err := w.Query(ctx, `SELECT EXISTS(SELECT 1 FROM identity.platform_policy_versions WHERE global_authority_id=$1 AND policy_version=1 AND command_id=$2)`, q.service.config.Catalog.c.GlobalAuthorityID, string(b.CommandID))
+	if err != nil {
+		return RecoveryUnknown, err
+	}
+	defer rows.Close()
+	var exists bool
+	if !rows.Next() || rows.Scan(&exists) != nil || rows.Next() || rows.Err() != nil {
+		return RecoveryUnknown, identity.UnavailableError{}
+	}
+	if exists {
+		return RecoveryCommitted, nil
+	}
+	return RecoveryNotCommitted, nil
+}
