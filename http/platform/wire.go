@@ -85,7 +85,7 @@ func routeWire(cookie session.CookiePolicy, rt route, includeScheme bool) (*iden
 	}
 	responses := map[string]any{
 		"200": map[string]any{"description": "The committed result.", "content": content(result)},
-		"202": map[string]any{"description": "The original command's outcome is unknown; reconcile it by command_id before another attempt.", "content": content(unknown)},
+		"202": map[string]any{"description": unknownDescription(rt.keyed), "content": content(unknown)},
 	}
 	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
 		responses[status] = map[string]any{"description": "Closed bounded no-store error; a stopped delete step carries its progress.", "content": content(errorBody)}
@@ -132,4 +132,11 @@ func deletionSchema() map[string]any {
 		"detached_roles":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 		"policy_version":    map[string]any{"type": "integer", "minimum": 1},
 	})
+}
+
+func unknownDescription(keyed bool) string {
+	if keyed {
+		return "The original command's outcome is unknown; reconcile it by command_id, or retry with the same Idempotency-Key, before another attempt."
+	}
+	return "The step's outcome is unknown; repeat the same request, which re-reads the catalog and takes whatever step is next."
 }

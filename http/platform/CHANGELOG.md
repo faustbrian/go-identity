@@ -14,3 +14,9 @@
   Each request is bound by `RequestIntent` to its admission, which the
   native `Owner` rechecks inside its Work. A stopped delete step answers its
   progress beside the error.
+- Require canonical statement values on the wire (a float's shortest
+  decimal, no negative zero, UTC RFC 3339 times, canonical addresses,
+  sorted duplicate-free string sets), so a same-key retry spelled
+  differently is a different request; encode an empty set as `[]`. Refuse
+  a delete result without a phase, and document that a delete's 202 means
+  repeating the same request.

@@ -304,16 +304,22 @@ func TestRoutesRefuseBadTransportBeforeTheOwner(t *testing.T) {
 			r.Header.Set("Origin", "https://tenant.example")
 			return r
 		},
-		"cross origin":   func(r *http.Request) *http.Request { r.Header.Set("Origin", "https://evil.example"); return r },
-		"no csrf token":  func(r *http.Request) *http.Request { r.Header.Del("X-CSRF-Token"); return r },
-		"authorization":  func(r *http.Request) *http.Request { r.Header.Set("Authorization", "Bearer x"); return r },
-		"query string":   func(r *http.Request) *http.Request { r.URL.RawQuery = "a=1"; return r },
-		"plain http":     func(r *http.Request) *http.Request { r.TLS = nil; return r },
-		"no cookie":      func(r *http.Request) *http.Request { r.Header.Del("Cookie"); return r },
-		"wrong method":   func(r *http.Request) *http.Request { r.Method = http.MethodPut; return r },
-		"unknown field":  func(r *http.Request) *http.Request { return replaceBody(r, `{"statement":{"resource_type":"x","action":"y","conditions":[]},"extra":1}`) },
-		"bad operator":   func(r *http.Request) *http.Request { return replaceBody(r, strings.Replace(statementBody, `"greater"`, `"between"`, 1)) },
-		"bad value kind": func(r *http.Request) *http.Request { return replaceBody(r, strings.Replace(statementBody, `"kind":"bool"`, `"kind":"blob"`, 1)) },
+		"cross origin":  func(r *http.Request) *http.Request { r.Header.Set("Origin", "https://evil.example"); return r },
+		"no csrf token": func(r *http.Request) *http.Request { r.Header.Del("X-CSRF-Token"); return r },
+		"authorization": func(r *http.Request) *http.Request { r.Header.Set("Authorization", "Bearer x"); return r },
+		"query string":  func(r *http.Request) *http.Request { r.URL.RawQuery = "a=1"; return r },
+		"plain http":    func(r *http.Request) *http.Request { r.TLS = nil; return r },
+		"no cookie":     func(r *http.Request) *http.Request { r.Header.Del("Cookie"); return r },
+		"wrong method":  func(r *http.Request) *http.Request { r.Method = http.MethodPut; return r },
+		"unknown field": func(r *http.Request) *http.Request {
+			return replaceBody(r, `{"statement":{"resource_type":"x","action":"y","conditions":[]},"extra":1}`)
+		},
+		"bad operator": func(r *http.Request) *http.Request {
+			return replaceBody(r, strings.Replace(statementBody, `"greater"`, `"between"`, 1))
+		},
+		"bad value kind": func(r *http.Request) *http.Request {
+			return replaceBody(r, strings.Replace(statementBody, `"kind":"bool"`, `"kind":"blob"`, 1))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
@@ -418,5 +424,63 @@ func TestNewFeatureRequiresEveryDependency(t *testing.T) {
 		if _, err := platformhttp.NewFeature(c); err == nil {
 			t.Fatal("feature built without", name)
 		}
+	}
+}
+
+func TestOtherTenantHostIsMisdirected(t *testing.T) {
+	f := newFixture(t)
+	r := f.request(routes["role create"].path, routes["role create"].body, true)
+	r.Host = "tenant.example"
+	r.Header.Set("Origin", "https://tenant.example")
+	if code, body, _ := serve(t, f.handler(t), r); code != 421 || body["error"] != "misdirected_request" || len(f.owner.requests) != 0 {
+		t.Fatal("platform route answered on another tenant", code, body)
+	}
+}
+
+func conditionBody(value string) string {
+	return `{"statement":{"resource_type":"billing.invoice","action":"invoice.read","conditions":[{"attribute":"a","operator":"equal","value":` + value + `}]}}`
+}
+
+func TestStatementValuesMustBeCanonical(t *testing.T) {
+	for name, value := range map[string]string{
+		"float trailing zero": `{"kind":"float","number":"1.0"}`,
+		"negative zero":       `{"kind":"float","number":"-0"}`,
+		"float exponent":      `{"kind":"float","number":"1e0"}`,
+		"int leading zero":    `{"kind":"int","number":"01"}`,
+		"time with an offset": `{"kind":"time","string":"2026-01-01T02:00:00+02:00"}`,
+		"time trailing zeros": `{"kind":"time","string":"2026-01-01T00:00:00.500Z"}`,
+		"set unsorted":        `{"kind":"string_set","set":["b","a"]}`,
+		"set duplicate":       `{"kind":"string_set","set":["a","a"]}`,
+		"set missing":         `{"kind":"string_set"}`,
+		"string with a set":   `{"kind":"string","string":"x","set":["a"]}`,
+		"ip not canonical":    `{"kind":"ip","string":"2001:DB8::1"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			if code, body, _ := serve(t, f.handler(t), f.request(routes["statement create"].path, conditionBody(value), true)); code != 400 || len(f.owner.requests) != 0 {
+				t.Fatal("non-canonical value admitted", code, body)
+			}
+		})
+	}
+	for name, value := range map[string]string{
+		"float":     `{"kind":"float","number":"1.5"}`,
+		"time":      `{"kind":"time","string":"2026-01-01T00:00:00.5Z"}`,
+		"empty set": `{"kind":"string_set","set":[]}`,
+		"set":       `{"kind":"string_set","set":["a","b"]}`,
+	} {
+		t.Run("canonical "+name, func(t *testing.T) {
+			f := newFixture(t)
+			if code, body, _ := serve(t, f.handler(t), f.request(routes["statement create"].path, conditionBody(value), true)); code != 200 || len(f.owner.requests) != 1 {
+				t.Fatal("canonical value refused", code, body)
+			}
+		})
+	}
+}
+
+func TestDeleteWithoutAPhaseIsNotAResult(t *testing.T) {
+	f := newFixture(t)
+	f.owner.deletion = platformhttp.DeletionResult{PolicyVersion: 7}
+	if code, body, _ := serve(t, f.handler(t), f.request(routes["role delete"].path, routes["role delete"].body, false)); code != 503 || body["error"] != "unavailable" {
+		t.Fatal("phase-less delete answered as a result", code, body)
 	}
 }

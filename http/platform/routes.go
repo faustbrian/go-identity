@@ -467,6 +467,12 @@ type deletionWire struct {
 }
 
 func deletionBody(out DeletionResult) any {
+	switch out.Phase {
+	case "retiring", "draining", "deleted":
+	default:
+		// A step always reports its phase; anything else is not a result.
+		return nil
+	}
 	block := out.DrainBlock
 	if block == "" {
 		block = "none"

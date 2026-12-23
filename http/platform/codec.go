@@ -29,13 +29,15 @@ type conditionWire struct {
 }
 
 // valueWire is a closed typed value. Integers and floats travel as decimal
-// strings in number, times as RFC 3339 in string, addresses in string.
+// strings in number, times as RFC 3339 in string, addresses in string. Every
+// spelling must be canonical, so one value has exactly one wire form and a
+// same-key retry with another spelling is a different request.
 type valueWire struct {
 	Kind   string   `json:"kind"`
 	String string   `json:"string,omitempty"`
 	Bool   bool     `json:"bool,omitempty"`
 	Number string   `json:"number,omitempty"`
-	Set    []string `json:"set,omitempty"`
+	Set    []string `json:"set"`
 }
 
 //glippy:ignore missing-enum-map-key -- ConditionOperatorUnspecified is invalid in every statement and has no wire name.
@@ -102,14 +104,14 @@ func decodeValue(w valueWire) (authorization.Value, bool) {
 		return authorization.IntValue(i), err == nil && scalar && w.String == "" && strconv.FormatInt(i, 10) == w.Number
 	case "float":
 		f, err := strconv.ParseFloat(w.Number, 64)
-		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || !scalar || w.String != "" {
+		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || f == 0 && math.Signbit(f) || strconv.FormatFloat(f, 'g', -1, 64) != w.Number || !scalar || w.String != "" {
 			return authorization.Value{}, false
 		}
 		v, err := authorization.FloatValue(f)
 		return v, err == nil
 	case "time":
 		t, err := time.Parse(time.RFC3339Nano, w.String)
-		return authorization.TimeValue(t), err == nil && scalar && w.Number == ""
+		return authorization.TimeValue(t), err == nil && t.UTC().Format(time.RFC3339Nano) == w.String && scalar && w.Number == ""
 	case "ip":
 		a, err := netip.ParseAddr(w.String)
 		return authorization.IPValue(a), err == nil && scalar && w.Number == "" && a.String() == w.String
@@ -117,8 +119,9 @@ func decodeValue(w valueWire) (authorization.Value, bool) {
 		if w.Set == nil || w.Bool || w.String != "" || w.Number != "" {
 			return authorization.Value{}, false
 		}
-		for _, member := range w.Set {
-			if !utf8.ValidString(member) {
+		for i, member := range w.Set {
+			// Sorted and duplicate-free: the one canonical spelling of a set.
+			if !utf8.ValidString(member) || i > 0 && w.Set[i-1] >= member {
 				return authorization.Value{}, false
 			}
 		}
