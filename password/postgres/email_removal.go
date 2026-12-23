@@ -268,9 +268,10 @@ func (s *EmailRemovalService) AddressRemoveRecover(ctx context.Context, q identi
 
 // prepareRemoval serves only keyed request-key preparation. A genuine proof,
 // CSRF or actor mismatch, a password-only proof for an account with an
-// enrolled factor or an explicit policy Deny is the definite ProofDeniedError;
-// stale directory and credential state stays ForbiddenError, which the kernel
-// keeps retryable.
+// enrolled factor, a stale proof (minted against an older identifier
+// authority) or an explicit policy Deny is the definite ProofDeniedError;
+// other stale directory and credential state stays ForbiddenError, which the
+// kernel keeps retryable.
 func (s *EmailRemovalService) prepareRemoval(ctx context.Context, r email.AddressRemoveRequest, id identity.CommandID) (*emailRemovalPhase, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err
@@ -297,8 +298,13 @@ func (s *EmailRemovalService) prepareRemoval(ctx context.Context, r email.Addres
 		return nil, err
 	}
 	vector, err := bindings.Authority.Bindings()
-	if err != nil || r.TargetSubjectID == "" && state.AuthorityVersion != vector.Identifier.Version {
+	if err != nil {
 		return nil, identity.ForbiddenError{}
+	}
+	if r.TargetSubjectID == "" {
+		if err := currentIdentifierProof(state.AuthorityVersion, vector); err != nil {
+			return nil, err
+		}
 	}
 	factorVersion, enrolled, err := mfapg.ReadPasswordSigninFactors(ctx, s.primary.source.pool, r.TenantID, subject, min(s.config().MaximumDuration, 5*time.Second))
 	if err != nil {

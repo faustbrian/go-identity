@@ -107,9 +107,9 @@ func (s *phoneVerificationService) resolveEnrollment(ctx context.Context, r phon
 }
 
 // prepareEnrollment serves keyed preparation and the fresh rate-source stage,
-// both in definite mode: a genuine proof, CSRF or actor mismatch or an
-// explicit policy Deny is ProofDeniedError; stale directory state stays
-// ForbiddenError.
+// both in definite mode: a genuine proof, CSRF or actor mismatch, a stale
+// proof (minted against an older identifier authority) or an explicit policy
+// Deny is ProofDeniedError; other stale directory state stays ForbiddenError.
 func (s *phoneVerificationService) prepareEnrollment(ctx context.Context, r phone.EnrollmentRequestSpec, id identity.CommandID) (*phoneEnrollmentPhase, error) {
 	if r.Validate() != nil {
 		return nil, phone.ErrInvalidVerification
@@ -146,8 +146,11 @@ func (s *phoneVerificationService) prepareEnrollment(ctx context.Context, r phon
 		return nil, err
 	}
 	vector, err := b.Authority.Bindings()
-	if err != nil || state.AuthorityVersion != vector.Identifier.Version || state.User.Version >= ^uint64(0)-1 || state.AuthorityVersion >= ^uint64(0)-1 {
+	if err != nil || state.User.Version >= ^uint64(0)-1 || state.AuthorityVersion >= ^uint64(0)-1 {
 		return nil, identity.ForbiddenError{}
+	}
+	if err := currentIdentifierProof(state.AuthorityVersion, vector); err != nil {
+		return nil, err
 	}
 	factors, err := mfapg.ReadPhoneFactors(ctx, s.primary.primary.source.pool, r.TenantID, r.UserID, min(s.config().MaximumDuration, 5*time.Second))
 	if err != nil {

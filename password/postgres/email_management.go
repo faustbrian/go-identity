@@ -299,7 +299,8 @@ func (s *EmailManagementService) prepareRequest(ctx context.Context, r EmailMana
 
 // prepareKeyedRequest is prepareRequest for keyed request-key preparation. A
 // genuine proof, CSRF or actor mismatch, a proof without the enrolled factor or
-// an explicit policy Deny is the definite ProofDeniedError; stale directory and
+// an explicit policy Deny is the definite ProofDeniedError, as is a stale proof
+// minted against an older identifier authority; other stale directory and
 // factor versions stay ForbiddenError, which the kernel keeps retryable.
 func (s *EmailManagementService) prepareKeyedRequest(ctx context.Context, r EmailManagementRequest, action string, resend bool) (*emailManagementPhase, error) {
 	return s.prepareManagedRequest(ctx, r, action, resend, nil, true)
@@ -344,8 +345,11 @@ func (s *EmailManagementService) prepareManagedRequest(ctx context.Context, r Em
 		return out, err
 	}
 	vector, err := bindings.Authority.Bindings()
-	if err != nil || state.AuthorityVersion != vector.Identifier.Version {
+	if err != nil {
 		return out, identity.ForbiddenError{}
+	}
+	if err := currentIdentifierProof(state.AuthorityVersion, vector); err != nil {
+		return out, err
 	}
 	factorVersion, enrolled, err := mfapg.ReadPasswordSigninFactors(ctx, s.primary.source.pool, r.Primary.TenantID, bindings.UserID, min(s.config().MaximumDuration, 5*time.Second))
 	if err != nil {

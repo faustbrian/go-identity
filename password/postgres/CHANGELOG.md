@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Refuse an action proof minted against an older identifier authority as
+  `identity.ProofDeniedError` (403) instead of `identity.ForbiddenError`,
+  which keyed preparation reported as unavailable (503). A proof ahead of
+  the current authority (an inconsistent or restored read) is unavailable.
+  Applies to phone enrollment, phone change, email management, email
+  removal, phone removal and username rename.
+
 - An email OTP password reset sent again inside the resend interval or over
   the hourly limit is refused as `otp.SendLimitedError` (HTTP 429 with
   Retry-After) for a registered and an absent address alike. It used to be

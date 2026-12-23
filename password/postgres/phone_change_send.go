@@ -139,8 +139,9 @@ func (s *phoneChangeService) sendScope(r phone.ChangeRequestSpec, owner kernel.C
 }
 
 // prepareSend serves keyed preparation and the fresh rate-source stage, both
-// in definite mode: a genuine proof, CSRF or actor mismatch or an explicit
-// policy Deny is ProofDeniedError; stale recipient state stays ForbiddenError.
+// in definite mode: a genuine proof, CSRF or actor mismatch, a stale proof
+// (minted against an older identifier authority) or an explicit policy Deny
+// is ProofDeniedError; other stale recipient state stays ForbiddenError.
 func (s *phoneChangeService) prepareSend(ctx context.Context, r phone.ChangeRequestSpec, id identity.CommandID) (*phoneChangeSendPhase, error) {
 	if r.Validate() != nil {
 		return nil, phone.ErrInvalidChange
@@ -178,8 +179,11 @@ func (s *phoneChangeService) prepareSend(ctx context.Context, r phone.ChangeRequ
 		return nil, err
 	}
 	vector, err := b.Authority.Bindings()
-	if err != nil || recipient.Suppressed || recipient.Identifier.ID != r.IdentifierID || recipient.Identifier.Version != r.ExpectedIdentifierVersion || recipient.Verification.Version != r.ExpectedVerificationVersion || recipient.IdentifierAuthorityVersion != vector.Identifier.Version {
+	if err != nil || recipient.Suppressed || recipient.Identifier.ID != r.IdentifierID || recipient.Identifier.Version != r.ExpectedIdentifierVersion || recipient.Verification.Version != r.ExpectedVerificationVersion {
 		return nil, identity.ForbiddenError{}
+	}
+	if err := currentIdentifierProof(recipient.IdentifierAuthorityVersion, vector); err != nil {
+		return nil, err
 	}
 	factors, err := mfapg.ReadPhoneFactors(ctx, s.common.primary.primary.source.pool, b.TenantID, b.UserID, min(s.config().MaximumDuration, 5*time.Second))
 	if err != nil {

@@ -260,9 +260,10 @@ func (s *UsernameRenameService) RenameRecover(ctx context.Context, q identity.Re
 
 // prepareRename serves only keyed request-key preparation, in definite mode:
 // a genuine proof, CSRF or actor mismatch, a password-only proof for an
-// account with an enrolled factor or an explicit policy Deny is
-// ProofDeniedError; stale directory or factor state stays ForbiddenError,
-// which the kernel keeps retryable.
+// account with an enrolled factor, a stale proof (minted against an older
+// identifier authority) or an explicit policy Deny is ProofDeniedError;
+// other stale directory or factor state stays ForbiddenError, which the
+// kernel keeps retryable.
 func (s *UsernameRenameService) prepareRename(ctx context.Context, r username.RenameRequest, id identity.CommandID) (*usernameRenamePhase, error) {
 	if !validEmailPrimaryCaller(r.Caller) || r.Validate() != nil {
 		return nil, username.ErrInvalid
@@ -284,8 +285,11 @@ func (s *UsernameRenameService) prepareRename(ctx context.Context, r username.Re
 		return nil, err
 	}
 	vector, err := bindings.Authority.Bindings()
-	if err != nil || state.AuthorityVersion != vector.Identifier.Version {
+	if err != nil {
 		return nil, identity.ForbiddenError{}
+	}
+	if err := currentIdentifierProof(state.AuthorityVersion, vector); err != nil {
+		return nil, err
 	}
 	factorVersion, enrolled, err := mfapg.ReadPasswordSigninFactors(ctx, s.primary.primary.source.pool, r.TenantID, bindings.UserID, min(s.config().MaximumDuration, 5*time.Second))
 	if err != nil {

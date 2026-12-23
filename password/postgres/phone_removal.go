@@ -355,9 +355,10 @@ func (s *PhoneRemovalService) RecoverRemoval(ctx context.Context, q identity.Rec
 }
 
 // prepareRemoval serves only keyed request-key preparation, in definite mode:
-// a genuine proof, CSRF or actor mismatch or an explicit policy Deny is
-// ProofDeniedError; stale directory state stays ForbiddenError, which the
-// kernel keeps retryable.
+// a genuine proof, CSRF or actor mismatch, a stale proof (minted against an
+// older identifier authority) or an explicit policy Deny is ProofDeniedError;
+// other stale directory state stays ForbiddenError, which the kernel keeps
+// retryable.
 func (s *phoneRemovalService) prepareRemoval(ctx context.Context, r phone.RemoveRequestSpec, id identity.CommandID) (*phoneRemovalPhase, error) {
 	if r.Validate() != nil || !validEmailPrimaryCaller(r.Caller) {
 		return nil, phone.ErrInvalidRemoval
@@ -382,8 +383,11 @@ func (s *phoneRemovalService) prepareRemoval(ctx context.Context, r phone.Remove
 		return nil, err
 	}
 	vector, err := b.Authority.Bindings()
-	if err != nil || state.AuthorityVersion != vector.Identifier.Version {
+	if err != nil {
 		return nil, identity.ForbiddenError{}
+	}
+	if err := currentIdentifierProof(state.AuthorityVersion, vector); err != nil {
+		return nil, err
 	}
 	factors, err := mfapg.ReadPhoneFactors(ctx, s.primary.primary.source.pool, r.TenantID, r.UserID, min(s.config().MaximumDuration, 5*time.Second))
 	if err != nil {
