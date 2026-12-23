@@ -27,6 +27,16 @@ type riskSchemaVetting struct {
 	Triggers  map[string]map[string]string
 }
 
+// riskSchemaTables is every vetted risk table name, sorted.
+var riskSchemaTables = func() []string {
+	names := make([]string, 0, len(riskSchemaAllowlist))
+	for name := range riskSchemaAllowlist {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}()
+
 // riskSchemaVetted is the production vetted shape.
 var riskSchemaVetted = riskSchemaVetting{Tables: riskSchemaAllowlist, Functions: riskSchemaFunctions, Triggers: riskSchemaTriggers}
 

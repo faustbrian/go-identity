@@ -186,6 +186,9 @@ func (r *GlobalCompromiseReconciler) Reconcile(ctx context.Context, event Global
 				return ErrGlobalCompromisePending
 			}
 		}
+		if err := r.requireEveryRiskSchema(ctx, tx); err != nil {
+			return err
+		}
 		switch event {
 		case GlobalCompromiseCascade:
 			result, err = kernel.AcknowledgeRiskGlobalConsumer(ctx, tx, scope, r.state.contract)
@@ -224,6 +227,22 @@ func (r *GlobalCompromiseReconciler) requireCheckpoints(ctx context.Context, tx 
 		return contextOrUnavailable(ctx)
 	}
 	if count != len(r.state.tenants) {
+		return ErrGlobalCompromisePending
+	}
+	return nil
+}
+
+// requireEveryRiskSchema refuses while any other schema on this primary holds a
+// risk table: an installed risk schema missing from RiskSchemas was never
+// vetted, so it cannot prove the absence of a global binding.
+func (r *GlobalCompromiseReconciler) requireEveryRiskSchema(ctx context.Context, tx pgx.Tx) error {
+	var unconfigured bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ WHERE c.relkind IN ('r','p') AND c.relname=ANY($1::text[]) AND n.nspname<>ALL($2::text[])
+ AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg\_%')`, riskSchemaTables, r.state.schemas).Scan(&unconfigured); err != nil {
+		return contextOrUnavailable(ctx)
+	}
+	if unconfigured {
 		return ErrGlobalCompromisePending
 	}
 	return nil

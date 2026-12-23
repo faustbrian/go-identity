@@ -444,6 +444,16 @@ func TestGlobalCompromiseReconcilerVetsEveryRiskSchema(t *testing.T) {
 	if _, err := f.config.Pool.Raw().Exec(f.ctx, `DROP TABLE hibp_extra.unvetted`); err != nil {
 		t.Fatal(err)
 	}
+	// An installed risk schema missing from RiskSchemas keeps it pending too.
+	if _, err := f.config.Pool.Raw().Exec(f.ctx, `CREATE SCHEMA hibp_unlisted; CREATE TABLE hibp_unlisted.hibp_cache_profiles(id integer)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); !errors.Is(err, ErrGlobalCompromisePending) || f.consumerState(t) != "pending" {
+		t.Fatal("risk schema missing from RiskSchemas acknowledged", err)
+	}
+	if _, err := f.config.Pool.Raw().Exec(f.ctx, `DROP SCHEMA hibp_unlisted CASCADE`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); err != nil || f.consumerState(t) != "applied" {
 		t.Fatal("vetted risk schemas did not acknowledge", err)
 	}

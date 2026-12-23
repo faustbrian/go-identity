@@ -11,7 +11,9 @@
   tenant has a checkpoint observed at or after the request, within the
   freshness window and still on its healthy epoch, and every configured
   risk schema (`RiskSchemas`, which must include the journal's schema)
-  passes the no-global-binding proof. Both hold every configured tenant's
+  passes the no-global-binding proof, and no other schema on the primary
+  holds a risk table (an installed risk schema missing from `RiskSchemas`
+  keeps it pending). Both hold every configured tenant's
   shared velocity scope lock, so a recovery cannot retire a checked epoch
   before the transaction commits. Cancellation and deadlines are preserved,
   not reported as unavailable. Otherwise it returns
