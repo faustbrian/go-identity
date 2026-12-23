@@ -103,6 +103,10 @@ const (
 	// AdminUserDeleteLastAdministrator refuses a target that is the last
 	// active holder of the administrator role.
 	AdminUserDeleteLastAdministrator AdminUserDeleteErrorKind = "last-administrator"
+	// AdminUserDeleteOwnershipUnbounded refuses a target whose organization
+	// ownership exceeds what the sole-owner check reads in one bound; it is
+	// definite and replayed on the same key.
+	AdminUserDeleteOwnershipUnbounded AdminUserDeleteErrorKind = "ownership-unbounded"
 	// AdminUserDeleteUnavailable is a definite outage: nothing committed, and
 	// the same key keeps replaying it, so retry with a new key.
 	AdminUserDeleteUnavailable AdminUserDeleteErrorKind = "unavailable"

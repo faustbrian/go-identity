@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `AdminUserDeleteOwnershipUnbounded`, the admin user deletion refusal
+  for a target owning more organizations than the sole-owner check reads.
+
 - Add the `identity.admin.user-delete` contract: `AdminUserDeleteRequest`
   (target, reason and the expected user, authority, privacy and legal-hold
   versions with the retention policy version), `AdminUserDeleteResult`, the
