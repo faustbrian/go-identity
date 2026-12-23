@@ -239,6 +239,10 @@ func (c *Coordinator) resolveRequestKey(ctx context.Context, scope RequestKeySco
 					return RequestKeyAdmission{}, listFailure(w, err)
 				}
 				preparation.candidate = RequestKeyAdmission{CommandID: candidate, FingerprintKeyVersion: c.keys.current}
+				// Before hooks run outside SQL and before the first durable write.
+				if err := c.hooks.before(w, scope, candidate); err != nil {
+					return RequestKeyAdmission{}, err
+				}
 				binding := c.requestPreparationBinding(scope, preparation.candidate, preparation.feature, digest)
 				var wire []byte
 				var err error

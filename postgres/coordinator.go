@@ -61,6 +61,12 @@ type CoordinatorConfig struct {
 	// validate direct-origin attribution first; select every active-TOTP writer.
 	// It neither enables OTP tracking nor enrolls older unattributed preparation.
 	TrackMFAActiveTOTPPreparationSubjects bool
+	// Hooks runs application before/after hooks for the operations listed in
+	// HookOperations, on the prepared-request path (request-key resolution then
+	// ExecutePreparedFeature). Both or neither must be set; other operations and
+	// other entry points are unchanged. See OperationHooks.
+	Hooks          *identity.HookRunner
+	HookOperations []string
 }
 
 // Format prevents diagnostic formatting from exposing fingerprint keys.
@@ -104,6 +110,7 @@ type Coordinator struct {
 	// preparationObserved is a nil-by-default test seam that runs between the
 	// request-preparation recovery observation and its mapping read.
 	preparationObserved func(context.Context)
+	hooks               *operationHooks
 }
 
 // Format prevents diagnostics from exposing retained keys and pool settings.
@@ -128,6 +135,11 @@ func NewCoordinator(pool *database.Pool, registry *ContributorRegistry, config C
 		keys.retained[version] = key
 	}
 	c := &Coordinator{pool: pool, registry: &ContributorRegistry{state: registry.state}, maximumDuration: config.MaximumDuration, leaseDuration: config.LeaseDuration, keys: keys, trackLifecyclePositions: config.TrackLifecyclePositions}
+	hooks, err := newOperationHooks(config.Hooks, config.HookOperations)
+	if err != nil {
+		return nil, err
+	}
+	c.hooks = hooks
 	if config.TrackEmailVerificationHistory && !config.TrackLifecyclePositions {
 		return nil, coordinatorError()
 	}

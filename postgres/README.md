@@ -4638,3 +4638,28 @@ Missing infrastructure fails the selected lane rather than skipping it.
 PostgreSQL `numeric` with scale/range checks preserves all uint64 versions and
 rejects fractional values; a scale-constrained type would round before checks.
 See [PostgreSQL numeric semantics](https://www.postgresql.org/docs/18/datatype-numeric.html).
+
+## Operation hooks
+
+Set `CoordinatorConfig.Hooks` to an `identity.HookRunner` and
+`HookOperations` to the operation IDs it applies to (both or neither). Hooks
+apply to the prepared-request path, `ResolvePreparedRequestKey` followed by
+`ExecutePreparedFeature`; other entry points and unselected operations are
+unchanged.
+
+- **Before** runs once per new request key, after request-key authorization
+  and before the first durable write, outside any SQL transaction. Replays of
+  an existing key never run it. A rejection returns `identity.HookRejectedError`
+  and writes nothing; a hook failure or timeout returns a redacted
+  `identity.UnavailableError` and writes nothing. No fields are passed and
+  enrichment is refused.
+- **After** runs once when `ExecutePreparedFeature` returns, after the
+  transaction closed, with the outcome committed, not committed (including
+  conflicts) or unknown (including in-progress). An exact keyed replay is
+  observed with `Replayed` set. After errors are dropped: they never change the
+  result or roll anything back.
+
+Hooks see the operation, tenant, actor, `CommandID` and the caller's deadline.
+Deduplicate on `CommandID` and act on the first committed or not-committed
+outcome: an attempt can end unknown and only a later replay report how it
+resolved.

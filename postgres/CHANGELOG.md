@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `CoordinatorConfig.Hooks` and `HookOperations`. For selected operations
+  on the prepared-request path, before hooks run after request-key
+  authorization and before the first durable write; after hooks run once on
+  the returned outcome, with `Replayed` for exact keyed replays.
+
 - Keyed request preparation passes the signed-in One Tap link start owner's
   bare `ProofDeniedError` (a user with enrolled MFA or no MFA authority row) instead of
   redacting it. The anonymous One Tap start stays redacted.

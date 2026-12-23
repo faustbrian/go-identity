@@ -216,6 +216,10 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 	}
 	q.matchedFingerprint = fingerprint
 	b := admitted.binding
+	replayed := false
+	// Registered before the recovery defer below, so it runs after it and
+	// observes the final result, including a recovered panic or Unknown.
+	defer func() { c.hooks.after(ctx, b, result, replayed) }()
 	started := false
 	defer func() {
 		if recover() != nil {
@@ -238,6 +242,7 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 	}
 	r, result, err := c.startFeaturePreparation(ctx, original, q, admitted, phase, owner, gated)
 	if err != nil || r.journal.disposition != journalOwned {
+		replayed = err == nil && (result.Outcome == identity.CommitOutcomeCommitted || result.Outcome == identity.CommitOutcomeNotCommitted)
 		return result, err
 	}
 	started = true
