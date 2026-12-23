@@ -325,3 +325,22 @@ func TestHookRunnerAfterObservesReplayedFlag(t *testing.T) {
 		t.Fatal("after hook did not see the replay flag", seen)
 	}
 }
+
+func TestHookRunnerBeforeAcceptsNoFieldsAndValidatesCommandID(t *testing.T) {
+	var seen identity.OperationContext
+	r, err := identity.NewHookRunner([]identity.Hook{testHook{before: func(_ context.Context, in identity.BeforeHookInput) (identity.BeforeHookResult, error) {
+		seen = in.Context
+		return identity.BeforeHookResult{Decision: identity.BeforeHookContinue}, nil
+	}}}, hookConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := identity.OperationContext{OperationID: "identity.otp.send", TenantID: "tenant-a", CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", CorrelationID: "trace-a"}
+	if out, err := r.Before(t.Context(), identity.BeforeHookInput{Context: ctx}); err != nil || out.Decision != identity.BeforeHookContinue || seen.CommandID != ctx.CommandID {
+		t.Fatal("zero-field before input was refused or lost its command ID", err)
+	}
+	ctx.CommandID = "not-a-command"
+	if _, err := r.Before(t.Context(), identity.BeforeHookInput{Context: ctx}); err == nil {
+		t.Fatal("malformed command ID was accepted")
+	}
+}

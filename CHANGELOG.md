@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- Add `HookObservation.Replayed` so after hooks can tell an exact keyed
-  replay from a new attempt, and `HookRejectedError` for a before-hook
-  rejection that transports map to a client denial.
+- Add `OperationContext.CommandID` as the hook dedupe key,
+  `HookObservation.Replayed` for exact keyed replays (act on the first
+  terminal outcome per command), and `HookRejectedError` for before-hook
+  rejections. `HookRunner.Before` now accepts input with no fields.
 
 - Add `BuildRiskValkeyRetirement`, the protected
   `identity.risk_valkey.retire_epoch` security event for a recovery

@@ -12,9 +12,13 @@ import (
 // transaction authority. Deadline, when present, is the original exclusive
 // execution bound; hook execution may narrow but never extend that instant.
 type OperationContext struct {
-	OperationID   string
-	TenantID      TenantID
-	ActorID       ActorID
+	OperationID string
+	TenantID    TenantID
+	ActorID     ActorID
+	// CommandID, when set, is the kernel's command identity for this attempt
+	// and the key observers deduplicate on. CorrelationID is caller-supplied
+	// tracing and must not be used as a dedupe key.
+	CommandID     CommandID
 	CorrelationID string
 	Deadline      time.Time
 }
@@ -39,6 +43,7 @@ type HookField struct {
 }
 
 // BeforeHookInput contains owned metadata copies and the immutable operation.
+// Fields may be empty when the caller has no registered metadata to share.
 type BeforeHookInput struct {
 	Context OperationContext
 	Fields  []HookField
@@ -82,15 +87,18 @@ type HookObservation struct {
 	Outcome AttemptedCommitOutcome
 	Notes   []PolicyReason
 	// Replayed is true when the outcome is the original result of an exact
-	// keyed retry, not a new attempt. After hooks run again on every replay;
-	// observers that act once per command must deduplicate on the command ID
-	// (OperationContext.CorrelationID) and ignore or count Replayed outcomes.
+	// keyed retry, not a new attempt. After hooks run again on every replay.
+	// An observer that acts once per command must act on the first terminal
+	// (committed or not-committed) outcome it sees for OperationContext.CommandID,
+	// whether or not Replayed is set: an attempt may end Unknown and only a later
+	// replay reports the resolved outcome. Unknown never means rolled back.
 	Replayed bool
 }
 
 // HookRejectedError reports that a before hook rejected the operation before
 // any durable effect. Reasons are the registered diagnostic codes the hooks
-// returned, never user values. Transports map it to a client denial.
+// returned, never user values; builders clone them. Transports map it to a
+// client denial without echoing the reasons, which stay for server diagnostics.
 type HookRejectedError struct{ Reasons []PolicyReason }
 
 func (HookRejectedError) Error() string { return "identity: rejected by hook" }
@@ -170,6 +178,11 @@ func NewHookRunner(hooks []Hook, config HookRunnerConfig) (*HookRunner, error) {
 }
 
 func validHookContext(c OperationContext) bool {
+	if c.CommandID != "" {
+		if _, err := ParseCommandID(string(c.CommandID)); err != nil {
+			return false
+		}
+	}
 	return validDirectoryID(c.OperationID) && validDirectoryID(string(c.TenantID)) && validDirectoryID(c.CorrelationID) && (c.ActorID == "" || validDirectoryID(string(c.ActorID)))
 }
 func (r *HookRunner) reasons(reasons []PolicyReason) bool {
@@ -219,7 +232,7 @@ func hookContextError(ctx context.Context, deadline time.Time) error {
 // The returned data is not applied to domain records or authorization by this
 // runner: that remains the selected adapter's explicit pretransaction policy.
 func (r *HookRunner) Before(ctx context.Context, in BeforeHookInput) (BeforeHookResult, error) {
-	if r == nil || ctx == nil || ctx.Value(hookInvocationKey{}) != nil || !validHookContext(in.Context) || len(in.Fields) < 1 || len(in.Fields) > 64 {
+	if r == nil || ctx == nil || ctx.Value(hookInvocationKey{}) != nil || !validHookContext(in.Context) || len(in.Fields) > 64 {
 		return BeforeHookResult{}, InvalidInputError{Field: "hook_input"}
 	}
 	for i, f := range in.Fields {
