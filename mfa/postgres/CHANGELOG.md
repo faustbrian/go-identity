@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- SecurityKeyEnrollmentPrimarySource gains RequireSecurityKeySession. A
+  verify, including a retry, discloses its outcome only after the bearer
+  resolves to the original user's unrevoked session at the version the
+  options command was admitted with.
+
 - Add `RequireOrganizationActorTOTPSessionFactor`, which fences the acting
   user's original TOTP enrollment and factor generation in native
   go-organization membership or invitation Work, so organization mutations

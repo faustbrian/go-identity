@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	bearerauth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -157,6 +158,13 @@ func (p *securityKeyServicePrimary) RestoreSecurityKeyEnrollment(_ context.Conte
 		return nil, identity.ForbiddenError{}
 	}
 	return securityKeyServicePrimaryCustody{p.enrollment, p.session}, nil
+}
+func (p *securityKeyServicePrimary) RequireSecurityKeySession(_ context.Context, _ identity.TenantID, _ bearerauth.BearerCredential, user identity.UserID, sessionID string, version uint64) error {
+	spec, err := p.session.Bindings()
+	if err != nil || spec.UserID != user || spec.SessionID != sessionID || spec.Version != version {
+		return identity.ForbiddenError{}
+	}
+	return nil
 }
 func (p *securityKeyServicePrimary) RestoreSecurityKeyActivation(_ context.Context, _ SecurityKeyVerifyRequest, id, parent identity.CommandID, factor string, snapshot []byte) (SecurityKeyActivationPrimary, error) {
 	p.activations++

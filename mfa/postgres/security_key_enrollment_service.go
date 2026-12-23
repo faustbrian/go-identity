@@ -73,6 +73,10 @@ type SecurityKeyEnrollmentPrimarySource interface {
 	PrepareSecurityKeyEnrollment(context.Context, SecurityKeyOptionsRequest, identity.CommandID, string) (SecurityKeyEnrollmentPrimary, error)
 	RestoreSecurityKeyEnrollment(context.Context, SecurityKeyOptionsRequest, identity.CommandID, string, []byte) (SecurityKeyEnrollmentPrimary, error)
 	RestoreSecurityKeyActivation(context.Context, SecurityKeyVerifyRequest, identity.CommandID, identity.CommandID, string, []byte) (SecurityKeyActivationPrimary, error)
+	// RequireSecurityKeySession requires the bearer to resolve to the user's
+	// unrevoked session with the given ID at the given version. A verify retry
+	// calls it before it discloses the original command's outcome.
+	RequireSecurityKeySession(context.Context, identity.TenantID, bearerauth.BearerCredential, identity.UserID, string, uint64) error
 }
 
 // SecurityKeyEnrollmentConfig selects native security-key second-factor
@@ -461,6 +465,11 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 		return out, err
 	}
 	out.FactorID = p.input.FactorID
+	// A retry discloses the original outcome only to the original session,
+	// still unrevoked at the version the verify was admitted with.
+	if err := state.config.Primary.RequireSecurityKeySession(ctx, r.TenantID, r.Session, user, p.input.SessionID, p.input.SessionVersion); err != nil {
+		return out, err
+	}
 	q := identity.RecoveryQuery{CommandID: id, TenantID: r.TenantID, UserID: user, ActorID: identity.ActorID(user), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, RecordID: p.input.FactorID}
 	receipt, found, err := securityKeyMetadata(ctx, coordinator, q, r.Caller)
 	if found {
@@ -582,6 +591,7 @@ type securityKeyOptionsInput struct {
 	UserHandle       []byte
 	Origin           string
 	SessionID        string
+	SessionVersion   uint64
 	Primary          []byte
 }
 
@@ -825,7 +835,7 @@ func (p *securityKeyOptionsPhase) prepareRequestKey(ctx context.Context, k kerne
 	b := identity.CommandBinding{CommandID: k.Admission.CommandID, TenantID: r.TenantID, UserID: p.user, ActorID: identity.ActorID(p.user), ActorKind: authorization.SubjectUser,
 		OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: p.state.config.PolicyID, PolicyVersion: p.state.config.PolicyVersion,
 		CorrelationID: string(k.Admission.CommandID), RecordID: string(factor)}
-	input := securityKeyOptionsInput{Schema: 1, Binding: b, FactorID: string(factor), AuthorityVersion: authority, CreatedAt: at.UTC().Truncate(time.Microsecond), UserHandle: handle, Origin: r.Origin, SessionID: session.SessionID, Primary: snapshot}
+	input := securityKeyOptionsInput{Schema: 1, Binding: b, FactorID: string(factor), AuthorityVersion: authority, CreatedAt: at.UTC().Truncate(time.Microsecond), UserHandle: handle, Origin: r.Origin, SessionID: session.SessionID, SessionVersion: session.Version, Primary: snapshot}
 	plain, err := json.Marshal(input)
 	if err != nil {
 		return nil, invalidEnrollment()
@@ -1007,6 +1017,7 @@ type securityKeyActivationInput struct {
 	FactorID         string
 	AuthorityVersion uint64
 	SessionID        string
+	SessionVersion   uint64
 	CreatedAt        time.Time
 }
 
@@ -1139,7 +1150,7 @@ func (p *securityKeyActivationPhase) restoreInput(ctx context.Context, k kernel.
 	}
 	defer clear(plain)
 	var input securityKeyActivationInput
-	if decodeEnrollmentJSON(plain, &input) != nil || input.Schema != 1 || input.Parent != p.parent || input.FactorID == "" || input.AuthorityVersion == 0 || input.SessionID == "" || input.CreatedAt.IsZero() {
+	if decodeEnrollmentJSON(plain, &input) != nil || input.Schema != 1 || input.Parent != p.parent || input.FactorID == "" || input.AuthorityVersion == 0 || input.SessionID == "" || input.SessionVersion == 0 || input.CreatedAt.IsZero() {
 		return invalidEnrollment()
 	}
 	p.input = &input
@@ -1202,7 +1213,7 @@ AND k.namespace=$5 AND k.actor_id=e.user_id AND k.actor_kind='user' AND k.method
 	}
 	clear(p.snapshot)
 	p.snapshot = input.Primary
-	p.loaded = securityKeyActivationInput{Schema: 1, Parent: p.parent, FactorID: factor, AuthorityVersion: current, SessionID: input.SessionID}
+	p.loaded = securityKeyActivationInput{Schema: 1, Parent: p.parent, FactorID: factor, AuthorityVersion: current, SessionID: input.SessionID, SessionVersion: input.SessionVersion}
 	return nil
 }
 
