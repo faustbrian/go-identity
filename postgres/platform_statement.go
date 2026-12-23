@@ -91,6 +91,10 @@ func (PlatformCatalogServiceConfig) Format(s fmt.State, _ rune) {
 // authority has not moved since the decision, and commits each change with
 // the catalog's policy version advance in one original command.
 //
+// The actor is read and authorized before a same-key retry observes the
+// original command, so a retry by an actor suspended since the original, or
+// no longer allowed, gets ForbiddenError rather than the original result.
+//
 // Every write loads the whole current catalog inside its Work, under the
 // exclusive revision lock, to recompute the catalog digest; the catalog caps
 // (PlatformCatalogMaxStatements, PlatformCatalogMaxRoles) bound that read.

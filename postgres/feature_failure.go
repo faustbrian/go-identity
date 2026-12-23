@@ -10,6 +10,8 @@ import (
 // FeatureFailureCode is a closed native failure classification retained in the
 // existing protected journal result, never arbitrary error text or payload.
 // Zero denotes unchanged legacy behavior. A code alone grants no authority.
+// Codes are journaled by number: they are append-only, so never reorder,
+// remove or reuse one; add new codes after the last.
 type FeatureFailureCode uint8
 
 const (
@@ -230,11 +232,10 @@ func validFeatureFailureResult(q claimRequest, r identity.CommandResult, code Fe
 	return true
 }
 
-// DenyFeature captures a finite denial only during this exact registered SCIM
-// participant's synchronous Apply, or, for the admin role set and platform
-// catalog codes, during their own user-actor operations' Apply. For SCIM it
-// requires this exact registered SCIM
-// participant's synchronous Apply with its original command. It accepts the
+// DenyFeature captures a finite denial only during a registered participant's
+// synchronous Apply with its original command. The admin role set and
+// platform catalog codes are accepted only for their own user-actor
+// operations. For SCIM it accepts the
 // closed SCIM User/Group create/replace/PATCH/delete v1 schemas with matching
 // resource targets, or the denial-only malformed child bound to its own
 // command record. A service actor is required. InvalidGroupMember is additionally
