@@ -55,7 +55,8 @@ func (c GlobalCompromiseCheckpoint) Epoch() [16]byte {
 }
 
 // ObservedAt returns the primary UTC time of the authenticated current check
-// that closed the observation, after the native marker read; zero means invalid.
+// made before the native marker read: a lower bound on when the store was
+// observed healthy, never a time after the read. Zero means invalid.
 func (c GlobalCompromiseCheckpoint) ObservedAt() time.Time {
 	if c.state == nil {
 		return time.Time{}

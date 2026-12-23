@@ -3,8 +3,8 @@
 ## Unreleased
 
 - `GlobalCompromiseCheckpoint.ObservedAt` returns the primary UTC time of the
-  authenticated check that closes the observation after the native marker
-  read. A checkpoint now requires a primary-timed eligibility; an untimed one
+  authenticated check made before the native marker read, a lower bound on
+  the observation. A checkpoint now requires a primary-timed eligibility; an untimed one
   fails closed.
 
 - `ErrOutcomeUnknown` and `ErrUnavailable` now report the v1 contract

@@ -4,7 +4,6 @@ import (
 	"context"
 	_ "embed"
 	"encoding/hex"
-	"errors"
 	"time"
 
 	"github.com/faustbrian/go-identity/risk"
@@ -56,11 +55,21 @@ func (r ownedRecovery) checkCurrentMarker(ctx context.Context, verifier risk.Vel
 	return err
 }
 
-// checkCurrentMarkerAt is checkCurrentMarker; with observe it closes the
-// post-marker bracket through EligibilityObserved and returns that check's
-// primary time, so the observation is dated inside the authenticated bracket.
+// checkCurrentMarkerAt is checkCurrentMarker; with observe it opens the
+// pre-marker bracket through EligibilityObserved and returns that check's
+// primary time, a lower bound on the native marker read that follows. The
+// post-marker bracket must prove the same closure but never dates the read.
 func (r ownedRecovery) checkCurrentMarkerAt(ctx context.Context, verifier risk.VelocityNativeVerifier, lb risk.VelocityLeaseBinding, chain velocity.CurrentChain, observe bool) (time.Time, error) {
-	b, err := verifier.Eligibility(ctx, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
+	var b risk.VelocityClosureBinding
+	var observed time.Time
+	var err error
+	if observe {
+		// Date the observation by the primary check made before the native
+		// marker read, so the returned time is a lower bound on the read.
+		b, observed, err = verifier.EligibilityObserved(ctx, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
+	} else {
+		b, err = verifier.Eligibility(ctx, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
+	}
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -74,13 +83,14 @@ func (r ownedRecovery) checkCurrentMarkerAt(ctx context.Context, verifier risk.V
 	if err := recoveryAcknowledgement(reply, err, "current", hex.EncodeToString(b.ID[:])); err != nil {
 		return time.Time{}, err
 	}
-	if observe {
-		after, observed, err := verifier.EligibilityObserved(ctx, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
-		if err != nil || after != b {
-			return time.Time{}, errors.Join(risk.ErrVelocityRecoveryUnavailable, err)
-		}
-		return observed, nil
+	// The post-read bracket must still prove the same closure current; it never
+	// dates the observation.
+	after, err := verifier.Eligibility(ctx, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
+	if err != nil {
+		return time.Time{}, err
 	}
-	_, err = verifier.Eligibility(ctx, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
-	return time.Time{}, err
+	if after != b {
+		return time.Time{}, risk.ErrVelocityRecoveryUnavailable
+	}
+	return observed, nil
 }

@@ -33,12 +33,20 @@ func TestGlobalCompromiseCheckpointFailsClosed(t *testing.T) {
 			}
 			var unavailable atomic.Bool
 			var checks atomic.Int64
+			var markerRead atomic.Bool
+			var calls []string
 			primary := time.Date(2026, 12, 23, 1, 2, 3, 0, time.UTC)
 			eligible, err := f.journal.AcknowledgeObservedEligibility(t.Context(), f.lease, f.closure, f.publication, f.confirmation, ack, func(context.Context) (time.Time, error) {
 				if unavailable.Load() {
 					return time.Time{}, errors.New("simulated primary unavailable")
 				}
-				return primary.Add(time.Duration(checks.Add(1)) * time.Second), nil
+				n := checks.Add(1)
+				phase := "post"
+				if !markerRead.Load() {
+					phase = "pre"
+				}
+				calls = append(calls, phase)
+				return primary.Add(time.Duration(n) * time.Second), nil
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -103,16 +111,33 @@ func TestGlobalCompromiseCheckpointFailsClosed(t *testing.T) {
 				f.wire.profileReply = func() string { return nativeArray([]string{strings.Repeat("c", 40), "0"}) }
 				f.wire.mu.Unlock()
 			}
+			// Mark the native marker read so each primary check is classified as
+			// before or after it.
+			f.wire.mu.Lock()
+			original := f.wire.reply
+			f.wire.reply = func(request []string) string {
+				if len(request) > 1 && request[1] == currentCheckScript {
+					markerRead.Store(true)
+				}
+				return original(request)
+			}
+			f.wire.mu.Unlock()
 			before, expiry, writes := cloneScriptStrings(f.db.strings), cloneScriptExpiry(f.db.expiry), f.db.writes
 			checkpoint, err := owner.CheckpointGlobalCompromise(ctx, journal, selected)
 			if mode == "healthy" {
 				if err != nil || !checkpoint.Valid() || checkpoint.Cascade() != cascade || checkpoint.Tenant() != lb.Tenant || checkpoint.Epoch() != lb.Epoch || checkpoint.Epoch() == ([16]byte{}) {
 					t.Fatal("healthy current marker did not yield its exact observation", err)
 				}
-				// The observation is dated by the last primary check: the one
-				// that closed the bracket after the native marker read.
-				if !checkpoint.ObservedAt().Equal(primary.Add(time.Duration(checks.Load())*time.Second)) || checkpoint.ObservedAt().Location() != time.UTC {
-					t.Fatal("checkpoint is not dated by the post-marker primary check", checkpoint.ObservedAt(), checks.Load())
+				// The observation is dated by the primary check made before the
+				// native marker read: a lower bound, never the post-read check.
+				var preRead int64
+				for i, at := range calls {
+					if at == "pre" {
+						preRead = int64(i + 1)
+					}
+				}
+				if preRead == 0 || preRead >= checks.Load() || !checkpoint.ObservedAt().Equal(primary.Add(time.Duration(preRead)*time.Second)) || checkpoint.ObservedAt().Location() != time.UTC {
+					t.Fatal("checkpoint is not dated by the pre-read primary check", checkpoint.ObservedAt(), preRead, checks.Load())
 				}
 				if _, err := checkpoint.MarshalJSON(); err == nil {
 					t.Fatal("checkpoint serialized")
