@@ -141,3 +141,29 @@ func TestPlatformBootstrapConcurrentCallsRecordOnce(t *testing.T) {
 		t.Fatal("concurrent bootstrap did not record exactly once", succeeded, errs, f.bootstraps(t))
 	}
 }
+
+// TestPlatformBootstrapRecoversFromAFailedAttempt fails one attempt inside its
+// Work, which records nothing; the next attempt bootstraps and a third is a
+// conflict.
+func TestPlatformBootstrapRecoversFromAFailedAttempt(t *testing.T) {
+	f := newPlatformFixture(t, false)
+	if _, err := f.pool.Raw().Exec(f.ctx, `CREATE FUNCTION public.platform_test_outage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected outage'; END $$;
+CREATE TRIGGER platform_test_outage BEFORE INSERT ON identity.platform_bootstraps FOR EACH ROW EXECUTE FUNCTION public.platform_test_outage();`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.setup.BootstrapAdministrator(f.ctx, platformBootstrap("deployer", "root")); !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("in-Work outage", err)
+	}
+	if f.bootstraps(t) != 0 {
+		t.Fatal("failed attempt recorded a bootstrap")
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `DROP TRIGGER platform_test_outage ON identity.platform_bootstraps`); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := f.setup.BootstrapAdministrator(f.ctx, platformBootstrap("deployer", "root")); err != nil || !out.Disabled || out.UserAuthorityVersion != 2 {
+		t.Fatal("attempt after a failure", out, err)
+	}
+	if _, err := f.setup.BootstrapAdministrator(f.ctx, platformBootstrap("deployer", "root")); !errors.As(err, new(identity.ConflictError)) {
+		t.Fatal("third attempt admitted", err)
+	}
+}
