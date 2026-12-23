@@ -24,12 +24,12 @@ github.com/faustbrian/go-http-middleware/v2 v2.1.1 h1:MZJSN7WNNBaF6DUuCFhWlHzUUL
 github.com/faustbrian/go-http-middleware/v2 v2.1.1/go.mod h1:MLZRn/fUvda/joKvA9S1z7t/WUBbVHhQ+s0GvU1NzMs=
 github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 h1:9c8SSljpleYeVm7JKTCmi/onICCAc/DjX2RoHm9MXog=
 github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0/go.mod h1:Js70Ed9P2OFoP6fWMgJvzPb29O+sauJo687HIMK/ApU=
-github.com/faustbrian/go-identity v0.0.0-20261223124605-63c36d4056a2 h1:0Pke3D0l6KgvFL4YBdJOR0autnuKptyl/sGnr4FaImk=
-github.com/faustbrian/go-identity v0.0.0-20261223124605-63c36d4056a2/go.mod h1:rQVYCYlE7Yqc2aXGqHaOyVUsKECbBZOZVNJqEM4AmH4=
+github.com/faustbrian/go-identity v0.0.0-20261223171357-945b2e5c3ce1 h1:lnTRDrC3UCn55fTwmrSdf2uLurRdaYMM3JA85QAE3gA=
+github.com/faustbrian/go-identity v0.0.0-20261223171357-945b2e5c3ce1/go.mod h1:rQVYCYlE7Yqc2aXGqHaOyVUsKECbBZOZVNJqEM4AmH4=
 github.com/faustbrian/go-identity/http v0.0.0-20261223124605-63c36d4056a2 h1:b9dxhBqZmx66GRDNGbpaKZWORLj/I0eK+G6gt895pEw=
 github.com/faustbrian/go-identity/http v0.0.0-20261223124605-63c36d4056a2/go.mod h1:Py6QrWwm+xwuabm7fDJquk0dlbdN/2bNoqsSKLvYHe8=
-github.com/faustbrian/go-identity/session v0.0.0-20261223131910-55a2ef666113 h1:ZVgVMAvZAtUuAlcinRi6i5S/VaY23jcTZOfpS0MKClc=
-github.com/faustbrian/go-identity/session v0.0.0-20261223131910-55a2ef666113/go.mod h1:FpaoKs7b/Ug8XDMcHI/L3aNUI/N8lIBacpuD8Aa8yz8=
+github.com/faustbrian/go-identity/session v0.0.0-20261223171357-945b2e5c3ce1 h1:55/jXhm/lu87Co/262bBGOfL/Bdfig9GPrnX38eZ8kE=
+github.com/faustbrian/go-identity/session v0.0.0-20261223171357-945b2e5c3ce1/go.mod h1:FpaoKs7b/Ug8XDMcHI/L3aNUI/N8lIBacpuD8Aa8yz8=
 github.com/faustbrian/go-json-schema/v2 v2.0.0 h1:88kzwDCcP8Xo3SaDyUzc6oWtl83id9P6uY/gjgyQ/74=
 github.com/faustbrian/go-json-schema/v2 v2.0.0/go.mod h1:ikxluAloOz0MuH7up4K9tIpKVGO/Y8z72wQ/hpvwHn4=
 github.com/faustbrian/go-jsonrpc v1.1.3 h1:+GELdYJ9h8487wXwdrquJ+fWs6cljtBBHi+mLxFqFWc=
