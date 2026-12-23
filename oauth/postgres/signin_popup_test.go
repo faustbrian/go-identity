@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -197,6 +198,45 @@ func TestSigninPopupModeIsExclusiveBothWays(t *testing.T) {
 					t.Fatal("cross-mode admission mismatch", err)
 				}
 			})
+		}
+	}
+}
+
+// The transport's parsed callback must carry the sealed Raw query's state:
+// a Raw query for one transaction never rides on a callback parsed for
+// another.
+func TestPopupCallbackStateMustAgreeWithRaw(t *testing.T) {
+	_, out, r, _ := signinCallbackModeFixture(t, false)
+	profile := r.Callback.Profile()
+	parse := func(values url.Values) oauth.Callback {
+		t.Helper()
+		values.Set("iss", profile.Issuer)
+		callback, err := oauth.ParseQueryCallback(context.Background(), values.Encode(), profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(callback.Destroy)
+		return callback
+	}
+	other := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	sealed := parse(url.Values{"code": {"sealed-code"}, "state": {out.Binding.State}})
+	if !samePopupCallbackState(context.Background(), sealed, parse(url.Values{"code": {"another-code"}, "state": {out.Binding.State}})) {
+		t.Fatal("callbacks with the same state disagreed")
+	}
+	if !samePopupCallbackState(context.Background(), sealed, parse(url.Values{"error": {"access_denied"}, "state": {out.Binding.State}})) {
+		t.Fatal("a denial with the same state disagreed on state")
+	}
+	for name, parsed := range map[string]oauth.Callback{
+		"another state":      parse(url.Values{"code": {"sealed-code"}, "state": {other}}),
+		"denial for another": parse(url.Values{"error": {"access_denied"}, "state": {other}}),
+		"destroyed transport": func() oauth.Callback {
+			c := parse(url.Values{"code": {"sealed-code"}, "state": {out.Binding.State}})
+			c.Destroy()
+			return c
+		}(),
+	} {
+		if samePopupCallbackState(context.Background(), sealed, parsed) {
+			t.Fatalf("%s agreed with the sealed Raw state", name)
 		}
 	}
 }
