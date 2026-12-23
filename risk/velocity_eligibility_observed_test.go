@@ -55,14 +55,50 @@ func TestVelocityEligibilityObservedReturnsPrimaryTime(t *testing.T) {
 	if _, observed, err := verifier.EligibilityObserved(context.Background(), l, c, p, k, a, plain); !errors.Is(err, risk.ErrInvalidVelocityRecovery) || !observed.IsZero() {
 		t.Fatal("untimed eligibility reported an observation time", err)
 	}
-	// A zero or non-UTC primary time is refused.
-	for _, bad := range []time.Time{{}, primary.In(time.FixedZone("x", 3600))} {
+	// A zero or non-UTC primary time is refused: at acknowledgement, and when a
+	// checker that was valid at acknowledgement later reports a bad time.
+	for _, bad := range []time.Time{{}, primary.In(time.FixedZone("x", 0)), primary.In(time.FixedZone("x", 3600))} {
 		bad := bad
-		h, err := j.AcknowledgeObservedEligibility(context.Background(), l, c, p, k, a, func(context.Context) (time.Time, error) { return bad, nil })
-		if err == nil {
-			if _, observed, err := verifier.EligibilityObserved(context.Background(), l, c, p, k, a, h); err == nil || !observed.IsZero() {
-				t.Fatal("invalid primary time accepted", bad)
-			}
+		if h, err := j.AcknowledgeObservedEligibility(context.Background(), l, c, p, k, a, func(context.Context) (time.Time, error) { return bad, nil }); !errors.Is(err, risk.ErrVelocityRecoveryUnavailable) || h != (risk.VelocityEligibility{}) {
+			t.Fatal("acknowledgement accepted an invalid primary time", bad, err)
 		}
+		var call int
+		h, err := j.AcknowledgeObservedEligibility(context.Background(), l, c, p, k, a, func(context.Context) (time.Time, error) {
+			call++
+			if call == 1 {
+				return primary, nil
+			}
+			return bad, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, observed, err := verifier.EligibilityObserved(context.Background(), l, c, p, k, a, h); !errors.Is(err, risk.ErrVelocityRecoveryUnavailable) || got != (risk.VelocityClosureBinding{}) || !observed.IsZero() {
+			t.Fatal("later invalid primary time returned an observation", bad, err)
+		}
+	}
+	// A nil timed checker is refused.
+	if h, err := j.AcknowledgeObservedEligibility(context.Background(), l, c, p, k, a, nil); !errors.Is(err, risk.ErrInvalidVelocityRecovery) || h != (risk.VelocityEligibility{}) {
+		t.Fatal("nil timed checker accepted", err)
+	}
+	// A cancelled context returns cancellation and no observation.
+	valid := func(context.Context) (time.Time, error) { return primary, nil }
+	h, err = j.AcknowledgeObservedEligibility(context.Background(), l, c, p, k, a, valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got, observed, err := verifier.EligibilityObserved(cancelled, l, c, p, k, a, h); !errors.Is(err, context.Canceled) || got != (risk.VelocityClosureBinding{}) || !observed.IsZero() {
+		t.Fatal("cancelled observation returned a result", err)
+	}
+	// A foreign native acknowledgement cannot borrow this eligibility.
+	k2, _ := j.AcknowledgeConfirmation(context.Background(), l, c, p, ok)
+	foreign, err := native.AcknowledgeNativeConfirmation(context.Background(), l, c, p, k2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, observed, err := verifier.EligibilityObserved(context.Background(), l, c, p, k2, foreign, h); !errors.Is(err, risk.ErrInvalidVelocityRecovery) || got != (risk.VelocityClosureBinding{}) || !observed.IsZero() {
+		t.Fatal("foreign acknowledgement borrowed the observed eligibility", err)
 	}
 }
