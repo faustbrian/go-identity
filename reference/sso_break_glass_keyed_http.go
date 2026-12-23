@@ -193,7 +193,7 @@ func (s *ssoBreakGlassIssueState) IssueBreakGlass(ctx context.Context, b ssohttp
 	}
 	result, err := s.service.Issue(ctx, ssopg.BreakGlassIssueKeyedRequest{
 		Authentication: ssopg.EnforcementAdminRequest{TenantID: b.TenantID, OrganizationID: r.OrganizationID, Cookie: cookie, CSRF: b.CSRF},
-		PolicyVersion:  r.PolicyVersion, Recipient: r.Recipient, Reason: r.Reason, Key: r.Key,
+		PolicyVersion:  r.PolicyVersion, Recipient: r.Recipient, Reason: r.Reason, ExpiresAt: r.ExpiresAt, Key: r.Key,
 	})
 	out := ssohttp.BreakGlassIssueResult{Receipt: result.Receipt, AuditID: result.Issue.AuditID, ExpiresAt: result.Issue.ExpiresAt}
 	if err == nil && !out.ExpiresAt.IsZero() {

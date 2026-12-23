@@ -185,6 +185,7 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassIssue(t *testing.T, ct
 			assertEffects(t, deniedRequest.CommandID, 0)
 		})
 	}
+	f.proveBoundedBreakGlassExpiry(t, ctx, stores, service, request, issuerConfig, now, assertEffects)
 	request.CommandID = commandIDForReference(t)
 	issued, err := service.BreakGlassIssue(ctx, request)
 	if err != nil || issued.AuditID == "" || !now.Before(issued.ExpiresAt) {
@@ -296,4 +297,50 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassIssue(t *testing.T, ct
 			t.Fatal("native break-glass authorization lost original actor, organization or exact action")
 		}
 	}
+}
+
+// proveBoundedBreakGlassExpiry proves the v1 bounded expiry through the real
+// native owners: out-of-bound and past expiries commit nothing, a shortened
+// grant commits and its disclosed expiry equals the signed payload. The keyed
+// rows run over HTTPS in the keyed graph, which installs request-key expiry.
+func (f *referenceEnforcementAdminFixture) proveBoundedBreakGlassExpiry(t *testing.T, ctx context.Context, stores liveStores,
+	service *ssopg.BreakGlassIssueService, base ssopg.BreakGlassIssueRequest, issuerConfig capabilitypg.IssuerConfig, now time.Time,
+	assertEffects func(*testing.T, identity.CommandID, int),
+) {
+	t.Helper()
+	whole := now.UTC().Truncate(time.Second)
+	for name, at := range map[string]time.Time{
+		"above the bound": whole.Add(16 * time.Minute),
+		"in the past":     whole.Add(-time.Minute),
+	} {
+		t.Run("direct expiry "+name, func(t *testing.T) {
+			r := base
+			r.CommandID, r.ExpiresAt = commandIDForReference(t), at
+			if got, err := service.BreakGlassIssue(ctx, r); !errors.Is(err, sso.ErrInvalidInput) || got.AuditID != "" {
+				t.Fatal("out-of-bound expiry was not refused before any effect", err)
+			}
+			assertEffects(t, r.CommandID, 0)
+		})
+	}
+	shortened := base
+	shortened.CommandID, shortened.ExpiresAt = commandIDForReference(t), whole.Add(10*time.Minute)
+	issued, err := service.BreakGlassIssue(ctx, shortened)
+	if err != nil || issued.AuditID == "" || !issued.ExpiresAt.Equal(shortened.ExpiresAt) {
+		t.Fatal("shortened break-glass grant did not commit with its requested expiry", err)
+	}
+	assertEffects(t, shortened.CommandID, 1)
+	if err := issued.Reveal(ctx, func(ctx context.Context, proof []byte) error {
+		grant, err := capability.Verify(ctx, string(proof), issuerConfig.Crypto.Resolver,
+			capability.VerifyOptions{Issuer: issuerConfig.Crypto.Issuer, Now: time.Now().UTC(), Limits: issuerConfig.Crypto.Limits})
+		if err != nil {
+			return err
+		}
+		if p := grant.Payload(); !p.ExpiresAt.Equal(issued.ExpiresAt) || !p.ExpiresAt.After(p.IssuedAt) || p.ExpiresAt.Sub(p.IssuedAt) > 15*time.Minute {
+			return identity.ForbiddenError{}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal("signed payload expiry differs from the disclosed shortened expiry", err)
+	}
+
 }

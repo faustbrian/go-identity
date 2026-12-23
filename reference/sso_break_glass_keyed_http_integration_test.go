@@ -220,6 +220,7 @@ func (fixture *referenceEnforcementAdminFixture) proveKeyedBreakGlassHTTPS(t *te
 		ExpiresAt     time.Time `json:"expiresAt"`
 		Capability    string    `json:"capability"`
 	}
+	requestKey := "reference-original-https-break-glass"
 	invoke := func(body map[string]any, synchronizer string) (int, responseProjection, map[string]json.RawMessage) {
 		t.Helper()
 		wire, err := json.Marshal(body)
@@ -232,7 +233,7 @@ func (fixture *referenceEnforcementAdminFixture) proveKeyedBreakGlassHTTPS(t *te
 		}
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", origin)
-		r.Header.Set("Idempotency-Key", "reference-original-https-break-glass")
+		r.Header.Set("Idempotency-Key", requestKey)
 		r.Header.Set("X-CSRF-Token", synchronizer)
 		r.AddCookie(&http.Cookie{Name: attrs.Name, Value: cookie})
 		response, err := client.Do(r)
@@ -352,5 +353,60 @@ func (fixture *referenceEnforcementAdminFixture) proveKeyedBreakGlassHTTPS(t *te
  (SELECT count(*) FROM audit.identity_command_bindings b JOIN audit.records r ON r.record_id=b.event_id WHERE b.command_id=$1 AND r.record_id=$2 AND r.action='identity.sso.issue_break_glass' AND r.outcome=1),
  (SELECT count(*) FROM public.identity_outbox_bindings WHERE command_id=$1)`, id, fresh.AuditID).Scan(&auditCount, &outbox); err != nil || auditCount != 1 || outbox != 0 {
 		t.Fatal("HTTPS original lost stable native audit or acquired outbox effects", err)
+	}
+
+	// Bounded expiry over HTTPS: an out-of-bound expiry consumes no key, a
+	// shortened grant signs exactly its expiry, an exact retry replays, the
+	// same key with another expiry conflicts, and a committed shortened grant
+	// retried after its own expiry still replays.
+	dbNow := func() time.Time {
+		t.Helper()
+		var at time.Time
+		if err := stores.pool.Raw().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at.UTC().Truncate(time.Second)
+	}
+	withExpiry := func(at time.Time) map[string]any {
+		b := map[string]any{"organizationID": fixture.organization, "policyVersion": uint64(7), "recipient": fixture.breakGlass.recipient,
+			"reason": "Synthetic bounded keyed recovery exercise"}
+		b["expiresAt"] = at.Format(time.RFC3339)
+		return b
+	}
+	before := readEffects()
+	requestKey = "reference-bounded-https-out-of-bound"
+	if status, _, _ := invoke(withExpiry(dbNow().Add(20*time.Minute)), csrf); status != http.StatusBadRequest || readEffects() != before {
+		t.Fatal("out-of-bound HTTPS expiry was not refused before the key", status)
+	}
+	requestKey = "reference-bounded-https-shortened"
+	shortened := withExpiry(dbNow().Add(10 * time.Minute))
+	status, granted, _ := invoke(shortened, csrf)
+	if status != http.StatusOK || granted.Capability == "" || granted.ExpiresAt.Format(time.RFC3339) != shortened["expiresAt"] {
+		t.Fatal("shortened HTTPS grant did not disclose its requested expiry", status)
+	}
+	signed, err := capability.Verify(ctx, granted.Capability, fixture.configuration.PasswordSignup.Issuer.Crypto.Resolver,
+		capability.VerifyOptions{Issuer: fixture.configuration.PasswordSignup.Issuer.Crypto.Issuer, Now: time.Now().UTC(), Limits: fixture.configuration.PasswordSignup.Issuer.Crypto.Limits})
+	if err != nil || !signed.Payload().ExpiresAt.Equal(granted.ExpiresAt) {
+		t.Fatal("signed HTTPS grant expiry differs from the disclosed expiry", err)
+	}
+	if status, replay, _ := invoke(shortened, csrf); status != http.StatusOK || replay.CommandID != granted.CommandID || replay.Capability != "" {
+		t.Fatal("exact HTTPS retry with the same expiry did not replay without a credential", status)
+	}
+	if status, _, _ := invoke(withExpiry(dbNow().Add(11*time.Minute)), csrf); status != http.StatusConflict {
+		t.Fatal("the same HTTPS key with another expiry did not conflict", status)
+	}
+	requestKey = "reference-bounded-https-brief"
+	brief := withExpiry(dbNow().Add(8 * time.Second))
+	status, briefGrant, _ := invoke(brief, csrf)
+	if status != http.StatusOK || briefGrant.Capability == "" {
+		t.Fatal("brief HTTPS grant did not commit", status)
+	}
+	expiry, err := time.Parse(time.RFC3339, brief["expiresAt"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Until(expiry) + 1500*time.Millisecond)
+	if status, late, _ := invoke(brief, csrf); status != http.StatusOK || late.CommandID != briefGrant.CommandID || late.Capability != "" {
+		t.Fatal("exact HTTPS retry after the shortened grant expired did not replay its original receipt", status)
 	}
 }

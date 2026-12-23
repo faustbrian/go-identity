@@ -52,6 +52,10 @@
   reference keep their denials or normal path. The route's existing CSRF and
   Origin denials run before this state is read.
 
+- The keyed HTTPS break-glass issue passes the optional `expiresAt` through to
+  the native owner, which binds it into the original request and replays an
+  exact retry even after a shortened grant expired.
+
 - Add the opt-in `HTTPSocialOAuth.SigninToken` selection: token-mode
   signin-start and `POST /v1/oauth/signin-token` for platform clients that
   present a generic OIDC provider ID token. It requires `SigninStart`,
