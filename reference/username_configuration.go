@@ -87,6 +87,8 @@ func composeUsernameSelected(c StoreConfiguration, d ReferenceDependencies, eval
 		// Existing email verification/TOTP composition remains independently owned.
 		profile.VerificationSignin, profile.VerificationTOTP = nil, nil
 		selected.PasswordSignup = &profile
+		// Username signup runs identity.username.signup, which no hook selects.
+		selected.OperationHooks = nil
 		var err error
 		state.signup, err = composePasswordSignup(selected, d, evaluation)
 		if err != nil {

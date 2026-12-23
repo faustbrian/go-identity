@@ -532,6 +532,7 @@ type signupGraphExtensions struct {
 	magicLinkExpiry                *referenceMagicLinkExpiryFixture
 	magicLinkPolicyRefusal         *referenceMagicLinkPolicyRefusalFixture
 	emailOTPSendDelivery           *referenceEmailOTPSendDeliveryFixture
+	operationHooks                 *referenceOperationHooksFixture
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
 	oauthProxyPreviewConsumer      func(*testing.T, context.Context, *referenceOAuthProxyPreviewProof, reference.StoreConfiguration, reference.FeatureSet, *httptest.Server, string, identity.UserID)
@@ -2989,6 +2990,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	var verificationHooks *referenceVerificationHooks
 	if extensions.confirmationHooks != "" {
 		f.confirmationHooks = configureRemainingConfirmationHooks(t, &c, f, extensions.confirmationHooks)
+	}
+	if fixture := extensions.operationHooks; fixture != nil {
+		fixture.configure(t, &c)
+		f.operationHooks = fixture
 	}
 	if extensions.verificationHooks != "" {
 		verificationHooks = configureReferenceVerificationHooks(t, &c, f, extensions.verificationHooks)
@@ -7741,10 +7746,16 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	// The native send-family cooldown survives consuming signin and logout
 	// (otp/postgres/send_window.go). The unchanged incumbent browser scenario
 	// exercises its fresh issuance in its own graph, not immediately after this one.
+	if fixture := extensions.operationHooks; fixture != nil {
+		fixture.proveSendRejected(t, ctx, f, features, client, network.URL, origin)
+	}
 	if fixture := extensions.emailOTPSendDelivery; fixture != nil {
 		fixture.prove(t, ctx, f, features, workers, client, network.URL, origin, messages)
 	} else if extensions.emailSignin != "" {
 		proveReferenceEmailOTPSignin(t, ctx, f, features, workers, client, network.URL, origin, messages, extensions.emailSignin, extensions.emailSigninLocalization)
+	}
+	if fixture := extensions.operationHooks; fixture != nil {
+		fixture.proveSendObserved(t)
 	}
 	if magic {
 		if toolkit := extensions.magicLinkToolkit; toolkit != nil {
@@ -7818,22 +7829,29 @@ func proveReferenceRegistration(t *testing.T, ctx context.Context, f liveStores,
 	}
 	flow, cookies := issue("signup")
 	body := map[string]any{"flowID": string(flow.FlowID), "email": "registered@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/confirm"}
-	// Fail after password/factor/authorization initialization and issuer staging.
-	// The sole native transaction must roll every business effect back together.
-	if _, err := f.pool.Raw().Exec(ctx, `CREATE FUNCTION registration_fixture_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic registration rollback'; END $$;
-CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_intents FOR EACH ROW EXECUTE FUNCTION registration_fixture_fail()`); err != nil {
-		t.Fatal(err)
-	}
-	failed, payload := invoke("/v1/password/signup", body, "registration-rollback-key", cookies)
-	if failed.StatusCode == 200 || len(failed.Cookies()) != 0 || bytes.Contains(payload, []byte("synthetic-registration-password")) {
-		t.Fatal("failed signup disclosed credentials or succeeded")
-	}
-	var effects int
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users)+(SELECT count(*) FROM identity_password.credentials)+(SELECT count(*) FROM identity_mfa.factor_authorities)+(SELECT count(*) FROM authorization_subject_authorities)+(SELECT count(*) FROM identity.delivery_intents)+(SELECT count(*) FROM capability_identity_one_use)`).Scan(&effects); err != nil || effects != 0 {
-		t.Fatal("signup rollback leaked account/authority/credential/delivery effects", effects, err)
-	}
-	if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER registration_fixture_fail ON identity.delivery_intents; DROP FUNCTION registration_fixture_fail()`); err != nil {
-		t.Fatal(err)
+	// With operation hooks selected the HTTP signup budget holds one probe:
+	// a hook-rejected signup replaces the rolled-back one (the kernel tests
+	// prove a rolled-back outcome's observation).
+	if h := f.operationHooks; h != nil {
+		h.proveSignupRejected(t, ctx, f, func(key string) (*http.Response, []byte) { return invoke("/v1/password/signup", body, key, cookies) })
+	} else {
+		// Fail after password/factor/authorization initialization and issuer staging.
+		// The sole native transaction must roll every business effect back together.
+		if _, err := f.pool.Raw().Exec(ctx, `CREATE FUNCTION registration_fixture_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic registration rollback'; END $$;
+	CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_intents FOR EACH ROW EXECUTE FUNCTION registration_fixture_fail()`); err != nil {
+			t.Fatal(err)
+		}
+		failed, payload := invoke("/v1/password/signup", body, "registration-rollback-key", cookies)
+		if failed.StatusCode == 200 || len(failed.Cookies()) != 0 || bytes.Contains(payload, []byte("synthetic-registration-password")) {
+			t.Fatal("failed signup disclosed credentials or succeeded")
+		}
+		var effects int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.users)+(SELECT count(*) FROM identity_password.credentials)+(SELECT count(*) FROM identity_mfa.factor_authorities)+(SELECT count(*) FROM authorization_subject_authorities)+(SELECT count(*) FROM identity.delivery_intents)+(SELECT count(*) FROM capability_identity_one_use)`).Scan(&effects); err != nil || effects != 0 {
+			t.Fatal("signup rollback leaked account/authority/credential/delivery effects", effects, err)
+		}
+		if _, err := f.pool.Raw().Exec(ctx, `DROP TRIGGER registration_fixture_fail ON identity.delivery_intents; DROP FUNCTION registration_fixture_fail()`); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r, p := invoke("/v1/password/signup", body, "registration-original-key", cookies)
 	var signup passwordhttp.SignupResponse
@@ -7848,13 +7866,20 @@ CREATE TRIGGER registration_fixture_fail BEFORE INSERT ON identity.delivery_inte
 		t.Fatal("signup did not atomically create actual owners", err)
 	}
 	screened := screens.Load()
-	if screened != 2 {
+	wantScreens := int32(2)
+	if f.operationHooks != nil {
+		wantScreens = 1 // the rejected signup is never screened
+	}
+	if screened != wantScreens {
 		t.Fatal("rollback and successful original signup were not screened exactly once each")
 	}
 	r, p = invoke("/v1/password/signup", body, "registration-original-key", cookies)
 	var replay passwordhttp.SignupResponse
 	if r.StatusCode != 200 || json.Unmarshal(p, &replay) != nil || !replay.Replayed || replay.CommandID != signup.CommandID || screens.Load() != screened || len(r.Cookies()) != 0 {
 		t.Fatal("keyed signup replay regenerated effects", r.StatusCode)
+	}
+	if h := f.operationHooks; h != nil {
+		h.proveSignupObserved(t, signup.CommandID)
 	}
 	if f.passwordSignupLocalization {
 		assertReferenceUnlocalizedPasswordSignupSuccess(t, r, p)

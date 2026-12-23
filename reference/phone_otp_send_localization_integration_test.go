@@ -54,6 +54,10 @@ type referencePhoneOTPSendLocalizationFixture struct {
 	configured, proved bool
 }
 
+// referenceOTPSendErrorCodes is every public OTP Send error code a selected
+// localization catalog must cover (http/otp sendPublicErrorCodes).
+var referenceOTPSendErrorCodes = []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "conflict", "in_progress", "rejected"}
+
 func (f *referencePhoneOTPSendLocalizationFixture) configure(t *testing.T, c *reference.StoreConfiguration) {
 	t.Helper()
 	if f.configured || c.PhoneOTPSignin == nil || c.HTTPPhoneOTPSignin == nil {
@@ -61,7 +65,7 @@ func (f *referencePhoneOTPSendLocalizationFixture) configure(t *testing.T, c *re
 	}
 	if f.selected {
 		var messages []i18n.Message
-		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "conflict", "in_progress"} {
+		for _, code := range referenceOTPSendErrorCodes {
 			messages = append(messages, i18n.Message{ID: i18n.MessageID("identity.otp.send." + code), Template: "Public phone Send error: " + code})
 		}
 		en, err := i18n.NewCatalog("en", messages)

@@ -37,6 +37,7 @@ func referencePasswordSignupLocalization(t *testing.T) *passwordhttp.SignupLocal
 		{"unavailable", "Signup is temporarily unavailable."},
 		{"conflict", "Signup conflicts with an existing request."},
 		{"in_progress", "Signup is already in progress."},
+		{"rejected", "Signup was not accepted."},
 	} {
 		english = append(english, i18n.Message{ID: i18n.MessageID("identity.password.signup." + message.code), Template: message.text})
 	}

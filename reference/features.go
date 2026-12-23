@@ -294,6 +294,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err := validateFirstPasswordSelection(c); err != nil {
 		return err
 	}
+	if err := c.OperationHooks.validate(c); err != nil {
+		return err
+	}
 	if c.LocalePreferenceReadOnly != nil && (c.ProviderDiscovery != nil || c.OAuthWorkload != nil ||
 		c.Passkey != nil && c.Passkey.Standalone != nil || c.OTP == nil || c.Delivery == nil) {
 		return identity.InvalidInputError{Field: "reference_locale_preference_read_only"}
@@ -796,7 +799,11 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		ProviderVersion: o.ProviderVersion, PolicyID: o.PolicyID, PolicyVersion: o.PolicyVersion, PreAuthAction: o.PreAuthAction,
 		IntentKey: o.IntentKey, IdentifierKey: o.IdentifierKey, Timeout: o.Timeout,
 	}
-	otpOwner, err := otppg.NewSendService(d.PostgreSQL, otpConfig, crypto)
+	// Only the send owner carries the selected hooks; the owners below reuse
+	// otpConfig without them.
+	sendConfig := otpConfig
+	sendConfig.Hooks = c.OperationHooks.runnerFor(EmailOTPSendHookOperation)
+	otpOwner, err := otppg.NewSendService(d.PostgreSQL, sendConfig, crypto)
 	if err != nil {
 		return err
 	}

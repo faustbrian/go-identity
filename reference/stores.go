@@ -491,6 +491,9 @@ type StoreConfiguration struct {
 	PasswordSignin *PasswordSigninConfiguration
 	// PasswordSignup selects native registration and confirmation, not HTTP.
 	PasswordSignup *PasswordSignupConfiguration
+	// OperationHooks runs application hooks on password signup and email OTP
+	// send; see OperationHooksConfiguration.
+	OperationHooks *OperationHooksConfiguration
 	// FirstPassword independently selects genuine Email OTP step-up issuance
 	// and keyed initial-password creation/recovery. Nil exposes no workflow or HTTP.
 	FirstPassword *FirstPasswordConfiguration

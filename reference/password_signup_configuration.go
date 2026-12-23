@@ -89,6 +89,7 @@ func composePasswordSignup(c StoreConfiguration, d ReferenceDependencies, evalua
 	}
 	p, o := c.PasswordSignup, c.OTP
 	n := p.Native
+	n.Hooks = c.OperationHooks.signupRunner(n.Username)
 	if n.Captcha != nil {
 		return nil, invalid
 	}

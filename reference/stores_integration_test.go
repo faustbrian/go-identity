@@ -108,6 +108,7 @@ type liveStores struct {
 	usernameTOTPWithdrawal             string
 	usernameTOTP                       bool
 	confirmationHooks                  *confirmationHookProbe
+	operationHooks                     *referenceOperationHooksFixture
 	afterVerificationSignin            func(session.Credential)
 	verificationMFAOriginalExpiry      *verificationMFAOriginalExpiryPolicy
 	verificationMFALateAuthority       *verificationMFALateAuthorityPolicy

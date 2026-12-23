@@ -528,6 +528,29 @@ the provider or send a second message. Do not log provider credentials,
 tokens, or request bodies. Unselected signup and signin do not gain a
 CAPTCHA requirement from this profile.
 
+## Opt-in operation hooks for signup and email OTP send
+
+Set `StoreConfiguration.OperationHooks` to an `identity.HookRunner` and the
+operations it covers: `PasswordSignupHookOperation`, `EmailOTPSendHookOperation`
+or both. Each needs its owner (`PasswordSignup`, `OTP`) configured. The graph
+hands the runner only to the signup and email OTP send services; hooks set
+directly on a `Coordinator` configuration or on `PasswordSignup.Native.Hooks`
+are refused.
+
+Before runs once per new idempotency key, before anything is written. A
+rejection answers `403 {"error":"rejected"}` with `commit_outcome`
+`not_committed`; hook reasons are never sent to the client. A hook failure or
+timeout answers `503`. After runs once on the returned outcome, including a
+keyed replay (`Replayed`); its errors never change the response. HTTP rate
+admission runs before Before, so a rejected request still consumes its rate
+budget.
+
+Email OTP send covers the sends through the email OTP send owner
+(`FeatureSet.OTP`, the HTTP email sign-in send and its anonymous pre-auth
+form). These are not hooked: the first-password OTP issuer, email verification
+and email change sends, email OTP password reset sends, phone OTP sends and
+username signup (`identity.username.signup`).
+
 ## Opt-in last-login method hint
 
 Select `HTTPSessionConfiguration.LastLoginMethod` with a

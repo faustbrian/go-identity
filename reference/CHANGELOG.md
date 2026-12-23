@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `StoreConfiguration.OperationHooks`: one `identity.HookRunner` on
+  password signup and email OTP send. A rejection is `403 rejected` with
+  nothing written; After observes each outcome once, replays included.
+
 - Prove over HTTPS and PostgreSQL that session-bound passkey delete options
   for the caller's own removed key report already-deleted, while an unknown
   reference, another user's revoked reference and the caller's own active
