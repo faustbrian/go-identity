@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `FeatureFailureOTPSendLimited`, the journaled definite refusal of an
+  OTP issuance by its send family's resend interval or hourly limit. It is
+  allowed only for the OTP owner's send operations (user and anonymous flow)
+  and is the one code that also admits an anonymous-flow binding; every other
+  user-actor code still requires a user actor.
+
 - Add `AdminUserDeleteService`, the owner of `identity.admin.user-delete`.
   One original command, decided by policy at the catalog revision, suspends
   an active, suspended or banned target as deletion-pending, advances its

@@ -104,10 +104,14 @@ const (
 	// user deletion refused because the target is the last active holder of
 	// the administrator role.
 	FeatureFailureAdminDeleteLastAdministrator
+	// FeatureFailureOTPSendLimited retains an original OTP issuance refused
+	// by its send family's resend interval or hourly send limit (HTTP 429).
+	// The waiting time is not journaled; owners recompute it on replay.
+	FeatureFailureOTPSendLimited
 )
 
 func (c FeatureFailureCode) valid() bool {
-	return c >= FeatureFailureUniqueness && c <= FeatureFailureAdminDeleteLastAdministrator
+	return c >= FeatureFailureUniqueness && c <= FeatureFailureOTPSendLimited
 }
 
 // adminRoleFailureCode reports the four codes only the admin role set owner,
@@ -184,6 +188,9 @@ func featureFailureSubject(op identity.FeatureOperation) string {
 }
 
 func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailureCode) bool {
+	if code == FeatureFailureOTPSendLimited {
+		return otpIssuanceOperation(op)
+	}
 	if adminDeleteFailureCode(code) || op == adminUserDeleteOperation() {
 		return adminDeleteFailureCode(code) && op == adminUserDeleteOperation()
 	}
@@ -255,6 +262,9 @@ func validFeatureFailureResult(q claimRequest, r identity.CommandResult, code Fe
 	if code == 0 {
 		return true
 	}
+	if code == FeatureFailureOTPSendLimited {
+		return class == "conflict" && r.Outcome == identity.CommitOutcomeNotCommitted && q.feature != nil && featureFailureCodeAllowed(*q.feature, code) && otpSendLimitedActor(*q.feature, r.Binding) && r.Feature != nil && r.Feature.Operation == *q.feature
+	}
 	actor := authorization.SubjectServiceAccount
 	if userFailureCode(code) {
 		actor = authorization.SubjectUser
@@ -311,7 +321,11 @@ func (w Work) DenyFeature(ctx context.Context, p FeatureExecutionContributor, co
 	if s.rows != nil || !invocationMatches {
 		return reject(invalidWork())
 	}
-	if userFailureCode(code) {
+	if code == FeatureFailureOTPSendLimited {
+		if s.feature == nil || !featureFailureCodeAllowed(s.feature.Operation, code) || !otpSendLimitedActor(s.feature.Operation, s.binding) || !otpSendLimitedSubject(s.feature.Operation, s.subjectType, s.binding) {
+			return reject(invalidWork())
+		}
+	} else if userFailureCode(code) {
 		if s.feature == nil || !featureFailureCodeAllowed(s.feature.Operation, code) || s.subjectType != userFailureSubject(s.feature.Operation) || s.binding.ActorKind != authorization.SubjectUser {
 			return reject(invalidWork())
 		}

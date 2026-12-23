@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `SendLimitedError`, the definite refusal of an OTP send by its send
+  family's resend interval or hourly limit, carrying the remaining wait
+  (`RetryAfter`, whole seconds in 1s..1h).
+
 - Add an explicit non-final OTP/phone signin MFA result with original
   continuation metadata and reveal-once capability custody. Reject session
   credentials and replay proof without enabling a native MFA workflow.

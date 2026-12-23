@@ -1,0 +1,72 @@
+package postgres
+
+import (
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+)
+
+// otpIssuanceOperations are the exact native feature operations whose Work
+// may journal FeatureFailureOTPSendLimited: issuances through a send family
+// whose owner maps the refusal to a typed wait. Today that is the OTP owner's
+// own send, for a user or an anonymous flow; other issuing owners join as
+// they map it.
+var otpIssuanceOperations = []identity.FeatureOperation{
+	{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+	{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send-preauth", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow},
+	// A suppressed send charges the same family without issuing, so an
+	// unknown recipient is limited exactly as a real one.
+	{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send-suppressed", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted},
+	{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send-preauth-suppressed", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow},
+}
+
+// OTPSendLimitedOperation reports whether op may journal
+// FeatureFailureOTPSendLimited; owners pin their send operations with it.
+func OTPSendLimitedOperation(op identity.FeatureOperation) bool { return otpIssuanceOperation(op) }
+
+func otpIssuanceOperation(op identity.FeatureOperation) bool {
+	for _, known := range otpIssuanceOperations {
+		if op == known {
+			return true
+		}
+	}
+	return false
+}
+
+// otpSendLimitedActor admits the actors OTP issuance runs for: a user, API
+// key or service account acting on exactly the subject op requires, a user
+// for FeatureSubjectUser and an anonymous flow for FeatureSubjectAnonymousFlow.
+// Only FeatureFailureOTPSendLimited accepts an anonymous-flow binding; every
+// other user-actor code still requires a user actor.
+func otpSendLimitedActor(op identity.FeatureOperation, b identity.CommandBinding) bool {
+	switch b.ActorKind {
+	case authorization.SubjectUser, authorization.SubjectAPIKey, authorization.SubjectServiceAccount:
+	case authorization.SubjectGroup:
+		return false
+	default:
+		return false
+	}
+	switch op.SubjectRequirement {
+	case identity.FeatureSubjectUser:
+		return b.UserID != "" && b.AnonymousFlowID == ""
+	case identity.FeatureSubjectAnonymousFlow:
+		return b.AnonymousFlowID != "" && b.UserID == ""
+	case identity.FeatureSubjectRecord:
+		return false
+	default:
+		return false
+	}
+}
+
+// otpSendLimitedSubject reports whether a Work's plan subject type is one an
+// OTP send of op journals under: an issuance's challenge, a suppressed send's
+// request, or with public auditing the authentication attempt (and, for a
+// suppressed send for a user, that user).
+func otpSendLimitedSubject(op identity.FeatureOperation, subjectType string, b identity.CommandBinding) bool {
+	if subjectType == "authentication_attempt" {
+		return true
+	}
+	if op.RecordRequirement == identity.FeatureRecordRequired {
+		return subjectType == "otp_challenge"
+	}
+	return subjectType == "otp_request" || subjectType == "user" && b.UserID != ""
+}
