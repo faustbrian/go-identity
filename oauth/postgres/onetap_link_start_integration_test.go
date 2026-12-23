@@ -339,3 +339,35 @@ func TestOneTapLinkStartBindsFlowToSignedInUser(t *testing.T) {
 		t.Fatal("the link retry duplicated effects", flows, linkGrants)
 	}
 }
+
+// A committed link start's outcome is recovered from the initiating user's
+// own command, the exact query PreAuthIssuer.Recover sends; another user's
+// query for the same command is refused.
+func TestOneTapLinkStartRecoversThroughTheInitiatingUser(t *testing.T) {
+	f := oneTapLinkSignedInFixture(t)
+	ctx := f.ctx
+	started, err := f.link.StartLink(ctx, f.request(t, "link-start-recovery"))
+	flow, delivered := started.Browser()
+	if err != nil || !delivered {
+		t.Fatal("start the link flow", err)
+	}
+	op := kernel.OneTapLinkStartOperation()
+	q := identity.RecoveryQuery{CommandID: started.CommandID, TenantID: oneTapStartTenant, UserID: oneTapLinkUser, ActorID: oneTapLinkUser,
+		ActorKind: authorization.SubjectUser, OperationID: op.OperationID, RecordID: string(flow.FlowID)}
+	p := &oneTapStartPhase{service: f.link, link: &oneTapLinkStart{user: oneTapLinkUser}}
+	recovered, err := p.RecoverPreAuthIssue(ctx, q)
+	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || recovered.Binding.CommandID != started.CommandID || recovered.Binding.UserID != oneTapLinkUser {
+		t.Fatal("the committed link start was not recovered for its user", err)
+	}
+	foreign := q
+	foreign.UserID, foreign.ActorID = oneTapLinkOtherUser, oneTapLinkOtherUser
+	if other, err := p.RecoverPreAuthIssue(ctx, foreign); err == nil && other.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("another user recovered the link start")
+	}
+	anonymous := q
+	anonymous.UserID, anonymous.AnonymousFlowID = "", string(flow.FlowID)
+	var forbidden identity.ForbiddenError
+	if _, err := p.RecoverPreAuthIssue(ctx, anonymous); !errors.As(err, &forbidden) {
+		t.Fatal("an anonymous-scope query reached the link start", err)
+	}
+}
