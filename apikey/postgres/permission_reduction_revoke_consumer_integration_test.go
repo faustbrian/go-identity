@@ -229,8 +229,13 @@ func TestNativeRevokeStoreRacesVerifyTimeRevoke(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("released store Revoke did not finish")
 	}
-	if lost.err == nil || lost.out.Outcome == identity.CommitOutcomeCommitted || lost.out.Record != nil {
-		t.Fatal("store Revoke committed over an already revoked key", lost.err)
+	// The loser's preparation sees the moved key version and fails before any
+	// Work; the coordinator redacts preparation failures to UnavailableError
+	// with a not-committed outcome. That is the DEVELOP-8905 gap: a definite
+	// conflict reported as an outage, where the catalog expects Conflict. This
+	// pins the current class until that gap is fixed (deferred-findings.md).
+	if !errors.As(lost.err, &identity.UnavailableError{}) || lost.out.Outcome != identity.CommitOutcomeNotCommitted || lost.out.Record != nil {
+		t.Fatalf("store Revoke did not lose as not committed: error_type=%T outcome=%d", lost.err, lost.out.Outcome)
 	}
 	assertStoredKeyState(t, ctx, x.f.pool, baselineTenant, x.decision.KeyID, apikey.KeyRevoked, x.decision.ExpectedKeyVersion+1, x.decision.ExpectedAuthorityVersion+1)
 	if revoked, changed := keyTopicCount(t, x.f, x.decision.KeyID, "api_key.revoked.v1"), keyTopicCount(t, x.f, x.decision.KeyID, "api_key.permissions_changed.v1"); revoked != 1 || changed != 0 {
