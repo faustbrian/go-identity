@@ -9,9 +9,9 @@ require (
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-identity v0.0.0-20261222073154-0fc235c54d2f
-	github.com/faustbrian/go-identity/http v0.0.0-20261223144720-0e8aa55f7c9a
+	github.com/faustbrian/go-identity/http v0.0.0-20261223230807-05d9f87f23b8
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e
-	github.com/faustbrian/go-identity/oauth v0.0.0-20261223161253-7677deeba800
+	github.com/faustbrian/go-identity/oauth v0.0.0-20261223230922-25a65dc53a1b
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca
 	github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261126135002-a348d77d3a7d
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261127040344-2e5e19bf1b03
