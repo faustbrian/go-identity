@@ -131,8 +131,10 @@ func beginReferenceAdminMFARecoveryIssueHTTPS(t *testing.T, ctx context.Context,
 		}
 		changed["reason"] = s.Reason + " changed"
 		status, denied := invoke(changed)
-		if status != http.StatusConflict || len(denied) != 3 || stringField(denied, "requestCommandID") != string(clientCommand) ||
-			stringField(denied, "commitOutcome") != "none" || stringField(denied, "error") != "conflict" {
+		// The native conflict names no command, so the answer carries only
+		// the client correlation.
+		if status != http.StatusConflict || len(denied) != 3 || denied["commandID"] != nil || stringField(denied, "requestCommandID") != string(clientCommand) ||
+			stringField(denied, "commitOutcome") != "conflict" || stringField(denied, "error") != "conflict" {
 			t.Fatal("changed-intent same-command browser retry did not return exact safe conflict metadata")
 		}
 	}
