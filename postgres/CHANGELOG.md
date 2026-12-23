@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `AdminRoleService.AdminUserRoleSetWithAdmission`: an `admit` hook runs
+  first inside the role set's Work, before the catalog check and the user
+  locks, so a transport can recheck the administrator's session custody
+  there, as the admin session revoke owner does. A refusal is journaled as
+  `FeatureFailureAdminRoleSessionRefused`; a same-key retry returns the same
+  Unauthenticated error.
+
 - Add `PlatformCatalogService` with the native
   `identity.platform.permission-statement.create` and `.update` owners. Each
   is keyed, decided at the catalog's current policy version for a

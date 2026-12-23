@@ -84,16 +84,20 @@ const (
 	// command refused because the actor's authority version moved after the
 	// decision.
 	FeatureFailurePlatformActorMoved
+	// FeatureFailureAdminRoleSessionRefused retains an original admin role set
+	// refused because the administrator session custody failed its recheck
+	// inside the Work (unauthenticated).
+	FeatureFailureAdminRoleSessionRefused
 )
 
 func (c FeatureFailureCode) valid() bool {
-	return c >= FeatureFailureUniqueness && c <= FeatureFailurePlatformActorMoved
+	return c >= FeatureFailureUniqueness && c <= FeatureFailureAdminRoleSessionRefused
 }
 
-// adminRoleFailureCode reports the three codes only the admin role set owner,
+// adminRoleFailureCode reports the four codes only the admin role set owner,
 // acting for a user, may journal.
 func adminRoleFailureCode(c FeatureFailureCode) bool {
-	return c == FeatureFailureAdminRoleUnknownID || c == FeatureFailureAdminRoleCatalogMoved || c == FeatureFailureAdminRoleRetiringID
+	return c == FeatureFailureAdminRoleUnknownID || c == FeatureFailureAdminRoleCatalogMoved || c == FeatureFailureAdminRoleRetiringID || c == FeatureFailureAdminRoleSessionRefused
 }
 
 // platformFailureCode reports the codes only the platform catalog owners,

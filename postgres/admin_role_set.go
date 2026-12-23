@@ -300,10 +300,24 @@ func (s *AdminRoleService) commandID(r authorization.AdminUserRoleSetRequest) (i
 // AdminUserRoleSet implements authorization.AuthorizationService. A policy or
 // escalation denial returns an explicit Deny result without writing.
 func (s *AdminRoleService) AdminUserRoleSet(ctx context.Context, r authorization.AdminUserRoleSetRequest) (authorization.AdminUserRoleSetResult, error) {
-	return s.roleSet(ctx, r, nil)
+	return s.roleSet(ctx, r, nil, nil)
 }
 
-func (s *AdminRoleService) roleSet(ctx context.Context, r authorization.AdminUserRoleSetRequest, rewrite *adminRewrite) (authorization.AdminUserRoleSetResult, error) {
+// AdminUserRoleSetWithAdmission is AdminUserRoleSet for a transport whose
+// administrator session custody must hold inside the protected Work, as the
+// admin session revoke owner requires. admit runs first in the Work, before
+// the catalog check and the user locks, reading only through w. Any error
+// refuses the command; it is journaled, so a same-key retry returns the same
+// Unauthenticated error. admit is called at most once per attempt and must
+// not retain w.
+func (s *AdminRoleService) AdminUserRoleSetWithAdmission(ctx context.Context, r authorization.AdminUserRoleSetRequest, admit func(context.Context, Work) error) (authorization.AdminUserRoleSetResult, error) {
+	if admit == nil {
+		return authorization.AdminUserRoleSetResult{}, roleSetError(authorization.AdminUserRoleSetInvalidInput)
+	}
+	return s.roleSet(ctx, r, nil, admit)
+}
+
+func (s *AdminRoleService) roleSet(ctx context.Context, r authorization.AdminUserRoleSetRequest, rewrite *adminRewrite, admit func(context.Context, Work) error) (authorization.AdminUserRoleSetResult, error) {
 	var zero authorization.AdminUserRoleSetResult
 	if s == nil || ctx == nil || r.Validate() != nil || r.Actor.Kind != authorization.SubjectUser || !adminDirectoryID(string(r.Actor.ID)) || !adminDirectoryID(string(r.Target.ID)) {
 		return zero, roleSetError(authorization.AdminUserRoleSetInvalidInput)
@@ -348,7 +362,7 @@ func (s *AdminRoleService) roleSet(ctx context.Context, r authorization.AdminUse
 		s.logDenial(bounded, id, r, rev, rewrite, "inactive_actor")
 		return denied(rev), nil
 	}
-	phase := &adminRoleSetPhase{service: s, input: r, revision: rev, rewrite: rewrite, actor: actorID, actorVersion: actorVersion, target: targetID, after: adminAssignment{roles: r.RoleIDs, statements: r.PermissionIDs}}
+	phase := &adminRoleSetPhase{service: s, input: r, revision: rev, rewrite: rewrite, admit: admit, actor: actorID, actorVersion: actorVersion, target: targetID, after: adminAssignment{roles: r.RoleIDs, statements: r.PermissionIDs}}
 	if phase.after.roles == nil {
 		phase.after.roles = []authorization.RoleID{}
 	}
@@ -485,6 +499,9 @@ func (s *AdminRoleService) outcome(ctx context.Context, p *adminRoleSetPhase, re
 	if errors.As(err, &typed) && (typed.Code == FeatureFailureAdminRoleUnknownID || typed.Code == FeatureFailureAdminRoleRetiringID) {
 		return zero, roleSetError(authorization.AdminUserRoleSetInvalidInput)
 	}
+	if errors.As(err, &typed) && typed.Code == FeatureFailureAdminRoleSessionRefused {
+		return zero, roleSetError(authorization.AdminUserRoleSetUnauthenticated)
+	}
 	if errors.As(err, &typed) && typed.Code == FeatureFailureAdminRoleCatalogMoved {
 		return zero, adminCatalogMovedError{conflict: roleSetError(authorization.AdminUserRoleSetConflict)}
 	}
@@ -589,6 +606,8 @@ type adminRoleSetPhase struct {
 	actorVersion uint64
 	// before is the target's assignment the preflight read.
 	before adminAssignment
+	// admit rechecks transport session custody inside the Work, or is nil.
+	admit func(context.Context, Work) error
 	// rewrite is set only for a catalog deletion's per-user rewrite.
 	rewrite *adminRewrite
 	after   adminAssignment
@@ -812,6 +831,13 @@ func (p *adminRoleSetPhase) check(ctx context.Context, w Work, command identity.
 func (p *adminRoleSetPhase) ApplyFeature(ctx context.Context, w Work, command identity.Command) (identity.FeatureReceipt, error) {
 	if err := p.check(ctx, w, command, true); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	// Transport session custody is rechecked first, inside this Work.
+	if p.admit != nil {
+		if err := p.admit(ctx, w); err != nil {
+			p.rejection = authorization.AdminUserRoleSetUnauthenticated
+			return identity.FeatureReceipt{}, w.DenyFeature(ctx, p, command, FeatureFailureAdminRoleSessionRefused)
+		}
 	}
 	// The catalog revision is locked before any user row, the same order a
 	// catalog deletion takes, so the two cannot deadlock.

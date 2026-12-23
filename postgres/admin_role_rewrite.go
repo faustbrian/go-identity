@@ -150,7 +150,7 @@ func (s *AdminRoleService) RewriteRemovedAssignment(ctx context.Context, r Admin
 			return out, roleSetError(authorization.AdminUserRoleSetUnavailable)
 		}
 		request := authorization.AdminUserRoleSetRequest{Actor: r.Actor, Target: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, RoleIDs: after.roles, PermissionIDs: after.statements, ExpectedVersion: version, IdempotencyKey: key}
-		result, err := s.roleSet(bounded, request, rewrite)
+		result, err := s.roleSet(bounded, request, rewrite, nil)
 		var failure *authorization.AdminUserRoleSetError
 		switch {
 		case err == nil && result.Decision.Outcome == authorization.Allow:
