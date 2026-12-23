@@ -92,7 +92,7 @@ func (s *SessionIssuer) prepareOTP(b identity.CommandBinding, spec SessionSpec, 
 	if e != nil {
 		return out, e
 	}
-	if e = validateOTPIssuanceAt(record, s.config.Clock.Now()); e != nil {
+	if e = s.validateIssuanceAcrossClocks(record, s.config.Clock.Now(), validateOTPIssuanceAt); e != nil {
 		return out, e
 	}
 	if signup && validatePhoneSignupRecord(record) != nil {
@@ -311,7 +311,7 @@ func (s *SessionIssuer) validateRequestAt(r IssueRequest, now time.Time) error {
 		if r.state == nil || r.state.oauth == nil || r.state.oauth.profile != s.oauth {
 			return ErrInvalidIssuance
 		}
-		return validateOAuthIssuanceAt(r.state.oauth.record, now)
+		return s.validateIssuanceAcrossClocks(r.state.oauth.record, now, validateOAuthIssuanceAt)
 	}
 	if r.state != nil && r.state.oauth != nil {
 		return ErrInvalidIssuance
@@ -341,7 +341,7 @@ func (s *SessionIssuer) validateRequestAt(r IssueRequest, now time.Time) error {
 		if r.state == nil || r.state.anonymous == nil {
 			return ErrInvalidIssuance
 		}
-		return validateAnonymousIssuanceAt(r.state.anonymous.record, now)
+		return s.validateIssuanceAcrossClocks(r.state.anonymous.record, now, validateAnonymousIssuanceAt)
 	}
 	if r.state != nil && r.state.anonymous != nil {
 		return ErrInvalidIssuance
@@ -359,7 +359,7 @@ func (s *SessionIssuer) validateRequestAt(r IssueRequest, now time.Time) error {
 		if r.state == nil || r.state.magicLink == nil || r.state.password != nil || r.state.otp != nil || r.state.magicLink.verification != s.verification {
 			return ErrInvalidIssuance
 		}
-		return validateMagicLinkIssuanceAt(r.state.magicLink.record, now)
+		return s.validateIssuanceAcrossClocks(r.state.magicLink.record, now, validateMagicLinkIssuanceAt)
 	}
 	if r.state != nil && r.state.magicLink != nil {
 		return ErrInvalidIssuance
@@ -380,7 +380,7 @@ func (s *SessionIssuer) validateRequestAt(r IssueRequest, now time.Time) error {
 		if s.phoneSignup && validatePhoneSignupRecord(r.state.otp.record) != nil {
 			return ErrInvalidIssuance
 		}
-		return validateOTPIssuanceAt(r.state.otp.record, now)
+		return s.validateIssuanceAcrossClocks(r.state.otp.record, now, validateOTPIssuanceAt)
 	}
 	return r.Validate(s.config.Authority, now)
 }

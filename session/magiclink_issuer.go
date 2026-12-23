@@ -98,7 +98,7 @@ func (s *SessionIssuer) prepareEmailGrant(b identity.CommandBinding, spec Sessio
 	if e != nil || a.Organization.Present || a.Factor.Present || a.Passkey.Present {
 		return out, ErrInvalidIssuance
 	}
-	if e = validateMagicLinkIssuanceAt(record, s.config.Clock.Now()); e != nil {
+	if e = s.validateIssuanceAcrossClocks(record, s.config.Clock.Now(), validateMagicLinkIssuanceAt); e != nil {
 		return out, e
 	}
 	token, record, csrf, e := s.prepareTokenRecord(record)

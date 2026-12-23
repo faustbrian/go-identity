@@ -46,7 +46,7 @@ func oauthIssuerFixture(t *testing.T, persistent bool) (*session.SessionIssuer, 
 		t.Fatal("secret-bearing OAuth recovery was invoked")
 		return session.IssueExecution{}, nil
 	}
-	clock := &mutableIssueClock{now: spec.IssuedAt}
+	clock := fixtureIssueClock(spec.IssuedAt)
 	key, _ := session.NewDigestKey(1, make([]byte, 32))
 	csrf, _ := session.NewCSRFKey(2, make([]byte, 32))
 	cookie, _ := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-session", SameSite: http.SameSiteLaxMode})

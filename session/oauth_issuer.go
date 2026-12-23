@@ -124,7 +124,7 @@ func (s *SessionIssuer) prepareOAuth(binding identity.CommandBinding, spec Sessi
 	if err != nil {
 		return out, err
 	}
-	if err := validateOAuthIssuanceAt(record, s.config.Clock.Now()); err != nil {
+	if err := s.validateIssuanceAcrossClocks(record, s.config.Clock.Now(), validateOAuthIssuanceAt); err != nil {
 		return out, err
 	}
 	token, record, csrf, err := s.prepareTokenRecord(record)

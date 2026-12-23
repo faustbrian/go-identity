@@ -52,7 +52,7 @@ func otpIssuerPolicyFixture(t testing.TB, anonymous, csrf bool, choice session.R
 	}
 	key, _ := session.NewDigestKey(1, make([]byte, 32))
 	cookie, _ := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-session", SameSite: http.SameSiteStrictMode})
-	clock := &mutableIssueClock{now: spec.IssuedAt}
+	clock := fixtureIssueClock(spec.IssuedAt)
 	executor := &issueExecutor{execute: func(_ context.Context, r session.IssueRequest) (session.IssueExecution, error) {
 		return committedOTPIssue(t, r), nil
 	}, recover: func(context.Context, session.IssueRequest) (session.IssueExecution, error) {

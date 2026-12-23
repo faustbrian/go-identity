@@ -23,7 +23,7 @@ func anonymousIssuerFixture(t *testing.T) (*session.SessionIssuer, session.Prepa
 	spec.Authority, _ = session.NewAuthoritySnapshot(vector)
 	key, _ := session.NewDigestKey(1, make([]byte, 32))
 	cookie, _ := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-guest", SameSite: http.SameSiteStrictMode})
-	clock := &mutableIssueClock{now: spec.IssuedAt}
+	clock := fixtureIssueClock(spec.IssuedAt)
 	executor := &issueExecutor{}
 	issuer, err := session.NewAnonymousSessionIssuer(executor, session.IssuerConfig{Clock: clock, MaximumDuration: time.Second, LookupKey: key, TokenSize: 32, Cookie: cookie})
 	if err != nil {

@@ -2,11 +2,13 @@
 
 ## Unreleased
 
-- OTP, magic-link, anonymous and OAuth code-flow session issuance no longer
-  withholds a committed session when the application clock trails the
-  database clock that stamped it. The issuer judges those sessions at
-  `identity.DeadlineInstant`, so a stamp up to `identity.MaximumStampLead`
-  ahead is admitted and expiry still applies.
+- OTP, magic-link, anonymous and OAuth code-flow issuers no longer refuse a
+  session whose services stamped it on database time ahead of the issuer's
+  application clock. Prepare, the check before execution and delivery judge
+  those sessions at `identity.DeadlineInstant`, so a stamp up to
+  `identity.MaximumStampLead` ahead is admitted and expiry still applies.
+  Password, passkey, One Tap and email-verification sign-in stamp on the
+  issuer's clock and keep their exact checks.
 
 - `PreAuthIssuer.Recover` now queries a signed-in One Tap link start under its
   initiating user (`UserID`, `LinkMode`), so its outcome can be recovered.

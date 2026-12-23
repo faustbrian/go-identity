@@ -82,7 +82,7 @@ func (s *SessionIssuer) PrepareAnonymous(binding identity.CommandBinding, spec S
 	if err != nil {
 		return out, err
 	}
-	if err := validateAnonymousIssuanceAt(record, s.config.Clock.Now()); err != nil {
+	if err := s.validateIssuanceAcrossClocks(record, s.config.Clock.Now(), validateAnonymousIssuanceAt); err != nil {
 		return out, err
 	}
 	token, record, csrf, err := s.prepareTokenRecord(record)
