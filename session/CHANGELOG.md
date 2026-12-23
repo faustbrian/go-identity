@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `LastLoginMethodPolicy.Methods`, the configured method IDs in sorted
+  order, so a composition can confirm each has a recording owner.
+
 - Round admission deadlines down to the microsecond. `GetResult.ValidUntil`,
   cached admissions and encrypted-cache reads no longer carry the
   nanoseconds a Linux system clock reads, which microsecond-exact consumers

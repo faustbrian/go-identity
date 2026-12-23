@@ -1,6 +1,9 @@
 package session
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // LastLoginMethodPolicyConfig selects durable, advisory display for one
 // application-controlled privacy namespace and exact notice. Sharing a
@@ -67,6 +70,20 @@ func (p LastLoginMethodPolicy) Allows(method LoginMethodID) bool {
 	}
 	_, allowed := p.state.methods[method]
 	return allowed
+}
+
+// Methods returns the configured method IDs in sorted order, so a composition
+// can confirm that every one has a recording owner. Zero returns nil.
+func (p LastLoginMethodPolicy) Methods() []LoginMethodID {
+	if p.state == nil {
+		return nil
+	}
+	methods := make([]LoginMethodID, 0, len(p.state.methods))
+	for method := range p.state.methods {
+		methods = append(methods, method)
+	}
+	slices.Sort(methods)
+	return methods
 }
 
 // LastLoginMethodObservation is a storage projection of one successful

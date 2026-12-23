@@ -112,3 +112,21 @@ func TestLastLoginMethodPolicyRetainsExactOriginalScopeAndExpiry(t *testing.T) {
 		t.Fatal("increased retention renewed original observation", err)
 	}
 }
+
+func TestLastLoginMethodPolicyListsMethods(t *testing.T) {
+	policy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{Namespace: "app", NoticeVersion: "v1", Retention: time.Hour, Methods: []session.LoginMethodID{"password", "email-otp", "oidc:custom"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := policy.Methods()
+	if len(got) != 3 || got[0] != "email-otp" || got[1] != "oidc:custom" || got[2] != "password" {
+		t.Fatal("configured methods not listed in order", got)
+	}
+	got[0] = "mutated"
+	if !policy.Allows("email-otp") || policy.Methods()[0] != "email-otp" {
+		t.Fatal("caller mutation changed the policy")
+	}
+	if (session.LastLoginMethodPolicy{}).Methods() != nil {
+		t.Fatal("zero policy listed methods")
+	}
+}
