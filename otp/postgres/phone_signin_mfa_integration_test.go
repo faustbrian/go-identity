@@ -602,28 +602,37 @@ CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identit
 		return counts
 	}
 	before := snapshot()
-	// The caller acting for account B is attributed to B.
-	callerB := readCaller.Clone()
-	callerB.Request.Subject = authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(userB)}
+	// Every mix of one account's continuation with the other account's child
+	// proof or browser is a definite ForbiddenError.
 	for name, attempt := range map[string]struct {
 		proof        capability.Proof
 		continuation mfa.PartialAuthContinuation
 		browser      bearerauth.BearerCredential
-		caller       authorization.DecisionContext
 	}{
-		"A continuation and proof with B's browser":            {child(), original, bearerB, readCaller},
-		"A continuation with B's proof":                        {childB(), original, bearer, readCaller},
-		"A continuation with B's proof and browser":            {childB(), original, bearerB, readCaller},
-		"B continuation with A's proof and browser":            {child(), continuationB, bearer, readCaller},
-		"A continuation and proof with B's browser and caller": {child(), original, bearerB, callerB},
+		"A continuation and proof with B's browser": {child(), original, bearerB},
+		"A continuation with B's proof":             {childB(), original, bearer},
+		"A continuation with B's proof and browser": {childB(), original, bearerB},
+		"B continuation and proof with A's browser": {childB(), continuationB, bearer},
+		"B continuation with A's proof":             {child(), continuationB, bearerB},
+		"B continuation with A's proof and browser": {child(), continuationB, bearer},
 	} {
-		// Refusal is the contract; the reader fails closed with whichever
-		// fence trips first (forbidden, or an invalid foreign browser flow).
-		primary, err := service.ReadMFAPhoneOTPPrimary(ctx, attempt.proof, attempt.continuation, attempt.browser, attempt.caller)
-		if err == nil || primary.Recipient.User.ID != "" || primary.CommandID != "" || primary.Authentication != (session.OTPAuthenticationSpec{}) {
-			t.Fatal("cross-account SMS primary was rebuilt:", name, err)
+		primary, err := service.ReadMFAPhoneOTPPrimary(ctx, attempt.proof, attempt.continuation, attempt.browser, readCaller)
+		var forbidden identity.ForbiddenError
+		if !errors.As(err, &forbidden) || primary.Recipient.User.ID != "" || primary.CommandID != "" || primary.Authentication != (session.OTPAuthenticationSpec{}) {
+			t.Fatal("cross-account SMS primary was not a definite forbidden refusal:", name, err)
 		}
-		t.Logf("%s refused: %T", name, err)
+	}
+	// A's own continuation, proof and browser with a caller naming account B
+	// are refused too. The caller is a fence here only indirectly: the
+	// original sign-in history is recovered under its original actor, so a
+	// caller naming another principal cannot disclose it. Account binding
+	// itself comes from the signed continuation, history and browser.
+	callerB := readCaller.Clone()
+	callerB.Request.Subject = authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(userB)}
+	primary, err = service.ReadMFAPhoneOTPPrimary(ctx, child(), original, bearer, callerB)
+	var forbidden identity.ForbiddenError
+	if !errors.As(err, &forbidden) || primary.Recipient.User.ID != "" {
+		t.Fatal("A's own artifacts with caller B were not refused as forbidden", err)
 	}
 	if after := snapshot(); after != before {
 		t.Fatal("cross-account attempts wrote state", before, after)
