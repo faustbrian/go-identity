@@ -20,6 +20,9 @@ var otpIssuanceOperations = []identity.FeatureOperation{
 	// The email OTP password reset request, run by the password owner; it
 	// charges the same family whether or not the address has an account.
 	identity.OTPPasswordResetRequestOperation(),
+	// The phone signup verification send; a number already taken charges
+	// the same family without issuing.
+	{Owner: "identity/phone", OperationID: "identity.phone.send-verification", SchemaID: "identity.phone.send-verification.signup.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow},
 }
 
 // OTPSendLimitedOperation reports whether op may journal

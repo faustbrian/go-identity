@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow `FeatureFailureOTPSendLimited` on the phone signup verification send
+  (`identity.phone.send-verification`, signup schema).
+
 - Allow `FeatureFailureOTPSendLimited` on the email OTP password reset
   request (`identity.OTPPasswordResetRequestOperation`), whose plan subject
   is the user.
