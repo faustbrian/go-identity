@@ -65,6 +65,14 @@ type CoordinatorConfig struct {
 	// HookOperations, on the prepared-request path (request-key resolution then
 	// ExecutePreparedFeature). Both or neither must be set; other operations and
 	// other entry points are unchanged. See OperationHooks.
+	//
+	// Only the service constructor that owns a selected operation may set
+	// these, on the copy it passes for its own coordinator (password/postgres
+	// SignupConfig.Hooks, otp/postgres SendConfig.Hooks). Services derive many
+	// coordinators from one configuration, and a coordinator whose registry
+	// lacks a selected operation refuses construction; so a configuration that
+	// is handed to a service, or shared between services, must leave both
+	// empty. Go modules cannot hide these fields from integrators.
 	Hooks          *identity.HookRunner
 	HookOperations []string
 }

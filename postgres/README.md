@@ -4642,7 +4642,12 @@ See [PostgreSQL numeric semantics](https://www.postgresql.org/docs/18/datatype-n
 ## Operation hooks
 
 Set `CoordinatorConfig.Hooks` to an `identity.HookRunner` and
-`HookOperations` to the operation IDs it applies to (both or neither). Hooks
+`HookOperations` to the operation IDs it applies to (both or neither). Only
+the service constructor that owns a selected operation sets them, on its own
+coordinator's copy: use `SignupConfig.Hooks` (password/postgres) or
+`SendConfig.Hooks` (otp/postgres). Never set them on a configuration handed to
+a service: services derive other coordinators from it, and those refuse a
+selected operation their registry lacks. Hooks
 apply to the prepared-request path, `ResolvePreparedRequestKey` followed by
 `ExecutePreparedFeature`. `NewCoordinator` accepts only registered feature
 operations whose owner implements `RequestKeyPreparationContributor`, and
