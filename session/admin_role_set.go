@@ -18,6 +18,7 @@ type adminRoleSetAdmissionState struct {
 	caller GetResult
 	tenant identity.TenantID
 	actor  identity.UserID
+	csrf   CSRFToken
 }
 
 // PrepareAdminRoleSet checks that caller is this service's original
@@ -47,7 +48,7 @@ func (s *SessionService) PrepareAdminRoleSet(caller GetResult, tenant identity.T
 	if caller.Session.CSRFState().Check(csrf, token, key) != nil {
 		return out, ErrCSRFDenied
 	}
-	return AdminRoleSetAdmission{state: &adminRoleSetAdmissionState{caller: caller, tenant: tenant, actor: source.UserID}}, nil
+	return AdminRoleSetAdmission{state: &adminRoleSetAdmissionState{caller: caller, tenant: tenant, actor: source.UserID, csrf: token}}, nil
 }
 
 // Validate checks this service's original, still-fresh administrator
@@ -66,6 +67,25 @@ func (a AdminRoleSetAdmission) Actor() (identity.TenantID, identity.UserID, bool
 		return "", "", false
 	}
 	return a.state.tenant, a.state.actor, true
+}
+
+// Caller returns the original administrator session, not fresh primary
+// state. The native owner rechecks it and CSRFToken against the stored
+// session inside its protected Work.
+func (a AdminRoleSetAdmission) Caller() Session {
+	if a.state == nil {
+		return Session{}
+	}
+	return a.state.caller.Session
+}
+
+// CSRFToken returns opaque input for the trusted native transactional owner.
+// It is not proof; do not reveal, serialize or retain it after the attempt.
+func (a AdminRoleSetAdmission) CSRFToken() CSRFToken {
+	if a.state == nil {
+		return CSRFToken{}
+	}
+	return a.state.csrf
 }
 
 // ValidUntil returns the original exclusive deadline, never current permission.

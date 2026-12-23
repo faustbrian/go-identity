@@ -22,6 +22,11 @@ func TestAdminRoleSetAdmissionChecksTheStoredSynchronizer(t *testing.T) {
 	if !ok || tenant != f.spec.TenantID || actor != f.spec.UserID || !admission.ValidUntil().Equal(caller.ValidUntil()) || admission.Validate(f.service, f.clock.now) != nil {
 		t.Fatal("admission lost the caller's actor, tenant or deadline", tenant, actor)
 	}
+	spec, _ := caller.Session.Bindings()
+	binding := session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}
+	if admission.Caller() != caller.Session || caller.Session.CSRFState().Check(binding, admission.CSRFToken(), f.key) != nil {
+		t.Fatal("native owner lost the original caller or synchronizer")
+	}
 	other, err := session.NewCSRFToken()
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +72,7 @@ func TestAdminRoleSetAdmissionChecksTheStoredSynchronizer(t *testing.T) {
 		}
 	}
 	var zero session.AdminRoleSetAdmission
-	if _, _, ok := zero.Actor(); ok || !zero.ValidUntil().IsZero() || zero.Validate(f.service, f.clock.now) == nil {
+	if _, _, ok := zero.Actor(); ok || zero.Caller() != (session.Session{}) || !zero.ValidUntil().IsZero() || zero.Validate(f.service, f.clock.now) == nil {
 		t.Fatal("zero admission admitted or disclosed state")
 	}
 	if _, err := f.service.PrepareAdminRoleSet(session.GetResult{}, f.spec.TenantID, f.token, f.key); err == nil {
