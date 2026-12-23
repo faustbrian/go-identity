@@ -37,11 +37,15 @@ import (
 // policy. No dependency is called or migration run during construction.
 // Caller must not mutate inputs during construction; owners copy configuration.
 type SendConfig struct {
-	Store                    ContributorConfig
-	Codec                    AttemptCodecConfig
-	Session                  *SessionAdmissionConfig
-	Delivery                 deliverypg.ContributorConfig
-	Coordinator              kernel.CoordinatorConfig
+	Store       ContributorConfig
+	Codec       AttemptCodecConfig
+	Session     *SessionAdmissionConfig
+	Delivery    deliverypg.ContributorConfig
+	Coordinator kernel.CoordinatorConfig
+	// Hooks optionally runs application hooks on identity.otp.send through
+	// this service only (kernel CoordinatorConfig.Hooks). Leave Coordinator's
+	// own hook fields empty: other owners reuse it.
+	Hooks                    *identity.HookRunner
 	RequestKeys              kernel.RequestKeyConfig
 	Risk                     risk.AuthenticationAdmissionCustodyConfig
 	Policy                   otp.AttemptPolicy
@@ -152,7 +156,13 @@ func newSendServiceWithFirstPassword(pool *database.Pool, c SendConfig, crypto *
 		policy := c.RequestKeys.Policy
 		c.Coordinator.AdmissionPolicy = &policy
 	}
-	coordinator, err := kernel.NewCoordinatorWithRequestKeys(pool, registry, c.Coordinator, c.RequestKeys)
+	sendCoordinator := c.Coordinator
+	if c.Hooks != nil {
+		// Only the send coordinator selects hooks; services built from this
+		// configuration never see them.
+		sendCoordinator.Hooks, sendCoordinator.HookOperations = c.Hooks, []string{"identity.otp.send"}
+	}
+	coordinator, err := kernel.NewCoordinatorWithRequestKeys(pool, registry, sendCoordinator, c.RequestKeys)
 	if err != nil {
 		return nil, ErrInvalidConfiguration
 	}

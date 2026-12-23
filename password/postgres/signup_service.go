@@ -112,8 +112,12 @@ type SignupConfig struct {
 	// Require CAPTCHA in both Risk and Screening; only Screening includes HIBP.
 	// Install the kernel counter-preparation and native risk histories first.
 	// Nil preserves existing signup and rejects submitted CAPTCHA tokens.
-	Captcha      *SignupCaptchaConfig
-	Coordinator  kernel.CoordinatorConfig
+	Captcha     *SignupCaptchaConfig
+	Coordinator kernel.CoordinatorConfig
+	// Hooks optionally runs application hooks on this service's signup
+	// operation only (kernel CoordinatorConfig.Hooks). Leave Coordinator's own
+	// hook fields empty: other services derive their coordinators from it.
+	Hooks        *identity.HookRunner
 	Verification SignupVerificationConfig
 	Delivery     SignupDeliveryConfig
 }
@@ -312,7 +316,13 @@ func (s *SignupService) coordinator(p *signupPhase) (*kernel.Coordinator, *kerne
 	if err != nil {
 		return nil, nil, err
 	}
-	coordinator, err := kernel.NewCoordinatorWithRequestKeys(s.pool, registry, c.Coordinator, c.RequestKeys)
+	config := c.Coordinator
+	if c.Hooks != nil {
+		// Only the signup coordinator selects hooks; services derived from
+		// Coordinator never see them.
+		config.Hooks, config.HookOperations = c.Hooks, []string{p.registration().Operation.OperationID}
+	}
+	coordinator, err := kernel.NewCoordinatorWithRequestKeys(s.pool, registry, config, c.RequestKeys)
 	return coordinator, registry, err
 }
 
