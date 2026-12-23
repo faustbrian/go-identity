@@ -109,7 +109,7 @@ func (s *Server) phoneOTPSigninFeature(network identityhttp.NetworkConfig, f Fea
 	}
 	rate, origin, timeout := s.state.httpRate.limiter, identityhttp.Origin(p.deployment.Origin), s.state.features.timeout
 	send := otphttp.PhoneSigninSendConfig{Network: network, Service: owner, Policy: s.state.features.phoneOTPSignin.policy, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, Device: *p.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Now: time.Now, MaximumDuration: timeout}
-	signin := otphttp.SigninConfig{Network: network, Service: owner, Source: owner, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, SessionCookie: h.common.sessionCookie, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.common.audience, Now: time.Now, MaximumDuration: timeout}
+	signin := otphttp.SigninConfig{Network: network, Service: owner, Source: owner, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, SessionCookie: h.common.sessionCookie, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: h.common.audience, Now: time.Now, MaximumDuration: timeout, MFAContinuation: s.state.features.phoneOTPSignin.totp != nil}
 	recovery := otphttp.SigninRecoveryConfig{Network: network, Service: owner, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, MaximumDuration: timeout}
 	var feature identityhttp.Feature
 	switch {

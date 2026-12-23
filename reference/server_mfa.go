@@ -33,6 +33,11 @@ type HTTPMFAConfiguration struct {
 	// completion, always through singleton X-MFA-Variant: passkey. It neither
 	// enables signin transport nor accepts another primary's continuation.
 	PasskeyTOTPVerify bool
+	// PhoneOTPTOTPVerify independently selects original phone SMS-code plus
+	// TOTP completion, always through singleton X-MFA-Variant: phone-otp. It
+	// requires PhoneOTPSignin.TOTP and an OTP pre-auth CallbackURL, and accepts
+	// no other primary's continuation.
+	PhoneOTPTOTPVerify bool
 	// PasswordRecoveryUse independently selects original password recovery.
 	PasswordRecoveryUse bool
 	// PasswordOTPVerify independently selects the native original-send OTP owner.
@@ -57,6 +62,7 @@ type mfaHTTPState struct {
 	username     *passwordTOTPHTTPProfile
 	verification *passwordTOTPHTTPProfile
 	passkey      *passwordTOTPHTTPProfile
+	phoneOTP     *passwordTOTPHTTPProfile
 	recovery     *passwordTOTPHTTPProfile
 	otp          *passwordTOTPHTTPProfile
 	send         *passwordTOTPHTTPProfile
@@ -75,7 +81,7 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_http_mfa"}
-	if (!c.HTTPMFA.TOTPVerify && !c.HTTPMFA.PasswordTOTPVerify && !c.HTTPMFA.UsernameTOTPVerify && !c.HTTPMFA.VerificationTOTPVerify && !c.HTTPMFA.PasskeyTOTPVerify && !c.HTTPMFA.PasswordRecoveryUse && !c.HTTPMFA.PasswordOTPVerify && !c.HTTPMFA.PasswordOTPSend) || base == nil || base.device == nil || rate == nil || c.HTTPRate == nil {
+	if (!c.HTTPMFA.TOTPVerify && !c.HTTPMFA.PasswordTOTPVerify && !c.HTTPMFA.UsernameTOTPVerify && !c.HTTPMFA.VerificationTOTPVerify && !c.HTTPMFA.PasskeyTOTPVerify && !c.HTTPMFA.PhoneOTPTOTPVerify && !c.HTTPMFA.PasswordRecoveryUse && !c.HTTPMFA.PasswordOTPVerify && !c.HTTPMFA.PasswordOTPSend) || base == nil || base.device == nil || rate == nil || c.HTTPRate == nil {
 		return nil, invalid
 	}
 	h := *c.HTTPMFA
@@ -89,6 +95,18 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 			return nil, invalid
 		}
 		out.passkey = &passwordTOTPHTTPProfile{origin: p.Flow.Origin, callback: p.Flow.CallbackURL, audience: n.Profile.Audience, cookie: p.Issuer.Cookie, timeout: p.TOTP.Completion.MaximumDuration}
+	}
+	if h.PhoneOTPTOTPVerify {
+		if c.PhoneOTPSignin == nil || c.PhoneOTPSignin.TOTP == nil || c.OTP == nil || c.OTP.Signin == nil || c.OTP.PreAuth == nil {
+			return nil, invalid
+		}
+		n, p := c.OTP.Signin, *c.OTP.PreAuth
+		// The completion route binds the original flow's callback, so the OTP
+		// pre-auth deployment must name one.
+		if p.CallbackURL == "" || p.Origin != base.deployment.Origin || p.ActorID != h.ActorID || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || uint64(h.PolicyRevision) != n.Coordinator.QueryPolicy.PolicyVersion || uint64(h.PolicyRevision) != n.Coordinator.AdmissionPolicy.PolicyVersion {
+			return nil, invalid
+		}
+		out.phoneOTP = &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuer.Cookie, timeout: c.PhoneOTPSignin.TOTP.Completion.MaximumDuration}
 	}
 	if h.UsernameTOTPVerify {
 		if c.Username == nil || !c.Username.Signin || c.Username.TOTP == nil || c.PasswordSignin == nil || c.PasswordSignin.PreAuth == nil {
@@ -163,7 +181,7 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 	if (authorization.DecisionContext{PolicyRevision: h.PolicyRevision, Request: authorization.Request{Tenant: "configuration", Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(h.ActorID)}, Action: "identity.mfa.totp-verify", Resource: authorization.Resource{Type: "identity.mfa-continuation", ID: "configuration"}}}).Validate() != nil {
 		return nil, invalid
 	}
-	if h.TOTPVerify || h.PasswordTOTPVerify || h.UsernameTOTPVerify || h.VerificationTOTPVerify || h.PasskeyTOTPVerify || h.PasswordRecoveryUse || h.PasswordOTPVerify {
+	if h.TOTPVerify || h.PasswordTOTPVerify || h.UsernameTOTPVerify || h.VerificationTOTPVerify || h.PasskeyTOTPVerify || h.PhoneOTPTOTPVerify || h.PasswordRecoveryUse || h.PasswordOTPVerify {
 		limiter, err := identityhttp.NewChallengeVerificationRateLimiter(identityhttp.ChallengeVerificationRateConfig{Shared: rate.backend, Namespace: h.VerificationNamespace, Key: h.VerificationKey, Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration})
 		if err != nil {
 			return nil, invalid
@@ -234,6 +252,18 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 	config.EnrollmentConfirmation, err = s.mfaConfirmationHTTPConfig(network, f, enrollment)
 	if err != nil {
 		return nil, err
+	}
+	if h != nil && h.phoneOTP != nil {
+		owner, err := f.PhoneOTPTOTP()
+		if err != nil {
+			return nil, err
+		}
+		native, ok := owner.(mfahttp.TOTPVerifyService)
+		if !ok {
+			return nil, identity.InvalidInputError{Field: "reference_http_phone_otp_totp"}
+		}
+		p := h.phoneOTP
+		config.PhoneOTPTOTPVerify = &mfahttp.TOTPVerifyConfig{Network: network, Service: native, Rate: h.rate, Origin: identityhttp.Origin(p.origin), CallbackURL: p.callback, SessionCookie: p.cookie, Device: *s.state.features.httpPreAuth.device, ActorID: h.config.ActorID, PolicyRevision: h.config.PolicyRevision, Audience: p.audience, Now: time.Now, MaximumDuration: p.timeout}
 	}
 	if h != nil && h.username != nil {
 		owner, err := f.UsernameTOTP()
