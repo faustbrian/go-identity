@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into keyed administrative field updates with
+  `UserStatusAdministration.UpdateAdmin` and
+  `HTTPUserStatusAdministration.UpdateAdmin`.
+
 - Opt into keyed administrator suspend and restore with
   `HTTPUserStatusAdministration.Suspend`/`.Restore` over the existing status
   owner, quota and original-session authentication.

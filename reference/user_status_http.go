@@ -1,9 +1,13 @@
 package reference
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+
 	"context"
 	"errors"
 	"fmt"
+	"github.com/faustbrian/go-authorization/v3"
 	"slices"
 	"time"
 
@@ -24,10 +28,13 @@ type HTTPUserStatusAdministrationConfiguration struct {
 	// Suspend and Restore select /v1/user/suspend and /v1/user/restore over
 	// the same keyed status owner. A suspension is distinct from a ban.
 	Suspend, Restore bool
-	TrustedOrigins   []identityhttp.Origin
-	AdminNamespace   string
-	AdminKey         [32]byte
-	Denied           func(context.Context, organizationhttp.AdminRateEvent) error
+	// UpdateAdmin selects /v1/user/update-admin over the composed
+	// UserStatusAdministration.UpdateAdmin owner.
+	UpdateAdmin    bool
+	TrustedOrigins []identityhttp.Origin
+	AdminNamespace string
+	AdminKey       [32]byte
+	Denied         func(context.Context, organizationhttp.AdminRateEvent) error
 }
 
 func (HTTPUserStatusAdministrationConfiguration) Format(w fmt.State, _ rune) {
@@ -45,6 +52,7 @@ func (HTTPUserStatusAdministrationConfiguration) MarshalText() ([]byte, error) {
 type userStatusHTTPState struct {
 	ban, unban       bool
 	suspend, restore bool
+	updateAdmin      bool
 	origins          []identityhttp.Origin
 	cookie           string
 	admin            *organizationhttp.AdminRateLimiter
@@ -70,7 +78,10 @@ func composeUserStatusHTTP(c StoreConfiguration, n *userStatusAdministrationStat
 	if err != nil {
 		return invalid
 	}
-	selected := &userStatusHTTPState{ban: h.Ban, unban: h.Unban, suspend: h.Suspend, restore: h.Restore, origins: slices.Clone(h.TrustedOrigins), cookie: cookie.Name}
+	if h.UpdateAdmin && n.update == nil {
+		return invalid
+	}
+	selected := &userStatusHTTPState{ban: h.Ban, unban: h.Unban, suspend: h.Suspend, restore: h.Restore, updateAdmin: h.UpdateAdmin, origins: slices.Clone(h.TrustedOrigins), cookie: cookie.Name}
 	options := organizationhttp.AdminRateConfig{
 		Shared: rate.backend, Namespace: h.AdminNamespace, Key: h.AdminKey, Denied: h.Denied,
 		Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
@@ -128,7 +139,7 @@ func (s *Server) userStatusFeature(network identityhttp.NetworkConfig) (*identit
 	}
 	h := n.http
 	feature, err := sessionhttp.NewAdminUserStatusFeature(sessionhttp.AdminUserStatusConfig{
-		Ban: h.ban, Unban: h.unban, Suspend: h.suspend, Restore: h.restore, Suspension: httpUserStatusOwner{state: s.state}, Network: network, TrustedOrigins: h.origins, OriginalCookieName: h.cookie,
+		Ban: h.ban, Unban: h.unban, Suspend: h.suspend, Restore: h.restore, Suspension: httpUserStatusOwner{state: s.state}, UpdateAdmin: h.updateAdmin, Update: httpUserStatusOwner{state: s.state}, Network: network, TrustedOrigins: h.origins, OriginalCookieName: h.cookie,
 		Native: httpUserStatusOwner{state: s.state}, Rate: h.admin, MaximumDuration: n.status.Query.MaximumDuration,
 	})
 	if err != nil {
@@ -215,4 +226,90 @@ func (s httpUserStatusOwner) change(ctx context.Context, action string, input se
 	}
 	req.ExpectedVersion, req.ExpectedAuthorityVersion = prepared.ExpectedVersion, prepared.ExpectedAuthorityVersion
 	return n.executeStatus(work, action, req, prepared.CommandID, scope)
+}
+
+// UpdateUserWithAdmission applies one keyed administrative field update. The
+// same authenticated administrator, exact target authorization, quota and
+// request-key mapping precede the native versioned update.
+func (s httpUserStatusOwner) UpdateUserWithAdmission(ctx context.Context, input sessionhttp.AdminUserUpdateInput, admit func(context.Context, identity.UserID) error) (result identity.UserUpdateAdminResult, err error) {
+	defer func() {
+		if recover() != nil {
+			result, err = identity.UserUpdateAdminResult{}, identity.UnavailableError{}
+		}
+	}()
+	request, done, err := s.state.enterFeature(ctx, true)
+	if err != nil {
+		return result, err
+	}
+	defer done()
+	n := s.state.features.userStatusAdministration
+	if n == nil || n.http == nil || !n.http.updateAdmin || n.update == nil || admit == nil {
+		return result, identity.UnavailableError{}
+	}
+	work, cancel := context.WithTimeout(request, n.status.Query.MaximumDuration)
+	defer cancel()
+	if n.status.Query.ValidateCanonicalUserID(work, input.UserID) != nil || input.Key == (identity.IdempotencyKey{}) {
+		return result, identity.InvalidInputError{Field: "user_id"}
+	}
+	req := AdminUserStatusRequest{TenantID: input.TenantID, Bearer: input.Bearer, CSRF: input.CSRF, Key: input.Key, UserID: input.UserID}
+	observed, actor, err := n.authenticate(work, req)
+	if err != nil {
+		return result, err
+	}
+	work, expire := context.WithTimeout(work, observed.ValidUntil().Sub(n.clock.Now()))
+	defer expire()
+	scope := n.actorScope(userUpdateAdminAction, req, actor)
+	if err := n.authorizeTarget(work, scope); err != nil {
+		return result, err
+	}
+	if err := checkAdminStatusFreshness(observed, n.clock.Now()); err != nil {
+		return result, err
+	}
+	if err := admit(work, actor); err != nil {
+		return result, err
+	}
+	intent, err := userUpdateRequestIntent(input, n.updateSet)
+	if err != nil {
+		return result, err
+	}
+	keyCaller := scope.Clone()
+	keyCaller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(userUpdateAdminAction)}
+	key, err := n.updateKeys.ResolveRequestKey(work, kernel.RequestKeyScope{
+		TenantID: req.TenantID, ActorID: identity.ActorID(actor), ActorKind: authorization.SubjectUser, Method: "POST", RouteID: userUpdateAdminAction,
+	}, input.Key, intent, keyCaller)
+	if err != nil {
+		var unknown identity.UnknownCommitError
+		if errors.As(err, &unknown) && unknown.CommandID != "" {
+			result.CommandID, result.CommitOutcome = unknown.CommandID, identity.CommitOutcomeUnknown
+		}
+		return result, err
+	}
+	if err := checkAdminStatusFreshness(observed, n.clock.Now()); err != nil {
+		return result, err
+	}
+	// The mapping fixes the command; a retry repeats the same native command
+	// and observes its original receipt rather than writing again.
+	return n.update.UserUpdateAdmin(work, identity.UserUpdateAdminRequest{
+		CommandID: key.CommandID, TenantID: req.TenantID, UserID: req.UserID, ExpectedVersion: input.ExpectedVersion,
+		SchemaVersion: n.updateSet.Version, Fields: input.Fields, ActorScope: scope,
+	})
+}
+
+// userUpdateRequestIntent binds the target, expected version, schema and the
+// exact ordered field values; a changed body under the same key conflicts.
+func userUpdateRequestIntent(input sessionhttp.AdminUserUpdateInput, schema identity.AttributeSchema) (identity.RequestIntent, error) {
+	values, err := json.Marshal(input.Fields)
+	if err != nil {
+		return identity.RequestIntent{}, identity.InvalidInputError{Field: "update_fields"}
+	}
+	digest := sha256.Sum256(values)
+	clear(values)
+	return identity.NewRequestIntent([]identity.FeatureField{
+		{Name: "update.tenant", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(input.TenantID)}},
+		{Name: "update.target", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(input.UserID)}},
+		{Name: "update.expected-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: input.ExpectedVersion}},
+		{Name: "update.schema", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: schema.ID}},
+		{Name: "update.schema-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(schema.Version)}},
+		{Name: "update.fields", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest[:]}},
+	})
 }

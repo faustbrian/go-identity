@@ -35,7 +35,7 @@ type referenceUserStatusAdministrationPolicy struct {
 func (p *referenceUserStatusAdministrationPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	request := c.Request
 	switch request.Action {
-	case "identity.admin.user-ban", "identity.admin.user-unban", "identity.user.suspend", "identity.user.restore":
+	case "identity.admin.user-ban", "identity.admin.user-unban", "identity.user.suspend", "identity.user.restore", "identity.user.update-admin":
 	default:
 		return (referenceRegistrationPolicy{}).Decide(ctx, c)
 	}
