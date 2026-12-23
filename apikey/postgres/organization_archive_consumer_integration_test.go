@@ -31,6 +31,8 @@ type archivePolicy struct {
 	base    authorization.Service
 	allowed *sync.Map
 	denied  *atomic.Bool
+	// observe, when set, sees each organization the actor is authorized on.
+	observe *atomic.Pointer[func(string)]
 }
 
 func (p archivePolicy) Evaluate(ctx context.Context, r authorization.Request) (authorization.Decision, error) {
@@ -38,6 +40,9 @@ func (p archivePolicy) Evaluate(ctx context.Context, r authorization.Request) (a
 		return p.base.Decide(ctx, authorization.DecisionContext{PolicyRevision: 9, Request: r})
 	}
 	const action = "identity.apikey.organization-archive-revoke"
+	if hook := p.observe.Load(); hook != nil && r.Resource.Type == "organization" {
+		(*hook)(string(r.Resource.ID))
+	}
 	allow := ctx.Err() == nil && !p.denied.Load() && r.Tenant == baselineTenant && r.Action == action &&
 		(r.Resource.Type == "organization" && p.admits(string(r.Resource.ID)) ||
 			r.Resource.Type == "identity.request-admission" && r.Resource.ID == action ||
@@ -63,6 +68,7 @@ type archiveFixture struct {
 	allowed *sync.Map
 	members *sync.Map
 	denied  *atomic.Bool
+	observe *atomic.Pointer[func(string)]
 }
 
 func setupOrganizationArchive(t *testing.T) archiveFixture {
@@ -104,8 +110,9 @@ func setupOrganizationArchive(t *testing.T) archiveFixture {
 	}
 	var denied atomic.Bool
 	allowed := &sync.Map{}
+	observe := &atomic.Pointer[func(string)]{}
 	allowed.Store(string(id), true)
-	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "organization-archive", Revision: 9, Evaluator: archivePolicy{base: config.Authorization, allowed: allowed, denied: &denied}})
+	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "organization-archive", Revision: 9, Evaluator: archivePolicy{base: config.Authorization, allowed: allowed, denied: &denied, observe: observe}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +144,7 @@ func setupOrganizationArchive(t *testing.T) archiveFixture {
 	if err := revoker.CheckSchema(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	return archiveFixture{native: f, org: org, primary: primary, revoker: revoker, id: id, allowed: allowed, members: members, denied: &denied}
+	return archiveFixture{native: f, org: org, primary: primary, revoker: revoker, id: id, allowed: allowed, members: members, denied: &denied, observe: observe}
 }
 
 func (x archiveFixture) issue(t *testing.T, label string) apikey.Record {

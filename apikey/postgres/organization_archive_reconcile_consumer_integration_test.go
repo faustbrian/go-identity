@@ -3,10 +3,12 @@
 package postgres_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
 	organization "github.com/faustbrian/go-organization"
 )
@@ -151,4 +153,109 @@ func TestOrganizationArchiveSweepPagesPastLimit(t *testing.T) {
 	if _, err := x.revoker.ReconcileOrganizationArchives(x.native.ctx, "", 257); !errors.Is(err, apikey.ErrInvalid) {
 		t.Fatal("oversized page accepted", err)
 	}
+}
+
+// A ctx cancelled inside one organization's drive stops the page with Next
+// strictly before that organization, never past it; the next page resumes at
+// it and finishes it.
+func TestOrganizationArchiveSweepStopsBeforeInterruptedOrganization(t *testing.T) {
+	x := setupOrganizationArchive(t)
+	pair := []organization.ID{x.createOrganization(t, "cancel-one"), x.createOrganization(t, "cancel-two")}
+	slices.Sort(pair)
+	first, interrupted := pair[0], pair[1]
+	var keys []apikey.Record
+	for i, id := range pair {
+		x.allowed.Store(string(id), true)
+		keys = append(keys, x.issueFor(t, id, "cancel-key-"+string(rune('a'+i))))
+		x.setStateFor(t, id, "archived")
+	}
+	ctx, cancel := context.WithCancel(x.native.ctx)
+	defer cancel()
+	hook := func(id string) {
+		if id == string(interrupted) {
+			cancel()
+		}
+	}
+	x.observe.Store(&hook)
+	sweep, err := x.revoker.ReconcileOrganizationArchives(ctx, "", 16)
+	x.observe.Store(nil)
+	if !errors.Is(err, context.Canceled) || sweep.Next != apikey.OrganizationID(first) || len(sweep.Failed) != 0 {
+		t.Fatalf("interrupted page: %+v err=%v, want Next %q", sweep, err, first)
+	}
+	assertStoredKeyState(t, x.native.ctx, x.native.pool, baselineTenant, keys[0].ID, apikey.KeyRevoked, keys[0].Version+1, keys[0].AuthorityVersion+1)
+	assertStoredKeyState(t, x.native.ctx, x.native.pool, baselineTenant, keys[1].ID, apikey.KeyActive, keys[1].Version, keys[1].AuthorityVersion)
+	resumed, err := x.revoker.ReconcileOrganizationArchives(x.native.ctx, sweep.Next, 16)
+	if err != nil || resumed.Next != "" || resumed.Revoked != 1 {
+		t.Fatalf("resumed page: %+v err=%v", resumed, err)
+	}
+	assertStoredKeyState(t, x.native.ctx, x.native.pool, baselineTenant, keys[1].ID, apikey.KeyRevoked, keys[1].Version+1, keys[1].AuthorityVersion+1)
+}
+
+// An organization whose row is gone has nothing to retire: the drive returns
+// at once and writes no checkpoint or event.
+func TestOrganizationArchiveSkipsMissingOrganization(t *testing.T) {
+	x := setupOrganizationArchive(t)
+	subject, err := identity.NewSubjectID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := apikey.OrganizationID(subject)
+	before := archiveLifecycleCount(t, x)
+	if n, err := x.revoker.RevokeOrganization(x.native.ctx, baselineTenant, gone); err != nil || n != 0 {
+		t.Fatal("missing organization was not skipped", n, err)
+	}
+	var checkpoints int
+	if err := x.native.pool.Raw().QueryRow(x.native.ctx, `SELECT count(*) FROM identity_api_keys.organization_archive_checkpoints WHERE tenant_id=$1 AND organization_id=$2`, baselineTenant, string(gone)).Scan(&checkpoints); err != nil || checkpoints != 0 {
+		t.Fatal("missing organization wrote a checkpoint", checkpoints, err)
+	}
+	if after := archiveLifecycleCount(t, x); after != before {
+		t.Fatalf("missing organization committed %d batches", after-before)
+	}
+}
+
+// A key under a configuration the revoker does not decode (a leftover
+// profile) is never read: the drive completes around it and leaves its row
+// byte-identical.
+func TestOrganizationArchiveIgnoresUndecodableConfiguration(t *testing.T) {
+	x := setupOrganizationArchive(t)
+	key := x.issue(t, "decodable")
+	const leftover, leftoverKey = "leftover-profile", "01ARZ3NDEKTSV4RRFFQ69G5FAX"
+	if _, err := x.native.pool.Raw().Exec(x.native.ctx, `INSERT INTO identity_api_keys.configurations(tenant_id,configuration_id,configuration_digest,authority_version,enabled) SELECT tenant_id,$3,configuration_digest,1,true FROM identity_api_keys.configurations WHERE tenant_id=$1 AND configuration_id=$2`, baselineTenant, string(key.ConfigurationID), leftover); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.native.pool.Raw().Exec(x.native.ctx, `INSERT INTO identity_api_keys.keys SELECT (jsonb_populate_record(k, jsonb_build_object('configuration_id',$3::text,'key_id',$4::text,'record','\x00ff'))).* FROM identity_api_keys.keys k WHERE tenant_id=$1 AND key_id=$2`, baselineTenant, string(key.ID), leftover, leftoverKey); err != nil {
+		t.Fatal("leftover key", err)
+	}
+	x.setState(t, "archived")
+	if n, err := x.revoker.RevokeOrganization(x.native.ctx, baselineTenant, apikey.OrganizationID(x.id)); err != nil || n != 1 {
+		t.Fatal("drive did not complete around the leftover key", n, err)
+	}
+	assertStoredKeyState(t, x.native.ctx, x.native.pool, baselineTenant, key.ID, apikey.KeyRevoked, key.Version+1, key.AuthorityVersion+1)
+	var record []byte
+	if err := x.native.pool.Raw().QueryRow(x.native.ctx, `SELECT record FROM identity_api_keys.keys WHERE tenant_id=$1 AND configuration_id=$2 AND key_id=$3`, baselineTenant, leftover, leftoverKey).Scan(&record); err != nil || string(record) != "\x00\xff" {
+		t.Fatal("leftover key was touched", record, err)
+	}
+}
+
+// Persistent conflicts stop the drive after the cap with ConflictError instead
+// of spinning; once the contention ends, a retry finishes.
+func TestOrganizationArchiveConflictCapThenRetry(t *testing.T) {
+	x := setupOrganizationArchive(t)
+	key := x.issue(t, "contended")
+	x.setState(t, "archived")
+	// Every tombstone write matches no row, as if another writer changed it.
+	if _, err := x.native.pool.Raw().Exec(x.native.ctx, `CREATE FUNCTION identity_api_keys.archive_contend() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$; CREATE TRIGGER archive_contend BEFORE UPDATE ON identity_api_keys.keys FOR EACH ROW EXECUTE FUNCTION identity_api_keys.archive_contend()`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.revoker.RevokeOrganization(x.native.ctx, baselineTenant, apikey.OrganizationID(x.id)); !errors.As(err, &identity.ConflictError{}) {
+		t.Fatal("persistent conflicts did not return ConflictError", err)
+	}
+	assertStoredKeyState(t, x.native.ctx, x.native.pool, baselineTenant, key.ID, apikey.KeyActive, key.Version, key.AuthorityVersion)
+	if _, err := x.native.pool.Raw().Exec(x.native.ctx, `DROP TRIGGER archive_contend ON identity_api_keys.keys; DROP FUNCTION identity_api_keys.archive_contend()`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := x.revoker.RevokeOrganization(x.native.ctx, baselineTenant, apikey.OrganizationID(x.id)); err != nil || n != 1 {
+		t.Fatal("retry after contention", n, err)
+	}
+	assertStoredKeyState(t, x.native.ctx, x.native.pool, baselineTenant, key.ID, apikey.KeyRevoked, key.Version+1, key.AuthorityVersion+1)
 }

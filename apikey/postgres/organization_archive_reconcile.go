@@ -136,11 +136,18 @@ type OrganizationArchiveSweep struct {
 // stops the page: it is listed in Failed for a separate retry, the cursor
 // still moves past the page, and the error joins every failure. Organizations
 // whose epoch never advanced or whose checkpoint is complete cost one epoch
-// read, plus one checkpoint read for the latter, and write nothing. Each
-// query and batch is bounded by MaximumDuration; the page as a whole only by
-// ctx, and once ctx ends the page stops with Next at the last organization
-// finished, so the next call resumes there. Run it after a crash, and
-// periodically. It requires OrganizationMetadataMigrationSource's index.
+// read, plus one checkpoint read for the latter, and write nothing. An
+// organization archived and then restored still has an advanced epoch: its
+// first pass at that epoch commits one batch, possibly empty, with its event
+// and audit, and later passes find it complete. Each query and batch is
+// bounded by MaximumDuration; the page as a whole only by ctx. Once ctx ends,
+// the page stops with Next at the last organization fully finished, never past
+// one whose drive ctx interrupted, so the next call resumes there.
+//
+// Pass each Next back until it is empty; the following sweep restarts from "".
+// Retry the Failed organizations directly with RevokeOrganization (a later
+// sweep also revisits them). Run it after a crash, and periodically. It
+// requires OrganizationMetadataMigrationSource's index.
 func (s *OrganizationArchiveRevoker) ReconcileOrganizationArchives(ctx context.Context, after apikey.OrganizationID, limit int) (OrganizationArchiveSweep, error) {
 	if s == nil || ctx == nil || limit < 1 || limit > 256 || after != "" && !scope(string(after)) {
 		return OrganizationArchiveSweep{}, apikey.ErrInvalid
@@ -159,6 +166,12 @@ func (s *OrganizationArchiveRevoker) ReconcileOrganizationArchives(ctx context.C
 		}
 		n, err := s.RevokeOrganization(ctx, s.config.TenantID, org)
 		sweep.Revoked += n
+		// A drive cut short by ctx is unfinished, not failed: Next stays
+		// before this organization so the next page resumes at it.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			sweep.Next = done
+			return sweep, errors.Join(append(failures, ctxErr)...)
+		}
 		if err != nil {
 			sweep.Failed = append(sweep.Failed, OrganizationArchiveFailure{OrganizationID: org, Err: err})
 			failures = append(failures, err)
