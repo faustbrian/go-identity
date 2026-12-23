@@ -46,8 +46,11 @@ func selectedBaseVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 	if selected.TOTPVerify == nil {
 		selected.TOTPVerify = selected.PasskeyTOTPVerify
 	}
+	if selected.TOTPVerify == nil {
+		selected.TOTPVerify = selected.PhoneOTPTOTPVerify
+	}
 	wire := combinedVerifyWire(selected)
-	if c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil {
+	if c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil {
 		return wire
 	}
 	var definition map[string]any
@@ -63,6 +66,9 @@ func selectedBaseVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 	}
 	if c.PasskeyTOTPVerify != nil {
 		definition["description"] = definition["description"].(string) + " Passkey/TOTP completion requires singleton X-MFA-Variant: passkey and the exact original native UV-passkey challenge/browser. It never becomes a default or accepts password/email provenance; UV does not replace the independent factor."
+	}
+	if c.PhoneOTPTOTPVerify != nil {
+		definition["description"] = definition["description"].(string) + " Phone SMS-code/TOTP completion requires singleton X-MFA-Variant: phone-otp, the X-MFA-Token continuation from phone signin and its exact original browser. It never becomes a default or accepts password, email or passkey provenance."
 	}
 	var variants []string
 	if c.EnrollmentConfirmation != nil {
@@ -80,6 +86,9 @@ func selectedBaseVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 	if c.PasskeyTOTPVerify != nil {
 		variants = append(variants, "passkey")
 	}
+	if c.PhoneOTPTOTPVerify != nil {
+		variants = append(variants, "phone-otp")
+	}
 	parameters := definition["parameters"].([]any)
 	found := false
 	for _, parameter := range parameters {
@@ -94,9 +103,9 @@ func selectedBaseVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 		parameters = append(parameters, map[string]any{"name": "X-MFA-Variant", "in": "header", "required": c.TOTPVerify == nil && c.PasswordTOTPVerify == nil, "schema": map[string]any{"type": "string", "enum": variants}})
 	}
 	definition["parameters"] = parameters
-	if c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil {
+	if c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil || c.PhoneOTPTOTPVerify != nil {
 		var callbacks, origins []string
-		for _, login := range []*TOTPVerifyConfig{c.TOTPVerify, c.PasswordTOTPVerify, c.VerificationTOTPVerify, c.UsernameTOTPVerify, c.PasskeyTOTPVerify} {
+		for _, login := range []*TOTPVerifyConfig{c.TOTPVerify, c.PasswordTOTPVerify, c.VerificationTOTPVerify, c.UsernameTOTPVerify, c.PasskeyTOTPVerify, c.PhoneOTPTOTPVerify} {
 			if login == nil {
 				continue
 			}

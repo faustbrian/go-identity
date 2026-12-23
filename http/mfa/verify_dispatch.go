@@ -11,8 +11,8 @@ import (
 // value selects authenticated factor confirmation. Do not inspect/reparse body
 // or infer a variant from ambient cookies, proof shape or failed authentication.
 type verifyDispatch struct {
-	login, password, verification, username, passkey, enrollment, stepup http.Handler
-	passwordDefault                                                      bool
+	login, password, verification, username, passkey, phoneOTP, enrollment, stepup http.Handler
+	passwordDefault                                                                bool
 }
 
 func (h *verifyDispatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +47,8 @@ func (h *verifyDispatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				selected = h.username
 			} else if len(values) == 1 && values[0] == "passkey" {
 				selected = h.passkey
+			} else if len(values) == 1 && values[0] == "phone-otp" {
+				selected = h.phoneOTP
 			} else if len(values) == 1 && values[0] == "step-up" {
 				selected = h.stepup
 			} else {

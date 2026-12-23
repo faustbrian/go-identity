@@ -51,7 +51,11 @@ type FeatureConfig struct {
 	// PasskeyTOTPVerify selects only original passkey/TOTP completion. Singleton
 	// X-MFA-Variant: passkey is always required, even when selected alone.
 	// It never becomes a default or a fallback after another primary fails.
-	PasskeyTOTPVerify      *TOTPVerifyConfig
+	PasskeyTOTPVerify *TOTPVerifyConfig
+	// PhoneOTPTOTPVerify selects only original phone SMS-code plus TOTP
+	// completion. Singleton X-MFA-Variant: phone-otp is always required. It
+	// never becomes a default or a fallback after another primary fails.
+	PhoneOTPTOTPVerify     *TOTPVerifyConfig
 	Enable                 *EnableConfig
 	URI                    *URIConfig
 	EnrollmentConfirmation *EnrollmentConfirmationConfig
@@ -67,7 +71,7 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // NewFeatureWithMiddleware binds hooks to actual owned phases without granting
 // credential output ownership or returning a partial feature on failure.
 func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	if c.AdminMFARecoveryIssue == nil && c.TrustedDeviceRevoke == nil && c.Disable == nil && c.FactorUpdate == nil && c.List == nil && c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.Enable == nil && c.URI == nil && c.EnrollmentConfirmation == nil && c.ActiveStepUp == nil && c.RecoveryUse == nil && c.RecoveryRegenerate == nil && c.OTPVerify == nil && c.OTPSend == nil {
+	if c.AdminMFARecoveryIssue == nil && c.TrustedDeviceRevoke == nil && c.Disable == nil && c.FactorUpdate == nil && c.List == nil && c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.Enable == nil && c.URI == nil && c.EnrollmentConfirmation == nil && c.ActiveStepUp == nil && c.RecoveryUse == nil && c.RecoveryRegenerate == nil && c.OTPVerify == nil && c.OTPSend == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
@@ -179,7 +183,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		op.Wire = recoveryWire(*c.RecoveryUse)
 		operations = append(operations, op)
 	}
-	if c.TOTPVerify != nil || c.PasswordTOTPVerify != nil || c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil || c.EnrollmentConfirmation != nil || c.ActiveStepUp != nil {
+	if c.TOTPVerify != nil || c.PasswordTOTPVerify != nil || c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil || c.PhoneOTPTOTPVerify != nil || c.EnrollmentConfirmation != nil || c.ActiveStepUp != nil {
 		h := &verifyDispatch{passwordDefault: c.TOTPVerify == nil && c.PasswordTOTPVerify != nil}
 		var err error
 		policy := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}
@@ -216,7 +220,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			}
 			policy.Mode = identityhttp.CSRFSessionState
 			policy.TokenHeader = "X-CSRF-Token"
-			if c.TOTPVerify != nil || c.PasswordTOTPVerify != nil || c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil {
+			if c.TOTPVerify != nil || c.PasswordTOTPVerify != nil || c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil || c.PhoneOTPTOTPVerify != nil {
 				policy.Mode = identityhttp.CSRFVariantOriginSessionState
 			}
 		}
@@ -227,7 +231,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			}
 			policy.Mode = identityhttp.CSRFSessionState
 			policy.TokenHeader = "X-CSRF-Token"
-			if c.TOTPVerify != nil || c.PasswordTOTPVerify != nil || c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil {
+			if c.TOTPVerify != nil || c.PasswordTOTPVerify != nil || c.VerificationTOTPVerify != nil || c.UsernameTOTPVerify != nil || c.PasskeyTOTPVerify != nil || c.PhoneOTPTOTPVerify != nil {
 				policy.Mode = identityhttp.CSRFVariantOriginSessionState
 			}
 		}
@@ -258,6 +262,17 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			}
 			passkey.PasskeyPrimary = true
 			h.passkey, err = NewTOTPVerifyHandlerWithMiddleware(passkey, m)
+			if err != nil {
+				return identityhttp.Feature{}, err
+			}
+		}
+		if c.PhoneOTPTOTPVerify != nil {
+			phoneOTP := *c.PhoneOTPTOTPVerify
+			if phoneOTP.PasswordPrimary || phoneOTP.PasskeyPrimary {
+				return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+			}
+			phoneOTP.PhoneOTPPrimary = true
+			h.phoneOTP, err = NewTOTPVerifyHandlerWithMiddleware(phoneOTP, m)
 			if err != nil {
 				return identityhttp.Feature{}, err
 			}

@@ -41,6 +41,11 @@ func deliverCompletion(c TOTPVerifyConfig, s input, result completionResult) (st
 		primaryID, primaryAt, primaryUntil = identity.CommandID(proof.ID), proof.IssuedAt, proof.ExpiresAt
 		primaryValid = spec.Authentication.Kind == session.AuthenticationVerified && proof.Method == "password" && proof.Assurance == auth.AssuranceSingleFactor && proof.Validate(auth.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: session.PasswordMFAPrimaryPurpose, Audience: c.Audience, Now: now}) == nil
 	}
+	if c.PhoneOTPPrimary {
+		otp, oe := result.Session.Session.OTPAuthentication().Bindings()
+		primaryID, primaryAt, primaryUntil = otp.CommandID, otp.AuthenticatedAt, otp.ValidUntil
+		primaryValid = oe == nil && spec.Authentication.Kind == session.AuthenticationOTP && otp.IdentifierKind == identity.IdentifierPhone
+	}
 	if c.PasskeyPrimary {
 		proof := spec.Authentication.Proof
 		primaryID, primaryAt, primaryUntil = identity.CommandID(proof.ID), proof.IssuedAt, proof.ExpiresAt

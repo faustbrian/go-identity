@@ -11,7 +11,7 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053
 	github.com/faustbrian/go-identity/http v0.0.0-20261217125008-4dd8e2738b2d
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261217112448-497bdc3a145e
-	github.com/faustbrian/go-identity/session v0.0.0-20261212105230-98164b813993
+	github.com/faustbrian/go-identity/session v0.0.0-20261223080450-337aff85c13d
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
 	github.com/felixge/httpsnoop v1.1.0

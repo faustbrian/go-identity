@@ -12,14 +12,14 @@ import (
 )
 
 func TestTOTPDeliveryNeverSubstitutesPasskeyPasswordOrMagicPrimary(t *testing.T) {
-	for _, selected := range []string{"passkey", "password", "magic"} {
-		for _, returned := range []string{"passkey", "password", "magic"} {
+	for _, selected := range []string{"passkey", "password", "magic", "phone-otp"} {
+		for _, returned := range []string{"passkey", "password", "magic", "phone-otp"} {
 			t.Run(selected+"/"+returned, func(t *testing.T) {
 				c, owner, body, device := handlerFixture(t)
-				c.PasskeyPrimary, c.PasswordPrimary = selected == "passkey", selected == "password"
+				c.PasskeyPrimary, c.PasswordPrimary, c.PhoneOTPPrimary = selected == "passkey", selected == "password", selected == "phone-otp"
 				owner.result = func(r mfa.TotpVerifyRequest) (mfa.TotpVerifyResult, error) {
 					profile := c
-					profile.PasskeyPrimary, profile.PasswordPrimary = returned == "passkey", returned == "password"
+					profile.PasskeyPrimary, profile.PasswordPrimary, profile.PhoneOTPPrimary = returned == "passkey", returned == "password", returned == "phone-otp"
 					return issuance(t, profile, r), nil
 				}
 				h, err := NewTOTPVerifyHandler(c)
@@ -52,6 +52,18 @@ func TestTOTPDeliveryNeverSubstitutesPasskeyPasswordOrMagicPrimary(t *testing.T)
 	c.PasskeyPrimary, c.PasswordPrimary = true, true
 	if h, err := NewTOTPVerifyHandler(c); err == nil || h != nil {
 		t.Fatal("ambiguous primary delivery policy was selected")
+	}
+	for name, mutate := range map[string]func(*TOTPVerifyConfig){
+		"password":       func(c *TOTPVerifyConfig) { c.PasswordPrimary = true },
+		"passkey":        func(c *TOTPVerifyConfig) { c.PasskeyPrimary = true },
+		"trusted-device": func(c *TOTPVerifyConfig) { c.TrustedDevice = true },
+	} {
+		c, _, _, _ := handlerFixture(t)
+		c.PhoneOTPPrimary = true
+		mutate(&c)
+		if h, err := NewTOTPVerifyHandler(c); err == nil || h != nil {
+			t.Fatal("phone SMS-code primary combined with", name)
+		}
 	}
 }
 
@@ -92,5 +104,47 @@ func TestPasskeyTOTPFeatureRequiresExactExplicitVariant(t *testing.T) {
 				t.Fatal("unselected primary or ambiguous variant reached native authority", w.Code)
 			}
 		})
+	}
+}
+
+func TestPhoneOTPTOTPFeatureRequiresExactExplicitVariant(t *testing.T) {
+	for _, variant := range []string{"phone-otp", "", "password", "passkey", "duplicate"} {
+		t.Run(variant, func(t *testing.T) {
+			c, owner, body, device := handlerFixture(t)
+			f, err := NewFeature(FeatureConfig{PhoneOTPTOTPVerify: &c})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{f}})
+			if err != nil || len(ops) != 1 {
+				t.Fatal("selected phone OTP completion operation missing", err)
+			}
+			r := httptest.NewRequest(http.MethodPost, "https://tenant.example/v1/mfa/totp-verify", strings.NewReader(body))
+			r.RequestURI, r.RemoteAddr = r.URL.RequestURI(), "127.0.0.1:4242"
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Origin", string(c.Origin))
+			if variant != "" {
+				r.Header.Set("X-MFA-Variant", variant)
+			}
+			if variant == "duplicate" {
+				r.Header["X-MFA-Variant"] = []string{"phone-otp", "phone-otp"}
+			}
+			r.AddCookie(&http.Cookie{Name: "__Host-identity_flow", Value: strings.Repeat("A", 43)})
+			r.AddCookie(device)
+			w := httptest.NewRecorder()
+			ops[0].Handler.ServeHTTP(w, r)
+			if variant == "phone-otp" {
+				if w.Code != 409 || owner.calls != 1 {
+					t.Fatal("explicit phone-otp variant did not reach its native replay observation", w.Code)
+				}
+			} else if w.Code != 400 || owner.calls != 0 || owner.reads != 0 || owner.rate.calls != 0 {
+				t.Fatal("unselected primary or ambiguous variant reached native authority", w.Code)
+			}
+		})
+	}
+	c, _, _, _ := handlerFixture(t)
+	c.PasskeyPrimary = true
+	if _, err := NewFeature(FeatureConfig{PhoneOTPTOTPVerify: &c}); err == nil {
+		t.Fatal("phone OTP completion accepted another primary's selection")
 	}
 }

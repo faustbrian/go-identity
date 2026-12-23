@@ -69,6 +69,15 @@ func issuance(t *testing.T, c TOTPVerifyConfig, r mfa.TotpVerifyRequest) mfa.Tot
 		}
 		record, err = session.NewSessionWithPasskeyMFAAndCSRF(spec, factor, state)
 	}
+	if c.PhoneOTPPrimary {
+		spec, _ := record.Bindings()
+		spec.Authentication = session.AuthenticationMetadata{Kind: session.AuthenticationOTP}
+		otp, e := session.NewOTPAuthentication(session.OTPAuthenticationSpec{CommandID: parent, SendCommandID: "CQkJCQkJCQkJCQkJCQkJCQ", ChallengeID: "CQkJCQkJCQkJCQkJCQkJCQ", AttemptID: "BQUFBQUFBQUFBQUFBQUFBQ", IdentifierID: "AwMDAwMDAwMDAwMDAwMDAw", IdentifierKind: identity.IdentifierPhone, IdentifierVersion: 1, VerificationVersion: 1, AuthenticatedAt: now.Add(-5 * time.Second), ValidUntil: now.Add(time.Minute)})
+		if e != nil {
+			t.Fatal(e)
+		}
+		record, err = session.NewSessionWithOTPMFAAndCSRF(spec, otp, factor, state)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
