@@ -11,7 +11,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -263,17 +262,25 @@ func proveNativeSocialSigninToken(t *testing.T, ctx context.Context, c reference
 		}
 	}
 
-	// First sign-in of an unlinked subject and an MFA-enrolled user follow
-	// exactly the redirect callback's outcome for the same provider.
+	// First sign-in of an unlinked subject and an MFA-enrolled user are
+	// definite refusals on both paths: each closes its transaction, a token
+	// retry is replayed, and the redirect path gives the same class.
+	definite := func(name string, tokenErr, redirectErr error, tokenTransaction string) {
+		t.Helper()
+		var forbidden identity.ForbiddenError
+		if !errors.As(tokenErr, &forbidden) || !errors.As(redirectErr, &forbidden) {
+			t.Fatalf("%s was not a definite refusal on both paths: token %T, redirect %T", name, tokenErr, redirectErr)
+		}
+		if !erased(tokenTransaction) {
+			t.Fatal(name, "refusal left the token transaction open")
+		}
+	}
 	unlinked := startWith("native-social-token-unlinked", true)
 	_, tokenErr := present(unlinked.State, f.provider.platformIDToken(t, "unlinked-provider-subject", unlinked.Nonce))
 	redirectErr := redirectOutcome("native-social-redirect-unlinked", "unlinked-provider-subject")
-	if tokenErr == nil || fmt.Sprintf("%T", tokenErr) != fmt.Sprintf("%T", redirectErr) {
-		t.Fatalf("unlinked subject outcome differs from the redirect callback: token %T, redirect %T", tokenErr, redirectErr)
-	}
-	var unknown identity.UnknownCommitError
-	if !errors.As(tokenErr, &unknown) {
-		t.Fatalf("unlinked subject class changed: %T", tokenErr)
+	definite("unlinked subject", tokenErr, redirectErr, unlinked.TransactionID)
+	if _, err := present(unlinked.State, f.provider.platformIDToken(t, "stable-provider-subject", unlinked.Nonce)); !errors.As(err, new(oauth.SigninTokenReplayedError)) {
+		t.Fatal("retry after an unlinked-subject refusal was not replayed", err)
 	}
 	enrolled, err := d.PostgreSQL.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=1 WHERE tenant_id=$1 AND user_id=$2`, r.TenantID, f.user)
 	if err != nil || enrolled.RowsAffected() != 1 {
@@ -282,12 +289,7 @@ func proveNativeSocialSigninToken(t *testing.T, ctx context.Context, c reference
 	mfa := startWith("native-social-token-mfa", true)
 	_, tokenErr = present(mfa.State, f.provider.platformIDToken(t, "stable-provider-subject", mfa.Nonce))
 	redirectErr = redirectOutcome("native-social-redirect-mfa", "stable-provider-subject")
-	if tokenErr == nil || fmt.Sprintf("%T", tokenErr) != fmt.Sprintf("%T", redirectErr) {
-		t.Fatalf("MFA-enrolled outcome differs from the redirect callback: token %T, redirect %T", tokenErr, redirectErr)
-	}
-	if !errors.As(tokenErr, &unknown) {
-		t.Fatalf("MFA-enrolled class changed: %T", tokenErr)
-	}
+	definite("MFA-enrolled user", tokenErr, redirectErr, mfa.TransactionID)
 	if _, err := d.PostgreSQL.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=0 WHERE tenant_id=$1 AND user_id=$2`, r.TenantID, f.user); err != nil {
 		t.Fatal(err)
 	}

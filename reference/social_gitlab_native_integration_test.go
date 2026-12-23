@@ -335,19 +335,19 @@ func (f *referenceSocialGitLabFixture) proveSession(t *testing.T, ctx context.Co
 	result, err := service.Callback(ctx, callbackRequest)
 	if f.signinSubject != referenceGitLabLinkedSubject {
 		// The consumed provider code cannot be retried after native account lookup
-		// finds no link; the original non-issuing command remains reconcilable.
-		var unknown identity.UnknownCommitError
-		if !errors.As(err, &unknown) || unknown.CommandID == "" || unknown.CommandID != result.Session.CommandID ||
-			result.Session.CommitOutcome != identity.CommitOutcomeUnknown || result.Session.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) {
+		// finds no link: a definite refusal closes the one-use transaction.
+		var refused identity.ForbiddenError
+		if !errors.As(err, &refused) || result.Session.CommandID == "" ||
+			result.Session.CommitOutcome != identity.CommitOutcomeNotCommitted || result.Session.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) {
 			t.Fatal("post-exchange missing GitLab account returned an unsafe outcome", err)
 		}
 		if _, ok := result.Outcome.Identity(); ok || counts() != before {
 			t.Fatal("unlinked GitLab subject created or selected local identity/session")
 		}
 		retry, err := service.Callback(ctx, callbackRequest)
-		if err != nil || retry.Session.CommandID != unknown.CommandID || retry.Session.CommitOutcome != identity.CommitOutcomeInProgress ||
+		if !errors.As(err, &refused) || retry.Session.CommitOutcome == identity.CommitOutcomeCommitted ||
 			retry.Session.Token != (session.Token{}) || retry.CSRFToken != (session.CSRFToken{}) || counts() != before {
-			t.Fatal("unlinked GitLab retry did not retain the non-issuing original command", err)
+			t.Fatal("unlinked GitLab retry reopened the refused transaction", err)
 		}
 		f.assertProviderCalls(t, 2)
 		return

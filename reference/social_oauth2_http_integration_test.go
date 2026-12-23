@@ -293,8 +293,8 @@ func (f *referenceSocialOAuth2HTTPFixture) prove(t *testing.T, ctx context.Conte
 			if signed.StatusCode != 303 || signed.Header.Get("Location") != origin+"/social/error" {
 				t.Fatal("provider denial did not preserve original error callback", signed.StatusCode)
 			}
-		} else if signed.StatusCode != 503 || signed.Header.Get("Location") != "" {
-			t.Fatal("unlinked subject did not retain the non-issuing post-exchange outcome", signed.StatusCode)
+		} else if signed.StatusCode != http.StatusForbidden || signed.Header.Get("Location") != "" {
+			t.Fatal("unlinked subject was not a definite non-issuing refusal", signed.StatusCode)
 		}
 	} else if signed.StatusCode != 303 || signed.Header.Get("Location") != origin+"/social/complete" || len(signed.Cookies()) != 2 {
 		t.Fatal("generic OAuth2 signin did not deliver exact fresh session", signed.StatusCode)

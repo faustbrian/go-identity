@@ -355,20 +355,20 @@ func (f *referenceSocialGitHubFixture) proveSession(t *testing.T, ctx context.Co
 	result, err := service.Callback(ctx, callbackRequest)
 	if f.signinSubject != referenceGitHubLinkedSubject {
 		// The same mutable login and local email cannot authorize another
-		// subject. After exchange, retain the native non-issuing command rather
-		// than telling a caller that the original code is reusable.
-		var unknown identity.UnknownCommitError
-		if !errors.As(err, &unknown) || unknown.CommandID == "" || unknown.CommandID != result.Session.CommandID ||
-			result.Session.CommitOutcome != identity.CommitOutcomeUnknown || result.Session.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) {
+		// subject. After exchange this is a definite refusal that closes the
+		// one-use transaction, so the original code is never reusable.
+		var refused identity.ForbiddenError
+		if !errors.As(err, &refused) || result.Session.CommandID == "" ||
+			result.Session.CommitOutcome != identity.CommitOutcomeNotCommitted || result.Session.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) {
 			t.Fatal("post-exchange missing GitHub account returned an unsafe outcome", err)
 		}
 		if _, ok := result.Outcome.Identity(); ok || counts() != before {
 			t.Fatal("unlinked GitHub subject with matching email created or selected local identity/session")
 		}
 		retry, err := service.Callback(ctx, callbackRequest)
-		if err != nil || retry.Session.CommandID != unknown.CommandID || retry.Session.CommitOutcome != identity.CommitOutcomeInProgress ||
+		if !errors.As(err, &refused) || retry.Session.CommitOutcome == identity.CommitOutcomeCommitted ||
 			retry.Session.Token != (session.Token{}) || retry.CSRFToken != (session.CSRFToken{}) || counts() != before {
-			t.Fatal("unlinked GitHub retry did not retain the non-issuing original command", err)
+			t.Fatal("unlinked GitHub retry reopened the refused transaction", err)
 		}
 		f.assertProviderCalls(t, 2)
 		return

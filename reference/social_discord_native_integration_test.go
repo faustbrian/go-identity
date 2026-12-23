@@ -393,20 +393,20 @@ func proveReferenceDiscordSession(t *testing.T, ctx context.Context, c reference
 	result, err := service.Callback(ctx, callbackRequest)
 	if f.signinSubject != referenceDiscordLinkedSubject {
 		// Provider exchange consumed the original code before account lookup
-		// found no link. The native coordinator leaves that preparation under
-		// reconciliation instead of saying the same code is safe to exchange.
-		var unknown identity.UnknownCommitError
-		if !errors.As(err, &unknown) || unknown.CommandID == "" || unknown.CommandID != result.Session.CommandID ||
-			result.Session.CommitOutcome != identity.CommitOutcomeUnknown || result.Session.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) {
+		// found no link. That is a definite refusal that closes the one-use
+		// transaction, so the same code is never exchanged again.
+		var refused identity.ForbiddenError
+		if !errors.As(err, &refused) || result.Session.CommandID == "" ||
+			result.Session.CommitOutcome != identity.CommitOutcomeNotCommitted || result.Session.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) {
 			t.Fatal("post-exchange missing account returned an unsafe outcome", err)
 		}
 		if _, ok := result.Outcome.Identity(); ok || counts() != before {
 			t.Fatal("unlinked Discord subject created or selected local identity/session")
 		}
 		retry, err := service.Callback(ctx, callbackRequest)
-		if err != nil || retry.Session.CommandID != unknown.CommandID || retry.Session.CommitOutcome != identity.CommitOutcomeInProgress ||
+		if !errors.As(err, &refused) || retry.Session.CommitOutcome == identity.CommitOutcomeCommitted ||
 			retry.Session.Token != (session.Token{}) || retry.CSRFToken != (session.CSRFToken{}) || counts() != before {
-			t.Fatal("unlinked Discord retry did not retain the non-issuing original command", err)
+			t.Fatal("unlinked Discord retry reopened the refused transaction", err)
 		}
 		f.assertProviderCalls(t, 2)
 		return

@@ -380,18 +380,19 @@ func (f *referenceSocialAuth0Fixture) proveSession(t *testing.T, ctx context.Con
 	if f.signinSubject != referenceAuth0LinkedSubject {
 		// Code exchange already happened; a missing local link must neither
 		// create a user/session nor make that original code reusable.
-		var unknown identity.UnknownCommitError
-		if !errors.As(err, &unknown) || unknown.CommandID == "" || unknown.CommandID != result.Session.CommandID ||
-			result.Session.CommitOutcome != identity.CommitOutcomeUnknown || result.Session.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) {
+		// It is a definite refusal that closes the one-use transaction.
+		var refused identity.ForbiddenError
+		if !errors.As(err, &refused) || result.Session.CommandID == "" ||
+			result.Session.CommitOutcome != identity.CommitOutcomeNotCommitted || result.Session.Token != (session.Token{}) || result.CSRFToken != (session.CSRFToken{}) {
 			t.Fatal("post-exchange missing Auth0 account returned an unsafe outcome", err)
 		}
 		if _, ok := result.Outcome.Identity(); ok || counts() != before {
 			t.Fatal("unlinked Auth0 subject created or selected local identity/session")
 		}
 		retry, err := service.Callback(ctx, callbackRequest)
-		if err != nil || retry.Session.CommandID != unknown.CommandID || retry.Session.CommitOutcome != identity.CommitOutcomeInProgress ||
+		if !errors.As(err, &refused) || retry.Session.CommitOutcome == identity.CommitOutcomeCommitted ||
 			retry.Session.Token != (session.Token{}) || retry.CSRFToken != (session.CSRFToken{}) || counts() != before {
-			t.Fatal("unlinked Auth0 retry did not retain the non-issuing original command", err)
+			t.Fatal("unlinked Auth0 retry reopened the refused transaction", err)
 		}
 		f.assertProviderCalls(t, 2)
 		return
