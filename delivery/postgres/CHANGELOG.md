@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `ErrCommitUnknown` (`identity/delivery/postgres:commit-unknown`) for a
+  worker claim, renewal or completion whose commit acknowledgement was lost,
+  and `ErrLeaseLost` (`identity/delivery/postgres:lease-lost`) for a worker
+  whose generation, lease or attempt is no longer its own. They still match
+  `delivery.ErrOutcomeUnknown` and `delivery.ErrConflict`, so `errors.Is` is
+  unchanged, but the text at those sites changes from `delivery: outcome
+  unknown` and `delivery: conflict` to the new identities.
+
 - Record provider receipts and reconcile outcomes for flow-bound deliveries
   (anonymous sign-in, verification and reset flows), with `ReceiptFlowOperation`
   and `ReconcileFlowOperation` and resource `identity.anonymous-flow`. Matching

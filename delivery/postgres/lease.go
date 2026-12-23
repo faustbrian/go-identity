@@ -64,14 +64,26 @@ func (s *attemptStore) Renew(ctx context.Context, f leaseFence) (time.Time, erro
 	if s.providerVersion != 0 && b.Intent.ProviderConfigVersion != s.providerVersion {
 		return time.Time{}, delivery.ErrConflict
 	}
-	var lease, now time.Time
+	var lease *time.Time
+	var now time.Time
 	var digest []byte
-	err = tx.QueryRow(w, `SELECT lease_until,clock_timestamp(),policy_digest FROM identity.delivery_processing WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND generation=$4 AND lease_owner=$5 AND NOT cancel_requested FOR UPDATE`, s.deployment, string(f.TenantID), string(f.IntentID), int64(f.Generation), f.WorkerID).Scan(&lease, &now, &digest)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && (!lease.After(now) || !expiry.After(now) || !hmac.Equal(digest, s.policyDigest[:])) {
+	var generation int64
+	var owner *string
+	var cancelRequested bool
+	err = tx.QueryRow(w, `SELECT generation,lease_owner,lease_until,cancel_requested,clock_timestamp(),policy_digest FROM identity.delivery_processing WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 FOR UPDATE`, s.deployment, string(f.TenantID), string(f.IntentID)).Scan(&generation, &owner, &lease, &cancelRequested, &now, &digest)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return time.Time{}, delivery.ErrConflict
 	}
 	if err != nil {
 		return time.Time{}, attemptFailure(w, err)
+	}
+	// Only a later generation supersedes this worker. Cancellation, a lapsed
+	// lease, effect expiry and a changed policy are ordinary conflicts.
+	if generation > int64(f.Generation) {
+		return time.Time{}, leaseLostError{}
+	}
+	if generation != int64(f.Generation) || owner == nil || *owner != f.WorkerID || cancelRequested || lease == nil || !lease.After(now) || !expiry.After(now) || !hmac.Equal(digest, s.policyDigest[:]) {
+		return time.Time{}, delivery.ErrConflict
 	}
 	var started time.Time
 	err = tx.QueryRow(w, `SELECT started_at FROM identity.delivery_attempt_history WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND generation=$4 AND worker=$5 AND outcome IS NULL FOR UPDATE`, s.deployment, string(f.TenantID), string(f.IntentID), int64(f.Generation), f.WorkerID).Scan(&started)
@@ -86,8 +98,8 @@ func (s *attemptStore) Renew(ctx context.Context, f leaseFence) (time.Time, erro
 		return time.Time{}, delivery.ErrConflict
 	}
 	until := minTime(now.Add(s.leaseDuration), cap).Truncate(time.Microsecond)
-	if until.Before(lease) {
-		until = lease
+	if until.Before(*lease) {
+		until = *lease
 	}
 	// Recheck wall-clock validity at the actual write after all lock waits.
 	// A stale heartbeat must not resurrect a lease even within one transaction.
@@ -102,7 +114,7 @@ func (s *attemptStore) Renew(ctx context.Context, f leaseFence) (time.Time, erro
 		return time.Time{}, attemptFailure(w, err)
 	}
 	if err := tx.Commit(w); err != nil {
-		return time.Time{}, delivery.ErrOutcomeUnknown
+		return time.Time{}, commitUnknownError{}
 	}
 	return until.UTC(), nil
 }
@@ -126,6 +138,16 @@ func (s *attemptStore) Release(ctx context.Context, f leaseFence) (delivery.Comp
 	var started time.Time
 	err = s.pool.QueryRow(w, `SELECT started_at FROM identity.delivery_attempt_history WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND generation=$4 AND worker=$5`, s.deployment, string(f.TenantID), string(f.IntentID), int64(f.Generation), f.WorkerID).Scan(&started)
 	if errors.Is(err, pgx.ErrNoRows) {
+		// Lease-lost only when the effect exists in this tenant and a later
+		// generation has replaced this one.
+		var current int64
+		err = s.pool.QueryRow(w, `SELECT generation FROM identity.delivery_processing WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3`, s.deployment, string(f.TenantID), string(f.IntentID)).Scan(&current)
+		if err == nil && current > int64(f.Generation) {
+			return delivery.CompleteResult{}, leaseLostError{}
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return delivery.CompleteResult{}, attemptFailure(w, err)
+		}
 		return delivery.CompleteResult{}, delivery.ErrConflict
 	}
 	if err != nil {

@@ -265,7 +265,7 @@ func (s *attemptStore) claimSelected(ctx context.Context, q delivery.ClaimReques
 			return delivery.ClaimResult{}, delivery.ErrConflict
 		}
 		if err := tx.Commit(w); err != nil {
-			return delivery.ClaimResult{}, delivery.ErrOutcomeUnknown
+			return delivery.ClaimResult{}, commitUnknownError{}
 		}
 		return delivery.ClaimResult{}, nil
 	}
@@ -320,7 +320,7 @@ func (s *attemptStore) claimSelected(ctx context.Context, q delivery.ClaimReques
 				return delivery.ClaimResult{}, attemptFailure(w, err)
 			}
 			if err := tx.Commit(w); err != nil {
-				return delivery.ClaimResult{}, delivery.ErrOutcomeUnknown
+				return delivery.ClaimResult{}, commitUnknownError{}
 			}
 			return delivery.ClaimResult{}, nil
 		}
@@ -351,7 +351,7 @@ func (s *attemptStore) claimSelected(ctx context.Context, q delivery.ClaimReques
 		return delivery.ClaimResult{}, err
 	}
 	if err := tx.Commit(w); err != nil {
-		return delivery.ClaimResult{}, delivery.ErrOutcomeUnknown
+		return delivery.ClaimResult{}, commitUnknownError{}
 	}
 	p, err := s.codec.open(w, b, envelope)
 	if err != nil {
@@ -506,6 +506,11 @@ func (s *attemptStore) Complete(ctx context.Context, q delivery.CompleteRequest)
 	// evidence from the original live invocation. The unchanged generation,
 	// owner, deadline and uncompleted history below forbid takeover/renewal.
 	canComplete := state == "submitted" || state == "outcome-unknown" && outcome == nil
+	// Only a later generation supersedes this worker; a lapsed lease or a
+	// foreign worker is an ordinary conflict.
+	if generation > int64(q.Generation) {
+		return delivery.CompleteResult{}, leaseLostError{}
+	}
 	if !canComplete || generation != int64(q.Generation) || worker == nil || *worker != q.WorkerID || lease == nil || !lease.After(now) || !hmac.Equal(retainedPolicy, s.policyDigest[:]) {
 		return delivery.CompleteResult{}, delivery.ErrConflict
 	}
@@ -566,7 +571,7 @@ func (s *attemptStore) Complete(ctx context.Context, q delivery.CompleteRequest)
 	}
 	if err := tx.Commit(w); err != nil {
 		result.Commit = delivery.CommitUnknown
-		return result, delivery.ErrOutcomeUnknown
+		return result, commitUnknownError{}
 	}
 	return result, nil
 }

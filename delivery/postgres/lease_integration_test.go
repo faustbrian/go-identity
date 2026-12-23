@@ -82,16 +82,17 @@ func TestDurableLeaseRenewalKeepsOriginalBounds(t *testing.T) {
 
 func TestDurableLeaseForeignExpiredAndChangedPolicyDenied(t *testing.T) {
 	ctx, pool, w, claim, fence := claimedLeaseFixture(t, time.Hour)
-	for _, bad := range []leaseFence{
+	for i, bad := range []leaseFence{
 		{TenantID: "tenant-other", IntentID: fence.IntentID, WorkerID: fence.WorkerID, Generation: 1},
 		{TenantID: fence.TenantID, IntentID: fence.IntentID, WorkerID: "worker-other", Generation: 1},
 		{TenantID: fence.TenantID, IntentID: fence.IntentID, WorkerID: fence.WorkerID, Generation: 2},
 	} {
-		if _, err := w.Renew(ctx, bad); !errors.Is(err, delivery.ErrConflict) {
-			t.Fatal("foreign heartbeat accepted", err)
+		// No later generation replaced these: plain conflicts, not lease loss.
+		if _, err := w.Renew(ctx, bad); !errors.Is(err, delivery.ErrConflict) || errors.Is(err, ErrLeaseLost) {
+			t.Fatal("foreign heartbeat accepted", i, err)
 		}
-		if _, err := w.Release(ctx, bad); !errors.Is(err, delivery.ErrConflict) {
-			t.Fatal("foreign release accepted", err)
+		if _, err := w.Release(ctx, bad); !errors.Is(err, delivery.ErrConflict) || errors.Is(err, ErrLeaseLost) {
+			t.Fatal("foreign release accepted", i, err)
 		}
 	}
 	config := delivery.DefaultConfig()
@@ -114,10 +115,11 @@ func TestDurableLeaseForeignExpiredAndChangedPolicyDenied(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE identity.delivery_processing SET lease_until=clock_timestamp()-INTERVAL '1 second'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Renew(ctx, fence); !errors.Is(err, delivery.ErrConflict) {
+	// A lapsed lease is an ordinary conflict, not a later worker's lease.
+	if _, err := w.Renew(ctx, fence); !errors.Is(err, delivery.ErrConflict) || errors.Is(err, ErrLeaseLost) {
 		t.Fatal("expired heartbeat resurrected lease", err)
 	}
-	if _, err := w.Release(ctx, fence); !errors.Is(err, delivery.ErrConflict) {
+	if _, err := w.Release(ctx, fence); !errors.Is(err, delivery.ErrConflict) || errors.Is(err, ErrLeaseLost) {
 		t.Fatal("expired release bypassed fence", err)
 	}
 	if c, err := w.Claim(ctx, delivery.ClaimRequest{TenantID: fence.TenantID, WorkerID: "replacement"}); err != nil || c.Claimed {
@@ -194,7 +196,7 @@ func TestDurableLeaseOldGenerationCannotChangeReplacement(t *testing.T) {
 	if err != nil || !claim.Claimed || claim.Attempt.Generation != 2 {
 		t.Fatal("replacement attempt", err)
 	}
-	if _, err := w.Renew(ctx, first); !errors.Is(err, delivery.ErrConflict) {
+	if _, err := w.Renew(ctx, first); !errors.Is(err, delivery.ErrConflict) || !errors.Is(err, ErrLeaseLost) || err.Error() != "identity/delivery/postgres:lease-lost" {
 		t.Fatal("old generation renewed replacement", err)
 	}
 	if _, err := w.Release(ctx, first); !errors.Is(err, delivery.ErrConflict) {
@@ -207,12 +209,22 @@ func TestDurableLeaseOldGenerationCannotChangeReplacement(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE identity.delivery_processing SET cancel_requested=true`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Renew(ctx, second); !errors.Is(err, delivery.ErrConflict) {
+	if _, err := w.Renew(ctx, second); !errors.Is(err, delivery.ErrConflict) || errors.Is(err, ErrLeaseLost) {
 		t.Fatal("cancel-requested invocation prolonged", err)
 	}
 	// Cancellation cannot turn uncertain provider effects into local success.
 	if result, err := w.Release(ctx, second); err != nil || result.State != delivery.StateOutcomeUnknown {
 		t.Fatal("cancellation fabricated provider prevention", err)
+	}
+}
+
+// An expired effect stops renewal as an ordinary conflict, not lease loss.
+func TestDurableLeaseEffectExpiryIsConflict(t *testing.T) {
+	// The binding is immutable, so the effect is created short-lived.
+	ctx, _, w, _, fence := claimedLeaseFixture(t, 1500*time.Millisecond)
+	time.Sleep(1600 * time.Millisecond)
+	if _, err := w.Renew(ctx, fence); !errors.Is(err, delivery.ErrConflict) || errors.Is(err, ErrLeaseLost) {
+		t.Fatal("expired effect renewed or became lease loss", err)
 	}
 }
 
