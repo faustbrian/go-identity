@@ -24,7 +24,7 @@ func newEmailSigninSendFeature(c EmailSigninSendConfig, m []identityhttp.Middlew
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = emailSigninSendWireSelected(localization != nil)
+	op.Wire = emailSigninSendWireSelected(localization != nil, c.Captcha != nil)
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity/otp", Operations: []identityhttp.OperationDescriptor{op}})
 }
 

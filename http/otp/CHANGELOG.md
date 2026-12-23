@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select token-required email-signin Send with `EmailSigninSendConfig.Captcha`
+  (`SendCaptchaService`). The selected wire requires write-only `captchaToken`;
+  a definite native refusal is 403 `denied` with `not_committed`, and no
+  failure falls back to ordinary Send. The unselected wire is unchanged.
+
 - Answer an OTP send refused by its resend interval or hourly limit with 429
   `rate_limited` and `Retry-After`, instead of 503. The refusal is final for
   its `Idempotency-Key`: a same-key retry returns it again, with

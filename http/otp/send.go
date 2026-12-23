@@ -35,6 +35,9 @@ import (
 // MaximumDuration is 1ms..30s and never extends an inbound deadline. Other
 // channels, purposes, authenticated sessions and MFA are not selected here.
 type EmailSigninSendConfig struct {
+	// Captcha explicitly selects token-required native Send. Nil preserves the
+	// ordinary wire; when selected no error falls back to Service.Send.
+	Captcha         SendCaptchaService
 	Network         identityhttp.NetworkConfig
 	Service         otp.Service
 	Rate            *identityhttp.AuthRateLimiter
@@ -47,6 +50,13 @@ type EmailSigninSendConfig struct {
 	TargetID        string
 	Now             func() time.Time
 	MaximumDuration time.Duration
+}
+
+// SendCaptchaService is the selected native one-use CAPTCHA Send owner. Empty
+// locales keeps its configured delivery language. Implementations must
+// preserve the original request and bound all work by ctx.
+type SendCaptchaService interface {
+	SendWithLocalesAndCaptcha(context.Context, otp.SendRequest, []string, []byte) (otp.SendResult, error)
 }
 
 // Format redacts runtime composition and retained key policy.
@@ -89,6 +99,7 @@ type sendInput struct {
 	device  session.BrowserDevice
 	attempt *sendAttempt
 	locales []string
+	captcha []byte
 }
 
 // SendState retains opaque request-local custody. It is not an authenticated
@@ -153,6 +164,9 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 	deliverySelection, _ := c.Service.(*sendDeliverySelection)
 	resetSelection, passwordReset := c.Service.(*passwordResetSendSelection)
 	if passwordReset && (resetSelection == nil || phoneProfile != nil || c.TargetID != "identity.otp.password-reset") {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	if c.Captcha != nil && (phoneProfile != nil || passwordReset || nilOwner(c.Captcha)) {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	action, operation, path, field := authorization.Action("identity.otp.send"), "identity.otp.send", "/v1/otp/send", "email"
@@ -279,9 +293,16 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 				}
 				return s, identityhttp.ErrInvalidInput
 			}
-			var flowID, address string
-			if !recoveryFields(input, map[string]any{"flowID": &flowID, field: &address}) {
+			var flowID, address, token string
+			fields := map[string]any{"flowID": &flowID, field: &address}
+			if c.Captcha != nil {
+				fields["captchaToken"] = &token
+			}
+			if !recoveryFields(input, fields) || c.Captcha != nil && (len(token) == 0 || len(token) > 8192) {
 				return s, identityhttp.ErrInvalidInput
+			}
+			if c.Captcha != nil {
+				s.input.captcha = []byte(token)
 			}
 			id, err := identity.ParsePreAuthTransactionID(flowID)
 			if err != nil {
@@ -350,6 +371,9 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 			var err error
 			if phoneProfile != nil {
 				result, err = phoneProfile.owner.SendSignin(r.Context(), s.input.phone)
+			} else if c.Captcha != nil {
+				defer clear(s.input.captcha)
+				result, err = c.Captcha.SendWithLocalesAndCaptcha(r.Context(), s.input.request, s.input.locales, s.input.captcha)
 			} else if deliverySelection != nil && len(s.input.locales) != 0 {
 				result, err = deliverySelection.native.SendWithLocales(r.Context(), s.input.request, s.input.locales)
 			} else {
@@ -391,6 +415,13 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 			}
 			if result.Outcome == identity.CommitOutcomeInProgress {
 				reject(w, r, signinFailure{status: 409, code: "in_progress", retry: result.RetryAfter})
+				return
+			}
+			var forbidden identity.ForbiddenError
+			if c.Captcha != nil && result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, &forbidden) {
+				// Definite native denial before any send effect; the same key
+				// may be retried with a new provider response.
+				reject(w, r, signinFailure{status: 403, code: "denied"})
 				return
 			}
 			if err != nil || r.Context().Err() != nil || result.CommandID == "" || result.Outcome != identity.CommitOutcomeCommitted {

@@ -6,7 +6,7 @@ import (
 	identityhttp "github.com/faustbrian/go-identity/http"
 )
 
-func emailSigninSendWireSelected(localized bool) *identityhttp.WireOperation {
+func emailSigninSendWireSelected(localized bool, captcha ...bool) *identityhttp.WireOperation {
 	text := func(max int) any { return map[string]any{"type": "string", "minLength": 1, "maxLength": max} }
 	object := func(required []string, fields map[string]any) map[string]any {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
@@ -30,6 +30,12 @@ func emailSigninSendWireSelected(localized bool) *identityhttp.WireOperation {
 	responses["403"].(map[string]any)["content"].(map[string]any)["text/plain"] = plain
 	responses["408"] = map[string]any{"description": "Canceled during shared origin admission; no native Send.", "content": map[string]any{"text/plain": plain}}
 	definition := map[string]any{"operationId": "identity.otp.send", "description": "Selected email/signin profile only. Exact HTTPS mapped tenant and initiating Origin, original flowID/cookie and existing scoped browser-device cookie are mandatory; no fallback issuance. Email-owned bounded normalization precedes shared delivery admission and one native Send. Trusted actor/policy/target, IP and device are never body choices; purpose/channel are fixed. Header-only exact idempotency; no query, trailers, Authorization or automatic retry. Native service owns primary custody, counted risk and durable issuance or indistinguishable suppression.", "security": []any{map[string]any{"IdentityOTPOriginalFlow": []any{}, "IdentityOTPBrowserDevice": []any{}}}, "parameters": []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": text(2048)}, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": map[string]any{"type": "string", "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$"}}}, "requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": object([]string{"flowID", "email"}, map[string]any{"flowID": id, "email": map[string]any{"type": "string", "minLength": 3, "maxLength": 4096, "writeOnly": true, "description": "Bounded UTF-8 exact mailbox under configured owning email policy; raw and canonical byte bounds are enforced at runtime."}})}}}, "responses": responses}
+	if len(captcha) == 1 && captcha[0] {
+		errorCode["enum"] = append(errorCode["enum"].([]string), "denied")
+		schema := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+		schema["required"] = append(schema["required"].([]string), "captchaToken")
+		schema["properties"].(map[string]any)["captchaToken"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 8192, "writeOnly": true, "description": "Opaque provider response, verified once by the native owner for the original command; never echoed or retained."}
+	}
 	if localized {
 		failedAttempt["properties"].(map[string]any)["message"] = text(8192)
 		definition["parameters"] = append(definition["parameters"].([]any), map[string]any{
