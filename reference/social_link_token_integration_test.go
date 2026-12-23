@@ -50,7 +50,7 @@ func rejectReferenceLinkToken(t *testing.T, c *reference.StoreConfiguration, rej
 // The real graph signs the user in with a password session first. That
 // session, and a second fresh session of the same user, drive the public
 // link-start token mode and link-token routes over HTTPS.
-func proveReferenceSocialLinkTokenHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), d reference.ReferenceDependencies) {
+func proveReferenceSocialLinkTokenHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), second func() ([]*http.Cookie, string), d reference.ReferenceDependencies) {
 	t.Helper()
 	browser := func(session []*http.Cookie) *http.Client {
 		t.Helper()
@@ -110,9 +110,13 @@ func proveReferenceSocialLinkTokenHTTP(t *testing.T, ctx context.Context, base *
 		}
 		return result.State, result.Nonce, result.TransactionID
 	}
+	linkTokenKeyed := func(client *http.Client, synchronizer, key, state string, token []byte) (*http.Response, []byte) {
+		t.Helper()
+		return post(client, "/v1/account/link-token", synchronizer, map[string]any{"state": state, "idToken": string(token), "audience": referencePlatformAudience}, map[string]string{"Idempotency-Key": key})
+	}
 	linkToken := func(client *http.Client, synchronizer, state string, token []byte) (*http.Response, []byte) {
 		t.Helper()
-		return post(client, "/v1/account/link-token", synchronizer, map[string]any{"state": state, "idToken": string(token), "audience": referencePlatformAudience}, nil)
+		return linkTokenKeyed(client, synchronizer, "reference-link-token-attempt", state, token)
 	}
 	refusal := func(out *http.Response, wire []byte, status int, code, why string) string {
 		t.Helper()
@@ -149,6 +153,14 @@ func proveReferenceSocialLinkTokenHTTP(t *testing.T, ctx context.Context, base *
 		t.Fatal("refused cross-session attempt consumed the transaction")
 	}
 
+	// Another user's fresh session cannot complete it either.
+	secondCookies, secondCSRF := second()
+	out, wire = linkToken(browser(secondCookies), secondCSRF, state, provider.platformIDToken(t, "token-linked-subject", nonce))
+	crossUser := refusal(out, wire, http.StatusForbidden, "denied", "another user completed the link transaction")
+	if intact, _ := transactionState(transaction); !intact {
+		t.Fatal("refused cross-user attempt consumed the transaction")
+	}
+
 	// A redirect-mode link transaction is never completed by a token.
 	redirect, redirectWire := post(owner, "/v1/account/link-start", csrf, startBody, map[string]string{"Idempotency-Key": "reference-link-redirect"})
 	var redirectStart struct{ RedirectURI, TransactionID string }
@@ -183,24 +195,30 @@ func proveReferenceSocialLinkTokenHTTP(t *testing.T, ctx context.Context, base *
 		t.Fatal(err)
 	}
 	forged := provider.signPlatformToken(t, platformToken{subject: "token-linked-subject", nonce: forgedNonce, key: otherKey, issuer: "https://other-provider.example"})
-	out, wire = linkToken(owner, csrf, forgedState, forged)
+	out, wire = linkTokenKeyed(owner, csrf, "reference-link-token-forged-key", forgedState, forged)
 	rejected := refusal(out, wire, http.StatusForbidden, "denied", "forged token was not a definite denial")
 	if _, erased := transactionState(forgedTransaction); !erased {
 		t.Fatal("rejected token left its transaction open")
 	}
-	out, wire = linkToken(owner, csrf, forgedState, forged)
-	refusal(out, wire, http.StatusConflict, "replayed", "same forged token retry was not replayed")
-	out, wire = linkToken(owner, csrf, forgedState, provider.platformIDToken(t, "token-linked-subject", forgedNonce))
+	// The same key and token replay the original refusal; another token or
+	// key is a different request for a consumed transaction.
+	out, wire = linkTokenKeyed(owner, csrf, "reference-link-token-forged-key", forgedState, forged)
+	if replayedRefusal := refusal(out, wire, http.StatusForbidden, "denied", "same-key forged retry did not replay its refusal"); replayedRefusal != rejected {
+		t.Fatal("same-key replay changed the original refusal")
+	}
+	out, wire = linkTokenKeyed(owner, csrf, "reference-link-token-forged-key", forgedState, provider.platformIDToken(t, "token-linked-subject", forgedNonce))
 	refusal(out, wire, http.StatusConflict, "replayed", "corrected token reopened a refused transaction")
+	out, wire = linkTokenKeyed(owner, csrf, "reference-link-token-other-key", forgedState, forged)
+	refusal(out, wire, http.StatusConflict, "replayed", "another key reopened a refused transaction")
 
 	// The refused responses are indistinguishable to the caller.
-	if crossSession != crossMode || crossSession != rejected {
-		t.Fatalf("link-token refusals are distinguishable over HTTPS:\n%s\n---\n%s\n---\n%s", crossSession, crossMode, rejected)
+	if crossSession != crossMode || crossSession != rejected || crossSession != crossUser {
+		t.Fatalf("link-token refusals are distinguishable over HTTPS:\n%s\n---\n%s\n---\n%s\n---\n%s", crossSession, crossMode, rejected, crossUser)
 	}
 
 	// The owning session links the verified subject to its own user.
 	token := provider.platformIDToken(t, "token-linked-subject", nonce)
-	out, wire = linkToken(owner, csrf, state, token)
+	out, wire = linkTokenKeyed(owner, csrf, "reference-link-token-success", state, token)
 	var linked struct{ Status, AccountID string }
 	if out.StatusCode != 200 || json.Unmarshal(wire, &linked) != nil || linked.Status != "linked" || linked.AccountID == "" || len(out.Cookies()) != 0 {
 		t.Fatal("public link-token did not link the account", out.StatusCode, string(wire))
@@ -212,6 +230,18 @@ func proveReferenceSocialLinkTokenHTTP(t *testing.T, ctx context.Context, base *
 	if _, erased := transactionState(transaction); !erased {
 		t.Fatal("token link retained one-use state custody")
 	}
-	out, wire = linkToken(owner, csrf, state, token)
-	refusal(out, wire, http.StatusConflict, "replayed", "replayed link token was not refused")
+	// An exact retry with the same key and token replays the linked outcome
+	// without linking again; another key or token is replayed.
+	out, wire = linkTokenKeyed(owner, csrf, "reference-link-token-success", state, token)
+	var again struct{ Status, AccountID string }
+	if out.StatusCode != 200 || json.Unmarshal(wire, &again) != nil || again != linked {
+		t.Fatal("same-key retry did not replay the original link", out.StatusCode, string(wire))
+	}
+	out, wire = linkTokenKeyed(owner, csrf, "reference-link-token-other-key", state, token)
+	refusal(out, wire, http.StatusConflict, "replayed", "another key relinked a consumed transaction")
+	out, wire = linkTokenKeyed(owner, csrf, "reference-link-token-success", state, provider.platformIDToken(t, "token-linked-subject", nonce))
+	refusal(out, wire, http.StatusConflict, "replayed", "another token relinked a consumed transaction")
+	if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.accounts WHERE tenant_id=$1 AND provider='reference-oidc' AND subject='token-linked-subject'`, otpTenant).Scan(&owned); err != nil || owned != 1 {
+		t.Fatal("replay created another account", owned, err)
+	}
 }

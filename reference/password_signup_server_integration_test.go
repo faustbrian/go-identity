@@ -6236,7 +6236,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			if extensions.socialOIDCLinkToken {
-				proveReferenceSocialLinkTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, cookies, csrf, fresh, deps)
+				second := func() ([]*http.Cookie, string) {
+					human := registerReferenceOrganizationHuman(t, ctx, client, network.URL, origin, features, workers, messages, "link-token-second")
+					return human.cookies, human.csrf
+				}
+				proveReferenceSocialLinkTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, cookies, csrf, fresh, second, deps)
 				return
 			}
 			if fixture := extensions.socialDiscord; fixture != nil {
