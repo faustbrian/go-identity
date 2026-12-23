@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -135,6 +136,14 @@ func requireSendCaptchaQueryPolicy(c SendConfig) error {
 		return ErrInvalidConfiguration
 	}
 	return nil
+}
+
+// CaptchaRejected reports whether err is this service's definite provider
+// rejection: nothing committed and the idempotency key is admitted again at
+// once, so the client may retry it with a new provider response.
+func (s *SendService) CaptchaRejected(err error) bool {
+	var refused kernel.PreparationRefusedError
+	return s != nil && s.owner != nil && s.owner.store != nil && s.owner.store.sendCaptcha != nil && errors.As(err, &refused)
 }
 
 // Invocation-local provider input. Never retained in custody or output.

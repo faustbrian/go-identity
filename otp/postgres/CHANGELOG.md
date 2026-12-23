@@ -5,7 +5,8 @@
 - CAPTCHA send scopes velocity to each admission attempt, so released
   same-key retries are counted, and classifies provider rejection, outage,
   cancellation and timeout through `IssueObserving` for secret verifiers too.
-  Only a released refusal reports `NotCommitted`.
+  Only a released refusal reports `NotCommitted`; `SendService.CaptchaRejected`
+  identifies it.
 
 - Add `NewSendServiceWithCaptcha`, `SendWithCaptcha` and
   `SendWithLocalesAndCaptcha` for the public anonymous pre-auth email OTP send.
