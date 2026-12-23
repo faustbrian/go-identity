@@ -256,6 +256,8 @@ func (s *LinkService) link(ctx context.Context, r oauth.CallbackRequest, token *
 		return out, identity.ForbiddenError{}
 	case identity.CommitOutcomeConflict:
 		return out, identity.ConflictError{}
+	case identity.CommitOutcomeInvalid, identity.CommitOutcomeUnknown, identity.CommitOutcomeInProgress:
+		return out, identity.UnknownCommitError{CommandID: b.CommandID}
 	default:
 		return out, identity.UnknownCommitError{CommandID: b.CommandID}
 	}
