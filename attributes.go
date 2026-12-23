@@ -275,6 +275,10 @@ func (p *AttributeProcessor) prepareAttributes(ctx context.Context, req attribut
 	// Validate all supplied values and the combined default payload before copies,
 	// callbacks or authorization work. This also prevents hidden partial writes.
 	prepared := make([]AttributeUpdate, 0, len(p.schema.Fields))
+	// supplied marks caller-written values. Creation defaults are applied by
+	// the server, not written by the caller, so they bypass the caller's
+	// field write authorization but keep value validation.
+	supplied := make([]bool, 0, len(p.schema.Fields))
 	total := 0
 	for i, update := range req.Updates {
 		field, ok := p.field(update.Name)
@@ -298,19 +302,21 @@ func (p *AttributeProcessor) prepareAttributes(ctx context.Context, req attribut
 	for _, field := range p.schema.Fields {
 		value := field.Default
 		present := req.Defaults && value.Kind != ""
+		written := false
 		for _, update := range req.Updates {
 			if update.Name == field.Name {
-				value, present = update.Value, true
+				value, present, written = update.Value, true, true
 				break
 			}
 		}
 		if !present {
 			continue
 		}
-		if field.WriteAuthorization == FieldWriteSelf && (req.Context.Request.Subject.Kind != authorization.SubjectUser || string(req.Context.Request.Subject.ID) != req.TargetID) {
+		if written && field.WriteAuthorization == FieldWriteSelf && (req.Context.Request.Subject.Kind != authorization.SubjectUser || string(req.Context.Request.Subject.ID) != req.TargetID) {
 			return nil, ForbiddenError{}
 		}
 		prepared = append(prepared, AttributeUpdate{Name: field.Name, Value: value})
+		supplied = append(supplied, written)
 	}
 	total = 0
 	for _, update := range prepared {
@@ -354,9 +360,11 @@ func (p *AttributeProcessor) prepareAttributes(ctx context.Context, req attribut
 	}
 	dc.Request.Resource.Attributes["identity.schema.id"] = authorization.StringValue(p.schema.ID)
 	dc.Request.Resource.Attributes["identity.schema.version"] = authorization.IntValue(int64(p.schema.Version))
-	names := make([]string, len(prepared))
+	names := make([]string, 0, len(prepared))
 	for i := range prepared {
-		names[i] = prepared[i].Name
+		if supplied[i] {
+			names = append(names, prepared[i].Name)
+		}
 	}
 	// Authorization string sets are bounded at 64 entries; two fixed partitions
 	// retain the complete admitted 128-field operation without unbounded values.
@@ -415,6 +423,9 @@ func (p *AttributeProcessor) prepareAttributes(ctx context.Context, req attribut
 		}
 		if validationErr != nil {
 			return nil, InvalidInputError{Field: "attribute_value"}
+		}
+		if !supplied[i] {
+			continue
 		}
 		fdc := dc.Clone()
 		fdc.Request.Resource.Attributes["identity.field"] = authorization.StringValue(field.Name)

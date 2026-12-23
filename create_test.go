@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -579,4 +580,59 @@ func FuzzCommandIDAdmission(f *testing.F) {
 			t.Fatal("noncanonical command ID admitted")
 		}
 	})
+}
+
+// Schema defaults are applied by the server, not written by the caller: a
+// self-only field with a default neither forbids administrative creation nor
+// reaches the caller's field write authorization. A caller-written self-only
+// field is still forbidden.
+func TestUserCreateAppliesDefaultsOutsideCallerFieldAuthorization(t *testing.T) {
+	f := newQueryFixture(t)
+	admin := attributeField("display_name", AttributeString)
+	admin.WriteAuthorization = FieldWriteAdministrator
+	self := attributeField("self_note", AttributeString)
+	self.WriteAuthorization = FieldWriteSelf
+	self.Default = attributeString("none")
+	var checked []string
+	var aggregate []string
+	authorize := attributeDecisionFunc(func(ctx context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
+		if field, ok := dc.Request.Resource.Attributes["identity.field"].String(); ok {
+			checked = append(checked, field)
+		} else if names, ok := dc.Request.Resource.Attributes["identity.fields.first"].StringSet(); ok {
+			aggregate = append(aggregate, names...)
+		}
+		return f.service.authorize.Decide(ctx, dc)
+	})
+	store := &creationMemoryOwner{commands: make(map[CommandID]CreateUserCommand), results: make(map[CommandID]CommandResult), users: make(map[string]User), audits: make(map[CommandID]string)}
+	s, err := NewUserCreationService(store, authorize, queryRedact, UserCreationConfig{
+		Query: f.service.config, Schema: AttributeSchema{ID: "profile", Version: 1, Fields: []FieldPolicy{admin, self}},
+		Normalize: func(context.Context, NormalizationPolicy, AttributeScalar) (AttributeScalar, error) {
+			panic("NormalizeNone should not call normalizer")
+		},
+		ValidateValue: func(context.Context, FieldPolicy, AttributeValue) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := UserCreateRequest{CommandID: CommandID("AQEBAQEBAQEBAQEBAQEBAQ"), TenantID: "tenant-a", UserID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", SchemaVersion: 1, Fields: []AttributeUpdate{{Name: "display_name", Value: attributeString("public-example")}}, ActorScope: f.request.Context}
+	req.ActorScope.Request.Action = "identity.user.create"
+	if string(req.ActorScope.Request.Subject.ID) == string(req.UserID) {
+		t.Fatal("fixture actor must not be the created user")
+	}
+	got, err := s.UserCreate(context.Background(), req)
+	if err != nil || got.CommitOutcome != CommitOutcomeCommitted {
+		t.Fatal("self-only default forbade administrative creation", err)
+	}
+	stored := store.commands[req.CommandID].Attributes
+	if len(stored) != 2 || stored[1].Name != "self_note" || stored[1].Value.Scalar.String != "none" {
+		t.Fatal("server default was not applied", stored)
+	}
+	if !slices.Equal(checked, []string{"display_name"}) || !slices.Equal(aggregate, []string{"display_name"}) {
+		t.Fatal("server default reached caller field authorization", checked, aggregate)
+	}
+	req.CommandID = CommandID("AgICAgICAgICAgICAgICAg")
+	req.Fields = []AttributeUpdate{{Name: "self_note", Value: attributeString("written")}}
+	if _, err := s.UserCreate(context.Background(), req); !errors.As(err, new(ForbiddenError)) || len(store.users) != 1 {
+		t.Fatal("caller-written self-only field was not forbidden", err)
+	}
 }

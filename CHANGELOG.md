@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Apply creation schema defaults outside the caller's field write
+  authorization, for both user creation and resource creation
+  (`ResourceAttributeProcessor`). Only caller-supplied fields are checked
+  against their write class and the per-field authorization decisions, and
+  only they appear in `identity.fields.first`/`second`. Defaults are still
+  value-validated. A self-only field with a default no longer forbids
+  administrative user creation; a caller who writes that field is still
+  denied.
+
 - Add DeadlineInstant and MaximumStampLead for checks that read database
   time but judge records the application clock stamped. They judge only the
   deadlines on database time, at the latest stamp when the database clock

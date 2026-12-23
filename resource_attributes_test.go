@@ -276,3 +276,31 @@ func TestResourceAttributesProjectionRequiresExactReadAndValidStoredValues(t *te
 		t.Fatal("redaction failure disclosed fields or callback diagnostics")
 	}
 }
+
+// Resource creation shares the user default rule: a server-applied default is
+// value-validated but never enters the caller's field authorization or the
+// identity.fields.* sets, so a policy denying that field cannot block an
+// omitted default; a caller who writes the same field is still denied.
+func TestResourceAttributesApplyDefaultsOutsideCallerFieldAuthorization(t *testing.T) {
+	p, r, a := resourceAttributeFixture(t)
+	a.deny = "tags"
+	r.Updates = []AttributeUpdate{{Name: "label", Value: attributeString("ordinary")}}
+	values, err := p.Prepare(t.Context(), r)
+	if err != nil || len(values) != 2 || values[1].Name != "tags" || values[1].Value.List[0].String != "default" {
+		t.Fatalf("denied-field default blocked resource creation: %v %v", values, err)
+	}
+	for _, q := range a.requests {
+		if field, ok := q.Resource.Attributes["identity.field"].String(); ok && field != "label" {
+			t.Fatal("server default reached field authorization", field)
+		}
+		for _, key := range []authorization.AttributeName{"identity.fields.first", "identity.fields.second"} {
+			if names, ok := q.Resource.Attributes[key].StringSet(); ok && slices.Contains(names, "tags") {
+				t.Fatal("server default is visible in", key)
+			}
+		}
+	}
+	r.Updates = append(r.Updates, AttributeUpdate{Name: "tags", Value: AttributeValue{Kind: AttributeStringList, List: []AttributeScalar{{Kind: AttributeString, String: "written"}}}})
+	if _, err := p.Prepare(t.Context(), r); !errors.As(err, new(ForbiddenError)) {
+		t.Fatal("caller-written denied field was not forbidden", err)
+	}
+}

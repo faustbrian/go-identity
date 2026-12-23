@@ -105,8 +105,9 @@ type attributePreparation struct {
 }
 
 // Prepare returns independent normalized values after exact scope and operation
-// plus every field's upstream Allow. Original user limits and default semantics
-// are unchanged. No partial values survive denial, cancellation or callback panic.
+// plus every caller-supplied field's upstream Allow. Creation defaults are
+// server-applied: they are value-validated but skip write authorization and
+// are absent from identity.fields.*. Original user limits are unchanged. No partial values survive denial, cancellation or callback panic.
 func (p *ResourceAttributeProcessor) Prepare(ctx context.Context, r ResourceAttributePrepareRequest) (out []AttributeUpdate, err error) {
 	defer func() {
 		if recover() != nil {

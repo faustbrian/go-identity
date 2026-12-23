@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Select the stored-session synchronizer for keyed `identity.user.create`.
+
 - Select the stored-session synchronizer for `identity.user.update-admin`.
 
 - Select the stored-session synchronizer for `identity.user.suspend` and
