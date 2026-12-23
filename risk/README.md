@@ -67,6 +67,34 @@ See the [public neutral consumer](captcha/observed_issuer_consumer_test.go) for
 solved, binding-denied and rejected composition; its executor double does not
 establish PostgreSQL commit or one-use enforcement.
 
+### OTP send one-use CAPTCHA admission
+
+`Policy.WithOTPSendCaptcha` opts in only the canonical anonymous pre-auth
+`identity.otp.send` operation, the email delivery-pumping surface. Construct
+both the counter coordinator and evaluator from the same returned immutable
+policy, and call `Evaluator.EvaluateOTPSendWithCaptcha` with the original
+authenticated anonymous `FlowContext`, the consuming send command and a
+bounded native `CaptchaEvidenceUse` reader. `request.Context.Attempt` names one
+admission attempt, distinct from the consuming command: velocity counts every
+attempt, including a same-key retry after a refused attempt, while the use
+must name the consuming command. Ordinary evaluation of `identity.otp.send`
+then denies for every subject; there is no generic CAPTCHA fallback.
+
+Use `CaptchaEvidenceIssuer.IssueObserving` when a caller must tell a provider
+rejection from an outage: it reports each post-verification denial with the
+provider observation and the joined cause, which is non-nil for provider
+errors, cancellation and timeout, for callback and secret verifiers alike.
+
+The evaluator verifies use custody only. The native OTP send owner
+(`otp/postgres.NewSendServiceWithCaptcha`) verifies before its generation start
+marker and consumes the evidence in the send's own Work, for issued and
+suppressed (absent-recipient) sends alike. See
+[the Reference send profile](../reference/otp_send_captcha.md).
+
+Rollout: selecting or deselecting the send profile changes the send
+configuration digest, so codes sent in the other mode stop verifying until
+they expire (at most the OTP lifetime). Schedule the switch accordingly.
+
 ### OTP sign-in one-use CAPTCHA admission
 
 `Policy.WithOTPSigninCaptcha` opts in only the canonical

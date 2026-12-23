@@ -469,6 +469,21 @@ func (s CaptchaEvidenceIssuer) Issue(ctx context.Context, i CaptchaEvidenceInten
 	return s.issue(ctx, i, token, nil)
 }
 
+// IssueObserving is Issue that also reports each denial after verification
+// to observe: the provider's normalized observation and the joined provider
+// or local cause, which is non-nil for provider errors, cancellation and
+// timeout. It works for callback and secret verifiers alike. observe must be
+// bounded and must not retain the observation; it cannot change the result.
+func (s CaptchaEvidenceIssuer) IssueObserving(ctx context.Context, i CaptchaEvidenceIntent, token []byte, observe func(CaptchaObservation, error)) (CaptchaEvidenceResult, error) {
+	if observe == nil {
+		return CaptchaEvidenceResult{}, ErrInvalidEvidenceRequest
+	}
+	return s.issue(ctx, i, token, func(o CaptchaObservation, cause error) error {
+		observe(o, cause)
+		return nil
+	})
+}
+
 func (s CaptchaEvidenceIssuer) issue(ctx context.Context, i CaptchaEvidenceIntent, token []byte, rejected func(CaptchaObservation, error) error) (CaptchaEvidenceResult, error) {
 	if ctx == nil || s.state == nil || i.state == nil || i.state.owner != s.state || i.state.native != nil {
 		return CaptchaEvidenceResult{}, ErrInvalidEvidenceRequest

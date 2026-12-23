@@ -46,6 +46,12 @@ func (e Evaluator) EvaluateUsernameSigninWithCaptcha(ctx context.Context, reques
 }
 
 func (e Evaluator) evaluateSigninWithCaptcha(ctx context.Context, request EvaluateRequest, flow FlowContext, operation Action, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
+	return e.evaluateFlowCaptcha(ctx, request, flow, operation, request.Context.Attempt, read)
+}
+
+// consumer is the command that consumes the use; signin profiles use their
+// attempt. OTP send keeps one consumer across per-attempt velocity scopes.
+func (e Evaluator) evaluateFlowCaptcha(ctx context.Context, request EvaluateRequest, flow FlowContext, operation Action, consumer string, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
 	if e.state == nil {
 		return evaluationFailure(ErrInvalidPolicy)
 	}
@@ -68,7 +74,7 @@ func (e Evaluator) evaluateSigninWithCaptcha(ctx context.Context, request Evalua
 	if want.Kind != FlowPreAuth || want.Subject != "" || want.AnonymousFlow == "" || want.Tenant != request.Context.Tenant || want.Operation != request.Context.Operation {
 		return evaluationFailure(ErrInvalidContext)
 	}
-	return e.evaluateAnonymousCaptcha(ctx, request, operation, func(call context.Context, scope Context) (CaptchaEvidenceUse, error) {
+	return e.evaluateAnonymousCaptchaFor(ctx, request, operation, consumer, func(call context.Context, scope Context) (CaptchaEvidenceUse, error) {
 		use, err := read(call, scope)
 		if err != nil {
 			return CaptchaEvidenceUse{}, err

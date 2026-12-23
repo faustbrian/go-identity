@@ -41,7 +41,7 @@ func TestOTPSendCaptchaRequiresExactAuthenticatedUse(t *testing.T) {
 	if result, err := evaluator.Evaluate(t.Context(), request); err != nil || result.Decision.Action != Deny {
 		t.Fatal("ordinary evaluation bypassed selected OTP send CAPTCHA", err)
 	}
-	result, err := evaluator.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, func(call context.Context, scope Context) (CaptchaEvidenceUse, error) {
+	result, err := evaluator.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, identity.CommandID(request.Context.Attempt), func(call context.Context, scope Context) (CaptchaEvidenceUse, error) {
 		if _, bounded := call.Deadline(); !bounded || scope.Tenant != request.Context.Tenant || scope.Operation != request.Context.Operation || scope.Attempt != request.Context.Attempt {
 			t.Fatal("OTP send reader lost bounded consuming-command scope")
 		}
@@ -58,7 +58,7 @@ func TestOTPSendCaptchaRequiresExactAuthenticatedUse(t *testing.T) {
 	if result, err := ordinary.Evaluate(t.Context(), request); err != nil || result.Decision.Action != Allow {
 		t.Fatal("selection changed the unselected original policy", err)
 	}
-	if _, err := ordinary.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, func(context.Context, Context) (CaptchaEvidenceUse, error) {
+	if _, err := ordinary.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, identity.CommandID(request.Context.Attempt), func(context.Context, Context) (CaptchaEvidenceUse, error) {
 		t.Fatal("unselected OTP send consulted scoped evidence")
 		return use, nil
 	}); !errors.Is(err, ErrInvalidAction) {
@@ -113,7 +113,7 @@ func TestOTPSendCaptchaRejectsForeignMissingAndExpiredUse(t *testing.T) {
 			if scenario == "expired" {
 				now = use.Prepared().ExpiresAt
 			}
-			result, err := evaluator.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, func(context.Context, Context) (CaptchaEvidenceUse, error) {
+			result, err := evaluator.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, identity.CommandID(request.Context.Attempt), func(context.Context, Context) (CaptchaEvidenceUse, error) {
 				switch scenario {
 				case "zero":
 					return CaptchaEvidenceUse{}, nil
@@ -181,7 +181,7 @@ func TestOTPSendCaptchaCustodyRejectsGenericHistoryAndRestoresExactUse(t *testin
 		t.Fatal(err)
 	}
 	use := signupCaptchaUse(t, input, request.Context.Attempt, *now)
-	result, err = selected.state.evaluation.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, func(context.Context, Context) (CaptchaEvidenceUse, error) { return use, nil })
+	result, err = selected.state.evaluation.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, identity.CommandID(request.Context.Attempt), func(context.Context, Context) (CaptchaEvidenceUse, error) { return use, nil })
 	if err != nil || result.Decision.Action != Allow || selected.state.evaluation.RequireAuthenticationAdmission(t.Context(), result, request.Context, request.Subject) != nil {
 		t.Fatal("original counted and audited exact OTP send use did not allow", err)
 	}
@@ -245,7 +245,7 @@ func TestOTPSendCaptchaKeepsCounterAndAuditDenials(t *testing.T) {
 				t.Fatal(err)
 			}
 			use := signupCaptchaUse(t, input, request.Context.Attempt, now)
-			result, err := selected.state.evaluation.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, func(context.Context, Context) (CaptchaEvidenceUse, error) { return use, nil })
+			result, err := selected.state.evaluation.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, identity.CommandID(request.Context.Attempt), func(context.Context, Context) (CaptchaEvidenceUse, error) { return use, nil })
 			if mutations != 1 || audits != 1 {
 				t.Fatal("OTP send bypassed or repeated existing counter/audit owners", mutations, audits)
 			}
@@ -289,7 +289,7 @@ func TestOTPSendCaptchaKeepsSiblingCustodyAndRejectsOtherEntries(t *testing.T) {
 			if err != nil || restored.CheckAt(t.Context(), *now) != nil || *calls != beforeCalls {
 				t.Fatal("OTP send selection invalidated or redispatched sibling custody", err)
 			}
-			if _, err := selected.state.evaluation.EvaluateOTPSendWithCaptcha(t.Context(), request, FlowContext{}, func(context.Context, Context) (CaptchaEvidenceUse, error) {
+			if _, err := selected.state.evaluation.EvaluateOTPSendWithCaptcha(t.Context(), request, FlowContext{}, identity.CommandID(request.Context.Attempt), func(context.Context, Context) (CaptchaEvidenceUse, error) {
 				t.Fatal("foreign operation consulted OTP send proof")
 				return CaptchaEvidenceUse{}, nil
 			}); !errors.Is(err, ErrInvalidAction) || *calls != beforeCalls {
@@ -348,7 +348,7 @@ func TestOTPSendCaptchaAuditsRejectedOriginalUseAfterCounting(t *testing.T) {
 			if scenario == "exact-expiry" {
 				*now = use.Prepared().ExpiresAt
 			}
-			result, err := selected.state.evaluation.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, func(context.Context, Context) (CaptchaEvidenceUse, error) { return use, nil })
+			result, err := selected.state.evaluation.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, identity.CommandID(request.Context.Attempt), func(context.Context, Context) (CaptchaEvidenceUse, error) { return use, nil })
 			if !errors.Is(err, ErrInvalidSignal) {
 				t.Fatal("scoped-use rejection lost original typed cause", err)
 			}
@@ -401,5 +401,44 @@ func TestOTPSendCaptchaCorrectionPreservesMalformedGenericSignalRejection(t *tes
 	result, err := evaluator.Evaluate(t.Context(), request)
 	if !errors.Is(err, ErrInvalidSignal) || result.Decision != (Decision{}) || audits != 0 || mutations != 1 || result.counter == nil || result.counter.Outcome != CounterCommitted {
 		t.Fatal("scoped-use correction broadened malformed generic source behavior", err)
+	}
+}
+
+func TestOTPSendCaptchaScopesVelocityPerAttempt(t *testing.T) {
+	now := testContext().Now.Add(time.Second)
+	selected, err := phoneSigninCaptchaPolicy(t).WithOTPSendCaptcha()
+	if err != nil {
+		t.Fatal(err)
+	}
+	evaluator := phoneSigninCaptchaEvaluator(t, selected, &now)
+	request, flow := otpSendCaptchaBinding(t)
+	input, _ := flow.Bindings()
+	consumer := identity.CommandID(request.Context.Attempt)
+	attempt, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Context.Attempt = string(attempt)
+	if request.Attribution != nil {
+		attribution := *request.Attribution
+		attribution.SubjectID = string(attempt)
+		request.Attribution = &attribution
+	}
+	use := signupCaptchaUse(t, input, string(consumer), now)
+	result, err := evaluator.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, consumer, func(_ context.Context, scope Context) (CaptchaEvidenceUse, error) {
+		if scope.Attempt != string(attempt) {
+			t.Fatal("reader lost the attempt scope")
+		}
+		return use, nil
+	})
+	if err != nil || result.Decision.Action != Allow {
+		t.Fatal("consumer use under a distinct attempt scope did not allow", err)
+	}
+	attemptUse := signupCaptchaUse(t, input, string(attempt), now)
+	if result, err := evaluator.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, consumer, func(context.Context, Context) (CaptchaEvidenceUse, error) { return attemptUse, nil }); err == nil && result.Decision.Action == Allow {
+		t.Fatal("use naming the attempt instead of the consuming command allowed")
+	}
+	if _, err := evaluator.EvaluateOTPSendWithCaptcha(t.Context(), request, flow, "", func(context.Context, Context) (CaptchaEvidenceUse, error) { return use, nil }); err == nil {
+		t.Fatal("missing consumer accepted")
 	}
 }

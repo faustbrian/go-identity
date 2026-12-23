@@ -38,6 +38,10 @@ func (e Evaluator) EvaluateResetRequestWithCaptcha(ctx context.Context, request 
 }
 
 func (e Evaluator) evaluateAnonymousCaptcha(ctx context.Context, request EvaluateRequest, operation Action, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
+	return e.evaluateAnonymousCaptchaFor(ctx, request, operation, request.Context.Attempt, read)
+}
+
+func (e Evaluator) evaluateAnonymousCaptchaFor(ctx context.Context, request EvaluateRequest, operation Action, consumer string, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (EvaluateResult, error) {
 	if e.state == nil {
 		return evaluationFailure(ErrInvalidPolicy)
 	}
@@ -63,7 +67,7 @@ func (e Evaluator) evaluateAnonymousCaptcha(ctx context.Context, request Evaluat
 	if read == nil {
 		return evaluationFailure(ErrInvalidContext)
 	}
-	return e.evaluateWithScopedCaptcha(ctx, request, false, read)
+	return e.evaluateWithScopedCaptcha(ctx, request, false, read, consumer)
 }
 
 func readScopedCaptchaUse(ctx context.Context, c Context, read func(context.Context, Context) (CaptchaEvidenceUse, error)) (use CaptchaEvidenceUse, err error) {
@@ -75,13 +79,13 @@ func readScopedCaptchaUse(ctx context.Context, c Context, read func(context.Cont
 	return read(ctx, c)
 }
 
-func scopedCaptchaSignal(use CaptchaEvidenceUse, c Context, policyVersion uint64) (Signal, error) {
+func scopedCaptchaSignal(use CaptchaEvidenceUse, c Context, policyVersion uint64, consumer string) (Signal, error) {
 	if use.state == nil {
 		return Signal{}, ErrInvalidSignal
 	}
 	p := use.state.prepared
 	flow := p.Original.Binding.Replay.Flow
-	if flow.Tenant != c.Tenant || flow.Operation != c.Operation || p.ConsumerCommandID != c.Attempt || p.Original.Binding.PolicyVersion != policyVersion {
+	if flow.Tenant != c.Tenant || flow.Operation != c.Operation || consumer == "" || p.ConsumerCommandID != consumer || p.Original.Binding.PolicyVersion != policyVersion {
 		return Signal{}, ErrInvalidSignal
 	}
 	if flow.Kind != FlowPreAuth || flow.Subject != "" || flow.AnonymousFlow == "" {

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `EvaluateOTPSendWithCaptcha` takes the consuming send command separately
+  from `Context.Attempt`, so velocity counts every admission attempt. Add
+  `CaptchaEvidenceIssuer.IssueObserving`, which reports each post-verification
+  denial with its provider observation and cause for callback and secret
+  verifiers alike.
+
 - Add `Policy.WithOTPSendCaptcha` and `Evaluator.EvaluateOTPSendWithCaptcha`
   for one-use CAPTCHA evidence on anonymous pre-auth `identity.otp.send`, with
   the same stricter original-flow custody as OTP signin.

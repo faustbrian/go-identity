@@ -228,10 +228,10 @@ func (e Evaluator) Evaluate(ctx context.Context, request EvaluateRequest) (resul
 }
 
 func (e Evaluator) evaluate(ctx context.Context, request EvaluateRequest, protected bool) (result EvaluateResult, err error) {
-	return e.evaluateWithScopedCaptcha(ctx, request, protected, nil)
+	return e.evaluateWithScopedCaptcha(ctx, request, protected, nil, request.Context.Attempt)
 }
 
-func (e Evaluator) evaluateWithScopedCaptcha(ctx context.Context, request EvaluateRequest, protected bool, captcha func(context.Context, Context) (CaptchaEvidenceUse, error)) (result EvaluateResult, err error) {
+func (e Evaluator) evaluateWithScopedCaptcha(ctx context.Context, request EvaluateRequest, protected bool, captcha func(context.Context, Context) (CaptchaEvidenceUse, error), consumer string) (result EvaluateResult, err error) {
 	var counted *CounterEvaluation
 	defer func() { result.counter = counted }()
 	if e.state == nil {
@@ -408,7 +408,7 @@ func (e Evaluator) evaluateWithScopedCaptcha(ctx context.Context, request Evalua
 			}
 			signal = Signal{Tenant: c.Tenant, Operation: c.Operation, Attempt: c.Attempt, Name: name, State: SignalUnavailable, Trust: ServerVerified, Failure: failure}
 		} else if name == "captcha" && captcha != nil {
-			signal, err = scopedCaptchaSignal(use, c, e.state.policy.state.version)
+			signal, err = scopedCaptchaSignal(use, c, e.state.policy.state.version, consumer)
 			if err != nil {
 				if e.state.audit == nil {
 					return evaluationFailure(err)
