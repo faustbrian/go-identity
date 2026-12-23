@@ -48,6 +48,7 @@ func TestCaptchaMigrationSQL(t *testing.T) {
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 		defer stop()
+		vetRiskDatabase(t, name)
 		if _, err := admin.Exec(cleanup, "DROP DATABASE "+quoted); err != nil {
 			t.Error("owned database cleanup", err)
 		}

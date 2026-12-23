@@ -106,6 +106,7 @@ func velocityUnavailableAuditFixture(t *testing.T) (context.Context, VelocityJou
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 		defer stop()
+		vetRiskDatabase(t, name)
 		if _, err := admin.Exec(cleanup, "DROP DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 			t.Error("owned database cleanup", err)
 		}

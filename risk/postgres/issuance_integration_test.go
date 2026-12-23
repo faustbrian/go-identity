@@ -198,6 +198,7 @@ func TestIssuedEvidenceSameWorkIntegration(t *testing.T) {
 	defer func() {
 		c, s := context.WithTimeout(context.Background(), 3*time.Second)
 		defer s()
+		vetRiskDatabase(t, name)
 		if _, e := admin.Exec(c, "DROP DATABASE "+quoted); e != nil {
 			t.Error("database cleanup")
 		}

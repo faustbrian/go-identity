@@ -51,6 +51,7 @@ func durableCounterFixture(t *testing.T) (context.Context, risk.Policy, DurableC
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
 		defer stop()
+		vetRiskDatabase(t, name)
 		if _, err := admin.Exec(cleanup, "DROP DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 			t.Error("fixture cleanup failed")
 		}

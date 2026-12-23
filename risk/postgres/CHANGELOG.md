@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add the risk schema no-global-binding proof used by the identity/risk
+  global-compromise acknowledgement: a closed allowlist of every risk table
+  and column with its exact type, a check that no foreign key leaves the risk
+  schema into the global-authority tables and no column uses the global
+  authority's version type, and a registry in which every contributor
+  declares that it binds no global authority. Every PostgreSQL test install
+  is vetted against it.
+
 - `OwnedEligibility` now issues a primary-timed eligibility: its current
   healthy-state check also returns the primary's `clock_timestamp()` from the
   same locked read, so native observations under it are dated by primary time.

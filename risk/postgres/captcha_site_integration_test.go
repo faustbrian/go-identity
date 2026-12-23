@@ -126,6 +126,7 @@ func siteFixtureWithProvisioning(t *testing.T, ctx context.Context, production b
 		if err := pool.Close(cleanup); err != nil {
 			t.Error(err)
 		}
+		vetRiskDatabase(t, name)
 		if _, err := admin.Exec(cleanup, "DROP DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 			t.Error(err)
 		}
