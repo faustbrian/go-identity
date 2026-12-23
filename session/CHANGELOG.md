@@ -7,8 +7,9 @@
   application clock. Prepare, the check before execution and delivery judge
   those sessions at `identity.DeadlineInstant`, so a stamp up to
   `identity.MaximumStampLead` ahead is admitted and expiry still applies.
-  Password, passkey, One Tap and email-verification sign-in stamp on the
-  issuer's clock and keep their exact checks.
+  Password, One Tap, email-verification, trusted-device and enterprise SSO
+  sessions stamp on the issuer's clock and keep their exact checks. MFA
+  completion and anonymous upgrade are not covered yet.
 
 - `PreAuthIssuer.Recover` now queries a signed-in One Tap link start under its
   initiating user (`UserID`, `LinkMode`), so its outcome can be recovered.

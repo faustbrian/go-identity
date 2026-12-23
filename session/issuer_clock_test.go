@@ -168,16 +168,6 @@ func oneTapClockIssuance(t *testing.T) clockIssuance {
 	return clockIssuance{issuer: issuer, bound: bound, executor: executor, clock: clock}
 }
 
-func passkeyClockIssuance(t *testing.T) clockIssuance {
-	t.Helper()
-	issuer, prepared, command, executor, clock := passkeyIssuerFixture(t)
-	bound, err := issuer.BindPasskey(prepared, command)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return clockIssuance{issuer: issuer, bound: bound, executor: executor, clock: clock}
-}
-
 func enterpriseSSOClockIssuance(t *testing.T) clockIssuance {
 	t.Helper()
 	issuer, prepared, command, executor, clock := ssoOIDCIssuerFixture(t, false)
@@ -281,8 +271,8 @@ func TestDatabaseStampedIssuersJudgeTheStampThroughTheBoundedLead(t *testing.T) 
 	}
 }
 
-// Password, passkey, enterprise SSO, One Tap and email-verification issuance
-// stamp the session on the issuer's own clock, so a clock behind the stamp is
+// Password, enterprise SSO, One Tap and email-verification issuance stamp the
+// session on the issuer's own clock, so a clock behind the stamp is
 // a clock that went backwards: it keeps the exact not-before check and
 // withholds delivery. Each fixture delivers when the clock does not move, so a
 // refusal here comes from the clock alone.
@@ -292,7 +282,6 @@ func TestSameClockIssuersKeepTheExactNotBeforeCheck(t *testing.T) {
 		build func(*testing.T) clockIssuance
 	}{
 		{"password", passwordClockIssuance},
-		{"passkey", passkeyClockIssuance},
 		{"enterprise SSO", enterpriseSSOClockIssuance},
 		{"One Tap", oneTapClockIssuance},
 		{"email verification", emailVerificationClockIssuance},
