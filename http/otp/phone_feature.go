@@ -76,7 +76,7 @@ func newPhoneSigninFeature(signin SigninConfig, recovery SigninRecoveryConfig, m
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
-		op.Wire, err = phoneSigninWireSelected(mode, ids[mode], localizeSend, localization != nil)
+		op.Wire, err = phoneSigninWireSelected(mode, ids[mode], localizeSend, localization != nil, signin.MFAContinuation)
 		if err != nil {
 			return identityhttp.Feature{}, err
 		}
@@ -93,7 +93,7 @@ func newPhoneSigninFeature(signin SigninConfig, recovery SigninRecoveryConfig, m
 // Reuse the unchanged closed OTP wire shapes, not a second response protocol.
 // Every call receives detached definitions. Phone selection specializes
 // ownership, scheme names and the issuance identifier, never generic email.
-func phoneSigninWireSelected(mode int, id string, localizeSend, localizeSignin bool) (*identityhttp.WireOperation, error) {
+func phoneSigninWireSelected(mode int, id string, localizeSend, localizeSignin, mfa bool) (*identityhttp.WireOperation, error) {
 	wire := signinWireSelected(localizeSignin)
 	if mode == 0 {
 		wire = emailSigninSendWireSelected(localizeSend)
@@ -144,10 +144,44 @@ func phoneSigninWireSelected(mode int, id string, localizeSend, localizeSignin b
 	} else {
 		definition["description"] = "Code-free original phone SMS signin history, not authentication. Exact original HTTPS tenant/Origin, flow cookie and retained recovery correlation are mandatory; no code, idempotency key, replacement number/user or remember policy. One bounded native historical read uses the distinct recovery action and current disclosure policy. No comparison, debit, execution retry, renewed custody or credential delivery. Unknown remains unknown."
 	}
+	if mfa && mode != 0 {
+		phoneSigninChallengeWire(definition, mode == 1)
+	}
 	encoded, err := json.Marshal(definition)
 	if err != nil {
 		return nil, fmt.Errorf("encode phone signin wire definition: %w", err)
 	}
 	wire.Definition = encoded
 	return wire, nil
+}
+
+// phoneSigninChallengeWire adds the selected TOTP challenge-only outcome. The
+// consuming operation reveals the continuation proof once in X-MFA-Token;
+// history reports the same frozen metadata without any proof.
+func phoneSigninChallengeWire(definition map[string]any, consuming bool) {
+	reply := definition["responses"].(map[string]any)["200"].(map[string]any)
+	content := reply["content"].(map[string]any)["application/json"].(map[string]any)
+	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
+	challenge := map[string]any{"type": "object", "additionalProperties": false,
+		"required": []string{"signedIn", "commandID", "commitOutcome", "recovery", "challengeRequired", "challengeID", "challengeMethod", "challengeExpiresAt"},
+		"properties": map[string]any{"signedIn": map[string]any{"const": false}, "commandID": id, "commitOutcome": map[string]any{"const": "committed"}, "recovery": map[string]any{"type": "object"},
+			"challengeRequired": map[string]any{"const": true}, "challengeID": id, "challengeMethod": map[string]any{"const": "totp"}, "challengeExpiresAt": map[string]any{"type": "string", "format": "date-time"}}}
+	if schema, ok := content["schema"].(map[string]any); ok {
+		if variants, ok := schema["oneOf"].([]any); ok {
+			schema["oneOf"] = append(variants, challenge)
+		} else {
+			content["schema"] = map[string]any{"oneOf": []any{schema, challenge}}
+		}
+	}
+	if consuming {
+		headers, _ := reply["headers"].(map[string]any)
+		if headers == nil {
+			headers = map[string]any{}
+			reply["headers"] = headers
+		}
+		headers["X-MFA-Token"] = map[string]any{"description": "Reveal-once original TOTP continuation proof, only for a fresh challenge-only commitment; never with the session cookie or X-CSRF-Token, on retry, recovery or failed delivery.", "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 4096}}
+		definition["description"] = definition["description"].(string) + " With MFA selected, a recipient with confirmed TOTP instead commits a challenge-only result: challenge metadata plus X-MFA-Token, and no session or synchronizer until TOTP completion."
+	} else {
+		definition["description"] = definition["description"].(string) + " With MFA selected, a committed challenge-only primary reports its frozen challenge metadata and never the proof."
+	}
 }

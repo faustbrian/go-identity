@@ -17,10 +17,13 @@ import (
 )
 
 type signinAttempt struct {
-	out          SigninResponse
-	attempted    bool
-	cookie, csrf string
-	ctx          context.Context
+	out           SigninResponse
+	attempted     bool
+	cookie, csrf  string
+	challenge     string
+	deliveryFresh func() bool
+	historical    bool
+	ctx           context.Context
 }
 type signinAttemptKey struct{}
 
@@ -93,7 +96,7 @@ func signinResponse(w http.ResponseWriter, a *signinAttempt, status int, code st
 	a.out.Error = code
 	data, err := json.Marshal(a.out)
 	if err != nil {
-		a.cookie, a.csrf = "", ""
+		a.cookie, a.csrf, a.challenge = "", "", ""
 		status = 503
 		data = []byte(`{"error":"unavailable"}`)
 	}
@@ -121,14 +124,30 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(context.WithValue(r.Context(), signinAttemptKey{}, a))
 	}
 	var committed bool
-	var deliveredCookie, deliveredCSRF string
+	var deliveredCookie, deliveredCSRF, deliveredChallenge string
+	defer func() { a.challenge, a.deliveryFresh = "", nil }()
+	// A challenge expiring before commitment is withdrawn: its JSON metadata
+	// is cleared and an intended 200 becomes 503 without any proof header.
+	challengeStatus := func(status int) int {
+		if !a.out.ChallengeRequired || a.historical || status == 200 && a.ctx != nil && a.ctx.Err() == nil && a.deliveryFresh != nil && a.deliveryFresh() {
+			return status
+		}
+		a.challenge = ""
+		a.out.ChallengeRequired = false
+		a.out.ChallengeID, a.out.ChallengeMethod, a.out.ChallengeExpiresAt = "", "", ""
+		a.out.Error = "unavailable"
+		if status == 200 {
+			return 503
+		}
+		return status
+	}
 	protect := func() {
 		// Header maps admit noncanonical spellings. Only this owner can deliver
 		// the freshly committed tuple; hooks cannot forge either credential.
 		// This fixed JSON profile has no response trailers. Go publishes magic
 		// Trailer: fields after handler return, including middleware unwind.
 		for name := range w.Header() {
-			if strings.HasPrefix(name, http.TrailerPrefix) || strings.EqualFold(name, "Trailer") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") {
+			if strings.HasPrefix(name, http.TrailerPrefix) || strings.EqualFold(name, "Trailer") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "X-MFA-Token") {
 				delete(w.Header(), name)
 			}
 		}
@@ -143,12 +162,20 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Set-Cookie", cookie)
 			w.Header().Set("X-CSRF-Token", csrf)
 		}
+		challenge := deliveredChallenge
+		if !committed && a.out.ChallengeRequired && !a.out.SignedIn && !a.historical && a.ctx != nil && a.ctx.Err() == nil {
+			challenge = a.challenge
+		}
+		if challenge != "" && cookie == "" && csrf == "" {
+			w.Header().Set("X-MFA-Token", challenge)
+		}
 	}
 	commit := func() {
 		protect()
 		if !committed {
 			deliveredCookie = w.Header().Get("Set-Cookie")
 			deliveredCSRF = w.Header().Get("X-CSRF-Token")
+			deliveredChallenge = w.Header().Get("X-MFA-Token")
 			committed = true
 		}
 	}
@@ -157,6 +184,9 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		WriteHeader: func(next httpsnoop.WriteHeaderFunc) httpsnoop.WriteHeaderFunc {
 			return func(status int) {
 				if status >= 200 {
+					if !committed {
+						status = challengeStatus(status)
+					}
 					commit()
 				} else {
 					protect()

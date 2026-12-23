@@ -1,0 +1,150 @@
+package otphttp_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	auth "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-capability/v2"
+	identity "github.com/faustbrian/go-identity"
+	otphttp "github.com/faustbrian/go-identity/http/otp"
+	"github.com/faustbrian/go-identity/mfa"
+	"github.com/faustbrian/go-identity/otp"
+	"github.com/faustbrian/go-identity/session"
+)
+
+// phoneMFAOwner returns the native owner's committed challenge-only result.
+type phoneMFAOwner struct {
+	phoneSigninOwner
+	wire   string
+	calls  int
+	result otp.SigninResult
+}
+
+func (o *phoneMFAOwner) Signin(ctx context.Context, r otp.SigninRequest) (otp.SigninResult, error) {
+	o.attempts++
+	o.result = phoneMFAResult(o.t, o.config.Now(), issuance(o.t, o.config, r), false, &o.wire)
+	return o.result, nil
+}
+
+func (o *phoneMFAOwner) RecoverSignin(context.Context, otp.SigninRecoveryRequest) (otp.SigninResult, error) {
+	o.calls++
+	return o.result, nil
+}
+
+func phoneMFAResult(t *testing.T, now time.Time, original otp.SigninResult, replayed bool, wire *string) otp.SigninResult {
+	t.Helper()
+	b, err := original.Recovery.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	remember, err := session.NewRememberPolicy(session.RememberPolicySpec{Choice: session.BrowserSession, AbsoluteTTL: time.Hour, IdleTTL: 30 * time.Minute, RefreshAfter: 5 * time.Minute, FreshFor: 15 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant := b.Attempt.TenantID
+	flow, _ := identity.ParsePreAuthTransactionID("bbbbbbbbbbbbbbbbbbbbbg")
+	continuation, err := mfa.NewPartialAuthContinuation(mfa.ContinuationSpec{ID: "AAAAAAAAAAAAAAAAAAAAAQ", PrimaryProofID: auth.ProofID(b.Attempt.CommandID), PrimaryProofDigest: [32]byte{1}, PrimaryProofExpiresAt: now.Add(3 * time.Minute), TenantID: tenant, SubjectID: "user", SourcePreAuthID: flow, Origin: "https://tenant.example", AllowedMethods: []string{"totp"}, PolicyVersion: 3, FactorVersion: 7, RememberPolicy: remember, Purpose: "identity.mfa.complete", Audience: "identity", IssuedAt: now, ExpiresAt: now.Add(2 * time.Minute), MaxAttempts: 3, AttemptsRemaining: 3, State: mfa.Pending, Version: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proof capability.Proof
+	if !replayed {
+		payload, err := continuation.CapabilityPayload("https://issuer.test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		signer, err := capability.NewHMACSHA256Signer("test-key", []byte("0123456789abcdef0123456789abcdef"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		*wire, err = capability.Issue(t.Context(), payload, signer, capability.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if proof, err = capability.ParseProof(*wire, capability.DefaultLimits()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := otp.NewMFASigninResult(session.IssueResult{CommandID: b.Attempt.CommandID, CommitOutcome: identity.CommitOutcomeCommitted, Replayed: replayed}, original.Recovery, continuation, proof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestPhoneSigninMFADeliversChallengeOnlyWhenSelectedAndFresh(t *testing.T) {
+	for _, mode := range []string{"fresh", "unselected", "expired-at-commit"} {
+		t.Run(mode, func(t *testing.T) {
+			c, _, body := fixture(t)
+			base := c.Now()
+			owner := &phoneMFAOwner{phoneSigninOwner: phoneSigninOwner{t: t, config: c, channel: otp.ChannelSMS, kind: identity.IdentifierPhone}}
+			c.Service, c.Source = owner, owner
+			c.MFAContinuation = mode != "unselected"
+			if mode == "expired-at-commit" {
+				// The challenge is live when armed and expired at commitment.
+				after := 0
+				c.Now = func() time.Time {
+					if owner.attempts > 0 {
+						if after++; after > 1 {
+							return base.Add(3 * time.Minute)
+						}
+					}
+					return base
+				}
+			}
+			h, err := otphttp.NewPhoneSigninHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := request(body)
+			r.URL.Path = "/v1/phone/signin"
+			r.RequestURI = r.URL.RequestURI()
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			var out otphttp.SigninResponse
+			if json.Unmarshal(w.Body.Bytes(), &out) != nil || len(w.Result().Cookies()) != 0 || w.Header().Get("X-CSRF-Token") != "" || out.SignedIn || out.SessionID != "" {
+				t.Fatal("challenge-only result delivered a session", w.Code)
+			}
+			if mode == "fresh" {
+				if w.Code != 200 || !out.ChallengeRequired || out.ChallengeID != "AAAAAAAAAAAAAAAAAAAAAQ" || out.ChallengeMethod != "totp" || out.ChallengeExpiresAt == "" || out.CommitOutcome != "committed" || w.Header().Get("X-MFA-Token") != owner.wire {
+					t.Fatal("fresh SMS-code primary did not deliver its TOTP challenge", w.Code, out)
+				}
+				return
+			}
+			if w.Code != 503 || out.ChallengeRequired || out.ChallengeID != "" || w.Header().Get("X-MFA-Token") != "" {
+				t.Fatal("unselected or expired challenge delivered proof", mode, w.Code, out)
+			}
+		})
+	}
+	c, _, _ := fixture(t)
+	c.MFAContinuation = true
+	c.Service, c.Source = &phoneSigninOwner{t: t, config: c}, &phoneSigninOwner{t: t, config: c}
+	if _, err := otphttp.NewSigninHandler(c); err == nil {
+		t.Fatal("generic email OTP signin admitted MFA continuation")
+	}
+}
+
+func TestPhoneSigninMFARecoveryReportsChallengeWithoutProof(t *testing.T) {
+	c, _, body, original := recoveryFixture(t)
+	var wire string
+	owner := &phoneMFAOwner{result: phoneMFAResult(t, time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC), original, true, &wire)}
+	c.Service = owner
+	h, err := otphttp.NewPhoneSigninRecoveryHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := recoveryRequest(body)
+	r.URL.Path = "/v1/phone/signin/recover"
+	r.RequestURI = r.URL.RequestURI()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	var out otphttp.SigninResponse
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.SignedIn || !out.ChallengeRequired || out.ChallengeID != "AAAAAAAAAAAAAAAAAAAAAQ" || w.Header().Get("X-MFA-Token") != "" || len(w.Result().Cookies()) != 0 {
+		t.Fatal("historical challenge disclosed proof or credentials", w.Code, out)
+	}
+}

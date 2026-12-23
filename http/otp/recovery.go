@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
+	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/otp"
@@ -268,6 +269,26 @@ func newSigninRecoveryHandler(c SigninRecoveryConfig, middleware []identityhttp.
 			a.out.Recovery = &SigninRecovery{SendCommandID: original.SendCommandID, Attempt: SigninAttempt{CommandID: original.Attempt.CommandID, TenantID: original.Attempt.TenantID, AttemptID: string(original.Attempt.AttemptID), Fingerprint: string(original.Attempt.Fingerprint), FingerprintKeyVersion: original.Attempt.FingerprintKeyVersion}, ExpectedVersion: original.ExpectedVersion, DigestKeyVersion: original.DigestKeyVersion, ScopeDigest: original.ScopeDigest}
 			if err != nil || r.Context().Err() != nil || result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted && result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted {
 				signinResponse(w, a, 503, "unavailable")
+				return
+			}
+			if result.Continuation != nil {
+				// A committed SMS-code primary that still needed TOTP has no
+				// session. Report its frozen challenge metadata, never proof.
+				next, ok := result.Continuation.(otp.MFASigninContinuation)
+				if !ok || !phone || result.ValidateMFAContinuation() != nil {
+					signinResponse(w, a, 503, "unavailable")
+					return
+				}
+				continuation, proof, e := next.Bindings()
+				scope, se := continuation.Bindings()
+				if e != nil || se != nil || proof != (capability.Proof{}) || scope.TenantID != s.request.TenantID {
+					signinResponse(w, a, 503, "unavailable")
+					return
+				}
+				a.historical = true
+				a.out.ChallengeRequired, a.out.ChallengeID = true, identity.CommandID(scope.ID)
+				a.out.ChallengeMethod, a.out.ChallengeExpiresAt = "totp", scope.ExpiresAt.UTC().Format(time.RFC3339Nano)
+				signinResponse(w, a, 200, "")
 				return
 			}
 			if result.Issuance.CommitOutcome == identity.CommitOutcomeCommitted {

@@ -10,7 +10,9 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v3"
@@ -47,6 +49,11 @@ type SigninConfig struct {
 	Audience                  string
 	Now                       func() time.Time
 	MaximumDuration           time.Duration
+	// MFAContinuation lets the phone handler deliver the native owner's
+	// TOTP challenge-only result: challenge metadata in JSON and the one-use
+	// continuation proof in X-MFA-Token, never with a session or CSRF token.
+	// The generic email OTP handler rejects it.
+	MFAContinuation bool
 }
 
 // SigninCaptchaService is the selected native one-use OTP/CAPTCHA consumer.
@@ -96,6 +103,12 @@ type SigninResponse struct {
 	CommitOutcome string             `json:"commitOutcome"`
 	Recovery      *SigninRecovery    `json:"recovery,omitempty"`
 	Error         string             `json:"error,omitempty"`
+	// Challenge fields describe a committed SMS-code primary that still
+	// needs TOTP. They carry no proof, session or authority.
+	ChallengeRequired  bool               `json:"challengeRequired,omitempty"`
+	ChallengeID        identity.CommandID `json:"challengeID,omitempty"`
+	ChallengeMethod    string             `json:"challengeMethod,omitempty"`
+	ChallengeExpiresAt string             `json:"challengeExpiresAt,omitempty"`
 }
 
 // NewSigninHandler constructs POST /v1/otp/signin without IO or registration.
@@ -145,7 +158,7 @@ func newSigninHandler(c SigninConfig, middleware []identityhttp.MiddlewareDescri
 }
 
 func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.MiddlewareDescriptor, phone bool, localization *signinLocalization) (http.Handler, error) {
-	if c.Captcha != nil && (phone || nilOwner(c.Captcha)) {
+	if c.Captcha != nil && (phone || nilOwner(c.Captcha)) || c.MFAContinuation && !phone {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	if nilOwner(c.Service) || nilOwner(c.Source) || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.Audience == "" {
@@ -339,6 +352,21 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				respond(503, "unavailable")
 				return
 			}
+			if result.Continuation != nil {
+				if !c.MFAContinuation || deliverSigninChallenge(ctx, a, result, request.TenantID, c.Now) != nil {
+					respond(503, "unavailable")
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				// Commitment may withdraw a challenge that expired meanwhile;
+				// serialize the metadata only after that decision.
+				w.WriteHeader(200)
+				data, _ := json.Marshal(a.out)
+				w.Write(append(data, '\n'))
+				return
+			}
 			spec, e := result.Issuance.Session.Bindings()
 			now := c.Now()
 			if e != nil || spec.TenantID != request.TenantID || spec.Audience != c.Audience || spec.SessionID != result.SessionID || spec.IssuedAt.After(now) || !now.Before(spec.IssuedAt.Add(spec.Remember.AbsoluteTTL())) || result.Issuance.Cookie.Value != "" {
@@ -395,6 +423,48 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 		return nil, err
 	}
 	return &signinPipeline{pipeline: pipeline}, nil
+}
+
+// deliverSigninChallenge arms reveal-once proof custody for a fresh committed
+// TOTP continuation. The pipeline delivers it only if the challenge is still
+// live when the response commits; any failure leaves no custody behind.
+func deliverSigninChallenge(ctx context.Context, a *signinAttempt, result otp.SigninResult, tenant identity.TenantID, clock func() time.Time) error {
+	next, ok := result.Continuation.(otp.MFASigninContinuation)
+	if !ok || result.ValidateMFAContinuation() != nil {
+		return identityhttp.ErrUnavailable
+	}
+	continuation, proof, err := next.Bindings()
+	if err != nil {
+		return identityhttp.ErrUnavailable
+	}
+	scope, err := continuation.Bindings()
+	now := clock()
+	if err != nil || scope.TenantID != tenant || !slices.Equal(scope.AllowedMethods, []string{"totp"}) || now.IsZero() || !now.Before(scope.ExpiresAt) || scope.ExpiresAt.After(now.Add(5*time.Minute)) {
+		return identityhttp.ErrUnavailable
+	}
+	if err := proof.Transfer(ctx, func(_ context.Context, wire []byte) error {
+		if len(wire) < 32 || len(wire) > 4096 || strings.ContainsAny(string(wire), "\r\n") {
+			return identityhttp.ErrUnavailable
+		}
+		a.challenge = string(wire)
+		return nil
+	}); err != nil {
+		a.challenge = ""
+		return identityhttp.ErrUnavailable
+	}
+	expires := scope.ExpiresAt
+	a.deliveryFresh = func() (fresh bool) {
+		defer func() {
+			if recover() != nil {
+				fresh = false
+			}
+		}()
+		at := clock()
+		return !at.IsZero() && !at.Before(now) && at.Before(expires)
+	}
+	a.out.ChallengeRequired, a.out.ChallengeID = true, identity.CommandID(scope.ID)
+	a.out.ChallengeMethod, a.out.ChallengeExpiresAt = "totp", expires.UTC().Format(time.RFC3339Nano)
+	return nil
 }
 
 func nilOwner(v any) bool {
