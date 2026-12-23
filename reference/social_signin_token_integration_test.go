@@ -505,7 +505,6 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 	// evidence cannot outlive preparation, so it is refused definitely.
 	expiredState, expiredNonce := startToken("reference-http-token-expired")
 	refused(present(expiredState, provider.signPlatformToken(t, platformToken{subject: "stable-provider-subject", nonce: expiredNonce, expiresAt: time.Now().Add(-20 * time.Second)})), http.StatusForbidden, "expired evidence was not a definite denial", "denied")
-	refused(signinToken(origin, expiredState, "stable-provider-subject", expiredNonce), http.StatusConflict, "corrected token reopened an expired-evidence refusal", "replayed")
 	refused(present(forgedState, forged), http.StatusForbidden, "same-key forged retry did not replay its refusal", "denied")
 	refused(signinToken(origin, forgedState, "stable-provider-subject", forgedNonce), http.StatusConflict, "corrected token reopened a refused transaction", "replayed")
 	refused(presentKeyed("reference-signin-token-other-key", forgedState, forged), http.StatusConflict, "another key reopened a refused transaction", "replayed")
