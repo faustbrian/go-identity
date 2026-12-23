@@ -15,9 +15,8 @@ import (
 	"github.com/faustbrian/go-identity/risk"
 )
 
-// The kernel directory owns tenant disable/restore; these UPDATEs stand in for
-// its committed transition (enabled flag and strictly advanced version), as in
-// the other directory-authority consumers' integration tests.
+// Tenant disable and restore run through the kernel's own native command
+// (TenantLifecycleExecutor), not direct writes to identity.tenant_authorities.
 func TestHIBPCurrentConfigurationTenantDisablementPostgres(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
@@ -48,10 +47,8 @@ func TestHIBPCurrentConfigurationTenantDisablementPostgres(t *testing.T) {
 	if tenant != hibpConfig.Profile.TenantID {
 		t.Fatal("fixture policy and HIBP profile tenants differ")
 	}
-	setTenant := func(ctx context.Context, enabled bool) error {
-		_, err := pool.Raw().Exec(ctx, `UPDATE identity.tenant_authorities SET enabled=$2,version=version+1 WHERE tenant_id=$1`, string(tenant), enabled)
-		return err
-	}
+	lifecycle := newHIBPTenantLifecycle(t, ctx, pool, resetConfig, tenant)
+	setTenant := lifecycle.set
 	forbidden := func(err error) bool { return errors.As(err, &identity.ForbiddenError{}) }
 
 	// A GlobalAuthorityID with no directory row reads as Forbidden, the same
@@ -64,6 +61,19 @@ func TestHIBPCurrentConfigurationTenantDisablementPostgres(t *testing.T) {
 	}
 	if _, err := foreign.CurrentConfiguration(ctx); !forbidden(err) {
 		t.Fatal("unknown global directory authority admitted", err)
+	}
+
+	// A tenant missing from the directory denies, never defaults to enabled.
+	// Checked before any transition: retained transition history keeps a
+	// tenant row from being deleted afterwards.
+	if _, err := pool.Raw().Exec(ctx, `DELETE FROM identity.tenant_authorities WHERE tenant_id=$1`, string(tenant)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Configuration.CurrentConfiguration(ctx); !forbidden(err) {
+		t.Fatal("missing directory tenant admitted", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.tenant_authorities(tenant_id,version,enabled) VALUES($1,1,true)`, string(tenant)); err != nil {
+		t.Fatal(err)
 	}
 
 	current, err := c.Configuration.CurrentConfiguration(ctx)
@@ -147,13 +157,6 @@ func TestHIBPCurrentConfigurationTenantDisablementPostgres(t *testing.T) {
 		t.Fatal("tenant disabled during IO stayed current", err)
 	}
 
-	// A tenant missing from the directory denies, never defaults to enabled.
-	if _, err := pool.Raw().Exec(ctx, `DELETE FROM identity.tenant_authorities WHERE tenant_id=$1`, string(tenant)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Configuration.CurrentConfiguration(ctx); !forbidden(err) {
-		t.Fatal("missing directory tenant admitted", err)
-	}
 }
 
 // Cache reset and configuration change bind the directory authority observed at
@@ -175,9 +178,12 @@ func TestHIBPMutationsRequireActiveDirectoryAuthorityPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	lifecycle := newHIBPTenantLifecycle(t, ctx, pool, resetConfig, tenant)
 	setTenant := func(enabled bool) {
 		t.Helper()
-		exec(t, `UPDATE identity.tenant_authorities SET enabled=$2,version=version+1 WHERE tenant_id=$1`, string(tenant), enabled)
+		if err := lifecycle.set(ctx, enabled); err != nil {
+			t.Fatal("native tenant transition", enabled, err)
+		}
 	}
 	bumpGlobal := func() {
 		t.Helper()
