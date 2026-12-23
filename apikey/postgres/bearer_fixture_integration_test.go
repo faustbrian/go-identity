@@ -74,6 +74,17 @@ func apiKeySigninService(t *testing.T, ctx context.Context, pool *database.Pool,
 
 func genuineAPIKeySignin(t *testing.T, ctx context.Context, pool *database.Pool, c passwordpg.SigninConfig, service *passwordpg.SigninService, address, candidate string) (apikey.Authentication, identity.UserID) {
 	t.Helper()
+	caller, user, err := attemptAPIKeySignin(t, ctx, pool, c, service, address, candidate)
+	if err != nil {
+		t.Fatal("actual registered password bearer issuance", err)
+	}
+	return caller, user
+}
+
+// attemptAPIKeySignin runs one genuine password sign-in and returns its error
+// instead of failing, for tests that expect a refusal.
+func attemptAPIKeySignin(t *testing.T, ctx context.Context, pool *database.Pool, c passwordpg.SigninConfig, service *passwordpg.SigninService, address, candidate string) (apikey.Authentication, identity.UserID, error) {
+	t.Helper()
 	executor, err := sessionpg.NewPreAuthIssueExecutor(pool, sessionpg.PreAuthIssueExecutorConfig{Repository: c.Session, Coordinator: c.Coordinator, Authorization: c.Coordinator.QueryPolicy.Authorization, Clock: clock.System{}, ActorID: baselineActor, Action: "identity.password.signin", Origin: c.Origins[0], CallbackURL: c.CallbackURLs[0], PolicyID: c.PolicyID, PolicyVersion: 9, AuditRetentionVersion: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -118,8 +129,11 @@ func genuineAPIKeySignin(t *testing.T, ctx context.Context, pool *database.Pool,
 	}
 	caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: baselineActor}, Tenant: baselineTenant, Action: "identity.password.signin", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.signin"}}}
 	result, err := service.Signin(ctx, password.SigninRequest{TenantID: baselineTenant, PreAuthID: b.Binding.ID, Cookie: auth.NewBearerCredential(wire), Identifier: input, Password: secret, Remember: remember, Caller: caller, Origin: c.Origins[0], CallbackURL: c.CallbackURLs[0], Network: "127.0.0.1", Device: "api-key-consumer"})
-	if err != nil || result.State != authproof.SignInStateAuthenticated || result.Transport != password.BearerSignin || result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted || result.Issuance.Session.CSRFState() != (session.CSRFState{}) {
-		t.Fatal("actual registered password bearer issuance", err)
+	if err != nil {
+		return apikey.Authentication{}, "", err
+	}
+	if result.State != authproof.SignInStateAuthenticated || result.Transport != password.BearerSignin || result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted || result.Issuance.Session.CSRFState() != (session.CSRFState{}) {
+		return apikey.Authentication{}, "", identity.ForbiddenError{}
 	}
 	spec, err := result.Issuance.Session.Bindings()
 	if err != nil {
@@ -129,5 +143,5 @@ func genuineAPIKeySignin(t *testing.T, ctx context.Context, pool *database.Pool,
 	if err != nil {
 		t.Fatal("original issued bearer unavailable")
 	}
-	return apikey.Authentication{TenantID: baselineTenant, Bearer: auth.NewBearerCredential(wire)}, spec.UserID
+	return apikey.Authentication{TenantID: baselineTenant, Bearer: auth.NewBearerCredential(wire)}, spec.UserID, nil
 }

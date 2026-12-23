@@ -164,6 +164,14 @@ func commandID(t *testing.T) identity.CommandID {
 // fabricated. The returned bearer is exactly the actual issued session token.
 func genuineUser(t *testing.T, ctx context.Context, pool *database.Pool, graph *baselineGraph, server *httptest.Server, origin string, mailbox *registrationMailbox, sessions *session.SessionService, material func(string) []byte) (apikey.Authentication, identity.UserID) {
 	t.Helper()
+	caller, user, _, _ := genuineUserCredentials(t, ctx, pool, graph, server, origin, mailbox, sessions, material)
+	return caller, user
+}
+
+// genuineUserCredentials also returns the registered address and password,
+// for tests that sign the same user in again.
+func genuineUserCredentials(t *testing.T, ctx context.Context, pool *database.Pool, graph *baselineGraph, server *httptest.Server, origin string, mailbox *registrationMailbox, sessions *session.SessionService, material func(string) []byte) (apikey.Authentication, identity.UserID, string, string) {
+	t.Helper()
 	client := server.Client()
 	client.Timeout = 6 * time.Second
 	client.Jar, _ = cookiejar.New(nil)
@@ -253,7 +261,7 @@ func genuineUser(t *testing.T, ctx context.Context, pool *database.Pool, graph *
 	if bound.UserID != user || observed.Session.CSRFState() != (session.CSRFState{}) {
 		t.Fatal("native bearer signin changed user or inherited browser synchronizer")
 	}
-	return caller, bound.UserID
+	return caller, bound.UserID, address, candidate
 }
 
 type nativeConsumerFixture struct {
@@ -266,6 +274,10 @@ type nativeConsumerFixture struct {
 	maximumGrants                 []string
 	deniedGrant, deniedManagement *atomic.Bool
 	register                      func() (apikey.Authentication, identity.UserID)
+	// registerCredentials and signIn register a genuine user with known
+	// credentials and sign it in again; signIn returns refusals as errors.
+	registerCredentials func() (apikey.Authentication, identity.UserID, string, string)
+	signIn              func(address, candidate string) (apikey.Authentication, identity.UserID, error)
 }
 
 func setupNativeConsumer(t *testing.T) nativeConsumerFixture {
@@ -440,6 +452,10 @@ func setupNativeConsumerWithMigrationBatches(t *testing.T, batches [][]reference
 	c := apikeypg.ServiceConfig{Configuration: configuration, Clock: clock.System{}, MaximumDuration: 4 * time.Second, Sessions: sessions, Session: sessionStore, Profile: profile, LookupKeys: map[uint32]session.DigestKey{11: lookup}, Authorization: authorize, PolicyID: "api-key-policy", PolicyVersion: 9, Pepper: pepper, Counters: counters, Risk: risk.ProtectedProviderAdmissionCustodyConfig{Evaluation: evaluation, ConfigurationID: "api-key-providers-v1", Keys: []risk.EvidenceKey{evidence}}, CounterPolicy: policy, Coordinator: kernel.CoordinatorConfig{MaximumDuration: 4 * time.Second, LeaseDuration: 5 * time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: keys["fingerprint"]}, QueryPolicy: &query, AdmissionPolicy: &query}, RequestKeys: requestKeys, ActiveEnvelopeKeyID: "api-key-envelope", RetainedEnvelopeKeys: map[string][]byte{"api-key-envelope": material("api-key-envelope")}}
 	return nativeConsumerFixture{ctx: ctx, pool: pool, db: db, config: c, caller: caller, user: user, maximumGrants: maximumGrants, deniedGrant: &deniedGrant, deniedManagement: &deniedManagement, register: func() (apikey.Authentication, identity.UserID) {
 		return genuineUser(t, ctx, pool, graph, server, origin, mailbox, sessions, material)
+	}, registerCredentials: func() (apikey.Authentication, identity.UserID, string, string) {
+		return genuineUserCredentials(t, ctx, pool, graph, server, origin, mailbox, sessions, material)
+	}, signIn: func(address, candidate string) (apikey.Authentication, identity.UserID, error) {
+		return attemptAPIKeySignin(t, ctx, pool, graph.signin, apiKeySigninService(t, ctx, pool, graph, material), address, candidate)
 	}}
 }
 
