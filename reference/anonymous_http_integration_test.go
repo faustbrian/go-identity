@@ -681,18 +681,29 @@ END $$`); err != nil {
 	for _, denial := range []struct {
 		key, csrf string
 		status    int
-	}{{"", targetCSRF, 400}, {"upgrade-wrong-target-csrf", guestCSRF, 0}} {
+	}{{"", targetCSRF, 400}, {"upgrade-wrong-target-csrf", guestCSRF, 403}} {
 		r, result := upgradeCall(denial.key, denial.csrf)
-		// The native owner intentionally redacts some invalid proof/custody
-		// failures as unavailable. Neither classification permits an effect or
-		// credential delivery; do not reinterpret an opaque outcome as rollback.
+		// A wrong target synchronizer is the owner's definite custody denial,
+		// not a retryable outage. Neither permits an effect or a credential.
 		statusDenied := r.StatusCode == denial.status
-		if denial.status == 0 {
-			statusDenied = r.StatusCode == 403 || r.StatusCode == 503
-		}
 		if !statusDenied || result.Upgraded || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" {
 			t.Fatal("upgrade request custody bypass", r.StatusCode, result.Error)
 		}
+	}
+	// A guest synchronizer that does not belong to the guest session is a
+	// definite custody denial too.
+	wrongGuest := request.Clone(ctx)
+	if wrongGuest.Body, err = request.GetBody(); err != nil {
+		t.Fatal(err)
+	}
+	wrongGuest.Header.Set("Idempotency-Key", "upgrade-wrong-guest-csrf")
+	wrongGuest.Header.Set("X-CSRF-Token", targetCSRF)
+	guestDenied, err := client.Do(wrongGuest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closeErr := guestDenied.Body.Close(); closeErr != nil || guestDenied.StatusCode != 403 || len(guestDenied.Cookies()) != 0 || guestDenied.Header.Get("X-CSRF-Token") != "" {
+		t.Fatal("upgrade guest custody bypass", guestDenied.StatusCode)
 	}
 	// Fail only the protected consuming transition's required outbox effect;
 	// the separate native issuance preparation is allowed to commit unchanged.
