@@ -94,7 +94,7 @@ func (s *SigninService) authenticateSigninBrowser(ctx context.Context, r oauth.S
 		return out, identity.ForbiddenError{}
 	}
 	browser := signinBrowserScope{Tenant: r.TenantID, FlowID: identity.PreAuthTransactionID(b.AnonymousFlowID), Cookie: r.FlowCookie, Remember: spec.Binding.Intent.Remember, Origin: r.Origin, Callback: v.Input.Callback}
-	if checkSigninOriginalBrowser(browser, original, s.config.FlowKeys, b.PolicyID, b.PolicyVersion, now) != nil {
+	if s.checkSigninCallbackBrowser(browser, v, original, now) != nil {
 		return out, identity.ForbiddenError{}
 	}
 	if useRPCallbackState(ctx, r.Callback, func(_ context.Context, state []byte) error {
@@ -356,5 +356,5 @@ func validSigninCallbackRequest(r oauth.SigninCallbackRequest) bool {
 	if !r.Callback.FormPost() {
 		return r.Validate() == nil
 	}
-	return rpASCII(r.Device, 1, 128) && oauth.FormPostCallbackRequest{Callback: r.Callback, TenantID: r.TenantID, FlowCookie: r.FlowCookie, Origin: r.Origin, Network: r.Network}.Validate() == nil
+	return rpASCII(r.Device, 1, 128) && oauth.FormPostCallbackRequest{Callback: r.Callback, TenantID: r.TenantID, Correlation: r.FlowCookie, Origin: r.Origin, Network: r.Network}.Validate() == nil
 }

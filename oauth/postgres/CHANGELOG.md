@@ -10,8 +10,13 @@
   a form_post provider store its mode; token and popup modes, linking and
   reauthentication refuse such providers. `SigninCompletionService` and
   `SignupService` implement `oauth.FormPostSignin`: the callback is
-  authenticated from the frontchannel flow cookie with the device bound at
-  start, and after one-use reservation and before exchange the front-channel
+  authenticated by the transaction's correlation, an HMAC of the tenant and
+  transaction under a key derivation of its own that the start returns, with
+  the live original preauth and the device bound at start. A flow bearer, or
+  another transaction's correlation, is refused. Rotating `IntentKey`
+  refuses form_post transactions in flight at the rotation (at most five
+  minutes of them) with 403; their browsers start again. After one-use
+  reservation and before exchange the front-channel
   ID token is proved; an unproven token, or an exchanged identity with
   another subject, is a definite refusal that closes the transaction.
   `SigninCallbackRateSource` now validates its request at entry and refuses

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	auth "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
 
@@ -178,6 +179,10 @@ func TestFormPostAndQueryCallbacksCannotCompleteEachOther(t *testing.T) {
 			}
 			defer callback.Destroy()
 			r.Callback = callback
+			if test.formPostTransaction {
+				b := out.Binding.Input.Binding
+				r.FlowCookie = p.service.formPostCorrelation(b.TenantID, b.RecordID)
+			}
 			stored, err := p.openTransaction(context.Background(), out.Binding, out.BindingCiphertext)
 			if err != nil {
 				t.Fatal(err)
@@ -206,5 +211,122 @@ func TestSigninCallbackRateSourceRefusesTheFormPostShape(t *testing.T) {
 	var invalid identity.InvalidInputError
 	if !errors.As(err, &invalid) || invalid.Field != "oauth_signin_callback" {
 		t.Fatal("public rate source accepted a form_post callback", err)
+	}
+}
+
+// A form_post transaction proves its browser only by the correlation derived
+// for that tenant and transaction. The multi-use flow bearer, which a
+// pre-correlation frontchannel cookie held, is a definite refusal, as is the
+// correlation of any other transaction, tenant or key, or of an expired
+// preauth. A query transaction never accepts a correlation.
+func TestFormPostCallbackBrowserIsTheCorrelationOnly(t *testing.T) {
+	p := signinOutputFixture(t)
+	id := p.input.Provider
+	p.service.profiles[id] = formPostServiceProfile(p.service.profiles[id])
+	_, out, r, now := signinCallbackModesFixtureFrom(t, p, false, nil)
+	if !r.Callback.FormPost() {
+		t.Fatal("fixture did not parse a form_post callback")
+	}
+	b := out.Binding.Input.Binding
+	correlation := p.service.formPostCorrelation(b.TenantID, b.RecordID)
+	if len(correlation.Token()) != 43 || correlation.Token() == p.service.formPostCorrelation(b.TenantID, b.RecordID+"x").Token() || correlation.Token() == p.service.formPostCorrelation("another-tenant", b.RecordID).Token() {
+		t.Fatal("correlation is not a 32-byte value bound to tenant and transaction")
+	}
+	if correlation.Token() == string(p.service.popupChannel(b.TenantID, b.RecordID)) {
+		t.Fatal("correlation shares the popup channel derivation")
+	}
+	stored, err := p.openTransaction(context.Background(), out.Binding, out.BindingCiphertext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authenticate := func(t *testing.T, cookie auth.BearerCredential, at time.Time) error {
+		t.Helper()
+		request := r
+		request.FlowCookie = cookie
+		flow, err := p.service.authenticateSigninCallback(context.Background(), request, stored, p.flow, out.StateProofCiphertext, at)
+		flow.destroy()
+		return err
+	}
+	if err := authenticate(t, correlation, now); err != nil {
+		t.Fatal("transaction correlation refused", err)
+	}
+	otherKey := *p.service
+	otherKey.config.IntentKey[0] ^= 1
+	spec, err := p.flow.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct {
+		cookie auth.BearerCredential
+		at     time.Time
+	}{
+		"flow bearer":             {p.request.FlowCookie, now},
+		"other transaction":       {p.service.formPostCorrelation(b.TenantID, b.RecordID+"x"), now},
+		"other tenant":            {p.service.formPostCorrelation("another-tenant", b.RecordID), now},
+		"other intent key":        {otherKey.formPostCorrelation(b.TenantID, b.RecordID), now},
+		"expired preauth":         {correlation, spec.Binding.ExpiresAt},
+		"one bit off correlation": {auth.NewBearerCredential(flipLastCorrelationBit(correlation.Token())), now},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var forbidden identity.ForbiddenError
+			if err := authenticate(t, test.cookie, test.at); !errors.As(err, &forbidden) {
+				t.Fatal("form_post browser not definitely refused", err)
+			}
+		})
+	}
+	query := signinOutputFixture(t)
+	_, queryOut, queryRequest, queryNow := signinCallbackModesFixtureFrom(t, query, false, nil)
+	queryStored, err := query.openTransaction(context.Background(), queryOut.Binding, queryOut.BindingCiphertext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	qb := queryOut.Binding.Input.Binding
+	queryRequest.FlowCookie = query.service.formPostCorrelation(qb.TenantID, qb.RecordID)
+	flow, err := query.service.authenticateSigninCallback(context.Background(), queryRequest, queryStored, query.flow, queryOut.StateProofCiphertext, queryNow)
+	flow.destroy()
+	var forbidden identity.ForbiddenError
+	if !errors.As(err, &forbidden) {
+		t.Fatal("query transaction accepted a correlation", err)
+	}
+}
+
+// flipLastCorrelationBit changes the lowest meaningful bit of a canonical
+// 43-character encoding of 32 bytes, keeping it canonical.
+func flipLastCorrelationBit(wire string) string {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	i := strings.IndexByte(alphabet, wire[42])
+	return wire[:42] + string(alphabet[i^4])
+}
+
+// The correlation proves nothing once the original preauth has expired, even
+// while the RP transaction is still live: the preauth window is checked on
+// its own, not inherited from the transaction.
+func TestFormPostCallbackBrowserRequiresTheLivePreauth(t *testing.T) {
+	p := signinOutputFixture(t)
+	id := p.input.Provider
+	p.service.profiles[id] = formPostServiceProfile(p.service.profiles[id])
+	_, out, r, now := signinCallbackModesFixtureFrom(t, p, false, nil)
+	v := out.Binding
+	spec, err := p.flow.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired := spec.Binding.ExpiresAt
+	if !expired.Before(v.ExpiresAt) {
+		v.ExpiresAt = expired.Add(time.Minute)
+	}
+	b := v.Input.Binding
+	scope := signinBrowserScope{Tenant: r.TenantID, FlowID: spec.Binding.ID, Cookie: p.service.formPostCorrelation(b.TenantID, b.RecordID), Remember: spec.Binding.Intent.Remember, Origin: r.Origin, Callback: v.Input.Callback}
+	if err := p.service.checkSigninCallbackBrowser(scope, v, p.flow, now); err != nil {
+		t.Fatal("live preauth correlation refused", err)
+	}
+	for name, at := range map[string]time.Time{"at preauth expiry": expired, "after preauth expiry": expired.Add(time.Second)} {
+		if !at.Before(v.ExpiresAt) {
+			t.Fatal("fixture transaction does not outlive the preauth")
+		}
+		var forbidden identity.ForbiddenError
+		if err := p.service.checkSigninCallbackBrowser(scope, v, p.flow, at); !errors.As(err, &forbidden) {
+			t.Fatal(name, "correlation admitted on an expired preauth", err)
+		}
 	}
 }

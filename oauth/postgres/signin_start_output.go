@@ -379,5 +379,8 @@ func (p *signinStartPhase) committedRedirect(ctx context.Context) (oauth.SigninS
 	if len(p.input.Popup) != 0 {
 		out.Channel = p.service.popupChannel(b.TenantID, b.RecordID)
 	}
+	if v.Provider.ResponseMode == "form_post" {
+		out.FormPostCorrelation = p.service.formPostCorrelation(b.TenantID, b.RecordID)
+	}
 	return out, nil
 }

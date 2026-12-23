@@ -282,19 +282,9 @@ type signinBrowserScope struct {
 }
 
 func checkSigninOriginalBrowser(r signinBrowserScope, flow session.PreAuthTransaction, keys []session.DigestKey, policy string, version uint64, now time.Time) error {
-	spec, err := flow.Bindings()
+	b, err := checkSigninBrowserIntent(r, flow, policy, version)
 	if err != nil {
-		return identity.ForbiddenError{}
-	}
-	b := spec.Binding
-	intent := b.Intent
-	wantRemember, err := r.Remember.Bindings()
-	originalRemember, originalErr := intent.Remember.Bindings()
-	if err != nil || originalErr != nil || wantRemember != originalRemember || intent.Purpose != session.PreAuthSessionIssuance || intent.IdentifierBinding != ([32]byte{}) {
-		return identity.ForbiddenError{}
-	}
-	if b.ID != r.FlowID || intent.TenantID != r.Tenant || intent.Action != "identity.oauth.callback" || intent.Origin != r.Origin || intent.CallbackURL != r.Callback || intent.PolicyID != policy || intent.PolicyVersion != version {
-		return identity.ForbiddenError{}
+		return err
 	}
 	token, err := session.ParseToken(r.Cookie.Token())
 	if err != nil {
@@ -307,4 +297,24 @@ func checkSigninOriginalBrowser(r signinBrowserScope, flow session.PreAuthTransa
 		}
 	}
 	return identity.ForbiddenError{}
+}
+
+// checkSigninBrowserIntent compares the original preauth intent with the
+// browser scope, without proving cookie possession.
+func checkSigninBrowserIntent(r signinBrowserScope, flow session.PreAuthTransaction, policy string, version uint64) (session.PreAuthBinding, error) {
+	spec, err := flow.Bindings()
+	if err != nil {
+		return session.PreAuthBinding{}, identity.ForbiddenError{}
+	}
+	b := spec.Binding
+	intent := b.Intent
+	wantRemember, err := r.Remember.Bindings()
+	originalRemember, originalErr := intent.Remember.Bindings()
+	if err != nil || originalErr != nil || wantRemember != originalRemember || intent.Purpose != session.PreAuthSessionIssuance || intent.IdentifierBinding != ([32]byte{}) {
+		return session.PreAuthBinding{}, identity.ForbiddenError{}
+	}
+	if b.ID != r.FlowID || intent.TenantID != r.Tenant || intent.Action != "identity.oauth.callback" || intent.Origin != r.Origin || intent.CallbackURL != r.Callback || intent.PolicyID != policy || intent.PolicyVersion != version {
+		return session.PreAuthBinding{}, identity.ForbiddenError{}
+	}
+	return b, nil
 }

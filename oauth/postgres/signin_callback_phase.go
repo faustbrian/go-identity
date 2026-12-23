@@ -129,8 +129,7 @@ func (p *signinCallbackPhase) checkBrowser(now time.Time) error {
 	if err != nil {
 		return err
 	}
-	b := v.Input.Binding
-	return checkSigninOriginalBrowser(signinBrowserScope{Tenant: p.request.TenantID, FlowID: spec.Binding.ID, Cookie: p.request.FlowCookie, Remember: spec.Binding.Intent.Remember, Origin: p.request.Origin, Callback: v.Input.Callback}, p.flow.original, p.service.start.config.FlowKeys, b.PolicyID, b.PolicyVersion, now)
+	return p.service.start.checkSigninCallbackBrowser(signinBrowserScope{Tenant: p.request.TenantID, FlowID: spec.Binding.ID, Cookie: p.request.FlowCookie, Remember: spec.Binding.Intent.Remember, Origin: p.request.Origin, Callback: v.Input.Callback}, v, p.flow.original, now)
 }
 
 type signinRPStage uint8
