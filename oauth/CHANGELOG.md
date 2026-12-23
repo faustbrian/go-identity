@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `PopupAcknowledgement.Destroy`, which zeroes one copy of the secret,
+  and document that openers must draw the secret from a CSPRNG such as
+  `crypto.getRandomValues`.
+
 - Add the popup signin contracts: `SigninStartRequest.Popup`, the opener's
   `PopupCommitment` that selects popup delivery and excludes `TokenMode`;
   `SigninStartResult.Channel`; `PopupAcknowledgement`, the opener-held secret

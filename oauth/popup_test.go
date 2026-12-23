@@ -52,6 +52,17 @@ func TestPopupAcknowledgementCommitsBySHA256(t *testing.T) {
 	}
 }
 
+func TestPopupAcknowledgementDestroyZeroesOnlyThatCopy(t *testing.T) {
+	ack, _ := oauth.ParsePopupAcknowledgement(popupSecret)
+	kept := ack
+	ack.Destroy()
+	if ack.Valid() || ack.Commitment() == kept.Commitment() || !kept.Valid() {
+		t.Fatal("Destroy did not zero exactly its own copy")
+	}
+	var missing *oauth.PopupAcknowledgement
+	missing.Destroy()
+}
+
 func TestPopupAcknowledgementIsRedacted(t *testing.T) {
 	ack, _ := oauth.ParsePopupAcknowledgement(popupSecret)
 	request := popupCompleteRequest(t)

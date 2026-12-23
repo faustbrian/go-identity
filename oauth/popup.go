@@ -11,11 +11,23 @@ import (
 )
 
 // PopupAcknowledgement is the one-use secret an opener window holds in memory
-// for a popup-mode signin. The opener sends only its PopupCommitment to
+// for a popup-mode signin. The opener must draw its 32 bytes from a CSPRNG,
+// in a browser crypto.getRandomValues, never Math.random or a value derived
+// from the flow, user or time. It sends only its PopupCommitment to
 // signin-start and reveals the secret once, to popup-complete, which accepts
 // the popup result only when the secret hashes to the start's commitment. It
 // is never sent to the popup window, the provider or the popup page.
+//
+// The value is a fixed-size array, so a copy is an independent secret: call
+// Destroy on every copy the caller keeps once it is no longer needed.
 type PopupAcknowledgement struct{ secret [32]byte }
+
+// Destroy zeroes this copy of the secret; it is then no longer Valid.
+func (a *PopupAcknowledgement) Destroy() {
+	if a != nil {
+		clear(a.secret[:])
+	}
+}
 
 // ParsePopupAcknowledgement accepts exactly the canonical 43-character
 // unpadded base64url encoding of 32 bytes.
