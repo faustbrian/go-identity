@@ -96,6 +96,12 @@ WHERE tenant_id=$1 AND consumer_command_id=$2 AND consumer_purpose='identity.pho
 	sourceCaller := caller.Clone()
 	sourceCaller.Request.Action = "identity.phone.signin.recover"
 	_, custody, _, err := signin.source.restoreSource(ctx, scope.TenantID, "", sourceCaller, flow, identity.CommandID(challenge))
+	if errors.Is(err, ErrInvalidCommand) {
+		// Another browser's flow does not reproduce the original send
+		// initiation. That is a definite refusal, not an untyped failure
+		// that HTTP would report as unavailable.
+		return deny()
+	}
 	if err != nil {
 		return MFAPhoneOTPPrimary{}, err
 	}
