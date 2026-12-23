@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -103,11 +104,11 @@ func newPermissionCheckHandler(c Config) (http.Handler, error) {
 			return s, nil
 		},
 		Admit: func(r *http.Request, s permissionCheckState) error {
-			retry, err := c.Rate.AdmitAuthorizationAdministration(r.Context(), s.facts, permissionCheckOperation, s.actor)
-			if errors.Is(err, identityhttp.ErrRateLimited) && retry >= time.Second && retry <= time.Minute && retry%time.Second == 0 {
-				return requestFailure{status: 429, code: "rate_limited", retry: retry}
+			admitted, err := c.SafeRate.Admit(r.Context(), s.facts, permissionCheckOperation, s.actor)
+			if errors.Is(err, identityhttp.ErrRateLimited) && admitted.RetryAfter >= time.Second && admitted.RetryAfter <= time.Minute {
+				return requestFailure{status: 429, code: "rate_limited", retry: admitted.RetryAfter}
 			}
-			if err != nil || r.Context().Err() != nil || s.original.ValidateAt(c.Now()) != nil {
+			if err != nil || !admitted.Allowed || r.Context().Err() != nil || s.original.ValidateAt(c.Now()) != nil {
 				return identityhttp.ErrUnavailable
 			}
 			return nil
@@ -118,22 +119,9 @@ func newPermissionCheckHandler(c Config) (http.Handler, error) {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			revision := s.revision
-			if revision == 0 {
-				// The owner authorizes the actor before it compares revisions,
-				// so filling the current one reveals it only to an allowed actor.
-				if revision, err = c.Revisions.CurrentRevision(r.Context()); err != nil || revision == 0 {
-					reject(w, r, identityhttp.ErrUnavailable)
-					return
-				}
-			}
-			request := authorization.AdminPermissionCheckRequest{
-				Actor:   authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(s.actor)},
-				Context: authorization.DecisionContext{PolicyRevision: revision, Request: s.question},
-			}
-			out, err := owner.AdminPermissionCheck(r.Context(), request)
+			out, revision, err := askOnce(r, c, owner, s, true)
 			if err != nil {
-				reject(w, r, permissionCheckFailure(err))
+				reject(w, r, err)
 				return
 			}
 			if out.Validate(revision) != nil || r.Context().Err() != nil || s.original.ValidateAt(c.Now()) != nil {
@@ -147,6 +135,47 @@ func newPermissionCheckHandler(c Config) (http.Handler, error) {
 			writeJSON(w, http.StatusOK, permissionCheckResponse{Decision: permissionCheckDecision{Outcome: outcome, Revision: uint64(revision)}})
 		},
 	})
+}
+
+// askOnce asks the owner, retrying at most once when retry allows it. A
+// question whose revision was filled in and then refused as invalid may have
+// raced a catalog change, so it is asked again at the new current revision;
+// a second refusal is a 409 conflict, never a 400 for a well-formed request.
+// An Unavailable answer, which the owner returns when the actor's authority
+// changed during the check, is asked once more before it becomes a 503.
+func askOnce(r *http.Request, c Config, owner authorization.AuthorizationService, s permissionCheckState, retry bool) (authorization.AdminPermissionCheckResult, authorization.Revision, error) {
+	revision := s.revision
+	if revision == 0 {
+		// The owner authorizes the actor before it compares revisions, so
+		// filling the current one reveals it only to an allowed actor.
+		current, err := c.Revisions.CurrentRevision(r.Context())
+		if err != nil || current == 0 {
+			return authorization.AdminPermissionCheckResult{}, 0, identityhttp.ErrUnavailable
+		}
+		revision = current
+	}
+	request := authorization.AdminPermissionCheckRequest{
+		Actor:   authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(s.actor)},
+		Context: authorization.DecisionContext{PolicyRevision: revision, Request: s.question},
+	}
+	out, err := owner.AdminPermissionCheck(r.Context(), request)
+	if err == nil {
+		return out, revision, nil
+	}
+	var failure *authorization.AdminPermissionCheckError
+	kind := authorization.AdminPermissionCheckErrorKind(0)
+	if errors.As(err, &failure) {
+		kind = failure.Kind()
+	}
+	filled := s.revision == 0
+	switch {
+	case retry && r.Context().Err() == nil && (filled && kind == authorization.AdminPermissionCheckInvalidInput || kind == authorization.AdminPermissionCheckUnavailable):
+		return askOnce(r, c, owner, s, false)
+	case filled && kind == authorization.AdminPermissionCheckInvalidInput:
+		return authorization.AdminPermissionCheckResult{}, 0, requestFailure{status: 409, code: "revision_conflict"}
+	default:
+		return authorization.AdminPermissionCheckResult{}, 0, permissionCheckFailure(err)
+	}
 }
 
 type permissionCheckResponse struct {
@@ -196,6 +225,11 @@ func decodePermissionCheck(r *http.Request, cookie string, network *identityhttp
 	}
 	if _, _, err := decoder.Bearer(r, identityhttp.HeaderForbidden); err != nil {
 		return zero, identityhttp.ErrInvalidInput
+	}
+	// The cookie is ambient, so a cross-site request or a top-level
+	// navigation must not be able to ask with the administrator's session.
+	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") || strings.EqualFold(r.Header.Get("Sec-Fetch-Mode"), "navigate") {
+		return zero, requestFailure{status: 403, code: "forbidden"}
 	}
 	if r.URL.ForceQuery || r.ContentLength != 0 || len(r.TransferEncoding) != 0 || r.Body != nil && r.Body != http.NoBody || len(r.Trailer) != 0 {
 		return zero, identityhttp.ErrInvalidInput

@@ -35,11 +35,19 @@ type fakeOwner struct {
 	requests []authorization.AdminPermissionCheckRequest
 	outcome  authorization.Outcome
 	err      error
+	// errs are returned first, one per call, before err applies.
+	errs []error
 }
 
 func (o *fakeOwner) AdminPermissionCheck(_ context.Context, r authorization.AdminPermissionCheckRequest) (authorization.AdminPermissionCheckResult, error) {
 	o.requests = append(o.requests, r)
-	if o.err != nil {
+	if len(o.errs) > 0 {
+		err := o.errs[0]
+		o.errs = o.errs[1:]
+		if err != nil {
+			return authorization.AdminPermissionCheckResult{}, err
+		}
+	} else if o.err != nil {
 		return authorization.AdminPermissionCheckResult{}, o.err
 	}
 	return authorization.AdminPermissionCheckResult{Decision: authorization.Decision{Outcome: o.outcome, Revision: r.Context.PolicyRevision, Reason: "private-reason", MatchedPolicyIDs: []authorization.PolicyID{"private-policy"}}}, nil
@@ -58,10 +66,15 @@ func (o owners) AuthorizationService(tenant identity.TenantID) (authorization.Au
 	return o.owner, nil
 }
 
-type revisions struct{ current authorization.Revision }
+// revisions returns each value in turn, then repeats the last one.
+type revisions struct{ values []authorization.Revision }
 
-func (r revisions) CurrentRevision(context.Context) (authorization.Revision, error) {
-	return r.current, nil
+func (r *revisions) CurrentRevision(context.Context) (authorization.Revision, error) {
+	current := r.values[0]
+	if len(r.values) > 1 {
+		r.values = r.values[1:]
+	}
+	return current, nil
 }
 
 type rate struct {
@@ -71,23 +84,24 @@ type rate struct {
 }
 
 func (r *rate) Configured() bool { return true }
-func (r *rate) AdmitAuthorizationAdministration(_ context.Context, facts identityhttp.NetworkFacts, op string, user identity.UserID) (time.Duration, error) {
+func (r *rate) Admit(_ context.Context, facts identityhttp.NetworkFacts, op string, user identity.UserID) (identityhttp.SafeRateResult, error) {
 	r.calls = append(r.calls, op+"|"+string(facts.TenantID())+"|"+string(user))
-	return r.retry, r.err
+	return identityhttp.SafeRateResult{Allowed: r.err == nil, RetryAfter: r.retry}, r.err
 }
 
 type fixture struct {
-	now      time.Time
-	wire     string
-	inactive bool
-	owner    *fakeOwner
-	rate     *rate
-	config   authorizationhttp.Config
+	now       time.Time
+	wire      string
+	inactive  bool
+	owner     *fakeOwner
+	rate      *rate
+	revisions *revisions
+	config    authorizationhttp.Config
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{now: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC), owner: &fakeOwner{outcome: authorization.Allow}, rate: &rate{}}
+	f := &fixture{now: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC), owner: &fakeOwner{outcome: authorization.Allow}, rate: &rate{}, revisions: &revisions{values: []authorization.Revision{9}}}
 	token, _ := session.NewToken(32)
 	f.wire, _ = token.Reveal()
 	key, _ := session.NewDigestKey(1, make([]byte, 32))
@@ -120,7 +134,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f.config = authorizationhttp.Config{
 		Network:  identityhttp.NetworkConfig{Limits: identityhttp.Limits{MaximumHeaderBytes: 32768, MaximumURLBytes: 2048, MaximumBodyBytes: 4096, MaximumDecodedBytes: 4096, MaximumFields: 32, MaximumDepth: 4}, MaximumForwardedHops: 1, TenantHosts: []identityhttp.TenantHost{{Host: "tenant.example", TenantID: "tenant-a"}}},
-		Sessions: sessions, Cookie: cookie, Owners: owners{f.owner}, Revisions: revisions{current: 9}, Rate: f.rate,
+		Sessions: sessions, Cookie: cookie, Owners: owners{f.owner}, Revisions: f.revisions, SafeRate: f.rate,
 		Now: func() time.Time { return f.now }, MaximumDuration: 2 * time.Second, PermissionCheck: true,
 	}
 	return f
@@ -182,7 +196,7 @@ func TestPermissionCheckAsksAsTheSessionActorAndReturnsOnlyTheDecision(t *testin
 		t.Fatal("owner question", got)
 	}
 	if len(f.rate.calls) != 1 || f.rate.calls[0] != "identity.admin.permission-check|tenant-a|admin-a" {
-		t.Fatal("shared administrative quota not charged for the actor", f.rate.calls)
+		t.Fatal("rate.safe not charged for the actor", f.rate.calls)
 	}
 	f.owner.outcome = authorization.Deny
 	if code, body, _ := serve(t, h, f.request(question)); code != 200 || body["decision"].(map[string]any)["outcome"] != "deny" || body["decision"].(map[string]any)["revision"] != float64(9) {
@@ -210,7 +224,8 @@ func TestPermissionCheckMapsOwnerRefusals(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.owner.err = failure
-			if code, body, _ := serve(t, f.handler(t), f.request(question)); code != c.code || body["error"] != c.wire || len(body) != 1 {
+			// An explicit revision keeps the race retry out of this mapping.
+			if code, body, _ := serve(t, f.handler(t), f.request(question+"&revision=9")); code != c.code || body["error"] != c.wire || len(body) != 1 {
 				t.Fatal("owner refusal mapping", code, body)
 			}
 		})
@@ -235,6 +250,8 @@ func TestPermissionCheckRejectsBadTransportBeforeTheOwner(t *testing.T) {
 		"unmapped-host":   {func(r *http.Request) { r.Host = "other.example" }, 421},
 		"plaintext":       {func(r *http.Request) { r.TLS = nil }, 400},
 		"post":            {func(r *http.Request) { r.Method = http.MethodPost }, 405},
+		"cross-site":      {func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }, 403},
+		"navigation":      {func(r *http.Request) { r.Header.Set("Sec-Fetch-Mode", "navigate") }, 403},
 		"bad-subject-kind": {func(r *http.Request) {
 			r.URL.RawQuery = strings.Replace(r.URL.RawQuery, "subject_kind=user", "subject_kind=robot", 1)
 		}, 400},
@@ -275,7 +292,7 @@ func TestNewFeatureRequiresEveryDependency(t *testing.T) {
 		"no-sessions":  func(c *authorizationhttp.Config) { c.Sessions = nil },
 		"no-owners":    func(c *authorizationhttp.Config) { c.Owners = nil },
 		"no-revisions": func(c *authorizationhttp.Config) { c.Revisions = nil },
-		"no-rate":      func(c *authorizationhttp.Config) { c.Rate = nil },
+		"no-rate":      func(c *authorizationhttp.Config) { c.SafeRate = nil },
 		"no-clock":     func(c *authorizationhttp.Config) { c.Now = nil },
 		"no-cookie":    func(c *authorizationhttp.Config) { c.Cookie = session.CookiePolicy{} },
 		"long":         func(c *authorizationhttp.Config) { c.MaximumDuration = time.Minute },
@@ -285,5 +302,95 @@ func TestNewFeatureRequiresEveryDependency(t *testing.T) {
 		if _, err := authorizationhttp.NewFeature(f.config); err == nil {
 			t.Fatal("feature built without", name)
 		}
+	}
+}
+
+func permissionCheckKind(t *testing.T, kind authorization.AdminPermissionCheckErrorKind) error {
+	t.Helper()
+	failure, err := authorization.NewAdminPermissionCheckError(kind, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return failure
+}
+
+func TestPermissionCheckAllowsSameOriginFetchMetadata(t *testing.T) {
+	f := newFixture(t)
+	r := f.request(question)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.Header.Set("Sec-Fetch-Mode", "cors")
+	if code, body, _ := serve(t, f.handler(t), r); code != 200 {
+		t.Fatal("same-origin fetch refused", code, body)
+	}
+}
+
+func TestPermissionCheckRetriesAFilledRevisionOnceAfterARace(t *testing.T) {
+	f := newFixture(t)
+	// The catalog moved between filling the revision and the owner's compare.
+	f.revisions.values = []authorization.Revision{9, 10}
+	f.owner.errs = []error{permissionCheckKind(t, authorization.AdminPermissionCheckInvalidInput)}
+	code, body, _ := serve(t, f.handler(t), f.request(question))
+	if code != 200 || body["decision"].(map[string]any)["revision"] != float64(10) || len(f.owner.requests) != 2 || f.owner.requests[1].Context.PolicyRevision != 10 {
+		t.Fatal("filled revision not retried at the new current one", code, body, len(f.owner.requests))
+	}
+	f = newFixture(t)
+	f.owner.err = permissionCheckKind(t, authorization.AdminPermissionCheckInvalidInput)
+	if code, body, _ := serve(t, f.handler(t), f.request(question)); code != 409 || body["error"] != "revision_conflict" || len(f.owner.requests) != 2 {
+		t.Fatal("a repeated race on a well-formed request was not a 409", code, body, len(f.owner.requests))
+	}
+	f = newFixture(t)
+	f.owner.err = permissionCheckKind(t, authorization.AdminPermissionCheckInvalidInput)
+	if code, body, _ := serve(t, f.handler(t), f.request(question+"&revision=8")); code != 400 || len(f.owner.requests) != 1 {
+		t.Fatal("an explicit stale revision was retried", code, body, len(f.owner.requests))
+	}
+}
+
+func TestPermissionCheckRetriesUnavailableOnce(t *testing.T) {
+	f := newFixture(t)
+	f.owner.errs = []error{permissionCheckKind(t, authorization.AdminPermissionCheckUnavailable)}
+	if code, body, _ := serve(t, f.handler(t), f.request(question)); code != 200 || len(f.owner.requests) != 2 {
+		t.Fatal("unavailable answer not rerun once", code, body, len(f.owner.requests))
+	}
+	f = newFixture(t)
+	f.owner.err = permissionCheckKind(t, authorization.AdminPermissionCheckUnavailable)
+	if code, body, _ := serve(t, f.handler(t), f.request(question)); code != 503 || len(f.owner.requests) != 2 {
+		t.Fatal("unavailable retried more than once or not mapped to 503", code, body, len(f.owner.requests))
+	}
+	f = newFixture(t)
+	f.owner.err = permissionCheckKind(t, authorization.AdminPermissionCheckForbidden)
+	if code, _, _ := serve(t, f.handler(t), f.request(question)); code != 403 || len(f.owner.requests) != 1 {
+		t.Fatal("a definite refusal was retried", code, len(f.owner.requests))
+	}
+}
+
+func TestPermissionCheckDocumentsItsQueryAndClosedResponse(t *testing.T) {
+	f := newFixture(t)
+	feature, err := authorizationhttp.NewFeature(f.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, document, err := identityhttp.NewDocumentedHandler(t.Context(), identityhttp.DocumentConfig{Title: "test", Version: "1"}, identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(document.JSON(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	get := doc["paths"].(map[string]any)["/v1/admin/permission-check"].(map[string]any)["get"].(map[string]any)
+	names := map[string]bool{}
+	for _, p := range get["parameters"].([]any) {
+		names[p.(map[string]any)["name"].(string)] = true
+	}
+	for _, want := range []string{"subject_kind", "subject_id", "action", "resource_type", "resource_id", "revision"} {
+		if !names[want] {
+			t.Fatal("OpenAPI lacks query parameter", want, names)
+		}
+	}
+	if _, ok := get["responses"].(map[string]any)["409"]; !ok {
+		t.Fatal("OpenAPI lacks the revision conflict response")
+	}
+	if !strings.Contains(string(document.JSON()), "AuthorizationAdminCookie") {
+		t.Fatal("OpenAPI lacks the cookie security scheme")
 	}
 }

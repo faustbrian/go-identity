@@ -34,15 +34,16 @@ type Revisions interface {
 	CurrentRevision(context.Context) (authorization.Revision, error)
 }
 
-// Rate is the shared administrative quota. Nil error admits; ErrRateLimited
-// carries 1..60 whole seconds; anything else fails closed.
-type Rate interface {
+// SafeRate is the shared rate.safe quota, which http/catalog.json selects for
+// identity.admin.permission-check; *identityhttp.SafeRateLimiter implements
+// it. Only an admitted result passes; a known limit carries 1..60 seconds.
+type SafeRate interface {
 	Configured() bool
-	AdmitAuthorizationAdministration(context.Context, identityhttp.NetworkFacts, string, identity.UserID) (time.Duration, error)
+	Admit(context.Context, identityhttp.NetworkFacts, string, identity.UserID) (identityhttp.SafeRateResult, error)
 }
 
 // Config selects the routes. Network is copied; Sessions, Owners, Revisions
-// and Rate are borrowed and must outlive concurrent requests. Cookie is the
+// and SafeRate are borrowed and must outlive concurrent requests. Cookie is the
 // original session cookie policy; MaximumDuration is 1ms..30s.
 type Config struct {
 	Network         identityhttp.NetworkConfig
@@ -50,7 +51,7 @@ type Config struct {
 	Cookie          session.CookiePolicy
 	Owners          Owners
 	Revisions       Revisions
-	Rate            Rate
+	SafeRate        SafeRate
 	Now             func() time.Time
 	MaximumDuration time.Duration
 	PermissionCheck bool
@@ -58,7 +59,7 @@ type Config struct {
 
 // NewFeature builds the selected routes. At least one route must be selected.
 func NewFeature(c Config) (identityhttp.Feature, error) {
-	if !c.PermissionCheck || c.Sessions == nil || !c.Sessions.Configured() || missing(c.Owners) || missing(c.Revisions) || missing(c.Rate) || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
+	if !c.PermissionCheck || c.Sessions == nil || !c.Sessions.Configured() || missing(c.Owners) || missing(c.Revisions) || missing(c.SafeRate) || !c.SafeRate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
@@ -68,6 +69,9 @@ func NewFeature(c Config) (identityhttp.Feature, error) {
 	}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "authorization", OperationID: permissionCheckOperation, Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: maximumResponseBytes})
 	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	if op.Wire, err = permissionCheckWire(c.Cookie); err != nil {
 		return identityhttp.Feature{}, err
 	}
 	operations = append(operations, op)
