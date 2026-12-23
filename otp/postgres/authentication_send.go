@@ -536,12 +536,17 @@ func (p *authenticationSendContributor) ApplyFeature(ctx context.Context, w kern
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	spec.Fields = base
-	if command, err = sendCommandWithBearer(spec, command); err != nil {
-		return identity.FeatureReceipt{}, err
+	// The kernel identifies Work's command by value; a definite refusal must
+	// name the invoked command, never the projection without CAPTCHA custody.
+	invoked := command
+	if len(captcha) != 0 {
+		spec.Fields = base
+		if command, err = sendCommandWithBearer(spec, command); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	if isSuppressedSend(command) {
-		return p.applySuppressedSend(ctx, w, command, captcha)
+		return p.applySuppressedSend(ctx, w, command, invoked, captcha)
 	}
 	original, err := p.store.originalFromGenerated(ctx, command)
 	if err != nil {
@@ -575,7 +580,7 @@ func (p *authenticationSendContributor) ApplyFeature(ctx context.Context, w kern
 	// Kernel checks the original admission again after all SQL waits and at
 	// the final commit boundary; this owner introduces no second transaction.
 	receipt, err := phase.applyIssuance(ctx, w, restored, p)
-	return receipt, denySendLimited(ctx, w, p, command, err)
+	return receipt, denySendLimited(ctx, w, p, invoked, err)
 }
 
 // A retained preparation is not live originating-session authority. Recheck
