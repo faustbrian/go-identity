@@ -23,7 +23,16 @@ var otpIssuanceOperations = []identity.FeatureOperation{
 	// The phone signup verification send; a number already taken charges
 	// the same family without issuing.
 	{Owner: "identity/phone", OperationID: "identity.phone.send-verification", SchemaID: "identity.phone.send-verification.signup.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow},
+	// The MFA OTP sends: enrollment for a signed-in user and the login
+	// challenge's send for an anonymous flow.
+	otpMFAEnrollmentSendOperation,
+	otpMFALoginSendOperation,
 }
+
+var (
+	otpMFAEnrollmentSendOperation = identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.otp-send", SchemaID: "mfa-otp-send", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+	otpMFALoginSendOperation      = identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.otp-send", SchemaID: "mfa-otp-send", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
+)
 
 // OTPSendLimitedOperation reports whether op may journal
 // FeatureFailureOTPSendLimited; owners pin their send operations with it.
@@ -68,6 +77,10 @@ func otpSendLimitedActor(op identity.FeatureOperation, b identity.CommandBinding
 // request, or with public auditing the authentication attempt (and, for a
 // suppressed send for a user, that user).
 func otpSendLimitedSubject(op identity.FeatureOperation, subjectType string, b identity.CommandBinding) bool {
+	if op == otpMFAEnrollmentSendOperation || op == otpMFALoginSendOperation {
+		// An MFA send's plan subject is the factor it sends for.
+		return subjectType == "factor"
+	}
 	if op == identity.OTPPasswordResetRequestOperation() {
 		// The reset request plan's subject is the user, for a real and a
 		// suppressed reset alike.

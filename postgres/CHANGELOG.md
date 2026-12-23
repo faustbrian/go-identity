@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Allow `FeatureFailureOTPSendLimited` on the MFA OTP enrollment send and
+  the MFA login challenge's send, whose plan subject is the factor.
+
 - `Repository.PrivacyExportRequestState` refuses an absent subject with
   `ForbiddenError` instead of `ErrUserAbsent`, which HTTP answered as an
   outage (503).
