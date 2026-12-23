@@ -63,6 +63,32 @@ func rejectReferenceSigninToken(t *testing.T, c *reference.StoreConfiguration, r
 	}
 }
 
+// setReferenceOIDCCredential enables or disables the linked user's provider
+// credential for the controlled OIDC provider, the stored state a disabled
+// credential or suspended sign-in method leaves behind.
+func setReferenceOIDCCredential(t *testing.T, ctx context.Context, d reference.ReferenceDependencies, user identity.UserID, enabled bool) {
+	t.Helper()
+	changed, err := d.PostgreSQL.Raw().Exec(ctx, `UPDATE identity.credential_references c SET enabled=$3
+ FROM identity.account_credentials m JOIN identity.accounts a ON a.tenant_id=m.tenant_id AND a.user_id=m.user_id AND a.account_id=m.account_id
+ WHERE c.tenant_id=m.tenant_id AND c.user_id=m.user_id AND c.credential_id=m.credential_id AND a.tenant_id=$1 AND a.user_id=$2 AND a.provider='reference-oidc'`, otpTenant, user, enabled)
+	if err != nil || changed.RowsAffected() != 1 {
+		t.Fatal("could not change the linked provider credential", err)
+	}
+}
+
+// setReferenceMFAActive marks the linked user MFA-enrolled or not.
+func setReferenceMFAActive(t *testing.T, ctx context.Context, d reference.ReferenceDependencies, user identity.UserID, active bool) {
+	t.Helper()
+	factors := 0
+	if active {
+		factors = 1
+	}
+	changed, err := d.PostgreSQL.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=$3 WHERE tenant_id=$1 AND user_id=$2`, otpTenant, user, factors)
+	if err != nil || changed.RowsAffected() != 1 {
+		t.Fatal("could not change the linked user's MFA enrollment", err)
+	}
+}
+
 // platformToken describes one ID token a platform SDK could present.
 type platformToken struct {
 	subject, nonce string
@@ -282,17 +308,22 @@ func proveNativeSocialSigninToken(t *testing.T, ctx context.Context, c reference
 	if _, err := present(unlinked.State, f.provider.platformIDToken(t, "stable-provider-subject", unlinked.Nonce)); !errors.As(err, new(oauth.SigninTokenReplayedError)) {
 		t.Fatal("retry after an unlinked-subject refusal was not replayed", err)
 	}
-	enrolled, err := d.PostgreSQL.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=1 WHERE tenant_id=$1 AND user_id=$2`, r.TenantID, f.user)
-	if err != nil || enrolled.RowsAffected() != 1 {
-		t.Fatal("could not mark the linked user MFA-enrolled", err)
+	setReferenceOIDCCredential(t, ctx, d, f.user, false)
+	disabled := startWith("native-social-token-disabled", true)
+	// The redirect path shares this account read and is controlled by the
+	// unlinked and MFA rows; one more redirect start on this flow exceeds its
+	// start admission, so this row checks the token path only.
+	_, tokenErr = present(disabled.State, f.provider.platformIDToken(t, "stable-provider-subject", disabled.Nonce))
+	if !errors.As(tokenErr, new(identity.ForbiddenError)) || !erased(disabled.TransactionID) {
+		t.Fatalf("disabled provider credential was not a definite refusal closing its transaction: %T", tokenErr)
 	}
+	setReferenceOIDCCredential(t, ctx, d, f.user, true)
+	setReferenceMFAActive(t, ctx, d, f.user, true)
 	mfa := startWith("native-social-token-mfa", true)
 	_, tokenErr = present(mfa.State, f.provider.platformIDToken(t, "stable-provider-subject", mfa.Nonce))
 	redirectErr = redirectOutcome("native-social-redirect-mfa", "stable-provider-subject")
 	definite("MFA-enrolled user", tokenErr, redirectErr, mfa.TransactionID)
-	if _, err := d.PostgreSQL.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=0 WHERE tenant_id=$1 AND user_id=$2`, r.TenantID, f.user); err != nil {
-		t.Fatal(err)
-	}
+	setReferenceMFAActive(t, ctx, d, f.user, false)
 	exchanged := f.provider.exchanges.Load()
 
 	// An at_hash claim is accepted unverified; the session goes through the
@@ -326,7 +357,7 @@ func proveNativeSocialSigninToken(t *testing.T, ctx context.Context, c reference
 
 // The real configured graph links the account first. A fresh browser takes the
 // public preauth, token-mode start and signin-token routes over HTTPS.
-func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID) {
+func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, d reference.ReferenceDependencies) {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -433,6 +464,35 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 	refused(present(forgedState, forged), http.StatusForbidden, "forged token was not a definite denial", "denied")
 	refused(present(forgedState, forged), http.StatusConflict, "same forged token retry was not replayed", "replayed")
 	refused(signinToken(origin, forgedState, "stable-provider-subject", forgedNonce), http.StatusConflict, "corrected token reopened a refused transaction", "replayed")
+
+	// An unlinked subject, a disabled provider credential and an MFA-enrolled
+	// user are indistinguishable to the caller: the same definite refusal,
+	// byte for byte, with no hint which account state refused it.
+	publicRefusal := func(key, subject string, prepare, restore func()) string {
+		t.Helper()
+		refusedState, refusedNonce := startToken(key)
+		prepare()
+		defer restore()
+		out := signinToken(origin, refusedState, subject, refusedNonce)
+		body, err := io.ReadAll(out.Body)
+		out.Body.Close()
+		if err != nil || out.StatusCode != http.StatusForbidden || len(out.Cookies()) != 0 || out.Header.Get("Location") != "" {
+			t.Fatal("account refusal was not a definite non-issuing 403", key, out.StatusCode, err)
+		}
+		refused(signinToken(origin, refusedState, "stable-provider-subject", refusedNonce), http.StatusConflict, "retry after an account refusal was not replayed", "replayed")
+		var headers []string
+		for _, name := range []string{"Content-Type", "Cache-Control", "Referrer-Policy", "X-Content-Type-Options", "Retry-After"} {
+			headers = append(headers, name+"="+out.Header.Get(name))
+		}
+		return strings.Join(headers, "\n") + "\n" + string(body)
+	}
+	none := func() {}
+	unlinkedResponse := publicRefusal("reference-http-token-unlinked", "unlinked-provider-subject", none, none)
+	disabledResponse := publicRefusal("reference-http-token-disabled", "stable-provider-subject", func() { setReferenceOIDCCredential(t, ctx, d, user, false) }, func() { setReferenceOIDCCredential(t, ctx, d, user, true) })
+	mfaResponse := publicRefusal("reference-http-token-mfa", "stable-provider-subject", func() { setReferenceMFAActive(t, ctx, d, user, true) }, func() { setReferenceMFAActive(t, ctx, d, user, false) })
+	if unlinkedResponse != disabledResponse || unlinkedResponse != mfaResponse || !strings.HasSuffix(unlinkedResponse, `{"error":"denied"}`+"\n") {
+		t.Fatalf("account refusals are distinguishable over HTTPS:\n%s\n---\n%s\n---\n%s", unlinkedResponse, disabledResponse, mfaResponse)
+	}
 
 	out := signinToken(origin, state, "stable-provider-subject", nonce)
 	var status struct{ Status string }

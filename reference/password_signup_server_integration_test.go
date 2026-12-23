@@ -6332,7 +6332,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				proveNativeSocialSignin(t, ctx, c, deps, origin, "complete", &nativeSigninCompletionFixture{provider: socialIssuer, user: user, mode: extensions.socialOIDCNativeMode})
 			}
 			if extensions.socialOIDCHTTPSigninToken {
-				proveReferenceSocialSigninTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user)
+				proveReferenceSocialSigninTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, deps)
 			}
 			if extensions.socialOIDCHTTPSignin {
 				if witness := extensions.organizationOAuthReadHTTP; witness != nil {
