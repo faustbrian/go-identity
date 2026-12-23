@@ -19,7 +19,12 @@ pg_bin="${PG_BIN:?PG_BIN must name the PostgreSQL bin directory}"
 work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/reference-ci.XXXXXX")"
 pg="$work/postgres"
 server=""
+outage=""
 cleanup() {
+  if [[ -n "$outage" ]]; then
+    kill "$outage" 2>/dev/null || true
+    wait "$outage" 2>/dev/null || true
+  fi
   if [[ -n "$server" ]]; then
     # SIGINT is PostgreSQL's fast shutdown.
     kill -INT "$server" 2>/dev/null || true
@@ -99,6 +104,22 @@ if [[ -n "${VALKEY_TLS_STANDALONE_ENDPOINT:-}" ]]; then
   cp "$VALKEY_TLS_STANDALONE_PASSWORD_FILE" "$cache/password"
   cp "$VALKEY_TLS_STANDALONE_CA_FILE" "$cache/server.crt"
   export IDENTITY_REFERENCE_SESSION_CACHE_FIXTURE="$cache"
+  # The session-cache tests request an owned outage by writing pause and wait
+  # for paused; withdrawing pause asks for the cache back. Freezing the
+  # container makes every cache call time out while the primary stays healthy.
+  container="${VALKEY_TLS_STANDALONE_CONTAINER:?testenv must name the standalone Valkey container}"
+  [[ "$container" == golib-valkey-tls-standalone-*-primary ]] || { echo "unexpected standalone Valkey container" >&2; exit 1; }
+  (
+    while :; do
+      if [[ -e "$cache/pause" && ! -e "$cache/paused" ]]; then
+        docker pause "$container" >/dev/null && touch "$cache/paused"
+      elif [[ ! -e "$cache/pause" && -e "$cache/paused" ]]; then
+        docker unpause "$container" >/dev/null && rm -f "$cache/paused"
+      fi
+      sleep 0.05
+    done
+  ) &
+  outage=$!
 fi
 
 # Browser interoperability tests drive a local Chrome when one is installed.

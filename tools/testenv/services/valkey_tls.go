@@ -163,6 +163,8 @@ func startValkeyTLSTopology(ctx context.Context, manager Manager, lease *Lease, 
 		lease.environment["VALKEY_TLS_STANDALONE_SERVER_NAME"] = valkeyTLSServerName
 		lease.environment["VALKEY_TLS_STANDALONE_CA_FILE"] = filepath.Join(topology.directory, "ca.crt")
 		lease.environment["VALKEY_TLS_STANDALONE_PASSWORD_FILE"] = filepath.Join(topology.directory, "password")
+		// Fixtures that simulate an outage pause and unpause this container.
+		lease.environment["VALKEY_TLS_STANDALONE_CONTAINER"] = topology.primary
 		lease.identities["valkey-tls-standalone"] = identity
 		return nil
 	}

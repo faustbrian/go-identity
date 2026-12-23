@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -225,6 +227,25 @@ func (p *referenceSessionCacheProof) prove(t *testing.T, ctx context.Context, c 
 	if err := os.WriteFile(filepath.Join(p.fixture, "pause"), []byte("pause"), 0600); err != nil {
 		t.Fatal("owned outage request failed")
 	}
+	// The outage belongs to this test: withdrawing the request asks the
+	// fixture to resume, and later tests sharing the cache wait for it.
+	t.Cleanup(func() {
+		if err := os.Remove(filepath.Join(p.fixture, "pause")); err != nil {
+			t.Error("owned outage withdrawal failed")
+			return
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			if _, err := os.Stat(filepath.Join(p.fixture, "paused")); errors.Is(err, fs.ErrNotExist) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Error("owned cache outage did not end")
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
 	deadline := time.NewTimer(3 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(10 * time.Millisecond)
