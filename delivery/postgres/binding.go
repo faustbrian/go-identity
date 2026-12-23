@@ -144,15 +144,56 @@ func bindingField(wire []byte, limit uint32) (string, []byte, bool) {
 	return string(wire[4:end]), wire[end:], true
 }
 
-// Management is intentionally user-only. SQL subject text is not a namespace:
-// an anonymous flow can have the same spelling as an unrelated user. Check the
-// immutable installed binding before disclosing state or applying an effect.
+// Subject text is not a namespace: an anonymous flow can have the same
+// spelling as an unrelated user. Every lookup by subject_id must therefore be
+// confirmed against the immutable installed binding's own subject kind before
+// disclosing state or applying an effect.
+//
+// Management (status-get, cancel) is intentionally user-only: it is a user
+// acting on their own deliveries. Provider receipts and reconciliation are
+// provider/worker operations bound to provider, tenant and effect, so they
+// accept either kind through decodeTargetBinding, which matches the kind
+// exactly and never subject text alone.
 func decodeUserBinding(wire []byte, deployment, tenant, effect, user string) (payloadBinding, error) {
 	b, err := decodeBinding(wire)
 	if err != nil {
 		return payloadBinding{}, delivery.ErrUnavailable
 	}
 	if b.Command.AnonymousFlowID != "" || string(b.Command.UserID) != user || b.Deployment != deployment || string(b.Command.TenantID) != tenant || b.Intent.EffectID != effect || b.Intent.SubjectID != user {
+		return payloadBinding{}, delivery.ErrNotFound
+	}
+	return b, nil
+}
+
+// deliveryTarget is the exact subject of one delivery effect: a user or an
+// anonymous flow, never both. It comes from the trusted command binding.
+type deliveryTarget struct {
+	subject string
+	flow    bool
+}
+
+func userTarget(user string) deliveryTarget { return deliveryTarget{subject: user} }
+
+func bindingTarget(b identity.CommandBinding) deliveryTarget {
+	if b.AnonymousFlowID != "" {
+		return deliveryTarget{subject: b.AnonymousFlowID, flow: true}
+	}
+	return deliveryTarget{subject: string(b.UserID)}
+}
+
+// decodeTargetBinding accepts the installed binding only when its subject kind
+// and identity both match the target: a flow target needs AnonymousFlowID set
+// and equal with no user, a user target the user binding exactly as
+// decodeUserBinding. A flow and a user spelled alike never cross.
+func decodeTargetBinding(wire []byte, deployment, tenant, effect string, target deliveryTarget) (payloadBinding, error) {
+	if !target.flow {
+		return decodeUserBinding(wire, deployment, tenant, effect, target.subject)
+	}
+	b, err := decodeBinding(wire)
+	if err != nil {
+		return payloadBinding{}, delivery.ErrUnavailable
+	}
+	if b.Command.UserID != "" || b.Command.AnonymousFlowID != target.subject || target.subject == "" || b.Deployment != deployment || string(b.Command.TenantID) != tenant || b.Intent.EffectID != effect || b.Intent.SubjectID != target.subject {
 		return payloadBinding{}, delivery.ErrNotFound
 	}
 	return b, nil

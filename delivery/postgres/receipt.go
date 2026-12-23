@@ -37,17 +37,18 @@ func (s *receiptStore) digests(q delivery.ReceiptRecordRequest) ([32]byte, [32]b
 	return event, evidence
 }
 
-func (s *receiptStore) recordIn(ctx context.Context, sql cancellationSQL, q delivery.ReceiptRecordRequest, subject string) (delivery.ReceiptRecordResult, error) {
+func (s *receiptStore) recordIn(ctx context.Context, sql cancellationSQL, q delivery.ReceiptRecordRequest, target deliveryTarget) (delivery.ReceiptRecordResult, error) {
 	if s == nil || q.Validate() != nil {
 		return delivery.ReceiptRecordResult{}, delivery.ErrInvalidInput
 	}
 	event, evidence := s.digests(q)
-	return s.recordEvidenceIn(ctx, sql, q, subject, event, evidence)
+	return s.recordEvidenceIn(ctx, sql, q, target, event, evidence)
 }
 
 // Only owned command decoding supplies precomputed evidence digests. Raw
 // callback identities must never become kernel-journal fields.
-func (s *receiptStore) recordEvidenceIn(ctx context.Context, sql cancellationSQL, q delivery.ReceiptRecordRequest, subject string, event, evidence [32]byte) (delivery.ReceiptRecordResult, error) {
+func (s *receiptStore) recordEvidenceIn(ctx context.Context, sql cancellationSQL, q delivery.ReceiptRecordRequest, target deliveryTarget, event, evidence [32]byte) (delivery.ReceiptRecordResult, error) {
+	subject := target.subject
 	if ctx == nil || s == nil || !safeID(s.deployment, false) || s.namespaceKey == ([32]byte{}) || event == ([32]byte{}) || evidence == ([32]byte{}) || sql.scan == nil || sql.exec == nil || q.Validate() != nil || validateCancellation(delivery.CancelRequest{TenantID: q.TenantID, IntentID: q.IntentID, Reason: "provider-receipt"}, subject) != nil {
 		return delivery.ReceiptRecordResult{}, delivery.ErrInvalidInput
 	}
@@ -64,7 +65,7 @@ func (s *receiptStore) recordEvidenceIn(ctx context.Context, sql cancellationSQL
 	if err != nil {
 		return delivery.ReceiptRecordResult{}, attemptFailure(ctx, err)
 	}
-	if _, err := decodeUserBinding(bindingAAD, s.deployment, string(q.TenantID), string(q.IntentID), subject); err != nil {
+	if _, err := decodeTargetBinding(bindingAAD, s.deployment, string(q.TenantID), string(q.IntentID), target); err != nil {
 		return delivery.ReceiptRecordResult{}, err
 	}
 	if provider != q.Provider || current.noop {

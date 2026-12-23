@@ -22,6 +22,20 @@ func ReconcileOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "identity/delivery", OperationID: "identity.delivery.reconcile", SchemaID: "identity-delivery-query-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 }
 
+// ReconcileFlowOperation identifies reconciliation of a delivery whose subject
+// is an anonymous flow. Bind it with AnonymousFlowID set, no UserID, and
+// authorize against resource identity.anonymous-flow/<flow>.
+func ReconcileFlowOperation() identity.FeatureOperation {
+	return identity.FeatureOperation{Owner: "identity/delivery", OperationID: "identity.delivery.reconcile", SchemaID: "identity-delivery-query-flow-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
+}
+
+func reconcileOperationFor(b identity.CommandBinding) identity.FeatureOperation {
+	if b.AnonymousFlowID != "" {
+		return ReconcileFlowOperation()
+	}
+	return ReconcileOperation()
+}
+
 type reconciliationPrepared struct {
 	request, query  [32]byte
 	providerVersion uint64
@@ -42,15 +56,15 @@ func (*reconciliationQueryContributor) Descriptor() identitypostgres.Contributor
 	return identitypostgres.ContributorDescriptor{Owner: "identity/delivery/postgres", ContractID: "identity.delivery.reconcile", Version: 2}
 }
 func (*reconciliationQueryContributor) FeatureOperations() []identity.FeatureOperation {
-	return []identity.FeatureOperation{ReconcileOperation()}
+	return []identity.FeatureOperation{ReconcileOperation(), ReconcileFlowOperation()}
 }
 
 func newReconciliationQueryCommand(b identity.CommandBinding, q delivery.ReceiptRecordRequest, version uint64, step int64, before, after [32]byte, store *receiptStore, p reconciliationPrepared) (identity.Command, error) {
-	if b.ValidateFor(ReconcileOperation()) != nil || p.request == ([32]byte{}) || p.query == ([32]byte{}) {
+	if b.ValidateFor(reconcileOperationFor(b)) != nil || p.request == ([32]byte{}) || p.query == ([32]byte{}) {
 		return identity.Command{}, delivery.ErrInvalidInput
 	}
 	legacy := b
-	op := reconciliationOperation()
+	op := reconciliationOperationFor(b)
 	legacy.OperationID, legacy.SchemaID, legacy.SchemaVersion = op.OperationID, op.SchemaID, op.SchemaVersion
 	command, err := newReconciliationEvidenceCommand(legacy, q, version, step, before, after, store, queryEvidence)
 	if err != nil {
@@ -58,13 +72,13 @@ func newReconciliationQueryCommand(b identity.CommandBinding, q delivery.Receipt
 	}
 	spec, _ := command.Feature()
 	spec.Binding = b
-	spec.Operation = ReconcileOperation()
+	spec.Operation = reconcileOperationFor(b)
 	spec.Fields = append(spec.Fields, identity.FeatureField{Name: "delivery.query-request", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.request[:]}}, identity.FeatureField{Name: "delivery.query-evidence", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.query[:]}})
 	return identity.NewFeatureCommand(spec)
 }
 func decodeReconciliationQuery(command identity.Command) (identity.Command, [32]byte, [32]byte, error) {
 	spec, ok := command.Feature()
-	if !ok || spec.Operation != ReconcileOperation() || spec.Binding.ValidateFor(ReconcileOperation()) != nil || len(spec.Fields) != 12 {
+	if !ok || spec.Operation != reconcileOperationFor(spec.Binding) || spec.Binding.ValidateFor(spec.Operation) != nil || len(spec.Fields) != 12 {
 		return identity.Command{}, [32]byte{}, [32]byte{}, delivery.ErrInvalidInput
 	}
 	var request, evidence [32]byte
@@ -87,7 +101,7 @@ func decodeReconciliationQuery(command identity.Command) (identity.Command, [32]
 		return identity.Command{}, request, evidence, delivery.ErrInvalidInput
 	}
 	spec.Fields = fields
-	spec.Operation = reconciliationOperation()
+	spec.Operation = reconciliationOperationFor(spec.Binding)
 	spec.Binding.OperationID, spec.Binding.SchemaID, spec.Binding.SchemaVersion = spec.Operation.OperationID, spec.Operation.SchemaID, spec.Operation.SchemaVersion
 	legacy, err := identity.NewFeatureCommand(spec)
 	if err != nil {
@@ -100,19 +114,20 @@ func decodeReconciliationQuery(command identity.Command) (identity.Command, [32]
 }
 func (c *reconciliationQueryContributor) ValidateFeatureCommand(command identity.Command, p identitypostgres.CommandPlan) error {
 	legacy, _, _, err := decodeReconciliationQuery(command)
-	if c == nil || c.native == nil || c.codec == nil || err != nil || p.Feature == nil || p.Feature.Contributor != c.Descriptor() || p.Feature.Operation != ReconcileOperation() {
+	spec, _ := command.Feature()
+	if c == nil || c.native == nil || c.codec == nil || err != nil || p.Feature == nil || p.Feature.Contributor != c.Descriptor() || p.Feature.Operation != spec.Operation {
 		return delivery.ErrInvalidInput
 	}
 	copyPlan := p
 	feature := *p.Feature
 	feature.Contributor = c.native.Descriptor()
-	feature.Operation = reconciliationOperation()
+	feature.Operation = reconciliationOperationFor(spec.Binding)
 	copyPlan.Feature = &feature
 	_, _, _, _, version, _, _, _, err := decodeReconciliationEvidence(legacy, queryEvidence)
 	if err != nil {
 		return err
 	}
-	return c.native.validatePlan(copyPlan, version)
+	return c.native.validatePlan(copyPlan, version, feature.Operation)
 }
 func (c *reconciliationQueryContributor) ApplyFeature(ctx context.Context, w identitypostgres.Work, command identity.Command) (identity.FeatureReceipt, error) {
 	if ctx == nil || c == nil || c.native == nil || c.codec == nil || c.prepared == nil {
@@ -125,11 +140,11 @@ func (c *reconciliationQueryContributor) ApplyFeature(ctx context.Context, w ide
 	legacy, request, query, decoded := decodeReconciliationQuery(command)
 	_, q, event, evidence, version, step, before, after, shape := decodeReconciliationEvidence(legacy, queryEvidence)
 	spec, _ := command.Feature()
-	if err != nil || decoded != nil || shape != nil || b != spec.Binding || f.Contributor != c.Descriptor() || f.Operation != ReconcileOperation() || l.EventType != "delivery.reconciled.v1" || l.BeforeVersion != version || l.AfterVersion != version+1 {
+	if err != nil || decoded != nil || shape != nil || b != spec.Binding || f.Contributor != c.Descriptor() || f.Operation != spec.Operation || l.EventType != "delivery.reconciled.v1" || l.BeforeVersion != version || l.AfterVersion != version+1 {
 		return identity.FeatureReceipt{}, delivery.ErrForbidden
 	}
 	p := c.prepared
-	if request != p.request || query != p.query || p.providerVersion == 0 || p.cursorScope.Digest != after || p.cursorScope.Deployment != c.native.store.deployment || p.cursorScope.Tenant != string(b.TenantID) || p.cursorScope.Subject != string(b.UserID) || p.cursorScope.Effect != b.RecordID || p.cursorScope.Provider != q.Provider || p.cursorScope.ProviderVersion != p.providerVersion || p.cursorScope.Generation != q.Generation || p.cursorScope.Step != step+1 || p.state != q.Status || !p.observed.Equal(q.ObservedAt) {
+	if request != p.request || query != p.query || p.providerVersion == 0 || p.cursorScope.Digest != after || p.cursorScope.Deployment != c.native.store.deployment || p.cursorScope.Tenant != string(b.TenantID) || p.cursorScope.Subject != bindingTarget(b).subject || p.cursorScope.Effect != b.RecordID || p.cursorScope.Provider != q.Provider || p.cursorScope.ProviderVersion != p.providerVersion || p.cursorScope.Generation != q.Generation || p.cursorScope.Step != step+1 || p.state != q.Status || !p.observed.Equal(q.ObservedAt) {
 		return identity.FeatureReceipt{}, delivery.ErrForbidden
 	}
 	if p.state == delivery.StateTransientFailure {
@@ -145,7 +160,7 @@ func (c *reconciliationQueryContributor) ApplyFeature(ctx context.Context, w ide
 		}
 	}
 	sql := cancellationWorkSQL(w)
-	out, err := c.native.applyIn(ctx, sql, b, q, event, evidence, version, step, before, after, ReconcileOperation(), p.retry)
+	out, err := c.native.applyIn(ctx, sql, b, q, event, evidence, version, step, before, after, spec.Operation, p.retry)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -184,11 +199,11 @@ func (c *reconciliationQueryContributor) RecoverParticipant(ctx context.Context,
 		return identitypostgres.RecoveryUnknown, delivery.ErrInvalidInput
 	}
 	b, f, l, err := w.FeatureScope(c)
-	if err != nil || f.Contributor != c.Descriptor() || f.Operation != ReconcileOperation() || l.EventType != "delivery.reconciled.v1" {
+	if err != nil || f.Contributor != c.Descriptor() || f.Operation != reconcileOperationFor(b) || l.EventType != "delivery.reconciled.v1" {
 		return identitypostgres.RecoveryUnknown, delivery.ErrForbidden
 	}
 	id, _ := base64.RawURLEncoding.DecodeString(string(b.CommandID))
-	rows, err := w.Query(ctx, `SELECT c.binding_digest,c.before_version::text,c.after_version::text,q.request_digest,q.query_digest FROM identity.delivery_reconciliation_commands c LEFT JOIN identity.delivery_reconciliation_queries q USING(deployment,tenant_id,command_id) WHERE c.deployment=$1 AND c.tenant_id=$2 AND c.command_id=$3 AND c.effect_id=$4 AND c.subject_id=$5`, c.native.store.deployment, string(b.TenantID), id, b.RecordID, string(b.UserID))
+	rows, err := w.Query(ctx, `SELECT c.binding_digest,c.before_version::text,c.after_version::text,q.request_digest,q.query_digest FROM identity.delivery_reconciliation_commands c LEFT JOIN identity.delivery_reconciliation_queries q USING(deployment,tenant_id,command_id) WHERE c.deployment=$1 AND c.tenant_id=$2 AND c.command_id=$3 AND c.effect_id=$4 AND c.subject_id=$5`, c.native.store.deployment, string(b.TenantID), id, b.RecordID, bindingTarget(b).subject)
 	if err != nil {
 		return identitypostgres.RecoveryUnknown, err
 	}

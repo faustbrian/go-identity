@@ -80,6 +80,11 @@ type ReceiptCommandRequest struct {
 // ReceiptOperation identifies the protected operation/schema, not authority.
 func ReceiptOperation() identity.FeatureOperation { return receiptOperation() }
 
+// ReceiptFlowOperation identifies the receipt operation for a delivery whose
+// subject is an anonymous flow. Bind it with AnonymousFlowID set, no UserID,
+// and authorize against resource identity.anonymous-flow/<flow>.
+func ReceiptFlowOperation() identity.FeatureOperation { return receiptFlowOperation() }
+
 func (ReceiptKeyProfile) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("delivery.postgres.ReceiptKeyProfile(redacted)"))
 }
@@ -191,7 +196,7 @@ func (s *EnqueueService) RecordReceipt(ctx context.Context, r ReceiptCommandRequ
 	if err := s.startupCheck(ctx); err != nil {
 		return delivery.ReceiptRecordResult{}, err
 	}
-	if ctx == nil || s == nil || s.executor == nil || s.keyed == nil || s.keyed.pool == nil || s.receipts == nil || r.Binding.ValidateFor(receiptOperation()) != nil || r.ExpectedStatusVersion == 0 || r.ExpectedStatusVersion == ^uint64(0) {
+	if ctx == nil || s == nil || s.executor == nil || s.keyed == nil || s.keyed.pool == nil || s.receipts == nil || r.Binding.ValidateFor(receiptOperationFor(r.Binding)) != nil || r.ExpectedStatusVersion == 0 || r.ExpectedStatusVersion == ^uint64(0) {
 		return delivery.ReceiptRecordResult{}, delivery.ErrInvalidInput
 	}
 	work, stop := context.WithTimeout(ctx, s.executor.timeout)
@@ -216,14 +221,14 @@ func (s *EnqueueService) RecordReceipt(ctx context.Context, r ReceiptCommandRequ
 	var provider, version string
 	var noop bool
 	var aad []byte
-	err = s.keyed.pool.QueryRow(work, `SELECT provider,provider_version::text,no_op,binding_aad FROM identity.delivery_intents WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND subject_id=$4`, s.keyed.deployment, string(r.Binding.TenantID), r.Binding.RecordID, string(r.Binding.UserID)).Scan(&provider, &version, &noop, &aad)
+	err = s.keyed.pool.QueryRow(work, `SELECT provider,provider_version::text,no_op,binding_aad FROM identity.delivery_intents WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND subject_id=$4`, s.keyed.deployment, string(r.Binding.TenantID), r.Binding.RecordID, bindingTarget(r.Binding).subject).Scan(&provider, &version, &noop, &aad)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return delivery.ReceiptRecordResult{}, delivery.ErrNotFound
 	}
 	if err != nil {
 		return delivery.ReceiptRecordResult{}, attemptFailure(work, err)
 	}
-	if _, err := decodeUserBinding(aad, s.keyed.deployment, string(r.Binding.TenantID), r.Binding.RecordID, string(r.Binding.UserID)); err != nil {
+	if _, err := decodeTargetBinding(aad, s.keyed.deployment, string(r.Binding.TenantID), r.Binding.RecordID, bindingTarget(r.Binding)); err != nil {
 		return delivery.ReceiptRecordResult{}, err
 	}
 	// The selected target's provider/configuration binding is immutable. Checking
@@ -271,11 +276,11 @@ func (s *EnqueueService) RecordReceipt(ctx context.Context, r ReceiptCommandRequ
 }
 
 func (e *receiptExecutor) execute(ctx context.Context, retention uint64, b identity.CommandBinding, command identity.Command, version uint64) (identity.CommandResult, error) {
-	digest, err := deliveryFeatureAuditDigest(b, receiptOperation())
+	digest, err := deliveryFeatureAuditDigest(b, receiptOperationFor(b))
 	if err != nil {
 		return identity.CommandResult{}, delivery.ErrUnavailable
 	}
-	plan := identitypostgres.CommandPlan{Contributors: e.registry.Descriptors(), SubjectType: "delivery_intent", Feature: &identitypostgres.FeatureRegistration{Contributor: e.native.Descriptor(), Operation: receiptOperation()}, Audits: []identitypostgres.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: retention, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}, Lifecycle: &identitypostgres.LifecyclePlan{EventType: "delivery.receipt-recorded.v1", BeforeVersion: version, AfterVersion: version + 1}}
+	plan := identitypostgres.CommandPlan{Contributors: e.registry.Descriptors(), SubjectType: "delivery_intent", Feature: &identitypostgres.FeatureRegistration{Contributor: e.native.Descriptor(), Operation: receiptOperationFor(b)}, Audits: []identitypostgres.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: retention, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}, Lifecycle: &identitypostgres.LifecyclePlan{EventType: "delivery.receipt-recorded.v1", BeforeVersion: version, AfterVersion: version + 1}}
 	plan, err = e.coordinator.PrepareCommandPlan(b, command, plan)
 	if err != nil {
 		return identity.CommandResult{}, err
@@ -286,7 +291,7 @@ func (e *receiptExecutor) execute(ctx context.Context, retention uint64, b ident
 	}
 	work, err := e.coordinator.Begin(ctx, reservation)
 	if err != nil {
-		return identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeUnknown, Feature: &identity.FeatureReceipt{Operation: receiptOperation()}}, err
+		return identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeUnknown, Feature: &identity.FeatureReceipt{Operation: receiptOperationFor(b)}}, err
 	}
 	defer e.coordinator.Abort(work, identity.UnavailableError{})
 	provisional, err := e.coordinator.ApplyFeature(ctx, work, command)
@@ -303,7 +308,7 @@ func (s *EnqueueService) receiptResult(ctx context.Context, r ReceiptCommandRequ
 	var before, after, provider string
 	var state int16
 	var advanced, dedup bool
-	err := s.keyed.pool.QueryRow(ctx, `SELECT binding_digest,event_digest,evidence_digest,generation,before_version::text,after_version::text,provider,result_state,advanced,deduplicated FROM identity.delivery_receipt_commands WHERE deployment=$1 AND tenant_id=$2 AND command_id=$3 AND effect_id=$4 AND subject_id=$5`, s.keyed.deployment, string(r.Binding.TenantID), id, r.Binding.RecordID, string(r.Binding.UserID)).Scan(&binding, &event, &evidence, &generation, &before, &after, &provider, &state, &advanced, &dedup)
+	err := s.keyed.pool.QueryRow(ctx, `SELECT binding_digest,event_digest,evidence_digest,generation,before_version::text,after_version::text,provider,result_state,advanced,deduplicated FROM identity.delivery_receipt_commands WHERE deployment=$1 AND tenant_id=$2 AND command_id=$3 AND effect_id=$4 AND subject_id=$5`, s.keyed.deployment, string(r.Binding.TenantID), id, r.Binding.RecordID, bindingTarget(r.Binding).subject).Scan(&binding, &event, &evidence, &generation, &before, &after, &provider, &state, &advanced, &dedup)
 	expectedBinding := cancellationBindingDigest(r.Binding)
 	expectedEvent, expectedEvidence := s.receipts.native.store.digests(q)
 	if err != nil || !hmac.Equal(binding, expectedBinding[:]) || !hmac.Equal(event, expectedEvent[:]) || !hmac.Equal(evidence, expectedEvidence[:]) || generation != int64(q.Generation) || before != strconv.FormatUint(r.ExpectedStatusVersion, 10) || after != strconv.FormatUint(r.ExpectedStatusVersion+1, 10) || provider != q.Provider || state < 2 || state > 12 || dedup && advanced {

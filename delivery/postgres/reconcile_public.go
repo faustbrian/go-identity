@@ -225,7 +225,7 @@ func (s *EnqueueService) Reconcile(ctx context.Context, r ReconcileCommandReques
 	if err := s.startupCheck(ctx); err != nil {
 		return delivery.ReconcileResult{}, err
 	}
-	if ctx == nil || s == nil || s.executor == nil || s.keyed == nil || s.keyed.pool == nil || s.reconciliation == nil || r.Binding.ValidateFor(ReconcileOperation()) != nil || r.ExpectedStatusVersion == 0 || r.ExpectedStatusVersion == math.MaxUint64 || r.ExpectedStep >= math.MaxInt64-1 || r.Generation == 0 || len(r.Checkpoint) > 43 {
+	if ctx == nil || s == nil || s.executor == nil || s.keyed == nil || s.keyed.pool == nil || s.reconciliation == nil || r.Binding.ValidateFor(reconcileOperationFor(r.Binding)) != nil || r.ExpectedStatusVersion == 0 || r.ExpectedStatusVersion == math.MaxUint64 || r.ExpectedStep >= math.MaxInt64-1 || r.Generation == 0 || len(r.Checkpoint) > 43 {
 		return delivery.ReconcileResult{}, delivery.ErrInvalidInput
 	}
 	if r.Checkpoint != "" {
@@ -247,14 +247,14 @@ func (s *EnqueueService) Reconcile(ctx context.Context, r ReconcileCommandReques
 	var provider, profile string
 	var noop bool
 	var bindingAAD []byte
-	err = s.keyed.pool.QueryRow(work, `SELECT provider,provider_version::text,no_op,binding_aad FROM identity.delivery_intents WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND subject_id=$4`, s.keyed.deployment, string(r.Binding.TenantID), r.Binding.RecordID, string(r.Binding.UserID)).Scan(&provider, &profile, &noop, &bindingAAD)
+	err = s.keyed.pool.QueryRow(work, `SELECT provider,provider_version::text,no_op,binding_aad FROM identity.delivery_intents WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND subject_id=$4`, s.keyed.deployment, string(r.Binding.TenantID), r.Binding.RecordID, bindingTarget(r.Binding).subject).Scan(&provider, &profile, &noop, &bindingAAD)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return delivery.ReconcileResult{}, delivery.ErrNotFound
 	}
 	if err != nil {
 		return delivery.ReconcileResult{}, attemptFailure(work, err)
 	}
-	if _, err := decodeUserBinding(bindingAAD, s.keyed.deployment, string(r.Binding.TenantID), r.Binding.RecordID, string(r.Binding.UserID)); err != nil {
+	if _, err := decodeTargetBinding(bindingAAD, s.keyed.deployment, string(r.Binding.TenantID), r.Binding.RecordID, bindingTarget(r.Binding)); err != nil {
 		return delivery.ReconcileResult{}, err
 	}
 	version, err := strconv.ParseUint(profile, 10, 64)
@@ -272,7 +272,7 @@ func (s *EnqueueService) Reconcile(ctx context.Context, r ReconcileCommandReques
 		return delivery.ReconcileResult{}, err
 	}
 	request := reconciliationRequestDigest(s.keyed, r, version)
-	query := identity.RecoveryQuery{CommandID: r.Binding.CommandID, TenantID: r.Binding.TenantID, UserID: r.Binding.UserID, ActorID: r.Binding.ActorID, ActorKind: r.Binding.ActorKind, OperationID: r.Binding.OperationID, RecordID: r.Binding.RecordID, LinkMode: r.Binding.LinkMode}
+	query := identity.RecoveryQuery{CommandID: r.Binding.CommandID, TenantID: r.Binding.TenantID, UserID: r.Binding.UserID, AnonymousFlowID: r.Binding.AnonymousFlowID, ActorID: r.Binding.ActorID, ActorKind: r.Binding.ActorKind, OperationID: r.Binding.OperationID, RecordID: r.Binding.RecordID, LinkMode: r.Binding.LinkMode}
 	observed, err := e.coordinator.ObserveCommandAdmission(work, query, caller)
 	if err != nil {
 		return delivery.ReconcileResult{}, admissionError(err)
@@ -374,7 +374,7 @@ func reconciliationRequestDigest(s *keyedAdmission, r ReconcileCommandRequest, p
 	return custodyMAC(s.key, "identity-delivery-query-request-v1", binding[:], keyedFields(strconv.FormatUint(r.ExpectedStatusVersion, 10), strconv.FormatUint(r.ExpectedStep, 10), strconv.FormatUint(uint64(r.Generation), 10), r.Checkpoint, strconv.FormatUint(profile, 10)))
 }
 func (s *EnqueueService) reconciliationSnapshot(ctx context.Context, r ReconcileCommandRequest, provider string, profile uint64) (reconciliationCursorScope, string, [32]byte, bool, error) {
-	scope := reconciliationCursorScope{Deployment: s.keyed.deployment, Tenant: string(r.Binding.TenantID), Subject: string(r.Binding.UserID), Effect: r.Binding.RecordID, Provider: provider, ProviderVersion: profile, Generation: r.Generation, Step: int64(r.ExpectedStep)}
+	scope := reconciliationCursorScope{Deployment: s.keyed.deployment, Tenant: string(r.Binding.TenantID), Subject: bindingTarget(r.Binding).subject, Effect: r.Binding.RecordID, Provider: provider, ProviderVersion: profile, Generation: r.Generation, Step: int64(r.ExpectedStep)}
 	var state, version string
 	var generation, step, keyVersion int64
 	var live, pending bool
@@ -430,11 +430,11 @@ func executeReconciliationQuery(ctx context.Context, coordinator *identitypostgr
 	return coordinator.Commit(work, provisional)
 }
 func reconciliationQueryPlan(coordinator *identitypostgres.Coordinator, registry *identitypostgres.ContributorRegistry, native *reconciliationQueryContributor, retention uint64, b identity.CommandBinding, command identity.Command, version uint64) (identitypostgres.CommandPlan, error) {
-	digest, err := deliveryFeatureAuditDigest(b, ReconcileOperation())
+	digest, err := deliveryFeatureAuditDigest(b, reconcileOperationFor(b))
 	if err != nil {
 		return identitypostgres.CommandPlan{}, err
 	}
-	plan := identitypostgres.CommandPlan{Contributors: registry.Descriptors(), SubjectType: "delivery_intent", Feature: &identitypostgres.FeatureRegistration{Contributor: native.Descriptor(), Operation: ReconcileOperation()}, Audits: []identitypostgres.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: retention, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}, Lifecycle: &identitypostgres.LifecyclePlan{EventType: "delivery.reconciled.v1", BeforeVersion: version, AfterVersion: version + 1}}
+	plan := identitypostgres.CommandPlan{Contributors: registry.Descriptors(), SubjectType: "delivery_intent", Feature: &identitypostgres.FeatureRegistration{Contributor: native.Descriptor(), Operation: reconcileOperationFor(b)}, Audits: []identitypostgres.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: retention, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}, Lifecycle: &identitypostgres.LifecyclePlan{EventType: "delivery.reconciled.v1", BeforeVersion: version, AfterVersion: version + 1}}
 	return coordinator.PrepareCommandPlan(b, command, plan)
 }
 func (s *EnqueueService) reconciliationResult(ctx context.Context, r ReconcileCommandRequest, profile uint64, request [32]byte) (delivery.ReconcileResult, error) {
@@ -443,7 +443,7 @@ func (s *EnqueueService) reconciliationResult(ctx context.Context, r ReconcileCo
 	var before, after, provider, version string
 	var generation, step int64
 	var state, queryState int16
-	err := s.keyed.pool.QueryRow(ctx, reconciliationResultSQL, s.keyed.deployment, string(r.Binding.TenantID), id, r.Binding.RecordID, string(r.Binding.UserID)).Scan(&binding, &wantRequest, &before, &after, &provider, &version, &generation, &step, &afterDigest, &state, &queryState)
+	err := s.keyed.pool.QueryRow(ctx, reconciliationResultSQL, s.keyed.deployment, string(r.Binding.TenantID), id, r.Binding.RecordID, bindingTarget(r.Binding).subject).Scan(&binding, &wantRequest, &before, &after, &provider, &version, &generation, &step, &afterDigest, &state, &queryState)
 	if err != nil {
 		return delivery.ReconcileResult{}, delivery.ErrOutcomeUnknown
 	}
@@ -454,7 +454,7 @@ func (s *EnqueueService) reconciliationResult(ctx context.Context, r ReconcileCo
 	if len(afterDigest) != 32 || state < 2 || state > 12 {
 		return delivery.ReconcileResult{}, delivery.ErrOutcomeUnknown
 	}
-	scope := reconciliationCursorScope{Deployment: s.keyed.deployment, Tenant: string(r.Binding.TenantID), Subject: string(r.Binding.UserID), Effect: r.Binding.RecordID, Provider: provider, ProviderVersion: profile, Generation: r.Generation, Step: step, Digest: [32]byte(afterDigest)}
+	scope := reconciliationCursorScope{Deployment: s.keyed.deployment, Tenant: string(r.Binding.TenantID), Subject: bindingTarget(r.Binding).subject, Effect: r.Binding.RecordID, Provider: provider, ProviderVersion: profile, Generation: r.Generation, Step: step, Digest: [32]byte(afterDigest)}
 	retryable := delivery.DeliveryState(state) == delivery.StateRetryWait && delivery.DeliveryState(queryState) == delivery.StateTransientFailure
 	if delivery.DeliveryState(queryState) == delivery.StateTransientFailure && (!retryable || scope.Digest != ([32]byte{})) {
 		return delivery.ReconcileResult{}, delivery.ErrOutcomeUnknown

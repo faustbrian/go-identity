@@ -280,7 +280,7 @@ func assertNotificationReceiptMonotonicity(t *testing.T, ctx context.Context, po
 		return err
 	}}
 	unknown := delivery.ReceiptRecordRequest{TenantID: delivery.TenantID(enqueue.Binding.TenantID), IntentID: intent, Provider: "test-provider", Generation: 1, ProviderEventID: "ordinary-later-unknown", Status: delivery.StateOutcomeUnknown, ObservedAt: time.Now().UTC(), IdempotencyKey: "ordinary-unknown-receipt-key"}
-	result, err := store.recordIn(ctx, sql, unknown, string(enqueue.Binding.UserID))
+	result, err := store.recordIn(ctx, sql, unknown, userTarget(string(enqueue.Binding.UserID)))
 	if err != nil || result.State != delivery.StateRetryWait || result.Advanced {
 		t.Fatal("later unknown evidence erased settled no-success", err)
 	}
@@ -291,7 +291,7 @@ func assertNotificationReceiptMonotonicity(t *testing.T, ctx context.Context, po
 	}
 	definitive := unknown
 	definitive.ProviderEventID, definitive.Status, definitive.ObservedAt = "ordinary-later-confirmed", delivery.StateDelivered, time.Now().UTC()
-	result, err = store.recordIn(ctx, sql, definitive, string(enqueue.Binding.UserID))
+	result, err = store.recordIn(ctx, sql, definitive, userTarget(string(enqueue.Binding.UserID)))
 	if err != nil || result.State != delivery.StateDelivered || !result.Advanced {
 		t.Fatal("definitive receipt could not settle the original effect", err)
 	}

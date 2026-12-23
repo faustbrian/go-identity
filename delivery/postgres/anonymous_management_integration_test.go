@@ -144,12 +144,30 @@ func TestAnonymousDeliveryUserManagementIsolation(t *testing.T) {
 			defer tx.Rollback(context.Background())
 			var err error
 			if reconcile {
-				_, err = receipts.reconcileIn(ctx, receiptTestSQL(tx), q, "user-a", 0, [32]byte{}, [32]byte{})
+				_, err = receipts.reconcileIn(ctx, receiptTestSQL(tx), q, userTarget("user-a"), 0, [32]byte{}, [32]byte{})
 			} else {
-				_, err = receipts.recordIn(ctx, receiptTestSQL(tx), q, "user-a")
+				_, err = receipts.recordIn(ctx, receiptTestSQL(tx), q, userTarget("user-a"))
 			}
 			if !errors.Is(err, delivery.ErrNotFound) {
 				t.Fatal("user selected anonymous effect", err)
+			}
+		})
+	}
+	// The same effect is reachable as its own flow: the kind check passes and
+	// only the not-yet-attempted delivery state refuses the evidence.
+	for _, reconcile := range []bool{false, true} {
+		t.Run(map[bool]string{false: "flow-receipt", true: "flow-reconcile-effect"}[reconcile], func(t *testing.T) {
+			tx := beginIntentTestTransaction(t, ctx, pool)
+			defer tx.Rollback(context.Background())
+			target := deliveryTarget{subject: "user-a", flow: true}
+			var err error
+			if reconcile {
+				_, err = receipts.reconcileIn(ctx, receiptTestSQL(tx), q, target, 0, [32]byte{}, [32]byte{})
+			} else {
+				_, err = receipts.recordIn(ctx, receiptTestSQL(tx), q, target)
+			}
+			if errors.Is(err, delivery.ErrNotFound) || err == nil {
+				t.Fatal("flow target did not reach its own flow-bound effect", err)
 			}
 		})
 	}

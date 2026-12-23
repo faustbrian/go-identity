@@ -32,7 +32,7 @@ func commitCheckpoint(ctx context.Context, pool *pgxpool.Pool, s *receiptStore, 
 		return delivery.ReceiptRecordResult{}, err
 	}
 	defer rollbackAttempt(tx)
-	out, err := s.reconcileIn(ctx, receiptTestSQL(tx), q, "user-a", step, before, after)
+	out, err := s.reconcileIn(ctx, receiptTestSQL(tx), q, userTarget("user-a"), step, before, after)
 	if err != nil {
 		return delivery.ReceiptRecordResult{}, err
 	}
@@ -47,7 +47,7 @@ func TestReconciliationCheckpointAtomicityAndImmutableReplay(t *testing.T) {
 	first, next := [32]byte{1}, [32]byte{2}
 	q.Status = delivery.StateOutcomeUnknown
 	tx := beginIntentTestTransaction(t, ctx, pool)
-	if _, err := store.reconcileIn(ctx, receiptTestSQL(tx), q, "user-a", 0, [32]byte{}, first); err != nil {
+	if _, err := store.reconcileIn(ctx, receiptTestSQL(tx), q, userTarget("user-a"), 0, [32]byte{}, first); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Rollback(ctx); err != nil {

@@ -214,3 +214,61 @@ func FuzzPersistedBinding(f *testing.F) {
 		}
 	})
 }
+
+// Receipts and reconciliation accept either subject kind, but only by the
+// installed binding's own kind: a flow and a user spelled alike never cross.
+func TestTargetBindingMatchesSubjectKindNotText(t *testing.T) {
+	c, b, p := custodyFixture(t)
+	wire := func(t *testing.T, v payloadBinding) []byte {
+		t.Helper()
+		frozen, _, err := c.seal(context.Background(), v, p, "envelope-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, err := custodyContext(frozen, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ctx.AdditionalData()
+	}
+	user := b
+	user.Command.UserID, user.Command.AnonymousFlowID, user.Intent.SubjectID = "same-spelling", "", "same-spelling"
+	flow := b
+	flow.Command.UserID, flow.Command.AnonymousFlowID, flow.Command.OperationID, flow.Intent.SubjectID = "", "same-spelling", "identity.otp.send", "same-spelling"
+	userWire, flowWire := wire(t, user), wire(t, flow)
+	tenant, effect := string(b.Command.TenantID), b.Intent.EffectID
+	for name, tc := range map[string]struct {
+		wire   []byte
+		target deliveryTarget
+		ok     bool
+	}{
+		"user on user": {userWire, userTarget("same-spelling"), true},
+		"flow on flow": {flowWire, deliveryTarget{subject: "same-spelling", flow: true}, true},
+		"user on flow": {flowWire, userTarget("same-spelling"), false},
+		"flow on user": {userWire, deliveryTarget{subject: "same-spelling", flow: true}, false},
+		"other flow":   {flowWire, deliveryTarget{subject: "other-flow", flow: true}, false},
+		"empty flow":   {flowWire, deliveryTarget{flow: true}, false},
+		"other tenant": {flowWire, deliveryTarget{subject: "same-spelling", flow: true}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ten := tenant
+			if name == "other tenant" {
+				ten = "tenant-other"
+			}
+			_, err := decodeTargetBinding(tc.wire, b.Deployment, ten, effect, tc.target)
+			if tc.ok != (err == nil) || !tc.ok && !errors.Is(err, delivery.ErrNotFound) {
+				t.Fatal("target binding kind check failed", err)
+			}
+		})
+	}
+	// Management stays user-only: the flow binding never decodes as a user.
+	if _, err := decodeUserBinding(flowWire, b.Deployment, tenant, effect, "same-spelling"); !errors.Is(err, delivery.ErrNotFound) {
+		t.Fatal("user-only management decoded a flow binding", err)
+	}
+	if got := bindingTarget(identity.CommandBinding{AnonymousFlowID: "flow-a"}); got != (deliveryTarget{subject: "flow-a", flow: true}) {
+		t.Fatal("flow binding target", got)
+	}
+	if got := bindingTarget(identity.CommandBinding{UserID: "user-a"}); got != userTarget("user-a") {
+		t.Fatal("user binding target", got)
+	}
+}

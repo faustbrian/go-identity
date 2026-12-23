@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Record provider receipts and reconcile outcomes for flow-bound deliveries
+  (anonymous sign-in, verification and reset flows), with `ReceiptFlowOperation`
+  and `ReconcileFlowOperation` and resource `identity.anonymous-flow`. Matching
+  is by the retained binding's subject kind; status-get and cancel stay
+  user-only.
+
 - Process selected reconciled ordinary notifications through the existing
   native resubmission transaction and composed worker. Unknown effects remain
   excluded; ordinary claims and manual resubmission behavior are unchanged.

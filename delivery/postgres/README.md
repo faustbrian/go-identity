@@ -537,6 +537,16 @@ come from one database snapshot; generation-scoped evidence does not rewrite
 original worker completion results or override later durable terminal states.
 Nil callbacks with tracking disabled retain legacy schema requirements.
 
+Receipts and reconciliation apply to both delivery subjects. For a user-bound
+effect bind `UserID` with `ReceiptOperation` / `ReconcileOperation` and
+authorize resource `identity.user/<user>`; for a flow-bound effect (anonymous
+sign-in, verification or reset flows) bind `AnonymousFlowID` with no `UserID`,
+use `ReceiptFlowOperation` / `ReconcileFlowOperation` and authorize resource
+`identity.anonymous-flow/<flow>`, decided for the provider service account.
+The retained binding's own subject kind must match: a flow and a user spelled
+alike never cross. Status-get and cancel stay user-only, and ordinary
+notification retry stays user-bound.
+
 `EnqueueService.RecordReceipt` accepts `ReceiptCommandRequest`: trusted binding
 and current actor policy plus untrusted `SignedReceiptCallback` and the original
 status-version fence. The signature selects the configured provider service

@@ -105,7 +105,12 @@ func (e *enqueueExecutor) allow(ctx context.Context, b identity.CommandBinding, 
 		}
 	}()
 	r := dc.Request
-	if b.PolicyID != e.policyID || b.PolicyVersion != e.policyVersion || dc.PolicyRevision != authorization.Revision(e.policyVersion) || dc.CorrelationID != b.CorrelationID || r.Action != authorization.Action(b.OperationID) || r.Tenant != authorization.TenantID(b.TenantID) || r.Subject.ID != authorization.SubjectID(b.ActorID) || r.Subject.Kind != b.ActorKind || r.Resource.Type != "identity.user" || r.Resource.ID != authorization.ResourceID(b.UserID) || len(r.Subject.Groups) > 32 {
+	resource, resourceID := authorization.ResourceType("identity.user"), authorization.ResourceID(b.UserID)
+	if b.AnonymousFlowID != "" {
+		// Only flow-bound provider/worker operations reach here with a flow.
+		resource, resourceID = "identity.anonymous-flow", authorization.ResourceID(b.AnonymousFlowID)
+	}
+	if b.PolicyID != e.policyID || b.PolicyVersion != e.policyVersion || dc.PolicyRevision != authorization.Revision(e.policyVersion) || dc.CorrelationID != b.CorrelationID || r.Action != authorization.Action(b.OperationID) || r.Tenant != authorization.TenantID(b.TenantID) || r.Subject.ID != authorization.SubjectID(b.ActorID) || r.Subject.Kind != b.ActorKind || r.Resource.Type != resource || r.Resource.ID != resourceID || len(r.Subject.Groups) > 32 {
 		return delivery.ErrForbidden
 	}
 	if err := boundedDecisionContext(dc); err != nil {

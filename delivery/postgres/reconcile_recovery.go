@@ -30,8 +30,9 @@ func (s *EnqueueService) RecoverReconciliation(ctx context.Context, q identity.R
 	if ctx == nil || s == nil || s.executor == nil || s.keyed == nil || s.keyed.pool == nil || s.reconciliation == nil || s.reconciliation.coordinator == nil {
 		return identitypostgres.CommandRecord{}, delivery.ErrInvalidInput
 	}
-	op := ReconcileOperation()
-	b := identity.CommandBinding{CommandID: q.CommandID, TenantID: q.TenantID, UserID: q.UserID, ActorID: q.ActorID, ActorKind: q.ActorKind, OperationID: q.OperationID, RecordID: q.RecordID, LinkMode: q.LinkMode, PolicyID: s.executor.policyID, PolicyVersion: s.executor.policyVersion, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, CorrelationID: caller.CorrelationID}
+	b := identity.CommandBinding{CommandID: q.CommandID, TenantID: q.TenantID, UserID: q.UserID, AnonymousFlowID: q.AnonymousFlowID, ActorID: q.ActorID, ActorKind: q.ActorKind, OperationID: q.OperationID, RecordID: q.RecordID, LinkMode: q.LinkMode, PolicyID: s.executor.policyID, PolicyVersion: s.executor.policyVersion, CorrelationID: caller.CorrelationID}
+	op := reconcileOperationFor(b)
+	b.SchemaID, b.SchemaVersion = op.SchemaID, op.SchemaVersion
 	if b.ValidateFor(op) != nil {
 		return identitypostgres.CommandRecord{}, delivery.ErrInvalidInput
 	}
@@ -47,14 +48,14 @@ func (s *EnqueueService) RecoverReconciliation(ctx context.Context, q identity.R
 	var provider, profile string
 	var noop bool
 	var bindingAAD []byte
-	err = s.keyed.pool.QueryRow(work, `SELECT provider,provider_version::text,no_op,binding_aad FROM identity.delivery_intents WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND subject_id=$4`, s.keyed.deployment, string(q.TenantID), q.RecordID, string(q.UserID)).Scan(&provider, &profile, &noop, &bindingAAD)
+	err = s.keyed.pool.QueryRow(work, `SELECT provider,provider_version::text,no_op,binding_aad FROM identity.delivery_intents WHERE deployment=$1 AND tenant_id=$2 AND effect_id=$3 AND subject_id=$4`, s.keyed.deployment, string(q.TenantID), q.RecordID, bindingTarget(b).subject).Scan(&provider, &profile, &noop, &bindingAAD)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identitypostgres.CommandRecord{}, delivery.ErrNotFound
 	}
 	if err != nil {
 		return identitypostgres.CommandRecord{}, attemptFailure(work, err)
 	}
-	if _, err := decodeUserBinding(bindingAAD, s.keyed.deployment, string(q.TenantID), q.RecordID, string(q.UserID)); err != nil {
+	if _, err := decodeTargetBinding(bindingAAD, s.keyed.deployment, string(q.TenantID), q.RecordID, bindingTarget(b)); err != nil {
 		return identitypostgres.CommandRecord{}, err
 	}
 	version, err := strconv.ParseUint(profile, 10, 64)

@@ -71,7 +71,7 @@ func applyTestReceipt(ctx context.Context, pool *pgxpool.Pool, s *receiptStore, 
 		return delivery.ReceiptRecordResult{}, err
 	}
 	defer rollbackAttempt(tx)
-	out, err := s.recordIn(ctx, receiptTestSQL(tx), q, subject)
+	out, err := s.recordIn(ctx, receiptTestSQL(tx), q, userTarget(subject))
 	if err != nil {
 		return delivery.ReceiptRecordResult{}, err
 	}
@@ -84,7 +84,7 @@ func applyTestReceipt(ctx context.Context, pool *pgxpool.Pool, s *receiptStore, 
 func TestBorrowedReceiptTerminalReplayAndRollback(t *testing.T) {
 	ctx, pool, worker, receipts, q := receiptFixture(t)
 	tx := beginIntentTestTransaction(t, ctx, pool)
-	provisional, err := receipts.recordIn(ctx, receiptTestSQL(tx), q, "user-a")
+	provisional, err := receipts.recordIn(ctx, receiptTestSQL(tx), q, userTarget("user-a"))
 	if err != nil || !provisional.Advanced || provisional.State != delivery.StateDelivered {
 		t.Fatal("receipt transition", err, provisional)
 	}

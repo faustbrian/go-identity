@@ -18,17 +18,18 @@ import (
 // cursor custody, current policy, original kernel command/audit/lifecycle and
 // query outside transactions. This phase never queries a provider, grants retry
 // permission, closes a transaction or supplies a second reservation authority.
-func (s *receiptStore) reconcileIn(ctx context.Context, sql cancellationSQL, q delivery.ReceiptRecordRequest, subject string, expectedStep int64, before, after [32]byte) (delivery.ReceiptRecordResult, error) {
+func (s *receiptStore) reconcileIn(ctx context.Context, sql cancellationSQL, q delivery.ReceiptRecordRequest, target deliveryTarget, expectedStep int64, before, after [32]byte) (delivery.ReceiptRecordResult, error) {
 	if s == nil || q.Validate() != nil {
 		return delivery.ReceiptRecordResult{}, delivery.ErrInvalidInput
 	}
 	event, evidence := s.digests(q)
-	return s.reconcileEvidenceIn(ctx, sql, q, subject, expectedStep, before, after, event, evidence, nil)
+	return s.reconcileEvidenceIn(ctx, sql, q, target, expectedStep, before, after, event, evidence, nil)
 }
 
 // Protected commands carry original keyed evidence, never raw provider events.
 // Do not rehash the redacted placeholder produced by the command decoder.
-func (s *receiptStore) reconcileEvidenceIn(ctx context.Context, sql cancellationSQL, q delivery.ReceiptRecordRequest, subject string, expectedStep int64, before, after, event, evidence [32]byte, retry *reconciliationRetryEvidence) (delivery.ReceiptRecordResult, error) {
+func (s *receiptStore) reconcileEvidenceIn(ctx context.Context, sql cancellationSQL, q delivery.ReceiptRecordRequest, target deliveryTarget, expectedStep int64, before, after, event, evidence [32]byte, retry *reconciliationRetryEvidence) (delivery.ReceiptRecordResult, error) {
+	subject := target.subject
 	profile := receiptEvidence
 	if retry != nil {
 		profile = queryEvidence
@@ -51,7 +52,7 @@ func (s *receiptStore) reconcileEvidenceIn(ctx context.Context, sql cancellation
 	if err != nil {
 		return delivery.ReceiptRecordResult{}, attemptFailure(ctx, err)
 	}
-	if _, err := decodeUserBinding(bindingAAD, s.deployment, string(q.TenantID), string(q.IntentID), subject); err != nil {
+	if _, err := decodeTargetBinding(bindingAAD, s.deployment, string(q.TenantID), string(q.IntentID), target); err != nil {
 		return delivery.ReceiptRecordResult{}, err
 	}
 	if provider != q.Provider {
@@ -71,7 +72,7 @@ func (s *receiptStore) reconcileEvidenceIn(ctx context.Context, sql cancellation
 			return delivery.ReceiptRecordResult{}, delivery.ErrConflict
 		}
 		// Existing receipt evidence owns immutable result and changed-input denial.
-		return s.recordEvidenceIn(ctx, sql, q, subject, event, evidence)
+		return s.recordEvidenceIn(ctx, sql, q, target, event, evidence)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return delivery.ReceiptRecordResult{}, attemptFailure(ctx, err)
@@ -101,6 +102,10 @@ func (s *receiptStore) reconcileEvidenceIn(ctx context.Context, sql cancellation
 		return delivery.ReceiptRecordResult{}, delivery.ErrConflict
 	}
 	if retry != nil {
+		if target.flow {
+			// Ordinary notification retry is user-bound by profile.
+			return delivery.ReceiptRecordResult{}, delivery.ErrConflict
+		}
 		out, due, err := s.recordNotificationRetry(ctx, sql, q, subject, event, evidence, state, retry)
 		if err != nil {
 			return delivery.ReceiptRecordResult{}, err
@@ -110,7 +115,7 @@ func (s *receiptStore) reconcileEvidenceIn(ctx context.Context, sql cancellation
 		}
 		return out, nil
 	}
-	out, err := s.recordEvidenceIn(ctx, sql, q, subject, event, evidence)
+	out, err := s.recordEvidenceIn(ctx, sql, q, target, event, evidence)
 	if err != nil {
 		return delivery.ReceiptRecordResult{}, err
 	}

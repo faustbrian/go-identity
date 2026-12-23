@@ -52,21 +52,21 @@ func TestBorrowedReceiptInvalidInputAndCancelledContext(t *testing.T) {
 	q := receiptShape()
 	sql := cancellationSQL{scan: func(context.Context, string, []any, ...any) error { t.Fatal("invalid input reached SQL"); return nil }, exec: func(context.Context, string, ...any) error { t.Fatal("invalid input reached SQL"); return nil }}
 	for _, request := range []delivery.ReceiptRecordRequest{{}, {TenantID: "tenant-a", IntentID: "not-a-canonical-effect"}} {
-		if out, err := s.recordIn(context.Background(), sql, request, "user-a"); !errors.Is(err, delivery.ErrInvalidInput) || out != (delivery.ReceiptRecordResult{}) {
+		if out, err := s.recordIn(context.Background(), sql, request, userTarget("user-a")); !errors.Is(err, delivery.ErrInvalidInput) || out != (delivery.ReceiptRecordResult{}) {
 			t.Fatal("invalid request admitted", err)
 		}
 	}
 	for _, receiver := range []*receiptStore{nil, {}, {deployment: "test"}, {deployment: "", namespaceKey: [32]byte{1}}} {
-		if out, err := receiver.recordIn(context.Background(), sql, q, "user-a"); !errors.Is(err, delivery.ErrInvalidInput) || out != (delivery.ReceiptRecordResult{}) {
+		if out, err := receiver.recordIn(context.Background(), sql, q, userTarget("user-a")); !errors.Is(err, delivery.ErrInvalidInput) || out != (delivery.ReceiptRecordResult{}) {
 			t.Fatal("invalid store admitted", err)
 		}
 	}
-	if _, err := s.recordIn(nil, sql, q, "user-a"); !errors.Is(err, delivery.ErrInvalidInput) {
+	if _, err := s.recordIn(nil, sql, q, userTarget("user-a")); !errors.Is(err, delivery.ErrInvalidInput) {
 		t.Fatal("nil context admitted")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if out, err := s.recordIn(ctx, sql, q, "user-a"); !errors.Is(err, context.Canceled) || out != (delivery.ReceiptRecordResult{}) {
+	if out, err := s.recordIn(ctx, sql, q, userTarget("user-a")); !errors.Is(err, context.Canceled) || out != (delivery.ReceiptRecordResult{}) {
 		t.Fatal("cancelled receipt reached storage", err)
 	}
 }
