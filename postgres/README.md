@@ -4647,10 +4647,18 @@ apply to the prepared-request path, `ResolvePreparedRequestKey` followed by
 `ExecutePreparedFeature`. `NewCoordinator` accepts only registered feature
 operations whose owner implements `RequestKeyPreparationContributor`, and
 refuses the dedicated entry points (account unlink, user anonymize, admin user
-ban/unban, SCIM Bulk). For a selected operation, `ResolveRequestKey`,
+ban/unban), the canonical selectors (SAML start, SCIM Bulk) and SCIM
+standalone PATCH. For a selected operation, `ResolveRequestKey`,
 `ResolvePreparedCanonicalRequest` and SCIM standalone preparation refuse the
-request, so every command that executes ran Before. Unselected operations are
-unchanged.
+request, so every command admitted by a request key ran Before. Unselected
+operations are unchanged.
+
+Hooks cover the request-key path only. No selectable operation needs another
+admission path, but `ExecutePreparedFeature` itself does not check where a
+command ID came from: running a selected operation with a command ID not
+admitted by `ResolvePreparedRequestKey` (or one mapped before hooks were
+enabled) runs After without Before. The native signup and OTP send services
+always admit through `ResolvePreparedRequestKey`.
 
 - **Before** runs once per new request key, after request-key authorization
   and before the first durable write, outside any SQL transaction. Replays of

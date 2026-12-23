@@ -12,10 +12,15 @@ import (
 // Selection: NewCoordinator admits only registered feature operations whose
 // exact owner implements RequestKeyPreparationContributor, and refuses the
 // dedicated entry points (account unlink, user anonymize, admin user
-// ban/unban, SCIM Bulk). For a selected operation the only request-key entry
+// ban/unban), the canonical selectors (SAML start, SCIM Bulk) and SCIM
+// standalone PATCH. For a selected operation the only request-key entry
 // point is ResolvePreparedRequestKey; ResolveRequestKey,
 // ResolvePreparedCanonicalRequest and SCIM standalone preparation refuse it,
-// so every command that reaches ExecutePreparedFeature ran Before.
+// so every command admitted by a request key ran Before. Hooks cover the
+// request-key path only: a caller that runs ExecutePreparedFeature for a
+// selected operation with a command ID not admitted by
+// ResolvePreparedRequestKey (or mapped before hooks were enabled) gets After
+// without Before.
 //
 // Before runs once per new request key in ResolvePreparedRequestKey, after
 // request-key authorization and before the first durable write (the
@@ -55,10 +60,12 @@ func newOperationHooks(runner *identity.HookRunner, operations []string) (*opera
 	return &operationHooks{runner: runner, operations: slices.Clone(operations)}, nil
 }
 
-// dedicatedRequestKeyOperations prepare through their own entry points, which
-// never reach ExecutePreparedFeature, so a hook could run on one side only.
+// dedicatedRequestKeyOperations prepare through their own entry points
+// (unlink, anonymize, admin status), the canonical protocol selectors (SAML
+// start, SCIM Bulk) or SCIM standalone preparation, none of which runs Before.
 var dedicatedRequestKeyOperations = []string{
-	accountUnlinkRequestKeyOperation, identity.UserAnonymizeOperation, adminStatusBan, adminStatusUnban, scimBulkRequestRoute,
+	accountUnlinkRequestKeyOperation, identity.UserAnonymizeOperation, adminStatusBan, adminStatusUnban,
+	scimBulkRequestRoute, scimStandalonePatchRoute, SSOSAMLSigninStartOperation().OperationID,
 }
 
 // validateHookOperations admits only operations whose path runs both sides:

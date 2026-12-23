@@ -182,6 +182,8 @@ func TestOperationHooksSelectOnlyBothSidedOperations(t *testing.T) {
 		"dedicated unlink":     {preparing, accountUnlinkRequestKeyOperation, false},
 		"dedicated anonymize":  {preparing, identity.UserAnonymizeOperation, false},
 		"dedicated ban":        {preparing, adminStatusBan, false},
+		"SCIM standalone":      {preparing, scimStandalonePatchRoute, false},
+		"SAML start":           {preparing, SSOSAMLSigninStartOperation().OperationID, false},
 	} {
 		hooks, err := newOperationHooks(runner, []string{tc.op})
 		if err != nil {
