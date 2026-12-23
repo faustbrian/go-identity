@@ -143,6 +143,17 @@ func testFlowReceipt(t *testing.T, ctx context.Context, pool *pgxpool.Pool, serv
 	if got, err := service.RecordReceipt(ctx, collision); !errors.Is(err, delivery.ErrNotFound) || got != (delivery.ReceiptRecordResult{}) {
 		t.Fatal("user-bound receipt selected the flow effect", err)
 	}
+	// Scope must name the binding's own kind.
+	wrongScope := request
+	wrongScope.ActorScope = scope.Clone()
+	wrongScope.ActorScope.Request.Resource.Type = "identity.user"
+	if got, err := service.RecordReceipt(ctx, wrongScope); !errors.Is(err, delivery.ErrForbidden) || got != (delivery.ReceiptRecordResult{}) {
+		t.Fatal("flow receipt accepted a user scope", err)
+	}
+	collision.ActorScope.Request.Resource.Type = "identity.anonymous-flow"
+	if got, err := service.RecordReceipt(ctx, collision); !errors.Is(err, delivery.ErrForbidden) || got != (delivery.ReceiptRecordResult{}) {
+		t.Fatal("user receipt accepted a flow scope", err)
+	}
 	want := delivery.ReceiptRecordResult{Advanced: true, State: delivery.StateDelivered}
 	if got, err := service.RecordReceipt(ctx, request); err != nil || got != want {
 		t.Fatal("flow receipt", err, got)
@@ -215,6 +226,19 @@ func testFlowReconciliation(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 			t.Error("flow query lost its original key, generation or cursor")
 		}
 		return delivery.OutcomeObservation{State: delivery.StateOutcomeUnknown, ObservedAt: time.Now().UTC().Truncate(time.Microsecond), Checkpoint: cursor}, nil
+	}
+	wrongScope := request
+	wrongScope.ActorScope = scope.Clone()
+	wrongScope.ActorScope.Request.Resource.Type = "identity.user"
+	if _, err := service.Reconcile(ctx, wrongScope); !errors.Is(err, delivery.ErrForbidden) || calls != 0 {
+		t.Fatal("flow reconcile accepted a user scope", err)
+	}
+	userBound := request
+	userOp := ReconcileOperation()
+	userBound.Binding.AnonymousFlowID, userBound.Binding.UserID = "", identity.UserID(f.flow)
+	userBound.Binding.SchemaID, userBound.Binding.SchemaVersion = userOp.SchemaID, userOp.SchemaVersion
+	if _, err := service.Reconcile(ctx, userBound); !errors.Is(err, delivery.ErrForbidden) || calls != 0 {
+		t.Fatal("user reconcile accepted a flow scope", err)
 	}
 	initial, err := service.Reconcile(ctx, request)
 	if err != nil || initial.State != delivery.StateOutcomeUnknown || initial.Checkpoint == "" || calls != 1 {
