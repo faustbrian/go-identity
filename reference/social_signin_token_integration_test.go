@@ -34,6 +34,10 @@ func TestReferencePostgresConfiguredOIDCSigninTokenHTTP(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCHTTPSigninToken: true}, true)
 }
 
+func TestReferencePostgresConfiguredOIDCSigninTokenAccountRefusalsHTTP(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCHTTPSigninToken: true, socialOIDCSigninTokenAccountRefusals: true}, true)
+}
+
 func TestReferenceSigninTokenOptInRefusals(t *testing.T) {
 	for _, reject := range []string{"no-start", "signup", "no-audience"} {
 		t.Run(reject, func(t *testing.T) {
@@ -392,7 +396,9 @@ func proveNativeSocialSigninToken(t *testing.T, ctx context.Context, c reference
 
 // The real configured graph links the account first. A fresh browser takes the
 // public preauth, token-mode start and signin-token routes over HTTPS.
-func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, d reference.ReferenceDependencies) {
+// accountRefusals runs only the account-state refusal rows on their own
+// graph, so each half stays well inside the provider/IP admission budget.
+func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, d reference.ReferenceDependencies, accountRefusals bool) {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -475,6 +481,37 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 			t.Fatal(why, out.StatusCode, body.Error)
 		}
 	}
+	if accountRefusals {
+		// An unlinked subject, a disabled provider credential and an MFA-enrolled
+		// user are indistinguishable to the caller: the same definite refusal,
+		// byte for byte, with no hint which account state refused it.
+		publicRefusal := func(key, subject string, prepare, restore func()) string {
+			t.Helper()
+			refusedState, refusedNonce := startToken(key)
+			prepare()
+			defer restore()
+			out := signinToken(origin, refusedState, subject, refusedNonce)
+			body, err := io.ReadAll(out.Body)
+			out.Body.Close()
+			if err != nil || out.StatusCode != http.StatusForbidden || len(out.Cookies()) != 0 || out.Header.Get("Location") != "" {
+				t.Fatal("account refusal was not a definite non-issuing 403", key, out.StatusCode, err)
+			}
+			refused(signinToken(origin, refusedState, "stable-provider-subject", refusedNonce), http.StatusConflict, "retry after an account refusal was not replayed", "replayed")
+			var headers []string
+			for _, name := range []string{"Content-Type", "Cache-Control", "Referrer-Policy", "X-Content-Type-Options", "Retry-After"} {
+				headers = append(headers, name+"="+out.Header.Get(name))
+			}
+			return strings.Join(headers, "\n") + "\n" + string(body)
+		}
+		none := func() {}
+		unlinkedResponse := publicRefusal("reference-http-token-unlinked", "unlinked-provider-subject", none, none)
+		disabledResponse := publicRefusal("reference-http-token-disabled", "stable-provider-subject", func() { setReferenceOIDCCredential(t, ctx, d, user, false) }, func() { setReferenceOIDCCredential(t, ctx, d, user, true) })
+		mfaResponse := publicRefusal("reference-http-token-mfa", "stable-provider-subject", func() { setReferenceMFAActive(t, ctx, d, user, true) }, func() { setReferenceMFAActive(t, ctx, d, user, false) })
+		if unlinkedResponse != disabledResponse || unlinkedResponse != mfaResponse || !strings.HasSuffix(unlinkedResponse, `{"error":"denied"}`+"\n") {
+			t.Fatalf("account refusals are distinguishable over HTTPS:\n%s\n---\n%s\n---\n%s", unlinkedResponse, disabledResponse, mfaResponse)
+		}
+		return
+	}
 	before := provider.exchanges.Load()
 	refused(signinToken(origin, authorize.Query().Get("state"), "stable-provider-subject", authorize.Query().Get("nonce")), http.StatusForbidden, "signin-token completed a redirect-mode transaction")
 	crossCallback, err := client.Get(endpoint + "/v1/oauth/callback?" + (url.Values{"code": {"not-exchanged"}, "state": {state}, "iss": {provider.server.URL}}).Encode())
@@ -505,38 +542,10 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 	// evidence cannot outlive preparation, so it is refused definitely.
 	expiredState, expiredNonce := startToken("reference-http-token-expired")
 	refused(present(expiredState, provider.signPlatformToken(t, platformToken{subject: "stable-provider-subject", nonce: expiredNonce, expiresAt: time.Now().Add(-20 * time.Second)})), http.StatusForbidden, "expired evidence was not a definite denial", "denied")
+	refused(signinToken(origin, expiredState, "stable-provider-subject", expiredNonce), http.StatusConflict, "corrected token reopened an expired-evidence refusal", "replayed")
 	refused(present(forgedState, forged), http.StatusForbidden, "same-key forged retry did not replay its refusal", "denied")
 	refused(signinToken(origin, forgedState, "stable-provider-subject", forgedNonce), http.StatusConflict, "corrected token reopened a refused transaction", "replayed")
 	refused(presentKeyed("reference-signin-token-other-key", forgedState, forged), http.StatusConflict, "another key reopened a refused transaction", "replayed")
-
-	// An unlinked subject, a disabled provider credential and an MFA-enrolled
-	// user are indistinguishable to the caller: the same definite refusal,
-	// byte for byte, with no hint which account state refused it.
-	publicRefusal := func(key, subject string, prepare, restore func()) string {
-		t.Helper()
-		refusedState, refusedNonce := startToken(key)
-		prepare()
-		defer restore()
-		out := signinToken(origin, refusedState, subject, refusedNonce)
-		body, err := io.ReadAll(out.Body)
-		out.Body.Close()
-		if err != nil || out.StatusCode != http.StatusForbidden || len(out.Cookies()) != 0 || out.Header.Get("Location") != "" {
-			t.Fatal("account refusal was not a definite non-issuing 403", key, out.StatusCode, err)
-		}
-		refused(signinToken(origin, refusedState, "stable-provider-subject", refusedNonce), http.StatusConflict, "retry after an account refusal was not replayed", "replayed")
-		var headers []string
-		for _, name := range []string{"Content-Type", "Cache-Control", "Referrer-Policy", "X-Content-Type-Options", "Retry-After"} {
-			headers = append(headers, name+"="+out.Header.Get(name))
-		}
-		return strings.Join(headers, "\n") + "\n" + string(body)
-	}
-	none := func() {}
-	unlinkedResponse := publicRefusal("reference-http-token-unlinked", "unlinked-provider-subject", none, none)
-	disabledResponse := publicRefusal("reference-http-token-disabled", "stable-provider-subject", func() { setReferenceOIDCCredential(t, ctx, d, user, false) }, func() { setReferenceOIDCCredential(t, ctx, d, user, true) })
-	mfaResponse := publicRefusal("reference-http-token-mfa", "stable-provider-subject", func() { setReferenceMFAActive(t, ctx, d, user, true) }, func() { setReferenceMFAActive(t, ctx, d, user, false) })
-	if unlinkedResponse != disabledResponse || unlinkedResponse != mfaResponse || !strings.HasSuffix(unlinkedResponse, `{"error":"denied"}`+"\n") {
-		t.Fatalf("account refusals are distinguishable over HTTPS:\n%s\n---\n%s\n---\n%s", unlinkedResponse, disabledResponse, mfaResponse)
-	}
 
 	successToken := provider.platformIDToken(t, "stable-provider-subject", nonce)
 	out := present(state, successToken)
