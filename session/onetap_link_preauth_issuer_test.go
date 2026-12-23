@@ -234,3 +234,29 @@ func TestOneTapLinkStartRecoveryQueriesTheInitiatingUser(t *testing.T) {
 	}
 	noPreAuthDelivery(t, out)
 }
+
+// The anonymous One Tap start's recovery query is unchanged: the flow's own
+// namespace, no user and no link mode.
+func TestOneTapStartRecoveryQueryStaysAnonymous(t *testing.T) {
+	_, anonymous, _, _, binding, intent, executor := oneTapLinkIssuerFixture(t)
+	op := OneTapStartPreAuthOperation()
+	start := binding
+	start.UserID, start.ActorID, start.ActorKind = "", anonymous.config.ActorID, authorization.SubjectServiceAccount
+	start.AnonymousFlowID, start.SchemaID, start.SchemaVersion = start.RecordID, op.SchemaID, op.SchemaVersion
+	prepared, err := anonymous.PrepareOneTapStart(start, intent.Remember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, _ := prepared.Command()
+	var asked identity.RecoveryQuery
+	executor.recover = func(_ context.Context, q identity.RecoveryQuery) (identity.CommandResult, error) {
+		asked = q
+		return identity.CommandResult{}, identity.UnavailableError{}
+	}
+	_, _ = anonymous.Recover(context.Background(), original)
+	want := identity.RecoveryQuery{CommandID: start.CommandID, TenantID: start.TenantID, AnonymousFlowID: start.RecordID, ActorID: start.ActorID,
+		ActorKind: authorization.SubjectServiceAccount, OperationID: start.OperationID, RecordID: start.RecordID}
+	if asked != want || asked.UserID != "" || asked.LinkMode != 0 {
+		t.Fatal("the anonymous start's recovery query changed", asked)
+	}
+}
