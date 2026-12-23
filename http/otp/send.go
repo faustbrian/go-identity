@@ -369,6 +369,13 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
+			// A hook rejection runs before any durable write. Its reasons are
+			// operator data and never reach the client.
+			if _, rejected := errors.AsType[identity.HookRejectedError](err); rejected && result.CommandID == "" {
+				a.out.CommitOutcome = "not_committed"
+				reject(w, r, signinFailure{status: 403, code: "rejected"})
+				return
+			}
 			if result.Outcome == identity.CommitOutcomeConflict {
 				reject(w, r, signinFailure{status: 409, code: "conflict"})
 				return

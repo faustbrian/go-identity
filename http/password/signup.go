@@ -368,6 +368,13 @@ func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescri
 					reject(w, r, failure{status: 409, code: "conflict"})
 					return
 				}
+				// A hook rejection runs before any durable write. Its reasons
+				// are operator data and never reach the client.
+				if _, rejected := errors.AsType[identity.HookRejectedError](err); rejected && r.Context().Err() == nil {
+					a.out.CommitOutcome = "not_committed"
+					reject(w, r, failure{status: 403, code: "rejected"})
+					return
+				}
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}

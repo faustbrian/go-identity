@@ -155,6 +155,22 @@ func TestEmailSigninSendAmbiguityNeverRetriesOrClaimsDelivery(t *testing.T) {
 	}
 }
 
+func TestEmailSigninSendHookRejectionIsForbiddenWithoutReasons(t *testing.T) {
+	c, s, r := sendFixture(t)
+	s.result = otp.SendResult{}
+	s.err = identity.HookRejectedError{Reasons: []identity.PolicyReason{"private-operator-reason"}}
+	h, err := otphttp.NewEmailSigninSendHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	var out otphttp.SendResponse
+	if w.Code != 403 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Accepted || out.Error != "rejected" || out.CommandID != "" || out.CommitOutcome != "not_committed" || s.calls != 1 || strings.Contains(w.Body.String(), "private") {
+		t.Fatal("hook rejection not mapped to a reasonless 403", w.Code, w.Body.String())
+	}
+}
+
 func TestEmailSigninSendBodyCannotSelectAuthority(t *testing.T) {
 	for _, field := range []string{"device", "tenantID", "userID", "purpose", "channel", "targetID", "idempotencyKey", "remember"} {
 		c, s, r := sendFixture(t)

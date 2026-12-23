@@ -444,6 +444,17 @@ func TestSignupNativeKeyConflictPreservesClassification(t *testing.T) {
 	}
 }
 
+func TestSignupHookRejectionIsForbiddenWithoutReasons(t *testing.T) {
+	f, c, work, device := newSignup(t)
+	work.result = password.SignupResult{}
+	work.err = identity.HookRejectedError{Reasons: []identity.PolicyReason{"private-operator-reason"}}
+	w := serveSignup(t, c, signupRequest(f, device))
+	var out passwordhttp.SignupResponse
+	if w.Code != 403 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Error != "rejected" || out.Recovery != nil || out.CommandID != "" || out.CommitOutcome != "not_committed" || work.calls != 1 || strings.Contains(w.Body.String(), "private") {
+		t.Fatal("hook rejection not mapped to a reasonless 403", w.Code, w.Body.String())
+	}
+}
+
 func TestSignupBothRateOutagesPreserveClassification(t *testing.T) {
 	for _, identifier := range []bool{false, true} {
 		t.Run(map[bool]string{false: "IP", true: "identifier"}[identifier], func(t *testing.T) {

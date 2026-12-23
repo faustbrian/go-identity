@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Signup maps an operation hook rejection (`identity.HookRejectedError`)
+  to `403 {"error":"rejected"}` with `commit_outcome` `not_committed`; hook
+  reasons are never sent to the client. A hook failure stays `503`.
+
 - A session past its absolute or idle lifetime returns `401 denied` instead
   of `503 unavailable` on password change, verification, first-password set
   (OTP and OAuth source) and administrator set, and an owner denial that

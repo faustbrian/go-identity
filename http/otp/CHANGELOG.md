@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- OTP send maps an operation hook rejection (`identity.HookRejectedError`)
+  to `403 {"error":"rejected"}` with `commit_outcome` `not_committed`; hook
+  reasons are never sent to the client. A hook failure stays `503`.
+
 - Add `NewCheckFeature` and `NewCheckHandler` for `GET /v1/otp/check`: a
   non-consuming original-flow code check. The code travels only in the
   `X-Identity-OTP-Code` header; a code in the query is refused before any
