@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `ProviderLoginMethod` ("oidc:<provider>" or, for plain OAuth 2.0
+  providers, "oauth:<provider>"), and `LastLoginMethod` on
+  `SigninCompletionConfig` and `OneTapCompletionConfig`: successful signins
+  through a provider the policy names record that method inside their own
+  commit. One Tap and the redirect flow of a provider share its method.
+
 - Add popup signin to `SigninCompletionService`. A start with
   `Popup` binds the opener's acknowledgement commitment into its intent and
   stored input (omitted for other modes, so their bytes are unchanged) and

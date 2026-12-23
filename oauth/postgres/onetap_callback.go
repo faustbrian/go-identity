@@ -34,6 +34,10 @@ type OneTapCompletionConfig struct {
 	FlowKeys                                                 map[uint32]session.DigestKey
 	Issuer                                                   session.IssuerConfig
 	CSRF                                                     session.CSRFKey
+	// LastLoginMethod, when set, records the provider's ProviderLoginMethod as
+	// the durable last-login observation inside each successful One Tap
+	// signin's own commit. The policy must allow that method.
+	LastLoginMethod *session.LastLoginMethodPolicy
 }
 
 // OneTapCompletionService composes existing owners for one tenant and exact
@@ -114,6 +118,14 @@ func newOneTapCompletionService(start *OneTapStartService, c OneTapCompletionCon
 	}
 	if err != nil {
 		return nil, invalid
+	}
+	if c.LastLoginMethod != nil {
+		lastLogin := *c.LastLoginMethod
+		c.LastLoginMethod = &lastLogin
+		effect, err = effect.WithLastLoginMethod(lastLogin, ProviderLoginMethod(base.Provider))
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "oauth_onetap_last_login_method"}
+		}
 	}
 	policy, err := authoritypg.NewAuthorityStore(start.pool.Raw(), base.MaximumDuration)
 	if err != nil {

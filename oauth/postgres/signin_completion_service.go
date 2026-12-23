@@ -30,6 +30,11 @@ type SigninCompletionConfig struct {
 	ConfigurationID, PolicyNamespace, Audience string
 	Issuer                                     session.IssuerConfig
 	CSRF                                       session.CSRFKey
+	// LastLoginMethod, when set, records each configured provider's
+	// ProviderLoginMethod that the policy allows as the durable last-login
+	// observation inside each successful signin's own commit. Providers whose
+	// method the policy does not name record nothing; at least one must match.
+	LastLoginMethod *session.LastLoginMethodPolicy
 }
 
 // SigninCompletionService composes an existing native RP owner and session
@@ -58,6 +63,20 @@ func NewSigninCompletionService(start *SigninService, c SigninCompletionConfig) 
 	effect, err := sessionpg.NewOAuthSigninEffect(start.config.Session, profile)
 	if err != nil {
 		return nil, err
+	}
+	if c.LastLoginMethod != nil {
+		lastLogin := *c.LastLoginMethod
+		c.LastLoginMethod = &lastLogin
+		methods := make(map[string]session.LoginMethodID, len(start.config.Providers))
+		for _, provider := range start.config.Providers {
+			if method := ProviderLoginMethod(provider); lastLogin.Allows(method) {
+				methods[provider.ID()] = method
+			}
+		}
+		effect, err = effect.WithLastLoginMethods(lastLogin, methods)
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "oauth_signin_last_login_method"}
+		}
 	}
 	policy, err := authoritypg.NewAuthorityStore(start.pool.Raw(), start.config.MaximumDuration)
 	if err != nil {
