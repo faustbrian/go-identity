@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	authorization "github.com/faustbrian/go-authorization/v5"
@@ -41,5 +42,33 @@ func TestPlatformCatalogOperationsAuthorizeOnThePlatformResource(t *testing.T) {
 	}
 	if platformCatalogOperation(adminUserRoleSetAction) {
 		t.Fatal("admin role set treated as a platform catalog operation")
+	}
+}
+
+func TestPlatformGlobalRefusesControlCharacters(t *testing.T) {
+	for _, id := range []string{"", "a\x00b", "a\nb", "a\x7fb", "a\u0085b", "\xff", strings.Repeat("a", 129)} {
+		if validPlatformGlobal(id) {
+			t.Fatalf("global authority %q accepted", id)
+		}
+	}
+	if !validPlatformGlobal("deployment-a") {
+		t.Fatal("plain global authority refused")
+	}
+}
+
+func TestPlatformFailureCodesStayWithPlatformOperations(t *testing.T) {
+	statement := platformStatementOperation(platformStatementCreateAction)
+	for _, code := range []FeatureFailureCode{FeatureFailurePlatformCatalogMoved, FeatureFailurePlatformActorMoved} {
+		if !code.valid() || !featureFailureCodeAllowed(statement, code) || featureFailureCodeAllowed(adminUserRoleSetOperation(), code) || !userFailureCode(code) || userFailureSubject(code) != platformStatementRecord {
+			t.Fatal("platform code scope", code)
+		}
+	}
+	if featureFailureCodeAllowed(statement, FeatureFailureAdminRoleCatalogMoved) || featureFailureCodeAllowed(statement, FeatureFailureConflict) {
+		t.Fatal("platform operation accepted a foreign code")
+	}
+	forged := statement
+	forged.SchemaVersion = 2
+	if featureFailureCodeAllowed(forged, FeatureFailurePlatformCatalogMoved) {
+		t.Fatal("platform code accepted for another schema")
 	}
 }

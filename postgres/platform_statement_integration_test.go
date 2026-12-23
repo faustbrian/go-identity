@@ -292,7 +292,7 @@ func TestPlatformStatementRejectsCatalogMovedAfterDecision(t *testing.T) {
 		}
 	}
 	for attempt := range 2 {
-		if _, err := f.create(t, "root", "moved", "invoice.read"); !errors.As(err, new(identity.ConflictError)) {
+		if _, err := f.create(t, "root", "moved", "invoice.read"); !errors.As(err, new(identity.ConflictError)) || !errors.Is(err, ErrPlatformCatalogMoved) {
 			t.Fatal("create decided at a moved revision committed", attempt, err)
 		}
 	}
@@ -357,12 +357,61 @@ func TestPlatformStatementRechecksActorUnderItsLock(t *testing.T) {
 				if _, err := f.create(t, "root", "while-changed", "invoice.read"); !errors.As(err, new(identity.ForbiddenError)) {
 					t.Fatal("same-key retry after an in-Work denial changed shape", err)
 				}
-			} else if !errors.As(first, new(identity.ConflictError)) {
-				t.Fatal("actor authority moved after preflight was not a conflict", first)
+			} else if !errors.As(first, new(identity.ConflictError)) || !errors.Is(first, ErrPlatformActorMoved) {
+				t.Fatal("actor authority moved after preflight was not a distinct conflict", first)
 			}
 			if f.versions(t) != 1 {
 				t.Fatal("refused create advanced the catalog", f.versions(t))
 			}
 		})
+	}
+}
+
+// TestPlatformStatementFencesActorDemotedDuringDecision commits a demotion
+// between the actor read and the policy decision: the decision may have used
+// the old authority, so the Work must refuse it.
+func TestPlatformStatementFencesActorDemotedDuringDecision(t *testing.T) {
+	f := newPlatformStatementFixture(t)
+	f.policy.before = func() {
+		if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET authority_version=authority_version+1,version=version+1 WHERE tenant_id=$1 AND user_id='root'`, string(platformControlPlane)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for attempt := range 2 {
+		if _, err := f.create(t, "root", "demoted", "invoice.read"); !errors.As(err, new(identity.ConflictError)) || !errors.Is(err, ErrPlatformActorMoved) {
+			t.Fatal("create decided before a demotion committed", attempt, err)
+		}
+	}
+	if f.versions(t) != 1 {
+		t.Fatal("demoted create advanced the catalog", f.versions(t))
+	}
+	if out, err := f.create(t, "root", "after-demotion", "invoice.read"); err != nil || out.PolicyVersion != 2 {
+		t.Fatal("new key with the current authority", out, err)
+	}
+}
+
+func TestPlatformStatementAcceptsBodiesPastAFeatureField(t *testing.T) {
+	f := newPlatformStatementFixture(t)
+	large := func(size int, attributes ...string) authorization.PermissionStatement {
+		body := platformBody("invoice.read")
+		for _, attribute := range attributes {
+			body.Conditions = append(body.Conditions, authorization.Condition{Attribute: authorization.AttributeName(attribute), Operator: authorization.ConditionOperatorEqual, Value: authorization.StringValue(strings.Repeat("x", size))})
+		}
+		return body
+	}
+	request := PlatformStatementCreateRequest{IdempotencyKey: platformKey(t, "large"), Actor: platformActor("root"), Statement: large(4000, "a", "b", "c")}
+	out, err := f.service.CreatePermissionStatement(f.ctx, request)
+	if err != nil || len(out.Statement.Statement.Conditions) != 3 {
+		t.Fatal("12 KiB statement refused", err)
+	}
+	if again, err := f.service.CreatePermissionStatement(f.ctx, request); err != nil || !reflect.DeepEqual(again, out) {
+		t.Fatal("same key retry of a large body changed the outcome", err)
+	}
+	request.Statement = large(4001, "a", "b", "c")
+	if _, err := f.service.CreatePermissionStatement(f.ctx, request); !errors.As(err, new(identity.ConflictError)) {
+		t.Fatal("same key with a body differing past 8 KiB executed", err)
+	}
+	if _, err := f.service.CreatePermissionStatement(f.ctx, PlatformStatementCreateRequest{IdempotencyKey: platformKey(t, "too-large"), Actor: platformActor("root"), Statement: large(40000, "a", "b")}); !errors.As(err, new(identity.InvalidInputError)) {
+		t.Fatal("body past 64 KiB admitted", err)
 	}
 }

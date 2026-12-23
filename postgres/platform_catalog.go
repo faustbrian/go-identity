@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	authorization "github.com/faustbrian/go-authorization/v5"
 	identity "github.com/faustbrian/go-identity"
@@ -99,8 +100,18 @@ func NewPlatformCatalog(pool *database.Pool, c PlatformCatalogConfig) (*Platform
 	return &PlatformCatalog{pool: pool, c: c}, nil
 }
 
+// validPlatformGlobal requires 1..128 bytes of valid UTF-8 without control
+// characters, NUL included.
 func validPlatformGlobal(id string) bool {
-	return len(id) >= 1 && len(id) <= 128
+	if len(id) < 1 || len(id) > 128 || !utf8.ValidString(id) {
+		return false
+	}
+	for _, r := range id {
+		if r < 0x20 || r == 0x7f || r >= 0x80 && r <= 0x9f {
+			return false
+		}
+	}
+	return true
 }
 
 // CurrentRevision returns the current immutable policy version. An

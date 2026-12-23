@@ -23,6 +23,8 @@ import (
 )
 
 const (
+	// platformStatementMaxBody is the canonical body size the catalog stores.
+	platformStatementMaxBody      = 65536
 	platformStatementCreateAction = "identity.platform.permission-statement.create"
 	platformStatementUpdateAction = "identity.platform.permission-statement.update"
 	// platformResourceType is the policy resource every platform catalog
@@ -88,6 +90,10 @@ func (PlatformCatalogServiceConfig) Format(s fmt.State, _ rune) {
 // action, requires the actor to be an active control-plane user whose
 // authority has not moved since the decision, and commits each change with
 // the catalog's policy version advance in one original command.
+//
+// Every write loads the whole current catalog inside its Work, under the
+// exclusive revision lock, to recompute the catalog digest; the catalog caps
+// (PlatformCatalogMaxStatements, PlatformCatalogMaxRoles) bound that read.
 type PlatformCatalogService struct {
 	pool   *database.Pool
 	domain *Repository
@@ -142,6 +148,10 @@ type PlatformStatementUpdateResult struct {
 // CreatePermissionStatement creates one statement. A policy denial, or an
 // actor that is not an active control-plane user, is ForbiddenError; a
 // catalog that moved since the decision, or is full, is ConflictError.
+//
+// The decision's resource ID is the derived statement ID, which the caller
+// cannot know in advance, so grants for create must be type-level: a
+// statement on resource type identity.platform with no resource ID.
 func (s *PlatformCatalogService) CreatePermissionStatement(ctx context.Context, r PlatformStatementCreateRequest) (PlatformStatementCreateResult, error) {
 	if s == nil || ctx == nil || r.Statement.PermissionID != "" {
 		return PlatformStatementCreateResult{}, identity.InvalidInputError{Field: "platform_statement_create"}
@@ -184,7 +194,7 @@ func (s *PlatformCatalogService) statement(ctx context.Context, p *platformState
 		p.id = platformStatementID(s.config.Catalog.c.GlobalAuthorityID, id)
 	}
 	p.body.PermissionID = authorization.PermissionID(p.id)
-	if p.wire, err = encodePlatformStatement(p.body); err != nil {
+	if p.wire, err = encodePlatformStatement(p.body); err != nil || len(p.wire) > platformStatementMaxBody {
 		return zero, identity.InvalidInputError{Field: "permission_statement"}
 	}
 	rev, err := s.config.Catalog.CurrentRevision(bounded)
@@ -192,6 +202,17 @@ func (s *PlatformCatalogService) statement(ctx context.Context, p *platformState
 		return zero, platformFailure(bounded, identity.UnavailableError{})
 	}
 	p.revision = rev
+	// The actor's authority is read before the decision, so the lock-time
+	// comparison in Work fences everything the decision relied on.
+	actorVersion, actorStatus, err := s.readActor(bounded, p.actor)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && actorStatus != string(identity.StatusActive) {
+		s.logDenial(bounded, id, p, "inactive_actor")
+		return zero, identity.ForbiddenError{}
+	}
+	if err != nil {
+		return zero, platformFailure(bounded, err)
+	}
+	p.actorVersion = actorVersion
 	allowed, err := s.decide(bounded, rev, p.actorSubject, p.action, p.id)
 	if err != nil {
 		return zero, platformFailure(bounded, err)
@@ -200,10 +221,14 @@ func (s *PlatformCatalogService) statement(ctx context.Context, p *platformState
 		s.logDenial(bounded, id, p, "policy")
 		return zero, identity.ForbiddenError{}
 	}
+	bodyDigest := sha256.Sum256(p.wire)
 	p.binding = identity.CommandBinding{CommandID: id, TenantID: s.config.ControlPlaneTenantID, UserID: p.actor, ActorID: identity.ActorID(p.actor), ActorKind: authzv3.SubjectUser, OperationID: p.action, PolicyID: s.config.PolicyID, PolicyVersion: uint64(rev), SchemaID: p.operation().SchemaID, SchemaVersion: 1, CorrelationID: string(id), RecordID: string(p.id)}
 	fields := []identity.FeatureField{
 		{Name: "platform.statement.id", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(p.id)}},
-		{Name: "platform.statement.body", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(p.wire)}},
+		// The body can exceed a feature field's 8 KiB, so the intent binds
+		// its digest; the phase keeps the body and the result is checked
+		// against it.
+		{Name: "platform.statement.body-digest", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: bodyDigest[:]}},
 		{Name: "platform.statement.expected-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: p.expected}},
 		// The policy version is frozen into the intent: a retry of the same
 		// key replays this command at this version.
@@ -254,6 +279,24 @@ func (s *PlatformCatalogService) decide(ctx context.Context, rev authorization.R
 	}
 	return d.Outcome == authorization.Allow, nil
 }
+
+// ErrPlatformCatalogMoved marks a platform catalog command refused because the
+// policy version it was decided at is no longer current. The error is also an
+// identity.ConflictError, so callers that do not distinguish it map it to 409.
+var ErrPlatformCatalogMoved = errors.New("identity: platform catalog policy version moved")
+
+// ErrPlatformActorMoved marks a platform catalog command refused because the
+// actor's authority version moved after the decision, for example by a role
+// change. It is also an identity.ConflictError.
+var ErrPlatformActorMoved = errors.New("identity: platform actor authority moved")
+
+type platformMovedError struct {
+	conflict identity.ConflictError
+	cause    error
+}
+
+func (e platformMovedError) Error() string   { return e.cause.Error() }
+func (e platformMovedError) Unwrap() []error { return []error{e.conflict, e.cause} }
 
 func platformFailure(ctx context.Context, err error) error {
 	switch {
@@ -320,15 +363,6 @@ func (s *PlatformCatalogService) execute(ctx context.Context, p *platformStateme
 	if !admission.Absent {
 		return s.recover(ctx, p, coordinator, admission.Record)
 	}
-	actorVersion, actorStatus, err := s.readActor(ctx, p.actor)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && actorStatus != string(identity.StatusActive) {
-		s.logDenial(ctx, p.binding.CommandID, p, "inactive_actor")
-		return zero, identity.ForbiddenError{}
-	}
-	if err != nil {
-		return zero, platformFailure(ctx, err)
-	}
-	p.actorVersion = actorVersion
 	if p.action == platformStatementUpdateAction {
 		version, builtin, retiring, found, err := s.readStatement(ctx, p.id)
 		switch {
@@ -385,6 +419,13 @@ func (s *PlatformCatalogService) outcome(ctx context.Context, p *platformStateme
 		// An in-Work denial terminalizes the original command; a same-key
 		// retry recovers it as the same ForbiddenError.
 		return zero, identity.ForbiddenError{}
+	}
+	var typed TypedFeatureFailureError
+	if errors.As(err, &typed) && typed.Code == FeatureFailurePlatformCatalogMoved {
+		return zero, platformMovedError{conflict: identity.ConflictError{CommandID: p.binding.CommandID}, cause: ErrPlatformCatalogMoved}
+	}
+	if errors.As(err, &typed) && typed.Code == FeatureFailurePlatformActorMoved {
+		return zero, platformMovedError{conflict: identity.ConflictError{CommandID: p.binding.CommandID}, cause: ErrPlatformActorMoved}
 	}
 	if result.Outcome == identity.CommitOutcomeConflict || errors.As(err, new(identity.ConflictError)) {
 		return zero, identity.ConflictError{CommandID: p.binding.CommandID}
@@ -627,9 +668,11 @@ func (p *platformStatementPhase) ApplyFeature(ctx context.Context, w Work, comma
 	global := catalog.c.GlobalAuthorityID
 	// The catalog revision is locked before any user row, the same order an
 	// admin role set takes, so the two cannot deadlock.
+	// Moved refusals are journaled with a finite code, so a same-key retry
+	// recovers the same distinct conflict.
 	switch err := catalog.lockRevision(ctx, w, p.revision, true); {
 	case errors.Is(err, authorization.ErrRevisionConflict):
-		return identity.FeatureReceipt{}, identity.ConflictError{CommandID: p.binding.CommandID}
+		return identity.FeatureReceipt{}, w.DenyFeature(ctx, p, command, FeatureFailurePlatformCatalogMoved)
 	case err != nil:
 		return identity.FeatureReceipt{}, err
 	}
@@ -642,7 +685,7 @@ func (p *platformStatementPhase) ApplyFeature(ctx context.Context, w Work, comma
 		return identity.FeatureReceipt{}, identity.ForbiddenError{}
 	}
 	if version != p.actorVersion {
-		return identity.FeatureReceipt{}, identity.ConflictError{CommandID: p.binding.CommandID}
+		return identity.FeatureReceipt{}, w.DenyFeature(ctx, p, command, FeatureFailurePlatformActorMoved)
 	}
 	state, err := loadPlatformCatalogState(ctx, w, global)
 	if err != nil {

@@ -75,16 +75,43 @@ const (
 	// FeatureFailureAdminRoleRetiringID retains an original admin role set
 	// refused because it added an ID the catalog is retiring (invalid input).
 	FeatureFailureAdminRoleRetiringID
+	// FeatureFailurePlatformCatalogMoved retains an original platform catalog
+	// command refused because its bound policy version was no longer current.
+	FeatureFailurePlatformCatalogMoved
+	// FeatureFailurePlatformActorMoved retains an original platform catalog
+	// command refused because the actor's authority version moved after the
+	// decision.
+	FeatureFailurePlatformActorMoved
 )
 
 func (c FeatureFailureCode) valid() bool {
-	return c >= FeatureFailureUniqueness && c <= FeatureFailureAdminRoleRetiringID
+	return c >= FeatureFailureUniqueness && c <= FeatureFailurePlatformActorMoved
 }
 
 // adminRoleFailureCode reports the three codes only the admin role set owner,
 // acting for a user, may journal.
 func adminRoleFailureCode(c FeatureFailureCode) bool {
 	return c == FeatureFailureAdminRoleUnknownID || c == FeatureFailureAdminRoleCatalogMoved || c == FeatureFailureAdminRoleRetiringID
+}
+
+// platformFailureCode reports the codes only the platform catalog owners,
+// acting for a control-plane user, may journal.
+func platformFailureCode(c FeatureFailureCode) bool {
+	return c == FeatureFailurePlatformCatalogMoved || c == FeatureFailurePlatformActorMoved
+}
+
+// userFailureCode reports the codes journaled for a user actor rather than a
+// service account.
+func userFailureCode(c FeatureFailureCode) bool {
+	return adminRoleFailureCode(c) || platformFailureCode(c)
+}
+
+// userFailureSubject is the plan subject type a user-actor code requires.
+func userFailureSubject(c FeatureFailureCode) string {
+	if platformFailureCode(c) {
+		return platformStatementRecord
+	}
+	return adminUserRoleSetRecord
 }
 
 // TypedFeatureFailureError reports an acknowledged original NotCommitted
@@ -127,6 +154,9 @@ func featureFailureSubject(op identity.FeatureOperation) string {
 func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailureCode) bool {
 	if adminRoleFailureCode(code) || op == adminUserRoleSetOperation() {
 		return adminRoleFailureCode(code) && op == adminUserRoleSetOperation()
+	}
+	if platformFailureCode(code) || platformCatalogOperation(op.OperationID) {
+		return platformFailureCode(code) && platformCatalogOperation(op.OperationID) && op == platformStatementOperation(op.OperationID)
 	}
 	if code == FeatureFailureOAuthProxyAlreadyRetired {
 		return op == OAuthProxyOriginRetirementOperation()
@@ -187,7 +217,7 @@ func validFeatureFailureResult(q claimRequest, r identity.CommandResult, code Fe
 		return true
 	}
 	actor := authorization.SubjectServiceAccount
-	if adminRoleFailureCode(code) {
+	if userFailureCode(code) {
 		actor = authorization.SubjectUser
 	}
 	if class != "conflict" || r.Outcome != identity.CommitOutcomeNotCommitted || q.feature == nil || !featureFailureCodeAllowed(*q.feature, code) || r.Binding.ActorKind != actor || r.Feature == nil || r.Feature.Operation != *q.feature {
@@ -201,6 +231,9 @@ func validFeatureFailureResult(q claimRequest, r identity.CommandResult, code Fe
 }
 
 // DenyFeature captures a finite denial only during this exact registered SCIM
+// participant's synchronous Apply, or, for the admin role set and platform
+// catalog codes, during their own user-actor operations' Apply. For SCIM it
+// requires this exact registered SCIM
 // participant's synchronous Apply with its original command. It accepts the
 // closed SCIM User/Group create/replace/PATCH/delete v1 schemas with matching
 // resource targets, or the denial-only malformed child bound to its own
@@ -240,8 +273,8 @@ func (w Work) DenyFeature(ctx context.Context, p FeatureExecutionContributor, co
 	if s.rows != nil || !invocationMatches {
 		return reject(invalidWork())
 	}
-	if adminRoleFailureCode(code) {
-		if s.feature == nil || !featureFailureCodeAllowed(s.feature.Operation, code) || s.subjectType != adminUserRoleSetRecord || s.binding.ActorKind != authorization.SubjectUser {
+	if userFailureCode(code) {
+		if s.feature == nil || !featureFailureCodeAllowed(s.feature.Operation, code) || s.subjectType != userFailureSubject(code) || s.binding.ActorKind != authorization.SubjectUser {
 			return reject(invalidWork())
 		}
 	} else {

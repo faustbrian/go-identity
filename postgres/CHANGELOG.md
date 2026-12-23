@@ -10,8 +10,15 @@
   command. Create assigns the stable statement ID from the command; update
   fences the expected version, refuses built-in statements and returns the
   roles that bind the statement. A same-key retry replays the original
-  result, also after the catalog moved. Receipts for these commands are
-  authorized on the `identity.platform` resource and the statement ID.
+  result, also after the catalog moved. A catalog that moved after the
+  decision, or an actor whose authority moved after its pre-decision read, is
+  a 409 that also matches `ErrPlatformCatalogMoved` or `ErrPlatformActorMoved`,
+  journaled as `FeatureFailurePlatformCatalogMoved` and
+  `FeatureFailurePlatformActorMoved`. The intent binds the body's digest, so
+  bodies up to 64 KiB are accepted. Create grants must be type-level, and each
+  write loads the whole catalog. Receipts for these commands are authorized on
+  the `identity.platform` resource and the statement ID. `PlatformCatalog`
+  now refuses a global authority ID with control characters.
 
 - Add the native `identity.admin.permission-check` owner:
   `AdminRoleService` now implements the whole go-authorization v5
