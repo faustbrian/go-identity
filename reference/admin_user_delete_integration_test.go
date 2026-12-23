@@ -105,9 +105,9 @@ func proveReferenceAdminUserDeleteHTTP(t *testing.T, ctx context.Context, f live
 	owner := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, "deletion-owner")
 	// The bound and transfer subjects need no session; the fixture's signup
 	// velocity admits only so many genuine registrations.
-	many, heir := identity.UserID("deletion-many"), identity.UserID("deletion-heir")
+	many, heir, archivist := identity.UserID("deletion-many"), identity.UserID("deletion-heir"), identity.UserID("deletion-archivist")
 	if !absent {
-		for _, user := range []identity.UserID{many, heir} {
+		for _, user := range []identity.UserID{many, heir, archivist} {
 			if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES($1,$2,'active',1)`, otpTenant, string(user)); err != nil {
 				t.Fatal(err)
 			}
@@ -144,10 +144,12 @@ func proveReferenceAdminUserDeleteHTTP(t *testing.T, ctx context.Context, f live
 	if !absent {
 		// The owner is the sole owner of an active organization.
 		organizationRows("deletion-org", "active", map[identity.UserID][2]string{owner.user: {"owner", "active"}})
-		// The target co-owns an active organization, solely owns an archived
-		// one and has left a third: none makes it a sole owner.
+		// The target co-owns an active organization and has left a third:
+		// neither makes it a sole owner.
 		organizationRows("co-org", "active", map[identity.UserID][2]string{target.user: {"owner", "active"}, other.user: {"owner", "active"}})
-		organizationRows("archived-org", "archived", map[identity.UserID][2]string{target.user: {"owner", "active"}})
+		// The archivist solely owns an archived organization; deleting it
+		// would leave nobody able to delete that organization.
+		organizationRows("archived-org", "archived", map[identity.UserID][2]string{archivist: {"owner", "active"}})
 		organizationRows("left-org", "active", map[identity.UserID][2]string{other.user: {"owner", "active"}, target.user: {"owner", "removed"}})
 		// Many is a member of 201 organizations, one past the check's bound.
 		if _, err := f.pool.Raw().Exec(ctx, `INSERT INTO organization.organizations(tenant_id,organization_id,slug,name,state,version,member_count,owner_count) SELECT $1,'many-'||n,'many-'||n,'many-'||n,'active',1,2,1 FROM generate_series(1,201) n`, otpTenant); err != nil {
@@ -243,6 +245,12 @@ func proveReferenceAdminUserDeleteHTTP(t *testing.T, ctx context.Context, f live
 		}
 		if disposition, cascades := pending(owner.user); disposition != "idle" || cascades != 0 {
 			t.Fatal("refused deletion wrote", disposition, cascades)
+		}
+		if status, body := send(versions(archivist), adminCookies, adminCSRF, "archived-sole-owner"); status != http.StatusConflict || body["error"] != "sole_owner" {
+			t.Fatal("sole owner of an archived organization", status, body)
+		}
+		if disposition, cascades := pending(archivist); disposition != "idle" || cascades != 0 {
+			t.Fatal("refused archived-owner deletion wrote", disposition, cascades)
 		}
 	}
 	if !absent {

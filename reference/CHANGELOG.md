@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Administrator user delete now refuses the sole owner of an organization in
+  any state, archived and deletion-pending included, not only an active one.
+  Deleting an archived organization's sole owner would leave nobody able to
+  delete that organization.
+
 - `HTTPSocialOAuthConfiguration.FormPost` mounts the form_post callback for
   a provider whose profile selects form_post, installs its migration and
   admits the provider's cross-site POST from its exact issuer origin. Such a

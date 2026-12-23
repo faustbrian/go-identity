@@ -138,8 +138,10 @@ func (noOrganizations) SoleOrganizationOwner(context.Context, kernel.Work, ident
 // organization, in organization order. A promotion or an owner transfer to
 // the user updates the user's membership row and an owner leaving updates
 // the organization's owner_count, so each waits for the deletion or is seen
-// committed; none relies on another owner's lock. Only an active owner
-// membership of an active organization counts. A user with more active
+// committed; none relies on another owner's lock. An active owner membership
+// counts in every organization state, archived and deletion-pending included:
+// deleting an archived organization's sole owner would leave nobody able to
+// delete it. Only a membership that left (not active) does not count. A user with more active
 // memberships than one bounded read holds is refused definitely
 // (postgres.ErrAdminDeleteOwnershipUnbounded); a missing table is an outage.
 type organizationOwnership struct{}
@@ -147,7 +149,7 @@ type organizationOwnership struct{}
 const organizationOwnershipLimit = 200
 
 func (organizationOwnership) SoleOrganizationOwner(ctx context.Context, w kernel.Work, tenant identity.TenantID, user identity.UserID) (bool, error) {
-	rows, err := w.Query(ctx, `SELECT m.role,o.state,o.owner_count FROM organization.memberships m JOIN organization.organizations o USING(tenant_id,organization_id)
+	rows, err := w.Query(ctx, `SELECT m.role,o.owner_count FROM organization.memberships m JOIN organization.organizations o USING(tenant_id,organization_id)
  WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.state='active'
  ORDER BY m.organization_id LIMIT 201 FOR SHARE OF m,o`, string(tenant), string(user))
 	if err != nil {
@@ -157,12 +159,12 @@ func (organizationOwnership) SoleOrganizationOwner(ctx context.Context, w kernel
 	var sole bool
 	n := 0
 	for rows.Next() {
-		var role, state string
+		var role string
 		var owners int64
-		if rows.Scan(&role, &state, &owners) != nil || owners < 1 {
+		if rows.Scan(&role, &owners) != nil || owners < 1 {
 			return false, identity.UnavailableError{}
 		}
-		sole = sole || role == "owner" && state == "active" && owners == 1
+		sole = sole || role == "owner" && owners == 1
 		n++
 	}
 	if err := rows.Err(); err != nil {
