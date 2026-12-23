@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -821,21 +822,56 @@ func TestAdminUserRoleSetJournalsCancellationInsideWork(t *testing.T) {
 	if state, class := adminRoleJournal(t, f, r); state != "aborted" || class != "cancelled" {
 		t.Fatal("cancellation not journaled with its terminal class", state, class)
 	}
-	// A caller deadline that passes inside the Work leaves no time to
-	// terminalize: the command stays pending for recovery, so the honest
-	// answer is an unknown commit, not a definite outcome.
-	late := adminRoleRequest(t, "admin", "target", "deadline", 1, []authorization.RoleID{"reader"}, nil)
-	short, stop := context.WithTimeout(f.ctx, 300*time.Millisecond)
-	defer stop()
+	// A caller deadline that passes inside the Work races the abort's own
+	// cleanup. Either the abort still journals a definite deadline-exceeded,
+	// replayed on the same key, or it has no time left and the command stays
+	// pending: an unknown commit that a same-key retry reconciles once the
+	// lease lapses. Neither leaves the key stuck.
+	config := f.service.config
+	config.Coordinator.LeaseDuration = 2 * time.Second
+	shortLease, err := NewAdminRoleService(f.pool, f.service.domain, adminRoleTenant, config)
+	if err != nil {
+		t.Fatal(err)
+	}
 	wait := func(ctx context.Context, _ Work, _ authorization.AdminUserRoleSetRequest) error {
 		<-ctx.Done()
 		return nil
 	}
-	if _, err := f.service.AdminUserRoleSetWithAdmission(short, late, wait); adminRoleKind(err) != authorization.AdminUserRoleSetUnknownCommit {
-		t.Fatal("expired Work not reported as an unknown commit", err)
+	var pending *authorization.AdminUserRoleSetRequest
+	for attempt := range 8 {
+		late := adminRoleRequest(t, "admin", "target", "deadline-"+strconv.Itoa(attempt), 1, []authorization.RoleID{"reader"}, nil)
+		short, stop := context.WithTimeout(f.ctx, 300*time.Millisecond)
+		_, err := shortLease.AdminUserRoleSetWithAdmission(short, late, wait)
+		stop()
+		switch adminRoleKind(err) {
+		case authorization.AdminUserRoleSetDeadlineExceeded:
+			if state, class := adminRoleJournal(t, f, late); state != "aborted" || class != "deadline-exceeded" {
+				t.Fatal("definite deadline not journaled", state, class)
+			}
+			if _, err := shortLease.AdminUserRoleSetWithAdmission(f.ctx, late, never); adminRoleKind(err) != authorization.AdminUserRoleSetDeadlineExceeded {
+				t.Fatal("same-key retry did not replay the deadline", err)
+			}
+		case authorization.AdminUserRoleSetUnknownCommit:
+			if state, _ := adminRoleJournal(t, f, late); state != "pending" {
+				t.Fatal("unknown commit not left pending", state)
+			}
+			pending = &late
+		default:
+			t.Fatal("expired Work reported neither a deadline nor an unknown commit", err)
+		}
+		if pending != nil {
+			break
+		}
 	}
-	if state, _ := adminRoleJournal(t, f, late); state != "pending" {
-		t.Fatal("expired Work not left pending for recovery", state)
+	if pending == nil {
+		t.Fatal("no expired Work was left pending to reconcile")
+	}
+	time.Sleep(2*time.Second + 200*time.Millisecond)
+	if _, err := shortLease.AdminUserRoleSetWithAdmission(f.ctx, *pending, never); adminRoleKind(err) != authorization.AdminUserRoleSetUnavailable {
+		t.Fatal("same-key retry after the lease did not settle as unavailable", err)
+	}
+	if state, _ := adminRoleJournal(t, f, *pending); state == "pending" {
+		t.Fatal("reconciled command still pending")
 	}
 	if version, _, updates := f.state(t, "target"); version != 1 || updates != 0 {
 		t.Fatal("interrupted role sets changed the target", version, updates)
