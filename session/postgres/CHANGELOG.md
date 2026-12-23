@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `NewOTPSigninEffectWithLastLoginMethod`: email and phone OTP signins
+  record the configured method as the durable last-login observation inside
+  their own commit, with no second debit; users without consent get no
+  write, and phone signup never records.
+
 - Issue-time, stored-session and revocation checks that read database time
   now judge the session at its `Session.DeadlineInstant`. `NewSession` keeps an
   MFA `VerifiedAt` at or before `IssuedAt`, so that instant also bounds the

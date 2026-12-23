@@ -65,3 +65,37 @@ func TestOTPSigninEffectNoImplicitDisclosure(t *testing.T) {
 		t.Fatal("implicit text export admitted")
 	}
 }
+
+func TestOTPSigninEffectLastLoginMethodRequiresAllowedMethod(t *testing.T) {
+	config := Config{Schema: "session_store", MaximumDuration: time.Second}
+	profile := OTPAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "users", Audience: "service-a"}
+	policy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
+		Namespace: "application", NoticeVersion: "notice-v1", Retention: time.Hour, Methods: []session.LoginMethodID{"password", "email-otp"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		policy session.LastLoginMethodPolicy
+		method session.LoginMethodID
+	}{"zero policy": {session.LastLoginMethodPolicy{}, "email-otp"}, "unselected method": {policy, "phone-otp"}, "empty method": {policy, ""}} {
+		if effect, err := NewOTPSigninEffectWithLastLoginMethod(config, profile, tc.policy, tc.method); effect != nil || !errors.Is(err, session.ErrInvalidSessionCommand) {
+			t.Fatal("OTP recorder accepted an unselected method", name, err)
+		}
+	}
+	effect, err := NewOTPSigninEffectWithLastLoginMethod(config, profile, policy, "email-otp")
+	if effect == nil || err != nil || effect.lastLogin == nil || effect.method != "email-otp" {
+		t.Fatal("selected email OTP method was not recorded", err)
+	}
+}
+
+// Only OTP signin operations record; the phone-signup registration the same
+// effect serves writes nothing.
+func TestOTPSigninEffectRecordsOnlySignins(t *testing.T) {
+	if !recordsLastLoginMethod("identity.otp.signin") || !recordsLastLoginMethod("identity.phone.signin") {
+		t.Fatal("an OTP signin would not record its method")
+	}
+	if recordsLastLoginMethod(phoneSignupSessionOperation().OperationID) || recordsLastLoginMethod("identity.otp.send") || recordsLastLoginMethod("") {
+		t.Fatal("a non-signin OTP operation would record a method")
+	}
+}

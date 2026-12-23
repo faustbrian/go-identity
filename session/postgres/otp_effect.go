@@ -23,9 +23,11 @@ import (
 // serial Work handles. Zero is invalid. This is a native adapter seam, not a
 // public login endpoint, authentication proof or permission to reveal a bearer.
 type OTPSigninEffect struct {
-	native  Repository
-	config  Config
-	profile OTPAdmissionConfig
+	native    Repository
+	config    Config
+	profile   OTPAdmissionConfig
+	lastLogin *session.LastLoginMethodPolicy
+	method    session.LoginMethodID
 }
 
 // Format redacts deployment and stored-owner configuration for every verb.
@@ -50,6 +52,23 @@ func NewOTPSigninEffect(c Config, p OTPAdmissionConfig) (*OTPSigninEffect, error
 	c.Schema = strings.Clone(c.Schema)
 	p.GlobalAuthorityID, p.PolicyNamespace, p.Audience = strings.Clone(p.GlobalAuthorityID), strings.Clone(p.PolicyNamespace), strings.Clone(p.Audience)
 	return &OTPSigninEffect{native: Repository{schema: pgx.Identifier{c.Schema}.Sanitize(), maximumDuration: c.MaximumDuration}, config: c, profile: p}, nil
+}
+
+// NewOTPSigninEffectWithLastLoginMethod also records method as the durable
+// last-login observation inside each OTP signin's own commit (email or phone
+// signin, never phone signup), under the parent signin's admission with no
+// second debit. A user without consent for policy's namespace and notice gets
+// no write. Install both steps of LastLoginMethodMigrationSource first.
+func NewOTPSigninEffectWithLastLoginMethod(c Config, p OTPAdmissionConfig, policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*OTPSigninEffect, error) {
+	if !policy.Allows(method) {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	effect, err := NewOTPSigninEffect(c, p)
+	if err != nil {
+		return nil, err
+	}
+	effect.lastLogin, effect.method = &policy, method
+	return effect, nil
 }
 
 // Apply stages the complete original command-mapped session, family and retained
@@ -120,6 +139,11 @@ func (e *OTPSigninEffect) applySession(ctx context.Context, w kernel.Work, owner
 	}
 	if err := e.native.writeIssuedSession(bounded, w, b, transition, record, s); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if e.lastLogin != nil && recordsLastLoginMethod(feature.Operation.OperationID) {
+		if err := recordLastLoginMethod(bounded, w, e.native.schema, *e.lastLogin, s, e.method, p.AuthenticatedAt); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	if err := RequireSession(bounded, w, e.config, record); err != nil {
 		return identity.FeatureReceipt{}, err
@@ -235,4 +259,10 @@ func nativeIssuanceDigest(domain string, binding [32]byte, user, id, family stri
 		Record                []byte
 	}{binding, user, id, family, record})
 	return sha256.Sum256(append([]byte(domain), payload...))
+}
+
+// recordsLastLoginMethod selects the OTP signins whose commit records the
+// last-login method; phone signup (identity.phone.verify) never does.
+func recordsLastLoginMethod(operation string) bool {
+	return operation == "identity.otp.signin" || operation == "identity.phone.signin"
 }
