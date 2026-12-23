@@ -150,7 +150,7 @@ jobs:
           SHARDS: ${{ strategy.job-total }}
         run: |
           (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/testenv" ./testenv)
-          "$RUNNER_TEMP/testenv" -services=valkey-tls -- scripts/reference-ci.sh "$SHARD" "$SHARDS"
+          "$RUNNER_TEMP/testenv" -services=valkey-tls,valkey-tls-standalone -- scripts/reference-ci.sh "$SHARD" "$SHARDS"
 
   secrets:
     runs-on: ubuntu-24.04

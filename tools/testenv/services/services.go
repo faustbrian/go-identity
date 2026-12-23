@@ -159,6 +159,9 @@ var catalog = map[string]definition{
 	"valkey-tls-cluster": {
 		name: "valkey-tls-cluster", start: startValkeyTLSCluster,
 	},
+	"valkey-tls-standalone": {
+		name: "valkey-tls-standalone", start: startValkeyTLSStandalone,
+	},
 	"redis": {
 		name: "redis", image: redisImage, port: 6379,
 		readyCommand: []string{"redis-cli", "ping"}, environment: redisEnvironment,

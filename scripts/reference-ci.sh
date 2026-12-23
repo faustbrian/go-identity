@@ -2,7 +2,7 @@
 # Runs one shard of the reference module's integration tests against
 # fixtures owned by this run.
 #
-#   tools/testenv -services=valkey-tls -- scripts/reference-ci.sh SHARD COUNT
+#   tools/testenv -services=valkey-tls,valkey-tls-standalone -- scripts/reference-ci.sh SHARD COUNT
 #
 # It starts a task-owned PostgreSQL cluster (PG_BIN names its bin directory)
 # under RUNNER_TEMP or TMPDIR, maps the testenv TLS Valkey fixture onto the
@@ -82,13 +82,22 @@ if [[ -n "${VALKEY_TLS_ENDPOINT:-}" ]]; then
   cp "$VALKEY_TLS_PASSWORD_FILE" "$cache/password"
   cp "$VALKEY_TLS_CA_FILE" "$cache/server.crt"
   export IDENTITY_REFERENCE_SESSION_CACHE_FIXTURE="$cache"
-  # The standalone velocity profile reaches the primary as user default with
-  # the PostgreSQL password, so add it as a second password for that user.
+fi
+
+# The standalone velocity profile refuses a primary with replicas, so it uses
+# the replica-free testenv primary, reached as user default with the
+# PostgreSQL password; add that as a second password for that user.
+if [[ -n "${VALKEY_TLS_STANDALONE_ENDPOINT:-}" ]]; then
+  sport="${VALKEY_TLS_STANDALONE_ADDRESS##*:}"
+  [[ "$VALKEY_TLS_STANDALONE_ADDRESS" == "127.0.0.1:$sport" && "$VALKEY_TLS_STANDALONE_ENDPOINT" == "rediss://localhost:$sport" &&
+    "$(basename "$(dirname "$VALKEY_TLS_STANDALONE_PASSWORD_FILE")")" == valkey-tls-standalone-* ]] ||
+    { echo "VALKEY_TLS_STANDALONE_* must name the disposable testenv TLS Valkey on loopback" >&2; exit 1; }
+  [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::add-mask::$(cat "$VALKEY_TLS_STANDALONE_PASSWORD_FILE")"
   resp() { local a; printf '*%d\r\n' "$#"; for a in "$@"; do printf '$%d\r\n%s\r\n' "${#a}" "$a"; done; }
-  reply="$({ resp AUTH default "$(cat "$VALKEY_TLS_PASSWORD_FILE")"; resp ACL SETUSER default ">$(cat "$password")"; sleep 1; } |
-    openssl s_client -quiet -no_ign_eof -connect "127.0.0.1:$vport" -servername localhost -CAfile "$VALKEY_TLS_CA_FILE" 2>/dev/null)"
+  reply="$({ resp AUTH default "$(cat "$VALKEY_TLS_STANDALONE_PASSWORD_FILE")"; resp ACL SETUSER default ">$(cat "$password")"; sleep 1; } |
+    openssl s_client -quiet -no_ign_eof -connect "127.0.0.1:$sport" -servername localhost -CAfile "$VALKEY_TLS_STANDALONE_CA_FILE" 2>/dev/null)"
   [[ "$(printf '%s' "$reply" | tr -d '\r' | grep -c '^+OK$')" == 2 ]] || { echo "could not add the reference Valkey credential" >&2; exit 1; }
-  export IDENTITY_REFERENCE_VALKEY_PORT="$vport" IDENTITY_REFERENCE_TRUST_FILE="$VALKEY_TLS_CA_FILE"
+  export IDENTITY_REFERENCE_VALKEY_PORT="$sport" IDENTITY_REFERENCE_TRUST_FILE="$VALKEY_TLS_STANDALONE_CA_FILE"
 fi
 
 # Browser interoperability tests drive a local Chrome when one is installed.

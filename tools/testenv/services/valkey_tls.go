@@ -29,16 +29,24 @@ const (
 
 // valkeyTLSTopology names one task's TLS primary, its second node and their
 // files. The second node is a replica, or an empty cluster primary peer when
-// cluster is set.
+// cluster is set; a standalone topology has no second node.
 type valkeyTLSTopology struct {
-	network   string
-	primary   string
-	replica   string
-	directory string
-	cluster   bool
+	network    string
+	primary    string
+	replica    string
+	directory  string
+	cluster    bool
+	standalone bool
 }
 
-func newValkeyTLSTopology(workspace, token string, cluster bool) valkeyTLSTopology {
+func newValkeyTLSTopology(workspace, token string, cluster, standalone bool) valkeyTLSTopology {
+	if standalone {
+		base := "golib-valkey-tls-standalone-" + token
+		return valkeyTLSTopology{
+			network: base, primary: base + "-primary",
+			directory: filepath.Join(workspace, "valkey-tls-standalone-"+token), standalone: true,
+		}
+	}
 	if cluster {
 		base := "golib-valkey-tls-cluster-" + token
 		return valkeyTLSTopology{
@@ -64,7 +72,14 @@ func (topology valkeyTLSTopology) secondConfig() string {
 // replica that follows it over TLS. Both trust a CA generated for this lease;
 // the primary allows DEBUG so tests can restart the server process in place.
 func startValkeyTLS(ctx context.Context, manager Manager, lease *Lease, token string) error {
-	return startValkeyTLSTopology(ctx, manager, lease, token, false)
+	return startValkeyTLSTopology(ctx, manager, lease, token, false, false)
+}
+
+// startValkeyTLSStandalone starts one TLS-only, password-protected Valkey
+// primary with no replica, for clients that require a replica-free primary.
+// It exports VALKEY_TLS_STANDALONE_* so it can share a lease with valkey-tls.
+func startValkeyTLSStandalone(ctx context.Context, manager Manager, lease *Lease, token string) error {
+	return startValkeyTLSTopology(ctx, manager, lease, token, false, true)
 }
 
 // startValkeyTLSCluster starts the same TLS-only, password-protected pair in
@@ -73,12 +88,15 @@ func startValkeyTLS(ctx context.Context, manager Manager, lease *Lease, token st
 // primary under the VALKEY_TLS_* names and the peer as VALKEY_TLS_PEER_*, so
 // it cannot share a lease with valkey-tls.
 func startValkeyTLSCluster(ctx context.Context, manager Manager, lease *Lease, token string) error {
-	return startValkeyTLSTopology(ctx, manager, lease, token, true)
+	return startValkeyTLSTopology(ctx, manager, lease, token, true, false)
 }
 
-func startValkeyTLSTopology(ctx context.Context, manager Manager, lease *Lease, token string, cluster bool) error {
-	if _, taken := lease.environment["VALKEY_TLS_ENDPOINT"]; taken {
+func startValkeyTLSTopology(ctx context.Context, manager Manager, lease *Lease, token string, cluster, standalone bool) error {
+	if _, taken := lease.environment["VALKEY_TLS_ENDPOINT"]; taken && !standalone {
 		return errors.New("valkey-tls and valkey-tls-cluster cannot share one lease")
+	}
+	if _, taken := lease.environment["VALKEY_TLS_STANDALONE_ENDPOINT"]; taken && standalone {
+		return errors.New("valkey-tls-standalone can appear only once in a lease")
 	}
 	if manager.Workspace == "" || !filepath.IsAbs(manager.Workspace) {
 		return errors.New("TLS Valkey requires an absolute task workspace")
@@ -90,7 +108,7 @@ func startValkeyTLSTopology(ctx context.Context, manager Manager, lease *Lease, 
 	if len(password) != 48 || !hexSecret(password) {
 		return errors.New("TLS Valkey secret generator returned malformed data")
 	}
-	topology := newValkeyTLSTopology(manager.Workspace, token, cluster)
+	topology := newValkeyTLSTopology(manager.Workspace, token, cluster, standalone)
 	if err := writeValkeyTLSFiles(manager, topology, password); err != nil {
 		return err
 	}
@@ -99,9 +117,11 @@ func startValkeyTLSTopology(ctx context.Context, manager Manager, lease *Lease, 
 	}
 	lease.networks = append(lease.networks, topology.network)
 	ports := make(map[string]string, 2)
-	for _, node := range []struct{ name, config string }{
-		{topology.primary, "primary.conf"}, {topology.replica, topology.secondConfig()},
-	} {
+	nodes := []struct{ name, config string }{{topology.primary, "primary.conf"}}
+	if !topology.standalone {
+		nodes = append(nodes, struct{ name, config string }{topology.replica, topology.secondConfig()})
+	}
+	for _, node := range nodes {
 		// DEBUG RESTART rewrites the server's configuration file, so each node
 		// gets a writable copy instead of reading it from the read-only mount.
 		diagnostic := newBoundedDiagnosticWriter(password)
@@ -134,6 +154,16 @@ func startValkeyTLSTopology(ctx context.Context, manager Manager, lease *Lease, 
 	}
 	if err := manager.waitValkeyTLS(ctx, topology.primary, password, []string{"PING"}, "PONG"); err != nil {
 		return fmt.Errorf("TLS Valkey primary did not become ready: %w", err)
+	}
+	if topology.standalone {
+		primary := net.JoinHostPort("127.0.0.1", ports[topology.primary])
+		lease.environment["VALKEY_TLS_STANDALONE_ADDRESS"] = primary
+		lease.environment["VALKEY_TLS_STANDALONE_ENDPOINT"] = "rediss://" + net.JoinHostPort(valkeyTLSServerName, ports[topology.primary])
+		lease.environment["VALKEY_TLS_STANDALONE_SERVER_NAME"] = valkeyTLSServerName
+		lease.environment["VALKEY_TLS_STANDALONE_CA_FILE"] = filepath.Join(topology.directory, "ca.crt")
+		lease.environment["VALKEY_TLS_STANDALONE_PASSWORD_FILE"] = filepath.Join(topology.directory, "password")
+		lease.identities["valkey-tls-standalone"] = identity
+		return nil
 	}
 	if topology.cluster {
 		if err := manager.formValkeyTLSCluster(ctx, topology, password); err != nil {
