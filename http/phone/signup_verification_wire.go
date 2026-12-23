@@ -95,6 +95,10 @@ func applySignupPhoneResponses(responses map[string]any, send, combined bool) {
 			if combined && code == "403" {
 				response["content"].(map[string]any)["text/plain"] = map[string]any{"schema": map[string]any{"type": "string", "const": "identity.http.origin_denied\n"}}
 			}
+			if send && code == "429" {
+				response["description"] = "A definite refusal with commitOutcome not_committed: delivery admission, or the number's resend interval or hourly send limit, alike whether or not the number is taken. Nothing was sent. A send-family refusal is final for its Idempotency-Key, even after Retry-After has passed; send again after Retry-After with a new key."
+				response["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Whole seconds, 1 to 3600, before a send with a new Idempotency-Key can be accepted; 1 once the wait has passed.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+			}
 		}
 		if combined {
 			schema = map[string]any{"anyOf": []any{schema, incumbent}}

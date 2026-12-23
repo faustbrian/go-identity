@@ -324,3 +324,29 @@ func TestSignupSendHandlerRequiresCompleteFrozenConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestSignupSendHandlerAnswersASendLimitedRefusalWith429(t *testing.T) {
+	c, r, native, _, _ := signupSendHandlerFixture(t)
+	native.send = func(context.Context, otp.SendRequest) (otp.SendResult, error) {
+		return otp.SendResult{CommandID: "AgICAgICAgICAgICAgICAg", Outcome: identity.CommitOutcomeNotCommitted}, otp.NewSendLimitedError(12500 * time.Millisecond)
+	}
+	w := serveSignupSend(t, c, r)
+	assertSignupSendResponse(t, w, http.StatusTooManyRequests, false, "not_committed", "AgICAgICAgICAgICAgICAg", "rate_limited")
+	if w.Header().Get("Retry-After") != "13" {
+		t.Fatal("send limit lost its wait", w.Header().Get("Retry-After"))
+	}
+}
+
+func TestSignupSendWireDocumentsTheSendLimit(t *testing.T) {
+	responses := map[string]any{}
+	for _, code := range []string{"202", "429"} {
+		responses[code] = map[string]any{"content": map[string]any{"application/json": map[string]any{"schema": map[string]any{}}}}
+	}
+	applySignupPhoneResponses(responses, true, false)
+	limited := responses["429"].(map[string]any)
+	description, _ := limited["description"].(string)
+	headers, _ := limited["headers"].(map[string]any)
+	if !strings.Contains(description, "new key") || headers["Retry-After"] == nil {
+		t.Fatal("signup send 429 lost its refusal and Retry-After description", limited)
+	}
+}

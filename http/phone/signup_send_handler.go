@@ -223,6 +223,14 @@ func newSignupSendHandler(c signupSendHandlerConfig) (http.Handler, error) {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
+			// The number's send family refused it, definitely, whether or not
+			// the number is taken: nothing was sent; retry after RetryAfter
+			// with a new Idempotency-Key.
+			if limited, ok := errors.AsType[otp.SendLimitedError](nativeErr); ok && limited.RetryAfter >= time.Second && limited.RetryAfter <= time.Hour {
+				s.out.CommitOutcome = "not_committed"
+				reject(w, r, failure{429, "rate_limited", limited.RetryAfter})
+				return
+			}
 			var denied identity.ForbiddenError
 			if errors.As(nativeErr, &denied) {
 				if result.CommandID == "" && result.Outcome == 0 {

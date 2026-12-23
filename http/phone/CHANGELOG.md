@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Answer a phone signup verification send refused by the number's resend
+  interval or hourly limit with 429 `rate_limited` and `Retry-After`,
+  identically whether or not the number is taken, instead of 503. The
+  refusal is final for its `Idempotency-Key`; send again with a new key.
+
 - A keyed phone removal proof denial returns `403 denied` instead of
   `503 unavailable`; outages stay `503` and conflicts `409`.
 
