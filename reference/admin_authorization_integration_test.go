@@ -69,8 +69,10 @@ func (p *referenceAdminAuthorizationPolicy) Decide(ctx context.Context, d author
 	return authorization.Decision{Outcome: outcome, Revision: d.PolicyRevision}, nil
 }
 
-// referenceRoleSetReceiptPolicy lets the acting administrator read its own
-// role set command's receipt (admission and recovery), nothing else.
+// referenceRoleSetReceiptPolicy allows identity.admin.user-role-set receipts
+// for any user. That breadth is safe only because the kernel binds each
+// receipt observation to the command's own actor, tenant and target record:
+// an administrator can read only the receipts of commands it issued.
 type referenceRoleSetReceiptPolicy struct{}
 
 func (referenceRoleSetReceiptPolicy) Decide(ctx context.Context, d authzv3.DecisionContext) (authzv3.Decision, error) {
@@ -180,6 +182,9 @@ func proveReferenceAdminAuthorizationHTTP(t *testing.T, ctx context.Context, f l
 	unseeded := "/v1/admin/permission-check?" + url.Values{"subject_kind": {"user"}, "subject_id": {string(target.user)}, "action": {"document.read"}, "resource_type": {"document"}}.Encode()
 	if status, body := send(http.MethodGet, unseeded, nil, adminCookies, "", ""); status != http.StatusServiceUnavailable || body["error"] != "unavailable" {
 		t.Fatal("uninitialized catalog answered a permission check", status, body)
+	}
+	if status, body := send(http.MethodPost, "/v1/admin/user-role-set", map[string]any{"user_id": string(target.user), "role_ids": []string{}, "permission_ids": []string{}, "expected_version": 1}, adminCookies, adminCSRF, "unseeded"); status != http.StatusServiceUnavailable || body["error"] != "unavailable" {
+		t.Fatal("uninitialized catalog answered a role set", status, body)
 	}
 	initializeReferencePlatformCatalog(t, ctx, f, config, admin.user)
 	// The administrator holds the built-in platform role it may grant.

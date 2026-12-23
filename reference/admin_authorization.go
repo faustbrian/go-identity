@@ -35,7 +35,12 @@ import (
 // readiness does not wait for it, because initialization needs an existing
 // active control-plane administrator, whom the serving graph creates.
 //
-// Coordinator must set QueryPolicy and AdmissionPolicy. Policy is the v5
+// Coordinator must set QueryPolicy and AdmissionPolicy; they decide who may
+// read a role set command's receipt. A policy that allows
+// identity.admin.user-role-set on identity.user for every user is safe only
+// because the kernel binds each receipt observation to the command's own
+// actor, tenant and target record (observation scope): an administrator reads
+// only the receipts of commands it issued. Policy is the v5
 // administrative decision service. GlobalAuthorityID names the deployment's
 // platform catalog. KeyAuthority derives each role set's original command
 // identity. SecurityLog receives the owners' denial records.
@@ -86,6 +91,7 @@ type adminAuthorizationState struct {
 	catalog   *kernel.PlatformCatalog
 	config    AdminAuthorizationConfiguration
 	sessions  *session.SessionService
+	clock     session.IssuerClock
 	sessionDB sessionpg.Config
 	csrf      session.CSRFKey
 	cookie    session.CookiePolicy
@@ -159,7 +165,7 @@ func composeAdminAuthorization(c StoreConfiguration, d ReferenceDependencies, ra
 	if err != nil {
 		return nil, err
 	}
-	state.sessionDB, state.csrf, state.cookie = login.Session, login.CSRFKey, login.Issuance.Cookie
+	state.sessionDB, state.csrf, state.cookie, state.clock = login.Session, login.CSRFKey, login.Issuance.Cookie, validation.Clock
 	state.origin = identityhttp.Origin(c.PasswordSignin.PreAuth.Origin)
 	if h.RoleSet {
 		state.admin, state.ownsAdmin, err = selectReferenceAdminRate(organizationhttp.AdminRateConfig{
@@ -218,9 +224,29 @@ func (s *adminAuthorizationState) service(tenant identity.TenantID) (*kernel.Adm
 	return actual.(*kernel.AdminRoleService), nil
 }
 
-// AuthorizationService resolves the tenant owner for permission checks.
+// AuthorizationService resolves the tenant owner for permission checks. HTTP
+// gets only AdminPermissionCheck: the wrapper refuses AdminUserRoleSet, which
+// HTTP reaches solely through RoleSetOwner's admission-checked entry point.
 func (s *adminAuthorizationState) AuthorizationService(tenant identity.TenantID) (authorization.AuthorizationService, error) {
-	return s.service(tenant)
+	owner, err := s.service(tenant)
+	if err != nil {
+		return nil, err
+	}
+	return permissionCheckOnly{owner: owner}, nil
+}
+
+type permissionCheckOnly struct{ owner *kernel.AdminRoleService }
+
+func (p permissionCheckOnly) AdminPermissionCheck(ctx context.Context, r authorization.AdminPermissionCheckRequest) (authorization.AdminPermissionCheckResult, error) {
+	return p.owner.AdminPermissionCheck(ctx, r)
+}
+
+func (permissionCheckOnly) AdminUserRoleSet(context.Context, authorization.AdminUserRoleSetRequest) (authorization.AdminUserRoleSetResult, error) {
+	failure, err := authorization.NewAdminUserRoleSetError(authorization.AdminUserRoleSetForbidden, 0, "")
+	if err != nil {
+		return authorization.AdminUserRoleSetResult{}, identity.UnavailableError{}
+	}
+	return authorization.AdminUserRoleSetResult{}, failure
 }
 
 // RoleSetOwner resolves the tenant's role set owner for HTTP. It only ever
@@ -231,7 +257,7 @@ func (s *adminAuthorizationState) RoleSetOwner(tenant identity.TenantID) (author
 	if err != nil {
 		return nil, err
 	}
-	return adminRoleSetOwner{owner: owner, tenant: tenant, sessions: s.sessions, sessionDB: s.sessionDB, csrf: s.csrf}, nil
+	return adminRoleSetOwner{owner: owner, tenant: tenant, recheck: adminSessionRecheck{Sessions: s.sessions, Clock: s.clock, Store: s.sessionDB, CSRFKey: s.csrf}}, nil
 }
 
 // CurrentRevision reads the platform catalog's current revision.
@@ -245,11 +271,9 @@ func (s *adminAuthorizationState) CurrentRevision(ctx context.Context) (authoriz
 // still match (FOR SHARE), and the original admission must still be valid
 // at database time.
 type adminRoleSetOwner struct {
-	owner     *kernel.AdminRoleService
-	tenant    identity.TenantID
-	sessions  *session.SessionService
-	sessionDB sessionpg.Config
-	csrf      session.CSRFKey
+	owner   *kernel.AdminRoleService
+	tenant  identity.TenantID
+	recheck adminSessionRecheck
 }
 
 func (o adminRoleSetOwner) AdminUserRoleSetWithAdmission(ctx context.Context, r authorization.AdminUserRoleSetRequest, admission session.AdminRoleSetAdmission) (authorization.AdminUserRoleSetResult, error) {
@@ -262,57 +286,55 @@ func (o adminRoleSetOwner) AdminUserRoleSetWithAdmission(ctx context.Context, r 
 
 // admit returns identity.ForbiddenError only for a definite refusal; a
 // session store outage is returned as is, so the owner answers Unavailable.
+// The admission must be bound to the exact request the Work executes, then
+// the shared session recheck runs.
 func (o adminRoleSetOwner) admit(admission session.AdminRoleSetAdmission) func(context.Context, kernel.Work, authorization.AdminUserRoleSetRequest) error {
 	return func(ctx context.Context, w kernel.Work, executed authorization.AdminUserRoleSetRequest) error {
 		intent, err := authorizationhttp.RoleSetIntent(o.tenant, executed)
-		if err != nil {
+		if admitted, _, ok := admission.Actor(); err != nil || !ok || admitted != o.tenant || admission.Intent() != intent {
 			return identity.ForbiddenError{}
 		}
-		return recheckAdminSession(ctx, w, adminSessionRecheck{Sessions: o.sessions, Store: o.sessionDB, CSRFKey: o.csrf}, admission, o.tenant, intent)
+		return requireAdminSession(ctx, w, o.recheck, admission.Caller(), admission.CSRFToken(), admission.Validate)
 	}
 }
 
-// AdminSessionAdmission is an administrator cookie session admission bound
-// to one request intent, such as session.AdminRoleSetAdmission or
-// session.PlatformAdminAdmission.
-type AdminSessionAdmission interface {
-	Caller() session.Session
-	CSRFToken() session.CSRFToken
-	Actor() (identity.TenantID, identity.UserID, bool)
-	Intent() [32]byte
-	Validate(*session.SessionService, time.Time) error
-}
-
-// adminSessionRecheck is the session store an in-Work recheck reads.
+// adminSessionRecheck is the session store an in-Work recheck reads. Clock is
+// the session service's own clock, the one its custody deadlines are on.
 type adminSessionRecheck struct {
 	Sessions *session.SessionService
+	Clock    session.IssuerClock
 	Store    sessionpg.Config
 	CSRFKey  session.CSRFKey
 }
 
-// recheckAdminSession is the in-Work half of an administrator admission, as
-// the admin session revoke owner does it: the admission must belong to
-// tenant and be bound to intent, the computed digest of the exact request
-// the Work executes; the stored session and CSRF synchronizer must still
-// match (FOR SHARE, released with the Work); and the original admission must
-// still be valid at database time. A definite refusal is
-// identity.ForbiddenError; a session store outage is returned as is. It takes
-// no other locks and must run before the owner's own row locks.
-func recheckAdminSession(ctx context.Context, w kernel.Work, store adminSessionRecheck, admission AdminSessionAdmission, tenant identity.TenantID, intent [32]byte) error {
-	if admitted, _, ok := admission.Actor(); !ok || admitted != tenant || intent == ([32]byte{}) || admission.Intent() != intent {
-		return identity.ForbiddenError{}
-	}
-	if err := sessionpg.RequireCSRF(ctx, w, store.Store, admission.Caller(), admission.CSRFToken(), store.CSRFKey); err != nil {
+// requireAdminSession is the in-Work half of an administrator cookie
+// admission, shared by the role set and platform owners. It runs before the
+// owner's own row locks:
+//   - the stored session and family must still be active and the CSRF
+//     synchronizer must still match (sessionpg.RequireCSRF, FOR SHARE until
+//     the Work ends); the store judges those rows on the database clock;
+//   - validate, the admission's own Validate, judges the original custody
+//     deadlines on the session service's clock, the clock they were set on,
+//     so database-ahead skew cannot turn into a permanent refusal.
+//
+// A definite refusal is identity.ForbiddenError; session.ErrUnauthenticated,
+// session.ErrCSRFDenied and Forbidden from validate are refusals, and
+// anything else, such as session.ErrUnavailable or a store outage, is
+// returned as is. Callers bind the admission to their request intent before
+// calling it.
+func requireAdminSession(ctx context.Context, w kernel.Work, store adminSessionRecheck, caller session.Session, token session.CSRFToken, validate func(*session.SessionService, time.Time) error) error {
+	if err := sessionpg.RequireCSRF(ctx, w, store.Store, caller, token, store.CSRFKey); err != nil {
 		return err
 	}
-	now, err := w.DatabaseTime(ctx)
-	if err != nil {
+	err := validate(store.Sessions, store.Clock.Now())
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, session.ErrUnauthenticated), errors.Is(err, session.ErrCSRFDenied), errors.As(err, new(identity.ForbiddenError)):
+		return identity.ForbiddenError{}
+	default:
 		return err
 	}
-	if admission.Validate(store.Sessions, now) != nil {
-		return identity.ForbiddenError{}
-	}
-	return nil
 }
 
 func (s *Server) adminAuthorizationFeature(network identityhttp.NetworkConfig) (*identityhttp.Feature, error) {
