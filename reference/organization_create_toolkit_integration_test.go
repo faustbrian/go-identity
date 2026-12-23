@@ -55,5 +55,5 @@ func proveReferenceOrganizationCreateToolkit(t *testing.T, ctx context.Context, 
 		RemoveMember                                                            bool
 	}{base, string(cert), owner.auth.Bearer.Token(), member.auth.Bearer.Token(), string(owner.user), string(owner.auth.TenantID), string(member.user), true}
 	runExternalPasswordSessionConsumer(t, ctx, binary, "^TestReferenceOrganizationCreateLoopback$",
-		"IDENTITYTEST_REFERENCE_ORGANIZATION_STDIN=1", "identitytest organization create verified", fixture)
+		"IDENTITYTEST_REFERENCE_ORGANIZATION_STDIN=1", "identitytest organization create and membership verified", fixture)
 }

@@ -265,5 +265,5 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 	if readReferenceConsumerJSON(response, &refused) != nil || response.StatusCode != http.StatusForbidden || refused.Error != "forbidden" || len(refused.Organization) != 0 || len(refused.Membership) != 0 {
 		t.Fatal("the removed member's original session retained organization read access")
 	}
-	t.Log("identitytest organization create verified")
+	t.Log("identitytest organization create and membership verified")
 }

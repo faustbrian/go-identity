@@ -862,6 +862,17 @@ For the catalog's organization-save fixture operation, call
 than an upsert or direct storage mutation. See [organization fixture lifecycle](ORGANIZATION_FIXTURES.md)
 for usage, cleanup ownership and the separate organization-delete prerequisite.
 
+For the optional Reference proof of organization create, update, save and
+member add/remove, build this module's test binary with
+`go test -c -o /absolute/path/identitytest.test .` and set
+`IDENTITYTEST_REFERENCE_ORGANIZATION_CREATE_BINARY` to that path. From the
+Reference module, run
+`go test -tags=integration -run '^TestReferencePostgresOrganizationCreateToolkit$' .`
+with its disposable local PostgreSQL and Valkey integration setup. It invokes
+`TestReferenceOrganizationCreateLoopback` in the external binary and requires
+that test's final `identitytest organization create and membership verified`
+line.
+
 ## Select or clear the active organization for one session
 
 Read the current selection with `IdentitytestOrganizationActiveGet` using the
