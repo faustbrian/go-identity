@@ -6,6 +6,10 @@
   composing the native check owner over the graph's own Send owner and a
   `rate.verify` limiter. False mounts no check route.
 
+- Select native member role and team sets through `Organization.MemberRoles`
+  and serve them on the selected member.update route through
+  `HTTPOrganization.MemberUpdateRoles`.
+
 - Opt into one retained API-key configuration revision with
   `APIKeyConfiguration.RetainedRevision`, its own migration history and the
   trusted `FeatureSet.AdoptAPIKeyConfigurationRevision` step before startup.

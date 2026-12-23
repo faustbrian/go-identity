@@ -66,6 +66,11 @@ type OrganizationConfiguration struct {
 	// its independent optional migration history. Core.DynamicRoles is required;
 	// neither team bindings nor HTTP binding mutations are enabled by this flag.
 	DirectRoleBindings bool
+	// MemberRoles selects native member.update with an explicit custom role
+	// set and optional team set. Core.DynamicRoles is required; team sets
+	// also need Core.Teams. It adds no HTTP unless HTTPOrganization
+	// MemberUpdateRoles is also selected.
+	MemberRoles bool
 	// TeamRoleBindings selects native keyed team assignment/natural revocation
 	// and its separate lookup history. Core.DynamicRoles.TeamBindingsVersion 1
 	// is required. Direct binding operations and HTTP mutations stay independent.
@@ -182,6 +187,7 @@ type organizationState struct {
 	dynamicRoles          bool
 	teamRoleBindings      bool
 	directRoleBindings    bool
+	memberRoles           bool
 	teamRoleOperations    bool
 	activeSelection       bool
 	teamSelectionSessions *session.SessionService
@@ -210,7 +216,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		}
 		fieldsProfile = profile
 	}
-	if n.DirectRoleBindings && n.Core.DynamicRoles.Version == 0 {
+	if (n.DirectRoleBindings || n.MemberRoles) && n.Core.DynamicRoles.Version == 0 {
 		return nil, invalid
 	}
 	if n.TeamRoleBindings && n.Core.DynamicRoles.TeamBindingsVersion != 1 {
@@ -252,6 +258,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	admission.Teams = n.Core.Teams
 	admission.Domains = n.Core.Domains
 	admission.DynamicRoles = n.Core.DynamicRoles
+	admission.MemberRoles = n.MemberRoles
 	teamSessions, teamAdmission, err := composeOrganizationActiveTeam(c, d, *selection.Verified)
 	if err != nil {
 		return nil, err
@@ -350,6 +357,7 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	}
 	state.dynamicRoles, state.teamRoleBindings = n.Core.DynamicRoles.Version != 0, n.Core.DynamicRoles.TeamBindingsVersion == 1
 	state.directRoleBindings = n.DirectRoleBindings
+	state.memberRoles = n.MemberRoles
 	state.teamRoleOperations = n.TeamRoleBindings
 	if state.teams {
 		state.teamsNative, state.teamLifecycle = service, n.Core.Teams.LifecycleVersion == 1

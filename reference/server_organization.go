@@ -60,7 +60,11 @@ type HTTPOrganizationConfiguration struct {
 	// RoleListDirectory makes the selected RoleList route return the catalog
 	// role.list page of static and custom roles from the native role
 	// directory, instead of the custom-only page. It requires RoleList.
-	RoleListDirectory    bool
+	RoleListDirectory bool
+	// MemberUpdateRoles lets the selected MemberUpdate route take
+	// dynamicRoleIDs and teamIDs. It requires MemberUpdate and the native
+	// Organization.MemberRoles selection.
+	MemberUpdateRoles    bool
 	PermissionCheck      bool
 	SafeNamespace        string
 	EmergencyMaximumKeys int
@@ -132,7 +136,7 @@ func composeOrganizationHTTP(c StoreConfiguration, owner *organizationState, sha
 			return nil, invalid
 		}
 	}
-	if h.RecipientInvitationDetails && !h.InvitationGet || h.RoleListDirectory && !h.RoleList {
+	if h.RecipientInvitationDetails && !h.InvitationGet || h.RoleListDirectory && !h.RoleList || h.MemberUpdateRoles && (!h.MemberUpdate || owner == nil || !owner.memberRoles) {
 		return nil, invalid
 	}
 	roleRead := h.RoleGet || h.RoleList || h.PermissionCheck
@@ -206,6 +210,9 @@ func (s *Server) organizationFeature(network identityhttp.NetworkConfig) (*ident
 	featureConfig.Config.RecipientInvitationDetails = recipientDetails
 	if selected.RoleListDirectory {
 		featureConfig.Config.RoleDirectory = n.operations
+	}
+	if selected.MemberUpdateRoles {
+		featureConfig.Config.MemberRoles = n.operations
 	}
 	fields, err := s.organizationFieldsHTTPConfig(selected)
 	if err != nil {

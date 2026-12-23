@@ -1789,6 +1789,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Organization.DirectRoleBindings = extensions.organizationBindings
 		c.Organization.TeamRoleBindings = extensions.organizationTeamBindings
 		c.HTTPOrganization.RoleListDirectory = extensions.organizationRoleDirectory
+		if extensions.organizationRoleDirectory {
+			c.Organization.MemberRoles = true
+			c.HTTPOrganization.MemberUpdate, c.HTTPOrganization.MemberUpdateRoles = true, true
+		}
 		c.HTTPOrganization.PermissionCheck = extensions.organizationBindings || extensions.organizationTeamBindings
 	}
 	if extensions.organizationExpiry {

@@ -134,6 +134,7 @@ func proveReferenceOrganizationRoleDirectory(t *testing.T, ctx context.Context, 
 	if got, err := port.ListRoleDirectory(ctx, r); err != nil || got.OrganizationVersion != 6 || len(got.Roles) != 2 {
 		t.Fatal("genuine current manager restart", err)
 	}
+	proveReferenceOrganizationMemberRolesHTTP(t, ctx, client, base, port, owner, member, org, ids)
 	ctx, cancel := context.WithCancel(ctx)
 	cancel()
 	if got, err := port.ListRoleDirectory(ctx, r); err == nil || len(got.Roles) != 0 {
@@ -202,5 +203,78 @@ func proveReferenceOrganizationRoleDirectoryHTTP(t *testing.T, ctx context.Conte
 	}
 	if code, denied := list(member, url.Values{"organizationID": {string(other)}, "limit": {"4"}}); code != http.StatusForbidden || len(denied.Roles) != 0 {
 		t.Fatal("genuine non-member listed roles over HTTP", code)
+	}
+}
+
+// The selected member.update route replaces the member's direct custom roles
+// and teams over real HTTPS in one original command, keeping the member epoch
+// for a set-only update. A plain member is denied and malformed sets never
+// reach the native owner.
+func proveReferenceOrganizationMemberRolesHTTP(t *testing.T, ctx context.Context, client *http.Client, base string, port *reference.OrganizationService, owner, member organizationTestHuman, org organization.ID, ids []organization.ID) {
+	t.Helper()
+	teamSubject, err := identity.NewSubjectID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	teamID := organization.ID(teamSubject)
+	team, err := port.CreateTeam(ctx, organization.CreateTeamOperationRequest{Authentication: owner.auth, IdempotencyKey: teamCRUDKey(t, "member-roles-team"), OrganizationID: org, TeamID: teamID, OrganizationVersion: 6, Name: "Member roles", CorrelationID: "member-roles"}, "127.0.0.1")
+	if err != nil || team.Receipt.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("genuine team creation", err)
+	}
+	update := func(h organizationTestHuman, key string, body map[string]any) (int, organizationhttp.MutationResponse) {
+		t.Helper()
+		wire, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/organization/member/update", bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+h.auth.Bearer.Token())
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Idempotency-Key", key)
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
+		closeErr := response.Body.Close()
+		if readErr != nil || closeErr != nil || len(out) > 16384 || response.Header.Get("Cache-Control") != "no-store" || bytes.Contains(out, []byte(h.auth.Bearer.Token())) {
+			t.Fatal("member update response custody")
+		}
+		var parsed organizationhttp.MutationResponse
+		_ = json.Unmarshal(out, &parsed)
+		return response.StatusCode, parsed
+	}
+	body := func(roles, teams []string) map[string]any {
+		out := map[string]any{"organizationID": string(org), "userID": string(member.user), "organizationVersion": 7, "memberVersion": 1, "role": "member", "dynamicRoleIDs": roles}
+		if teams != nil {
+			out["teamIDs"] = teams
+		}
+		return out
+	}
+	if code, out := update(member, "member-roles-denied", body([]string{string(ids[1])}, []string{string(teamID)})); code != http.StatusForbidden || out.Committed {
+		t.Fatal("plain member replaced roles over HTTP", code)
+	}
+	if code, out := update(owner, "member-roles-static-name", body([]string{"owner"}, nil)); code != http.StatusBadRequest || out.Committed {
+		t.Fatal("static role name accepted as a custom role", code)
+	}
+	code, out := update(owner, "member-roles-replace", body([]string{string(ids[1])}, []string{string(teamID)}))
+	if code != http.StatusOK || !out.Committed || out.BeforeVersion != 7 || out.AfterVersion != 8 || out.Recovery == nil || out.Recovery.SchemaID != organization.MemberRolesCommandSchema {
+		t.Fatal("genuine HTTP role and team set replacement", code, out.CommitOutcome)
+	}
+	for index, want := range []bool{false, true} {
+		v, err := port.GetDynamicRole(ctx, organization.DynamicRoleReadRequest{Authentication: owner.auth, OrganizationID: org, RoleID: ids[index], TargetUserID: member.user, CorrelationID: "member-roles-check"})
+		if err != nil || v.RoleBinding.Active != want || want && v.RoleBinding.OrganizationMemberVersion != v.Target.Version || v.Target.Version != 1 {
+			t.Fatal("direct custom roles are not exactly the set at the kept epoch", index, err)
+		}
+	}
+	mine, err := port.ListMyTeams(ctx, organization.TeamReadRequest{Authentication: member.auth, OrganizationID: org, Limit: 10, CorrelationID: "member-roles-teams"})
+	if err != nil || len(mine.Teams) != 1 || mine.Teams[0].ID != teamID {
+		t.Fatal("member is not in exactly the team set", err)
+	}
+	if again, retry := update(owner, "member-roles-replace", body([]string{string(ids[1])}, []string{string(teamID)})); again != http.StatusOK || retry.CommandID != out.CommandID {
+		t.Fatal("original key retry changed the outcome", again)
 	}
 }

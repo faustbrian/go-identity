@@ -131,6 +131,14 @@ implicit application access. `OrganizationService` exposes guarded
 `CorrelationID`; checks apply to the authenticated member at an exact current
 organization epoch. A snapshot or allow is never a reusable authority lease.
 
+`Organization.MemberRoles: true` (custom roles required) selects native
+member.update with an explicit custom role set and optional team set; with
+`HTTPOrganization.MemberUpdate` and `MemberUpdateRoles` the route takes
+`dynamicRoleIDs` and `teamIDs`. A set-only update keeps the member epoch, so
+team, provider and directory grants keep granting; a static-role change starts
+a new epoch and ends them. The individual assign/revoke and team add/remove
+decisions also apply. No migration is added.
+
 `Organization.DirectRoleBindings: true` additionally selects guarded
 `AssignDynamicRole` and `RevokeDynamicRole`. Assignment retains the original
 idempotency key and exact organization/role/member/binding epochs. Revocation
