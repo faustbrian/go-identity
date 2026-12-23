@@ -308,6 +308,10 @@ func composePasskey(c StoreConfiguration, d ReferenceDependencies, proofs *passw
 	n.Risk.Evaluation = evaluation
 	profile := sessionpg.PasskeyAdmissionConfig{GlobalAuthorityID: e.Profile.GlobalAuthorityID, PolicyNamespace: e.Profile.PolicyNamespace, Audience: e.Profile.Audience, RPNamespace: n.RPNamespace}
 	signinConfig := native.SigninConfig{OptionsRequests: keyed, Protocol: n.Protocol, Profile: profile, Coordinator: e.Coordinator, Authorization: e.Authorization, Clock: e.Clock, Flow: n.Flow, Session: n.Issuer, CSRF: n.CSRF, Repository: e.Repository, Risk: n.Risk, IdentifierKey: n.IdentifierKey}
+	if passkeyLastLoginSelected(c) {
+		lastLogin := *c.Session.LastLoginMethod
+		signinConfig.LastLoginMethod, signinConfig.LastLoginMethodID = &lastLogin, PasskeyLoginMethod
+	}
 	var signin *native.SigninService
 	if n.TOTP != nil {
 		// Native TotpVerifyRequest retains an exact nonempty HTTPS callback as

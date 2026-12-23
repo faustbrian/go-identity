@@ -442,6 +442,13 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		t.Fatal("replacement custody")
 	}
 	token = strings.TrimPrefix(u.Fragment, "token=")
+	if p := f.methodLastLogin; p != nil {
+		var user string
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT user_id FROM identity.identifiers WHERE tenant_id=$1 AND kind='email' AND canonical_value=$2`, otpTenant, address).Scan(&user); err != nil {
+			t.Fatal("magic-link last-login proof needs an existing account", err)
+		}
+		p.start(t, ctx, f, user)
+	}
 	oldConsumeID, _ := identity.NewCommandID()
 	r, payload = invoke("/v1/magic-link/consume", map[string]string{"commandID": string(oldConsumeID), "preAuthID": string(flow.FlowID), "token": oldToken, "callbackURL": callback}, browser, "")
 	var superseded magichttp.ConsumeResponse
@@ -474,6 +481,9 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 	}
 	if count, left := before(); count != sessions || left != 1 {
 		t.Fatal("foreign browser mutated protected effects")
+	}
+	if p := f.methodLastLogin; p != nil {
+		p.unchanged(t, ctx, f)
 	}
 	if f.completionFault != nil {
 		f.completionFault.armed.Store(true)
@@ -525,6 +535,9 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 	}
 	if r.StatusCode != 200 || json.Unmarshal(payload, &result) != nil || !result.SignedIn || result.CommitOutcome != "committed" || len(r.Cookies()) != 1 || result.SessionID == "" {
 		t.Fatal("reference magic-link consumption", r.StatusCode, result.Error, result.CommitOutcome)
+	}
+	if p := f.methodLastLogin; p != nil {
+		p.recorded(t, ctx, f)
 	}
 	cookies, csrf := r.Cookies(), r.Header.Get("X-CSRF-Token")
 	if !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Path != "/" || cookies[0].Domain != "" || bytes.Contains(payload, []byte(cookies[0].Value)) {

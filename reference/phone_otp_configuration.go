@@ -104,6 +104,13 @@ func composePhoneOTPSignin(c StoreConfiguration, d ReferenceDependencies, send o
 	send.TemplateID, send.TemplateVersion = selected.TemplateID, selected.TemplateVersion
 	send.ProviderVersion, send.LocaleChain = selected.ProviderVersion, slices.Clone(selected.LocaleChain)
 	native := otppg.PhoneSigninConfig{Policy: &policy, Send: send, Signin: *o.Signin}
+	if native.Signin.LastLoginMethod != nil || native.Signin.LastLoginMethodID != "" {
+		return nil, identity.InvalidInputError{Field: "reference_phone_otp_last_login"}
+	}
+	if phoneOTPLastLoginSelected(c) {
+		lastLogin := *c.Session.LastLoginMethod
+		native.Signin.LastLoginMethod, native.Signin.LastLoginMethodID = &lastLogin, PhoneOTPLoginMethod
+	}
 	var owner *otppg.PhoneSigninService
 	var err error
 	if selected.TOTP == nil {

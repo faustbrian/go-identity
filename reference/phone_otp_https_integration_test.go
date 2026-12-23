@@ -195,6 +195,9 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 	if r.StatusCode != 400 || facts() != initial {
 		t.Fatal("phone OTP accepted password override or charged it")
 	}
+	if p := f.methodLastLogin; p != nil {
+		p.start(t, ctx, f, string(user))
+	}
 	wrong := "000000"
 	if code == wrong {
 		wrong = "111111"
@@ -210,6 +213,9 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 	// response from an unobserved failure without disclosing recipient state.
 	if r.StatusCode != 503 || denied.SignedIn || denied.CommitOutcome != "not_committed" || denied.Recovery == nil || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || facts() != [3]int{initial[0] + 1, initial[1] + 1, initial[2]} {
 		t.Fatal("phone OTP wrong-code denial not counted exactly once", r.StatusCode, denied.Error, denied.CommitOutcome, "facts", facts(), "initial", initial)
+	}
+	if p := f.methodLastLogin; p != nil {
+		p.unchanged(t, ctx, f)
 	}
 	deniedFacts := facts()
 	r, wire = call("/v1/phone/signin/recover", map[string]any{"flowID": flow.FlowID, "recovery": denied.Recovery}, browser, "", origin, "")
@@ -235,6 +241,9 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 	committed := facts()
 	if committed != [3]int{initial[0] + 2, initial[1] + 1, initial[2] + 1} {
 		t.Fatal("phone OTP consumption and session did not commit together")
+	}
+	if p := f.methodLastLogin; p != nil {
+		p.recorded(t, ctx, f)
 	}
 	for range 2 {
 		h, wire := call("/v1/phone/signin/recover", map[string]any{"flowID": flow.FlowID, "recovery": signed.Recovery}, browser, "", origin, "")

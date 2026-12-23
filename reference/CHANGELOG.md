@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Durable last-login history records successful phone OTP signins as
+  `phone-otp`, passkey signins as `passkey` and magic-link signins as
+  `magic-link` when the policy allows them. Phone OTP TOTP, passkey TOTP
+  and magic-link MFA challenge profiles are not selected, so a policy
+  naming those methods with them is refused.
+
 - Add opt-in `PhoneOTPSignin.TOTP`: SMS-code signin for a user with
   confirmed TOTP returns a challenge-only continuation, and
   `FeatureSet.PhoneOTPTOTP()` completes it into an SMS-code plus TOTP session

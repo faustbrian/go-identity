@@ -88,7 +88,15 @@ func composeMagicLink(c StoreConfiguration, d ReferenceDependencies, evaluation 
 	if c.MagicLink.Consume == nil {
 		return request, nil, nil
 	}
-	consume, err := magicpg.NewConsumeService(request, *c.MagicLink.Consume)
+	consumeConfig := *c.MagicLink.Consume
+	if consumeConfig.LastLoginMethod != nil || consumeConfig.LastLoginMethodID != "" {
+		return nil, nil, invalid
+	}
+	if magicLinkLastLoginSelected(c) {
+		lastLogin := *c.Session.LastLoginMethod
+		consumeConfig.LastLoginMethod, consumeConfig.LastLoginMethodID = &lastLogin, MagicLinkLoginMethod
+	}
+	consume, err := magicpg.NewConsumeService(request, consumeConfig)
 	if err != nil {
 		return nil, nil, err
 	}

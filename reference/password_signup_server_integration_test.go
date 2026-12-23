@@ -539,7 +539,7 @@ type signupGraphExtensions struct {
 	magicLinkPolicyRefusal         *referenceMagicLinkPolicyRefusalFixture
 	emailOTPSendDelivery           *referenceEmailOTPSendDeliveryFixture
 	operationHooks                 *referenceOperationHooksFixture
-	otpLastLogin                   *referenceOTPLastLoginFixture
+	methodLastLogin                *referenceLastLoginFixture
 	deliveryReceipt                *referenceDeliveryReceiptProof
 	scimManagedUsersDeactivation   bool
 	oauthProxyPreview              bool
@@ -3086,9 +3086,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		fixture.configure(t, &c)
 		f.operationHooks = fixture
 	}
-	if fixture := extensions.otpLastLogin; fixture != nil {
+	if fixture := extensions.methodLastLogin; fixture != nil {
 		fixture.configure(t, &c)
-		f.otpLastLogin = fixture
+		f.methodLastLogin = fixture
 	}
 	// After every provider profile is configured (phone adds its own).
 	if receipt := extensions.deliveryReceipt; receipt != nil {
@@ -6710,7 +6710,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				if extensions.passkeyLoginToolkit {
 					loginConsumer = os.Getenv(referencePasskeyLoginToolkitBinary)
 				}
-				proveReferencePasskeyHTTP(t, ctx, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer, renameConsumer, removalConsumer, loginConsumer, extensions.passkeySessionRefreshPersistent)
+				proveReferencePasskeyHTTP(t, ctx, f, selected, selectedConfig, user, cookies, csrf, extensions.passkeyDiscovery, sessionHandler, passkeyDocument, consumer, renameConsumer, removalConsumer, loginConsumer, extensions.passkeySessionRefreshPersistent)
 			} else if fixture := extensions.localePasskeyWrite; fixture != nil {
 				fixture.provePasswordNotSelected(t, ctx, selected, user, client, network.URL, cookies, csrf)
 				proveReferencePasskeyWithSessionWitness(t, ctx, selected, selectedConfig, user, cookies, csrf, "synthetic-registration-password",

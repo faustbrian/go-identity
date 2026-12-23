@@ -19,8 +19,8 @@ import (
 // method inside its own commit; a wrong code writes nothing. All requests are
 // real HTTPS into the composed graph over PostgreSQL.
 func TestReferenceEmailOTPLastLoginRecordedHTTPS(t *testing.T) {
-	fixture := &referenceOTPLastLoginFixture{method: reference.EmailOTPLoginMethod, consented: true}
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailSignin: "browser", otpLastLogin: fixture})
+	fixture := &referenceLastLoginFixture{method: reference.EmailOTPLoginMethod, consented: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailSignin: "browser", methodLastLogin: fixture})
 	if !fixture.proved {
 		t.Fatal("email OTP last-login proof skipped")
 	}
@@ -28,20 +28,81 @@ func TestReferenceEmailOTPLastLoginRecordedHTTPS(t *testing.T) {
 
 // Without consent (a privacy-disabled user) the same signin writes nothing.
 func TestReferenceEmailOTPLastLoginPrivacyDisabledHTTPS(t *testing.T) {
-	fixture := &referenceOTPLastLoginFixture{method: reference.EmailOTPLoginMethod}
-	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailSignin: "browser", otpLastLogin: fixture})
+	fixture := &referenceLastLoginFixture{method: reference.EmailOTPLoginMethod}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailSignin: "browser", methodLastLogin: fixture})
 	if !fixture.proved {
 		t.Fatal("email OTP last-login proof skipped")
 	}
 }
 
+// A successful phone OTP signin records "phone-otp" inside its own commit; a
+// wrong code writes nothing.
+func TestReferencePhoneOTPLastLoginRecordedHTTPS(t *testing.T) {
+	proveReferencePhoneOTPLastLogin(t, true)
+}
+
+// Without consent (a privacy-disabled user) the same phone signin writes
+// nothing.
+func TestReferencePhoneOTPLastLoginPrivacyDisabledHTTPS(t *testing.T) {
+	proveReferencePhoneOTPLastLogin(t, false)
+}
+
+func proveReferencePhoneOTPLastLogin(t *testing.T, consented bool) {
+	fixture := &referenceLastLoginFixture{method: reference.PhoneOTPLoginMethod, consented: consented}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phoneOTP: "browser", methodLastLogin: fixture}, true)
+	if !fixture.proved {
+		t.Fatal("phone OTP last-login proof skipped")
+	}
+}
+
+// A successful passkey signin records "passkey" inside its own commit; the
+// foreign-browser and changed-mode denials before it write nothing.
+func TestReferencePasskeyLastLoginRecordedHTTPS(t *testing.T) {
+	proveReferencePasskeyLastLogin(t, true)
+}
+
+// Without consent (a privacy-disabled user) the same passkey signin writes
+// nothing.
+func TestReferencePasskeyLastLoginPrivacyDisabledHTTPS(t *testing.T) {
+	proveReferencePasskeyLastLogin(t, false)
+}
+
+func proveReferencePasskeyLastLogin(t *testing.T, consented bool) {
+	fixture := &referenceLastLoginFixture{method: reference.PasskeyLoginMethod, consented: consented}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, passkey: true, passkeyKeyed: true, passkeySessionHTTP: true, passkeyHTTP: true, methodLastLogin: fixture}, true)
+	if !fixture.proved {
+		t.Fatal("passkey last-login proof skipped")
+	}
+}
+
+// A successful magic-link signin records "magic-link" inside its own commit;
+// the superseded-link and foreign-browser denials before it write nothing.
+func TestReferenceMagicLinkLastLoginRecordedHTTPS(t *testing.T) {
+	proveReferenceMagicLinkLastLogin(t, true)
+}
+
+// Without consent (a privacy-disabled user) the same magic-link signin
+// writes nothing.
+func TestReferenceMagicLinkLastLoginPrivacyDisabledHTTPS(t *testing.T) {
+	proveReferenceMagicLinkLastLogin(t, false)
+}
+
+func proveReferenceMagicLinkLastLogin(t *testing.T, consented bool) {
+	fixture := &referenceLastLoginFixture{method: reference.MagicLinkLoginMethod, consented: consented}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{methodLastLogin: fixture}, false, true)
+	if !fixture.proved {
+		t.Fatal("magic-link last-login proof skipped")
+	}
+}
+
 const referenceEmailOTPLastLoginNamespace = "reference.otp-last-login"
 
-type referenceOTPLastLoginFixture struct {
+type referenceLastLoginFixture struct {
 	method            session.LoginMethodID
 	consented, proved bool
 	user              string
 	before            referenceLastLoginRow
+	sessions          map[string]bool
 }
 
 type referenceLastLoginRow struct {
@@ -49,10 +110,15 @@ type referenceLastLoginRow struct {
 	method, observedAt sql.NullString
 }
 
-func (p *referenceOTPLastLoginFixture) configure(t *testing.T, c *reference.StoreConfiguration) {
+func (p *referenceLastLoginFixture) configure(t *testing.T, c *reference.StoreConfiguration) {
 	t.Helper()
-	if c.Session == nil || c.OTP == nil || c.OTP.Signin == nil {
-		t.Fatal("OTP last-login proof needs the real OTP signin graph")
+	switch {
+	case c.Session == nil,
+		p.method == reference.PasskeyLoginMethod && c.Passkey == nil,
+		p.method == reference.MagicLinkLoginMethod && (c.MagicLink == nil || c.MagicLink.Consume == nil),
+		p.method == reference.PhoneOTPLoginMethod && c.PhoneOTPSignin == nil,
+		(p.method == reference.EmailOTPLoginMethod || p.method == reference.PhoneOTPLoginMethod) && (c.OTP == nil || c.OTP.Signin == nil):
+		t.Fatal("last-login proof needs the real signin graph of", p.method)
 	}
 	policy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
 		Namespace: referenceEmailOTPLastLoginNamespace, NoticeVersion: "login-method.explicit.1",
@@ -65,7 +131,7 @@ func (p *referenceOTPLastLoginFixture) configure(t *testing.T, c *reference.Stor
 	c.Session.LastLoginMethod = &policy
 }
 
-func (p *referenceOTPLastLoginFixture) row(t *testing.T, ctx context.Context, f liveStores) referenceLastLoginRow {
+func (p *referenceLastLoginFixture) row(t *testing.T, ctx context.Context, f liveStores) referenceLastLoginRow {
 	t.Helper()
 	var got referenceLastLoginRow
 	err := f.pool.Raw().QueryRow(ctx, `SELECT method,observed_at FROM session_store.last_login_methods WHERE tenant_id=$1 AND user_id=$2 AND namespace=$3`, otpTenant, p.user, referenceEmailOTPLastLoginNamespace).Scan(&got.method, &got.observedAt)
@@ -82,7 +148,7 @@ func (p *referenceOTPLastLoginFixture) row(t *testing.T, ctx context.Context, f 
 // start resolves the registered user and, for the consented case, records the
 // user's explicit consent. Consent itself is proved by the password durable
 // last-login tests; here it is only the precondition.
-func (p *referenceOTPLastLoginFixture) start(t *testing.T, ctx context.Context, f liveStores, user string) {
+func (p *referenceLastLoginFixture) start(t *testing.T, ctx context.Context, f liveStores, user string) {
 	t.Helper()
 	p.user = user
 	if p.consented {
@@ -93,35 +159,82 @@ func (p *referenceOTPLastLoginFixture) start(t *testing.T, ctx context.Context, 
 		}
 	}
 	p.before = p.row(t, ctx, f)
+	p.sessions = p.sessionIDs(t, ctx, f)
+}
+
+func (p *referenceLastLoginFixture) sessionIDs(t *testing.T, ctx context.Context, f liveStores) map[string]bool {
+	t.Helper()
+	rows, err := f.pool.Raw().Query(ctx, `SELECT session_id FROM session_store.sessions WHERE tenant_id=$1 AND user_id=$2`, otpTenant, p.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	ids := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids[id] = true
+	}
+	if rows.Err() != nil {
+		t.Fatal(rows.Err())
+	}
+	return ids
 }
 
 // unchanged runs after a wrong code: no observation was written.
-func (p *referenceOTPLastLoginFixture) unchanged(t *testing.T, ctx context.Context, f liveStores) {
+func (p *referenceLastLoginFixture) unchanged(t *testing.T, ctx context.Context, f liveStores) {
 	t.Helper()
 	if got := p.row(t, ctx, f); got != p.before {
-		t.Fatal("a failed OTP signin wrote a last-login observation")
+		t.Fatal("a failed signin wrote a last-login observation")
 	}
 }
 
-// recorded runs after the committed signin of sessionID. The observation's
-// instant is that signin's own OTP authentication instant.
-func (p *referenceOTPLastLoginFixture) recorded(t *testing.T, ctx context.Context, f liveStores, sessionID string) {
+// recorded runs after the committed signin. It is the one session the user
+// gained since start, and the observation's instant is that signin's own
+// authentication instant.
+func (p *referenceLastLoginFixture) recorded(t *testing.T, ctx context.Context, f liveStores) {
 	t.Helper()
+	var sessionID string
+	for id := range p.sessionIDs(t, ctx, f) {
+		if !p.sessions[id] {
+			if sessionID != "" {
+				t.Fatal("more than one session issued since the last-login baseline")
+			}
+			sessionID = id
+		}
+	}
+	if sessionID == "" {
+		t.Fatal("the signin issued no session")
+	}
 	got := p.row(t, ctx, f)
 	if p.consented {
 		if !got.present || got.method.String != string(p.method) || !got.observedAt.Valid {
-			t.Fatal("successful OTP signin did not record its method", p.method, got.method.String)
+			t.Fatal("successful signin did not record its method", p.method, got.method.String)
 		}
 		var wire []byte
 		if err := f.pool.Raw().QueryRow(ctx, `SELECT record FROM session_store.sessions WHERE tenant_id=$1 AND session_id=$2`, otpTenant, sessionID).Scan(&wire); err != nil {
 			t.Fatal("committed session unavailable", err)
 		}
 		var stored struct {
-			OTP struct{ AuthenticatedAt time.Time }
+			OTP            struct{ AuthenticatedAt time.Time }
+			MagicLink      struct{ AuthenticatedAt time.Time }
+			Authentication struct{ Proof struct{ IssuedAt time.Time } }
+		}
+		if json.Unmarshal(wire, &stored) != nil {
+			t.Fatal("committed session record unreadable")
+		}
+		authenticated := stored.OTP.AuthenticatedAt
+		switch {
+		case p.method == reference.PasskeyLoginMethod:
+			authenticated = stored.Authentication.Proof.IssuedAt
+		case p.method == reference.MagicLinkLoginMethod:
+			authenticated = stored.MagicLink.AuthenticatedAt
 		}
 		observed, err := time.Parse("2006-01-02T15:04:05.000000000Z", got.observedAt.String)
-		if json.Unmarshal(wire, &stored) != nil || err != nil || stored.OTP.AuthenticatedAt.IsZero() || !observed.Equal(stored.OTP.AuthenticatedAt) {
-			t.Fatal("recorded instant is not the signin's authentication instant", got.observedAt.String, stored.OTP.AuthenticatedAt)
+		if err != nil || authenticated.IsZero() || !observed.Equal(authenticated) {
+			t.Fatal("recorded instant is not the signin's authentication instant", got.observedAt.String, authenticated)
 		}
 	} else if got.present {
 		t.Fatal("privacy-disabled user received a last-login observation")

@@ -111,7 +111,7 @@ type liveStores struct {
 	emailStaleProof                    bool
 	confirmationHooks                  *confirmationHookProbe
 	operationHooks                     *referenceOperationHooksFixture
-	otpLastLogin                       *referenceOTPLastLoginFixture
+	methodLastLogin                    *referenceLastLoginFixture
 	afterVerificationSignin            func(session.Credential)
 	verificationMFAOriginalExpiry      *verificationMFAOriginalExpiryPolicy
 	verificationMFALateAuthority       *verificationMFALateAuthorityPolicy

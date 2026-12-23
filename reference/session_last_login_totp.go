@@ -33,6 +33,47 @@ func emailOTPLastLoginSelected(c StoreConfiguration) bool {
 		c.OTP.Signin.Session.Schema == c.Session.Native.Execution.Repository.Schema
 }
 
+// PhoneOTPLoginMethod is the durable last-login method ID the graph records
+// for a successful phone OTP signin.
+const PhoneOTPLoginMethod session.LoginMethodID = "phone-otp"
+
+// phoneOTPLastLoginSelected reports that durable history records phone OTP
+// signins: the phone signin issues into the observations' session store. The
+// TOTP challenge profile is not selected: its enrolled recipients complete in
+// the MFA owner, which records no phone method.
+func phoneOTPLastLoginSelected(c StoreConfiguration) bool {
+	return c.Session != nil && c.Session.LastLoginMethodHistory && c.Session.LastLoginMethod != nil &&
+		c.Session.LastLoginMethod.Allows(PhoneOTPLoginMethod) && c.PhoneOTPSignin != nil && c.PhoneOTPSignin.TOTP == nil &&
+		c.OTP != nil && c.OTP.Signin != nil && c.OTP.Signin.Session.Schema == c.Session.Native.Execution.Repository.Schema
+}
+
+// PasskeyLoginMethod is the durable last-login method ID the graph records
+// for a successful passkey signin.
+const PasskeyLoginMethod session.LoginMethodID = "passkey"
+
+// passkeyLastLoginSelected reports that durable history records passkey
+// signins. The passkey signin always issues into the observations' session
+// store. A TOTP challenge profile is not selected: its sessions complete in
+// the MFA owner, which records no passkey method.
+func passkeyLastLoginSelected(c StoreConfiguration) bool {
+	return c.Session != nil && c.Session.LastLoginMethodHistory && c.Session.LastLoginMethod != nil &&
+		c.Session.LastLoginMethod.Allows(PasskeyLoginMethod) && c.Passkey != nil && c.Passkey.TOTP == nil
+}
+
+// MagicLinkLoginMethod is the durable last-login method ID the graph records
+// for a successful magic-link signin.
+const MagicLinkLoginMethod session.LoginMethodID = "magic-link"
+
+// magicLinkLastLoginSelected reports that durable history records magic-link
+// signins: the consumer issues into the observations' session store. An MFA
+// challenge consumer is not selected: its enrolled accounts complete in the
+// MFA owner, which records no magic-link method.
+func magicLinkLastLoginSelected(c StoreConfiguration) bool {
+	return c.Session != nil && c.Session.LastLoginMethodHistory && c.Session.LastLoginMethod != nil &&
+		c.Session.LastLoginMethod.Allows(MagicLinkLoginMethod) && c.MagicLink != nil && c.MagicLink.Consume != nil &&
+		c.MagicLink.Consume.MFA == nil && c.MagicLink.Request.Session.Schema == c.Session.Native.Execution.Repository.Schema
+}
+
 // lastLoginMethodsRecorded refuses a durable policy that names a method no
 // wired signin records, so no configured method is silently never recorded.
 func lastLoginMethodsRecorded(c StoreConfiguration) bool {
@@ -41,6 +82,9 @@ func lastLoginMethodsRecorded(c StoreConfiguration) bool {
 		case method == "password":
 		case method == "totp" && passwordTOTPLastLoginSelected(c):
 		case method == EmailOTPLoginMethod && emailOTPLastLoginSelected(c):
+		case method == PhoneOTPLoginMethod && phoneOTPLastLoginSelected(c):
+		case method == PasskeyLoginMethod && passkeyLastLoginSelected(c):
+		case method == MagicLinkLoginMethod && magicLinkLastLoginSelected(c):
 		default:
 			return false
 		}

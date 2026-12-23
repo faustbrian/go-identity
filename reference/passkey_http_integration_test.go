@@ -229,7 +229,7 @@ func proveReferencePasskeyHTTPPrimarySelection(t *testing.T, c reference.StoreCo
 // Only authenticator bytes are controlled. The actual graph owns registration,
 // verification delivery, password sessions, signed proofs, ceremony, rate,
 // mapping, inventory and passkey session effects. No SQL or fake workflow seam.
-func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire string, discoverable bool, handler http.Handler, document []byte, externalInventory, externalRename, externalRemoval, externalLogin string, persistent bool) {
+func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, user identity.UserID, cookies []*http.Cookie, csrfWire string, discoverable bool, handler http.Handler, document []byte, externalInventory, externalRename, externalRemoval, externalLogin string, persistent bool) {
 	t.Helper()
 	if persistent && !c.HTTPPasskeySessionRefresh {
 		t.Fatal("persistent passkey refresh journey requires its selected refresh owner")
@@ -528,6 +528,9 @@ func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features refer
 	if err != nil {
 		t.Fatal(err)
 	}
+	if p := f.methodLastLogin; p != nil {
+		p.start(t, ctx, f, string(user))
+	}
 	wrongBrowser := request(http.MethodPost, "/v1/passkey/signin-verify", signinBody, "", "", []*http.Cookie{{Name: "__Host-identity_flow", Value: foreignWire}}, origin)
 	if wrongBrowser.code != 403 || len(wrongBrowser.cookies) != 0 {
 		t.Fatal("foreign original browser reached HTTP signin", wrongBrowser.code)
@@ -548,6 +551,9 @@ func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features refer
 	}
 	if wrongMode.code != wantModeStatus || len(wrongMode.cookies) != 0 {
 		t.Fatal("original HTTP signin changed mode", wrongMode.code)
+	}
+	if p := f.methodLastLogin; p != nil {
+		p.unchanged(t, ctx, f)
 	}
 	if discoverable {
 		signinBody["mode"] = "discoverable"
@@ -620,6 +626,9 @@ func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features refer
 	}
 	if signed.code != 200 || json.Unmarshal(signed.body, &signinOut) != nil || !signinOut.SignedIn || signinOut.CommitOutcome != "committed" {
 		t.Fatal("actual HTTP passkey signin", signed.code, "bytes", len(signed.body))
+	}
+	if p := f.methodLastLogin; p != nil {
+		p.recorded(t, ctx, f)
 	}
 	sessionCookie, err := c.Session.Native.Cookie.DeletionAttributes()
 	if err != nil {
