@@ -46,7 +46,7 @@ func TestProxyRetirementDrainProductionAcknowledgesConcurrentExactRetirementWith
 	}
 	sealer, err := NewProxyCustodyFenceOperator(f.pool, primary, ProxyCustodyFenceOperatorConfig{
 		Schema: schema, Kind: kernel.OAuthProxyRetireProduction, TenantID: key.TenantID,
-		ActorID: oneTapStartActor, MaximumDuration: time.Second,
+		ActorID: oneTapStartActor, MaximumDuration: fixtureStepDeadline,
 	})
 	if err != nil {
 		t.Fatal("compose the native custody sealer", err)

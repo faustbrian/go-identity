@@ -110,7 +110,7 @@ func newProxyStartIntegration(t *testing.T, providers ...*oauth.OIDCProvider) pr
 	start, err := NewProxyStartService(forward, ProxyStartConfig{
 		Preview: oauthproxy.PreviewInitiationConfig{TenantID: oneTapStartTenant, ActorID: oneTapStartActor,
 			Issuer: "https://preview-control.example", Audience: "production-proxy", Target: target,
-			Authentication: proxyStartPreviewAuthentication{authenticated: authenticated}, MaximumDuration: time.Second},
+			Authentication: proxyStartPreviewAuthentication{authenticated: authenticated}, MaximumDuration: fixtureStepDeadline},
 		Provider: provider, ClaimsProfile: "claims-a", ClaimsVersion: 11, CurrentStateKeyVersion: 3,
 		StateLifetime: 4 * time.Minute, CapabilityPreparation: checkpoint,
 	})

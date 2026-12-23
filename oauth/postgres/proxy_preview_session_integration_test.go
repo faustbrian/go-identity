@@ -398,7 +398,7 @@ SELECT $1,'preview-user','preview-account',provider,issuer,subject,sha256(conver
 		t.Fatal(err)
 	}
 	issuance := SigninCompletionConfig{ConfigurationID: "proxy-preview-completion-v1", PolicyNamespace: "users", Audience: "identity", CSRF: csrf,
-		Issuer: session.IssuerConfig{Clock: clock.System{}, MaximumDuration: time.Second, LookupKey: lookup, TokenSize: 32, Cookie: cookie}}
+		Issuer: session.IssuerConfig{Clock: clock.System{}, MaximumDuration: fixtureStepDeadline, LookupKey: lookup, TokenSize: 32, Cookie: cookie}}
 	completion, err := NewSigninCompletionService(start, issuance)
 	if err != nil {
 		t.Fatal(err)

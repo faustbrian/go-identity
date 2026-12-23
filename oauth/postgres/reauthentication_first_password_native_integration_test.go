@@ -460,7 +460,7 @@ func reauthenticationFirstPasswordSibling(t *testing.T, f *reauthenticationNativ
 	if err != nil {
 		t.Fatal(err)
 	}
-	completion, err := NewSigninCompletionService(owner, SigninCompletionConfig{ConfigurationID: "generic-sibling-session", PolicyNamespace: "users", Audience: "identity", Issuer: session.IssuerConfig{Clock: clock.System{}, MaximumDuration: time.Second, LookupKey: c.Session.Validation.LookupKeys[0], TokenSize: 32, Cookie: sessionCookie}, CSRF: c.CSRFKeys[0]})
+	completion, err := NewSigninCompletionService(owner, SigninCompletionConfig{ConfigurationID: "generic-sibling-session", PolicyNamespace: "users", Audience: "identity", Issuer: session.IssuerConfig{Clock: clock.System{}, MaximumDuration: fixtureStepDeadline, LookupKey: c.Session.Validation.LookupKeys[0], TokenSize: 32, Cookie: sessionCookie}, CSRF: c.CSRFKeys[0]})
 	if err != nil {
 		t.Fatal(err)
 	}

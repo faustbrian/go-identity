@@ -360,7 +360,7 @@ func proxyDisablePairSeal(t *testing.T, production proxyStartIntegration, previe
 		pool, schema = preview.pool, preview.completion.start.config.Schema
 	}
 	sealer, err := NewProxyCustodyFenceOperator(pool, production.forward.providerAuthority, ProxyCustodyFenceOperatorConfig{
-		Schema: schema, Kind: kind, TenantID: source.TenantID, ActorID: oneTapStartActor, MaximumDuration: time.Second,
+		Schema: schema, Kind: kind, TenantID: source.TenantID, ActorID: oneTapStartActor, MaximumDuration: fixtureStepDeadline,
 	})
 	if err != nil {
 		t.Fatal("compose the fence operator over the selected actual custody database", err)

@@ -270,7 +270,7 @@ func TestOneTapRedirectStartRejectsWrongModesAndPreservesPopupFraming(t *testing
 	}
 	completionConfig := OneTapCompletionConfig{ConfigurationID: "onetap-completion-v1", PolicyNamespace: "users", Audience: "identity",
 		FlowKeys: map[uint32]session.DigestKey{1: config.Issuance.LookupKey}, CSRF: csrf,
-		Issuer: session.IssuerConfig{MaximumDuration: time.Second, LookupKey: lookup, TokenSize: 32, Cookie: cookie}}
+		Issuer: session.IssuerConfig{MaximumDuration: fixtureStepDeadline, LookupKey: lookup, TokenSize: 32, Cookie: cookie}}
 	if completion, err := NewOneTapCompletionService(popup, completionConfig); err != nil || completion == nil {
 		t.Fatal("otherwise valid callback configuration rejected before mode test", err)
 	}

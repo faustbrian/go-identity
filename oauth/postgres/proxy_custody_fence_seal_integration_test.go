@@ -81,7 +81,7 @@ func (f proxyCustodyFenceSealFixture) request(admission ProviderDisableAdmission
 func (f proxyCustodyFenceSealFixture) seal(t *testing.T, actor identity.ActorID, request ProxyCustodyFenceSealRequest) (ProxyCustodyFenceSeal, error) {
 	t.Helper()
 	operator, err := NewProxyCustodyFenceOperator(f.local, f.authority, ProxyCustodyFenceOperatorConfig{
-		Schema: "oauth_rp", Kind: f.lane.kind, TenantID: f.key.TenantID, ActorID: actor, MaximumDuration: time.Second,
+		Schema: "oauth_rp", Kind: f.lane.kind, TenantID: f.key.TenantID, ActorID: actor, MaximumDuration: fixtureStepDeadline,
 	})
 	if err != nil {
 		return ProxyCustodyFenceSeal{}, err

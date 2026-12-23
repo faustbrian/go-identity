@@ -311,7 +311,7 @@ INSERT INTO identity.account_credentials(tenant_id,user_id,credential_id,account
 	}
 	config := OneTapCompletionConfig{ConfigurationID: "onetap-completion-v1", PolicyNamespace: "users", Audience: "identity",
 		FlowKeys: map[uint32]session.DigestKey{1: c.Issuance.LookupKey}, CSRF: csrf,
-		Issuer: session.IssuerConfig{Clock: c.Issuance.Clock, MaximumDuration: time.Second, LookupKey: lookup, TokenSize: 32, Cookie: cookie}}
+		Issuer: session.IssuerConfig{Clock: c.Issuance.Clock, MaximumDuration: fixtureStepDeadline, LookupKey: lookup, TokenSize: 32, Cookie: cookie}}
 	completion, err := newCompletion(start, config)
 	if err != nil {
 		t.Fatal(err)

@@ -42,7 +42,7 @@ func TestProxySealedRetirementProductionSurvivesSourceAuditRetention(t *testing.
 	fresh, _ := startProxyProviderEpochOriginal(t, f, freshProxyProviderEpochRequest(t, f.request), 43)
 	sealer, err := NewProxyCustodyFenceOperator(f.pool, primary, ProxyCustodyFenceOperatorConfig{
 		Schema: f.forward.config.Schema, Kind: kernel.OAuthProxyRetireProduction, TenantID: key.TenantID,
-		ActorID: oneTapStartActor, MaximumDuration: time.Second,
+		ActorID: oneTapStartActor, MaximumDuration: fixtureStepDeadline,
 	})
 	if err != nil {
 		t.Fatal("compose the separate primary-reader and actual local custody pools", err)
@@ -238,7 +238,7 @@ func TestProxySealedRetirementPreviewSurvivesSourceAuditRetention(t *testing.T) 
 		t.Fatal("bind independent newer origin in real local preview custody", err)
 	}
 	sealer, err := NewProxyCustodyFenceOperator(preview.pool, primary, ProxyCustodyFenceOperatorConfig{
-		Schema: schema, Kind: kernel.OAuthProxyRetirePreview, TenantID: key.TenantID, ActorID: oneTapStartActor, MaximumDuration: time.Second,
+		Schema: schema, Kind: kernel.OAuthProxyRetirePreview, TenantID: key.TenantID, ActorID: oneTapStartActor, MaximumDuration: fixtureStepDeadline,
 	})
 	if err != nil {
 		t.Fatal("compose preview custody separately from designated provider primary", err)

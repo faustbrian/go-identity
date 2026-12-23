@@ -56,7 +56,7 @@ func TestProxyRetirementDrainProductionResumesCommittedTargetAfterCheckpointFail
 	fresh, _ := startProxyProviderEpochOriginal(t, f, freshRequest, 43)
 	sealer, err := NewProxyCustodyFenceOperator(f.pool, primary, ProxyCustodyFenceOperatorConfig{
 		Schema: schema, Kind: kernel.OAuthProxyRetireProduction, TenantID: key.TenantID,
-		ActorID: oneTapStartActor, MaximumDuration: time.Second,
+		ActorID: oneTapStartActor, MaximumDuration: fixtureStepDeadline,
 	})
 	if err != nil {
 		t.Fatal("compose native custody sealer", err)
@@ -269,7 +269,7 @@ func TestProxyRetirementDrainPreviewUsesItsOwnCustodyAndSealedSource(t *testing.
 	}
 	sealer, err := NewProxyCustodyFenceOperator(preview.pool, primary, ProxyCustodyFenceOperatorConfig{
 		Schema: schema, Kind: kernel.OAuthProxyRetirePreview, TenantID: key.TenantID,
-		ActorID: oneTapStartActor, MaximumDuration: time.Second,
+		ActorID: oneTapStartActor, MaximumDuration: fixtureStepDeadline,
 	})
 	if err != nil {
 		t.Fatal("compose separate local preview custody and provider primary", err)

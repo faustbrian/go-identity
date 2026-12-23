@@ -299,7 +299,7 @@ func reauthenticationNativeFixture(t *testing.T) *reauthenticationNative {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceConfig := SigninCompletionConfig{Issuer: session.IssuerConfig{Clock: clock.System{}, MaximumDuration: time.Second, LookupKey: lookup, TokenSize: 32, Cookie: cookiePolicy}, CSRF: csrfKey}
+	sourceConfig := SigninCompletionConfig{Issuer: session.IssuerConfig{Clock: clock.System{}, MaximumDuration: fixtureStepDeadline, LookupKey: lookup, TokenSize: 32, Cookie: cookiePolicy}, CSRF: csrfKey}
 	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: oneTapStartPolicy, Revision: 9, Evaluator: reauthenticationApplicationPolicy{}})
 	if err != nil {
 		t.Fatal(err)

@@ -35,7 +35,7 @@ func TestProxyRetirementDrainPreviewAcknowledgesLaterSealedDisableWithoutSuccess
 	}
 	sealer, err := NewProxyCustodyFenceOperator(preview.pool, primary, ProxyCustodyFenceOperatorConfig{
 		Schema: schema, Kind: kernel.OAuthProxyRetirePreview, TenantID: key.TenantID,
-		ActorID: oneTapStartActor, MaximumDuration: time.Second,
+		ActorID: oneTapStartActor, MaximumDuration: fixtureStepDeadline,
 	})
 	if err != nil {
 		t.Fatal("compose actual preview custody with designated provider primary", err)
