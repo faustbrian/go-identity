@@ -25,6 +25,7 @@ func testOwnedPreAuthIssue(t *testing.T, ctx context.Context, pool *database.Poo
 	t.Run("transfer target initiation", func(t *testing.T) { testOwnedTransferPreAuthIssue(t, ctx, pool, base) })
 	t.Run("scoped SSO recovery initiation", func(t *testing.T) { testOwnedSSORecoveryPreAuthIssue(t, ctx, pool, base) })
 	t.Run("selected provider callback initiation", func(t *testing.T) { testOwnedProviderPreAuthIssue(t, ctx, pool, base) })
+	t.Run("application and database clocks apart", func(t *testing.T) { testPreAuthIssueAcrossClocks(t, ctx, pool, base) })
 	base.Coordinator.FinalAuthentication = nil
 	config := PreAuthIssueExecutorConfig{Repository: base.Repository, Coordinator: base.Coordinator, Authorization: base.Authorization, Clock: base.Clock, ActorID: "preauth-service", Action: "identity.otp.signin", Origin: "https://identity.test", CallbackURL: "https://app.test/return", PolicyID: "login", PolicyVersion: 1, AuditRetentionVersion: 1}
 	executor, err := NewPreAuthIssueExecutor(pool, config)

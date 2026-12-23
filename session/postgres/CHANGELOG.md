@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Pre-auth issuance no longer fails with "not committed" when the database
+  clock trails the issuer's application clock. Locked pre-auth admission
+  judges the flow at `identity.DeadlineInstant`, so an `IssuedAt` up to
+  `identity.MaximumStampLead` ahead of database time is admitted and
+  `ExpiresAt` stays on database time; issuance itself refuses a flow stamped
+  after its own clock.
+
 - Add `OAuthLogoutEffect` and `OAuthLogoutFields`: the identity/oauth
   logout-start single-session revocation, admitted only for an oauth
   session-issue session with its CSRF, fencing the linked provider credential

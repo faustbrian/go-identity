@@ -285,6 +285,15 @@ func lockPreAuthOwner[R SessionRows](ctx context.Context, q SessionQueryer[R], c
 	if ctx.Err() != nil {
 		return readError(ctx, ctx.Err())
 	}
+	// The issuer's application clock stamped IssuedAt, and issuance checks it
+	// on that clock (PreAuthIssueExecutor.preparePreAuth). Database time
+	// decides ExpiresAt. Judging at the latest of the two never admits a flow
+	// past its expiry, and refuses an IssuedAt more than
+	// identity.MaximumStampLead ahead of database time, which also bounds rows
+	// staged without the issuer.
+	if now, err = identity.DeadlineInstant(now, s.Binding.IssuedAt); err != nil {
+		return identity.ForbiddenError{}
+	}
 	if profile.oauthAuthorization != (session.OAuthAuthorizationPreAuthScope{}) {
 		err = record.CheckOAuthAuthorization(now, s.Binding, profile.oauthAuthorization, s.Cookie)
 	} else if profile.recovery {

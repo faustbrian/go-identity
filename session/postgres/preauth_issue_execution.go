@@ -180,6 +180,12 @@ func (e *PreAuthIssueExecutor) preparePreAuth(input PreAuthIssueCommand) (identi
 	if !p.matches(b, input.Record) {
 		return identity.CommandBinding{}, identity.Command{}, identity.ForbiddenError{}
 	}
+	// The application clock stamped IssuedAt, so only that clock can tell a
+	// flow issued in the future. Locked admission judges the expiry on
+	// database time and leaves this not-before check to issuance.
+	if s.Binding.IssuedAt.After(e.owned.clock.Now()) {
+		return identity.CommandBinding{}, identity.Command{}, identity.ForbiddenError{}
+	}
 	command, err := mapPreAuthIssue(b, input.Record)
 	return b, command, err
 }
