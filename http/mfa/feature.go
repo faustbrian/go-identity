@@ -188,7 +188,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 		var err error
 		policy := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}
 		if c.TOTPVerify != nil {
-			if c.TOTPVerify.PasskeyPrimary {
+			if c.TOTPVerify.PasskeyPrimary || c.TOTPVerify.PhoneOTPPrimary {
 				return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 			}
 			h.login, err = NewTOTPVerifyHandlerWithMiddleware(*c.TOTPVerify, m)
@@ -236,7 +236,7 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			}
 		}
 		if c.VerificationTOTPVerify != nil {
-			if c.VerificationTOTPVerify.PasswordPrimary || c.VerificationTOTPVerify.PasskeyPrimary {
+			if c.VerificationTOTPVerify.PasswordPrimary || c.VerificationTOTPVerify.PasskeyPrimary || c.VerificationTOTPVerify.PhoneOTPPrimary {
 				return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 			}
 			h.verification, err = NewTOTPVerifyHandlerWithMiddleware(*c.VerificationTOTPVerify, m)

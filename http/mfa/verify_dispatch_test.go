@@ -138,3 +138,31 @@ func TestVerifyFeatureRejectsUnselectedEnrollmentWithoutLoginFallback(t *testing
 		t.Fatal("unselected enrollment executed existing login")
 	}
 }
+
+func TestVerifyDispatchKeepsPhoneOTPUnderMiddleware(t *testing.T) {
+	var hooks, handled int
+	pipeline := func() http.Handler {
+		p, err := identityhttp.NewOperationPipeline(identityhttp.OperationPipelineConfig[bool]{MaximumDuration: time.Second, Decode: func(*http.Request) (bool, error) { return true, nil }, Authenticate: func(_ *http.Request, s bool) (bool, error) { return s, nil }, Admit: func(*http.Request, bool) error { return nil }, Handle: func(w http.ResponseWriter, _ *http.Request, _ bool) { handled++; w.WriteHeader(http.StatusNoContent) }, Reject: func(http.ResponseWriter, *http.Request, error) { t.Fatal("pipeline denied") }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	hook := []identityhttp.MiddlewareDescriptor{{Owner: "identity/mfa", Middleware: identityhttp.Middleware{Name: "verify-hook", Phase: identityhttp.MiddlewareBeforeAuth, Order: 1, Handler: func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hooks++; next.ServeHTTP(w, r) })
+	}}}}
+	for name, dispatch := range map[string]*verifyDispatch{"alone": {phoneOTP: pipeline()}, "beside-password": {password: pipeline(), phoneOTP: pipeline()}} {
+		hooks, handled = 0, 0
+		h, err := dispatch.WithOperationMiddleware(hook)
+		if err != nil {
+			t.Fatal("phone-otp dispatch lost under middleware", name, err)
+		}
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/mfa/totp-verify", nil)
+		r.Header.Set("X-MFA-Variant", "phone-otp")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusNoContent || hooks != 1 || handled != 1 {
+			t.Fatal("phone-otp variant missed its middleware-bound pipeline", name, w.Code)
+		}
+	}
+}

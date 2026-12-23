@@ -9,6 +9,7 @@ import (
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/mfa"
+	"github.com/faustbrian/go-identity/session"
 )
 
 func TestTOTPDeliveryNeverSubstitutesPasskeyPasswordOrMagicPrimary(t *testing.T) {
@@ -146,5 +147,91 @@ func TestPhoneOTPTOTPFeatureRequiresExactExplicitVariant(t *testing.T) {
 	c.PasskeyPrimary = true
 	if _, err := NewFeature(FeatureConfig{PhoneOTPTOTPVerify: &c}); err == nil {
 		t.Fatal("phone OTP completion accepted another primary's selection")
+	}
+}
+
+func TestPhoneOTPPrimaryStaysInItsOwnSlot(t *testing.T) {
+	for name, build := range map[string]func(*TOTPVerifyConfig) FeatureConfig{
+		"magic-link":   func(c *TOTPVerifyConfig) FeatureConfig { return FeatureConfig{TOTPVerify: c} },
+		"verification": func(c *TOTPVerifyConfig) FeatureConfig { return FeatureConfig{VerificationTOTPVerify: c} },
+		"password":     func(c *TOTPVerifyConfig) FeatureConfig { return FeatureConfig{PasswordTOTPVerify: c} },
+		"username":     func(c *TOTPVerifyConfig) FeatureConfig { return FeatureConfig{UsernameTOTPVerify: c} },
+		"passkey":      func(c *TOTPVerifyConfig) FeatureConfig { return FeatureConfig{PasskeyTOTPVerify: c} },
+	} {
+		c, _, _, _ := handlerFixture(t)
+		c.PhoneOTPPrimary = true
+		if _, err := NewFeature(build(&c)); err == nil {
+			t.Fatal("phone SMS-code primary accepted in the", name, "slot")
+		}
+	}
+}
+
+func TestPhoneOTPTOTPRequiresExactOrigin(t *testing.T) {
+	for _, origin := range []string{"", "https://foreign.example"} {
+		c, owner, body, device := handlerFixture(t)
+		f, err := NewFeature(FeatureConfig{PhoneOTPTOTPVerify: &c})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{f}})
+		if err != nil || len(ops) != 1 {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/mfa/totp-verify", strings.NewReader(body))
+		r.RequestURI, r.RemoteAddr = r.URL.RequestURI(), "127.0.0.1:4242"
+		r.Header.Set("Content-Type", "application/json")
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		r.Header.Set("X-MFA-Variant", "phone-otp")
+		r.AddCookie(&http.Cookie{Name: "__Host-identity_flow", Value: strings.Repeat("A", 43)})
+		r.AddCookie(device)
+		w := httptest.NewRecorder()
+		ops[0].Handler.ServeHTTP(w, r)
+		if w.Code == http.StatusOK || owner.calls != 0 || owner.reads != 0 || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" {
+			t.Fatal("phone-otp completion admitted a missing or foreign Origin", origin, w.Code)
+		}
+	}
+}
+
+func TestPhoneOTPTOTPDeliveryRequiresFactorToNameItsPrimary(t *testing.T) {
+	c, owner, body, device := handlerFixture(t)
+	c.PhoneOTPPrimary = true
+	owner.result = func(r mfa.TotpVerifyRequest) (mfa.TotpVerifyResult, error) {
+		out := issuance(t, c, r)
+		spec, _ := out.Session.Session.Bindings()
+		primary, _ := out.Session.Session.OTPAuthentication().Bindings()
+		factor, _ := out.Session.Session.MFAAuthentication().Bindings()
+		csrf := out.Session.Session.CSRFState()
+		primary.CommandID = "BgYGBgYGBgYGBgYGBgYGBg"
+		otp, err := session.NewOTPAuthentication(primary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		metadata, err := session.NewMFAAuthentication(factor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out.Session.Session, err = session.NewSessionWithOTPMFAAndCSRF(spec, otp, metadata, csrf)
+		if err != nil {
+			// The record constructor already refuses the mismatch.
+			return mfa.TotpVerifyResult{}, err
+		}
+		return out, nil
+	}
+	h, err := NewTOTPVerifyHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/mfa/totp-verify", strings.NewReader(body))
+	r.RequestURI, r.RemoteAddr = r.URL.RequestURI(), "127.0.0.1:4242"
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", string(c.Origin))
+	r.AddCookie(&http.Cookie{Name: "__Host-identity_flow", Value: strings.Repeat("A", 43)})
+	r.AddCookie(device)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code == http.StatusOK || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" {
+		t.Fatal("phone OTP session whose factor names another primary was delivered", w.Code)
 	}
 }

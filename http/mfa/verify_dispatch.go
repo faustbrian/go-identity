@@ -74,13 +74,19 @@ func (h *verifyDispatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *verifyDispatch) WithOperationMiddleware(m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	if h == nil || h.login == nil && h.enrollment == nil && h.password == nil && h.verification == nil && h.username == nil && h.passkey == nil && h.stepup == nil {
+	if h == nil || h.login == nil && h.enrollment == nil && h.password == nil && h.verification == nil && h.username == nil && h.passkey == nil && h.phoneOTP == nil && h.stepup == nil {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	out := &verifyDispatch{passwordDefault: h.passwordDefault}
 	var err error
 	if h.passkey != nil {
 		out.passkey, err = identityhttp.WithOperationMiddleware(h.passkey, m)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if h.phoneOTP != nil {
+		out.phoneOTP, err = identityhttp.WithOperationMiddleware(h.phoneOTP, m)
 		if err != nil {
 			return nil, err
 		}
