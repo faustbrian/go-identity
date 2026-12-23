@@ -121,7 +121,7 @@ func TestSSOProviderDeletionSessionRevocationMigrationRejectsInvalidAllocationAn
 		source.Schema = schema
 		tests["schema "+schema] = source
 	}
-	for _, predecessor := range []string{"", "foreign_check", "session_revocations_purpose_admin_v1", "session_revocations_purpose_check';--"} {
+	for _, predecessor := range []string{"foreign_check", "session_revocations_purpose_admin_v1", "session_revocations_purpose_check';--"} {
 		source := valid
 		source.PreviousConstraint = predecessor
 		tests["predecessor "+predecessor] = source
@@ -163,5 +163,71 @@ func TestSSOProviderDeletionSessionRevocationMigrationAcceptsMaximumSupportedAll
 	history, err := source.Load(t.Context())
 	if err != nil || len(history) != 2 || history[0].Version() != source.Version || history[1].Version() != source.ValidationVersion {
 		t.Fatal("valid maximum schema/version allocation rejected", err)
+	}
+}
+
+func TestSSOProviderDeletionSessionRevocationMigrationEmptySelectorIsStableAndSelectsTheSoleGuard(t *testing.T) {
+	source := SSOProviderDeletionSessionRevocationMigrationSource{Schema: "session_store", Version: 100, ValidationVersion: 101}
+	history, err := source.Load(t.Context())
+	if err != nil || len(history) != 2 {
+		t.Fatal("empty selector did not return expansion and validation", err)
+	}
+	again, err := source.Load(t.Context())
+	if err != nil || len(again) != 2 {
+		t.Fatal("reload of the selected history failed", err)
+	}
+	for i, name := range []string{"identity_session_sso_provider_deletion_session_revocation_expand", "identity_session_sso_provider_deletion_session_revocation_validate"} {
+		migration := history[i]
+		if migration.Version() != migrations.Version(100+i) || migration.Name() != name || migration.TransactionMode() != migrations.TransactionModeDefault || migration.DownSQL() != "" {
+			t.Fatal("selected history changed phase identity or supplied a downgrade", i)
+		}
+		if migration.UpSQL() != again[i].UpSQL() || migration.Checksum() != again[i].Checksum() {
+			t.Fatal("selected history is not stable between loads", i)
+		}
+		if !strings.HasPrefix(migration.UpSQL(), "SET LOCAL lock_timeout = '5s';") || strings.Contains(migration.UpSQL(), "@") {
+			t.Fatal("selected history has unbounded locking or unresolved placeholders", i)
+		}
+		for _, required := range []string{
+			"SELECT count(*), min(c.conname::text) INTO predecessor_count, previous_constraint",
+			"c.conname IN ('session_revocations_purpose_check','session_revocations_purpose_oidc_v1','session_revocations_purpose_sso_oidc_v1','session_revocations_purpose_sso_saml_v1')",
+			"IF predecessor_count<>1 THEN",
+			"c.conname=previous_constraint AND c.contype='c'",
+			"a.attname='purpose' AND NOT a.attisdropped",
+			"c.conkey=ARRAY[a.attnum]",
+			"RAISE EXCEPTION USING ERRCODE='55000'",
+		} {
+			if !strings.Contains(migration.UpSQL(), required) {
+				t.Fatal("selected phase does not reject an absent, ambiguous or malformed known guard", i, required)
+			}
+		}
+	}
+	expansion := history[0].UpSQL()
+	for _, required := range []string{
+		`LOCK TABLE "session_store".session_revocations IN ACCESS EXCLUSIVE MODE;`,
+		"c.conname=previous_constraint AND c.contype='c' AND c.convalidated",
+		"DROP CONSTRAINT %I, ADD CONSTRAINT %I CHECK ((%s) OR purpose=%L) NOT VALID",
+		"'session_store',previous_constraint,previous_constraint,previous_predicate,'identity.sso.provider-deletion.session-revoke'",
+	} {
+		if !strings.Contains(expansion, required) {
+			t.Fatal("selected expansion does not keep the sole validated guard's name and predicate", required)
+		}
+	}
+	if strings.Contains(expansion, "VALIDATE CONSTRAINT") {
+		t.Fatal("selected validation shares the exclusive metadata-lock phase")
+	}
+	validation := history[1].UpSQL()
+	for _, required := range []string{
+		`LOCK TABLE "session_store".session_revocations IN SHARE UPDATE EXCLUSIVE MODE;`,
+		"previous_predicate IS NULL OR pg_catalog.strpos(previous_predicate,pg_catalog.quote_literal('identity.sso.provider-deletion.session-revoke'))=0",
+		"ALTER TABLE %I.session_revocations VALIDATE CONSTRAINT %I",
+	} {
+		if !strings.Contains(validation, required) {
+			t.Fatal("selected validation does not require and validate the provider-deletion guard", required)
+		}
+	}
+	for _, forbidden := range []string{"ACCESS EXCLUSIVE MODE", "DROP CONSTRAINT", "ADD CONSTRAINT", "AND c.convalidated"} {
+		if strings.Contains(validation, forbidden) {
+			t.Fatal("validation rewrites the guard, blocks writers or rejects its NOT VALID predecessor", forbidden)
+		}
 	}
 }

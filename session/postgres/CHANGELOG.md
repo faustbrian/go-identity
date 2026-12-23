@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `SSOProviderDeletionSessionRevocationMigrationSource` accepts an empty
+  `PreviousConstraint`: it then selects the sole installed purpose guard
+  when it runs, so its SQL and checksums stay the same whether enterprise
+  OIDC or SAML logout is installed before or after it. Named predecessors
+  keep their existing behaviour.
+
 - Add `WithLastLoginMethods` to `OAuthSigninEffect` (per admitted provider)
   and `WithLastLoginMethod` to `OneTapCallbackEffect` and the SSO OIDC,
   OAuth 2.0, SAML and SAML IdP confirmation signin effects. Each recording
