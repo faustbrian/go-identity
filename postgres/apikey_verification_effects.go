@@ -23,9 +23,13 @@ type APIKeyVerificationOutcome struct {
 
 // APIKeyVerificationContributor owns credential comparison, current authority
 // and an optional strict permission reduction inside the original Work. Only
-// the exact closed API-key verification plan selects this phase. Generic
-// mutation contributors cannot supply its disposition. The returned receipt
-// remains record-free; authentication and permission mutation are independent.
+// the exact closed API-key verification plan selects this phase, and its plan
+// declares one of exactly two reduction pairs from the configured disposition:
+// Narrow (api_key.permissions_changed.v1, identity.api_key.update) or Revoke
+// (api_key.revoked.v1, identity.api_key.delete). Generic mutation contributors
+// cannot supply its disposition. The returned receipt remains record-free;
+// authentication and a Narrow are independent, while a Revoke never
+// authenticates.
 // CheckFeatureCommit must fence the original credential, current owner/policy
 // and original freshness after required effects, without renewing authority.
 // Implementations follow FeatureExecutionContributor's ownership, cancellation,
@@ -79,7 +83,14 @@ func buildAPIKeyVerificationEffects(ctx context.Context, p *admittedKernelPlan, 
 }
 
 func validAPIKeyVerificationOutcome(p *admittedKernelPlan, outcome APIKeyVerificationOutcome) bool {
-	return p != nil && validAPIKeyVerificationPlan(p.binding, p.snapshot()) && (p.feature.Operation != apiKeyVerificationOperation(true) || !outcome.Authenticated && !outcome.PermissionsChanged)
+	if p == nil || !validAPIKeyVerificationPlan(p.binding, p.snapshot()) {
+		return false
+	}
+	// A Revoke reduction ends the key, so it cannot also authenticate.
+	if outcome.Authenticated && outcome.PermissionsChanged && p.lifecycle.EventType == "api_key.revoked.v1" {
+		return false
+	}
+	return p.feature.Operation != apiKeyVerificationOperation(true) || !outcome.Authenticated && !outcome.PermissionsChanged
 }
 
 func selectAPIKeyVerificationAudits(w Work, count int) error {

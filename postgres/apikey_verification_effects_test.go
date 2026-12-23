@@ -79,3 +79,28 @@ func TestAPIKeyVerificationEffectsFollowPlannedReductionPair(t *testing.T) {
 		t.Fatal("Revoke verification effects did not record the revoked lifecycle and delete audit")
 	}
 }
+
+// A Revoke reduction ends the key, so an outcome claiming both authentication
+// and that reduction is not representable; Narrow keeps them independent.
+func TestAPIKeyVerificationOutcomeRejectsAuthenticatedRevoke(t *testing.T) {
+	b, declaration := apiKeyVerificationPlanFixture(t, false)
+	narrow := &admittedKernelPlan{binding: b, feature: declaration.Feature, subjectType: declaration.SubjectType, lifecycle: declaration.Lifecycle, audits: declaration.Audits, apiKeyVerification: declaration.APIKeyVerification}
+	both := APIKeyVerificationOutcome{Authenticated: true, PermissionsChanged: true}
+	if !validAPIKeyVerificationOutcome(narrow, both) {
+		t.Fatal("Narrow lost an authenticated reduction")
+	}
+	declaration.Lifecycle = &LifecyclePlan{EventType: "api_key.revoked.v1"}
+	declaration.Audits[1].EventType = "identity.api_key.delete"
+	revoke := &admittedKernelPlan{binding: b, feature: declaration.Feature, subjectType: declaration.SubjectType, lifecycle: declaration.Lifecycle, audits: declaration.Audits, apiKeyVerification: declaration.APIKeyVerification}
+	if validAPIKeyVerificationOutcome(revoke, both) {
+		t.Fatal("Revoke admitted an authenticated revocation")
+	}
+	if _, err := buildAPIKeyVerificationEffects(t.Context(), revoke, both, time.Now().UTC().Truncate(time.Microsecond)); err == nil {
+		t.Fatal("Revoke built effects for an authenticated revocation")
+	}
+	for _, ok := range []APIKeyVerificationOutcome{{PermissionsChanged: true}, {Authenticated: true}, {}} {
+		if !validAPIKeyVerificationOutcome(revoke, ok) {
+			t.Fatal("Revoke rejected a consistent outcome", ok)
+		}
+	}
+}

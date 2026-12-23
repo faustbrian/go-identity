@@ -1160,9 +1160,12 @@ independent `APIKeyVerificationOutcome`:
 
 - Ordinary success or denial persists one protected authentication audit,
   without advancing key versions or emitting lifecycle events.
-- A genuine strict permission reduction also persists its successful update
-  audit and `api_key.permissions_changed.v1`, even if the resulting grant denies
-  authentication. Both effects remain atomic with the actual native reduction.
+- A genuine strict permission reduction also persists the reduction pair the
+  plan declares from the configured disposition, atomic with the actual native
+  reduction. Narrow persists its successful `identity.api_key.update` audit and
+  `api_key.permissions_changed.v1`, even if the narrower grant denies
+  authentication. Revoke persists `identity.api_key.delete` and
+  `api_key.revoked.v1` and never authenticates. No other pair is admitted.
 - An unknown key can only deny, with an `authentication_attempt` subject bound
   to the original command. It cannot authenticate or reduce any key's grant.
 
