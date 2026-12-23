@@ -20,6 +20,7 @@ import (
 	oauthpg "github.com/faustbrian/go-oauth-server/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
+	"github.com/jackc/pgx/v5"
 )
 
 // OAuthWorkloadConfiguration selects configured confidential Basic clients
@@ -98,6 +99,10 @@ type oauthWorkloadState struct {
 	// accessSigning is the store-bound signing service of JWT access, nil for
 	// opaque access. The JWKS route serves exactly its published keys.
 	accessSigning *oauth.SigningService
+	// accessAuthority and accessCustody read process-local custody and the
+	// durable key selection for readiness; both are nil for opaque access.
+	accessAuthority *oauth.SigningAuthority
+	accessCustody   func(context.Context) (string, error)
 }
 
 type workloadExchangeClient struct {
@@ -195,7 +200,9 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 		}
 		httpConfig, rateMaximum = &h, c.HTTPRate.MaximumDuration
 	}
-	if (protocol.AccessFormat == oauth.AccessFormatJWT) != (p.AccessSigning != nil) {
+	// JWT access needs its JWKS route for resource servers, so it requires the
+	// HTTP profile, which mounts it.
+	if (protocol.AccessFormat == oauth.AccessFormatJWT) != (p.AccessSigning != nil) || p.AccessSigning != nil && httpConfig == nil {
 		return invalid
 	}
 	storeConfig := oauthpg.Config{Protocol: protocol, Schema: p.Schema, WorkloadAuthority: oauthpg.WorkloadAuthorityConfig{GlobalAuthorityID: p.GlobalAuthorityID, PolicyNamespace: p.PolicyNamespace}, TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys, PolicyID: p.PolicyID, Counters: p.Counters, WorkloadExchangeClientNamespace: p.WorkloadExchangeClientNamespace, AccessSigning: p.AccessSigning}
@@ -204,6 +211,7 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 		return invalid
 	}
 	var accessSigning *oauth.SigningService
+	var accessCustody func(context.Context) (string, error)
 	if p.AccessSigning != nil {
 		// The JWKS route's signing service binds the same authority to the same
 		// store lifecycle the issuer signs through, never a second authority.
@@ -213,6 +221,15 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 		}
 		if accessSigning, err = oauth.NewSigningService(p.AccessSigning, store); err != nil {
 			return invalid
+		}
+		selection := "SELECT kid FROM " + pgx.Identifier{p.Schema}.Sanitize() + ".signing_selection WHERE singleton"
+		pool := d.PostgreSQL
+		accessCustody = func(ctx context.Context) (string, error) {
+			var kid *string
+			if err := pool.Raw().QueryRow(ctx, selection).Scan(&kid); err != nil || kid == nil {
+				return "", identity.UnavailableError{}
+			}
+			return *kid, nil
 		}
 	}
 	crypto, err := envelope.NewService(keys)
@@ -227,7 +244,7 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 	if err != nil {
 		return invalid
 	}
-	s.features = &featureState{timeout: protocol.MaximumDuration, authorize: p.RequestKeys.Policy.Authorization, oauthWorkload: &oauthWorkloadState{native: native, crypto: crypto, envelopeKey: p.ActiveEnvelopeKeyID, directory: directory, authority: current, scopes: scopes, global: p.GlobalAuthorityID, tenants: slices.Clone(p.BootstrapTenantIDs), schema: p.Schema, issuer: protocol.Issuer.String(), maximum: protocol.MaximumDuration, http: httpConfig, rateMaximum: rateMaximum, exchangeClients: exchangeClients, accessSigning: accessSigning}}
+	s.features = &featureState{timeout: protocol.MaximumDuration, authorize: p.RequestKeys.Policy.Authorization, oauthWorkload: &oauthWorkloadState{native: native, crypto: crypto, envelopeKey: p.ActiveEnvelopeKeyID, directory: directory, authority: current, scopes: scopes, global: p.GlobalAuthorityID, tenants: slices.Clone(p.BootstrapTenantIDs), schema: p.Schema, issuer: protocol.Issuer.String(), maximum: protocol.MaximumDuration, http: httpConfig, rateMaximum: rateMaximum, exchangeClients: exchangeClients, accessSigning: accessSigning, accessAuthority: p.AccessSigning, accessCustody: accessCustody}}
 	return nil
 }
 
@@ -455,6 +472,17 @@ func (a OAuthWorkloadAdministration) InstallAccessSigningKey(ctx context.Context
 	return a.state.features.oauthWorkload.accessSigning.Install(work, kid, key)
 }
 
+// PublishAccessSigningKeys durably publishes every installed key and returns
+// the published public keys, as the JWKS route does on read.
+func (a OAuthWorkloadAdministration) PublishAccessSigningKeys(ctx context.Context) ([]oauth.PublicSigningKey, error) {
+	work, done, err := a.state.enterFeature(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return a.state.features.oauthWorkload.accessSigning.PublicKeys(work)
+}
+
 // ActivateAccessSigningKey selects an already published key through the
 // native lifecycle. It cannot activate out of order or bypass durable state.
 func (a OAuthWorkloadAdministration) ActivateAccessSigningKey(ctx context.Context, kid string) error {
@@ -464,4 +492,23 @@ func (a OAuthWorkloadAdministration) ActivateAccessSigningKey(ctx context.Contex
 	}
 	defer done()
 	return a.state.features.oauthWorkload.accessSigning.Activate(work, kid)
+}
+
+// ErrOAuthAccessSigningCustody reports that the durable signing selection names
+// no key, or a key this process holds no active custody for. Private custody is
+// per process: after a restart, install and activate the key again.
+var ErrOAuthAccessSigningCustody = errors.New("reference: OAuth access signing custody unavailable")
+
+// checkAccessSigningCustody fails closed unless the durable selection names
+// exactly the key this process signs with, so readiness never reports a JWT
+// issuer whose issuance would fail.
+func (n *oauthWorkloadState) checkAccessSigningCustody(ctx context.Context) error {
+	selected, err := n.accessCustody(ctx)
+	if err != nil {
+		return ErrOAuthAccessSigningCustody
+	}
+	if selected == "" || n.accessAuthority.ActiveKeyID() != selected {
+		return ErrOAuthAccessSigningCustody
+	}
+	return ctx.Err()
 }

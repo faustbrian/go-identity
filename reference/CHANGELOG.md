@@ -8,7 +8,11 @@
   (`EmergencyMaximumKeys`, `Degraded`). The issuer then mounts its only JWKS
   route bound to that authority and store, installs the signing lifecycle in
   its own migration namespace, and `FeatureSet.OAuthWorkloadAdministration`
-  installs and activates keys. Opaque access is unchanged.
+  publishes, installs and activates keys. JWT access requires the HTTP
+  profile. Private signing custody is per process: after a restart the
+  issuer reports `access_signing_custody` and is not ready until the
+  selected key is installed and activated again. Opaque access is
+  unchanged.
 
 - Administrator user delete now refuses the sole owner of an organization in
   any state, archived and deletion-pending included, not only an active one.

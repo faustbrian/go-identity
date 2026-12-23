@@ -7,12 +7,15 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -63,6 +66,11 @@ func TestReferencePostgresOAuthWorkloadJWTAccess(t *testing.T) {
 		t.Fatal("opaque workload composed with an access signing authority")
 	}
 	c.HTTPOAuthWorkload.EmergencyMaximumKeys, c.HTTPOAuthWorkload.Degraded = 32, degraded
+	noHTTP := c
+	noHTTP.HTTPOAuthWorkload = nil
+	if _, err := reference.ComposeStores(noHTTP, deps); err == nil {
+		t.Fatal("JWT workload composed without the HTTP profile serving its JWKS")
+	}
 
 	stores, err := reference.ComposeStores(c, deps)
 	if err != nil {
@@ -107,6 +115,13 @@ func TestReferencePostgresOAuthWorkloadJWTAccess(t *testing.T) {
 	}
 	if err := features.Initialize(ctx); err != nil {
 		t.Fatal("JWT workload initialization", err)
+	}
+	custody := func(s *reference.Server) bool {
+		ready := s.Readiness(ctx)
+		return !ready.Ready && slices.Contains(ready.Failures, reference.ReadinessCode("access_signing_custody"))
+	}
+	if !custody(server) {
+		t.Fatal("JWT issuer ready before any signing key is selected", server.Readiness(ctx))
 	}
 	var serving atomic.Pointer[reference.Server]
 	serving.Store(server)
@@ -162,12 +177,20 @@ func TestReferencePostgresOAuthWorkloadJWTAccess(t *testing.T) {
 	if err := admin.InstallAccessSigningKey(ctx, "workload-access", key); err != nil {
 		t.Fatal("install access signing key", err)
 	}
+	published, err := admin.PublishAccessSigningKeys(ctx)
+	if err != nil || len(published) != 1 || published[0].Kid != "workload-access" {
+		t.Fatal("publish access signing keys", err, published)
+	}
 	var jwks oauth.JWKS
-	if json.Unmarshal(get("/.well-known/jwks.json"), &jwks) != nil || len(jwks.Keys) != 1 || jwks.Keys[0].Kid != "workload-access" || jwks.Keys[0].Alg != "ES256" || jwks.Keys[0].Crv != "P-256" {
-		t.Fatal("JWKS does not serve the installed ES256 key", jwks)
+	if json.Unmarshal(get("/.well-known/jwks.json"), &jwks) != nil || len(jwks.Keys) != 1 || jwks.Keys[0].Kid != "workload-access" || jwks.Keys[0].Alg != "ES256" || jwks.Keys[0].Crv != "P-256" ||
+		jwks.Keys[0].X != base64.RawURLEncoding.EncodeToString(key.PublicKey.X.FillBytes(make([]byte, 32))) || jwks.Keys[0].Y != base64.RawURLEncoding.EncodeToString(key.PublicKey.Y.FillBytes(make([]byte, 32))) {
+		t.Fatal("JWKS does not serve the installed ES256 public key", jwks)
 	}
 	if err := admin.ActivateAccessSigningKey(ctx, "workload-access"); err != nil {
 		t.Fatal("activate access signing key", err)
+	}
+	if !server.Readiness(ctx).Ready {
+		t.Fatal("JWT issuer not ready with its selected key held", server.Readiness(ctx))
 	}
 	issued := post("token", url.Values{"grant_type": {"client_credentials"}, "scope": {"workload:read"}, "resource": {"https://resource.example"}})
 	var access string
@@ -184,5 +207,71 @@ func TestReferencePostgresOAuthWorkloadJWTAccess(t *testing.T) {
 	}
 	if active := post("introspect", url.Values{"token": {access}}); string(active["active"]) != "true" {
 		t.Fatal("workload JWT inactive at introspection")
+	}
+	// The JWT's ES256 signature verifies with the public key the JWKS serves.
+	x, _ := base64.RawURLEncoding.DecodeString(jwks.Keys[0].X)
+	y, _ := base64.RawURLEncoding.DecodeString(jwks.Keys[0].Y)
+	served := ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}
+	signature, _ := base64.RawURLEncoding.DecodeString(parts[2])
+	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if len(signature) != 64 || !ecdsa.Verify(&served, digest[:], new(big.Int).SetBytes(signature[:32]), new(big.Int).SetBytes(signature[32:])) {
+		t.Fatal("workload JWT signature does not verify with the served JWKS key")
+	}
+	// Private custody is per process: a restarted composition over the same
+	// database, with a fresh authority, must not report ready until the key is
+	// installed and activated again.
+	restartedAuthority, err := oauth.NewSigningAuthority(clock.System{}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restartedConfig := c
+	restartedWorkload := *c.OAuthWorkload
+	restartedWorkload.AccessSigning = restartedAuthority
+	restartedConfig.OAuthWorkload = &restartedWorkload
+	restarted, err := reference.ComposeStores(restartedConfig, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		bounded, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		if err := restarted.Close(bounded); err != nil {
+			t.Error(err)
+		}
+	})
+	rp, err := reference.ComposeProviders(restarted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rw, err := reference.ComposeWorkers(restarted, rp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rf, err := reference.ComposeFeatures(restarted, rp, rw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs, err := reference.NewServer(referenceWorkloadServerConfig(policies), deps, rf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rf.Initialize(ctx); err != nil {
+		t.Fatal("restarted JWT workload initialization", err)
+	}
+	if !custody(rs) {
+		t.Fatal("restarted JWT issuer without custody reported ready", rs.Readiness(ctx))
+	}
+	restartedAdmin, err := rf.OAuthWorkloadAdministration()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := restartedAdmin.InstallAccessSigningKey(ctx, "workload-access", key); err != nil {
+		t.Fatal("re-install after restart", err)
+	}
+	if _, err := restartedAdmin.PublishAccessSigningKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := restartedAdmin.ActivateAccessSigningKey(ctx, "workload-access"); err != nil || !rs.Readiness(ctx).Ready {
+		t.Fatal("re-installed custody not ready", err, rs.Readiness(ctx))
 	}
 }

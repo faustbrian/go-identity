@@ -50,10 +50,16 @@ func (s *Server) oauthWorkloadFeature(network identityhttp.NetworkConfig) (*iden
 	if err != nil {
 		return nil, err
 	}
+	var safe *identityhttp.SafeRateLimiter
+	release := func() {
+		if safe != nil {
+			_ = safe.Close()
+		}
+	}
 	if n.accessSigning != nil {
 		// JWT access: the issuer's only JWKS route, bound to the signing
 		// service of the same authority and store that signs its tokens.
-		safe, err := identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{
+		safe, err = identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{
 			Shared: s.state.httpRate.backend, Namespace: h.Namespace, Now: time.Now, MaximumDuration: n.rateMaximum,
 			Degraded: h.Degraded, EmergencyMaximumKeys: h.EmergencyMaximumKeys,
 		})
@@ -65,17 +71,22 @@ func (s *Server) oauthWorkloadFeature(network identityhttp.NetworkConfig) (*iden
 			Service: n.native, Signing: n.accessSigning, Network: network, SafeRate: safe, MaximumDuration: min(n.maximum, 5*time.Second),
 		})
 		if err != nil {
-			_ = safe.Close()
+			release()
 			return nil, err
 		}
 	}
 	ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
 	if err != nil {
+		release()
 		return nil, err
 	}
 	for i := range ops {
 		ops[i].Handler = &passkeyLifetimeHandler{state: s.state, next: ops[i].Handler}
 	}
 	feature, err = identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "oauth-server", Operations: ops})
-	return &feature, err
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return &feature, nil
 }

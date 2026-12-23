@@ -37,6 +37,11 @@ func oauthAccessSigningHistory(ctx context.Context, schema string) (migrationHis
 }
 
 func (s StoreSet) requireOAuthAccessSigningMigration(ctx context.Context, schema string) error {
+	const owner ModuleID = "oauth-server/postgres"
+	status, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: []ModuleID{owner}})
+	if err != nil || len(status.Statuses) != 1 || status.Statuses[0].CurrentVersion < oauthAccessSigningVersion || status.Statuses[0].Compatibility != MigrationCompatible {
+		return oauthWorkloadFailure(ctx)
+	}
 	present, err := readinessSchemaPresent(ctx, s.state, []migrationHistory{{
 		owners: map[migrations.Version]ModuleID{oauthAccessSigningVersion: "oauth-server/postgres"}, guards: []migrationGuard{oauthAccessSigningGuard(schema)},
 	}})

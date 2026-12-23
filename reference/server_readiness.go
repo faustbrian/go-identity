@@ -189,6 +189,9 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 		if err := owner.check(bounded); err != nil {
 			return deny("native_unavailable")
 		}
+		if owner.accessSigning != nil && owner.checkAccessSigningCustody(bounded) != nil {
+			return deny("access_signing_custody")
+		}
 	}
 	if owner := state.features.oauthDevice; owner != nil {
 		if err := owner.check(bounded); err != nil {
