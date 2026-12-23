@@ -31,15 +31,17 @@ func PlanTransferredSession(source Session, p TransferredSessionPlan, now time.T
 
 // ValidateTransferredSession compares a primary-owned child with its exact
 // original source projection, without requiring the source to have signed in
-// again. Both original lifetimes must still be current. This does not verify
-// the stored parent/version relationship, target digest, database authority or
-// an admission deadline; the caller must check those through the primary.
+// again. Both original lifetimes must still be current, each judged with
+// Session.LifetimeAcross(now) because either may have been stamped on another
+// clock than now's; a stamp beyond identity.MaximumStampLead is refused. This
+// does not verify the stored parent/version relationship, target digest,
+// database authority or an admission deadline; the caller must check those
+// through the primary.
 func ValidateTransferredSession(source, child Session, target SessionTransferTarget, now time.Time) error {
-	if _, err := source.Lifetime(now); err != nil {
-		return ErrUnauthenticated
-	}
-	if _, err := child.Lifetime(now); err != nil {
-		return ErrUnauthenticated
+	for _, s := range []Session{source, child} {
+		if _, err := s.LifetimeAcross(now); err != nil {
+			return ErrUnauthenticated
+		}
 	}
 	b, err := child.Bindings()
 	if err != nil {

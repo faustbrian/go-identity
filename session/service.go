@@ -402,17 +402,48 @@ func (r GetResult) ValidUntil() time.Time {
 
 // ValidateAt verifies original result custody, unchanged metadata and lifetime.
 // now must be trusted current time, never client-selected or a cached timestamp.
-// Backward time, exact deadline and public-field substitution deny. This is not
-// a fresh primary read or an authorization decision and cannot renew a lease.
+// Backward time before the acceptance, the exact observation deadline and
+// public-field substitution deny; both are judged on now's clock. The session
+// itself is judged with Session.LifetimeAcross, because it may have been
+// stamped on the database clock or another host. This is not a fresh primary
+// read or an authorization decision and cannot renew a lease.
 func (r GetResult) ValidateAt(now time.Time) error {
 	p := r.validity
 	if p == nil || !validTime(now) || !r.Authenticated || r.Session != p.session || r.NeedsRefresh != p.refresh || !r.RefreshEligibleAt.Equal(p.eligible) || now.Before(p.acceptedAt) || !now.Before(p.until) {
 		return ErrUnauthenticated
 	}
-	if _, err := p.session.Lifetime(now); err != nil {
+	if _, err := p.session.LifetimeAcross(now); err != nil {
 		return ErrUnauthenticated
 	}
 	return nil
+}
+
+// Validate is ValidateAt on the clock of the service that produced r, the
+// clock that took its acceptance and observation deadline. Use it when the
+// caller's own trusted reading comes from another clock, such as database
+// time, and judge the session against that reading with
+// Session.LifetimeAcross. A zero result returns ErrUnauthenticated; a clock
+// panic is an operational fault and returns ErrUnavailable.
+func (r GetResult) Validate() error {
+	now, err := r.acceptingNow()
+	if err != nil {
+		return err
+	}
+	return r.ValidateAt(now)
+}
+
+// acceptingNow reads the clock of the service that accepted r. A zero result
+// returns ErrUnauthenticated and a clock panic ErrUnavailable.
+func (r GetResult) acceptingNow() (now time.Time, err error) {
+	defer func() {
+		if recover() != nil {
+			now, err = time.Time{}, ErrUnavailable
+		}
+	}()
+	if r.validity == nil || r.validity.owner == nil {
+		return time.Time{}, ErrUnauthenticated
+	}
+	return r.validity.owner.config.Clock.Now(), nil
 }
 
 // Get validates one credential without modifying session state. It sends only
@@ -533,7 +564,12 @@ func (s *SessionService) get(ctx context.Context, request GetRequest, transferre
 			until = ceiling
 		}
 	}
-	lifetime, err := observed.Session.Lifetime(now)
+	// The stored session may have been stamped on the database clock or on
+	// another application host, either of which can lead this clock, so it
+	// is judged with Session.LifetimeAcross; that refuses its expiry at the
+	// judging instant. The observation window belongs to this clock and is
+	// judged on now.
+	lifetime, err := observed.Session.LifetimeAcross(now)
 	if err != nil {
 		return GetResult{}, nil
 	}
@@ -542,11 +578,11 @@ func (s *SessionService) get(ctx context.Context, request GetRequest, transferre
 		until = cap
 	}
 	until = until.Add(-s.config.ClockUncertainty)
-	if lifetime.ExpiresAt.Before(until) {
-		until = lifetime.ExpiresAt
-	}
 	if !validTime(until) || !now.Before(until) {
 		return GetResult{}, nil
+	}
+	if lifetime.ExpiresAt.Before(until) {
+		until = lifetime.ExpiresAt
 	}
 	eligible := spec.LastActivityAt.Add(spec.Remember.refresh)
 	if bounded.Err() != nil {
