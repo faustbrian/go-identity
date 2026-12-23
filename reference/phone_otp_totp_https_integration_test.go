@@ -245,9 +245,12 @@ func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveSt
 	}
 	wrong := body(a, now())
 	wrong["code"] = wrongWire
-	deny("wrong-code", wrong, a.browser, origin)
+	wrongResponse, wrongOut := verify(wrong, a.browser, origin)
+	if wrongResponse.StatusCode == http.StatusOK || wrongOut.SignedIn || sessions() != initialSessions {
+		t.Fatal("phone OTP totp-verify admitted a wrong code", wrongResponse.StatusCode)
+	}
 	if remaining, _ := attempts(a); remaining != initialAttempts-1 {
-		t.Fatal("wrong TOTP was not charged exactly once", remaining)
+		t.Fatal("wrong TOTP was not charged exactly once", remaining, wrongResponse.StatusCode, wrongOut.Error, wrongOut.CommitOutcome)
 	}
 
 	accepted := body(a, now())
