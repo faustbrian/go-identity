@@ -5,7 +5,9 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/faustbrian/go-identity/otp"
 	"maps"
 	"net/url"
 	"slices"
@@ -253,6 +255,17 @@ func (s *PasswordOTPLoginSendService) OtpSend(ctx context.Context, r mfa.OtpSend
 	result, err := p.coordinator.ExecutePreparedFeature(ctx, p.command, p.plan)
 	if result.Outcome != 0 {
 		out.Outcome = result.Outcome
+	}
+	var typed kernel.TypedFeatureFailureError
+	if errors.As(err, &typed) && typed.Code == kernel.FeatureFailureOTPSendLimited {
+		// The factor's send family refused it, definitely; the wait is read
+		// again on the call and on every same-key replay.
+		retry, retryErr := state.config.Issuance.SendRetryAfter(ctx, state.pool.Raw(), p.native)
+		if retryErr != nil {
+			return out, retryErr
+		}
+		out.Outcome = identity.CommitOutcomeNotCommitted
+		return out, otp.NewSendLimitedError(retry)
 	}
 	if err == nil && result.Outcome == identity.CommitOutcomeCommitted {
 		out.ChallengeID = string(out.CommandID)

@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -214,6 +216,17 @@ func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveSto
 	if err != nil || sent.Outcome != identity.CommitOutcomeCommitted || sent.DeliveryState != delivery.StateQueued {
 		t.Fatal("public graph enrollment delivery", err)
 	}
+	// A fresh-key enrollment send inside the resend interval is a definite
+	// refusal with the remaining wait; its same-key retry is the same one.
+	resend := send
+	resend.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("reference-otp-enrollment-resend"))
+	for range 2 {
+		limited, err := confirmation.OtpSend(ctx, resend)
+		wait, ok := errors.AsType[otp.SendLimitedError](err)
+		if !ok || wait.RetryAfter < time.Second || wait.RetryAfter > profileResendInterval(t, f) || limited.Outcome != identity.CommitOutcomeNotCommitted || limited.ChallengeID != "" {
+			t.Fatalf("enrollment resend inside the interval not a typed wait %T %v", err, err)
+		}
+	}
 	// A same-key retry with a wrong synchronizer is refused definitely at
 	// restore too, and returns no challenge.
 	wrongRetry := send
@@ -371,6 +384,14 @@ func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f l
 	decode := json.Unmarshal(data, &sent)
 	if response.StatusCode != http.StatusAccepted || decode != nil || !sent.Accepted || sent.DeliveryState != "queued" || len(response.Cookies()) != 0 || response.Header.Get("X-CSRF-Token") != "" {
 		t.Fatal("OTP original login send", response.StatusCode, sent.Error)
+	}
+	// A fresh-key login send inside the resend interval is a definite 429
+	// with the remaining wait; its same-key retry is the same refusal, and no
+	// second delivery is queued. Only the plain journey runs it: each
+	// attempt is charged to the login velocity budget the other journeys
+	// spend on their extra logins.
+	if original == nil && f.mfaOTPActiveCase == "" && len(expectedLabel) == 0 && (f.config.MFAOTPEnrollment.ActiveStepUp == nil || f.config.MFAOTPEnrollment.ActiveStepUp.FactorManagement == nil) {
+		proveReferenceMFALoginResendLimited(t, ctx, f, invoke, sending, sendKey+"-resend", cookies)
 	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("OTP login delivery worker", err)
@@ -624,5 +645,35 @@ func proveOTPLogoutCurrentAuthority(t *testing.T, ctx context.Context, f liveSto
 				t.Fatal("denied authority leaked protected effects", err)
 			}
 		})
+	}
+}
+
+// profileResendInterval is the fixture's configured OTP resend interval.
+func profileResendInterval(t *testing.T, f liveStores) time.Duration {
+	t.Helper()
+	profile, _, err := f.config.MFAOTPEnrollment.Policy.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return profile.ResendInterval
+}
+
+func proveReferenceMFALoginResendLimited(t *testing.T, ctx context.Context, f liveStores, invoke func(string, any, string, []*http.Cookie) (*http.Response, []byte), sending map[string]any, key string, cookies []*http.Cookie) {
+	t.Helper()
+	var intents int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.delivery_intents`).Scan(&intents); err != nil {
+		t.Fatal(err)
+	}
+	limitedResponse, limitedData := invoke("/v1/mfa/otp-send", sending, key, cookies)
+	var limited mfahttp.OTPSendResponse
+	if retry, err := strconv.Atoi(limitedResponse.Header.Get("Retry-After")); limitedResponse.StatusCode != http.StatusTooManyRequests || json.Unmarshal(limitedData, &limited) != nil || err != nil || retry < 1 || time.Duration(retry)*time.Second > profileResendInterval(t, f)+time.Second || limited.Accepted || limited.Error != "rate_limited" || limited.CommitOutcome != "not_committed" {
+		t.Fatal("OTP login resend inside the interval not a 429 with Retry-After", limitedResponse.StatusCode, limitedResponse.Header.Get("Retry-After"), string(limitedData))
+	}
+	if again, replay := invoke("/v1/mfa/otp-send", sending, key, cookies); again.StatusCode != http.StatusTooManyRequests || !bytes.Equal(replay, limitedData) {
+		t.Fatal("same-key OTP login resend changed its refusal", again.StatusCode)
+	}
+	var after int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.delivery_intents`).Scan(&after); err != nil || after != intents {
+		t.Fatal("a limited OTP login resend queued a delivery", intents, after, err)
 	}
 }

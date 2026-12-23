@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The password MFA login OTP send refuses a send inside the factor's
+  resend interval or over its hourly limit as `otp.SendLimitedError`
+  (HTTP 429 with Retry-After).
+
 - Compose keyed `POST /v1/user/create` behind
   `UserStatusAdministration.Create` and `HTTPUserStatusAdministration.Create`.
   The new user's ID is derived from the request key's CommandID with
