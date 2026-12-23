@@ -5,8 +5,6 @@ package reference_test
 import (
 	"context"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
@@ -18,6 +16,7 @@ import (
 	passkeyhttp "github.com/faustbrian/go-identity/http/passkey"
 	"github.com/faustbrian/go-identity/reference"
 	"github.com/faustbrian/go-identity/session"
+	webauthn "github.com/faustbrian/go-webauthn"
 )
 
 type passkeyDeletionHTTPObservation struct {
@@ -188,10 +187,15 @@ func proveReferenceHTTPSessionDeletion(t *testing.T, ctx context.Context, featur
 		t.Fatal("HTTP graph permitted last usable key removal", denied.code)
 	}
 	// These run after the last-key check so they cannot exhaust its shared
-	// secret rate budget first.
-	proveReferenceHTTPSessionAlreadyDeleted(t, first, signedIn.cookies, newCSRF, origin, call)
-	if c.Passkey.Signup != nil {
-		proveReferenceHTTPAlreadyDeletedOwnerScoped(t, ctx, first, origin, call, flow)
+	// secret rate budget first. Selected-algorithm journeys spend the shared
+	// secret IP budget (10 per 10 minutes) on management and enrollment before
+	// reaching here, so the repeat-state proofs run in the default journey;
+	// the state read does not depend on the selected algorithm.
+	if c.Passkey.Protocol.Algorithms == nil {
+		proveReferenceHTTPSessionAlreadyDeleted(t, first, signedIn.cookies, newCSRF, origin, call)
+		if c.Passkey.Signup != nil {
+			proveReferenceHTTPAlreadyDeletedOwnerScoped(t, ctx, c.Passkey.Protocol.Algorithms, first, origin, call, flow)
+		}
 	}
 	credential, _ := referenceRemovalCredential(t, session.CredentialCookie, signedIn.cookies[0].Value, newCSRF)
 	proveReferencePasskeySessionHTTP(t, ctx, handler, c, user, signedIn.cookies[0].Value, newCSRF, func() bool {
@@ -228,7 +232,7 @@ func proveReferenceHTTPSessionAlreadyDeleted(t *testing.T, removed passkeyhttp.C
 // A second, genuinely signed-up user targets the first user's actually
 // revoked reference. It must receive the generic denial, never the owner's
 // already-deleted state, so removal state is not an enumeration oracle.
-func proveReferenceHTTPAlreadyDeletedOwnerScoped(t *testing.T, ctx context.Context, revoked passkeyhttp.CredentialMetadata, origin string, call func(string, any, string, []*http.Cookie, string, string) passkeyDeletionHTTPObservation, flow func(string) (string, []*http.Cookie)) {
+func proveReferenceHTTPAlreadyDeletedOwnerScoped(t *testing.T, ctx context.Context, algorithms []webauthn.Algorithm, revoked passkeyhttp.CredentialMetadata, origin string, call func(string, any, string, []*http.Cookie, string, string) passkeyDeletionHTTPObservation, flow func(string) (string, []*http.Cookie)) {
 	t.Helper()
 	flowID, cookies := flow("passkey-signup")
 	options := call("/v1/passkey/register-options", map[string]any{"mode": "signup", "flowID": flowID}, "http-second-user-signup", cookies, "", origin)
@@ -242,10 +246,9 @@ func proveReferenceHTTPAlreadyDeletedOwnerScoped(t *testing.T, ctx context.Conte
 	challenge := referencePasskeyChallenge(t, ctx, func(ctx context.Context, transfer func(context.Context, []byte) error) error {
 		return transfer(ctx, created.Options)
 	})
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The second user's authenticator uses the journey's selected algorithm,
+	// so Ed25519-only and RS256-only graphs accept its registration.
+	key := referencePasskeyTestSigner(t, algorithms, 0)
 	id := make([]byte, 32)
 	if _, err := rand.Read(id); err != nil {
 		t.Fatal(err)

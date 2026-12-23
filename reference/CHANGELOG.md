@@ -3,9 +3,10 @@
 ## Unreleased
 
 - Prove over HTTPS and PostgreSQL that session-bound passkey delete options
-  for the caller's own removed key report already-deleted, while CSRF,
-  Origin, an unknown reference, another user's revoked reference and the
-  caller's own active reference keep their denials or normal path.
+  for the caller's own removed key report already-deleted, while an unknown
+  reference, another user's revoked reference and the caller's own active
+  reference keep their denials or normal path. The route's existing CSRF and
+  Origin denials run before this state is read.
 
 - Add the opt-in `HTTPSocialOAuth.SigninToken` selection: token-mode
   signin-start and `POST /v1/oauth/signin-token` for platform clients that
