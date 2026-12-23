@@ -315,7 +315,7 @@ func TestHookRunnerAfterObservesReplayedFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := identity.OperationContext{OperationID: "identity.otp.send", TenantID: "tenant-a", CorrelationID: "command-a"}
+	ctx := identity.OperationContext{OperationID: "identity.otp.send", TenantID: "tenant-a", CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", CorrelationID: "command-a"}
 	for _, replayed := range []bool{false, true} {
 		if err := r.After(t.Context(), identity.AfterHookInput{Context: ctx, Observation: identity.HookObservation{Outcome: identity.AttemptedCommitOutcomeCommitted, Notes: []identity.PolicyReason{}, Replayed: replayed}}); err != nil {
 			t.Fatal(err)
@@ -342,5 +342,23 @@ func TestHookRunnerBeforeAcceptsNoFieldsAndValidatesCommandID(t *testing.T) {
 	ctx.CommandID = "not-a-command"
 	if _, err := r.Before(t.Context(), identity.BeforeHookInput{Context: ctx}); err == nil {
 		t.Fatal("malformed command ID was accepted")
+	}
+}
+
+func TestHookRunnerAfterRejectsReplayWithoutCommandID(t *testing.T) {
+	calls := 0
+	r, err := identity.NewHookRunner([]identity.Hook{testHook{after: func(context.Context, identity.AfterHookInput) error {
+		calls++
+		return nil
+	}}}, hookConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := identity.OperationContext{OperationID: "identity.otp.send", TenantID: "tenant-a", CorrelationID: "trace-a"}
+	if err := r.After(t.Context(), identity.AfterHookInput{Context: ctx, Observation: identity.HookObservation{Outcome: identity.AttemptedCommitOutcomeCommitted, Notes: []identity.PolicyReason{}, Replayed: true}}); err == nil || calls != 0 {
+		t.Fatal("replay without a command ID reached the hooks", err)
+	}
+	if err := r.After(t.Context(), identity.AfterHookInput{Context: ctx, Observation: identity.HookObservation{Outcome: identity.AttemptedCommitOutcomeCommitted, Notes: []identity.PolicyReason{}}}); err != nil || calls != 1 {
+		t.Fatal("first attempt without a command ID was refused", err)
 	}
 }

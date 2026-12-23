@@ -317,7 +317,9 @@ func (r *HookRunner) Before(ctx context.Context, in BeforeHookInput) (BeforeHook
 // no automatic retry or exactly-once external-effect claim; a replayed outcome
 // is observed again with Observation.Replayed set.
 func (r *HookRunner) After(ctx context.Context, in AfterHookInput) error {
-	if r == nil || ctx == nil || ctx.Value(hookInvocationKey{}) != nil || !validHookContext(in.Context) || in.Observation.Notes == nil || !r.reasons(in.Observation.Notes) {
+	// A replay is only meaningful against a command identity to dedupe on.
+	if r == nil || ctx == nil || ctx.Value(hookInvocationKey{}) != nil || !validHookContext(in.Context) || in.Observation.Notes == nil || !r.reasons(in.Observation.Notes) ||
+		in.Observation.Replayed && in.Context.CommandID == "" {
 		return InvalidInputError{Field: "hook_input"}
 	}
 	switch in.Observation.Outcome {
