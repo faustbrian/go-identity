@@ -65,13 +65,25 @@ const oneTapOriginRetirementGrantSQL = `SELECT c.safe_fields,c.fingerprint,j.com
  AND j.state='committed' AND j.terminal_class='committed' AND j.command_plan IS NOT NULL`
 
 func decodeOneTapOriginRetirementGrant(scope OneTapOriginRetirementScope, safeFields, fingerprint, wire []byte) (CapabilityPlan, error) {
-	if scope.GrantPurpose != oneTapCallbackPurpose || len(fingerprint) != 32 || [32]byte(fingerprint) == ([32]byte{}) {
+	if len(fingerprint) != 32 || [32]byte(fingerprint) == ([32]byte{}) {
 		return CapabilityPlan{}, identity.ForbiddenError{}
 	}
 	b, operation, err := decodeObservedScope(safeFields)
-	if err != nil || operation == nil || *operation != OneTapStartOperation() || b.TenantID != scope.TenantID || b.CommandID != scope.OriginCommandID ||
-		b.ActorKind != authorization.SubjectServiceAccount || b.UserID != "" || b.AnonymousFlowID != string(scope.FlowID) ||
+	if err != nil || operation == nil || b.TenantID != scope.TenantID || b.CommandID != scope.OriginCommandID ||
 		b.RecordID != string(scope.FlowID) || b.CorrelationID != string(b.CommandID) {
+		return CapabilityPlan{}, identity.ForbiddenError{}
+	}
+	switch scope.GrantPurpose {
+	case oneTapCallbackPurpose:
+		if *operation != OneTapStartOperation() || scope.OriginUserID != "" || b.ActorKind != authorization.SubjectServiceAccount || b.UserID != "" || b.AnonymousFlowID != string(scope.FlowID) {
+			return CapabilityPlan{}, identity.ForbiddenError{}
+		}
+	case oneTapLinkCallbackPurpose:
+		// The committed link start must be the named user's own.
+		if *operation != OneTapLinkStartOperation() || scope.OriginUserID == "" || !validOneTapLinkStartBinding(b) || b.UserID != scope.OriginUserID {
+			return CapabilityPlan{}, identity.ForbiddenError{}
+		}
+	default:
 		return CapabilityPlan{}, identity.ForbiddenError{}
 	}
 	plan, err := decodeFeaturePlan(b, [32]byte(fingerprint), wire)
@@ -79,7 +91,7 @@ func decodeOneTapOriginRetirementGrant(scope OneTapOriginRetirementScope, safeFi
 		return CapabilityPlan{}, identity.ForbiddenError{}
 	}
 	grant := plan.CapabilityIssuance.Grants[0]
-	if string(grant.Purpose) != oneTapCallbackPurpose {
+	if string(grant.Purpose) != scope.GrantPurpose {
 		return CapabilityPlan{}, identity.ForbiddenError{}
 	}
 	return grant, nil

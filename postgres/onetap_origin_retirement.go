@@ -46,7 +46,9 @@ type OneTapOriginRetirementSource struct {
 }
 
 // OneTapOriginRetirementScope is available only in the registered original
-// Apply. GrantPurpose is fixed to One Tap callback. RetirementCommand,
+// Apply. GrantPurpose is the original start's own callback purpose: the
+// sign-in purpose for an anonymous start, the link purpose when OriginUserID
+// names the signed-in user of a link start. RetirementCommand,
 // Fingerprint and ExecutionGeneration come from the sole coordinator's Work;
 // they must not be reconstructed from event input or confused with the source
 // cascade generation. The original Start command and flow are retained even
@@ -56,6 +58,7 @@ type OneTapOriginRetirementScope struct {
 	OriginCommandID     identity.CommandID
 	FlowID              identity.PreAuthTransactionID
 	GrantPurpose        string
+	OriginUserID        identity.UserID
 	Source              OneTapOriginRetirementSource
 	RetirementCommand   identity.CommandBinding
 	Fingerprint         [32]byte
@@ -67,7 +70,22 @@ type OneTapOriginRetirementScope struct {
 // CorrelationID identifies its committed Start command. Exact retries use the
 // same binding and source; the existing journal is the per-item checkpoint.
 func NewOneTapOriginRetirementCommand(b identity.CommandBinding, source OneTapOriginRetirementSource) (identity.Command, error) {
-	command, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: OneTapOriginRetirementOperation(), Fields: []identity.FeatureField{
+	return newOneTapOriginRetirementCommand(b, source, "")
+}
+
+// NewOneTapLinkOriginRetirementCommand freezes the same credential-free
+// command for an original signed-in link start, naming its initiating user.
+// The user is a locator the kernel checks against the committed start; it
+// grants no user authority.
+func NewOneTapLinkOriginRetirementCommand(b identity.CommandBinding, source OneTapOriginRetirementSource, user identity.UserID) (identity.Command, error) {
+	if user == "" {
+		return identity.Command{}, invalidPlan()
+	}
+	return newOneTapOriginRetirementCommand(b, source, user)
+}
+
+func newOneTapOriginRetirementCommand(b identity.CommandBinding, source OneTapOriginRetirementSource, user identity.UserID) (identity.Command, error) {
+	fields := []identity.FeatureField{
 		{Name: "onetap.retirement.cascade", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(source.CascadeID)}},
 		{Name: "onetap.retirement.source", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(source.SourceCommandID)}},
 		{Name: "onetap.retirement.generation", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: source.SourceGeneration}},
@@ -75,7 +93,11 @@ func NewOneTapOriginRetirementCommand(b identity.CommandBinding, source OneTapOr
 		{Name: "onetap.retirement.epoch", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: source.ProviderEpoch}},
 		{Name: "onetap.retirement.profile", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: source.ProviderVersion}},
 		{Name: "onetap.retirement.disabled", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: source.DisabledVersion}},
-	}})
+	}
+	if user != "" {
+		fields = append(fields, identity.FeatureField{Name: "onetap.retirement.origin-user", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(user)}})
+	}
+	command, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: OneTapOriginRetirementOperation(), Fields: fields})
 	if err != nil {
 		return identity.Command{}, err
 	}
@@ -118,7 +140,7 @@ func decodeOneTapOriginRetirement(command identity.Command) (OneTapOriginRetirem
 	_, bearer := command.SessionToken()
 	_, code := command.OneTimeCode()
 	_, recovery := command.RecoveryCode()
-	if !ok || cookie || bearer || code || recovery || f.Operation != OneTapOriginRetirementOperation() || len(f.Fields) != 7 {
+	if !ok || cookie || bearer || code || recovery || f.Operation != OneTapOriginRetirementOperation() || len(f.Fields) < 7 || len(f.Fields) > 8 {
 		return OneTapOriginRetirementScope{}, false
 	}
 	scope, ok := oneTapRetirementBindingScope(f.Binding)
@@ -144,6 +166,13 @@ func decodeOneTapOriginRetirement(command identity.Command) (OneTapOriginRetirem
 				return OneTapOriginRetirementScope{}, false
 			}
 			s.ProviderID = v.Text
+		case "onetap.retirement.origin-user":
+			// A link start's retirement names its initiating user and retires
+			// the link grant; the field is absent for an anonymous start.
+			if v.Kind != identity.FeatureText || v.Text == "" || len(f.Fields) != 8 {
+				return OneTapOriginRetirementScope{}, false
+			}
+			scope.OriginUserID, scope.GrantPurpose = identity.UserID(v.Text), oneTapLinkCallbackPurpose
 		case "onetap.retirement.generation", "onetap.retirement.epoch", "onetap.retirement.profile", "onetap.retirement.disabled":
 			if v.Kind != identity.FeatureUint64 {
 				return OneTapOriginRetirementScope{}, false
@@ -161,6 +190,9 @@ func decodeOneTapOriginRetirement(command identity.Command) (OneTapOriginRetirem
 		default:
 			return OneTapOriginRetirementScope{}, false
 		}
+	}
+	if len(f.Fields) == 8 && scope.OriginUserID == "" {
+		return OneTapOriginRetirementScope{}, false
 	}
 	if !validOneTapRetirementSource(*s, scope, f.Binding) {
 		return OneTapOriginRetirementScope{}, false

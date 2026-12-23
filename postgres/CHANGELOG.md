@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `NewOneTapLinkOriginRetirementCommand` and
+  `OneTapOriginRetirementScope.OriginUserID`. A provider-disable retirement
+  can now name a signed-in One Tap link start's user; its scope retires the
+  link grant and recovers only that user's committed link start. Anonymous
+  retirements are unchanged.
+
 - Add `CoordinatorConfig.Hooks` and `HookOperations`. For selected operations
   on the prepared-request path, before hooks run after request-key
   authorization and before the first durable write; after hooks run once on
