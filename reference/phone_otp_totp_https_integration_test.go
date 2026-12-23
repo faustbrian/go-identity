@@ -22,6 +22,7 @@ import (
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -113,10 +114,18 @@ func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveSt
 		// The SMS-code primary consumed the original identity.phone.signin
 		// browser atomically with the continuation, and issued no session.
 		var state, purpose string
-		if err := f.pool.Raw().QueryRow(ctx, `SELECT f.state,j.purpose FROM preauth_store.preauth_transactions f JOIN identity.commands j ON j.command_id=f.command_id AND j.tenant_id=f.tenant_id WHERE f.tenant_id=$1 AND f.flow_id=$2`, otpTenant, out.flow.FlowID).Scan(&state, &purpose); err != nil || state != "consumed" || purpose != "identity.phone.signin" {
+		preauth := pgx.Identifier{f.config.OTP.Store.PreAuth.Schema}.Sanitize()
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT f.state,j.purpose FROM `+preauth+`.preauth_transactions f JOIN identity.commands j ON j.command_id=f.command_id AND j.tenant_id=f.tenant_id WHERE f.tenant_id=$1 AND f.flow_id=$2`, otpTenant, out.flow.FlowID).Scan(&state, &purpose); err != nil || state != "consumed" || purpose != "identity.phone.signin" {
 			t.Fatal("phone signin browser not consumed by its SMS-code primary", state, purpose, err)
 		}
 		return out
+	}
+	// The HTTP delivery budget (10 per IP and 5 per number per hour) is fixed;
+	// the earlier single-factor SMS proof and enrollment already spent most of
+	// it from this one test client. Empty the test-owned rate state, as if the
+	// hour had passed, so this journey keeps its own two real SMS challenges.
+	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
+		t.Fatal("reset the test-owned delivery budget", err)
 	}
 	a := challenge("phone-otp-totp-a")
 	r, wire := call("/v1/phone/signin/recover", map[string]any{"flowID": a.flow.FlowID, "recovery": a.signin.Recovery}, a.browser, "", "")
