@@ -78,6 +78,49 @@ func (GlobalCompromiseReconciler) Format(s fmt.State, _ rune) {
 // not prove that it binds no global authority. The consumer stays pending.
 var ErrGlobalCompromisePending = errors.New("risk/postgres: global cascade acknowledgement pending")
 
+// GlobalCompromisePendingReason names why an acknowledgement stays pending.
+type GlobalCompromisePendingReason uint8
+
+const (
+	// PendingCheckpoint: a configured tenant lacks a fresh, post-request
+	// checkpoint of its current healthy epoch, or the observation presented
+	// is not of a current healthy epoch.
+	PendingCheckpoint GlobalCompromisePendingReason = iota + 1
+	// PendingSchemaViolation: a configured risk schema does not prove that
+	// it binds no global authority.
+	PendingSchemaViolation
+	// PendingSchemaUnconfigured: another schema on the primary holds a risk
+	// table but is not in RiskSchemas, so it was never vetted.
+	PendingSchemaUnconfigured
+)
+
+// GlobalCompromisePendingError is the typed ErrGlobalCompromisePending:
+// errors.Is(err, ErrGlobalCompromisePending) holds for every reason. Schema
+// names the schema for the two schema reasons; it is configuration, never
+// tenant data.
+type GlobalCompromisePendingError struct {
+	Reason GlobalCompromisePendingReason
+	Schema string
+}
+
+func (e GlobalCompromisePendingError) Error() string {
+	switch e.Reason {
+	case PendingSchemaViolation:
+		return ErrGlobalCompromisePending.Error() + ": risk schema " + e.Schema + " is not vetted"
+	case PendingSchemaUnconfigured:
+		return ErrGlobalCompromisePending.Error() + ": risk schema " + e.Schema + " is not in RiskSchemas"
+	case PendingCheckpoint:
+		return ErrGlobalCompromisePending.Error() + ": checkpoint missing or stale"
+	default:
+		return ErrGlobalCompromisePending.Error()
+	}
+}
+
+// Is reports ErrGlobalCompromisePending.
+func (GlobalCompromisePendingError) Is(target error) bool {
+	return target == ErrGlobalCompromisePending
+}
+
 // NewGlobalCompromiseReconciler validates configuration without IO. Install
 // GlobalCompromiseCheckpointMigrationSource and the kernel's
 // RiskGlobalConsumerMigrationSource first.
@@ -137,7 +180,7 @@ func (r *GlobalCompromiseReconciler) RecordCheckpoint(ctx context.Context, event
 			return contextOrUnavailable(ctx)
 		}
 		if !current {
-			return ErrGlobalCompromisePending
+			return GlobalCompromisePendingError{Reason: PendingCheckpoint}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO `+s.schema+`.global_compromise_checkpoints(cascade_id,tenant_id,namespace_digest,epoch,observed_at) VALUES($1,$2,$3,$4,$5)
  ON CONFLICT (cascade_id,tenant_id) DO UPDATE SET namespace_digest=excluded.namespace_digest,epoch=excluded.epoch,observed_at=excluded.observed_at
@@ -183,7 +226,7 @@ func (r *GlobalCompromiseReconciler) Reconcile(ctx context.Context, event Global
 				return err
 			}
 			if len(violations) != 0 {
-				return ErrGlobalCompromisePending
+				return GlobalCompromisePendingError{Reason: PendingSchemaViolation, Schema: schema}
 			}
 		}
 		if err := r.requireEveryRiskSchema(ctx, tx); err != nil {
@@ -206,6 +249,18 @@ func (r *GlobalCompromiseReconciler) Reconcile(ctx context.Context, event Global
 }
 
 func (r *GlobalCompromiseReconciler) lock(ctx context.Context, tx pgx.Tx, event GlobalCascadeEvent, scope kernel.RiskGlobalConsumerScope) (kernel.RiskGlobalConsumerAdmission, error) {
+	admission, err := r.lockConsumer(ctx, tx, event, scope)
+	if err != nil {
+		// The kernel redacts storage failures; report the caller's own
+		// cancellation or deadline instead.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return kernel.RiskGlobalConsumerAdmission{}, ctxErr
+		}
+	}
+	return admission, err
+}
+
+func (r *GlobalCompromiseReconciler) lockConsumer(ctx context.Context, tx pgx.Tx, event GlobalCascadeEvent, scope kernel.RiskGlobalConsumerScope) (kernel.RiskGlobalConsumerAdmission, error) {
 	switch event {
 	case GlobalCompromiseCascade:
 		return kernel.LockRiskGlobalConsumer(ctx, tx, scope, r.state.contract)
@@ -227,7 +282,7 @@ func (r *GlobalCompromiseReconciler) requireCheckpoints(ctx context.Context, tx 
 		return contextOrUnavailable(ctx)
 	}
 	if count != len(r.state.tenants) {
-		return ErrGlobalCompromisePending
+		return GlobalCompromisePendingError{Reason: PendingCheckpoint}
 	}
 	return nil
 }
@@ -236,14 +291,14 @@ func (r *GlobalCompromiseReconciler) requireCheckpoints(ctx context.Context, tx 
 // risk table: an installed risk schema missing from RiskSchemas was never
 // vetted, so it cannot prove the absence of a global binding.
 func (r *GlobalCompromiseReconciler) requireEveryRiskSchema(ctx context.Context, tx pgx.Tx) error {
-	var unconfigured bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+	var unconfigured *string
+	if err := tx.QueryRow(ctx, `SELECT min(n.nspname) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
  WHERE c.relkind IN ('r','p') AND c.relname=ANY($1::text[]) AND n.nspname<>ALL($2::text[])
- AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg\_%')`, riskSchemaTables, r.state.schemas).Scan(&unconfigured); err != nil {
+ AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg\_%'`, riskSchemaTables, r.state.schemas).Scan(&unconfigured); err != nil {
 		return contextOrUnavailable(ctx)
 	}
-	if unconfigured {
-		return ErrGlobalCompromisePending
+	if unconfigured != nil {
+		return GlobalCompromisePendingError{Reason: PendingSchemaUnconfigured, Schema: *unconfigured}
 	}
 	return nil
 }

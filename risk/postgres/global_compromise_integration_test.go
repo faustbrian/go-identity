@@ -223,11 +223,16 @@ func (f globalCascadeFixture) consumerState(t *testing.T) string {
 
 func TestGlobalCompromiseReconcilerAcknowledgesOnlyWithFreshProof(t *testing.T) {
 	f := newGlobalCascadeFixture(t, identity.GlobalAuthorityCompromise)
-	pending := func(name string) {
+	pendingFor := func(name string, want GlobalCompromisePendingError) {
 		t.Helper()
-		if _, err := f.reconciler.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); !errors.Is(err, ErrGlobalCompromisePending) || f.consumerState(t) != "pending" {
+		var reason GlobalCompromisePendingError
+		if _, err := f.reconciler.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); !errors.As(err, &reason) || reason != want || f.consumerState(t) != "pending" {
 			t.Fatal("acknowledgement reachable without its proof", name, err)
 		}
+	}
+	pending := func(name string) {
+		t.Helper()
+		pendingFor(name, GlobalCompromisePendingError{Reason: PendingCheckpoint})
 	}
 	pending("no checkpoint")
 
@@ -309,7 +314,7 @@ func TestGlobalCompromiseReconcilerAcknowledgesOnlyWithFreshProof(t *testing.T) 
 	if _, err := f.config.Pool.Raw().Exec(f.ctx, `ALTER TABLE risk_store.velocity_epochs ADD COLUMN unvetted text`); err != nil {
 		t.Fatal(err)
 	}
-	pending("unvetted schema")
+	pendingFor("unvetted schema", GlobalCompromisePendingError{Reason: PendingSchemaViolation, Schema: "risk_store"})
 	if _, err := f.config.Pool.Raw().Exec(f.ctx, `ALTER TABLE risk_store.velocity_epochs DROP COLUMN unvetted`); err != nil {
 		t.Fatal(err)
 	}
@@ -438,8 +443,9 @@ func TestGlobalCompromiseReconcilerVetsEveryRiskSchema(t *testing.T) {
 	if err := both.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.observation(t)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); !errors.Is(err, ErrGlobalCompromisePending) || f.consumerState(t) != "pending" {
-		t.Fatal("unvetted table in a second risk schema acknowledged", err)
+	var reason GlobalCompromisePendingError
+	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); !errors.As(err, &reason) || reason != (GlobalCompromisePendingError{Reason: PendingSchemaViolation, Schema: "hibp_extra"}) || !errors.Is(err, ErrGlobalCompromisePending) || f.consumerState(t) != "pending" {
+		t.Fatal("unvetted table in a second risk schema acknowledged, or its reason was not named", err)
 	}
 	if _, err := f.config.Pool.Raw().Exec(f.ctx, `DROP TABLE hibp_extra.unvetted`); err != nil {
 		t.Fatal(err)
@@ -448,8 +454,8 @@ func TestGlobalCompromiseReconcilerVetsEveryRiskSchema(t *testing.T) {
 	if _, err := f.config.Pool.Raw().Exec(f.ctx, `CREATE SCHEMA hibp_unlisted; CREATE TABLE hibp_unlisted.hibp_cache_profiles(id integer)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); !errors.Is(err, ErrGlobalCompromisePending) || f.consumerState(t) != "pending" {
-		t.Fatal("risk schema missing from RiskSchemas acknowledged", err)
+	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); !errors.As(err, &reason) || reason != (GlobalCompromisePendingError{Reason: PendingSchemaUnconfigured, Schema: "hibp_unlisted"}) || f.consumerState(t) != "pending" {
+		t.Fatal("risk schema missing from RiskSchemas acknowledged, or its reason was not named", err)
 	}
 	if _, err := f.config.Pool.Raw().Exec(f.ctx, `DROP SCHEMA hibp_unlisted CASCADE`); err != nil {
 		t.Fatal(err)

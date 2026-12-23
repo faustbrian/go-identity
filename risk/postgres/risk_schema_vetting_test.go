@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -128,5 +129,21 @@ func TestGlobalCompromiseReconcilerRejectsInvalidConfiguration(t *testing.T) {
 	var none *GlobalCompromiseReconciler
 	if _, err := none.Reconcile(t.Context(), GlobalCompromiseCascade, kernel.RiskGlobalConsumerScope{}); err == nil {
 		t.Fatal("nil reconciler reconciled")
+	}
+}
+
+// Every pending reason is ErrGlobalCompromisePending and names its schema.
+func TestGlobalCompromisePendingErrorNamesItsReason(t *testing.T) {
+	for _, c := range []struct {
+		err  GlobalCompromisePendingError
+		want string
+	}{
+		{GlobalCompromisePendingError{Reason: PendingCheckpoint}, "risk/postgres: global cascade acknowledgement pending: checkpoint missing or stale"},
+		{GlobalCompromisePendingError{Reason: PendingSchemaViolation, Schema: "hibp_lifecycle"}, "risk/postgres: global cascade acknowledgement pending: risk schema hibp_lifecycle is not vetted"},
+		{GlobalCompromisePendingError{Reason: PendingSchemaUnconfigured, Schema: "hibp_lifecycle"}, "risk/postgres: global cascade acknowledgement pending: risk schema hibp_lifecycle is not in RiskSchemas"},
+	} {
+		if !errors.Is(c.err, ErrGlobalCompromisePending) || c.err.Error() != c.want {
+			t.Fatal("pending reason", c.err.Error())
+		}
 	}
 }

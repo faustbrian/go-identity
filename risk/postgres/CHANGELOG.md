@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Pending acknowledgements return `GlobalCompromisePendingError`, which is
+  `ErrGlobalCompromisePending` and names the reason (`PendingCheckpoint`,
+  `PendingSchemaViolation` or `PendingSchemaUnconfigured`) and, for the schema
+  reasons, the schema.
+
 - Add `GlobalCompromiseReconciler`, the only production caller of the
   identity/risk global-cascade acknowledgements. `RecordCheckpoint` persists
   a risk/valkey `VelocityGlobalObservation`, accepted only when sealed by the
