@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- Keyed self-deletion preparation returns a definite denial for a guest
-  possession, CSRF or actor mismatch or an explicit policy Deny; callers see
-  `identity.ForbiddenError` (403) instead of a redacted 503. Authorization
-  outages are unavailable; stale state and retention refusals stay unchanged.
+- Keyed self-deletion now refuses an explicit policy Deny with
+  `identity.ForbiddenError` (403) instead of a redacted 503; an authorization
+  outage stays unavailable. A wrong guest credential or synchronizer was already
+  refused before preparation; the preparation-stage possession check stays as
+  defence in depth and returns the same definite denial.
 
 - Keyed upgrade preparation returns a definite denial for a guest or target
   possession or CSRF mismatch, a target session for another user, a remember
