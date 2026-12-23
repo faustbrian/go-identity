@@ -287,7 +287,9 @@ func (i *platformRoleItem) apply(ctx context.Context, w Work, p *platformPhase, 
 // countRoleAssignments counts, up to one past the impact limit, the direct
 // user role assignments in every tenant that hold role. It runs under the
 // exclusive catalog revision lock, which a concurrent role set must share
-// before it writes, so the count is the one at commit.
+// before it writes, so the count is the one at commit. The containment
+// filter is served by the user_role_assignments_role_ids_gin index, and the
+// LIMIT stops the heap reads at 1001 holders.
 func countRoleAssignments(ctx context.Context, w Work, role authorization.RoleID) (int, error) {
 	rows, err := w.Query(ctx, `SELECT count(*) FROM (SELECT 1 FROM identity.user_role_assignments WHERE role_ids @> jsonb_build_array($1::text) LIMIT 1001) held`, string(role))
 	if err != nil {
