@@ -59,6 +59,10 @@ CREATE TABLE identity.user_role_assignments(
  PRIMARY KEY(tenant_id,user_id),
  FOREIGN KEY(tenant_id,user_id) REFERENCES identity.users(tenant_id,user_id)
 );
+-- Catalog rewrites find holders of one ID with @>; the table is new and
+-- empty, so the indexes build in this transaction without CONCURRENTLY.
+CREATE INDEX user_role_assignments_role_ids_gin ON identity.user_role_assignments USING gin(role_ids jsonb_path_ops);
+CREATE INDEX user_role_assignments_statement_ids_gin ON identity.user_role_assignments USING gin(statement_ids jsonb_path_ops);
 CREATE TABLE identity.user_role_assignment_updates(
  command_id text COLLATE "C" PRIMARY KEY CHECK(command_id ~ '^[A-Za-z0-9_-]{21}[AQgw]$' AND command_id<>'AAAAAAAAAAAAAAAAAAAAAA'),
  tenant_id identity.directory_id NOT NULL,

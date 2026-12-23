@@ -66,10 +66,22 @@ const (
 	// FeatureFailureOneTapOriginAlreadySettled retains a no-change conflict when
 	// the native One Tap owner confirms the original flow is already terminal.
 	FeatureFailureOneTapOriginAlreadySettled
+	// FeatureFailureAdminRoleUnknownID retains an original admin role set
+	// refused because the catalog lacked a referenced ID (invalid input).
+	FeatureFailureAdminRoleUnknownID
+	// FeatureFailureAdminRoleCatalogMoved retains an original admin role set
+	// refused because its bound catalog revision was no longer current.
+	FeatureFailureAdminRoleCatalogMoved
 )
 
 func (c FeatureFailureCode) valid() bool {
-	return c >= FeatureFailureUniqueness && c <= FeatureFailureOneTapOriginAlreadySettled
+	return c >= FeatureFailureUniqueness && c <= FeatureFailureAdminRoleCatalogMoved
+}
+
+// adminRoleFailureCode reports the two codes only the admin role set owner,
+// acting for a user, may journal.
+func adminRoleFailureCode(c FeatureFailureCode) bool {
+	return c == FeatureFailureAdminRoleUnknownID || c == FeatureFailureAdminRoleCatalogMoved
 }
 
 // TypedFeatureFailureError reports an acknowledged original NotCommitted
@@ -110,6 +122,9 @@ func featureFailureSubject(op identity.FeatureOperation) string {
 }
 
 func featureFailureCodeAllowed(op identity.FeatureOperation, code FeatureFailureCode) bool {
+	if adminRoleFailureCode(code) || op == adminUserRoleSetOperation() {
+		return adminRoleFailureCode(code) && op == adminUserRoleSetOperation()
+	}
 	if code == FeatureFailureOAuthProxyAlreadyRetired {
 		return op == OAuthProxyOriginRetirementOperation()
 	}
@@ -168,7 +183,11 @@ func validFeatureFailureResult(q claimRequest, r identity.CommandResult, code Fe
 	if code == 0 {
 		return true
 	}
-	if class != "conflict" || r.Outcome != identity.CommitOutcomeNotCommitted || q.feature == nil || !featureFailureCodeAllowed(*q.feature, code) || r.Binding.ActorKind != authorization.SubjectServiceAccount || r.Feature == nil || r.Feature.Operation != *q.feature {
+	actor := authorization.SubjectServiceAccount
+	if adminRoleFailureCode(code) {
+		actor = authorization.SubjectUser
+	}
+	if class != "conflict" || r.Outcome != identity.CommitOutcomeNotCommitted || q.feature == nil || !featureFailureCodeAllowed(*q.feature, code) || r.Binding.ActorKind != actor || r.Feature == nil || r.Feature.Operation != *q.feature {
 		return false
 	}
 	if *q.feature == scimManagedBulkDeleteOperation() {
@@ -218,9 +237,15 @@ func (w Work) DenyFeature(ctx context.Context, p FeatureExecutionContributor, co
 	if s.rows != nil || !invocationMatches {
 		return reject(invalidWork())
 	}
-	resourceMatches := s.feature != nil && scimBulkChildContributorMatches(*s.feature) && featureFailureCodeAllowed(s.feature.Operation, code) && s.subjectType == featureFailureSubject(s.feature.Operation)
-	if !resourceMatches || s.binding.ActorKind != authorization.SubjectServiceAccount {
-		return reject(invalidWork())
+	if adminRoleFailureCode(code) {
+		if s.feature == nil || !featureFailureCodeAllowed(s.feature.Operation, code) || s.subjectType != adminUserRoleSetRecord || s.binding.ActorKind != authorization.SubjectUser {
+			return reject(invalidWork())
+		}
+	} else {
+		resourceMatches := s.feature != nil && scimBulkChildContributorMatches(*s.feature) && featureFailureCodeAllowed(s.feature.Operation, code) && s.subjectType == featureFailureSubject(s.feature.Operation)
+		if !resourceMatches || s.binding.ActorKind != authorization.SubjectServiceAccount {
+			return reject(invalidWork())
+		}
 	}
 	if s.generation == 0 || s.execution == nil || s.execution.coordinator == nil || !s.execution.coordinator.owns(w) {
 		return reject(invalidWork())

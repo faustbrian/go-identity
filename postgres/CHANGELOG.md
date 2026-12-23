@@ -17,9 +17,17 @@
   matches `ErrAdminRoleCatalogMoved`. A committed change advances
   `identity.users.authority_version`, which stays the single authority
   version, so existing sessions re-evaluate; the audit records the assignment
-  counts and digest. `RewriteRemovedAssignment` drains a catalog-deleted role
-  (detach or reassign) or statement from up to 100 users per call, each as its
-  own role set command with history, audit and version advance.
+  counts and digest. A refusal inside the Work for an unknown ID or a moved
+  catalog is journaled with its own finite failure code
+  (`FeatureFailureAdminRoleUnknownID`, `FeatureFailureAdminRoleCatalogMoved`),
+  so a same-key retry returns the same InvalidInput or Conflict. Escalation
+  denials refused before reservation go to the required `SecurityLog` as one
+  structured warning. `RewriteRemovedAssignment` drains a catalog-deleted
+  role (detach or reassign) or statement from up to 100 users per call, each
+  as its own role set command with history, audit and version advance; it
+  resumes from `AfterUserID`, and reports definite denials in `Refused`
+  without stopping. GIN indexes on `role_ids` and `statement_ids` serve
+  those lookups.
   `AdminRoleAssignmentMigrationSource` adds the forward-only
   `identity.user_role_assignments` and `identity.user_role_assignment_updates`
   tables; a missing assignment row means no assigned roles.

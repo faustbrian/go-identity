@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"time"
@@ -72,6 +73,9 @@ type AdminRoleServiceConfig struct {
 	AuditRetentionVersion uint64
 	KeyAuthority          [32]byte
 	Clock                 clock.Clock
+	// SecurityLog receives one structured warning per escalation denial
+	// refused before reservation, which writes no journal or audit record.
+	SecurityLog *slog.Logger
 }
 
 // Format redacts the key authority.
@@ -93,7 +97,7 @@ type AdminRoleService struct {
 
 // NewAdminRoleService borrows the pool and kernel repository.
 func NewAdminRoleService(pool *database.Pool, domain *Repository, tenant identity.TenantID, c AdminRoleServiceConfig) (*AdminRoleService, error) {
-	if pool == nil || pool.Raw() == nil || domain == nil || !adminDirectoryID(string(tenant)) || nilAdminDependency(c.Policy) || nilAdminDependency(c.Catalog) || nilAdminDependency(c.Audit) || nilAdminDependency(c.Lifecycle) || nilAdminDependency(c.Clock) || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || !validCommandQueryPolicy(*c.Coordinator.QueryPolicy) || !validCommandQueryPolicy(*c.Coordinator.AdmissionPolicy) || c.PolicyID == "" || c.AuditRetentionVersion == 0 || c.KeyAuthority == ([32]byte{}) {
+	if pool == nil || pool.Raw() == nil || domain == nil || !adminDirectoryID(string(tenant)) || nilAdminDependency(c.Policy) || nilAdminDependency(c.Catalog) || nilAdminDependency(c.Audit) || nilAdminDependency(c.Lifecycle) || nilAdminDependency(c.Clock) || c.SecurityLog == nil || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || !validCommandQueryPolicy(*c.Coordinator.QueryPolicy) || !validCommandQueryPolicy(*c.Coordinator.AdmissionPolicy) || c.PolicyID == "" || c.AuditRetentionVersion == 0 || c.KeyAuthority == ([32]byte{}) {
 		return nil, identity.InvalidInputError{Field: "admin_role_service"}
 	}
 	return &AdminRoleService{pool: pool, domain: domain, config: c, tenant: tenant}, nil
@@ -390,6 +394,11 @@ func (s *AdminRoleService) execute(ctx context.Context, p *adminRoleSetPhase) (a
 		return zero, roleSetFailure(ctx, err)
 	}
 	if actorStatus != string(identity.StatusActive) || !p.withinActor(actor, before) {
+		reason := "escalation"
+		if actorStatus != string(identity.StatusActive) {
+			reason = "inactive_actor"
+		}
+		s.logDenial(ctx, p, reason)
 		return denied(p.revision), nil
 	}
 	p.actorVersion = actorVersion
@@ -441,6 +450,13 @@ func (s *AdminRoleService) outcome(ctx context.Context, p *adminRoleSetPhase, re
 	}
 	if p.rejection != 0 {
 		return zero, p.rejectionError()
+	}
+	var typed TypedFeatureFailureError
+	if errors.As(err, &typed) && typed.Code == FeatureFailureAdminRoleUnknownID {
+		return zero, roleSetError(authorization.AdminUserRoleSetInvalidInput)
+	}
+	if errors.As(err, &typed) && typed.Code == FeatureFailureAdminRoleCatalogMoved {
+		return zero, adminCatalogMovedError{conflict: roleSetError(authorization.AdminUserRoleSetConflict)}
 	}
 	if result.Outcome == identity.CommitOutcomeConflict || errors.As(err, new(identity.ConflictError)) {
 		return zero, roleSetError(authorization.AdminUserRoleSetConflict)
@@ -550,6 +566,24 @@ type adminRoleSetPhase struct {
 	// unknown IDs or a catalog revision that moved past the bound one.
 	rejection     authorization.AdminUserRoleSetErrorKind
 	revisionMoved bool
+}
+
+// logDenial records a pre-reservation escalation denial. It names the
+// command, actor and target and counts the change; it carries no role or
+// statement IDs and no request key.
+func (s *AdminRoleService) logDenial(ctx context.Context, p *adminRoleSetPhase, reason string) {
+	s.config.SecurityLog.LogAttrs(ctx, slog.LevelWarn, "identity.admin.user-role-set.denied",
+		slog.String("event", "identity.admin.user-role-set.denied"),
+		slog.String("reason", reason),
+		slog.String("cause", p.cause()),
+		slog.String("command_id", string(p.binding.CommandID)),
+		slog.String("tenant_id", string(p.service.tenant)),
+		slog.String("actor_id", string(p.actor)),
+		slog.String("target_id", string(p.target)),
+		slog.Uint64("catalog_revision", uint64(p.revision)),
+		slog.Int("role_count", len(p.after.roles)),
+		slog.Int("statement_count", len(p.after.statements)),
+	)
 }
 
 // ErrAdminRoleCatalogMoved marks a role set refused because the catalog
@@ -700,22 +734,30 @@ func (p *adminRoleSetPhase) ApplyFeature(ctx context.Context, w Work, command id
 	// catalog deletion takes, so the two cannot deadlock.
 	known, err := p.service.config.Catalog.ContainsAssignment(ctx, w, p.revision, slices.Clone(p.after.roles), slices.Clone(p.after.statements))
 	switch {
+	// Catalog refusals are journaled with a finite code, so a same-key retry
+	// recovers the original InvalidInput or moved-catalog Conflict.
 	case errors.Is(err, authorization.ErrRevisionConflict):
 		p.rejection, p.revisionMoved = authorization.AdminUserRoleSetConflict, true
-		return identity.FeatureReceipt{}, identity.ConflictError{CommandID: p.binding.CommandID}
+		return identity.FeatureReceipt{}, w.DenyFeature(ctx, p, command, FeatureFailureAdminRoleCatalogMoved)
 	case err != nil:
 		return identity.FeatureReceipt{}, identity.UnavailableError{}
 	case !known:
 		p.rejection = authorization.AdminUserRoleSetInvalidInput
-		return identity.FeatureReceipt{}, identity.InvalidInputError{Field: "admin_role_set_catalog"}
+		return identity.FeatureReceipt{}, w.DenyFeature(ctx, p, command, FeatureFailureAdminRoleUnknownID)
 	}
 	if p.rewrite != nil {
 		// The escalation exemption holds only for an ID the catalog no longer
 		// has at the bound revision.
 		removed, err := p.service.config.Catalog.ContainsAssignment(ctx, w, p.revision, p.rewrite.roles(), p.rewrite.statements())
-		if err != nil || removed {
+		if errors.Is(err, authorization.ErrRevisionConflict) {
+			p.rejection, p.revisionMoved = authorization.AdminUserRoleSetConflict, true
+			return identity.FeatureReceipt{}, w.DenyFeature(ctx, p, command, FeatureFailureAdminRoleCatalogMoved)
+		}
+		if err != nil {
+			return identity.FeatureReceipt{}, identity.UnavailableError{}
+		}
+		if removed {
 			p.rejection = authorization.AdminUserRoleSetConflict
-			p.revisionMoved = errors.Is(err, authorization.ErrRevisionConflict)
 			return identity.FeatureReceipt{}, identity.ConflictError{CommandID: p.binding.CommandID}
 		}
 	}

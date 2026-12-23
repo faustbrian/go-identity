@@ -38,7 +38,7 @@ func TestAdminRoleSetMigrationAppendsOneForwardStep(t *testing.T) {
 	if _, err := (AdminRoleAssignmentMigrationSource{Base: MigrationSource{}, Version: 1}).Load(context.Background()); err == nil {
 		t.Fatal("migration version below base admitted")
 	}
-	if up := steps[len(steps)-1].UpSQL(); !strings.Contains(up, "lock_timeout") || !strings.Contains(up, "user_role_assignments") || strings.Contains(up, "authority_version identity.version NOT NULL,\n updated_at") {
+	if up := steps[len(steps)-1].UpSQL(); !strings.Contains(up, "lock_timeout") || !strings.Contains(up, "user_role_assignments") || !strings.Contains(up, "USING gin(role_ids jsonb_path_ops)") || !strings.Contains(up, "USING gin(statement_ids jsonb_path_ops)") || strings.Contains(up, "authority_version identity.version NOT NULL,\n updated_at") {
 		t.Fatal("role assignment migration SQL", up)
 	}
 }

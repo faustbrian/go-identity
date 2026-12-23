@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"slices"
 	"strconv"
 
@@ -20,18 +21,25 @@ const maxAdminRewriteBatch = 100
 // tenant's direct user assignments. Exactly one of RoleID and StatementID is
 // set. Replacement applies to a role only: empty detaches the role, and a
 // non-empty replacement takes its place. Limit is 1..100 users per call.
+// AfterUserID resumes after the previous batch's Next; empty starts at the
+// first user.
 type AdminRoleRewrite struct {
 	Actor       authorization.Subject
 	RoleID      authorization.RoleID
 	StatementID authorization.StatementID
 	Replacement authorization.RoleID
 	Limit       int
+	AfterUserID identity.UserID
 }
 
-// AdminRoleRewriteResult reports one batch. Remaining is true while more
-// assignments still hold the removed ID.
+// AdminRoleRewriteResult reports one batch. Refused lists users the actor was
+// definitively denied for; they keep the removed ID and need another actor.
+// Next is the cursor for the following batch. Remaining is true while users
+// after Next still hold the removed ID.
 type AdminRoleRewriteResult struct {
 	Rewritten int
+	Refused   []identity.UserID
+	Next      identity.UserID
 	Remaining bool
 }
 
@@ -90,12 +98,13 @@ func (r *adminRewrite) apply(a adminAssignment) adminAssignment {
 // The catalog deletes the ID first; calls then drain the remaining users.
 // Retrying after a failure is safe: a user's command is derived from the
 // removed ID, the replacement, the catalog revision and that user's authority
-// version, so a retry replays it. The first per-user failure stops the batch
-// and is returned with the count rewritten before it.
+// version, so a retry replays it. A definite Deny or Forbidden for one user is
+// recorded in Refused and the batch moves on; any other failure stops the
+// batch and is returned with the progress before it.
 func (s *AdminRoleService) RewriteRemovedAssignment(ctx context.Context, r AdminRoleRewrite) (AdminRoleRewriteResult, error) {
 	var zero AdminRoleRewriteResult
 	rewrite, err := newAdminRewrite(r)
-	if s == nil || ctx == nil || err != nil || r.Limit < 1 || r.Limit > maxAdminRewriteBatch {
+	if s == nil || ctx == nil || err != nil || r.Limit < 1 || r.Limit > maxAdminRewriteBatch || r.AfterUserID != "" && !adminDirectoryID(string(r.AfterUserID)) {
 		return zero, roleSetError(authorization.AdminUserRoleSetInvalidInput)
 	}
 	bounded, cancel := context.WithTimeout(ctx, s.config.Coordinator.MaximumDuration)
@@ -109,7 +118,7 @@ func (s *AdminRoleService) RewriteRemovedAssignment(ctx context.Context, r Admin
 		column, id = "statement_ids", string(rewrite.statement)
 	}
 	// column is one of two constants, never caller input.
-	rows, err := s.pool.Raw().Query(bounded, `SELECT user_id FROM identity.user_role_assignments WHERE tenant_id=$1 AND `+column+` @> jsonb_build_array($2::text) ORDER BY user_id COLLATE "C" LIMIT $3`, string(s.tenant), id, r.Limit+1)
+	rows, err := s.pool.Raw().Query(bounded, `SELECT user_id FROM identity.user_role_assignments WHERE tenant_id=$1 AND `+column+` @> jsonb_build_array($2::text) AND user_id COLLATE "C" > $3 ORDER BY user_id COLLATE "C" LIMIT $4`, string(s.tenant), id, string(r.AfterUserID), r.Limit+1)
 	if err != nil {
 		return zero, roleSetFailure(bounded, err)
 	}
@@ -126,7 +135,7 @@ func (s *AdminRoleService) RewriteRemovedAssignment(ctx context.Context, r Admin
 	if rows.Err() != nil {
 		return zero, roleSetFailure(bounded, rows.Err())
 	}
-	out := AdminRoleRewriteResult{Remaining: len(users) > r.Limit}
+	out := AdminRoleRewriteResult{Next: r.AfterUserID, Remaining: len(users) > r.Limit}
 	for _, user := range users[:min(len(users), r.Limit)] {
 		version, _, before, err := s.readAssignment(bounded, user)
 		if err != nil {
@@ -139,13 +148,19 @@ func (s *AdminRoleService) RewriteRemovedAssignment(ctx context.Context, r Admin
 		}
 		request := authorization.AdminUserRoleSetRequest{Actor: r.Actor, Target: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, RoleIDs: after.roles, PermissionIDs: after.statements, ExpectedVersion: version, IdempotencyKey: key}
 		result, err := s.roleSet(bounded, request, rewrite)
-		if err != nil {
+		var failure *authorization.AdminUserRoleSetError
+		switch {
+		case err == nil && result.Decision.Outcome == authorization.Allow:
+			out.Rewritten++
+		case err == nil || errors.As(err, &failure) && failure.Kind() == authorization.AdminUserRoleSetForbidden:
+			// A definite denial for this user must not block the users after it.
+			out.Refused = append(out.Refused, user)
+		default:
+			// Anything not definite, such as Unavailable or an unknown commit,
+			// stops here; Next still names the last finished user.
 			return out, err
 		}
-		if result.Decision.Outcome != authorization.Allow {
-			return out, roleSetError(authorization.AdminUserRoleSetForbidden)
-		}
-		out.Rewritten++
+		out.Next = user
 	}
 	return out, nil
 }
