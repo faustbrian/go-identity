@@ -765,6 +765,12 @@ func proveReferencePasskeyHTTP(t *testing.T, ctx context.Context, features refer
 		if conflict := request(http.MethodPost, "/v1/passkey/delete", body, "reference-http-delete", csrfWire, cookies, origin); conflict.code != 409 {
 			t.Fatal("same deletion key accepted changed version", conflict.code)
 		}
+		// A fresh key with a fresh proof for the caller's own removed key
+		// reports the repeat state; the original key above kept its metadata.
+		repeat := map[string]any{"proofID": proof("identity.passkey.delete"), "referenceID": page.Credentials[0].ReferenceID, "expectedVersion": page.Credentials[0].Version}
+		if again := request(http.MethodPost, "/v1/passkey/delete", repeat, "reference-http-delete-repeat", csrfWire, cookies, origin); again.code != 200 || strings.TrimSpace(string(again.body)) != `{"alreadyDeleted":true}` || len(again.cookies) != 0 || again.header.Get("X-CSRF-Token") != "" {
+			t.Fatal("HTTP repeat deletion did not report already-deleted", again.code, string(again.body))
+		}
 		if got, e := common.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential}); e != nil || got.Authenticated {
 			t.Fatal("removed passkey retained common authority", e)
 		}

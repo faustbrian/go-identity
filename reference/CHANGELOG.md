@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Prove over HTTPS and PostgreSQL that password-proof passkey delete with a
+  fresh key for the caller's own removed key reports already-deleted while
+  the original key keeps its committed metadata.
+
 - Add `FeatureSet.RecordDeliveryReceipt` and `FeatureSet.ReconcileDelivery`:
   signed provider receipts and outcome reconciliation for user-bound and
   flow-bound deliveries. Grant the provider service account
