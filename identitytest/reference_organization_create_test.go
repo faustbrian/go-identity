@@ -115,9 +115,24 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 		}
 		return result
 	}
-	updated, retried := update(), update()
-	if updated.CommandID != retried.CommandID || *updated.Recovery != *retried.Recovery {
-		t.Fatal("update retry did not return the same committed command and recovery")
+	// The retry goes through the organization-save fixture operation, which
+	// must recover the original update rather than commit another one.
+	save := func() outcome {
+		t.Helper()
+		response, err := identitytest.IdentitytestOrganizationSave(t, ctx, updateRequest)
+		if err != nil {
+			t.Fatal("native organization save dialog did not return a response")
+		}
+		var result outcome
+		if readReferenceConsumerJSON(response, &result) != nil || response.StatusCode != http.StatusOK || response.TLS == nil || len(response.Cookies()) != 0 ||
+			!result.Committed || result.CommitOutcome != "committed" || result.OrganizationID != first.OrganizationID || result.BeforeVersion != 1 || result.AfterVersion != 2 {
+			t.Fatalf("native organization save did not return the committed update (HTTP %d)", response.StatusCode)
+		}
+		return result
+	}
+	updated, retried := update(), save()
+	if updated.CommandID != retried.CommandID || retried.Recovery == nil || *updated.Recovery != *retried.Recovery {
+		t.Fatal("save retry did not return the same committed command and recovery")
 	}
 	for _, reader := range []struct {
 		bearer string
@@ -151,6 +166,7 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 		}
 	}
 	if fixture.Member == "" {
+		t.Log("identitytest organization create verified")
 		return // The earlier external create/update fixture does not select member admission.
 	}
 	memberRequest := identitytest.OrganizationMemberAddRequest{Client: client, Origin: origin.String(), Bearer: fixture.OwnerBearer,
@@ -167,7 +183,7 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 			!result.Committed || result.CommitOutcome != "committed" || result.OrganizationID != first.OrganizationID || result.MemberID != fixture.Member ||
 			result.Recovery == nil || result.Recovery.CommandID != result.CommandID || result.Recovery.ActorID != fixture.Owner ||
 			result.Recovery.UserID != fixture.Member || result.Recovery.TenantID != fixture.Tenant {
-			t.Fatal("native organization member add did not commit the selected membership")
+			t.Fatalf("native organization member add did not commit the selected membership (HTTP %d, outcome %q)", response.StatusCode, result.CommitOutcome)
 		}
 		if _, err := identity.ParseCommandID(string(result.CommandID)); err != nil || result.CommandID == updated.CommandID {
 			t.Fatal("member add did not return a distinct native command")
@@ -203,6 +219,7 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 		t.Fatal("new member could not read the committed organization and its original membership")
 	}
 	if !fixture.RemoveMember {
+		t.Log("identitytest organization create verified")
 		return
 	}
 	removeRequest := identitytest.OrganizationMemberRemoveRequest{Client: client, Origin: origin.String(), Bearer: fixture.OwnerBearer,
@@ -248,4 +265,5 @@ func TestReferenceOrganizationCreateLoopback(t *testing.T) {
 	if readReferenceConsumerJSON(response, &refused) != nil || response.StatusCode != http.StatusForbidden || refused.Error != "forbidden" || len(refused.Organization) != 0 || len(refused.Membership) != 0 {
 		t.Fatal("the removed member's original session retained organization read access")
 	}
+	t.Log("identitytest organization create verified")
 }
