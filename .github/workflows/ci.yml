@@ -109,7 +109,7 @@ jobs:
   # task-owned PostgreSQL cluster and the TLS Valkey fixture. Shards split by
   # test-name hash. Not required yet: it reports while its failures are fixed.
   reference:
-    name: reference (${{ matrix.shard }}/16)
+    name: reference (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     continue-on-error: true
@@ -128,16 +128,19 @@ jobs:
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          gpg --show-keys --with-colons /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc | grep -qx 'fpr:::::::::B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8:' \
+            || { echo "unexpected PGDG signing key" >&2; exit 1; }
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-18 >/dev/null
+          sudo apt-get install -y -qq postgresql-18=18.7-1.pgdg24.04+5 >/dev/null
       - name: Reference integration tests
         env:
           PG_BIN: /usr/lib/postgresql/18/bin
           SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
         run: |
           (cd tools && GOWORK=off go build -o "$RUNNER_TEMP/testenv" ./testenv)
-          "$RUNNER_TEMP/testenv" -services=valkey-tls -- scripts/reference-ci.sh "$SHARD" 16
+          "$RUNNER_TEMP/testenv" -services=valkey-tls -- scripts/reference-ci.sh "$SHARD" "$SHARDS"
 
   secrets:
     runs-on: ubuntu-24.04
