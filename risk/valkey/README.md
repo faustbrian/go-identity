@@ -49,6 +49,13 @@ network IO or native health is established by construction. Alternatively select
 or `Topology: "cluster-single-shard"` for the fixed all-slot cluster profile below.
 Sentinel, automatic failover and other cluster profiles are rejected, not
 approximated; an empty topology remains invalid.
+Call `CheckTopology(ctx)` at startup and from readiness. It runs the same
+read-only profile script once, on its own connection bounded by
+min(Timeout, 2s), and refuses an endpoint that does not match the selected
+profile (for example a standalone profile pointed at a primary with replicas)
+with an error matching `ErrUnavailable`. It never retires the owner; the first
+operation against a mismatched endpoint does. Concurrent calls share one probe
+and a result is reused for 5s, so readiness polling cannot storm the endpoint.
 The supported TLS client profile copies trust and bounded cipher/curve
 preferences. It rejects custom clock/entropy, verification, certificate and
 session callbacks, client certificates, ALPN and ECH rather than retaining

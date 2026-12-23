@@ -77,6 +77,7 @@ type nativeTransport struct {
 	continuityLost          bool
 	closed, cleanupComplete bool
 	drained                 chan struct{}
+	topologyProbe           topologyProbe
 }
 type nativeConnection struct {
 	raw     net.Conn

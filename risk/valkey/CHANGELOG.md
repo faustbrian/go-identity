@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `VelocityRecovery.CheckTopology`: one bounded, read-only probe that
+  refuses an endpoint not matching the selected topology profile without
+  retiring the owner, so startup and readiness can fail early. Results are
+  single-flighted and reused for 5s.
+
 - `GlobalCompromiseCheckpoint.Observation` returns the observation sealed by
   this store's native owner, released only after the marker read and the
   post-read bracket succeed. Its accessors report the sealed values.

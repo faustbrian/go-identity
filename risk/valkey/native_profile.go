@@ -26,35 +26,12 @@ func (t *nativeTransport) checkProfile(cell *nativeConnection) error {
 	if lost {
 		return errNativeContinuity
 	}
-	var args []string
-	fields := 2
-	if t.config.topology == TopologyReplicatedPrimary {
-		args, fields = []string{TopologyReplicatedPrimary}, 3
-	} else if t.config.topology == TopologyClusterSingleShard {
-		args, fields = []string{TopologyClusterSingleShard}, 5
-	}
-	values, err := cell.eval(nativeProfileScript, nil, args)
-	if err != nil || len(values) != fields || !lowerHex(values[0], 40) || values[0] == strings.Repeat("0", 40) {
+	values, err := cell.eval(nativeProfileScript, nil, profileArgs(t.config.topology))
+	if err != nil {
 		return t.loseContinuity()
 	}
-	replicationID := ""
-	if fields == 3 {
-		replicationID = values[2]
-		if !lowerHex(replicationID, 40) || replicationID == strings.Repeat("0", 40) {
-			return t.loseContinuity()
-		}
-	}
-	clusterNodeID, currentEpoch, configEpoch := "", "", ""
-	if fields == 5 {
-		clusterNodeID, currentEpoch, configEpoch = values[2], values[3], values[4]
-		current, currentErr := strconv.ParseUint(currentEpoch, 10, 64)
-		own, ownErr := strconv.ParseUint(configEpoch, 10, 64)
-		if !lowerHex(clusterNodeID, 40) || clusterNodeID == strings.Repeat("0", 40) || currentErr != nil || ownErr != nil || strconv.FormatUint(current, 10) != currentEpoch || strconv.FormatUint(own, 10) != configEpoch || current < own {
-			return t.loseContinuity()
-		}
-	}
-	evictions, err := strconv.ParseUint(values[1], 10, 64)
-	if err != nil || strconv.FormatUint(evictions, 10) != values[1] {
+	facts, ok := parseProfile(t.config.topology, values)
+	if !ok {
 		return t.loseContinuity()
 	}
 	t.mu.Lock()
@@ -63,14 +40,69 @@ func (t *nativeTransport) checkProfile(cell *nativeConnection) error {
 		return errNativeContinuity
 	}
 	if t.boot == "" {
-		t.boot, t.evictions, t.replicationID = values[0], evictions, replicationID
-		t.clusterNodeID, t.clusterCurrentEpoch, t.clusterConfigEpoch = clusterNodeID, currentEpoch, configEpoch
+		t.boot, t.evictions, t.replicationID = facts.boot, facts.evictions, facts.replicationID
+		t.clusterNodeID, t.clusterCurrentEpoch, t.clusterConfigEpoch = facts.clusterNodeID, facts.currentEpoch, facts.configEpoch
 	}
-	if t.boot != values[0] || t.evictions != evictions || t.replicationID != replicationID || t.clusterNodeID != clusterNodeID || t.clusterCurrentEpoch != currentEpoch || t.clusterConfigEpoch != configEpoch {
+	if t.boot != facts.boot || t.evictions != facts.evictions || t.replicationID != facts.replicationID || t.clusterNodeID != facts.clusterNodeID || t.clusterCurrentEpoch != facts.currentEpoch || t.clusterConfigEpoch != facts.configEpoch {
 		t.continuityLost = true
 		return errNativeContinuity
 	}
 	return nil
+}
+
+// profileFacts is one structurally valid native profile reply.
+type profileFacts struct {
+	boot, replicationID, clusterNodeID, currentEpoch, configEpoch string
+	evictions                                                     uint64
+}
+
+// profileArgs selects the profile script mode for a topology.
+func profileArgs(topology string) []string {
+	switch topology {
+	case TopologyReplicatedPrimary:
+		return []string{TopologyReplicatedPrimary}
+	case TopologyClusterSingleShard:
+		return []string{TopologyClusterSingleShard}
+	}
+	return nil
+}
+
+// parseProfile validates a profile reply's structure for the topology: the
+// boot ID, eviction count and, where selected, replication ID or cluster node
+// ID and epochs. It is pure; the owner and the topology probe share it.
+func parseProfile(topology string, values []string) (profileFacts, bool) {
+	fields := 2
+	switch topology {
+	case TopologyReplicatedPrimary:
+		fields = 3
+	case TopologyClusterSingleShard:
+		fields = 5
+	}
+	zero := strings.Repeat("0", 40)
+	if len(values) != fields || !lowerHex(values[0], 40) || values[0] == zero {
+		return profileFacts{}, false
+	}
+	facts := profileFacts{boot: values[0]}
+	if fields == 3 {
+		facts.replicationID = values[2]
+		if !lowerHex(facts.replicationID, 40) || facts.replicationID == zero {
+			return profileFacts{}, false
+		}
+	}
+	if fields == 5 {
+		facts.clusterNodeID, facts.currentEpoch, facts.configEpoch = values[2], values[3], values[4]
+		current, currentErr := strconv.ParseUint(facts.currentEpoch, 10, 64)
+		own, ownErr := strconv.ParseUint(facts.configEpoch, 10, 64)
+		if !lowerHex(facts.clusterNodeID, 40) || facts.clusterNodeID == zero || currentErr != nil || ownErr != nil || strconv.FormatUint(current, 10) != facts.currentEpoch || strconv.FormatUint(own, 10) != facts.configEpoch || current < own {
+			return profileFacts{}, false
+		}
+	}
+	evictions, err := strconv.ParseUint(values[1], 10, 64)
+	if err != nil || strconv.FormatUint(evictions, 10) != values[1] {
+		return profileFacts{}, false
+	}
+	facts.evictions = evictions
+	return facts, true
 }
 
 // An uncertain profile after baseline acquisition cannot be healed merely by
