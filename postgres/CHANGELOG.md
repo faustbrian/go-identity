@@ -39,7 +39,10 @@
   `FeatureFailureAdminRoleSessionRefused` and a same-key retry returns the
   same Unauthenticated error; any other admit error aborts as a journaled
   dependency-failure and returns Unavailable on every same-key attempt
-  (retry with a new key). admit may only take FOR SHARE locks on the
+  (retry with a new key). A cancellation journaled inside the Work returns
+  Cancelled on every same-key attempt, and a journaled deadline expiry
+  DeadlineExceeded; a caller deadline that leaves no time to journal stays
+  an unknown commit for recovery. admit may only take FOR SHARE locks on the
   administrator's own session rows.
 
 - Add `PlatformCatalogService` with the native

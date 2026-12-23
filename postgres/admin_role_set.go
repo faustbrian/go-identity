@@ -542,6 +542,17 @@ func (s *AdminRoleService) outcome(ctx context.Context, p *adminRoleSetPhase, re
 	if result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, new(identity.UnavailableError)) {
 		return zero, roleSetError(authorization.AdminUserRoleSetUnavailable)
 	}
+	// Cancellation and deadline expiry that the abort could still journal
+	// (classes cancelled and deadline-exceeded) are definite too, replayed on
+	// the original key, so a client retries with a new key. A caller deadline
+	// that leaves the abort no time to terminalize stays pending and is
+	// reported as an unknown commit for recovery.
+	if result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, new(identity.CancelledError)) {
+		return zero, roleSetError(authorization.AdminUserRoleSetCancelled)
+	}
+	if result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, new(identity.DeadlineExceededError)) {
+		return zero, roleSetError(authorization.AdminUserRoleSetDeadlineExceeded)
+	}
 	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding != p.binding || result.Feature == nil || result.Feature.Operation != adminUserRoleSetOperation() || result.Feature.BeforeVersion != p.input.ExpectedVersion || result.Feature.AfterVersion != p.input.ExpectedVersion+1 {
 		if errors.As(err, new(identity.NotCommittedError)) {
 			return zero, roleSetFailure(ctx, err)
@@ -865,6 +876,9 @@ func (p *adminRoleSetPhase) ApplyFeature(ctx context.Context, w Work, command id
 		case errors.As(err, new(identity.ForbiddenError)):
 			p.rejection = authorization.AdminUserRoleSetUnauthenticated
 			return identity.FeatureReceipt{}, w.DenyFeature(ctx, p, command, FeatureFailureAdminRoleSessionRefused)
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			// Keep the cancellation class so the abort journals it.
+			return identity.FeatureReceipt{}, err
 		case err != nil:
 			return identity.FeatureReceipt{}, identity.UnavailableError{}
 		}

@@ -799,3 +799,66 @@ func TestAdminUserRoleSetWithAdmissionRechecksSessionInsideWork(t *testing.T) {
 		t.Fatal("missing admission hook admitted", err)
 	}
 }
+
+func TestAdminUserRoleSetJournalsCancellationInsideWork(t *testing.T) {
+	f := newAdminRoleFixture(t)
+	r := adminRoleRequest(t, "admin", "target", "interrupted", 1, []authorization.RoleID{"reader"}, nil)
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	// The caller cancels while the Work runs; the abort still has its own
+	// bounded time, so it journals a definite cancelled outcome.
+	admit := func(context.Context, Work, authorization.AdminUserRoleSetRequest) error { cancel(); return nil }
+	if _, err := f.service.AdminUserRoleSetWithAdmission(ctx, r, admit); adminRoleKind(err) != authorization.AdminUserRoleSetCancelled {
+		t.Fatal("cancelled Work not reported as cancelled", err)
+	}
+	never := func(context.Context, Work, authorization.AdminUserRoleSetRequest) error {
+		t.Error("replay reran the Work")
+		return nil
+	}
+	if _, err := f.service.AdminUserRoleSetWithAdmission(f.ctx, r, never); adminRoleKind(err) != authorization.AdminUserRoleSetCancelled {
+		t.Fatal("same-key retry did not replay the cancellation", err)
+	}
+	if state, class := adminRoleJournal(t, f, r); state != "aborted" || class != "cancelled" {
+		t.Fatal("cancellation not journaled with its terminal class", state, class)
+	}
+	// A caller deadline that passes inside the Work leaves no time to
+	// terminalize: the command stays pending for recovery, so the honest
+	// answer is an unknown commit, not a definite outcome.
+	late := adminRoleRequest(t, "admin", "target", "deadline", 1, []authorization.RoleID{"reader"}, nil)
+	short, stop := context.WithTimeout(f.ctx, 300*time.Millisecond)
+	defer stop()
+	wait := func(ctx context.Context, _ Work, _ authorization.AdminUserRoleSetRequest) error {
+		<-ctx.Done()
+		return nil
+	}
+	if _, err := f.service.AdminUserRoleSetWithAdmission(short, late, wait); adminRoleKind(err) != authorization.AdminUserRoleSetUnknownCommit {
+		t.Fatal("expired Work not reported as an unknown commit", err)
+	}
+	if state, _ := adminRoleJournal(t, f, late); state != "pending" {
+		t.Fatal("expired Work not left pending for recovery", state)
+	}
+	if version, _, updates := f.state(t, "target"); version != 1 || updates != 0 {
+		t.Fatal("interrupted role sets changed the target", version, updates)
+	}
+}
+
+func adminRoleJournal(t *testing.T, f *adminRoleFixture, r authorization.AdminUserRoleSetRequest) (string, string) {
+	t.Helper()
+	id, err := f.service.commandID(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(string(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	var class *string
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT state,terminal_class FROM identity.commands WHERE command_id=$1`, raw).Scan(&state, &class); err != nil {
+		t.Fatal(err)
+	}
+	if class == nil {
+		return state, ""
+	}
+	return state, *class
+}
