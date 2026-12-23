@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"github.com/faustbrian/go-authentication/v2"
 
 	"context"
 	"errors"
@@ -36,7 +37,10 @@ type HTTPUserStatusAdministrationConfiguration struct {
 	UpdateAdmin bool
 	// Create selects /v1/user/create over the composed
 	// UserStatusAdministration.Create owner.
-	Create         bool
+	Create bool
+	// Get and List select GET /v1/user/get and /v1/user/list over the
+	// composed UserStatusAdministration.Directory owner.
+	Get, List      bool
 	TrustedOrigins []identityhttp.Origin
 	AdminNamespace string
 	AdminKey       [32]byte
@@ -60,6 +64,7 @@ type userStatusHTTPState struct {
 	suspend, restore bool
 	updateAdmin      bool
 	create           bool
+	get, list        bool
 	origins          []identityhttp.Origin
 	cookie           string
 	admin            *organizationhttp.AdminRateLimiter
@@ -85,10 +90,10 @@ func composeUserStatusHTTP(c StoreConfiguration, n *userStatusAdministrationStat
 	if err != nil {
 		return invalid
 	}
-	if h.UpdateAdmin && n.update == nil || h.Create && n.create == nil {
+	if h.UpdateAdmin && n.update == nil || h.Create && n.create == nil || (h.Get || h.List) && n.directory == nil {
 		return invalid
 	}
-	selected := &userStatusHTTPState{ban: h.Ban, unban: h.Unban, suspend: h.Suspend, restore: h.Restore, updateAdmin: h.UpdateAdmin, create: h.Create, origins: slices.Clone(h.TrustedOrigins), cookie: cookie.Name}
+	selected := &userStatusHTTPState{ban: h.Ban, unban: h.Unban, suspend: h.Suspend, restore: h.Restore, updateAdmin: h.UpdateAdmin, create: h.Create, get: h.Get, list: h.List, origins: slices.Clone(h.TrustedOrigins), cookie: cookie.Name}
 	options := organizationhttp.AdminRateConfig{
 		Shared: rate.backend, Namespace: h.AdminNamespace, Key: h.AdminKey, Denied: h.Denied,
 		Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
@@ -145,14 +150,28 @@ func (s *Server) userStatusFeature(network identityhttp.NetworkConfig) (*identit
 		return nil, nil
 	}
 	h := n.http
-	feature, err := sessionhttp.NewAdminUserStatusFeature(sessionhttp.AdminUserStatusConfig{
-		Ban: h.ban, Unban: h.unban, Suspend: h.suspend, Restore: h.restore, Suspension: httpUserStatusOwner{state: s.state}, UpdateAdmin: h.updateAdmin, Update: httpUserStatusOwner{state: s.state}, Create: h.create, Creation: httpUserStatusOwner{state: s.state}, Network: network, TrustedOrigins: h.origins, OriginalCookieName: h.cookie,
-		Native: httpUserStatusOwner{state: s.state}, Rate: h.admin, MaximumDuration: n.status.Query.MaximumDuration,
+	var writes *identityhttp.Feature
+	if h.ban || h.unban || h.suspend || h.restore || h.updateAdmin || h.create {
+		feature, err := sessionhttp.NewAdminUserStatusFeature(sessionhttp.AdminUserStatusConfig{
+			Ban: h.ban, Unban: h.unban, Suspend: h.suspend, Restore: h.restore, Suspension: httpUserStatusOwner{state: s.state}, UpdateAdmin: h.updateAdmin, Update: httpUserStatusOwner{state: s.state}, Create: h.create, Creation: httpUserStatusOwner{state: s.state}, Network: network, TrustedOrigins: h.origins, OriginalCookieName: h.cookie,
+			Native: httpUserStatusOwner{state: s.state}, Rate: h.admin, MaximumDuration: n.status.Query.MaximumDuration,
+		})
+		if err != nil {
+			return nil, err
+		}
+		writes = &feature
+	}
+	if !h.get && !h.list {
+		return writes, nil
+	}
+	reads, err := sessionhttp.NewAdminUserReadFeature(sessionhttp.AdminUserReadConfig{
+		Network: network, OriginalCookieName: h.cookie, Native: httpUserStatusOwner{state: s.state}, Rate: h.admin,
+		MaximumDuration: n.status.Query.MaximumDuration, Get: h.get, List: h.list,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &feature, nil
+	return combineCoreAccountHTTPFeatures(writes, &reads)
 }
 
 type httpUserStatusOwner struct{ state *storeState }
@@ -428,4 +447,75 @@ func userCreateRequestIntent(input sessionhttp.AdminUserCreateInput, schema iden
 		{Name: "create.schema-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(schema.Version)}},
 		{Name: "create.fields", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest[:]}},
 	})
+}
+
+// GetUserWithAdmission reads one user for the authenticated administrator.
+// An unknown user, a user outside the mapped tenant and a refused target all
+// return identity.ErrUserAbsent.
+func (s httpUserStatusOwner) GetUserWithAdmission(ctx context.Context, input sessionhttp.AdminUserGetInput, admit func(context.Context, identity.UserID) error) (result identity.UserGetResult, err error) {
+	defer func() {
+		if recover() != nil {
+			result, err = identity.UserGetResult{}, identity.UnavailableError{}
+		}
+	}()
+	n, work, actor, done, err := s.enterRead(ctx, input.TenantID, input.Bearer, admit, func(h *userStatusHTTPState) bool { return h.get })
+	if err != nil {
+		return result, err
+	}
+	defer done()
+	scope := n.actorScope(userGetAction, AdminUserStatusRequest{TenantID: input.TenantID, UserID: input.UserID}, actor)
+	result, err = n.directory.UserGet(work, identity.UserGetRequest{TenantID: input.TenantID, UserID: input.UserID, Context: scope})
+	var forbidden identity.ForbiddenError
+	if errors.As(err, &forbidden) {
+		return identity.UserGetResult{}, identity.ErrUserAbsent
+	}
+	return result, err
+}
+
+// ListUsersWithAdmission reads one page of the mapped tenant's directory for
+// the authenticated administrator; refused users are omitted natively.
+func (s httpUserStatusOwner) ListUsersWithAdmission(ctx context.Context, input sessionhttp.AdminUserListInput, admit func(context.Context, identity.UserID) error) (result identity.UserListResult, err error) {
+	defer func() {
+		if recover() != nil {
+			result, err = identity.UserListResult{}, identity.UnavailableError{}
+		}
+	}()
+	n, work, actor, done, err := s.enterRead(ctx, input.TenantID, input.Bearer, admit, func(h *userStatusHTTPState) bool { return h.list })
+	if err != nil {
+		return result, err
+	}
+	defer done()
+	scope := n.actorScope(userListAction, AdminUserStatusRequest{TenantID: input.TenantID}, actor)
+	scope.Request.Resource = authorization.Resource{Type: "identity.user.collection", ID: authorization.ResourceID(input.TenantID)}
+	return n.directory.UserList(work, identity.UserListRequest{TenantID: input.TenantID, Filters: input.Filters, Cursor: input.Cursor, Limit: input.Limit, Context: scope})
+}
+
+// enterRead authenticates the fresh original administrator cookie without a
+// synchronizer, then charges the shared quota once before any directory read.
+func (s httpUserStatusOwner) enterRead(ctx context.Context, tenant identity.TenantID, bearer authentication.BearerCredential, admit func(context.Context, identity.UserID) error, selected func(*userStatusHTTPState) bool) (*userStatusAdministrationState, context.Context, identity.UserID, func(), error) {
+	request, done, err := s.state.enterFeature(ctx, true)
+	if err != nil {
+		return nil, nil, "", nil, err
+	}
+	fail := func(err error) (*userStatusAdministrationState, context.Context, identity.UserID, func(), error) {
+		done()
+		return nil, nil, "", nil, err
+	}
+	n := s.state.features.userStatusAdministration
+	if n == nil || n.http == nil || !selected(n.http) || n.directory == nil || admit == nil {
+		return fail(identity.UnavailableError{})
+	}
+	work, cancel := context.WithTimeout(request, n.status.Query.MaximumDuration)
+	observed, spec, err := observeAdminPasswordTOTPCookie(work, n.sessions, n.clock, tenant, bearer)
+	if err != nil {
+		cancel()
+		return fail(err)
+	}
+	work, expire := context.WithTimeout(work, observed.ValidUntil().Sub(n.clock.Now()))
+	release := func() { expire(); cancel(); done() }
+	if err := admit(work, spec.UserID); err != nil {
+		release()
+		return nil, nil, "", nil, err
+	}
+	return n, work, spec.UserID, release, nil
 }

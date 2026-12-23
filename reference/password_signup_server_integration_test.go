@@ -867,6 +867,7 @@ type signupGraphExtensions struct {
 	userSuspensionHTTP                   bool
 	userUpdateAdminHTTP                  bool
 	userCreateHTTP                       bool
+	userReadHTTP                         bool
 	adminSessionListHTTP                 bool
 	adminSessionRevokeHTTP               bool
 	adminAuthorizationHTTP               bool
@@ -2550,6 +2551,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			}
 			if extensions.userCreateHTTP {
 				configureReferenceUserCreate(&c)
+			}
+			if extensions.userReadHTTP {
+				configureReferenceUserRead(&c)
 			}
 		}
 	}
@@ -5047,6 +5051,8 @@ END $$`); err != nil {
 		{"identity.user.restore", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.Restore},
 		{"identity.user.update-admin", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.UpdateAdmin},
 		{"identity.user.create", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.Create},
+		{"identity.user.get", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.Get},
+		{"identity.user.list", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.List},
 		{"identity.user.anonymize", c.HTTPUserAnonymization != nil},
 	} {
 		if operation.selected {
@@ -7584,7 +7590,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userStatusAdministration {
-		if extensions.userCreateHTTP {
+		if extensions.userReadHTTP {
+			proveReferenceUserReadHTTP(t, ctx, f, workers, features, userStatusPolicy, client, network.URL, origin, messages)
+		} else if extensions.userCreateHTTP {
 			rotate := func() {
 				rotateReferenceUserCreateKey(t, ctx, &c, deps, workerConfigs, config, func(next http.Handler) { userCreateHandler.Store(&next) })
 			}

@@ -25,6 +25,8 @@ const (
 	userRestoreAction     = "identity.user.restore"
 	userUpdateAdminAction = "identity.user.update-admin"
 	userCreateAction      = "identity.user.create"
+	userGetAction         = "identity.user.get"
+	userListAction        = "identity.user.list"
 	adminStatusFreshness  = 15 * time.Minute
 )
 
@@ -56,6 +58,9 @@ type UserStatusAdministrationConfiguration struct {
 	// creation and the reverse.
 	Create          *identity.UserCreationConfig
 	CreateUserIDKey [32]byte
+	// Directory selects native administrative get and list over Status.Query
+	// with this cursor configuration. Nil composes no directory owner.
+	Directory *identity.UserListConfig
 }
 
 // AdminUserStatusRequest submits one keyed operation using the original
@@ -104,10 +109,11 @@ type userStatusAdministrationState struct {
 	createKeys  *kernel.Coordinator
 	createSet   identity.AttributeSchema
 	createKey   [32]byte
+	directory   *identity.UserQueryService
 }
 
 func validateUserStatusAdministrationSelection(c StoreConfiguration) error {
-	if h := c.HTTPUserStatusAdministration; h != nil && (c.UserStatusAdministration == nil || c.HTTPRate == nil || !h.Ban && !h.Unban && !h.Suspend && !h.Restore && !h.UpdateAdmin && !h.Create || len(h.TrustedOrigins) < 1 || len(h.TrustedOrigins) > 128) {
+	if h := c.HTTPUserStatusAdministration; h != nil && (c.UserStatusAdministration == nil || c.HTTPRate == nil || !h.Ban && !h.Unban && !h.Suspend && !h.Restore && !h.UpdateAdmin && !h.Create && !h.Get && !h.List || len(h.TrustedOrigins) < 1 || len(h.TrustedOrigins) > 128) {
 		return identity.InvalidInputError{Field: "reference_http_user_status"}
 	}
 	if c.UserStatusAdministration == nil {
@@ -156,6 +162,13 @@ func composeUserStatusAdministration(c StoreConfiguration, d ReferenceDependenci
 		return nil, err
 	}
 	auth := c.OTP.RequestKeys.Policy.Authorization
+	var directory *identity.UserQueryService
+	if n.Directory != nil {
+		directory, err = identity.NewUserDirectoryService(repo, auth, n.Redact, n.Status.Query, *n.Directory)
+		if err != nil {
+			return nil, err
+		}
+	}
 	native, err := identity.NewUserStatusService(repo, uow, auth, n.Redact, n.Status)
 	if err != nil {
 		return nil, err
@@ -236,6 +249,7 @@ func composeUserStatusAdministration(c StoreConfiguration, d ReferenceDependenci
 		native: native, sessions: sessions, keys: keys, preparation: uow, auth: auth, clock: validation.Clock, csrf: login.CSRFKey, status: status,
 		update: update, updateKeys: updateKeys, updateSet: updateSchema,
 		create: create, createKeys: createKeys, createSet: createSchema, createKey: n.CreateUserIDKey,
+		directory: directory,
 	}, nil
 }
 
@@ -410,30 +424,41 @@ func (n *userStatusAdministrationState) authenticate(ctx context.Context, req Ad
 }
 
 func authenticateAdminPasswordTOTPCookie(ctx context.Context, sessions *session.SessionService, clock clock.Clock, key session.CSRFKey, tenant identity.TenantID, cookie authentication.BearerCredential, csrf session.CSRFToken) (session.GetResult, identity.UserID, error) {
-	token, err := session.ParseToken(cookie.Token())
-	if err != nil {
-		return session.GetResult{}, "", identity.ForbiddenError{}
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
-		return session.GetResult{}, "", identity.ForbiddenError{}
-	}
-	observation, err := sessions.Get(ctx, session.GetRequest{TenantID: tenant, Credential: credential})
+	observation, spec, err := observeAdminPasswordTOTPCookie(ctx, sessions, clock, tenant, cookie)
 	if err != nil {
 		return session.GetResult{}, "", err
-	}
-	if err := checkAdminStatusFreshness(observation, clock.Now()); err != nil {
-		return session.GetResult{}, "", err
-	}
-	spec, err := observation.Session.Bindings()
-	if err != nil || spec.TenantID != tenant {
-		return session.GetResult{}, "", identity.ForbiddenError{}
 	}
 	stored := session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}
 	if observation.Session.CSRFState().Check(stored, csrf, key) != nil {
 		return session.GetResult{}, "", identity.ForbiddenError{}
 	}
 	return observation, spec.UserID, nil
+}
+
+// observeAdminPasswordTOTPCookie authenticates the original fresh
+// password-plus-TOTP cookie in the exact tenant without a synchronizer; only
+// safe reads may stop here.
+func observeAdminPasswordTOTPCookie(ctx context.Context, sessions *session.SessionService, clock clock.Clock, tenant identity.TenantID, cookie authentication.BearerCredential) (session.GetResult, session.SessionSpec, error) {
+	token, err := session.ParseToken(cookie.Token())
+	if err != nil {
+		return session.GetResult{}, session.SessionSpec{}, identity.ForbiddenError{}
+	}
+	credential, err := session.NewCredential(session.CredentialCookie, token)
+	if err != nil {
+		return session.GetResult{}, session.SessionSpec{}, identity.ForbiddenError{}
+	}
+	observation, err := sessions.Get(ctx, session.GetRequest{TenantID: tenant, Credential: credential})
+	if err != nil {
+		return session.GetResult{}, session.SessionSpec{}, err
+	}
+	if err := checkAdminStatusFreshness(observation, clock.Now()); err != nil {
+		return session.GetResult{}, session.SessionSpec{}, err
+	}
+	spec, err := observation.Session.Bindings()
+	if err != nil || spec.TenantID != tenant {
+		return session.GetResult{}, session.SessionSpec{}, identity.ForbiddenError{}
+	}
+	return observation, spec, nil
 }
 
 func checkAdminStatusFreshness(observation session.GetResult, now time.Time) error {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Compose `GET /v1/user/get` and `GET /v1/user/list` behind
+  `UserStatusAdministration.Directory` and `HTTPUserStatusAdministration.Get`
+  and `.List`, on the shared administrative quota. An unknown user, a user
+  outside the mapped tenant and a refused target return the same 404.
+
 - `OrganizationConfiguration.Deletion` selects native organization deletion
   up to deletion-pending: the identity.organization.delete password action
   (same audience as Lifecycle, which it requires), the deletion consumer

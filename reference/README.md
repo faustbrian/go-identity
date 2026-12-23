@@ -1704,6 +1704,19 @@ authenticated user subject and signup a service-account subject. Write the
 creation policy to branch on subject kind: admit user subjects only through
 your administrative rule, and service accounts only through your signup rule.
 
+`Get` and `List` mount `GET /v1/user/get?userID=…` and `GET /v1/user/list`
+over `UserStatusAdministration.Directory`, a `UserListConfig` with its own
+random cursor key. Both use only the original administrator cookie with a
+fresh TOTP, without a synchronizer or idempotency key, and charge the shared
+administrative quota once before the read. Get returns one 404 for an unknown
+user, a user outside the mapped tenant and a target the policy refuses. List
+takes `status` (comma-separated, 1 to 16), `limit` (1 to 100), an optional
+`cursor` and an optional `identifierKind` with `identifier`; refused users are
+omitted from the page. A cursor is bound to the administrator it was issued
+to. Known residual: pages advance over refused rows, so an administrator who
+pages the whole tenant can infer how many users the policy hides from them,
+though never who they are.
+
 ## Impersonation
 
 For an explicit no-approval profile, set `Impersonation.Policy` with

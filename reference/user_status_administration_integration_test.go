@@ -34,12 +34,27 @@ type referenceUserStatusAdministrationPolicy struct {
 	// denyCreatedTarget refuses the derived identity.user target of a create
 	// while still admitting its request key.
 	denyCreatedTarget atomic.Bool
+	// deniedRead is a user the administrator may neither get nor list.
+	deniedRead atomic.Value
 }
 
 func (p *referenceUserStatusAdministrationPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	request := c.Request
 	switch request.Action {
 	case "identity.admin.user-ban", "identity.admin.user-unban", "identity.user.suspend", "identity.user.restore", "identity.user.update-admin":
+	case "identity.user.get", "identity.user.list":
+		if err := ctx.Err(); err != nil {
+			return authorization.Decision{}, err
+		}
+		denied, _ := p.deniedRead.Load().(identity.UserID)
+		if c.PolicyRevision != 9 || request.Tenant != otpTenant || request.Subject.Kind != authorization.SubjectUser || p.actor == "" || string(request.Subject.ID) != string(p.actor) ||
+			request.Resource.Type == "identity.user" && denied != "" && string(request.Resource.ID) == string(denied) {
+			return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
+		}
+		if request.Resource.Type == "identity.user" || request.Action == "identity.user.list" && request.Resource.Type == "identity.user.collection" {
+			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+		}
+		return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
 	case "identity.user.create":
 		// The catalog shares identity.user.create between administrative
 		// creation (an authenticated user subject) and signup (a service
