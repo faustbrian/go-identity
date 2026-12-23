@@ -440,7 +440,7 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 				return
 			}
 			if s.start.TokenMode {
-				if !validSigninTokenStartProjection(oauth.SigninStartResult{RedirectURI: out.RedirectURI, State: out.State, Nonce: out.Nonce, TransactionID: out.TransactionID, ExpiresAt: out.ExpiresAt}, c.Now()) {
+				if !validSigninTokenStartProjection(oauth.SigninStartResult(out), c.Now()) {
 					reject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
