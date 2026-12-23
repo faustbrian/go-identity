@@ -478,17 +478,40 @@ func TestNewAdminUserDeleteServiceRequiresOwnershipPort(t *testing.T) {
 }
 
 // A suspended administrator holding the role is not counted, and deleting one
-// is not guarded: only an active holder can be the last administrator.
+// is not guarded: only an active holder can be the last administrator. With
+// no active holder left at all, a guard applied to every holder would refuse
+// the suspended one.
 func TestAdminUserDeleteGuardsOnlyActiveHolders(t *testing.T) {
 	f := newAdminDeleteFixture(t)
-	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET status='suspended' WHERE user_id='admin-b'`); err != nil {
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET status='suspended' WHERE user_id IN ('admin-a','admin-b')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.service.AdminUserDelete(f.ctx, f.request(t, "operator", "admin-b", "suspended-holder")); err != nil {
 		t.Fatal("suspended holder", err)
 	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET status='active' WHERE user_id='admin-a'`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.service.AdminUserDelete(f.ctx, f.request(t, "operator", "admin-a", "last-active")); adminDeleteKind(err) != identity.AdminUserDeleteLastAdministrator {
 		t.Fatal("last active holder", err)
+	}
+}
+
+// An active target's receipt records no prior expiry, even with a stale one
+// stored on the user.
+func TestAdminUserDeleteRecordsNoExpiryForActiveTarget(t *testing.T) {
+	f := newAdminDeleteFixture(t)
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET status_expires_at=now()-interval '1 day' WHERE user_id='target'`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.service.AdminUserDelete(f.ctx, f.request(t, "operator", "target", "stale-expiry"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prior string
+	var expires *time.Time
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT prior_status,prior_status_expires_at FROM identity.admin_user_deletions WHERE cascade_id=$1`, string(got.CascadeID)).Scan(&prior, &expires); err != nil || prior != "active" || expires != nil {
+		t.Fatal("active prior status", prior, expires, err)
 	}
 }
 

@@ -666,13 +666,12 @@ const adminDeletePendingSQL = `WITH blocked AS (
 // The last-administrator invariant rests on the holder locks: each counted
 // holder's users row is share-locked before it is counted, so any change to
 // it (suspend, ban, deletion, anonymization) waits for this Work or is seen
-// committed. Two deletions of the last two holders each hold their own target
-// FOR UPDATE and want the other FOR SHARE, so one waits for the other's commit
-// and then counts it, or the pair aborts as a deadlock (Unavailable); they
-// cannot both commit. The exclusive catalog lock additionally serializes
-// deletions against role sets, which change holders' assignments without
-// touching users rows; a role set takes the catalog revision before its user
-// rows too, so the two cannot deadlock. Admin deletions are rare, so briefly
+// committed. Two deletions of the last two holders never reach the holder
+// locks together: the exclusive catalog lock, taken first, admits one at a
+// time, so the second counts after the first commits and refuses. The
+// catalog lock also serializes deletions against role sets, which change
+// holders' assignments without touching users rows; a role set takes the
+// catalog revision before its user rows too, so the two cannot deadlock. Admin deletions are rare, so briefly
 // blocking role sets in other tenants is accepted. Neither guarantee relies on
 // the kernel's per-tenant Work lock.
 func (p *adminUserDeletePhase) ApplyFeature(ctx context.Context, w Work, command identity.Command) (identity.FeatureReceipt, error) {
@@ -793,8 +792,10 @@ func (p *adminUserDeletePhase) admitCascade(ctx context.Context, w Work, target 
 		return identity.FeatureReceipt{}, identity.ConflictError{CommandID: p.binding.CommandID}
 	}
 	// Work accepts only plain argument types: a nil any is SQL NULL.
+	// Only a suspension or ban has an expiry; an active target's prior status
+	// carries none, even if a stale value is stored.
 	var expires any
-	if target.expires != nil {
+	if target.expires != nil && target.status != string(identity.StatusActive) {
 		expires = target.expires.UTC()
 	}
 	if _, err := w.Exec(ctx, `INSERT INTO identity.admin_user_deletions(tenant_id,command_key,operation,user_id,actor_id,reason,cascade_id,generation,user_version,authority_version,privacy_epoch,legal_hold,legal_hold_version,retention_policy_version,prior_status,prior_status_expires_at,committed_at)
