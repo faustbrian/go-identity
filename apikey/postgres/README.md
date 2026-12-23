@@ -638,3 +638,12 @@ epoch, restart at its stored checkpoint (zero for a new epoch) under a new
 command ID, and never retry the conflicting checkpoint. An unknown
 commit returns `ErrOrganizationArchiveOutcomeUnknown` for a retry. Install the
 optional organization metadata index for large organizations.
+
+`RevokeOrganization` drives one organization to `Complete` from its stored
+checkpoint, re-reading it after a concurrent batch. The revoker is also a
+go-organization `LifecycleObserver`: pass it in
+`ServiceConfig.LifecycleObservers` and every committed archive drives it,
+best-effort, after the archive returns. That drive can be lost to a crash, a
+timeout or withdrawn authority, so also run `ReconcileOrganizationArchives`
+after startup and periodically: it pages the organizations that own keys by
+ID, drives each to completion and returns the next cursor, empty when done.

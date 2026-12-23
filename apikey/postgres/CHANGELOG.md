@@ -9,7 +9,10 @@
   and the `identity.api_key.organization_archive_revoke` audit, resume from a
   per-epoch checkpoint (`OrganizationArchiveMigrationSource`) and replay exactly
   on retry. Keys of the current epoch and user-owned keys are untouched. Pin the
-  go-organization credential-epoch reader.
+  go-organization credential-epoch reader. `RevokeOrganization` drives one
+  organization to completion; the revoker is a go-organization lifecycle
+  observer for committed archives, and `ReconcileOrganizationArchives` is the
+  paged recovery sweep for drives lost to a crash.
 
 - Support the `PermissionReductionRevoke` disposition for modern user and
   organization keys. The reduction stores revoke the key (deny-all grant,
