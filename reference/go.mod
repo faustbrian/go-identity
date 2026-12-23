@@ -28,17 +28,17 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261223093258-dffa3adac69d
 	github.com/faustbrian/go-identity/email v0.0.0-20261221095732-e917ae3d20e3
-	github.com/faustbrian/go-identity/http v0.0.0-20261223185247-a13e39ed7c37
+	github.com/faustbrian/go-identity/http v0.0.0-20261223212508-9d55394789f7
 	github.com/faustbrian/go-identity/http/anonymous v0.0.0-20261221065325-c5ad41298e03
 	github.com/faustbrian/go-identity/http/apikey v0.0.0-20261221072841-fcc48f1460a7
 	github.com/faustbrian/go-identity/http/authorization v0.0.0-20261223181503-aa88209e7dec
 	github.com/faustbrian/go-identity/http/email v0.0.0-20261222155206-7bda0e5a7f1b
 	github.com/faustbrian/go-identity/http/impersonation v0.0.0-20261220052738-bbbd61764745
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261221085055-a18ccccd5584
-	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261223194811-13e917ff3402
+	github.com/faustbrian/go-identity/http/mfa v0.0.0-20261223212823-5cb04758d44b
 	github.com/faustbrian/go-identity/http/oauth v0.0.0-20261223161631-dfa40628e38a
 	github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261222182941-b6975255100f
-	github.com/faustbrian/go-identity/http/organization v0.0.0-20261223181503-aa88209e7dec
+	github.com/faustbrian/go-identity/http/organization v0.0.0-20261223212539-67c314acfa5d
 	github.com/faustbrian/go-identity/http/otp v0.0.0-20261223195521-0d752fb73a3c
 	github.com/faustbrian/go-identity/http/passkey v0.0.0-20261223104506-e464e6b1ae26
 	github.com/faustbrian/go-identity/http/password v0.0.0-20261223125135-70ba4e385f09
