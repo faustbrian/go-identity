@@ -231,12 +231,15 @@ func (reauthenticationApplicationPolicy) Evaluate(ctx context.Context, r authori
 	if r.Tenant == oneTapStartTenant {
 		if r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == oneTapStartActor {
 			allow = (r.Action == "identity.session.preauth-issue" || r.Action == "identity.oauth.signin-start" || r.Action == "identity.oauth.callback") && (r.Resource.Type == "identity.anonymous-flow" || r.Resource.Type == "identity.request-admission" || r.Resource.Type == "identity.command")
+			// OAuth logout completion acts for the original user.
+			allow = allow || r.Action == "identity.oauth.logout-complete" && (r.Resource.Type == "identity.user" && r.Resource.ID == "onetap-user" || r.Resource.Type == "identity.command")
 			if denyNativeSigninFlow.Load() && r.Action == "identity.oauth.signin-start" && r.Resource.Type == "identity.anonymous-flow" {
 				allow = false
 			}
 		}
 		if r.Subject.Kind == authorization.SubjectUser && r.Subject.ID == "onetap-user" {
 			allow = (r.Action == "identity.oauth.reauthentication-start" || r.Action == "identity.oauth.reauthenticate") && (r.Resource.Type == "identity.user" && r.Resource.ID == "onetap-user" || r.Resource.Type == "identity.request-admission" && r.Resource.ID == "identity.oauth.reauthentication-start" || r.Resource.Type == "identity.command")
+			allow = allow || r.Action == "identity.oauth.logout-start" && (r.Resource.Type == "identity.user" && r.Resource.ID == "onetap-user" || r.Resource.Type == "identity.request-admission" && r.Resource.ID == "identity.oauth.logout-start" || r.Resource.Type == "identity.command")
 		}
 	}
 	if allow {

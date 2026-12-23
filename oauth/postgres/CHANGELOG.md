@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Add OAuth RP-Initiated Logout. `LogoutService.Start` revokes the exact
+  OAuth cookie session (CSRF required) and returns the provider's
+  end-session redirect, or `LogoutLocalOnly` when the provider has no
+  end-session endpoint or `ProviderAuthority` reports it disabled; the local
+  revocation commits either way. A keyed replay returns the same redirect.
+  `FinalRedirect` must be in `FinalRedirectAllowlist`, byte for byte, or the
+  start is refused before any write. `LogoutService.Complete` consumes the
+  one-use state once, bound to the callback origin: a wrong-origin return
+  consumes nothing. A provider error or a return after expiry settles the
+  state and never redirects. Install `LogoutMigrationSource` after
+  `MigrationSource`, and the session/postgres `OAuthLogoutMigrationSource`,
+  before enabling it. Every logout-enabled provider must list `CallbackURI`
+  in its `PostLogoutRedirectURIs`. No `id_token_hint` is sent. A provider
+  whose profile version no longer matches the session's revokes locally
+  (`LogoutLocalOnly`).
+  Completed and expired logout custody rows are retained; their purge is
+  deferred.
+  Differences from the go-sso provider logout it is ported from: the
+  completion binds the callback origin; one `CallbackURI` serves every
+  provider; the final redirect is optional (`LogoutProviderComplete` without
+  one); audits use `standard` retention; and the audit actions are
+  `identity.oauth.start_logout` and `identity.oauth.complete_logout`.
+
 - Existing-account signin, through both the redirect callback and
   signin-token, now refuses definitely (`identity.ForbiddenError`) when the
   verified subject has no admissible linked account, which covers first
