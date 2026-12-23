@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -33,11 +34,12 @@ type conditionWire struct {
 // spelling must be canonical, so one value has exactly one wire form and a
 // same-key retry with another spelling is a different request.
 type valueWire struct {
-	Kind   string   `json:"kind"`
-	String string   `json:"string,omitempty"`
-	Bool   bool     `json:"bool,omitempty"`
-	Number string   `json:"number,omitempty"`
-	Set    []string `json:"set"`
+	Kind   string `json:"kind"`
+	String string `json:"string,omitempty"`
+	Bool   bool   `json:"bool,omitempty"`
+	Number string `json:"number,omitempty"`
+	// Set is present only for a string_set, where an empty set is [].
+	Set *[]string `json:"set,omitempty"`
 }
 
 //glippy:ignore missing-enum-map-key -- ConditionOperatorUnspecified is invalid in every statement and has no wire name.
@@ -76,7 +78,7 @@ func encodeValue(v authorization.Value) (valueWire, bool) {
 		return valueWire{Kind: "int", Number: strconv.FormatInt(i, 10)}, true
 	case authorization.ValueFloat:
 		f, _ := v.Float()
-		return valueWire{Kind: "float", Number: strconv.FormatFloat(f, 'g', -1, 64)}, true
+		return valueWire{Kind: "float", Number: canonicalNumber(f)}, true
 	case authorization.ValueTime:
 		t, _ := v.Time()
 		return valueWire{Kind: "time", String: t.UTC().Format(time.RFC3339Nano)}, true
@@ -85,7 +87,8 @@ func encodeValue(v authorization.Value) (valueWire, bool) {
 		return valueWire{Kind: "ip", String: a.String()}, true
 	case authorization.ValueStringSet:
 		set, _ := v.StringSet()
-		return valueWire{Kind: "string_set", Set: append([]string{}, set...)}, true
+		members := append([]string{}, set...)
+		return valueWire{Kind: "string_set", Set: &members}, true
 	}
 	return valueWire{}, false
 }
@@ -104,7 +107,7 @@ func decodeValue(w valueWire) (authorization.Value, bool) {
 		return authorization.IntValue(i), err == nil && scalar && w.String == "" && strconv.FormatInt(i, 10) == w.Number
 	case "float":
 		f, err := strconv.ParseFloat(w.Number, 64)
-		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || f == 0 && math.Signbit(f) || strconv.FormatFloat(f, 'g', -1, 64) != w.Number || !scalar || w.String != "" {
+		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || f == 0 && math.Signbit(f) || canonicalNumber(f) != w.Number || !scalar || w.String != "" {
 			return authorization.Value{}, false
 		}
 		v, err := authorization.FloatValue(f)
@@ -119,13 +122,14 @@ func decodeValue(w valueWire) (authorization.Value, bool) {
 		if w.Set == nil || w.Bool || w.String != "" || w.Number != "" {
 			return authorization.Value{}, false
 		}
-		for i, member := range w.Set {
+		members := *w.Set
+		for i, member := range members {
 			// Sorted and duplicate-free: the one canonical spelling of a set.
-			if !utf8.ValidString(member) || i > 0 && w.Set[i-1] >= member {
+			if !utf8.ValidString(member) || i > 0 && members[i-1] >= member {
 				return authorization.Value{}, false
 			}
 		}
-		return authorization.StringSetValue(slices.Clone(w.Set)), true
+		return authorization.StringSetValue(slices.Clone(members)), true
 	}
 	return authorization.Value{}, false
 }
@@ -168,4 +172,22 @@ func strictJSON(raw json.RawMessage, dst any) error {
 		return identityhttp.ErrInvalidInput
 	}
 	return nil
+}
+
+// canonicalNumber is the ECMAScript Number-to-String form RFC 8785 (JCS)
+// uses: the shortest round-tripping digits, in plain decimal for magnitudes
+// from 1e-6 up to but excluding 1e21, otherwise in exponent form with an
+// explicit sign and no leading exponent zeros (1e+21, 1.5e-7). The caller
+// refuses negative zero, which ECMAScript would print as 0.
+func canonicalNumber(f float64) string {
+	if f == 0 {
+		return "0"
+	}
+	if abs := math.Abs(f); abs >= 1e-6 && abs < 1e21 {
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	s := strconv.FormatFloat(f, 'e', -1, 64)
+	mantissa, exponent, _ := strings.Cut(s, "e")
+	sign, digits := exponent[:1], strings.TrimLeft(exponent[1:], "0")
+	return mantissa + "e" + sign + digits
 }

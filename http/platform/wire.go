@@ -18,8 +18,8 @@ func statementSchema() map[string]any {
 		"kind":   map[string]any{"type": "string", "enum": []string{"null", "string", "bool", "int", "float", "time", "ip", "string_set"}},
 		"string": map[string]any{"type": "string", "description": "String, RFC 3339 time or IP address operand."},
 		"bool":   map[string]any{"type": "boolean"},
-		"number": map[string]any{"type": "string", "description": "Canonical decimal integer or finite float operand."},
-		"set":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"number": map[string]any{"type": "string", "description": "An int is its canonical base-10 integer. A float is the ECMAScript Number-to-String form of RFC 8785 (JCS): the shortest round-tripping digits, plain decimal for magnitudes from 1e-6 below 1e21, otherwise exponent form such as 1e+21 or 1.5e-7; negative zero is refused."},
+		"set":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Present only for string_set: sorted, duplicate-free; [] for the empty set."},
 	})
 	condition := object([]string{"attribute", "operator", "value"}, map[string]any{
 		"attribute": map[string]any{"type": "string", "minLength": 1},

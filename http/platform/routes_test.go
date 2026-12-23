@@ -484,3 +484,18 @@ func TestDeleteWithoutAPhaseIsNotAResult(t *testing.T) {
 		t.Fatal("phase-less delete answered as a result", code, body)
 	}
 }
+
+func TestFloatsUseTheJCSNumberForm(t *testing.T) {
+	for _, number := range []string{"1.5", "100", "0.000001", "1e-7", "1.5e-7", "1e+21", "123456789012345680000", "-2.5"} {
+		f := newFixture(t)
+		if code, body, _ := serve(t, f.handler(t), f.request(routes["statement create"].path, conditionBody(`{"kind":"float","number":"`+number+`"}`), true)); code != 200 {
+			t.Fatal("JCS number refused", number, code, body)
+		}
+	}
+	for _, number := range []string{"1e2", "1E+21", "1e21", "1.5e-07", "0.0000001", "1000000000000000000000", "1.50", "+1"} {
+		f := newFixture(t)
+		if code, body, _ := serve(t, f.handler(t), f.request(routes["statement create"].path, conditionBody(`{"kind":"float","number":"`+number+`"}`), true)); code != 400 {
+			t.Fatal("non-JCS number admitted", number, code, body)
+		}
+	}
+}

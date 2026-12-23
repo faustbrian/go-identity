@@ -105,8 +105,12 @@ func writeStatement(write func(string), s authorization.PermissionStatement) {
 		write(wire.String)
 		write(strconv.FormatBool(wire.Bool))
 		write(wire.Number)
-		write(strconv.Itoa(len(wire.Set)))
-		for _, member := range wire.Set {
+		var set []string
+		if wire.Set != nil {
+			set = *wire.Set
+		}
+		write(strconv.Itoa(len(set)))
+		for _, member := range set {
 			write(member)
 		}
 	}

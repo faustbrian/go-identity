@@ -20,3 +20,6 @@
   differently is a different request; encode an empty set as `[]`. Refuse
   a delete result without a phase, and document that a delete's 202 means
   repeating the same request.
+- Spell float operands in the ECMAScript Number-to-String form of RFC 8785
+  (JCS), so integrators' natural serialization is canonical, and carry `set`
+  only on string_set values.
