@@ -26,6 +26,11 @@ type requestCaptchaWork struct {
 	borrowed                    []byte
 	cancel                      context.CancelFunc
 	conflict                    bool
+	rejected                    error
+}
+
+func (s *requestCaptchaWork) CaptchaRejected(err error) bool {
+	return s.rejected != nil && errors.Is(err, s.rejected)
 }
 
 var _ magiclink.CaptchaRequester = (*requestCaptchaWork)(nil)
@@ -91,7 +96,7 @@ func TestRequestCaptchaDispatchPreservesOriginalInputAndOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"committed", "unknown", "conflict", "in-progress", "not-committed", "committed-error", "panic", "canceled", "changed-keyed-intent"} {
+	for _, mode := range []string{"committed", "unknown", "conflict", "in-progress", "not-committed", "captcha-rejected", "refused-other", "committed-error", "panic", "canceled", "changed-keyed-intent"} {
 		t.Run(mode, func(t *testing.T) {
 			c, native := requestCaptchaFixture(t)
 			c.DeliveryLocale = &magiclinkhttp.RequestDeliveryLocaleConfig{SupportedLocales: []string{"en", "fi"}, DefaultLocale: "en"}
@@ -110,6 +115,18 @@ func TestRequestCaptchaDispatchPreservesOriginalInputAndOutcome(t *testing.T) {
 			case "not-committed":
 				native.outcome = identity.CommitOutcomeNotCommitted
 				wantStatus, wantOutcome = http.StatusForbidden, "not_committed"
+			case "captcha-rejected":
+				native.outcome = identity.CommitOutcomeNotCommitted
+				native.rejected = errors.New("synthetic provider rejection")
+				native.failure = native.rejected
+				wantStatus, wantOutcome = http.StatusForbidden, "not_committed"
+			case "refused-other":
+				// A refusal the owner does not classify as a CAPTCHA rejection
+				// keeps the generic failure.
+				native.outcome = identity.CommitOutcomeNotCommitted
+				native.rejected = errors.New("synthetic provider rejection")
+				native.failure = errors.New("synthetic private failure")
+				wantOutcome = "not_committed"
 			case "committed-error":
 				native.failure = errors.New("synthetic private failure")
 				wantOutcome = "committed"
@@ -136,6 +153,9 @@ func TestRequestCaptchaDispatchPreservesOriginalInputAndOutcome(t *testing.T) {
 			var ack magiclinkhttp.RequestResponse
 			if response.Code != wantStatus || json.Unmarshal(response.Body.Bytes(), &ack) != nil || ack.Accepted != (mode == "committed") || ack.CommitOutcome != wantOutcome || ack.CommandID != "AQEBAQEBAQEBAQEBAQEBAQ" {
 				t.Fatalf("selected native outcome: status=%d outcome=%q, want %d/%s", response.Code, ack.CommitOutcome, wantStatus, wantOutcome)
+			}
+			if (mode == "captcha-rejected") != strings.Contains(response.Body.String(), `"captcha_rejected"`) {
+				t.Fatal("CAPTCHA rejection code did not follow the owner's classification", response.Body.String())
 			}
 			if native.captchaCalls != 1 || native.ordinaryCalls != 0 || native.calls != 1 || native.reads != 1 || native.rate.calls != 2 {
 				t.Fatal("selected request retried, fell back or changed original rate admission")

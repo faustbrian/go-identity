@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `NewFeatureWithRequestCaptcha` requires the owner to implement
+  `RequestCaptchaRejecter`, and reports a provider rejection as 403
+  `captcha_rejected` with `not_committed`, so clients retry the same key with
+  a new token.
+
 - Return credential-free HTTP 403 `signup_disabled` and `risk_denied` for typed
   authenticated native callback refusals. Contradictory committed results stay
   unavailable; existing localized catalogs reuse their generic denial message.

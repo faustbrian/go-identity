@@ -341,6 +341,12 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 			}
 			a.out.CommandID = result.CommandID
 			a.out.CommitOutcome = outcome(result.Outcome)
+			if rejecter, ok := captcha.(RequestCaptchaRejecter); ok && captcha != nil && e != nil && result.Outcome == identity.CommitOutcomeNotCommitted && rejecter.CaptchaRejected(e) && r.Context().Err() == nil {
+				// The provider rejected the token before any request effect and
+				// the key is usable again at once: retry it with a new token.
+				reject(w, r, failure{status: http.StatusForbidden, code: "captcha_rejected"})
+				return
+			}
 			if e != nil || r.Context().Err() != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return

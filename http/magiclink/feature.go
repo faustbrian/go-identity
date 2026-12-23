@@ -28,8 +28,16 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 	return newFeature(c, m, nil)
 }
 
+// RequestCaptchaRejecter classifies the selected CAPTCHA request owner's
+// errors: true only for its definite provider rejection, after which the same
+// idempotency key is admitted again at once with a new provider response.
+type RequestCaptchaRejecter interface {
+	CaptchaRejected(error) bool
+}
+
 // NewFeatureWithRequestCaptcha selects CAPTCHA-protected link delivery. Request
-// is required and its same Service must implement magiclink.CaptchaRequester.
+// is required and its same Service must implement magiclink.CaptchaRequester
+// and RequestCaptchaRejecter.
 // Only this request profile accepts the opaque token; provider verification and
 // protected delivery remain native-owned. The ordinary request is not a fallback.
 func NewFeatureWithRequestCaptcha(c FeatureConfig) (identityhttp.Feature, error) {
@@ -37,7 +45,7 @@ func NewFeatureWithRequestCaptcha(c FeatureConfig) (identityhttp.Feature, error)
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	owner, ok := c.Request.Service.(magiclink.CaptchaRequester)
-	if !ok {
+	if _, classifies := c.Request.Service.(RequestCaptchaRejecter); !ok || !classifies {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	v := reflect.ValueOf(owner)
@@ -91,7 +99,11 @@ func requestWire(c RequestConfig, captcha bool) *identityhttp.WireOperation {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
 	}
 	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
-	codes := map[string]any{"type": "string", "enum": []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "signup_disabled", "unavailable", "conflict", "in_progress"}}
+	enum := []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "denied", "signup_disabled", "unavailable", "conflict", "in_progress"}
+	if captcha {
+		enum = append(enum, "captcha_rejected")
+	}
+	codes := map[string]any{"type": "string", "enum": enum}
 	success := object([]string{"accepted", "commitOutcome", "commandID"}, map[string]any{"accepted": map[string]any{"const": true}, "commitOutcome": map[string]any{"const": "committed"}, "commandID": id})
 	failed := object([]string{"accepted", "commitOutcome", "error"}, map[string]any{"accepted": map[string]any{"const": false}, "commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "committed", "not_committed", "unknown", "conflict", "in_progress"}}, "commandID": id, "error": codes})
 	if c.Localization != nil {

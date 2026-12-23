@@ -51,9 +51,12 @@ For CAPTCHA-protected delivery, select `NewFeatureWithRequestCaptcha` and supply
 the same native request owner configured for CAPTCHA. The same JSON request then
 requires `captchaToken`, an opaque string of 1–8192 UTF-8 bytes. The field is
 write-only; it is never part of the acknowledgement. On retry, keep the original
-request, token, and key. Native processing owns verification, evidence, and
-delivery. The ordinary constructor does not accept `captchaToken` and there is no
-automatic fallback.
+request and key; the token is not request intent. Native processing owns
+verification, evidence, and delivery. A provider rejection is 403
+`captcha_rejected` with `not_committed`: retry the same Idempotency-Key with a
+new provider response. The owner must implement `RequestCaptchaRejecter`. The
+ordinary constructor does not accept `captchaToken` and there is no automatic
+fallback.
 
 ## API and outcomes
 
