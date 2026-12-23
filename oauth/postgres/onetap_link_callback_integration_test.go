@@ -180,6 +180,10 @@ func TestOneTapLinkCallbackLinksOnlyTheSignedInUser(t *testing.T) {
 	if foreignOutcome, err := f.completion.RecoverLink(ctx, foreignQuery, oneTapLinkRecoveryCaller(oneTapLinkOtherUser, flow.FlowID)); err == nil && foreignOutcome.Outcome == identity.CommitOutcomeCommitted {
 		t.Fatal("another user recovered the link outcome")
 	}
+	// The victim's real query under another user's caller is refused.
+	if stolen, err := f.completion.RecoverLink(ctx, query, oneTapLinkRecoveryCaller(oneTapLinkOtherUser, flow.FlowID)); !errors.As(err, &forbidden) || stolen.CommandID != "" {
+		t.Fatal("another user's caller recovered the victim's link outcome", err)
+	}
 	if f.linked(t, oneTapLinkUser, "linked-subject") != 1 {
 		t.Fatal("a link retry linked again")
 	}
@@ -272,12 +276,25 @@ func TestOneTapLinkFactorFenceRefusesChangesInsideWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	version := func() uint64 {
+		t.Helper()
+		var v uint64
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT version FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, oneTapStartTenant, oneTapLinkUser).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	var forbidden identity.ForbiddenError
 	flows, grants, linkGrants := oneTapLinkStartCounts(t, f.oneTapLinkSignedIn)
+	before := version()
 	armed.Store(true)
-	if _, err := link.StartLink(ctx, f.request(t, "link-factor-race-start")); err == nil {
-		t.Fatal("a factor change inside the start's Work was not refused")
+	if _, err := link.StartLink(ctx, f.request(t, "link-factor-race-start")); !errors.As(err, &forbidden) {
+		t.Fatal("a factor change inside the start's Work was not refused by the fence", err)
 	}
 	armed.Store(false)
+	if version() <= before {
+		t.Fatal("the start's factor generation did not advance after its read")
+	}
 	if after, afterGrants, afterLink := oneTapLinkStartCounts(t, f.oneTapLinkSignedIn); after != flows || afterGrants != grants || afterLink != linkGrants {
 		t.Fatal("a refused start left effects", after, afterGrants, afterLink)
 	}
@@ -287,11 +304,15 @@ func TestOneTapLinkFactorFenceRefusesChangesInsideWork(t *testing.T) {
 		t.Fatal("start the link flow", err)
 	}
 	request := f.callback(t, flow, "raced-subject")
+	before = version()
 	armed.Store(true)
-	if _, err := completion.Link(ctx, request); err == nil {
-		t.Fatal("a factor change inside the callback's Work was not refused")
+	if _, err := completion.Link(ctx, request); !errors.As(err, &forbidden) {
+		t.Fatal("a factor change inside the callback's Work was not refused by the fence", err)
 	}
 	armed.Store(false)
+	if version() <= before {
+		t.Fatal("the callback's factor generation did not advance after its read")
+	}
 	if state, erased := f.flowState(t, flow.FlowID); state != "issued" || erased || f.linked(t, oneTapLinkUser, "raced-subject") != 0 {
 		t.Fatal("a refused callback left effects", state, erased)
 	}

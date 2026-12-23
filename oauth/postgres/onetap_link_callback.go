@@ -94,12 +94,14 @@ type OneTapLinkCallbackRequest struct {
 }
 
 // OneTapLinkCallbackResult is the original link command's outcome. Replayed
-// reports a known outcome that this call did not commit. No session or other
-// credential is delivered.
+// is false only when this call applied the link itself; RecoverLink always
+// reports true. RetryAfter is the coordinator's hint for a retryable outcome.
+// No session or other credential is delivered.
 type OneTapLinkCallbackResult struct {
-	CommandID identity.CommandID
-	Outcome   identity.CommitOutcome
-	Replayed  bool
+	CommandID  identity.CommandID
+	Outcome    identity.CommitOutcome
+	Replayed   bool
+	RetryAfter time.Duration
 }
 
 func (s *OneTapLinkCompletionService) coordinator(p *oneTapLinkCallbackPhase) (*kernel.Coordinator, error) {
@@ -174,7 +176,7 @@ func (s *OneTapLinkCompletionService) Link(ctx context.Context, r OneTapLinkCall
 	}
 	out.CommandID = p.binding.CommandID
 	receipt, err := coordinator.ExecutePreparedFeature(ctx, p.original, plan)
-	out.Outcome = receipt.Outcome
+	out.Outcome, out.RetryAfter = receipt.Outcome, receipt.RetryAfter
 	out.Replayed = !p.applied
 	return out, err
 }
@@ -262,11 +264,13 @@ func (s *OneTapLinkCompletionService) authenticate(ctx context.Context, r OneTap
 		directory: kernel.DirectoryAuthorityAdmission{Query: q, GlobalVersion: directory.GlobalVersion, TenantVersion: directory.TenantVersion}}, nil
 }
 
-// LinkRecoveryQuery derives the exact link callback command of the flow that
-// user started, from the original start command stored beside the flow's
-// custody. It needs no browser, provider or session credential and grants no
-// recovery authority; RecoverLink authorizes the caller. A flow that was never
-// started by this owner is refused.
+// LinkRecoveryQuery derives the exact link callback command for flow and user
+// from the original start command stored in the flow's grant custody row,
+// whether or not that grant was erased. It needs no browser, provider or
+// session credential and is not proof that user started the flow: another
+// user derives a different command with no outcome. It grants no recovery
+// authority; RecoverLink authorizes the caller. A flow without custody from
+// this owner is Forbidden.
 func (s *OneTapLinkCompletionService) LinkRecoveryQuery(ctx context.Context, flow identity.PreAuthTransactionID, user identity.UserID) (identity.RecoveryQuery, error) {
 	if ctx == nil || s == nil || s.start == nil || s.start.link == nil || user == "" {
 		return identity.RecoveryQuery{}, identity.InvalidInputError{Field: "oauth_onetap_link_recovery"}
@@ -306,9 +310,12 @@ func (s *OneTapLinkCompletionService) LinkRecoveryQuery(ctx context.Context, flo
 		OperationID: b.OperationID, RecordID: b.RecordID}, nil
 }
 
-// RecoverLink returns the original link command's historical outcome through
-// current recovery policy and the user-bound flow scope. It never needs a
-// browser, provider or session credential, and it links nothing.
+// RecoverLink returns the historical outcome of the link callback command named
+// by q, normally from LinkRecoveryQuery. The coordinator authorizes caller on
+// the query's user resource under current recovery policy; a query for another
+// user's command is Forbidden. A command with no journaled outcome returns the
+// coordinator's not-found error. It needs no browser, provider or session
+// credential, and it links nothing.
 func (s *OneTapLinkCompletionService) RecoverLink(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext) (OneTapLinkCallbackResult, error) {
 	if ctx == nil || s == nil || s.start == nil || s.start.link == nil {
 		return OneTapLinkCallbackResult{}, identity.InvalidInputError{Field: "oauth_onetap_link_recovery"}
@@ -331,7 +338,7 @@ func (s *OneTapLinkCompletionService) RecoverLink(ctx context.Context, q identit
 	if receipt.Feature == nil || receipt.Feature.Operation != kernel.OneTapLinkCallbackOperation() || receipt.Binding.UserID != q.UserID || receipt.Binding.RecordID != q.RecordID {
 		return OneTapLinkCallbackResult{}, identity.UnavailableError{}
 	}
-	return OneTapLinkCallbackResult{CommandID: receipt.Binding.CommandID, Outcome: receipt.Outcome, Replayed: true}, err
+	return OneTapLinkCallbackResult{CommandID: receipt.Binding.CommandID, Outcome: receipt.Outcome, Replayed: true, RetryAfter: receipt.RetryAfter}, err
 }
 
 func (OneTapLinkCompletionConfig) Format(s fmt.State, _ rune) { _, _ = s.Write([]byte("[REDACTED]")) }
