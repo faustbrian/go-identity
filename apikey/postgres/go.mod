@@ -13,7 +13,7 @@ require (
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identifier/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261222154141-d7b976d1d5f9
+	github.com/faustbrian/go-identity v0.0.0-20261223102525-023a920c6877
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261221110501-9366c84d55e5
 	github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261114073828-edc2a6e33a3e
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838
@@ -34,7 +34,7 @@ require (
 	github.com/faustbrian/go-identity/risk v0.0.0-20261212140937-229fbe7314ab
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261129232516-f70d32512680
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261213043911-2f177856d9a4
-	github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c
+	github.com/faustbrian/go-identity/session v0.0.0-20261223132638-c1d8d785fd6e
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261213055117-b0f021440f6d
 	github.com/faustbrian/go-migrations/v3 v3.2.2
 	github.com/faustbrian/go-organization v0.0.0-20261202083413-04c3c75c2bf0
