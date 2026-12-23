@@ -29,11 +29,6 @@ func otpSendCaptchaPreparationFixture(t *testing.T, suppressed bool) (identity.C
 	final := original
 	_, evidence := captchaUsePlanFixture(t)
 	final.CaptchaEvidence = cloneCaptchaEvidencePlan(evidence.CaptchaEvidence)
-	id, err := OTPSendCaptchaIssuanceID(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	final.CaptchaEvidence.IssuanceCommandID = string(id)
 	final.Contributors = append(append([]ContributorDescriptor(nil), original.Contributors...),
 		ContributorDescriptor{Owner: "identity/risk/postgres", ContractID: "identity.risk.store", Version: 1})
 	if !suppressed {
@@ -74,8 +69,8 @@ func TestOTPSendCaptchaPreparationRetainsOriginalDeclaration(t *testing.T) {
 
 func TestOTPSendCaptchaPreparationConservesExactPlan(t *testing.T) {
 	for name, change := range map[string]func(*identity.CommandBinding, *CommandPlan){
-		"foreign issuance": func(_ *identity.CommandBinding, p *CommandPlan) {
-			p.CaptchaEvidence.IssuanceCommandID = "AgICAgICAgICAgICAgICAg"
+		"issuance is the consumer": func(b *identity.CommandBinding, p *CommandPlan) {
+			p.CaptchaEvidence.IssuanceCommandID = string(b.CommandID)
 		},
 		"risk participant omitted": func(_ *identity.CommandBinding, p *CommandPlan) { p.Contributors = p.Contributors[:4] },
 		"changed original audit":   func(_ *identity.CommandBinding, p *CommandPlan) { p.Audits[0].BindingDigest[0]++ },
@@ -151,33 +146,5 @@ func TestOTPSendCaptchaPreservesOriginalFields(t *testing.T) {
 	foreign.CommandID = "BAQEBAQEBAQEBAQEBAQEBA"
 	if sameOTPSendCaptchaIntent(issuedOriginal, build(otpSendPreAuthOperation(), foreign, generated, captcha)) {
 		t.Fatal("generated issuance changed its original binding")
-	}
-}
-
-func TestOTPSendCaptchaIssuanceRetainsOriginalIdentity(t *testing.T) {
-	issued, _, _ := otpSendCaptchaPreparationFixture(t, false)
-	suppressed, _, _ := otpSendCaptchaPreparationFixture(t, true)
-	id, err := OTPSendCaptchaIssuanceID(issued)
-	if err != nil || id == issued.CommandID {
-		t.Fatal("original issuance must differ from its consumer", err)
-	}
-	hidden, err := OTPSendCaptchaIssuanceID(suppressed)
-	if err != nil || hidden != id {
-		t.Fatal("suppressed send derived a distinguishable issuance", err)
-	}
-	anonymous, err := AnonymousSigninCaptchaIssuanceID(identity.CommandBinding{})
-	if err == nil && anonymous == id {
-		t.Fatal("issuance identity aliases another action")
-	}
-	other := issued
-	other.TenantID = "another-tenant"
-	foreign, err := OTPSendCaptchaIssuanceID(other)
-	if err != nil || foreign == id {
-		t.Fatal("original issuance crossed tenant scope", err)
-	}
-	session := issued
-	session.SchemaID = "identity-otp-send"
-	if _, err := OTPSendCaptchaIssuanceID(session); err == nil {
-		t.Fatal("session send selected anonymous CAPTCHA issuance")
 	}
 }

@@ -2,10 +2,16 @@
 
 ## Unreleased
 
+- Add `PreparationRefusedError` and the opt-in
+  `FeatureAdmissionReleaseContributor`. A definite gated-admission refusal
+  before the generation start marker releases only that attempt's own live
+  lease, by generation and owner, writing no result, so the same idempotency
+  key can be admitted again at once. Started or foreign leases never release.
+
 - Let the selected anonymous pre-auth `identity.otp.send` preparation retain
   one signed CAPTCHA use in its final plan, for issued and suppressed sends
-  alike. `OTPSendCaptchaIssuanceID` derives the sole issuance identity from
-  the original command. Ordinary sends and their bytes are unchanged.
+  alike, without adding any other one-use effect. Ordinary sends and their
+  bytes are unchanged.
 
 - Add `Repository.DeletionRequestState`: a primary observation of the
   user, authority, privacy-epoch and legal-hold versions a self-service

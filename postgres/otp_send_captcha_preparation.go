@@ -2,8 +2,6 @@ package postgres
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/base64"
 	"strings"
 
 	identity "github.com/faustbrian/go-identity"
@@ -23,25 +21,6 @@ func otpSendPreAuthSuppressedOperation() identity.FeatureOperation {
 
 func otpSendCaptchaOperation(op identity.FeatureOperation) bool {
 	return op == otpSendPreAuthOperation() || op == otpSendPreAuthSuppressedOperation()
-}
-
-// OTPSendCaptchaIssuanceID derives the sole distinct CAPTCHA issuance identity
-// for one original anonymous pre-auth identity.otp.send command. Issued and
-// suppressed sends of the same command derive the same identity, so CAPTCHA
-// custody cannot reveal whether a recipient exists. The OTP owner must still
-// require the selected proof; this identity grants no authority or retry.
-func OTPSendCaptchaIssuanceID(b identity.CommandBinding) (identity.CommandID, error) {
-	if b.ValidateFor(otpSendPreAuthOperation()) != nil && b.ValidateFor(otpSendPreAuthSuppressedOperation()) != nil {
-		return "", invalidPreparation()
-	}
-	// Canonical tenant and command IDs exclude the separator. Keep this action's
-	// issuance distinct from signup, reset, magic-link and signin proofs.
-	digest := sha256.Sum256([]byte("identity-otp-send-captcha-issuance-v1\x00" + string(b.TenantID) + "\x00" + string(b.CommandID)))
-	id, err := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(digest[:16]))
-	if err != nil || id == b.CommandID {
-		return "", invalidPreparation()
-	}
-	return id, nil
 }
 
 func otpSendCaptchaSelected(p CommandPlan) bool {
@@ -68,8 +47,10 @@ func validOTPSendCaptchaPlan(b identity.CommandBinding, p CommandPlan) bool {
 			return false
 		}
 	}
-	id, err := OTPSendCaptchaIssuanceID(b)
-	return err == nil && p.CaptchaEvidence.IssuanceCommandID == string(id) && validateCaptchaEvidencePlan(b, p) == nil
+	// Each admission attempt verifies under its own issuance identity, so a
+	// rejected token never burns the send's idempotency key. The final plan
+	// still binds exactly one signed use to this consuming command.
+	return validateCaptchaEvidencePlan(b, p) == nil
 }
 
 func otpSendCaptchaField(f identity.FeatureField) bool {
