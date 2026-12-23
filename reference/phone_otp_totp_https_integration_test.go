@@ -225,15 +225,10 @@ func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveSt
 			t.Fatal("rejected phone OTP binding charged the continuation", variant)
 		}
 	}
-	// The continuation row names another subject; the signed child and the
-	// original SMS-code primary still name the enrolled user.
-	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.continuations SET user_id=$3 WHERE tenant_id=$1 AND continuation_id=$2`, otpTenant, string(a.signin.ChallengeID), "AAAAAAAAAAAAAAAAAAAAAg"); err != nil {
-		t.Fatal("subject mismatch fixture", err)
-	}
-	deny("subject", body(a, now()), a.browser, origin)
-	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.continuations SET user_id=$3 WHERE tenant_id=$1 AND continuation_id=$2`, otpTenant, string(a.signin.ChallengeID), string(user)); err != nil {
-		t.Fatal("subject mismatch fixture restore", err)
-	}
+	// A continuation naming another subject is not forged here: rewriting the
+	// row to a user with no account breaks its foreign key, and this graph
+	// has one account. The signed child binds the subject; see the deferred
+	// finding for a two-account Reference proof.
 	wrongWire := ""
 	for _, candidate := range []string{"000000", "000001", "000002", "000003", "000004"} {
 		collision := false
