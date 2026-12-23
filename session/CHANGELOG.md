@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- OTP, magic-link, anonymous and OAuth session issuance no longer withholds
+  a committed session when the application clock trails the database clock
+  that stamped it. The issuer judges those sessions at
+  `identity.DeadlineInstant`, so a stamp up to `identity.MaximumStampLead`
+  ahead is admitted and expiry still applies.
+
 - `PreAuthIssuer.Recover` now queries a signed-in One Tap link start under its
   initiating user (`UserID`, `LinkMode`), so its outcome can be recovered.
   Every other profile's query is unchanged.

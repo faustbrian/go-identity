@@ -376,6 +376,20 @@ func (s *SessionIssuer) Issue(ctx context.Context, p PreparedIssuance) (out Issu
 		return out, err
 	}
 	now := s.config.Clock.Now()
+	if s.otp || s.magicLink || s.anonymous || s.oauth != noOAuthIssuance {
+		// These commits stamp the session and its authentication on database
+		// time, while this check reads the application clock. Judge at the
+		// latest of the two: a stamp up to identity.MaximumStampLead ahead is
+		// admitted, and every deadline is still judged no earlier than now.
+		// Issuance stamped on this clock keeps its exact not-before checks.
+		stamped, e := out.Session.Bindings()
+		if e != nil {
+			return out, ErrInvalidIssuance
+		}
+		if now, e = identity.DeadlineInstant(now, stamped.IssuedAt, stamped.LastActivityAt, out.Session.authenticatedAt()); e != nil {
+			return out, ErrInvalidIssuance
+		}
+	}
 	if s.trustedDevice {
 		if err := validateTrustedDeviceIssuanceAt(out.Session, now); err != nil {
 			return out, err
