@@ -9,7 +9,7 @@ require (
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
 	github.com/faustbrian/go-identity v0.0.0-20261222073154-0fc235c54d2f
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053
-	github.com/faustbrian/go-identity/http v0.0.0-20261217125008-4dd8e2738b2d
+	github.com/faustbrian/go-identity/http v0.0.0-20261223212508-9d55394789f7
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261220081957-1eef5724f4d1
 	github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d
 	github.com/faustbrian/go-identity/session v0.0.0-20261223080450-337aff85c13d
