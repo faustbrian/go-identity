@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add DeadlineInstant and MaximumStampLead for checks that read database
+  time but judge records the application clock stamped. They judge only the
+  deadlines on database time, at the latest stamp when the database clock
+  trails it, and refuse a stamp more than five seconds ahead with
+  ErrStampAhead.
+
 - Add `OperationContext.CommandID` as the hook dedupe key,
   `HookObservation.Replayed` for exact keyed replays (act on the first
   terminal outcome per command), and `HookRejectedError` for before-hook
