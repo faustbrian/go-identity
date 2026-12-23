@@ -35,11 +35,16 @@ type signinCallbackFlow struct {
 	denied       bool
 }
 
-func (f *signinCallbackFlow) destroy() {
+func (f *signinCallbackFlow) destroy() { f.destroyWith(context.Background()) }
+
+// destroyWith keeps the caller's values but not its cancellation: proof
+// destruction must still run after the request is cancelled.
+func (f *signinCallbackFlow) destroyWith(ctx context.Context) {
 	if f == nil {
 		return
 	}
-	_ = f.stateProof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
+	//glippy:ignore context/no-background -- proof destruction must run even after the caller is cancelled.
+	_ = f.stateProof.Transfer(context.WithoutCancel(ctx), func(context.Context, []byte) error { return nil })
 	f.stateProof = capability.Proof{}
 	clear(f.pkce.ciphertext)
 	f.pkce.ciphertext = nil

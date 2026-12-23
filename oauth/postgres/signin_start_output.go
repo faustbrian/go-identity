@@ -339,7 +339,7 @@ func (p *signinStartPhase) committedRedirect(ctx context.Context) (oauth.SigninS
 	if err := sessionpg.RequirePreAuth(ctx, p.service.pool.Raw(), p.service.config.Session, p.flow); err != nil {
 		return oauth.SigninStartResult{}, err
 	}
-	var redirect *url.URL
+	var redirect url.URL
 	if p.input.TokenMode {
 		// The platform client asks the provider itself; no authorization
 		// request is built and the PKCE verifier is never released.
@@ -355,10 +355,11 @@ func (p *signinStartPhase) committedRedirect(ctx context.Context) (oauth.SigninS
 		if err != nil {
 			return oauth.SigninStartResult{}, err
 		}
-		redirect, err = url.Parse(request.URL())
-		if err != nil || redirect == nil {
+		parsed, err := url.Parse(request.URL())
+		if err != nil || parsed == nil {
 			return oauth.SigninStartResult{}, identity.UnavailableError{}
 		}
+		redirect = *parsed
 	}
 	// A terminal coordinator receipt proves the original write, not current
 	// authority to resume the browser redirect. Replays must retain its frozen
@@ -374,5 +375,5 @@ func (p *signinStartPhase) committedRedirect(ctx context.Context) (oauth.SigninS
 	if p.input.TokenMode {
 		return oauth.SigninStartResult{State: v.State, Nonce: v.Nonce, TransactionID: b.RecordID, ExpiresAt: expires}, nil
 	}
-	return oauth.SigninStartResult{RedirectURI: *redirect, TransactionID: b.RecordID, ExpiresAt: expires}, nil
+	return oauth.SigninStartResult{RedirectURI: redirect, TransactionID: b.RecordID, ExpiresAt: expires}, nil
 }

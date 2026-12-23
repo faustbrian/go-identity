@@ -150,7 +150,7 @@ func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCa
 	if err != nil {
 		return out, err
 	}
-	defer flow.destroy()
+	defer flow.destroyWith(ctx)
 	if flow.erased && (token != nil || flow.binding.Input.TokenMode) {
 		return out, oauth.SigninTokenReplayedError{}
 	}
