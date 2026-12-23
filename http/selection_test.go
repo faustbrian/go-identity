@@ -74,8 +74,15 @@ func TestCanonicalProviderRefreshStoredSynchronizer(t *testing.T) {
 }
 
 func TestCanonicalOAuthLinkStartStoredSynchronizer(t *testing.T) {
+	for _, operation := range []string{"identity.account.link-start", "identity.account.link-token"} {
+		t.Run(operation, func(t *testing.T) { proveOAuthLinkStoredSynchronizer(t, operation) })
+	}
+}
+
+func proveOAuthLinkStoredSynchronizer(t *testing.T, operation string) {
+	t.Helper()
 	stored := identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}
-	c := identityhttp.CanonicalOperationConfig{Owner: "identity/oauth", OperationID: "identity.account.link-start", Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), CSRF: stored, MaximumSerializedBytes: 16384}
+	c := identityhttp.CanonicalOperationConfig{Owner: "identity/oauth", OperationID: operation, Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), CSRF: stored, MaximumSerializedBytes: 16384}
 	if _, err := identityhttp.NewCanonicalOperation(c); err != nil {
 		t.Fatal("native stored synchronizer rejected", err)
 	}

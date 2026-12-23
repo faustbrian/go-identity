@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `identity.account.link-token` accepts the original stored session
+  synchronizer profile, like link-start: its native owner checks the session's
+  CSRF token in protected work, not a separately aged transport token.
+
 - Select the stored-session synchronizer for `identity.oauth.logout-start`,
   as for the other native provider operations.
 
