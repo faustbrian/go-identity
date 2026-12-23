@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2+: 24/67 · W3: 0/67 · slots busy: 12/12 (2026-12-22 18:10 UTC)
+# W1+: 67/67 · W2 by v1 operation coverage: 125/329 ops covered, 79 W2 queue items · W3: 0/67 · slots busy: 12/12 (2026-12-23 01:35 UTC)
 
-Overall launch-scope estimate: ~72–76% (judgment). Landed 13:50–18:10 UTC: risk/valkey replay_completed.v1 (outbox 01a44d6, go-identity 4bde8383..901d5019) and epoch_unavailable.v1 S1+S2 (525fd605, retire_epoch audit 3432e626); OAuth AS discovery aa07b46f, RFC 9728 root (go-oauth-server 22075e3) + HTTP/Reference resource verification 5947e82a/017c0468; SSO OAuth2/SAML enabled cutover (go-sso 3c38722, go-identity da8824fb) closing sso/postgres W2; sso root v1 contracts begun (go-sso 718bba3..955a735: enforcement/break-glass roots, v1 typed + 84 per-operation errors); One Tap link kernel/session root cacc4621; email current-address Reference a7eebb0b; MFA security-key reset B-3a 89ecbe81; go-organization member team sets 8cc5cfc; go-passkey #24 a922af2. Decision: v1 PUBLIC_CONTRACTS shapes are authoritative for sso and apikey roots (facades over native). Proxy anonymize/delete and unlink cascade deferred (privacy/owner).
+Overall launch-scope estimate: ~50–60% (judgment; lowered from 72–76% after the v1 coverage sweep). USER DECISION 2026-12-23: W2 counts v1 operations and behaviour only; native Go names/shapes are recorded as reviewed naming corrections (no pure-naming facades; typed errors with stable identities kept). Sweep artifacts: ~/.cache/golib-identity-claude/contracts_sweep/ (operations.md coverage matrix, corrections/<repo>.md naming record, W2_QUEUE.md = 91 rows, 79 W2, 12 deferred). Landed since 18:10: risk/valkey epoch_unavailable complete (ed460782), global-compromise kernel consumer and checkpoint (d359f3e4, 8eefec3c), v1 error identities (9fd47d8e); CAPTCHA managed serving (1450d68a); OAuth discovery, RFC 9728 and challenger (5947e82a..8401eea2, go-oauth-server 52eb187); One Tap link b2 (09fd6cf8) and MFA guard (5efb3e78), go-capability #71; keyed denials admin-set/link-start (da00db93); email OTP reset denials (16682177); apikey retained revision (4affe0e7); SSO break-glass expiry kernel (70e56a0e); go-sso enforcement v1 and domains table (e7ecc584, main green).
 
 ## Unit table
 
@@ -78,45 +78,29 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 ## Running
 
-Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md; one heavy PostgreSQL/Valkey run at a time under heavy-lock.sh. Every commit gets one independent review before push; decisions in ~/.cache/golib-identity-claude/decisions.log.
+Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md; one heavy PostgreSQL/Valkey run at a time under heavy-lock.sh; every commit gets one independent review before push; decisions in ~/.cache/golib-identity-claude/decisions.log.
 
 - primary → dispatch, review routing, status
-- risk_valkey_topology → epoch_unavailable S3 landing (outbox CanonicalLifecycleIndexSQL export, Reference)
-- sso_registry → sso root v1: enforcement.update (domains table), break-glass issue/consume v1 shapes, go-capability PrepareSSOBreakGlassUntil + kernel bound
-- password_change → oauth-server: resource-verify test follow-ups, RFC 9728 §5 challenge
-- onetap_retirement → go-capability #71 (link grants) + session/postgres b2 landing, then stops
-- onetap_link_c → One Tap link oauth/postgres c1 start, c2 callback (HANDOFF-onetap-link.md)
-- impersonation_status → HTTP member.update role/team sets, Reference
-- mfa_security_key → B-3b security-key enrollment Reference, then B-3c
-- apikey_revision → N3 retained revision landing; W2 gaps (revoke disposition, archive revocation, cleanup, fixed-window, secret profile, v1 facade)
-- email_current_address → email OTP reset W2 denials, /v1/otp/check, email current-address gaps
-- ci_lint_sweep → DEVELOP-8905 keyed denials: admin-set, anonymous upgrade, OAuth link start, then MFA factor + other OAuth owners
+- sso_registry → bisect "required SSO did not deny password-only sign-in" on go-identity main; go-capability #72 merge; 1.2 companion; 1.3/1.4
+- risk_valkey_topology → identity/risk global_compromise 9.3a–9.4
+- password_change → oauth-server slice 1a fixes, 1b–1d JWT access, then cleanup/rotation/audience/errors
+- onetap_link_c → One Tap link c2 RecoverLink fix, pins, push c1/c2
+- otp_send_captcha → CAPTCHA on identity.otp.send (6 layers), then 14 more attachment targets
+- apikey_revision → revoke disposition (kernel event pair), archive revocation, cleanup, quotas, secret profile, queue rows
+- email_current_address → /v1/otp/check landing; email current-address sole-verified start and gaps
+- ci_lint_sweep → DEVELOP-8905: anonymous upgrade, MFA factor, OAuth reauth landing; remaining OAuth owners
+- impersonation_status → member.update role/team sets HTTP + Reference; organization/authorization queue rows
+- mfa_security_key → B-3b-1 security-key enrollment service, B-3b-2, B-3c; mfa queue rows
 - session_valkey_family → tenant lifecycle control-plane re-review
-- phone_signin_ref → phone sign-in Reference steps (b)-(e)
-- passkey_rs256 → Reference RS256 pins after go-passkey #24 (a922af2)
-- totp_pairwise_integration → CAPTCHA restart-model serving proof
+- passkey_rs256 → passkey already-deleted Reference proof; passkey queue rows
+- phone_signin_ref → phone sign-in Reference steps (b)–(e)
+- org_native_hold → identity/identitytest queue rows
 
-Held for us by another session: DEVELOP-7861 clock work; go-identifier /v3 bump DEVELOP-8715 announced before push. DEVELOP-7760 contention-oracle fix on its branch.
+Held by another session: DEVELOP-7861 clock work; go-identifier /v3 bump DEVELOP-8715; it also lands go-sso 8851/7850 and tracks DEVELOP-8958.
 
 ## Ready
 
-| Assignment | Unit → W2 | Next profile | Writable paths |
-|---|---|---|---|
-| P2-tenant | identity/postgres | Native lifecycle representative bounded query | postgres/tenant_* |
-| P2-impersonation-query | identity/impersonation/postgres | Bounded original-status checkpoint query | impersonation/postgres/status_* |
-| P2-onetap-lifecycle | identity/oauth/onetap | Consume pending/reserved flows on global_compromise and social_provider_unlink | oauth/postgres onetap |
-| P2-mfa-securitykey-signin | identity/mfa | Reference sign-in completion (B-3c) | reference mfa_security_key* |
-| P2-sso-multidomain | sso/postgres | Native multi-domain enforcement (v1 VerifiedDomains) | sso/postgres enforcement* |
-| P2-apikey-facade | identity/apikey | v1 Service facade over capability-split native | apikey root |
-| P2-otp-check-http | identity/otp | /v1/otp/check HTTP + Reference mount | http/otp, reference otp* |
-| P2-capability-postgres | capability-postgres | Native composed use of selected OTP recipient/consumption | go-capability postgres |
-| P2-scim-org | scim/organization | Managed connection target authority | go-scim organization |
-| P2-identity-http | identity/http | Native/Reference required-change composition | http, reference |
-| P2-identitytest | identity/identitytest | Organization delete helper (upstream owner) | identitytest |
-| P2-oauth-postgres | identity/oauth/postgres | Inventory W2 gaps vs v1 PUBLIC_CONTRACTS | oauth/postgres (non-onetap) |
-| P2-session-postgres | identity/session/postgres | Inventory W2 gaps vs v1 PUBLIC_CONTRACTS | session/postgres |
-| P2-organization-root | organization | Inventory v1 PUBLIC_CONTRACTS shape gaps | go-organization root |
-| P2-webauthn | webauthn | Inventory W2 gaps vs v1 | go-webauthn |
+Authoritative queue: ~/.cache/golib-identity-claude/W2_QUEUE.md (79 W2 rows by unit, security order). Unassigned: identity (8), identity/reference (14), identity/oauth (6), identity/delivery (2), identity/i18n (1), identity/risk/hibp (1), identity/http (1). Next lanes take these as slots free.
 
 ## Open deferred Linear issues per unit
 
