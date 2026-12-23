@@ -77,7 +77,9 @@ func newRoleSetFixture(t *testing.T) *roleSetFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := session.LifetimeConfig{Default: session.BrowserSession, AbsoluteTTL: time.Hour, IdleTTL: 30 * time.Minute, RefreshAfter: time.Minute, FreshFor: 15 * time.Minute}
+	// The primary stays fresh longer than the TOTP window, so the TOTP
+	// confirmation is what ages out first.
+	policy := session.LifetimeConfig{Default: session.BrowserSession, AbsoluteTTL: time.Hour, IdleTTL: 30 * time.Minute, RefreshAfter: time.Minute, FreshFor: 25 * time.Minute}
 	remember, err := session.ResolveRememberPolicy(session.BrowserSession, policy)
 	if err != nil {
 		t.Fatal(err)
@@ -313,5 +315,23 @@ func TestRoleSetFeatureRequiresItsDependencies(t *testing.T) {
 	}
 	if !strings.Contains(string(document.JSON()), "catalog_revision_moved") || !strings.Contains(string(document.JSON()), "AuthorizationAdminCookie") {
 		t.Fatal("role set OpenAPI lacks its closed errors or cookie scheme")
+	}
+}
+
+func TestRoleSetRefusesASessionOutsideTheAdministratorWriteProfile(t *testing.T) {
+	f := newRoleSetFixture(t)
+	// The TOTP was confirmed a minute ago; just inside its fifteen-minute
+	// window the same session is admitted.
+	f.now = f.now.Add(13 * time.Minute)
+	if code, body, _ := serve(t, f.handler(t), f.request(roleSetBody)); code != 200 || len(f.owner.requests) != 1 {
+		t.Fatal("fresh administrator session refused", code, body)
+	}
+	f.owner.requests, f.rate.calls = nil, nil
+	// The TOTP confirmation is now fifteen minutes old: the session is still
+	// valid, but no longer fresh enough to administer role sets.
+	f.now = f.now.Add(time.Minute)
+	code, body, _ := serve(t, f.handler(t), f.request(roleSetBody))
+	if code != 403 || body["error"] != "forbidden" || len(f.owner.requests) != 0 || len(f.rate.calls) != 0 {
+		t.Fatal("stale TOTP session reached the owner", code, body, len(f.owner.requests))
 	}
 }
