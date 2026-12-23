@@ -60,18 +60,21 @@ func TestEmailSigninSendCommittedReplaySkipsTheBudget(t *testing.T) {
 		h.ServeHTTP(w, request)
 		return w
 	}
-	// Spend the whole delivery budget with five new sends.
+	// Spend the whole destination budget with five new sends; the IP bucket
+	// (ten per hour) now holds five.
 	for i := range 5 {
 		if w := send("budget-" + string(rune('a'+i))); w.Code != http.StatusAccepted {
 			t.Fatal("delivery budget changed", i, w.Code)
 		}
 	}
-	// A genuinely new send is still refused with 429 and never reaches Send.
-	calls := s.calls
-	if w := send("new-after-budget"); w.Code != http.StatusTooManyRequests || s.calls != calls {
+	// A genuinely new send probes false, pays the spent destination bucket,
+	// and is refused with 429 without reaching Send. IP: four left.
+	calls, probes := s.calls, owner.probes
+	if w := send("new-after-budget"); w.Code != http.StatusTooManyRequests || s.calls != calls || owner.probes != probes+1 {
 		t.Fatal("a new send after the budget was not refused", w.Code)
 	}
-	// An exact replay of a committed send returns its stored receipt.
+	// An exact replay of a committed send returns its stored receipt after
+	// the destination budget is spent. IP: three left.
 	committed, err := identity.NewIdempotencyKey([]byte("budget-a"))
 	if err != nil {
 		t.Fatal(err)
@@ -89,10 +92,29 @@ func TestEmailSigninSendCommittedReplaySkipsTheBudget(t *testing.T) {
 	if w.Code != http.StatusAccepted || json.Unmarshal(w.Body.Bytes(), &out) != nil || !out.Accepted || out.CommitOutcome != "committed" || s.calls != calls+1 {
 		t.Fatal("a committed same-key replay was charged or not replayed", w.Code, w.Body.String())
 	}
-	// A probe error is never a skip: the request is charged and refused.
+	// A probe error is never a skip: the destination bucket is charged and
+	// refuses. IP: two left.
 	owner.probeErr = errors.New("probe outage")
 	if w := send("budget-a"); w.Code != http.StatusTooManyRequests || s.calls != calls+1 {
 		t.Fatal("a probe error skipped the budget", w.Code)
+	}
+	owner.probeErr = nil
+	// Committed replays from one IP still pay the IP bucket: two more pass,
+	// then the loop hits 429 at the IP limit.
+	for i := range 2 {
+		if w := send("budget-a"); w.Code != http.StatusAccepted {
+			t.Fatal("a committed replay inside the IP budget was refused", i, w.Code)
+		}
+	}
+	calls, probes = s.calls, owner.probes
+	for i := range 3 {
+		if w := send("budget-a"); w.Code != http.StatusTooManyRequests {
+			t.Fatal("a committed replay loop escaped the IP limit", i, w.Code)
+		}
+	}
+	// A flood over the IP budget never reaches the probe or Send.
+	if owner.probes != probes || s.calls != calls {
+		t.Fatal("an IP-refused request did probe or send work", owner.probes-probes, s.calls-calls)
 	}
 }
 
@@ -117,14 +139,20 @@ func TestEmailSigninSendWithoutProbeChargesReplays(t *testing.T) {
 type replayPhoneOwner struct {
 	*phoneSigninOwner
 	committed bool
+	probeErr  error
+	probes    int
 }
 
 func (o *replayPhoneOwner) KeyedSendSigninReplay(ctx context.Context, r phone.SigninSendRequest) (bool, error) {
+	o.probes++
 	if _, ok := ctx.Deadline(); !ok {
 		o.t.Error("unbounded phone replay probe")
 	}
 	if _, err := r.Bindings(); err != nil {
 		return false, err
+	}
+	if o.probeErr != nil {
+		return true, o.probeErr
 	}
 	return o.committed, nil
 }
@@ -159,10 +187,17 @@ func TestPhoneSigninSendCommittedReplaySkipsTheBudget(t *testing.T) {
 			t.Fatal("phone delivery budget changed", i, code)
 		}
 	}
-	sends := owner.sends
-	if code := send("phone-new"); code != http.StatusTooManyRequests || owner.sends != sends {
+	// A false answer pays the spent destination bucket.
+	sends, probes := owner.sends, owner.probes
+	if code := send("phone-new"); code != http.StatusTooManyRequests || owner.sends != sends || owner.probes != probes+1 {
 		t.Fatal("a new phone send after the budget was not refused", code)
 	}
+	// A probe error is never a skip.
+	owner.probeErr = errors.New("probe outage")
+	if code := send("phone-budget-a"); code != http.StatusTooManyRequests || owner.sends != sends || owner.probes != probes+2 {
+		t.Fatal("a phone probe error skipped the budget", code)
+	}
+	owner.probeErr = nil
 	owner.committed = true
 	if code := send("phone-budget-a"); code != http.StatusAccepted || owner.sends != sends+1 {
 		t.Fatal("a committed phone replay was charged or not replayed", code)

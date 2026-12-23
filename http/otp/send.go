@@ -362,15 +362,22 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 		},
 		Authenticate: func(_ *http.Request, s SendState) (SendState, error) { return s, nil },
 		Admit: func(r *http.Request, s SendState) error {
+			// Every request pays the IP bucket before any owner lookup, so
+			// replays stay throttled and an IP flood never reaches the probe.
 			// An exact keyed replay of a committed send only returns its
-			// immutable receipt, so it is not charged again. A probe error or
-			// any other state is admitted normally.
+			// immutable receipt, so it skips the destination bucket. A probe
+			// error or any other answer pays that bucket as a new send does.
+			// An IP refusal returns before the destination bucket, so its
+			// Retry-After reflects the IP bucket alone.
+			if err := signinRateError(c.Rate.AdmitDeliveryIP(r.Context(), s.input.facts, operation)); err != nil {
+				return err
+			}
 			if replay != nil {
 				if replayed, err := replay(r.Context(), s); err == nil && replayed {
 					return nil
 				}
 			}
-			return signinRateError(c.Rate.Admit(r.Context(), s.input.facts, identityhttp.AuthRateRequest{OperationID: operation, Identifier: s.input.request.Destination.Value()}))
+			return signinRateError(c.Rate.AdmitDeliveryIdentifier(r.Context(), s.input.facts, identityhttp.AuthRateRequest{OperationID: operation, Identifier: s.input.request.Destination.Value()}))
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s SendState) {
 			a := s.input.attempt
@@ -455,8 +462,10 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 // reports true only when the request's idempotency key maps, under the same
 // intent, to a committed send whose replay can never issue anything new, and
 // it answers identically for registered and absent destinations. The handler
-// then skips the transport budget for that exact replay; Send still replays
-// and authenticates the original request itself.
+// charges the IP bucket first, then skips only the destination bucket for that
+// exact replay; Send still replays and authenticates the original request
+// itself. A record retired between the probe and Send makes that one request a
+// new send without a destination debit; the IP bucket bounds that window.
 type KeyedSendReplayer interface {
 	KeyedSendReplay(context.Context, otp.SendRequest) (bool, error)
 }
