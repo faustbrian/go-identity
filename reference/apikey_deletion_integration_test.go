@@ -270,6 +270,11 @@ func (fixture *referenceAPIKeyUserDeletionFixture) prove(t *testing.T, ctx conte
 		}
 	}
 	verify(owned[0], secrets[0], true)
+	if fixture.revision == deletionRevisionAdopted {
+		// Original-revision keys keep verifying through the adopted graph.
+		verify(owned[1], secrets[1], true)
+		verify(owned[2], secrets[2], true)
+	}
 	verify(orgRecord, orgSecret, true)
 	verify(neighborRecord, neighborSecret, true)
 	installReferenceLocaleDeletion(t, ctx, f)

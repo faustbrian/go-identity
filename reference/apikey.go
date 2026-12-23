@@ -37,6 +37,9 @@ func (f FeatureSet) APIKeys() (*APIKeyService, error) {
 // revision, with that row's current authority version. It moves the row to the
 // current revision and installs the retained one with its original cutoff; it
 // never retries, overwrites an installed retained row or authenticates a caller.
+// Cancellation can leave the adoption committed: operators must then confirm
+// the exact installed state with apikey/postgres Service.CheckRevisionMigration
+// for the tenant before startup, never by adopting again with another epoch.
 func (f FeatureSet) AdoptAPIKeyConfigurationRevision(ctx context.Context, tenant identity.TenantID, expectedVersion uint64) error {
 	w, done, err := f.state.enterFeature(ctx, false)
 	if err != nil {

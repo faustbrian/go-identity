@@ -7,7 +7,14 @@
   trusted `FeatureSet.AdoptAPIKeyConfigurationRevision` step before startup.
   User-deletion revocation covers keys of both revisions and tenants provisioned
   directly at the current revision. It cannot be combined with Valkey
-  projections or quota reduction.
+  projections or quota reduction. After adoption, confirm each tenant with
+  `apikey/postgres` `Service.CheckRevisionMigration` before startup.
+- The `apikey/postgres` pin also changes verification without a retained
+  revision selected: verification reads current configuration authority once
+  more before returning a principal, replay of an unlimited original under a
+  disabled configuration returns an undisclosed unknown outcome instead of its
+  committed receipt, and expiry and user deletion decode each key row under
+  its own stored revision.
 - Let signup and password signin CAPTCHA opt into the managed site with
   `ManagedSite`, so the served verifier is admitted only while the committed
   configuration revision names it.
@@ -125,7 +132,6 @@
   provider IO, so a tenant disable and restore or a global epoch bump during IO
   denies. Pin risk/postgres with tenant disablement; the executor now needs
   `GlobalAuthorityID` and seeded directory authority for each HIBP tenant.
-||||||| parent of 865e85cf (feat(reference): select retained API-key revision)
 
 - Opt into [managed CAPTCHA configuration](captcha_configuration_successor.md)
   revisions 1 to 2 and 2 to 3 through the original native command, audit,
