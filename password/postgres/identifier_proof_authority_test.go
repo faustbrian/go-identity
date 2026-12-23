@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,12 +87,7 @@ func TestIdentifierAuthorityComparisonsGoThroughCurrentIdentifierProof(t *testin
 			}
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				b, ok := n.(*ast.BinaryExpr)
-				if !ok {
-					return true
-				}
-				switch b.Op {
-				case token.EQL, token.NEQ, token.LSS, token.GTR, token.LEQ, token.GEQ:
-				default:
+				if !ok || !slices.Contains([]token.Token{token.EQL, token.NEQ, token.LSS, token.GTR, token.LEQ, token.GEQ}, b.Op) {
 					return true
 				}
 				for _, side := range []ast.Expr{b.X, b.Y} {
