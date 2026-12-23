@@ -35,18 +35,32 @@ func adminUserRoleSetOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "identity/authorization", OperationID: adminUserRoleSetAction, SchemaID: "identity.admin.user-role-set.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 }
 
-// AdminRoleCatalog reports whether every role and statement ID exists in the
-// deployment's authorization catalog at an exact policy revision. It grants
-// nothing; unknown IDs are rejected before any write. Implementations must be
-// bounded, honor ctx and support concurrent calls.
+// AdminRoleCatalog is the deployment's authorization catalog. It grants
+// nothing. Implementations must be bounded, honor ctx and support concurrent
+// calls.
+//
+// CurrentRevision returns the positive revision each new role set is decided
+// and validated at. ContainsAssignment runs inside the role set's Work before
+// any user row is locked, through w only, and must hold the catalog revision
+// against concurrent catalog changes (for example FOR SHARE) until the Work
+// ends. It reports false for an unknown or deleted ID, returns
+// authorization.ErrRevisionConflict when rev is no longer current, and returns
+// another error only for an outage or cancellation. A catalog change that
+// deletes a role or statement locks that revision exclusively before calling
+// RewriteRoleAssignmentsForRemovedRole or
+// RewriteRoleAssignmentsForRemovedStatement, so locks are always taken catalog
+// first, then users.
 type AdminRoleCatalog interface {
-	ContainsAssignment(context.Context, authorization.Revision, []authorization.RoleID, []authorization.StatementID) (bool, error)
+	CurrentRevision(context.Context) (authorization.Revision, error)
+	ContainsAssignment(ctx context.Context, w Work, rev authorization.Revision, roles []authorization.RoleID, statements []authorization.StatementID) (bool, error)
 }
 
 // AdminRoleServiceConfig selects the native administrative role assignment
 // owner. Coordinator must set QueryPolicy and AdmissionPolicy: retries and
-// recovery observe the original command under current receipt authority. Policy decides the administrative action at PolicyRevision; Catalog
-// validates referenced IDs at that revision. KeyAuthority derives each original
+// recovery observe the original command under current receipt authority. Policy
+// decides the administrative action at the catalog's current revision, which
+// is bound into the command; Catalog validates referenced IDs at that revision
+// inside the same Work. KeyAuthority derives each original
 // command identity from the request's idempotency key, tenant, actor and
 // target; rotate it only with every in-flight command reconciled.
 type AdminRoleServiceConfig struct {
@@ -55,7 +69,6 @@ type AdminRoleServiceConfig struct {
 	Policy                authorization.Service
 	Catalog               AdminRoleCatalog
 	PolicyID              string
-	PolicyRevision        authorization.Revision
 	AuditRetentionVersion uint64
 	KeyAuthority          [32]byte
 	Clock                 clock.Clock
@@ -80,7 +93,7 @@ type AdminRoleService struct {
 
 // NewAdminRoleService borrows the pool and kernel repository.
 func NewAdminRoleService(pool *database.Pool, domain *Repository, tenant identity.TenantID, c AdminRoleServiceConfig) (*AdminRoleService, error) {
-	if pool == nil || pool.Raw() == nil || domain == nil || !adminDirectoryID(string(tenant)) || nilAdminDependency(c.Policy) || nilAdminDependency(c.Catalog) || nilAdminDependency(c.Audit) || nilAdminDependency(c.Lifecycle) || nilAdminDependency(c.Clock) || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || c.PolicyID == "" || c.PolicyRevision == 0 || c.AuditRetentionVersion == 0 || c.KeyAuthority == ([32]byte{}) {
+	if pool == nil || pool.Raw() == nil || domain == nil || !adminDirectoryID(string(tenant)) || nilAdminDependency(c.Policy) || nilAdminDependency(c.Catalog) || nilAdminDependency(c.Audit) || nilAdminDependency(c.Lifecycle) || nilAdminDependency(c.Clock) || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || c.PolicyID == "" || c.AuditRetentionVersion == 0 || c.KeyAuthority == ([32]byte{}) {
 		return nil, identity.InvalidInputError{Field: "admin_role_service"}
 	}
 	return &AdminRoleService{pool: pool, domain: domain, config: c, tenant: tenant}, nil
@@ -215,20 +228,20 @@ func (s *AdminRoleService) readAssignment(ctx context.Context, user identity.Use
 	return parsed, status, a, err
 }
 
-func (s *AdminRoleService) decide(ctx context.Context, actor authorization.Subject, resourceType authorization.ResourceType, target identity.UserID) (bool, error) {
-	d, err := s.config.Policy.Decide(ctx, authorization.DecisionContext{PolicyRevision: s.config.PolicyRevision, Request: authorization.Request{
+func (s *AdminRoleService) decide(ctx context.Context, rev authorization.Revision, actor authorization.Subject, resourceType authorization.ResourceType, target identity.UserID) (bool, error) {
+	d, err := s.config.Policy.Decide(ctx, authorization.DecisionContext{PolicyRevision: rev, Request: authorization.Request{
 		Subject: actor, Action: authorization.Action(adminUserRoleSetAction), Tenant: authorization.TenantID(s.tenant),
 		Resource:    authorization.Resource{Type: resourceType, ID: authorization.ResourceID(target)},
 		Environment: authorization.Environment{Time: s.config.Clock.Now()},
 	}})
-	if err != nil || d.Revision != s.config.PolicyRevision {
+	if err != nil || d.Revision != rev {
 		return false, identity.UnavailableError{}
 	}
 	return d.Outcome == authorization.Allow, nil
 }
 
-func (s *AdminRoleService) denied() authorization.AdminUserRoleSetResult {
-	return authorization.AdminUserRoleSetResult{Decision: authorization.Decision{Outcome: authorization.Deny, Revision: s.config.PolicyRevision}}
+func denied(rev authorization.Revision) authorization.AdminUserRoleSetResult {
+	return authorization.AdminUserRoleSetResult{Decision: authorization.Decision{Outcome: authorization.Deny, Revision: rev}}
 }
 
 // commandID derives the original command from the request key, so a retry
@@ -262,30 +275,27 @@ func (s *AdminRoleService) AdminUserRoleSet(ctx context.Context, r authorization
 	bounded, cancel := context.WithTimeout(ctx, s.config.Coordinator.MaximumDuration)
 	defer cancel()
 	actorID, targetID := identity.UserID(r.Actor.ID), identity.UserID(r.Target.ID)
-	allowed, err := s.decide(bounded, r.Actor, adminUserRoleSetSubject, targetID)
+	rev, err := s.config.Catalog.CurrentRevision(bounded)
+	if err != nil || rev == 0 {
+		return zero, roleSetFailure(bounded, identity.UnavailableError{})
+	}
+	allowed, err := s.decide(bounded, rev, r.Actor, adminUserRoleSetSubject, targetID)
 	if err != nil {
 		return zero, roleSetFailure(bounded, err)
 	}
 	if allowed && actorID == targetID {
-		if allowed, err = s.decide(bounded, r.Actor, adminSelfTargetResource, targetID); err != nil {
+		if allowed, err = s.decide(bounded, rev, r.Actor, adminSelfTargetResource, targetID); err != nil {
 			return zero, roleSetFailure(bounded, err)
 		}
 	}
 	if !allowed {
-		return s.denied(), nil
-	}
-	known, err := s.config.Catalog.ContainsAssignment(bounded, s.config.PolicyRevision, slices.Clone(r.RoleIDs), slices.Clone(r.PermissionIDs))
-	if err != nil {
-		return zero, roleSetFailure(bounded, identity.UnavailableError{})
-	}
-	if !known {
-		return zero, roleSetError(authorization.AdminUserRoleSetInvalidInput)
+		return denied(rev), nil
 	}
 	id, err := s.commandID(r)
 	if err != nil {
 		return zero, roleSetFailure(bounded, err)
 	}
-	phase := &adminRoleSetPhase{service: s, input: r, actor: actorID, target: targetID, after: adminAssignment{roles: r.RoleIDs, statements: r.PermissionIDs}}
+	phase := &adminRoleSetPhase{service: s, input: r, revision: rev, actor: actorID, target: targetID, after: adminAssignment{roles: r.RoleIDs, statements: r.PermissionIDs}}
 	if phase.after.roles == nil {
 		phase.after.roles = []authorization.RoleID{}
 	}
@@ -296,7 +306,7 @@ func (s *AdminRoleService) AdminUserRoleSet(ctx context.Context, r authorization
 	if err != nil {
 		return zero, roleSetError(authorization.AdminUserRoleSetInvalidInput)
 	}
-	phase.binding = identity.CommandBinding{CommandID: id, TenantID: s.tenant, UserID: targetID, ActorID: identity.ActorID(actorID), ActorKind: authzv3.SubjectUser, OperationID: adminUserRoleSetAction, PolicyID: s.config.PolicyID, PolicyVersion: uint64(s.config.PolicyRevision), SchemaID: adminUserRoleSetOperation().SchemaID, SchemaVersion: 1, CorrelationID: string(id), RecordID: string(targetID)}
+	phase.binding = identity.CommandBinding{CommandID: id, TenantID: s.tenant, UserID: targetID, ActorID: identity.ActorID(actorID), ActorKind: authzv3.SubjectUser, OperationID: adminUserRoleSetAction, PolicyID: s.config.PolicyID, PolicyVersion: uint64(rev), SchemaID: adminUserRoleSetOperation().SchemaID, SchemaVersion: 1, CorrelationID: string(id), RecordID: string(targetID)}
 	fields := []identity.FeatureField{
 		{Name: "admin.role-set.roles", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: roles}},
 		{Name: "admin.role-set.statements", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: statements}},
@@ -309,9 +319,11 @@ func (s *AdminRoleService) AdminUserRoleSet(ctx context.Context, r authorization
 	return s.execute(bounded, phase)
 }
 
-func (s *AdminRoleService) recoveryScope(p *adminRoleSetPhase) (identity.RecoveryQuery, authzv3.DecisionContext) {
+// recoveryScope builds the receipt read for the original command. The caller
+// revision is the receipt policy's own version, not the catalog revision.
+func (s *AdminRoleService) recoveryScope(p *adminRoleSetPhase, receipts *CommandQueryPolicy) (identity.RecoveryQuery, authzv3.DecisionContext) {
 	b := p.binding
-	caller := authzv3.DecisionContext{PolicyRevision: authzv3.Revision(s.config.PolicyRevision), CorrelationID: string(b.CommandID), Request: authzv3.Request{Subject: authzv3.Subject{Kind: authzv3.SubjectUser, ID: authzv3.SubjectID(p.actor)}, Action: authzv3.Action(adminUserRoleSetAction), Tenant: authzv3.TenantID(s.tenant), Resource: authzv3.Resource{Type: adminUserRoleSetSubject, ID: authzv3.ResourceID(p.target)}}}
+	caller := authzv3.DecisionContext{PolicyRevision: authzv3.Revision(receipts.PolicyVersion), CorrelationID: string(b.CommandID), Request: authzv3.Request{Subject: authzv3.Subject{Kind: authzv3.SubjectUser, ID: authzv3.SubjectID(p.actor)}, Action: authzv3.Action(adminUserRoleSetAction), Tenant: authzv3.TenantID(s.tenant), Resource: authzv3.Resource{Type: adminUserRoleSetSubject, ID: authzv3.ResourceID(p.target)}}}
 	return identity.RecoveryQuery{CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, ActorID: b.ActorID, ActorKind: b.ActorKind, OperationID: b.OperationID, RecordID: b.RecordID}, caller
 }
 
@@ -325,13 +337,13 @@ func (s *AdminRoleService) execute(ctx context.Context, p *adminRoleSetPhase) (a
 	if err != nil {
 		return zero, roleSetError(authorization.AdminUserRoleSetUnavailable)
 	}
-	query, caller := s.recoveryScope(p)
+	query, caller := s.recoveryScope(p, s.config.Coordinator.AdmissionPolicy)
 	admission, err := coordinator.ObserveCommandAdmission(ctx, query, caller)
 	if err != nil {
 		return zero, roleSetFailure(ctx, err)
 	}
 	if !admission.Absent {
-		return s.recover(ctx, p, coordinator, query, caller, admission.Record)
+		return s.recover(ctx, p, coordinator, admission.Record)
 	}
 	// Escalation is checked against current state before reserving and again
 	// under the row locks inside Work.
@@ -347,7 +359,7 @@ func (s *AdminRoleService) execute(ctx context.Context, p *adminRoleSetPhase) (a
 		return zero, roleSetFailure(ctx, err)
 	}
 	if actorStatus != string(identity.StatusActive) || !withinActor(actor, before, p.after) {
-		return s.denied(), nil
+		return denied(p.revision), nil
 	}
 	//glippy:ignore callee-drops-context -- This closed kernel mutation selects only the synchronous in-memory codec, never the OAuth callback codecs; reservation retains the bounded caller context.
 	plan, err := p.plan(coordinator, registry)
@@ -361,7 +373,7 @@ func (s *AdminRoleService) execute(ctx context.Context, p *adminRoleSetPhase) (a
 			return zero, roleSetFailure(ctx, observeErr)
 		}
 		if !observed.Absent {
-			return s.recover(ctx, p, coordinator, query, caller, observed.Record)
+			return s.recover(ctx, p, coordinator, observed.Record)
 		}
 		return zero, roleSetUnknown(p.binding.CommandID)
 	}
@@ -383,7 +395,7 @@ func (s *AdminRoleService) execute(ctx context.Context, p *adminRoleSetPhase) (a
 	if p.denied {
 		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		_, _ = coordinator.Abort(work, identity.ForbiddenError{})
-		return s.denied(), nil
+		return denied(p.revision), nil
 	}
 	//glippy:ignore callee-drops-context -- Commit uses the original execution deadline; only failure rollback uses Abort's bounded detached cleanup.
 	result, err = coordinator.Commit(work, provisional)
@@ -393,7 +405,10 @@ func (s *AdminRoleService) execute(ctx context.Context, p *adminRoleSetPhase) (a
 func (s *AdminRoleService) outcome(ctx context.Context, p *adminRoleSetPhase, result identity.CommandResult, err error) (authorization.AdminUserRoleSetResult, error) {
 	var zero authorization.AdminUserRoleSetResult
 	if p.denied {
-		return s.denied(), nil
+		return denied(p.revision), nil
+	}
+	if p.rejection != 0 {
+		return zero, roleSetError(p.rejection)
 	}
 	if result.Outcome == identity.CommitOutcomeConflict || errors.As(err, new(identity.ConflictError)) {
 		return zero, roleSetError(authorization.AdminUserRoleSetConflict)
@@ -428,7 +443,7 @@ func (s *AdminRoleService) committed(ctx context.Context, p *adminRoleSetPhase) 
 		return zero, roleSetError(authorization.AdminUserRoleSetConflict)
 	}
 	out := authorization.AdminUserRoleSetResult{
-		Decision:         authorization.Decision{Outcome: authorization.Allow, Revision: s.config.PolicyRevision},
+		Decision:         authorization.Decision{Outcome: authorization.Allow, Revision: p.revision},
 		Projection:       authorization.SubjectProjection{Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(p.target)}, Roles: roleStrings(stored.roles), StatementIDs: stored.statements, Revision: authorization.Revision(parsed)},
 		AuthorityVersion: parsed,
 	}
@@ -446,26 +461,37 @@ func roleStrings(ids []authorization.RoleID) []string {
 	return out
 }
 
-func (s *AdminRoleService) recover(ctx context.Context, p *adminRoleSetPhase, c *Coordinator, q identity.RecoveryQuery, caller authzv3.DecisionContext, record CommandRecord) (authorization.AdminUserRoleSetResult, error) {
+func (s *AdminRoleService) recover(ctx context.Context, p *adminRoleSetPhase, c *Coordinator, record CommandRecord) (authorization.AdminUserRoleSetResult, error) {
 	var zero authorization.AdminUserRoleSetResult
-	if record.Feature == nil || *record.Feature != adminUserRoleSetOperation() || record.Binding != p.binding {
+	// A retry may arrive after the catalog advanced. It replays the original
+	// command at the revision bound into it; every other binding field must
+	// match exactly.
+	original := record.Binding
+	original.PolicyVersion = p.binding.PolicyVersion
+	if record.Feature == nil || *record.Feature != adminUserRoleSetOperation() || original != p.binding || record.Binding.PolicyVersion == 0 {
 		return zero, roleSetError(authorization.AdminUserRoleSetConflict)
 	}
-	original, err := c.RecoverFeatureCommand(ctx, q, caller)
-	if original.Outcome == identity.CommitOutcomeCommitted && err == nil {
+	p.binding, p.revision = record.Binding, authorization.Revision(record.Binding.PolicyVersion)
+	q, caller := s.recoveryScope(p, s.config.Coordinator.QueryPolicy)
+	recovered, err := c.RecoverFeatureCommand(ctx, q, caller)
+	if recovered.Outcome == identity.CommitOutcomeCommitted && err == nil {
 		return s.committed(ctx, p)
 	}
-	return s.outcome(ctx, p, original, err)
+	return s.outcome(ctx, p, recovered, err)
 }
 
 type adminRoleSetPhase struct {
 	service       *AdminRoleService
 	input         authorization.AdminUserRoleSetRequest
+	revision      authorization.Revision
 	actor, target identity.UserID
 	after         adminAssignment
 	binding       identity.CommandBinding
 	command       identity.Command
 	denied        bool
+	// rejection is the client-facing kind of a catalog rejection inside Work:
+	// unknown IDs or a catalog revision that moved past the bound one.
+	rejection authorization.AdminUserRoleSetErrorKind
 }
 
 func (*adminRoleSetPhase) Descriptor() ContributorDescriptor {
@@ -531,6 +557,19 @@ func (p *adminRoleSetPhase) check(ctx context.Context, w Work, command identity.
 func (p *adminRoleSetPhase) ApplyFeature(ctx context.Context, w Work, command identity.Command) (identity.FeatureReceipt, error) {
 	if err := p.check(ctx, w, command, true); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	// The catalog revision is locked before any user row, the same order a
+	// catalog deletion takes, so the two cannot deadlock.
+	known, err := p.service.config.Catalog.ContainsAssignment(ctx, w, p.revision, slices.Clone(p.after.roles), slices.Clone(p.after.statements))
+	switch {
+	case errors.Is(err, authorization.ErrRevisionConflict):
+		p.rejection = authorization.AdminUserRoleSetConflict
+		return identity.FeatureReceipt{}, identity.ConflictError{CommandID: p.binding.CommandID}
+	case err != nil:
+		return identity.FeatureReceipt{}, identity.UnavailableError{}
+	case !known:
+		p.rejection = authorization.AdminUserRoleSetInvalidInput
+		return identity.FeatureReceipt{}, identity.InvalidInputError{Field: "admin_role_set_catalog"}
 	}
 	tenant := string(p.service.tenant)
 	read := func(user identity.UserID) (uint64, string, adminAssignment, error) {

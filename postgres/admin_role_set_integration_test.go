@@ -53,14 +53,35 @@ func (adminReceiptPolicy) Decide(_ context.Context, d authzv3.DecisionContext) (
 	return authzv3.Decision{Outcome: authzv3.Deny, Revision: d.PolicyRevision}, nil
 }
 
+// adminRoleCatalog reports a movable current revision. inWork runs once
+// inside the role set's Work, standing in for a catalog deletion sharing it.
 type adminRoleCatalog struct {
+	current    authorization.Revision
+	conflict   bool
 	roles      []authorization.RoleID
 	statements []authorization.StatementID
+	revisions  []authorization.Revision
+	inWork     func(context.Context, Work)
 }
 
-func (c adminRoleCatalog) ContainsAssignment(_ context.Context, revision authorization.Revision, roles []authorization.RoleID, statements []authorization.StatementID) (bool, error) {
-	if revision != 9 {
-		return false, nil
+func (c *adminRoleCatalog) CurrentRevision(context.Context) (authorization.Revision, error) {
+	return c.current, nil
+}
+
+func (c *adminRoleCatalog) ContainsAssignment(ctx context.Context, w Work, revision authorization.Revision, roles []authorization.RoleID, statements []authorization.StatementID) (bool, error) {
+	// The check reads through the role set's own transaction.
+	rows, err := w.Query(ctx, `SELECT 1`)
+	if err != nil {
+		return false, err
+	}
+	rows.Close()
+	c.revisions = append(c.revisions, revision)
+	if hook := c.inWork; hook != nil {
+		c.inWork = nil
+		hook(ctx, w)
+	}
+	if c.conflict || revision != c.current {
+		return false, authorization.ErrRevisionConflict
 	}
 	return adminHolds(c.roles, roles) && adminHolds(c.statements, statements), nil
 }
@@ -70,6 +91,7 @@ type adminRoleFixture struct {
 	pool    *database.Pool
 	service *AdminRoleService
 	policy  *adminRolePolicy
+	catalog *adminRoleCatalog
 }
 
 func newAdminRoleFixture(t *testing.T) *adminRoleFixture {
@@ -102,16 +124,17 @@ func newAdminRoleFixture(t *testing.T) *adminRoleFixture {
 	receipts := CommandQueryPolicy{Authorization: adminReceiptPolicy{}, Clock: clock.System{}, PolicyVersion: 9}
 	auditing := &anonymousCreationAuditPhase{}
 	outbox := &recoveryLifecyclePhase{}
+	catalog := &adminRoleCatalog{current: 9, roles: []authorization.RoleID{"auditor", "owner-role", "reader"}, statements: []authorization.StatementID{stmtRead, stmtWrite}}
 	service, err := NewAdminRoleService(pool, repository, adminRoleTenant, AdminRoleServiceConfig{
 		Coordinator: CoordinatorConfig{MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &receipts, AdmissionPolicy: &receipts},
 		Audit:       auditing, Lifecycle: outbox, Policy: policy,
-		Catalog:  adminRoleCatalog{roles: []authorization.RoleID{"auditor", "owner-role", "reader"}, statements: []authorization.StatementID{stmtRead, stmtWrite}},
-		PolicyID: "identity-admin", PolicyRevision: 9, AuditRetentionVersion: 1, KeyAuthority: [32]byte{7}, Clock: clock.System{},
+		Catalog:  catalog,
+		PolicyID: "identity-admin", AuditRetentionVersion: 1, KeyAuthority: [32]byte{7}, Clock: clock.System{},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &adminRoleFixture{ctx: ctx, pool: pool, service: service, policy: policy}
+	return &adminRoleFixture{ctx: ctx, pool: pool, service: service, policy: policy, catalog: catalog}
 }
 
 func adminRoleRequest(t *testing.T, actor, target, key string, version uint64, roles []authorization.RoleID, statements []authorization.StatementID) authorization.AdminUserRoleSetRequest {
@@ -221,6 +244,10 @@ func TestAdminUserRoleSetDeniesEscalationAndUnauthorizedActors(t *testing.T) {
 
 func TestAdminUserRoleSetRejectsUnknownCatalogIDsAndInvalidInput(t *testing.T) {
 	f := newAdminRoleFixture(t)
+	// The actor holds the stale IDs, so only the catalog can reject them.
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.user_role_assignments SET role_ids='["auditor","ghost","reader"]',statement_ids=$2::jsonb WHERE user_id=$1`, "admin", `["`+string(stmtRead)+`","`+string(stmtGhost)+`"]`); err != nil {
+		t.Fatal(err)
+	}
 	for name, r := range map[string]authorization.AdminUserRoleSetRequest{
 		"unknown-role":      adminRoleRequest(t, "admin", "target", "unknown-role", 1, []authorization.RoleID{"ghost"}, nil),
 		"unknown-statement": adminRoleRequest(t, "admin", "target", "unknown-statement", 1, nil, []authorization.StatementID{stmtGhost}),
@@ -233,5 +260,85 @@ func TestAdminUserRoleSetRejectsUnknownCatalogIDsAndInvalidInput(t *testing.T) {
 	}
 	if version, _, updates := f.state(t, "target"); version != 1 || updates != 0 {
 		t.Fatal("invalid role sets changed state", version, updates)
+	}
+}
+
+func TestAdminUserRoleSetReplaysAtBoundRevisionAndRejectsMovedCatalog(t *testing.T) {
+	f := newAdminRoleFixture(t)
+	r := adminRoleRequest(t, "admin", "target", "bound", 1, []authorization.RoleID{"reader"}, nil)
+	out, err := f.service.AdminUserRoleSet(f.ctx, r)
+	if err != nil || out.Decision.Revision != 9 {
+		t.Fatal("commit at current revision", out, err)
+	}
+	f.catalog.current = 10
+	if again, err := f.service.AdminUserRoleSet(f.ctx, r); err != nil || !reflect.DeepEqual(again, out) {
+		t.Fatal("retry after the catalog advanced did not replay the original", again, err)
+	}
+	next := adminRoleRequest(t, "admin", "target", "next", 2, []authorization.RoleID{"auditor"}, nil)
+	if out, err := f.service.AdminUserRoleSet(f.ctx, next); err != nil || out.Decision.Revision != 10 || out.AuthorityVersion != 3 {
+		t.Fatal("new command not decided at the current revision", out, err)
+	}
+	if !slices.Equal(f.catalog.revisions, []authorization.Revision{9, 10}) {
+		t.Fatal("catalog not checked once per new command at its bound revision", f.catalog.revisions)
+	}
+	f.catalog.conflict = true
+	moved := adminRoleRequest(t, "admin", "target", "moved", 3, []authorization.RoleID{"reader"}, nil)
+	if _, err := f.service.AdminUserRoleSet(f.ctx, moved); adminRoleKind(err) != authorization.AdminUserRoleSetConflict {
+		t.Fatal("catalog revision conflict not reported as conflict", err)
+	}
+	if version, value, updates := f.state(t, "target"); version != 3 || !slices.Equal(value.roles, []authorization.RoleID{"auditor"}) || updates != 2 {
+		t.Fatal("revision conflict changed state", version, value, updates)
+	}
+}
+
+func TestAdminRoleRewriteDetachesAndReassignsRemovedIDs(t *testing.T) {
+	f := newAdminRoleFixture(t)
+	if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version) SELECT $1,'bulk'||g,'active',1 FROM generate_series(1,1001) g`, string(adminRoleTenant)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO identity.user_role_assignments(tenant_id,user_id,role_ids,statement_ids,updated_at) SELECT $1,'bulk'||g,'["bulk"]','[]',now() FROM generate_series(1,1001) g`, string(adminRoleTenant)); err != nil {
+		t.Fatal(err)
+	}
+	type step struct {
+		n   int
+		err error
+	}
+	var steps []step
+	f.catalog.inWork = func(ctx context.Context, w Work) {
+		for _, run := range []func() (int, error){
+			func() (int, error) { return RewriteRoleAssignmentsForRemovedRole(ctx, w, "auditor", "owner-role") },
+			func() (int, error) { return RewriteRoleAssignmentsForRemovedRole(ctx, w, "owner-role", "reader") },
+			func() (int, error) { return RewriteRoleAssignmentsForRemovedStatement(ctx, w, stmtRead) },
+			func() (int, error) { return RewriteRoleAssignmentsForRemovedRole(ctx, w, "bulk", "") },
+			func() (int, error) { return RewriteRoleAssignmentsForRemovedRole(ctx, w, "reader", "reader") },
+			func() (int, error) { return RewriteRoleAssignmentsForRemovedStatement(ctx, w, "not-a-statement") },
+		} {
+			n, err := run()
+			steps = append(steps, step{n, err})
+		}
+	}
+	r := adminRoleRequest(t, "admin", "target", "with-deletion", 1, []authorization.RoleID{"reader"}, nil)
+	if _, err := f.service.AdminUserRoleSet(f.ctx, r); err != nil {
+		t.Fatal("role set sharing the deletion Work", err)
+	}
+	if len(steps) != 6 || steps[0] != (step{2, nil}) || steps[1] != (step{2, nil}) || steps[2] != (step{2, nil}) {
+		t.Fatal("rewrites", steps)
+	}
+	if !errors.As(steps[3].err, new(identity.ConflictError)) || steps[3].n != 0 {
+		t.Fatal("rewrite over the bound admitted", steps[3])
+	}
+	if !errors.As(steps[4].err, new(identity.InvalidInputError)) || !errors.As(steps[5].err, new(identity.InvalidInputError)) {
+		t.Fatal("invalid rewrite input admitted", steps[4], steps[5])
+	}
+	// auditor became owner-role, then owner-role became reader and merged with
+	// the held reader; each rewrite advanced the user's authority version.
+	for _, user := range []string{"admin", "suspended"} {
+		version, value, _ := f.state(t, user)
+		if version != 4 || !slices.Equal(value.roles, []authorization.RoleID{"reader"}) || len(value.statements) != 0 {
+			t.Fatal("rewritten assignment", user, version, value)
+		}
+	}
+	if version, value, _ := f.state(t, "bulk7"); version != 1 || !slices.Equal(value.roles, []authorization.RoleID{"bulk"}) {
+		t.Fatal("bounded rewrite wrote", version, value)
 	}
 }

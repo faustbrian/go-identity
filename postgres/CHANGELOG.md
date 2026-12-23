@@ -6,7 +6,15 @@
   implements go-authorization v5 `AdminUserRoleSet` as a kernel Work
   contributor. An actor can add or remove only roles and statements it holds
   itself, targeting itself needs a separate policy allow, and every referenced
-  ID must exist in the `AdminRoleCatalog` at the bound policy revision. A
+  ID must exist in the `AdminRoleCatalog` at the bound policy revision. The
+  catalog's `CurrentRevision` selects that revision per command, and its
+  `ContainsAssignment` runs inside the command's Work before any user row is
+  locked; a moved catalog revision is a conflict, and a retry replays at the
+  revision bound into the original command.
+  `RewriteRoleAssignmentsForRemovedRole` (detach or reassign) and
+  `RewriteRoleAssignmentsForRemovedStatement` (detach) rewrite at most 1000
+  affected assignments inside a catalog deletion's Work and advance each
+  affected user's authority version. A
   committed change advances `identity.users.authority_version`, which stays
   the single authority version, so existing sessions re-evaluate.
   `AdminRoleAssignmentMigrationSource` adds the forward-only
