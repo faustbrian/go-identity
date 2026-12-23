@@ -78,6 +78,10 @@ type OIDCConfig struct {
 	ClockSkew, Timeout          time.Duration
 	MaxResponseBytes            int64
 	MaxTokenBytes, MaxCodeBytes int
+	// PlatformAudiences is the exact allowlist of platform client IDs whose
+	// directly presented ID tokens VerifyTokenCredential accepts (at most 8,
+	// unique). Empty disables token credentials for this provider.
+	PlatformAudiences []string
 }
 
 // Format redacts client credentials and configuration diagnostics.
@@ -149,7 +153,7 @@ func NewOIDCProvider(c OIDCConfig) (*OIDCProvider, error) {
 	if c.ClientAuthentication != PublicClient && !visible(string(c.ClientSecret), 1, 4096) {
 		return nil, failure(InvalidInput, nil)
 	}
-	if !validScopes(c.Scopes) || !slices.Contains(c.Scopes, "openid") || len(c.Algorithms) == 0 || len(c.Algorithms) > 2 {
+	if !validScopes(c.Scopes) || !slices.Contains(c.Scopes, "openid") || len(c.Algorithms) == 0 || len(c.Algorithms) > 2 || !validPlatformAudiences(c.PlatformAudiences) {
 		return nil, failure(InvalidInput, nil)
 	}
 	seen := map[string]bool{}
@@ -168,6 +172,7 @@ func NewOIDCProvider(c OIDCConfig) (*OIDCProvider, error) {
 	}
 	c.Scopes = slices.Clone(c.Scopes)
 	c.Algorithms = slices.Clone(c.Algorithms)
+	c.PlatformAudiences = slices.Clone(c.PlatformAudiences)
 	secret := bytes.Clone(c.ClientSecret)
 	c.ClientSecret = nil
 	c.HTTPClient = nil

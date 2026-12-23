@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `OIDCConfig.PlatformAudiences` and `OIDCProvider.VerifyTokenCredential`
+  for generic OIDC sign-in with a directly presented ID token. It requires an
+  allowlisted platform audience, the transaction nonce and an issue time no
+  earlier than the transaction start, on top of the provider's strict issuer,
+  pinned-algorithm and time checks. Google Accounts stays on its own verifier.
+
 - Add explicitly selected shared OAuth2 identity-endpoint role-snapshot
   extraction with immutable neutral response evidence, strict positive integer
   timestamps and original resource/snapshot cutoffs. Preserve ordinary profile
