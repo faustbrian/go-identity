@@ -123,7 +123,7 @@ func (s *MFAEnablePrimarySource) RestoreEnrollmentForOTPSend(ctx context.Context
 		return nil, identity.InvalidInputError{Field: "mfa_otp_send"}
 	}
 	input := mfa.TotpUriRequest{TenantID: r.TenantID, EnrollmentID: mfa.EnrollmentID(r.FactorID), CommandID: assigned, Session: r.Enrollment.Session, CSRFToken: r.Enrollment.CSRFToken, Caller: r.Caller, Origin: r.Origin, Network: r.Network}
-	base, err := s.restoreEnrollmentManagement(ctx, input, parent, rowVersion, wire, false)
+	base, err := s.restoreEnrollmentManagementMode(ctx, input, parent, rowVersion, wire, false, true)
 	if err != nil {
 		return nil, err
 	}
@@ -155,6 +155,13 @@ func (s *MFAEnablePrimarySource) RestoreEnrollmentForConfirmation(ctx context.Co
 }
 
 func (s *MFAEnablePrimarySource) restoreEnrollmentManagement(ctx context.Context, r mfa.TotpUriRequest, parent identity.CommandID, rowVersion uint64, wire []byte, confirmation bool) (mfapg.TOTPURIPrimary, error) {
+	return s.restoreEnrollmentManagementMode(ctx, r, parent, rowVersion, wire, confirmation, false)
+}
+
+// restoreEnrollmentManagementMode is restoreEnrollmentManagement; in definite
+// (keyed preparation) mode a synchronizer that fails the original session's
+// CSRF check is ProofDeniedError rather than ForbiddenError.
+func (s *MFAEnablePrimarySource) restoreEnrollmentManagementMode(ctx context.Context, r mfa.TotpUriRequest, parent identity.CommandID, rowVersion uint64, wire []byte, confirmation, definite bool) (mfapg.TOTPURIPrimary, error) {
 	if ctx == nil || s == nil || s.source == nil || s.validator == nil || len(s.csrfKeys) == 0 || len(wire) == 0 || len(wire) > maximumMFAEnableSnapshot || rowVersion == 0 || rowVersion == math.MaxUint64 {
 		return nil, password.ErrPasswordWork
 	}
@@ -181,7 +188,7 @@ func (s *MFAEnablePrimarySource) restoreEnrollmentManagement(ctx context.Context
 	if snapshot.Cookie {
 		parentRequest.CSRFToken = r.CSRFToken
 	}
-	a, err := s.Restore(ctx, parentRequest, wire)
+	a, err := s.restore(ctx, parentRequest, wire, definite)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +205,13 @@ func (s *MFAEnablePrimarySource) restoreEnrollmentManagement(ctx context.Context
 			break
 		}
 	}
-	if key.Version() == 0 || c.original.CSRFState().Check(session.CSRFBinding{TenantID: b.TenantID, SessionID: b.SessionID, SessionVersion: b.Version}, r.CSRFToken, key) != nil {
+	if key.Version() == 0 {
+		return nil, identity.ForbiddenError{}
+	}
+	if c.original.CSRFState().Check(session.CSRFBinding{TenantID: b.TenantID, SessionID: b.SessionID, SessionVersion: b.Version}, r.CSRFToken, key) != nil {
+		if definite {
+			return nil, identity.ProofDeniedError{}
+		}
 		return nil, identity.ForbiddenError{}
 	}
 	c.request.CommandID = r.CommandID
