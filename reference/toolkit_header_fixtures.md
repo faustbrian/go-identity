@@ -69,9 +69,9 @@ issuance or verification profile.
 ## Remaining W2 toolkit scope
 
 This profile does not close the unit. The exact catalog still requires
-`IdentitytestOTPClear`, `IdentitytestReset`, `IdentitytestStoreConformance`,
-`IdentitytestUserSave`, `IdentitytestUserDelete` and
-`IdentitytestOrganizationDelete`. Existing verified-user creation and native
+`IdentitytestOrganizationDelete`, which waits for native organization
+deletion; the OTP clear, reset, store conformance, user save and user delete
+helpers now exist. Existing verified-user creation and native
 organization create/update/member-add helpers cover selected public workflows,
 not every factory state, lifecycle scenario or catalog variant. Broader
 scenario/lifecycle coverage and standalone namespace fixture ownership remain

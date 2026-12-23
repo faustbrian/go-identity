@@ -11,8 +11,8 @@ require (
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-identity v0.0.0-20261223181058-abfc5459fd37
-	github.com/faustbrian/go-identity/identitytest v0.0.0-20261221081158-5ef078d50fa6 // test-only store conformance
-	github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c // test-only session re-evaluation proof
+	github.com/faustbrian/go-identity/identitytest v0.0.0-20261223202210-2514c67c4b9b // test-only store conformance
+	github.com/faustbrian/go-identity/session v0.0.0-20261222073154-0fc235c54d2f // test-only session re-evaluation proof
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
 	github.com/faustbrian/go-migrations/v3 v3.0.0-20261001014304-a461b18b6b24
 	github.com/faustbrian/go-password/v2 v2.1.0
@@ -24,7 +24,7 @@ require (
 require (
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 // indirect
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261130022610-bd61ce6a057a // indirect
-	github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838 // indirect
+	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6 // indirect
 	github.com/faustbrian/go-identity/otp v0.0.0-20261214104406-7f39799deeed // indirect
 	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a // indirect
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d // indirect
