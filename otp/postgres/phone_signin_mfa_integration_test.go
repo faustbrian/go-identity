@@ -219,9 +219,15 @@ func testNativePhoneMFASignin(t *testing.T, ctx context.Context, db *pgx.Conn, p
 	if err != nil {
 		t.Fatal(err)
 	}
+	if replay, err := service.KeyedSendSigninReplay(ctx, send); err != nil || replay {
+		t.Fatal("an unused phone send key probed as a replay", err)
+	}
 	sent, err := service.SendSignin(ctx, send)
 	if err != nil || sent.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("actual native phone SendSignin", err)
+	}
+	if replay, err := service.KeyedSendSigninReplay(ctx, send); err != nil || !replay {
+		t.Fatal("a committed phone send did not probe as a replay", err)
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(string(sent.CommandID))
 	message := persistedSendMessage(t, ctx, db, raw)

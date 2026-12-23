@@ -11,6 +11,7 @@ import (
 	"time"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
+	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -291,18 +292,11 @@ func (s *SendService) send(ctx context.Context, r otp.SendRequest, email *otp.Em
 			}
 		}
 	}()
-	kind, id, bearer, err := r.Flow.Bindings()
+	k, err := s.sendKey(r, email)
 	if err != nil {
-		return result, ErrInvalidCommand
+		return result, err
 	}
-	caller := r.Caller.Clone()
-	caller.PolicyRevision = authorization.Revision(s.requestPolicyVersion)
-	operationID := "identity.otp.send"
-	if s.owner.store.phoneSignup != nil {
-		operationID = phoneSignupSendOperation().OperationID
-	}
-	caller.Request.Action = authorization.Action(operationID)
-	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(operationID)}
+	bearer, caller := k.bearer, k.caller
 	if s.owner.store.sendCaptcha != nil {
 		// The invocation-local owner alone holds the borrowed provider token.
 		if s.owner.captcha == nil || email != nil || r.UserID != "" {
@@ -310,22 +304,8 @@ func (s *SendService) send(ctx context.Context, r otp.SendRequest, email *otp.Em
 		}
 		s.owner.captcha.caller = caller.Clone()
 	}
-	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(caller.Request.Subject.ID), ActorKind: caller.Request.Subject.Kind, Method: "POST", RouteID: operationID}
-	request := sendInitiatingRequest{userID: r.UserID, flowKind: kind, flowID: id, purpose: r.Purpose, channel: r.Channel, destination: r.Destination, target: r.TargetID, network: r.Network, device: r.Device}
-	if email != nil {
-		request.addressID, request.addressVersion = email.AddressID, email.AddressVersion
-	}
-	intent, err := s.owner.store.sendRequestIntent(request, bearer)
-	if err != nil {
-		return result, ErrInvalidCommand
-	}
-	subject := identity.FeatureSubjectUser
-	if r.UserID == "" {
-		subject = identity.FeatureSubjectAnonymousFlow
-	}
-	feature := kernel.FeatureRegistration{Contributor: s.owner.Descriptor(), Operation: s.owner.store.sendOperation(subject)}
 	entered = true
-	binding, wire, err := s.coordinator.ResolvePreparedRequestKey(ctx, scope, r.IdempotencyKey, intent, caller, feature, s.owner)
+	binding, wire, err := s.coordinator.ResolvePreparedRequestKey(ctx, k.scope, r.IdempotencyKey, k.intent, caller, k.feature, s.owner)
 	if err != nil {
 		var unknown identity.UnknownCommitError
 		if errors.As(err, &unknown) {
@@ -386,6 +366,46 @@ func (s *SendService) send(ctx context.Context, r otp.SendRequest, email *otp.Em
 		result.Outcome = identity.CommitOutcomeNotCommitted
 	}
 	return result, err
+}
+
+// sendKey is one send's request-key identity: the exact scope, intent,
+// admission caller and feature that Send resolves and KeyedSendReplay reads.
+type sendKey struct {
+	scope   kernel.RequestKeyScope
+	intent  identity.RequestIntent
+	caller  authorization.DecisionContext
+	feature kernel.FeatureRegistration
+	bearer  auth.BearerCredential
+}
+
+func (s *SendService) sendKey(r otp.SendRequest, email *otp.EmailVerificationSendRequest) (sendKey, error) {
+	kind, id, bearer, err := r.Flow.Bindings()
+	if err != nil {
+		return sendKey{}, ErrInvalidCommand
+	}
+	caller := r.Caller.Clone()
+	caller.PolicyRevision = authorization.Revision(s.requestPolicyVersion)
+	operationID := "identity.otp.send"
+	if s.owner.store.phoneSignup != nil {
+		operationID = phoneSignupSendOperation().OperationID
+	}
+	caller.Request.Action = authorization.Action(operationID)
+	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(operationID)}
+	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(caller.Request.Subject.ID), ActorKind: caller.Request.Subject.Kind, Method: "POST", RouteID: operationID}
+	request := sendInitiatingRequest{userID: r.UserID, flowKind: kind, flowID: id, purpose: r.Purpose, channel: r.Channel, destination: r.Destination, target: r.TargetID, network: r.Network, device: r.Device}
+	if email != nil {
+		request.addressID, request.addressVersion = email.AddressID, email.AddressVersion
+	}
+	intent, err := s.owner.store.sendRequestIntent(request, bearer)
+	if err != nil {
+		return sendKey{}, ErrInvalidCommand
+	}
+	subject := identity.FeatureSubjectUser
+	if r.UserID == "" {
+		subject = identity.FeatureSubjectAnonymousFlow
+	}
+	feature := kernel.FeatureRegistration{Contributor: s.owner.Descriptor(), Operation: s.owner.store.sendOperation(subject)}
+	return sendKey{scope: scope, intent: intent, caller: caller, feature: feature, bearer: bearer}, nil
 }
 
 func (SendConfig) Format(s fmt.State, _ rune) {

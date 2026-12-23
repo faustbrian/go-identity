@@ -424,15 +424,29 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 				if again, ok := errors.AsType[otp.SendLimitedError](err); !ok || again.RetryAfter != time.Second || replayed.Outcome != identity.CommitOutcomeNotCommitted {
 					t.Fatalf("same-key replay after the wait anonymous=%v suppressed=%v error=%T %v", anonymous, suppressed, err, again.RetryAfter)
 				}
+				// A journaled refusal is not a committed receipt: a transport
+				// must keep charging its budget for it.
+				if replay, err := service.KeyedSendReplay(ctx, request); err != nil || replay {
+					t.Fatalf("refused send probed as a committed replay anonymous=%v suppressed=%v %v", anonymous, suppressed, err)
+				}
 				var effects int
 				if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges)+(SELECT count(*) FROM identity.delivery_intents)`).Scan(&effects); err != nil || effects != 0 {
 					t.Fatal("exhausted family issued protected effects", err)
 				}
 				continue
 			}
+			if replay, err := service.KeyedSendReplay(ctx, request); err != nil || replay {
+				t.Fatal("an unused key probed as a replay", anonymous, suppressed, err)
+			}
 			result, err := service.Send(ctx, request)
 			if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.CommandID == "" {
 				t.Fatal("public Send did not accept", "anonymous", anonymous, "suppressed", suppressed, result, err, "counter calls", *calls)
+			}
+			// Issued and suppressed sends both journal a committed record
+			// under their key, so the probe answers identically for a
+			// registered and an absent destination.
+			if replay, err := service.KeyedSendReplay(ctx, request); err != nil || !replay {
+				t.Fatalf("a committed send did not probe as a replay %v %v %#v", anonymous, suppressed, err)
 			}
 			acceptedRequests = append(acceptedRequests, request)
 			var action, subjectType, subjectID, retention string
@@ -462,12 +476,27 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 			if err != nil {
 				t.Fatal(err)
 			}
+			if replay, err := restarted.KeyedSendReplay(ctx, request); err != nil || !replay {
+				t.Fatal("a restarted owner lost the committed replay probe", err)
+			}
 			again, err := restarted.Send(ctx, request)
 			if err != nil || again != result || *calls != counted {
 				t.Fatal("public replay refreshed or repeated original", err)
 			}
+			// The probe-true path never reaches a new issuance: the replayed
+			// Send created no challenge, delivery intent, audit or lifecycle.
+			var replayChallenges, replayEffects, replayAudits, replayLifecycle int
+			if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM audit.records),(SELECT count(*) FROM public.identity_outbox_bindings)`).Scan(&replayChallenges, &replayEffects, &replayAudits, &replayLifecycle); err != nil {
+				t.Fatal(err)
+			}
+			if replayChallenges != challenges || replayEffects != effects || replayAudits != audits || replayLifecycle != lifecycle {
+				t.Fatal("a probe-true replay issued new effects", anonymous, suppressed)
+			}
 			changed := request
 			changed.Device = "changed-device"
+			if replay, _ := restarted.KeyedSendReplay(ctx, changed); replay {
+				t.Fatal("a changed intent on a used key probed as a replay")
+			}
 			conflict, err := restarted.Send(ctx, changed)
 			var conflictError identity.ConflictError
 			if !errors.As(err, &conflictError) || conflict.Outcome != identity.CommitOutcomeConflict || *calls != counted {

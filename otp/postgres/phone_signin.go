@@ -120,24 +120,33 @@ func (s *PhoneSigninService) Initialize(ctx context.Context) error {
 // proof of a recipient, delivery, ownership or authentication. Native preparation
 // compares the original target before recipient discovery and risk/code work.
 func (s *PhoneSigninService) SendSignin(ctx context.Context, request phone.SigninSendRequest) (otp.SendResult, error) {
-	if s == nil || s.sender == nil || s.profile == nil {
-		return otp.SendResult{}, ErrInvalidCommand
-	}
-	r, err := request.Bindings()
+	r, err := s.signinSendRequest(request)
 	if err != nil {
 		return otp.SendResult{}, err
 	}
+	return s.sender.Send(ctx, r)
+}
+
+// signinSendRequest is the exact native send SendSignin issues for request.
+func (s *PhoneSigninService) signinSendRequest(request phone.SigninSendRequest) (otp.SendRequest, error) {
+	if s == nil || s.sender == nil || s.profile == nil {
+		return otp.SendRequest{}, ErrInvalidCommand
+	}
+	r, err := request.Bindings()
+	if err != nil {
+		return otp.SendRequest{}, err
+	}
 	record, err := r.Number.Record()
 	if err != nil || record.Profile != s.profile.policy.Profile() {
-		return otp.SendResult{}, identity.ForbiddenError{}
+		return otp.SendRequest{}, identity.ForbiddenError{}
 	}
 	destination, err := otp.NewDestinationInput(record.E164)
 	if err != nil {
-		return otp.SendResult{}, ErrInvalidCommand
+		return otp.SendRequest{}, ErrInvalidCommand
 	}
-	return s.sender.Send(ctx, otp.SendRequest{TenantID: r.TenantID, Caller: r.Caller, Flow: r.Flow,
+	return otp.SendRequest{TenantID: r.TenantID, Caller: r.Caller, Flow: r.Flow,
 		Channel: otp.ChannelSMS, Destination: destination, Purpose: otp.PurposeSignin,
-		TargetID: "identity.phone.signin", Network: r.Network, Device: r.Device, IdempotencyKey: r.IdempotencyKey})
+		TargetID: "identity.phone.signin", Network: r.Network, Device: r.Device, IdempotencyKey: r.IdempotencyKey}, nil
 }
 
 // ResolveSigninSource authenticates original phone SendSignin and pre-auth
