@@ -231,6 +231,8 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 			testNativeUnlinkPrimary(t, ctx, pool, configuration, request)
 		} else if emailProfile[0] == "privacy-export-primary" || emailProfile[0] == "privacy-export-queue" || nativePrivacyWorkerProfile(emailProfile[0]) {
 			testNativePrivacyExportPrimary(t, ctx, pool, configuration, request, s, emailProfile[0])
+		} else if emailProfile[0] == "password-change" {
+			testNativePasswordChange(t, ctx, pool, configuration, service, request)
 		} else if emailProfile[0] == "primary" {
 			testNativeEmailPrimary(t, ctx, pool, configuration, request)
 		} else {
@@ -581,10 +583,14 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		// ordinary password-change acceptance has its independent fixture.
 		return
 	}
-	t.Run("native-password-change", func(t *testing.T) { testNativePasswordChange(t, ctx, pool, configuration, service, request) })
-	for _, profile := range []string{"primary", "management", "keyed", "http", "rollback", "credential", "authorization"} {
+	for _, profile := range []string{"password-change", "primary", "management", "keyed", "http", "rollback", "credential", "authorization"} {
 		name := "native-email-management"
-		if profile == "primary" {
+		if profile == "password-change" {
+			// Password change installs the keyed request history that
+			// native-mfa-primary already installed here, so it gets its own
+			// independent database like the email profiles.
+			name = "native-password-change"
+		} else if profile == "primary" {
 			name = "native-email-primary"
 		} else if profile != "management" {
 			name += "-" + profile
