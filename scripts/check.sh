@@ -17,7 +17,8 @@
 # limits the checks to those modules; any go.work still holds every module.
 #
 # Per-module settings ("all" means every module; "." is the root):
-#   TEST_MODULES  modules whose tests run
+#   TEST_MODULES  modules whose tests run with TEST_TAGS
+#   UNIT_MODULES  other modules whose untagged unit tests run
 #   RACE_MODULES  modules whose tests run with -race
 #   GOSEC_MODULES modules that must pass gosec
 #   API_MODULES   modules whose exported API must stay compatible
@@ -31,6 +32,9 @@ TEST_MODULES=(
   impersonation/postgres oauth oauth/onetap oauth/postgres oauth/providers
   oauth/proxy session/valkey
 )
+# Every other module runs its untagged unit tests, which need no fixtures.
+# Its integration tests keep their bespoke fixtures and stay out of CI.
+UNIT_MODULES=(all)
 RACE_MODULES=(
   apikey/valkey http/oauth http/oauthserver http/scim http/sso identitytest/postgresfixture identitytest/reference impersonation
   impersonation/postgres oauth/onetap oauth/postgres oauth/providers
@@ -104,11 +108,15 @@ for module in "${checked[@]}"; do
         echo "== $module: go vet"
         (cd "$module" && go vet ${tags[@]+"${tags[@]}"} ./...) ;;
       test)
-        selected "$module" ${TEST_MODULES[@]+"${TEST_MODULES[@]}"} || continue
         race=()
         selected "$module" ${RACE_MODULES[@]+"${RACE_MODULES[@]}"} && race=(-race)
-        echo "== $module: go test ${race[@]+"${race[@]}"}"
-        (cd "$module" && go test ${tags[@]+"${tags[@]}"} ${race[@]+"${race[@]}"} ${count[@]+"${count[@]}"} ./...) ;;
+        if selected "$module" ${TEST_MODULES[@]+"${TEST_MODULES[@]}"}; then
+          echo "== $module: go test ${race[@]+"${race[@]}"}"
+          (cd "$module" && go test ${tags[@]+"${tags[@]}"} ${race[@]+"${race[@]}"} ${count[@]+"${count[@]}"} ./...)
+        elif selected "$module" ${UNIT_MODULES[@]+"${UNIT_MODULES[@]}"}; then
+          echo "== $module: go test (unit) ${race[@]+"${race[@]}"}"
+          (cd "$module" && go test ${race[@]+"${race[@]}"} ${count[@]+"${count[@]}"} ./...)
+        fi ;;
       lint)
         echo "== $module: glippy"
         # glippy reads contract files relative to the module, so a module's

@@ -268,12 +268,21 @@ func TestIdentitytestOAuthDeviceAuthorizationDoesNotRepeatUncertainSubmission(t 
 }
 
 func TestIdentitytestOAuthDeviceAuthorizationPreservesEarlierCancellation(t *testing.T) {
+	// The handler holds the body open until cleanup. Returning on its own
+	// request's cancellation could end the body cleanly before the client's
+	// read observed its deadline, so the read would race the server.
+	release := make(chan struct{})
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.(http.Flusher).Flush()
-		<-r.Context().Done()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			<-release
+		}
 	}))
 	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
 	issue, poll := oauthDeviceAuthorizationRequests(t, server)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
