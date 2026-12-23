@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `NewFeatureWithOAuthJWKS`: GET /.well-known/jwks.json for an OAuth-only
+  issuer with RFC 9068 JWT access. It serves the root `SigningService.JWKS`
+  projection with the OIDC JWKS wire, so its bytes equal the OIDC child's for
+  the same keys. It requires the canonical jwks_uri in discovery and refuses
+  an opaque-access issuer or a second JWKS mount.
+
 - Add `NewProtectedResourceMetadataOperationWithChallenges` and
   `ResourceChallenger`. Protected routes answer missing or invalid tokens with
   401 and insufficient scope with 403, each carrying a Bearer challenge whose
