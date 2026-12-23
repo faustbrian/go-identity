@@ -114,6 +114,14 @@ func (s *OrganizationArchiveRevoker) caller(r OrganizationArchiveRevocation) aut
 // coordinator journal. An exact retry returns the original batch result. The
 // caller authorization, actor epoch and credential epoch are rechecked in the
 // Work; no key is revoked twice and no current-epoch key is touched.
+//
+// identity.ConflictError means ExpectedCheckpointVersion is not the stored
+// checkpoint of the organization's current credential epoch: another batch
+// advanced it, or the epoch itself advanced (restore and archive again), whose
+// checkpoint starts at 0. It is also returned once the epoch's checkpoint is
+// complete. Re-observe the current epoch and its checkpoint (0
+// when none is stored) and continue from there under a new CommandID; never
+// retry the conflicting checkpoint.
 func (s *OrganizationArchiveRevoker) RevokeArchivedKeys(ctx context.Context, r OrganizationArchiveRevocation) (OrganizationArchiveResult, error) {
 	var zero OrganizationArchiveResult
 	if s == nil || ctx == nil || r.validate() != nil || r.TenantID != s.config.TenantID {

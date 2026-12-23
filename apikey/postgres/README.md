@@ -632,6 +632,9 @@ keys, and revokes organization-owned keys whose owner epoch is below the
 organization's epoch. Each batch commits `api_key.organization_archive_revoked.v1`
 with its audit and returns `Pending` with the next `CheckpointVersion`, or
 `Complete`. Start every credential epoch at checkpoint zero; an exact retry
-replays the original batch, a stale checkpoint conflicts, and an unknown
+replays the original batch. A stale checkpoint returns `identity.ConflictError`,
+also when the credential epoch advanced between batches: re-observe the current
+epoch, restart at its stored checkpoint (zero for a new epoch) under a new
+command ID, and never retry the conflicting checkpoint. An unknown
 commit returns `ErrOrganizationArchiveOutcomeUnknown` for a retry. Install the
 optional organization metadata index for large organizations.
