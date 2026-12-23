@@ -120,7 +120,7 @@ func TestMemberUpdateRoleSetRequiresItsOwnReceiptSchema(t *testing.T) {
 	f := newFixture(t)
 	p := &memberRolesPort{updatePort: &updatePort{nativePort: f.port}, staticSchema: true}
 	w := serve(t, memberRolesHandler(t, f, p, true), request(f, "/v1/organization/member/update", `{`+memberUpdateBase+`,"dynamicRoleIDs":["reader"]}`, true))
-	if w.Code != 503 || strings.Contains(w.Body.String(), `"committed":true`) || p.calls != 1 {
+	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), `"committed":true`) || p.calls != 1 {
 		t.Fatal("static-schema receipt accepted for a role-set update", w.Code)
 	}
 }
@@ -153,7 +153,7 @@ func TestMemberUpdateStaticBodyRefusesRoleSetReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := serve(t, h, request(f, "/v1/organization/member/update", `{"organizationID":"organization-a","organizationVersion":7,"userID":"user-b","memberVersion":2,"role":"administrator"}`, true))
-	if w.Code != 503 || strings.Contains(w.Body.String(), `"committed":true`) || p.calls != 1 {
+	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), `"committed":true`) || p.calls != 1 {
 		t.Fatal("role-set receipt accepted for a static-only update", w.Code)
 	}
 }
