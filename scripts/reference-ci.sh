@@ -26,6 +26,9 @@ cleanup() {
   if [[ -n "$outage" ]]; then
     kill "$outage" 2>/dev/null || true
     wait "$outage" 2>/dev/null || true
+    # Never hand testenv a frozen container, even after a failed or
+    # interrupted run.
+    docker unpause "$container" >/dev/null 2>&1 || true
   fi
   if [[ -n "$server" ]]; then
     # SIGINT is PostgreSQL's fast shutdown.
