@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Add SecurityKeyEnrollmentService, the native security-key second-factor
+  enrollment owner. BeginEnrollment admits the options request through a
+  kernel request key, seals its original input (pending factor, creation
+  time, WebAuthn user handle, primary snapshot) and creates the pending key
+  with its registration ceremony; VerifyEnrollment confirms it as the
+  account's first active factor. Matching retries return the original
+  command's metadata only, and an interrupted attempt reconciles through
+  recovery to its original outcome. Both commands are counted credential
+  mutations with protected risk evaluation, like TOTP enrollment. An account
+  holds one security key: any active factor refuses options. A genuine
+  session of another user is a definite ProofDeniedError.
+
 - Keyed TOTP enrollment preparation returns `identity.ProofDeniedError` when
   the primary session belongs to another tenant or user.
 

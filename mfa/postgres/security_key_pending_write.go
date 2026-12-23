@@ -308,7 +308,7 @@ func (p *SecurityKeyEnrollmentWrite) Discard() {
 // protocol creation effect under the original recovery Work. Mixed evidence is
 // unknown, never a partial success; no current permission or challenge returns.
 func (p *SecurityKeyEnrollmentWrite) Recover(ctx context.Context, w kernel.RecoveryWork, owner kernel.FeatureExecutionContributor) (kernel.RecoveryStatus, error) {
-	if ctx == nil || !p.usable() || owner == nil {
+	if ctx == nil || p == nil || p.pending.state == nil || p.store == nil || nilEnrollmentPrimary(p.primary) || owner == nil {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
 	b, feature, life, err := w.FeatureScope(owner)
@@ -358,6 +358,12 @@ func (p *SecurityKeyEnrollmentWrite) Recover(ctx context.Context, w kernel.Recov
 		return kernel.RecoveryCommitted, nil
 	}
 	return kernel.RecoveryUnknown, nil
+}
+
+// newSecurityKeyEnrollmentRecovery restores a recovery-only writer for an
+// original options command from its retained metadata. It can only Recover.
+func newSecurityKeyEnrollmentRecovery(m PendingSecurityKeyMetadata, store *webauthnpg.Store, primary SecurityKeyEnrollmentPrimary) *SecurityKeyEnrollmentWrite {
+	return &SecurityKeyEnrollmentWrite{pending: PreparedSecurityKeyEnrollment{state: &securityKeyPendingEnrollment{metadata: m}}, store: store, primary: primary}
 }
 
 // Format prevents diagnostics from traversing native protocol/primary custody.

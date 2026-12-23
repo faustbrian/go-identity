@@ -59,6 +59,8 @@ type SecurityKeyActivationWrite struct {
 	command    identity.Command
 	expires    time.Time
 	applied    bool
+	// recovery marks a recovery-only writer restored from original intent.
+	recovery bool
 }
 
 func securityKeyActivationOperation() identity.FeatureOperation {
@@ -305,15 +307,15 @@ func (p *SecurityKeyActivationWrite) Result(result identity.CommandResult) (weba
 // Recover reconciles only the original confirmed mapping and protocol
 // registration effect. Mixed evidence is unknown, never partial success.
 func (p *SecurityKeyActivationWrite) Recover(ctx context.Context, w kernel.RecoveryWork, owner kernel.FeatureExecutionContributor) (kernel.RecoveryStatus, error) {
-	if ctx == nil || !p.usable() || owner == nil {
+	if ctx == nil || p == nil || p.store == nil || owner == nil || !p.recovery && !p.usable() {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
 	b, feature, life, err := w.FeatureScope(owner)
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}
-	expected, err := p.Lifecycle()
-	if err != nil || feature.Contributor != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) || feature.Operation != securityKeyActivationOperation() || life != expected || b.TenantID != p.tenant || b.UserID != p.user || b.RecordID != p.r.FactorID {
+	expected := kernel.LifecyclePlan{EventType: "factor.enrolled.v1", BeforeVersion: 1, AfterVersion: 2}
+	if feature.Contributor != (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) || feature.Operation != securityKeyActivationOperation() || life != expected || b.TenantID != p.tenant || b.UserID != p.user || b.RecordID != p.r.FactorID {
 		return kernel.RecoveryUnknown, invalidAuthority()
 	}
 	protocol, err := p.store.RecoverSecurityKey(ctx, w, owner)
@@ -343,13 +345,21 @@ func (p *SecurityKeyActivationWrite) Recover(ctx context.Context, w kernel.Recov
 	if rows.Scan(&factor, &credential) != nil || rows.Next() || rows.Err() != nil {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
-	if factor != p.r.FactorID || !bytes.Equal(credential, p.credential) {
+	// A recovery-only writer never saw the verified credential; the factor
+	// confirmed by this exact activation command identifies the outcome.
+	if factor != p.r.FactorID || !p.recovery && !bytes.Equal(credential, p.credential) {
 		return kernel.RecoveryUnknown, identity.ForbiddenError{}
 	}
 	if protocol == kernel.RecoveryCommitted {
 		return kernel.RecoveryCommitted, nil
 	}
 	return kernel.RecoveryUnknown, nil
+}
+
+// newSecurityKeyActivationRecovery restores a recovery-only writer for an
+// original verify command of the exact pending factor. It can only Recover.
+func newSecurityKeyActivationRecovery(store *webauthnpg.Store, tenant identity.TenantID, user identity.UserID, r SecurityKeyActivationPreparation) *SecurityKeyActivationWrite {
+	return &SecurityKeyActivationWrite{store: store, tenant: tenant, user: user, r: r, recovery: true}
 }
 
 // Format prevents diagnostics from traversing protocol custody.
