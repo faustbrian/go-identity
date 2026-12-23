@@ -4,8 +4,9 @@
 
 - `RestoreEnrollmentForOTPSend` returns `ProofDeniedError` for a synchronizer
   that fails the original enrollment session's CSRF check, so keyed OTP
-  enrollment send refuses it definitely. URI, confirmation and security-key
-  restores keep `ForbiddenError`.
+  enrollment send refuses it definitely at both the preparation stage and a
+  same-key retry's restore stage. URI, confirmation and security-key restores
+  keep `ForbiddenError`.
 
 - Keyed MFA enrollment preparation (`MFAEnablePrimarySource.PrepareEnrollment`)
   returns `ProofDeniedError` for a wrong original CSRF synchronizer, a rejected,
