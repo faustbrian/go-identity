@@ -53,14 +53,14 @@ require (
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261221084129-76f5a44abc6b
 	github.com/faustbrian/go-identity/magiclink/postgres v0.0.0-20261221085055-a18ccccd5584
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261221100135-f2723fa26144
-	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261223210432-271b8abce42e
+	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261223222928-95c2efb4afc1
 	github.com/faustbrian/go-identity/oauth v0.0.0-20261223161253-7677deeba800
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca
 	github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261223161159-2bf710808c11
 	github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261213150137-541ccc9fdf83
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261220065924-0c3a68526b66
 	github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d
-	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261223210248-838282dca1e7
+	github.com/faustbrian/go-identity/otp/postgres v0.0.0-20261223222928-95c2efb4afc1
 	github.com/faustbrian/go-identity/password v0.0.0-20261222073154-0fc235c54d2f
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261223193848-b75f8fe7abce
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
@@ -84,8 +84,8 @@ require (
 	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220132905-1ba50a5a7d4f
 	github.com/faustbrian/go-oauth-server/postgres v0.0.0-20261221110205-a5874af47932
 	github.com/faustbrian/go-openapi/v2 v2.1.0
-	github.com/faustbrian/go-organization v0.0.0-20261222203713-1fc635db4278
-	github.com/faustbrian/go-organization/postgres v0.0.0-20261222203713-1fc635db4278
+	github.com/faustbrian/go-organization v0.0.0-20261223223012-3e318e3c84c0
+	github.com/faustbrian/go-organization/postgres v0.0.0-20261223223321-99cebff1ae99
 	github.com/faustbrian/go-passkey v0.0.0-20261222174954-a922af290bf5
 	github.com/faustbrian/go-passkey/postgres v0.0.0-20261223140107-a48fafa55942
 	github.com/faustbrian/go-password/v2 v2.1.0
