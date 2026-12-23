@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -238,10 +240,14 @@ func (s *LogoutService) consumedLogout(ctx context.Context, tenant identity.Tena
 	var version int64
 	var digest []byte
 	var recorded string
-	if rows.Scan(&version, &digest, &recorded) != nil || rows.Next() || rows.Err() != nil || version <= 0 || version > int64(^uint32(0)) {
+	if rows.Scan(&version, &digest, &recorded) != nil || rows.Next() || rows.Err() != nil {
 		return identity.UnavailableError{}
 	}
-	want := logoutStateDigest(tenant, keys[uint32(version)], state)
+	keyVersion, valid := logoutKeyVersion(version)
+	if !valid {
+		return identity.UnavailableError{}
+	}
+	want := logoutStateDigest(tenant, keys[keyVersion], state)
 	if want == ([32]byte{}) || !hmac.Equal(digest, want[:]) {
 		return identity.ForbiddenError{}
 	}
@@ -249,6 +255,15 @@ func (s *LogoutService) consumedLogout(ctx context.Context, tenant identity.Tena
 		return identity.ConflictError{}
 	}
 	return identity.ForbiddenError{}
+}
+
+// logoutKeyVersion narrows a stored state key version, which the schema
+// bounds to 1..4294967295, refusing anything outside that range.
+func logoutKeyVersion(version int64) (uint32, bool) {
+	if version < 1 || version > math.MaxUint32 {
+		return 0, false
+	}
+	return uint32(version), true
 }
 
 func (s *LogoutService) pendingSQL() string {
@@ -261,15 +276,12 @@ func (s *LogoutService) pendingSQL() string {
 
 func (s *LogoutService) pendingLogout(ctx context.Context, tenant identity.TenantID, origin, state string) (logoutRow, []byte, error) {
 	keys := s.config().StateKeys
-	versions := make([]int64, 0, len(keys))
-	for version := range keys {
-		versions = append(versions, int64(version))
-	}
-	slices.Sort(versions)
-	digests := make([][]byte, 0, len(versions))
-	for _, version := range versions {
-		digest := logoutStateDigest(tenant, keys[uint32(version)], state)
-		digests = append(digests, digest[:])
+	selected := slices.Sorted(maps.Keys(keys))
+	versions := make([]int64, 0, len(selected))
+	digests := make([][]byte, 0, len(selected))
+	for _, version := range selected {
+		digest := logoutStateDigest(tenant, keys[version], state)
+		versions, digests = append(versions, int64(version)), append(digests, digest[:])
 	}
 	rows, err := s.pool.Raw().Query(ctx, s.pendingSQL(), string(tenant), versions, digests, origin)
 	if err != nil {
@@ -289,11 +301,12 @@ func (s *LogoutService) pendingLogout(ctx context.Context, tenant identity.Tenan
 		clear(wire)
 		return logoutRow{}, nil, identity.UnavailableError{}
 	}
-	if rows.Next() || rows.Err() != nil || version <= 0 || version > int64(^uint32(0)) {
+	keyVersion, valid := logoutKeyVersion(version)
+	if rows.Next() || rows.Err() != nil || !valid {
 		clear(wire)
 		return logoutRow{}, nil, identity.UnavailableError{}
 	}
-	row.StateKeyVersion = uint32(version)
+	row.StateKeyVersion = keyVersion
 	row.IssuedAt, row.ExpiresAt = row.IssuedAt.UTC(), row.ExpiresAt.UTC()
 	row.StartCommandID, err = identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(command))
 	want := logoutStateDigest(tenant, keys[row.StateKeyVersion], state)
