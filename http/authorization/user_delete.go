@@ -237,6 +237,8 @@ func writeUserDeleteFailure(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "sole_owner"})
 	case identity.AdminUserDeleteLastAdministrator:
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "last_administrator"})
+	case identity.AdminUserDeleteOwnershipUnbounded:
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "ownership_unbounded"})
 	case identity.AdminUserDeleteUnknownCommit:
 		writeUnknownCommit(w, string(failure.CommandID))
 	case identity.AdminUserDeleteUnavailable, identity.AdminUserDeleteCancelled, identity.AdminUserDeleteDeadlineExceeded:

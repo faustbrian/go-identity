@@ -167,6 +167,7 @@ func TestUserDeleteMapsOwnerFailures(t *testing.T) {
 		"conflict":        {identity.AdminUserDeleteError{Kind: identity.AdminUserDeleteConflict}, 409, "error", "conflict"},
 		"sole-owner":      {identity.AdminUserDeleteError{Kind: identity.AdminUserDeleteSoleOwner}, 409, "error", "sole_owner"},
 		"last-admin":      {identity.AdminUserDeleteError{Kind: identity.AdminUserDeleteLastAdministrator}, 409, "error", "last_administrator"},
+		"unbounded":       {identity.AdminUserDeleteError{Kind: identity.AdminUserDeleteOwnershipUnbounded}, 409, "error", "ownership_unbounded"},
 		"unavailable":     {identity.AdminUserDeleteError{Kind: identity.AdminUserDeleteUnavailable}, 503, "error", "unavailable"},
 		"cancelled":       {identity.AdminUserDeleteError{Kind: identity.AdminUserDeleteCancelled}, 503, "error", "unavailable"},
 		"foreign-error":   {errors.New("boom"), 202, "commit_outcome", "unknown"},

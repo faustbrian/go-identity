@@ -140,7 +140,7 @@ func userDeleteWire(cookie session.CookiePolicy) (*identityhttp.WireOperation, e
 		"user_version": version, "authority_version": version, "privacy_epoch": version, "legal_hold": map[string]any{"type": "boolean"}, "legal_hold_version": version, "retention_policy_version": version,
 	})
 	errorBody := object([]string{"error"}, map[string]any{
-		"error":        map[string]any{"type": "string", "enum": []string{"invalid_request", "forbidden", "self_target", "not_found", "method_not_allowed", "conflict", "sole_owner", "last_administrator", "misdirected_request", "rate_limited", "unavailable"}},
+		"error":        map[string]any{"type": "string", "enum": []string{"invalid_request", "forbidden", "self_target", "not_found", "method_not_allowed", "conflict", "sole_owner", "last_administrator", "ownership_unbounded", "misdirected_request", "rate_limited", "unavailable"}},
 		"self_service": map[string]any{"const": userDeleteSelfService, "description": "Present with self_target: the route for deleting one's own account."},
 	})
 	unknown := object([]string{"commit_outcome"}, map[string]any{"commit_outcome": map[string]any{"const": "unknown"}, "command_id": id})
@@ -169,7 +169,7 @@ func userDeleteWire(cookie session.CookiePolicy) (*identityhttp.WireOperation, e
 			"expected_user_version": version, "expected_authority_version": version, "expected_privacy_epoch": version, "expected_legal_hold_version": version, "retention_policy_version": version,
 		}))},
 		"responses":   responses,
-		"description": "The current original administrator cookie session, with a fresh password session and a TOTP confirmation under fifteen minutes old, deletes another user on the HTTPS host-mapped tenant. Exact Origin, the stored session CSRF synchronizer and exactly one Idempotency-Key are required; Authorization headers and query strings are refused. Canonical rate.admin applies before the native owner, which rechecks the session inside its protected Work, authorizes the actor, fences the target's expected versions and the configured retention policy, and refuses the sole owner of an active organization and the last active administrator. An administrator deletes their own account through POST /v1/deletion/request instead (self_target). A same-key retry returns the original outcome.",
+		"description": "The current original administrator cookie session, with a fresh password session and a TOTP confirmation under fifteen minutes old, deletes another user on the HTTPS host-mapped tenant. Exact Origin, the stored session CSRF synchronizer and exactly one Idempotency-Key are required; Authorization headers and query strings are refused. Canonical rate.admin applies before the native owner, which rechecks the session inside its protected Work, authorizes the actor, fences the target's expected versions and the configured retention policy, and refuses the sole owner of an active organization, a target owning more organizations than it can check (ownership_unbounded), and the last active administrator. An administrator deletes their own account through POST /v1/deletion/request instead (self_target). A same-key retry returns the original outcome.",
 	}
 	wire, err := json.Marshal(definition)
 	if err != nil {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `/v1/admin/user-delete` answers 409 `ownership_unbounded` when the target
+  owns more organizations than the sole-owner check reads.
+
 - Add `NewUserDeleteFeature`, POST `/v1/admin/user-delete` as an identity
   feature: the current original administrator session with a fresh password
   and TOTP confirmation, exact Origin, the stored CSRF synchronizer and one
