@@ -114,7 +114,7 @@ func (c OrganizationSelectionCommand) ValidateAt(now time.Time) error {
 	if c.state == nil {
 		return ErrInvalidSessionCommand
 	}
-	_, err := c.state.Source.Lifetime(now)
+	_, err := c.state.Source.LifetimeAcross(now)
 	return err
 }
 

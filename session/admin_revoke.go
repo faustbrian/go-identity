@@ -81,10 +81,17 @@ func validateAdminSessionCaller(s *SessionService, caller GetResult, binding ide
 	if err != nil || source.Authentication.Proof.Purpose != "identity.password.mfa-primary" || factor.Method != "totp" {
 		return identity.ForbiddenError{}
 	}
-	lifetime, err := caller.Session.Lifetime(now)
+	// The session may be stamped on another clock than now's. NewSession
+	// keeps the TOTP VerifiedAt at or before IssuedAt, so the judging instant
+	// is never before it and only the age needs checking.
+	at, err := caller.Session.DeadlineInstant(now)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	lifetime, err := caller.Session.Lifetime(at)
 	// Match the selected M24 administrator-write profile: a fresh ordinary
 	// session and a TOTP confirmation less than fifteen minutes old.
-	if err != nil || !lifetime.Fresh || now.Before(factor.VerifiedAt) || now.Sub(factor.VerifiedAt) >= 15*time.Minute {
+	if err != nil || !lifetime.Fresh || at.Sub(factor.VerifiedAt) >= 15*time.Minute {
 		return identity.ForbiddenError{}
 	}
 	return nil

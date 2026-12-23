@@ -86,7 +86,7 @@ func (c *CookieCache) Put(ctx context.Context, result GetResult) (out CacheCooki
 		return out, ErrUnauthenticated
 	}
 	spec, _ := result.Session.Bindings()
-	lifetime, e := result.Session.Lifetime(before)
+	lifetime, e := result.Session.LifetimeAcross(before)
 	if e != nil {
 		return out, ErrUnauthenticated
 	}

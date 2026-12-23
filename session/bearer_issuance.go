@@ -328,12 +328,16 @@ func bearerIssuanceSourceDeadline(source Session, now time.Time) (time.Time, tim
 		m.Kind != AuthenticationVerified || m.Proof.Method != "password" || m.Proof.Purpose != "session-issue" || m.Proof.Assurance != authentication.AssuranceSingleFactor {
 		return time.Time{}, time.Time{}, ErrUnauthenticated
 	}
-	lifetime, err := source.Lifetime(now)
+	at, err := source.DeadlineInstant(now)
+	if err != nil {
+		return time.Time{}, time.Time{}, ErrUnauthenticated
+	}
+	lifetime, err := source.Lifetime(at)
 	if err != nil || !lifetime.Fresh {
 		return time.Time{}, time.Time{}, ErrUnauthenticated
 	}
 	freshUntil := m.Proof.IssuedAt.Add(min(bearerSourceFresh, r.Remember.fresh))
-	if !now.Before(freshUntil) {
+	if !at.Before(freshUntil) {
 		return time.Time{}, time.Time{}, ErrUnauthenticated
 	}
 	return bearerEarlierTime(freshUntil, lifetime.ExpiresAt), lifetime.ExpiresAt, nil
@@ -363,6 +367,21 @@ func (s BearerIssuanceSource) ValidateAt(now time.Time) error {
 		return ErrUnauthenticated
 	}
 	return nil
+}
+
+// Validate is ValidateAt on the clock of the service that prepared s, which
+// took both the source admission and the preparation window. Judge the source
+// session against another clock's reading with Session.LifetimeAcross. A zero
+// source returns ErrUnauthenticated and a clock panic ErrUnavailable.
+func (s BearerIssuanceSource) Validate() error {
+	if s.state == nil {
+		return ErrUnauthenticated
+	}
+	now, err := s.state.source.acceptingNow()
+	if err != nil {
+		return err
+	}
+	return s.ValidateAt(now)
 }
 
 func (BearerContinuation) Format(f fmt.State, _ rune) {

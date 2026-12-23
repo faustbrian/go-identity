@@ -78,22 +78,20 @@ func (c SessionCommand) Rotation() (RotationCommandSpec, bool) {
 	return *c.rotation, true
 }
 
-// ValidateRotationAt rechecks original exclusive lifetime and rejects a future
-// prepared activity time. It performs no IO and neither authenticates a source
-// nor refreshes current authority; the original admission deadline also applies.
+// ValidateRotationAt rechecks the source's and successor's exclusive lifetimes
+// with Session.LifetimeAcross, so a successor stamped on another clock up to
+// identity.MaximumStampLead ahead of now is accepted and one beyond it is
+// ErrInvalidTime. It performs no IO and neither authenticates a source nor
+// refreshes current authority; the original admission deadline also applies.
 func (c SessionCommand) ValidateRotationAt(now time.Time) error {
 	r, ok := c.Rotation()
 	if !ok {
 		return ErrInvalidSessionCommand
 	}
-	next, _ := r.Successor.Bindings()
-	if _, err := r.Source.Lifetime(now); err != nil {
+	if _, err := r.Source.LifetimeAcross(now); err != nil {
 		return err
 	}
-	if next.LastActivityAt.After(now) {
-		return ErrInvalidTime
-	}
-	_, err := r.Successor.Lifetime(now)
+	_, err := r.Successor.LifetimeAcross(now)
 	return err
 }
 

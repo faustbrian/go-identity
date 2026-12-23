@@ -308,7 +308,9 @@ func TestRotationCommandRejectsAuthorityExpansionAndPreservesNonfreshLogin(t *te
 				source, _ := native.Source.Bindings()
 				candidate.Lookup = source.Lookup
 			case "future":
-				candidate.LastActivityAt = clock.now.Add(time.Second)
+				// Within identity.MaximumStampLead another clock may have
+				// stamped it; beyond the lead it is refused.
+				candidate.LastActivityAt = clock.now.Add(identity.MaximumStampLead + time.Second)
 			}
 			successor, err := session.NewSession(candidate)
 			if err != nil {

@@ -95,7 +95,7 @@ func (c SessionCommand) ValidateUpdateAt(now time.Time) error {
 	if !ok {
 		return ErrInvalidSessionCommand
 	}
-	_, err := u.Source.Lifetime(now)
+	_, err := u.Source.LifetimeAcross(now)
 	return err
 }
 

@@ -235,7 +235,7 @@ func (c *StatelessSessionCodec) IssueCookie(ctx context.Context, request GetRequ
 }
 
 func (c *StatelessSessionCodec) offlineView(admission GetResult, spec SessionSpec, now time.Time) (StatelessSessionView, error) {
-	lifetime, err := admission.Session.Lifetime(now)
+	lifetime, err := admission.Session.LifetimeAcross(now)
 	if err != nil {
 		return StatelessSessionView{}, ErrUnauthenticated
 	}

@@ -134,6 +134,20 @@ func (p SessionSetTransition) ValidateAt(now time.Time) error {
 	return nil
 }
 
+// Validate is ValidateAt with each original admission judged on the clock of
+// the service that accepted it, as GetResult.Validate does. A zero preparation
+// returns ErrUnauthenticated, and a clock panic ErrUnavailable. Judge Caller
+// and Target against another clock's reading with Session.LifetimeAcross.
+func (p SessionSetTransition) Validate() error {
+	if p.state == nil {
+		return ErrUnauthenticated
+	}
+	if err := p.state.caller.Validate(); err != nil {
+		return err
+	}
+	return p.state.target.Validate()
+}
+
 // PrepareEnrollment enrolls the first admitted original session or an
 // independently admitted second account. A non-empty set requires its exact
 // active session with its own synchronizer, as well as the joining session's

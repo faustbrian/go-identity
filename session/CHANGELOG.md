@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+- Add `GetResult.Validate()`: `ValidateAt` on the clock of the service that
+  accepted the result. A check whose own reading is database time validates
+  custody with it and judges the session with `Session.LifetimeAcross`.
+  A zero result returns `ErrUnauthenticated`; a clock panic returns
+  `ErrUnavailable`. `SessionSetTransition.Validate()` does the same for both
+  original admissions of a session-set preparation, and
+  `BearerIssuanceSource.Validate()` and `SessionTransferSource.Validate()` for
+  a prepared source and its preparation window.
+
+- Add `Session.LifetimeAcross(now)`: `Lifetime` at `Session.DeadlineInstant(now)`.
+  Checks that read one clock and judge a session another clock may have
+  stamped use it; an exact `Lifetime(now)` is reserved for a check on the
+  stamping clock.
+
+- `ValidateTransferredSession` judges the source and the child each at their
+  `Session.DeadlineInstant(now)`, so a pair stamped on the primary's clocks up
+  to `identity.MaximumStampLead` ahead of the reading host stays valid.
+
+- Add `Session.DeadlineInstant(now)`, the instant at which a check reading
+  one clock judges a session that a sign-in may have stamped on another:
+  `identity.DeadlineInstant` over its issue, last-activity and authentication
+  times. `SessionService.Get` now judges stored sessions there, so a session
+  stamped on the database clock or another host up to
+  `identity.MaximumStampLead` ahead of the reading clock still authenticates,
+  and expiry is judged no earlier than the reading.
+  `GetResult.ValidateAt` judges the session with `Session.LifetimeAcross`; its
+  acceptance and observation windows stay on the reading's clock.
+  The consumers of an admitted result judge it the same way: `RequireFresh`,
+  `SessionRotator.Prepare` and rotation delivery, `CookieCache.Put`,
+  revoke-set preparation and validation, administrator revoke, bearer and
+  transfer source deadlines, the stateless offline view, session lists,
+  updates and selections, and `SessionCommand.ValidateIssueAt` and
+  `ValidateRotationAt`. `NewIssueCommand` still checks the new record's shape
+  exactly at its own `IssuedAt`.
+  `ValidateRotationAt` no longer refuses a successor whose activity, stamped
+  on the rotator's application clock, is ahead of the database time rotation
+  apply passes; the successor's lifetime check bounds that lead.
+  `ValidateIssueAt` judges a verified session's proof at the same instant as
+  its lifetime, so a proof stamped on the application clock is no longer
+  refused while database time trails it.
+
 - OTP, magic-link, anonymous and OAuth code-flow issuers no longer refuse a
   session whose services stamped it on database time ahead of the issuer's
   application clock. Prepare, the check before execution and delivery judge

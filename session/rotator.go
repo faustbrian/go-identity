@@ -163,7 +163,7 @@ func (s *SessionRotator) Prepare(caller GetResult, command identity.CommandID, c
 	if b.ValidateFor(RotateOperation()) != nil || old.Version == ^uint64(0) {
 		return out, ErrInvalidSessionCommand
 	}
-	life, err := caller.Session.Lifetime(now)
+	life, err := caller.Session.LifetimeAcross(now)
 	if err != nil {
 		return out, err
 	}
@@ -176,6 +176,10 @@ func (s *SessionRotator) Prepare(caller GetResult, command identity.CommandID, c
 	}
 	next := old
 	next.Version++
+	// A due rotation needs its judging instant at least LastActivityAt plus
+	// the refresh interval, which is at least a minute, and that instant is
+	// at most identity.MaximumStampLead past now, so now is already after the
+	// source's activity.
 	next.LastActivityAt = now.UTC()
 	next.Lookup, err = token.Digest(s.config.LookupKey, string(old.TenantID))
 	if err != nil {
@@ -273,7 +277,7 @@ func (s *SessionRotator) Rotate(ctx context.Context, p PreparedRotation) (out Ro
 	if err = request.Validate(s.sessions, now); err != nil {
 		return out, err
 	}
-	life, err := out.Session.Lifetime(now)
+	life, err := out.Session.LifetimeAcross(now)
 	if err != nil {
 		return out, err
 	}

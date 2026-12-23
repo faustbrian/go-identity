@@ -51,11 +51,17 @@ func (s *SessionService) RequireFresh(ctx context.Context, request GetRequest, p
 	if ctx.Err() != nil {
 		return out, sessionReadFailure(ctx)
 	}
-	lifetime, err := caller.Session.Lifetime(now)
+	// The session may have been stamped on another clock; judge its lifetime
+	// and the freshness deadline at its judging instant.
+	at, err := caller.Session.DeadlineInstant(now)
+	if err != nil {
+		return out, ErrUnauthenticated
+	}
+	lifetime, err := caller.Session.Lifetime(at)
 	if err != nil {
 		return out, err
 	}
-	if !lifetime.Fresh || !now.Before(caller.Session.authenticatedAt().Add(policy.maximumAge)) {
+	if !lifetime.Fresh || !at.Before(caller.Session.authenticatedAt().Add(policy.maximumAge)) {
 		return out, ErrFreshnessRequired
 	}
 	return caller, nil

@@ -64,7 +64,9 @@ func NewIssueCommand(b identity.CommandBinding, s Session) (SessionCommand, erro
 		return SessionCommand{}, ErrInvalidSessionCommand
 	}
 	c := SessionCommand{issue: &IssueCommandSpec{Binding: b, Session: s}}
-	if c.ValidateIssueAt(spec.IssuedAt) != nil {
+	// Judging exactly at the record's own IssuedAt checks its shape: no
+	// activity or authentication after issue. No clock is read here.
+	if c.validateIssueAt(spec.IssuedAt, exactInstant) != nil {
 		return SessionCommand{}, ErrInvalidSessionCommand
 	}
 	// All binding strings are bounded by upstream validation before copying.
@@ -101,13 +103,26 @@ func (c SessionCommand) Issue() (IssueCommandSpec, bool) {
 // and original authentication freshness. It authenticates NOTHING: private
 // proof ownership, activity, policy and every applicable current authority must
 // be established separately at reservation/apply under the sole coordinator.
-// Anonymous metadata is never upgraded to verified assurance. No IO runs.
+// Anonymous metadata is never upgraded to verified assurance. No IO runs. The
+// lifetime and the proof are both judged at Session.DeadlineInstant(now),
+// because now may come from another clock than the one that stamped them.
 func (c SessionCommand) ValidateIssueAt(now time.Time) error {
+	return c.validateIssueAt(now, Session.acrossInstant)
+}
+
+// validateIssueAt is ValidateIssueAt with the judging instant chosen by the
+// caller: across clocks for a reading, exact for the record's own stamp. The
+// lifetime and the proof are judged at that one instant.
+func (c SessionCommand) validateIssueAt(now time.Time, instant func(Session, time.Time) (time.Time, error)) error {
 	if c.issue == nil {
 		return ErrInvalidSessionCommand
 	}
 	s := c.issue.Session.state.spec
-	lifetime, err := c.issue.Session.Lifetime(now)
+	at, err := instant(c.issue.Session, now)
+	if err != nil {
+		return err
+	}
+	lifetime, err := c.issue.Session.Lifetime(at)
 	if err != nil {
 		return err
 	}
@@ -115,7 +130,7 @@ func (c SessionCommand) ValidateIssueAt(now time.Time) error {
 		return ErrInvalidSessionCommand
 	}
 	if s.Authentication.Kind == AuthenticationVerified {
-		return s.Authentication.Proof.Validate(authentication.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: "session-issue", Audience: s.Audience, Now: now})
+		return s.Authentication.Proof.Validate(authentication.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: "session-issue", Audience: s.Audience, Now: at})
 	}
 	return nil
 }
@@ -130,3 +145,6 @@ func (c SessionCommand) MarshalJSON() ([]byte, error) { return nil, ErrSecretSer
 
 // MarshalText denies implicit command serialization and map-key disclosure.
 func (c SessionCommand) MarshalText() ([]byte, error) { return nil, ErrSecretSerialization }
+
+// exactInstant judges at now itself, for a check on the stamping clock.
+func exactInstant(_ Session, now time.Time) (time.Time, error) { return now, nil }
