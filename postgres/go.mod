@@ -10,7 +10,7 @@ require (
 	github.com/faustbrian/go-authorization/v5 v5.1.0
 	github.com/faustbrian/go-capability/v2 v2.1.0
 	github.com/faustbrian/go-clock v1.2.1
-	github.com/faustbrian/go-identity v0.0.0-20261223165549-2df3b7ab480d
+	github.com/faustbrian/go-identity v0.0.0-20261223181058-abfc5459fd37
 	github.com/faustbrian/go-identity/identitytest v0.0.0-20261221081158-5ef078d50fa6 // test-only store conformance
 	github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c // test-only session re-evaluation proof
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
