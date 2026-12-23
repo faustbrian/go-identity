@@ -203,3 +203,87 @@ func TestPhoneSigninSendCommittedReplaySkipsTheBudget(t *testing.T) {
 		t.Fatal("a committed phone replay was charged or not replayed", code)
 	}
 }
+
+// replayResetOwner adds the committed-replay probe to the native reset owner.
+type replayResetOwner struct {
+	*resetOwner
+	committed map[[32]byte]bool
+	probeErr  error
+	probes    int
+}
+
+func (o *replayResetOwner) KeyedSendReplay(ctx context.Context, r otp.SendRequest) (bool, error) {
+	o.probes++
+	if _, ok := ctx.Deadline(); !ok || r.Validate() != nil || r.Purpose != otp.PurposePasswordReset {
+		o.t.Error("invalid or unbounded reset replay probe")
+	}
+	if o.probeErr != nil {
+		return true, o.probeErr
+	}
+	digest, err := r.IdempotencyKey.Digest([32]byte{1})
+	if err != nil {
+		return false, err
+	}
+	return o.committed[digest], nil
+}
+
+func TestPasswordResetSendCommittedReplaySkipsOnlyTheDestinationBudget(t *testing.T) {
+	c, s, r := resetFixture(t)
+	owner := &replayResetOwner{resetOwner: s, committed: map[[32]byte]bool{}}
+	c.Service, c.Source = owner, owner
+	h, err := otphttp.NewPasswordResetSendHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"flowID":"AQEBAQEBAQEBAQEBAQEBAQ","email":"user@faß.de"}`
+	send := func(key string) int {
+		t.Helper()
+		request := r.Clone(t.Context())
+		request.Header.Set("Idempotency-Key", key)
+		request.Body = io.NopCloser(strings.NewReader(body))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, request)
+		return w.Code
+	}
+	for i := range 5 {
+		if code := send("reset-budget-" + string(rune('a'+i))); code != http.StatusAccepted {
+			t.Fatal("reset delivery budget changed", i, code)
+		}
+	}
+	// A false answer pays the spent destination bucket. IP: four left.
+	calls, probes := s.calls, owner.probes
+	if code := send("reset-new"); code != http.StatusTooManyRequests || s.calls != calls || owner.probes != probes+1 {
+		t.Fatal("a new reset send after the budget was not refused", code)
+	}
+	// A probe error is never a skip. IP: three left.
+	owner.probeErr = errors.New("probe outage")
+	if code := send("reset-budget-a"); code != http.StatusTooManyRequests || s.calls != calls {
+		t.Fatal("a reset probe error skipped the budget", code)
+	}
+	owner.probeErr = nil
+	committed, err := identity.NewIdempotencyKey([]byte("reset-budget-a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := committed.Digest([32]byte{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.committed[digest] = true
+	// Committed replays pass after the destination budget is spent, until the
+	// IP bucket refuses.
+	for i := range 3 {
+		if code := send("reset-budget-a"); code != http.StatusAccepted || s.calls != calls+i+1 {
+			t.Fatal("a committed reset replay was charged or not replayed", i, code)
+		}
+	}
+	calls, probes = s.calls, owner.probes
+	for i := range 2 {
+		if code := send("reset-budget-a"); code != http.StatusTooManyRequests {
+			t.Fatal("a committed reset replay loop escaped the IP limit", i, code)
+		}
+	}
+	if owner.probes != probes || s.calls != calls {
+		t.Fatal("an IP-refused reset request did probe or send work")
+	}
+}
