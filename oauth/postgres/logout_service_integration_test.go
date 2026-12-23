@@ -353,6 +353,14 @@ func TestLogoutForReprofiledProviderIsLocalOnlyAndStillRevokes(t *testing.T) {
 
 func TestLogoutConfigurationRefusesAnUnregisteredCallback(t *testing.T) {
 	f := newLogoutFixture(t, true)
+	if got := f.service.FinalRedirectAllowlist(); !slices.Equal(got, []string{logoutTestFinal}) {
+		t.Fatal("final allowlist", got)
+	} else {
+		got[0] = "https://evil.example/"
+		if f.service.FinalRedirectAllowlist()[0] != logoutTestFinal {
+			t.Fatal("final allowlist shares storage")
+		}
+	}
 	for _, callback := range []string{oneTapStartOrigin + "/oauth/other-complete", "https://other.example/oauth/logout-complete", logoutTestCallback + "?x=1", "http://identity.example/oauth/logout-complete"} {
 		selection := f.config
 		selection.CallbackURI = callback

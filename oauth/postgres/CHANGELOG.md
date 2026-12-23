@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `LogoutService.FinalRedirectAllowlist`, a copy of the owner's exact
+  final-page allowlist, so a transport can refuse a narrower one at
+  construction.
+
 - Add `LogoutService.CompleteRateSource`. It authenticates a pending OAuth
   logout return without consuming it and reports the provider, original
   transaction and lifetime, so transport can apply the provider-callback

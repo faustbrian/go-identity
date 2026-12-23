@@ -288,6 +288,12 @@ func NewLogoutService(pool *database.Pool, c LogoutServiceConfig) (*LogoutServic
 	return s, nil
 }
 
+// FinalRedirectAllowlist returns a copy of the exact final-page allowlist, so
+// a composing transport can refuse a narrower allowlist at construction.
+func (s *LogoutService) FinalRedirectAllowlist() []string {
+	return slices.Clone(s.config().FinalRedirectAllowlist)
+}
+
 func (s *LogoutService) policyVersion() uint64 {
 	return s.config().Coordinator.AdmissionPolicy.PolicyVersion
 }
