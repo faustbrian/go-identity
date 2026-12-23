@@ -8,7 +8,8 @@ import (
 // MaximumStampLead bounds how far a stamp written by one clock may lead the
 // judging clock before a check refuses the record. It allows ordinary skew
 // between application hosts and PostgreSQL while still failing closed when a
-// clock is grossly wrong or a stamp was written in the future.
+// clock is grossly wrong or a stamp was written in the future. It is a fixed
+// bound, not a measured or configurable skew.
 const MaximumStampLead = 5 * time.Second
 
 var (
@@ -27,8 +28,9 @@ var (
 // deadline is judged on the clock the check reads.
 //
 // The judging clock therefore cannot order the stamps: the stamping clock
-// checks them when it writes the record. Every deadline the record carries
-// lies after its stamps, so while the judging clock trails the latest stamp
+// checks them when it writes the record. The caller must ensure that every
+// deadline the record carries lies after its stamps; DeadlineInstant cannot
+// check that. Given it, while the judging clock trails the latest stamp
 // no deadline has passed on the judging clock either. Judging at that stamp
 // reaches the judging clock's deadline decision without ordering the two
 // clocks, and judging at a later instant than now can only deny more, never
