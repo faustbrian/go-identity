@@ -82,8 +82,26 @@ func apiKeyVerificationDescriptor() ContributorDescriptor {
 	return ContributorDescriptor{Owner: "identity/apikey/postgres", ContractID: "identity.apikey", Version: 1}
 }
 
+// apiKeyVerificationReductionAudit closes the verify-time reduction to exactly
+// two lifecycle/audit pairs: Narrow changes permissions with an update audit,
+// Revoke revokes the key with a delete audit. The owner selects the pair from
+// its configured disposition when it builds the plan; nothing else is valid.
+func apiKeyVerificationReductionAudit(event string) (string, bool) {
+	switch event {
+	case "api_key.permissions_changed.v1":
+		return "identity.api_key.update", true
+	case "api_key.revoked.v1":
+		return "identity.api_key.delete", true
+	}
+	return "", false
+}
+
 func validAPIKeyVerificationPlan(b identity.CommandBinding, p CommandPlan) bool {
-	if p.APIKeyVerification == nil || p.Feature == nil || p.Feature.Contributor != apiKeyVerificationDescriptor() || !validAPIKeyVerificationBinding(b, p.Feature.Operation) || p.Lifecycle == nil || *p.Lifecycle != (LifecyclePlan{EventType: "api_key.permissions_changed.v1"}) {
+	if p.APIKeyVerification == nil || p.Feature == nil || p.Feature.Contributor != apiKeyVerificationDescriptor() || !validAPIKeyVerificationBinding(b, p.Feature.Operation) || p.Lifecycle == nil {
+		return false
+	}
+	reductionAudit, ok := apiKeyVerificationReductionAudit(p.Lifecycle.EventType)
+	if !ok || *p.Lifecycle != (LifecyclePlan{EventType: p.Lifecycle.EventType}) {
 		return false
 	}
 	// This first native profile is unlimited and has no projected authority or
@@ -104,7 +122,7 @@ func validAPIKeyVerificationPlan(b identity.CommandBinding, p CommandPlan) bool 
 		return false
 	}
 	for i, a := range p.Audits {
-		if a.RetentionClass != "protected" || !a.Required || i == 1 && (a.EventType != "identity.api_key.update" || a.EventIndex != 1) {
+		if a.RetentionClass != "protected" || !a.Required || i == 1 && (a.EventType != reductionAudit || a.EventIndex != 1) {
 			return false
 		}
 	}

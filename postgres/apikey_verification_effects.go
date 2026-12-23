@@ -11,7 +11,8 @@ import (
 
 // APIKeyVerificationOutcome selects the result of an actual native comparison
 // inside the original Work. PermissionsChanged means that Work also persisted
-// the declared key's non-expanding grant and checked version successor. It does
+// the declared key's planned reduction (a Narrow grant, or a Revoke deny-all
+// revoked key) and its checked version successor. It does
 // not imply successful authentication: denied use of a removed permission can
 // commit the narrowing and its own successful update audit atomically.
 // Unknown keys may select neither authentication nor a permission mutation.
@@ -73,7 +74,7 @@ func buildAPIKeyVerificationEffects(ctx context.Context, p *admittedKernelPlan, 
 		return apiKeyVerificationEffects{}, err
 	}
 	effects.audits = append(effects.audits, update)
-	effects.lifecycle = &LifecyclePlan{EventType: "api_key.permissions_changed.v1", BeforeVersion: before, AfterVersion: before + 1}
+	effects.lifecycle = &LifecyclePlan{EventType: p.lifecycle.EventType, BeforeVersion: before, AfterVersion: before + 1}
 	return effects, nil
 }
 

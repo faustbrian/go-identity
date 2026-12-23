@@ -63,3 +63,19 @@ func TestAPIKeyVerificationEffectsRejectUnknownKeyAuthority(t *testing.T) {
 		}
 	}
 }
+
+// Effects take the reduction lifecycle from the plan, so a Revoke plan records
+// api_key.revoked.v1 with its delete audit and never permissions_changed.
+func TestAPIKeyVerificationEffectsFollowPlannedReductionPair(t *testing.T) {
+	b, declaration := apiKeyVerificationPlanFixture(t, false)
+	declaration.Lifecycle = &LifecyclePlan{EventType: "api_key.revoked.v1"}
+	declaration.Audits[1].EventType = "identity.api_key.delete"
+	p := &admittedKernelPlan{binding: b, feature: declaration.Feature, subjectType: declaration.SubjectType, lifecycle: declaration.Lifecycle, audits: declaration.Audits, apiKeyVerification: declaration.APIKeyVerification}
+	got, err := buildAPIKeyVerificationEffects(t.Context(), p, APIKeyVerificationOutcome{PermissionsChanged: true}, time.Now().UTC().Truncate(time.Microsecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.audits) != 2 || got.audits[1].Action() != "identity.api_key.delete" || got.lifecycle == nil || *got.lifecycle != (LifecyclePlan{EventType: "api_key.revoked.v1", BeforeVersion: 7, AfterVersion: 8}) {
+		t.Fatal("Revoke verification effects did not record the revoked lifecycle and delete audit")
+	}
+}

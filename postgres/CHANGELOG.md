@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Admit exactly two closed API-key verify-time reduction pairs: Narrow with
+  `api_key.permissions_changed.v1` and the `identity.api_key.update` audit, and
+  Revoke with `api_key.revoked.v1` and the `identity.api_key.delete` audit. The
+  owner selects the pair from its configured disposition; verification effects
+  record the planned lifecycle instead of assuming Narrow.
+
 - Add the `identity/risk` global-compromise consumer:
   `LockRiskGlobalConsumer` reads the original committed compromise and frozen
   contract, and `AcknowledgeRiskGlobalConsumer` records only that consumer as

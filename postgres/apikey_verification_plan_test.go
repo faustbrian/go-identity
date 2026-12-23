@@ -214,3 +214,50 @@ func TestAPIKeyVerificationNativeSchemaCannotUseGenericFallback(t *testing.T) {
 		}
 	}
 }
+
+// The verify-time reduction is closed to exactly two lifecycle/audit pairs.
+// A Revoke plan round-trips; a mixed pair, an unregistered lifecycle or a
+// lifecycle carrying versions is not a verification plan.
+func TestAPIKeyVerificationPlanAdmitsOnlyNarrowAndRevokePairs(t *testing.T) {
+	revoke := func(p *CommandPlan) {
+		p.Lifecycle = &LifecyclePlan{EventType: "api_key.revoked.v1"}
+		p.Audits[1].EventType = "identity.api_key.delete"
+	}
+	b, p := apiKeyVerificationPlanFixture(t, false)
+	revoke(&p)
+	fp := [32]byte{9}
+	wire, err := encodeFeaturePlan(b, fp, p)
+	if err != nil {
+		t.Fatal("closed Revoke verification declaration rejected", err)
+	}
+	got, err := decodeFeaturePlan(b, fp, wire)
+	p.Digest = sha256.Sum256(wire)
+	if err != nil || !reflect.DeepEqual(got, p) {
+		t.Fatal("Revoke verification lost its frozen declaration", err)
+	}
+	anonymousBinding, anonymous := apiKeyVerificationPlanFixture(t, true)
+	anonymous.Lifecycle = &LifecyclePlan{EventType: "api_key.revoked.v1"}
+	if !validAPIKeyVerificationPlan(anonymousBinding, anonymous) {
+		t.Fatal("unknown-key attempt under a Revoke configuration rejected")
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*CommandPlan)
+	}{
+		{"revoked-with-update", func(p *CommandPlan) { p.Lifecycle = &LifecyclePlan{EventType: "api_key.revoked.v1"} }},
+		{"permissions-changed-with-delete", func(p *CommandPlan) { p.Audits[1].EventType = "identity.api_key.delete" }},
+		{"unregistered-lifecycle", func(p *CommandPlan) { p.Lifecycle = &LifecyclePlan{EventType: "api_key.rotated.v1"} }},
+		{"lifecycle-with-versions", func(p *CommandPlan) {
+			p.Lifecycle = &LifecyclePlan{EventType: "api_key.permissions_changed.v1", BeforeVersion: 7, AfterVersion: 8}
+		}},
+	} {
+		b, p := apiKeyVerificationPlanFixture(t, false)
+		tc.change(&p)
+		if validAPIKeyVerificationPlan(b, p) {
+			t.Fatal("verification plan admitted", tc.name)
+		}
+		if _, err := encodeFeaturePlan(b, fp, p); err == nil {
+			t.Fatal("verification plan encoded", tc.name)
+		}
+	}
+}
