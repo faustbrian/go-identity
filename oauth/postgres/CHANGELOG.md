@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `LogoutService.CompleteRateSource`. It authenticates a pending OAuth
+  logout return without consuming it and reports the provider, original
+  transaction and lifetime, so transport can apply the provider-callback
+  transaction budget before `Complete`.
+
 - Add OAuth RP-Initiated Logout. `LogoutService.Start` revokes the exact
   OAuth cookie session (CSRF required) and returns the provider's
   end-session redirect, or `LogoutLocalOnly` when the provider has no

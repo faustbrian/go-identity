@@ -208,6 +208,14 @@ func TestLogoutStartRedirectsOnceAndCompletesOnTheBoundOrigin(t *testing.T) {
 	if _, err := f.start(t, "logout-2", logoutTestFinal, f.csrf); err == nil {
 		t.Fatal("revoked cookie started a new logout")
 	}
+	// The rate source attributes the pending transaction without consuming it.
+	source, err := f.service.CompleteRateSource(f.ctx, LogoutCompleteRequest{TenantID: f.source.TenantID, Origin: oneTapStartOrigin, RawQuery: "state=" + state})
+	if err != nil || source.ProviderID != "generic" || source.TransactionID != string(started.Result.Binding.CommandID) || source.Lifetime != 5*time.Minute {
+		t.Fatal("rate source", source, err)
+	}
+	if _, err := f.service.CompleteRateSource(f.ctx, LogoutCompleteRequest{TenantID: f.source.TenantID, Origin: "https://other.example", RawQuery: "state=" + state}); !errors.Is(err, identity.ForbiddenError{}) {
+		t.Fatal("wrong-origin rate source", err)
+	}
 	// A wrong origin consumes nothing; the right origin then completes.
 	if _, err := f.complete("https://other.example", "state="+state); !errors.Is(err, identity.ForbiddenError{}) {
 		t.Fatal("wrong-origin completion", err)
@@ -229,6 +237,9 @@ func TestLogoutStartRedirectsOnceAndCompletesOnTheBoundOrigin(t *testing.T) {
 	}
 	if again, err := f.complete(oneTapStartOrigin, "state="+state); !errors.Is(err, identity.ForbiddenError{}) || again.Redirect() != "" {
 		t.Fatal("replayed completion", err)
+	}
+	if _, err := f.service.CompleteRateSource(f.ctx, LogoutCompleteRequest{TenantID: f.source.TenantID, Origin: oneTapStartOrigin, RawQuery: "state=" + state}); !errors.Is(err, identity.ForbiddenError{}) {
+		t.Fatal("rate source after completion", err)
 	}
 }
 

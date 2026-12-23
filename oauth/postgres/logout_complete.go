@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/faustbrian/go-audit"
 	"github.com/faustbrian/go-authorization/v3"
@@ -95,20 +96,12 @@ func (s *LogoutService) Complete(ctx context.Context, request LogoutCompleteRequ
 			out, err = LogoutResult{}, identity.UnavailableError{}
 		}
 	}()
-	state, kind, err := parseLogoutCallback(request.RawQuery)
+	p, err := s.admitLogoutCallback(ctx, request)
 	if err != nil {
 		return out, err
 	}
-	row, wire, err := s.pendingLogout(ctx, request.TenantID, request.Origin, state)
-	if err != nil {
-		return out, err
-	}
-	defer clear(wire)
-	bound, err := s.envelope.open(ctx, row, wire)
-	if err != nil {
-		return out, identity.ForbiddenError{}
-	}
-	p := &logoutCompletePhase{service: s, row: row, bound: bound, wire: wire, requested: kind}
+	defer clear(p.wire)
+	bound := p.bound
 	b := p.binding()
 	decision, err := s.config().Coordinator.AdmissionPolicy.Authorization.Decide(ctx, authorization.DecisionContext{
 		PolicyRevision: authorization.Revision(b.PolicyVersion), Request: authorization.Request{
@@ -158,6 +151,57 @@ func (s *LogoutService) Complete(ctx context.Context, request LogoutCompleteRequ
 	default:
 		return out, identity.UnavailableError{}
 	}
+}
+
+// LogoutRateContext attributes callback quota to the provider and original
+// logout transaction, never to raw browser state. Lifetime is the original
+// configured interval, not a validity grant or a refreshed deadline.
+type LogoutRateContext struct {
+	ProviderID    string
+	TransactionID string
+	Lifetime      time.Duration
+}
+
+// CompleteRateSource authenticates pending callback custody without consuming
+// it, so transport can meter this transaction before Complete repeats the
+// checks. A late valid return is still attributed so Complete can settle it
+// as a timeout.
+func (s *LogoutService) CompleteRateSource(ctx context.Context, request LogoutCompleteRequest) (out LogoutRateContext, err error) {
+	if s == nil || s.config == nil || ctx == nil || !providerScopeID(string(request.TenantID)) {
+		return out, identity.InvalidInputError{Field: "oauth_logout_complete"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.config().MaximumDuration)
+	defer cancel()
+	defer func() {
+		if recover() != nil {
+			out, err = LogoutRateContext{}, identity.UnavailableError{}
+		}
+	}()
+	p, err := s.admitLogoutCallback(ctx, request)
+	if err != nil {
+		return out, err
+	}
+	defer clear(p.wire)
+	return LogoutRateContext{ProviderID: p.bound.Profile.ID, TransactionID: string(p.row.StartCommandID), Lifetime: p.row.ExpiresAt.Sub(p.row.IssuedAt)}, nil
+}
+
+// admitLogoutCallback parses the return, finds its pending committed
+// transaction on the request origin and opens the sealed binding.
+func (s *LogoutService) admitLogoutCallback(ctx context.Context, request LogoutCompleteRequest) (*logoutCompletePhase, error) {
+	state, kind, err := parseLogoutCallback(request.RawQuery)
+	if err != nil {
+		return nil, err
+	}
+	row, wire, err := s.pendingLogout(ctx, request.TenantID, request.Origin, state)
+	if err != nil {
+		return nil, err
+	}
+	bound, err := s.envelope.open(ctx, row, wire)
+	if err != nil {
+		clear(wire)
+		return nil, identity.ForbiddenError{}
+	}
+	return &logoutCompletePhase{service: s, row: row, bound: bound, wire: wire, requested: kind}, nil
 }
 
 func (s *LogoutService) pendingSQL() string {
