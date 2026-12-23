@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Admit the six platform catalog changes (`identity.platform.*` permission
+  statement and role create, update and delete) through
+  `AdminRateLimiter.AdmitAuthorizationAdministration`, as `http/catalog.json`
+  selects rate.admin for them.
+
 - Add `AdminRateLimiter.AdmitAuthorizationAdministration`, which admits
   `identity.admin.user-role-set` (rate.admin) on the shared administrative
   quota (HTTPS tenant facts and the current authenticated actor only).

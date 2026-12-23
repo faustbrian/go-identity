@@ -2,8 +2,10 @@ package organizationhttp_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -252,7 +254,7 @@ func TestAuthorizationAdministrationRateAuditsFailuresAndFailsClosed(t *testing.
 	}
 }
 
-func TestAuthorizationAdministrationRateAdmitsOnlyUserRoleSet(t *testing.T) {
+func TestAuthorizationAdministrationRateAdmitsOnlyRateAdminOperations(t *testing.T) {
 	f := newFixture(t)
 	resolver, err := identityhttp.NewNetworkResolver(f.c.Network)
 	if err != nil {
@@ -262,10 +264,48 @@ func TestAuthorizationAdministrationRateAdmitsOnlyUserRoleSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// permission-check is rate.safe in http/catalog.json, not this quota.
-	for _, other := range []string{"identity.admin.permission-check", "identity.admin.user-ban", "identity.audit.get", "identity.admin.session-list", ""} {
+	// permission-check is rate.safe in http/catalog.json, not this quota, and
+	// the platform bootstrap has no route.
+	for _, other := range []string{"identity.admin.permission-check", "identity.platform.bootstrap-administrator", "identity.platform.catalog-drain", "identity.admin.user-ban", "identity.audit.get", "identity.admin.session-list", ""} {
 		if retry, err := f.c.AdminRate.AdmitAuthorizationAdministration(t.Context(), facts, other, "user-a"); !errors.Is(err, identityhttp.ErrInvalidInput) || retry != 0 || f.rate.calls != 0 {
 			t.Fatal("authorization admission broadened", other, retry, err)
 		}
+	}
+}
+
+// Every operation http/catalog.json selects for rate.admin among the
+// authorization routes is admitted on the shared quota.
+func TestAuthorizationAdministrationRateAdmitsTheCatalogRateAdminOperations(t *testing.T) {
+	var catalog struct {
+		Operations []struct {
+			ID         string  `json:"id"`
+			RatePolicy *string `json:"rate_policy"`
+		} `json:"operations"`
+	}
+	wire, err := os.ReadFile("../catalog.json")
+	if err != nil || json.Unmarshal(wire, &catalog) != nil {
+		t.Fatal("catalog unavailable", err)
+	}
+	selected := 0
+	for _, op := range catalog.Operations {
+		if op.RatePolicy == nil || *op.RatePolicy != "rate.admin" || op.ID != "identity.admin.user-role-set" && !strings.HasPrefix(op.ID, "identity.platform.") {
+			continue
+		}
+		selected++
+		f := newFixture(t)
+		resolver, err := identityhttp.NewNetworkResolver(f.c.Network)
+		if err != nil {
+			t.Fatal(err)
+		}
+		facts, err := resolver.Resolve(request(f, "/v1/admin/user-role-set", "", false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if retry, err := f.c.AdminRate.AdmitAuthorizationAdministration(t.Context(), facts, op.ID, "user-a"); err != nil || retry != 0 || f.rate.calls != 1 {
+			t.Fatal("rate.admin authorization operation refused", op.ID, retry, err)
+		}
+	}
+	if selected != 7 {
+		t.Fatal("catalog rate.admin authorization operations changed", selected)
 	}
 }

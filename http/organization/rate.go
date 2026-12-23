@@ -634,10 +634,14 @@ func (l *AdminRateLimiter) AdmitSessionAdministration(ctx context.Context, facts
 	return 0, nil
 }
 
-// AdmitAuthorizationAdministration admits only identity.admin.user-role-set,
-// which http/catalog.json selects for rate.admin, using this owner's existing
-// atomic actor, tenant and trusted full-IP budgets, the shared administrative
-// quota. identity.admin.permission-check is rate.safe and is not admitted.
+// AdmitAuthorizationAdministration admits only the authorization operations
+// http/catalog.json selects for rate.admin: identity.admin.user-role-set and
+// the six platform catalog changes (permission statement and role create,
+// update and delete). It uses this owner's existing atomic actor, tenant and
+// trusted full-IP budgets, the shared administrative quota.
+// identity.admin.permission-check is rate.safe and
+// identity.platform.bootstrap-administrator has no HTTP route; neither is
+// admitted.
 // The caller must supply resolver-owned HTTPS tenant facts and the actual
 // current authenticated user, not the target or evaluated subject; admission grants
 // no administrative authority. Each call charges a fresh attempt, including a
@@ -645,8 +649,20 @@ func (l *AdminRateLimiter) AdmitSessionAdministration(ctx context.Context, facts
 // ErrRateLimited and bounded ceiling seconds in retryAfter. Backend ambiguity
 // or failed auditing returns ErrRateUnavailable without a retry hint. Invalid
 // inputs and nil/closed owners return ErrInvalidInput before backend access.
+// authorizationAdministrationOperations are the rate.admin authorization
+// operations of http/catalog.json.
+var authorizationAdministrationOperations = map[string]bool{
+	"identity.admin.user-role-set":                  true,
+	"identity.platform.permission-statement.create": true,
+	"identity.platform.permission-statement.update": true,
+	"identity.platform.permission-statement.delete": true,
+	"identity.platform.role.create":                 true,
+	"identity.platform.role.update":                 true,
+	"identity.platform.role.delete":                 true,
+}
+
 func (l *AdminRateLimiter) AdmitAuthorizationAdministration(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (retryAfter time.Duration, err error) {
-	if operationID != "identity.admin.user-role-set" {
+	if !authorizationAdministrationOperations[operationID] {
 		return 0, identityhttp.ErrInvalidInput
 	}
 	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {
