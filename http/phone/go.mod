@@ -10,10 +10,10 @@ require (
 	github.com/faustbrian/go-identity v0.0.0-20261222132245-406f174f5264
 	github.com/faustbrian/go-identity/http v0.0.0-20261215140952-0a8e08a6bf4f
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e
-	github.com/faustbrian/go-identity/otp v0.0.0-20261130091526-b13c306ed19c
+	github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
 	github.com/faustbrian/go-identity/risk v0.0.0-20261113005611-82309c273c6c
-	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
+	github.com/faustbrian/go-identity/session v0.0.0-20261221041125-02065ce261ec
 	github.com/faustbrian/go-json-schema/v2 v2.0.0
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff
@@ -28,6 +28,7 @@ require (
 	github.com/faustbrian/go-http-middleware/v2 v2.1.1 // indirect
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0 // indirect
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261015061706-1f0b46ab1053 // indirect
+	github.com/faustbrian/go-identity/mfa v0.0.0-20261220081957-1eef5724f4d1 // indirect
 	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a // indirect
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1 // indirect
 	github.com/nyaruka/phonenumbers/v2 v2.1.0 // indirect
