@@ -81,9 +81,26 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 	}
 	c.Provider.Scopes, c.Provider.Algorithms = slices.Clone(c.Provider.Scopes), slices.Clone(c.Provider.Algorithms)
 	c.CallbackAllowlist = slices.Clone(c.CallbackAllowlist)
-	selectedOAuth2, profileErr := snapshotQueryProfile(c.Provider, c.OAuth2)
-	c.OAuth2 = selectedOAuth2
-	if profileErr != nil || c.Provider.RedirectURI != string(c.Origin)+"/v1/oauth/callback" || len(c.CallbackAllowlist) == 0 {
+	// A form_post provider returns to its own callback route and receives
+	// the original flow bearer there in a path-scoped SameSite=None cookie,
+	// because the provider's cross-site POST carries no Lax cookie.
+	formPost := c.Provider.ResponseMode == "form_post"
+	var frontchannel session.FrontchannelCookiePolicy
+	var profileErr error
+	if formPost {
+		frontchannel, profileErr = session.NewFrontchannelCookiePolicy(formPostCallbackPath)
+		if c.OAuth2 != nil || c.TokenMode || c.PopupMode || c.Provider.ValidateFormPostCallback() != nil || c.Provider.RedirectURI != string(c.Origin)+formPostCallbackPath {
+			profileErr = identityhttp.ErrInvalidInput
+		}
+	} else {
+		var selectedOAuth2 *oauth.OAuth2UserInfoDetails
+		selectedOAuth2, profileErr = snapshotQueryProfile(c.Provider, c.OAuth2)
+		c.OAuth2 = selectedOAuth2
+		if c.Provider.RedirectURI != string(c.Origin)+"/v1/oauth/callback" {
+			profileErr = identityhttp.ErrInvalidInput
+		}
+	}
+	if profileErr != nil || len(c.CallbackAllowlist) == 0 {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	if _, err := oauth.NewValidatedCallbackURL(c.CallbackAllowlist[0], c.CallbackAllowlist); err != nil {
@@ -325,6 +342,24 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
+			if formPost {
+				// The original flow bearer, scoped to the form_post callback
+				// path, expiring with the transaction and at most in five
+				// minutes; it is never renewed.
+				now := c.Now()
+				expires := out.ExpiresAt
+				if limit := now.Add(5 * time.Minute); limit.Before(expires) {
+					expires = limit
+				}
+				// #nosec G124 -- the frontchannel cookie is Secure, HttpOnly and host-only; SameSite=None is required so the provider's cross-site form POST carries it, and it is scoped to the form_post callback path for at most five minutes.
+				cookie, err := frontchannel.Attributes(now, expires)
+				if err != nil {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				cookie.Value = s.request.FlowCookie.Token()
+				w.Header().Add("Set-Cookie", cookie.String())
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Referrer-Policy", "no-referrer")
@@ -333,6 +368,9 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 		},
 	})
 }
+
+// formPostCallbackPath is the v1 form_post callback route.
+const formPostCallbackPath = "/v1/oauth/callback/form-post"
 
 // A token-mode start carries only canonical one-use state and nonce, never a
 // redirect destination.
@@ -385,7 +423,7 @@ func validSigninStartProjection(out oauth.SigninStartResult, profile oauth.Provi
 			return false
 		}
 	}
-	return query.Get("response_type") == "code" && query.Get("response_mode") == "query" && query.Get("client_id") == profile.ClientID && query.Get("redirect_uri") == profile.RedirectURI && query.Get("scope") == strings.Join(profile.Scopes, " ") && query.Get("code_challenge_method") == "S256"
+	return query.Get("response_type") == "code" && query.Get("response_mode") == profile.ResponseMode && query.Get("client_id") == profile.ClientID && query.Get("redirect_uri") == profile.RedirectURI && query.Get("scope") == strings.Join(profile.Scopes, " ") && query.Get("code_challenge_method") == "S256"
 }
 
 // Format prevents implicit export of retained runtime composition.

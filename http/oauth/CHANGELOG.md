@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Add `POST /v1/oauth/callback/form-post` (`NewFormPostCallbackHandler`,
+  `FeatureConfig.FormPostCallback`) for a form_post provider: exact provider
+  Origin, bounded `application/x-www-form-urlencoded`, the original flow
+  bearer only from the path-scoped SameSite=None frontchannel cookie, and
+  no Idempotency-Key, header CSRF or query. A fresh commit redirects 303
+  with the session and synchronizer cookies; a denial redirects to the error
+  callback; the frontchannel cookie is cleared on every delivered outcome.
+  A form_post signin-start issues that cookie, bounded by the transaction
+  and five minutes. Start and callback must be composed together, and the
+  provider's authorization endpoint must share its issuer's origin. A
+  provider page that sends `Origin: null` cannot complete form_post.
+
 - Add popup signin. `SigninStartConfig.PopupMode` accepts
   `"mode":"popup"` with the opener's `popupCommitment` and returns the popup
   redirect with its result `channel`. `SigninCallbackConfig.Popup` answers a

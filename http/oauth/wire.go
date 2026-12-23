@@ -5,6 +5,7 @@ import (
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/oauth"
+	"github.com/faustbrian/go-identity/session"
 )
 
 func wireOperation(c Config, callback bool) *identityhttp.WireOperation {
@@ -272,4 +273,40 @@ func wirePopupComplete(c PopupCompleteConfig) *identityhttp.WireOperation {
 		schemes = append(schemes, identityhttp.WireComponent{Name: selected.component, Definition: scheme})
 	}
 	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: schemes}
+}
+
+func wireFormPostCallback(c FormPostCallbackConfig) *identityhttp.WireOperation {
+	text := func(minimum, maximum int) map[string]any {
+		return map[string]any{"type": "string", "minLength": minimum, "maxLength": maximum}
+	}
+	failed := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error"}, "properties": map[string]any{"error": map[string]any{"enum": []string{"invalid_request", "denied", "conflict", "rate_limited", "unavailable"}}}}
+	response := func(schema any) map[string]any {
+		return map[string]any{"description": "No-store result without credential or provider diagnostics.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
+	}
+	responses := map[string]any{}
+	for _, code := range []string{"400", "403", "409", "503"} {
+		responses[code] = response(failed)
+	}
+	limited := response(failed)
+	limited["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Known provider/IP or original-transaction denial: bounded ceiling seconds, not permission to resubmit a code.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+	responses["429"] = limited
+	responses["303"] = map[string]any{"description": "Original allowlisted redirect. A provider denial redirects to the error callback without credentials. Only a fresh exact committed signin emits the secure host-only HttpOnly session cookie and the readable synchronizer cookie with original Remember semantics. The frontchannel flow cookie is cleared.", "headers": map[string]any{
+		"Location":   map[string]any{"required": true, "schema": text(1, 2048)},
+		"Set-Cookie": map[string]any{"description": "Separate fields: on a fresh signin the session and synchronizer cookies, and on every delivered outcome the frontchannel flow cookie deletion.", "schema": text(1, 8192)},
+	}}
+	success := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"code", "id_token", "state", "iss"}, "properties": map[string]any{"code": map[string]any{"type": "string", "minLength": 1, "maxLength": c.Provider.MaxCodeBytes, "writeOnly": true}, "id_token": map[string]any{"type": "string", "minLength": 5, "maxLength": c.Provider.MaxTokenBytes, "writeOnly": true}, "state": text(43, 43), "iss": map[string]any{"const": c.Provider.Issuer}, "user": map[string]any{"type": "string", "maxLength": 4096, "description": "Provider first-login extension; bounded and discarded."}}}
+	denial := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error", "state", "iss"}, "properties": map[string]any{"error": text(1, 256), "error_description": text(0, 1024), "error_uri": text(1, 2048), "state": text(43, 43), "iss": map[string]any{"const": c.Provider.Issuer}}}
+	definition := map[string]any{
+		"operationId": formPostCallbackOperation,
+		"description": "OAuth 2.0 Form Post Response Mode callback for the configured form_post OIDC provider, existing-account signin only. The provider's page POSTs exactly one closed variant: success with code, id_token, state and the RFC 9207 iss, or error with error, state and iss. Origin must be exactly the provider issuer's origin; the original browser is proved by the path-scoped SameSite=None frontchannel flow cookie the form_post signin-start issued, and the device bound at that start is used. No Idempotency-Key, header CSRF, query or caller device. After one-use state reservation and before the code is exchanged, the front-channel ID token is proved: issuer, signature, audience, azp, the transaction nonce, time, subject and c_hash over the code; an unproven token, or an exchanged identity with another subject, is a definite 403 that closes the transaction. Account, collision, MFA and policy match the query callback.",
+		"security":    []any{map[string]any{"SocialFormPostFrontchannel": []string{}}},
+		"parameters":  []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 1024}}},
+		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/x-www-form-urlencoded": map[string]any{"schema": map[string]any{"oneOf": []any{success, denial}}}}},
+		"responses":   responses,
+	}
+	encoded, _ := json.Marshal(definition)
+	frontchannel, _ := session.NewFrontchannelCookiePolicy(formPostCallbackPath)
+	cookie, _ := frontchannel.DeletionAttributes()
+	scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": cookie.Name, "description": "Original native flow bearer in a Secure, HttpOnly, host-only, SameSite=None cookie scoped to the form_post callback path, issued by the form_post signin-start; at most five minutes, never renewed."})
+	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: []identityhttp.WireComponent{{Name: "SocialFormPostFrontchannel", Definition: scheme}}}
 }

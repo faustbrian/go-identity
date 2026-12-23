@@ -78,6 +78,10 @@ type FeatureConfig struct {
 	// SigninToken selects POST /v1/oauth/signin-token for token-mode starts.
 	// It requires SigninStart with TokenMode in the same composition.
 	SigninToken *SigninTokenConfig
+	// FormPostCallback selects POST /v1/oauth/callback/form-post for a
+	// form_post provider. It requires SigninStart with that provider in the
+	// same composition, and a form_post SigninStart requires it.
+	FormPostCallback *FormPostCallbackConfig
 	// PopupComplete selects POST /v1/oauth/popup-complete for popup-mode
 	// starts. It requires SigninStart with PopupMode and a Callback whose
 	// Signin answers popup callbacks, in the same composition; a PopupMode
@@ -105,7 +109,7 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 	if c.SigninToken != nil && (c.SigninStart == nil || !c.SigninStart.TokenMode || c.SigninStart.OAuth2 != nil || !reflect.DeepEqual(c.SigninToken.Provider, c.SigninStart.Provider) || c.SigninToken.Origin != c.SigninStart.Origin || c.SigninToken.FlowCookie != c.SigninStart.FlowCookie || !reflect.DeepEqual(c.SigninToken.Device, c.SigninStart.Device) || !slices.Equal(c.SigninToken.CallbackAllowlist, c.SigninStart.CallbackAllowlist)) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
-	if !validPopupComposition(c) {
+	if !validFormPostComposition(c) || !validPopupComposition(c) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
@@ -156,6 +160,18 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 			return identityhttp.Feature{}, err
 		}
 		op.Wire = wireSigninToken(*c.SigninToken)
+		operations = append(operations, op)
+	}
+	if c.FormPostCallback != nil {
+		handler, err := NewFormPostCallbackHandler(*c.FormPostCallback)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/oauth", OperationID: formPostCallbackOperation, Handler: handler, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFBoundOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384})
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op.Wire = wireFormPostCallback(*c.FormPostCallback)
 		operations = append(operations, op)
 	}
 	if c.PopupComplete != nil {
@@ -532,4 +548,15 @@ func validPopupComposition(c FeatureConfig) bool {
 	}
 	start, callback := c.SigninStart, c.Callback
 	return reflect.DeepEqual(p.Provider, start.Provider) && reflect.DeepEqual(p.Provider, callback.Provider) && p.Origin == start.Origin && p.Origin == callback.Origin && p.FlowCookie == start.FlowCookie && p.FlowCookie == callback.Signin.FlowCookie && reflect.DeepEqual(p.Device, start.Device) && reflect.DeepEqual(p.Device, callback.Signin.Device) && p.Cookie == callback.Cookie && p.CSRFCookie == callback.Signin.CSRFCookie && p.Audience == callback.Signin.Audience && slices.Equal(p.CallbackAllowlist, start.CallbackAllowlist) && slices.Equal(p.CallbackAllowlist, callback.CallbackAllowlist)
+}
+
+// validFormPostComposition pairs a form_post signin-start with its callback
+// over one provider profile, origin and callback allowlist.
+func validFormPostComposition(c FeatureConfig) bool {
+	formPostStart := c.SigninStart != nil && c.SigninStart.Provider.ResponseMode == "form_post"
+	if c.FormPostCallback == nil {
+		return !formPostStart
+	}
+	f := c.FormPostCallback
+	return formPostStart && reflect.DeepEqual(f.Provider, c.SigninStart.Provider) && f.Origin == c.SigninStart.Origin && slices.Equal(f.CallbackAllowlist, c.SigninStart.CallbackAllowlist)
 }
