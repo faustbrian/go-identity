@@ -236,6 +236,21 @@ func (f composedPhoneOTPSignin) SendSignin(ctx context.Context, r phone.SigninSe
 	return f.owner.SendSignin(w, r)
 }
 
+// KeyedSendSigninReplay forwards the native phone committed-replay probe; see
+// composedOTP.KeyedSendReplay.
+func (f composedPhoneOTPSignin) KeyedSendSigninReplay(ctx context.Context, r phone.SigninSendRequest) (bool, error) {
+	i, err := r.Bindings()
+	if err != nil {
+		return false, err
+	}
+	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, i.TenantID)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	return f.owner.KeyedSendSigninReplay(w, r)
+}
+
 func (f composedPhoneOTPSignin) Signin(ctx context.Context, r otp.SigninRequest) (otp.SigninResult, error) {
 	w, done, err := (composedPasswordReset{state: f.state}).enter(ctx, r.TenantID)
 	if err != nil {

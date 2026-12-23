@@ -143,6 +143,32 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 	if r.StatusCode != 202 || json.Unmarshal(wire, &replay) != nil || replay != sent {
 		t.Fatal("phone OTP send did not preserve original command")
 	}
+	// The composed owner exposes the committed-replay probe: once new keys
+	// spend the destination budget, the same-key replay still returns its
+	// stored receipt and issues nothing.
+	countChallenges := func() int {
+		t.Helper()
+		var n int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM otp_store.challenges`).Scan(&n); err != nil {
+			t.Fatal("OTP challenges unavailable", err)
+		}
+		return n
+	}
+	challenges := countChallenges()
+	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
+		t.Fatal("reset test-owned delivery budget", err)
+	}
+	for i := range 6 {
+		r, _ = call("/v1/phone/send-signin", send, browser, "phone-otp-spend-"+strconv.Itoa(i), origin, "")
+		if r.StatusCode != http.StatusTooManyRequests || countChallenges() != challenges {
+			t.Fatal("a new phone send inside the interval was not refused", i, r.StatusCode)
+		}
+	}
+	r, wire = call("/v1/phone/send-signin", send, browser, "phone-otp-original", origin, "")
+	var stored otphttp.SendResponse
+	if r.StatusCode != http.StatusAccepted || json.Unmarshal(wire, &stored) != nil || stored != sent || countChallenges() != challenges {
+		t.Fatal("a committed phone replay paid the spent destination budget", r.StatusCode)
+	}
 	if out, err := workers.ProcessDeliveryOne(ctx, 1); err != nil || !out.Claimed {
 		t.Fatal("real encrypted SMS delivery failed", err)
 	}

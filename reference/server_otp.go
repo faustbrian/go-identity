@@ -120,6 +120,13 @@ func composeEmailSigninHTTP(c StoreConfiguration, preauth *preAuthHTTPState) (*e
 	return state, nil
 }
 
+// The composed OTP handles expose the native replay probe, so the send route
+// skips only its destination bucket for committed replays.
+var (
+	_ otphttp.KeyedSendReplayer      = composedOTP{}
+	_ otphttp.KeyedPhoneSendReplayer = composedPhoneOTPSignin{}
+)
+
 func (s *Server) emailSigninFeature(network identityhttp.NetworkConfig, f FeatureSet, localization *otphttp.SigninLocalizationConfig) (*identityhttp.Feature, error) {
 	h := s.state.features.httpEmailSignin
 	if h == nil {

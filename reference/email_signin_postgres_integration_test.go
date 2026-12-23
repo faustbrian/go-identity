@@ -140,6 +140,24 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 				t.Fatal("resend inside the interval not a definite 429 with Retry-After", r.StatusCode, r.Header.Get("Retry-After"), string(payload))
 			}
 		}
+		// The composed owner exposes the committed-replay probe: once new
+		// keys spend the destination budget, the same-key replay still
+		// returns its stored receipt. Start from fresh test-owned budget so
+		// earlier graph deliveries cannot spend the shared IP bucket.
+		if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
+			t.Fatal("reset test-owned delivery budget", err)
+		}
+		for i := range 6 {
+			r, _ = invoke(http.MethodPost, "/v1/otp/send", sendBody, browser, "consumer-email-otp-spend-"+strconv.Itoa(i), origin)
+			if r.StatusCode != http.StatusTooManyRequests || challenges() != before {
+				t.Fatal("a new send inside the interval was not refused", i, r.StatusCode)
+			}
+		}
+		r, payload = invoke(http.MethodPost, "/v1/otp/send", sendBody, browser, "consumer-email-otp-send", origin)
+		var stored otphttp.SendResponse
+		if r.StatusCode != http.StatusAccepted || json.Unmarshal(payload, &stored) != nil || stored != sent || challenges() != before || facts() != initial {
+			t.Fatal("a committed same-key replay paid the spent destination budget", r.StatusCode, string(payload))
+		}
 	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("OTP encrypted delivery failed", err)

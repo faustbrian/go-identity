@@ -2904,6 +2904,21 @@ func (f composedOTP) Send(ctx context.Context, r otp.SendRequest) (otp.SendResul
 	return f.state.features.otp.Send(w, r)
 }
 
+// KeyedSendReplay forwards the native read-only committed-replay probe, so the
+// HTTP send route skips only its destination bucket for an exact replay of a
+// committed send. It never writes; every refusal means "charge normally".
+func (f composedOTP) KeyedSendReplay(ctx context.Context, r otp.SendRequest) (bool, error) {
+	w, done, err := f.state.enterFeature(ctx, true)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	if f.state.features.otp == nil || f.state.tenants[string(r.TenantID)] == nil {
+		return false, identity.UnavailableError{}
+	}
+	return f.state.features.otp.KeyedSendReplay(w, r)
+}
+
 // SendWithLocales preserves the native per-request delivery locale port on the
 // public OTP handle. Negotiation belongs to the caller; native Send owns locale
 // validation, retained delivery, retry identity and ambiguous outcomes.
