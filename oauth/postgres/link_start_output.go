@@ -516,6 +516,14 @@ func (p *rpStartPhase) committedRedirect(ctx context.Context) (oauth.LinkStartRe
 	if !ok || !reflect.DeepEqual(provider.Profile(), profile) {
 		return result, identity.ForbiddenError{}
 	}
+	if p.input.TokenMode {
+		// The platform client asks the provider itself: no authorization
+		// request is built and the PKCE verifier is never released.
+		if !p.service.acceptsTokenCredentials(profile) || retained.OAuth2 != nil {
+			return result, identity.ForbiddenError{}
+		}
+		return oauth.LinkStartResult{State: retained.State, Nonce: retained.Nonce, TransactionID: b.RecordID, ExpiresAt: retained.ExpiresAt}, nil
+	}
 	authorization, err := provider.Authorization(ctx, oauth.AuthorizationParameters{State: retained.State, Nonce: protocolNonce(retained.Provider, retained.Nonce), PKCEChallenge: retained.Challenge})
 	if err != nil {
 		return result, err

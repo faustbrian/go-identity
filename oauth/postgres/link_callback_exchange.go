@@ -31,7 +31,13 @@ func (p *rpLinkPhase) GenerateAccountLinkPreparation(ctx context.Context, comman
 	if err := p.requireFresh(now); err != nil {
 		return nil, err
 	}
+	if p.token != nil {
+		return p.generateTokenLink(ctx, command, generation, now)
+	}
 	flow := p.flow.binding
+	if flow.Input.TokenMode {
+		return nil, identity.ForbiddenError{}
+	}
 	start := flow.Input.binding()
 	binding, err := newRPVerifierBinding(string(start.TenantID), flow.Provider, start.RecordID, flow.StateDigest, start.OperationID)
 	if err != nil {
@@ -97,7 +103,51 @@ func (p *rpLinkPhase) GenerateAccountLinkPreparation(ctx context.Context, comman
 		return nil, err
 	}
 	unsigned := identity.AccountLinkCommand{Binding: spec.Binding, Change: change, SessionID: spec.SessionID, SessionVersion: spec.SessionVersion}
-	return p.sealLinkedOutput(ctx, command, generation, unsigned, tokens, p.flow.loadedAt, verified.EvidenceExpiresAt())
+	return p.sealLinkedOutput(ctx, command, generation, unsigned, &tokens, p.flow.loadedAt, verified.EvidenceExpiresAt())
+}
+
+// generateTokenLink verifies the presented token after the coordinator has
+// acknowledged the one-use state reservation, like the code exchange above,
+// and prepares the same account-link change without any provider tokens.
+func (p *rpLinkPhase) generateTokenLink(ctx context.Context, command identity.Command, generation uint64, now time.Time) ([]byte, error) {
+	flow := p.flow.binding
+	provider, ok := tokenVerifier(p.service.providers, flow.Provider.ID)
+	if !ok || !flow.Input.TokenMode || flow.OAuth2 != nil || !reflect.DeepEqual(provider.Profile(), flow.Provider) {
+		return nil, identity.ForbiddenError{}
+	}
+	spec, _, _, ok := command.AccountLinkPreparationInput()
+	if !ok {
+		return nil, identity.ForbiddenError{}
+	}
+	_, originalCredential, _, err := sessionpg.OriginalSessionAdmission(p.service.config().Session.Profile, p.flow.original, spec.Binding)
+	if err != nil {
+		return nil, err
+	}
+	verified, err := provider.VerifyTokenCredential(ctx, *p.token, flow.Nonce, flow.IssuedAt)
+	if err != nil {
+		// An unproven or malformed token is a definite refusal that closes the
+		// one-use transaction; key-set outages and cancellation stay retryable.
+		var failure *oauth.Error
+		if ctx.Err() == nil && errors.As(err, &failure) && (failure.Kind() == oauth.InvalidProof || failure.Kind() == oauth.InvalidInput) {
+			return p.sealProviderRefusal(ctx, command, generation)
+		}
+		return nil, err
+	}
+	if verified.ProviderID() != spec.ProviderID || verified.Issuer() != flow.Provider.Issuer || verified.Subject() == "" || !verified.EvidenceExpiresAt().After(now) {
+		return nil, identity.ForbiddenError{}
+	}
+	account := identity.Account{ID: identity.AccountID(spec.Binding.RecordID), TenantID: spec.Binding.TenantID, UserID: spec.Binding.UserID, Provider: verified.ProviderID(), Issuer: verified.Issuer(), Subject: verified.Subject(), Version: 1}
+	state, err := p.service.directory.GetAccountLinkState(ctx, identity.AccountLinkQuery{Mode: identity.AccountLinkExplicit, Account: account})
+	if err != nil {
+		return nil, err
+	}
+	if state.RecordVersion != 0 {
+		return nil, identity.ConflictError{}
+	}
+	method := identity.LoginMethod{Credential: identity.CredentialRef{ID: identity.CredentialID(account.ID), TenantID: account.TenantID, UserID: account.UserID, Kind: identity.CredentialProvider, Owner: "identity/oauth", Version: 1}, AccountID: account.ID, Usable: true}
+	change := identity.AccountLinkChange{Mode: identity.AccountLinkExplicit, Account: account, Method: &method, ExpectedUserVersion: state.Access.User.Version, ExpectedAccountVersion: state.RecordVersion, ExpectedSocialLinkVersion: state.SocialLinkVersion, ExpectedCredentialVersion: originalCredential.CredentialAuthorityVersion}
+	unsigned := identity.AccountLinkCommand{Binding: spec.Binding, Change: change, SessionID: spec.SessionID, SessionVersion: spec.SessionVersion}
+	return p.sealLinkedOutput(ctx, command, generation, unsigned, nil, p.flow.loadedAt, verified.EvidenceExpiresAt())
 }
 
 func (p *rpLinkPhase) RestoreAccountLinkPreparation(ctx context.Context, original identity.Command, generation uint64, wire []byte) (identity.Command, kernel.CommandPlan, kernel.CapabilityIssuancePlan, error) {

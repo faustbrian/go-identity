@@ -2,6 +2,10 @@ package postgres
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/binary"
 	"slices"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
@@ -11,6 +15,7 @@ import (
 	"github.com/faustbrian/go-identity/oauth"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
+	"github.com/faustbrian/go-identity/session"
 	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 )
 
@@ -67,9 +72,45 @@ func (s *LinkService) CallbackRateSource(ctx context.Context, r oauth.CallbackRe
 // No session is minted, refreshed or promoted by linking. Caller owns destroying
 // parsed callback custody after this bounded call, on success and failure.
 func (s *LinkService) Callback(ctx context.Context, r oauth.CallbackRequest) (out oauth.CallbackResult, err error) {
-	if ctx == nil || s == nil || s.config == nil || r.Validate() != nil {
+	if ctx == nil || s == nil || s.config == nil || r.Validate() != nil || r.Callback.Token() {
 		return out, identity.InvalidInputError{Field: "oauth_callback"}
 	}
+	return s.link(ctx, r, nil, session.CSRFToken{})
+}
+
+// LinkToken completes a token-mode link-start with a provider ID token the
+// signed-in platform client presents, through the same state reservation,
+// session, factor, policy, counter and account-link path as Callback. The
+// session and CSRF token must be the fresh session that started the
+// transaction. The token is verified only after the one-use state is
+// reserved, against the transaction's nonce and start time. A token that
+// fails verification consumes the transaction with a definite
+// identity.ForbiddenError; a key-set outage stays retryable. Every later
+// attempt on a consumed transaction returns oauth.LinkTokenReplayedError and
+// links nothing. A token-linked account stores no provider tokens: none were
+// issued to this server. The caller owns the ID token bytes.
+func (s *LinkService) LinkToken(ctx context.Context, r oauth.LinkTokenRequest) (out oauth.CallbackResult, err error) {
+	if ctx == nil || s == nil || s.config == nil || r.Validate() != nil {
+		return out, identity.InvalidInputError{Field: "oauth_link_token"}
+	}
+	profile, ok := s.profiles[string(r.Provider)]
+	if !ok || !s.acceptsTokenCredentials(profile) {
+		return out, identity.InvalidInputError{Field: "oauth_link_token"}
+	}
+	callback, err := oauth.NewTokenCallback(profile, r.State)
+	if err != nil {
+		return out, identity.InvalidInputError{Field: "oauth_link_token"}
+	}
+	defer callback.Destroy()
+	request := oauth.CallbackRequest{Callback: callback, TenantID: r.TenantID, Session: r.Session, Origin: r.Origin, Network: r.Network}
+	if request.Validate() != nil {
+		return out, identity.InvalidInputError{Field: "oauth_link_token"}
+	}
+	credential := r.Credential
+	return s.link(ctx, request, &credential, r.CSRFToken)
+}
+
+func (s *LinkService) link(ctx context.Context, r oauth.CallbackRequest, token *oauth.TokenCredential, csrf session.CSRFToken) (out oauth.CallbackResult, err error) {
 	ctx, stop := context.WithTimeout(ctx, s.config().MaximumDuration)
 	defer stop()
 	defer func() {
@@ -81,7 +122,13 @@ func (s *LinkService) Callback(ctx context.Context, r oauth.CallbackRequest) (ou
 	if err != nil {
 		return out, err
 	}
-	defer flow.destroy()
+	defer flow.destroyWith(ctx)
+	if token != nil && !s.possesses(r.TenantID, r.Session, csrf, flow.original) {
+		return out, identity.ForbiddenError{}
+	}
+	if flow.erased && (token != nil || flow.binding.Input.TokenMode) {
+		return out, oauth.LinkTokenReplayedError{}
+	}
 	if r.Callback.Denied() {
 		return s.deniedCallback(ctx, r, flow)
 	}
@@ -101,6 +148,14 @@ func (s *LinkService) Callback(ctx context.Context, r oauth.CallbackRequest) (ou
 		return out, identity.ForbiddenError{}
 	}
 	input, ok := r.Callback.Input()
+	if token != nil {
+		input, err = linkTokenCommitment(ctx, r.Callback, *token, flow.binding.State)
+		if err != nil {
+			return out, err
+		}
+		defer input.Destroy()
+		ok = true
+	}
 	if !ok {
 		return out, identity.ForbiddenError{}
 	}
@@ -121,7 +176,7 @@ func (s *LinkService) Callback(ctx context.Context, r oauth.CallbackRequest) (ou
 	if err != nil {
 		return out, err
 	}
-	phase := &rpLinkPhase{service: s, flow: flow, original: original}
+	phase := &rpLinkPhase{service: s, flow: flow, original: original, token: token}
 	phase.input, err = phase.inputDigest(ctx, original)
 	if err != nil {
 		return out, err
@@ -191,3 +246,36 @@ func (s *LinkService) Callback(ctx context.Context, r oauth.CallbackRequest) (ou
 	}
 	return oauth.NewLinkedCallbackResult(result, oauth.IdentityResult{ProviderID: spec.ProviderID, ProviderSubject: current.Accounts[index].Subject, UserID: b.UserID, AccountID: identity.AccountID(b.RecordID), RememberPolicy: originalSession.Remember, Outcome: "link"}, callback)
 }
+
+// linkTokenCommitment binds a presented token into the account-link command
+// in the place a redirect code takes. The command's flow fingerprint already
+// carries the stored token mode, and the commitment is domain separated, so a
+// redirect code can never stand for a token commitment or the reverse. The
+// value is a 43-byte SHA-256 commitment over the audience and ID token; no
+// token bytes are retained, and another token conflicts with the original.
+func linkTokenCommitment(ctx context.Context, callback oauth.Callback, token oauth.TokenCredential, state string) (identity.OAuthCallbackInput, error) {
+	var matched bool
+	if err := callback.UseTokenState(ctx, func(_ context.Context, raw []byte) error {
+		matched = subtle.ConstantTimeCompare(raw, []byte(state)) == 1
+		return nil
+	}); err != nil || !matched {
+		return identity.OAuthCallbackInput{}, identity.ForbiddenError{}
+	}
+	sum := sha256.New()
+	field := func(value []byte) {
+		_, _ = sum.Write(binary.BigEndian.AppendUint64(nil, uint64(len(value))))
+		_, _ = sum.Write(value)
+	}
+	field([]byte(linkTokenCommitmentDomain))
+	field([]byte(token.Audience))
+	field(token.IDToken)
+	commitment := []byte(base64.RawURLEncoding.EncodeToString(sum.Sum(nil)))
+	defer clear(commitment)
+	input, err := identity.NewOAuthCallbackInput(commitment, state, identity.OAuthCallbackLimits{MaxCodeBytes: len(commitment), StateBytes: 32})
+	if err != nil {
+		return identity.OAuthCallbackInput{}, identity.ForbiddenError{}
+	}
+	return input, nil
+}
+
+const linkTokenCommitmentDomain = "golib.identity.oauth.link-token.v1"

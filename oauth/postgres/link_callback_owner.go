@@ -10,6 +10,7 @@ import (
 	auth "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	"github.com/faustbrian/go-identity/oauth"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 )
@@ -22,6 +23,7 @@ type rpLinkPhase struct {
 	original    identity.Command
 	input       [32]byte
 	declaration kernel.CommandPlan
+	token       *oauth.TokenCredential
 }
 
 var _ kernel.AccountLinkPreparationContributor = (*rpLinkPhase)(nil)
@@ -225,8 +227,11 @@ func (p *rpLinkPhase) FinalizeAccountLink(ctx context.Context, w kernel.AccountL
 	if !final {
 		return identity.ForbiddenError{}
 	}
-	if err := p.service.persistProviderTokens(ctx, w, p, out.Tokens); err != nil {
-		return err
+	// A token-linked account received no provider tokens to retain.
+	if out.Tokens != nil {
+		if err := p.service.persistProviderTokens(ctx, w, p, *out.Tokens); err != nil {
+			return err
+		}
 	}
 	return p.eraseExchangeSecrets(ctx, w)
 }
@@ -274,7 +279,15 @@ func (p *rpLinkPhase) RecoverParticipant(ctx context.Context, w kernel.RecoveryW
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}
-	rows, err := w.Query(ctx, `SELECT user_id,account_id,origin_command_id FROM `+rpQuotedSchema(p.service.config().Schema)+`.token_sets WHERE tenant_id=$1 AND origin_operation=$2 AND origin_command_id=$3`, string(b.TenantID), b.OperationID, id)
+	evidence := `SELECT user_id,account_id,origin_command_id FROM ` + rpQuotedSchema(p.service.config().Schema) + `.token_sets WHERE tenant_id=$1 AND origin_operation=$2 AND origin_command_id=$3`
+	args := []any{string(b.TenantID), b.OperationID, id}
+	if p.flow.binding.Input.TokenMode {
+		// A token link stores no provider tokens. Its account row, inserted by
+		// the root in the same Work as this owner's erasure, is the evidence.
+		evidence = `SELECT user_id,account_id,$3::bytea FROM identity.accounts WHERE tenant_id=$1 AND user_id=$2 AND account_id=$4`
+		args = []any{string(b.TenantID), string(b.UserID), id, b.RecordID}
+	}
+	rows, err := w.Query(ctx, evidence, args...)
 	if err != nil {
 		return kernel.RecoveryUnknown, err
 	}

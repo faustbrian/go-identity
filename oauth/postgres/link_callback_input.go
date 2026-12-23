@@ -36,11 +36,16 @@ type rpCallbackFlow struct {
 	erased     bool
 }
 
-func (f *rpCallbackFlow) destroy() {
+func (f *rpCallbackFlow) destroy() { f.destroyWith(context.Background()) }
+
+// destroyWith keeps the caller's values but not its cancellation: proof
+// destruction must still run after the request is cancelled.
+func (f *rpCallbackFlow) destroyWith(ctx context.Context) {
 	if f == nil {
 		return
 	}
-	_ = f.stateProof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
+	//glippy:ignore context/no-background -- proof destruction must run even after the caller is cancelled.
+	_ = f.stateProof.Transfer(context.WithoutCancel(ctx), func(context.Context, []byte) error { return nil })
 	f.stateProof = capability.Proof{}
 	clear(f.pkce.ciphertext)
 	f.pkce.ciphertext = nil
@@ -145,6 +150,11 @@ func (s *LinkService) loadRPLinkCallback(ctx context.Context, r oauth.CallbackRe
 	if err != nil {
 		return out, err
 	}
+	// The mode is frozen into the original start: a redirect transaction is
+	// never completed by a presented token, nor a token one by a callback.
+	if binding.Input.TokenMode != r.Callback.Token() {
+		return out, identity.ForbiddenError{}
+	}
 	original, err := (&rpStartPhase{service: s, input: &binding.Input}).originalSession()
 	if err != nil {
 		return out, err
@@ -216,7 +226,7 @@ func (s *LinkService) authenticateRPCallback(ctx context.Context, r oauth.Callba
 		}
 	}()
 	b := binding.Input.binding()
-	if !oauth2CallbackMatches(r.Callback, binding.OAuth2, binding.OAuth2TokenPolicy) {
+	if binding.Input.TokenMode != r.Callback.Token() || !oauth2CallbackMatches(r.Callback, binding.OAuth2, binding.OAuth2TokenPolicy) {
 		return out, identity.ForbiddenError{}
 	}
 	p := &rpStartPhase{service: s, input: &binding.Input}

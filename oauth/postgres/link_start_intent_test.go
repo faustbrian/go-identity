@@ -2,7 +2,10 @@ package postgres
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"reflect"
 	"testing"
 	"time"
@@ -59,6 +62,42 @@ func TestRPStartIntentDoesNotTreatNewAdmissionTimeAsNewIntent(t *testing.T) {
 	got, _ := retry.Fields()
 	if err != nil || !reflect.DeepEqual(want, got) {
 		t.Fatal("admission clock rewrote original retry intent", err)
+	}
+	// The redirect intent keeps the exact frame it had before token mode.
+	token, _ := session.ParseToken(r.Session.Token())
+	digest, _ := token.Digest(s.intentKey, string(r.TenantID))
+	csrfDigest, _ := r.CSRFToken.Digest(s.intentCSRF, session.CSRFBinding{TenantID: r.TenantID, SessionID: "oauth-link-start-intent-v1", SessionVersion: 1})
+	synchronizer, _ := csrfDigest.Bindings()
+	caller := r.Caller.Clone()
+	caller.Request.Environment.Time = time.Time{}
+	cb, failure := r.Callback.URL(), r.ErrorCallback.URL()
+	legacy, err := json.Marshal(struct {
+		Tenant                    identity.TenantID
+		Provider, Callback, Error string
+		Scopes                    []string
+		SignupDisabled            bool
+		Session                   session.TokenDigest
+		CSRF                      session.CSRFStateSpec
+		Caller                    authorization.DecisionContext
+		Origin, Network           string
+	}{r.TenantID, string(r.Provider), cb.String(), failure.String(), r.Scopes.Values(), r.SignupDisabled, digest, synchronizer, caller, r.Origin, r.Network})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := hmac.New(sha256.New, cfg.IntentKey[:])
+	_, _ = mac.Write([]byte("identity-oauth-link-start-intent-v1\x00"))
+	_, _ = mac.Write(legacy)
+	golden, _ := identity.NewRequestIntent([]identity.FeatureField{{Name: "profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: s.profile[:]}}, {Name: "input", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: mac.Sum(nil)}}})
+	goldenFields, _ := golden.Fields()
+	if !reflect.DeepEqual(want, goldenFields) {
+		t.Fatal("redirect link-start intent changed bytes")
+	}
+	tokenMode := r
+	tokenMode.TokenMode = true
+	tokenIntent, err := s.startIntent(tokenMode)
+	tokenFields, _ := tokenIntent.Fields()
+	if err != nil || reflect.DeepEqual(want, tokenFields) {
+		t.Fatal("token mode is not bound into the link-start intent", err)
 	}
 	r.Caller.Request.Subject.ID, r.Caller.Request.Resource.ID = "other", "other"
 	foreign, err := s.startIntent(r)

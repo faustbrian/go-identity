@@ -37,6 +37,9 @@ type rpStartInput struct {
 	Profile                 [32]byte
 	Started, ValidUntil     time.Time
 	FactorVersion           uint64
+	// TokenMode is omitted for redirect starts so their stored input, and
+	// every digest framed over it, stay byte-identical.
+	TokenMode bool `json:",omitempty"`
 }
 
 func (i rpStartInput) binding() identity.CommandBinding { return identity.CommandBinding(i.Binding) }
@@ -92,7 +95,8 @@ func (s *LinkService) startIntent(r oauth.LinkStartRequest) (identity.RequestInt
 		CSRF                      session.CSRFStateSpec
 		Caller                    authorization.DecisionContext
 		Origin, Network           string
-	}{r.TenantID, string(r.Provider), callback.String(), failure.String(), r.Scopes.Values(), r.SignupDisabled, digest, synchronizer, caller, r.Origin, r.Network})
+		Mode                      string `json:",omitempty"`
+	}{r.TenantID, string(r.Provider), callback.String(), failure.String(), r.Scopes.Values(), r.SignupDisabled, digest, synchronizer, caller, r.Origin, r.Network, linkStartMode(r)})
 	if err != nil {
 		return identity.RequestIntent{}, identity.InvalidInputError{Field: "oauth_start_intent"}
 	}
@@ -102,6 +106,15 @@ func (s *LinkService) startIntent(r oauth.LinkStartRequest) (identity.RequestInt
 	_, _ = mac.Write([]byte("identity-oauth-link-start-intent-v1\x00"))
 	_, _ = mac.Write(frame)
 	return identity.NewRequestIntent([]identity.FeatureField{{Name: "profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: s.profile[:]}}, {Name: "input", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: mac.Sum(nil)}}})
+}
+
+// linkStartMode names the explicit token mode inside the MAC'd intent, so one
+// idempotency key cannot be replayed across modes; redirect stays empty.
+func linkStartMode(r oauth.LinkStartRequest) string {
+	if r.TokenMode {
+		return "token"
+	}
+	return ""
 }
 
 func (p *rpStartPhase) inputAAD(k kernel.RequestKeyPreparationBinding) (envelope.Context, error) {
@@ -186,7 +199,7 @@ func (p *rpStartPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKe
 	if observed.ValidUntil().Before(until) {
 		until = observed.ValidUntil()
 	}
-	input := rpStartInput{Schema: 1, Binding: rpStoredBinding(b), Provider: string(r.Provider), Network: r.Network, Callback: callback.String(), ErrorCallback: failure.String(), Session: fields, Intent: originalIntent, Profile: s.profile, Started: started, ValidUntil: until, FactorVersion: factors.Version()}
+	input := rpStartInput{Schema: 1, Binding: rpStoredBinding(b), Provider: string(r.Provider), Network: r.Network, Callback: callback.String(), ErrorCallback: failure.String(), Session: fields, Intent: originalIntent, Profile: s.profile, Started: started, ValidUntil: until, FactorVersion: factors.Version(), TokenMode: r.TokenMode}
 	plain, err := json.Marshal(input)
 	if err != nil || len(plain) > 256<<10 {
 		return nil, identity.InvalidInputError{Field: "oauth_start_input"}
@@ -226,7 +239,7 @@ func (p *rpStartPhase) openInput(ctx context.Context, k kernel.RequestKeyPrepara
 	actual, _ := current.Fields()
 	want, _ := identity.NewRequestIntent(input.Intent)
 	expected, ok := want.Fields()
-	if !ok || !sameRPFields(actual, expected) {
+	if !ok || !sameRPFields(actual, expected) || input.TokenMode != p.request.TokenMode {
 		return rpStartInput{}, identity.ConflictError{}
 	}
 	return input, nil

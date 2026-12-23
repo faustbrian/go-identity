@@ -27,7 +27,7 @@ type rpLinkedOutput struct {
 	Schema                     uint8
 	Generation                 uint64
 	Change                     rpStoredLinkChange
-	Tokens                     rpPreparedTokenSet
+	Tokens                     *rpPreparedTokenSet `json:",omitempty"`
 	Checkpoint                 []byte
 	Issuance                   rpStoredIssuancePlan
 	ReadBegan, SourceExpiresAt time.Time
@@ -87,7 +87,7 @@ func (p *rpLinkPhase) outputAAD(ctx context.Context, original identity.Command, 
 	return envelope.NewContext(map[string]string{"profile": "identity-oauth-root-link-output-v1", "input": base64.RawURLEncoding.EncodeToString(digest[:]), "generation": strconv.FormatUint(generation, 10)})
 }
 
-func (p *rpLinkPhase) sealLinkedOutput(ctx context.Context, original identity.Command, generation uint64, spec identity.AccountLinkCommand, tokens rpPreparedTokenSet, readBegan, sourceExpires time.Time) ([]byte, error) {
+func (p *rpLinkPhase) sealLinkedOutput(ctx context.Context, original identity.Command, generation uint64, spec identity.AccountLinkCommand, tokens *rpPreparedTokenSet, readBegan, sourceExpires time.Time) ([]byte, error) {
 	aad, err := p.outputAAD(ctx, original, generation)
 	if err != nil {
 		return nil, err
@@ -165,9 +165,15 @@ func (p *rpLinkPhase) restoreLinkedOutput(ctx context.Context, original identity
 	if !ok || err != nil || spec.Binding != expected.Binding || change.Mode != identity.AccountLinkExplicit || change.Account.ID != identity.AccountID(spec.Binding.RecordID) || change.Account.TenantID != spec.Binding.TenantID || change.Account.UserID != spec.Binding.UserID || change.Account.Provider != spec.ProviderID || change.Account.Issuer != p.flow.binding.Provider.Issuer || change.Account.Version != 1 || change.ExpectedAccountVersion != 0 || change.Method == nil || change.Method.Credential.Owner != "identity/oauth" || change.Method.Credential.Kind != identity.CredentialProvider || change.Method.Credential.ID != identity.CredentialID(change.Account.ID) || change.Method.AccountID != change.Account.ID || !change.Method.Usable || !change.Method.ExpiresAt.IsZero() {
 		return fail(identity.ForbiddenError{})
 	}
-	vault := out.Tokens.Binding
-	if vault.TenantID != change.Account.TenantID || vault.UserID != change.Account.UserID || vault.AccountID != change.Account.ID || vault.AccountVersion != change.Account.Version || vault.SocialLinkVersion != change.ExpectedSocialLinkVersion+1 || vault.ProviderID != change.Account.Provider || vault.Issuer != change.Account.Issuer || vault.ClientID != p.flow.binding.Provider.ClientID || vault.ConfigurationVersion != p.flow.binding.Provider.Version || p.service.validatePreparedProviderTokens(ctx, out.Tokens) != nil {
+	// Redirect links always retain provider tokens; token links never do.
+	if (out.Tokens == nil) != p.flow.binding.Input.TokenMode {
 		return fail(identity.ForbiddenError{})
+	}
+	if out.Tokens != nil {
+		vault := out.Tokens.Binding
+		if vault.TenantID != change.Account.TenantID || vault.UserID != change.Account.UserID || vault.AccountID != change.Account.ID || vault.AccountVersion != change.Account.Version || vault.SocialLinkVersion != change.ExpectedSocialLinkVersion+1 || vault.ProviderID != change.Account.Provider || vault.Issuer != change.Account.Issuer || vault.ClientID != p.flow.binding.Provider.ClientID || vault.ConfigurationVersion != p.flow.binding.Provider.Version || p.service.validatePreparedProviderTokens(ctx, *out.Tokens) != nil {
+			return fail(identity.ForbiddenError{})
+		}
 	}
 	issued, expires, err := p.linkProofLifetime(out.ReadBegan, out.SourceExpiresAt)
 	plan := out.Issuance.native()

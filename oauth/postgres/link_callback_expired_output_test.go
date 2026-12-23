@@ -52,7 +52,7 @@ func TestRPExpiredRetainedLinkOutputCannotRestoreExecutionAuthority(t *testing.T
 		t.Fatal(err)
 	}
 	unsigned := identity.AccountLinkCommand{Binding: spec.Binding, Change: change, SessionID: spec.SessionID, SessionVersion: spec.SessionVersion}
-	wire, err := phase.sealLinkedOutput(t.Context(), original, 1, unsigned, vault, *now, now.Add(time.Minute))
+	wire, err := phase.sealLinkedOutput(t.Context(), original, 1, unsigned, &vault, *now, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal("retain actual final issuance", err)
 	}

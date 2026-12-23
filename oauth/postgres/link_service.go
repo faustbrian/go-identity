@@ -299,7 +299,7 @@ func (s *LinkService) LinkStart(ctx context.Context, r oauth.LinkStartRequest) (
 		}
 	}()
 	profile, ok := s.profiles[string(r.Provider)]
-	if !ok || !s.validStartRequest(r, profile) {
+	if !ok || !s.validStartRequest(r, profile) || r.TokenMode && !s.acceptsTokenCredentials(profile) {
 		return out, identity.InvalidInputError{Field: "oauth_link_profile"}
 	}
 	intent, err := s.startIntent(r)
@@ -400,4 +400,8 @@ func (*LinkService) MarshalJSON() ([]byte, error) {
 }
 func (*LinkService) MarshalText() ([]byte, error) {
 	return nil, identity.InvalidInputError{Field: "sensitive_configuration"}
+}
+
+func (s *LinkService) acceptsTokenCredentials(profile oauth.ProviderProfile) bool {
+	return acceptsTokenCredentials(s.providers, s.oauth2Profiles, s.oauth2TokenPolicies, profile)
 }

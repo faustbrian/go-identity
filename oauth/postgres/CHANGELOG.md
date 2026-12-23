@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add direct-token account linking. `LinkStart` with `TokenMode` returns the
+  transaction's state and nonce instead of a provider redirect, only for a
+  generic OIDC provider with platform audiences. `LinkService.LinkToken`
+  verifies the presented ID token after the one-use state reservation, against
+  that nonce and the transaction start, and commits the same account link and
+  state erasure as the callback, without storing provider tokens. A rejected
+  token closes the transaction definitely, a key-set outage stays retryable,
+  and later attempts return `oauth.LinkTokenReplayedError`. Redirect and token
+  link transactions cannot complete each other, and redirect start intents and
+  stored inputs keep their exact bytes.
+
 - Add `LogoutService.FinalRedirectAllowlist`, a copy of the owner's exact
   final-page allowlist, so a transport can refuse a narrower one at
   construction.

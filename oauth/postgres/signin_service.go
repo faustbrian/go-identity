@@ -326,12 +326,23 @@ func (*SigninService) MarshalText() ([]byte, error) {
 // acceptsTokenCredentials selects the direct-token profile only for a generic
 // OIDC provider that requires the nonce and has platform audiences configured.
 func (s *SigninService) acceptsTokenCredentials(profile oauth.ProviderProfile) bool {
-	_, verifier := s.tokenVerifier(profile.ID)
-	return verifier && profile.NonceRequired && !profile.GoogleAccounts && oauth2ProfileDetails(s.oauth2Profiles, profile.ID) == nil && s.oauth2TokenPolicies[profile.ID] == ""
+	return acceptsTokenCredentials(s.providers, s.oauth2Profiles, s.oauth2TokenPolicies, profile)
 }
 
 func (s *SigninService) tokenVerifier(id string) (oauth.TokenCredentialVerifier, bool) {
-	provider, ok := s.providers.Lookup(id)
+	return tokenVerifier(s.providers, id)
+}
+
+// acceptsTokenCredentials selects the direct-token profile, for signin and
+// linking alike, only for a generic OIDC provider that requires the nonce and
+// has platform audiences configured.
+func acceptsTokenCredentials(providers oauth.ProviderRegistry, oauth2 map[string]oauth.OAuth2UserInfoDetails, policies map[string]oauth.OAuth2TokenPolicy, profile oauth.ProviderProfile) bool {
+	_, verifier := tokenVerifier(providers, profile.ID)
+	return verifier && profile.NonceRequired && !profile.GoogleAccounts && oauth2ProfileDetails(oauth2, profile.ID) == nil && policies[profile.ID] == ""
+}
+
+func tokenVerifier(providers oauth.ProviderRegistry, id string) (oauth.TokenCredentialVerifier, bool) {
+	provider, ok := providers.Lookup(id)
 	if !ok {
 		return nil, false
 	}

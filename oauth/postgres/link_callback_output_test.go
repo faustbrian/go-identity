@@ -62,7 +62,7 @@ func TestRPLinkedOutputRestoresActualGrantWithoutRenewingOriginalEvidence(t *tes
 		t.Fatal(err)
 	}
 	unsigned := identity.AccountLinkCommand{Binding: spec.Binding, Change: change, SessionID: spec.SessionID, SessionVersion: spec.SessionVersion}
-	wire, err := phase.sealLinkedOutput(t.Context(), original, 3, unsigned, vault, *now, now.Add(time.Minute))
+	wire, err := phase.sealLinkedOutput(t.Context(), original, 3, unsigned, &vault, *now, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal("actual link issuance could not be retained", err)
 	}
