@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/faustbrian/go-audit"
+	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/anonymous"
@@ -71,6 +73,24 @@ func testNativePublicAnonymousSelfDeletion(t *testing.T, group string) {
 	}
 	validation := session.ServiceConfig{Profile: session.StorageStatefulOpaque, Clock: clock.System{}, MaximumDuration: 3 * time.Second, ClockUncertainty: time.Millisecond, Audience: f.config.Profile.Audience, LookupKeys: []session.DigestKey{f.lookupKey}}
 	config := anonymouspg.DeletionConfig{Repository: f.config.Repository, Sessions: f.config.Sessions, Profile: f.config.Profile, Validation: validation, CSRFKeys: []session.CSRFKey{f.csrfKey}, Origins: f.config.Origins, Reasons: []string{"self-request"}, ConfigurationID: "anonymous-deletion-v1", PolicyID: "anonymous-delete", Retention: retention, RetentionPolicyVersion: 1, RequestKeys: f.config.RequestKeys, Coordinator: f.config.Coordinator, IntentKey: [32]byte{42}, ActiveEnvelopeKeyID: f.config.ActiveEnvelopeKeyID, Risk: riskpg.Config{Schema: "anonymous_risk", PolicyVersion: 1, EvidenceKeys: []risk.EvidenceKey{f.evidence}, EnvelopeKeys: map[string][]byte{"risk-input": bytes.Repeat([]byte{43}, 32)}, CurrentEnvelopeKey: "risk-input", CommandCounters: &risk.CommandCounterPolicyConfig{Policy: f.riskPolicy, Keys: []risk.CounterDigestKey{f.counterKey}}}}
+	// Only the owner's own decision on the guest record is faulted; request
+	// admission and every other decision stay allowed.
+	var decisionFault atomic.Value
+	decisionFault.Store("")
+	decision := cleanupPolicyFunc(func(_ context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+		if c.Request.Action == "identity.anonymous.delete" && c.Request.Resource.Type == "identity.anonymous" {
+			switch decisionFault.Load() {
+			case "deny":
+				return authorization.Decision{Outcome: authorization.Deny, Revision: c.PolicyRevision}, nil
+			case "outage":
+				return authorization.Decision{}, errors.New("synthetic decision outage")
+			}
+		}
+		return authorization.Decision{Outcome: authorization.Allow, Revision: c.PolicyRevision}, nil
+	})
+	admission, query := *config.Coordinator.AdmissionPolicy, *config.Coordinator.QueryPolicy
+	admission.Authorization, query.Authorization = decision, decision
+	config.Coordinator.AdmissionPolicy, config.Coordinator.QueryPolicy = &admission, &query
 	service, err := anonymouspg.NewDeletionService(f.pool, config, f.keys)
 	if err != nil {
 		t.Fatal("public deletion constructor", err)
@@ -209,7 +229,7 @@ func testNativePublicAnonymousSelfDeletion(t *testing.T, group string) {
 		}
 	}
 	if group == "denials" {
-		for _, mode := range []string{"wrong-csrf", "wrong-version", "foreign-tenant", "origin", "reason", "held", "hold-race", "policy-outage"} {
+		for _, mode := range []string{"wrong-csrf", "wrong-version", "foreign-tenant", "origin", "reason", "held", "hold-race", "policy-outage", "decision"} {
 			t.Run(mode, func(t *testing.T) {
 				original, record := freshGuest(t)
 				bad := original
@@ -238,6 +258,18 @@ func testNativePublicAnonymousSelfDeletion(t *testing.T, group string) {
 				case "policy-outage":
 					afterRetention = func(context.Context, identity.RetentionPolicyInput) error { return identity.UnavailableError{} }
 					defer func() { afterRetention = nil }()
+				case "decision":
+					// One guest covers both faults: the guest-creation budget
+					// admits only as many fresh guests as the other modes use.
+					decisionFault.Store("outage")
+					if _, err := deleter.Delete(ctx, bad); err != (identity.UnavailableError{}) {
+						decisionFault.Store("")
+						t.Fatal("self-deletion decision outage was not unavailable", err)
+					}
+					assertActive(t, original)
+					decisionFault.Store("deny")
+					defer decisionFault.Store("")
+					bad.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("self-deletion-decision-deny"))
 				}
 				out, err := deleter.Delete(ctx, bad)
 				if err == nil || out.Outcome == identity.CommitOutcomeCommitted {
@@ -245,8 +277,8 @@ func testNativePublicAnonymousSelfDeletion(t *testing.T, group string) {
 				}
 				// A wrong synchronizer is the owner's definite denial (403), not
 				// the kernel's redacted retryable outage.
-				if mode == "wrong-csrf" && err != (identity.ForbiddenError{}) {
-					t.Fatal("wrong synchronizer self-deletion was not a definite denial", err)
+				if (mode == "wrong-csrf" || mode == "decision") && err != (identity.ForbiddenError{}) {
+					t.Fatal(mode, "self-deletion was not a definite denial", err)
 				}
 				assertActive(t, original)
 			})
