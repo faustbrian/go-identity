@@ -78,6 +78,22 @@ func setupReductionConsumer(t *testing.T, gate *reductionPreparationGate) (nativ
 
 func setupReductionConsumerWith(t *testing.T, gate *reductionPreparationGate, disposition apikey.PermissionReductionDisposition) (nativeConsumerFixture, apikeypg.ServiceConfig, *apikeypg.PermissionReductionStore, apikey.PermissionReductionDecision, *atomic.Bool) {
 	t.Helper()
+	x := setupReductionFixture(t, gate, disposition)
+	return x.f, x.c, x.store, x.decision, x.denied
+}
+
+type reductionFixture struct {
+	f        nativeConsumerFixture
+	c        apikeypg.ServiceConfig
+	store    *apikeypg.PermissionReductionStore
+	decision apikey.PermissionReductionDecision
+	denied   *atomic.Bool
+	primary  *apikeypg.Service
+	request  apikey.AtomicVerificationRequest
+}
+
+func setupReductionFixture(t *testing.T, gate *reductionPreparationGate, disposition apikey.PermissionReductionDisposition) reductionFixture {
+	t.Helper()
 	f := setupNativeConsumer(t)
 	spec := f.config.Configuration.Spec()
 	spec.PermissionReduction = disposition
@@ -112,7 +128,7 @@ func setupReductionConsumerWith(t *testing.T, gate *reductionPreparationGate, di
 	if err := primary.InitializeConfiguration(f.ctx, baselineTenant); err != nil {
 		t.Fatal(err)
 	}
-	binding := authenticatedSourceBinding(t, f, primary)
+	binding, request := authenticatedSource(t, f, primary)
 	f.deniedGrant.Store(true)
 	t.Cleanup(func() { f.deniedGrant.Store(false) })
 	observed, err := primary.ObserveSourceAuthority(f.ctx, binding)
@@ -132,7 +148,7 @@ func setupReductionConsumerWith(t *testing.T, gate *reductionPreparationGate, di
 	if err != nil {
 		t.Fatal("fixed owner/service actor store rejected", err)
 	}
-	return f, c, store, decision, &denied
+	return reductionFixture{f: f, c: c, store: store, decision: decision, denied: &denied, primary: primary, request: request}
 }
 
 func TestNativePermissionReductionCurrentPolicyOriginalRetryAndActorWithdrawal(t *testing.T) {

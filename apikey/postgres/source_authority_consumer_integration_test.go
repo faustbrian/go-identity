@@ -14,6 +14,14 @@ import (
 
 func authenticatedSourceBinding(t *testing.T, f nativeConsumerFixture, service *apikeypg.Service) apikey.SourceAuthorityBinding {
 	t.Helper()
+	binding, _ := authenticatedSource(t, f, service)
+	return binding
+}
+
+// authenticatedSource also returns the original verification request, for
+// tests that race a later verification of the same genuine key.
+func authenticatedSource(t *testing.T, f nativeConsumerFixture, service *apikeypg.Service) (apikey.SourceAuthorityBinding, apikey.AtomicVerificationRequest) {
+	t.Helper()
 	key, _ := identity.NewIdempotencyKey([]byte("source-authority-original-create"))
 	issued, err := service.Create(f.ctx, apikey.CreateRequest{Authentication: f.caller, IdempotencyKey: key, Name: "exchange-source", Permissions: []string{"invoice.read", "invoice.write"}, ExpiresAt: time.Now().UTC().Add(48 * time.Hour).Truncate(time.Microsecond), Network: "192.0.2.1"})
 	if err != nil {
@@ -31,7 +39,8 @@ func authenticatedSourceBinding(t *testing.T, f nativeConsumerFixture, service *
 	if err != nil {
 		t.Fatal("actual issued source format rejected", err)
 	}
-	verified, err := service.VerifyAndConsume(f.ctx, apikey.AtomicVerificationRequest{AttemptID: apikey.VerificationAttemptID(commandID(t)), TenantID: baselineTenant, ConfigurationID: record.ConfigurationID, ConfigurationRevision: record.ConfigurationRevision, Candidate: record.ID, Secret: secret, RequiredPermissions: []string{"invoice.read"}})
+	request := apikey.AtomicVerificationRequest{AttemptID: apikey.VerificationAttemptID(commandID(t)), TenantID: baselineTenant, ConfigurationID: record.ConfigurationID, ConfigurationRevision: record.ConfigurationRevision, Candidate: record.ID, Secret: secret, RequiredPermissions: []string{"invoice.read"}}
+	verified, err := service.VerifyAndConsume(f.ctx, request)
 	if err != nil || verified.Validate() != nil || verified.Result == nil {
 		t.Fatal("actual native source bearer authentication failed", err)
 	}
@@ -39,9 +48,9 @@ func authenticatedSourceBinding(t *testing.T, f nativeConsumerFixture, service *
 	if err != nil {
 		t.Fatal("actual verified source binding failed", err)
 	}
-	// Only nonsecret immutable bindings leave this fixture helper. Observation
-	// has no bearer argument and cannot silently verify/debit another attempt.
-	return binding
+	// authenticatedSourceBinding passes on only the nonsecret binding.
+	// Observation has no bearer argument and cannot verify/debit an attempt.
+	return binding, request
 }
 
 func TestNativeSourceAuthorityIssuedKeyCurrentPolicyAndRevocation(t *testing.T) {

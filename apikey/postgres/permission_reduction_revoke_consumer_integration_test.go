@@ -3,8 +3,11 @@
 package postgres_test
 
 import (
+	"context"
 	"encoding/base64"
+	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,9 +72,10 @@ func TestNativeVerificationReductionFollowsConfiguredDisposition(t *testing.T) {
 		status                apikey.KeyStatus
 		event, other, action  string
 		authenticatesRetained bool
+		authentication        audit.Outcome
 	}{
-		{"revoke", apikey.PermissionReductionRevoke, apikey.KeyRevoked, "api_key.revoked.v1", "api_key.permissions_changed.v1", "identity.api_key.delete", false},
-		{"narrow", apikey.PermissionReductionNarrow, apikey.KeyActive, "api_key.permissions_changed.v1", "api_key.revoked.v1", "identity.api_key.update", true},
+		{"revoke", apikey.PermissionReductionRevoke, apikey.KeyRevoked, "api_key.revoked.v1", "api_key.permissions_changed.v1", "identity.api_key.delete", false, audit.OutcomeDenied},
+		{"narrow", apikey.PermissionReductionNarrow, apikey.KeyActive, "api_key.permissions_changed.v1", "api_key.revoked.v1", "identity.api_key.update", true, audit.OutcomeSucceeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := setupNativeConsumer(t)
@@ -99,6 +103,7 @@ func TestNativeVerificationReductionFollowsConfiguredDisposition(t *testing.T) {
 				t.Fatalf("%s reduction lifecycle %s=%d %s=%d, want 1 and 0", tc.name, tc.event, got, tc.other, other)
 			}
 			assertAttemptAudit(t, f.ctx, f.pool, out.Original.CommandID, tc.action, audit.OutcomeSucceeded)
+			assertAttemptAudit(t, f.ctx, f.pool, out.Original.CommandID, "identity.api_key.authenticate", tc.authentication)
 			next := request
 			next.AttemptID = apikey.VerificationAttemptID(commandID(t))
 			if again, err := service.VerifyAndConsume(f.ctx, next); tc.authenticatesRetained != (err == nil && again.Result != nil) {
@@ -161,9 +166,10 @@ func TestNativeOrganizationPermissionReductionRevokeDisposition(t *testing.T) {
 		t.Fatalf("organization Revoke reduction did not commit: error_type=%T", err)
 	}
 	assertStoredKeyState(t, f.native.ctx, f.native.pool, baselineTenant, decision.KeyID, apikey.KeyRevoked, decision.ExpectedKeyVersion+1, decision.ExpectedAuthorityVersion+1)
-	if revoked := reductionTopicCount(t, f.native, decision.CommandID, "api_key.revoked.v1"); revoked != 1 {
-		t.Fatalf("organization Revoke lifecycle count %d, want 1", revoked)
+	if revoked, changed := reductionTopicCount(t, f.native, decision.CommandID, "api_key.revoked.v1"), reductionTopicCount(t, f.native, decision.CommandID, "api_key.permissions_changed.v1"); revoked != 1 || changed != 0 {
+		t.Fatalf("organization Revoke lifecycle revoked=%d permissions_changed=%d, want 1 and 0", revoked, changed)
 	}
+	assertAttemptAudit(t, f.native.ctx, f.native.pool, decision.CommandID, "identity.api_key.delete", audit.OutcomeSucceeded)
 	retry, err := f.store.ApplyPermissionReduction(f.native.ctx, decision)
 	if err != nil || retry.Record == nil || retry.Record.Version != committed.Record.Version {
 		t.Fatal("exact organization retry changed the committed revocation", err)
@@ -172,5 +178,62 @@ func TestNativeOrganizationPermissionReductionRevokeDisposition(t *testing.T) {
 	request.AttemptID = apikey.VerificationAttemptID(commandID(t))
 	if out, err := f.primary.VerifyAndConsume(f.native.ctx, request); err == nil || out.Result != nil {
 		t.Fatal("revoked organization key still verified")
+	}
+}
+
+func keyTopicCount(t *testing.T, f nativeConsumerFixture, key apikey.KeyID, topic string) int {
+	t.Helper()
+	var n int
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM public.identity_outbox_bindings b JOIN public.outbox_messages m ON m.id=b.effect_id WHERE b.tenant_id=$1 AND m.topic=$2 AND convert_from(m.payload,'UTF8')::jsonb->>'subject_id'=$3`, string(baselineTenant), topic, string(key)).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// A store Revoke held in its preparation policy callback loses to a
+// verify-time Revoke of the same key that commits meanwhile: the store's
+// Work fences fail, nothing is written twice and the key is revoked once.
+func TestNativeRevokeStoreRacesVerifyTimeRevoke(t *testing.T) {
+	gate := &reductionPreparationGate{entered: make(chan struct{}), release: make(chan struct{})}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(gate.release) }) }
+	defer release()
+	x := setupReductionFixture(t, gate, apikey.PermissionReductionRevoke)
+	ctx, cancel := context.WithTimeout(x.f.ctx, 12*time.Second)
+	defer cancel()
+	type answer struct {
+		out apikey.PermissionReductionResult
+		err error
+	}
+	finished := make(chan answer, 1)
+	gate.armed.Store(true)
+	go func() { out, err := x.store.ApplyPermissionReduction(ctx, x.decision); finished <- answer{out, err} }()
+	select {
+	case <-gate.entered:
+	case early := <-finished:
+		t.Fatal("store Revoke never reached its preparation policy callback", early.err)
+	case <-ctx.Done():
+		t.Fatal("store Revoke preparation was not reached")
+	}
+	request := x.request
+	request.AttemptID = apikey.VerificationAttemptID(commandID(t))
+	verified, err := x.primary.VerifyAndConsume(ctx, request)
+	if !errors.Is(err, apikey.ErrDenied) || verified.Result != nil || verified.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatalf("verify-time Revoke did not commit during the held store Revoke: error_type=%T outcome=%d", err, verified.Outcome)
+	}
+	assertStoredKeyState(t, ctx, x.f.pool, baselineTenant, x.decision.KeyID, apikey.KeyRevoked, x.decision.ExpectedKeyVersion+1, x.decision.ExpectedAuthorityVersion+1)
+	release()
+	var lost answer
+	select {
+	case lost = <-finished:
+	case <-ctx.Done():
+		t.Fatal("released store Revoke did not finish")
+	}
+	if lost.err == nil || lost.out.Outcome == identity.CommitOutcomeCommitted || lost.out.Record != nil {
+		t.Fatal("store Revoke committed over an already revoked key", lost.err)
+	}
+	assertStoredKeyState(t, ctx, x.f.pool, baselineTenant, x.decision.KeyID, apikey.KeyRevoked, x.decision.ExpectedKeyVersion+1, x.decision.ExpectedAuthorityVersion+1)
+	if revoked, changed := keyTopicCount(t, x.f, x.decision.KeyID, "api_key.revoked.v1"), keyTopicCount(t, x.f, x.decision.KeyID, "api_key.permissions_changed.v1"); revoked != 1 || changed != 0 {
+		t.Fatalf("raced revocation lifecycle revoked=%d permissions_changed=%d, want 1 and 0", revoked, changed)
 	}
 }

@@ -398,9 +398,10 @@ request, result, key or session material.
 Verification intersects the stored ceiling with current owner, tenant and
 policy authority. Under Narrow it persists a strict reduction and its
 required update audit/lifecycle atomically even when the requested removed
-permission denies authentication. Under Revoke it revokes the key in the same
-Work with `api_key.revoked.v1` and the `identity.api_key.delete` audit and does
-not authenticate. The plan declares that pair from the configured disposition.
+permission denies authentication. Under Revoke any strict reduction revokes the
+key in the same Work with `api_key.revoked.v1` and the `identity.api_key.delete`
+audit and does not authenticate, even when the request needed only a
+permission that is still granted. The plan declares that pair from the configured disposition.
 A Revoke service refuses a legacy configuration: imported profiles remain
 Narrow-only. Restoring policy never expands that ceiling.
 Ordinary successful or denied attempts retain their distinct authentication
