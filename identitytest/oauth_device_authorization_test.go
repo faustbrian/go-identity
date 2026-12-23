@@ -299,8 +299,8 @@ func TestIdentitytestOAuthDeviceAuthorizationPreservesEarlierCancellation(t *tes
 		t.Fatal("poll did not return unread native response before deadline")
 	}
 	defer response.Body.Close()
-	if _, err := io.ReadAll(response.Body); err == nil {
-		t.Fatal("poll response read outlived caller deadline")
+	if _, err := io.ReadAll(response.Body); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("poll response read outlived caller deadline", err)
 	}
 }
 

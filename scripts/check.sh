@@ -25,8 +25,8 @@
 #   TEST_TAGS     build tags for go vet and go test, e.g. "integration"
 set -euo pipefail
 
-# Most modules' integration tests need bespoke fixtures that CI does not
-# provide, so only these modules run tests, as before.
+# These modules' integration tests run with TEST_TAGS against the fixtures
+# CI provides; most other modules' integration tests need bespoke fixtures.
 TEST_MODULES=(
   apikey/valkey http/oauth http/oauthserver http/scim http/sso identitytest/postgresfixture identitytest/reference impersonation
   impersonation/postgres oauth oauth/onetap oauth/postgres oauth/providers
