@@ -82,6 +82,15 @@ type OIDCConfig struct {
 	// directly presented ID tokens VerifyTokenCredential accepts (at most 8,
 	// unique, never the redirect ClientID). Empty disables token credentials.
 	PlatformAudiences []string
+	// EndSessionEndpoint optionally selects RP-Initiated Logout 1.0: the
+	// provider's end_session_endpoint, explicit HTTPS like every endpoint.
+	// Empty means the provider offers no logout and a local logout stays
+	// local-only. No discovery is performed.
+	EndSessionEndpoint string
+	// PostLogoutRedirectURIs is the exact allowlist of post_logout_redirect_uri
+	// values (at most 8, unique, explicit HTTPS). A logout redirect is only
+	// ever to one of these byte for byte. It requires EndSessionEndpoint.
+	PostLogoutRedirectURIs []string
 }
 
 // Format redacts client credentials and configuration diagnostics.
@@ -156,6 +165,9 @@ func NewOIDCProvider(c OIDCConfig) (*OIDCProvider, error) {
 	if !validScopes(c.Scopes) || !slices.Contains(c.Scopes, "openid") || len(c.Algorithms) == 0 || len(c.Algorithms) > 2 || !validPlatformAudiences(c.PlatformAudiences, c.ClientID) {
 		return nil, failure(InvalidInput, nil)
 	}
+	if !validLogout(c.EndSessionEndpoint, c.PostLogoutRedirectURIs) {
+		return nil, failure(InvalidInput, nil)
+	}
 	seen := map[string]bool{}
 	for _, alg := range c.Algorithms {
 		if alg != "ES256" && alg != "RS256" || seen[alg] {
@@ -173,6 +185,7 @@ func NewOIDCProvider(c OIDCConfig) (*OIDCProvider, error) {
 	c.Scopes = slices.Clone(c.Scopes)
 	c.Algorithms = slices.Clone(c.Algorithms)
 	c.PlatformAudiences = slices.Clone(c.PlatformAudiences)
+	c.PostLogoutRedirectURIs = slices.Clone(c.PostLogoutRedirectURIs)
 	secret := bytes.Clone(c.ClientSecret)
 	c.ClientSecret = nil
 	c.HTTPClient = nil
@@ -718,6 +731,11 @@ type ProviderProfile struct {
 	// GoogleAccounts selects only the documented signed-token issuer policy.
 	// Omitted false preserves existing canonical native profile bytes.
 	GoogleAccounts bool `json:",omitempty"`
+	// EndSessionEndpoint and PostLogoutRedirectURIs are the selected
+	// RP-Initiated Logout profile; omitted when absent, preserving existing
+	// canonical native profile bytes.
+	EndSessionEndpoint     string   `json:",omitempty"`
+	PostLogoutRedirectURIs []string `json:",omitempty"`
 }
 
 // Profile returns a fresh projection with cloned slices. Nil/zero providers
@@ -727,7 +745,8 @@ func (p *OIDCProvider) Profile() ProviderProfile {
 		return ProviderProfile{}
 	}
 	c := p.config
-	return ProviderProfile{ID: c.ID, Version: c.Version, Issuer: c.Issuer, ClientID: c.ClientID, AuthorizationEndpoint: c.AuthorizationEndpoint, TokenEndpoint: c.TokenEndpoint, RedirectURI: c.RedirectURI, ClientAuthentication: c.ClientAuthentication, Scopes: slices.Clone(c.Scopes), Algorithms: slices.Clone(c.Algorithms), ResponseMode: "query", PKCEMethod: "S256", NonceRequired: true, StateBytes: 32, NonceBytes: 32, Timeout: c.Timeout, ClockSkew: c.ClockSkew, MaxResponseBytes: c.MaxResponseBytes, MaxTokenBytes: c.MaxTokenBytes, MaxCodeBytes: c.MaxCodeBytes, GoogleAccounts: p.googleAccounts}
+	return ProviderProfile{ID: c.ID, Version: c.Version, Issuer: c.Issuer, ClientID: c.ClientID, AuthorizationEndpoint: c.AuthorizationEndpoint, TokenEndpoint: c.TokenEndpoint, RedirectURI: c.RedirectURI, ClientAuthentication: c.ClientAuthentication, Scopes: slices.Clone(c.Scopes), Algorithms: slices.Clone(c.Algorithms), ResponseMode: "query", PKCEMethod: "S256", NonceRequired: true, StateBytes: 32, NonceBytes: 32, Timeout: c.Timeout, ClockSkew: c.ClockSkew, MaxResponseBytes: c.MaxResponseBytes, MaxTokenBytes: c.MaxTokenBytes, MaxCodeBytes: c.MaxCodeBytes, GoogleAccounts: p.googleAccounts,
+		EndSessionEndpoint: c.EndSessionEndpoint, PostLogoutRedirectURIs: slices.Clone(c.PostLogoutRedirectURIs)}
 }
 
 func (p *OIDCProvider) ready() bool {

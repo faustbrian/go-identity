@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add the RP-Initiated Logout profile: `OIDCConfig.EndSessionEndpoint` and
+  an exact `PostLogoutRedirectURIs` allowlist (at most 8, HTTPS), carried by
+  `ProviderProfile` and omitted when absent so existing profile bytes are
+  unchanged. `OIDCLogout` renders the end-session redirect with `client_id`,
+  `state` and an allowlisted `post_logout_redirect_uri`; any other redirect is
+  `InvalidInput`, and a profile without an endpoint is `Refused` (local-only).
+  No `id_token_hint` is sent; providers that require it reject the logout.
+
 - Add `OIDCConfig.PlatformAudiences` and `OIDCProvider.VerifyTokenCredential`
   for generic OIDC sign-in with a directly presented ID token. It requires an
   allowlisted platform audience, the transaction nonce and an issue time no
