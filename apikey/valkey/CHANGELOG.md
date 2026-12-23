@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Error text changes to the v1 identity: `ErrUnavailable` from
+  `apikey/valkey: unavailable` to `identity.apikey.valkey.unavailable`. Code
+  that matches or snapshots the old text must update; `errors.Is` is
+  unchanged.
+- Add `ErrUnsupportedTopology` (`identity.apikey.valkey.unsupported_topology`)
+  for a cluster node, or a non-primary endpoint at construction; it still
+  matches `ErrUnavailable`. A non-primary role at runtime (failover) stays
+  plain `ErrUnavailable`.
+
 - Exercise the published test-owned namespace helper against ordinary exact
   synthetic keys on an isolated TLS Valkey fixture, preserving an independent
   fixture's data without claiming adapter-private cache cleanup.

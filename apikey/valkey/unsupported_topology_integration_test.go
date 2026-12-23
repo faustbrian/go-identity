@@ -65,8 +65,8 @@ func TestRealValkeyReplicaCannotEnterStandaloneProjectionProfile(t *testing.T) {
 			rejected.Close()
 			t.Fatal("actual replica was admitted as a standalone projection")
 		}
-		if !errors.Is(err, apikeyvalkey.ErrUnavailable) {
-			t.Fatal("actual replica did not fail unavailable at topology admission")
+		if !errors.Is(err, apikeyvalkey.ErrUnsupportedTopology) || !errors.Is(err, apikeyvalkey.ErrUnavailable) || err.Error() != "identity.apikey.valkey.unsupported_topology" {
+			t.Fatal("actual replica did not fail as an unsupported topology at admission", err)
 		}
 		if source.calls != 1 || source.observations != 1 || source.remaining != 9 || len(source.attempts) != 1 {
 			t.Fatal("rejected topology started source verification, authority observation or another debit")

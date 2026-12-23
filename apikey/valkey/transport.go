@@ -2,6 +2,7 @@ package apikeyvalkey
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -23,6 +24,9 @@ func (c *Cache) withClient(ctx context.Context, call func(context.Context, valke
 	}
 	defer client.Close()
 	if err := call(bounded, client); err != nil {
+		if errors.Is(err, ErrUnsupportedTopology) {
+			return unsupportedTopologyError{}
+		}
 		return ErrUnavailable
 	}
 	return nil
@@ -30,13 +34,24 @@ func (c *Cache) withClient(ctx context.Context, call func(context.Context, valke
 
 // Topology observations are transport selection, never owner/quota authority.
 // Repeat them on each fresh operation client; promotion/redirects are not used.
-func primaryClient(ctx context.Context, client valkey.Client) error {
+// A cluster node is an unsupported topology anywhere. A non-primary role is
+// unsupported only at admission; at runtime it is failover, plain ErrUnavailable.
+func primaryClient(ctx context.Context, client valkey.Client, admission bool) error {
 	cluster, err := client.Do(ctx, client.B().Arbitrary("INFO").Args("cluster").Build()).ToString()
-	if err != nil || len(cluster) > 8192 || !strings.Contains(cluster, "cluster_enabled:0\r\n") {
+	if err != nil || len(cluster) > 8192 {
 		return ErrUnavailable
 	}
+	if !strings.Contains(cluster, "cluster_enabled:0\r\n") {
+		return unsupportedTopologyError{}
+	}
 	replication, err := client.Do(ctx, client.B().Arbitrary("INFO").Args("replication").Build()).ToString()
-	if err != nil || len(replication) > 32768 || !strings.Contains(replication, "role:master\r\n") {
+	if err != nil || len(replication) > 32768 {
+		return ErrUnavailable
+	}
+	if !strings.Contains(replication, "role:master\r\n") {
+		if admission {
+			return unsupportedTopologyError{}
+		}
 		return ErrUnavailable
 	}
 	return nil
@@ -44,7 +59,7 @@ func primaryClient(ctx context.Context, client valkey.Client) error {
 
 func (c *Cache) probe(ctx context.Context) error {
 	return c.withClient(ctx, func(ctx context.Context, client valkey.Client) error {
-		if err := primaryClient(ctx, client); err != nil {
+		if err := primaryClient(ctx, client, true); err != nil {
 			return err
 		}
 		value, err := client.Do(ctx, client.B().Ping().Build()).ToString()
@@ -57,7 +72,7 @@ func (c *Cache) probe(ctx context.Context) error {
 
 func (c *Cache) read(ctx context.Context, key string) (blob []byte, err error) {
 	err = c.withClient(ctx, func(ctx context.Context, client valkey.Client) error {
-		if err := primaryClient(ctx, client); err != nil {
+		if err := primaryClient(ctx, client, false); err != nil {
 			return err
 		}
 		// GETRANGE bounds a real server's payload before allocation/copy into the
@@ -82,7 +97,7 @@ func (c *Cache) publish(ctx context.Context, key string, p apikey.PositiveProjec
 		return ErrInvalidInput
 	}
 	return c.withClient(ctx, func(ctx context.Context, client valkey.Client) error {
-		if err := primaryClient(ctx, client); err != nil {
+		if err := primaryClient(ctx, client, false); err != nil {
 			return err
 		}
 		now := c.now()

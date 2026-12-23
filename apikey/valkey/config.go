@@ -25,8 +25,23 @@ var (
 	ErrInvalidInput = errors.New("apikey/valkey: invalid input")
 	// ErrUnavailable redacts transport/closure/admission failures. Native source
 	// errors and quota/commit uncertainty retain their original classification.
-	ErrUnavailable = errors.New("apikey/valkey: unavailable")
+	ErrUnavailable = errors.New("identity.apikey.valkey.unavailable")
+	// ErrUnsupportedTopology refuses a cluster node, whose atomic keys cannot
+	// share one slot, and a non-primary endpoint at admission. A primary that
+	// later fails over is plain ErrUnavailable. Every such error also matches
+	// ErrUnavailable.
+	ErrUnsupportedTopology = errors.New("identity.apikey.valkey.unsupported_topology")
 )
+
+// unsupportedTopologyError matches both ErrUnsupportedTopology and
+// ErrUnavailable, so ErrUnavailable callers are unchanged.
+type unsupportedTopologyError struct{}
+
+func (unsupportedTopologyError) Error() string { return ErrUnsupportedTopology.Error() }
+
+func (unsupportedTopologyError) Is(target error) bool {
+	return target == ErrUnsupportedTopology || target == ErrUnavailable
+}
 
 // Secret copies opaque deployment credentials, never an API-key bearer/digest.
 // Copies share immutable custody. Zero is invalid; formatting is redacted and
