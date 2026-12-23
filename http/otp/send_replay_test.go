@@ -1,0 +1,170 @@
+package otphttp_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	identity "github.com/faustbrian/go-identity"
+	otphttp "github.com/faustbrian/go-identity/http/otp"
+	"github.com/faustbrian/go-identity/otp"
+	"github.com/faustbrian/go-identity/phone"
+)
+
+// replaySendOwner is a native Send owner with the committed-replay probe. A
+// key in committed probes true; Send records every call.
+type replaySendOwner struct {
+	*sendOwner
+	committed map[[32]byte]bool
+	probeErr  error
+	probes    int
+}
+
+func (o *replaySendOwner) KeyedSendReplay(ctx context.Context, r otp.SendRequest) (bool, error) {
+	o.probes++
+	if _, ok := ctx.Deadline(); !ok || r.Validate() != nil {
+		o.t.Error("invalid or unbounded replay probe")
+	}
+	if o.probeErr != nil {
+		return true, o.probeErr
+	}
+	digest, err := r.IdempotencyKey.Digest([32]byte{1})
+	if err != nil {
+		return false, err
+	}
+	return o.committed[digest], nil
+}
+
+var _ otphttp.KeyedSendReplayer = (*replaySendOwner)(nil)
+
+func TestEmailSigninSendCommittedReplaySkipsTheBudget(t *testing.T) {
+	c, s, r := sendFixture(t)
+	owner := &replaySendOwner{sendOwner: s, committed: map[[32]byte]bool{}}
+	c.Service = owner
+	h, err := otphttp.NewEmailSigninSendHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"flowID":"AQEBAQEBAQEBAQEBAQEBAQ","email":"user@faß.de"}`
+	send := func(key string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := r.Clone(t.Context())
+		request.Header.Set("Idempotency-Key", key)
+		request.Body = io.NopCloser(strings.NewReader(body))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, request)
+		return w
+	}
+	// Spend the whole delivery budget with five new sends.
+	for i := range 5 {
+		if w := send("budget-" + string(rune('a'+i))); w.Code != http.StatusAccepted {
+			t.Fatal("delivery budget changed", i, w.Code)
+		}
+	}
+	// A genuinely new send is still refused with 429 and never reaches Send.
+	calls := s.calls
+	if w := send("new-after-budget"); w.Code != http.StatusTooManyRequests || s.calls != calls {
+		t.Fatal("a new send after the budget was not refused", w.Code)
+	}
+	// An exact replay of a committed send returns its stored receipt.
+	committed, err := identity.NewIdempotencyKey([]byte("budget-a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := committed.Digest([32]byte{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.committed[digest] = true
+	w := send("budget-a")
+	var out struct {
+		Accepted      bool   `json:"accepted"`
+		CommitOutcome string `json:"commitOutcome"`
+	}
+	if w.Code != http.StatusAccepted || json.Unmarshal(w.Body.Bytes(), &out) != nil || !out.Accepted || out.CommitOutcome != "committed" || s.calls != calls+1 {
+		t.Fatal("a committed same-key replay was charged or not replayed", w.Code, w.Body.String())
+	}
+	// A probe error is never a skip: the request is charged and refused.
+	owner.probeErr = errors.New("probe outage")
+	if w := send("budget-a"); w.Code != http.StatusTooManyRequests || s.calls != calls+1 {
+		t.Fatal("a probe error skipped the budget", w.Code)
+	}
+}
+
+func TestEmailSigninSendWithoutProbeChargesReplays(t *testing.T) {
+	c, s, r := sendFixture(t)
+	h, err := otphttp.NewEmailSigninSendHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 6 {
+		request := r.Clone(t.Context())
+		request.Body = io.NopCloser(strings.NewReader(`{"flowID":"AQEBAQEBAQEBAQEBAQEBAQ","email":"user@faß.de"}`))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, request)
+		if i == 5 && (w.Code != http.StatusTooManyRequests || s.calls != 5) {
+			t.Fatal("an owner without the probe stopped charging same-key replays", w.Code)
+		}
+	}
+}
+
+// replayPhoneOwner adds the committed-replay probe to the phone signin owner.
+type replayPhoneOwner struct {
+	*phoneSigninOwner
+	committed bool
+}
+
+func (o *replayPhoneOwner) KeyedSendSigninReplay(ctx context.Context, r phone.SigninSendRequest) (bool, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		o.t.Error("unbounded phone replay probe")
+	}
+	if _, err := r.Bindings(); err != nil {
+		return false, err
+	}
+	return o.committed, nil
+}
+
+var _ otphttp.KeyedPhoneSendReplayer = (*replayPhoneOwner)(nil)
+
+func TestPhoneSigninSendCommittedReplaySkipsTheBudget(t *testing.T) {
+	base, generic, r := sendFixture(t)
+	policy, err := phone.NewNumberPolicy(phone.NumberPolicySpec{Profile: phone.CurrentNumberProfile(), MaximumInputBytes: 64, AllowNational: true, DefaultRegion: "US"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := &replayPhoneOwner{phoneSigninOwner: &phoneSigninOwner{t: t, send: generic.result}}
+	h, err := otphttp.NewPhoneSigninSendHandler(otphttp.PhoneSigninSendConfig{Network: base.Network, Service: owner, Policy: policy, Rate: base.Rate, Origin: base.Origin, FlowCookie: base.FlowCookie, Device: base.Device, ActorID: base.ActorID, PolicyRevision: base.PolicyRevision, Now: base.Now, MaximumDuration: base.MaximumDuration})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(key string) int {
+		t.Helper()
+		request := r.Clone(t.Context())
+		body := `{"flowID":"AQEBAQEBAQEBAQEBAQEBAQ","number":"2025550123"}`
+		request.Body, request.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
+		request.URL.Path = "/v1/phone/send-signin"
+		request.RequestURI = request.URL.RequestURI()
+		request.Header.Set("Idempotency-Key", key)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, request)
+		return w.Code
+	}
+	for i := range 5 {
+		if code := send("phone-budget-" + string(rune('a'+i))); code != http.StatusAccepted {
+			t.Fatal("phone delivery budget changed", i, code)
+		}
+	}
+	sends := owner.sends
+	if code := send("phone-new"); code != http.StatusTooManyRequests || owner.sends != sends {
+		t.Fatal("a new phone send after the budget was not refused", code)
+	}
+	owner.committed = true
+	if code := send("phone-budget-a"); code != http.StatusAccepted || owner.sends != sends+1 {
+		t.Fatal("a committed phone replay was charged or not replayed", code)
+	}
+}

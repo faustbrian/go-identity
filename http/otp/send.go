@@ -173,6 +173,7 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 	if c.Captcha != nil && (phoneProfile != nil || passwordReset || nilOwner(c.Captcha)) {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	replay := sendReplayProbe(c, phoneProfile, deliverySelection, resetSelection)
 	action, operation, path, field := authorization.Action("identity.otp.send"), "identity.otp.send", "/v1/otp/send", "email"
 	if phoneProfile != nil {
 		action, operation, path, field = "identity.phone.signin", "identity.phone.send-signin", "/v1/phone/send-signin", "number"
@@ -361,6 +362,14 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 		},
 		Authenticate: func(_ *http.Request, s SendState) (SendState, error) { return s, nil },
 		Admit: func(r *http.Request, s SendState) error {
+			// An exact keyed replay of a committed send only returns its
+			// immutable receipt, so it is not charged again. A probe error or
+			// any other state is admitted normally.
+			if replay != nil {
+				if replayed, err := replay(r.Context(), s); err == nil && replayed {
+					return nil
+				}
+			}
 			return signinRateError(c.Rate.Admit(r.Context(), s.input.facts, identityhttp.AuthRateRequest{OperationID: operation, Identifier: s.input.request.Destination.Value()}))
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s SendState) {
@@ -440,6 +449,49 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 		return nil, err
 	}
 	return &sendPipeline{pipeline: pipeline}, nil
+}
+
+// KeyedSendReplayer is the optional read-only probe of a native Send owner. It
+// reports true only when the request's idempotency key maps, under the same
+// intent, to a committed send whose replay can never issue anything new, and
+// it answers identically for registered and absent destinations. The handler
+// then skips the transport budget for that exact replay; Send still replays
+// and authenticates the original request itself.
+type KeyedSendReplayer interface {
+	KeyedSendReplay(context.Context, otp.SendRequest) (bool, error)
+}
+
+// KeyedPhoneSendReplayer is KeyedSendReplayer for a phone signin Send owner.
+type KeyedPhoneSendReplayer interface {
+	KeyedSendSigninReplay(context.Context, phone.SigninSendRequest) (bool, error)
+}
+
+// sendReplayProbe selects the probe of the same owner Handle calls. Owners
+// without one keep every request charged.
+func sendReplayProbe(c EmailSigninSendConfig, phoneProfile *phoneSigninSendProfile, delivery *sendDeliverySelection, reset *passwordResetSendSelection) func(context.Context, SendState) (bool, error) {
+	if phoneProfile != nil {
+		if probe, ok := phoneProfile.owner.(KeyedPhoneSendReplayer); ok {
+			return func(ctx context.Context, s SendState) (bool, error) {
+				return probe.KeyedSendSigninReplay(ctx, s.input.phone)
+			}
+		}
+		return nil
+	}
+	var owner any = c.Service
+	switch {
+	case c.Captcha != nil:
+		owner = c.Captcha
+	case delivery != nil:
+		owner = delivery.native
+	case reset != nil:
+		owner = reset.PasswordResetService
+	}
+	if probe, ok := owner.(KeyedSendReplayer); ok {
+		return func(ctx context.Context, s SendState) (bool, error) {
+			return probe.KeyedSendReplay(ctx, s.input.request)
+		}
+	}
+	return nil
 }
 
 func sendTarget(s string) bool {
