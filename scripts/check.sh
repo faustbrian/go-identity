@@ -35,11 +35,11 @@ TEST_MODULES=(
 # Every other module runs its untagged unit tests, which need no fixtures.
 # Its integration tests keep their bespoke fixtures and stay out of CI.
 UNIT_MODULES=(all)
-RACE_MODULES=(
-  apikey/valkey http/oauth http/oauthserver http/scim http/sso identitytest/postgresfixture identitytest/reference impersonation
-  impersonation/postgres oauth/onetap oauth/postgres oauth/providers
-  oauth/proxy session/valkey
-)
+# Every module passed a -race sweep of its untagged tests (2026-12-23). The
+# TEST_MODULES among them were already racing their tagged tests, except
+# oauth, which has no integration-tagged files of its own, so its tagged run
+# is the swept one.
+RACE_MODULES=(all)
 GOSEC_MODULES=(
   apikey/valkey http/oauth http/scim http/sso identitytest/postgresfixture identitytest/reference impersonation
   impersonation/postgres oauth oauth/onetap oauth/postgres oauth/providers
@@ -71,12 +71,30 @@ while IFS= read -r file; do
   modules+=("$(dirname "$file")")
 done < <(git ls-files -- '*go.mod' ':!:tools/go.mod' ':(exclude,glob)**/testdata/**' | sort)
 (( ${#modules[@]} )) || { echo "no Go modules found" >&2; exit 1; }
+# Every per-module list names real modules, so a typo or a moved module fails
+# loudly instead of silently dropping a check.
+known() {
+  local item="$1" module
+  for module in "${modules[@]}"; do [[ "$module" == "$item" ]] && return 0; done
+  return 1
+}
+validate_list() {
+  local name="$1"; shift
+  for entry in "$@"; do
+    [[ "$entry" == all ]] || known "$entry" || { echo "$name: $entry is not a module" >&2; exit 2; }
+  done
+}
+validate_list TEST_MODULES ${TEST_MODULES[@]+"${TEST_MODULES[@]}"}
+validate_list UNIT_MODULES ${UNIT_MODULES[@]+"${UNIT_MODULES[@]}"}
+validate_list RACE_MODULES ${RACE_MODULES[@]+"${RACE_MODULES[@]}"}
+validate_list GOSEC_MODULES ${GOSEC_MODULES[@]+"${GOSEC_MODULES[@]}"}
+validate_list API_MODULES ${API_MODULES[@]+"${API_MODULES[@]}"}
 checked=("${modules[@]}")
 if [[ -n "${CHECK_MODULES:-}" ]]; then
   read -r -a checked <<<"$CHECK_MODULES"
   (( ${#checked[@]} )) || { echo "CHECK_MODULES names no module" >&2; exit 2; }
   for module in "${checked[@]}"; do
-    selected "$module" "${modules[@]}" || { echo "CHECK_MODULES: $module is not a module" >&2; exit 2; }
+    known "$module" || { echo "CHECK_MODULES: $module is not a module" >&2; exit 2; }
   done
 fi
 
@@ -111,10 +129,10 @@ for module in "${checked[@]}"; do
         race=()
         selected "$module" ${RACE_MODULES[@]+"${RACE_MODULES[@]}"} && race=(-race)
         if selected "$module" ${TEST_MODULES[@]+"${TEST_MODULES[@]}"}; then
-          echo "== $module: go test ${race[@]+"${race[@]}"}"
+          echo "== $module: go test ${race[*]-}"
           (cd "$module" && go test ${tags[@]+"${tags[@]}"} ${race[@]+"${race[@]}"} ${count[@]+"${count[@]}"} ./...)
         elif selected "$module" ${UNIT_MODULES[@]+"${UNIT_MODULES[@]}"}; then
-          echo "== $module: go test (unit) ${race[@]+"${race[@]}"}"
+          echo "== $module: go test (unit) ${race[*]-}"
           (cd "$module" && go test ${race[@]+"${race[@]}"} ${count[@]+"${count[@]}"} ./...)
         fi ;;
       lint)

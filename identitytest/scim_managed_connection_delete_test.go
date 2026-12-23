@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -193,14 +194,20 @@ func TestIdentitytestSCIMManagedConnectionDeleteLifetimeAndCancellation(t *testi
 	if _, err := response.Body.Read(make([]byte, 1)); err == nil {
 		t.Fatal("connection deletion cleanup failed to close response")
 	}
-	request.Client.Timeout = 50 * time.Millisecond
+	// Long enough for the headers under -race and load; the handler holds the
+	// body until the request ends, so only the client timeout can end the read,
+	// well before the 8s response bound.
+	request.Client.Timeout = 1500 * time.Millisecond
+	started := time.Now()
 	response, err := identitytest.IdentitytestSCIMManagedConnectionDelete(t, t.Context(), request)
 	if err != nil || response == nil {
 		t.Fatal("connection deletion did not return native headers", err)
 	}
 	defer response.Body.Close()
-	if _, err := io.ReadAll(response.Body); err == nil {
-		t.Fatal("connection deletion exceeded earlier client timeout")
+	_, err = io.ReadAll(response.Body)
+	var timeout net.Error
+	if !errors.As(err, &timeout) || !timeout.Timeout() || time.Since(started) >= 4*time.Second {
+		t.Fatal("connection deletion exceeded earlier client timeout", err, time.Since(started))
 	}
 }
 
