@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Support two-phase catalog deletion in the admin role set owner:
+  `AdminRoleCatalog.Retiring` reports which IDs are retiring at a revision.
+  A role set may keep a retiring role or statement a user already holds but
+  is refused with InvalidInput when it adds one (journaled as
+  `FeatureFailureAdminRoleRetiringID`, so a same-key retry matches), and
+  `RewriteRemovedAssignment` drains an ID while it is retiring or after it is
+  gone, never a live one. A rewrite requires only the IDs it adds, such as
+  the replacement, to be live, so a user holding several deleted IDs drains
+  one at a time.
+
 - Declare the identity/oauth RP-Initiated Logout operations:
   `OAuthLogoutStartOperation` (`identity.oauth.logout-start`) and
   `OAuthLogoutCompleteOperation` (`identity.oauth.logout-complete`) with their

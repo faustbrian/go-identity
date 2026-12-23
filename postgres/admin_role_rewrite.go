@@ -98,20 +98,20 @@ func (r *adminRewrite) apply(a adminAssignment) adminAssignment {
 // The catalog deletes the ID first; calls then drain the remaining users.
 // Retrying after a failure is safe: a user's command is derived from the
 // removed ID, the replacement, the catalog revision and that user's authority
-// version, so a retry replays it. A definite Deny or Forbidden for one user is
+// version, so a retry replays it. Every error return reports Remaining, so a
+// caller never mistakes a stopped batch for a drained one. A definite Deny or Forbidden for one user is
 // recorded in Refused and the batch moves on; any other failure stops the
 // batch and is returned with the progress before it.
 func (s *AdminRoleService) RewriteRemovedAssignment(ctx context.Context, r AdminRoleRewrite) (AdminRoleRewriteResult, error) {
-	var zero AdminRoleRewriteResult
 	rewrite, err := newAdminRewrite(r)
 	if s == nil || ctx == nil || err != nil || r.Limit < 1 || r.Limit > maxAdminRewriteBatch || r.AfterUserID != "" && !adminDirectoryID(string(r.AfterUserID)) {
-		return zero, roleSetError(authorization.AdminUserRoleSetInvalidInput)
+		return AdminRoleRewriteResult{Next: r.AfterUserID, Remaining: true}, roleSetError(authorization.AdminUserRoleSetInvalidInput)
 	}
 	bounded, cancel := context.WithTimeout(ctx, s.config.Coordinator.MaximumDuration)
 	defer cancel()
 	rev, err := s.config.Catalog.CurrentRevision(bounded)
 	if err != nil || rev == 0 {
-		return zero, roleSetFailure(bounded, identity.UnavailableError{})
+		return AdminRoleRewriteResult{Next: r.AfterUserID, Remaining: true}, roleSetFailure(bounded, identity.UnavailableError{})
 	}
 	column, id := "role_ids", string(rewrite.role)
 	if rewrite.role == "" {
@@ -120,30 +120,32 @@ func (s *AdminRoleService) RewriteRemovedAssignment(ctx context.Context, r Admin
 	// column is one of two constants, never caller input.
 	rows, err := s.pool.Raw().Query(bounded, `SELECT user_id FROM identity.user_role_assignments WHERE tenant_id=$1 AND `+column+` @> jsonb_build_array($2::text) AND user_id COLLATE "C" > $3 ORDER BY user_id COLLATE "C" LIMIT $4`, string(s.tenant), id, string(r.AfterUserID), r.Limit+1)
 	if err != nil {
-		return zero, roleSetFailure(bounded, err)
+		return AdminRoleRewriteResult{Next: r.AfterUserID, Remaining: true}, roleSetFailure(bounded, err)
 	}
 	var users []identity.UserID
 	for rows.Next() {
 		var user string
 		if err := rows.Scan(&user); err != nil {
 			rows.Close()
-			return zero, roleSetError(authorization.AdminUserRoleSetUnavailable)
+			return AdminRoleRewriteResult{Next: r.AfterUserID, Remaining: true}, roleSetError(authorization.AdminUserRoleSetUnavailable)
 		}
 		users = append(users, identity.UserID(user))
 	}
 	rows.Close()
 	if rows.Err() != nil {
-		return zero, roleSetFailure(bounded, rows.Err())
+		return AdminRoleRewriteResult{Next: r.AfterUserID, Remaining: true}, roleSetFailure(bounded, rows.Err())
 	}
 	out := AdminRoleRewriteResult{Next: r.AfterUserID, Remaining: len(users) > r.Limit}
 	for _, user := range users[:min(len(users), r.Limit)] {
 		version, _, before, err := s.readAssignment(bounded, user)
 		if err != nil {
+			out.Remaining = true
 			return out, roleSetFailure(bounded, err)
 		}
 		after := rewrite.apply(before)
 		key, err := s.rewriteKey(rewrite, rev, user, version)
 		if err != nil {
+			out.Remaining = true
 			return out, roleSetError(authorization.AdminUserRoleSetUnavailable)
 		}
 		request := authorization.AdminUserRoleSetRequest{Actor: r.Actor, Target: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, RoleIDs: after.roles, PermissionIDs: after.statements, ExpectedVersion: version, IdempotencyKey: key}
@@ -157,7 +159,9 @@ func (s *AdminRoleService) RewriteRemovedAssignment(ctx context.Context, r Admin
 			out.Refused = append(out.Refused, user)
 		default:
 			// Anything not definite, such as Unavailable or an unknown commit,
-			// stops here; Next still names the last finished user.
+			// stops here; Next still names the last finished user and the
+			// stopped user remains.
+			out.Remaining = true
 			return out, err
 		}
 		out.Next = user

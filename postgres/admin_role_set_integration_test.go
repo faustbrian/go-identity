@@ -65,6 +65,33 @@ type adminRoleCatalog struct {
 	roles      []authorization.RoleID
 	statements []authorization.StatementID
 	revisions  []authorization.Revision
+	// retiring IDs stay known to ContainsAssignment.
+	retiringRoles      []authorization.RoleID
+	retiringStatements []authorization.StatementID
+}
+
+func (c *adminRoleCatalog) Retiring(ctx context.Context, w Work, revision authorization.Revision, roles []authorization.RoleID, statements []authorization.StatementID) ([]authorization.RoleID, []authorization.StatementID, error) {
+	rows, err := w.Query(ctx, `SELECT 1`)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows.Close()
+	if c.conflict || revision != c.current {
+		return nil, nil, authorization.ErrRevisionConflict
+	}
+	var outRoles []authorization.RoleID
+	for _, id := range roles {
+		if slices.Contains(c.retiringRoles, id) {
+			outRoles = append(outRoles, id)
+		}
+	}
+	var outStatements []authorization.StatementID
+	for _, id := range statements {
+		if slices.Contains(c.retiringStatements, id) {
+			outStatements = append(outStatements, id)
+		}
+	}
+	return outRoles, outStatements, nil
 }
 
 func (c *adminRoleCatalog) CurrentRevision(context.Context) (authorization.Revision, error) {
@@ -494,8 +521,8 @@ func TestAdminRoleRewriteDrainsDeletedIDsThroughOwner(t *testing.T) {
 		"statement-swap": {Actor: platform, StatementID: stmtWrite, Replacement: "reader", Limit: 1},
 		"bad-cursor":     {Actor: platform, RoleID: "reader", Limit: 1, AfterUserID: "bad cursor"},
 	} {
-		if _, err := f.service.RewriteRemovedAssignment(f.ctx, r); adminRoleKind(err) != authorization.AdminUserRoleSetInvalidInput {
-			t.Fatal("invalid rewrite admitted", name, err)
+		if out, err := f.service.RewriteRemovedAssignment(f.ctx, r); adminRoleKind(err) != authorization.AdminUserRoleSetInvalidInput || !out.Remaining {
+			t.Fatal("invalid rewrite admitted", name, out, err)
 		}
 	}
 }
@@ -527,10 +554,106 @@ func TestAdminUserRoleSetLogsPreReservationEscalationDenial(t *testing.T) {
 	if err := json.Unmarshal(f.log.Bytes(), &entry); err != nil {
 		t.Fatal("one structured denial record", f.log.String(), err)
 	}
-	if entry["level"] != "WARN" || entry["event"] != "identity.admin.user-role-set.denied" || entry["reason"] != "escalation" || entry["actor_id"] != "admin" || entry["target_id"] != "target" || entry["role_count"] != float64(1) || entry["command_id"] == "" {
+	if entry["level"] != "WARN" || entry["event"] != "identity.admin.user-role-set.denied" || entry["reason"] != "escalation" || entry["actor_id"] != "admin" || entry["target_id"] != "target" || entry["role_count"] != float64(1) {
 		t.Fatal("denial record fields", entry)
+	}
+	if id, ok := entry["command_id"].(string); !ok || id == "" {
+		t.Fatal("denial record has no command id", entry)
 	}
 	if bytes.Contains(f.log.Bytes(), []byte("owner-role")) || bytes.Contains(f.log.Bytes(), []byte("escalate")) {
 		t.Fatal("denial record leaks role IDs or the request key", f.log.String())
+	}
+	f.log.Reset()
+	notAdmin := adminRoleRequest(t, "target", "admin", "policy", 1, nil, nil)
+	if out, err := f.service.AdminUserRoleSet(f.ctx, notAdmin); err != nil || out.Decision.Outcome != authorization.Deny {
+		t.Fatal("policy denial", out, err)
+	}
+	entry = nil
+	if err := json.Unmarshal(f.log.Bytes(), &entry); err != nil || entry["reason"] != "policy" || entry["actor_id"] != "target" {
+		t.Fatal("policy denial record", f.log.String(), err)
+	}
+	if id, ok := entry["command_id"].(string); !ok || id == "" {
+		t.Fatal("policy denial record has no command id", entry)
+	}
+}
+
+func TestAdminUserRoleSetKeepsButNeverAddsRetiringIDs(t *testing.T) {
+	f := newAdminRoleFixture(t)
+	f.catalog.retiringRoles = []authorization.RoleID{"auditor"}
+	f.catalog.retiringStatements = []authorization.StatementID{stmtRead}
+	add := adminRoleRequest(t, "admin", "target", "add-retiring", 1, []authorization.RoleID{"auditor"}, nil)
+	for attempt := range 2 {
+		if _, err := f.service.AdminUserRoleSet(f.ctx, add); adminRoleKind(err) != authorization.AdminUserRoleSetInvalidInput {
+			t.Fatal("retiring role added", attempt, err)
+		}
+	}
+	addStatement := adminRoleRequest(t, "admin", "target", "add-retiring-statement", 1, nil, []authorization.StatementID{stmtRead})
+	if _, err := f.service.AdminUserRoleSet(f.ctx, addStatement); adminRoleKind(err) != authorization.AdminUserRoleSetInvalidInput {
+		t.Fatal("retiring statement added", err)
+	}
+	if version, _, updates := f.state(t, "target"); version != 1 || updates != 0 {
+		t.Fatal("refused retiring addition changed state", version, updates)
+	}
+	// suspended already holds auditor and the read statement: a set that keeps
+	// them and adds a live role is allowed. The platform actor holds neither
+	// retiring ID, but keeping them changes nothing it must hold.
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET status='active' WHERE tenant_id=$1 AND user_id='suspended'`, string(adminRoleTenant)); err != nil {
+		t.Fatal(err)
+	}
+	keep := adminRoleRequest(t, "platform", "suspended", "keep-retiring", 1, []authorization.RoleID{"auditor", "owner-role", "reader"}, []authorization.StatementID{stmtRead})
+	if out, err := f.service.AdminUserRoleSet(f.ctx, keep); err != nil || out.Decision.Outcome != authorization.Allow {
+		t.Fatal("holder could not keep a retiring ID", out, err)
+	}
+}
+
+func TestAdminRoleRewriteDrainsRetiringIDs(t *testing.T) {
+	f := newAdminRoleFixture(t)
+	platform := authorization.Subject{Kind: authorization.SubjectUser, ID: "platform"}
+	// A replacement that is itself retiring would be an addition.
+	f.catalog.retiringRoles = []authorization.RoleID{"auditor", "owner-role"}
+	if _, err := f.service.RewriteRemovedAssignment(f.ctx, AdminRoleRewrite{Actor: platform, RoleID: "auditor", Replacement: "owner-role", Limit: 100}); adminRoleKind(err) != authorization.AdminUserRoleSetInvalidInput {
+		t.Fatal("retiring replacement added", err)
+	}
+	// owner-role stops retiring, which a real catalog records as a new
+	// revision; auditor is still in the catalog but retiring.
+	f.catalog.current, f.catalog.retiringRoles = 10, []authorization.RoleID{"auditor"}
+	out, err := f.service.RewriteRemovedAssignment(f.ctx, AdminRoleRewrite{Actor: platform, RoleID: "auditor", Replacement: "owner-role", Limit: 100})
+	if err != nil || out.Rewritten != 2 || len(out.Refused) != 0 {
+		t.Fatal("retiring role not drained", out, err)
+	}
+	if version, value, _ := f.state(t, "admin"); version != 2 || !slices.Equal(value.roles, []authorization.RoleID{"owner-role", "reader"}) {
+		t.Fatal("drained assignment", version, value)
+	}
+	// A live, non-retiring role stays out of reach, and the stopped batch
+	// still reports remaining work.
+	f.catalog.retiringRoles = nil
+	if out, err := f.service.RewriteRemovedAssignment(f.ctx, AdminRoleRewrite{Actor: platform, RoleID: "reader", Limit: 100}); adminRoleKind(err) != authorization.AdminUserRoleSetConflict || !out.Remaining || out.Next != "" {
+		t.Fatal("live role rewritten", out, err)
+	}
+}
+
+func TestAdminRoleRewriteDrainsAUserHoldingTwoDeletedIDs(t *testing.T) {
+	f := newAdminRoleFixture(t)
+	platform := authorization.Subject{Kind: authorization.SubjectUser, ID: "platform"}
+	// Both of admin's roles are gone from the catalog; dropping one leaves the
+	// other in the assignment, which must not block the drain.
+	f.catalog.roles = []authorization.RoleID{"owner-role"}
+	if out, err := f.service.RewriteRemovedAssignment(f.ctx, AdminRoleRewrite{Actor: platform, RoleID: "auditor", Limit: 100}); err != nil || out.Rewritten != 2 || len(out.Refused) != 0 {
+		t.Fatal("first deleted ID", out, err)
+	}
+	if out, err := f.service.RewriteRemovedAssignment(f.ctx, AdminRoleRewrite{Actor: platform, RoleID: "reader", Replacement: "owner-role", Limit: 100}); err != nil || out.Rewritten != 2 || !slices.Equal(out.Refused, []identity.UserID{"platform"}) {
+		t.Fatal("second deleted ID", out, err)
+	}
+	if version, value, _ := f.state(t, "admin"); version != 3 || !slices.Equal(value.roles, []authorization.RoleID{"owner-role"}) {
+		t.Fatal("drained assignment", version, value)
+	}
+	// A replacement the catalog lacks is still refused, even from an actor
+	// that holds it.
+	f.catalog.roles = nil
+	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.user_role_assignments SET role_ids='["ghost","owner-role"]' WHERE tenant_id=$1 AND user_id='platform'`, string(adminRoleTenant)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.RewriteRemovedAssignment(f.ctx, AdminRoleRewrite{Actor: platform, RoleID: "owner-role", Replacement: "ghost", Limit: 100}); adminRoleKind(err) != authorization.AdminUserRoleSetInvalidInput {
+		t.Fatal("unknown replacement admitted", err)
 	}
 }

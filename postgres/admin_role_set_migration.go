@@ -61,6 +61,10 @@ CREATE TABLE identity.user_role_assignments(
 );
 -- Catalog rewrites find holders of one ID with @>; the table is new and
 -- empty, so the indexes build in this transaction without CONCURRENTLY.
+-- They are plain GIN on the ID arrays, not tenant-scoped: a library
+-- migration may not install an extension such as btree_gin. Rewrites are rare
+-- administrative drains of at most 100 users per call, so a lookup that
+-- matches other tenants' holders first and filters by tenant_id is accepted.
 CREATE INDEX user_role_assignments_role_ids_gin ON identity.user_role_assignments USING gin(role_ids jsonb_path_ops);
 CREATE INDEX user_role_assignments_statement_ids_gin ON identity.user_role_assignments USING gin(statement_ids jsonb_path_ops);
 CREATE TABLE identity.user_role_assignment_updates(
