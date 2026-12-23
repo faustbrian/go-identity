@@ -14,6 +14,9 @@ import (
 // generation start marker. Return it from PrepareFeatureAdmission only when no
 // external effect can have been committed for the consuming command. It is a
 // ForbiddenError; an opted-in owner's refusal also releases its unstarted lease.
+// The coordinator returns it only when that release committed, so callers can
+// tell the key is usable again at once; otherwise the refusal is a plain
+// ForbiddenError and the lease expires.
 type PreparationRefusedError struct{}
 
 func (PreparationRefusedError) Error() string { return "identity: preparation refused" }
@@ -22,18 +25,27 @@ func (PreparationRefusedError) Error() string { return "identity: preparation re
 func (PreparationRefusedError) Unwrap() error { return identity.ForbiddenError{} }
 
 // FeatureAdmissionReleaseContributor opts an operation into releasing the
-// current attempt's unstarted journal lease after a PreparationRefusedError,
+// current attempt's unstarted journal lease after a PreparationRefusedError.
+// Only operations on the kernel's closed allowlist (the anonymous pre-auth
+// identity.otp.send issued and suppressed operations) can be released,
 // so the same idempotency key may be admitted again immediately. The release
 // writes no result and never touches a started, retained or foreign lease.
 type FeatureAdmissionReleaseContributor interface {
 	ReleasesRefusedPreparation(identity.FeatureOperation) bool
 }
 
+// releasableOperation is the kernel's closed allowlist. An owner's opt-in
+// cannot extend it; each entry needs its own review of what a refused attempt
+// may have done before the start marker.
+func releasableOperation(op identity.FeatureOperation) bool {
+	return otpSendCaptchaOperation(op)
+}
+
 func releasableRefusal(phase FeaturePreparationContributor, original identity.Command, err error) bool {
 	var refused PreparationRefusedError
 	releaser, ok := phase.(FeatureAdmissionReleaseContributor)
 	spec, feature := commandFeature(original)
-	return ok && feature && errors.As(err, &refused) && releaser.ReleasesRefusedPreparation(spec.Operation)
+	return ok && feature && releasableOperation(spec.Operation) && errors.As(err, &refused) && releaser.ReleasesRefusedPreparation(spec.Operation)
 }
 
 // A failed release leaves the lease to expire and records nothing, so the

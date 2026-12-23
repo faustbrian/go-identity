@@ -131,6 +131,46 @@ func TestUnstartedPreparationReleaseIsOwnAttemptOnly(t *testing.T) {
 			t.Fatal("started preparation became regenerable")
 		}
 	})
+	t.Run("retained-ciphertext-refused", func(t *testing.T) {
+		// The schema admits ciphertext only after a start marker; the release
+		// refuses the retained output row in its own right too.
+		q := newRequest()
+		first := reserve(q, [16]byte{9})
+		tx, err := pool.Raw().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := startJournalPreparation(ctx, tx, q, first.journal, [16]byte{9}); err != nil {
+			t.Fatal(err)
+		}
+		if err := retainJournalPreparation(ctx, tx, q, first.journal, [16]byte{9}, []byte("synthetic-authenticated-ciphertext")); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := release(q, first, [16]byte{9}); err == nil {
+			t.Fatal("lease with retained ciphertext was released")
+		}
+		if state, _, _, result := journal(q); state != "pending" || result {
+			t.Fatal("refused release changed the journal")
+		}
+	})
+	t.Run("frozen-plan-refused", func(t *testing.T) {
+		q := newRequest()
+		first := reserve(q, [16]byte{10})
+		id, _ := base64.RawURLEncoding.DecodeString(string(q.commandID))
+		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.commands SET command_plan='\xa0'::bytea WHERE command_id=$1`, id); err != nil {
+			t.Fatal("freeze a plan on the unstarted row", err)
+		}
+		if err := release(q, first, [16]byte{10}); err == nil {
+			t.Fatal("lease with a frozen command plan was released")
+		}
+		var live bool
+		if err := pool.Raw().QueryRow(ctx, `SELECT lease_until>clock_timestamp() FROM identity.commands WHERE command_id=$1`, id).Scan(&live); err != nil || !live {
+			t.Fatal("refused release ended the live lease", err)
+		}
+	})
 	t.Run("expired-lease-refused", func(t *testing.T) {
 		q := newRequest()
 		first := reserve(q, [16]byte{8})

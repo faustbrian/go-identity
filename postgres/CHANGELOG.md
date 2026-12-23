@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Release only allowlisted operations (the anonymous pre-auth OTP sends). The
+  coordinator returns `PreparationRefusedError` only when the release
+  committed; an unreleased refusal stays a plain `ForbiddenError`.
+
 - Add `PreparationRefusedError` and the opt-in
   `FeatureAdmissionReleaseContributor`. A definite gated-admission refusal
   before the generation start marker releases only that attempt's own live

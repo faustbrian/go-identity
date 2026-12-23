@@ -256,9 +256,10 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 			r.admission, err = external.RestoreFeatureAdmission(ctx, original, r.outputGeneration, bytes.Clone(wire))
 		}
 		if err != nil || r.admission == nil || ctx.Err() != nil {
-			if r.generate && ctx.Err() == nil && releasableRefusal(phase, original, err) {
-				// An unreleased lease only expires; the refusal stands either way.
-				_ = c.releaseRefusedPreparation(ctx, q, r.journal, owner)
+			// Only a released refusal is reported as one: a same-key retry is
+			// admitted at once. An unreleased lease only expires.
+			if r.generate && ctx.Err() == nil && releasableRefusal(phase, original, err) && c.releaseRefusedPreparation(ctx, q, r.journal, owner) == nil {
+				return identity.CommandResult{}, PreparationRefusedError{}
 			}
 			return identity.CommandResult{}, preparationAdmissionError(ctx, err)
 		}
