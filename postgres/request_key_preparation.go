@@ -187,7 +187,7 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	// The password-change and first-password owners pass only their dedicated
 	// proof denial; a ForbiddenError from any helper stays redacted like any failure.
 	//glippy:ignore error-type-assertion -- only the owner's unwrapped proof denial may pass; wrapped errors stay redacted.
-	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b) || oauthLinkStartPreparationDenial(b) || anonymousUpgradePreparationDenial(b) || mfaFactorPreparationDenial(b) || oauthReauthenticationStartPreparationDenial(b) || oauthSigninStartPreparationDenial(b) || mfaOTPStepUpSendPreparationDenial(b) || mfaEnrollmentPreparationDenial(b) || mfaSecurityKeyOptionsPreparationDenial(b) || mfaOTPEnrollmentSendPreparationDenial(b)) {
+	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b) || oauthLinkStartPreparationDenial(b) || anonymousUpgradePreparationDenial(b) || mfaFactorPreparationDenial(b) || oauthReauthenticationStartPreparationDenial(b) || oauthSigninStartPreparationDenial(b) || mfaOTPStepUpSendPreparationDenial(b) || mfaEnrollmentPreparationDenial(b) || mfaSecurityKeyOptionsPreparationDenial(b) || mfaOTPEnrollmentSendPreparationDenial(b) || anonymousDeletionPreparationDenial(b)) {
 		return nil, identity.ProofDeniedError{}
 	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
@@ -409,5 +409,15 @@ func mfaOTPEnrollmentSendPreparationDenial(b RequestKeyPreparationBinding) bool 
 	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.mfa.otp-send" && b.Feature == FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1},
 		Operation:   identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.otp-send", SchemaID: "mfa-otp-send", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
+	}
+}
+
+// anonymousDeletionPreparationDenial admits only the exact native anonymous
+// self-deletion owner, whose preparation returns ProofDeniedError for a guest
+// possession, CSRF or actor mismatch or an explicit policy Deny.
+func anonymousDeletionPreparationDenial(b RequestKeyPreparationBinding) bool {
+	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.anonymous.delete" && b.Feature == FeatureRegistration{
+		Contributor: ContributorDescriptor{Owner: "identity/anonymous/postgres", ContractID: "identity.anonymous", Version: 1},
+		Operation:   identity.FeatureOperation{Owner: "identity/anonymous", OperationID: "identity.anonymous.delete", SchemaID: "identity.anonymous.delete.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 	}
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pass through the native keyed anonymous self-deletion owner's dedicated
+  `ProofDeniedError` from request-key preparation.
+
 - Add `TenantLifecycleExecutor` with `Disable`, `Restore` and `Recover`, and
   `TenantLifecycleMigrationSource`. An authorized operator service account
   disables or restores a tenant's directory authority through the native
