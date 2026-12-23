@@ -83,6 +83,7 @@ func TestOTPSendLimitedSubjectMatchesThePlan(t *testing.T) {
 		"email reset user":           {identity.OTPPasswordResetRequestOperation(), "user", flow, true},
 		"email reset challenge":      {identity.OTPPasswordResetRequestOperation(), "otp_challenge", flow, false},
 		"mfa enrollment factor":      {otpMFAEnrollmentSendOperation, "factor", user, true},
+		"mfa step-up factor":         {otpMFAStepUpSendOperation, "factor", user, true},
 		"mfa login factor":           {otpMFALoginSendOperation, "factor", flow, true},
 		"mfa login challenge":        {otpMFALoginSendOperation, "otp_challenge", flow, false},
 	} {

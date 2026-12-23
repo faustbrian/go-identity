@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Allow `FeatureFailureOTPSendLimited` on the MFA OTP active step-up send.
+
 - `DeletionService` journals a definite refusal inside its Work, such as a
   spent password proof on a new request or a version that moves under the
   user lock on confirm, as denied and returns `ForbiddenError` (HTTP 403);
