@@ -174,8 +174,11 @@ func (p *totpEnrollmentPhase) PrepareRequestKey(ctx context.Context, k kernel.Re
 		return nil, err
 	}
 	session, err := original.Bindings()
-	if err != nil || session.TenantID != r.TenantID || session.UserID != identity.UserID(k.Scope.ActorID) {
+	if err != nil {
 		return nil, identity.ForbiddenError{}
+	}
+	if session.TenantID != r.TenantID || session.UserID != identity.UserID(k.Scope.ActorID) {
+		return nil, identity.ProofDeniedError{}
 	}
 	snapshot, err := primary.Snapshot()
 	if err != nil {

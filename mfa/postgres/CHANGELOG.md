@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keyed TOTP enrollment preparation returns `identity.ProofDeniedError` when
+  the primary session belongs to another tenant or user.
+
 - Keyed factor update, disable and OTP step-up send now refuse a synchronizer
   that does not match the original session with `identity.ProofDeniedError`
   (403), reported by the session/postgres active primary, instead of a redacted
