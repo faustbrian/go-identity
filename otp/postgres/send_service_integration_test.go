@@ -391,7 +391,9 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 						_ = tx.Rollback(ctx)
 						t.Fatal(err)
 					}
-					at := primaryNow.Add(-time.Duration(profile.MaximumSends-i)*profile.ResendInterval - time.Microsecond)
+					// The oldest send leaves the rolling hour three seconds
+					// from now, so the refusal's wait is about three seconds.
+					at := primaryNow.Add(-time.Hour + 3*time.Second + time.Duration(i)*profile.ResendInterval)
 					if err := persistSendWindow(ctx, exec, row, mustIssueProfile(profile), at); err != nil {
 						_ = tx.Rollback(ctx)
 						t.Fatal(err)
@@ -402,9 +404,25 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 				}
 				before := *calls
 				denied, err := service.Send(ctx, request)
-				var unavailable identity.UnavailableError
-				if !errors.As(err, &unavailable) || denied.Outcome != identity.CommitOutcomeNotCommitted || *calls != before+1 {
-					t.Fatalf("recipient-dependent send-cap result anonymous=%v suppressed=%v outcome=%v error=%T", anonymous, suppressed, denied.Outcome, err)
+				// The hourly cap is a definite, typed refusal with the wait
+				// until the oldest send leaves the hour, the same whether or
+				// not the recipient exists.
+				limited, ok := errors.AsType[otp.SendLimitedError](err)
+				if !ok || limited.RetryAfter < time.Second || limited.RetryAfter > 3*time.Second || denied.Outcome != identity.CommitOutcomeNotCommitted || *calls != before+1 {
+					t.Fatalf("recipient-dependent send-cap result anonymous=%v suppressed=%v outcome=%v error=%T %v", anonymous, suppressed, denied.Outcome, err, limited.RetryAfter)
+				}
+				// A journaled refusal is final for its key: once the wait has
+				// passed, a same-key replay is still the refusal, with the
+				// least wait, and sends nothing. A send needs a new key.
+				elapsed := time.NewTimer(time.Until(primaryNow.Add(3*time.Second + 500*time.Millisecond)))
+				select {
+				case <-elapsed.C:
+				case <-ctx.Done():
+					t.Fatal("deadline waiting out the send-cap refusal")
+				}
+				replayed, err := service.Send(ctx, request)
+				if again, ok := errors.AsType[otp.SendLimitedError](err); !ok || again.RetryAfter != time.Second || replayed.Outcome != identity.CommitOutcomeNotCommitted {
+					t.Fatalf("same-key replay after the wait anonymous=%v suppressed=%v error=%T %v", anonymous, suppressed, err, again.RetryAfter)
 				}
 				var effects int
 				if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges)+(SELECT count(*) FROM identity.delivery_intents)`).Scan(&effects); err != nil || effects != 0 {
@@ -491,8 +509,13 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		return
 	}
 	// Under allowing risk, cooldown rejects fresh-key retries equivalently
-	// for issued and absent recipients. The independent populated-state test
-	// above proves maximum sends without changing the active history here.
+	// for issued and absent recipients, as a typed wait within the resend
+	// interval. The independent populated-state test above proves maximum
+	// sends without changing the active history here.
+	profile, _, err := config.Policy.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for index, request := range acceptedRequests {
 		key := "fresh-cooldown"
 		key += "." + string(rune('a'+index))
@@ -502,9 +525,9 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		}
 		before := *calls
 		denied, err := service.Send(ctx, request)
-		var unavailable identity.UnavailableError
-		if !errors.As(err, &unavailable) || denied.Outcome != identity.CommitOutcomeNotCommitted || *calls != before+1 {
-			t.Errorf("recipient-dependent cooldown result outcome=%v error=%T counted=%d", denied.Outcome, err, *calls-before)
+		limited, ok := errors.AsType[otp.SendLimitedError](err)
+		if !ok || limited.RetryAfter < time.Second || limited.RetryAfter > profile.ResendInterval+time.Second || denied.Outcome != identity.CommitOutcomeNotCommitted || *calls != before+1 {
+			t.Errorf("recipient-dependent cooldown result outcome=%v error=%T retry=%v counted=%d", denied.Outcome, err, limited.RetryAfter, *calls-before)
 		}
 	}
 	for _, request := range acceptedRequests {

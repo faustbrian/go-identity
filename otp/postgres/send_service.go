@@ -345,6 +345,18 @@ func (s *SendService) send(ctx context.Context, r otp.SendRequest, email *otp.Em
 	if outcome.Outcome != 0 {
 		result.Outcome, result.RetryAfter = outcome.Outcome, outcome.RetryAfter
 	}
+	var typed kernel.TypedFeatureFailureError
+	if errors.As(err, &typed) && typed.Code == kernel.FeatureFailureOTPSendLimited {
+		// The send family refused it, definitely. The wait is read again now,
+		// on the call and on any same-key replay of the journaled refusal.
+		c, _ := input.request.continuation.Bindings()
+		retry, retryErr := s.owner.store.SendRetryAfter(ctx, s.owner.store.initiation.pool.Raw(), c.Scope, input.request.policy)
+		if retryErr != nil {
+			return result, retryErr
+		}
+		result.Outcome = identity.CommitOutcomeNotCommitted
+		return result, otp.NewSendLimitedError(retry)
+	}
 	return result, err
 }
 

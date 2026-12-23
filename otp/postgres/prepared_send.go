@@ -729,7 +729,8 @@ func (p *Contributor) applyPreparedSend(ctx context.Context, w kernel.Work, comm
 	if !reflect.DeepEqual(x, y) {
 		return identity.FeatureReceipt{}, ErrInvalidCommand
 	}
-	return phase.applyIssuance(ctx, w, restored, p)
+	receipt, err := phase.applyIssuance(ctx, w, restored, p)
+	return receipt, denySendLimited(ctx, w, p, command, err)
 }
 
 var _ kernel.FeaturePreparationContributor = (*Contributor)(nil)

@@ -5,11 +5,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -49,8 +52,40 @@ func nextSendWindow(profile otp.CodeProfile, sent []time.Time, now time.Time) ([
 			return nil, ErrInvalidCommand
 		}
 	}
-	if len(sent) > 0 && now.Sub(sent[len(sent)-1]) < p.ResendInterval {
-		return nil, ErrInvalidCommand
+	if retry := sendWait(p, sent, now); retry > 0 {
+		return nil, sendLimitedError{retry: retry}
+	}
+	start := 0
+	cutoff := now.Add(-time.Hour)
+	for start < len(sent) && !sent[start].After(cutoff) {
+		start++
+	}
+	next := make([]time.Time, len(sent)-start+1)
+	copy(next, sent[start:])
+	next[len(next)-1] = now.UTC()
+	return next, nil
+}
+
+// sendLimitedError is a send family's definite refusal: the resend interval
+// or the hourly send limit forbids another send for retry.
+type sendLimitedError struct{ retry time.Duration }
+
+func (e sendLimitedError) Error() string { return otp.NewSendLimitedError(e.retry).Error() }
+
+// Is keeps owners that do not map the refusal yet on their existing
+// invalid-command path; only owners that journal it change behaviour.
+func (sendLimitedError) Is(target error) bool { return target == ErrInvalidCommand }
+
+// sendWait is how long the family must wait before another send at now: the
+// rest of the resend interval after the last send, or until the oldest send
+// in the rolling hour leaves it when the hourly limit is reached. Zero means
+// a send is allowed.
+func sendWait(p otp.CodeProfileSpec, sent []time.Time, now time.Time) time.Duration {
+	var wait time.Duration
+	if len(sent) > 0 {
+		if rest := p.ResendInterval - now.Sub(sent[len(sent)-1]); rest > wait {
+			wait = rest
+		}
 	}
 	start := 0
 	cutoff := now.Add(-time.Hour)
@@ -58,12 +93,72 @@ func nextSendWindow(profile otp.CodeProfile, sent []time.Time, now time.Time) ([
 		start++
 	}
 	if len(sent)-start >= int(p.MaximumSends) {
-		return nil, ErrInvalidCommand
+		if rest := sent[start].Add(time.Hour).Sub(now); rest > wait {
+			wait = rest
+		}
 	}
-	next := make([]time.Time, len(sent)-start+1)
-	copy(next, sent[start:])
-	next[len(next)-1] = now.UTC()
-	return next, nil
+	return wait
+}
+
+// denySendLimited journals a send family's refusal through the invoked owner
+// and command, so it is a definite finite refusal on the call and every
+// same-key retry. Any other error passes unchanged.
+func denySendLimited(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, invoked identity.Command, err error) error {
+	if errors.As(err, new(sendLimitedError)) {
+		return w.DenyFeature(ctx, owner, invoked, kernel.FeatureFailureOTPSendLimited)
+	}
+	return err
+}
+
+// SendFamilyReader runs one read-only query; a pool or a Work satisfies it.
+type SendFamilyReader interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+// SendRetryAfter reads, without locking, how long the send family of scope
+// must still wait under policy at database time; at least one second, and
+// one second when the family no longer exists. An
+// owner that maps otp.SendLimitedError calls it with its continuation's
+// scope on the refused call and on every same-key replay of the journaled
+// refusal, so the wait is current each time.
+func (p *Contributor) SendRetryAfter(ctx context.Context, db SendFamilyReader, scope otp.DigestScopeSpec, policy otp.AttemptPolicy) (time.Duration, error) {
+	if p == nil || ctx == nil || db == nil {
+		return 0, ErrInvalidCommand
+	}
+	profile, _, err := policy.Bindings()
+	if err != nil {
+		return 0, ErrInvalidCommand
+	}
+	digest, err := p.lockout.sendIdentity(scope)
+	if err != nil {
+		return 0, err
+	}
+	quoted := pgx.Identifier{p.schema}.Sanitize()
+	rows, err := db.Query(ctx, `SELECT s.at,clock_timestamp() FROM `+quoted+`.send_families f LEFT JOIN LATERAL unnest(f.sent_at) WITH ORDINALITY AS s(at,n) ON true WHERE f.tenant_id=$1 AND f.scope_digest=$2 ORDER BY s.n`, scope.TenantID, digest[:])
+	if err != nil {
+		return 0, challengeFailure(ctx)
+	}
+	defer rows.Close()
+	var sent []time.Time
+	var now time.Time
+	for rows.Next() {
+		var at *time.Time
+		if rows.Scan(&at, &now) != nil || len(sent) >= 10 {
+			return 0, challengeFailure(ctx)
+		}
+		if at != nil {
+			sent = append(sent, *at)
+		}
+	}
+	if rows.Err() != nil {
+		return 0, challengeFailure(ctx)
+	}
+	if now.IsZero() {
+		// The family is gone, so its wait is unknown, but the refusal was
+		// definite: report the least wait.
+		return time.Second, nil
+	}
+	return max(sendWait(profile, sent, now), time.Second), nil
 }
 
 type lockedSendFamily struct {

@@ -39,7 +39,10 @@ func TestSendWindowExactBoundaries(t *testing.T) {
 			before := append([]time.Time(nil), tc.sent...)
 			next, err := nextSendWindow(sendPolicy(t, 2), tc.sent, tc.at)
 			if tc.denied {
-				if !errors.Is(err, ErrInvalidCommand) || next != nil {
+				// A refusal is the typed send-limited wait, never an invalid
+				// command: the request was valid, the family is not ready.
+				limited, ok := errors.AsType[sendLimitedError](err)
+				if !ok || limited.retry <= 0 || next != nil {
 					t.Fatal("send allowance exceeded", err)
 				}
 			} else if err != nil || len(next) != tc.count || !next[len(next)-1].Equal(tc.at) {

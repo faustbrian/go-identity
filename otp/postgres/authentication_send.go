@@ -517,7 +517,8 @@ func (p *authenticationSendContributor) ApplyFeature(ctx context.Context, w kern
 	}
 	// Kernel checks the original admission again after all SQL waits and at
 	// the final commit boundary; this owner introduces no second transaction.
-	return phase.applyIssuance(ctx, w, restored, p)
+	receipt, err := phase.applyIssuance(ctx, w, restored, p)
+	return receipt, denySendLimited(ctx, w, p, command, err)
 }
 
 // A retained preparation is not live originating-session authority. Recheck

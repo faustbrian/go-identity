@@ -95,7 +95,8 @@ func (p *issuanceContributor) validateIssuanceDelivery(command identity.Command)
 }
 
 func (p *issuanceContributor) ApplyFeature(ctx context.Context, w kernel.Work, command identity.Command) (identity.FeatureReceipt, error) {
-	return p.applyIssuance(ctx, w, command, p)
+	receipt, err := p.applyIssuance(ctx, w, command, p)
+	return receipt, denySendLimited(ctx, w, p, command, err)
 }
 
 // Invocation custody is local; all Work authorization uses the stable owner.

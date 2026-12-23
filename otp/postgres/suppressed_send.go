@@ -154,10 +154,12 @@ func (p *authenticationSendContributor) applySuppressedSend(ctx context.Context,
 	if err := p.admitSuppressedSend(ctx, w, command); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
+	// A suppressed send is limited exactly as a real one, so the refusal
+	// reveals nothing about the recipient.
 	if err := p.chargeSendWithoutIssuance(ctx, w, input.request, func() error {
 		return p.admitSuppressedSend(ctx, w, command)
 	}); err != nil {
-		return identity.FeatureReceipt{}, err
+		return identity.FeatureReceipt{}, denySendLimited(ctx, w, p, command, err)
 	}
 	if err := a.Check(ctx); err != nil {
 		return identity.FeatureReceipt{}, err

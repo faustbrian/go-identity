@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Refuse an OTP send that its send family's resend interval or hourly limit
+  forbids as `otp.SendLimitedError` instead of an outage. The refusal is
+  journaled as `FeatureFailureOTPSendLimited` on the OTP send paths, so it is
+  final for its idempotency key: a same-key retry returns it again, and a
+  later send needs a new key. The wait is read again from the send family
+  each time, at least one second, and one second once it has passed or the
+  family is gone. Suppressed sends are limited the same way. Owners read it
+  with `Contributor.SendRetryAfter`.
+
 - `SigninConfig.LastLoginMethod` and `LastLoginMethodID` record the
   durable last-login method inside each successful signin commit.
   `NewPhoneMFASigninService` refuses them, since enrolled recipients
