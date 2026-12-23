@@ -12,10 +12,10 @@ var (
 	// ErrOutcomeUnknown means no complete attributable mutation acknowledgement
 	// was received. It grants no retry or clean admission; the owning journal
 	// must resolve the original attempt, never allocate a replacement debit.
-	ErrOutcomeUnknown = errors.New("risk/valkey: outcome unknown")
+	ErrOutcomeUnknown = errors.New("identity/risk/valkey:outcome-unknown")
 	// ErrUnavailable identifies missing or unhealthy ephemeral state. It never
 	// means counters were zero or durable lockout state was cleared.
-	ErrUnavailable = errors.New("risk/valkey: unavailable")
+	ErrUnavailable = errors.New("identity/risk/valkey:unavailable")
 )
 
 // Lua numeric arithmetic is exact only through this bound. Refusing larger

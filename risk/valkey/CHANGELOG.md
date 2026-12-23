@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `ErrOutcomeUnknown` and `ErrUnavailable` now report the v1 contract
+  identities `identity/risk/valkey:outcome-unknown` and
+  `identity/risk/valkey:unavailable`. Match them with `errors.Is`, not by
+  message.
+
 - Add `VelocityRecovery.CheckpointGlobalCompromise`, the ephemeral store's
   subordinate observation for one global-compromise cascade: the journal's
   current published boot epoch proved healthy by the read-only marker check.

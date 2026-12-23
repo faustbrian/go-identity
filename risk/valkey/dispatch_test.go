@@ -204,7 +204,7 @@ func TestNativeDispatchKeepsEarlierDeadlineAndRedactsErrors(t *testing.T) {
 		return nil, errors.New("private diagnostic")
 	}}
 	command := prepareFixture(t, c, "tenant", "attempt", "192.0.2.1")
-	if _, err = owner.mutate(ctx, command, [16]byte{1}, dispatchFixtureMarker()); err != ErrOutcomeUnknown || err.Error() != "risk/valkey: outcome unknown" {
+	if _, err = owner.mutate(ctx, command, [16]byte{1}, dispatchFixtureMarker()); err != ErrOutcomeUnknown || err.Error() != "identity/risk/valkey:outcome-unknown" {
 		t.Fatal("upstream diagnostic leaked")
 	}
 	for _, timeout := range []time.Duration{0, 99 * time.Millisecond, 10*time.Second + time.Nanosecond} {
