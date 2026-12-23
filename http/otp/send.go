@@ -419,8 +419,9 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 			}
 			var forbidden identity.ForbiddenError
 			if c.Captcha != nil && result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, &forbidden) {
-				// Definite native denial before any send effect; the same key
-				// may be retried with a new provider response.
+				// Definite native refusal before any send effect. Only a
+				// refused CAPTCHA leaves the key usable for a corrected token;
+				// the native owner reports other refusals as it journaled them.
 				reject(w, r, signinFailure{status: 403, code: "denied"})
 				return
 			}

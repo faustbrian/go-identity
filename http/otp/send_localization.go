@@ -2,6 +2,7 @@ package otphttp
 
 import (
 	"encoding/json"
+	"slices"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,7 +13,8 @@ import (
 
 // SendLocalizationConfig selects additive public email-signin Send error text.
 // Catalogs must supply parameter-free identity.otp.send.<code> messages for
-// every public Send error code in DefaultLocale. Other locales may omit
+// every public Send error code in DefaultLocale, including
+// identity.otp.send.denied when the Send configuration selects Captcha. Other locales may omit
 // messages and fall back. Only bounded Accept-Language selects a locale;
 // destination, unauthenticated preferences and cookies never participate.
 // Construction freezes catalogs and owns no workflow or delivery state.
@@ -55,13 +57,18 @@ type sendLocalization struct {
 	defaultLocale string
 }
 
-func newSendLocalization(config SendLocalizationConfig) (*sendLocalization, error) {
+// captcha adds the selected CAPTCHA wire's definite refusal code.
+func newSendLocalization(config SendLocalizationConfig, captcha bool) (*sendLocalization, error) {
 	locale, err := i18n.CanonicalLocale(config.DefaultLocale)
 	if err != nil || string(locale) != config.DefaultLocale {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	registry := i18n.NewErrorRegistry()
-	for _, code := range sendPublicErrorCodes {
+	codes := sendPublicErrorCodes
+	if captcha {
+		codes = append(slices.Clone(codes), "denied")
+	}
+	for _, code := range codes {
 		id := sendPublicError(code).ErrorIdentity()
 		if err := registry.Register(id, i18n.MessageID(id), i18n.ParameterSchema{}); err != nil {
 			return nil, identityhttp.ErrInvalidInput
@@ -123,7 +130,7 @@ func NewEmailSigninSendHandlerWithLocalization(c EmailSigninSendConfig, config S
 // NewEmailSigninSendHandlerWithLocalizationAndMiddleware retains the real typed
 // Send phases and response guard through later router middleware rebinding.
 func NewEmailSigninSendHandlerWithLocalizationAndMiddleware(c EmailSigninSendConfig, config SendLocalizationConfig, middleware []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
-	localization, err := newSendLocalization(config)
+	localization, err := newSendLocalization(config, c.Captcha != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +149,7 @@ func NewEmailSigninSendFeatureWithLocalization(c EmailSigninSendConfig, config S
 // NewEmailSigninSendFeatureWithLocalizationAndMiddleware retains original Send
 // admission, detached attempt metadata and credential-free response custody.
 func NewEmailSigninSendFeatureWithLocalizationAndMiddleware(c EmailSigninSendConfig, config SendLocalizationConfig, middleware []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	localization, err := newSendLocalization(config)
+	localization, err := newSendLocalization(config, c.Captcha != nil)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}

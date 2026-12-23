@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Localized email-signin Send requires `identity.otp.send.denied` when
+  `Captcha` is selected.
+
 - Select token-required email-signin Send with `EmailSigninSendConfig.Captcha`
   (`SendCaptchaService`). The selected wire requires write-only `captchaToken`;
   a definite native refusal is 403 `denied` with `not_committed`, and no

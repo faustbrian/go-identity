@@ -56,7 +56,7 @@ func NewPhoneSigninFeatureWithSendAndSigninLocalization(send PhoneSigninSendConf
 // localized projections and each real typed pipeline through router rebinding.
 // Invalid catalogs or native configuration return no partial feature.
 func NewPhoneSigninFeatureWithSendAndSigninLocalizationAndMiddleware(send PhoneSigninSendConfig, signin SigninConfig, recovery SigninRecoveryConfig, sendConfig SendLocalizationConfig, signinConfig SigninLocalizationConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	sendLocalization, err := newSendLocalization(sendConfig)
+	sendLocalization, err := newSendLocalization(sendConfig, false)
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}

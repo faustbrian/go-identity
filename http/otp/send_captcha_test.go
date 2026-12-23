@@ -13,6 +13,7 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	otphttp "github.com/faustbrian/go-identity/http/otp"
+	"github.com/faustbrian/go-identity/i18n"
 	"github.com/faustbrian/go-identity/otp"
 )
 
@@ -126,5 +127,44 @@ func TestEmailSigninSendCaptchaRejectsNilOwner(t *testing.T) {
 	c.Captcha = missing
 	if _, err := otphttp.NewEmailSigninSendHandler(c); err == nil {
 		t.Fatal("nil CAPTCHA owner selected")
+	}
+}
+
+func TestEmailSigninSendCaptchaLocalizesDefiniteRefusal(t *testing.T) {
+	c, native, r := sendFixture(t)
+	c.Captcha = &captchaSendOwner{sendOwner: native}
+	if _, err := otphttp.NewEmailSigninSendHandlerWithLocalization(c, sendLocalization(t)); err == nil {
+		t.Fatal("selected CAPTCHA localization accepted catalogs without identity.otp.send.denied")
+	}
+	config := otphttp.SendLocalizationConfig{DefaultLocale: "en"}
+	for _, locale := range []string{"en", "fi"} {
+		var messages []i18n.Message
+		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "conflict", "in_progress", "rejected", "denied"} {
+			messages = append(messages, i18n.Message{ID: i18n.MessageID("identity.otp.send." + code), Template: locale + ": " + code})
+		}
+		catalog, err := i18n.NewCatalog(locale, messages)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config.Catalogs = append(config.Catalogs, catalog)
+	}
+	handler, err := otphttp.NewEmailSigninSendHandlerWithLocalization(c, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	native.err, native.result = identity.ForbiddenError{}, otp.SendResult{CommandID: native.result.CommandID, Outcome: identity.CommitOutcomeNotCommitted}
+	request := sendBody(t, r, `{"flowID":"AQEBAQEBAQEBAQEBAQEBAQ","email":"user@faß.de","captchaToken":"synthetic-response"}`)
+	request.Header.Set("Accept-Language", "fi")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, request)
+	var out struct {
+		otphttp.SendResponse
+		Message string `json:"message"`
+	}
+	if w.Code != http.StatusForbidden || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Error != "denied" || out.Message != "fi: denied" || w.Header().Get("Content-Language") != "fi" {
+		t.Fatal("selected CAPTCHA refusal was not localized", w.Code, w.Body.String())
+	}
+	if _, err := otphttp.NewEmailSigninSendHandlerWithLocalization(func() otphttp.EmailSigninSendConfig { u := c; u.Captcha = nil; return u }(), sendLocalization(t)); err != nil {
+		t.Fatal("unselected localization now requires the CAPTCHA code", err)
 	}
 }

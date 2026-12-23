@@ -15,7 +15,7 @@ import "net/http"
 // are validated and catalogs frozen without native IO. Subsequent middleware
 // rebinding retains the original typed pipeline and credential-response guard.
 func NewPhoneSigninSendHandlerWithLocalization(c PhoneSigninSendConfig, config SendLocalizationConfig) (http.Handler, error) {
-	localization, err := newSendLocalization(config)
+	localization, err := newSendLocalization(config, false)
 	if err != nil {
 		return nil, err
 	}
