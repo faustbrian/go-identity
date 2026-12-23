@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `VelocityJournalIssuer.AcknowledgeObservedEligibility` and
+  `VelocityNativeVerifier.EligibilityObserved`: an eligibility whose current
+  primary check also returns the primary's own UTC time, reported by the
+  same authenticated check. Untimed eligibilities are refused by
+  `EligibilityObserved`; `Eligibility` is unchanged for both.
+
 - Classify exact security-key second-factor registration options as protected
   CredentialMutation. Retain the original tenant/user/session/network counters,
   required provider signals and closed denial for missing or mismatched policy.

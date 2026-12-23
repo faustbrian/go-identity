@@ -3,6 +3,7 @@ package risk
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 // VelocityEligibility retains primary-issued custody of the exact activated
@@ -14,6 +15,7 @@ type VelocityEligibility struct{ eligibility *velocityEligibility }
 type velocityEligibility struct {
 	native *velocityNativeConfirmation
 	check  func(context.Context) error
+	timed  func(context.Context) (time.Time, error)
 }
 
 // AcknowledgeEligibility records an already acknowledged primary activation of
@@ -37,6 +39,58 @@ func (i VelocityJournalIssuer) AcknowledgeEligibility(ctx context.Context, l Vel
 		return VelocityEligibility{}, err
 	}
 	return VelocityEligibility{eligibility: &velocityEligibility{native: a.acknowledgement, check: check}}, nil
+}
+
+// AcknowledgeObservedEligibility is AcknowledgeEligibility whose current
+// healthy-state checker also returns the primary's own time for that check.
+// EligibilityObserved reports that time; Eligibility treats it as an ordinary
+// check. The same custody, cancellation and redaction rules apply.
+func (i VelocityJournalIssuer) AcknowledgeObservedEligibility(ctx context.Context, l VelocityLease, c VelocityClosure, p VelocityPublication, k VelocityConfirmation, a VelocityNativeConfirmation, check func(context.Context) (time.Time, error)) (VelocityEligibility, error) {
+	if check == nil {
+		return VelocityEligibility{}, ErrInvalidVelocityRecovery
+	}
+	h, err := i.AcknowledgeEligibility(ctx, l, c, p, k, a, func(ctx context.Context) error {
+		_, err := observedVelocityTime(ctx, check)
+		return err
+	})
+	if err != nil {
+		return VelocityEligibility{}, err
+	}
+	h.eligibility.timed = check
+	return h, nil
+}
+
+// EligibilityObserved is Eligibility that also returns the primary time the
+// authenticated current check observed. It refuses an eligibility issued
+// without a timed checker. A zero or non-UTC primary time is unavailable.
+func (v VelocityNativeVerifier) EligibilityObserved(ctx context.Context, l VelocityLease, c VelocityClosure, p VelocityPublication, k VelocityConfirmation, a VelocityNativeConfirmation, h VelocityEligibility) (VelocityClosureBinding, time.Time, error) {
+	if h.eligibility == nil || h.eligibility.timed == nil || a.acknowledgement == nil || h.eligibility.native != a.acknowledgement {
+		return VelocityClosureBinding{}, time.Time{}, ErrInvalidVelocityRecovery
+	}
+	b, err := v.NativeConfirmation(l, c, p, k, a)
+	if err != nil {
+		return VelocityClosureBinding{}, time.Time{}, err
+	}
+	var observed time.Time
+	if err := checkVelocityAuthority(ctx, func(ctx context.Context) error {
+		var err error
+		observed, err = observedVelocityTime(ctx, h.eligibility.timed)
+		return err
+	}); err != nil {
+		return VelocityClosureBinding{}, time.Time{}, err
+	}
+	return b, observed, nil
+}
+
+func observedVelocityTime(ctx context.Context, check func(context.Context) (time.Time, error)) (time.Time, error) {
+	observed, err := check(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if observed.IsZero() || observed.Location() != time.UTC {
+		return time.Time{}, ErrVelocityRecoveryUnavailable
+	}
+	return observed, nil
 }
 
 // Eligibility authenticates the exact configured activated chain and rechecks
