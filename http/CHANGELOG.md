@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `CORSOAuthFormPostNavigation`, the navigation profile for the OAuth 2.0
+  Form Post Response Mode callback: a POST to `/v1/oauth/callback/form-post`
+  from one exact provider origin, with no script access or preflight. The
+  router requires it for `identity.oauth.callback-form-post`, whose bound
+  origin CSRF profile and 303 redirect responses are now admitted.
+
 - `identity.oauth-server.jwks` may be mounted by `oauth-server` as well as
   `oauth-server/oidc`, so an OAuth-only issuer with JWT access can serve its
   jwks_uri. It is the only row with an alternate handler owner; every other

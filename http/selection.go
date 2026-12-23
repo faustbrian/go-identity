@@ -440,6 +440,12 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == oneTapCallbackOperation && r.CSRFOrigin.Mode == CSRFBoundOrigin && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
+		// The form_post callback is the provider page's cross-site POST: its
+		// sender is the exact provider origin, and the original browser is
+		// proved by the frontchannel flow cookie, not by the sender.
+		if r.OperationID == oauthFormPostCallbackOperation && r.CSRFOrigin == (CSRFPolicy{Mode: CSRFBoundOrigin, RefererFallback: RefererFallbackDeny}) {
+			csrfMatches = true
+		}
 		// OAuth authorization is a top-level GET to the issuer, not a
 		// same-origin form submission. An explicit navigation handler binds the
 		// trusted HTTPS destination; the native owner validates the registered

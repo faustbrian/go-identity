@@ -50,6 +50,12 @@ const (
 	// confirmation handler owns exact Origin, original session and CSRF proof.
 	// Neither a sender Origin nor its absence grants logout authority.
 	CORSOIDCLogoutPostNavigation
+	// CORSOAuthFormPostNavigation admits an OAuth 2.0 Form Post Response Mode
+	// callback POST from one exact provider Origin to the form_post callback
+	// path. It grants neither script access nor preflight; the callback owns
+	// the original-browser proof from its frontchannel flow cookie and the
+	// native owner proves the front-channel ID token.
+	CORSOAuthFormPostNavigation
 )
 
 // CORSRoutePolicy binds one exact method/path to copied CORS policy. Methods
@@ -129,7 +135,7 @@ func NewCORSHandler(config CORSConfig, next http.Handler) (http.Handler, error) 
 	}
 	h := &corsHandler{network: config.Network, next: next, routes: make(map[string]corsRoute, len(config.Routes))}
 	for _, policy := range config.Routes {
-		if !corsMethod(policy.Method) || !validPath(policy.Path) || policy.Credentials < CORSNoCredentials || policy.Credentials > CORSOIDCLogoutPostNavigation || policy.MaxAge < 0 || policy.MaxAge > 24*time.Hour || policy.MaxAge%time.Second != 0 {
+		if !corsMethod(policy.Method) || !validPath(policy.Path) || policy.Credentials < CORSNoCredentials || policy.Credentials > CORSOAuthFormPostNavigation || policy.MaxAge < 0 || policy.MaxAge > 24*time.Hour || policy.MaxAge%time.Second != 0 {
 			return nil, ErrInvalidInput
 		}
 		key := policy.Method + " " + policy.Path
@@ -150,6 +156,8 @@ func NewCORSHandler(config CORSConfig, next http.Handler) (http.Handler, error) 
 				validPathAndOrigins = policy.Path == oneTapRedirectCallbackPath && len(policy.Origins) == 1
 			case CORSOIDCLogoutPostNavigation:
 				validPathAndOrigins = policy.Path == oidcLogoutFormPath && len(policy.Origins) == 1
+			case CORSOAuthFormPostNavigation:
+				validPathAndOrigins = policy.Path == oauthFormPostCallbackPath && len(policy.Origins) == 1
 			}
 			if policy.Method != http.MethodPost || !validPathAndOrigins || len(policy.AllowedHeaders) != 0 || len(policy.ExposedHeaders) != 0 || policy.MaxAge != 0 {
 				return nil, ErrInvalidInput
@@ -168,7 +176,7 @@ func NewCORSHandler(config CORSConfig, next http.Handler) (http.Handler, error) 
 		}
 		route.origins = guard.origins
 		if route.navigation {
-			if policy.Credentials != CORSSAMLPostNavigation {
+			if policy.Credentials != CORSSAMLPostNavigation && policy.Credentials != CORSOAuthFormPostNavigation {
 				route.destinationOrigin = policy.Origins[0]
 			}
 			if policy.Credentials == CORSSAMLLogoutPostNavigation {
@@ -324,7 +332,7 @@ func (h *corsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func isNavigationProfile(mode CORSCredentialMode) bool {
-	return mode == CORSSAMLPostNavigation || mode == CORSSAMLIDPPostNavigation || mode == CORSSAMLLogoutPostNavigation || mode == CORSOneTapRedirectNavigation || mode == CORSOIDCLogoutPostNavigation
+	return mode == CORSSAMLPostNavigation || mode == CORSSAMLIDPPostNavigation || mode == CORSSAMLLogoutPostNavigation || mode == CORSOneTapRedirectNavigation || mode == CORSOIDCLogoutPostNavigation || mode == CORSOAuthFormPostNavigation
 }
 
 func requestHeaders(r *http.Request) http.Header {

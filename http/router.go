@@ -186,7 +186,7 @@ func newRouter(policy TransportPolicy, operations []OperationDescriptor, middlew
 	}
 	for key, operation := range selected {
 		mode := navigationProfileFor(operation)
-		if mode == CORSSAMLIDPPostNavigation || mode == CORSSAMLLogoutPostNavigation || mode == CORSOneTapRedirectNavigation || mode == CORSOIDCLogoutPostNavigation {
+		if mode == CORSSAMLIDPPostNavigation || mode == CORSSAMLLogoutPostNavigation || mode == CORSOneTapRedirectNavigation || mode == CORSOIDCLogoutPostNavigation || mode == CORSOAuthFormPostNavigation {
 			if _, ok := selectedNavigation[key]; !ok {
 				return nil, OpenAPIDocument{}, ErrInvalidInput
 			}
@@ -235,6 +235,13 @@ func newRouter(policy TransportPolicy, operations []OperationDescriptor, middlew
 const oneTapRedirectCallbackPath = "/v1/oauth/onetap-callback"
 const oneTapCallbackOperation = "identity.oauth.onetap-callback"
 const oidcLogoutFormPath = "/oauth2/end-session"
+
+// oauthFormPostCallbackPath and oauthFormPostCallbackOperation name the
+// OAuth 2.0 Form Post Response Mode callback.
+const (
+	oauthFormPostCallbackPath      = "/v1/oauth/callback/form-post"
+	oauthFormPostCallbackOperation = "identity.oauth.callback-form-post"
+)
 const oidcLogoutFormOperation = "identity.oauth-server.end-session-form"
 const oidcLogoutLandingOperation = "identity.oauth-server.end-session"
 
@@ -253,6 +260,10 @@ func navigationProfileFor(operation OperationRecord) CORSCredentialMode {
 	case oidcLogoutFormOperation:
 		if operation.CSRFOrigin.Mode == CSRFBoundOrigin {
 			return CORSOIDCLogoutPostNavigation
+		}
+	case oauthFormPostCallbackOperation:
+		if operation.CSRFOrigin.Mode == CSRFBoundOrigin {
+			return CORSOAuthFormPostNavigation
 		}
 	}
 	return 0
