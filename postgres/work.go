@@ -118,7 +118,6 @@ type workState struct {
 	credentialIntent                   *CredentialCompromiseIntent
 	credentialReceipt                  *CredentialCompromiseReceipt
 	passkeyRemoval                     *passkeyCredentialRemovalProgress
-	passkeyCompromise                  *passkeyCredentialRemovalProgress
 	replacementIntent                  *CredentialReplacementIntent
 	replacementReceipt                 *CredentialReplacementReceipt
 	credentialForcedChange             *credentialForcedChangeTransition
@@ -376,7 +375,6 @@ func invalidateWork(w Work) {
 	w.state.ssoOIDCExplicitLink = nil
 	w.state.oneTapExplicitLink = nil
 	w.state.passkeyRemoval = nil
-	w.state.passkeyCompromise = nil
 	w.state.emailVerification = nil
 	w.state.emailAttachment = nil
 	w.state.currentAddressChangeRequest = nil

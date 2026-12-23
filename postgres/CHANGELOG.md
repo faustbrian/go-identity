@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Remove the unreleased `Work.CompromisePasskeyCredential`,
+  `CheckCompromisedPasskeyCredential` and `PasskeyCredentialCompromiseFields`.
+  Breaking for any caller, though none exists: passkey compromise uses the
+  existing credential-compromise path (`identity.passkey.mark-compromised`,
+  lifecycle `passkey.compromised.v1`, credential epoch successor), as v1
+  requires.
+
 - Allow `FeatureFailureOTPSendLimited` on the MFA OTP active step-up send.
 
 - `DeletionService` journals a definite refusal inside its Work, such as a
@@ -121,12 +128,6 @@
   to the admin operation, lets only admin rows omit `request_key` (both NOT
   VALID, validated in the next migration) and adds the
   `identity.admin_user_deletions` receipt table.
-- Add `Work.CompromisePasskeyCredential`, `CheckCompromisedPasskeyCredential`
-  and `PasskeyCredentialCompromiseFields`. A passkey signin whose verified
-  assertion proves a cloned authenticator disables and advances the exact
-  reference under the `identity.passkey.signin-verify.compromise-v1` schema and
-  the `identity.passkey.mark_compromised` lifecycle, sharing removal's fences.
-
 - Add `PlatformCatalogSetup.BootstrapAdministrator`, the out-of-band
   `identity.platform.bootstrap-administrator` operation, never routed. A
   one-time capability whose SHA-256 the deployment provisions
