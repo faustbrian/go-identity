@@ -18,11 +18,13 @@ type riskSchemaQuerier interface {
 
 // riskSchemaVetting is a closed vetted shape of a risk schema: every table's
 // columns with exact types, every function with its allowed bodies (md5 of
-// prosrc) and every user trigger per table.
+// prosrc with the schema's quoted identifier replaced by @schema@, so a digest
+// holds for any schema name) and every user trigger per table with the
+// function in the same schema it must execute.
 type riskSchemaVetting struct {
 	Tables    map[string]map[string]string
 	Functions map[string][]string
-	Triggers  map[string][]string
+	Triggers  map[string]map[string]string
 }
 
 // riskSchemaVetted is the production vetted shape.
@@ -31,7 +33,9 @@ var riskSchemaVetted = riskSchemaVetting{Tables: riskSchemaAllowlist, Functions:
 // riskSchemaViolations is the no-global-binding proof for one installed risk
 // schema, against the production vetted shape. An empty result means:
 // every table, column (with its exact type), function body and user trigger
-// is vetted; the schema holds no view, materialized view or foreign table; no
+// is vetted, and each trigger executes its vetted function in the same schema;
+// the schema holds no view, materialized view, foreign table or row security
+// policy; no
 // foreign key reaches the global-authority tables; no column has the global
 // authority's version type; and no object in the schema depends, by catalog
 // dependency, on the global-authority tables or that type. CHECK bodies are
@@ -80,7 +84,7 @@ func riskSchemaViolationsAgainst(ctx context.Context, q riskSchemaQuerier, schem
 	if rows.Err() != nil {
 		return fail()
 	}
-	rows, err = q.Query(ctx, `SELECT p.proname, md5(p.prosrc) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=$1 ORDER BY 1`, schema)
+	rows, err = q.Query(ctx, `SELECT p.proname, md5(replace(p.prosrc, '"'||$1||'"', '@schema@')) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=$1 ORDER BY 1`, schema)
 	if err != nil {
 		return fail()
 	}
@@ -101,28 +105,34 @@ func riskSchemaViolationsAgainst(ctx context.Context, q riskSchemaQuerier, schem
 	if rows.Err() != nil {
 		return fail()
 	}
-	rows, err = q.Query(ctx, `SELECT c.relname, t.tgname FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
- JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND NOT t.tgisinternal ORDER BY 1, 2`, schema)
+	rows, err = q.Query(ctx, `SELECT c.relname, t.tgname, CASE WHEN p.pronamespace=n.oid THEN p.proname ELSE '' END
+ FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+ JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace JOIN pg_catalog.pg_proc p ON p.oid=t.tgfoid
+ WHERE n.nspname=$1 AND NOT t.tgisinternal ORDER BY 1, 2`, schema)
 	if err != nil {
 		return fail()
 	}
 	for rows.Next() {
-		var table, name string
-		if err := rows.Scan(&table, &name); err != nil {
+		var table, name, function string
+		if err := rows.Scan(&table, &name, &function); err != nil {
 			rows.Close()
 			return fail()
 		}
-		if !slices.Contains(vetted.Triggers[table], name) {
+		want, ok := vetted.Triggers[table][name]
+		if !ok {
 			violations = append(violations, "trigger "+table+"."+name)
+		} else if function != want {
+			violations = append(violations, "trigger function "+table+"."+name)
 		}
 	}
 	rows.Close()
 	if rows.Err() != nil {
 		return fail()
 	}
-	var views, foreignKeys, globalTyped, dependencies int
+	var views, policies, foreignKeys, globalTyped, dependencies int
 	if err := q.QueryRow(ctx, `SELECT
  (SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relkind IN ('v','m','f')),
+ (SELECT count(*) FROM pg_catalog.pg_policy p JOIN pg_catalog.pg_class c ON c.oid=p.polrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1),
  (SELECT count(*) FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
    WHERE k.contype='f' AND n.nspname=$1 AND k.confrelid IN (SELECT oid FROM pg_catalog.pg_class WHERE oid IN (to_regclass('identity.global_authorities'),to_regclass('identity.global_authority_cascades'),to_regclass('identity.global_authority_consumers')))),
  (SELECT count(*) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
@@ -135,11 +145,15 @@ func riskSchemaViolationsAgainst(ctx context.Context, q riskSchemaQuerier, schem
      OR (d.classid='pg_catalog.pg_type'::regclass AND d.objid IN (SELECT oid FROM pg_catalog.pg_type WHERE typnamespace=n.oid))
      OR (d.classid='pg_catalog.pg_trigger'::regclass AND d.objid IN (SELECT t.oid FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid WHERE c.relnamespace=n.oid))
      OR (d.classid='pg_catalog.pg_attrdef'::regclass AND d.objid IN (SELECT a.oid FROM pg_catalog.pg_attrdef a JOIN pg_catalog.pg_class c ON c.oid=a.adrelid WHERE c.relnamespace=n.oid))
-     OR (d.classid='pg_catalog.pg_rewrite'::regclass AND d.objid IN (SELECT r.oid FROM pg_catalog.pg_rewrite r JOIN pg_catalog.pg_class c ON c.oid=r.ev_class WHERE c.relnamespace=n.oid))))`, schema).Scan(&views, &foreignKeys, &globalTyped, &dependencies); err != nil {
+     OR (d.classid='pg_catalog.pg_rewrite'::regclass AND d.objid IN (SELECT r.oid FROM pg_catalog.pg_rewrite r JOIN pg_catalog.pg_class c ON c.oid=r.ev_class WHERE c.relnamespace=n.oid))
+     OR (d.classid='pg_catalog.pg_policy'::regclass AND d.objid IN (SELECT p.oid FROM pg_catalog.pg_policy p JOIN pg_catalog.pg_class c ON c.oid=p.polrelid WHERE c.relnamespace=n.oid))))`, schema).Scan(&views, &policies, &foreignKeys, &globalTyped, &dependencies); err != nil {
 		return fail()
 	}
 	if views != 0 {
 		violations = append(violations, "view, materialized view or foreign table")
+	}
+	if policies != 0 {
+		violations = append(violations, "row security policy")
 	}
 	if foreignKeys != 0 {
 		violations = append(violations, "foreign key into the global authority")
@@ -302,6 +316,7 @@ var riskSchemaAllowlist = map[string]map[string]string{
 	},
 	"counter_charges": {
 		"allowed":             "boolean",
+		"key_versions":        "bigint[]",
 		"command_fingerprint": "bytea",
 		"command_id":          "bytea",
 		"counter_fingerprint": "bytea",
@@ -585,20 +600,27 @@ var riskSchemaAllowlist = map[string]map[string]string{
 // vetted body (md5 of prosrc); later migrations may replace a body.
 var riskSchemaFunctions = map[string][]string{
 	"captcha_configuration_effect_immutable": {"99a25b28873ad4ef31a058e9aa45cfc3"},
-	"captcha_configuration_successor_only":   {"96891cf346cc62c3b79754b2b401a76a"},
+	"captcha_configuration_successor_only":   {"7573b5de1c7c47ce01772491a65998d8"},
 	"captcha_site_disable_only":              {"0c5f5d1af425476b5d500109c26f334b", "55a5ff6ded947d041e501c53680b6e31", "c4e53132fee982f331ee6c44eb0bc1a1"},
+	"guard_counter_key_versions":             {"74d8c1f0a792c2f5178a6c7a1b3ba349"},
 	"hibp_cache_effect_immutable":            {"879d87bdb9bd811277aed1bb74548768"},
 	"hibp_cache_profile_sequential":          {"23b49bd6e72f2ffa5be595abc761647c", "765e4b06b0ef507521d1ae6e172fb1fc"},
 	"risk_policy_effect_immutable":           {"af7044a9be101787c8786d22dac1a222"},
 	"risk_policy_sequential":                 {"fa8b5be4f5a9e5984400fbd2c2bd39dd"},
 }
 
-// riskSchemaTriggers is the closed set of user triggers per risk table.
-var riskSchemaTriggers = map[string][]string{
-	"captcha_configuration_effects": {"captcha_configuration_effect_immutable"},
-	"captcha_site_authority":        {"captcha_configuration_successor_update", "captcha_site_disable_only", "captcha_site_initial_update"},
-	"hibp_cache_profiles":           {"hibp_cache_profile_sequential"},
-	"hibp_cache_resets":             {"hibp_cache_effect_immutable"},
-	"risk_policies":                 {"risk_policy_sequential"},
-	"risk_policy_changes":           {"risk_policy_effect_immutable"},
+// riskSchemaTriggers is the closed set of user triggers per risk table, each
+// with the function in the same schema it executes.
+var riskSchemaTriggers = map[string]map[string]string{
+	"captcha_configuration_effects": {"captcha_configuration_effect_immutable": "captcha_configuration_effect_immutable"},
+	"captcha_site_authority": {
+		"captcha_configuration_successor_update": "captcha_configuration_successor_only",
+		"captcha_site_disable_only":              "captcha_site_disable_only",
+		"captcha_site_initial_update":            "captcha_site_disable_only",
+	},
+	"counter_charges":     {"risk_counter_key_versions_immutable": "guard_counter_key_versions"},
+	"hibp_cache_profiles": {"hibp_cache_profile_sequential": "hibp_cache_profile_sequential"},
+	"hibp_cache_resets":   {"hibp_cache_effect_immutable": "hibp_cache_effect_immutable"},
+	"risk_policies":       {"risk_policy_sequential": "risk_policy_sequential"},
+	"risk_policy_changes": {"risk_policy_effect_immutable": "risk_policy_effect_immutable"},
 }

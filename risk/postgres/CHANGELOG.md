@@ -11,7 +11,8 @@
   risk schema (`RiskSchemas`, which must include the journal's schema)
   passes the no-global-binding proof. Both hold every configured tenant's
   shared velocity scope lock, so a recovery cannot retire a checked epoch
-  before the transaction commits. Otherwise it returns
+  before the transaction commits. Cancellation and deadlines are preserved,
+  not reported as unavailable. Otherwise it returns
   `ErrGlobalCompromisePending`. `GlobalCompromiseCheckpointMigrationSource`
   adds the checkpoint table.
 
@@ -20,10 +21,15 @@
   and column with its exact type, a check that no foreign key leaves the risk
   schema into the global-authority tables and no column uses the global
   authority's version type, closed sets of risk schema functions (with
-  vetted bodies) and user triggers, no views or foreign tables, no catalog
-  dependency on the global-authority objects, and a registry in which every
+  vetted bodies, digested independently of the schema name) and user
+  triggers (each executing its vetted function in the same schema), no
+  views, foreign tables or row security policies, no catalog dependency on
+  the global-authority objects, and a registry in which every
   contributor declares its global binding (none, or a proven live recheck).
-  Every PostgreSQL test install is vetted against it.
+  Every PostgreSQL test install is vetted against it, and a completeness
+  test requires every table, added column, function body and trigger of
+  every exported migration source, `CounterKeyVersionMigrationSource`
+  included, to be vetted.
 
 - `OwnedEligibility` now issues a primary-timed eligibility: its current
   healthy-state check also returns the primary's `clock_timestamp()` from the

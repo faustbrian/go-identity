@@ -124,7 +124,7 @@ func (r *GlobalCompromiseReconciler) RecordCheckpoint(ctx context.Context, event
 		o.Epoch == ([16]byte{}) || o.ObservedAt.IsZero() || o.ObservedAt.Location() != time.UTC {
 		return identity.InvalidInputError{Field: "global_compromise_checkpoint"}
 	}
-	return r.inTransaction(ctx, func(tx pgx.Tx) error {
+	return r.inTransaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := r.lock(ctx, tx, event, scope); err != nil {
 			return err
 		}
@@ -135,7 +135,7 @@ func (r *GlobalCompromiseReconciler) RecordCheckpoint(ctx context.Context, event
 		var current bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+s.schema+`.velocity_epochs WHERE tenant_id=$1 AND namespace_digest=$2 AND epoch=$3 AND state='healthy') AND $4::timestamptz<=clock_timestamp()`,
 			tenant, s.namespace, o.Epoch[:], o.ObservedAt).Scan(&current); err != nil {
-			return identity.UnavailableError{}
+			return contextOrUnavailable(ctx)
 		}
 		if !current {
 			return ErrGlobalCompromisePending
@@ -144,7 +144,7 @@ func (r *GlobalCompromiseReconciler) RecordCheckpoint(ctx context.Context, event
  ON CONFLICT (cascade_id,tenant_id) DO UPDATE SET namespace_digest=excluded.namespace_digest,epoch=excluded.epoch,observed_at=excluded.observed_at
  WHERE `+s.schema+`.global_compromise_checkpoints.observed_at<excluded.observed_at`,
 			string(o.CascadeID), tenant, s.namespace, o.Epoch[:], o.ObservedAt); err != nil {
-			return identity.UnavailableError{}
+			return contextOrUnavailable(ctx)
 		}
 		return nil
 	})
@@ -163,7 +163,7 @@ func (r *GlobalCompromiseReconciler) Reconcile(ctx context.Context, event Global
 		return kernel.RiskGlobalConsumerAdmission{}, identity.InvalidInputError{Field: "global_compromise_reconcile"}
 	}
 	var result kernel.RiskGlobalConsumerAdmission
-	err := r.inTransaction(ctx, func(tx pgx.Tx) error {
+	err := r.inTransaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		admission, err := r.lock(ctx, tx, event, scope)
 		if err != nil {
 			return err
@@ -222,7 +222,7 @@ func (r *GlobalCompromiseReconciler) requireCheckpoints(ctx context.Context, tx 
  WHERE k.cascade_id=$1 AND k.namespace_digest=$2 AND k.tenant_id=ANY($3::text[])
  AND k.observed_at>=$4 AND k.observed_at<=clock_timestamp() AND clock_timestamp()-k.observed_at<=$5::bigint*interval '1 microsecond'`,
 		string(scope.CascadeID), s.namespace, r.state.tenants, requested, r.state.freshness.Microseconds()).Scan(&count); err != nil {
-		return identity.UnavailableError{}
+		return contextOrUnavailable(ctx)
 	}
 	if count != len(r.state.tenants) {
 		return ErrGlobalCompromisePending
@@ -236,10 +236,21 @@ func (r *GlobalCompromiseReconciler) requireCheckpoints(ctx context.Context, tx 
 func (r *GlobalCompromiseReconciler) lockTenants(ctx context.Context, tx pgx.Tx) error {
 	for _, tenant := range r.state.tenants {
 		if err := r.state.journal.scopeLock(ctx, tx, tenant, true); err != nil {
-			return err
+			// Velocity writers keep scopeLock's redaction; the reconciler
+			// reports its caller's cancellation or deadline.
+			return contextOrUnavailable(ctx)
 		}
 	}
 	return nil
+}
+
+// contextOrUnavailable preserves the caller's cancellation or deadline and
+// otherwise redacts a storage failure as unavailable.
+func contextOrUnavailable(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return identity.UnavailableError{}
 }
 
 func (r *GlobalCompromiseReconciler) configured(tenant string) bool {
@@ -247,20 +258,22 @@ func (r *GlobalCompromiseReconciler) configured(tenant string) bool {
 	return found
 }
 
-func (r *GlobalCompromiseReconciler) inTransaction(ctx context.Context, f func(pgx.Tx) error) error {
+// inTransaction runs f in one primary transaction bounded by the journal
+// timeout; f receives the bounded context.
+func (r *GlobalCompromiseReconciler) inTransaction(ctx context.Context, f func(context.Context, pgx.Tx) error) error {
 	s := r.state.journal
 	bounded, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	tx, err := s.pool.Raw().BeginTx(bounded, pgx.TxOptions{})
 	if err != nil {
-		return identity.UnavailableError{}
+		return contextOrUnavailable(bounded)
 	}
 	defer velocityRollbackContext(bounded, tx)
-	if err := f(tx); err != nil {
+	if err := f(bounded, tx); err != nil {
 		return err
 	}
 	if err := tx.Commit(bounded); err != nil {
-		return identity.UnavailableError{}
+		return contextOrUnavailable(bounded)
 	}
 	return bounded.Err()
 }

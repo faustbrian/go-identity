@@ -78,6 +78,13 @@ func newGlobalCascadeFixture(t *testing.T, reason identity.GlobalAuthorityAdvanc
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The Reference's social OAuth counters retain key versions; the vetted
+	// schema, and the acknowledgement, must hold with that suffix installed.
+	keyVersions, err := (CounterKeyVersionMigrationSource{Schema: "risk_store", Version: 2}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkpoints = append(checkpoints, keyVersions...)
 	var statements []string
 	for _, m := range cascade[len(base):] {
 		statements = append(statements, m.UpSQL())
@@ -413,8 +420,8 @@ func TestGlobalCompromiseReconcilerHoldsTenantScopeLocks(t *testing.T) {
 		return ctx
 	}
 	recovery := hold()
-	if err := f.reconciler.RecordCheckpoint(blocked(), GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); err == nil {
-		t.Fatal("checkpoint recorded while recovery held the tenant scope")
+	if err := f.reconciler.RecordCheckpoint(blocked(), GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("checkpoint recorded while recovery held the tenant scope, or its deadline was redacted", err)
 	}
 	if err := recovery.Rollback(f.ctx); err != nil {
 		t.Fatal(err)
@@ -423,11 +430,19 @@ func TestGlobalCompromiseReconcilerHoldsTenantScopeLocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	recovery = hold()
-	if _, err := f.reconciler.Reconcile(blocked(), GlobalCompromiseCascade, f.scope); err == nil || f.consumerState(t) != "pending" {
-		t.Fatal("acknowledged while recovery held the tenant scope", err)
+	if _, err := f.reconciler.Reconcile(blocked(), GlobalCompromiseCascade, f.scope); !errors.Is(err, context.DeadlineExceeded) || f.consumerState(t) != "pending" {
+		t.Fatal("acknowledged while recovery held the tenant scope, or its deadline was redacted", err)
 	}
 	if err := recovery.Rollback(f.ctx); err != nil {
 		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(f.ctx)
+	cancel()
+	if err := f.reconciler.RecordCheckpoint(cancelled, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); !errors.Is(err, context.Canceled) {
+		t.Fatal("cancelled checkpoint lost its cancellation", err)
+	}
+	if _, err := f.reconciler.Reconcile(cancelled, GlobalCompromiseCascade, f.scope); !errors.Is(err, context.Canceled) {
+		t.Fatal("cancelled acknowledgement lost its cancellation", err)
 	}
 	if _, err := f.reconciler.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); err != nil || f.consumerState(t) != "applied" {
 		t.Fatal("acknowledgement failed after recovery released the scope", err)

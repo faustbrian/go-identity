@@ -12,6 +12,7 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	migrations "github.com/faustbrian/go-migrations/v3"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -151,7 +152,7 @@ func TestRiskSchemaViolationsNameEachDrift(t *testing.T) {
 	const schema = "vet_oracle"
 	reset := func() riskSchemaVetting {
 		t.Helper()
-		if _, err := db.Exec(ctx, `DROP SCHEMA IF EXISTS vet_oracle CASCADE; CREATE SCHEMA vet_oracle;
+		if _, err := db.Exec(ctx, `DROP SCHEMA IF EXISTS vet_oracle CASCADE; DROP FUNCTION IF EXISTS public.vet_oracle_tf(); CREATE SCHEMA vet_oracle;
 CREATE TABLE vet_oracle.t(id integer PRIMARY KEY);
 CREATE FUNCTION vet_oracle.f() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RETURN NEW; END$$;
 CREATE TRIGGER tr BEFORE INSERT ON vet_oracle.t FOR EACH ROW EXECUTE FUNCTION vet_oracle.f();`); err != nil {
@@ -161,7 +162,7 @@ CREATE TRIGGER tr BEFORE INSERT ON vet_oracle.t FOR EACH ROW EXECUTE FUNCTION ve
 		if err := db.QueryRow(ctx, `SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE proname='f' AND pronamespace='vet_oracle'::regnamespace`).Scan(&body); err != nil {
 			t.Fatal(err)
 		}
-		return riskSchemaVetting{Tables: map[string]map[string]string{"t": {"id": "integer"}}, Functions: map[string][]string{"f": {body}}, Triggers: map[string][]string{"t": {"tr"}}}
+		return riskSchemaVetting{Tables: map[string]map[string]string{"t": {"id": "integer"}}, Functions: map[string][]string{"f": {body}}, Triggers: map[string]map[string]string{"t": {"tr": "f"}}}
 	}
 	check := func(name, drift string, want ...string) {
 		t.Helper()
@@ -195,13 +196,52 @@ CREATE TRIGGER tr BEFORE INSERT ON vet_oracle.t FOR EACH ROW EXECUTE FUNCTION ve
 	check("changed function body", `CREATE OR REPLACE FUNCTION vet_oracle.f() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN NEW.id := 1; RETURN NEW; END$$`, "function body f")
 	check("unlisted trigger", `CREATE TRIGGER tr2 BEFORE UPDATE ON vet_oracle.t FOR EACH ROW EXECUTE FUNCTION vet_oracle.f()`, "trigger t.tr2")
 	check("view", `CREATE VIEW vet_oracle.v AS SELECT 1 AS one`, "view, materialized view or foreign table")
+	check("trigger runs another function", `CREATE FUNCTION vet_oracle.f2() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RETURN NEW; END$$;
+CREATE OR REPLACE TRIGGER tr BEFORE INSERT ON vet_oracle.t FOR EACH ROW EXECUTE FUNCTION vet_oracle.f2()`, "function f2", "trigger function t.tr")
+	check("trigger runs a function outside the schema", `CREATE FUNCTION public.vet_oracle_tf() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RETURN NEW; END$$;
+CREATE OR REPLACE TRIGGER tr BEFORE INSERT ON vet_oracle.t FOR EACH ROW EXECUTE FUNCTION public.vet_oracle_tf()`, "trigger function t.tr")
+	check("row security policy", `CREATE POLICY p ON vet_oracle.t USING (true)`, "row security policy")
+	check("policy bound to the global authority", `CREATE POLICY p ON vet_oracle.t USING ((id::numeric)::identity.version IS NOT NULL)`,
+		"row security policy", "dependency on the global authority")
 	// Cancellation is preserved rather than redacted.
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, err := riskSchemaViolationsAgainst(cancelled, db, schema, reset()); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancellation lost", err)
 	}
-	if _, err := db.Exec(ctx, `DROP SCHEMA vet_oracle CASCADE`); err != nil {
+	if _, err := db.Exec(ctx, `DROP SCHEMA vet_oracle CASCADE; DROP FUNCTION IF EXISTS public.vet_oracle_tf()`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Function bodies that name their own schema vet in any schema: the CAPTCHA
+// configuration successor installed under another name reports nothing.
+func TestRiskSchemaVettingIsIndependentOfTheSchemaName(t *testing.T) {
+	f := newGlobalCascadeFixture(t, identity.GlobalAuthorityCompromise)
+	ctx, db := f.ctx, f.config.Pool.Raw()
+	const schema = "captcha_alt"
+	for _, source := range []migrations.Source{
+		MigrationSource{Schema: schema, Version: 20}, CaptchaMigrationSource{Schema: schema, Version: 40},
+		CaptchaScopeMigrationSource{Schema: schema, Version: 41}, CaptchaUseMigrationSource{Schema: schema, Version: 42},
+		CaptchaSiteAuthorityMigrationSource{Schema: schema, Version: 50}, CaptchaSiteConfigurationMigrationSource{Schema: schema, Version: 51},
+		CaptchaSiteSecretMigrationSource{Schema: schema, Version: 52},
+		CaptchaSiteConfigurationSuccessorMigrationSource{Schema: schema, Version: 53, ValidationVersion: 54},
+	} {
+		history, err := source.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range history {
+			if _, err := db.Exec(ctx, m.UpSQL()); err != nil {
+				t.Fatal("install", m.Name(), err)
+			}
+		}
+	}
+	got, err := riskSchemaViolations(ctx, db, schema)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("CAPTCHA successor in schema %s reported %q: %v", schema, got, err)
+	}
+	if _, err := db.Exec(ctx, `DROP SCHEMA captcha_alt CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 }
