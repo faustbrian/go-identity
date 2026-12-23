@@ -123,21 +123,33 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r != nil {
 		r = r.WithContext(context.WithValue(r.Context(), signinAttemptKey{}, a))
 	}
-	var committed bool
+	var committed, challengeDecided bool
 	var deliveredCookie, deliveredCSRF, deliveredChallenge string
 	defer func() { a.challenge, a.deliveryFresh = "", nil }()
-	// A challenge expiring before commitment is withdrawn: its JSON metadata
-	// is cleared and an intended 200 becomes 503 without any proof header.
-	challengeStatus := func(status int) int {
-		if !a.out.ChallengeRequired || a.historical || status == 200 && a.ctx != nil && a.ctx.Err() == nil && a.deliveryFresh != nil && a.deliveryFresh() {
-			return status
-		}
+	armed := func() bool { return a.out.ChallengeRequired && !a.historical }
+	fresh := func() bool {
+		return a.ctx != nil && a.ctx.Err() == nil && a.deliveryFresh != nil && a.deliveryFresh()
+	}
+	withdraw := func() {
 		a.challenge = ""
 		a.out.ChallengeRequired = false
 		a.out.ChallengeID, a.out.ChallengeMethod, a.out.ChallengeExpiresAt = "", "", ""
 		a.out.Error = "unavailable"
-		if status == 200 {
-			return 503
+	}
+	// The first committing status decides the challenge once: a challenge
+	// expiring before then is withdrawn and an intended 200 becomes 503.
+	// Later header writes never re-evaluate or re-arm that decision.
+	challengeStatus := func(status int) int {
+		if challengeDecided || !armed() {
+			return status
+		}
+		challengeDecided = true
+		if status == http.StatusOK && fresh() {
+			return status
+		}
+		withdraw()
+		if status == http.StatusOK {
+			return http.StatusServiceUnavailable
 		}
 		return status
 	}
@@ -162,6 +174,11 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Set-Cookie", cookie)
 			w.Header().Set("X-CSRF-Token", csrf)
 		}
+		// Every uncommitted delivery path, including the final deferred
+		// one, rechecks an undecided challenge before it can send a proof.
+		if !committed && !challengeDecided && armed() && !fresh() {
+			withdraw()
+		}
 		challenge := deliveredChallenge
 		if !committed && a.out.ChallengeRequired && !a.out.SignedIn && !a.historical && a.ctx != nil && a.ctx.Err() == nil {
 			challenge = a.challenge
@@ -171,16 +188,9 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	commit := func() {
-		if !committed && a.out.ChallengeRequired && !a.historical && (a.ctx == nil || a.ctx.Err() != nil || a.deliveryFresh == nil || !a.deliveryFresh()) {
-			// A body write without WriteHeader still commits; never deliver a
-			// stale or canceled challenge's proof on that path either.
-			a.challenge = ""
-			a.out.ChallengeRequired = false
-			a.out.ChallengeID, a.out.ChallengeMethod, a.out.ChallengeExpiresAt = "", "", ""
-			a.out.Error = "unavailable"
-		}
 		protect()
 		if !committed {
+			challengeDecided = true
 			deliveredCookie = w.Header().Get("Set-Cookie")
 			deliveredCSRF = w.Header().Get("X-CSRF-Token")
 			deliveredChallenge = w.Header().Get("X-MFA-Token")
@@ -210,6 +220,13 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return func(body io.Reader) (int64, error) { commit(); return next(body) }
 		},
 	})
-	defer protect()
+	defer func() {
+		// A handler that returned without writing commits only headers; it
+		// must never carry an armed challenge proof.
+		if !committed && armed() {
+			withdraw()
+		}
+		protect()
+	}()
 	p.pipeline.ServeHTTP(writer, r)
 }

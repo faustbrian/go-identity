@@ -203,3 +203,49 @@ func TestPhoneSigninMFAOwnsChallengeCustody(t *testing.T) {
 		})
 	}
 }
+
+// bodyOnlyWriter drops WriteHeader, so the response commits on its first
+// body write instead, after the clock has moved past the challenge.
+type bodyOnlyWriter struct {
+	http.ResponseWriter
+	expire func()
+}
+
+func (w bodyOnlyWriter) WriteHeader(int) { w.expire() }
+
+func TestPhoneSigninMFABodyOnlyCommitPastExpiryDeliversNoProof(t *testing.T) {
+	c, _, body := fixture(t)
+	base := c.Now()
+	expired := false
+	c.Now = func() time.Time {
+		if expired {
+			return base.Add(3 * time.Minute)
+		}
+		return base
+	}
+	owner := &phoneMFAOwner{phoneSigninOwner: phoneSigninOwner{t: t, config: c, channel: otp.ChannelSMS, kind: identity.IdentifierPhone}}
+	c.Service, c.Source, c.MFAContinuation = owner, owner, true
+	bodyOnly := hook(identityhttp.MiddlewareBeforeHandler, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		next.ServeHTTP(bodyOnlyWriter{ResponseWriter: w, expire: func() { expired = true }}, r)
+	})
+	h, err := otphttp.NewPhoneSigninHandlerWithMiddleware(c, []identityhttp.MiddlewareDescriptor{bodyOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := request(body)
+	r.URL.Path = "/v1/phone/signin"
+	r.RequestURI = r.URL.RequestURI()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if !expired || owner.attempts != 1 {
+		t.Fatal("fixture did not reach the body-only commit")
+	}
+	for name := range w.Header() {
+		if strings.EqualFold(name, "X-MFA-Token") {
+			t.Fatal("body-only commit past expiry delivered the challenge proof")
+		}
+	}
+	if len(w.Result().Cookies()) != 0 || w.Header().Get("X-CSRF-Token") != "" {
+		t.Fatal("challenge-only result delivered a session")
+	}
+}
