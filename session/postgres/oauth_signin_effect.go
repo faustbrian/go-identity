@@ -201,9 +201,21 @@ func requireProviderSigninIssueTime(ctx context.Context, w kernel.Work, record s
 	if err != nil {
 		return err
 	}
+	return judgeProviderSigninIssueTime(record, now)
+}
+
+// judgeProviderSigninIssueTime judges an issued provider sign-in session at
+// database time now.
+func judgeProviderSigninIssueTime(record session.Session, now time.Time) error {
 	spec, _ := record.Bindings()
-	lifetime, err := record.Lifetime(now)
-	if err != nil || now.Before(spec.IssuedAt) || !lifetime.Fresh || spec.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: "session-issue", Audience: spec.Audience, Now: now}) != nil {
+	// OAuth code sessions are stamped on database time, but One Tap and
+	// enterprise SSO sessions, which also pass here, on the application clock.
+	at, err := record.DeadlineInstant(now)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	lifetime, err := record.Lifetime(at)
+	if err != nil || at.Before(spec.IssuedAt) || !lifetime.Fresh || spec.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(spec.TenantID), Subject: string(spec.UserID), Purpose: "session-issue", Audience: spec.Audience, Now: at}) != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil

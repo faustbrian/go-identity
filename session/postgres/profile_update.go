@@ -185,7 +185,7 @@ func (a *profileUpdateAdmission) CheckProfileUpdate(ctx context.Context, h kerne
 	if err != nil {
 		return err
 	}
-	if a.observed.ValidateAt(now) != nil {
+	if admittedAcross(a.observed, now) != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil

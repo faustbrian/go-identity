@@ -72,10 +72,12 @@ func (e *CookieRevokeOneExecutor) RequireAuditExportSession(ctx context.Context,
 	if err != nil {
 		return err
 	}
-	if observed.ValidateAt(now) != nil {
+	// now may be database time; the acceptance window belongs to the clock of
+	// the service that accepted observed, and the session is judged across.
+	if observed.Validate() != nil {
 		return identity.ForbiddenError{}
 	}
-	lifetime, err := original.Lifetime(now)
+	lifetime, err := original.LifetimeAcross(now)
 	if err != nil || !lifetime.Fresh {
 		return identity.ForbiddenError{}
 	}

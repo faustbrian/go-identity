@@ -94,7 +94,11 @@ func (p *bearerIssuePhase) ValidateFeatureCommand(c identity.Command, plan kerne
 }
 func (p *bearerIssuePhase) checkTime(now time.Time) error {
 	c := p.origin.capsule
-	lifetime, err := p.source.Lifetime(now)
+	at, err := p.source.DeadlineInstant(now)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	lifetime, err := p.source.Lifetime(at)
 	spec, _ := p.source.Bindings()
 	if err != nil || !lifetime.Fresh || now.Before(c.IssuedAt) || !now.Before(c.ExpiresAt) || !now.Before(c.BearerExpiresAt) || !now.Before(spec.Authentication.Proof.IssuedAt.Add(15*time.Minute)) {
 		return identity.ForbiddenError{}

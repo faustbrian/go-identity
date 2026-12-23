@@ -176,6 +176,16 @@ func (e *AnonymousSigninEffect) requireAuthority(ctx context.Context, w kernel.W
 	if err != nil {
 		return err
 	}
+	return judgeAnonymousIssueTime(record, now)
+}
+
+// judgeAnonymousIssueTime judges an issued anonymous session exactly at
+// database time now: anonymous sign-in stamps it from clock_timestamp().
+func judgeAnonymousIssueTime(record session.Session, now time.Time) error {
+	s, err := record.Bindings()
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
 	life, err := record.Lifetime(now)
 	if err != nil || now.Before(s.IssuedAt) || !now.Before(life.ExpiresAt) {
 		return identity.ForbiddenError{}

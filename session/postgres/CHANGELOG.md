@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- Issue-time, stored-session and revocation checks that read database time
+  now judge the session at its `Session.DeadlineInstant`. `NewSession` keeps an
+  MFA `VerifiedAt` at or before `IssuedAt`, so that instant also bounds the
+  database-stamped factor confirmation. Sessions stamped on the application clock, such
+  as password, email-verification, One Tap, enterprise SSO and MFA primaries,
+  are no longer refused while database time trails their stamps. The
+  magic-link issue check and the OTP branch of the MFA issue check also judge
+  at that instant, because email-verification and MFA records reach them with
+  application-clock stamps. Only the OTP sign-in issue check, the anonymous
+  issue check and anonymous disposal, which see sessions stamped on database
+  time in the same Work, keep their exact comparison.
+
+- The administrator MFA-reset and privacy archive-hold actor checks judge the
+  TOTP confirmation age at `Session.DeadlineInstant` instead of database
+  time, so a confirmation stamped up to `identity.MaximumStampLead` ahead of
+  database time is no longer refused.
+
+- The audit-export session check, the administrator MFA-reset actor check and
+  the privacy download, export and archive-hold session checks validate the
+  admitted result with `GetResult.Validate`, on the clock that accepted it,
+  and judge the session against database time with `Session.LifetimeAcross`.
+  Database time trailing the application clock no longer refuses them.
+  The same holds for every other check that rechecks an admission on
+  database time: bearer authorize and session transfer generation (their
+  prepared sources validate with `Validate`, while the capsule and transfer
+  expiry stay on database time), profile update, the MFA action-session
+  guard, and the account-set and OAuth account-selection preparations.
+
+- `RequireSession` no longer refuses a session whose sign-in stamped it on
+  the application clock ahead of database time. It judges the session at
+  `identity.DeadlineInstant` over its issue, last-activity and
+  authentication times, so a stamp up to `identity.MaximumStampLead` ahead is
+  admitted and expiry is still judged no earlier than database time.
+
 - Pre-auth issuance no longer fails with "not committed" when the database
   clock trails the issuer's application clock. Locked pre-auth admission
   judges the flow at `identity.DeadlineInstant`, so an `IssuedAt` up to

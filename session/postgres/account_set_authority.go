@@ -97,7 +97,7 @@ func (f accountSetFences) require(ctx context.Context, w kernel.Work, c Config, 
 	if err != nil {
 		return err
 	}
-	if prepared.ValidateAt(now) != nil {
+	if preparedAcross(prepared, now) != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil

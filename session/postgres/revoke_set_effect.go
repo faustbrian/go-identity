@@ -245,7 +245,13 @@ func checkSetDeadline(ctx context.Context, w kernel.Work, caller session.Session
 	if err != nil {
 		return err
 	}
-	lifetime, err := caller.Lifetime(now)
+	return judgeSetDeadline(caller, until, now)
+}
+
+// judgeSetDeadline judges the revoking caller's session and the admission
+// deadline until at database time now.
+func judgeSetDeadline(caller session.Session, until, now time.Time) error {
+	lifetime, err := caller.LifetimeAcross(now)
 	if err != nil || !lifetime.Fresh || !now.Before(until) || until.After(now.Add(20*time.Second)) {
 		return identity.ForbiddenError{}
 	}

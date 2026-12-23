@@ -193,7 +193,7 @@ func (g *PasswordMFAActionSessionGuard) checkObservation(ctx context.Context, w 
 			return identity.ForbiddenError{}
 		}
 	} else {
-		if observation.ValidateAt(now) != nil {
+		if admittedAcross(*observation, now) != nil {
 			return identity.ForbiddenError{}
 		}
 		want, _, wantErr := encodeRecord(input.Original)

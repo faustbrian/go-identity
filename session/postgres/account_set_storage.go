@@ -406,7 +406,7 @@ func validateAccountSetPreparation(ctx context.Context, w kernel.Work, record ac
 	if err != nil {
 		return readError(ctx, err)
 	}
-	if !sessionReadTime(now) || now.Before(record.createdAt) || !now.Before(record.expiresAt) || prepared.ValidateAt(now) != nil {
+	if !sessionReadTime(now) || now.Before(record.createdAt) || !now.Before(record.expiresAt) || preparedAcross(prepared, now) != nil {
 		return session.ErrSessionSetForbidden
 	}
 	return nil

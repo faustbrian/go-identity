@@ -184,9 +184,8 @@ func (e *PasswordChangeEffect) Apply(ctx context.Context, w kernel.Work, owner k
 				if !passwordSessionProfile(record) || s.Authentication.CredentialID != string(i.replacement.Credential.ID) {
 					return identity.FeatureReceipt{}, identity.ForbiddenError{}
 				}
-				life, lifeErr := record.Lifetime(now)
 				d, c, a, admissionErr := OriginalSessionAdmission(e.profile, record, b)
-				keep = lifeErr == nil && !now.Before(s.IssuedAt) && !now.Before(s.LastActivityAt) && now.Before(life.ExpiresAt) && !stored.FamilyRevoked && stored.CurrentFamilyVersion == s.FamilyVersion && admissionErr == nil && d == directory && c == credential && a == policy
+				keep = passwordChangeKeepsSessionAt(record, now) && !stored.FamilyRevoked && stored.CurrentFamilyVersion == s.FamilyVersion && admissionErr == nil && d == directory && c == credential && a == policy
 				if isSource && !keep {
 					return identity.FeatureReceipt{}, identity.ForbiddenError{}
 				}
@@ -252,12 +251,25 @@ func passwordEffectTime(ctx context.Context, w kernel.Work, original session.Ses
 	if err != nil {
 		return time.Time{}, err
 	}
-	s, _ := original.Bindings()
-	life, err := original.Lifetime(now)
-	if err != nil || now.Before(s.IssuedAt) || now.Before(s.LastActivityAt) || !now.Before(life.ExpiresAt) {
+	if !passwordChangeKeepsSessionAt(original, now) {
 		return time.Time{}, identity.ForbiddenError{}
 	}
 	return now, nil
+}
+
+// passwordChangeKeepsSessionAt reports whether a stored session is still
+// current at database time now, judged at its session judging instant.
+func passwordChangeKeepsSessionAt(record session.Session, now time.Time) bool {
+	s, err := record.Bindings()
+	if err != nil {
+		return false
+	}
+	at, err := record.DeadlineInstant(now)
+	if err != nil {
+		return false
+	}
+	life, err := record.Lifetime(at)
+	return err == nil && !at.Before(s.IssuedAt) && !at.Before(s.LastActivityAt) && at.Before(life.ExpiresAt)
 }
 
 func passwordEffectChain(previous, record [32]byte, revoked bool) [32]byte {

@@ -51,8 +51,14 @@ func requireFreshArchiveHoldActor(observed session.GetResult, now time.Time) err
 	if err := requireFreshPrivacyDownloadSession(observed, now); err != nil {
 		return err
 	}
+	// The TOTP VerifiedAt is database time; NewSession keeps it at or before
+	// IssuedAt, so judging at the session's instant leaves only the age.
+	at, err := observed.Session.DeadlineInstant(now)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
 	factor, err := observed.Session.MFAAuthentication().Bindings()
-	if err != nil || factor.Method != "totp" || now.Before(factor.VerifiedAt) || now.Sub(factor.VerifiedAt) >= archiveHoldTOTPMaximumAge {
+	if err != nil || factor.Method != "totp" || at.Sub(factor.VerifiedAt) >= archiveHoldTOTPMaximumAge {
 		return identity.ForbiddenError{}
 	}
 	return nil

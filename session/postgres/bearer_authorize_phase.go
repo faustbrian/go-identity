@@ -178,10 +178,19 @@ func (p *bearerAuthorizePhase) requireSource(ctx context.Context, w kernel.Work,
 	if err != nil {
 		return time.Time{}, err
 	}
-	if p.observed.ValidateAt(now) != nil || !p.capsule.ExpiresAt.IsZero() && (now.Before(p.capsule.IssuedAt) || !now.Before(p.capsule.ExpiresAt)) {
+	if judgeBearerAuthorizeTime(p.observed, p.capsule, now) != nil {
 		return time.Time{}, identity.ForbiddenError{}
 	}
 	return now, nil
+}
+
+// judgeBearerAuthorizeTime validates the source admission on its accepting
+// clock and judges its session and the capsule window against database now.
+func judgeBearerAuthorizeTime(observed session.BearerIssuanceSource, capsule bearerAuthorizeCapsule, now time.Time) error {
+	if bearerSourceAcross(observed, now) != nil || !capsule.ExpiresAt.IsZero() && (now.Before(capsule.IssuedAt) || !now.Before(capsule.ExpiresAt)) {
+		return identity.ForbiddenError{}
+	}
+	return nil
 }
 
 func (p *bearerAuthorizePhase) outputContext(generation uint64) (envelope.Context, error) {

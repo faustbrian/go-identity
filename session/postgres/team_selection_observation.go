@@ -81,7 +81,7 @@ func (r *Repository) ReadTeamSelection(ctx context.Context, original session.Ses
 	if stored.Revoked || stored.FamilyRevoked || stored.CurrentFamilyVersion != spec.FamilyVersion || !bytes.Equal(canonical, encoded) {
 		return TeamSelectionObservation{}, identity.ForbiddenError{}
 	}
-	if _, err := original.Lifetime(row.now); err != nil {
+	if _, err := original.LifetimeAcross(row.now); err != nil {
 		return TeamSelectionObservation{}, identity.ForbiddenError{}
 	}
 	return row.preference.decode(spec)

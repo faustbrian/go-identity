@@ -244,8 +244,10 @@ func (g *PrivacyDownloadIssuer) issue(ctx context.Context, req PrivacyDownloadIs
 }
 
 func requireFreshPrivacyDownloadSession(observed session.GetResult, now time.Time) error {
-	lifetime, err := observed.Session.Lifetime(now)
-	if err != nil || !lifetime.Fresh || observed.ValidateAt(now) != nil {
+	// now may be database time; the acceptance window belongs to the clock of
+	// the service that accepted observed, and the session is judged across.
+	lifetime, err := observed.Session.LifetimeAcross(now)
+	if err != nil || !lifetime.Fresh || observed.Validate() != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil

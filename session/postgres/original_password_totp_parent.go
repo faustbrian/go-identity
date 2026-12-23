@@ -144,7 +144,7 @@ func (o *OriginalPasswordTOTPParentObserver) checkObservation(ref OriginalPasswo
 		until.After(start.Add(maximumEvidenceAge)) || start.After(now.Add(o.uncertainty)) {
 		return OriginalPasswordTOTPParentObservation{}, session.ErrUnavailable
 	}
-	lifetime, err := observed.Session.Lifetime(now)
+	lifetime, err := observed.Session.LifetimeAcross(now)
 	if err != nil {
 		return OriginalPasswordTOTPParentObservation{}, session.ErrUnauthenticated
 	}

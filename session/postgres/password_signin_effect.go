@@ -201,9 +201,20 @@ func requirePasswordIssueTime(ctx context.Context, w kernel.Work, record session
 	if err != nil {
 		return err
 	}
+	return judgePasswordIssueTime(record, now)
+}
+
+// judgePasswordIssueTime judges an issued password session at database time
+// now.
+func judgePasswordIssueTime(record session.Session, now time.Time) error {
 	s, _ := record.Bindings()
-	life, err := record.Lifetime(now)
-	if err != nil || now.Before(s.IssuedAt) || !life.Fresh || s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: "session-issue", Audience: s.Audience, Now: now}) != nil {
+	// Password sign-in stamps the session on the application clock.
+	at, err := record.DeadlineInstant(now)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	life, err := record.Lifetime(at)
+	if err != nil || at.Before(s.IssuedAt) || !life.Fresh || s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: "session-issue", Audience: s.Audience, Now: at}) != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil

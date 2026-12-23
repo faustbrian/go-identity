@@ -87,8 +87,12 @@ func (r *Repository) checkCanonicalRevokeOneCommit(ctx context.Context, w kernel
 	if err != nil {
 		return err
 	}
-	lifetime, err := source.record.Lifetime(now)
-	if err != nil || !now.Before(lifetime.ExpiresAt) || !now.Before(source.until) || source.until.After(now.Add(20*time.Second)) {
+	at, err := source.record.DeadlineInstant(now)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	lifetime, err := source.record.Lifetime(at)
+	if err != nil || !at.Before(lifetime.ExpiresAt) || !now.Before(source.until) || source.until.After(now.Add(20*time.Second)) {
 		return identity.ForbiddenError{}
 	}
 	if r.canonicalCacheCheckpoint {

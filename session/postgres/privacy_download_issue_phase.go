@@ -125,7 +125,7 @@ func (p *privacyDownloadIssuePhase) AdmitFeaturePreparation(ctx context.Context,
 	if err != nil {
 		return err
 	}
-	lifetime, err := p.observed.Session.Lifetime(now)
+	lifetime, err := p.observed.Session.LifetimeAcross(now)
 	if err != nil || p.spec.Manifest.Valid() || p.spec.ID == "" {
 		return identity.ForbiddenError{}
 	}

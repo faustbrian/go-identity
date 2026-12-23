@@ -146,10 +146,22 @@ func requireMagicLinkIssueTime(ctx context.Context, w kernel.Work, record sessio
 	if err != nil {
 		return err
 	}
+	return judgeMagicLinkIssueTime(record, now)
+}
+
+// judgeMagicLinkIssueTime judges an issued magic-link or email-verification
+// session at database time now.
+func judgeMagicLinkIssueTime(record session.Session, now time.Time) error {
 	s, _ := record.Bindings()
 	p, err := record.MagicLinkAuthentication().Bindings()
-	life, lifeErr := record.Lifetime(now)
-	if err != nil || lifeErr != nil || now.Before(s.IssuedAt) || now.Before(p.AuthenticatedAt) || !now.Before(p.ValidUntil) || !life.Fresh {
+	// Email-verification sign-in, which also passes here, stamps on the
+	// application clock.
+	at, atErr := record.DeadlineInstant(now)
+	if atErr != nil {
+		return identity.ForbiddenError{}
+	}
+	life, lifeErr := record.Lifetime(at)
+	if err != nil || lifeErr != nil || at.Before(s.IssuedAt) || at.Before(p.AuthenticatedAt) || !at.Before(p.ValidUntil) || !life.Fresh {
 		return identity.ForbiddenError{}
 	}
 	return nil

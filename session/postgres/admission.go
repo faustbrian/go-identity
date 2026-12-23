@@ -112,8 +112,16 @@ func RequireSession[R SessionRows](ctx context.Context, q SessionQueryer[R], c C
 	if bounded.Err() != nil {
 		return readError(bounded, bounded.Err())
 	}
-	lifetime, err := expected.Lifetime(now)
-	if err != nil || !now.Before(lifetime.ExpiresAt) {
+	// A sign-in may have stamped the session on the application clock, which
+	// can lead database time. Judging at the latest stamp admits a stamp up to
+	// identity.MaximumStampLead ahead, and every deadline is still judged no
+	// earlier than database time.
+	at, err := expected.DeadlineInstant(now)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	lifetime, err := expected.Lifetime(at)
+	if err != nil || !at.Before(lifetime.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	return nil

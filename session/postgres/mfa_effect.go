@@ -376,8 +376,20 @@ func requireMFAPrimaryIssueTime(ctx context.Context, w kernel.Work, record sessi
 	if err != nil {
 		return err
 	}
+	return judgeMFAPrimaryIssueTime(record, purpose, now)
+}
+
+// judgeMFAPrimaryIssueTime judges an issued MFA session at database time now.
+func judgeMFAPrimaryIssueTime(record session.Session, purpose auth.Purpose, now time.Time) error {
 	m, err := record.MFAAuthentication().Bindings()
-	if err != nil || now.Before(m.VerifiedAt) || !now.Before(m.ValidUntil) {
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	// The factor verification is stamped on database time and the primary
+	// proof on the application clock. NewSession keeps VerifiedAt at or
+	// before IssuedAt, so the session's own stamps already bound it.
+	at, err := record.DeadlineInstant(now)
+	if err != nil || !at.Before(m.ValidUntil) {
 		return identity.ForbiddenError{}
 	}
 	s, err := record.Bindings()
@@ -385,21 +397,21 @@ func requireMFAPrimaryIssueTime(ctx context.Context, w kernel.Work, record sessi
 		return identity.ForbiddenError{}
 	}
 	if s.Authentication.Kind == session.AuthenticationVerified {
-		life, err := record.Lifetime(now)
-		if err != nil || now.Before(s.IssuedAt) || !life.Fresh || s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: purpose, Audience: s.Audience, Now: now}) != nil {
+		life, err := record.Lifetime(at)
+		if err != nil || at.Before(s.IssuedAt) || !life.Fresh || s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: purpose, Audience: s.Audience, Now: at}) != nil {
 			return identity.ForbiddenError{}
 		}
 		return nil
 	}
 	if s.Authentication.Kind == session.AuthenticationOTP {
 		o, err := record.OTPAuthentication().Bindings()
-		life, lifeErr := record.Lifetime(now)
-		if err != nil || lifeErr != nil || now.Before(s.IssuedAt) || now.Before(o.AuthenticatedAt) || !now.Before(o.ValidUntil) || !life.Fresh {
+		life, lifeErr := record.Lifetime(at)
+		if err != nil || lifeErr != nil || at.Before(s.IssuedAt) || at.Before(o.AuthenticatedAt) || !at.Before(o.ValidUntil) || !life.Fresh {
 			return identity.ForbiddenError{}
 		}
 		return nil
 	}
-	return requireMagicLinkIssueTime(ctx, w, record)
+	return judgeMagicLinkIssueTime(record, now)
 }
 
 // Recover votes only from the original retained issuance tuple during this

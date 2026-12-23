@@ -356,7 +356,15 @@ func (e *AnonymousDisposalEffect) checkFor(ctx context.Context, w kernel.Work, p
 	if err != nil {
 		return err
 	}
-	if mode != anonymousSessionExpired {
+	return judgeAnonymousDisposalTime(source, mode == anonymousSessionExpired, until, now)
+}
+
+// judgeAnonymousDisposalTime judges the stored anonymous source exactly at
+// database time now, which stamped it, unless the disposal is for an expired
+// session; the admission deadline until stays on database time.
+func judgeAnonymousDisposalTime(source session.Session, expired bool, until, now time.Time) error {
+	var err error
+	if !expired {
 		_, err = source.Lifetime(now)
 	}
 	if err != nil || !now.Before(until) || until.After(now.Add(20*time.Second)) {

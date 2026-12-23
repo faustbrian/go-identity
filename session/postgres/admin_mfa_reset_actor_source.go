@@ -139,13 +139,21 @@ func adminMFAResetActorIdentityMatches(intent mfa.AdminMFAResetIntent, operation
 }
 
 func requireFreshAdminMFAResetActor(observed session.GetResult, now time.Time) error {
-	if observed.ValidateAt(now) != nil {
+	// now may be database time; the acceptance window belongs to the clock of
+	// the service that accepted observed, and the session is judged across.
+	if observed.Validate() != nil {
 		return identity.ForbiddenError{}
 	}
 	actor, err := observed.Session.Bindings()
-	lifetime, lifetimeErr := observed.Session.Lifetime(now)
+	// The TOTP VerifiedAt is database time; NewSession keeps it at or before
+	// IssuedAt, so judging at the session's instant leaves only the age.
+	at, atErr := observed.Session.DeadlineInstant(now)
+	if atErr != nil {
+		return identity.ForbiddenError{}
+	}
+	lifetime, lifetimeErr := observed.Session.Lifetime(at)
 	factor, factorErr := observed.Session.MFAAuthentication().Bindings()
-	if err != nil || lifetimeErr != nil || factorErr != nil || !lifetime.Fresh || actor.Authentication.Proof.Method != "password" || actor.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose || factor.Method != "totp" || now.Before(factor.VerifiedAt) || now.Sub(factor.VerifiedAt) >= adminMFAResetActorTOTPMaximumAge {
+	if err != nil || lifetimeErr != nil || factorErr != nil || !lifetime.Fresh || actor.Authentication.Proof.Method != "password" || actor.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose || factor.Method != "totp" || at.Sub(factor.VerifiedAt) >= adminMFAResetActorTOTPMaximumAge {
 		return identity.ForbiddenError{}
 	}
 	return nil

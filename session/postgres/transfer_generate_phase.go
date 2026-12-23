@@ -180,7 +180,13 @@ func (p *transferGenerationPhase) requireSourceAndTarget(ctx context.Context, w 
 	if err != nil {
 		return err
 	}
-	if !now.Before(p.expires) || p.observed.ValidateAt(now) != nil {
+	return judgeTransferGenerateTime(p.observed, p.expires, now)
+}
+
+// judgeTransferGenerateTime validates the source admission on its accepting
+// clock and judges its session and the transfer expiry against database now.
+func judgeTransferGenerateTime(observed session.SessionTransferSource, expires, now time.Time) error {
+	if !now.Before(expires) || transferSourceAcross(observed, now) != nil {
 		return identity.ForbiddenError{}
 	}
 	return nil

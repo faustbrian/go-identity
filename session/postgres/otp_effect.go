@@ -135,6 +135,12 @@ func requireOTPIssueTime(ctx context.Context, w kernel.Work, record session.Sess
 	if err != nil {
 		return err
 	}
+	return judgeOTPIssueTime(record, now)
+}
+
+// judgeOTPIssueTime judges an issued OTP session exactly at database time
+// now: OTP sign-in stamps it on database time in this Work.
+func judgeOTPIssueTime(record session.Session, now time.Time) error {
 	s, _ := record.Bindings()
 	p, _ := record.OTPAuthentication().Bindings()
 	life, err := record.Lifetime(now)

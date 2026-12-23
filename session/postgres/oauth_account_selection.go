@@ -304,7 +304,7 @@ func (e *AccountSetExecutor) RequireOAuthAccountSelection(ctx context.Context, w
 	if err != nil {
 		return err
 	}
-	if !now.Before(s.deadline) || !now.Before(c.ExpiresAt) || s.plan.ValidateAt(now) != nil {
+	if !now.Before(s.deadline) || !now.Before(c.ExpiresAt) || preparedAcross(s.plan, now) != nil {
 		return session.ErrSessionSetForbidden
 	}
 	return nil

@@ -111,8 +111,12 @@ func (p *transferConsumePhase) checkTime(now time.Time) error {
 	if !now.Before(p.origin.proof.ExpiresAt) || p.flow.Check(now, p.flowSpec.Binding, p.cookie) != nil {
 		return identity.ForbiddenError{}
 	}
-	life, err := p.source.Lifetime(now)
-	if err != nil || !life.Fresh || !now.Before(life.ExpiresAt) {
+	at, err := p.source.DeadlineInstant(now)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	life, err := p.source.Lifetime(at)
+	if err != nil || !life.Fresh || !at.Before(life.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	return nil
