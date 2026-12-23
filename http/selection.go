@@ -567,7 +567,7 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		// fresh password proof and one-use confirmation with the original
 		// stored session synchronizer in native Work, as privacy requests do.
 		if r.OperationID == "identity.deletion.request" || r.OperationID == "identity.deletion.confirm" {
-			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny})
+			csrfMatches = r.CSRFOrigin == (CSRFPolicy{Mode: CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: RefererFallbackDeny}) // #nosec G101 -- TokenHeader is the header name, not a credential
 		}
 		// Browser-local last-method clear may use the current primary session's
 		// stored synchronizer, without a separate age bound or an origin-only
