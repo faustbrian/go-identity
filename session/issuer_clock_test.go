@@ -168,6 +168,26 @@ func oneTapClockIssuance(t *testing.T) clockIssuance {
 	return clockIssuance{issuer: issuer, bound: bound, executor: executor, clock: clock}
 }
 
+func passkeyClockIssuance(t *testing.T) clockIssuance {
+	t.Helper()
+	issuer, prepared, command, executor, clock := passkeyIssuerFixture(t)
+	bound, err := issuer.BindPasskey(prepared, command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return clockIssuance{issuer: issuer, bound: bound, executor: executor, clock: clock}
+}
+
+func enterpriseSSOClockIssuance(t *testing.T) clockIssuance {
+	t.Helper()
+	issuer, prepared, command, executor, clock := ssoOIDCIssuerFixture(t, false)
+	bound, err := issuer.BindSSOOIDC(prepared, command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return clockIssuance{issuer: issuer, bound: bound, executor: executor, clock: clock}
+}
+
 func passwordClockIssuance(t *testing.T) clockIssuance {
 	t.Helper()
 	issuer, prepared, command, executor, clock, _ := passwordIssuerFixture(t, false)
@@ -261,19 +281,32 @@ func TestDatabaseStampedIssuersJudgeTheStampThroughTheBoundedLead(t *testing.T) 
 	}
 }
 
-// Password, One Tap and email-verification issuance stamp the session on the
-// issuer's own clock, so a clock behind the stamp is a clock that went
-// backwards: it keeps the exact not-before check and withholds delivery.
+// Password, passkey, enterprise SSO, One Tap and email-verification issuance
+// stamp the session on the issuer's own clock, so a clock behind the stamp is
+// a clock that went backwards: it keeps the exact not-before check and
+// withholds delivery. Each fixture delivers when the clock does not move, so a
+// refusal here comes from the clock alone.
 func TestSameClockIssuersKeepTheExactNotBeforeCheck(t *testing.T) {
 	for _, method := range []struct {
 		name  string
 		build func(*testing.T) clockIssuance
 	}{
 		{"password", passwordClockIssuance},
+		{"passkey", passkeyClockIssuance},
+		{"enterprise SSO", enterpriseSSOClockIssuance},
 		{"One Tap", oneTapClockIssuance},
 		{"email verification", emailVerificationClockIssuance},
 	} {
-		t.Run(method.name, func(t *testing.T) {
+		t.Run(method.name+"/clock unchanged", func(t *testing.T) {
+			got, err := issueWithClockBehindStamp(t, method.build(t), 0)
+			if err != nil || got.CommitOutcome != identity.CommitOutcomeCommitted {
+				t.Fatal("same-clock session withheld with the clock at its stamp", got.CommitOutcome, err)
+			}
+			if token, err := got.Token.Reveal(); err != nil || token == "" {
+				t.Fatal("committed session delivered no token", err)
+			}
+		})
+		t.Run(method.name+"/clock behind the stamp", func(t *testing.T) {
 			got, err := issueWithClockBehindStamp(t, method.build(t), 100*time.Millisecond)
 			if err == nil || got.CommitOutcome != identity.CommitOutcomeCommitted {
 				t.Fatal("same-clock session delivered behind its stamp", got.CommitOutcome, err)
