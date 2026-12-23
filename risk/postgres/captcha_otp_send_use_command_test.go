@@ -69,3 +69,56 @@ func TestCaptchaOTPSendPreservesOriginalFlowCookie(t *testing.T) {
 		t.Fatal("OTP signin command accepted as send")
 	}
 }
+
+func TestCaptchaOTPSendMapsSuppressedSendIdentically(t *testing.T) {
+	flow := captchaFlowFixture()
+	flow.Operation = "identity.otp.send"
+	use, key, _, spec := captchaUseCommandFixture(t, flow)
+	issued := identity.FeatureOperation{Owner: "identity/otp", OperationID: string(flow.Operation), SchemaID: "identity-otp-send-preauth", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
+	suppressed := issued
+	suppressed.SchemaID, suppressed.RecordRequirement = "identity-otp-send-preauth-suppressed", identity.FeatureRecordOmitted
+	cookie := bearer.NewBearerCredential("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE")
+	build := func(op identity.FeatureOperation, record string) identity.Command {
+		t.Helper()
+		s := spec
+		s.Operation = op
+		s.Binding.SchemaID, s.Binding.RecordID = op.SchemaID, record
+		command, err := identity.NewFeaturePreAuthCommand(s, cookie)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return command
+	}
+	a, planA, err := MapCaptchaUseOTPSend(use, build(issued, "AgICAgICAgICAgICAgICAg"))
+	if err != nil {
+		t.Fatal("issued send denied", err)
+	}
+	z, planZ, err := MapCaptchaUseOTPSend(use, build(suppressed, ""))
+	if err != nil {
+		t.Fatal("suppressed send denied", err)
+	}
+	if planA != planZ {
+		t.Fatal("suppression changed the signed plan")
+	}
+	x, _ := a.Feature()
+	y, _ := z.Feature()
+	if len(x.Fields) != len(y.Fields) {
+		t.Fatal("suppression changed the CAPTCHA field set")
+	}
+	for i := range x.Fields {
+		if x.Fields[i].Name != y.Fields[i].Name {
+			t.Fatal("suppression changed the CAPTCHA field set")
+		}
+	}
+	if got, ok := z.PreAuthCookie(); !ok || got.Token() != cookie.Token() {
+		t.Fatal("suppressed send lost its original flow cookie")
+	}
+	if _, err := restoreCaptchaUseCommand(z, []risk.EvidenceKey{key}, 3); err != nil {
+		t.Fatal("suppressed signed use lost", err)
+	}
+	other := suppressed
+	other.SchemaID = "identity-otp-send-suppressed"
+	if _, _, err := MapCaptchaUseOTPSend(use, build(other, "")); err == nil {
+		t.Fatal("session suppressed send accepted")
+	}
+}

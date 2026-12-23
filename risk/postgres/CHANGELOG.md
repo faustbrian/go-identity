@@ -4,6 +4,7 @@
 
 - Add `MapCaptchaUseOTPSend` to attach signed one-use CAPTCHA evidence to the
   exact anonymous pre-auth email OTP send, preserving its original cookie.
+  Issued and suppressed (absent-recipient) sends map identically.
 
 - Pending acknowledgements return `GlobalCompromisePendingError`, which is
   `ErrGlobalCompromisePending` and names the reason (`PendingCheckpoint`,
