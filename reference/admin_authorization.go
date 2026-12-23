@@ -265,21 +265,54 @@ func (o adminRoleSetOwner) AdminUserRoleSetWithAdmission(ctx context.Context, r 
 func (o adminRoleSetOwner) admit(admission session.AdminRoleSetAdmission) func(context.Context, kernel.Work, authorization.AdminUserRoleSetRequest) error {
 	return func(ctx context.Context, w kernel.Work, executed authorization.AdminUserRoleSetRequest) error {
 		intent, err := authorizationhttp.RoleSetIntent(o.tenant, executed)
-		if err != nil || intent != admission.Intent() {
-			return identity.ForbiddenError{}
-		}
-		if err := sessionpg.RequireCSRF(ctx, w, o.sessionDB, admission.Caller(), admission.CSRFToken(), o.csrf); err != nil {
-			return err
-		}
-		now, err := w.DatabaseTime(ctx)
 		if err != nil {
-			return err
-		}
-		if admission.Validate(o.sessions, now) != nil {
 			return identity.ForbiddenError{}
 		}
-		return nil
+		return recheckAdminSession(ctx, w, adminSessionRecheck{Sessions: o.sessions, Store: o.sessionDB, CSRFKey: o.csrf}, admission, o.tenant, intent)
 	}
+}
+
+// AdminSessionAdmission is an administrator cookie session admission bound
+// to one request intent, such as session.AdminRoleSetAdmission or
+// session.PlatformAdminAdmission.
+type AdminSessionAdmission interface {
+	Caller() session.Session
+	CSRFToken() session.CSRFToken
+	Actor() (identity.TenantID, identity.UserID, bool)
+	Intent() [32]byte
+	Validate(*session.SessionService, time.Time) error
+}
+
+// adminSessionRecheck is the session store an in-Work recheck reads.
+type adminSessionRecheck struct {
+	Sessions *session.SessionService
+	Store    sessionpg.Config
+	CSRFKey  session.CSRFKey
+}
+
+// recheckAdminSession is the in-Work half of an administrator admission, as
+// the admin session revoke owner does it: the admission must belong to
+// tenant and be bound to intent, the computed digest of the exact request
+// the Work executes; the stored session and CSRF synchronizer must still
+// match (FOR SHARE, released with the Work); and the original admission must
+// still be valid at database time. A definite refusal is
+// identity.ForbiddenError; a session store outage is returned as is. It takes
+// no other locks and must run before the owner's own row locks.
+func recheckAdminSession(ctx context.Context, w kernel.Work, store adminSessionRecheck, admission AdminSessionAdmission, tenant identity.TenantID, intent [32]byte) error {
+	if admitted, _, ok := admission.Actor(); !ok || admitted != tenant || intent == ([32]byte{}) || admission.Intent() != intent {
+		return identity.ForbiddenError{}
+	}
+	if err := sessionpg.RequireCSRF(ctx, w, store.Store, admission.Caller(), admission.CSRFToken(), store.CSRFKey); err != nil {
+		return err
+	}
+	now, err := w.DatabaseTime(ctx)
+	if err != nil {
+		return err
+	}
+	if admission.Validate(store.Sessions, now) != nil {
+		return identity.ForbiddenError{}
+	}
+	return nil
 }
 
 func (s *Server) adminAuthorizationFeature(network identityhttp.NetworkConfig) (*identityhttp.Feature, error) {
