@@ -110,6 +110,8 @@ real provider delivery, and deliberately records duplicate invocations so tests
 can detect them. A full/closed capture fails instead of silently losing content.
 
 `Snapshot(ctx)` explicitly returns a caller-owned slice of sensitive attempts.
+`Captured(ctx)` returns the same attempts, each paired with the UTC instant
+`Send` retained it, under the same cancellation, closure and redaction rules.
 Changing that slice cannot change future snapshots. `Close` prevents further
 capture and clears owned payload references; it cannot erase caller snapshots
 or promise cryptographic erasure of immutable Go heap bytes. Use only synthetic

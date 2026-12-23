@@ -30,7 +30,7 @@ func (c CaptureConfig) valid() bool {
 // it with the same public Queue/Service contracts used by the owned adapter.
 // Production service and worker construction reject it even through Sender.
 //
-// mu owns attempts, bytes and closed; config is immutable. Calls are safe for
+// mu owns attempts, capturedAt, bytes and closed; config is immutable. Calls are safe for
 // concurrency, contain only bounded local work, and start no goroutines. Never
 // copy a CaptureSender after use. Snapshot copies the attempt slice; callers
 // own those explicit sensitive outputs and their retention. Close drops owned
@@ -39,7 +39,8 @@ type CaptureSender struct {
 	mu       sync.Mutex
 	config   CaptureConfig
 	attempts []Attempt
-	// capturedAt[i] is the UTC instant Send retained attempts[i].
+	// capturedAt[i] is the UTC instant Send retained attempts[i]; mu guards it
+	// together with attempts so the two slices always stay aligned.
 	capturedAt []time.Time
 	bytes      uint32
 	closed     bool
