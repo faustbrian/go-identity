@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add the native `identity.admin.user-role-set` owner: `AdminRoleService`
+  implements go-authorization v5 `AdminUserRoleSet` as a kernel Work
+  contributor. An actor can add or remove only roles and statements it holds
+  itself, targeting itself needs a separate policy allow, and every referenced
+  ID must exist in the `AdminRoleCatalog` at the bound policy revision. A
+  committed change advances `identity.users.authority_version`, which stays
+  the single authority version, so existing sessions re-evaluate.
+  `AdminRoleAssignmentMigrationSource` adds the forward-only
+  `identity.user_role_assignments` and `identity.user_role_assignment_updates`
+  tables; a missing assignment row means no assigned roles.
+
 - Pass through the native keyed anonymous self-deletion owner's dedicated
   `ProofDeniedError` from request-key preparation.
 
