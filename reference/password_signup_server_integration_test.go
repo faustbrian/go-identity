@@ -749,6 +749,7 @@ type signupGraphExtensions struct {
 	linkedAccountList                  bool
 	socialOIDCHTTPSignin               bool
 	socialOIDCHTTPSigninToken          bool
+	socialOIDCSigninTokenReject        string
 	socialOIDCHTTPRemember             bool
 	socialOIDCHTTPDenial               bool
 	socialOIDCHTTPForeignOrigin        bool
@@ -3139,6 +3140,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.socialOIDCHTTPSigninToken {
 		c.HTTPSocialOAuth.SigninToken = true
+		rejectReferenceSigninToken(t, &c, extensions.socialOIDCSigninTokenReject)
 	}
 	if extensions.socialOIDCSignup != "" {
 		configureReferenceSocialSignup(t, &c, socialIssuer, extensions.socialOIDCSignup)
@@ -3652,7 +3654,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		return
 	}
-	if extensions.socialOIDCRejectSignin {
+	if extensions.socialOIDCRejectSignin || extensions.socialOIDCSigninTokenReject != "" {
 		var invalid identity.InvalidInputError
 		if !errors.As(err, &invalid) || invalid.Field != "reference_social_oauth" {
 			if err == nil {

@@ -529,6 +529,8 @@ type referenceSocialOIDCIssuer struct {
 	denyAuthorization   atomic.Bool
 	formCredentials     bool
 	gate                atomic.Pointer[referenceSocialExchangeGate]
+	// authorizeSubject replaces the granted subject when set.
+	authorizeSubject atomic.Pointer[string]
 }
 
 func configureReferenceSocialOIDC(t *testing.T, c *reference.StoreConfiguration, origin string, linkOnly, postAuthentication bool, proxyRedirect ...string) *referenceSocialOIDCIssuer {
@@ -594,7 +596,11 @@ func (p *referenceSocialOIDCIssuer) serve(w http.ResponseWriter, r *http.Request
 		}
 		code := string(id)
 		p.mu.Lock()
-		p.grants[code] = referenceSocialOIDCGrant{nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), subject: "stable-provider-subject", redirect: redirect}
+		subject := "stable-provider-subject"
+		if override := p.authorizeSubject.Load(); override != nil {
+			subject = *override
+		}
+		p.grants[code] = referenceSocialOIDCGrant{nonce: q.Get("nonce"), challenge: q.Get("code_challenge"), subject: subject, redirect: redirect}
 		p.mu.Unlock()
 		callback := redirect + "?" + (url.Values{"code": {code}, "state": {q.Get("state")}, "iss": {p.server.URL}}).Encode()
 		http.Redirect(w, r, callback, http.StatusSeeOther)

@@ -5,11 +5,13 @@ package reference_test
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -33,19 +35,75 @@ func TestReferencePostgresConfiguredOIDCSigninTokenHTTP(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCHTTPSigninToken: true}, true)
 }
 
+func TestReferenceSigninTokenOptInRefusals(t *testing.T) {
+	for _, reject := range []string{"no-start", "signup", "no-audience"} {
+		t.Run(reject, func(t *testing.T) {
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCHTTPSigninToken: true, socialOIDCSigninTokenReject: reject}, true)
+		})
+	}
+}
+
+// tokenlessProvider hides the token verifier, as a provider configured
+// without platform audiences or without direct-token support would.
+type tokenlessProvider struct{ oauth.Provider }
+
+// rejectReferenceSigninToken breaks exactly one SigninToken prerequisite so
+// composition must refuse it.
+func rejectReferenceSigninToken(t *testing.T, c *reference.StoreConfiguration, reject string) {
+	t.Helper()
+	switch reject {
+	case "":
+	case "no-start":
+		c.HTTPSocialOAuth.SigninStart = false
+	case "signup":
+		c.SocialOAuth.Signin.Signup = &reference.SocialOAuthSignupConfiguration{}
+	case "no-audience":
+		c.SocialOAuth.Providers = []oauth.Provider{tokenlessProvider{c.SocialOAuth.Providers[0]}}
+	default:
+		t.Fatal("unknown signin-token refusal row", reject)
+	}
+}
+
+// platformToken describes one ID token a platform SDK could present.
+type platformToken struct {
+	subject, nonce string
+	issuedAt       time.Time
+	extra          map[string]any
+	// key and issuer sign as another configured provider when set.
+	key    *ecdsa.PrivateKey
+	issuer string
+}
+
 // platformIDToken signs an ID token the way a platform SDK receives one from
 // the provider: issued to the platform client, bound to the start's nonce.
 func (p *referenceSocialOIDCIssuer) platformIDToken(t *testing.T, subject, nonce string) []byte {
 	t.Helper()
+	return p.signPlatformToken(t, platformToken{subject: subject, nonce: nonce})
+}
+
+func (p *referenceSocialOIDCIssuer) signPlatformToken(t *testing.T, spec platformToken) []byte {
+	t.Helper()
 	now := time.Now().UTC()
-	claims, err := json.Marshal(map[string]any{"iss": p.server.URL, "aud": referencePlatformAudience, "sub": subject, "nonce": nonce, "iat": now.Unix(), "auth_time": now.Unix(), "exp": now.Add(5 * time.Minute).Unix()})
+	issued := spec.issuedAt
+	if issued.IsZero() {
+		issued = now
+	}
+	key, issuer := p.key, p.server.URL
+	if spec.key != nil {
+		key, issuer = spec.key, spec.issuer
+	}
+	values := map[string]any{"iss": issuer, "aud": referencePlatformAudience, "sub": spec.subject, "nonce": spec.nonce, "iat": issued.Unix(), "auth_time": issued.Unix(), "exp": now.Add(5 * time.Minute).Unix()}
+	for name, value := range spec.extra {
+		values[name] = value
+	}
+	claims, err := json.Marshal(values)
 	if err != nil {
 		t.Fatal(err)
 	}
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"ES256","kid":"social-test-key"}`))
 	input := header + "." + base64.RawURLEncoding.EncodeToString(claims)
 	digest := sha256.Sum256([]byte(input))
-	a, b, err := ecdsa.Sign(rand.Reader, p.key, digest[:])
+	a, b, err := ecdsa.Sign(rand.Reader, key, digest[:])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,27 +123,34 @@ func socialTransactionIntact(t *testing.T, ctx context.Context, d reference.Refe
 }
 
 // The redirect start r/start is already committed on the original flow. Token
-// starts on the same flow are separate transactions under their own keys.
+// starts on the same flow are separate transactions under their own keys, so
+// every refused row consumes only its own transaction. The successful signin
+// runs last because issuing the session consumes the original flow.
 func proveNativeSocialSigninToken(t *testing.T, ctx context.Context, c reference.StoreConfiguration, d reference.ReferenceDependencies, owner *oauthpg.SigninService, service *oauthpg.SigninCompletionService, r oauth.SigninStartRequest, start oauth.SigninStartResult, f *nativeSigninCompletionFixture) {
 	t.Helper()
-	tokenStart := func(key string) (oauth.SigninStartRequest, oauth.SigninStartResult) {
+	startWith := func(key string, tokenMode bool) oauth.SigninStartResult {
 		t.Helper()
 		request := r
-		request.TokenMode = true
+		request.TokenMode = tokenMode
 		var err error
 		request.IdempotencyKey, err = identity.NewIdempotencyKey([]byte(key))
 		if err != nil {
 			t.Fatal(err)
 		}
 		out, err := owner.SigninStart(ctx, request)
-		if err != nil || len(out.State) != 43 || len(out.Nonce) != 43 || out.State == out.Nonce || out.RedirectURI != (url.URL{}) || out.TransactionID == "" || out.TransactionID == start.TransactionID {
-			t.Fatal("token-mode start did not return a separate state and nonce", err)
+		if err != nil || out.TransactionID == "" || out.TransactionID == start.TransactionID {
+			t.Fatal("separate signin start failed", key, err)
 		}
-		replayed, err := owner.SigninStart(ctx, request)
-		if err != nil || replayed.State != out.State || replayed.Nonce != out.Nonce || replayed.TransactionID != out.TransactionID || !replayed.ExpiresAt.Equal(out.ExpiresAt) {
-			t.Fatal("token-mode retry renewed or replaced its transaction", err)
+		if tokenMode {
+			if len(out.State) != 43 || len(out.Nonce) != 43 || out.State == out.Nonce || out.RedirectURI != (url.URL{}) {
+				t.Fatal("token-mode start did not return a separate state and nonce")
+			}
+			replayed, err := owner.SigninStart(ctx, request)
+			if err != nil || replayed.State != out.State || replayed.Nonce != out.Nonce || replayed.TransactionID != out.TransactionID || !replayed.ExpiresAt.Equal(out.ExpiresAt) {
+				t.Fatal("token-mode retry renewed or replaced its transaction", err)
+			}
 		}
-		return request, out
+		return out
 	}
 	crossMode := r
 	crossMode.TokenMode = true
@@ -93,70 +158,165 @@ func proveNativeSocialSigninToken(t *testing.T, ctx context.Context, c reference
 	if _, err := owner.SigninStart(ctx, crossMode); !errors.As(err, &conflict) {
 		t.Fatal("redirect idempotency key adopted token mode", err)
 	}
-	_, tokenOut := tokenStart("native-social-token")
-	_, unlinkedOut := tokenStart("native-social-token-unlinked")
 	profile := c.SocialOAuth.Providers[0].Profile()
 	present := func(state string, token []byte) (oauth.SigninCallbackResult, error) {
 		return service.SigninToken(ctx, oauth.SigninTokenRequest{TenantID: r.TenantID, Provider: r.Provider, State: state, Credential: oauth.TokenCredential{IDToken: token, Audience: referencePlatformAudience}, FlowCookie: r.FlowCookie, Origin: r.Origin, Network: r.Network, Device: r.Device})
 	}
-	signinToken := func(state, subject, nonce string) (oauth.SigninCallbackResult, error) {
-		token := f.provider.platformIDToken(t, subject, nonce)
-		defer clear(token)
-		return present(state, token)
+	noSession := func(result oauth.SigninCallbackResult) bool {
+		return result.Session.Token == (session.Token{}) && result.CSRFToken == (session.CSRFToken{})
 	}
+	erased := func(transaction string) bool {
+		t.Helper()
+		var closed bool
+		if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT version=2 AND secrets_erased_at IS NOT NULL AND pkce_ciphertext IS NULL AND state_proof_ciphertext IS NULL FROM identity_social.transactions WHERE transaction_id=$1`, transaction).Scan(&closed); err != nil {
+			t.Fatal(err)
+		}
+		return closed
+	}
+	redirectOutcome := func(key, subject string) error {
+		t.Helper()
+		out := startWith(key, false)
+		f.provider.authorizeSubject.Store(&subject)
+		defer f.provider.authorizeSubject.Store(nil)
+		client := *f.provider.server.Client()
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, out.RedirectURI.String(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		location, err := url.Parse(response.Header.Get("Location"))
+		if err != nil || response.StatusCode != http.StatusSeeOther {
+			t.Fatal("provider authorization did not return a code", response.StatusCode, err)
+		}
+		parsed, err := oauth.ParseQueryCallback(ctx, location.RawQuery, profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer parsed.Destroy()
+		result, err := service.Callback(ctx, oauth.SigninCallbackRequest{Callback: parsed, TenantID: r.TenantID, FlowCookie: r.FlowCookie, Origin: r.Origin, Network: r.Network, Device: r.Device})
+		if err == nil || !noSession(result) {
+			t.Fatal("redirect control unexpectedly issued a session", err)
+		}
+		return err
+	}
+	tokenOut := startWith("native-social-token", true)
 	before := f.provider.exchanges.Load()
 
-	// A redirect transaction is never completed by a presented token, even one
-	// bound to its own nonce.
+	// Cross-mode, both directions: neither attempt consumes either transaction.
 	redirectState, redirectNonce := start.RedirectURI.Query().Get("state"), start.RedirectURI.Query().Get("nonce")
-	if refused, err := signinToken(redirectState, "stable-provider-subject", redirectNonce); err == nil || refused.Session.Token != (session.Token{}) {
+	if refused, err := present(redirectState, f.provider.platformIDToken(t, "stable-provider-subject", redirectNonce)); err == nil || !noSession(refused) {
 		t.Fatal("signin-token completed a redirect-mode transaction", err)
 	}
 	if !socialTransactionIntact(t, ctx, d, start.TransactionID) {
 		t.Fatal("refused cross-mode token consumed the redirect transaction")
 	}
-	// A token transaction is never completed by a redirect callback.
 	parsed, err := oauth.ParseQueryCallback(ctx, (url.Values{"code": {"not-exchanged"}, "state": {tokenOut.State}, "iss": {profile.Issuer}}).Encode(), profile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer parsed.Destroy()
-	callback := oauth.SigninCallbackRequest{Callback: parsed, TenantID: r.TenantID, FlowCookie: r.FlowCookie, Origin: r.Origin, Network: r.Network, Device: r.Device}
-	if refused, err := service.Callback(ctx, callback); err == nil || refused.Session.Token != (session.Token{}) {
+	if refused, err := service.Callback(ctx, oauth.SigninCallbackRequest{Callback: parsed, TenantID: r.TenantID, FlowCookie: r.FlowCookie, Origin: r.Origin, Network: r.Network, Device: r.Device}); err == nil || !noSession(refused) {
 		t.Fatal("redirect callback completed a token-mode transaction", err)
 	}
 	if !socialTransactionIntact(t, ctx, d, tokenOut.TransactionID) || f.provider.exchanges.Load() != before {
 		t.Fatal("refused cross-mode callback consumed the token transaction or exchanged")
 	}
 
-	// An unlinked provider subject fails closed exactly like the callback.
-	if refused, err := signinToken(unlinkedOut.State, "unlinked-provider-subject", unlinkedOut.Nonce); err == nil || refused.Session.Token != (session.Token{}) {
-		t.Fatal("unlinked provider subject acquired a session", err)
+	// A rejected token is a definite refusal that consumes its transaction:
+	// the same token and a corrected token both get the replayed outcome.
+	otherKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		name string
+		spec func(nonce string) platformToken
+	}{
+		{"other provider", func(nonce string) platformToken {
+			return platformToken{subject: "stable-provider-subject", nonce: nonce, key: otherKey, issuer: "https://other-provider.example"}
+		}},
+		{"c_hash", func(nonce string) platformToken {
+			return platformToken{subject: "stable-provider-subject", nonce: nonce, extra: map[string]any{"c_hash": "AAAAAAAAAAAAAAAAAAAAAA"}}
+		}},
+		{"issued before start", func(nonce string) platformToken {
+			return platformToken{subject: "stable-provider-subject", nonce: nonce, issuedAt: time.Now().Add(-time.Hour)}
+		}},
+	} {
+		out := startWith("native-social-token-"+strings.ReplaceAll(row.name, " ", "-"), true)
+		rejected := f.provider.signPlatformToken(t, row.spec(out.Nonce))
+		result, err := present(out.State, rejected)
+		var forbidden identity.ForbiddenError
+		if !errors.As(err, &forbidden) || !noSession(result) || !erased(out.TransactionID) {
+			t.Fatal("rejected token was not a definite refusal closing its transaction", row.name, err)
+		}
+		for _, retry := range [][]byte{rejected, f.provider.platformIDToken(t, "stable-provider-subject", out.Nonce)} {
+			again, err := present(out.State, retry)
+			var replayed oauth.SigninTokenReplayedError
+			if !errors.As(err, &replayed) || !noSession(again) || again.Session.CommandID != "" {
+				t.Fatal("retry after a rejected token was not replayed", row.name, err)
+			}
+		}
 	}
 
-	token := f.provider.platformIDToken(t, "stable-provider-subject", tokenOut.Nonce)
+	// First sign-in of an unlinked subject and an MFA-enrolled user follow
+	// exactly the redirect callback's outcome for the same provider.
+	unlinked := startWith("native-social-token-unlinked", true)
+	_, tokenErr := present(unlinked.State, f.provider.platformIDToken(t, "unlinked-provider-subject", unlinked.Nonce))
+	redirectErr := redirectOutcome("native-social-redirect-unlinked", "unlinked-provider-subject")
+	if tokenErr == nil || fmt.Sprintf("%T", tokenErr) != fmt.Sprintf("%T", redirectErr) {
+		t.Fatalf("unlinked subject outcome differs from the redirect callback: token %T, redirect %T", tokenErr, redirectErr)
+	}
+	var unknown identity.UnknownCommitError
+	if !errors.As(tokenErr, &unknown) {
+		t.Fatalf("unlinked subject class changed: %T", tokenErr)
+	}
+	enrolled, err := d.PostgreSQL.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=1 WHERE tenant_id=$1 AND user_id=$2`, r.TenantID, f.user)
+	if err != nil || enrolled.RowsAffected() != 1 {
+		t.Fatal("could not mark the linked user MFA-enrolled", err)
+	}
+	mfa := startWith("native-social-token-mfa", true)
+	_, tokenErr = present(mfa.State, f.provider.platformIDToken(t, "stable-provider-subject", mfa.Nonce))
+	redirectErr = redirectOutcome("native-social-redirect-mfa", "stable-provider-subject")
+	if tokenErr == nil || fmt.Sprintf("%T", tokenErr) != fmt.Sprintf("%T", redirectErr) {
+		t.Fatalf("MFA-enrolled outcome differs from the redirect callback: token %T, redirect %T", tokenErr, redirectErr)
+	}
+	if !errors.As(tokenErr, &unknown) {
+		t.Fatalf("MFA-enrolled class changed: %T", tokenErr)
+	}
+	if _, err := d.PostgreSQL.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=0 WHERE tenant_id=$1 AND user_id=$2`, r.TenantID, f.user); err != nil {
+		t.Fatal(err)
+	}
+	exchanged := f.provider.exchanges.Load()
+
+	// An at_hash claim is accepted unverified; the session goes through the
+	// shared account and session path.
+	token := f.provider.signPlatformToken(t, platformToken{subject: "stable-provider-subject", nonce: tokenOut.Nonce, extra: map[string]any{"at_hash": "AAAAAAAAAAAAAAAAAAAAAA"}})
 	result, err := present(tokenOut.State, token)
-	if err != nil || result.Session.CommitOutcome != identity.CommitOutcomeCommitted || result.Session.Replayed || result.Session.Token == (session.Token{}) || result.CSRFToken == (session.CSRFToken{}) {
+	if err != nil || result.Session.CommitOutcome != identity.CommitOutcomeCommitted || result.Session.Replayed || noSession(result) {
 		t.Fatal("valid platform ID token did not issue one committed session", err)
 	}
 	signedIn, ok := result.Outcome.Identity()
-	if !ok || signedIn.UserID != f.user || signedIn.Outcome != "signin" || signedIn.ProviderID != profile.ID || f.provider.exchanges.Load() != before {
+	if !ok || signedIn.UserID != f.user || signedIn.Outcome != "signin" || signedIn.ProviderID != profile.ID || f.provider.exchanges.Load() != exchanged {
 		t.Fatal("token signin selected another account or exchanged a code")
 	}
 	spec, err := result.Session.Session.Bindings()
 	if err != nil || spec.UserID != f.user || spec.Authentication.Proof.Method != "oauth" || spec.Authentication.CredentialID == "" {
 		t.Fatal("token signin fabricated session provenance", err)
 	}
-	var erased bool
-	if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT version=2 AND secrets_erased_at IS NOT NULL AND pkce_ciphertext IS NULL AND state_proof_ciphertext IS NULL FROM identity_social.transactions WHERE transaction_id=$1`, tokenOut.TransactionID).Scan(&erased); err != nil || !erased {
-		t.Fatal("token signin retained one-use state custody", err)
+	if !erased(tokenOut.TransactionID) {
+		t.Fatal("token signin retained one-use state custody")
 	}
-	// The nonce is one-use: replaying the same token, or another token for the
-	// same transaction, yields no session or historical receipt.
+	// The nonce is one-use: the same token, or another token for the same
+	// transaction, gets the replayed outcome and no session or receipt.
 	for _, replay := range [][]byte{token, f.provider.platformIDToken(t, "stable-provider-subject", tokenOut.Nonce)} {
 		replayed, err := present(tokenOut.State, replay)
-		var forbidden identity.ForbiddenError
-		if !errors.As(err, &forbidden) || replayed.Session.Token != (session.Token{}) || replayed.Session.CommandID != "" {
+		var typed oauth.SigninTokenReplayedError
+		if !errors.As(err, &typed) || !noSession(replayed) || replayed.Session.CommandID != "" {
 			t.Fatal("replayed token was not refused", err)
 		}
 	}
@@ -237,12 +397,14 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 		defer clear(token)
 		return post("/v1/oauth/signin-token", requestOrigin, map[string]any{"state": state, "idToken": string(token), "audience": referencePlatformAudience}, nil)
 	}
-	refused := func(out *http.Response, status int, why string) {
+	refused := func(out *http.Response, status int, why string, code ...string) {
 		t.Helper()
+		var body struct{ Error string }
+		decodeErr := json.NewDecoder(out.Body).Decode(&body)
 		_, _ = io.Copy(io.Discard, out.Body)
 		out.Body.Close()
-		if out.StatusCode != status || len(out.Cookies()) != 0 {
-			t.Fatal(why, out.StatusCode)
+		if out.StatusCode != status || len(out.Cookies()) != 0 || len(code) == 1 && (decodeErr != nil || body.Error != code[0]) {
+			t.Fatal(why, out.StatusCode, body.Error)
 		}
 	}
 	before := provider.exchanges.Load()
@@ -253,6 +415,22 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 	}
 	refused(crossCallback, http.StatusForbidden, "redirect callback completed a token-mode transaction")
 	refused(signinToken("https://foreign.example", state, "stable-provider-subject", nonce), http.StatusForbidden, "foreign origin reached signin-token")
+	// A forged token, signed as another provider, is a definite 403 denied
+	// that closes its own transaction: the same token and a corrected one are
+	// then 409 replayed, never a retryable 503.
+	forgedState, forgedNonce := startToken("reference-http-token-forged")
+	otherKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := provider.signPlatformToken(t, platformToken{subject: "stable-provider-subject", nonce: forgedNonce, key: otherKey, issuer: "https://other-provider.example"})
+	present := func(state string, token []byte) *http.Response {
+		t.Helper()
+		return post("/v1/oauth/signin-token", origin, map[string]any{"state": state, "idToken": string(token), "audience": referencePlatformAudience}, nil)
+	}
+	refused(present(forgedState, forged), http.StatusForbidden, "forged token was not a definite denial", "denied")
+	refused(present(forgedState, forged), http.StatusConflict, "same forged token retry was not replayed", "replayed")
+	refused(signinToken(origin, forgedState, "stable-provider-subject", forgedNonce), http.StatusConflict, "corrected token reopened a refused transaction", "replayed")
 
 	out := signinToken(origin, state, "stable-provider-subject", nonce)
 	var status struct{ Status string }
@@ -293,7 +471,7 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 		}
 	}
 	read(true)
-	refused(signinToken(origin, state, "stable-provider-subject", nonce), http.StatusForbidden, "replayed platform token was not refused")
+	refused(signinToken(origin, state, "stable-provider-subject", nonce), http.StatusConflict, "replayed platform token was not refused", "replayed")
 	logout := post("/v1/session/signout", origin, map[string]any{}, map[string]string{"X-CSRF-Token": csrf})
 	logout.Body.Close()
 	if logout.StatusCode != 200 {
