@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	otphttp "github.com/faustbrian/go-identity/http/otp"
 	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/otp"
@@ -23,11 +25,20 @@ type phoneMFAOwner struct {
 	wire   string
 	calls  int
 	result otp.SigninResult
+	mode   string
 }
 
 func (o *phoneMFAOwner) Signin(ctx context.Context, r otp.SigninRequest) (otp.SigninResult, error) {
 	o.attempts++
-	o.result = phoneMFAResult(o.t, o.config.Now(), issuance(o.t, o.config, r), false, &o.wire)
+	o.result = phoneMFAResult(o.t, o.config.Now(), issuance(o.t, o.config, r), o.mode == "replayed", &o.wire)
+	if o.mode == "transferred" {
+		// The proof was already revealed once; a second transfer must fail.
+		next, _ := o.result.Continuation.(otp.MFASigninContinuation)
+		_, proof, _ := next.Bindings()
+		if err := proof.Transfer(ctx, func(context.Context, []byte) error { return nil }); err != nil {
+			o.t.Fatal(err)
+		}
+	}
 	return o.result, nil
 }
 
@@ -146,5 +157,49 @@ func TestPhoneSigninMFARecoveryReportsChallengeWithoutProof(t *testing.T) {
 	var out otphttp.SigninResponse
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.SignedIn || !out.ChallengeRequired || out.ChallengeID != "AAAAAAAAAAAAAAAAAAAAAQ" || w.Header().Get("X-MFA-Token") != "" || len(w.Result().Cookies()) != 0 {
 		t.Fatal("historical challenge disclosed proof or credentials", w.Code, out)
+	}
+}
+
+func TestPhoneSigninMFAOwnsChallengeCustody(t *testing.T) {
+	for _, mode := range []string{"forged-header", "replayed", "transferred"} {
+		t.Run(mode, func(t *testing.T) {
+			c, _, body := fixture(t)
+			owner := &phoneMFAOwner{phoneSigninOwner: phoneSigninOwner{t: t, config: c, channel: otp.ChannelSMS, kind: identity.IdentifierPhone}, mode: mode}
+			c.Service, c.Source, c.MFAContinuation = owner, owner, true
+			forge := hook(identityhttp.MiddlewareBeforeHandler, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+				// Noncanonical spellings must not survive into the response.
+				w.Header()["x-mfa-token"] = []string{"forged"}
+				w.Header()["X-Mfa-Token"] = []string{"forged"}
+				next.ServeHTTP(w, r)
+			})
+			h, err := otphttp.NewPhoneSigninHandlerWithMiddleware(c, []identityhttp.MiddlewareDescriptor{forge})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := request(body)
+			r.URL.Path = "/v1/phone/signin"
+			r.RequestURI = r.URL.RequestURI()
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			var tokens []string
+			for name, values := range w.Header() {
+				if strings.EqualFold(name, "X-MFA-Token") {
+					tokens = append(tokens, values...)
+				}
+			}
+			var out otphttp.SigninResponse
+			if json.Unmarshal(w.Body.Bytes(), &out) != nil || len(w.Result().Cookies()) != 0 || w.Header().Get("X-CSRF-Token") != "" {
+				t.Fatal("challenge custody delivered a session", w.Code)
+			}
+			if mode == "forged-header" {
+				if w.Code != http.StatusOK || !out.ChallengeRequired || len(tokens) != 1 || tokens[0] != owner.wire {
+					t.Fatal("middleware replaced or duplicated the owned proof", w.Code, tokens)
+				}
+				return
+			}
+			if w.Code != http.StatusServiceUnavailable || out.ChallengeRequired || len(tokens) != 0 {
+				t.Fatal("replayed or unrevealable challenge delivered proof", mode, w.Code, tokens)
+			}
+		})
 	}
 }

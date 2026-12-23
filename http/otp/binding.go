@@ -171,6 +171,14 @@ func (p *signinPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	commit := func() {
+		if !committed && a.out.ChallengeRequired && !a.historical && (a.ctx == nil || a.ctx.Err() != nil || a.deliveryFresh == nil || !a.deliveryFresh()) {
+			// A body write without WriteHeader still commits; never deliver a
+			// stale or canceled challenge's proof on that path either.
+			a.challenge = ""
+			a.out.ChallengeRequired = false
+			a.out.ChallengeID, a.out.ChallengeMethod, a.out.ChallengeExpiresAt = "", "", ""
+			a.out.Error = "unavailable"
+		}
 		protect()
 		if !committed {
 			deliveredCookie = w.Header().Get("Set-Cookie")
