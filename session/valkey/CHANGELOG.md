@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Error text changes to the v1 identities: `ErrUnavailable` from
+  `session/valkey: unavailable` to `identity/session/valkey:unavailable`, and
+  wrapped outages from `session/valkey <phase>/<class>: ...` to
+  `identity/session/valkey <phase>/<class>: ...`. Code that matches or
+  snapshots the old text must update; `errors.Is` is unchanged.
+- Add `ErrOutcomeUnknown` (`identity/session/valkey:outcome-unknown`) for a
+  fill or invalidation that may have applied: a lost reply, or a script error
+  after it may have written (an ACL denial or WRONGTYPE mid-script). It still
+  matches `ErrUnavailable`. The script's own pre-write refusals and any read
+  failure stay `ErrUnavailable` only.
+
 ### Added
 
 - Selected real canonical-family consumer fixture using original guarded native

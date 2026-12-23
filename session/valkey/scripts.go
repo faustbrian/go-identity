@@ -5,7 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"strconv"
+	"strings"
 	"time"
+
+	valkey "github.com/valkey-io/valkey-go"
 )
 
 // INFO is deliberately inside the same script as marker/entry observation. A
@@ -90,10 +93,10 @@ func (c *Cache) run(ctx context.Context, mode, marker string, entries, args []st
 	command := client.B().Eval().Script(cacheScript).Numkeys(int64(len(keys))).Key(keys...).Arg(arguments...).Build()
 	values, err := client.Do(bounded, command).AsStrSlice()
 	if err != nil {
-		return nil, unavailable("command", err)
+		return nil, issuedFailure(mode, "command", err)
 	}
 	if bounded.Err() != nil {
-		return nil, unavailable("command-context", bounded.Err())
+		return nil, issuedFailure(mode, "command-context", bounded.Err())
 	}
 	if len(values) != 3 {
 		return nil, unavailable("response-length", nil)
@@ -112,4 +115,28 @@ func milliseconds(remaining time.Duration) (string, bool) {
 		return "", false
 	}
 	return strconv.FormatInt(remaining.Milliseconds(), 10), true
+}
+
+// issuedFailure classifies a failure once the script may have been sent. A
+// fill or invalidation without a usable reply may have applied, so it is an
+// unknown outcome. Script errors are not proof of no effect either: an ACL
+// denial or WRONGTYPE on a later redis.call aborts after earlier writes
+// persisted. Only the script's own refusals, returned before any write, are a
+// definite failure. A read is only unavailable.
+func issuedFailure(mode, phase string, err error) error {
+	if mode != "fill" && mode != "invalidate" {
+		return unavailable(phase, err)
+	}
+	if reply, server := valkey.IsValkeyErr(err); server && preWriteRefusal(reply.Error()) {
+		return unavailable(phase, err)
+	}
+	return outcomeUnknown(phase, err)
+}
+
+// preWriteRefusal reports the script's own error replies. "unsupported
+// topology" comes before any write; "invalid operation" can follow the marker
+// reset, but only for an unknown mode, never for fill or invalidate.
+func preWriteRefusal(message string) bool {
+	message = strings.TrimPrefix(message, "ERR ")
+	return message == "unsupported topology" || message == "invalid operation"
 }

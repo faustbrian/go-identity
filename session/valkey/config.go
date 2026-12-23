@@ -21,11 +21,32 @@ import (
 var (
 	// ErrInvalidInput rejects unsupported profiles and malformed bounded input.
 	ErrInvalidInput = errors.New("session/valkey: invalid input")
-	// ErrUnavailable redacts transport failures, closed caches and uncertain writes.
+	// ErrUnavailable redacts transport failures, closed caches and uncertain
+	// writes; an uncertain write is the more specific ErrOutcomeUnknown.
 	// An invalidation failure does not prove rollback. Retry only to discard more
 	// cached evidence; primary authority and the original deadline remain binding.
-	ErrUnavailable = errors.New("session/valkey: unavailable")
+	ErrUnavailable = errors.New("identity/session/valkey:unavailable")
+	// ErrOutcomeUnknown reports a cache mutation (fill or invalidation) that
+	// may have been sent but has no usable reply, or whose script failed after
+	// it may have written: it may or may not have applied. Do not retry without
+	// proven idempotency. Every such error also matches ErrUnavailable.
+	ErrOutcomeUnknown = errors.New("identity/session/valkey:outcome-unknown")
 )
+
+// outcomeUnknownError is a mutation that may have applied. It matches both
+// ErrOutcomeUnknown and ErrUnavailable, so ErrUnavailable callers are unchanged.
+type outcomeUnknownError struct{ detail string }
+
+func (e outcomeUnknownError) Error() string {
+	if e.detail == "" {
+		return ErrOutcomeUnknown.Error()
+	}
+	return "identity/session/valkey " + e.detail + ": " + ErrOutcomeUnknown.Error()
+}
+
+func (outcomeUnknownError) Is(target error) bool {
+	return target == ErrOutcomeUnknown || target == ErrUnavailable
+}
 
 // Secret holds deployment-owned key/password bytes without printable contents.
 // Copies share immutable custody. Zero is invalid; serialization is forbidden.
@@ -303,7 +324,8 @@ func (c *Cache) client(ctx context.Context) (valkey.Client, error) {
 
 // Only static phase/classes survive this boundary, never raw driver/server
 // errors (which can contain keys, commands or connection credentials).
-func unavailable(phase string, cause error) error {
+// failureDetail is the redacted phase/class of a dependency failure.
+func failureDetail(phase string, cause error) string {
 	class := "other"
 	if cause == nil {
 		class = "shape"
@@ -321,11 +343,23 @@ func unavailable(phase string, cause error) error {
 			class = "transport"
 		}
 	}
-	return fmt.Errorf("session/valkey %s/%s: %w", phase, class, ErrUnavailable)
+	return phase + "/" + class
+}
+
+func unavailable(phase string, cause error) error {
+	return fmt.Errorf("identity/session/valkey %s: %w", failureDetail(phase, cause), ErrUnavailable)
+}
+
+// outcomeUnknown classifies like unavailable, for a mutation that may have applied.
+func outcomeUnknown(phase string, cause error) error {
+	return outcomeUnknownError{detail: failureDetail(phase, cause)}
 }
 
 // Keep user-controlled text out of errors; server diagnostics include key names.
 func cleanError(err error) error {
+	if errors.Is(err, ErrOutcomeUnknown) {
+		return outcomeUnknownError{}
+	}
 	if err != nil {
 		return ErrUnavailable
 	}

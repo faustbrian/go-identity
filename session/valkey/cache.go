@@ -193,7 +193,9 @@ func (c *Cache) fill(ctx context.Context, checkpoint Checkpoint, result session.
 
 // Invalidate fences exact-session entries and any in-flight tenant fills. Call
 // after primary revocation; success is cache invalidation, not durable revocation.
-// Unknown transport outcomes return ErrUnavailable, never rollback or authority.
+// An invalidation that may have applied without a usable reply returns
+// ErrOutcomeUnknown (which also matches ErrUnavailable), never rollback or
+// authority.
 func (c *Cache) Invalidate(ctx context.Context, tenant identity.TenantID, sessionID string) error {
 	return c.invalidate(ctx, tenant, "s", sessionID)
 }
