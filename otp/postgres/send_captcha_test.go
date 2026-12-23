@@ -135,7 +135,9 @@ func TestSendCaptchaVerdictSeparatesRejectionFromOutage(t *testing.T) {
 	if err := (&sendCaptchaVerdict{}).classify(cause); err != cause {
 		t.Fatal("non-provider failure was reclassified", err)
 	}
-	if !captchaOutage(risk.CaptchaObservation{Outcome: risk.CaptchaRejected}, cause) || captchaOutage(risk.CaptchaObservation{Outcome: risk.CaptchaRejected}, nil) || !captchaOutage(risk.CaptchaObservation{Outcome: risk.CaptchaUnavailable}, nil) {
+	// Provider adapters return their error alongside a rejected observation;
+	// that is still a definite rejection, while a deadline is an outage.
+	if captchaOutage(risk.CaptchaObservation{Outcome: risk.CaptchaRejected}, cause) || captchaOutage(risk.CaptchaObservation{Outcome: risk.CaptchaRejected}, nil) || !captchaOutage(risk.CaptchaObservation{Outcome: risk.CaptchaUnavailable}, nil) || !captchaOutage(risk.CaptchaObservation{Outcome: risk.CaptchaSolved}, context.DeadlineExceeded) {
 		t.Fatal("provider answer class misread")
 	}
 }

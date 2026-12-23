@@ -252,15 +252,7 @@ func (v *sendCaptchaVerdict) classify(err error) error {
 }
 
 func captchaOutage(o risk.CaptchaObservation, err error) bool {
-	switch {
-	case err != nil:
-		return true
-	case o.Outcome == risk.CaptchaUnavailable, o.Outcome == risk.CaptchaThrottled, o.Outcome == risk.CaptchaCancelled,
-		o.Outcome == risk.CaptchaAmbiguous, o.Outcome == risk.CaptchaMalformed, o.Outcome == risk.CaptchaUnsupported:
-		return true
-	default:
-		return false
-	}
+	return risk.CaptchaDenialOutage(o, err)
 }
 
 func (p *authenticationSendContributor) issueSendCaptcha(ctx context.Context, b identity.CommandBinding, attempt identity.CommandID, input risk.FlowContextInput, flow risk.FlowContext, verdict *sendCaptchaVerdict) (risk.CaptchaEvidenceUse, error) {
