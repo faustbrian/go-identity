@@ -76,6 +76,11 @@ type HTTPSocialOAuthConfiguration struct {
 	// requires SigninStart, existing-account Signin without Signup and a
 	// generic OIDC provider with platform audiences.
 	SigninToken bool
+	// LinkToken adds POST /v1/account/link-token and the token mode of
+	// link-start for signed-in platform clients that present a provider ID
+	// token. It requires LinkStart and a generic OIDC provider with platform
+	// audiences.
+	LinkToken bool
 }
 
 type socialOAuthState struct {
@@ -123,6 +128,12 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 		}
 		if h.SigninStart && (n.Signin == nil || !h.Callback || c.HTTPPreAuth == nil || c.HTTPPreAuth.Device == nil) {
 			return nil, invalid
+		}
+		if h.LinkToken {
+			verifier, ok := n.Providers[0].(oauth.TokenCredentialVerifier)
+			if !h.LinkStart || !ok || !verifier.AcceptsTokenCredentials() {
+				return nil, invalid
+			}
 		}
 		if h.SigninToken {
 			verifier, ok := n.Providers[0].(oauth.TokenCredentialVerifier)

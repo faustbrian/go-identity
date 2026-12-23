@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -531,6 +532,9 @@ type referenceSocialOIDCIssuer struct {
 	gate                atomic.Pointer[referenceSocialExchangeGate]
 	// authorizeSubject replaces the granted subject when set.
 	authorizeSubject atomic.Pointer[string]
+	// keySetOutage makes signature verification report an unavailable key
+	// source, not a signature that fails.
+	keySetOutage atomic.Bool
 }
 
 func configureReferenceSocialOIDC(t *testing.T, c *reference.StoreConfiguration, origin string, linkOnly, postAuthentication bool, proxyRedirect ...string) *referenceSocialOIDCIssuer {
@@ -700,6 +704,9 @@ func (p *referenceSocialOIDCIssuer) serve(w http.ResponseWriter, r *http.Request
 func (p *referenceSocialOIDCIssuer) VerifySignature(ctx context.Context, token string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if p.keySetOutage.Load() {
+		return nil, fmt.Errorf("controlled key source: %w", oauth.ErrKeySetUnavailable)
 	}
 	parts := strings.Split(token, ".")
 	invalid := errors.New("controlled provider signature invalid")

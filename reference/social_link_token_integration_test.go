@@ -1,0 +1,217 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"strings"
+	"testing"
+
+	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/oauth"
+	"github.com/faustbrian/go-identity/reference"
+)
+
+func TestReferencePostgresConfiguredOIDCLinkTokenHTTP(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCLinkToken: true}, true)
+}
+
+func TestReferenceLinkTokenOptInRefusals(t *testing.T) {
+	for _, reject := range []string{"no-start", "no-audience"} {
+		t.Run(reject, func(t *testing.T) {
+			proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCLinkToken: true, socialOIDCLinkTokenReject: reject}, true)
+		})
+	}
+}
+
+// rejectReferenceLinkToken breaks exactly one LinkToken prerequisite so
+// composition must refuse it.
+func rejectReferenceLinkToken(t *testing.T, c *reference.StoreConfiguration, reject string) {
+	t.Helper()
+	switch reject {
+	case "":
+	case "no-start":
+		c.HTTPSocialOAuth.LinkStart = false
+	case "no-audience":
+		c.SocialOAuth.Providers = []oauth.Provider{tokenlessProvider{c.SocialOAuth.Providers[0]}}
+	default:
+		t.Fatal("unknown link-token refusal row", reject)
+	}
+}
+
+// The real graph signs the user in with a password session first. That
+// session, and a second fresh session of the same user, drive the public
+// link-start token mode and link-token routes over HTTPS.
+func proveReferenceSocialLinkTokenHTTP(t *testing.T, ctx context.Context, base *http.Client, endpoint, origin string, provider *referenceSocialOIDCIssuer, user identity.UserID, cookies []*http.Cookie, csrf string, fresh func(...string) ([]*http.Cookie, string), d reference.ReferenceDependencies) {
+	t.Helper()
+	browser := func(session []*http.Cookie) *http.Client {
+		t.Helper()
+		jar, err := cookiejar.New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err := url.Parse(endpoint)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jar.SetCookies(target, session)
+		client := *base
+		client.Jar = jar
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		return &client
+	}
+	post := func(client *http.Client, path, synchronizer string, body any, headers map[string]string) (*http.Response, []byte) {
+		t.Helper()
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+path, strings.NewReader(string(encoded)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-CSRF-Token", synchronizer)
+		for name, value := range headers {
+			r.Header.Set(name, value)
+		}
+		out, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire, err := io.ReadAll(io.LimitReader(out.Body, 16385))
+		out.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out, wire
+	}
+	owner := browser(cookies)
+	startBody := map[string]any{"provider": "reference-oidc", "callback": origin + "/social/complete", "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true}
+	startToken := func(client *http.Client, synchronizer, key string) (string, string, string) {
+		t.Helper()
+		body := map[string]any{"mode": "token"}
+		for name, value := range startBody {
+			body[name] = value
+		}
+		out, wire := post(client, "/v1/account/link-start", synchronizer, body, map[string]string{"Idempotency-Key": key})
+		var result struct{ State, Nonce, TransactionID, RedirectURI string }
+		if out.StatusCode != 200 || json.Unmarshal(wire, &result) != nil || len(result.State) != 43 || len(result.Nonce) != 43 || result.TransactionID == "" || result.RedirectURI != "" {
+			t.Fatal("public token-mode link start failed", out.StatusCode, string(wire))
+		}
+		return result.State, result.Nonce, result.TransactionID
+	}
+	linkToken := func(client *http.Client, synchronizer, state string, token []byte) (*http.Response, []byte) {
+		t.Helper()
+		return post(client, "/v1/account/link-token", synchronizer, map[string]any{"state": state, "idToken": string(token), "audience": referencePlatformAudience}, nil)
+	}
+	refusal := func(out *http.Response, wire []byte, status int, code, why string) string {
+		t.Helper()
+		var body struct{ Error string }
+		if out.StatusCode != status || json.Unmarshal(wire, &body) != nil || body.Error != code || len(out.Cookies()) != 0 || out.Header.Get("Location") != "" {
+			t.Fatal(why, out.StatusCode, string(wire))
+		}
+		var headers []string
+		for _, name := range []string{"Content-Type", "Cache-Control", "Referrer-Policy", "X-Content-Type-Options", "Retry-After"} {
+			headers = append(headers, name+"="+out.Header.Get(name))
+		}
+		return strings.Join(headers, "\n") + "\n" + string(wire)
+	}
+	transactionState := func(transaction string) (intact, erased bool) {
+		t.Helper()
+		if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT version=1 AND secrets_erased_at IS NULL AND pkce_ciphertext IS NOT NULL AND state_proof_ciphertext IS NOT NULL, version=2 AND secrets_erased_at IS NOT NULL FROM identity_social.transactions WHERE transaction_id=$1`, transaction).Scan(&intact, &erased); err != nil {
+			t.Fatal(err)
+		}
+		return intact, erased
+	}
+
+	state, nonce, transaction := startToken(owner, csrf, "reference-link-token")
+	if again, againNonce, againID := startToken(owner, csrf, "reference-link-token"); again != state || againNonce != nonce || againID != transaction {
+		t.Fatal("token-mode link start retry replaced its transaction")
+	}
+
+	// Another fresh session of the same user cannot complete this session's
+	// transaction, and nothing about it is consumed.
+	otherCookies, otherCSRF := fresh()
+	other := browser(otherCookies)
+	out, wire := linkToken(other, otherCSRF, state, provider.platformIDToken(t, "token-linked-subject", nonce))
+	crossSession := refusal(out, wire, http.StatusForbidden, "denied", "another session completed the link transaction")
+	if intact, _ := transactionState(transaction); !intact {
+		t.Fatal("refused cross-session attempt consumed the transaction")
+	}
+
+	// A redirect-mode link transaction is never completed by a token.
+	redirect, redirectWire := post(owner, "/v1/account/link-start", csrf, startBody, map[string]string{"Idempotency-Key": "reference-link-redirect"})
+	var redirectStart struct{ RedirectURI, TransactionID string }
+	if redirect.StatusCode != 200 || json.Unmarshal(redirectWire, &redirectStart) != nil {
+		t.Fatal("public redirect link start failed", redirect.StatusCode)
+	}
+	authorize, err := url.Parse(redirectStart.RedirectURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, wire = linkToken(owner, csrf, authorize.Query().Get("state"), provider.platformIDToken(t, "token-linked-subject", authorize.Query().Get("nonce")))
+	crossMode := refusal(out, wire, http.StatusForbidden, "denied", "link-token completed a redirect-mode transaction")
+	if intact, _ := transactionState(redirectStart.TransactionID); !intact {
+		t.Fatal("refused cross-mode token consumed the redirect transaction")
+	}
+
+	// A key-set outage is retryable: it neither links nor burns the state.
+	outageState, outageNonce, outageTransaction := startToken(owner, csrf, "reference-link-token-outage")
+	provider.keySetOutage.Store(true)
+	out, wire = linkToken(owner, csrf, outageState, provider.platformIDToken(t, "token-linked-subject", outageNonce))
+	provider.keySetOutage.Store(false)
+	refusal(out, wire, http.StatusServiceUnavailable, "unavailable", "key-set outage was not a retryable unavailable outcome")
+	if intact, erased := transactionState(outageTransaction); !intact || erased {
+		t.Fatal("key-set outage burned the link transaction")
+	}
+
+	// A forged token is a definite refusal that closes its transaction; the
+	// same token and a corrected one are then replayed.
+	forgedState, forgedNonce, forgedTransaction := startToken(owner, csrf, "reference-link-token-forged")
+	otherKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := provider.signPlatformToken(t, platformToken{subject: "token-linked-subject", nonce: forgedNonce, key: otherKey, issuer: "https://other-provider.example"})
+	out, wire = linkToken(owner, csrf, forgedState, forged)
+	rejected := refusal(out, wire, http.StatusForbidden, "denied", "forged token was not a definite denial")
+	if _, erased := transactionState(forgedTransaction); !erased {
+		t.Fatal("rejected token left its transaction open")
+	}
+	out, wire = linkToken(owner, csrf, forgedState, forged)
+	refusal(out, wire, http.StatusConflict, "replayed", "same forged token retry was not replayed")
+	out, wire = linkToken(owner, csrf, forgedState, provider.platformIDToken(t, "token-linked-subject", forgedNonce))
+	refusal(out, wire, http.StatusConflict, "replayed", "corrected token reopened a refused transaction")
+
+	// The refused responses are indistinguishable to the caller.
+	if crossSession != crossMode || crossSession != rejected {
+		t.Fatalf("link-token refusals are distinguishable over HTTPS:\n%s\n---\n%s\n---\n%s", crossSession, crossMode, rejected)
+	}
+
+	// The owning session links the verified subject to its own user.
+	token := provider.platformIDToken(t, "token-linked-subject", nonce)
+	out, wire = linkToken(owner, csrf, state, token)
+	var linked struct{ Status, AccountID string }
+	if out.StatusCode != 200 || json.Unmarshal(wire, &linked) != nil || linked.Status != "linked" || linked.AccountID == "" || len(out.Cookies()) != 0 {
+		t.Fatal("public link-token did not link the account", out.StatusCode, string(wire))
+	}
+	var owned, vaulted int
+	if err := d.PostgreSQL.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.accounts WHERE tenant_id=$1 AND user_id=$2 AND account_id=$3 AND provider='reference-oidc' AND subject='token-linked-subject' AND linked),(SELECT count(*) FROM identity_social.token_sets WHERE tenant_id=$1 AND account_id=$3)`, otpTenant, user, linked.AccountID).Scan(&owned, &vaulted); err != nil || owned != 1 || vaulted != 0 {
+		t.Fatal("token link did not attach exactly one account to the owning user without stored tokens", owned, vaulted, err)
+	}
+	if _, erased := transactionState(transaction); !erased {
+		t.Fatal("token link retained one-use state custody")
+	}
+	out, wire = linkToken(owner, csrf, state, token)
+	refusal(out, wire, http.StatusConflict, "replayed", "replayed link token was not refused")
+}

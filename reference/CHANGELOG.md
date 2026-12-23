@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the opt-in `HTTPSocialOAuth.LinkToken` selection: token-mode link-start
+  and `POST /v1/account/link-token` for signed-in platform clients that
+  present a generic OIDC provider ID token. It requires `LinkStart` and a
+  provider with platform audiences.
+
 - Add `FeatureSet.Localization()`, the direct `identity.i18n.resolve`
   operation over the selected resolver: caller-supplied locale inputs, the
   configured fallback for an empty default, and a localized envelope keeping

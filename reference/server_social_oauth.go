@@ -30,7 +30,12 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 	}
 	var selection oauthhttp.FeatureConfig
 	if n.http.LinkStart {
-		selection.LinkStart = &config
+		linkStart := config
+		linkStart.LinkTokenMode = n.http.LinkToken
+		selection.LinkStart = &linkStart
+	}
+	if n.http.LinkToken {
+		selection.LinkToken = &oauthhttp.LinkTokenConfig{Network: network, Provider: n.profile, Source: n.owner, Complete: n.owner, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Now: time.Now, MaximumDuration: n.duration}
 	}
 	if n.http.Callback {
 		selection.Callback = &config

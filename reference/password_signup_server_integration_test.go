@@ -751,6 +751,8 @@ type signupGraphExtensions struct {
 	linkedAccountList                  bool
 	socialOIDCHTTPSignin               bool
 	socialOIDCHTTPSigninToken          bool
+	socialOIDCLinkToken                bool
+	socialOIDCLinkTokenReject          string
 	socialOIDCSigninTokenReject        string
 	socialOIDCHTTPRemember             bool
 	socialOIDCHTTPDenial               bool
@@ -1670,6 +1672,10 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			registeredProxy = []string{"https://production.example/oauth2/callback/proxy"}
 		}
 		socialIssuer = configureReferenceSocialOIDC(t, &c, socialOrigin, extensions.socialOIDCLinkOnly, extensions.socialOIDCPostAuth, registeredProxy...)
+		if extensions.socialOIDCLinkToken {
+			c.HTTPSocialOAuth.LinkToken = true
+			rejectReferenceLinkToken(t, &c, extensions.socialOIDCLinkTokenReject)
+		}
 		if extensions.socialNativeTokenOptionalExpiry {
 			c.SocialOAuth.RetainRefreshHistory = true
 		}
@@ -3676,7 +3682,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		}
 		return
 	}
-	if extensions.socialOIDCRejectSignin || extensions.socialOIDCSigninTokenReject != "" {
+	if extensions.socialOIDCRejectSignin || extensions.socialOIDCSigninTokenReject != "" || extensions.socialOIDCLinkTokenReject != "" {
 		var invalid identity.InvalidInputError
 		if !errors.As(err, &invalid) || invalid.Field != "reference_social_oauth" {
 			if err == nil {
@@ -4818,6 +4824,7 @@ END $$`); err != nil {
 		{"identity.account.link-start", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.LinkStart},
 		{"identity.oauth.signin-start", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.SigninStart},
 		{"identity.oauth.signin-token", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.SigninToken},
+		{"identity.account.link-token", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.LinkToken},
 		{"identity.oauth.callback", c.HTTPSocialOAuth != nil && c.HTTPSocialOAuth.Callback},
 		{"identity.oauth.onetap-start", c.HTTPOneTap != nil && c.HTTPOneTap.EnableStart},
 		{"identity.oauth.onetap-callback", c.HTTPOneTap != nil && c.HTTPOneTap.EnableCallback},
@@ -6226,6 +6233,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			}
 			if witness := extensions.socialNativeWitness; witness != nil {
 				witness(t, ctx, c, deps, origin, user, cookies, csrf)
+				return
+			}
+			if extensions.socialOIDCLinkToken {
+				proveReferenceSocialLinkTokenHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, cookies, csrf, fresh, deps)
 				return
 			}
 			if fixture := extensions.socialDiscord; fixture != nil {
