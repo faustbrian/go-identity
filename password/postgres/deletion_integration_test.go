@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"sync/atomic"
 	"testing"
@@ -152,7 +153,11 @@ func testDeletionNativePassword(t *testing.T, ctx context.Context, pool *databas
 	if err != nil {
 		t.Fatal(err)
 	}
-	coordinator, err := kernel.NewCoordinator(pool, registry, config.Coordinator)
+	// A short lease lets a repeated confirmation take over the pending
+	// reservation an in-Work outage left.
+	deletionCoordinator := config.Coordinator
+	deletionCoordinator.LeaseDuration = time.Second
+	coordinator, err := kernel.NewCoordinator(pool, registry, deletionCoordinator)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,8 +214,18 @@ func testDeletionNativePassword(t *testing.T, ctx context.Context, pool *databas
 	reused := spec
 	reused.Binding.CommandID, _ = identity.NewCommandID()
 	reusedCommand, _ := identity.NewDeletionRequestCommand(reused)
-	if replay, _, err := owner.Request(ctx, reusedCommand, input); err == nil || replay.Outcome == identity.CommitOutcomeCommitted {
-		t.Fatal("native password proof reused for another issuance")
+	// A spent proof is a definite refusal, journaled as such: a new command
+	// and its replay are both refused, not reported as an outage.
+	for range 2 {
+		if replay, _, err := owner.Request(ctx, reusedCommand, input); !errors.As(err, new(identity.ForbiddenError)) || replay.Outcome == identity.CommitOutcomeCommitted {
+			t.Fatal("native password proof reused for another issuance, or refused as an outage", err)
+		}
+	}
+	if raw, _ := base64.RawURLEncoding.DecodeString(string(reused.Binding.CommandID)); true {
+		var state, class string
+		if err := pool.Raw().QueryRow(ctx, `SELECT state,coalesce(terminal_class,'') FROM identity.commands WHERE tenant_id=$1 AND command_id=$2`, string(original.TenantID), raw).Scan(&state, &class); err != nil || state != "aborted" || class != "denied" {
+			t.Fatal("spent proof refusal not journaled as denied", state, class, err)
+		}
 	}
 	grant, origin, _, err := issuer.ReadIssuanceOrigin(ctx, pool, confirmation, identity.DeletionConfirmOperation)
 	if err != nil || origin != id {
@@ -234,8 +249,8 @@ func testDeletionNativePassword(t *testing.T, ctx context.Context, pool *databas
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET version=version+1 WHERE tenant_id=$1 AND user_id=$2`, string(original.TenantID), string(original.UserID)); err != nil {
 		t.Fatal(err)
 	}
-	if denied, err := owner.Confirm(ctx, confirm, input); err == nil || denied.Outcome == identity.CommitOutcomeCommitted {
-		t.Fatal("stale primary identity version admitted confirmation")
+	if denied, err := owner.Confirm(ctx, confirm, input); !errors.As(err, new(identity.ForbiddenError)) || denied.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("stale primary identity version admitted confirmation, or refused it as an outage", err)
 	}
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET version=version-1 WHERE tenant_id=$1 AND user_id=$2`, string(original.TenantID), string(original.UserID)); err != nil {
 		t.Fatal(err)
@@ -251,7 +266,134 @@ func testDeletionNativePassword(t *testing.T, ctx context.Context, pool *databas
 	if err := pool.Raw().QueryRow(ctx, `SELECT status,privacy_disposition FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(original.TenantID), string(original.UserID)).Scan(&outageStatus, &outageDisposition); err != nil || outageStatus != "active" || outageDisposition == "deletion-pending" {
 		t.Fatal("authorization outage changed the identity", err, outageStatus, outageDisposition)
 	}
-	confirmed, err := owner.Confirm(ctx, confirm, input)
+	// A legal-hold version that moves after the pre-Work admission read is
+	// refused only inside Work. Holding the confirmation's one-use row stops
+	// the confirmation at its reservation, after that read; the version moves
+	// before the hold is released. The refusal is journaled as denied and
+	// changes nothing.
+	journal := func(id identity.CommandID) (string, string) {
+		t.Helper()
+		raw, err := base64.RawURLEncoding.DecodeString(string(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var state, class string
+		if err := pool.Raw().QueryRow(ctx, `SELECT state,coalesce(terminal_class,'') FROM identity.commands WHERE tenant_id=$1 AND command_id=$2`, string(original.TenantID), raw).Scan(&state, &class); err != nil {
+			t.Fatal(err)
+		}
+		return state, class
+	}
+	hold := func(delta string) {
+		t.Helper()
+		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold_version=legal_hold_version`+delta+` WHERE tenant_id=$1 AND user_id=$2`, string(original.TenantID), string(original.UserID)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	racedBinding := confirmBinding
+	racedBinding.CommandID, _ = identity.NewCommandID()
+	raced, err := identity.NewDeletionConfirmCommand(identity.DeletionConfirmCommandSpec{Binding: racedBinding, Request: spec, Grant: grant}, confirmation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holder.Exec(ctx, `SELECT 1 FROM public.capability_identity_one_use WHERE tenant_id=$1 AND purpose='identity.deletion.confirm' FOR UPDATE`, string(original.TenantID)); err != nil {
+		t.Fatal(err)
+	}
+	type confirmOutcome struct {
+		result identity.CommandResult
+		err    error
+	}
+	done := make(chan confirmOutcome, 1)
+	go func() {
+		result, err := owner.Confirm(ctx, raced, input)
+		done <- confirmOutcome{result, err}
+	}()
+	for waiting := false; !waiting; {
+		if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%capability_identity_one_use%')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if !waiting {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if _, err := holder.Exec(ctx, `UPDATE identity.users SET legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2`, string(original.TenantID), string(original.UserID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-done; !errors.As(got.err, new(identity.ForbiddenError)) || got.result.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("legal-hold version moved under the lock was admitted or refused as an outage", got.err)
+	}
+	if state, class := journal(racedBinding.CommandID); state != "aborted" || class != "denied" {
+		t.Fatal("Work-only confirmation refusal not journaled as denied", state, class)
+	}
+	if err := pool.Raw().QueryRow(ctx, `SELECT status,privacy_disposition FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(original.TenantID), string(original.UserID)).Scan(&status, &disposition); err != nil || status != "active" || disposition != "idle" {
+		t.Fatal("refused confirmation changed the identity", err)
+	}
+	hold("-1")
+	if denied, err := owner.Confirm(ctx, raced, input); !errors.As(err, new(identity.ForbiddenError)) || denied.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("journaled confirmation denial did not replay as a denial", err)
+	}
+	// The refusal spent that confirmation; the user requests again with a
+	// fresh password proof and confirms the new one.
+	reverified, err := workflow.Verify(ctx, password.CookieVerificationRequest{Request: password.VerificationRequest{TenantID: original.TenantID, Session: bearer.NewBearerCredential(wire), Password: request.Password,
+		Target: password.VerificationTarget{Purpose: target.Purpose, Action: target.Action, Audience: target.Audience}, Caller: caller, Network: request.Network, Device: request.Device}, CSRFToken: authenticated.CSRFToken})
+	if err != nil || reverified.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("second password proof", err)
+	}
+	again := spec
+	again.Binding.CommandID, _ = identity.NewCommandID()
+	again.Binding.CorrelationID = string(again.Binding.CommandID)
+	againCommand, err := identity.NewDeletionRequestCommand(again)
+	if err != nil {
+		t.Fatal(err)
+	}
+	againInput := input
+	againInput.Proof, againInput.Caller.Request.Action = reverified.Proof, identity.DeletionRequestOperation
+	if requested, issued, err := owner.Request(ctx, againCommand, againInput); err != nil || requested.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("second deletion request", err)
+	} else {
+		confirmation = issued
+	}
+	if grant, _, _, err = issuer.ReadIssuanceOrigin(ctx, pool, confirmation, identity.DeletionConfirmOperation); err != nil {
+		t.Fatal(err)
+	}
+	confirmBinding.CommandID, _ = identity.NewCommandID()
+	if confirm, err = identity.NewDeletionConfirmCommand(identity.DeletionConfirmCommandSpec{Binding: confirmBinding, Request: again, Grant: grant}, confirmation); err != nil {
+		t.Fatal(err)
+	}
+	// An outage inside Work does not spend the confirmation: the outcome is
+	// unknown, the journal stays pending with the capability reserved, and
+	// repeating the same confirmation completes it once the lease has passed.
+	if _, err := pool.Raw().Exec(ctx, `CREATE FUNCTION public.deletion_outage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic deletion outage'; END $$;
+CREATE TRIGGER deletion_outage BEFORE INSERT ON identity.deletion_cascades FOR EACH ROW EXECUTE FUNCTION public.deletion_outage()`); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := owner.Confirm(ctx, confirm, input); !errors.As(err, new(identity.UnknownCommitError)) || out.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("in-Work outage was not an unknown outcome", err, out.Outcome)
+	}
+	if state, _ := journal(confirmBinding.CommandID); state != "pending" {
+		t.Fatal("in-Work outage closed the confirmation journal", state)
+	}
+	var reserved int
+	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM public.capability_identity_one_use WHERE tenant_id=$1 AND purpose='identity.deletion.confirm' AND state='reserved'`, string(original.TenantID)).Scan(&reserved); err != nil || reserved != 1 {
+		t.Fatal("in-Work outage did not keep the capability reserved", reserved, err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `DROP TRIGGER deletion_outage ON identity.deletion_cascades; DROP FUNCTION public.deletion_outage()`); err != nil {
+		t.Fatal(err)
+	}
+	var confirmed identity.CommandResult
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		confirmed, err = owner.Confirm(ctx, confirm, input)
+		// The pending lease answers in progress until it passes.
+		if err == nil && confirmed.Outcome != identity.CommitOutcomeInProgress || err != nil && !errors.As(err, new(identity.UnknownCommitError)) || time.Now().After(deadline) {
+			break
+		}
+	}
 	if err != nil || confirmed.Outcome != identity.CommitOutcomeCommitted || confirmed.Deletion == nil || confirmed.Deletion.Status != identity.RevocationPending {
 		t.Fatal("native pending admission", confirmed.Outcome, err)
 	}
