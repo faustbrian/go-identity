@@ -29,3 +29,11 @@ func TestPlatformSubjectsCoverEveryCatalogAction(t *testing.T) {
 		t.Fatal("non-catalog operation treated as a platform catalog command")
 	}
 }
+
+func TestPlatformRoleAuditNamesTheRole(t *testing.T) {
+	item := &platformRoleItem{statements: nil}
+	attributes := item.audit(&platformPhase{record: "billing.reader"})
+	if attributes["platform.role.id"] != "billing.reader" || attributes["platform.role.statement_count"] != "0" {
+		t.Fatal("role audit attributes", attributes)
+	}
+}

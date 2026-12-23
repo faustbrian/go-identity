@@ -60,7 +60,10 @@ type PlatformRoleUpdateRequest struct {
 	StatementIDs    []authorization.StatementID
 }
 
-// PlatformRoleImpact is what a role update changes for its holders.
+// PlatformRoleImpact is what a role update changes for its holders. The
+// count is exact at commit only if every tenant's AdminRoleService uses the
+// same PlatformCatalog, whose revision lock orders role sets against the
+// update.
 // AddedStatements and RemovedStatements are sorted. Assignments counts the
 // direct user role assignments, across every tenant, that hold the role when
 // the update commits, up to PlatformRoleImpactLimit; AssignmentsTruncated
@@ -162,8 +165,9 @@ func (i *platformRoleItem) intent(p *platformPhase) []identity.FeatureField {
 	}
 }
 
-func (i *platformRoleItem) audit(*platformPhase) map[string]string {
-	return map[string]string{"platform.role.statement_count": strconv.Itoa(len(i.statements))}
+// audit names the role itself, since the audit subject is the role's key.
+func (i *platformRoleItem) audit(p *platformPhase) map[string]string {
+	return map[string]string{"platform.role.id": p.record, "platform.role.statement_count": strconv.Itoa(len(i.statements))}
 }
 
 // preflight refuses, before reservation, what the current catalog already
@@ -287,9 +291,11 @@ func (i *platformRoleItem) apply(ctx context.Context, w Work, p *platformPhase, 
 // countRoleAssignments counts, up to one past the impact limit, the direct
 // user role assignments in every tenant that hold role. It runs under the
 // exclusive catalog revision lock, which a concurrent role set must share
-// before it writes, so the count is the one at commit. The containment
-// filter is served by the user_role_assignments_role_ids_gin index, and the
-// LIMIT stops the heap reads at 1001 holders.
+// before it writes, so the count is the one at commit. That holds only if
+// every tenant's AdminRoleService uses this PlatformCatalog as its catalog: a
+// role set under another catalog takes no share lock on this revision. The
+// containment filter is served by the user_role_assignments_role_ids_gin
+// index, and the LIMIT stops the heap reads at 1001 holders.
 func countRoleAssignments(ctx context.Context, w Work, role authorization.RoleID) (int, error) {
 	rows, err := w.Query(ctx, `SELECT count(*) FROM (SELECT 1 FROM identity.user_role_assignments WHERE role_ids @> jsonb_build_array($1::text) LIMIT 1001) held`, string(role))
 	if err != nil {

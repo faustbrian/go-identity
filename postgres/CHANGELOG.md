@@ -13,7 +13,11 @@
   `PlatformRoleImpactMigrationSource` adds the append-only impact history a
   same-key retry replays. Role commands use a digest of the role ID as their
   RecordID and audit subject, since role IDs may hold characters audit
-  subject IDs refuse; their receipts are authorized on that key.
+  subject IDs refuse; their receipts are authorized on that key, and the audit
+  names the role in `platform.role.id`. The impact count is exact only if
+  every tenant's `AdminRoleService` uses the same `PlatformCatalog`. The
+  platform catalog denial log field `statement_id` is now `record_id`, with
+  a new `subject_type` field.
 
 - Add `AdminRoleService.AdminUserRoleSetWithAdmission`: an `admit` hook runs
   first inside the role set's Work, before the catalog check and the user
