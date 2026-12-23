@@ -291,9 +291,9 @@ func TestOneTapLinkStartBindsFlowToSignedInUser(t *testing.T) {
 	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=1 WHERE tenant_id=$1 AND user_id='AAAAAAAAAAAAAAAAAAAAEw'`, oneTapStartTenant); err != nil {
 		t.Fatal(err)
 	}
-	var denied identity.ProofDeniedError
-	if _, err := f.link.StartLink(ctx, f.request(t, "link-mfa-enrolled")); !errors.As(err, &denied) {
-		t.Fatal("an MFA-enrolled user's link start was not a definite denial", err)
+	//glippy:ignore error-comparison -- the kernel passes only the bare denial; a wrapped one must fail here.
+	if _, err := f.link.StartLink(ctx, f.request(t, "link-mfa-enrolled")); err != (identity.ProofDeniedError{}) {
+		t.Fatal("an MFA-enrolled user's link start was not a bare definite denial", err)
 	}
 	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET active_factors=0 WHERE tenant_id=$1 AND user_id='AAAAAAAAAAAAAAAAAAAAEw'`, oneTapStartTenant); err != nil {
 		t.Fatal(err)
@@ -338,6 +338,18 @@ func TestOneTapLinkStartBindsFlowToSignedInUser(t *testing.T) {
 	}
 	if flows, _, linkGrants := oneTapLinkStartCounts(t, f); flows != flowsBefore+1 || linkGrants != 1 {
 		t.Fatal("the link retry duplicated effects", flows, linkGrants)
+	}
+
+	// A missing MFA authority row is permanent and equally a definite denial.
+	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, oneTapStartTenant, oneTapLinkUser); err != nil {
+		t.Fatal(err)
+	}
+	//glippy:ignore error-comparison -- the kernel passes only the bare denial; a wrapped one must fail here.
+	if _, err := f.link.StartLink(ctx, f.request(t, "link-mfa-absent")); err != (identity.ProofDeniedError{}) {
+		t.Fatal("a link start without MFA authority was not a bare definite denial", err)
+	}
+	if flows, _, linkGrants := oneTapLinkStartCounts(t, f); flows != flowsBefore+1 || linkGrants != 1 {
+		t.Fatal("a link start without MFA authority left effects", flows, linkGrants)
 	}
 }
 

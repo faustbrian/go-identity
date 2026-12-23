@@ -4,7 +4,8 @@
 
 - A signed-in One Tap link start by a user without known-empty MFA is now a
   definite `identity.ProofDeniedError` instead of a redacted unavailable
-  error. Requires the kernel that passes that denial.
+  error. A user with no MFA authority row is denied the same way, since that
+  state is permanent. Requires the kernel that passes that denial.
 
 - Add `NewAssertionOneTapLinkCompletionService` and
   `OneTapLinkCompletionService.Link`, the signed-in One Tap link callback. It
