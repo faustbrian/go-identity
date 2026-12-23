@@ -282,6 +282,55 @@ func csrfSpec(s Session) CSRFStateSpec {
 	return state.state.spec
 }
 
+// DeadlineInstant returns the instant at which a check reading now judges
+// this session. A sign-in stamps IssuedAt, LastActivityAt and the
+// authentication time (the proof's issue time, the anonymous creation time or
+// the OTP or magic-link authentication time) on either the application clock
+// or the database clock, so a check on the other clock cannot order them. It
+// is identity.DeadlineInstant over those three times: pass the result to
+// Lifetime instead of now. A stamp up to identity.MaximumStampLead ahead of
+// now is admitted, and every deadline is still judged no earlier than now.
+//
+// A stamp further ahead returns identity.ErrStampAhead, a zero now returns
+// identity.ErrInvalidDeadlineTime, and a zero Session returns
+// ErrInvalidSession.
+func (s Session) DeadlineInstant(now time.Time) (time.Time, error) {
+	if s.state == nil {
+		return time.Time{}, ErrInvalidSession
+	}
+	p := s.state.spec
+	return identity.DeadlineInstant(now, p.IssuedAt, p.LastActivityAt, s.authenticatedAt())
+}
+
+// LifetimeAcross evaluates Lifetime at s.DeadlineInstant(now). Use it wherever
+// a check reads one clock and the session may have been stamped on another:
+// the database clock, or another application host. A stamp up to
+// identity.MaximumStampLead ahead of now is admitted, and every deadline is
+// still judged no earlier than now. An exact Lifetime(now) is reserved for a
+// check that reads the very clock that stamped the session. A zero now or a
+// stamp beyond the lead returns ErrInvalidTime, as Lifetime does for an
+// invalid timeline, joined with identity.ErrInvalidDeadlineTime or
+// identity.ErrStampAhead; a zero Session returns ErrInvalidSession.
+func (s Session) LifetimeAcross(now time.Time) (Lifetime, error) {
+	at, err := s.acrossInstant(now)
+	if err != nil {
+		return Lifetime{}, err
+	}
+	return s.Lifetime(at)
+}
+
+// acrossInstant is DeadlineInstant with LifetimeAcross's error identities.
+func (s Session) acrossInstant(now time.Time) (time.Time, error) {
+	at, err := s.DeadlineInstant(now)
+	if errors.Is(err, ErrInvalidSession) {
+		return time.Time{}, err
+	}
+	if err != nil {
+		return time.Time{}, errors.Join(ErrInvalidTime, err)
+	}
+	return at, nil
+}
+
 // Lifetime evaluates only recorded timestamps and immutable lifetime policy.
 // It does not check active status, proof authority, revocation, versions or a
 // store; positive output must never be used alone to authenticate a credential.

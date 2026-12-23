@@ -1,10 +1,6 @@
 package session
 
-import (
-	"time"
-
-	identity "github.com/faustbrian/go-identity"
-)
+import "time"
 
 // databaseStamped reports whether this issuer's sessions are stamped on
 // database time while the issuer judges them on its application clock, and
@@ -32,11 +28,7 @@ func (s *SessionIssuer) issuanceInstant(record Session, now time.Time) (time.Tim
 	if !s.databaseStamped() {
 		return now, nil
 	}
-	spec, err := record.Bindings()
-	if err != nil {
-		return time.Time{}, ErrInvalidIssuance
-	}
-	at, err := identity.DeadlineInstant(now, spec.IssuedAt, spec.LastActivityAt, record.authenticatedAt())
+	at, err := record.DeadlineInstant(now)
 	if err != nil {
 		return time.Time{}, ErrInvalidIssuance
 	}
