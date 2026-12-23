@@ -11,12 +11,20 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
+var roleSetIntent = [32]byte{9}
+
 func TestAdminRoleSetAdmissionChecksTheStoredSynchronizer(t *testing.T) {
 	f := apiKeyExpiryAdministratorFixture(t)
 	caller := f.get(t)
-	admission, err := f.service.PrepareAdminRoleSet(caller, f.spec.TenantID, f.token, f.key)
+	admission, err := f.service.PrepareAdminRoleSet(caller, f.spec.TenantID, roleSetIntent, f.token, f.key)
 	if err != nil {
 		t.Fatal("original password/TOTP administrator denied", err)
+	}
+	if admission.Intent() != roleSetIntent {
+		t.Fatal("admission lost its request intent")
+	}
+	if _, err := f.service.PrepareAdminRoleSet(caller, f.spec.TenantID, [32]byte{}, f.token, f.key); err == nil {
+		t.Fatal("admission prepared without a request intent")
 	}
 	tenant, actor, ok := admission.Actor()
 	if !ok || tenant != f.spec.TenantID || actor != f.spec.UserID || !admission.ValidUntil().Equal(caller.ValidUntil()) || admission.Validate(f.service, f.clock.now) != nil {
@@ -31,17 +39,17 @@ func TestAdminRoleSetAdmissionChecksTheStoredSynchronizer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := f.service.PrepareAdminRoleSet(caller, f.spec.TenantID, other, f.key); !errors.Is(err, session.ErrCSRFDenied) || got != (session.AdminRoleSetAdmission{}) {
+	if got, err := f.service.PrepareAdminRoleSet(caller, f.spec.TenantID, roleSetIntent, other, f.key); !errors.Is(err, session.ErrCSRFDenied) || got != (session.AdminRoleSetAdmission{}) {
 		t.Fatal("a token other than the stored synchronizer admitted", err)
 	}
 	otherKey, err := session.NewCSRFKey(2, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.PrepareAdminRoleSet(caller, f.spec.TenantID, f.token, otherKey); !errors.Is(err, session.ErrCSRFDenied) {
+	if _, err := f.service.PrepareAdminRoleSet(caller, f.spec.TenantID, roleSetIntent, f.token, otherKey); !errors.Is(err, session.ErrCSRFDenied) {
 		t.Fatal("synchronizer checked under another key", err)
 	}
-	if _, err := f.service.PrepareAdminRoleSet(caller, "other-tenant", f.token, f.key); err == nil {
+	if _, err := f.service.PrepareAdminRoleSet(caller, "other-tenant", roleSetIntent, f.token, f.key); err == nil {
 		t.Fatal("admission prepared for another tenant")
 	}
 	foreign, err := session.NewSessionService(f.reader, f.config)
@@ -51,7 +59,7 @@ func TestAdminRoleSetAdmissionChecksTheStoredSynchronizer(t *testing.T) {
 	if admission.Validate(foreign, f.clock.now) == nil {
 		t.Fatal("foreign service adopted administrator custody")
 	}
-	if _, err := foreign.PrepareAdminRoleSet(caller, f.spec.TenantID, f.token, f.key); err == nil {
+	if _, err := foreign.PrepareAdminRoleSet(caller, f.spec.TenantID, roleSetIntent, f.token, f.key); err == nil {
 		t.Fatal("foreign service prepared another service's caller")
 	}
 	f.clock.now = caller.ValidUntil()
@@ -72,10 +80,10 @@ func TestAdminRoleSetAdmissionChecksTheStoredSynchronizer(t *testing.T) {
 		}
 	}
 	var zero session.AdminRoleSetAdmission
-	if _, _, ok := zero.Actor(); ok || zero.Caller() != (session.Session{}) || !zero.ValidUntil().IsZero() || zero.Validate(f.service, f.clock.now) == nil {
+	if _, _, ok := zero.Actor(); ok || zero.Caller() != (session.Session{}) || zero.Intent() != ([32]byte{}) || !zero.ValidUntil().IsZero() || zero.Validate(f.service, f.clock.now) == nil {
 		t.Fatal("zero admission admitted or disclosed state")
 	}
-	if _, err := f.service.PrepareAdminRoleSet(session.GetResult{}, f.spec.TenantID, f.token, f.key); err == nil {
+	if _, err := f.service.PrepareAdminRoleSet(session.GetResult{}, f.spec.TenantID, roleSetIntent, f.token, f.key); err == nil {
 		t.Fatal("zero caller admitted")
 	}
 }
@@ -102,7 +110,7 @@ func TestAdminRoleSetAdmissionRequiresTheAdministratorWriteProfile(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, err := f.service.PrepareAdminRoleSet(caller, identity.TenantID(f.spec.TenantID), f.token, f.key); err == nil || got != (session.AdminRoleSetAdmission{}) {
+			if got, err := f.service.PrepareAdminRoleSet(caller, identity.TenantID(f.spec.TenantID), roleSetIntent, f.token, f.key); err == nil || got != (session.AdminRoleSetAdmission{}) {
 				t.Fatal("administrator write profile not enforced", mode)
 			}
 		})

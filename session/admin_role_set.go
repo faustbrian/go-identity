@@ -8,10 +8,12 @@ import (
 )
 
 // AdminRoleSetAdmission holds original ordinary password/TOTP cookie custody
-// for one identity.admin.user-role-set attempt whose stored synchronizer was
-// checked. Zero is invalid; copies do not renew the original admission. It is
-// not role-assignment permission: the native owner still authorizes the actor,
-// enforces no-escalation and fences the actor's current authority.
+// bound to one identity.admin.user-role-set request intent, whose stored
+// synchronizer was checked. Zero is invalid; copies do not renew the original
+// admission. It is not role-assignment permission: the native owner still
+// authorizes the actor, enforces no-escalation, fences the actor's current
+// authority and, inside its Work, rechecks the stored session and
+// synchronizer and compares the intent with the request it executes.
 type AdminRoleSetAdmission struct{ state *adminRoleSetAdmissionState }
 
 type adminRoleSetAdmissionState struct {
@@ -19,21 +21,24 @@ type adminRoleSetAdmissionState struct {
 	tenant identity.TenantID
 	actor  identity.UserID
 	csrf   CSRFToken
+	intent [32]byte
 }
 
 // PrepareAdminRoleSet checks that caller is this service's original
 // administrator cookie session on tenant under the administrator-write
 // profile (a fresh password session with a TOTP confirmation under fifteen
-// minutes old) and that token matches its stored CSRF synchronizer. The
-// actor is the caller's own user. This performs no IO, authorization
-// decision or durable effect.
-func (s *SessionService) PrepareAdminRoleSet(caller GetResult, tenant identity.TenantID, token CSRFToken, key CSRFKey) (out AdminRoleSetAdmission, err error) {
+// minutes old) and that token matches its stored CSRF synchronizer. intent
+// is the transport's non-zero digest of the exact request (target, sets,
+// expected version and request key); the admission is bound to it. The actor
+// is the caller's own user. This performs no IO, authorization decision or
+// durable effect.
+func (s *SessionService) PrepareAdminRoleSet(caller GetResult, tenant identity.TenantID, intent [32]byte, token CSRFToken, key CSRFKey) (out AdminRoleSetAdmission, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = AdminRoleSetAdmission{}, ErrUnavailable
 		}
 	}()
-	if !s.Configured() || caller.Session.state == nil {
+	if !s.Configured() || caller.Session.state == nil || intent == ([32]byte{}) {
 		return out, ErrUnauthenticated
 	}
 	source, err := caller.Session.Bindings()
@@ -48,7 +53,7 @@ func (s *SessionService) PrepareAdminRoleSet(caller GetResult, tenant identity.T
 	if caller.Session.CSRFState().Check(csrf, token, key) != nil {
 		return out, ErrCSRFDenied
 	}
-	return AdminRoleSetAdmission{state: &adminRoleSetAdmissionState{caller: caller, tenant: tenant, actor: source.UserID, csrf: token}}, nil
+	return AdminRoleSetAdmission{state: &adminRoleSetAdmissionState{caller: caller, tenant: tenant, actor: source.UserID, csrf: token, intent: intent}}, nil
 }
 
 // Validate checks this service's original, still-fresh administrator
@@ -86,6 +91,15 @@ func (a AdminRoleSetAdmission) CSRFToken() CSRFToken {
 		return CSRFToken{}
 	}
 	return a.state.csrf
+}
+
+// Intent returns the request intent digest the admission is bound to; the
+// native owner compares it with the request it executes.
+func (a AdminRoleSetAdmission) Intent() [32]byte {
+	if a.state == nil {
+		return [32]byte{}
+	}
+	return a.state.intent
 }
 
 // ValidUntil returns the original exclusive deadline, never current permission.

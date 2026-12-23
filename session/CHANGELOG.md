@@ -7,8 +7,9 @@
   profile (fresh password session, TOTP under fifteen minutes old) with its
   stored CSRF synchronizer checked, for `identity.admin.user-role-set`. The
   actor is the caller's own user; the admission grants no role permission.
-  `Caller` and `CSRFToken` let the native owner recheck the stored session
-  and synchronizer inside its protected Work.
+  The admission is bound to the transport's request intent digest
+  (`Intent`); `Caller` and `CSRFToken` let the native owner recheck the
+  stored session and synchronizer inside its protected Work.
 
 - Add `GetResult.Validate()`: `ValidateAt` on the clock of the service that
   accepted the result. A check whose own reading is database time validates
