@@ -61,17 +61,22 @@ func TestPlatformRoleDeleteRetiresDrainsAndRemoves(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	draining, err := f.deleteRole(t, "root", "billing.reader", 1, "")
-	if err != nil || draining.Phase != PlatformDeletionDraining || draining.Holders != 1 || f.versions(t) != 5 {
-		t.Fatal("drain report", draining, err)
-	}
 	if _, err := f.deleteRole(t, "root", "billing.reader", 1, "billing.other"); !errors.As(err, new(identity.ConflictError)) {
 		t.Fatal("changed disposition continued", err)
 	}
 	if _, err := f.deleteRole(t, "reader", "billing.reader", 1, ""); !errors.As(err, new(identity.ForbiddenError)) {
-		t.Fatal("unauthorized delete report", err)
+		t.Fatal("unauthorized delete step", err)
 	}
-	f.holdRole(t, "tenant-a", "u1", `[]`)
+	// The drain rewrites the holder through its own command in its tenant,
+	// though the platform actor is no user there.
+	draining, err := f.deleteRole(t, "root", "billing.reader", 1, "")
+	if err != nil || draining.Phase != PlatformDeletionDraining || draining.Rewritten != 1 || draining.Holders != 0 || draining.BlockedTenants != 0 || f.versions(t) != 5 {
+		t.Fatal("drain", draining, err)
+	}
+	var roles, actor, authority string
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT a.role_ids::text,x.actor_id,u.authority_version::text FROM identity.user_role_assignments a JOIN identity.user_role_assignment_updates x USING(tenant_id,user_id) JOIN identity.users u USING(tenant_id,user_id) WHERE a.tenant_id='tenant-a' AND a.user_id='u1'`).Scan(&roles, &actor, &authority); err != nil || roles != "[]" || actor != "root" || authority != "2" {
+		t.Fatal("holder not rewritten with history and authority advance", roles, actor, authority, err)
+	}
 	deleted, err := f.deleteRole(t, "root", "billing.reader", 1, "")
 	if err != nil || deleted.Phase != PlatformDeletionDeleted || deleted.PolicyVersion != 6 || f.checkDigest(t) != 6 {
 		t.Fatal("remove", deleted, err)
@@ -127,6 +132,38 @@ func TestPlatformRoleDeleteRefusals(t *testing.T) {
 	}
 }
 
+func TestPlatformRoleDeleteDrainsWithReplacementAcrossTenants(t *testing.T) {
+	f := newPlatformStatementFixture(t)
+	for _, id := range []authorization.RoleID{"billing.reader", "billing.other"} {
+		if _, err := f.createRole(t, "create-"+string(id), id, "Role"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.holdRole(t, "tenant-a", "u1", `["billing.reader"]`)
+	f.holdRole(t, "tenant-b", "u2", `["auditor","billing.other","billing.reader"]`)
+	f.holdRole(t, "tenant-b", "u3", `["auditor"]`)
+	if out, err := f.deleteRole(t, "root", "billing.reader", 1, "billing.other"); err != nil || out.Phase != PlatformDeletionRetiring || out.Holders != 2 {
+		t.Fatal("retire", out, err)
+	}
+	out, err := f.deleteRole(t, "root", "billing.reader", 1, "billing.other")
+	if err != nil || out.Phase != PlatformDeletionDraining || out.Rewritten != 2 || out.Holders != 0 {
+		t.Fatal("drain with replacement", out, err)
+	}
+	for user, want := range map[string]string{"u1": `["billing.other"]`, "u2": `["auditor", "billing.other"]`, "u3": `["auditor"]`} {
+		var roles string
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT role_ids::text FROM identity.user_role_assignments WHERE user_id=$1`, user).Scan(&roles); err != nil || roles != want {
+			t.Fatal("replacement", user, roles, err)
+		}
+	}
+	if out, err := f.deleteRole(t, "root", "billing.reader", 1, "billing.other"); err != nil || out.Phase != PlatformDeletionDeleted {
+		t.Fatal("remove after drain", out, err)
+	}
+	var updates int
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM identity.user_role_assignment_updates`).Scan(&updates); err != nil || updates != 2 {
+		t.Fatal("one update row per rewritten holder", updates, err)
+	}
+}
+
 func TestPlatformStatementDeleteDetachesFromRoles(t *testing.T) {
 	f := newPlatformStatementFixture(t)
 	a, b := f.twoStatements(t)
@@ -176,10 +213,51 @@ func TestPlatformStatementDeleteDetachesFromRoles(t *testing.T) {
 	if out, err := f.deleteStatement(t, c.Statement.StatementID, 1, false); err != nil || out.Phase != PlatformDeletionRetiring || out.Holders != 1 {
 		t.Fatal("retire held statement", out, err)
 	}
-	if out, err := f.deleteStatement(t, c.Statement.StatementID, 1, false); err != nil || out.Phase != PlatformDeletionDraining || out.Holders != 1 {
-		t.Fatal("held statement drain report", out, err)
+	if out, err := f.deleteStatement(t, c.Statement.StatementID, 1, false); err != nil || out.Phase != PlatformDeletionDraining || out.Rewritten != 1 || out.Holders != 0 {
+		t.Fatal("held statement drain", out, err)
+	}
+	if out, err := f.deleteStatement(t, c.Statement.StatementID, 1, false); err != nil || out.Phase != PlatformDeletionDeleted {
+		t.Fatal("held statement removed after drain", out, err)
 	}
 	if roles, err := f.service.rolesBindingAt(f.ctx, a, f.checkDigest(t)); err != nil || !slices.Equal(roles, []authorization.RoleID{"billing.reader"}) {
 		t.Fatal("remaining binding", roles, err)
+	}
+}
+
+func TestPlatformDrainBlocksAndRefusesWithoutAuthority(t *testing.T) {
+	f := newPlatformStatementFixture(t)
+	for _, id := range []authorization.RoleID{"billing.reader", "billing.other"} {
+		if _, err := f.createRole(t, "create-"+string(id), id, "Role"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.holdRole(t, "tenant-a", "u1", `["billing.reader"]`)
+	f.holdRole(t, "tenant-b", "u2", `["billing.reader"]`)
+	if _, err := f.deleteRole(t, "root", "billing.reader", 1, "billing.other"); err != nil {
+		t.Fatal(err)
+	}
+	// Without a recorded deletion of this item the drain operation refuses:
+	// it is never a general role set.
+	p := &platformPhase{service: f.service, action: platformRoleDeleteAction, actorSubject: platformActor("root"), record: "billing.other"}
+	if err := f.service.authorize(f.ctx, p, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.holdRole(t, "tenant-a", "u9", `["billing.other"]`)
+	forged := platformDeletion{kind: "role", action: platformRoleDeleteAction, id: "billing.other", from: 1}
+	if err := f.service.drainUser(f.ctx, p, forged, "AQEBAQEBAQEBAQEBAQEBAQ", "tenant-a", "u9"); !errors.As(err, new(identity.ForbiddenError)) {
+		t.Fatal("drain without a deletion admitted", err)
+	}
+	var held string
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT role_ids::text FROM identity.user_role_assignments WHERE user_id='u9'`).Scan(&held); err != nil || held != `["billing.other"]` {
+		t.Fatal("forged drain rewrote a user", held, err)
+	}
+	// The replacement started retiring after the delete began: every holder
+	// is blocked, reported per tenant, and nothing is rewritten.
+	if out, err := f.deleteRole(t, "root", "billing.other", 1, ""); err != nil || out.Phase != PlatformDeletionRetiring {
+		t.Fatal("retire replacement", out, err)
+	}
+	out, err := f.deleteRole(t, "root", "billing.reader", 1, "billing.other")
+	if err != nil || out.Phase != PlatformDeletionDraining || out.Rewritten != 0 || out.BlockedTenants != 2 || out.Holders != 2 {
+		t.Fatal("blocked drain", out, err)
 	}
 }

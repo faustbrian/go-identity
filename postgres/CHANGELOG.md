@@ -12,6 +12,16 @@
   every role still binding it, and the finish is recorded. Repeating a
   finished delete returns the same result. Built-ins are refused, and a
   deleted role ID is never created again.
+- Drain platform deletes: while holders remain, a delete step rewrites up to
+  100 of them, across tenants, each through its own
+  `identity.platform.catalog-drain` command in the holder's tenant, with the
+  same update history, audit, lifecycle event and authority advance as a role
+  set. Its authority is the deletion's recorded start and the
+  `identity.platform` decision; it can only drop the deleted item or put the
+  recorded replacement role in its place. Holders it cannot rewrite are
+  reported per tenant (`BlockedTenants`) and retried by the next step. A
+  deployment's receipt policy must allow the platform actor that action on
+  `identity.user` in each tenant.
 
 - Report a platform catalog command that failed inside its Work and was
   journaled as not committed as `identity.UnavailableError`, on the first call

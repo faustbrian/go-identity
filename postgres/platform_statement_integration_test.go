@@ -48,7 +48,8 @@ func (p *platformPolicy) Decide(_ context.Context, d authorization.DecisionConte
 type platformReceiptPolicy struct{}
 
 func (platformReceiptPolicy) Decide(_ context.Context, d authzv3.DecisionContext) (authzv3.Decision, error) {
-	if strings.HasPrefix(string(d.Request.Action), "identity.platform.") && d.Request.Resource.Type == platformResourceType {
+	drain := d.Request.Action == platformDrainAction && d.Request.Resource.Type == "identity.user"
+	if strings.HasPrefix(string(d.Request.Action), "identity.platform.") && d.Request.Resource.Type == platformResourceType || drain {
 		return authzv3.Decision{Outcome: authzv3.Allow, Revision: d.PolicyRevision}, nil
 	}
 	return authzv3.Decision{Outcome: authzv3.Deny, Revision: d.PolicyRevision}, nil

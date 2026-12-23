@@ -57,14 +57,19 @@ type PlatformStatementDeleteRequest struct {
 }
 
 // PlatformDeletionResult reports one delete step. Holders counts the direct
-// user assignments, across tenants, that still held the item when the step
-// read them, up to PlatformRoleImpactLimit, with HoldersTruncated past it.
-// PolicyVersion is the version the step committed, or for a report without
-// a write, the catalog's current version.
+// user assignments, across tenants, that still held the item after the step,
+// up to PlatformRoleImpactLimit, with HoldersTruncated past it. A draining
+// step reports the holders it Rewritten and the number of tenants with a
+// holder it could not rewrite in this step (BlockedTenants), such as one
+// changed concurrently; repeat the delete to retry them. PolicyVersion is the
+// version the step committed, or for a step that changed no catalog item, the
+// catalog's current version.
 type PlatformDeletionResult struct {
 	Phase            PlatformDeletionPhase
 	Holders          int
 	HoldersTruncated bool
+	Rewritten        int
+	BlockedTenants   int
 	PolicyVersion    authorization.Revision
 }
 
@@ -126,6 +131,7 @@ type platformDeletionState struct {
 	finished           bool
 	finishPolicy       int64
 	startPolicyVersion int64
+	startCommand       identity.CommandID
 }
 
 func (s *PlatformCatalogService) readDeletion(ctx context.Context, d platformDeletion) (platformDeletionState, error) {
@@ -145,10 +151,11 @@ func (s *PlatformCatalogService) readDeletion(ctx context.Context, d platformDel
 	}
 	var replacement *string
 	var finish *int64
-	err = s.pool.Raw().QueryRow(ctx, `SELECT s.replacement,s.detach_from_roles,s.policy_version,f.policy_version FROM identity.platform_deletion_starts s LEFT JOIN identity.platform_deletion_finishes f USING(global_authority_id,kind,item_id,from_version) WHERE s.global_authority_id=$1 AND s.kind=$2 AND s.item_id=$3 AND s.from_version=$4`, global, d.kind, d.id, int64(d.from)).Scan(&replacement, &st.startDetach, &st.startPolicyVersion, &finish)
+	var startCommand string
+	err = s.pool.Raw().QueryRow(ctx, `SELECT s.command_id,s.replacement,s.detach_from_roles,s.policy_version,f.policy_version FROM identity.platform_deletion_starts s LEFT JOIN identity.platform_deletion_finishes f USING(global_authority_id,kind,item_id,from_version) WHERE s.global_authority_id=$1 AND s.kind=$2 AND s.item_id=$3 AND s.from_version=$4`, global, d.kind, d.id, int64(d.from)).Scan(&startCommand, &replacement, &st.startDetach, &st.startPolicyVersion, &finish)
 	switch {
 	case err == nil:
-		st.started = true
+		st.started, st.startCommand = true, identity.CommandID(startCommand)
 		if replacement != nil {
 			st.startReplacement = *replacement
 		}
@@ -214,7 +221,14 @@ func (s *PlatformCatalogService) deleteStep(ctx context.Context, actor authoriza
 		return PlatformDeletionResult{}, platformFailure(bounded, err)
 	}
 	if holders > 0 {
-		return PlatformDeletionResult{Phase: PlatformDeletionDraining, Holders: min(holders, PlatformRoleImpactLimit), HoldersTruncated: holders > PlatformRoleImpactLimit, PolicyVersion: p.revision}, nil
+		drained, err := s.drain(bounded, p, d, st.startCommand)
+		if err != nil && drained.rewritten == 0 {
+			return PlatformDeletionResult{}, err
+		}
+		if holders, err = s.countHolders(bounded, d); err != nil {
+			return PlatformDeletionResult{}, platformFailure(bounded, err)
+		}
+		return PlatformDeletionResult{Phase: PlatformDeletionDraining, Holders: min(holders, PlatformRoleImpactLimit), HoldersTruncated: holders > PlatformRoleImpactLimit, Rewritten: drained.rewritten, BlockedTenants: len(drained.blocked), PolicyVersion: p.revision}, nil
 	}
 	out, err := s.runDeletionStep(ctx, actor, d, &platformRemoveItem{deletion: d}, d.from+1)
 	if errors.As(err, new(identity.ConflictError)) {
