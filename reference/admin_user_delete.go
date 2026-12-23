@@ -10,6 +10,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	authorizationhttp "github.com/faustbrian/go-identity/http/authorization"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 	migrations "github.com/faustbrian/go-migrations/v3"
@@ -57,6 +58,7 @@ const OrganizationMigrationNamespace = "identity_organization"
 
 const (
 	userDeletionHistory            = "identity_user_deletion"
+	userSelfDeletionHistory        = "identity_user_self_deletion"
 	userDeletionAdmissionVersion   = 10500
 	adminUserDeleteVersion         = 10501
 	adminUserDeleteValidateVersion = 10502
@@ -233,19 +235,25 @@ func (s *Server) adminUserDeleteFeature(network identityhttp.NetworkConfig) (*id
 	return &guarded, nil
 }
 
-// adminUserDeleteMigrationCatalog appends the deletion admission schema and
-// the admin deletion receipt after the user anonymization fence it builds on
-// and the administrative role assignments.
+// adminUserDeleteMigrationCatalog appends the deletion admission schema
+// after the user anonymization fence it builds on, when admin or
+// self-service deletion is selected. Admin deletion adds its receipt after
+// the administrative role assignments; self-service deletion adds the
+// password proof consumption of identity.deletion.request after the
+// anonymization consumption it stacks on.
 func (s StoreSet) adminUserDeleteMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
-	if s.state.features == nil || s.state.features.adminAuthorization == nil || s.state.features.adminAuthorization.config.UserDelete == nil {
+	f := s.state.features
+	admin := f != nil && f.adminAuthorization != nil && f.adminAuthorization.config.UserDelete != nil
+	self := f != nil && f.selfDeletion != nil
+	if !admin && !self {
 		return catalog, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_admin_user_delete_migrations"}
 	if ctx == nil || len(catalog) == 0 {
 		return nil, invalid
 	}
-	var base []migrations.Migration
-	var fenced, roles bool
+	var base, passwords []migrations.Migration
+	var fenced, roles, anonymized bool
 	for i, h := range catalog {
 		switch {
 		case i == 0:
@@ -257,31 +265,71 @@ func (s StoreSet) adminUserDeleteMigrationCatalog(ctx context.Context, catalog [
 			base = append(base, h.history...)
 			roles = true
 		}
+		// The password lineage the anonymization consumption was built on,
+		// then that consumption itself.
+		if !anonymized {
+			for _, step := range h.history {
+				if h.owners[step.Version()] == "identity/password/postgres" || h.namespace == "identity_password_user_anonymization" {
+					passwords = append(passwords, step)
+				}
+			}
+			anonymized = h.namespace == "identity_password_user_anonymization"
+		}
 	}
-	if !fenced || !roles {
+	if !fenced || admin && !roles || self && !anonymized {
 		return nil, invalid
 	}
 	slices.SortFunc(base, func(a, b migrations.Migration) int { return int(a.Version()) - int(b.Version()) })
-	deletion := kernel.DeletionMigrationSource{Base: fixedMigrationSource(base), Version: userDeletionAdmissionVersion}
-	history, err := (kernel.AdminUserDeleteMigrationSource{Base: deletion, Version: adminUserDeleteVersion, ValidationVersion: adminUserDeleteValidateVersion}).Load(ctx)
+	var source migrations.Source = kernel.DeletionMigrationSource{Base: fixedMigrationSource(base), Version: userDeletionAdmissionVersion}
+	versions := []migrations.Version{userDeletionAdmissionVersion}
+	if admin {
+		source = kernel.AdminUserDeleteMigrationSource{Base: source, Version: adminUserDeleteVersion, ValidationVersion: adminUserDeleteValidateVersion}
+		versions = append(versions, adminUserDeleteVersion, adminUserDeleteValidateVersion)
+	}
+	history, err := source.Load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(history) < 3 {
+	if len(history) < len(versions) {
 		return nil, invalid
 	}
-	steps := history[len(history)-3:]
-	if steps[0].Version() != userDeletionAdmissionVersion || steps[1].Version() != adminUserDeleteVersion || steps[2].Version() != adminUserDeleteValidateVersion {
-		return nil, invalid
-	}
+	steps := slices.Clone(history[len(history)-len(versions):])
 	owners := map[migrations.Version]ModuleID{}
-	for _, step := range steps {
+	for i, step := range steps {
+		if step.Version() != versions[i] {
+			return nil, invalid
+		}
 		owners[step.Version()] = "identity/postgres"
 	}
-	catalog = append(catalog, migrationHistory{namespace: userDeletionHistory, history: steps, owners: owners, guards: []migrationGuard{
-		{version: userDeletionAdmissionVersion, schema: "identity", tables: []string{"deletion_requests", "deletion_cascades", "deletion_consumers"}},
-		{version: adminUserDeleteVersion, schema: "identity", tables: []string{"admin_user_deletions"}, constraints: []string{"deletion_cascades.deletion_cascades_request_key_scope_check"}},
-	}})
+	guards := []migrationGuard{{version: userDeletionAdmissionVersion, schema: "identity", tables: []string{"deletion_requests", "deletion_cascades", "deletion_consumers"}}}
+	if admin {
+		guards = append(guards, migrationGuard{version: adminUserDeleteVersion, schema: "identity", tables: []string{"admin_user_deletions"}, constraints: []string{"deletion_cascades.deletion_cascades_request_key_scope_check"}})
+	}
+	catalog = append(catalog, migrationHistory{namespace: userDeletionHistory, history: steps, owners: owners, guards: guards})
+	// Self-service deletion's proof consumption has a namespace of its own,
+	// so either profile can be enabled after the other without inserting a
+	// step below one already installed.
+	if self {
+		proof, err := (passwordpg.DeletionConsumptionMigrationSource{Base: fixedMigrationSource(passwords),
+			AddVersion: selfDeletionPasswordFirst, ValidateVersion: selfDeletionPasswordFirst + 1, CutoverVersion: selfDeletionPasswordFirst + 2}).Load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(proof) != len(passwords)+3 {
+			return nil, invalid
+		}
+		suffix := slices.Clone(proof[len(passwords):])
+		passwordOwners := map[migrations.Version]ModuleID{}
+		for _, step := range suffix {
+			passwordOwners[step.Version()] = "identity/password/postgres"
+		}
+		catalog = append(catalog, migrationHistory{namespace: userSelfDeletionHistory, history: suffix, owners: passwordOwners, guards: []migrationGuard{
+			{version: selfDeletionPasswordFirst + 2, schema: "identity_password", constraints: []string{"reauthentication_records.reauthentication_consumption_complete"}, constraintValue: identity.DeletionRequestOperation},
+		}})
+	}
+	if !admin {
+		return catalog, nil
+	}
 	if s.state.features.adminAuthorization.config.UserDelete.Organizations != OrganizationsShared || s.state.features.organization != nil {
 		return catalog, nil
 	}

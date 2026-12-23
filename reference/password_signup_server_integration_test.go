@@ -74,7 +74,8 @@ func (referenceRegistrationPolicy) Decide(ctx context.Context, c authorization.D
 		}
 		if c.Request.Subject.Kind == authorization.SubjectUser && c.Request.Resource.Type == "identity.request-admission" && string(c.Request.Resource.ID) == string(c.Request.Action) {
 			switch c.Request.Action {
-			case "identity.session.last-method-durable-opt-in", "identity.session.last-method-durable-clear", "identity.session.last-method-durable-withdraw", "identity.sso.enforcement.update":
+			case "identity.session.last-method-durable-opt-in", "identity.session.last-method-durable-clear", "identity.session.last-method-durable-withdraw", "identity.sso.enforcement.update",
+				identity.DeletionRequestOperation, identity.DeletionConfirmOperation:
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			}
 		}
@@ -94,6 +95,9 @@ func (referenceRegistrationPolicy) Decide(ctx context.Context, c authorization.D
 			case session.LastLoginMethodReadAction, "identity.session.last-method-durable-opt-in", "identity.session.last-method-durable-clear", "identity.session.last-method-durable-withdraw", "identity.sso.enforcement.update":
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			case "identity.i18n.set":
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			case identity.DeletionRequestOperation, identity.DeletionConfirmOperation:
+				// Self-service deletion admits only the subject itself.
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			}
 		}
@@ -865,6 +869,7 @@ type signupGraphExtensions struct {
 	adminAuthorizationHTTP               bool
 	adminUserDeleteHTTP                  bool
 	adminUserDeleteAbsentOrganizations   bool
+	selfDeletionHTTP                     bool
 	adminSessionRevokeAllHTTP            bool
 	adminMFARecoveryIssueGo              bool
 	adminMFARecoveryIssueHTTP            bool
@@ -2528,6 +2533,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.userAnonymization {
 		configureReferenceUserAnonymization(&c)
+		if extensions.selfDeletionHTTP {
+			configureReferenceSelfDeletion(t, &c, origin)
+		}
 		c.UserAnonymization.EnablePendingStatus = extensions.anonymizePendingStatus
 		c.UserAnonymization.EnableSignupOutputErasure = extensions.anonymizeSignupOutput
 		c.UserAnonymization.EnableSignupInputErasure = extensions.anonymizeSignupInput
@@ -4430,6 +4438,15 @@ END $$`); err != nil {
 	}
 	if authorizationRoutes && c.AdminAuthorization.HTTP.UserDelete {
 		wantOperations++
+	}
+	selfDeletionRoutes := c.SelfDeletion != nil && c.SelfDeletion.HTTP != nil
+	for _, operation := range []string{identity.DeletionRequestOperation, identity.DeletionConfirmOperation} {
+		if seen[operation] != selfDeletionRoutes {
+			t.Fatal("self-deletion routes differ from the selection", operation)
+		}
+		if selfDeletionRoutes {
+			wantOperations++
+		}
 	}
 	platformRoutes := authorizationRoutes && c.AdminAuthorization.HTTP.Platform
 	for _, operation := range []string{"identity.platform.permission-statement.create", "identity.platform.permission-statement.update", "identity.platform.permission-statement.delete", "identity.platform.role.create", "identity.platform.role.update", "identity.platform.role.delete"} {
@@ -7439,6 +7456,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.adminSessionListHTTP {
 		proveReferenceAdminSessionListHTTP(t, ctx, f, features, workers, c, adminSessionListPolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.selfDeletionHTTP {
+		proveReferenceSelfDeletionHTTP(t, ctx, f, features, workers, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.adminUserDeleteHTTP {

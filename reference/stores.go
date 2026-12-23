@@ -534,6 +534,9 @@ type StoreConfiguration struct {
 	PasswordVerification *PasswordVerificationConfiguration
 	// UserAnonymization selects native admission and recovery; it exposes no HTTP routes.
 	UserAnonymization *UserAnonymizationConfiguration
+	// SelfDeletion selects native self-service deletion and, with its HTTP
+	// selection, the request and confirm routes on the session feature.
+	SelfDeletion *SelfDeletionConfiguration
 	// Email selects native management and/or address queries without HTTP.
 	Email *EmailConfiguration
 	// HTTPEmailAddresses independently selects safe address reads, not mutations.

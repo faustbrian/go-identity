@@ -253,6 +253,7 @@ type featureState struct {
 	session                               *sessionState
 	passwordVerification                  *passwordVerificationState
 	userAnonymization                     *userAnonymizationState
+	selfDeletion                          *selfDeletionState
 	email                                 *emailState
 	mfaEnrollment                         *mfaEnrollmentState
 	mfaOTPEnrollment                      *mfaOTPEnrollmentState
@@ -1083,6 +1084,10 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		return err
 	}
 	userAnonymization, err := composeUserAnonymization(c, d, passwordVerificationOwner, phonePasswordResetOwner, crypto)
+	if err != nil {
+		return err
+	}
+	selfDeletion, err := composeSelfDeletion(c, d, passwordVerificationOwner, sessionOwner)
 	if err != nil {
 		return err
 	}
@@ -2245,6 +2250,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.canonicalLifecycleOutboxHistory = c.CanonicalLifecycleOutboxHistory
 	s.features.passwordVerification = passwordVerificationOwner
 	s.features.userAnonymization = userAnonymization
+	s.features.selfDeletion = selfDeletion
 	s.features.anonymous = anonymousOwner
 	s.features.httpAnonymous = httpAnonymous
 	s.features.email = emailOwner

@@ -133,7 +133,15 @@ func (s *Server) coreAccountHTTPFeature(network identityhttp.NetworkConfig) (*id
 	if err != nil {
 		return nil, err
 	}
-	return combineCoreAccountHTTPFeatures(core, deletion)
+	core, err = combineCoreAccountHTTPFeatures(core, deletion)
+	if err != nil {
+		return nil, err
+	}
+	self, err := s.selfDeletionFeature(network)
+	if err != nil {
+		return nil, err
+	}
+	return combineCoreAccountHTTPFeatures(core, self)
 }
 
 func combineCoreAccountHTTPFeatures(accounts, status *identityhttp.Feature) (*identityhttp.Feature, error) {

@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Select self-service deletion with `StoreConfiguration.SelfDeletion`: the
+  fresh single-factor password-cookie profile over the native
+  `DeletionService`, with `SelfDeletion.HTTP` serving POST
+  `/v1/deletion/request` and POST `/v1/deletion/confirm` in the core
+  identity feature. A request takes the `/v1/password/verify` proof for
+  action `identity.deletion.request`; its command ID is derived from the
+  Idempotency-Key and session under `KeyAuthority`, so a keyed replay
+  returns the receipt without a new confirmation. A confirmation rebuilds
+  the request intent from the grant's issuance origin and is refused unless
+  it is byte for byte the one the grant binds. A confirmation after the
+  session is dead answers 401; no receipt is disclosed. It requires
+  `Session`, cookie `PasswordVerification` with a target for the proof
+  audience, and `UserAnonymization`. The `identity_user_deletion` history
+  now carries the deletion admission (10500) for either deletion profile;
+  the password proof consumption (10510–10512), stacked on the
+  anonymization consumption, has its own `identity_user_self_deletion`
+  history, so either profile can be enabled after the other. Startup
+  refuses query and admission policies with different versions or another
+  authorization service, and a policy no request command could carry.
+
 - The password MFA login OTP send refuses a send inside the factor's
   resend interval or over its hourly limit as `otp.SendLimitedError`
   (HTTP 429 with Retry-After).

@@ -103,6 +103,7 @@ type sessionHTTPState struct {
 	lastMethodKeys   []session.CSRFKey
 	accountSelection *accountSelectionHTTPState
 	selfRevokeRate   *identityhttp.KeyedSecretRateLimiter
+	selfDeletionRate *identityhttp.KeyedSecretRateLimiter
 }
 
 func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRateState) (*sessionHTTPState, error) {
@@ -210,6 +211,17 @@ func composeSessionHTTP(c StoreConfiguration, owner *sessionState, rate *httpRat
 			return nil, err
 		}
 	}
+	if c.SelfDeletion != nil && c.SelfDeletion.HTTP != nil {
+		if c.Session.Native.Execution.Clock == nil {
+			state.close()
+			return nil, identity.InvalidInputError{Field: "reference_self_deletion_http"}
+		}
+		state.selfDeletionRate, err = identityhttp.NewKeyedSecretRateLimiter(identityhttp.KeyedSecretRateConfig{Shared: rate.backend, Namespace: c.HTTPRate.Namespace, Key: c.HTTPRate.IdentifierKey, Now: c.Session.Native.Execution.Clock.Now, MaximumDuration: c.HTTPRate.MaximumDuration})
+		if err != nil {
+			state.close()
+			return nil, identity.InvalidInputError{Field: "reference_self_deletion_http"}
+		}
+	}
 	return state, nil
 }
 
@@ -217,6 +229,9 @@ func (s *sessionHTTPState) close() {
 	_ = s.rate.Close()
 	if s.selfRevokeRate != nil {
 		_ = s.selfRevokeRate.Close()
+	}
+	if s.selfDeletionRate != nil {
+		_ = s.selfDeletionRate.Close()
 	}
 	if s.accountSelection != nil {
 		_ = s.accountSelection.rate.Close()
