@@ -408,7 +408,12 @@ func (p *authenticationSendContributor) retained(ctx context.Context, original i
 	if err != nil {
 		return nil, nil, err
 	}
-	admission, err := p.custody.Restore(ctx, prepared, sendRiskScope(original), sendRiskSubject(dims))
+	scope, err := p.retainedRiskScope(original, checkpoint)
+	if err != nil {
+		clear(inner)
+		return nil, nil, err
+	}
+	admission, err := p.custody.Restore(ctx, prepared, scope, sendRiskSubject(dims))
 	if err != nil {
 		clear(inner)
 		return nil, nil, err

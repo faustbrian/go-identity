@@ -378,10 +378,11 @@ func (s *SendService) send(ctx context.Context, r otp.SendRequest, email *otp.Em
 		result.Outcome = identity.CommitOutcomeNotCommitted
 		return result, otp.NewSendLimitedError(retry)
 	}
-	var forbidden identity.ForbiddenError
-	if s.owner.store.sendCaptcha != nil && outcome.Outcome == 0 && errors.As(err, &forbidden) {
-		// A selected CAPTCHA denial precedes the generation start marker:
-		// nothing committed, and the same key may be retried.
+	var refused kernel.PreparationRefusedError
+	if s.owner.store.sendCaptcha != nil && outcome.Outcome == 0 && errors.As(err, &refused) {
+		// The kernel released this refused CAPTCHA attempt before the start
+		// marker: nothing committed, and the same key is admitted at once.
+		// Any other refusal keeps the kernel's own outcome.
 		result.Outcome = identity.CommitOutcomeNotCommitted
 	}
 	return result, err

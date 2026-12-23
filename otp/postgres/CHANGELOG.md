@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- CAPTCHA send scopes velocity to each admission attempt, so released
+  same-key retries are counted, and classifies provider rejection, outage,
+  cancellation and timeout through `IssueObserving` for secret verifiers too.
+  Only a released refusal reports `NotCommitted`.
+
 - Add `NewSendServiceWithCaptcha`, `SendWithCaptcha` and
   `SendWithLocalesAndCaptcha` for the public anonymous pre-auth email OTP send.
   Admission verifies one provider response before the generation start

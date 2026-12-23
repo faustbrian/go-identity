@@ -190,16 +190,26 @@ func (a *authenticationSendAdmission) admitCaptcha(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	request := sendRiskRequest(a.original, a.dimensions)
+	// One fresh identity per admission attempt scopes velocity and names the
+	// CAPTCHA issuance, so every same-key retry is counted and verified
+	// separately. The signed issuance later authenticates this attempt scope.
+	attempt, err := identity.NewCommandID()
+	if err != nil || attempt == b.CommandID {
+		return identity.UnavailableError{}
+	}
+	request := sendCaptchaRiskRequest(a.original, a.dimensions, attempt)
 	var use risk.CaptchaEvidenceUse
-	result, err := p.evaluation.EvaluateOTPSendWithCaptcha(ctx, request, flow, func(call context.Context, c risk.Context) (risk.CaptchaEvidenceUse, error) {
+	result, err := p.evaluation.EvaluateOTPSendWithCaptcha(ctx, request, flow, b.CommandID, func(call context.Context, c risk.Context) (risk.CaptchaEvidenceUse, error) {
 		if c.Tenant != request.Context.Tenant || c.Operation != request.Context.Operation || c.Attempt != request.Context.Attempt {
 			return risk.CaptchaEvidenceUse{}, ErrInvalidCommand
 		}
 		var e error
-		use, e = p.issueSendCaptcha(call, b, input, flow, verdict)
+		use, e = p.issueSendCaptcha(call, b, attempt, input, flow, verdict)
 		return use, e
 	})
+	if ctx.Err() != nil {
+		verdict.outage = true
+	}
 	var admission risk.AuthenticationAdmission
 	if err == nil {
 		// A failed read evaluates to a denial, so Prepare refuses it here.
@@ -209,8 +219,8 @@ func (a *authenticationSendAdmission) admitCaptcha(ctx context.Context) error {
 		return verdict.classify(err)
 	}
 	checkpoint, err := p.sendCaptchaCheckpoint(a.original, use)
-	if err != nil {
-		return err
+	if err != nil || checkpoint.Plan.IssuanceCommandID != string(attempt) {
+		return ErrInvalidCommand
 	}
 	a.admission, a.captcha = admission, checkpoint
 	return nil
@@ -244,7 +254,7 @@ func captchaOutage(o risk.CaptchaObservation, err error) bool {
 	}
 }
 
-func (p *authenticationSendContributor) issueSendCaptcha(ctx context.Context, b identity.CommandBinding, input risk.FlowContextInput, flow risk.FlowContext, verdict *sendCaptchaVerdict) (risk.CaptchaEvidenceUse, error) {
+func (p *authenticationSendContributor) issueSendCaptcha(ctx context.Context, b identity.CommandBinding, attempt identity.CommandID, input risk.FlowContextInput, flow risk.FlowContext, verdict *sendCaptchaVerdict) (risk.CaptchaEvidenceUse, error) {
 	var zero risk.CaptchaEvidenceUse
 	c := p.captcha
 	caller := c.caller.Clone()
@@ -275,36 +285,35 @@ func (p *authenticationSendContributor) issueSendCaptcha(ctx context.Context, b 
 	}
 	config := selected.Issuer
 	config.Executor = executor
-	if verify := config.Verify; verify != nil {
-		// Observe the provider's answer class; the issuer still owns every fact.
-		config.Verify = func(ctx context.Context, r risk.CaptchaVerificationRequest) (risk.CaptchaObservation, error) {
-			observed, err := verify(ctx, r)
-			verdict.outage = verdict.outage || captchaOutage(observed, err)
-			return observed, err
-		}
-	} else {
-		// A secret verifier's answer class is not observable here, so every
-		// denial stays a retryable outage rather than a definite rejection.
-		verdict.outage = true
-	}
 	issuer, err := risk.NewCaptchaEvidenceIssuer(config)
 	if err != nil {
 		return zero, err
 	}
-	// Each attempt verifies under a fresh issuance identity: a same-key retry
-	// with a corrected token must not conflict with a rejected attempt.
-	id, err := identity.NewCommandID()
-	if err != nil || id == b.CommandID {
-		return zero, identity.UnavailableError{}
-	}
-	intent, err := issuer.Prepare(risk.CaptchaEvidenceRequest{CommandID: string(id), Flow: flow}, c.token)
+	// The attempt's fresh issuance: a same-key retry with a corrected token
+	// never conflicts with a rejected attempt.
+	intent, err := issuer.Prepare(risk.CaptchaEvidenceRequest{CommandID: string(attempt), Flow: flow}, c.token)
 	if err != nil {
 		return zero, err
 	}
-	issued, err := issuer.Issue(ctx, intent, c.token)
+	// The issuer reports every post-verification denial with its provider
+	// observation and cause, for callback and secret verifiers alike.
+	observed := false
+	issued, err := issuer.IssueObserving(ctx, intent, c.token, func(o risk.CaptchaObservation, cause error) {
+		observed = true
+		if captchaOutage(o, cause) {
+			verdict.outage = true
+		} else {
+			verdict.rejected = true
+		}
+	})
 	switch {
+	case ctx.Err() != nil:
+		verdict.outage = true
+		return zero, risk.ErrEvidenceUnavailable
 	case issued.Outcome == risk.EvidenceDenied:
-		verdict.rejected = true
+		// A denial before verification (for example a replayed response)
+		// is definite too.
+		verdict.rejected = verdict.rejected || !observed
 		return zero, risk.ErrEvidenceUnavailable
 	case err != nil || issued.Outcome != risk.EvidenceCommitted || issued.Evidence.Reference == (risk.CaptchaEvidenceRef{}):
 		verdict.unknown = true
@@ -503,6 +512,38 @@ func decodeSendCaptchaOutput(plain []byte) ([]byte, *sendCaptchaCheckpoint, erro
 		}
 	}
 	return bytes.Clone(plain[9+size:]), &checkpoint, nil
+}
+
+// The selected CAPTCHA send scopes velocity to one admission attempt while
+// attribution keeps the consuming send command.
+func sendCaptchaRiskRequest(base identity.Command, dims sendInitiationRisk, attempt identity.CommandID) risk.EvaluateRequest {
+	request := sendRiskRequest(base, dims)
+	request.Context.Attempt = string(attempt)
+	attribution := *request.Attribution
+	attribution.SubjectID = string(attempt)
+	request.Attribution = &attribution
+	return request
+}
+
+// The retained admission is authenticated against its own attempt: the
+// signed issuance identity of the checkpoint, never another attempt's scope.
+func (p *authenticationSendContributor) retainedRiskScope(original identity.Command, checkpoint *sendCaptchaCheckpoint) (risk.Context, error) {
+	scope := sendRiskScope(original)
+	if p.store.sendCaptcha == nil {
+		if checkpoint != nil {
+			return risk.Context{}, ErrInvalidCommand
+		}
+		return scope, nil
+	}
+	if checkpoint == nil {
+		return risk.Context{}, ErrInvalidCommand
+	}
+	attempt, err := identity.ParseCommandID(checkpoint.Plan.IssuanceCommandID)
+	if err != nil || string(attempt) == scope.Attempt {
+		return risk.Context{}, ErrInvalidCommand
+	}
+	scope.Attempt = string(attempt)
+	return scope, nil
 }
 
 func sendRiskRequest(base identity.Command, dims sendInitiationRisk) risk.EvaluateRequest {
