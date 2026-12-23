@@ -74,6 +74,7 @@ if [[ -n "${VALKEY_TLS_ENDPOINT:-}" ]]; then
   [[ "$VALKEY_TLS_ADDRESS" == "127.0.0.1:$vport" && "$VALKEY_TLS_ENDPOINT" == "rediss://localhost:$vport" &&
     "$(basename "$(dirname "$VALKEY_TLS_PASSWORD_FILE")")" == valkey-tls-* ]] ||
     { echo "VALKEY_TLS_* must name the disposable testenv TLS Valkey on loopback" >&2; exit 1; }
+  [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::add-mask::$(cat "$VALKEY_TLS_PASSWORD_FILE")"
   export APIKEY_VALKEY_ENDPOINT="$VALKEY_TLS_ENDPOINT" APIKEY_VALKEY_CA_FILE="$VALKEY_TLS_CA_FILE" APIKEY_VALKEY_PASSWORD_FILE="$VALKEY_TLS_PASSWORD_FILE"
   cache="$work/session-cache"
   mkdir -m 0700 "$cache"
