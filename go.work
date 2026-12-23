@@ -13,6 +13,7 @@ use (
 	./http
 	./http/anonymous
 	./http/apikey
+	./http/authorization
 	./http/email
 	./http/impersonation
 	./http/magiclink
