@@ -52,10 +52,21 @@ password="$work/password"
 "$pg_bin/initdb" -D "$pg/data" -U postgres --pwfile="$password" --auth=trust \
   --encoding=UTF8 --no-locale >"$work/initdb.log"
 chmod 0700 "$pg/data"
-port="${REFERENCE_POSTGRES_PORT:-55432}"
+# A fixed port can collide with a port Docker published for testenv's
+# containers, which come from the ephemeral range (32768 and up), so pick a
+# free port below it unless one is given.
+listening() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+port="${REFERENCE_POSTGRES_PORT:-}"
+if [[ -z "$port" ]]; then
+  for _ in $(seq 1 50); do
+    candidate=$((20000 + RANDOM % 12000))
+    listening "$candidate" || { port="$candidate"; break; }
+  done
+  [[ -n "$port" ]] || { echo "no free loopback port for the reference PostgreSQL" >&2; exit 1; }
+fi
 # Trust authentication is safe only on the cluster this script just created;
-# refuse to run if anything already answers on the port.
-if "$pg_bin/pg_isready" -h 127.0.0.1 -p "$port" >/dev/null 2>&1; then
+# refuse to run if anything already listens on the port.
+if listening "$port"; then
   echo "something already listens on 127.0.0.1:$port; the reference fixture needs a free port" >&2; exit 1
 fi
 # A disposable test cluster needs no durability; without it commits avoid the
@@ -75,8 +86,8 @@ export IDENTITY_REFERENCE_POSTGRES_ROOT="$pg" IDENTITY_REFERENCE_POSTGRES_PORT="
 IDENTITY_RISK_POSTGRES_TEST_DSN="postgres://postgres:$(jq -rn --rawfile p "$password" '$p|@uri')@127.0.0.1:$port/identity_test?sslmode=disable"
 export IDENTITY_RISK_POSTGRES_TEST_DSN
 
-# Valkey: testenv exports VALKEY_TLS_*; the API-key tests read the same
-# loopback TLS primary under their own names.
+# Valkey: testenv exports VALKEY_TLS_*, the replicated primary the topology
+# tests read directly.
 if [[ -n "${VALKEY_TLS_ENDPOINT:-}" ]]; then
   # Only the disposable loopback primary testenv started for this run.
   vport="${VALKEY_TLS_ADDRESS##*:}"
@@ -84,14 +95,14 @@ if [[ -n "${VALKEY_TLS_ENDPOINT:-}" ]]; then
     "$(basename "$(dirname "$VALKEY_TLS_PASSWORD_FILE")")" == valkey-tls-* ]] ||
     { echo "VALKEY_TLS_* must name the disposable testenv TLS Valkey on loopback" >&2; exit 1; }
   [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::add-mask::$(cat "$VALKEY_TLS_PASSWORD_FILE")"
-  export APIKEY_VALKEY_ENDPOINT="$VALKEY_TLS_ENDPOINT" APIKEY_VALKEY_CA_FILE="$VALKEY_TLS_CA_FILE" APIKEY_VALKEY_PASSWORD_FILE="$VALKEY_TLS_PASSWORD_FILE"
 fi
 
 # The standalone velocity profile refuses a primary with replicas, so it uses
 # the replica-free testenv primary, reached as user default with the
 # PostgreSQL password; add that as a second password for that user. The
 # session-cache tests dial 127.0.0.1 by address, which only this primary's
-# certificate names.
+# certificate names. The API-key projections are standalone too, and the
+# organization one requires the endpoint by address.
 if [[ -n "${VALKEY_TLS_STANDALONE_ENDPOINT:-}" ]]; then
   sport="${VALKEY_TLS_STANDALONE_ADDRESS##*:}"
   [[ "$VALKEY_TLS_STANDALONE_ADDRESS" == "127.0.0.1:$sport" && "$VALKEY_TLS_STANDALONE_ENDPOINT" == "rediss://localhost:$sport" &&
@@ -103,6 +114,7 @@ if [[ -n "${VALKEY_TLS_STANDALONE_ENDPOINT:-}" ]]; then
     openssl s_client -quiet -no_ign_eof -connect "127.0.0.1:$sport" -servername localhost -CAfile "$VALKEY_TLS_STANDALONE_CA_FILE" 2>/dev/null)"
   [[ "$(printf '%s' "$reply" | tr -d '\r' | grep -c '^+OK$')" == 2 ]] || { echo "could not add the reference Valkey credential" >&2; exit 1; }
   export IDENTITY_REFERENCE_VALKEY_PORT="$sport" IDENTITY_REFERENCE_TRUST_FILE="$VALKEY_TLS_STANDALONE_CA_FILE"
+  export APIKEY_VALKEY_ENDPOINT="rediss://127.0.0.1:$sport" APIKEY_VALKEY_CA_FILE="$VALKEY_TLS_STANDALONE_CA_FILE" APIKEY_VALKEY_PASSWORD_FILE="$VALKEY_TLS_STANDALONE_PASSWORD_FILE"
   cache="$work/session-cache"
   mkdir -m 0700 "$cache"
   printf '%s' "$sport" >"$cache/port"
@@ -148,7 +160,12 @@ done < <(cd "$root/reference" && grep -rhoE 'IDENTITYTEST_REFERENCE_[A-Z0-9_]+_B
 cd "$root/reference"
 listing="$work/tests"
 GOWORK=off go test -tags=integration -list '.*' ./... >"$work/list.out"
-grep -E '^(Test|Example|Fuzz)' "$work/list.out" | sort -u >"$listing" || true
+# Tests this job cannot host, each with its reason:
+# - TestReferenceVelocityClusterSingleShardTopology needs a valkey-tls-cluster
+#   lease, and testenv cannot lease it beside the valkey-tls primary that
+#   every other Valkey test reads.
+skipped='^(TestReferenceVelocityClusterSingleShardTopology)$'
+grep -E '^(Test|Example|Fuzz)' "$work/list.out" | grep -Ev "$skipped" | sort -u >"$listing" || true
 total=$(( $(wc -l <"$listing") ))
 (( total > 0 )) || { echo "test discovery found no tests" >&2; exit 1; }
 selected=()
