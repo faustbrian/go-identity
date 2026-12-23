@@ -267,6 +267,11 @@ func TestPlatformCatalogDigestRecomputesFromStorage(t *testing.T) {
 // current-table write without a revision advance is refused at commit.
 func TestPlatformCatalogHistoryAndRevisionGuards(t *testing.T) {
 	ctx, pool, _ := newSeededPlatformCatalog(t)
+	// The guard's xid8 to xid cast must keep working past the first xid epoch.
+	var low string
+	if err := pool.Raw().QueryRow(ctx, `SELECT '4294967297'::xid8::xid::text`).Scan(&low); err != nil || low != "1" {
+		t.Fatal("xid8 to xid cast past the first epoch", err, low)
+	}
 	for _, table := range []string{"platform_policy_versions", "platform_statement_versions", "platform_role_versions"} {
 		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.`+table+` SET policy_version=policy_version`); err == nil {
 			t.Fatal("immutable history updated", table)
@@ -283,6 +288,7 @@ func TestPlatformCatalogHistoryAndRevisionGuards(t *testing.T) {
 		"statement update":  `UPDATE identity.platform_statements SET retiring=true`,
 		"binding delete":    `DELETE FROM identity.platform_role_statements`,
 		"authority unbound": `UPDATE identity.platform_roles SET version=version`,
+		"no-op authority":   `WITH touched AS (UPDATE identity.platform_authorities SET updated_at=updated_at RETURNING 1) UPDATE identity.platform_roles SET name='Changed' WHERE EXISTS (SELECT 1 FROM touched)`,
 	} {
 		if _, err := pool.Raw().Exec(ctx, sql); err == nil {
 			t.Fatal(name, "committed without a revision advance")

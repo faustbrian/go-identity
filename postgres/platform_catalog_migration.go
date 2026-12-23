@@ -50,13 +50,19 @@ func (s PlatformCatalogMigrationSource) Load(ctx context.Context) ([]migrations.
 // exact canonical bytes (bytea, not jsonb, which would rewrite them), so the
 // digest can be recomputed from storage. Current tables hold one row per live
 // item; a removed item leaves only its tombstoned history. Any write to a
-// current table must, in the same transaction, advance the platform_authorities
-// revision; a deferred constraint trigger enforces it.
+// current table must, in the same transaction, record the platform_policy_versions
+// row for the authorities row's current policy version; a deferred constraint
+// trigger enforces it, so a no-op authorities update does not pass. The check
+// compares that row's xmin with the transaction's xid (the xid8 to xid cast
+// keeps the low 32 bits, as xmin does), so revision writers must run at top
+// level, not inside a savepoint, whose rows carry a subtransaction xid.
 //
-// These guards bind every ordinary role, the runtime role included. The table
-// owner and a superuser can still disable triggers, and a session with
-// session_replication_role=replica skips them; keep the runtime role distinct
-// from the owner and never grant it superuser or replication.
+// These triggers bind every role that cannot disable them. The table owner and a
+// superuser can disable triggers, and a session with session_replication_role
+// set to replica skips them, so the real guard is a separate runtime role that
+// is neither owner, superuser nor replication. The REVOKE FROM PUBLIC below only
+// removes default grants; it protects nothing against a role granted these
+// privileges explicitly.
 const platformCatalogSQL = `SET LOCAL lock_timeout='5s';
 CREATE TABLE identity.platform_authorities(
  global_authority_id text COLLATE "C" PRIMARY KEY CHECK(octet_length(global_authority_id) BETWEEN 1 AND 128),
@@ -145,7 +151,7 @@ BEGIN
  ELSE
   authority := NEW.global_authority_id;
  END IF;
- IF NOT EXISTS (SELECT 1 FROM identity.platform_authorities a WHERE a.global_authority_id = authority AND a.xmin = pg_current_xact_id()::text::xid) THEN
+ IF NOT EXISTS (SELECT 1 FROM identity.platform_authorities a JOIN identity.platform_policy_versions v ON v.global_authority_id = a.global_authority_id AND v.policy_version = a.policy_version WHERE a.global_authority_id = authority AND v.xmin = pg_current_xact_id()::xid) THEN
   RAISE EXCEPTION 'platform catalog change without a revision advance' USING ERRCODE='integrity_constraint_violation';
  END IF;
  RETURN NULL;
