@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `GlobalCompromiseCheckpoint.Observation` returns the observation sealed by
+  this store's native owner, released only after the marker read and the
+  post-read bracket succeed. Its accessors report the sealed values.
+
 - `GlobalCompromiseCheckpoint.ObservedAt` returns the primary UTC time of the
   authenticated check made before the native marker read, a lower bound on
   the observation. A checkpoint now requires a primary-timed eligibility; an untimed one

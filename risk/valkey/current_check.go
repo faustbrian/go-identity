@@ -4,8 +4,8 @@ import (
 	"context"
 	_ "embed"
 	"encoding/hex"
-	"time"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/risk/internal/velocity"
 )
@@ -51,46 +51,49 @@ func (r ownedRecovery) checkCurrent(ctx context.Context, command risk.CounterCom
 // Callers authenticate original journal/command custody and bound context
 // before entering this shared, strictly read-only marker crossing.
 func (r ownedRecovery) checkCurrentMarker(ctx context.Context, verifier risk.VelocityNativeVerifier, lb risk.VelocityLeaseBinding, chain velocity.CurrentChain) error {
-	_, err := r.checkCurrentMarkerAt(ctx, verifier, lb, chain, false)
+	_, err := r.checkCurrentMarkerAt(ctx, verifier, lb, chain, "")
 	return err
 }
 
-// checkCurrentMarkerAt is checkCurrentMarker; with observe it opens the
-// pre-marker bracket through EligibilityObserved and returns that check's
-// primary time, a lower bound on the native marker read that follows. The
-// post-marker bracket must prove the same closure but never dates the read.
-func (r ownedRecovery) checkCurrentMarkerAt(ctx context.Context, verifier risk.VelocityNativeVerifier, lb risk.VelocityLeaseBinding, chain velocity.CurrentChain, observe bool) (time.Time, error) {
+// checkCurrentMarkerAt is checkCurrentMarker; with a cascade it opens the
+// pre-marker bracket as the native issuer's global observation handle, dated
+// by that primary check, a lower bound on the native marker read that
+// follows, and after the read releases it through ReleaseGlobal, which is the
+// post-marker bracket. The post-marker bracket must prove the same closure
+// but never dates the read.
+func (r ownedRecovery) checkCurrentMarkerAt(ctx context.Context, verifier risk.VelocityNativeVerifier, lb risk.VelocityLeaseBinding, chain velocity.CurrentChain, cascade identity.CascadeID) (risk.VelocityGlobalObservation, error) {
 	var b risk.VelocityClosureBinding
-	var observed time.Time
+	var opened risk.VelocityGlobalObservationHandle
 	var err error
-	if observe {
-		// Date the observation by the primary check made before the native
-		// marker read, so the returned time is a lower bound on the read.
-		b, observed, err = verifier.EligibilityObserved(ctx, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
+	if cascade != "" {
+		opened, b, err = r.issuer.ObserveGlobal(ctx, cascade, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
 	} else {
 		b, err = verifier.Eligibility(ctx, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
 	}
 	if err != nil {
-		return time.Time{}, err
+		return risk.VelocityGlobalObservation{}, err
 	}
 	original, err := ownedRecoveryMarker(lb)
 	if err != nil {
-		return time.Time{}, err
+		return risk.VelocityGlobalObservation{}, err
 	}
 	expected := coveredPublicationMarker(original, b, "confirmed")
 	key := "irv2:{" + r.layout.digest("identity-risk-valkey-slot-v1", lb.Tenant) + "}:health"
 	reply, err := r.transport.executeReadOnlyScript(ctx, currentCheckScript, []string{key}, []string{expected})
 	if err := recoveryAcknowledgement(reply, err, "current", hex.EncodeToString(b.ID[:])); err != nil {
-		return time.Time{}, err
+		return risk.VelocityGlobalObservation{}, err
+	}
+	if cascade != "" {
+		return r.issuer.ReleaseGlobal(ctx, opened)
 	}
 	// The post-read bracket must still prove the same closure current; it never
 	// dates the observation.
 	after, err := verifier.Eligibility(ctx, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
 	if err != nil {
-		return time.Time{}, err
+		return risk.VelocityGlobalObservation{}, err
 	}
 	if after != b {
-		return time.Time{}, risk.ErrVelocityRecoveryUnavailable
+		return risk.VelocityGlobalObservation{}, risk.ErrVelocityRecoveryUnavailable
 	}
-	return observed, nil
+	return risk.VelocityGlobalObservation{}, nil
 }

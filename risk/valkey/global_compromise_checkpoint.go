@@ -14,28 +14,37 @@ import (
 // GlobalCompromiseCheckpoint is the ephemeral store's subordinate observation
 // for one global-compromise cascade: the exact tenant's current published boot
 // epoch was proved healthy by a read-only marker check. Only
-// CheckpointGlobalCompromise constructs it. It is momentary evidence for the
-// identity/risk owner to persist and reconcile into its one acknowledgement,
-// not an acknowledgement, health grant or counter authority. Valkey state is
-// not bound to the global authority, so nothing is invalidated. Zero is
-// invalid; formatting and serialization are redacted.
+// CheckpointGlobalCompromise constructs it. Its Observation is sealed by this
+// store's native owner, so the identity/risk owner verifies it with the paired
+// native verifier rather than trusting copied fields. It is momentary evidence
+// to persist and reconcile into one acknowledgement, not an acknowledgement,
+// health grant or counter authority. Valkey state is not bound to the global
+// authority, so nothing is invalidated. Zero is invalid; formatting and
+// serialization are redacted.
 type GlobalCompromiseCheckpoint struct{ state *globalCompromiseCheckpoint }
 type globalCompromiseCheckpoint struct {
-	cascade  identity.CascadeID
-	tenant   string
-	epoch    [16]byte
-	observed time.Time
+	observation risk.VelocityGlobalObservation
+	binding     risk.VelocityGlobalObservationBinding
 }
 
 // Valid reports construction by a successful checkpoint.
 func (c GlobalCompromiseCheckpoint) Valid() bool { return c.state != nil }
+
+// Observation returns the sealed observation to hand to the identity/risk
+// reconciler; zero means invalid.
+func (c GlobalCompromiseCheckpoint) Observation() risk.VelocityGlobalObservation {
+	if c.state == nil {
+		return risk.VelocityGlobalObservation{}
+	}
+	return c.state.observation
+}
 
 // Cascade returns the cascade the observation was taken for.
 func (c GlobalCompromiseCheckpoint) Cascade() identity.CascadeID {
 	if c.state == nil {
 		return ""
 	}
-	return c.state.cascade
+	return c.state.binding.Cascade
 }
 
 // Tenant returns the observed velocity tenant.
@@ -43,7 +52,7 @@ func (c GlobalCompromiseCheckpoint) Tenant() string {
 	if c.state == nil {
 		return ""
 	}
-	return c.state.tenant
+	return c.state.binding.Tenant
 }
 
 // Epoch returns the boot epoch observed healthy; zero means invalid.
@@ -51,7 +60,7 @@ func (c GlobalCompromiseCheckpoint) Epoch() [16]byte {
 	if c.state == nil {
 		return [16]byte{}
 	}
-	return c.state.epoch
+	return c.state.binding.Epoch
 }
 
 // ObservedAt returns the primary UTC time of the authenticated current check
@@ -61,7 +70,7 @@ func (c GlobalCompromiseCheckpoint) ObservedAt() time.Time {
 	if c.state == nil {
 		return time.Time{}
 	}
-	return c.state.observed
+	return c.state.binding.ObservedAt
 }
 
 func (GlobalCompromiseCheckpoint) Format(s fmt.State, _ rune) {
@@ -100,12 +109,17 @@ func (r VelocityRecovery) CheckpointGlobalCompromise(ctx context.Context, journa
 	if closed {
 		return GlobalCompromiseCheckpoint{}, risk.ErrInvalidVelocityRecovery
 	}
-	lb, observed, err := s.currentBindingAt(bounded, journal, true)
+	_, observation, err := s.currentBindingAt(bounded, journal, cascade)
 	if err != nil {
 		return GlobalCompromiseCheckpoint{}, err
 	}
-	if lb.Epoch == ([16]byte{}) || lb.Tenant == "" || observed.IsZero() {
+	verifier, err := s.issuer.Verifier()
+	if err != nil {
+		return GlobalCompromiseCheckpoint{}, err
+	}
+	binding, err := verifier.GlobalObservation(observation)
+	if err != nil || binding.Epoch == ([16]byte{}) || binding.Tenant == "" || binding.ObservedAt.IsZero() {
 		return GlobalCompromiseCheckpoint{}, ErrUnavailable
 	}
-	return GlobalCompromiseCheckpoint{state: &globalCompromiseCheckpoint{cascade: cascade, tenant: lb.Tenant, epoch: lb.Epoch, observed: observed}}, nil
+	return GlobalCompromiseCheckpoint{state: &globalCompromiseCheckpoint{observation: observation, binding: binding}}, nil
 }

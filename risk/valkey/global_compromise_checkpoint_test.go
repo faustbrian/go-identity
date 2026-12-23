@@ -144,7 +144,21 @@ func TestGlobalCompromiseCheckpointFailsClosed(t *testing.T) {
 				if _, err := checkpoint.MarshalJSON(); err == nil {
 					t.Fatal("checkpoint serialized")
 				}
-			} else if err == nil || checkpoint.Valid() || checkpoint.Epoch() != ([16]byte{}) || checkpoint.Tenant() != "" || !checkpoint.ObservedAt().IsZero() {
+				// The sealed observation reads only through this owner's paired
+				// verifier and attests exactly what the checkpoint reports.
+				paired, err := f.owner.issuer.Verifier()
+				if err != nil {
+					t.Fatal(err)
+				}
+				sealed, err := paired.GlobalObservation(checkpoint.Observation())
+				if err != nil || sealed != (risk.VelocityGlobalObservationBinding{Cascade: cascade, Tenant: lb.Tenant, Namespace: lb.Namespace, Epoch: lb.Epoch, ObservedAt: checkpoint.ObservedAt()}) {
+					t.Fatal("sealed observation differs from the checkpoint", err, sealed)
+				}
+				_, _, _, foreign := risk.NewVelocityRecoveryAuthorities()
+				if _, err := foreign.GlobalObservation(checkpoint.Observation()); !errors.Is(err, risk.ErrInvalidVelocityRecovery) {
+					t.Fatal("foreign verifier read the sealed observation", err)
+				}
+			} else if err == nil || checkpoint.Valid() || checkpoint.Observation() != (risk.VelocityGlobalObservation{}) || checkpoint.Epoch() != ([16]byte{}) || checkpoint.Tenant() != "" || !checkpoint.ObservedAt().IsZero() {
 				t.Fatal("missing or unhealthy observation produced a checkpoint", mode)
 			}
 			if mode == "canceled" && !errors.Is(err, context.Canceled) {
