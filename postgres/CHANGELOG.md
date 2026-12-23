@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Report a platform catalog command that failed inside its Work and was
+  journaled as not committed as `identity.UnavailableError`, on the first call
+  and on every same-key retry, instead of an unknown commit.
+
 - Add `PlatformCatalogSetup.InitializeCatalog`, the deployment-setup entry
   that seeds the platform catalog inside its own original command, journaled
   in the control-plane tenant for the first administrator user and audited

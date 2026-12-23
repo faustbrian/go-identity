@@ -376,7 +376,10 @@ func (s *PlatformCatalogService) outcome(ctx context.Context, p *platformPhase, 
 	if result.Outcome == identity.CommitOutcomeConflict || errors.As(err, new(identity.ConflictError)) {
 		return identity.ConflictError{CommandID: p.binding.CommandID}
 	}
-	if result.Outcome == identity.CommitOutcomeNotCommitted && err == nil {
+	// A definite not-committed result is a retryable outage: Abort journaled
+	// the failure, so a same-key retry reads the same terminal result. Only a
+	// result that is not definite is an unknown commit.
+	if result.Outcome == identity.CommitOutcomeNotCommitted && (err == nil || errors.As(err, new(identity.UnavailableError))) {
 		return identity.UnavailableError{}
 	}
 	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding != p.binding || result.Feature == nil || result.Feature.Operation != p.operation() || result.Feature.BeforeVersion != p.expected || result.Feature.AfterVersion != p.expected+1 {

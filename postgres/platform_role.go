@@ -295,7 +295,9 @@ func (i *platformRoleItem) apply(ctx context.Context, w Work, p *platformPhase, 
 // every tenant's AdminRoleService uses this PlatformCatalog as its catalog: a
 // role set under another catalog takes no share lock on this revision. The
 // containment filter is served by the user_role_assignments_role_ids_gin
-// index, and the LIMIT stops the heap reads at 1001 holders.
+// index, and the LIMIT stops the heap reads at 1001 holders. A role of middling
+// density on a very large table can still lead the planner to a sequential
+// scan that reads widely before it finds 1001 holders.
 func countRoleAssignments(ctx context.Context, w Work, role authorization.RoleID) (int, error) {
 	rows, err := w.Query(ctx, `SELECT count(*) FROM (SELECT 1 FROM identity.user_role_assignments WHERE role_ids @> jsonb_build_array($1::text) LIMIT 1001) held`, string(role))
 	if err != nil {

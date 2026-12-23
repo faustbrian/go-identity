@@ -444,3 +444,29 @@ func TestPlatformStatementAcceptsBodiesPastAFeatureField(t *testing.T) {
 		t.Fatal("body past 64 KiB admitted", err)
 	}
 }
+
+// TestPlatformStatementInWorkOutageStaysUnavailable injects a storage failure
+// inside the Work. The command is journaled as not committed, so both the
+// first call and a same-key retry report Unavailable, never an unknown commit.
+func TestPlatformStatementInWorkOutageStaysUnavailable(t *testing.T) {
+	f := newPlatformStatementFixture(t)
+	if _, err := f.pool.Raw().Exec(f.ctx, `CREATE FUNCTION public.platform_test_outage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected outage'; END $$;
+CREATE TRIGGER platform_test_outage BEFORE INSERT ON identity.platform_statement_versions FOR EACH ROW EXECUTE FUNCTION public.platform_test_outage();`); err != nil {
+		t.Fatal(err)
+	}
+	for attempt := range 2 {
+		_, err := f.create(t, "root", "outage", "invoice.read")
+		if !errors.As(err, new(identity.UnavailableError)) || errors.As(err, new(identity.UnknownCommitError)) {
+			t.Fatalf("attempt %d: in-Work outage reported as %T %v", attempt, err, err)
+		}
+	}
+	if f.versions(t) != 1 {
+		t.Fatal("outage advanced the catalog", f.versions(t))
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `DROP TRIGGER platform_test_outage ON identity.platform_statement_versions`); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := f.create(t, "root", "after-outage", "invoice.read"); err != nil || out.PolicyVersion != 2 {
+		t.Fatal("create after the outage", out, err)
+	}
+}
