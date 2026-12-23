@@ -37,6 +37,7 @@ func TestRequiredSSOMigrationCatalogUsesNativeSourcesAndOrderedOwners(t *testing
 		}},
 		{"identity_sso_enforcement", "sso/postgres", []migrations.Source{
 			ssopg.ProviderEnforcementMigrationSource{Version: 1}, ssopg.RequiredEnforcementMigrationSource{Version: 2},
+			ssopg.EnforcementPolicyDomainsMigrationSource{Version: 3},
 		}},
 		{"identity_sso_recovery_session", "identity/session/postgres", []migrations.Source{
 			sessionpg.SSORecoverySessionMigrationSource{Schema: "recovery_store", Version: 1},
@@ -129,6 +130,7 @@ func TestRequiredSSOMigrationCatalogGuardsExactObjectsInSelectedSchema(t *testin
 						"enforcement_policies.recovery_user_id", "enforcement_policies.recovery_totp_id",
 						"enforcement_policies.recovery_totp_version", "enforcement_policies.recovery_factor_authority_version",
 					}, constraints: []string{"enforcement_policies.enforcement_policies_mode_recovery_check"}},
+					{version: 3, schema: "sso_providers", tables: []string{"enforcement_policy_domains"}},
 				},
 				"identity_sso_recovery_session": {
 					{version: 1, schema: schema, tables: []string{"sso_recovery_sessions"}},

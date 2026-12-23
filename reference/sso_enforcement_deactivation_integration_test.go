@@ -81,7 +81,10 @@ func (f *referenceEnforcementAdminFixture) proveOrdinaryEnforcementDeactivation(
 			t.Fatalf("policy/effects did not match %s revision %s: audit=%d event=%d grant=%d recovery-session=%d, err=%v", mode, revision, audits, events, grants, recoverySessions, err)
 		}
 	}
-	request := ssopg.EnforcementDeactivationRequest{Authentication: admin, ExpectedVersion: 2}
+	request := ssopg.EnforcementDeactivationRequest{Authentication: admin, ExpectedVersion: 2, VerifiedDomains: []string{f.activation.domain}}
+	f.proveDeclaredDomainConflicts(t, ctx, stores, service, request, "2", func(t *testing.T, command identity.CommandID) {
+		assertEffects(t, command, "2", "required", 0)
+	})
 	for _, name := range []string{"wrong synchronizer", "stale revision", "single factor", "expired policy decision"} {
 		t.Run(name, func(t *testing.T) {
 			denied := request

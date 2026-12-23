@@ -41,6 +41,11 @@ func requiredSSOMigrationCatalog(ctx context.Context, catalog []migrationHistory
 	}); err != nil {
 		return nil, err
 	}
+	if err := appendEnterpriseMigration(ctx, &enforcement, "sso/postgres", ssopg.EnforcementPolicyDomainsMigrationSource{Version: 3}, migrationGuard{
+		version: 3, schema: "sso_providers", tables: []string{"enforcement_policy_domains"},
+	}); err != nil {
+		return nil, err
+	}
 	recovery, err := ssoRecoverySessionMigrationHistory(ctx, sessionSchema)
 	if err != nil {
 		return nil, err

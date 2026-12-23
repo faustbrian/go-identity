@@ -217,7 +217,17 @@ func proveReferenceSSOEnforcementUpdateHTTPS(t *testing.T, ctx context.Context, 
 		t.Fatal("exact activation retry did not recover its original response without reapplying", status)
 	}
 
-	disabled := map[string]any{"organizationID": org, "expectedVersion": 2, "mode": "disabled"}
+	wrongDomain := map[string]any{"organizationID": org, "expectedVersion": 2, "mode": "disabled", "domain": "other-enforcement.example.invalid"}
+	status, _, _ = invoke(wrongDomain, "reference-enforcement-https-disabled-wrong", csrf, cookies)
+	// The refused command is journaled as aborted, with no audit or event.
+	afterConflict := read()
+	expected := requiredState
+	expected.commands++
+	if status != http.StatusConflict || afterConflict != expected {
+		t.Fatal("HTTPS disable with a domain other than the recorded one did not conflict without effects", status)
+	}
+	baseline.commands++
+	disabled := map[string]any{"organizationID": org, "expectedVersion": 2, "mode": "disabled", "domain": domain}
 	status, disabledWire, deactivated := invoke(disabled, "reference-enforcement-https-disabled", csrf, cookies)
 	if status != http.StatusOK || deactivated.Version != 3 || deactivated.Mode != "disabled" || deactivated.Completion.CommandID == activated.Completion.CommandID {
 		t.Fatal("distinct HTTPS update did not commit disabled v3 with a distinct command", status)

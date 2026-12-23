@@ -35,6 +35,13 @@
   and serve them on the selected member.update route through
   `HTTPOrganization.MemberUpdateRoles`.
 
+- Install `EnforcementPolicyDomainsMigrationSource` (version 3 of the SSO
+  enforcement history) and pin go-sso postgres with recorded enforcement
+  domains. The HTTPS enforcement-update disable now carries the current
+  domain; a different domain is a conflict. The required-SSO password denial
+  test now expects the concealed wrong-password result, since password sign-in
+  hides failures after a matched password.
+
 - Opt into one retained API-key configuration revision with
   `APIKeyConfiguration.RetainedRevision`, its own migration history and the
   trusted `FeatureSet.AdoptAPIKeyConfigurationRevision` step before startup.

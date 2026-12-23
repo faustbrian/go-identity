@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -624,6 +625,9 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementActivation(t *testing
 		t.Fatal("real owner could not commit exactly one disabled-to-required successor", err, specErr)
 	}
 	assertEffects(t, request.CommandID, 1, true)
+	if got := f.recordedEnforcementDomains(t, ctx, stores); !reflect.DeepEqual(got, map[string][]string{"2": {fixture.domain}}) {
+		t.Fatal("activation did not record exactly its routed domain", got)
+	}
 	var canonical []byte
 	if err := stores.pool.Raw().QueryRow(ctx, `SELECT canonical_record FROM audit.records WHERE record_id=$1`, activated.Receipt.AuditEventID).Scan(&canonical); err != nil {
 		t.Fatal(err)
@@ -650,7 +654,10 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementActivation(t *testing
 		// rather than failing the earlier bearer MFA selection guard.
 		witness := &referenceEnforcementSigninWitness{owner: fixture.recipient}
 		denied, err := f.enforcementNativeBearerSignin(t, ctx, stores, fixture.features, "enforcement-recipient@example.invalid", "enforcement-required-password-only", witness)
-		if err == nil || !witness.denied.Load() || denied.State == proofauth.SignInStateAuthenticated ||
+		// The SSO policy denies after the password matched, so password/postgres
+		// conceals it as the exact wrong-password result with no error (ef075cdc):
+		// the witness, not an error, proves the policy denied.
+		if err != nil || !witness.denied.Load() || denied.State != proofauth.SignInStateRejected ||
 			denied.Issuance.Token != (session.Token{}) || denied.Issuance.Session != (session.Session{}) {
 			t.Fatal("required SSO did not deny the genuine password-only attempt through the selected native policy", err)
 		}
@@ -663,10 +670,13 @@ func (f *referenceEnforcementAdminFixture) proveEnforcementActivation(t *testing
 	}
 	if fixture.deactivation {
 		f.proveOrdinaryEnforcementDeactivation(t, ctx, stores, request.Authentication)
+		f.proveEnforcementUpdateV1(t, ctx, stores, service, request.Authentication, factor, crypto)
 		return
 	}
+	f.proveLegacyRequiredPolicyBlocksOrdinaryDisable(t, ctx, stores, request.Authentication)
 	f.proveEmergencyEnforcementDisable(t, ctx, stores, issue, issuer, fixture.recipient, request.Authentication)
 	if fixture.crossover != nil {
 		fixture.crossover.completeDisabled(t, ctx, stores, fixture.features)
 	}
+	f.proveLegacyRecoveryAfterEmergencyDisable(t, ctx, stores, service, request)
 }
