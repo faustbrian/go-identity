@@ -191,6 +191,63 @@ func proveReferenceSelfDeletionHTTP(t *testing.T, ctx context.Context, f liveSto
 		t.Fatal("refused confirmation changed the identity", s, d)
 	}
 	move("-1")
+	// A refusal only the confirmation's Work can reach: the legal-hold version
+	// moves while the confirmation waits at its one-use reservation, after
+	// every earlier read. It answers 403 and spends that confirmation.
+	holder, err := f.pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := holder.Exec(ctx, `SELECT 1 FROM public.capability_identity_one_use WHERE tenant_id=$1 AND purpose=$2 FOR UPDATE`, otpTenant, identity.DeletionConfirmOperation); err != nil {
+		t.Fatal(err)
+	}
+	type raced struct {
+		status int
+		body   map[string]any
+	}
+	done := make(chan raced, 1)
+	go func() {
+		r, body := call("/v1/deletion/confirm", confirmation, "", human.csrf)
+		done <- raced{r.StatusCode, body}
+	}()
+	for waiting := false; !waiting; {
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%capability_identity_one_use%' AND pid<>pg_backend_pid())`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if !waiting {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	move("+1")
+	if _, err := holder.Exec(ctx, `SELECT 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-done; got.status != http.StatusForbidden || got.body["error"] != "forbidden" || finalized() != 0 {
+		t.Fatal("Work-only refusal of the confirmation", got.status, got.body)
+	}
+	move("-1")
+	if s, d := status(); s != "active" || d != "idle" {
+		t.Fatal("refused confirmation changed the identity", s, d)
+	}
+	// The same confirmation is the same command: its journaled refusal
+	// replays as 403, never a 202 that cannot resolve.
+	if r, again := call("/v1/deletion/confirm", confirmation, "", human.csrf); r.StatusCode != http.StatusForbidden || again["error"] != "forbidden" {
+		t.Fatal("a spent confirmation did not replay its refusal", r.StatusCode, again)
+	}
+	// The user requests again with a fresh proof and confirms the new one.
+	r, verified = call("/v1/password/verify", map[string]string{"password": "synthetic-registration-password", "purpose": "identity.password.verify",
+		"action": identity.DeletionRequestOperation, "audience": selfDeletionAudience}, "", human.csrf)
+	if r.StatusCode != http.StatusOK || verified["proof"] == nil {
+		t.Fatal("second password verification", r.StatusCode)
+	}
+	r, requested = call("/v1/deletion/request", map[string]any{"proof": verified["proof"]}, "self-deletion-3", human.csrf)
+	if token, _ = requested["confirmationToken"].(string); r.StatusCode != http.StatusOK || token == "" {
+		t.Fatal("second deletion request", r.StatusCode, requested)
+	}
+	confirmation = map[string]string{"confirmationToken": token}
 	r, confirmed := call("/v1/deletion/confirm", confirmation, "", human.csrf)
 	if r.StatusCode != http.StatusOK || confirmed["status"] != "deletion-pending" || confirmed["generation"] != float64(1) || !cleared(r) {
 		t.Fatal("deletion confirmation", r.StatusCode, confirmed)

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A self-service deletion confirmation refused inside its Work answers 403
+  and spends that confirmation, and repeating it replays the 403; the user
+  requests deletion again. An outage inside its Work answers 202 and keeps
+  the confirmation reserved, so repeating the same confirmation completes
+  it. The confirmation's rate budget is keyed on the origin request.
+
 - Document the OTP send CAPTCHA profile in `otp_send_captcha.md`, including
   its rollout note.
 

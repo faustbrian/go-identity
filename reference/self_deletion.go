@@ -342,11 +342,14 @@ func (s *selfDeletionState) confirm(ctx context.Context, in sessionhttp.Deletion
 		}
 		return zero, identity.ForbiddenError{}
 	}
+	// Every attempt at one confirmation is the same command: after an
+	// unknown outcome, repeating it takes the pending reservation over, and a
+	// journaled refusal replays as 403. The rate budget is keyed on the origin.
 	id, err := s.commandID(selfDeletionConfirmKeyLabel, []byte(subject.tenant), []byte(origin))
 	if err != nil {
 		return zero, identity.UnavailableError{}
 	}
-	if err := admit(ctx, subject.tenant, subject.user, id); err != nil {
+	if err := admit(ctx, subject.tenant, subject.user, origin); err != nil {
 		return zero, err
 	}
 	state, err := s.domain.DeletionRequestState(ctx, subject.tenant, subject.user)

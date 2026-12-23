@@ -83,6 +83,14 @@ cookie, exact HTTPS Origin and stored session synchronizer in `X-CSRF-Token`.
    without an Idempotency-Key. A committed confirmation answers
    deletion-pending and clears the session cookie; a 401 clears it too.
 
+After a request 503 the request is retried with a new Idempotency-Key. A
+confirm 503 happens only before the confirmation is reserved; retry the same
+confirmation. An outage after it is reserved answers 202: the confirmation
+stays reserved, and repeating the same confirmation completes it once the
+original attempt's lease has passed. Only a refusal after reservation (403)
+spends it, and a 409 means it is already spent; either way the user requests
+deletion again.
+
 Each route's owner must call its admit callback exactly once, after
 authenticating the session and before consuming a proof or committing. An
 outcome reported without that call answers 202 unknown. A 503 always means
