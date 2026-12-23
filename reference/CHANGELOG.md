@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Prove over PostgreSQL that redeeming a used break-glass grant, with its
+  original command or a new one, gets the same refusal as a never-issued
+  grant (forged or validly signed but never committed), both natively and
+  over HTTPS with an identical status and body, so a retry cannot tell
+  whether the grant was used. Pins go-sso/postgres 1ab2017.
+
 - The workload issuer supports RFC 9068 JWT access. Set
   `Protocol.AccessFormat` to `AccessFormatJWT`, `OAuthWorkloadConfiguration.AccessSigning`
   to its ES256 authority, and the HTTP JWKS rate owner

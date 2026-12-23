@@ -209,8 +209,10 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassIssue(t *testing.T, ct
 	alias := issued
 	var borrowed []byte
 	var verified capability.Grant
-	var originalProof capability.Proof
+	var originalProof, unknownProof, uncommittedProof capability.Proof
 	var parsedProof bool
+	defer unknownProof.Destroy()
+	defer uncommittedProof.Destroy()
 	defer func() {
 		if parsedProof {
 			if err := originalProof.Transfer(context.Background(), func(context.Context, []byte) error { return nil }); err != nil {
@@ -236,6 +238,36 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassIssue(t *testing.T, ct
 			return identity.ForbiddenError{}
 		}
 		originalProof, err = capability.ParseProof(string(proof), issuerConfig.Crypto.Limits)
+		if err != nil {
+			return err
+		}
+		// A never-issued grant: the same structure with one signature byte
+		// changed, so it parses but no issuer signed it.
+		forged := []byte(string(proof))
+		at := len(forged) - 5
+		if forged[at] == 'A' {
+			forged[at] = 'B'
+		} else {
+			forged[at] = 'A'
+		}
+		unknownProof, err = capability.ParseProof(string(forged), issuerConfig.Crypto.Limits)
+		clear(forged)
+		if err != nil {
+			return err
+		}
+		// A validly signed grant for another capability ID that no issuance
+		// ever committed.
+		uncommitted := grant.Payload()
+		otherID, err := identity.NewCommandID()
+		if err != nil {
+			return err
+		}
+		uncommitted.ID = string(otherID)
+		wire, err := capability.Issue(ctx, uncommitted, issuerConfig.Crypto.Signer, issuerConfig.Crypto.Limits)
+		if err != nil {
+			return err
+		}
+		uncommittedProof, err = capability.ParseProof(wire, issuerConfig.Crypto.Limits)
 		if err != nil {
 			return err
 		}
@@ -283,7 +315,7 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassIssue(t *testing.T, ct
 		recovered.Feature.BeforeVersion != 7 || recovered.Feature.AfterVersion != 7 {
 		t.Fatal("original break-glass receipt could not be recovered without disclosure", err)
 	}
-	f.proveBreakGlassRedemption(t, ctx, stores, issuer, originalProof, verified)
+	f.proveBreakGlassRedemption(t, ctx, stores, issuer, originalProof, []capability.Proof{unknownProof, uncommittedProof}, verified)
 	policy.mu.Lock()
 	defer policy.mu.Unlock()
 	if len(policy.observations) == 0 {

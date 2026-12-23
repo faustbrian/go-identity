@@ -46,7 +46,7 @@ func (p referenceBreakGlassConsumePolicy) Decide(ctx context.Context, dc authori
 	return authorization.Decision{Outcome: outcome, Revision: 9}, nil
 }
 
-func (f *referenceEnforcementAdminFixture) proveBreakGlassRedemption(t *testing.T, ctx context.Context, stores liveStores, issuer *capabilitypg.Issuer, proof capability.Proof, grant capability.Grant) {
+func (f *referenceEnforcementAdminFixture) proveBreakGlassRedemption(t *testing.T, ctx context.Context, stores liveStores, issuer *capabilitypg.Issuer, proof capability.Proof, unknownProofs []capability.Proof, grant capability.Grant) {
 	t.Helper()
 	const origin = "https://recovery.example.invalid"
 	const actor identity.ActorID = "reference-sso-recovery-service"
@@ -244,11 +244,16 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassRedemption(t *testing.
 			t.Fatal("rejected redemption disclosed recovery authority", err)
 		}
 	}
-	for _, name := range []string{"wrong cookie", "valid cookie from another flow", "wrong origin", "wrong enforcement revision", "wrong tenant"} {
+	var unknownGrantErr error
+	for _, name := range []string{"unknown grant", "never-committed grant", "wrong cookie", "valid cookie from another flow", "wrong origin", "wrong enforcement revision", "wrong tenant"} {
 		t.Run("redemption rejects/"+name, func(t *testing.T) {
 			deniedRequest := request
 			deniedRequest.CommandID = commandIDForReference(t)
 			switch name {
+			case "unknown grant":
+				deniedRequest.Proof = unknownProofs[0]
+			case "never-committed grant":
+				deniedRequest.Proof = unknownProofs[1]
 			case "wrong cookie":
 				deniedRequest.Cookie, err = session.NewToken(32)
 				if err != nil {
@@ -265,6 +270,14 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassRedemption(t *testing.
 			}
 			denied, err := service.BreakGlassConsume(ctx, deniedRequest)
 			assertDenied(t, denied, err)
+			switch name {
+			case "unknown grant":
+				unknownGrantErr = err
+			case "never-committed grant":
+				if unknownGrantErr == nil || err != unknownGrantErr {
+					t.Fatal("a signed never-committed grant answered differently from a forged one", err, unknownGrantErr)
+				}
+			}
 			assertUnused(t)
 			assertFlow(t, "issued", "1")
 		})
@@ -350,6 +363,11 @@ func (f *referenceEnforcementAdminFixture) proveBreakGlassRedemption(t *testing.
 	for _, repeat := range []ssopg.BreakGlassConsumeRequest{request, otherCommand} {
 		denied, err := service.BreakGlassConsume(ctx, repeat)
 		assertDenied(t, denied, err)
+		// A used grant must not be told apart from one that was never
+		// issued, whether the retry reuses its command or starts a new one.
+		if unknownGrantErr == nil || err != unknownGrantErr {
+			t.Fatal("a used grant answered differently from an unknown grant", err, unknownGrantErr)
+		}
 		assertCommitted(t)
 	}
 	query := identity.RecoveryQuery{TenantID: otpTenant, CommandID: request.CommandID, UserID: f.breakGlass.recipient,

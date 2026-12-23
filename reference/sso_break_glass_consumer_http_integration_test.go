@@ -264,6 +264,23 @@ func (fixture *referenceEnforcementAdminFixture) proveReferenceBreakGlassConsume
 	if status, _, cookies := request("/v1/sso/break-glass/consume", consumeBody); status == http.StatusOK || len(cookies) != 0 {
 		t.Fatal("HTTPS redeemed original grant without its scoped cookie")
 	}
+	// A never-issued grant: the real token with one signature byte changed.
+	forged := []byte(string(proof))
+	if forged[len(forged)-5] == 'A' {
+		forged[len(forged)-5] = 'B'
+	} else {
+		forged[len(forged)-5] = 'A'
+	}
+	unknownBody, err := json.Marshal(map[string]any{"organizationID": fixture.organization, "policyVersion": uint64(7), "capability": string(forged), "preAuthID": begun.FlowID})
+	clear(forged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknownStatus, unknownReply, unknownCookies := request("/v1/sso/break-glass/consume", unknownBody, flowCookie)
+	clear(unknownBody)
+	if unknownStatus == http.StatusOK || len(unknownCookies) != 0 {
+		t.Fatal("HTTPS redeemed a never-issued grant")
+	}
 	status, body, credentials := request("/v1/sso/break-glass/consume", consumeBody, flowCookie)
 	var consumed struct {
 		RecoverySessionID identity.CommandID `json:"recoverySessionID"`
@@ -344,8 +361,13 @@ func (fixture *referenceEnforcementAdminFixture) proveReferenceBreakGlassConsume
 		}
 	}
 	assertOneUse()
-	if status, _, cookies := request("/v1/sso/break-glass/consume", consumeBody, flowCookie); status == http.StatusOK || len(cookies) != 0 {
+	replayStatus, replayReply, replayCookies := request("/v1/sso/break-glass/consume", consumeBody, flowCookie)
+	if replayStatus == http.StatusOK || len(replayCookies) != 0 {
 		t.Fatal("HTTPS replay redelivered recovery authority")
+	}
+	// A used grant must answer exactly like a grant that was never issued.
+	if replayStatus != unknownStatus || !bytes.Equal(replayReply, unknownReply) {
+		t.Fatal("HTTPS told a used grant apart from an unknown grant", replayStatus, unknownStatus, string(replayReply), string(unknownReply))
 	}
 	assertOneUse()
 	owner, err := features.SSOBreakGlassConsume()
