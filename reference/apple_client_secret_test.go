@@ -10,7 +10,10 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -130,10 +133,32 @@ func TestReferenceAppleClientSecretSignOverDeploymentEnvelope(t *testing.T) {
 		t.Fatal("verifier oracle accepted an unrelated key")
 	}
 
+	// A key sealed for a different handle is refused: the envelope context
+	// binds the handle, so registering it under another handle cannot sign.
+	otherHandle, err := providers.NewAppleSigningKeyHandle("vault:apple/reference/key-v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	misbound, err := providers.NewAppleClientSecretSigner(providers.AppleClientSecretSignerConfig{
+		Envelope: crypto, Keys: []providers.AppleSigningKeyEnvelope{{Handle: otherHandle, Envelope: sealed}}, Clock: clock, Timeout: time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	misboundRequest := request
+	misboundRequest.SigningKey = otherHandle
+	refused, err := misbound.Sign(t.Context(), misboundRequest)
+	var classified providers.AppleClientSecretError
+	if !errors.As(err, &classified) || classified.Code() != "signer_failure" || !refused.IssuedAt.IsZero() ||
+		refused.Secret.Use(func([]byte) error { t.Fatal("refused signing returned a secret"); return nil }) == nil {
+		t.Fatal("key sealed for another handle was accepted", err)
+	}
+	reads := clock.reads.Load()
+
 	// A canceled caller gets no token and no further clock read.
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := signer.Sign(canceled, request); err == nil || clock.reads.Load() != 1 {
+	if _, err := signer.Sign(canceled, request); err == nil || clock.reads.Load() != reads {
 		t.Fatal("canceled signing returned a token or read the clock", err)
 	}
 
@@ -170,6 +195,25 @@ func TestReferenceAppleClientSecretSignOverDeploymentEnvelope(t *testing.T) {
 	server, err := NewServer(c, d, f)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The live handler serves no candidate path for the operation, while it
+	// does serve the catalog's health route (so 404 is not a blanket refusal).
+	health := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://health.example/healthz", nil)
+	health.RequestURI, health.RemoteAddr = "/healthz", "127.0.0.1:1234"
+	served := httptest.NewRecorder()
+	server.Handler().ServeHTTP(served, health)
+	if served.Code == http.StatusNotFound {
+		t.Fatal("control route is not served; the 404 checks below would prove nothing")
+	}
+	for _, path := range []string{"/v1/oauth/provider-apple-client-secret-sign", "/v1/oauth/providers/apple/client-secret", "/v1/oauth/apple/client-secret-sign"} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://health.example"+path, strings.NewReader("{}"))
+		r.RequestURI, r.RemoteAddr = path, "127.0.0.1:1234"
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		server.Handler().ServeHTTP(w, r)
+		if w.Code != http.StatusNotFound {
+			t.Fatal("Reference served a candidate Apple client-secret path", path, w.Code)
+		}
 	}
 	if document := server.OpenAPI().JSON(); len(document) == 0 || bytes.Contains(document, []byte("apple-client-secret")) || bytes.Contains(document, []byte("appleid.apple.com")) {
 		t.Fatal("Reference OpenAPI document carries Apple client-secret signing", len(document))
