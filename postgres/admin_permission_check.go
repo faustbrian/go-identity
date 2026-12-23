@@ -68,8 +68,9 @@ func (s *AdminRoleService) AdminPermissionCheck(ctx context.Context, r authoriza
 	if err != nil || current == 0 {
 		return zero, permissionCheckFailure(bounded)
 	}
-	// An actor with no user row is refused like an inactive one.
-	_, status, _, err := s.readAssignment(bounded, identity.UserID(r.Actor.ID))
+	// The actor's status and authority are read before the decision. An
+	// actor with no user row is refused like an inactive one.
+	actorVersion, status, _, err := s.readAssignment(bounded, identity.UserID(r.Actor.ID))
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return zero, permissionCheckFailure(bounded)
 	}
@@ -105,6 +106,12 @@ func (s *AdminRoleService) AdminPermissionCheck(ctx context.Context, r authoriza
 	out := authorization.AdminPermissionCheckResult{Decision: authorization.Decision{Outcome: outcome, Revision: rev}}
 	if out.Validate(rev) != nil {
 		return zero, permissionCheckError(authorization.AdminPermissionCheckUnavailable)
+	}
+	// An authority change that committed after the actor was read withholds
+	// the answer: the actor may no longer be allowed to ask.
+	after, afterStatus, _, err := s.readAssignment(bounded, identity.UserID(r.Actor.ID))
+	if err != nil || after != actorVersion || afterStatus != string(identity.StatusActive) {
+		return zero, permissionCheckFailure(bounded)
 	}
 	// Who asked about whom, and nothing about the question or its answer.
 	s.config.SecurityLog.LogAttrs(bounded, slog.LevelInfo, "identity.admin.permission-check.allowed",

@@ -102,3 +102,17 @@ func TestAdminPermissionCheckRefusesNonAdministratorsAndForeignQuestions(t *test
 		t.Fatal("denial record leaks the evaluated question", f.log.String())
 	}
 }
+
+func TestAdminPermissionCheckWithholdsTheAnswerWhenActorAuthorityChanges(t *testing.T) {
+	f := newAdminRoleFixture(t)
+	f.policy.checkers = map[authorization.SubjectID]bool{"admin": true}
+	f.policy.onDecide = func() {
+		if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET authority_version=authority_version+1,version=version+1 WHERE tenant_id=$1 AND user_id='admin'`, string(adminRoleTenant)); err != nil {
+			t.Error(err)
+		}
+	}
+	out, err := f.service.AdminPermissionCheck(f.ctx, adminCheckRequest("admin", "target", authorization.TenantID(adminRoleTenant), 9))
+	if adminCheckKind(err) != authorization.AdminPermissionCheckUnavailable || !reflect.DeepEqual(out, authorization.AdminPermissionCheckResult{}) {
+		t.Fatal("answer returned to an actor whose authority changed during the check", out, err)
+	}
+}

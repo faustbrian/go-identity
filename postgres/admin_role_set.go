@@ -20,6 +20,7 @@ import (
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	database "github.com/faustbrian/go-postgres"
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -319,6 +320,17 @@ func (s *AdminRoleService) roleSet(ctx context.Context, r authorization.AdminUse
 	if err != nil {
 		return zero, roleSetFailure(bounded, err)
 	}
+	// The actor's authority is read before the policy decision. Every later
+	// read, including the one under the user locks, must still see this
+	// version, so an authority change that commits after the decision is a
+	// conflict rather than a stale admission.
+	actorVersion, actorStatus, _, err := s.readAssignment(bounded, actorID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		actorStatus, err = "", nil
+	}
+	if err != nil {
+		return zero, roleSetFailure(bounded, err)
+	}
 	allowed, err := s.decide(bounded, rev, r.Actor, adminUserRoleSetSubject, targetID)
 	if err != nil {
 		return zero, roleSetFailure(bounded, err)
@@ -332,7 +344,11 @@ func (s *AdminRoleService) roleSet(ctx context.Context, r authorization.AdminUse
 		s.logDenial(bounded, id, r, rev, rewrite, "policy")
 		return denied(rev), nil
 	}
-	phase := &adminRoleSetPhase{service: s, input: r, revision: rev, rewrite: rewrite, actor: actorID, target: targetID, after: adminAssignment{roles: r.RoleIDs, statements: r.PermissionIDs}}
+	if actorStatus != string(identity.StatusActive) {
+		s.logDenial(bounded, id, r, rev, rewrite, "inactive_actor")
+		return denied(rev), nil
+	}
+	phase := &adminRoleSetPhase{service: s, input: r, revision: rev, rewrite: rewrite, actor: actorID, actorVersion: actorVersion, target: targetID, after: adminAssignment{roles: r.RoleIDs, statements: r.PermissionIDs}}
 	if phase.after.roles == nil {
 		phase.after.roles = []authorization.RoleID{}
 	}
@@ -404,6 +420,9 @@ func (s *AdminRoleService) execute(ctx context.Context, p *adminRoleSetPhase) (a
 	if err != nil {
 		return zero, roleSetFailure(ctx, err)
 	}
+	if actorVersion != p.actorVersion {
+		return zero, roleSetError(authorization.AdminUserRoleSetConflict)
+	}
 	if actorStatus != string(identity.StatusActive) || !p.withinActor(actor, before) {
 		reason := "escalation"
 		if actorStatus != string(identity.StatusActive) {
@@ -412,7 +431,7 @@ func (s *AdminRoleService) execute(ctx context.Context, p *adminRoleSetPhase) (a
 		s.logDenial(ctx, p.binding.CommandID, p.input, p.revision, p.rewrite, reason)
 		return denied(p.revision), nil
 	}
-	p.actorVersion, p.before = actorVersion, before
+	p.before = before
 	//glippy:ignore callee-drops-context -- This closed kernel mutation selects only the synchronous in-memory codec, never the OAuth callback codecs; reservation retains the bounded caller context.
 	plan, err := p.plan(coordinator, registry)
 	if err != nil {
@@ -565,7 +584,8 @@ type adminRoleSetPhase struct {
 	input         authorization.AdminUserRoleSetRequest
 	revision      authorization.Revision
 	actor, target identity.UserID
-	// actorVersion is the actor's authority version the preflight checked.
+	// actorVersion is the actor's authority version read before the policy
+	// decision; the preflight and the locked read must both still see it.
 	actorVersion uint64
 	// before is the target's assignment the preflight read.
 	before adminAssignment

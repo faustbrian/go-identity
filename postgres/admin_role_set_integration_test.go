@@ -28,10 +28,17 @@ const adminRoleTenant = identity.TenantID("tenant-a")
 type adminRolePolicy struct {
 	admins, self, checkers map[authorization.SubjectID]bool
 	calls                  int
+	// onDecide runs once, inside the first decision, standing in for an
+	// authority change that commits while the actor is being decided.
+	onDecide func()
 }
 
 func (p *adminRolePolicy) Decide(_ context.Context, d authorization.DecisionContext) (authorization.Decision, error) {
 	p.calls++
+	if hook := p.onDecide; hook != nil {
+		p.onDecide = nil
+		hook()
+	}
 	switch d.Request.Action {
 	case adminPermissionCheckAction:
 		outcome := authorization.Deny
@@ -703,5 +710,23 @@ func TestAdminRoleRewriteConflictsWhenAssignmentChangesAfterPreflight(t *testing
 	}
 	if version, value, updates := f.state(t, "admin"); version != 1 || !slices.Equal(value.roles, []authorization.RoleID{"auditor"}) || updates != 0 {
 		t.Fatal("conflicting rewrite changed state", version, value, updates)
+	}
+}
+
+func TestAdminUserRoleSetConflictsWhenActorAuthorityChangesDuringDecision(t *testing.T) {
+	f := newAdminRoleFixture(t)
+	// The demotion keeps admin's roles, so only the authority version tells
+	// the role set that the actor it decided is no longer current.
+	f.policy.onDecide = func() {
+		if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET authority_version=authority_version+1,version=version+1 WHERE tenant_id=$1 AND user_id='admin'`, string(adminRoleTenant)); err != nil {
+			t.Error(err)
+		}
+	}
+	r := adminRoleRequest(t, "admin", "target", "demoted-during-decision", 1, []authorization.RoleID{"reader"}, nil)
+	if out, err := f.service.AdminUserRoleSet(f.ctx, r); adminRoleKind(err) != authorization.AdminUserRoleSetConflict {
+		t.Fatal("role set admitted an actor whose authority changed after it was decided", out, err)
+	}
+	if version, value, updates := f.state(t, "target"); version != 1 || len(value.roles) != 0 || updates != 0 {
+		t.Fatal("refused role set changed the target", version, value, updates)
 	}
 }
