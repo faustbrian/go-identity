@@ -68,6 +68,18 @@ func (s *EmailOTPResetService) Send(ctx context.Context, r otp.SendRequest) (otp
 	return n.owner.Send(w, r)
 }
 
+// KeyedSendReplay forwards the native read-only committed-replay probe, so the
+// HTTP reset send route skips only its destination bucket for an exact replay
+// of a committed send from the same original browser.
+func (s *EmailOTPResetService) KeyedSendReplay(ctx context.Context, r otp.SendRequest) (bool, error) {
+	w, n, done, err := s.enter(ctx, r.TenantID)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	return n.owner.KeyedSendReplay(w, r)
+}
+
 // PasswordReset delegates the actual joint code/capability/browser consumption,
 // password screening/replacement and required predecessor session invalidation.
 func (s *EmailOTPResetService) PasswordReset(ctx context.Context, r otp.PasswordResetRequest) (otp.PasswordResetResult, error) {

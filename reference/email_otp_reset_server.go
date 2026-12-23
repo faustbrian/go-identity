@@ -7,6 +7,10 @@ import (
 	otphttp "github.com/faustbrian/go-identity/http/otp"
 )
 
+// The reset owner exposes the native replay probe, so the send route skips
+// only its destination bucket for committed replays.
+var _ otphttp.KeyedSendReplayer = (*EmailOTPResetService)(nil)
+
 func (s *Server) emailOTPResetFeature(network identityhttp.NetworkConfig, f FeatureSet) (*identityhttp.Feature, error) {
 	h := s.state.features.httpEmailOTPReset
 	if h == nil {

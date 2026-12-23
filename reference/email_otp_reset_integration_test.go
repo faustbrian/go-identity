@@ -328,6 +328,30 @@ func (p *referenceEmailOTPResetFixture) prove(t *testing.T, ctx context.Context,
 	if registeredStatus != http.StatusTooManyRequests || absentStatus != http.StatusTooManyRequests || !bytes.Equal(withoutCommand(registeredBody), withoutCommand(absentBody)) || len(registeredBody) != len(absentBody) {
 		t.Fatal("reset resend inside the interval depends on the account", registeredStatus, absentStatus, string(registeredBody), string(absentBody))
 	}
+	// The reset owner exposes the committed-replay probe: once new keys spend
+	// the destination budget, the original browser's same-key replay still
+	// returns its stored receipt and issues nothing. Start from fresh
+	// test-owned budget so earlier graph deliveries cannot spend the IP bucket.
+	challenges := func() int {
+		t.Helper()
+		var n int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM otp_store.challenges`).Scan(&n); err != nil {
+			t.Fatal("OTP challenges unavailable", err)
+		}
+		return n
+	}
+	issued := challenges()
+	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
+		t.Fatal("reset test-owned delivery budget", err)
+	}
+	for i := range 6 {
+		if r, _ := call("/v1/otp/send", request, "email-reset-spend-"+strconv.Itoa(i), browser, origin); r.StatusCode != http.StatusTooManyRequests || challenges() != issued {
+			t.Fatal("a new reset send inside the interval was not refused", i, r.StatusCode)
+		}
+	}
+	if r, stored := call("/v1/otp/send", request, "email-reset-original", browser, origin); r.StatusCode != http.StatusAccepted || !bytes.Equal(stored, first) || challenges() != issued {
+		t.Fatal("a committed reset replay paid the spent destination budget", r.StatusCode, string(stored))
+	}
 	completion := map[string]any{"flowID": string(flow.FlowID), "sendCommandID": sent.CommandID, "code": code, "newPassword": "synthetic-email-otp-reset-password"}
 	if p.pendingSecurityKeyAtCompletion {
 		// As the pending writer does for a known-empty account, the key also
