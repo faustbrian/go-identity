@@ -207,6 +207,12 @@ func newNativeEmailOTPResetFixture(t *testing.T, ctx context.Context, pool *data
 
 func (f *nativeEmailOTPResetFixture) browser(t *testing.T) otp.SendFlow {
 	t.Helper()
+	return f.browserFor(t, f.canonical)
+}
+
+// browserFor issues a genuine original browser bound to canonical's mailbox.
+func (f *nativeEmailOTPResetFixture) browserFor(t *testing.T, canonical string) otp.SendFlow {
+	t.Helper()
 	authz, err := authorization.NewDecisionService(signupVerificationWorkerPolicy{3})
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +229,7 @@ func (f *nativeEmailOTPResetFixture) browser(t *testing.T) otp.SendFlow {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mailbox, err := f.service.PasswordResetIdentifierBinding(f.ctx, signinTestTenant, f.canonical)
+	mailbox, err := f.service.PasswordResetIdentifierBinding(f.ctx, signinTestTenant, canonical)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +262,7 @@ func (f *nativeEmailOTPResetFixture) browser(t *testing.T) otp.SendFlow {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.readOriginalBrowser(f.ctx, signinTestTenant, flow, f.canonical); err != nil {
+	if _, err := f.service.readOriginalBrowser(f.ctx, signinTestTenant, flow, canonical); err != nil {
 		t.Fatal("genuine browser rejected selected reset policy, mailbox or cookie", err)
 	}
 	return flow

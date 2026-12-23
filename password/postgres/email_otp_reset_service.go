@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-identifier/v2"
 	identity "github.com/faustbrian/go-identity"
@@ -191,45 +192,104 @@ func (s *EmailOTPResetService) readOriginalBrowser(ctx context.Context, tenant i
 	return original, nil
 }
 
-// Send selects only the exact password-reset/email/browser source. Acceptance
-// is enumeration-safe; only the original coordinator generation may create the
-// code, hidden genuine capability and encrypted delivery in the same Work.
-func (s *EmailOTPResetService) Send(ctx context.Context, r otp.SendRequest) (out otp.SendResult, err error) {
-	if ctx == nil || s == nil || s.base == nil || r.Validate() != nil || r.UserID != "" || r.Channel != otp.ChannelEmail || r.Purpose != otp.PurposePasswordReset || r.TargetID != session.EmailOTPPasswordRecoveryAction || r.Caller.Request.Action != "identity.otp.send" {
-		return out, password.ErrPasswordWork
+// resetSendKey is the request key Send resolves for r: the authenticated
+// original browser, the reset intent and the request-admission scope and
+// caller. Send and KeyedSendReplay share it so they can never disagree.
+type resetSendKey struct {
+	original  session.PreAuthTransaction
+	flow      session.PreAuthTransactionSpec
+	cookie    auth.BearerCredential
+	canonical string
+	request   password.ResetRequestRequest
+	fields    []identity.FeatureField
+	intent    identity.RequestIntent
+	op        identity.FeatureOperation
+	scope     kernel.RequestKeyScope
+	caller    authorization.DecisionContext
+}
+
+// resetSendKey authenticates r's original browser cookie against its stored
+// pre-auth digest before building the key, so another browser never reaches
+// this send's key.
+func (s *EmailOTPResetService) resetSendKey(ctx context.Context, r otp.SendRequest) (resetSendKey, error) {
+	var k resetSendKey
+	if r.Validate() != nil || r.UserID != "" || r.Channel != otp.ChannelEmail || r.Purpose != otp.PurposePasswordReset || r.TargetID != session.EmailOTPPasswordRecoveryAction || r.Caller.Request.Action != "identity.otp.send" {
+		return k, password.ErrPasswordWork
 	}
-	ctx, stop := context.WithTimeout(ctx, s.base.config().Repository.MaximumDuration)
-	defer stop()
-	flow, err := s.readOriginalBrowser(ctx, r.TenantID, r.Flow, r.Destination.Value())
+	original, err := s.readOriginalBrowser(ctx, r.TenantID, r.Flow, r.Destination.Value())
 	if err != nil {
-		return out, err
+		return k, err
 	}
-	f, _ := flow.Bindings()
+	f, _ := original.Bindings()
 	_, _, cookie, _ := r.Flow.Bindings()
 	address, err := s.runtime.config.Address.Parse(email.AddressInput(r.Destination.Value()))
 	if err != nil {
-		return out, password.ErrPasswordWork
+		return k, password.ErrPasswordWork
 	}
 	request := password.ResetRequestRequest{TenantID: r.TenantID, CommandID: identity.CommandID(f.Binding.ID), Caller: r.Caller.Clone(), Identifier: identifier.Input(r.Destination.Value()), Origin: f.Binding.Intent.Origin, CallbackURL: s.config.CallbackURL, Network: r.Network, Device: r.Device, IdempotencyKey: r.IdempotencyKey}
 	fields, err := s.runtime.intentFields(request, s.base.config().IdentifierKey)
 	if err != nil {
-		return out, err
+		return k, err
 	}
 	intent, err := identity.NewRequestIntent(fields)
 	if err != nil {
-		return out, err
-	}
-	p := &resetRequestPhase{service: s.base, runtime: s.runtime, request: request, canonical: address.Canonical().Record().Value, selection: &emailOTPResetSource{service: s, flow: flow}}
-	coordinator, _, err := s.base.requestCoordinator(p)
-	if err != nil {
-		return out, err
+		return k, err
 	}
 	op := identity.OTPPasswordResetRequestOperation()
 	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(r.Caller.Request.Subject.ID), ActorKind: r.Caller.Request.Subject.Kind, Method: "POST", RouteID: op.OperationID}
 	caller := r.Caller.Clone()
 	caller.PolicyRevision = authorization.Revision(s.runtime.config.RequestKeys.Policy.PolicyVersion)
 	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(op.OperationID)}
-	key, err := coordinator.ResolveRequestKey(ctx, scope, r.IdempotencyKey, intent, caller)
+	return resetSendKey{original: original, flow: f, cookie: cookie, canonical: address.Canonical().Record().Value, request: request, fields: fields, intent: intent, op: op, scope: scope, caller: caller}, nil
+}
+
+// KeyedSendReplay reports whether r's idempotency key already maps, under the
+// exact intent Send would resolve and only for r's own authenticated original
+// browser, to a committed reset send. Suppressed and genuine sends journal the
+// same operation, so the answer does not depend on whether the address has an
+// account. A transport may then skip its destination budget (never its IP
+// budget): Send of the same request only replays that immutable receipt.
+//
+// It reads only. An absent key, another browser, a changed intent, a record
+// that is not committed (refused, in progress or unknown) and every error
+// return false; callers must then admit the request normally.
+func (s *EmailOTPResetService) KeyedSendReplay(ctx context.Context, r otp.SendRequest) (bool, error) {
+	if ctx == nil || s == nil || s.base == nil {
+		return false, password.ErrPasswordWork
+	}
+	ctx, stop := context.WithTimeout(ctx, s.base.config().Repository.MaximumDuration)
+	defer stop()
+	k, err := s.resetSendKey(ctx, r)
+	if err != nil {
+		return false, err
+	}
+	coordinator, _, err := s.base.requestCoordinator(&resetRequestPhase{service: s.base, runtime: s.runtime, request: k.request, canonical: k.canonical})
+	if err != nil {
+		return false, err
+	}
+	return coordinator.ReadCommittedRequestKey(ctx, k.scope, r.IdempotencyKey, k.intent, k.caller, k.op)
+}
+
+// Send selects only the exact password-reset/email/browser source. Acceptance
+// is enumeration-safe; only the original coordinator generation may create the
+// code, hidden genuine capability and encrypted delivery in the same Work.
+func (s *EmailOTPResetService) Send(ctx context.Context, r otp.SendRequest) (out otp.SendResult, err error) {
+	if ctx == nil || s == nil || s.base == nil {
+		return out, password.ErrPasswordWork
+	}
+	ctx, stop := context.WithTimeout(ctx, s.base.config().Repository.MaximumDuration)
+	defer stop()
+	k, err := s.resetSendKey(ctx, r)
+	if err != nil {
+		return out, err
+	}
+	f, cookie, request, fields, op, scope, caller := k.flow, k.cookie, k.request, k.fields, k.op, k.scope, k.caller
+	p := &resetRequestPhase{service: s.base, runtime: s.runtime, request: request, canonical: k.canonical, selection: &emailOTPResetSource{service: s, flow: k.original}}
+	coordinator, _, err := s.base.requestCoordinator(p)
+	if err != nil {
+		return out, err
+	}
+	key, err := coordinator.ResolveRequestKey(ctx, scope, r.IdempotencyKey, k.intent, caller)
 	if err != nil {
 		return out, err
 	}
