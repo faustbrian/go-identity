@@ -77,6 +77,7 @@ func startValkeyTLS(ctx context.Context, manager Manager, lease *Lease, token st
 
 // startValkeyTLSStandalone starts one TLS-only, password-protected Valkey
 // primary with no replica, for clients that require a replica-free primary.
+// Its certificate also names 127.0.0.1 for clients that dial it by address.
 // It exports VALKEY_TLS_STANDALONE_* so it can share a lease with valkey-tls.
 func startValkeyTLSStandalone(ctx context.Context, manager Manager, lease *Lease, token string) error {
 	return startValkeyTLSTopology(ctx, manager, lease, token, false, true)
@@ -241,7 +242,7 @@ func writeValkeyTLSFiles(manager Manager, topology valkeyTLSTopology, password s
 	if files == nil {
 		files = operatingFiles{}
 	}
-	material, err := newValkeyTLSMaterial(time.Now())
+	material, err := newValkeyTLSMaterial(time.Now(), topology.standalone)
 	if err != nil {
 		return err
 	}
@@ -297,8 +298,10 @@ type valkeyTLSMaterial struct {
 
 // newValkeyTLSMaterial creates a one-day CA and a server certificate valid only
 // for localhost. Leaving 127.0.0.1 off the certificate lets tests prove that a
-// client verifies the server name instead of only the trust chain.
-func newValkeyTLSMaterial(now time.Time) (valkeyTLSMaterial, error) {
+// client verifies the server name instead of only the trust chain. A loopback
+// certificate also names 127.0.0.1, for clients that dial the published port
+// by address and verify it as an IP name.
+func newValkeyTLSMaterial(now time.Time, loopback bool) (valkeyTLSMaterial, error) {
 	authorityKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return valkeyTLSMaterial{}, fmt.Errorf("create TLS Valkey CA key: %w", err)
@@ -319,12 +322,12 @@ func newValkeyTLSMaterial(now time.Time) (valkeyTLSMaterial, error) {
 	server := &x509.Certificate{
 		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: valkeyTLSServerName},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(valkeyTLSCertificate),
-		DNSNames: []string{valkeyTLSServerName},
-		// Clients that dial the published loopback port by address verify it
-		// as an IP name, so the certificate also covers 127.0.0.1.
-		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
+		DNSNames:    []string{valkeyTLSServerName},
 		KeyUsage:    x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+	}
+	if loopback {
+		server.IPAddresses = []net.IP{net.IPv4(127, 0, 0, 1)}
 	}
 	serverDER, err := x509.CreateCertificate(rand.Reader, server, authority, &serverKey.PublicKey, authorityKey)
 	if err != nil {

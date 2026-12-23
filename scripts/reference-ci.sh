@@ -65,28 +65,23 @@ export IDENTITY_REFERENCE_POSTGRES_ROOT="$pg" IDENTITY_REFERENCE_POSTGRES_PORT="
 IDENTITY_RISK_POSTGRES_TEST_DSN="postgres://postgres:$(jq -rn --rawfile p "$password" '$p|@uri')@127.0.0.1:$port/identity_test?sslmode=disable"
 export IDENTITY_RISK_POSTGRES_TEST_DSN
 
-# Valkey: testenv exports VALKEY_TLS_*; the API-key and session-cache tests
-# read the same loopback TLS primary under their own names.
+# Valkey: testenv exports VALKEY_TLS_*; the API-key tests read the same
+# loopback TLS primary under their own names.
 if [[ -n "${VALKEY_TLS_ENDPOINT:-}" ]]; then
-  # The ACL change below is safe only on the disposable loopback primary that
-  # testenv started for this run; refuse any other target.
+  # Only the disposable loopback primary testenv started for this run.
   vport="${VALKEY_TLS_ADDRESS##*:}"
   [[ "$VALKEY_TLS_ADDRESS" == "127.0.0.1:$vport" && "$VALKEY_TLS_ENDPOINT" == "rediss://localhost:$vport" &&
     "$(basename "$(dirname "$VALKEY_TLS_PASSWORD_FILE")")" == valkey-tls-* ]] ||
     { echo "VALKEY_TLS_* must name the disposable testenv TLS Valkey on loopback" >&2; exit 1; }
   [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::add-mask::$(cat "$VALKEY_TLS_PASSWORD_FILE")"
   export APIKEY_VALKEY_ENDPOINT="$VALKEY_TLS_ENDPOINT" APIKEY_VALKEY_CA_FILE="$VALKEY_TLS_CA_FILE" APIKEY_VALKEY_PASSWORD_FILE="$VALKEY_TLS_PASSWORD_FILE"
-  cache="$work/session-cache"
-  mkdir -m 0700 "$cache"
-  printf '%s' "$vport" >"$cache/port"
-  cp "$VALKEY_TLS_PASSWORD_FILE" "$cache/password"
-  cp "$VALKEY_TLS_CA_FILE" "$cache/server.crt"
-  export IDENTITY_REFERENCE_SESSION_CACHE_FIXTURE="$cache"
 fi
 
 # The standalone velocity profile refuses a primary with replicas, so it uses
 # the replica-free testenv primary, reached as user default with the
-# PostgreSQL password; add that as a second password for that user.
+# PostgreSQL password; add that as a second password for that user. The
+# session-cache tests dial 127.0.0.1 by address, which only this primary's
+# certificate names.
 if [[ -n "${VALKEY_TLS_STANDALONE_ENDPOINT:-}" ]]; then
   sport="${VALKEY_TLS_STANDALONE_ADDRESS##*:}"
   [[ "$VALKEY_TLS_STANDALONE_ADDRESS" == "127.0.0.1:$sport" && "$VALKEY_TLS_STANDALONE_ENDPOINT" == "rediss://localhost:$sport" &&
@@ -98,6 +93,12 @@ if [[ -n "${VALKEY_TLS_STANDALONE_ENDPOINT:-}" ]]; then
     openssl s_client -quiet -no_ign_eof -connect "127.0.0.1:$sport" -servername localhost -CAfile "$VALKEY_TLS_STANDALONE_CA_FILE" 2>/dev/null)"
   [[ "$(printf '%s' "$reply" | tr -d '\r' | grep -c '^+OK$')" == 2 ]] || { echo "could not add the reference Valkey credential" >&2; exit 1; }
   export IDENTITY_REFERENCE_VALKEY_PORT="$sport" IDENTITY_REFERENCE_TRUST_FILE="$VALKEY_TLS_STANDALONE_CA_FILE"
+  cache="$work/session-cache"
+  mkdir -m 0700 "$cache"
+  printf '%s' "$sport" >"$cache/port"
+  cp "$VALKEY_TLS_STANDALONE_PASSWORD_FILE" "$cache/password"
+  cp "$VALKEY_TLS_STANDALONE_CA_FILE" "$cache/server.crt"
+  export IDENTITY_REFERENCE_SESSION_CACHE_FIXTURE="$cache"
 fi
 
 # Browser interoperability tests drive a local Chrome when one is installed.
