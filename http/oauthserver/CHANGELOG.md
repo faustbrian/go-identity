@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- OAuth discovery serves the RFC 8414 document with `jwks_uri` for a JWT
+  access issuer. The discovery operation then requires the JWKS route, so
+  selection and the router refuse a composition that does not mount it in
+  the issuer feature or the OIDC read feature. An opaque issuer's document
+  and wire are byte-identical to before.
+
 - Add `NewFeatureWithOAuthJWKS`: GET /.well-known/jwks.json for an OAuth-only
   issuer with RFC 9068 JWT access. It serves the root `SigningService.JWKS`
   projection with the OIDC JWKS wire, so its bytes equal the OIDC child's for

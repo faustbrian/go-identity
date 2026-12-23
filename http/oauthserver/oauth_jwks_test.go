@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -157,4 +158,123 @@ func TestOAuthJWKSRefusesOpaqueAndDuplicateSelections(t *testing.T) {
 	if _, err := NewFeatureWithOAuthJWKS(t.Context(), opaqueBase, oauthJWKSConfig(t, opaque, jwksLifecycle{keys: jwksTestKeys})); !errors.Is(err, identityhttp.ErrInvalidInput) {
 		t.Fatal("JWKS mounted for an opaque-access issuer", err)
 	}
+}
+
+// RFC 8414 discovery for a JWT issuer serves jwks_uri, and any composition
+// selecting it must also select the JWKS route: in the issuer feature, or in
+// the OIDC read feature beside it. A composition without it is refused.
+func TestOAuthDiscoveryRequiresAndServesTheJWKSRoute(t *testing.T) {
+	c := jwtFeatureFixture(t)
+	base, err := NewFeature(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	discovery := oauthDiscoveryConfig(t, c)
+	alone, err := NewFeatureWithOAuthDiscovery(t.Context(), base, discovery)
+	if err != nil {
+		t.Fatal("JWT discovery feature", err)
+	}
+	if _, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{alone}}); !errors.Is(err, identityhttp.ErrInvalidInput) {
+		t.Fatal("selection accepted jwks_uri without a JWKS route", err)
+	}
+	var discoveryOp identityhttp.OperationDescriptor
+	for _, op := range alone.Operations() {
+		if op.Record.OperationID == oauthDiscoveryOperation {
+			discoveryOp = op
+		}
+	}
+	if _, _, err := identityhttp.NewRouter(identityhttp.TransportPolicy{Network: c.Network, HandlerTimeout: c.MaximumDuration, Document: identityhttp.DocumentConfig{Title: "OAuth discovery", Version: "1"}}, []identityhttp.OperationDescriptor{discoveryOp}, nil); !errors.Is(err, identityhttp.ErrInvalidInput) {
+		t.Fatal("router accepted jwks_uri without a JWKS route", err)
+	}
+	withJWKS, err := NewFeatureWithOAuthJWKS(t.Context(), base, oauthJWKSConfig(t, c, jwksLifecycle{keys: jwksTestKeys}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	feature, err := NewFeatureWithOAuthDiscovery(t.Context(), withJWKS, discovery)
+	if err != nil {
+		t.Fatal("discovery refused a mounted JWKS route", err)
+	}
+	w := httptest.NewRecorder()
+	oauthDiscoveryRouter(t, c, feature).ServeHTTP(w, oauthDiscoveryRequest(http.MethodGet))
+	var got oauth.DiscoveryOauthDocument
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.JWKSURI != "https://issuer.example"+oauthJWKSPath {
+		t.Fatal("discovery did not serve jwks_uri", w.Code, w.Body.String())
+	}
+	oidcJWKS, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "oauth-server/oidc", OperationID: oauthJWKSOperation, Handler: jwksOperation(t, withJWKS).Handler, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: 16384})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oidcFeature, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "oauth-server/oidc", Operations: []identityhttp.OperationDescriptor{oidcJWKS}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{alone, oidcFeature}}); err != nil {
+		t.Fatal("selection refused JWT discovery beside the OIDC child JWKS", err)
+	}
+	// A sibling that is selected but carries no JWKS route does not satisfy it.
+	otherOp, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "oauth-server/oidc", OperationID: "identity.oauth-server.discovery-oidc", Handler: jwksOperation(t, withJWKS).Handler, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: 16384})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherOp.Wire = oidcReadWire("jwks", oidc.Discovery{}, oidcSubjectOnly)
+	noJWKS, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "oauth-server/oidc", Operations: []identityhttp.OperationDescriptor{otherOp}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{alone, noJWKS}}); !errors.Is(err, identityhttp.ErrInvalidInput) {
+		t.Fatal("a sibling without the JWKS route satisfied jwks_uri", err)
+	}
+}
+
+// The opaque RFC 8414 response and its wire const are byte-identical to the
+// metadata-only document served before jwks_uri existed.
+func TestOAuthDiscoveryOpaqueBytesUnchanged(t *testing.T) {
+	c, _, _ := featureFixture(t)
+	base, err := NewFeature(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feature, err := NewFeatureWithOAuthDiscovery(t.Context(), base, oauthDiscoveryConfig(t, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := c.Service.DiscoveryOauth(t.Context(), oauth.DiscoveryOauthRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden, _ := json.Marshal(want.Metadata)
+	w := httptest.NewRecorder()
+	oauthDiscoveryRouter(t, c, feature).ServeHTTP(w, oauthDiscoveryRequest(http.MethodGet))
+	if w.Code != http.StatusOK || strings.TrimSuffix(w.Body.String(), "\n") != string(golden) {
+		t.Fatal("opaque discovery bytes changed", w.Body.String(), string(golden))
+	}
+	var op identityhttp.OperationDescriptor
+	for _, candidate := range feature.Operations() {
+		if candidate.Record.OperationID == oauthDiscoveryOperation {
+			op = candidate
+		}
+	}
+	var wire struct {
+		Responses map[string]struct {
+			Content map[string]struct {
+				Schema struct {
+					Const json.RawMessage `json:"const"`
+				} `json:"schema"`
+			} `json:"content"`
+		} `json:"responses"`
+	}
+	if op.Wire == nil || json.Unmarshal(op.Wire.Definition, &wire) != nil || string(wire.Responses["200"].Content["application/json"].Schema.Const) != string(golden) || len(op.RequiredRoutes) != 0 {
+		t.Fatal("opaque discovery wire const changed or requires a route")
+	}
+}
+
+func jwksOperation(t *testing.T, f identityhttp.Feature) identityhttp.OperationDescriptor {
+	t.Helper()
+	for _, op := range f.Operations() {
+		if op.Record.OperationID == oauthJWKSOperation {
+			return op
+		}
+	}
+	t.Fatal("no JWKS operation")
+	return identityhttp.OperationDescriptor{}
 }

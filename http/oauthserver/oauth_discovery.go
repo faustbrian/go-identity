@@ -45,8 +45,12 @@ func (OAuthDiscoveryConfig) Format(f fmt.State, _ rune) {
 // authorization, token, revocation and introspection endpoint must be mounted
 // in feature at its canonical path, and every mounted one must be advertised.
 // Advertised public none authentication requires the mounted public token and
-// revocation wire. Disabled discovery, a missing route or a second discovery
-// mount returns no partial feature.
+// revocation wire. An advertised jwks_uri (JWT access) must be the canonical
+// JWKS path and is served in the RFC 8414 document; the discovery operation
+// then requires the JWKS route, so a router or selection refuses any
+// composition that does not also mount it (NewFeatureWithOAuthJWKS or the
+// OIDC read feature). Disabled discovery, a missing route or a second
+// discovery mount returns no partial feature.
 func NewFeatureWithOAuthDiscovery(ctx context.Context, feature identityhttp.Feature, c OAuthDiscoveryConfig) (identityhttp.Feature, error) {
 	invalid := identityhttp.ErrInvalidInput
 	if ctx == nil || c.Service == nil || !c.SafeRate.Configured() || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
@@ -71,7 +75,7 @@ func NewFeatureWithOAuthDiscovery(ctx context.Context, feature identityhttp.Feat
 	for _, tenant := range c.Network.TenantHosts {
 		allowed = allowed || tenant.Host == host
 	}
-	if !allowed || !oauthDiscoveryRoutesMounted(feature, metadata) {
+	if !allowed || !oauthDiscoveryRoutesMounted(feature, metadata) || !oauthJWKSAdvertisement(feature, issuer, discovered.JWKSURI) {
 		return identityhttp.Feature{}, invalid
 	}
 	network, err := identityhttp.NewNetworkResolver(c.Network)
@@ -90,8 +94,21 @@ func NewFeatureWithOAuthDiscovery(ctx context.Context, feature identityhttp.Feat
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	op.Wire = oauthDiscoveryWire(metadata)
+	op.Wire = oauthDiscoveryWire(discovered.Document())
+	if discovered.JWKSURI != "" {
+		op.RequiredRoutes = []identityhttp.RequiredRoute{{OperationID: oauthJWKSOperation, Method: http.MethodGet, Path: oauthJWKSPath}}
+	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: feature.ID(), Operations: append(feature.Operations(), op)})
+}
+
+// oauthJWKSAdvertisement requires an advertised jwks_uri to be the canonical
+// JWKS path, and an unadvertised one to have no JWKS route in feature. Whether
+// the route is mounted is decided at composition through RequiredRoutes.
+func oauthJWKSAdvertisement(feature identityhttp.Feature, issuer, advertised string) bool {
+	if advertised == "" {
+		return !slices.ContainsFunc(feature.Operations(), func(op identityhttp.OperationDescriptor) bool { return op.Record.OperationID == oauthJWKSOperation })
+	}
+	return advertised == issuer+oauthJWKSPath
 }
 
 // oauthDiscoveryRoutesMounted requires the advertised endpoints and the
@@ -242,7 +259,7 @@ func newOAuthDiscoveryHandler(c OAuthDiscoveryConfig, issuer string, network *id
 				oauthDiscoveryReject(w, r, transport.Failure{Status: 503, Code: "temporarily_unavailable"})
 				return
 			}
-			transport.WriteJSON(w, 200, out.Metadata)
+			transport.WriteJSON(w, 200, out.Document())
 		}, Reject: oauthDiscoveryReject})
 }
 
@@ -255,7 +272,7 @@ func oauthDiscoveryReject(w http.ResponseWriter, r *http.Request, err error) {
 	transport.Reject(w, r, err)
 }
 
-func oauthDiscoveryWire(metadata oauth.DiscoveryOauthMetadata) *identityhttp.WireOperation {
+func oauthDiscoveryWire(metadata oauth.DiscoveryOauthDocument) *identityhttp.WireOperation {
 	errorSchema := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error"}, "properties": map[string]any{"error": map[string]any{"type": "string", "enum": []string{"invalid_request", "temporarily_unavailable"}}}}
 	responses := map[string]any{}
 	for _, status := range []string{"200", "400", "404", "405", "421", "429", "503"} {
