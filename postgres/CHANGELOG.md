@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `ExecutePreparedFeature` refuses a hook-selected operation's command that
+  no request key mapped for its tenant, actor and route
+  (`CoordinatorConfig.HookOperations`), before any
+  durable effect and without running After. A direct execution could skip
+  a Before rejection and give After an unkeyed command.
+
 - Test-only: pin `identitytest` at its user-delete helper. Through minimum
   version selection this also raises the test-only `session` requirement to
   `0fc235c54d2f` and the indirect `delivery` requirement to `9dd5ec3f3fc6`;

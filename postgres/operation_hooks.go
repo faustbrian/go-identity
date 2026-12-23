@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/base64"
 	"slices"
 
 	identity "github.com/faustbrian/go-identity"
@@ -16,10 +17,10 @@ import (
 // standalone PATCH. For a selected operation the only request-key entry
 // point is ResolvePreparedRequestKey; ResolveRequestKey,
 // ResolvePreparedCanonicalRequest and SCIM standalone preparation refuse it,
-// so every command admitted by a request key ran Before. Hooks cover the
-// request-key path only: a caller that runs ExecutePreparedFeature for a
-// selected operation with a command ID not admitted by
-// ResolvePreparedRequestKey (or mapped before hooks were enabled) gets After
+// so every command admitted by a request key ran Before. ExecutePreparedFeature
+// refuses a selected operation's command that no request key mapped, before
+// any durable effect and without After, so neither phase can be bypassed. A
+// command mapped before hooks were enabled still runs, observed by After
 // without Before.
 //
 // Before runs once per new request key in ResolvePreparedRequestKey, after
@@ -145,4 +146,29 @@ func (h *operationHooks) after(ctx context.Context, b identity.CommandBinding, r
 		Context:     hookOperationContext(ctx, b.OperationID, b.TenantID, b.ActorID, b.CommandID),
 		Observation: identity.HookObservation{Outcome: outcome, Notes: []identity.PolicyReason{}, Replayed: replayed},
 	})
+}
+
+// requireHookedRequestKey refuses a selected operation's command that no
+// request key of this coordinator's namespace mapped for its tenant, actor
+// and route.
+func (c *Coordinator) requireHookedRequestKey(ctx context.Context, b identity.CommandBinding) error {
+	if !c.hooks.selects(b.OperationID) {
+		return nil
+	}
+	if c.requestKeys == nil {
+		return invalidPreparation()
+	}
+	id, err := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
+	if err != nil || len(id) != 16 {
+		return invalidPreparation()
+	}
+	var mapped bool
+	if err := c.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.request_key_mappings WHERE namespace=$1 AND tenant_id=$2 AND actor_id=$3 AND route_id=$4 AND command_id=$5)`,
+		c.requestKeys.Namespace, string(b.TenantID), string(b.ActorID), b.OperationID, id).Scan(&mapped); err != nil {
+		return readFailure(ctx, err)
+	}
+	if !mapped {
+		return invalidPreparation()
+	}
+	return nil
 }

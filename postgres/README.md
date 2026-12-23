@@ -4658,12 +4658,13 @@ standalone PATCH. For a selected operation, `ResolveRequestKey`,
 request, so every command admitted by a request key ran Before. Unselected
 operations are unchanged.
 
-Hooks cover the request-key path only. No selectable operation needs another
-admission path, but `ExecutePreparedFeature` itself does not check where a
-command ID came from: running a selected operation with a command ID not
-admitted by `ResolvePreparedRequestKey` (or one mapped before hooks were
-enabled) runs After without Before. The native signup and OTP send services
-always admit through `ResolvePreparedRequestKey`.
+Hooks cover the request-key path only. `ExecutePreparedFeature` refuses a
+selected operation's command that no request key of the coordinator's
+namespace mapped for the same tenant, actor and route, before any durable
+effect and without After, so neither phase can be bypassed. A command mapped
+before hooks were enabled still runs, observed by After without Before. The
+native signup and OTP send services always admit through
+`ResolvePreparedRequestKey`.
 
 - **Before** runs once per new request key, after request-key authorization
   and before the first durable write, outside any SQL transaction. Replays of

@@ -4,6 +4,8 @@ package postgres
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"sync/atomic"
 	"testing"
@@ -173,6 +175,60 @@ func TestOperationHooksPreparedRequestIntegration(t *testing.T) {
 	}
 	observed(identity.AttemptedCommitOutcomeCommitted, true, admitted.Admission.CommandID)
 
+	// A command no request key admitted cannot bypass Before: execution is
+	// refused before any durable effect, and After observes nothing.
+	unmapped, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	commands := count("identity.commands")
+	cmd, plan = command(unmapped)
+	if result, err := c.ExecutePreparedFeature(ctx, cmd, plan); err == nil || result.Outcome == identity.CommitOutcomeCommitted || len(hook.observed) != 2 || beforeCalls != 2 {
+		t.Fatal("unkeyed execution of a hooked operation ran", err, result.Outcome, len(hook.observed), beforeCalls)
+	}
+	if count("identity.commands") != commands || count("public.identity_test_feature WHERE command_id='"+string(unmapped)+"'") != 0 {
+		t.Fatal("refused unkeyed execution left durable state")
+	}
+	// A mapping under another tenant, actor or route does not admit the
+	// command for this one.
+	for name, m := range map[string][3]string{
+		"other tenant": {"tenant-other", string(scope.ActorID), op.OperationID},
+		"other actor":  {string(scope.TenantID), "actor-other", op.OperationID},
+		"other route":  {string(scope.TenantID), string(scope.ActorID), "identity.other.route"},
+	} {
+		foreign, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := base64.RawURLEncoding.DecodeString(string(foreign))
+		digest := sha256.Sum256([]byte(name))
+		if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.request_key_mappings(namespace,tenant_id,actor_id,actor_kind,method,route_id,key_digest,command_id,fingerprint,fingerprint_key_version,safe_fields)
+ VALUES('operation-hooks',$1,$2,$3,'POST',$4,$5,$6,$5,1,'\x01')`, m[0], m[1], string(scope.ActorKind), m[2], digest[:], raw); err != nil {
+			t.Fatal(name, err)
+		}
+		cmd, plan = command(foreign)
+		if result, err := c.ExecutePreparedFeature(ctx, cmd, plan); err == nil || result.Outcome == identity.CommitOutcomeCommitted || len(hook.observed) != 2 {
+			t.Fatal("a mapping for another scope admitted the hooked command", name, err)
+		}
+	}
+	// A key mapped before hooks were enabled still runs, observed by After
+	// without Before.
+	plainConfig := conf
+	plainConfig.Hooks, plainConfig.HookOperations = nil, nil
+	plain, err := NewCoordinatorWithRequestKeys(pool, registry, plainConfig, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier, _, err := plain.ResolvePreparedRequestKey(ctx, scope, key("mapped-before-hooks"), intent, caller, feature, owner)
+	if err != nil || beforeCalls != 2 {
+		t.Fatal("unhooked mapping", err, beforeCalls)
+	}
+	cmd, plan = command(earlier.Admission.CommandID)
+	if result, err := c.ExecutePreparedFeature(ctx, cmd, plan); err != nil || result.Outcome != identity.CommitOutcomeCommitted || len(hook.observed) != 3 || beforeCalls != 2 {
+		t.Fatal("a key mapped before hooks did not run with After only", err, len(hook.observed), beforeCalls)
+	}
+	observed(identity.AttemptedCommitOutcomeCommitted, false, earlier.Admission.CommandID)
+
 	// A recovered participant panic rolls back before commit; After observes
 	// that final result exactly once.
 	panicked, _, err := c.ResolvePreparedRequestKey(ctx, scope, key("hooked-panic"), intent, caller, feature, owner)
@@ -183,7 +239,7 @@ func TestOperationHooksPreparedRequestIntegration(t *testing.T) {
 	phase.afterApply = func() { panic("synthetic participant panic") }
 	result, err := c.ExecutePreparedFeature(ctx, cmd, plan)
 	phase.afterApply = nil
-	if _, unavailable := errors.AsType[identity.UnavailableError](err); !unavailable || result.Outcome != identity.CommitOutcomeNotCommitted || len(hook.observed) != 3 {
+	if _, unavailable := errors.AsType[identity.UnavailableError](err); !unavailable || result.Outcome != identity.CommitOutcomeNotCommitted || len(hook.observed) != 4 {
 		t.Fatal("recovered panic", result.Outcome, err, len(hook.observed))
 	}
 	observed(identity.AttemptedCommitOutcomeNotCommitted, false, panicked.Admission.CommandID)

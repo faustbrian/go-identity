@@ -216,6 +216,11 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 	}
 	q.matchedFingerprint = fingerprint
 	b := admitted.binding
+	// A selected operation runs only commands a request key admitted, so
+	// Before ran (or the key predates hooks) and After observes a keyed command.
+	if err := c.requireHookedRequestKey(ctx, b); err != nil {
+		return result, err
+	}
 	replayed := false
 	// Registered before the recovery defer below, so it runs after it and
 	// observes the final result, including a recovered panic or Unknown.
