@@ -55,10 +55,12 @@ const (
 	PlatformDrainBlockReceiptPolicy
 )
 
-// ErrPlatformDrainReceiptPolicy marks a drain the deployment's receipt policy
-// refused: it must allow the platform actor identity.platform.catalog-drain
-// on identity.user in every tenant. It is also an identity.UnavailableError.
-var ErrPlatformDrainReceiptPolicy = errors.New("identity: receipt policy refuses the platform catalog drain")
+// ErrPlatformDrainReceiptPolicy marks a drain command the platform actor could
+// not observe: the deployment's receipt policy refused it, which must allow
+// the platform actor identity.platform.catalog-drain on identity.user in
+// every tenant, or the command is otherwise unobservable. It is also an
+// identity.UnavailableError.
+var ErrPlatformDrainReceiptPolicy = errors.New("identity: receipt policy refused or command unobservable")
 
 type platformConfigurationError struct{ cause error }
 
