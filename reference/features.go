@@ -96,6 +96,7 @@ type featureState struct {
 	adminMFAReset                      *adminMFAResetState
 	adminMFARecoveryIssue              *adminMFARecoveryIssueState
 	httpAdminMFARecoveryIssue          *adminMFARecoveryIssueHTTPState
+	httpAdminMFAReset                  *adminMFAResetHTTPState
 	retainAdminMFAResetHistory         bool
 	canonicalLifecycleOutboxHistory    bool
 	retainAdminMFARecoveryIssueHistory bool
@@ -499,6 +500,9 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	if c.HTTPAdminMFARecoveryIssue != nil && (c.AdminMFARecoveryIssue == nil || c.Session == nil || c.HTTPRate == nil) {
 		return identity.InvalidInputError{Field: "reference_http_admin_mfa_recovery_issue"}
+	}
+	if c.HTTPAdminMFAReset != nil && (c.AdminMFAReset == nil || c.Session == nil || c.HTTPRate == nil) {
+		return identity.InvalidInputError{Field: "reference_http_admin_mfa_reset"}
 	}
 	if c.HTTPMFARecoveryRegeneration != nil && (c.MFAEnrollment == nil || c.MFAEnrollment.Regeneration == nil || c.Session == nil) {
 		return identity.InvalidInputError{Field: "reference_http_mfa_regeneration"}
@@ -1611,6 +1615,18 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if httpAdminMFARecoveryIssue != nil {
 		adminCandidates = append(adminCandidates, httpAdminMFARecoveryIssue.admin)
 	}
+	httpAdminMFAReset, err := composeAdminMFAResetHTTP(c, adminMFAReset, sessionOwner, s.httpRate, adminCandidates)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			httpAdminMFAReset.close()
+		}
+	}()
+	if httpAdminMFAReset != nil {
+		adminCandidates = append(adminCandidates, httpAdminMFAReset.admin)
+	}
 	httpAuditRetentionPolicyUpdate, err := composeAuditRetentionPolicyHTTP(c, s.httpRate, adminCandidates)
 	if err != nil {
 		return err
@@ -2271,6 +2287,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.otpFactorStorage = c.installsOTPFactorStorage()
 	s.features.adminMFARecoveryIssue = adminMFARecoveryIssue
 	s.features.httpAdminMFARecoveryIssue = httpAdminMFARecoveryIssue
+	s.features.httpAdminMFAReset = httpAdminMFAReset
 	s.features.retainAdminMFARecoveryIssueHistory = c.RetainAdminMFARecoveryIssueHistory || adminMFARecoveryIssue != nil
 	s.features.retainAdminMFAResetHistory = c.RetainAdminMFAResetHistory || adminMFAReset != nil || s.features.retainAdminMFARecoveryIssueHistory
 	s.features.canonicalLifecycleOutboxHistory = c.CanonicalLifecycleOutboxHistory

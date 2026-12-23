@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Expose the administrative MFA reset over HTTPS with
+  `StoreConfiguration.HTTPAdminMFAReset`, mounted on `AdminMFAResetService`.
+  It needs `AdminMFAReset`, `Session` and `HTTPRate`, and an explicit
+  `Timeout` of 1ms to 5s. A stale expected factor authority, a spent
+  approval or an approval for another intent is a 403 denial.
+
 - Install the platform bootstrap record (migration 10500) with the admin
   authorization histories, so deploy tooling can make the deployment's first
   platform administrator through `PlatformCatalogSetup.BootstrapAdministrator`.

@@ -167,7 +167,7 @@ AND indisvalid AND indisready AND indislive)`).Scan(&indexReady); err != nil || 
 // Genuine setup, reset and independent approval stay with their existing owners.
 // Only issuance selects either the native Go or browser HTTPS entry point; both
 // share the same durable-effect and actual worker-delivery proof below.
-func proveReferenceAdminMFARecoveryIssueJourney(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, config reference.StoreConfiguration, policy *referenceAdminMFARecoveryIssuePolicy, client *http.Client, base, origin string, messages <-chan string, browser bool) {
+func proveReferenceAdminMFARecoveryIssueJourney(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, config reference.StoreConfiguration, policy *referenceAdminMFARecoveryIssuePolicy, client *http.Client, base, origin string, messages <-chan string, browser, browserReset bool) {
 	t.Helper()
 	reset, err := features.AdminMFAReset()
 	if err != nil {
@@ -260,7 +260,27 @@ WHERE a.tenant_id=$1 AND a.user_id=$2 AND i.identifier_id=$3 AND i.kind='email' 
 	if err != nil {
 		t.Fatal("capture genuine independent reset approval", err)
 	}
-	resetResult, err := reset.Execute(ctx, administratorRequest, administratorSync, key("m13-reference-reset"), resetIntent, resetApproval, recovery)
+	var resetResult mfa.AdminMFAResetResult
+	if browserReset {
+		// A second genuine approval of the same intent stays unused until the
+		// first commit moves factor authority, so it proves the version fence.
+		second, err := reset.Capture(ctx, approverRequest, approverSync, key("m13-reference-reset-approval-second"), resetIntent)
+		if err != nil || second.ID() == resetApproval.ID() {
+			t.Fatal("capture second independent reset approval", err)
+		}
+		resetResult = proveReferenceAdminMFAResetHTTPS(t, ctx, &transport, base, origin, administratorCookies, administratorCSRF, approverCookies, approverCSRF, resetIntent, resetApproval, second, referenceAdminMFAResetChannel{
+			identifier: target.identifier, identifierVersion: identifierVersion, verificationVersion: verificationVersion,
+			userAuthority: userAuthority, identifierAuthority: identifierAuthority, credentialAuthority: credentialAuthority,
+		}, func() uint64 {
+			var wire string
+			if err := f.pool.Raw().QueryRow(ctx, `SELECT version::text FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target.user)).Scan(&wire); err != nil {
+				t.Fatal("read target factor authority", err)
+			}
+			return parseVersion(wire)
+		})
+	} else {
+		resetResult, err = reset.Execute(ctx, administratorRequest, administratorSync, key("m13-reference-reset"), resetIntent, resetApproval, recovery)
+	}
 	if err != nil || resetResult.Outcome != identity.CommitOutcomeCommitted || resetResult.AuthorityVersion != factorVersion+1 {
 		t.Fatal("commit real target reset prerequisite", err)
 	}

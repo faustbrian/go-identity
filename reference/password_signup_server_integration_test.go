@@ -875,6 +875,7 @@ type signupGraphExtensions struct {
 	adminSessionRevokeAllHTTP            bool
 	adminMFARecoveryIssueGo              bool
 	adminMFARecoveryIssueHTTP            bool
+	adminMFAResetHTTP                    bool
 	apiKeyDeleteExpiredHTTPS             bool
 	passkey                              bool
 	passkeyUpgrade                       bool
@@ -2517,6 +2518,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.adminMFARecoveryIssueHTTP {
 		configureReferenceAdminMFARecoveryIssueHTTPS(t, &c, origin)
+	}
+	if extensions.adminMFAResetHTTP {
+		configureReferenceAdminMFAResetHTTPS(t, &c, origin)
 	}
 	if extensions.apiKeyDeleteExpiredHTTPS {
 		configureReferenceAPIKeyDeleteExpired(t, &c, origin)
@@ -4816,6 +4820,14 @@ END $$`); err != nil {
 		}
 	} else if seen["identity.admin.mfa-recovery-issue"] {
 		t.Fatal("unselected administrative recovery issuance route advertised")
+	}
+	if c.HTTPAdminMFAReset != nil {
+		wantOperations++
+		if !seen["identity.admin.mfa-reset"] {
+			t.Fatal("selected administrative reset route missing")
+		}
+	} else if seen["identity.admin.mfa-reset"] {
+		t.Fatal("unselected administrative reset route advertised")
 	}
 	if c.HTTPMFARecoveryRegeneration != nil {
 		wantOperations++
@@ -7518,7 +7530,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.adminMFARecoveryIssueGo {
-		proveReferenceAdminMFARecoveryIssueJourney(t, ctx, f, features, workers, c, adminMFARecoveryIssuePolicy, client, network.URL, origin, messages, extensions.adminMFARecoveryIssueHTTP)
+		proveReferenceAdminMFARecoveryIssueJourney(t, ctx, f, features, workers, c, adminMFARecoveryIssuePolicy, client, network.URL, origin, messages, extensions.adminMFARecoveryIssueHTTP, extensions.adminMFAResetHTTP)
 		return
 	}
 	if apiKeyDeleteExpiredPolicy != nil {

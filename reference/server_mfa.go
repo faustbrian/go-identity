@@ -207,10 +207,14 @@ func (s *Server) mfaFeature(network identityhttp.NetworkConfig, f FeatureSet) (*
 	if err != nil {
 		return nil, err
 	}
-	if h == nil && enrollment == nil && stepup == nil && regeneration == nil && revoke == nil && listing == nil && management == nil && disable == nil && adminRecoveryIssue == nil {
+	adminReset, err := s.adminMFAResetHTTPConfig(network, f)
+	if err != nil {
+		return nil, err
+	}
+	if h == nil && enrollment == nil && stepup == nil && regeneration == nil && revoke == nil && listing == nil && management == nil && disable == nil && adminRecoveryIssue == nil && adminReset == nil {
 		return nil, nil
 	}
-	config := mfahttp.FeatureConfig{List: listing, Enable: enrollment, ActiveStepUp: stepup, RecoveryRegenerate: regeneration, TrustedDeviceRevoke: revoke, FactorUpdate: management, Disable: disable, AdminMFARecoveryIssue: adminRecoveryIssue}
+	config := mfahttp.FeatureConfig{List: listing, Enable: enrollment, ActiveStepUp: stepup, RecoveryRegenerate: regeneration, TrustedDeviceRevoke: revoke, FactorUpdate: management, Disable: disable, AdminMFARecoveryIssue: adminRecoveryIssue, AdminMFAReset: adminReset}
 	if h != nil && h.passkey != nil {
 		owner, err := f.PasskeyTOTP()
 		if err != nil {

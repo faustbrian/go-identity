@@ -558,6 +558,9 @@ type StoreConfiguration struct {
 	// HTTPAdminMFARecoveryIssue separately exposes only native issuance after
 	// committed reset and independently captured approval; nil keeps Go-only.
 	HTTPAdminMFARecoveryIssue *HTTPAdminMFARecoveryIssueConfiguration
+	// HTTPAdminMFAReset separately exposes only the native administrative
+	// reset after independently captured approval; nil keeps Go-only.
+	HTTPAdminMFAReset *HTTPAdminMFAResetConfiguration
 	// HTTPMFAFactorUpdate independently selects native TOTP rename HTTP.
 	HTTPMFAFactorUpdate *HTTPMFAFactorUpdateConfiguration
 	// HTTPMFADisable independently selects native disable HTTP, never implicitly.
@@ -1278,6 +1281,7 @@ func (s StoreSet) Close(ctx context.Context) error {
 		state.features.auditGetHTTP.close()
 		state.features.auditPolicyHTTP.close()
 		state.features.httpAdminMFARecoveryIssue.close()
+		state.features.httpAdminMFAReset.close()
 		state.features.adminSessionList.close()
 		state.features.adminAuthorization.close()
 		state.features.adminSessionRevokeAll.close()
