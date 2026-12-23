@@ -43,6 +43,12 @@ func TestReleasableRefusalIsKernelAllowlisted(t *testing.T) {
 			t.Fatal("refusal is not a definite ForbiddenError")
 		}
 	}
+	magic := MagicLinkRequestCaptchaOperation()
+	mb, _, _ := magicLinkRequestCaptchaFixture(t, false, false)
+	magicCommand := featureCodecCommand(t, identity.FeatureCommandSpec{Binding: mb, Operation: magic})
+	if !releasableRefusal(releaseOptIn{selected: true}, magicCommand, refused) || releasableRefusal(releaseOptIn{selected: false}, magicCommand, refused) {
+		t.Fatal("selected magic-link CAPTCHA request release did not follow opt-in")
+	}
 	session := otpSendPreAuthOperation()
 	session.SchemaID, session.SubjectRequirement = "identity-otp-send", identity.FeatureSubjectUser
 	foreign := anonymousCreationOperation()

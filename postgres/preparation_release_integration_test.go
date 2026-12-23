@@ -27,7 +27,7 @@ func TestUnstartedPreparationReleaseIsOwnAttemptOnly(t *testing.T) {
 		}
 		return claimRequest{commandID: id, tenant: "tenant-a", purpose: "identity.otp.send", canonical: []byte{0xa0}, safeFields: []byte{0xa0}}
 	}
-	reserve := func(q claimRequest, owner [16]byte) preparationReservation {
+	reserveProfile := func(q claimRequest, owner [16]byte, profile int16) preparationReservation {
 		t.Helper()
 		tx, err := pool.Raw().Begin(ctx)
 		if err != nil {
@@ -38,7 +38,7 @@ func TestUnstartedPreparationReleaseIsOwnAttemptOnly(t *testing.T) {
 		if err != nil || d == claimConflict {
 			t.Fatal("original claim not acquired", err)
 		}
-		r, err := reservePreparationJournal(ctx, tx, q, d, owner, time.Minute, 2)
+		r, err := reservePreparationJournal(ctx, tx, q, d, owner, time.Minute, profile)
 		if err != nil {
 			t.Fatal("gated reservation rejected", err)
 		}
@@ -46,6 +46,10 @@ func TestUnstartedPreparationReleaseIsOwnAttemptOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 		return r
+	}
+	reserve := func(q claimRequest, owner [16]byte) preparationReservation {
+		t.Helper()
+		return reserveProfile(q, owner, 2)
 	}
 	release := func(q claimRequest, r preparationReservation, owner [16]byte) error {
 		tx, err := pool.Raw().Begin(ctx)
@@ -97,6 +101,28 @@ func TestUnstartedPreparationReleaseIsOwnAttemptOnly(t *testing.T) {
 		}
 		if second2 := reserve(q, [16]byte{3}); second2.journal.disposition != journalBusy {
 			t.Fatal("second attempt's lease was released by the first")
+		}
+	})
+	t.Run("retained-declaration-profile-is-admitted-again", func(t *testing.T) {
+		// The selected magic-link CAPTCHA request retains its declaration
+		// (profile 4) before admission; release keeps that declaration.
+		q := newRequest()
+		q.purpose = "identity.magic-link.request"
+		first := reserveProfile(q, [16]byte{12}, 4)
+		id, _ := base64.RawURLEncoding.DecodeString(string(q.commandID))
+		if _, err := pool.Raw().Exec(ctx, `UPDATE identity.commands SET preparation_declaration='\xa0'::bytea WHERE command_id=$1 AND preparation_declaration IS NULL`, id); err != nil {
+			t.Fatal(err)
+		}
+		if err := release(q, first, [16]byte{12}); err != nil {
+			t.Fatal("retained-declaration lease not released", err)
+		}
+		second := reserveProfile(q, [16]byte{13}, 4)
+		if second.journal.disposition != journalOwned || !second.generate {
+			t.Fatal("released retained-declaration key was not admitted again")
+		}
+		var declaration []byte
+		if err := pool.Raw().QueryRow(ctx, `SELECT preparation_declaration FROM identity.commands WHERE command_id=$1`, id).Scan(&declaration); err != nil || string(declaration) != "\xa0" {
+			t.Fatal("release changed the retained declaration", err)
 		}
 	})
 	t.Run("foreign-owner-refused", func(t *testing.T) {

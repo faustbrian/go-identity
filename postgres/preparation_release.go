@@ -27,7 +27,8 @@ func (PreparationRefusedError) Unwrap() error { return identity.ForbiddenError{}
 // FeatureAdmissionReleaseContributor opts an operation into releasing the
 // current attempt's unstarted journal lease after a PreparationRefusedError.
 // Only operations on the kernel's closed allowlist (the anonymous pre-auth
-// identity.otp.send issued and suppressed operations) can be released,
+// identity.otp.send issued and suppressed operations and the selected
+// identity.magic-link.request CAPTCHA operation) can be released,
 // so the same idempotency key may be admitted again immediately. The release
 // writes no result and never touches a started, retained or foreign lease.
 type FeatureAdmissionReleaseContributor interface {
@@ -38,7 +39,7 @@ type FeatureAdmissionReleaseContributor interface {
 // cannot extend it; each entry needs its own review of what a refused attempt
 // may have done before the start marker.
 func releasableOperation(op identity.FeatureOperation) bool {
-	return otpSendCaptchaOperation(op)
+	return otpSendCaptchaOperation(op) || op == MagicLinkRequestCaptchaOperation()
 }
 
 func releasableRefusal(phase FeaturePreparationContributor, original identity.Command, err error) bool {

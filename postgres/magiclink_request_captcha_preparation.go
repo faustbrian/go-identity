@@ -18,9 +18,10 @@ func MagicLinkRequestCaptchaOperation() identity.FeatureOperation {
 		SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
 }
 
-// MagicLinkRequestCaptchaIssuanceID derives the sole distinct CAPTCHA issuance
-// identity from the original authenticated journal binding. It is not authority
-// or an independently selectable retry identity.
+// MagicLinkRequestCaptchaIssuanceID derives a CAPTCHA issuance identity from
+// the original authenticated journal binding. It is not authority or an
+// independently selectable retry identity. The selected request profile no
+// longer requires it: each admission attempt uses a fresh issuance identity.
 func MagicLinkRequestCaptchaIssuanceID(b identity.CommandBinding) (identity.CommandID, error) {
 	if b.ValidateFor(MagicLinkRequestCaptchaOperation()) != nil {
 		return "", invalidPreparation()
@@ -48,8 +49,9 @@ func validMagicLinkRequestCaptchaPlan(b identity.CommandBinding, p CommandPlan) 
 		(p.CapabilityIssuance == nil) != (p.Delivery == nil) {
 		return false
 	}
-	id, err := MagicLinkRequestCaptchaIssuanceID(b)
-	return err == nil && (p.CaptchaEvidence == nil || p.CaptchaEvidence.IssuanceCommandID == string(id))
+	// Each admission attempt verifies under its own issuance identity, so a
+	// rejected token never burns the request's idempotency key.
+	return p.CaptchaEvidence == nil || validateCaptchaEvidencePlan(b, p) == nil
 }
 
 func magicLinkRequestCaptchaField(f identity.FeatureField) bool {

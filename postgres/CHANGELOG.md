@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Allow the selected magic-link CAPTCHA request to release a refused
+  attempt's unstarted lease, and accept any valid single CAPTCHA use distinct
+  from the consumer instead of a command-derived issuance identity.
+
 - Breaking: `DeletionServiceConfig.Ownership` is required. Self-service
   deletion request and confirmation ask the same `AdminUserDeleteOwnership`
   port administrator user deletion composes, inside their Work after the

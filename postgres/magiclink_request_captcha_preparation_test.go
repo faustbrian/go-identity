@@ -62,17 +62,21 @@ func TestMagicLinkRequestCaptchaPreparationConservesSignedOriginal(t *testing.T)
 }
 
 func TestMagicLinkRequestCaptchaPreparationRequiresItsAcceptedProof(t *testing.T) {
-	for name, change := range map[string]func(*CommandPlan){
-		"proof omitted":             func(p *CommandPlan) { p.CaptchaEvidence = nil },
-		"different issuance":        func(p *CommandPlan) { p.CaptchaEvidence.IssuanceCommandID = "AgICAgICAgICAgICAgICAg" },
-		"risk participant omitted":  func(p *CommandPlan) { p.Contributors = p.Contributors[:len(p.Contributors)-1] },
-		"acceptance promoted":       func(p *CommandPlan) { p.MagicLinkRequestAcceptance = true },
-		"signup promoted":           func(p *CommandPlan) { p.SignupAcceptance = true },
-		"delivery without issuance": func(p *CommandPlan) { p.Delivery = deliveryTestPlan() },
+	for name, change := range map[string]func(identity.CommandBinding, *CommandPlan){
+		"proof omitted": func(_ identity.CommandBinding, p *CommandPlan) { p.CaptchaEvidence = nil },
+		"issuance is the consumer": func(b identity.CommandBinding, p *CommandPlan) {
+			p.CaptchaEvidence.IssuanceCommandID = string(b.CommandID)
+		},
+		"risk participant omitted": func(_ identity.CommandBinding, p *CommandPlan) {
+			p.Contributors = p.Contributors[:len(p.Contributors)-1]
+		},
+		"acceptance promoted":       func(_ identity.CommandBinding, p *CommandPlan) { p.MagicLinkRequestAcceptance = true },
+		"signup promoted":           func(_ identity.CommandBinding, p *CommandPlan) { p.SignupAcceptance = true },
+		"delivery without issuance": func(_ identity.CommandBinding, p *CommandPlan) { p.Delivery = deliveryTestPlan() },
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, original, final := magicLinkRequestCaptchaFixture(t, false, false)
-			change(&final)
+			change(b, &final)
 			if preparationFinalDeclaration(b, original, final) {
 				t.Fatal("restoration changed original proof or recipient intent")
 			}
