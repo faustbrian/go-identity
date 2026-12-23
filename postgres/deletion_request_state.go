@@ -2,7 +2,9 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 
@@ -45,7 +47,7 @@ func (r *Repository) DeletionRequestState(ctx context.Context, tenant identity.T
 	err := r.pool.Raw().QueryRow(bounded, deletionRequestStateSQL, string(tenant), string(user)).Scan(
 		&row.tenant, &row.user, &row.status, &row.disposition, &row.version, &row.authority, &row.epoch, &row.hold)
 	if err != nil {
-		return DeletionRequestState{}, readFailure(bounded, err)
+		return DeletionRequestState{}, absentDenied(readFailure(bounded, err))
 	}
 	if err := bounded.Err(); err != nil {
 		return DeletionRequestState{}, readFailure(bounded, err)
@@ -68,8 +70,20 @@ func decodeDeletionRequestState(row deletionRequestStateRow, tenant identity.Ten
 		}
 		*field.target = value
 	}
-	if row.status != string(identity.StatusActive) || row.disposition != "idle" {
+	// An exhausted user, authority or privacy version cannot advance, so
+	// the deletion it would admit is refused, not unavailable.
+	if row.status != string(identity.StatusActive) || row.disposition != "idle" ||
+		state.UserVersion == math.MaxUint64 || state.AuthorityVersion == math.MaxUint64 || state.PrivacyEpoch == math.MaxUint64 {
 		return DeletionRequestState{}, identity.ForbiddenError{}
 	}
 	return state, nil
+}
+
+// absentDenied answers an absent subject as the definite refusal it is,
+// not an outage.
+func absentDenied(err error) error {
+	if errors.Is(err, identity.ErrUserAbsent) {
+		return identity.ForbiddenError{}
+	}
+	return err
 }

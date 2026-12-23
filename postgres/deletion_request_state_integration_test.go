@@ -40,7 +40,7 @@ func TestDeletionRequestStateReadsTheLockedVersions(t *testing.T) {
 	if _, err := repository.DeletionRequestState(ctx, "tenant-a", "user-s"); !errors.As(err, new(identity.ForbiddenError)) {
 		t.Fatal("suspended owner observed for deletion", err)
 	}
-	if _, err := repository.DeletionRequestState(ctx, "tenant-a", "absent"); err == nil {
-		t.Fatal("absent owner observed for deletion")
+	if _, err := repository.DeletionRequestState(ctx, "tenant-a", "absent"); !errors.As(err, new(identity.ForbiddenError)) {
+		t.Fatal("absent owner not refused for deletion", err)
 	}
 }

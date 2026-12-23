@@ -25,6 +25,9 @@ func TestDeletionRequestStateRequiresTheExactActiveOwner(t *testing.T) {
 		"fractional epoch":      {func(r *deletionRequestStateRow) { r.epoch = "6.5" }, false},
 		"overflowing authority": {func(r *deletionRequestStateRow) { r.authority = "18446744073709551616" }, false},
 		"suspended":             {func(r *deletionRequestStateRow) { r.status = "suspended" }, true},
+		"exhausted version":     {func(r *deletionRequestStateRow) { r.version = "18446744073709551615" }, true},
+		"exhausted authority":   {func(r *deletionRequestStateRow) { r.authority = "18446744073709551615" }, true},
+		"exhausted epoch":       {func(r *deletionRequestStateRow) { r.epoch = "18446744073709551615" }, true},
 		"deletion pending":      {func(r *deletionRequestStateRow) { r.disposition = "deletion-pending" }, true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -36,9 +39,12 @@ func TestDeletionRequestStateRequiresTheExactActiveOwner(t *testing.T) {
 			}
 		})
 	}
-	owner.version, owner.hold = "18446744073709551615", "18446744073709551615"
-	if got, err := decodeDeletionRequestState(owner, "tenant-a", "user-a"); err != nil || got.UserVersion != math.MaxUint64 || got.LegalHoldVersion != math.MaxUint64 {
-		t.Fatal("valid native version range narrowed", err)
+	owner.hold = "18446744073709551615"
+	if got, err := decodeDeletionRequestState(owner, "tenant-a", "user-a"); err != nil || got.LegalHoldVersion != math.MaxUint64 {
+		t.Fatal("valid legal-hold version range narrowed", err)
+	}
+	if !errors.As(absentDenied(identity.ErrUserAbsent), new(identity.ForbiddenError)) || !errors.As(absentDenied(identity.UnavailableError{}), new(identity.UnavailableError)) {
+		t.Fatal("absent subject not a definite refusal, or an outage hidden")
 	}
 	var repository *Repository
 	if _, err := repository.DeletionRequestState(t.Context(), "tenant-a", "user-a"); err == nil {

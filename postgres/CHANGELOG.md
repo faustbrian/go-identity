@@ -20,8 +20,9 @@
 - Add `Repository.DeletionRequestState`: a primary observation of the
   user, authority, privacy-epoch and legal-hold versions a self-service
   `DeletionRequestCommandSpec` freezes. It refuses an owner that is not
-  active and idle with `ForbiddenError`; `DeletionService` rechecks every
-  version under its user lock.
+  active and idle, is absent, or whose user, authority or privacy version
+  can no longer advance with `ForbiddenError`; `DeletionService` rechecks
+  every version under its user lock.
 
 - Allow `FeatureFailureOTPSendLimited` on the phone signup verification send
   (`identity.phone.send-verification`, signup schema).
