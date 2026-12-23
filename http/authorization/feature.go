@@ -49,33 +49,65 @@ type Config struct {
 	Network         identityhttp.NetworkConfig
 	Sessions        *session.SessionService
 	Cookie          session.CookiePolicy
+	Now             func() time.Time
+	MaximumDuration time.Duration
+
+	// PermissionCheck selects GET /v1/admin/permission-check with Owners,
+	// Revisions and SafeRate.
+	PermissionCheck bool
 	Owners          Owners
 	Revisions       Revisions
 	SafeRate        SafeRate
-	Now             func() time.Time
-	MaximumDuration time.Duration
-	PermissionCheck bool
+
+	// RoleSet selects POST /v1/admin/user-role-set with RoleSetOwners,
+	// AdminRate, CSRFKey and TrustedOrigins.
+	RoleSet        bool
+	RoleSetOwners  RoleSetOwners
+	AdminRate      AdminRate
+	CSRFKey        session.CSRFKey
+	TrustedOrigins []identityhttp.Origin
 }
 
 // NewFeature builds the selected routes. At least one route must be selected.
 func NewFeature(c Config) (identityhttp.Feature, error) {
-	if !c.PermissionCheck || c.Sessions == nil || !c.Sessions.Configured() || missing(c.Owners) || missing(c.Revisions) || missing(c.SafeRate) || !c.SafeRate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
+	if !c.PermissionCheck && !c.RoleSet || c.Sessions == nil || !c.Sessions.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
+	if c.PermissionCheck {
+		op, err := permissionCheckOperationDescriptor(c)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		operations = append(operations, op)
+	}
+	if c.RoleSet {
+		op, err := roleSetOperationDescriptor(c)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		operations = append(operations, op)
+	}
+	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "authorization", Operations: operations})
+}
+
+func permissionCheckOperationDescriptor(c Config) (identityhttp.OperationDescriptor, error) {
+	var none identityhttp.OperationDescriptor
+	if missing(c.Owners) || missing(c.Revisions) || missing(c.SafeRate) || !c.SafeRate.Configured() {
+		return none, identityhttp.ErrInvalidInput
+	}
 	h, err := newPermissionCheckHandler(c)
 	if err != nil {
-		return identityhttp.Feature{}, err
+		return none, err
 	}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "authorization", OperationID: permissionCheckOperation, Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFNone}, MaximumSerializedBytes: maximumResponseBytes})
 	if err != nil {
-		return identityhttp.Feature{}, err
+		return none, err
 	}
 	if op.Wire, err = permissionCheckWire(c.Cookie); err != nil {
-		return identityhttp.Feature{}, err
+		return none, err
 	}
-	operations = append(operations, op)
-	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "authorization", Operations: operations})
+	return op, nil
 }
 
 func missing(owner any) bool {

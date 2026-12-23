@@ -49,7 +49,7 @@ func reject(w http.ResponseWriter, _ *http.Request, err error) {
 		f = specific
 	}
 	if f.retry > 0 {
-		w.Header().Set("Retry-After", strconv.FormatInt(int64((f.retry+time.Second-1)/time.Second), 10))
+		w.Header().Set("Retry-After", retryAfterSeconds(f.retry))
 	}
 	if f.status == http.StatusMethodNotAllowed {
 		w.Header().Set("Allow", http.MethodGet)
@@ -57,6 +57,10 @@ func reject(w http.ResponseWriter, _ *http.Request, err error) {
 	writeJSON(w, f.status, struct {
 		Error string `json:"error"`
 	}{f.code})
+}
+
+func retryAfterSeconds(retry time.Duration) string {
+	return strconv.FormatInt(int64((retry+time.Second-1)/time.Second), 10)
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
@@ -137,15 +141,17 @@ func newPermissionCheckHandler(c Config) (http.Handler, error) {
 	})
 }
 
-// askOnce asks the owner, retrying at most once when retry allows it. A
-// question whose revision was filled in and then refused as invalid may have
-// raced a catalog change, so it is asked again at the new current revision;
-// a second refusal is a 409 conflict, never a 400 for a well-formed request.
-// An Unavailable answer, which the owner returns when the actor's authority
+// askOnce asks the owner, retrying at most once. A filled-in revision that
+// the owner refuses as invalid may have raced a catalog change: the current
+// revision is read again, and only if it moved is the question asked once
+// more at the new one (a second refusal is a 409 revision_conflict). If it did
+// not move, the refusal is about the question itself and stays a 400. An
+// Unavailable answer, which the owner gives when the actor's authority
 // changed during the check, is asked once more before it becomes a 503.
 func askOnce(r *http.Request, c Config, owner authorization.AuthorizationService, s permissionCheckState, retry bool) (authorization.AdminPermissionCheckResult, authorization.Revision, error) {
+	filled := s.revision == 0
 	revision := s.revision
-	if revision == 0 {
+	if filled {
 		// The owner authorizes the actor before it compares revisions, so
 		// filling the current one reveals it only to an allowed actor.
 		current, err := c.Revisions.CurrentRevision(r.Context())
@@ -154,28 +160,46 @@ func askOnce(r *http.Request, c Config, owner authorization.AuthorizationService
 		}
 		revision = current
 	}
-	request := authorization.AdminPermissionCheckRequest{
-		Actor:   authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(s.actor)},
-		Context: authorization.DecisionContext{PolicyRevision: revision, Request: s.question},
-	}
-	out, err := owner.AdminPermissionCheck(r.Context(), request)
+	out, err := askAt(r, owner, s, revision)
 	if err == nil {
 		return out, revision, nil
 	}
-	var failure *authorization.AdminPermissionCheckError
-	kind := authorization.AdminPermissionCheckErrorKind(0)
-	if errors.As(err, &failure) {
-		kind = failure.Kind()
-	}
-	filled := s.revision == 0
+	kind := permissionCheckKind(err)
 	switch {
-	case retry && r.Context().Err() == nil && (filled && kind == authorization.AdminPermissionCheckInvalidInput || kind == authorization.AdminPermissionCheckUnavailable):
-		return askOnce(r, c, owner, s, false)
+	case !retry || r.Context().Err() != nil:
+		if filled && kind == authorization.AdminPermissionCheckInvalidInput {
+			return authorization.AdminPermissionCheckResult{}, 0, requestFailure{status: 409, code: "revision_conflict"}
+		}
+		return authorization.AdminPermissionCheckResult{}, 0, permissionCheckFailure(err)
 	case filled && kind == authorization.AdminPermissionCheckInvalidInput:
-		return authorization.AdminPermissionCheckResult{}, 0, requestFailure{status: 409, code: "revision_conflict"}
+		again, readErr := c.Revisions.CurrentRevision(r.Context())
+		if readErr != nil || again == 0 {
+			return authorization.AdminPermissionCheckResult{}, 0, identityhttp.ErrUnavailable
+		}
+		if again == revision {
+			return authorization.AdminPermissionCheckResult{}, 0, permissionCheckFailure(err)
+		}
+		return askOnce(r, c, owner, s, false)
+	case kind == authorization.AdminPermissionCheckUnavailable:
+		return askOnce(r, c, owner, s, false)
 	default:
 		return authorization.AdminPermissionCheckResult{}, 0, permissionCheckFailure(err)
 	}
+}
+
+func askAt(r *http.Request, owner authorization.AuthorizationService, s permissionCheckState, revision authorization.Revision) (authorization.AdminPermissionCheckResult, error) {
+	return owner.AdminPermissionCheck(r.Context(), authorization.AdminPermissionCheckRequest{
+		Actor:   authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(s.actor)},
+		Context: authorization.DecisionContext{PolicyRevision: revision, Request: s.question},
+	})
+}
+
+func permissionCheckKind(err error) authorization.AdminPermissionCheckErrorKind {
+	var failure *authorization.AdminPermissionCheckError
+	if errors.As(err, &failure) {
+		return failure.Kind()
+	}
+	return 0
 }
 
 type permissionCheckResponse struct {

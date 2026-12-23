@@ -333,10 +333,18 @@ func TestPermissionCheckRetriesAFilledRevisionOnceAfterARace(t *testing.T) {
 	if code != 200 || body["decision"].(map[string]any)["revision"] != float64(10) || len(f.owner.requests) != 2 || f.owner.requests[1].Context.PolicyRevision != 10 {
 		t.Fatal("filled revision not retried at the new current one", code, body, len(f.owner.requests))
 	}
+	// The catalog moved twice: still well formed, so 409, not 400.
 	f = newFixture(t)
+	f.revisions.values = []authorization.Revision{9, 10, 11}
 	f.owner.err = permissionCheckKind(t, authorization.AdminPermissionCheckInvalidInput)
 	if code, body, _ := serve(t, f.handler(t), f.request(question)); code != 409 || body["error"] != "revision_conflict" || len(f.owner.requests) != 2 {
 		t.Fatal("a repeated race on a well-formed request was not a 409", code, body, len(f.owner.requests))
+	}
+	// The catalog did not move: the refusal is about the question, so 400.
+	f = newFixture(t)
+	f.owner.err = permissionCheckKind(t, authorization.AdminPermissionCheckInvalidInput)
+	if code, body, _ := serve(t, f.handler(t), f.request(question)); code != 400 || body["error"] != "invalid_request" || len(f.owner.requests) != 1 {
+		t.Fatal("an unmoved revision was retried or mapped to 409", code, body, len(f.owner.requests))
 	}
 	f = newFixture(t)
 	f.owner.err = permissionCheckKind(t, authorization.AdminPermissionCheckInvalidInput)
