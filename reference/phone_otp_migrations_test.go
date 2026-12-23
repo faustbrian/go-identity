@@ -212,3 +212,20 @@ func TestPhoneOTPTOTPContinuationFollowsSeparateOriginLedgers(t *testing.T) {
 		})
 	}
 }
+
+func TestPhoneOTPTOTPRejectsUnknownOriginLedgerStep(t *testing.T) {
+	ctx := t.Context()
+	factors, err := (mfapg.PasswordContinuationMigrationSource{Base: mfapg.ContinuationMigrationSource{Base: mfapg.MigrationSource{Version: 1}, Version: 2}, Version: 7}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknown, err := migrations.NewMigration(2, "identity_mfa_unknown_origin", migrations.TransactionModeDefault, "SELECT 1;", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := []migrationHistory{{namespace: "identity_mfa", history: factors}, {namespace: "identity_username_mfa_continuation", history: []migrations.Migration{unknown}}, {namespace: "identity_session_record", guards: []migrationGuard{{version: 1, schema: "session_store", constraints: []string{"sessions.session_record_binding_v7"}}}}}
+	f := &featureState{migrations: featureMigrationConfig{signinSchema: "session_store"}, phoneOTPSignin: &phoneOTPSigninState{owner: &otppg.PhoneSigninService{}, totp: &magicLinkTOTPService{}}}
+	if out, err := (StoreSet{state: &storeState{features: f}}).phoneOTPTOTPMigrationCatalog(ctx, catalog); err == nil || out != nil {
+		t.Fatal("phone OTP TOTP ignored an unknown step in an origin ledger")
+	}
+}

@@ -145,9 +145,12 @@ func (s StoreSet) phoneOTPTOTPMigrationCatalog(ctx context.Context, catalog []mi
 			factors = h.history
 		case "identity_verification_mfa", "identity_username_mfa_continuation", "identity_phone_mfa_continuation", "identity_passkey_mfa":
 			for _, step := range h.history {
-				if phoneOTPOriginSteps[step.Name()] {
-					origins = append(origins, step)
+				// These ledgers hold only origin replacements; anything else is
+				// an unknown history this suffix cannot reason about.
+				if !phoneOTPOriginSteps[step.Name()] {
+					return nil, invalid
 				}
+				origins = append(origins, step)
 			}
 		}
 		for _, guard := range h.guards {
