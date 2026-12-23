@@ -26,12 +26,32 @@ const adminRoleTenant = identity.TenantID("tenant-a")
 // adminRolePolicy allows the role-set action for listed actors, and the
 // separate self-target resource only for listed self actors.
 type adminRolePolicy struct {
-	admins, self map[authorization.SubjectID]bool
-	calls        int
+	admins, self, checkers map[authorization.SubjectID]bool
+	calls                  int
 }
 
 func (p *adminRolePolicy) Decide(_ context.Context, d authorization.DecisionContext) (authorization.Decision, error) {
 	p.calls++
+	switch d.Request.Action {
+	case adminPermissionCheckAction:
+		outcome := authorization.Deny
+		if p.checkers[d.Request.Subject.ID] && d.Request.Resource.Type == adminPermissionCheckResource && d.Request.Resource.ID == authorization.ResourceID(adminRoleTenant) {
+			outcome = authorization.Allow
+		}
+		return authorization.Decision{Outcome: outcome, Revision: d.PolicyRevision}, nil
+	case "document.read":
+		// The evaluated question carries diagnostics a check must not reveal.
+		diagnostics := authorization.Decision{Reason: "matched-editors", MatchedPolicyIDs: []authorization.PolicyID{"policy-editors"}, Trace: []authorization.TraceEntry{{}}, Revision: d.PolicyRevision}
+		switch d.Request.Subject.ID {
+		case "target":
+			diagnostics.Outcome = authorization.Allow
+		case "suspended":
+			diagnostics.Outcome = authorization.NotApplicable
+		default:
+			diagnostics.Outcome = authorization.Deny
+		}
+		return diagnostics, nil
+	}
 	allow := d.Request.Action == authorization.Action(adminUserRoleSetAction) && d.Request.Tenant == authorization.TenantID(adminRoleTenant)
 	switch d.Request.Resource.Type {
 	case adminUserRoleSetSubject:

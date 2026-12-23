@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add the native `identity.admin.permission-check` owner:
+  `AdminRoleService` now implements the whole go-authorization v5
+  `AuthorizationService`. Only an active user the policy allows on
+  `identity.admin.permission-check` in this tenant may ask, only about this
+  tenant and only at the catalog's current revision. The answer is Allow or
+  Deny at that revision and nothing else: reasons, matched policy IDs and
+  traces are dropped, and NotApplicable is reported as Deny. A refused actor
+  gets Forbidden without the question being evaluated, and the refusal is
+  written to `SecurityLog`.
+
 - Add the platform authority catalog foundation: `PlatformCatalogMigrationSource`
   (deployment-wide current revision, append-only immutable policy version and
   item version history, current roles, statements and their bindings) and
