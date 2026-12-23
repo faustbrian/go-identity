@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `IdentitytestUserDelete`, which submits one administrative deletion of a
+  disposable user through the fixture's native `AdminUserDelete` owner and
+  returns its pending-admission result or typed error unchanged. It adds no
+  retry, recovery, cascade drain, SQL or authority; requests redact and refuse
+  serialization. Requires the root module with `AdminUserDeleteRequest`.
+
 - Add `OTPCapture.IdentitytestOtpGet` and `IdentitytestDeliveryCapture`,
   reading the same instance-scoped capture that `IdentitytestOtpClear`
   clears. Absence is an explicit result; ambiguous matches, non-code bodies

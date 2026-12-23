@@ -16,3 +16,12 @@ func ExampleIdentitytestUserCreate() {
 	}
 	_ = create
 }
+
+func ExampleIdentitytestUserDelete() {
+	// The fixture already owns this native deletion owner, the authorized
+	// administrator and the target's current versions.
+	remove := func(t testing.TB, ctx context.Context, deleter identitytest.UserDeleter, original identity.AdminUserDeleteRequest) (identity.AdminUserDeleteResult, error) {
+		return identitytest.IdentitytestUserDelete(t, ctx, deleter, identitytest.UserDeleteRequest(original))
+	}
+	_ = remove
+}

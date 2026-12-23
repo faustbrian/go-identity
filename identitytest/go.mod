@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/faustbrian/go-authorization/v3 v3.1.0
 	github.com/faustbrian/go-clock v1.2.1
-	github.com/faustbrian/go-identity v0.0.0-20261221040248-6f6d3c406c7f
+	github.com/faustbrian/go-identity v0.0.0-20261223181058-abfc5459fd37
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/otp v0.0.0-20261214104406-7f39799deeed
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
