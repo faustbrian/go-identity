@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select `identity.deletion.request` and `identity.deletion.confirm` with
+  the original stored session synchronizer (`CSRFSessionState`), as the
+  privacy request is, since both authorize their proof and confirmation
+  against it in native Work.
+
 - `identity.account.link-token` accepts the original stored session
   synchronizer profile, like link-start: its native owner checks the session's
   CSRF token in protected work, not a separately aged transport token.
