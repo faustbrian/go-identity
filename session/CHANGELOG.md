@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Round admission deadlines down to the microsecond. `GetResult.ValidUntil`,
+  cached admissions and encrypted-cache reads no longer carry the
+  nanoseconds a Linux system clock reads, which microsecond-exact consumers
+  such as API-key creation refused as invalid input.
+
 - Add `SessionService.PrepareAdminRoleSet` and `AdminRoleSetAdmission`: the
   original administrator cookie session under the administrator-write
   profile (fresh password session, TOTP under fifteen minutes old) with its
