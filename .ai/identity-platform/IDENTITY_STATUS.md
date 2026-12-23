@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2 by v1 operation coverage: ~22 W2 queue items left · W3: 0/67 · slots busy: 15 (2026-12-23 19:10 UTC)
+# W1+: 67/67 · W2 by v1 operation coverage: ~16 W2 queue items left · W3: 0/67 · slots busy: 15 (2026-12-23 23:25 UTC)
 
-Overall launch-scope estimate: ~77% (judgment). USER DECISION 2026-12-23: W2 counts v1 operations and behaviour only. Queue: ~/.cache/golib-identity-claude/contracts_sweep/W2_QUEUE.md and ready-additions.md. Main required CI green again from 8d922871; pre-push gate is gofmt+lint+direct gosec (check.sh GOSEC_MODULES is hardcoded). Landed since 16:10: OAuth popup complete (edca679d..53830c7d); platform S6 Reference routes (dd15c425) with rate.admin allow-set fix (495cd0e8); built-in platform statements on owner resource types + UpgradeBuiltins (12a508a0); admin user-delete S1-S4 end to end (3b83e876..5c2b58aa); admin user create Reference (875932dd); OTP send 429 slices 1-3 incl. email password-reset enumeration fix (5cc72bb6, 948c11c5, 7db61ea2); last-method passkey/magic-link/phone/OAuth/SSO modules (go-passkey #27 9e3364d6, c2be9633, 2717a5d9; go-sso PR #20); self-service deletion S1-S2 (22cee881, afed0f28); passkey compromise kernel (ba5ab259); go-organization observers (ecaaa9e). In flight: self-service deletion S3 Reference; OTP 429 slice 4 (MFA) + stale-proof ProofDenied sweep (6 sites); OTP captcha layers (review fixes); last-method Reference; passkey clone verdict go-webauthn fixes; phone MFA Reference (actor + policy-version fixes); admin get/list push; OAuth logout Reference; apikey sweep; One Tap 3b; oauth-server JWKS steps 3-4; SSO 1.4; Linux-only Reference OTP 503 (CI lane). Defect classes: definite refusal reported as outage (resend, stale proof, absent user); enumeration oracle on suppressed sends; accepted-but-never-recording configs; resource-type mismatch made built-in grants inert.
+Overall launch-scope estimate: ~80% (judgment). W2 counts v1 operations and behaviour only (user decision 2026-12-23). Queue: ~/.cache/golib-identity-claude/contracts_sweep/W2_QUEUE.md and ready-additions.md. Main CI green at cea06e64. Pre-push gate: gofmt + lint + direct gosec + conflict-marker scan (rerere is on). Landed since 19:10: OAuth callback-form-post end to end (05d9f87f..8958e84c, b117148b; two-step zero-downtime migration, guard on v1); organizations with password+TOTP sessions (go-identity 95c2efb4/3fdf12a3/d1a0b467, go-organization df4b2ce..cdcc0cf); OTP send replay-before-rate stage 1 (ded5ddcd..e7e3bfd4); OAuth fixture deadlines (29f9d8be); admin get/list HTTP (f2deb7ff); SSO break-glass 1.3 Reference (cb57cb00); oauth-server JWKS 1c (go-oauth-server d562704, go-identity b466854a) and JWT discovery 1d-a (7b1fd709..2b94f405); go-oauth-server integration-tag CI vet (d49b141); go-sso #20 merged (6b91e34c); passkey clone verdict (go-webauthn 72d7510..6915b8e). Decisions tonight: kernel replay keeps (NotCommitted,nil), owners opt in via TerminalReplayError; break-glass used grant answers like unknown grant (reviewed deviation); organization.delete in 7 slices, all required for W3; org legal hold Go-only first. Defect classes found tonight: migration guards on non-introducing steps; checksums depending on co-selection; row-level guards bypassed by TRUNCATE; unverified sibling evidence for mounted routes.
 
 ## Unit table
 
@@ -80,24 +80,22 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md (no merge commits; pins first; one heavy PG/Valkey run at a time under heavy-lock.sh; one review per commit before push). Decisions in ~/.cache/golib-identity-claude/decisions.log.
 
-- risk_valkey_topology → i18n resolve, openapi document proof, apikey session-authenticate (planning)
-- session_valkey_family → hooks kernel (approved) push, hooks HTTP + Reference; delivery flow-bound receipts/reconcile (R1 positive proof)
-- oauth_signin_token → OAuth signin-token 1b (oauth, oauth/postgres, http/oauth, reference)
-- onetap_link_c → One Tap 3a/3c push (pin order), 3b global compromise fail-closed
-- onetap_retirement → reference CI suite measurement and fixes; RACE_MODULES
-- ci_lint_sweep → platform authority catalog S1 (lock test), S2–S7, then bootstrap-administrator
-- impersonation_status → admin role-set retiring commit push; permission-check
-- email_current_address → admin user create (slice 3), get/list
-- apikey_revision → gap 2 push after flake triage; gap 8; gap 1a archive revocation (go-organization reader)
-- mfa_security_key → B-3b-2 production password adapter, HTTPS proof, B-3c, B-3d
-- password_change → oauth-server 1b postgres half push; 1c JWKS, 1d
-- sso_registry → go-identity Reference repin push; 1.3, 1.4
-- phone_signin_ref → phone SMS+TOTP (c), (d), http/mfa push; Reference wiring; (e) HTTPS proof
-- passkey_rs256 → Reference fix push; slice 1 already-deleted; slices 2–3
-- otp_send_captcha → CAPTCHA on identity.otp.send proof and six-layer review
-- Unassigned ready: identity.account.link-token, oauth logout-start/complete, popup-complete (see ready-additions.md)
-
-Held by another session: DEVELOP-7861 clock work; go-identifier /v3 bump DEVELOP-8715; it also lands go-sso 8851/7850 and tracks DEVELOP-8958.
+- ci_lint_sweep → organization.delete: slice 1 hold state (8648/8649, TRUNCATE+INSERT guard fixes), slice 4 sole-owner push, slice 3 admission (design approved), then 5–7
+- oauth_signin_token → frontchannel one-use correlation (S3) plan
+- linear_deferrals → replay-before-rate stage 2: password reset, magic link, email verification, phone reset
+- password_change → oauth-server 1d-b (JWT across Reference profiles, one shared signing authority), 1d-c baseline default JWT
+- impersonation_status → TerminalReplayError helper + DeletionService + anonymization replay class
+- risk_valkey_topology → OAuth logout Reference B4 (order-independent predecessor) re-check
+- session_valkey_family → last-method Reference L1 step 4, then OAuth/SSO Reference step
+- sso_registry → break-glass 1.4 in review; 1.5 provider enable/disable/delete proof table
+- passkey_rs256 → go-passkey step 3 (compromise on signin, lifecycle event per v1)
+- mfa_security_key → B-3b-2 push, then security-key register/assert routes + Reference (B-3b-3, B-3c-1, B-3c-2)
+- email_current_address → admin get/list Reference replay push
+- apikey_revision → sweep ctx fix push, Reference archive pin
+- phone_signin_ref → phone MFA 13-commit stack push
+- onetap_link_c → 3b parts 1–2 push
+- onetap_retirement → Linux nanosecond OTP 503 repro, reference CI env fixes
+- otp_send_captcha → magic-link CAPTCHA key burn, journaled pre-start refusal
 
 ## Ready
 
