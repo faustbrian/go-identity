@@ -46,6 +46,20 @@ func TestAdminPermissionCheckReturnsOnlyTheDecision(t *testing.T) {
 			t.Fatal("permission check for", subject, out, err)
 		}
 	}
+	// Each allowed check leaves one info record naming only who asked about whom.
+	lines := bytes.Split(bytes.TrimSpace(f.log.Bytes()), []byte("\n"))
+	if len(lines) != 3 {
+		t.Fatal("allowed checks not recorded once each", f.log.String())
+	}
+	for _, line := range lines {
+		var entry map[string]any
+		if err := json.Unmarshal(line, &entry); err != nil || entry["level"] != "INFO" || entry["event"] != "identity.admin.permission-check.allowed" || entry["actor_id"] != "admin" || len(entry) != 6 {
+			t.Fatal("allowed check record", string(line), err)
+		}
+	}
+	if bytes.Contains(f.log.Bytes(), []byte("document")) || bytes.Contains(f.log.Bytes(), []byte("doc-1")) {
+		t.Fatal("allowed check record leaks the question", f.log.String())
+	}
 }
 
 func TestAdminPermissionCheckRefusesNonAdministratorsAndForeignQuestions(t *testing.T) {
@@ -58,6 +72,9 @@ func TestAdminPermissionCheckRefusesNonAdministratorsAndForeignQuestions(t *test
 		"not-allowed":    {adminCheckRequest("target", "target", authorization.TenantID(adminRoleTenant), 9), authorization.AdminPermissionCheckForbidden},
 		"inactive-actor": {adminCheckRequest("suspended", "target", authorization.TenantID(adminRoleTenant), 9), authorization.AdminPermissionCheckForbidden},
 		"unknown-actor":  {adminCheckRequest("nobody", "target", authorization.TenantID(adminRoleTenant), 9), authorization.AdminPermissionCheckForbidden},
+		// A refused actor with a wrong revision still gets Forbidden, so it
+		// cannot tell whether its revision was current.
+		"refused-stale":  {adminCheckRequest("target", "target", authorization.TenantID(adminRoleTenant), 8), authorization.AdminPermissionCheckForbidden},
 		"other-tenant":   {adminCheckRequest("admin", "target", "tenant-b", 9), authorization.AdminPermissionCheckInvalidInput},
 		"stale-revision": {adminCheckRequest("admin", "target", authorization.TenantID(adminRoleTenant), 8), authorization.AdminPermissionCheckInvalidInput},
 		"service-actor": {func() authorization.AdminPermissionCheckRequest {
