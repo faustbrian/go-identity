@@ -27,6 +27,9 @@ type velocityHealthy struct {
 	cut       *velocityRecoveryClosure
 	activated time.Time
 	chain     velocity.CurrentChain
+	// checkedAt is the primary time of the read that produced this value,
+	// meaningful only on values returned by a current healthy-state read.
+	checkedAt time.Time
 }
 
 func (VelocityHealthy) Format(s fmt.State, _ rune) {
@@ -224,5 +227,23 @@ func (r VelocityRecovery) healthyRecord(ctx context.Context, tx pgx.Tx, h *veloc
 	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil || activated.After(now) || mode != velocityHealthInvalidate && !now.Before(l.expires) {
 		return VelocityHealthy{}, false, identity.UnavailableError{}
 	}
-	return VelocityHealthy{state: &velocityHealthy{owner: s, lease: l, cut: c, activated: *activated, chain: h.chain}}, state == "healthy", nil
+	return VelocityHealthy{state: &velocityHealthy{owner: s, lease: l, cut: c, activated: *activated, chain: h.chain, checkedAt: now.UTC()}}, state == "healthy", nil
+}
+
+// checkHealthyObserved is CheckHealthy that also returns the primary time of
+// the healthy-state read, taken inside that same locked transaction.
+func (r VelocityRecovery) checkHealthyObserved(ctx context.Context, healthy VelocityHealthy) (time.Time, error) {
+	if r.state == nil || healthy.state == nil || healthy.state.owner != r.state || healthy.state.activated.IsZero() {
+		return time.Time{}, identity.InvalidInputError{Field: "velocity_health"}
+	}
+	bounded, cancel, err := r.state.bounded(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer cancel()
+	current, _, err := r.readHealthy(bounded, healthy.state, velocityHealthCurrent)
+	if err != nil {
+		return time.Time{}, velocityPublicationError(bounded, err)
+	}
+	return current.state.checkedAt, nil
 }

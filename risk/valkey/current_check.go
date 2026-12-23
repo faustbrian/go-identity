@@ -4,6 +4,8 @@ import (
 	"context"
 	_ "embed"
 	"encoding/hex"
+	"errors"
+	"time"
 
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/risk/internal/velocity"
@@ -50,20 +52,35 @@ func (r ownedRecovery) checkCurrent(ctx context.Context, command risk.CounterCom
 // Callers authenticate original journal/command custody and bound context
 // before entering this shared, strictly read-only marker crossing.
 func (r ownedRecovery) checkCurrentMarker(ctx context.Context, verifier risk.VelocityNativeVerifier, lb risk.VelocityLeaseBinding, chain velocity.CurrentChain) error {
+	_, err := r.checkCurrentMarkerAt(ctx, verifier, lb, chain, false)
+	return err
+}
+
+// checkCurrentMarkerAt is checkCurrentMarker; with observe it closes the
+// post-marker bracket through EligibilityObserved and returns that check's
+// primary time, so the observation is dated inside the authenticated bracket.
+func (r ownedRecovery) checkCurrentMarkerAt(ctx context.Context, verifier risk.VelocityNativeVerifier, lb risk.VelocityLeaseBinding, chain velocity.CurrentChain, observe bool) (time.Time, error) {
 	b, err := verifier.Eligibility(ctx, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	original, err := ownedRecoveryMarker(lb)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	expected := coveredPublicationMarker(original, b, "confirmed")
 	key := "irv2:{" + r.layout.digest("identity-risk-valkey-slot-v1", lb.Tenant) + "}:health"
 	reply, err := r.transport.executeReadOnlyScript(ctx, currentCheckScript, []string{key}, []string{expected})
 	if err := recoveryAcknowledgement(reply, err, "current", hex.EncodeToString(b.ID[:])); err != nil {
-		return err
+		return time.Time{}, err
+	}
+	if observe {
+		after, observed, err := verifier.EligibilityObserved(ctx, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
+		if err != nil || after != b {
+			return time.Time{}, errors.Join(risk.ErrVelocityRecoveryUnavailable, err)
+		}
+		return observed, nil
 	}
 	_, err = verifier.Eligibility(ctx, chain.Lease, chain.Closure, chain.Publication, chain.Confirmation, chain.Native, chain.Eligibility)
-	return err
+	return time.Time{}, err
 }

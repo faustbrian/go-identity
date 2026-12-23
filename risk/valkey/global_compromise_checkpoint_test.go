@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
@@ -22,7 +23,7 @@ func TestGlobalCompromiseCheckpointFailsClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"healthy", "zero_owner", "zero_journal", "zero_cascade", "nil_context", "canceled", "closed", "primary_before", "missing", "published", "lost_reply", "changed_boot"} {
+	for _, mode := range []string{"healthy", "zero_owner", "zero_journal", "zero_cascade", "nil_context", "canceled", "closed", "primary_before", "untimed", "missing", "published", "lost_reply", "changed_boot"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newConfirmationFixture(t, 1)
 			owner := VelocityRecovery{state: &f.owner}
@@ -31,20 +32,25 @@ func TestGlobalCompromiseCheckpointFailsClosed(t *testing.T) {
 				t.Fatal(err)
 			}
 			var unavailable atomic.Bool
-			eligible, err := f.journal.AcknowledgeEligibility(t.Context(), f.lease, f.closure, f.publication, f.confirmation, ack, func(context.Context) error {
+			var checks atomic.Int64
+			primary := time.Date(2026, 12, 23, 1, 2, 3, 0, time.UTC)
+			eligible, err := f.journal.AcknowledgeObservedEligibility(t.Context(), f.lease, f.closure, f.publication, f.confirmation, ack, func(context.Context) (time.Time, error) {
 				if unavailable.Load() {
-					return errors.New("simulated primary unavailable")
+					return time.Time{}, errors.New("simulated primary unavailable")
 				}
-				return nil
+				return primary.Add(time.Duration(checks.Add(1)) * time.Second), nil
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			journal, err := velocity.BindJournal(f.owner.layout.replay.Namespace(), func(risk.CounterCommand) error { panic("checkpoint validated a command") }, func(context.Context, risk.CounterCommand) error { panic("checkpoint read command custody") }, func(context.Context, risk.CounterCommand) (velocity.Attempt, error) { panic("checkpoint wrote intent") }, func(context.Context, risk.CounterCommand) (risk.CounterResult, error) { panic("checkpoint read replay") })
+			journal, err := velocity.BindJournal(f.owner.layout.replay.Namespace(), func(risk.CounterCommand) error { panic("checkpoint validated a command") }, func(context.Context, risk.CounterCommand) error { panic("checkpoint read command custody") }, func(context.Context, risk.CounterCommand) (velocity.Attempt, error) { panic("checkpoint wrote intent") }, func(context.Context, risk.CounterCommand) (risk.CounterResult, error) {
+				panic("checkpoint read replay")
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
 			verifier, _ := f.native.Verifier()
+			base := journal
 			journal, err = velocity.BindCurrentJournal(t.Context(), journal, f.owner.reader, verifier, velocity.CurrentChain{Lease: f.lease, Closure: f.closure, Publication: f.publication, Confirmation: f.confirmation, Native: ack, Eligibility: eligible})
 			if err != nil {
 				t.Fatal(err)
@@ -77,6 +83,15 @@ func TestGlobalCompromiseCheckpointFailsClosed(t *testing.T) {
 				}
 			case "primary_before":
 				unavailable.Store(true)
+			case "untimed":
+				plain, err := f.journal.AcknowledgeEligibility(t.Context(), f.lease, f.closure, f.publication, f.confirmation, ack, func(context.Context) error { return nil })
+				if err != nil {
+					t.Fatal(err)
+				}
+				journal, err = velocity.BindCurrentJournal(t.Context(), base, f.owner.reader, verifier, velocity.CurrentChain{Lease: f.lease, Closure: f.closure, Publication: f.publication, Confirmation: f.confirmation, Native: ack, Eligibility: plain})
+				if err != nil {
+					t.Fatal(err)
+				}
 			case "missing":
 				delete(f.db.strings, key)
 			case "published":
@@ -94,10 +109,15 @@ func TestGlobalCompromiseCheckpointFailsClosed(t *testing.T) {
 				if err != nil || !checkpoint.Valid() || checkpoint.Cascade() != cascade || checkpoint.Tenant() != lb.Tenant || checkpoint.Epoch() != lb.Epoch || checkpoint.Epoch() == ([16]byte{}) {
 					t.Fatal("healthy current marker did not yield its exact observation", err)
 				}
+				// The observation is dated by the last primary check: the one
+				// that closed the bracket after the native marker read.
+				if !checkpoint.ObservedAt().Equal(primary.Add(time.Duration(checks.Load())*time.Second)) || checkpoint.ObservedAt().Location() != time.UTC {
+					t.Fatal("checkpoint is not dated by the post-marker primary check", checkpoint.ObservedAt(), checks.Load())
+				}
 				if _, err := checkpoint.MarshalJSON(); err == nil {
 					t.Fatal("checkpoint serialized")
 				}
-			} else if err == nil || checkpoint.Valid() || checkpoint.Epoch() != ([16]byte{}) || checkpoint.Tenant() != "" {
+			} else if err == nil || checkpoint.Valid() || checkpoint.Epoch() != ([16]byte{}) || checkpoint.Tenant() != "" || !checkpoint.ObservedAt().IsZero() {
 				t.Fatal("missing or unhealthy observation produced a checkpoint", mode)
 			}
 			if mode == "canceled" && !errors.Is(err, context.Canceled) {

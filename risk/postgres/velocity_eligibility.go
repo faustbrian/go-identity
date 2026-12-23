@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"crypto/hmac"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
@@ -38,8 +39,10 @@ func (r VelocityRecovery) OwnedEligibility(ctx context.Context, healthy Velocity
 	if err != nil || b != s.closureBinding(l, h.cut) {
 		return risk.VelocityEligibility{}, identity.InvalidInputError{Field: "velocity_eligibility"}
 	}
-	result, err := s.journalIssuer.AcknowledgeEligibility(bounded, owned, exported, publication, confirmation, native, func(checkCtx context.Context) error {
-		return r.CheckHealthy(checkCtx, healthy)
+	// The checker also reports the primary time of each healthy-state read, so
+	// native observations taken under this eligibility are dated by primary time.
+	result, err := s.journalIssuer.AcknowledgeObservedEligibility(bounded, owned, exported, publication, confirmation, native, func(checkCtx context.Context) (time.Time, error) {
+		return r.checkHealthyObserved(checkCtx, healthy)
 	})
 	if err != nil {
 		return risk.VelocityEligibility{}, velocityPublicationError(bounded, err)

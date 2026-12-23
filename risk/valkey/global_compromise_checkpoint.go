@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
@@ -20,9 +21,10 @@ import (
 // invalid; formatting and serialization are redacted.
 type GlobalCompromiseCheckpoint struct{ state *globalCompromiseCheckpoint }
 type globalCompromiseCheckpoint struct {
-	cascade identity.CascadeID
-	tenant  string
-	epoch   [16]byte
+	cascade  identity.CascadeID
+	tenant   string
+	epoch    [16]byte
+	observed time.Time
 }
 
 // Valid reports construction by a successful checkpoint.
@@ -50,6 +52,15 @@ func (c GlobalCompromiseCheckpoint) Epoch() [16]byte {
 		return [16]byte{}
 	}
 	return c.state.epoch
+}
+
+// ObservedAt returns the primary UTC time of the authenticated current check
+// that closed the observation, after the native marker read; zero means invalid.
+func (c GlobalCompromiseCheckpoint) ObservedAt() time.Time {
+	if c.state == nil {
+		return time.Time{}
+	}
+	return c.state.observed
 }
 
 func (GlobalCompromiseCheckpoint) Format(s fmt.State, _ rune) {
@@ -88,12 +99,12 @@ func (r VelocityRecovery) CheckpointGlobalCompromise(ctx context.Context, journa
 	if closed {
 		return GlobalCompromiseCheckpoint{}, risk.ErrInvalidVelocityRecovery
 	}
-	lb, err := s.currentBinding(bounded, journal)
+	lb, observed, err := s.currentBindingAt(bounded, journal, true)
 	if err != nil {
 		return GlobalCompromiseCheckpoint{}, err
 	}
-	if lb.Epoch == ([16]byte{}) || lb.Tenant == "" {
+	if lb.Epoch == ([16]byte{}) || lb.Tenant == "" || observed.IsZero() {
 		return GlobalCompromiseCheckpoint{}, ErrUnavailable
 	}
-	return GlobalCompromiseCheckpoint{state: &globalCompromiseCheckpoint{cascade: cascade, tenant: lb.Tenant, epoch: lb.Epoch}}, nil
+	return GlobalCompromiseCheckpoint{state: &globalCompromiseCheckpoint{cascade: cascade, tenant: lb.Tenant, epoch: lb.Epoch, observed: observed}}, nil
 }

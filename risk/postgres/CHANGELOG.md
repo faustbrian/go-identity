@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `OwnedEligibility` now issues a primary-timed eligibility: its current
+  healthy-state check also returns the primary's `clock_timestamp()` from the
+  same locked read, so native observations under it are dated by primary time.
+  Existing eligibility checks are unchanged.
+
 - Emit `risk_valkey.epoch_unavailable.v1` when a published epoch is
   invalidated: `PrepareUnavailableLifecycle` and `InvalidateHealthyLifecycle`
   advance the epoch's lifecycle revision from its publication head once and

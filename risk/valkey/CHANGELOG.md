@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `GlobalCompromiseCheckpoint.ObservedAt` returns the primary UTC time of the
+  authenticated check that closes the observation after the native marker
+  read. A checkpoint now requires a primary-timed eligibility; an untimed one
+  fails closed.
+
 - `ErrOutcomeUnknown` and `ErrUnavailable` now report the v1 contract
   identities `identity/risk/valkey:outcome-unknown` and
   `identity/risk/valkey:unavailable`. Match them with `errors.Is`, not by
