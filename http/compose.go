@@ -80,6 +80,11 @@ func NewCanonicalOperation(c CanonicalOperationConfig) (OperationDescriptor, err
 		return OperationDescriptor{}, ErrInvalidInput
 	}
 	r := row.record()
+	// Secondary catalog owners are participating domains, never transport
+	// authority, except an explicitly named alternate handler owner.
+	if alternateHandlerOwner(r.OperationID) == c.Owner && slices.Contains(r.Owners, c.Owner) {
+		r.HandlerOwner = c.Owner
+	}
 	r.CSRFOrigin = c.CSRF
 	if (apiKeyManagementOperation(r.OperationID) && c.CSRF.Mode == CSRFNone) || ssoKeyedBrowserMutation(r.OperationID, c.CSRF) || oauthClientKeyedBrowserMutation(r.OperationID, c.CSRF) {
 		r.Idempotency = "keyed"

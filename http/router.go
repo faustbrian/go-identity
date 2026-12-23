@@ -123,7 +123,7 @@ func newRouter(policy TransportPolicy, operations []OperationDescriptor, middlew
 	catalog := readCatalog()
 	components, wireBytes := 0, 0
 	for _, op := range operations {
-		if len(op.Record.Owners) == 0 || !validOperation(op.Record.Owners[0], op, catalog) || !validWireBounds(op.Wire) {
+		if len(op.Record.Owners) == 0 || !validOperation(op.Record.HandlerOwner, op, catalog) || !validWireBounds(op.Wire) {
 			return nil, OpenAPIDocument{}, ErrInvalidInput
 		}
 		components += len(op.Schemas)

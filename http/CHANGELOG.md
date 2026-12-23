@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `identity.oauth-server.jwks` may be mounted by `oauth-server` as well as
+  `oauth-server/oidc`, so an OAuth-only issuer with JWT access can serve its
+  jwks_uri. It is the only row with an alternate handler owner; every other
+  secondary catalog owner still cannot mount its operation.
+
 - Select `identity.admin.mfa-reset` with the original stored session
   synchronizer (`CSRFSessionState`), as recovery issuance is, since its
   native executor checks the administrator's session CSRF token in

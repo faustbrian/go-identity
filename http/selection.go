@@ -373,6 +373,16 @@ func uniqueOperations(ops []OperationDescriptor) bool {
 	return true
 }
 
+// alternateHandlerOwner names the one secondary catalog owner that may mount
+// a row as its handler. The JWKS route is served by the OIDC child or, for an
+// OAuth-only issuer with JWT access, by oauth-server; never both at once.
+func alternateHandlerOwner(operationID string) ModuleID {
+	if operationID == "identity.oauth-server.jwks" {
+		return "oauth-server"
+	}
+	return ""
+}
+
 func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]catalogOperation) bool {
 	r := op.Record
 	if !identifier(r.OperationID, 128) || !identifier(r.OpenAPIOperationID, 128) || (r.Exposure != ExposureBoth && r.Exposure != ExposureProtocol) || len(r.Owners) == 0 || len(r.Owners) > 16 || !moduleID(r.HandlerOwner) || !text(r.Access, 256) || !text(r.Authorization.Access, 256) || !text(r.Authorization.Policy, 512) || r.Access != r.Authorization.Access || !text(r.EventSemantics, 4096) || !validCSRF(r.CSRFOrigin) || !rateID(r.RatePolicy) {
@@ -729,10 +739,10 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 		if r.OperationID == "identity.mfa.totp-verify" && (r.CSRFOrigin.Mode == CSRFSessionState || r.CSRFOrigin.Mode == CSRFVariantOriginSessionState) && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
-		if r.Exposure != want.Exposure || !slices.Equal(r.Owners, want.Owners) || r.Access != want.Access || r.Authorization != want.Authorization || !csrfMatches || r.RiskClass != want.RiskClass || r.RatePolicy != want.RatePolicy || !idempotencyMatches || r.EventSemantics != want.EventSemantics || r.HandlerOwner != want.HandlerOwner || r.Method != want.Method || r.Path != want.Path || r.OpenAPIOperationID != want.OpenAPIOperationID || r.RequestSchema.ID != row.RequestSchema || r.ResultSchema.ID != row.ResultSchema || r.ErrorSchema.ID != row.ErrorSchema {
+		if r.Exposure != want.Exposure || !slices.Equal(r.Owners, want.Owners) || r.Access != want.Access || r.Authorization != want.Authorization || !csrfMatches || r.RiskClass != want.RiskClass || r.RatePolicy != want.RatePolicy || !idempotencyMatches || r.EventSemantics != want.EventSemantics || r.HandlerOwner != want.HandlerOwner && r.HandlerOwner != alternateHandlerOwner(r.OperationID) || r.Method != want.Method || r.Path != want.Path || r.OpenAPIOperationID != want.OpenAPIOperationID || r.RequestSchema.ID != row.RequestSchema || r.ResultSchema.ID != row.ResultSchema || r.ErrorSchema.ID != row.ErrorSchema {
 			return false
 		}
-		return owner == r.Owners[0] || (owner == "identity/http.probes" && (r.OperationID == "identity.health" || r.OperationID == "identity.readiness"))
+		return owner == r.HandlerOwner || (owner == "identity/http.probes" && r.HandlerOwner == r.Owners[0] && (r.OperationID == "identity.health" || r.OperationID == "identity.readiness"))
 	}
 	prefix := "extension." + strings.ReplaceAll(string(owner), "/", ".") + "."
 	return strings.HasPrefix(r.OperationID, prefix) && len(r.OperationID) > len(prefix) && r.OpenAPIOperationID == r.OperationID && r.Owners[0] == owner && r.HandlerOwner == owner
