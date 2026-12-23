@@ -59,8 +59,11 @@ type platformStatementFixture struct {
 	pool    *database.Pool
 	catalog *PlatformCatalog
 	service *PlatformCatalogService
-	policy  *platformPolicy
-	log     *bytes.Buffer
+	setup   *PlatformCatalogSetup
+	// repository is the kernel repository the owners share.
+	repository *Repository
+	policy     *platformPolicy
+	log        *bytes.Buffer
 }
 
 func newPlatformStatementFixture(t *testing.T) *platformStatementFixture {
@@ -117,7 +120,15 @@ func newPlatformFixture(t *testing.T, initialize bool) *platformStatementFixture
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &platformStatementFixture{ctx: ctx, pool: pool, catalog: catalog, service: service, policy: policy, log: log}
+	setup, err := NewPlatformCatalogSetup(pool, repository, PlatformCatalogSetupConfig{
+		Coordinator: CoordinatorConfig{MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &receipts, AdmissionPolicy: &receipts},
+		Audit:       &anonymousCreationAuditPhase{}, Lifecycle: &recoveryLifecyclePhase{}, Catalog: catalog,
+		ControlPlaneTenantID: platformControlPlane, PolicyID: "identity-platform", AuditRetentionVersion: 1, KeyAuthority: [32]byte{9}, Clock: clock.System{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &platformStatementFixture{ctx: ctx, pool: pool, catalog: catalog, service: service, setup: setup, repository: repository, policy: policy, log: log}
 }
 
 func platformKey(t *testing.T, key string) authorization.IdempotencyKey {

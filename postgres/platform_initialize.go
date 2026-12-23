@@ -2,16 +2,20 @@ package postgres
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
 	"github.com/faustbrian/go-audit"
 	authzv3 "github.com/faustbrian/go-authorization/v3"
 	authorization "github.com/faustbrian/go-authorization/v5"
+	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
+	database "github.com/faustbrian/go-postgres"
 )
 
 const (
@@ -25,37 +29,88 @@ func platformInitializeOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "identity/authorization", OperationID: platformInitializeAction, SchemaID: platformInitializeAction + ".native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 }
 
+// PlatformCatalogSetupConfig selects the deployment-setup owner of the
+// platform catalog. Coordinator must set QueryPolicy and AdmissionPolicy;
+// they must allow the setup operator identity.platform.catalog.initialize on
+// identity.platform. KeyAuthority derives each command identity from the
+// setup tool's idempotency key.
+type PlatformCatalogSetupConfig struct {
+	Coordinator           CoordinatorConfig
+	Audit                 Contributor
+	Lifecycle             Contributor
+	Catalog               *PlatformCatalog
+	ControlPlaneTenantID  identity.TenantID
+	PolicyID              string
+	AuditRetentionVersion uint64
+	KeyAuthority          [32]byte
+	Clock                 clock.Clock
+}
+
+// Format redacts the key authority.
+func (PlatformCatalogSetupConfig) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("postgres.PlatformCatalogSetupConfig(redacted)"))
+}
+
+// PlatformCatalogSetup owns deployment setup of the platform catalog. Build it
+// only in deploy or bootstrap code: the request-serving graph must not hold
+// it, and no route may reach it, because it decides no policy.
+type PlatformCatalogSetup struct {
+	pool   *database.Pool
+	domain *Repository
+	config PlatformCatalogSetupConfig
+}
+
+// NewPlatformCatalogSetup borrows the pool and kernel repository.
+func NewPlatformCatalogSetup(pool *database.Pool, domain *Repository, c PlatformCatalogSetupConfig) (*PlatformCatalogSetup, error) {
+	if pool == nil || pool.Raw() == nil || domain == nil || c.Catalog == nil || !adminDirectoryID(string(c.ControlPlaneTenantID)) || nilAdminDependency(c.Audit) || nilAdminDependency(c.Lifecycle) || nilAdminDependency(c.Clock) || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || !validCommandQueryPolicy(*c.Coordinator.QueryPolicy) || !validCommandQueryPolicy(*c.Coordinator.AdmissionPolicy) || c.PolicyID == "" || c.AuditRetentionVersion == 0 || c.KeyAuthority == ([32]byte{}) {
+		return nil, identity.InvalidInputError{Field: "platform_catalog_setup"}
+	}
+	return &PlatformCatalogSetup{pool: pool, domain: domain, config: c}, nil
+}
+
 // PlatformCatalogInitializeRequest seeds the platform catalog once per
-// deployment. Operator is the service account that runs deployment setup.
-// Administrator is the existing control-plane user the deployment will make
-// its first platform administrator; the command is journaled for that user,
-// as bootstrap-administrator's assignment later is, but grants it nothing.
+// deployment. Operator is the service account that runs deployment setup, and
+// IdempotencyKey is the setup tool's own key for this attempt. Administrator
+// is the existing, active control-plane user the deployment will make its
+// first platform administrator; the command is journaled for that user, as
+// bootstrap-administrator's assignment later is, but changes nothing about it.
 type PlatformCatalogInitializeRequest struct {
-	Operator      authorization.Subject
-	Administrator identity.UserID
+	IdempotencyKey authorization.IdempotencyKey
+	Operator       authorization.Subject
+	Administrator  identity.UserID
 }
 
 // InitializeCatalog seeds the built-in platform.administrator role and its
 // statements at policy version 1, inside one original command journaled in
 // the control-plane tenant and audited with the operator as its service
 // actor. It is a deployment-setup step, not an administrative action: it
-// decides no policy, because no catalog exists to decide with yet, and it
-// must not be exposed to callers the deployment does not trust to set it up.
+// decides no policy, because no catalog exists to decide with yet.
 //
-// The command is derived from the deployment's global authority, so a repeat
-// by the same operator for the same administrator replays the original
-// snapshot, and a concurrent second call observes the same command. A catalog
-// that already exists from another command is ConflictError; another
-// operator, who cannot observe the original command, gets ForbiddenError.
-func (s *PlatformCatalogService) InitializeCatalog(ctx context.Context, r PlatformCatalogInitializeRequest) (PlatformCatalogSnapshot, error) {
+// The command is derived from the operator and the request key, so a repeat
+// with the same key replays the original snapshot, and a failed attempt is
+// retried with a new key. Seeding happens once whatever the key: a catalog
+// that already exists is ConflictError. Another operator, who cannot observe
+// a command, gets ForbiddenError.
+func (s *PlatformCatalogSetup) InitializeCatalog(ctx context.Context, r PlatformCatalogInitializeRequest) (PlatformCatalogSnapshot, error) {
 	if s == nil || ctx == nil || r.Operator.Kind != authorization.SubjectServiceAccount || !adminDirectoryID(string(r.Operator.ID)) || !adminDirectoryID(string(r.Administrator)) {
 		return PlatformCatalogSnapshot{}, identity.InvalidInputError{Field: "platform_catalog_initialize"}
 	}
 	bounded, cancel := context.WithTimeout(ctx, s.config.Coordinator.MaximumDuration)
 	defer cancel()
 	global := s.config.Catalog.c.GlobalAuthorityID
-	sum := sha256.Sum256([]byte("identity.platform.catalog-initialize.v1\x00" + global))
-	raw := sum[:16]
+	digest, err := r.IdempotencyKey.Digest(s.config.KeyAuthority[:])
+	if err != nil {
+		return PlatformCatalogSnapshot{}, identity.InvalidInputError{Field: "platform_idempotency_key"}
+	}
+	mac := hmac.New(sha256.New, s.config.KeyAuthority[:])
+	_, _ = mac.Write([]byte(platformInitializeAction + ".command.v1\x00"))
+	for _, part := range []string{global, string(s.config.ControlPlaneTenantID), string(r.Operator.ID), string(r.Administrator)} {
+		_, _ = mac.Write([]byte(strconv.Itoa(len(part))))
+		_, _ = mac.Write([]byte{0})
+		_, _ = mac.Write([]byte(part))
+	}
+	_, _ = mac.Write(digest[:])
+	raw := mac.Sum(nil)[:16]
 	raw[0] |= 1
 	id, err := identity.ParseCommandID(base64.RawURLEncoding.EncodeToString(raw))
 	if err != nil {
@@ -69,7 +124,8 @@ func (s *PlatformCatalogService) InitializeCatalog(ctx context.Context, r Platfo
 	if err != nil {
 		return PlatformCatalogSnapshot{}, identity.InvalidInputError{Field: "platform_catalog_initialize"}
 	}
-	if _, status, err := s.readActor(bounded, r.Administrator); err != nil || status != string(identity.StatusActive) {
+	var status string
+	if err := s.pool.Raw().QueryRow(bounded, `SELECT status FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, string(s.config.ControlPlaneTenantID), string(r.Administrator)).Scan(&status); err != nil || status != string(identity.StatusActive) {
 		return PlatformCatalogSnapshot{}, identity.InvalidInputError{Field: "administrator"}
 	}
 	if err := q.execute(bounded); err != nil {
@@ -86,7 +142,7 @@ func platformCatalogKey(global string) string {
 }
 
 type platformInitPhase struct {
-	service  *PlatformCatalogService
+	service  *PlatformCatalogSetup
 	operator identity.ActorID
 	record   string
 	binding  identity.CommandBinding
@@ -159,6 +215,10 @@ func (q *platformInitPhase) outcome(ctx context.Context, result identity.Command
 		return identity.ConflictError{CommandID: q.binding.CommandID}
 	case result.Outcome == identity.CommitOutcomeNotCommitted && (err == nil || errors.As(err, new(identity.UnavailableError))):
 		return identity.UnavailableError{}
+	// A journaled cancellation is a definite abort; a deadline inside the
+	// Work leaves the command pending and stays an unknown commit below.
+	case result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, new(identity.CancelledError)):
+		return identity.CancelledError{}
 	case err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding != q.binding || result.Feature == nil || result.Feature.Operation != platformInitializeOperation() || result.Feature.BeforeVersion != 0 || result.Feature.AfterVersion != 1:
 		if errors.As(err, new(identity.NotCommittedError)) {
 			return platformFailure(ctx, err)
