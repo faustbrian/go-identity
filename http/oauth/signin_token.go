@@ -66,10 +66,12 @@ func (signinTokenState) Format(s fmt.State, _ rune) {
 }
 
 // NewSigninTokenHandler selects only POST /v1/oauth/signin-token. It requires
-// exact HTTPS tenant and Origin, the original flow and signed device cookies
-// and closed bounded JSON {state, idToken, audience}. No Idempotency-Key,
-// header CSRF, query, nonce, user or callback alternatives are accepted: the
-// nonce is the original transaction's. Provider/IP admission precedes native
+// exact HTTPS tenant and Origin, the original flow and signed device cookies,
+// exactly one Idempotency-Key and closed bounded JSON {state, idToken,
+// audience}. No header CSRF, query, nonce, user or callback alternatives are
+// accepted: the nonce is the original transaction's. The same key and token
+// replay a committed signin as 200 {status:"signed_in",replayed:true} without
+// cookies; another key or token for a consumed transaction is 409 replayed. Provider/IP admission precedes native
 // attribution and per-transaction admission; native completion verifies the
 // token after one-use state reservation. Only a fresh exact commit returns 200
 // {status:"signed_in"} with separate session and synchronizer cookies; replay,
@@ -137,7 +139,8 @@ func NewSigninTokenHandler(c SigninTokenConfig) (http.Handler, error) {
 			if _, err := origins.CheckBound(r, c.Origin); err != nil {
 				return s, identity.ForbiddenError{}
 			}
-			if _, _, err := decoder.IdempotencyKey(r, identityhttp.HeaderForbidden); err != nil {
+			key, _, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			for name := range r.Header {
@@ -165,7 +168,7 @@ func NewSigninTokenHandler(c SigninTokenConfig) (http.Handler, error) {
 			if err != nil {
 				return s, err
 			}
-			s.request = oauth.SigninTokenRequest{TenantID: s.facts.TenantID(), Provider: oauth.ProviderID(c.Provider.ID), State: state, Credential: oauth.TokenCredential{IDToken: token, Audience: audience}, FlowCookie: bearer, Origin: string(c.Origin), Network: s.facts.ClientIP().String(), Device: s.device.DeviceID()}
+			s.request = oauth.SigninTokenRequest{TenantID: s.facts.TenantID(), Provider: oauth.ProviderID(c.Provider.ID), State: state, Credential: oauth.TokenCredential{IDToken: token, Audience: audience}, IdempotencyKey: key, FlowCookie: bearer, Origin: string(c.Origin), Network: s.facts.ClientIP().String(), Device: s.device.DeviceID()}
 			return s, s.request.Validate()
 		},
 		Authenticate: func(r *http.Request, s signinTokenState) (signinTokenState, error) {
@@ -216,8 +219,22 @@ func NewSigninTokenHandler(c SigninTokenConfig) (http.Handler, error) {
 				return
 			}
 			callback, ok := out.Outcome.RedirectURI()
-			if _, err := oauth.NewValidatedCallbackURL(callback.String(), c.CallbackAllowlist); err != nil || !ok || out.Outcome.Denied() || out.Session.Replayed {
+			if _, err := oauth.NewValidatedCallbackURL(callback.String(), c.CallbackAllowlist); err != nil || !ok || out.Outcome.Denied() {
 				signinTokenReject(w, r, identityhttp.ErrUnavailable)
+				return
+			}
+			if out.Session.Replayed {
+				// The same key and token replay the committed signin. Its
+				// session and synchronizer were delivered once and are never
+				// recreated, so the replay carries no cookies.
+				if out.Session.CommitOutcome != identity.CommitOutcomeCommitted || out.Session.Token != (session.Token{}) || out.CSRFToken != (session.CSRFToken{}) {
+					signinTokenReject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				owner.emit = func() ([]string, error) { return nil, nil }
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte("{\"status\":\"signed_in\",\"replayed\":true}\n"))
 				return
 			}
 			// The commit hook owns the final clock/context check and the one

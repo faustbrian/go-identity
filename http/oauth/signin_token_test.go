@@ -69,6 +69,7 @@ func signinTokenRateFixture(t *testing.T) (signinTokenFixtureConfig, func() int,
 	r.RemoteAddr = "192.0.2.1:1234"
 	r.Header.Set("Origin", "https://app.example")
 	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Idempotency-Key", "signin-token-key")
 	for _, cookie := range callback.Cookies() {
 		if cookie.Name != "__Host-identity_session" {
 			r.AddCookie(cookie)
@@ -147,17 +148,27 @@ func TestSigninTokenWithholdsNondeliverableResults(t *testing.T) {
 	w := serveSigninToken(t, c, r)
 	requireNoSigninCredentials(t, w)
 	if w.Code == http.StatusOK {
-		t.Fatal("historical replay delivered a session")
+		t.Fatal("replay carrying fresh credentials was projected")
+	}
+	// The same key and token replay a committed signin without credentials.
+	c, callbackConfig, _, owner, r = signinTokenFixture(t)
+	result, _, _ = signinDeliveryResult(t, callbackConfig, session.BrowserSession)
+	result.Session.Replayed, result.Session.Token, result.CSRFToken = true, session.Token{}, session.CSRFToken{}
+	owner.result = result
+	w = serveSigninToken(t, c, r)
+	requireNoSigninCredentials(t, w)
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"status":"signed_in","replayed":true}` || owner.last.IdempotencyKey == (identity.IdempotencyKey{}) {
+		t.Fatal("same-key replay was not a credential-free signed_in replay", w.Code, w.Body.String())
 	}
 }
 
 func TestSigninTokenRejectsUnsupportedRequestsBeforeNativeWork(t *testing.T) {
 	for name, change := range map[string]func(*http.Request){
-		"other origin":    func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
-		"missing origin":  func(r *http.Request) { r.Header.Del("Origin") },
-		"idempotency key": func(r *http.Request) { r.Header.Set("Idempotency-Key", "key") },
-		"csrf header":     func(r *http.Request) { r.Header.Set("X-CSRF-Token", "token") },
-		"query":           func(r *http.Request) { r.URL.RawQuery = "state=x"; r.RequestURI = r.URL.RequestURI() },
+		"other origin":            func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
+		"missing origin":          func(r *http.Request) { r.Header.Del("Origin") },
+		"missing idempotency key": func(r *http.Request) { r.Header.Del("Idempotency-Key") },
+		"csrf header":             func(r *http.Request) { r.Header.Set("X-CSRF-Token", "token") },
+		"query":                   func(r *http.Request) { r.URL.RawQuery = "state=x"; r.RequestURI = r.URL.RequestURI() },
 		"missing flow": func(r *http.Request) {
 			cookies := r.Cookies()
 			r.Header.Del("Cookie")

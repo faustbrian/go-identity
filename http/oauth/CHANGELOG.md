@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Breaking: signin-token requires exactly one Idempotency-Key, per the v1
+  catalog, and answers 400 `invalid_request` without one. The
+  same key and token replay a committed signin as 200
+  `{"status":"signed_in","replayed":true}` without cookies; another key or
+  token for a consumed transaction is 409 `replayed`.
+
 - Link-start's wire documents `"mode":"token"` and its state and nonce
   response, and an explicit `"mode":null` is refused like any other value.
 
