@@ -16,7 +16,9 @@ shard="${1:?shard index required}"; count="${2:?shard count required}"
 (( shard >= 0 && shard < count )) || { echo "shard must be in [0, $count)" >&2; exit 2; }
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pg_bin="${PG_BIN:?PG_BIN must name the PostgreSQL bin directory}"
-work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/reference-ci.XXXXXX")"
+# The tests require a clean absolute root, so drop TMPDIR's trailing slash.
+temp="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+work="$(mktemp -d "${temp%/}/reference-ci.XXXXXX")"
 pg="$work/postgres"
 server=""
 outage=""
