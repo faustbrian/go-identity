@@ -3215,9 +3215,11 @@ result, err := executor.Disable(ctx, postgres.TenantLifecycleRequest{
 })
 ```
 
-The caller decision must name the configured operator service account, the
-target tenant and the `identity.tenant` resource with that tenant's ID, at the
-coordinator's current policy revision. Audit and lifecycle contributors must
+The caller decision is evaluated in the control plane: its tenant must be
+`ActorTenantID`, its subject the configured operator service account, and its
+resource `identity.tenant` with the target tenant's ID, at the coordinator's
+current policy revision. A decision made inside the target tenant is refused,
+so a tenant's own policy can neither deny nor block its platform disablement. Audit and lifecycle contributors must
 support recovery. `Disable` requires an enabled tenant at
 `ExpectedTenantVersion`; `Restore` requires a disabled one. Each commit advances
 the version by one, flips `enabled`, rechecks the operator epoch under lock and
@@ -3229,7 +3231,26 @@ Every reader using `GetDirectoryAuthority` or `RequireActiveDirectoryAuthority`
 sees the new state at commit, and work admitted against an older tenant version
 is refused even after a restore, because restore never reuses a version. Retry a
 lost response with the same `CommandID` and intent; `Recover` returns the
-original receipt without mutating anything.
+original receipt without mutating anything. The transition, its audit and
+event, and the terminal receipt commit in one transaction, so a committed
+transition is never left pending. After a crash, a pending command whose lease
+has expired is settled by recovery as not committed once every participant
+proves it wrote nothing; it is never applied twice. Committed evidence under a
+pending journal means corruption, and recovery fails closed.
+
+Recovery authorizes with the executor's current configuration. If the operator
+account, `ActorTenantID` or policy is changed while a command is still pending,
+that command can no longer be recovered through the new configuration; let
+pending commands settle before changing them.
+
+The operator may disable its own control-plane directory tenant. Its decisions
+and epoch live in go-authorization, not in `identity.tenant_authorities`, so it
+keeps the authority to restore it.
+
+Events use the plain kernel shape, with `identity.TenantDisabledEvent` and
+`identity.TenantRestoredEvent` as event types, subject type `tenant` and the
+tenant version before and after. There is no versioned envelope payload yet,
+because no consumer needs one.
 
 ## Locked credential eligibility
 

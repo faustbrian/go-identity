@@ -27,6 +27,10 @@ type CommandQueryPolicy struct {
 	Authorization authorization.Service
 	Clock         clock.Clock
 	PolicyVersion uint64
+	// tenantLifecycleDecisionTenant is set only by TenantLifecycleExecutor on
+	// its own copy. Tenant disable/restore decisions are evaluated in this
+	// control-plane tenant; an unset value denies those operations.
+	tenantLifecycleDecisionTenant identity.TenantID
 }
 
 // Format hides runtime policy dependencies in diagnostic formatting.
@@ -675,10 +679,10 @@ func authorizeCommandObservation(ctx context.Context, q identity.RecoveryQuery, 
 		return false, nil
 	}
 	if tenantLifecycleOperation(q.OperationID) {
-		if !validQuerySubject(q) || q.RecordID != string(q.TenantID) {
+		if policy == nil || !validQuerySubject(q) || q.RecordID != string(q.TenantID) || !queryScopeText(string(policy.tenantLifecycleDecisionTenant)) {
 			return false, nil
 		}
-		return authorizeCommandResource(ctx, q, caller, policy, admission, TenantResource, q.RecordID)
+		return authorizeCommandResourceIn(ctx, q, caller, policy, admission, policy.tenantLifecycleDecisionTenant, TenantResource, q.RecordID)
 	}
 	if q.OperationID == identity.SSODirectorySyncSourcePassFinishOperation().OperationID || q.OperationID == identity.SSODirectorySyncSourcePassAdvanceOperation().OperationID {
 		if !validQuerySubject(q) {
@@ -693,7 +697,13 @@ func authorizeCommandObservation(ctx context.Context, q identity.RecoveryQuery, 
 	return authorizeCommandResource(ctx, q, caller, policy, admission, resourceType, resourceID)
 }
 
-func authorizeCommandResource(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext, policy *CommandQueryPolicy, admission bool, resourceType authorization.ResourceType, resourceID string) (allowed bool, err error) {
+func authorizeCommandResource(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext, policy *CommandQueryPolicy, admission bool, resourceType authorization.ResourceType, resourceID string) (bool, error) {
+	return authorizeCommandResourceIn(ctx, q, caller, policy, admission, q.TenantID, resourceType, resourceID)
+}
+
+// authorizeCommandResourceIn evaluates the decision in decisionTenant, which is
+// the command's own tenant except for control-plane tenant lifecycle.
+func authorizeCommandResourceIn(ctx context.Context, q identity.RecoveryQuery, caller authorization.DecisionContext, policy *CommandQueryPolicy, admission bool, decisionTenant identity.TenantID, resourceType authorization.ResourceType, resourceID string) (allowed bool, err error) {
 	defer func() {
 		if recover() != nil {
 			allowed, err = false, identity.UnavailableError{}
@@ -729,7 +739,7 @@ func authorizeCommandResource(ctx context.Context, q identity.RecoveryQuery, cal
 		return false, identity.UnavailableError{}
 	}
 	r := dc.Request
-	matched := r.Subject.ID == authorization.SubjectID(q.ActorID) && r.Subject.Kind == q.ActorKind && r.Tenant == authorization.TenantID(q.TenantID) && r.Action == authorization.Action(q.OperationID) && r.Resource.Type == resourceType && r.Resource.ID == authorization.ResourceID(resourceID) && dc.PolicyRevision == authorization.Revision(policy.PolicyVersion)
+	matched := r.Subject.ID == authorization.SubjectID(q.ActorID) && r.Subject.Kind == q.ActorKind && r.Tenant == authorization.TenantID(decisionTenant) && r.Action == authorization.Action(q.OperationID) && r.Resource.Type == resourceType && r.Resource.ID == authorization.ResourceID(resourceID) && dc.PolicyRevision == authorization.Revision(policy.PolicyVersion)
 	return matched && decision.Outcome == authorization.Allow && decision.Revision == authorization.Revision(policy.PolicyVersion), nil
 }
 

@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"reflect"
 	"sync"
@@ -124,8 +125,12 @@ CREATE TABLE public.tenant_test_lifecycle(event_id text PRIMARY KEY,command_id t
 	if err := bootstrap.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// The platform policy allows only control-plane decisions. A target
+	// tenant's own policy denying the operator must not block its disablement.
 	policy := CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(_ context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
-		// A broad grant still cannot replace the configured operator or tenant resource.
+		if dc.Request.Tenant != "control-plane" {
+			return authorization.Decision{Outcome: authorization.Deny, Revision: dc.PolicyRevision}, nil
+		}
 		return authorization.Decision{Outcome: authorization.Allow, Revision: dc.PolicyRevision}, nil
 	})}
 	compose := func(auditFailure bool) *TenantLifecycleExecutor {
@@ -143,7 +148,7 @@ CREATE TABLE public.tenant_test_lifecycle(event_id text PRIMARY KEY,command_id t
 	}
 	executor := compose(false)
 	caller := func(op identity.FeatureOperation, tenant identity.TenantID) authorization.DecisionContext {
-		return authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: authorization.TenantID(tenant),
+		return authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: "control-plane",
 			Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "tenant-operator"}, Action: authorization.Action(op.OperationID),
 			Resource: authorization.Resource{Type: TenantResource, ID: authorization.ResourceID(tenant)}}}
 	}
@@ -174,10 +179,13 @@ CREATE TABLE public.tenant_test_lifecycle(event_id text PRIMARY KEY,command_id t
 
 	// Wrong caller scope or a stale operator epoch claims nothing.
 	for name, change := range map[string]func(*TenantLifecycleRequest){
-		"other tenant resource": func(r *TenantLifecycleRequest) { r.Caller.Request.Resource.ID = "tenant-b" },
-		"user resource":         func(r *TenantLifecycleRequest) { r.Caller.Request.Resource.Type = "identity.user" },
-		"other actor":           func(r *TenantLifecycleRequest) { r.Caller.Request.Subject.ID = "someone-else" },
-		"stale operator epoch":  func(r *TenantLifecycleRequest) { r.ActorVersion = 2 },
+		"other tenant resource":  func(r *TenantLifecycleRequest) { r.Caller.Request.Resource.ID = "tenant-b" },
+		"user resource":          func(r *TenantLifecycleRequest) { r.Caller.Request.Resource.Type = "identity.user" },
+		"other actor":            func(r *TenantLifecycleRequest) { r.Caller.Request.Subject.ID = "someone-else" },
+		"stale operator epoch":   func(r *TenantLifecycleRequest) { r.ActorVersion = 2 },
+		"target tenant decision": func(r *TenantLifecycleRequest) { r.Caller.Request.Tenant = "tenant-a" },
+		"user subject kind":      func(r *TenantLifecycleRequest) { r.Caller.Request.Subject.Kind = authorization.SubjectUser },
+		"stale policy revision":  func(r *TenantLifecycleRequest) { r.Caller.PolicyRevision = 8 },
 	} {
 		denied := request(disable, "tenant-a", 1)
 		change(&denied)
@@ -312,5 +320,136 @@ CREATE TABLE public.tenant_test_lifecycle(event_id text PRIMARY KEY,command_id t
 	}
 	if tr, au, ev := counts(); tr != journal || au != journal || ev != journal {
 		t.Fatal("transitions, audits and events diverged", tr, au, ev)
+	}
+
+	// A transition whose SQL commit fails stays pending with an unknown
+	// outcome. Once its lease expires, recovery must settle it as not
+	// committed from the participants' evidence, and a fresh command then
+	// advances the tenant exactly once.
+	if _, err := pool.Raw().Exec(ctx, `CREATE FUNCTION public.reject_tenant_transition() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'fixture commit failure';END$$;
+CREATE CONSTRAINT TRIGGER reject_tenant_transition AFTER INSERT ON identity.tenant_lifecycle_transitions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.reject_tenant_transition()`); err != nil {
+		t.Fatal(err)
+	}
+	crashed := request(disable, "tenant-b", 1)
+	got, err := executor.Disable(ctx, crashed)
+	var unknown identity.UnknownCommitError
+	if !errors.As(err, &unknown) || got.Outcome != identity.CommitOutcomeUnknown {
+		t.Fatal("failed commit did not report an unknown outcome", got.Outcome, err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `DROP TRIGGER reject_tenant_transition ON identity.tenant_lifecycle_transitions;DROP FUNCTION public.reject_tenant_transition()`); err != nil {
+		t.Fatal(err)
+	}
+	if s := state("tenant-b"); !s.Enabled || s.TenantVersion != 1 {
+		t.Fatal("failed commit changed the tenant")
+	}
+	if got, err := compose(false).Recover(ctx, disable, "tenant-b", crashed.CommandID, crashed.Caller); err != nil || got.Outcome != identity.CommitOutcomeInProgress {
+		t.Fatal("live pending transition was not reported in progress", got.Outcome, err)
+	}
+	commandKey, err := base64.RawURLEncoding.DecodeString(string(crashed.CommandID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.commands SET lease_until=clock_timestamp()-interval '1 second' WHERE command_id=$1`, commandKey); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := compose(false).Recover(ctx, disable, "tenant-b", crashed.CommandID, crashed.Caller); got.Outcome != identity.CommitOutcomeNotCommitted || got.Feature == nil || got.Feature.Operation != disable {
+		t.Fatal("expired pending transition was not settled as not committed", got.Outcome, err)
+	}
+	if got, err := executor.Disable(ctx, crashed); err == nil && got.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("a settled not-committed command was re-executed")
+	}
+	if s := state("tenant-b"); !s.Enabled || s.TenantVersion != 1 {
+		t.Fatal("recovery or retry of the settled command advanced the tenant")
+	}
+	if got, err := executor.Disable(ctx, request(disable, "tenant-b", 1)); err != nil || got.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("fresh command after recovery did not commit", err)
+	}
+	if s := state("tenant-b"); s.Enabled || s.TenantVersion != 2 {
+		t.Fatal("tenant advanced more than once across recovery", s.Enabled, s.TenantVersion)
+	}
+	var crashedRows int
+	if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.tenant_lifecycle_transitions WHERE command_id=$1)+(SELECT count(*) FROM public.tenant_test_lifecycle WHERE command_id=$2)`, commandKey, string(crashed.CommandID)).Scan(&crashedRows); err != nil || crashedRows != 0 {
+		t.Fatal("the crashed command left a transition or event", crashedRows, err)
+	}
+
+	// The operator epoch is rechecked under lock: bump it inside the apply
+	// transaction, after reservation, and the transition must not commit.
+	if _, err := pool.Raw().Exec(ctx, `CREATE FUNCTION public.bump_tenant_operator() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN
+ UPDATE authorization_subject_authorities SET version=version+1 WHERE tenant_id='control-plane' AND policy_namespace='tenant-operators' AND subject_id='tenant-operator';
+ RETURN NEW; END$$;
+CREATE TRIGGER bump_tenant_operator AFTER UPDATE ON identity.tenant_authorities FOR EACH ROW EXECUTE FUNCTION public.bump_tenant_operator()`); err != nil {
+		t.Fatal(err)
+	}
+	bumped := request(restore, "tenant-b", 2)
+	if got, err := executor.Restore(ctx, bumped); err == nil || got.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("operator epoch bumped after reservation did not stop the transition", err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `DROP TRIGGER bump_tenant_operator ON identity.tenant_authorities;DROP FUNCTION public.bump_tenant_operator()`); err != nil {
+		t.Fatal(err)
+	}
+	if s := state("tenant-b"); s.Enabled || s.TenantVersion != 2 {
+		t.Fatal("rolled-back transition changed the tenant", s.Enabled, s.TenantVersion)
+	}
+	// The terminal receipt keeps its classified denial.
+	var denied identity.ForbiddenError
+	if got, err := compose(false).Recover(ctx, restore, "tenant-b", bumped.CommandID, bumped.Caller); !errors.As(err, &denied) || got.Outcome != identity.CommitOutcomeNotCommitted {
+		t.Fatal("epoch-denied transition did not record not committed", got.Outcome, err)
+	}
+
+	// The kernel commits the transition, its participants and the terminal
+	// receipt in one transaction, so a pending journal with committed
+	// participant evidence cannot arise from a crash; it means corruption.
+	// Recovery only settles expired pending work as not committed and must
+	// fail closed here (recovery.go: any status other than RecoveryNotCommitted
+	// is Unavailable). The evidence is written directly to stage that state.
+	if _, err := pool.Raw().Exec(ctx, `CREATE FUNCTION public.reject_tenant_transition() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'fixture commit failure';END$$;
+CREATE CONSTRAINT TRIGGER reject_tenant_transition AFTER INSERT ON identity.tenant_lifecycle_transitions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.reject_tenant_transition()`); err != nil {
+		t.Fatal(err)
+	}
+	lost := request(restore, "tenant-b", 2)
+	if got, err := executor.Restore(ctx, lost); got.Outcome != identity.CommitOutcomeUnknown {
+		t.Fatal("failed commit did not report an unknown outcome", got.Outcome, err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `DROP TRIGGER reject_tenant_transition ON identity.tenant_lifecycle_transitions;DROP FUNCTION public.reject_tenant_transition()`); err != nil {
+		t.Fatal(err)
+	}
+	lostKey, err := base64.RawURLEncoding.DecodeString(string(lost.CommandID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []struct {
+		sql  string
+		args []any
+	}{
+		{`UPDATE identity.tenant_authorities SET version=3,enabled=true WHERE tenant_id='tenant-b' AND version=2 AND NOT enabled`, nil},
+		{`INSERT INTO identity.tenant_lifecycle_transitions(command_id,tenant_id,operation,before_version,after_version,enabled_after,actor_id,actor_epoch)
+ VALUES($1,'tenant-b','identity.tenant.restore',2,3,true,'tenant-operator',1)`, []any{lostKey}},
+		{`INSERT INTO public.tenant_test_audits(event_id,command_id,action,subject_type,subject_id,succeeded) VALUES('lost-audit',$1,'identity.tenant.restore','tenant','tenant-b',true)`, []any{string(lost.CommandID)}},
+		{`INSERT INTO public.tenant_test_lifecycle(event_id,command_id,tenant_id,user_id,event_type,subject_type,subject_id,before_version,after_version)
+ VALUES('lost-event',$1,'tenant-b','','tenant.restored.v1','tenant','tenant-b',2,3)`, []any{string(lost.CommandID)}},
+		{`UPDATE identity.commands SET lease_until=clock_timestamp()-interval '1 second' WHERE command_id=$1`, []any{lostKey}},
+	} {
+		if _, err := pool.Raw().Exec(ctx, stmt.sql, stmt.args...); err != nil {
+			t.Fatal("stage lost acknowledgement evidence", err)
+		}
+	}
+	var unavailable identity.UnavailableError
+	if got, err := compose(false).Recover(ctx, restore, "tenant-b", lost.CommandID, lost.Caller); !errors.As(err, &unavailable) || got.Outcome == identity.CommitOutcomeCommitted || got.Outcome == identity.CommitOutcomeNotCommitted {
+		t.Fatal("pending journal with committed evidence was settled instead of failing closed", got.Outcome, err)
+	}
+	if got, err := executor.Restore(ctx, lost); err == nil || got.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("replay of an unsettled command applied it", got.Outcome, err)
+	}
+	if s := state("tenant-b"); !s.Enabled || s.TenantVersion != 3 {
+		t.Fatal("recovery or replay advanced the tenant again", s.Enabled, s.TenantVersion)
+	}
+
+	// The operator may disable its own control-plane directory tenant: its
+	// decisions and epoch live in go-authorization, not in tenant_authorities.
+	if got, err := executor.Disable(ctx, request(disable, "control-plane", 1)); err != nil || got.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("operator could not disable the control-plane tenant", err)
+	}
+	if got, err := executor.Restore(ctx, request(restore, "control-plane", 2)); err != nil || got.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("operator lost authority after disabling its control-plane tenant", err)
 	}
 }

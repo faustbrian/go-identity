@@ -24,8 +24,8 @@ const TenantResource = "identity.tenant"
 
 const (
 	tenantLifecycleSubject    = "tenant"
-	tenantDisabledEvent       = "tenant.disabled.v1"
-	tenantRestoredEvent       = "tenant.restored.v1"
+	tenantDisabledEvent       = identity.TenantDisabledEvent
+	tenantRestoredEvent       = identity.TenantRestoredEvent
 	tenantVersionField        = "tenant.version"
 	tenantActorEpochField     = "tenant.actor-epoch"
 	tenantLifecycleContractID = "identity.directory.tenant-lifecycle"
@@ -61,10 +61,11 @@ func tenantLifecycleOperation(id string) bool {
 }
 
 // TenantLifecycleExecutorConfig selects the trusted operator service account
-// and the existing native command, audit and outbox owners. ActorTenantID and
-// AuthorityNamespace locate the operator's go-authorization epoch, normally a
-// control-plane partition; they never come from the request. All dependencies
-// stay borrowed; construction performs no I/O.
+// and the existing native command, audit and outbox owners. ActorTenantID is
+// the control-plane tenant: authorization decisions are evaluated there, with
+// the target as resource {identity.tenant, target}, and AuthorityNamespace
+// locates the operator's go-authorization epoch in it. Neither comes from the
+// request. All dependencies stay borrowed; construction performs no I/O.
 type TenantLifecycleExecutorConfig struct {
 	Pool                   *database.Pool
 	Audit                  AuditContributor
@@ -143,6 +144,11 @@ func NewTenantLifecycleExecutor(c TenantLifecycleExecutorConfig) (*TenantLifecyc
 	if err != nil {
 		return nil, err
 	}
+	// Decide in the control plane, not the target tenant: a tenant's own
+	// policy must not be able to deny or block its platform disablement.
+	query, admission := *c.Coordinator.QueryPolicy, *c.Coordinator.AdmissionPolicy
+	query.tenantLifecycleDecisionTenant, admission.tenantLifecycleDecisionTenant = c.ActorTenantID, c.ActorTenantID
+	c.Coordinator.QueryPolicy, c.Coordinator.AdmissionPolicy = &query, &admission
 	owner := &tenantLifecycleAuthority{actor: c.ActorID, scope: scope, policyID: c.PolicyID, policy: c.Coordinator.AdmissionPolicy.PolicyVersion, timeout: c.Coordinator.MaximumDuration}
 	registry, err := NewContributorRegistry([]Contributor{domain, owner, c.Audit, c.Lifecycle})
 	if err != nil {
@@ -284,7 +290,7 @@ func tenantLifecycleQuery(b identity.CommandBinding) identity.RecoveryQuery {
 }
 
 func tenantLifecycleUnknown(result identity.CommandResult, err error) (identity.CommandResult, error) {
-	if result.Outcome == identity.CommitOutcomeUnknown && err == nil {
+	if result.Outcome == identity.CommitOutcomeUnknown {
 		return result, identity.UnknownCommitError{CommandID: result.Binding.CommandID}
 	}
 	return result, err
