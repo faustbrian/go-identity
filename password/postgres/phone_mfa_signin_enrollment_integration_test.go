@@ -113,6 +113,7 @@ func testNativeEnrolledPhoneTOTP(t *testing.T, ctx context.Context, pool *databa
 	if err != nil {
 		t.Fatal(err)
 	}
+	proveMFAEnableDefiniteDenials(t, ctx, primary, MFAEnablePrimaryRequest{TenantID: registration.TenantID, Session: bearerauth.NewBearerCredential(wire), Proof: proof.Proof, Caller: caller, CSRFToken: signedIn.CSRFToken})
 	requestKeys, err := kernel.NewRequestKeyConfig("phone-totp-enrollment", [32]byte{183}, *config.Coordinator.QueryPolicy)
 	if err != nil {
 		t.Fatal(err)
@@ -227,5 +228,61 @@ func testPhoneMFAForward(t *testing.T, ctx context.Context, pool *database.Pool,
 				t.Fatal("selected phone MFA history", err)
 			}
 		}
+	}
+}
+
+// Keyed enrollment preparation refuses a genuine proof, synchronizer, actor or
+// record mismatch definitely; the unkeyed Prepare keeps ForbiddenError.
+func proveMFAEnableDefiniteDenials(t *testing.T, ctx context.Context, primary *MFAEnablePrimarySource, genuine MFAEnablePrimaryRequest) {
+	t.Helper()
+	request := func(change func(*MFAEnablePrimaryRequest)) MFAEnablePrimaryRequest {
+		r := genuine
+		command, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		factor, err := identity.NewCommandID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.CommandID, r.FactorID = command, string(factor)
+		r.Caller = genuine.Caller.Clone()
+		change(&r)
+		return r
+	}
+	if _, err := primary.prepareKeyed(ctx, request(func(*MFAEnablePrimaryRequest) {})); err != nil {
+		t.Fatal("genuine keyed enrollment primary refused", err)
+	}
+	for name, change := range map[string]func(*MFAEnablePrimaryRequest){
+		"rejected-proof": func(r *MFAEnablePrimaryRequest) {
+			r.Proof.Proof.IssuedAt = r.Proof.Proof.IssuedAt.Add(time.Microsecond)
+		},
+		"absent-proof": func(r *MFAEnablePrimaryRequest) {
+			id, err := identity.NewSubjectID()
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Proof.Proof.ID = auth.ProofID(id)
+		},
+		"wrong-synchronizer": func(r *MFAEnablePrimaryRequest) {
+			token, err := session.NewCSRFToken()
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.CSRFToken = token
+		},
+		"foreign-actor": func(r *MFAEnablePrimaryRequest) { r.Caller.Request.Subject.ID = "foreign-actor" },
+	} {
+		if _, err := primary.prepareKeyed(ctx, request(change)); err != (identity.ProofDeniedError{}) {
+			t.Fatal(name, "keyed enrollment refusal was not definite", err)
+		}
+		if _, err := primary.Prepare(ctx, request(change)); err != (identity.ForbiddenError{}) {
+			t.Fatal(name, "unkeyed enrollment refusal changed class", err)
+		}
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := primary.prepareKeyed(cancelled, request(func(*MFAEnablePrimaryRequest) {})); err == nil || err == (identity.ProofDeniedError{}) {
+		t.Fatal("cancelled keyed enrollment became a denial", err)
 	}
 }

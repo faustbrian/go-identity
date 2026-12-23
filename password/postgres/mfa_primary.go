@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"reflect"
@@ -118,7 +119,13 @@ func mfaEnableOperation() identity.FeatureOperation {
 // earlier caller deadlines win over the existing source's bounded read budget.
 // Native cookie composition must additionally check and fence its synchronizer.
 func (s *MFAEnablePrimarySource) Prepare(ctx context.Context, r MFAEnablePrimaryRequest) (MFAEnableAdmission, error) {
-	return s.prepare(ctx, r, false)
+	out, err := s.prepare(ctx, r, false)
+	// Unkeyed callers keep the legacy ForbiddenError for every denial.
+	//glippy:ignore error-type-assertion -- prepare returns this bare value only for its own genuine denials.
+	if _, denied := err.(identity.ProofDeniedError); denied {
+		return out, identity.ForbiddenError{}
+	}
+	return out, err
 }
 
 // prepareKeyed is Prepare for keyed enrollment preparation: a policy Deny, a
@@ -168,7 +175,15 @@ func (s *MFAEnablePrimarySource) prepare(ctx context.Context, r MFAEnablePrimary
 		if e := bounded.Err(); e != nil {
 			return MFAEnableAdmission{}, e
 		}
-		return MFAEnableAdmission{}, proofValidationFailure(bounded, err, definite)
+		failure := proofValidationFailure(bounded, err, definite)
+		// The validator reports a source miss as unavailable. In keyed mode
+		// distinguish an absent proof, which no retry can satisfy.
+		if definite && !passwordProofDenial(err) {
+			if _, readErr := s.source.repository.Reauthentication(bounded, r.Proof.Proof.ID); errors.Is(readErr, auth.ErrInvalidProof) {
+				return MFAEnableAdmission{}, identity.ProofDeniedError{}
+			}
+		}
+		return MFAEnableAdmission{}, failure
 	}
 	record, err := s.source.repository.Reauthentication(bounded, r.Proof.Proof.ID)
 	mismatch := err == nil && (record.Proof != r.Proof || record.Issuer != s.source.c.Issuer || record.Environment != s.source.c.Environment || record.CredentialID != bindings.Authentication.CredentialID || record.CredentialVersion != original.EffectiveCredentialVersion())

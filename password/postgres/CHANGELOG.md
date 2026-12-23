@@ -5,8 +5,9 @@
 - Keyed MFA enrollment preparation (`MFAEnablePrimarySource.PrepareEnrollment`)
   returns `ProofDeniedError` for a wrong original CSRF synchronizer, a rejected,
   absent or mismatched signed reauthentication proof or an explicit policy Deny.
-  Authorization and proof-store outages are unavailable. `Prepare` and
-  restoration keep `ForbiddenError`.
+  Authorization and proof-store outages are unavailable; an absent proof the
+  validator reports as unavailable is told apart by one record read. `Prepare`
+  and restoration keep `ForbiddenError` for every denial.
 
 - Add `EmailOTPResetConfig.FactorProfiles`. With security keys selected, a
   pending security key denies email-OTP password reset at request and at
