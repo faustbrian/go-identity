@@ -85,6 +85,9 @@ func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveSt
 	}
 	challenge := func(key string) referencePhoneOTPChallenge {
 		t.Helper()
+		// The SMS code profile spaces sends to one number by its 30-second
+		// resend interval; the previous SMS proof or challenge just sent one.
+		wait(ctx, t, 31*time.Second)
 		r, wire := call("/v1/session/preauth-issue", map[string]any{"method": "phone-otp", "identifier": "+12025550123", "remember": false}, nil, "", "")
 		var out referencePhoneOTPChallenge
 		if r.StatusCode != 200 || json.Unmarshal(wire, &out.flow) != nil || !out.flow.Issued || len(r.Cookies()) != 2 {
@@ -94,7 +97,7 @@ func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveSt
 		r, wire = call("/v1/phone/send-signin", map[string]any{"flowID": out.flow.FlowID, "number": "+12025550123"}, out.browser, key, "")
 		var sent otphttp.SendResponse
 		if r.StatusCode != 202 || json.Unmarshal(wire, &sent) != nil || !sent.Accepted {
-			t.Fatal("phone OTP TOTP send failed", r.StatusCode)
+			t.Fatal("phone OTP TOTP send failed", r.StatusCode, string(wire))
 		}
 		if delivered, err := workers.ProcessDeliveryOne(ctx, 1); err != nil || !delivered.Claimed {
 			t.Fatal("real SMS delivery failed", err)
