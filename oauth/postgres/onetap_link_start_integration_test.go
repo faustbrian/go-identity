@@ -355,18 +355,34 @@ func TestOneTapLinkStartRecoversThroughTheInitiatingUser(t *testing.T) {
 	q := identity.RecoveryQuery{CommandID: started.CommandID, TenantID: oneTapStartTenant, UserID: oneTapLinkUser, ActorID: oneTapLinkUser,
 		ActorKind: authorization.SubjectUser, OperationID: op.OperationID, RecordID: string(flow.FlowID)}
 	p := &oneTapStartPhase{service: f.link, link: &oneTapLinkStart{user: oneTapLinkUser}}
+	// End to end: the session issuer's own Recover sends the user-bound query.
+	stored, err := sessionpg.ReadProviderPreAuth(ctx, f.pool.Raw(), f.start.Session, oneTapStartTenant, flow.FlowID, f.link.selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer, err := f.link.newSessionIssuer(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := issuer.Recover(ctx, session.PreAuthIssueCommand{CommandID: started.CommandID, CorrelationID: string(started.CommandID), Record: stored, UserID: oneTapLinkUser})
+	if err != nil || issued.CommitOutcome != identity.CommitOutcomeCommitted || !issued.Replayed {
+		t.Fatal("PreAuthIssuer.Recover did not recover the committed link start", err)
+	}
+	if _, err := issued.Token.Reveal(); err == nil {
+		t.Fatal("link start recovery disclosed the flow cookie")
+	}
 	recovered, err := p.RecoverPreAuthIssue(ctx, q)
 	if err != nil || recovered.Outcome != identity.CommitOutcomeCommitted || recovered.Binding.CommandID != started.CommandID || recovered.Binding.UserID != oneTapLinkUser {
 		t.Fatal("the committed link start was not recovered for its user", err)
 	}
 	foreign := q
 	foreign.UserID, foreign.ActorID = oneTapLinkOtherUser, oneTapLinkOtherUser
-	if other, err := p.RecoverPreAuthIssue(ctx, foreign); err == nil && other.Outcome == identity.CommitOutcomeCommitted {
-		t.Fatal("another user recovered the link start")
+	var forbidden identity.ForbiddenError
+	if other, err := p.RecoverPreAuthIssue(ctx, foreign); !errors.As(err, &forbidden) || other.Binding.CommandID != "" {
+		t.Fatal("another user's query recovered the link start", err)
 	}
 	anonymous := q
 	anonymous.UserID, anonymous.AnonymousFlowID = "", string(flow.FlowID)
-	var forbidden identity.ForbiddenError
 	if _, err := p.RecoverPreAuthIssue(ctx, anonymous); !errors.As(err, &forbidden) {
 		t.Fatal("an anonymous-scope query reached the link start", err)
 	}
