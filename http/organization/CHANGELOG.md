@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `AdminRateLimiter.AdmitAuthorizationAdministration`, which admits
+  `identity.admin.user-role-set` and `identity.admin.permission-check` on the
+  shared administrative quota (HTTPS tenant facts and the current
+  authenticated actor only).
+
 - Admit `identity.user.create` on the shared administrative quota through
   `AdmitUserStatus`.
 
