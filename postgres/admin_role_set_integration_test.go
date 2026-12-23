@@ -5,6 +5,7 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -747,18 +748,30 @@ func TestAdminUserRoleSetWithAdmissionRechecksSessionInsideWork(t *testing.T) {
 		rows.Close()
 		return result
 	}
-	// An outage is not a refusal. Nothing was written before admit, so the
-	// original command is left for recovery (Unknown), never journaled as a
-	// refusal: neither the attempt nor its retry is Unauthenticated.
+	// An outage is not a refusal: the Work aborts with a journaled
+	// dependency-failure, so the attempt and its same-key retry are both
+	// Unavailable, never Unauthenticated, and nothing is written.
 	result = errors.New("private session store outage")
 	outage := adminRoleRequest(t, "admin", "target", "session-outage", 1, []authorization.RoleID{"auditor"}, nil)
 	for attempt := range 2 {
-		if _, err := f.service.AdminUserRoleSetWithAdmission(f.ctx, outage, admit); adminRoleKind(err) == authorization.AdminUserRoleSetUnauthenticated || err == nil {
-			t.Fatal("admit outage became a refusal or a commit", attempt, err)
+		if _, err := f.service.AdminUserRoleSetWithAdmission(f.ctx, outage, admit); adminRoleKind(err) != authorization.AdminUserRoleSetUnavailable {
+			t.Fatal("admit outage not a definite unavailable", attempt, err)
 		}
 	}
-	if !reflect.DeepEqual(seen[0], outage) {
-		t.Fatal("admit did not receive the exact request it guards", seen[0])
+	if calls != 1 || !reflect.DeepEqual(seen[0], outage) {
+		t.Fatal("admit not run once with the exact request it guards", calls)
+	}
+	id, err := f.service.commandID(outage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state, class string
+	raw, err := base64.RawURLEncoding.DecodeString(string(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT state,terminal_class FROM identity.commands WHERE command_id=$1`, raw).Scan(&state, &class); err != nil || state != "aborted" || class != "dependency-failure" {
+		t.Fatal("outage not journaled as a terminal dependency-failure", state, class, err)
 	}
 	if version, _, updates := f.state(t, "target"); version != 1 || updates != 0 {
 		t.Fatal("admit outage changed the target", version, updates)

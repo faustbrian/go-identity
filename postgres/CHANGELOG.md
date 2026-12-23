@@ -26,8 +26,9 @@
   admin session revoke owner does. A definite refusal
   (`identity.ForbiddenError`) is journaled as
   `FeatureFailureAdminRoleSessionRefused` and a same-key retry returns the
-  same Unauthenticated error; any other admit error journals no refusal and
-  leaves the attempt to recovery. admit may only take FOR SHARE locks on the
+  same Unauthenticated error; any other admit error aborts as a journaled
+  dependency-failure and returns Unavailable on every same-key attempt
+  (retry with a new key). admit may only take FOR SHARE locks on the
   administrator's own session rows.
 
 - Add `PlatformCatalogService` with the native

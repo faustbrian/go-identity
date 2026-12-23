@@ -313,17 +313,23 @@ func (s *AdminRoleService) AdminUserRoleSet(ctx context.Context, r authorization
 // admit returns identity.ForbiddenError for a definite refusal: a session
 // that is not current, a stored synchronizer that does not match, or an
 // intent that differs. That refusal is journaled, so a same-key retry returns
-// the same Unauthenticated error. Any other error is an outage: no refusal
-// is journaled. Nothing was written before admit, but the kernel cannot
-// prove a terminal failure without a failure audit, so the attempt reports
-// an unknown commit for recovery to settle; a retry never becomes
-// Unauthenticated.
+// the same Unauthenticated error. Any other error is an outage: the Work
+// aborts with a journaled dependency-failure, a definite NotCommitted, and
+// the attempt and every same-key retry return Unavailable, never
+// Unauthenticated. Unavailable means nothing was committed: retry with a new
+// request key.
 //
 // Locks: admit may take FOR SHARE locks on the administrator's own session
-// rows (the session store's CSRF recheck does), and nothing else. They are
-// taken before the catalog revision and the user rows, the same order an
-// administrator session revocation uses (sessions, then users), so the two
-// cannot deadlock. admit must not take FOR UPDATE locks or retain w.
+// rows (the session store's CSRF recheck does), and nothing else; it must not
+// take FOR UPDATE locks or retain w. They are taken before the catalog
+// revision and the user rows. Owners that revoke sessions inside their Work
+// after a credential or user step lock the other way round, users before
+// sessions (credential admission locks users FOR UPDATE, then password reset
+// and admin password set revoke the user's sessions). A role set racing such
+// a change to its own administrator can therefore lose a deadlock (40P01).
+// That abort is an ordinary in-Work outage: it is journaled as a
+// dependency-failure and answered Unavailable, never Unauthenticated, and the
+// client retries with a new request key.
 func (s *AdminRoleService) AdminUserRoleSetWithAdmission(ctx context.Context, r authorization.AdminUserRoleSetRequest, admit func(context.Context, Work, authorization.AdminUserRoleSetRequest) error) (authorization.AdminUserRoleSetResult, error) {
 	if admit == nil {
 		return authorization.AdminUserRoleSetResult{}, roleSetError(authorization.AdminUserRoleSetInvalidInput)
@@ -528,6 +534,12 @@ func (s *AdminRoleService) outcome(ctx context.Context, p *adminRoleSetPhase, re
 		return denied(p.revision), nil
 	}
 	if result.Outcome == identity.CommitOutcomeNotCommitted && err == nil {
+		return zero, roleSetError(authorization.AdminUserRoleSetUnavailable)
+	}
+	// An in-Work outage aborts with a journaled dependency-failure: a definite
+	// NotCommitted, not an unknown. The original key keeps replaying it, so a
+	// client retries with a new key.
+	if result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, new(identity.UnavailableError)) {
 		return zero, roleSetError(authorization.AdminUserRoleSetUnavailable)
 	}
 	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding != p.binding || result.Feature == nil || result.Feature.Operation != adminUserRoleSetOperation() || result.Feature.BeforeVersion != p.input.ExpectedVersion || result.Feature.AfterVersion != p.input.ExpectedVersion+1 {
