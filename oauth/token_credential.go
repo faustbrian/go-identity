@@ -142,7 +142,18 @@ func validPlatformAudiences(audiences []string, clientID string) bool {
 // Providers without platform audiences, and the Google Accounts profile,
 // refuse every token credential.
 func (p *OIDCProvider) VerifyTokenCredential(ctx context.Context, c TokenCredential, nonce string, issuedAfter time.Time) (ProviderIdentity, error) {
-	if ctx == nil || p == nil || !p.ready() || p.googleAccounts || len(p.config.PlatformAudiences) == 0 {
+	if ctx == nil || p == nil {
+		return ProviderIdentity{}, failure(InvalidInput, nil)
+	}
+	// A closed or unready provider is an outage of this server, not a fault of
+	// the token: it must stay retryable and never close a one-use transaction.
+	p.mu.Lock()
+	closed := p.closed
+	p.mu.Unlock()
+	if closed || !p.ready() {
+		return ProviderIdentity{}, failure(Unavailable, nil)
+	}
+	if p.googleAccounts || len(p.config.PlatformAudiences) == 0 {
 		return ProviderIdentity{}, failure(InvalidInput, nil)
 	}
 	if len(c.IDToken) == 0 || len(c.IDToken) > p.config.MaxTokenBytes || !visible(c.Audience, 1, 1024) || !canonical32(nonce) || issuedAfter.IsZero() {

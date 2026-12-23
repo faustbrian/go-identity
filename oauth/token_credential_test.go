@@ -299,3 +299,14 @@ func TestVerifyTokenCredentialKeySetOutageIsUnavailable(t *testing.T) {
 		})
 	}
 }
+
+func TestVerifyTokenCredentialClosedProviderIsUnavailable(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := tokenCredentialProvider(t, key, platformAudience)
+	p.Close()
+	_, err = p.VerifyTokenCredential(t.Context(), oauth.TokenCredential{IDToken: []byte(esToken(t, key, platformClaims())), Audience: platformAudience}, testNonce, testNow.Add(-30*time.Second))
+	requireTokenKind(t, err, oauth.Unavailable, "closed provider")
+}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `VerifyTokenCredential` reports a closed or unready provider as
+  `Unavailable`, a retryable outage, instead of `InvalidInput`.
+
 - Add the direct-token account-link contracts: `LinkStartRequest.TokenMode`,
   the `State` and `Nonce` a token-mode link start returns, `LinkTokenRequest`,
   `LinkTokenCompleter` and `LinkTokenReplayedError`. `CallbackRequest` now
