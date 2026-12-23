@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -117,6 +118,28 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 	var replay otphttp.SendResponse
 	if r.StatusCode != http.StatusAccepted || json.Unmarshal(payload, &replay) != nil || replay != sent || facts() != initial {
 		t.Fatal("original OTP Send retry changed challenge or session")
+	}
+	if mode == "browser" {
+		// A fresh send inside the resend interval is a definite 429 with the
+		// remaining wait, on the call and on its same-key retry, and sends
+		// no second challenge.
+		challenges := func() int {
+			t.Helper()
+			var n int
+			if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM otp_store.challenges`).Scan(&n); err != nil {
+				t.Fatal("OTP challenges unavailable", err)
+			}
+			return n
+		}
+		before := challenges()
+		for range 2 {
+			r, payload = invoke(http.MethodPost, "/v1/otp/send", sendBody, browser, "consumer-email-otp-resend", origin)
+			var limited otphttp.SendResponse
+			retry, err := strconv.Atoi(r.Header.Get("Retry-After"))
+			if r.StatusCode != http.StatusTooManyRequests || json.Unmarshal(payload, &limited) != nil || limited.Accepted || limited.Error != "rate_limited" || limited.CommitOutcome != "not_committed" || err != nil || retry < 1 || retry > 60 || challenges() != before || facts() != initial {
+				t.Fatal("resend inside the interval not a definite 429 with Retry-After", r.StatusCode, r.Header.Get("Retry-After"), string(payload))
+			}
+		}
 	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("OTP encrypted delivery failed", err)
