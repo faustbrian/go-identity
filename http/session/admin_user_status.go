@@ -92,6 +92,9 @@ type AdminUserStatusConfig struct {
 	// takes the expected version of a suspended user.
 	Suspend, Restore bool
 	Suspension       AdminUserSuspensionService
+	// UpdateAdmin selects POST /v1/user/update-admin over Update.
+	UpdateAdmin bool
+	Update      AdminUserUpdateService
 }
 
 // NewAdminUserStatusFeature constructs only selected canonical identity-owned
@@ -101,7 +104,7 @@ type AdminUserStatusConfig struct {
 // is admitted; query, trailers and alternate credentials deny. Every native
 // error or noncommitted outcome is non-2xx; no cookies or secrets are returned.
 func NewAdminUserStatusFeature(c AdminUserStatusConfig) (identityhttp.Feature, error) {
-	if !c.Ban && !c.Unban && !c.Suspend && !c.Restore || (c.Ban || c.Unban) && adminStatusMissing(c.Native) || (c.Suspend || c.Restore) && adminStatusMissing(c.Suspension) || adminStatusMissing(c.Rate) || !c.Rate.Configured() ||
+	if !c.Ban && !c.Unban && !c.Suspend && !c.Restore && !c.UpdateAdmin || c.UpdateAdmin && adminStatusMissing(c.Update) || (c.Ban || c.Unban) && adminStatusMissing(c.Native) || (c.Suspend || c.Restore) && adminStatusMissing(c.Suspension) || adminStatusMissing(c.Rate) || !c.Rate.Configured() ||
 		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
 		!strings.HasPrefix(c.OriginalCookieName, "__Host-") || c.OriginalCookieName == "__Host-" || len(c.OriginalCookieName) > 128 ||
 		c.OriginalCookieName == "__Host-identity_impersonation" || c.OriginalCookieName == "__Host-identity_impersonation_csrf" ||
@@ -147,6 +150,18 @@ func NewAdminUserStatusFeature(c AdminUserStatusConfig) (identityhttp.Feature, e
 			return identityhttp.Feature{}, err
 		}
 		op.Wire = adminUserStatusWire(selected.operation, c.OriginalCookieName, selected.target)
+		operations = append(operations, op)
+	}
+	if c.UpdateAdmin {
+		h := adminUpdateHandler{adminStatusHandler: adminStatusHandler{network: network, decoder: decoder, origin: origin, csrf: csrf, cookie: c.OriginalCookieName, rate: c.Rate, duration: c.MaximumDuration, operation: "identity.user.update-admin", path: "/v1/user/update-admin"}, update: c.Update}
+		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
+			Owner: "identity", OperationID: "identity.user.update-admin", Handler: h,
+			CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384,
+		})
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op.Wire = adminUserUpdateWire(c.OriginalCookieName)
 		operations = append(operations, op)
 	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity", Operations: operations})

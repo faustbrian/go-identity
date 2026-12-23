@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select `POST /v1/user/update-admin` with `AdminUserStatusConfig.UpdateAdmin`
+  over an `AdminUserUpdateService`: versioned typed fields, a safe User
+  result, 409 for a stale version and 403 for a field the administrator may
+  not write.
+
 - Select `POST /v1/user/suspend` and `POST /v1/user/restore` with
   `AdminUserStatusConfig.Suspend`/`.Restore` over an `AdminUserSuspensionService`.
   A suspension is distinct from a ban: restore lifts only a suspension.
