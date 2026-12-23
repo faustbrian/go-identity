@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Breaking: `SigninTokenRequest` requires an `IdempotencyKey`, per the v1
+  catalog; a request without one fails validation. The same key and token
+  replay the original outcome; another key or token for a consumed
+  transaction is `SigninTokenReplayedError`.
+
 - `VerifyTokenCredential` reports a closed or unready provider as
   `Unavailable`, a retryable outage, instead of `InvalidInput`.
 

@@ -104,19 +104,20 @@ func TestSigninCallbackRequestAcceptsExactlyOneVariant(t *testing.T) {
 func TestSigninTokenRequestShapeAndRedaction(t *testing.T) {
 	start := signinStartRequest(t)
 	token := []byte("header.payload.signature")
-	request := oauth.SigninTokenRequest{TenantID: start.TenantID, Provider: start.Provider, State: testNonce, Credential: oauth.TokenCredential{IDToken: token, Audience: "platform-client"}, FlowCookie: start.FlowCookie, Origin: start.Origin, Network: start.Network, Device: start.Device}
+	request := oauth.SigninTokenRequest{TenantID: start.TenantID, Provider: start.Provider, State: testNonce, Credential: oauth.TokenCredential{IDToken: token, Audience: "platform-client"}, IdempotencyKey: start.IdempotencyKey, FlowCookie: start.FlowCookie, Origin: start.Origin, Network: start.Network, Device: start.Device}
 	if err := request.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*oauth.SigninTokenRequest){
-		"provider":       func(r *oauth.SigninTokenRequest) { r.Provider = "" },
-		"state":          func(r *oauth.SigninTokenRequest) { r.State = testNonce[:42] },
-		"empty token":    func(r *oauth.SigninTokenRequest) { r.Credential.IDToken = nil },
-		"oversize token": func(r *oauth.SigninTokenRequest) { r.Credential.IDToken = make([]byte, 16<<10+1) },
-		"audience":       func(r *oauth.SigninTokenRequest) { r.Credential.Audience = "" },
-		"device":         func(r *oauth.SigninTokenRequest) { r.Device = "" },
-		"cookie":         func(r *oauth.SigninTokenRequest) { r.FlowCookie = auth.BearerCredential{} },
-		"origin":         func(r *oauth.SigninTokenRequest) { r.Origin += "/" },
+		"provider":        func(r *oauth.SigninTokenRequest) { r.Provider = "" },
+		"state":           func(r *oauth.SigninTokenRequest) { r.State = testNonce[:42] },
+		"empty token":     func(r *oauth.SigninTokenRequest) { r.Credential.IDToken = nil },
+		"oversize token":  func(r *oauth.SigninTokenRequest) { r.Credential.IDToken = make([]byte, 16<<10+1) },
+		"audience":        func(r *oauth.SigninTokenRequest) { r.Credential.Audience = "" },
+		"device":          func(r *oauth.SigninTokenRequest) { r.Device = "" },
+		"cookie":          func(r *oauth.SigninTokenRequest) { r.FlowCookie = auth.BearerCredential{} },
+		"origin":          func(r *oauth.SigninTokenRequest) { r.Origin += "/" },
+		"idempotency key": func(r *oauth.SigninTokenRequest) { r.IdempotencyKey = identity.IdempotencyKey{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			changed := request

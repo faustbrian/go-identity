@@ -117,11 +117,17 @@ func (SigninStartResult) MarshalText() ([]byte, error) { return nil, failure(Inv
 // supply a nonce, user, flow, Remember choice or callback. FlowCookie must be
 // the original preauth cookie. Origin, Network and Device are trusted transport
 // attribution. The caller owns Credential.IDToken and clears it after the call.
+//
+// IdempotencyKey keys the operation together with the one-use state: an exact
+// retry with the same key and token replays the original outcome without
+// redisclosing credentials, while another key or token for a consumed
+// transaction is SigninTokenReplayedError.
 type SigninTokenRequest struct {
 	TenantID                identity.TenantID
 	Provider                ProviderID
 	State                   string
 	Credential              TokenCredential
+	IdempotencyKey          identity.IdempotencyKey
 	FlowCookie              auth.BearerCredential
 	Origin, Network, Device string
 }
@@ -129,7 +135,7 @@ type SigninTokenRequest struct {
 // Validate checks bounded shape only, without IO, state lookup or token
 // verification.
 func (r SigninTokenRequest) Validate() error {
-	if !identifier(string(r.Provider)) || !canonical32(r.State) || len(r.Credential.IDToken) < 1 || len(r.Credential.IDToken) > 16<<10 || !visible(r.Credential.Audience, 1, 1024) || !visible(r.Device, 1, 128) {
+	if !identifier(string(r.Provider)) || !canonical32(r.State) || len(r.Credential.IDToken) < 1 || len(r.Credential.IDToken) > 16<<10 || !visible(r.Credential.Audience, 1, 1024) || !visible(r.Device, 1, 128) || r.IdempotencyKey == (identity.IdempotencyKey{}) {
 		return failure(InvalidInput, nil)
 	}
 	return validateRPBrowser(r.TenantID, r.FlowCookie, r.Origin, r.Network)
@@ -137,8 +143,10 @@ func (r SigninTokenRequest) Validate() error {
 
 // SigninTokenReplayedError is the definite identity.oauth.signin-token.replayed
 // outcome: the transaction was already consumed, by a committed signin or by a
-// refused token, and no session or credential is returned. A client whose
-// response was lost must start a new transaction; the nonce is one-use.
+// refused token, under another idempotency key or token, and no session or
+// credential is returned. An exact retry with the same key and token replays
+// the original outcome, still without redisclosing session credentials; the
+// nonce is one-use.
 type SigninTokenReplayedError struct{}
 
 func (SigninTokenReplayedError) Error() string { return "oauth: signin-token transaction replayed" }
