@@ -148,6 +148,30 @@ type OperationDescriptor struct {
 	// selected OIDC logout and SAML metadata, login, ACS and single logout
 	// routes. Route and wire metadata retain the template.
 	ProviderPathIDs []string
+	// RequiredRoutes are canonical operations this operation advertises, such
+	// as the JWKS route behind an RFC 8414 jwks_uri. A composition selecting
+	// this operation is refused unless each is selected at its exact route.
+	RequiredRoutes []RequiredRoute
+}
+
+// RequiredRoute names one canonical operation at its exact method and path.
+type RequiredRoute struct {
+	OperationID, Method, Path string
+}
+
+// requiredRoutesSelected reports whether every advertised required route is
+// itself selected in ops, so nothing advertises a route that would 404.
+func requiredRoutesSelected(ops []OperationDescriptor) bool {
+	for _, op := range ops {
+		for _, required := range op.RequiredRoutes {
+			if !slices.ContainsFunc(ops, func(candidate OperationDescriptor) bool {
+				return candidate.Record.OperationID == required.OperationID && candidate.Route.Method == required.Method && candidate.Route.Path == required.Path
+			}) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // FeatureConfig supplies one feature-owned integration's actual handlers.
@@ -286,7 +310,7 @@ func NewOperationDescriptors(services FeatureServices) ([]OperationDescriptor, e
 	for _, f := range services.Features {
 		result = append(result, f.operations...)
 	}
-	if !uniqueOperations(result) {
+	if !uniqueOperations(result) || !requiredRoutesSelected(result) {
 		return nil, ErrInvalidInput
 	}
 	result = cloneOperations(result)
@@ -340,6 +364,7 @@ func cloneOperations(input []OperationDescriptor) []OperationDescriptor {
 	for i, op := range input {
 		op.Record.Owners = slices.Clone(op.Record.Owners)
 		op.ProviderPathIDs = slices.Clone(op.ProviderPathIDs)
+		op.RequiredRoutes = slices.Clone(op.RequiredRoutes)
 		op.Schemas = slices.Clone(op.Schemas)
 		op.Wire = cloneWire(op.Wire)
 		result[i] = op

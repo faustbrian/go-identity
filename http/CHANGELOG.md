@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `OperationDescriptor.RequiredRoutes`: canonical operations an operation
+  advertises, such as the JWKS route behind an RFC 8414 jwks_uri. Operation
+  selection and the router refuse a composition that selects the operation
+  without each required route at its exact method and path.
+
 - Add `CORSOAuthFormPostNavigation`, the navigation profile for the OAuth 2.0
   Form Post Response Mode callback: a POST to `/v1/oauth/callback/form-post`
   from one exact provider origin, with no script access or preflight. The

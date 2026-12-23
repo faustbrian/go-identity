@@ -137,7 +137,7 @@ func newRouter(policy TransportPolicy, operations []OperationDescriptor, middlew
 			}
 		}
 	}
-	if !uniqueOperations(operations) || len(policy.CORS) > 1024 {
+	if !uniqueOperations(operations) || !requiredRoutesSelected(operations) || len(policy.CORS) > 1024 {
 		return nil, OpenAPIDocument{}, ErrInvalidInput
 	}
 	selected := make(map[string]OperationRecord, len(operations))
