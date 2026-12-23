@@ -79,6 +79,16 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
+      - name: Test-only PostgreSQL durability off
+        # The service is disposable; skipping fsync avoids multi-second commit
+        # stalls that cause deadline and unknown-commit flakes.
+        env:
+          PGPASSWORD: test
+        run: |
+          for setting in "fsync=off" "synchronous_commit=off" "full_page_writes=off"; do
+            psql -h 127.0.0.1 -U test -d test -v ON_ERROR_STOP=1 -qc "ALTER SYSTEM SET ${setting%%=*} = ${setting#*=}"
+          done
+          psql -h 127.0.0.1 -U test -d test -v ON_ERROR_STOP=1 -qc "SELECT pg_reload_conf()"
       - env:
           SERVICES: ${{ matrix.shard.services }}
         run: |
@@ -128,7 +138,7 @@ jobs:
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
-          gpg --show-keys --with-colons /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc | grep -qx 'fpr:::::::::B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8:' \
+          grep -qx 'fpr:::::::::B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8:' < <(gpg --show-keys --with-colons /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc) \
             || { echo "unexpected PGDG signing key" >&2; exit 1; }
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update -qq

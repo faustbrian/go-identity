@@ -29,19 +29,29 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# PostgreSQL: the tests need a private 0700 root with data/ and socket/, a
-# superuser password over loopback TCP, trust only on the private socket, and
-# an identity_test database. Each test creates and drops its own database.
+# PostgreSQL: the tests need a private 0700 root with data/ and socket/, the
+# superuser postgres with a generated password, and an identity_test
+# database; some connect over loopback TCP without a password, so the
+# disposable cluster trusts local connections. Each test creates and drops its
+# own database.
 mkdir -m 0700 "$pg" "$pg/socket"
 password="$work/password"
 (umask 077; head -c 32 /dev/urandom | base64 | tr -d '\n' >"$password")
 # Mask it in GitHub Actions logs in case any tool ever prints it.
 [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::add-mask::$(cat "$password")"
-"$pg_bin/initdb" -D "$pg/data" -U postgres --pwfile="$password" --auth-local=trust --auth-host=scram-sha-256 \
+"$pg_bin/initdb" -D "$pg/data" -U postgres --pwfile="$password" --auth=trust \
   --encoding=UTF8 --no-locale >"$work/initdb.log"
 chmod 0700 "$pg/data"
 port="${REFERENCE_POSTGRES_PORT:-55432}"
-"$pg_bin/postgres" -D "$pg/data" -k "$pg/socket" -h 127.0.0.1 -p "$port" -c max_connections=300 >"$work/postgres.log" 2>&1 &
+# Trust authentication is safe only on the cluster this script just created;
+# refuse to run if anything already answers on the port.
+if "$pg_bin/pg_isready" -h 127.0.0.1 -p "$port" >/dev/null 2>&1; then
+  echo "something already listens on 127.0.0.1:$port; the reference fixture needs a free port" >&2; exit 1
+fi
+# A disposable test cluster needs no durability; without it commits avoid the
+# multi-second fsync stalls that cause deadline and unknown-commit flakes.
+"$pg_bin/postgres" -D "$pg/data" -k "$pg/socket" -h 127.0.0.1 -p "$port" -c max_connections=300 \
+  -c fsync=off -c synchronous_commit=off -c full_page_writes=off >"$work/postgres.log" 2>&1 &
 server=$!
 ready=""
 for _ in $(seq 1 100); do
@@ -58,23 +68,40 @@ export IDENTITY_RISK_POSTGRES_TEST_DSN
 # Valkey: testenv exports VALKEY_TLS_*; the API-key and session-cache tests
 # read the same loopback TLS primary under their own names.
 if [[ -n "${VALKEY_TLS_ENDPOINT:-}" ]]; then
+  # The ACL change below is safe only on the disposable loopback primary that
+  # testenv started for this run; refuse any other target.
+  vport="${VALKEY_TLS_ADDRESS##*:}"
+  [[ "$VALKEY_TLS_ADDRESS" == "127.0.0.1:$vport" && "$VALKEY_TLS_ENDPOINT" == "rediss://localhost:$vport" &&
+    "$(basename "$(dirname "$VALKEY_TLS_PASSWORD_FILE")")" == valkey-tls-* ]] ||
+    { echo "VALKEY_TLS_* must name the disposable testenv TLS Valkey on loopback" >&2; exit 1; }
   export APIKEY_VALKEY_ENDPOINT="$VALKEY_TLS_ENDPOINT" APIKEY_VALKEY_CA_FILE="$VALKEY_TLS_CA_FILE" APIKEY_VALKEY_PASSWORD_FILE="$VALKEY_TLS_PASSWORD_FILE"
   cache="$work/session-cache"
   mkdir -m 0700 "$cache"
-  printf '%s' "${VALKEY_TLS_ADDRESS##*:}" >"$cache/port"
+  printf '%s' "$vport" >"$cache/port"
   cp "$VALKEY_TLS_PASSWORD_FILE" "$cache/password"
   cp "$VALKEY_TLS_CA_FILE" "$cache/server.crt"
   export IDENTITY_REFERENCE_SESSION_CACHE_FIXTURE="$cache"
+  # The standalone velocity profile reaches the primary as user default with
+  # the PostgreSQL password, so add it as a second password for that user.
+  resp() { local a; printf '*%d\r\n' "$#"; for a in "$@"; do printf '$%d\r\n%s\r\n' "${#a}" "$a"; done; }
+  reply="$({ resp AUTH default "$(cat "$VALKEY_TLS_PASSWORD_FILE")"; resp ACL SETUSER default ">$(cat "$password")"; sleep 1; } |
+    openssl s_client -quiet -no_ign_eof -connect "127.0.0.1:$vport" -servername localhost -CAfile "$VALKEY_TLS_CA_FILE" 2>/dev/null)"
+  [[ "$(printf '%s' "$reply" | tr -d '\r' | grep -c '^+OK$')" == 2 ]] || { echo "could not add the reference Valkey credential" >&2; exit 1; }
+  export IDENTITY_REFERENCE_VALKEY_PORT="$vport" IDENTITY_REFERENCE_TRUST_FILE="$VALKEY_TLS_CA_FILE"
 fi
 
 # Browser interoperability tests drive a local Chrome when one is installed.
 if [[ -z "${WEBAUTHN_BROWSER_BINARY:-}" ]] && command -v google-chrome >/dev/null; then
-  export WEBAUTHN_BROWSER_BINARY="$(command -v google-chrome)"
+  WEBAUTHN_BROWSER_BINARY="$(command -v google-chrome)"
+  export WEBAUTHN_BROWSER_BINARY
 fi
 
 # Every Reference host runs the same identitytest test binary under its own
 # -test.run selector, so one build serves every host variable.
 (cd "$root/identitytest" && GOWORK=off go test -c -tags=integration -o "$work/identitytest.test" .)
+# The baseline registration test runs the normally built baseline executable.
+(cd "$root/reference" && GOWORK=off go build -o "$work/identity-baseline" ./cmd/identity-baseline)
+export IDENTITY_BASELINE_BINARY="$work/identity-baseline"
 while read -r name; do
   export "$name=$work/identitytest.test"
 done < <(cd "$root/reference" && grep -rhoE 'IDENTITYTEST_REFERENCE_[A-Z0-9_]+_BINARY' --include='*.go' . | sort -u)

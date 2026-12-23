@@ -289,7 +289,10 @@ func newValkeyTLSMaterial(now time.Time) (valkeyTLSMaterial, error) {
 	server := &x509.Certificate{
 		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: valkeyTLSServerName},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(valkeyTLSCertificate),
-		DNSNames:    []string{valkeyTLSServerName},
+		DNSNames: []string{valkeyTLSServerName},
+		// Clients that dial the published loopback port by address verify it
+		// as an IP name, so the certificate also covers 127.0.0.1.
+		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
 		KeyUsage:    x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 	}
