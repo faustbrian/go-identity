@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `Repository.PrivacyExportRequestState` refuses an absent subject with
+  `ForbiddenError` instead of `ErrUserAbsent`, which HTTP answered as an
+  outage (503).
+
 - Release only allowlisted operations (the anonymous pre-auth OTP sends). The
   coordinator returns `PreparationRefusedError` only when the release
   committed; an unreleased refusal stays a plain `ForbiddenError`.

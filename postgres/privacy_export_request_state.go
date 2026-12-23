@@ -48,7 +48,8 @@ func (r *Repository) PrivacyExportRequestState(ctx context.Context, tenant ident
 	err := r.pool.Raw().QueryRow(bounded, privacyExportRequestStateSQL, string(tenant), string(user)).Scan(
 		&row.tenant, &row.user, &row.status, &row.identity, &row.authority, &row.epoch, &row.disposition)
 	if err != nil {
-		return PrivacyExportRequestState{}, readFailure(bounded, err)
+		// An absent subject is a definite refusal, not an outage.
+		return PrivacyExportRequestState{}, absentDenied(readFailure(bounded, err))
 	}
 	if err := bounded.Err(); err != nil {
 		return PrivacyExportRequestState{}, readFailure(bounded, err)
