@@ -60,7 +60,7 @@ func (LogoutRequest) MarshalText() ([]byte, error) { return nil, failure(Invalid
 // id_token_hint rejects the request at its endpoint; the local logout has then
 // already happened, so from the provider's side it behaves as local-only.
 func OIDCLogout(ctx context.Context, profile ProviderProfile, state, postLogoutRedirectURI string) (LogoutRequest, error) {
-	if ctx == nil || !canonical32(state) || !visible(profile.ClientID, 1, 1024) || !validLogout(profile.EndSessionEndpoint, profile.PostLogoutRedirectURIs) {
+	if ctx == nil || !canonical32(state) || profile.ValidateQueryCallback() != nil {
 		return LogoutRequest{}, failure(InvalidInput, ctx)
 	}
 	if postLogoutRedirectURI != "" && !slices.Contains(profile.PostLogoutRedirectURIs, postLogoutRedirectURI) {

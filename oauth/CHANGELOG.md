@@ -9,6 +9,9 @@
   `state` and an allowlisted `post_logout_redirect_uri`; any other redirect is
   `InvalidInput`, and a profile without an endpoint is `Refused` (local-only).
   No `id_token_hint` is sent; providers that require it reject the logout.
+  Rollout: enabling logout on an existing provider changes its profile and
+  digest, so in-flight sign-in start transactions bound to the old profile
+  fail closed. Bump `OIDCConfig.Version` when enabling it.
 
 - Add `OIDCConfig.PlatformAudiences` and `OIDCProvider.VerifyTokenCredential`
   for generic OIDC sign-in with a directly presented ID token. It requires an

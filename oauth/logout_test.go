@@ -137,6 +137,22 @@ func TestOIDCLogoutRedirectsOnlyToTheExactAllowlist(t *testing.T) {
 	if request, err := oauth.OIDCLogout(context.Background(), plain.Profile(), state, logoutReturn); requireKind(err) != oauth.InvalidInput || request.URL() != "" {
 		t.Fatal("a redirect for a provider without logout was accepted", err)
 	}
+	// A tampered stored profile renders nothing.
+	for name, tamper := range map[string]func(*oauth.ProviderProfile){
+		"endpoint with query":    func(p *oauth.ProviderProfile) { p.EndSessionEndpoint = logoutEndpoint + "?x=1" },
+		"http endpoint":          func(p *oauth.ProviderProfile) { p.EndSessionEndpoint = "http://issuer.example/logout" },
+		"endpoint with userinfo": func(p *oauth.ProviderProfile) { p.EndSessionEndpoint = "https://user@issuer.example/logout" },
+		"invalid profile":        func(p *oauth.ProviderProfile) { p.Version = 0 },
+	} {
+		tampered := p.Profile()
+		tamper(&tampered)
+		if request, err := oauth.OIDCLogout(context.Background(), tampered, state, logoutReturn); requireKind(err) != oauth.InvalidInput || request.URL() != "" {
+			t.Fatal("tampered profile rendered a logout redirect", name, err)
+		}
+	}
+	if p, err := logoutProvider(t, "https://user@issuer.example/logout"); err == nil || p != nil {
+		t.Fatal("end-session endpoint with userinfo accepted")
+	}
 	if s := fmt.Sprintf("%v", request); s != "oauth.LogoutRequest(redacted)" {
 		t.Fatal("logout request formatting not redacted", s)
 	}
@@ -151,4 +167,22 @@ func requireKind(err error) oauth.ErrorKind {
 		return ""
 	}
 	return failure.Kind()
+}
+
+// A client_id with URL metacharacters reaches the provider as one value.
+func TestOIDCLogoutEncodesTheClientID(t *testing.T) {
+	p, err := logoutProvider(t, logoutEndpoint, logoutReturn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := p.Profile()
+	profile.ClientID = "a&b=c#d"
+	request, err := oauth.OIDCLogout(context.Background(), profile, strings.Repeat("A", 43), logoutReturn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(request.URL())
+	if err != nil || u.Fragment != "" || len(u.Query()) != 3 || u.Query().Get("client_id") != "a&b=c#d" {
+		t.Fatal("client_id did not round-trip as one value", request.URL(), err)
+	}
 }
