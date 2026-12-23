@@ -2,12 +2,18 @@ package postgres
 
 import (
 	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"errors"
 	"math"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
 
@@ -67,18 +73,45 @@ func TestFormPostProviderRefusesOtherModes(t *testing.T) {
 	s := p.service
 	s.config.Origin = p.request.Origin
 	s.config.CallbackAllowlist = []string{"https://app.example/complete"}
-	profile := formPostServiceProfile(s.profiles[string(p.request.Provider)])
-	s.profiles[profile.ID] = profile
+	query := s.profiles[string(p.request.Provider)]
+	// A token-capable provider with this ID, so the token row reaches the
+	// form_post check rather than failing for lack of a token verifier.
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := oauth.NewOIDCProvider(oauth.OIDCConfig{ID: query.ID, Version: 1, Issuer: "https://issuer.example", AuthorizationEndpoint: "https://issuer.example/authorize", TokenEndpoint: "https://issuer.example/token", RedirectURI: "https://app.example/callback", ClientID: "client", ClientAuthentication: oauth.PublicClient, Scopes: []string{"openid"}, Algorithms: []string{"ES256"}, KeySet: &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}}, Timeout: time.Second, PlatformAudiences: []string{"com.example.ios"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer verifier.Close()
+	if s.providers, err = oauth.NewProviderRegistry(verifier); err != nil {
+		t.Fatal(err)
+	}
 	ack := popupAcknowledgement(t, 7)
-	for name, change := range map[string]func(*oauth.SigninStartRequest){
+	modes := map[string]func(*oauth.SigninStartRequest){
 		"token mode": func(r *oauth.SigninStartRequest) { r.TokenMode = true },
 		"popup mode": func(r *oauth.SigninStartRequest) { r.Popup = ack.Commitment() },
-	} {
+	}
+	profileRefusal := func(err error) bool {
+		var invalid identity.InvalidInputError
+		return errors.As(err, &invalid) && invalid.Field == "oauth_signin_profile"
+	}
+	// Control: on the query provider both modes pass the profile check and
+	// only fail later, at IO this fixture does not provide.
+	for name, change := range modes {
 		r := p.request
 		change(&r)
-		_, err := s.SigninStart(context.Background(), r)
-		var invalid identity.InvalidInputError
-		if !errors.As(err, &invalid) || invalid.Field != "oauth_signin_profile" {
+		if _, err := s.SigninStart(context.Background(), r); profileRefusal(err) {
+			t.Fatalf("control: %s refused on a query provider: %v", name, err)
+		}
+	}
+	profile := formPostServiceProfile(query)
+	s.profiles[profile.ID] = profile
+	for name, change := range modes {
+		r := p.request
+		change(&r)
+		if _, err := s.SigninStart(context.Background(), r); !profileRefusal(err) {
 			t.Fatalf("%s on a form_post provider: %v", name, err)
 		}
 	}
@@ -94,8 +127,6 @@ func TestFormPostProviderRefusesOtherModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := oauth.LinkStartRequest{Origin: p.request.Origin, Scopes: scopes, Callback: callback, ErrorCallback: callback}
-	query := profile
-	query.ResponseMode, query.RedirectURI = "query", "https://app.example/v1/oauth/callback"
 	if !link.validStartRequest(request, query) {
 		t.Fatal("control: a query link start was refused")
 	}
