@@ -21,7 +21,6 @@ func TestSCIMConnectionDeleteSelectsOnlyExactStoredSynchronizer(t *testing.T) {
 		{"alternate header", operation, identityhttp.CSRFPolicy{Mode: exact.Mode, TokenHeader: "X-Alternate-CSRF", RefererFallback: exact.RefererFallback}, false},
 		{"referer fallback", operation, identityhttp.CSRFPolicy{Mode: exact.Mode, TokenHeader: exact.TokenHeader, RefererFallback: identityhttp.RefererFallbackSameOriginHTTPS}, false},
 		{"independent age", operation, identityhttp.CSRFPolicy{Mode: exact.Mode, TokenHeader: exact.TokenHeader, RefererFallback: exact.RefererFallback, TokenMaximumAge: time.Minute}, false},
-		{"reconcile unchanged", "identity.scim.connection-reconcile", exact, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{

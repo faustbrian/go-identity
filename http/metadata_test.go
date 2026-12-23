@@ -198,7 +198,18 @@ func TestMetadataSelectedSnapshotAndCoverageAreDeterministicAndConcurrent(t *tes
 			}
 		}
 	}
-	if selected != 4 || len(d.Coverage()) != 338 || !verificationRecoveryUnselected || !changeRecoveryUnselected || !phoneRecoveryUnselected || !phoneSigninSendUnselected || !phoneSigninRecoveryUnselected || !phoneChangeRecoveryUnselected {
+	// Coverage reports every catalog operation once, plus the one extension.
+	raw, err := os.ReadFile("catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog struct {
+		Operations []json.RawMessage `json:"operations"`
+	}
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	if selected != 4 || len(d.Coverage()) != len(catalog.Operations)+1 || !verificationRecoveryUnselected || !changeRecoveryUnselected || !phoneRecoveryUnselected || !phoneSigninSendUnselected || !phoneSigninRecoveryUnselected || !phoneChangeRecoveryUnselected {
 		t.Fatal("selection report mismatched", selected)
 	}
 	w := httptest.NewRecorder()
