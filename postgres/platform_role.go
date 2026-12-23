@@ -182,7 +182,12 @@ func (i *platformRoleItem) preflight(ctx context.Context, s *PlatformCatalogServ
 		return platformFailure(ctx, identity.UnavailableError{})
 	}
 	if p.action == platformRoleCreateAction {
-		if found {
+		var used bool
+		if err := s.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.platform_role_versions WHERE global_authority_id=$1 AND role_id=$2)`, global, p.record).Scan(&used); err != nil {
+			return platformFailure(ctx, err)
+		}
+		// A deleted role ID is never reused: its history keeps the old versions.
+		if found || used {
 			return identity.ConflictError{}
 		}
 	} else {
@@ -214,6 +219,12 @@ func (i *platformRoleItem) apply(ctx context.Context, w Work, p *platformPhase, 
 	if p.action == platformRoleCreateAction {
 		if found || len(state.roles) >= PlatformCatalogMaxRoles {
 			return platformCatalogState{}, nil, conflict
+		}
+		if used, err := platformRoleUsed(ctx, w, p.service.config.Catalog.c.GlobalAuthorityID, id); err != nil || used {
+			if err == nil {
+				err = conflict
+			}
+			return platformCatalogState{}, nil, err
 		}
 	} else {
 		if !found || state.builtinRole[id] || current.Retiring {
@@ -357,4 +368,19 @@ func (s *PlatformCatalogService) roleImpact(ctx context.Context, role authorizat
 		return PlatformRoleImpact{}, identity.UnavailableError{}
 	}
 	return PlatformRoleImpact{AddedStatements: adminAdded(before, after), RemovedStatements: adminAdded(after, before), Assignments: int(assignments), AssignmentsTruncated: truncated}, nil
+}
+
+// platformRoleUsed reports whether id has any history, including a deleted
+// role's tombstone; such an ID is never created again.
+func platformRoleUsed(ctx context.Context, w Work, global string, id authorization.RoleID) (bool, error) {
+	rows, err := w.Query(ctx, `SELECT EXISTS(SELECT 1 FROM identity.platform_role_versions WHERE global_authority_id=$1 AND role_id=$2)`, global, string(id))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	var used bool
+	if !rows.Next() || rows.Scan(&used) != nil || rows.Next() || rows.Err() != nil {
+		return false, identity.UnavailableError{}
+	}
+	return used, nil
 }

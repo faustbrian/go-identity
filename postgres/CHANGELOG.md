@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add the two-phase platform deletes `DeleteRole` and
+  `DeletePermissionStatement` to `PlatformCatalogService`, carrying no request
+  key. Each call takes the next step: the first marks the item retiring and
+  records its disposition (a replacement role, or detaching a statement from
+  its roles) in the new append-only `PlatformDeletionMigrationSource` history;
+  later calls report the direct assignments still holding it; once none do,
+  the item is removed to a tombstone version, a statement is detached from
+  every role still binding it, and the finish is recorded. Repeating a
+  finished delete returns the same result. Built-ins are refused, and a
+  deleted role ID is never created again.
+
 - Report a platform catalog command that failed inside its Work and was
   journaled as not committed as `identity.UnavailableError`, on the first call
   and on every same-key retry, instead of an unknown commit.

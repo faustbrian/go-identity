@@ -81,6 +81,7 @@ func newPlatformFixture(t *testing.T, initialize bool) *platformStatementFixture
 	}{
 		AdminRoleAssignmentMigrationSource{Base: MigrationSource{}, Version: 49},
 		PlatformCatalogMigrationSource{Base: MigrationSource{}, Version: 50},
+		PlatformDeletionMigrationSource{Base: MigrationSource{}, Version: 52},
 		PlatformRoleImpactMigrationSource{Base: MigrationSource{}, Version: 51},
 	} {
 		history, err := source.Load(ctx)

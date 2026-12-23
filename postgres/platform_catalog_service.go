@@ -45,6 +45,11 @@ func platformSubject(action string) string {
 		return platformStatementRecord
 	case platformRoleCreateAction, platformRoleUpdateAction:
 		return platformRoleRecord
+	case platformStatementDeleteAction:
+		return platformStatementRecord
+	case platformRoleDeleteAction:
+		return platformRoleRecord
+
 	case platformInitializeAction:
 		return platformCatalogRecord
 	}
@@ -190,6 +195,8 @@ type platformPhase struct {
 	recordKey string
 	// expected is the item's current version: 0 for a create.
 	expected uint64
+	// event overrides the action's lifecycle event, for a delete's steps.
+	event    string
 	item     platformItem
 	revision authorization.Revision
 	binding  identity.CommandBinding
@@ -213,30 +220,10 @@ func (s *PlatformCatalogService) run(ctx context.Context, p *platformPhase) erro
 	if err := p.item.prepare(s, p, id); err != nil {
 		return err
 	}
-	rev, err := s.config.Catalog.CurrentRevision(bounded)
-	if err != nil || rev == 0 {
-		return platformFailure(bounded, identity.UnavailableError{})
+	if err := s.authorize(bounded, p, id); err != nil {
+		return err
 	}
-	p.revision = rev
-	// The actor's authority is read before the decision, so the lock-time
-	// comparison in Work fences everything the decision relied on.
-	actorVersion, actorStatus, err := s.readActor(bounded, p.actor)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && actorStatus != string(identity.StatusActive) {
-		s.logDenial(bounded, id, p, "inactive_actor")
-		return identity.ForbiddenError{}
-	}
-	if err != nil {
-		return platformFailure(bounded, err)
-	}
-	p.actorVersion = actorVersion
-	allowed, err := s.decide(bounded, rev, p.actorSubject, p.action, p.record)
-	if err != nil {
-		return platformFailure(bounded, err)
-	}
-	if !allowed {
-		s.logDenial(bounded, id, p, "policy")
-		return identity.ForbiddenError{}
-	}
+	rev := p.revision
 	p.binding = identity.CommandBinding{CommandID: id, TenantID: s.config.ControlPlaneTenantID, UserID: p.actor, ActorID: identity.ActorID(p.actor), ActorKind: authzv3.SubjectUser, OperationID: p.action, PolicyID: s.config.PolicyID, PolicyVersion: uint64(rev), SchemaID: p.operation().SchemaID, SchemaVersion: 1, CorrelationID: string(id), RecordID: p.recordID()}
 	// The policy version is frozen into the intent: a retry of the same key
 	// replays this command at this version.
@@ -249,6 +236,40 @@ func (s *PlatformCatalogService) run(ctx context.Context, p *platformPhase) erro
 		return err
 	}
 	return p.item.committed(bounded, s, p)
+}
+
+// authorize reads the catalog's current policy version and the actor, then
+// decides the action at that version. The actor's authority is read before
+// the decision, so the lock-time comparison in Work fences everything the
+// decision relied on. id names the command in denial logs; it may be empty.
+func (s *PlatformCatalogService) authorize(ctx context.Context, p *platformPhase, id identity.CommandID) error {
+	if p.actorSubject.Kind != authorization.SubjectUser || !adminDirectoryID(string(p.actorSubject.ID)) {
+		return identity.InvalidInputError{Field: "platform_actor"}
+	}
+	p.actor = identity.UserID(p.actorSubject.ID)
+	rev, err := s.config.Catalog.CurrentRevision(ctx)
+	if err != nil || rev == 0 {
+		return platformFailure(ctx, identity.UnavailableError{})
+	}
+	p.revision = rev
+	actorVersion, actorStatus, err := s.readActor(ctx, p.actor)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && actorStatus != string(identity.StatusActive) {
+		s.logDenial(ctx, id, p, "inactive_actor")
+		return identity.ForbiddenError{}
+	}
+	if err != nil {
+		return platformFailure(ctx, err)
+	}
+	p.actorVersion = actorVersion
+	allowed, err := s.decide(ctx, rev, p.actorSubject, p.action, p.record)
+	if err != nil {
+		return platformFailure(ctx, err)
+	}
+	if !allowed {
+		s.logDenial(ctx, id, p, "policy")
+		return identity.ForbiddenError{}
+	}
+	return nil
 }
 
 // commandID derives the original command from the request key, so a retry
@@ -465,7 +486,11 @@ func (p *platformPhase) FeatureOperations() []identity.FeatureOperation {
 }
 
 func (p *platformPhase) lifecycle() LifecyclePlan {
-	return LifecyclePlan{EventType: platformEvent(p.action), BeforeVersion: p.expected, AfterVersion: p.expected + 1}
+	event := p.event
+	if event == "" {
+		event = platformEvent(p.action)
+	}
+	return LifecyclePlan{EventType: event, BeforeVersion: p.expected, AfterVersion: p.expected + 1}
 }
 
 func (p *platformPhase) ValidateFeatureCommand(command identity.Command, plan CommandPlan) error {

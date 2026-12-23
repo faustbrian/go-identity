@@ -77,6 +77,24 @@ func (s platformCatalogState) withRole(role platformCatalogRole) platformCatalog
 	return out
 }
 
+// withoutStatement returns a copy of s without the statement id.
+func (s platformCatalogState) withoutStatement(id authorization.StatementID) platformCatalogState {
+	out := platformCatalogState{statements: slices.Clone(s.statements), builtin: s.builtin, roles: s.roles, builtinRole: s.builtinRole}
+	if _, i, found := s.statement(id); found {
+		out.statements = slices.Delete(out.statements, i, i+1)
+	}
+	return out
+}
+
+// withoutRole returns a copy of s without the role id.
+func (s platformCatalogState) withoutRole(id authorization.RoleID) platformCatalogState {
+	out := platformCatalogState{statements: s.statements, builtin: s.builtin, roles: slices.Clone(s.roles), builtinRole: s.builtinRole}
+	if _, i, found := s.role(id); found {
+		out.roles = slices.Delete(out.roles, i, i+1)
+	}
+	return out
+}
+
 // loadPlatformCatalogState reads the whole current catalog through w in
 // keyset pages that stay inside Work's row and byte budgets. The caller must
 // already hold the revision row FOR UPDATE.
