@@ -137,6 +137,23 @@ func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveSt
 		t.Fatal("phone signin history disclosed proof or credentials", r.StatusCode)
 	}
 	b := challenge("phone-otp-totp-b")
+	// Account B: a second genuinely registered and signed-in user, whose own
+	// browser starts a phone sign-in flow and then presents A's continuation.
+	accountB := registerReferenceOrganizationHuman(t, ctx, client, base, origin, features, workers, messages, "phone-totp-other")
+	r, wire = call("/v1/session/preauth-issue", map[string]any{"method": "phone-otp", "identifier": "+12025550124", "remember": false}, accountB.cookies, "", "")
+	var accountBFlow sessionhttp.PreAuthResponse
+	if r.StatusCode != 200 || json.Unmarshal(wire, &accountBFlow) != nil || !accountBFlow.Issued {
+		t.Fatal("account B phone flow unavailable", r.StatusCode)
+	}
+	accountBBrowser := append(append([]*http.Cookie{}, r.Cookies()...), accountB.cookies...)
+	accountBSessions := func() int {
+		t.Helper()
+		var count int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM session_store.sessions WHERE user_id=$1`, string(accountB.user)).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
 
 	if _, err := features.PhoneOTPTOTP(); err != nil {
 		t.Fatal("selected phone OTP TOTP completion unavailable", err)
@@ -205,7 +222,8 @@ func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveSt
 	}
 	otherBrowser := r.Cookies()
 	now := func() time.Time { return time.Now().UTC().Add(30 * time.Second) }
-	for _, variant := range []string{"intent", "primary", "foreign-cookie", "foreign-flow", "origin"} {
+	initialAccountBSessions := accountBSessions()
+	for _, variant := range []string{"intent", "primary", "foreign-cookie", "foreign-flow", "cross-account", "origin"} {
 		submitted, cookies, requestOrigin := body(a, now()), a.browser, origin
 		switch variant {
 		case "intent":
@@ -217,18 +235,20 @@ func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveSt
 			cookies = b.browser
 		case "foreign-flow":
 			submitted["preAuthID"], cookies = b.flow.FlowID, b.browser
+		case "cross-account":
+			// Account B's own signed-in browser and flow with A's continuation.
+			submitted["preAuthID"], cookies = accountBFlow.FlowID, accountBBrowser
 		case "origin":
 			requestOrigin = "https://foreign.example"
 		}
 		deny(variant, submitted, cookies, requestOrigin)
-		if remaining, uses := attempts(a); remaining != initialAttempts || uses != initialUses {
-			t.Fatal("rejected phone OTP binding charged the continuation", variant)
+		if remaining, uses := attempts(a); remaining != initialAttempts || uses != initialUses || accountBSessions() != initialAccountBSessions {
+			t.Fatal("rejected phone OTP binding charged the continuation or issued a session", variant)
 		}
 	}
-	// A continuation naming another subject is not forged here: rewriting the
-	// row to a user with no account breaks its foreign key, and this graph
-	// has one account. The signed child binds the subject; see the deferred
-	// finding for a two-account Reference proof.
+	// The continuation row is never rewritten to another subject: that breaks
+	// its foreign key. Account B's cross-account row above is the realistic
+	// attack; native subject checks are proved in otp/postgres.
 	wrongWire := ""
 	for _, candidate := range []string{"000000", "000001", "000002", "000003", "000004"} {
 		collision := false
