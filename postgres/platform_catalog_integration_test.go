@@ -72,7 +72,7 @@ func newPlatformCatalogStore(t *testing.T) (context.Context, *database.Pool) {
 	if _, err := runner.Up(ctx); err != nil {
 		t.Fatal("platform catalog migration", err)
 	}
-	pool, err := database.Connect(ctx, database.Config{DSN: dsn, MaxConns: 2, Configure: func(c *database.PoolConfig) error { c.ConnConfig.Database = name; return nil }})
+	pool, err := database.Connect(ctx, database.Config{DSN: dsn, MaxConns: 4, Configure: func(c *database.PoolConfig) error { c.ConnConfig.Database = name; return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,13 +317,6 @@ func TestPlatformCatalogRevisionLockFencesConcurrentAdvance(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			rows, _ := pool.Raw().Query(ctx, `SELECT coalesce(wait_event_type,''),coalesce(wait_event,''),state,left(query,120) FROM pg_stat_activity WHERE datname=current_database()`)
-			for rows.Next() {
-				var a, b, c, d string
-				_ = rows.Scan(&a, &b, &c, &d)
-				t.Log("activity", a, b, c, d)
-			}
-			rows.Close()
 			t.Fatal("assignment check did not wait on the revision lock")
 		}
 		time.Sleep(10 * time.Millisecond)
