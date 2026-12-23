@@ -4,7 +4,9 @@
 
 - Add `GlobalCompromiseReconciler`, the only production caller of the
   identity/risk global-cascade acknowledgements. `RecordCheckpoint` persists
-  a risk/valkey observation for a configured tenant's current healthy epoch;
+  a risk/valkey `VelocityGlobalObservation`, accepted only when sealed by the
+  configured `NativeVerifier`'s owner, for a configured tenant's current
+  healthy epoch;
   `Reconcile` acknowledges a compromise or logout cascade once only when every
   tenant has a checkpoint observed at or after the request, within the
   freshness window and still on its healthy epoch, and every configured

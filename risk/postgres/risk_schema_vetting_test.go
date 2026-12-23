@@ -11,6 +11,7 @@ import (
 	"time"
 
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/risk"
 )
 
 // Every kernel contributor this package defines must declare its global
@@ -102,13 +103,15 @@ func TestGlobalCompromiseReconcilerRejectsInvalidConfiguration(t *testing.T) {
 	if r, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{}); err == nil || r != nil {
 		t.Fatal("zero reconciler configuration accepted")
 	}
-	valid := GlobalCompromiseReconcilerConfig{Journal: VelocityJournal{state: &velocityJournal{schemaName: "risk_store"}},
+	_, _, _, native := risk.NewVelocityRecoveryAuthorities()
+	valid := GlobalCompromiseReconcilerConfig{Journal: VelocityJournal{state: &velocityJournal{schemaName: "risk_store"}}, NativeVerifier: native,
 		Contract: kernel.StatusConsumerContract{Version: 1, Fingerprint: [32]byte{1}}, Tenants: []string{"b", "a"}, RiskSchemas: []string{"risk_store", "hibp_lifecycle"}, Freshness: time.Minute}
 	r, err := NewGlobalCompromiseReconciler(valid)
 	if err != nil || !slices.Equal(r.state.tenants, []string{"a", "b"}) || !slices.Equal(r.state.schemas, []string{"hibp_lifecycle", "risk_store"}) {
 		t.Fatal("valid configuration not normalized", err)
 	}
 	for name, mutate := range map[string]func(*GlobalCompromiseReconcilerConfig){
+		"no native verifier":     func(c *GlobalCompromiseReconcilerConfig) { c.NativeVerifier = risk.VelocityNativeVerifier{} },
 		"no risk schemas":        func(c *GlobalCompromiseReconcilerConfig) { c.RiskSchemas = nil },
 		"duplicate risk schema":  func(c *GlobalCompromiseReconcilerConfig) { c.RiskSchemas = []string{"risk_store", "risk_store"} },
 		"journal schema missing": func(c *GlobalCompromiseReconcilerConfig) { c.RiskSchemas = []string{"hibp_lifecycle"} },

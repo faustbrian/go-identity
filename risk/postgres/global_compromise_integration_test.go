@@ -15,6 +15,7 @@ import (
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/risk"
 	identityoutbox "github.com/faustbrian/go-transactional-outbox/postgres/identity"
 	"github.com/jackc/pgx/v5"
 )
@@ -32,6 +33,7 @@ type globalCascadeFixture struct {
 	ctx        context.Context
 	config     VelocityJournalConfig
 	journal    VelocityJournal
+	native     risk.VelocityNativeVerifier
 	contract   kernel.StatusConsumerContract
 	reconciler *GlobalCompromiseReconciler
 	scope      kernel.RiskGlobalConsumerScope
@@ -163,11 +165,15 @@ func newGlobalCascadeFixture(t *testing.T, reason identity.GlobalAuthorityAdvanc
 	if err != nil || result.GlobalAuthorityAdvance == nil {
 		t.Fatal("global authority advance did not commit", err)
 	}
-	reconciler, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: journal, Contract: contracts["identity/risk"], Tenants: []string{tenant}, RiskSchemas: []string{"risk_store"}, Freshness: time.Minute})
+	native, err := f.native.Verifier()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return globalCascadeFixture{ctx: ctx, config: config, journal: journal, contract: contracts["identity/risk"], reconciler: reconciler,
+	reconciler, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: journal, NativeVerifier: native, Contract: contracts["identity/risk"], Tenants: []string{tenant}, RiskSchemas: []string{"risk_store"}, Freshness: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return globalCascadeFixture{ctx: ctx, config: config, journal: journal, native: native, contract: contracts["identity/risk"], reconciler: reconciler,
 		scope:  kernel.RiskGlobalConsumerScope{AuthorityID: "deployment-a", CascadeID: result.GlobalAuthorityAdvance.CascadeID, SourceCommandID: command},
 		tenant: tenant, healthy: healthy, activation: f}
 }
@@ -181,8 +187,29 @@ func (f globalCascadeFixture) primaryNow(t *testing.T) time.Time {
 	return now.UTC()
 }
 
-func (f globalCascadeFixture) observation(at time.Time) GlobalCompromiseObservation {
-	return GlobalCompromiseObservation{CascadeID: f.scope.CascadeID, Tenant: f.tenant, Epoch: f.activation.l.state.epoch, ObservedAt: at.UTC()}
+// observe seals an observation of a's current chain for the cascade through
+// a's simulated native owner, dated by the primary's eligibility check.
+func observe(t *testing.T, ctx context.Context, a velocityActivationCase, healthy VelocityHealthy, cascade identity.CascadeID) risk.VelocityGlobalObservation {
+	t.Helper()
+	eligibility, err := a.r.OwnedEligibility(ctx, healthy, a.owned, a.closed, a.published, a.confirmed, a.ack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, _, err := a.native.ObserveGlobal(ctx, cascade, a.owned, a.closed, a.published, a.confirmed, a.ack, eligibility)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The simulated native read succeeds; release is the post-read bracket.
+	o, err := a.native.ReleaseGlobal(ctx, opened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
+func (f globalCascadeFixture) observation(t *testing.T) risk.VelocityGlobalObservation {
+	t.Helper()
+	return observe(t, f.ctx, f.activation, f.healthy, f.scope.CascadeID)
 }
 
 func (f globalCascadeFixture) consumerState(t *testing.T) string {
@@ -204,56 +231,78 @@ func TestGlobalCompromiseReconcilerAcknowledgesOnlyWithFreshProof(t *testing.T) 
 	}
 	pending("no checkpoint")
 
-	var requested time.Time
-	if err := f.config.Pool.Raw().QueryRow(f.ctx, `SELECT requested_at FROM identity.global_authority_cascades WHERE cascade_id=$1`, string(f.scope.CascadeID)).Scan(&requested); err != nil {
-		t.Fatal(err)
-	}
 	// A read whose pre-read time precedes the request is not fresh, even if
 	// it completed (and was recorded) after the request.
-	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(requested.Add(-time.Millisecond))); err != nil {
+	early := f.observation(t)
+	if _, err := f.config.Pool.Raw().Exec(f.ctx, `UPDATE identity.global_authority_cascades SET requested_at=clock_timestamp() WHERE cascade_id=$1`, string(f.scope.CascadeID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, early); err != nil {
 		t.Fatal(err)
 	}
 	pending("pre-request observation")
 
-	// Foreign tenants, future times and non-UTC times are refused outright.
-	other := f.observation(f.primaryNow(t))
-	other.Tenant = "other-tenant"
+	// Foreign-sealed, zero and other-cascade observations are refused outright;
+	// a plain struct cannot be presented at all.
 	var invalid identity.InvalidInputError
-	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, other); !errors.As(err, &invalid) {
-		t.Fatal("checkpoint for a different tenant accepted", err)
+	foreignGraph := prepareEmptyVelocityActivation(t, f.ctx, f.journal, f.tenant+"x", [16]byte{223}, 20*time.Second)
+	foreignHealthy, err := foreignGraph.activate(f.ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t).Add(time.Hour))); !errors.Is(err, ErrGlobalCompromisePending) {
-		t.Fatal("future-dated checkpoint accepted", err)
+	forged := observe(t, f.ctx, foreignGraph, foreignHealthy, f.scope.CascadeID)
+	both, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: f.journal, NativeVerifier: f.native, Contract: f.contract, Tenants: []string{f.tenant, f.tenant + "x"}, RiskSchemas: []string{"risk_store"}, Freshness: time.Minute})
+	if err != nil {
+		t.Fatal(err)
 	}
-	local := f.observation(f.primaryNow(t))
-	local.ObservedAt = local.ObservedAt.In(time.FixedZone("UTC+2", 2*60*60))
-	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, local); !errors.As(err, &invalid) {
-		t.Fatal("non-UTC checkpoint accepted", err)
+	if err := both.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, forged); !errors.As(err, &invalid) {
+		t.Fatal("observation sealed by another native owner accepted", err)
+	}
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, risk.VelocityGlobalObservation{}); !errors.As(err, &invalid) {
+		t.Fatal("zero observation accepted", err)
+	}
+	// The same native owner observing the same configured tenant through a
+	// journal of another namespace does not count for this journal.
+	otherConfig := f.config
+	otherConfig.Namespace = f.config.Namespace + "-other"
+	otherJournal, err := NewVelocityJournal(otherConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherRecovery, err := NewVelocityRecovery(VelocityRecoveryConfig{Journal: otherJournal, MaximumWindow: time.Hour, LeaseDuration: 20 * time.Second,
+		JournalIssuer: f.activation.r.state.journalIssuer, NativeVerifier: f.activation.r.state.nativeVerifier})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherNamespace := prepareEmptyVelocityActivationWithOwner(t, f.ctx, otherRecovery, f.activation.native, f.tenant, [16]byte{224})
+	otherHealthy, err := otherNamespace.activate(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, observe(t, f.ctx, otherNamespace, otherHealthy, f.scope.CascadeID)); !errors.As(err, &invalid) {
+		t.Fatal("observation of another namespace accepted", err)
 	}
 	foreignCascade, err := identity.NewCascadeID()
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreign := f.observation(f.primaryNow(t))
-	foreign.CascadeID = foreignCascade
-	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, foreign); !errors.As(err, &invalid) {
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, observe(t, f.ctx, f.activation, f.healthy, foreignCascade)); !errors.As(err, &invalid) {
 		t.Fatal("checkpoint of another cascade accepted", err)
 	}
 	// A durable, fresh, healthy checkpoint of another cascade does not count
 	// for this one.
 	if _, err := f.config.Pool.Raw().Exec(f.ctx, `INSERT INTO risk_store.global_compromise_checkpoints(cascade_id,tenant_id,namespace_digest,epoch,observed_at)
- SELECT $1,tenant_id,namespace_digest,epoch,clock_timestamp() FROM risk_store.velocity_epochs WHERE tenant_id=$2 AND state='healthy'`, string(foreignCascade), f.tenant); err != nil {
+ SELECT $1,tenant_id,namespace_digest,epoch,clock_timestamp() FROM risk_store.velocity_epochs WHERE tenant_id=$2 AND namespace_digest=$3 AND state='healthy'`, string(foreignCascade), f.tenant, f.journal.state.namespace); err != nil {
 		t.Fatal(err)
 	}
 	pending("checkpoint of another cascade")
 
 	// A fresh post-request checkpoint plus a vetted schema acknowledges once.
-	fresh := f.primaryNow(t)
-	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(fresh)); err != nil {
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.observation(t)); err != nil {
 		t.Fatal(err)
 	}
 	// An older observation never replaces the newer one.
-	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(requested.Add(-time.Second))); err != nil {
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, early); err != nil {
 		t.Fatal(err)
 	}
 	// An unvetted schema blocks the acknowledgement.
@@ -281,9 +330,11 @@ func TestGlobalCompromiseReconcilerAcknowledgesOnlyWithFreshProof(t *testing.T) 
 
 func TestGlobalCompromiseReconcilerRetiresLostOrStaleCheckpoints(t *testing.T) {
 	f := newGlobalCascadeFixture(t, identity.GlobalAuthorityCompromise)
-	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); err != nil {
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.observation(t)); err != nil {
 		t.Fatal(err)
 	}
+	// An observation sealed while healthy but presented after continuity loss.
+	late := f.observation(t)
 	// Continuity loss after the checkpoint: the epoch is no longer healthy,
 	// so its observation no longer counts.
 	if err := f.activation.r.InvalidateHealthy(f.ctx, f.healthy); err != nil {
@@ -293,18 +344,18 @@ func TestGlobalCompromiseReconcilerRetiresLostOrStaleCheckpoints(t *testing.T) {
 		t.Fatal("checkpoint of a no-longer-healthy epoch acknowledged", err)
 	}
 	// A checkpoint for an epoch that is not healthy cannot be recorded.
-	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); !errors.Is(err, ErrGlobalCompromisePending) {
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, late); !errors.Is(err, ErrGlobalCompromisePending) {
 		t.Fatal("checkpoint of an unhealthy epoch recorded", err)
 	}
 }
 
 func TestGlobalCompromiseReconcilerStaleWindow(t *testing.T) {
 	f := newGlobalCascadeFixture(t, identity.GlobalAuthorityCompromise)
-	short, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: f.journal, Contract: f.contract, Tenants: []string{f.tenant}, RiskSchemas: []string{"risk_store"}, Freshness: time.Second})
+	short, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: f.journal, NativeVerifier: f.native, Contract: f.contract, Tenants: []string{f.tenant}, RiskSchemas: []string{"risk_store"}, Freshness: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := short.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); err != nil {
+	if err := short.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.observation(t)); err != nil {
 		t.Fatal(err)
 	}
 	timer := time.NewTimer(1100 * time.Millisecond)
@@ -316,7 +367,7 @@ func TestGlobalCompromiseReconcilerStaleWindow(t *testing.T) {
 	if _, err := short.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); !errors.Is(err, ErrGlobalCompromisePending) || f.consumerState(t) != "pending" {
 		t.Fatal("stale checkpoint acknowledged", err)
 	}
-	if err := short.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); err != nil {
+	if err := short.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.observation(t)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := short.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); err != nil {
@@ -326,7 +377,7 @@ func TestGlobalCompromiseReconcilerStaleWindow(t *testing.T) {
 
 func TestGlobalLogoutReconcilerAcknowledgesByTheSameProof(t *testing.T) {
 	f := newGlobalCascadeFixture(t, identity.GlobalAuthorityLogout)
-	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalLogoutCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); err != nil {
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalLogoutCascade, f.scope, f.observation(t)); err != nil {
 		t.Fatal(err)
 	}
 	var forbidden identity.ForbiddenError
@@ -346,22 +397,28 @@ func TestGlobalCompromiseReconcilerRequiresEveryConfiguredTenant(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := string(secondID)
-	other := prepareEmptyVelocityActivation(t, f.ctx, f.journal, second, [16]byte{222}, 20*time.Second)
-	if _, err := other.activate(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	both, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: f.journal, Contract: f.contract, Tenants: []string{f.tenant, second}, RiskSchemas: []string{"risk_store"}, Freshness: time.Minute})
+	// The second tenant shares the first's native owner, as one risk/valkey
+	// owner serves every configured tenant.
+	other := prepareEmptyVelocityActivationWithOwner(t, f.ctx, f.activation.r, f.activation.native, second, [16]byte{222})
+	otherHealthy, err := other.activate(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := both.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); err != nil {
+	var invalid identity.InvalidInputError
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, observe(t, f.ctx, other, otherHealthy, f.scope.CascadeID)); !errors.As(err, &invalid) {
+		t.Fatal("checkpoint of an unconfigured tenant accepted", err)
+	}
+	both, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: f.journal, NativeVerifier: f.native, Contract: f.contract, Tenants: []string{f.tenant, second}, RiskSchemas: []string{"risk_store"}, Freshness: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := both.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.observation(t)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); !errors.Is(err, ErrGlobalCompromisePending) || f.consumerState(t) != "pending" {
 		t.Fatal("one of two configured tenants acknowledged", err)
 	}
-	observed := GlobalCompromiseObservation{CascadeID: f.scope.CascadeID, Tenant: second, Epoch: other.l.state.epoch, ObservedAt: f.primaryNow(t)}
-	if err := both.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, second, observed); err != nil {
+	if err := both.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, observe(t, f.ctx, other, otherHealthy, f.scope.CascadeID)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); err != nil || f.consumerState(t) != "applied" {
@@ -374,11 +431,11 @@ func TestGlobalCompromiseReconcilerVetsEveryRiskSchema(t *testing.T) {
 	if _, err := f.config.Pool.Raw().Exec(f.ctx, `CREATE SCHEMA hibp_extra; CREATE TABLE hibp_extra.unvetted(id integer)`); err != nil {
 		t.Fatal(err)
 	}
-	both, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: f.journal, Contract: f.contract, Tenants: []string{f.tenant}, RiskSchemas: []string{"hibp_extra", "risk_store"}, Freshness: time.Minute})
+	both, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: f.journal, NativeVerifier: f.native, Contract: f.contract, Tenants: []string{f.tenant}, RiskSchemas: []string{"hibp_extra", "risk_store"}, Freshness: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := both.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); err != nil {
+	if err := both.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.observation(t)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); !errors.Is(err, ErrGlobalCompromisePending) || f.consumerState(t) != "pending" {
@@ -419,14 +476,17 @@ func TestGlobalCompromiseReconcilerHoldsTenantScopeLocks(t *testing.T) {
 		t.Cleanup(cancel)
 		return ctx
 	}
+	// Observe first: the observation's own eligibility check takes the same
+	// scope lock.
+	observed := f.observation(t)
 	recovery := hold()
-	if err := f.reconciler.RecordCheckpoint(blocked(), GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); !errors.Is(err, context.DeadlineExceeded) {
+	if err := f.reconciler.RecordCheckpoint(blocked(), GlobalCompromiseCascade, f.scope, observed); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("checkpoint recorded while recovery held the tenant scope, or its deadline was redacted", err)
 	}
 	if err := recovery.Rollback(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); err != nil {
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.observation(t)); err != nil {
 		t.Fatal(err)
 	}
 	recovery = hold()
@@ -438,7 +498,7 @@ func TestGlobalCompromiseReconcilerHoldsTenantScopeLocks(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(f.ctx)
 	cancel()
-	if err := f.reconciler.RecordCheckpoint(cancelled, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); !errors.Is(err, context.Canceled) {
+	if err := f.reconciler.RecordCheckpoint(cancelled, GlobalCompromiseCascade, f.scope, f.observation(t)); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled checkpoint lost its cancellation", err)
 	}
 	if _, err := f.reconciler.Reconcile(cancelled, GlobalCompromiseCascade, f.scope); !errors.Is(err, context.Canceled) {

@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/risk"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	"github.com/jackc/pgx/v5"
 )
@@ -28,31 +30,21 @@ const (
 	GlobalLogoutCascade
 )
 
-// GlobalCompromiseObservation is the risk/valkey subordinate checkpoint for
-// one tenant as the composition received it from the native owner:
-// GlobalCompromiseCheckpoint's Cascade, Tenant, Epoch and ObservedAt. It
-// carries no authority: the reconciler accepts it only for a configured
-// tenant whose current healthy epoch in this primary journal is the observed
-// epoch, and only while that remains true.
-type GlobalCompromiseObservation struct {
-	CascadeID  identity.CascadeID
-	Tenant     string
-	Epoch      [16]byte
-	ObservedAt time.Time
-}
-
 // GlobalCompromiseReconcilerConfig selects the primary journal, the frozen
 // identity/risk consumer contract, the exact configured velocity tenants and
 // the freshness window: an observation older than Freshness by the primary's
 // clock at acknowledgement no longer counts. RiskSchemas names every installed
 // risk schema on this primary, the journal's own included; each must prove no
-// global binding before the acknowledgement.
+// global binding before the acknowledgement. NativeVerifier is the risk/valkey
+// owner's paired native verifier (its PrimaryAuthorities): only observations
+// that owner sealed are accepted.
 type GlobalCompromiseReconcilerConfig struct {
-	Journal     VelocityJournal
-	Contract    kernel.StatusConsumerContract
-	Tenants     []string
-	RiskSchemas []string
-	Freshness   time.Duration
+	Journal        VelocityJournal
+	NativeVerifier risk.VelocityNativeVerifier
+	Contract       kernel.StatusConsumerContract
+	Tenants        []string
+	RiskSchemas    []string
+	Freshness      time.Duration
 }
 
 // GlobalCompromiseReconciler is the only production caller of the kernel's
@@ -69,6 +61,7 @@ type GlobalCompromiseReconcilerConfig struct {
 type GlobalCompromiseReconciler struct{ state *globalCompromiseReconciler }
 type globalCompromiseReconciler struct {
 	journal   *velocityJournal
+	verifier  risk.VelocityNativeVerifier
 	contract  kernel.StatusConsumerContract
 	tenants   []string
 	schemas   []string
@@ -90,7 +83,7 @@ var ErrGlobalCompromisePending = errors.New("risk/postgres: global cascade ackno
 // RiskGlobalConsumerMigrationSource first.
 func NewGlobalCompromiseReconciler(c GlobalCompromiseReconcilerConfig) (*GlobalCompromiseReconciler, error) {
 	invalid := identity.InvalidInputError{Field: "global_compromise_reconciler"}
-	if c.Journal.state == nil || c.Contract.Version == 0 || c.Contract.Fingerprint == ([32]byte{}) || len(c.Tenants) == 0 || len(c.Tenants) > 128 ||
+	if c.Journal.state == nil || c.NativeVerifier == (risk.VelocityNativeVerifier{}) || c.Contract.Version == 0 || c.Contract.Fingerprint == ([32]byte{}) || len(c.Tenants) == 0 || len(c.Tenants) > 128 ||
 		len(c.RiskSchemas) == 0 || len(c.RiskSchemas) > 16 || c.Freshness < time.Second || c.Freshness > time.Hour {
 		return nil, invalid
 	}
@@ -111,19 +104,25 @@ func NewGlobalCompromiseReconciler(c GlobalCompromiseReconcilerConfig) (*GlobalC
 	if !slices.Contains(schemas, c.Journal.state.schemaName) {
 		return nil, invalid
 	}
-	return &GlobalCompromiseReconciler{state: &globalCompromiseReconciler{journal: c.Journal.state, contract: c.Contract, tenants: tenants, schemas: schemas, freshness: c.Freshness}}, nil
+	return &GlobalCompromiseReconciler{state: &globalCompromiseReconciler{journal: c.Journal.state, verifier: c.NativeVerifier, contract: c.Contract, tenants: tenants, schemas: schemas, freshness: c.Freshness}}, nil
 }
 
 // RecordCheckpoint persists one subordinate checkpoint for the original
-// cascade and the configured tenant it was taken for. The observation's tenant
-// must equal that tenant, its epoch must be the tenant's current healthy
-// epoch, and its observed time must not be in the primary's future. A newer
+// cascade: risk/valkey's GlobalCompromiseCheckpoint.Observation, sealed by the
+// configured native owner. Its tenant must be configured, its namespace this
+// journal's, its cascade the scope's, its epoch the tenant's current healthy
+// epoch, and its observed time not in the primary's future. A newer
 // observation replaces an older one; an older one never replaces a newer one.
-func (r *GlobalCompromiseReconciler) RecordCheckpoint(ctx context.Context, event GlobalCascadeEvent, scope kernel.RiskGlobalConsumerScope, tenant string, o GlobalCompromiseObservation) error {
-	if r == nil || r.state == nil || ctx == nil || !r.configured(tenant) || o.Tenant != tenant || o.CascadeID != scope.CascadeID ||
+func (r *GlobalCompromiseReconciler) RecordCheckpoint(ctx context.Context, event GlobalCascadeEvent, scope kernel.RiskGlobalConsumerScope, observation risk.VelocityGlobalObservation) error {
+	if r == nil || r.state == nil || ctx == nil {
+		return identity.InvalidInputError{Field: "global_compromise_checkpoint"}
+	}
+	o, err := r.state.verifier.GlobalObservation(observation)
+	if err != nil || !r.configured(o.Tenant) || o.Cascade != scope.CascadeID || !bytes.Equal(o.Namespace[:], r.state.journal.namespace) ||
 		o.Epoch == ([16]byte{}) || o.ObservedAt.IsZero() || o.ObservedAt.Location() != time.UTC {
 		return identity.InvalidInputError{Field: "global_compromise_checkpoint"}
 	}
+	tenant := o.Tenant
 	return r.inTransaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := r.lock(ctx, tx, event, scope); err != nil {
 			return err
@@ -143,7 +142,7 @@ func (r *GlobalCompromiseReconciler) RecordCheckpoint(ctx context.Context, event
 		if _, err := tx.Exec(ctx, `INSERT INTO `+s.schema+`.global_compromise_checkpoints(cascade_id,tenant_id,namespace_digest,epoch,observed_at) VALUES($1,$2,$3,$4,$5)
  ON CONFLICT (cascade_id,tenant_id) DO UPDATE SET namespace_digest=excluded.namespace_digest,epoch=excluded.epoch,observed_at=excluded.observed_at
  WHERE `+s.schema+`.global_compromise_checkpoints.observed_at<excluded.observed_at`,
-			string(o.CascadeID), tenant, s.namespace, o.Epoch[:], o.ObservedAt); err != nil {
+			string(o.Cascade), tenant, s.namespace, o.Epoch[:], o.ObservedAt); err != nil {
 			return contextOrUnavailable(ctx)
 		}
 		return nil
