@@ -17,6 +17,22 @@ import (
 	"github.com/faustbrian/go-identity/session"
 )
 
+func TestCurrentSigninIdentifierAuthoritySplitsStaleFromAhead(t *testing.T) {
+	if err := currentSigninIdentifierAuthority(4, 4); err != nil {
+		t.Fatal("a current sign-in primary was refused", err)
+	}
+	// Minted before the current authority: a definite stale primary, refused
+	// as the rest of the primary read refuses.
+	if err := currentSigninIdentifierAuthority(4, 3); !errors.As(err, new(identity.ForbiddenError)) {
+		t.Fatal("a stale sign-in primary was not a definite refusal", err)
+	}
+	// Ahead of the current authority: an inconsistent or restored read, an
+	// outage and never a denial.
+	if err := currentSigninIdentifierAuthority(4, 5); !errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("a sign-in primary ahead of the current authority was not unavailable", err)
+	}
+}
+
 func TestCurrentIdentifierProofRefusesAStaleProofDefinitely(t *testing.T) {
 	proof := func(version uint64) session.AuthoritySnapshotSpec {
 		return session.AuthoritySnapshotSpec{Identifier: session.AuthorityBinding{Version: version}}
@@ -38,26 +54,23 @@ func TestCurrentIdentifierProofRefusesAStaleProofDefinitely(t *testing.T) {
 }
 
 // identifierVersionComparisons lists every raw comparison with an
-// .Identifier.Version in the package outside currentIdentifierProof, and why
-// it is not an action proof's identifier authority. Any new one must be added
-// here deliberately, or go through currentIdentifierProof.
+// .Identifier.Version in the package outside currentIdentifierProof and
+// currentSigninIdentifierAuthority, and why it is neither an action proof's
+// nor a sign-in primary's identifier authority. Any new one must be added
+// here deliberately, or go through one of those two helpers.
 var identifierVersionComparisons = map[string]string{
-	"email_management.go prepareManagedRequest previous.IdentifierVersion != old.Identifier.Version":                                              "identifier record version",
-	"email_otp_reset_request.go restoreEmailOTPResetSource o.IdentifierVersion != recipient.Identifier.Version":                                   "identifier record version",
-	"mfa_signin_primary_source.go ReadMFAPasswordPrimary identifiers.AuthorityVersion != a.Identifier.Version":                                    "signin primary snapshot, not an action proof",
-	"mfa_signin_primary_source.go ReadMFAPasswordPrimary recipient.Identifier.Version != primary.IdentifierVersion":                               "identifier record version",
-	"mfa_signin_primary_source.go ReadMFAPasswordPrimary recipient.IdentifierAuthorityVersion != a.Identifier.Version":                            "signin primary snapshot, not an action proof",
-	"phone_change_send.go prepareSend recipient.Identifier.Version != r.ExpectedIdentifierVersion":                                                "client identifier precondition",
-	"phone_reset_completion_phase.go current recipient.Identifier.Version != p.origin.IdentifierVersion":                                          "identifier record version",
-	"reset_phase.go current p.recipient.Identifier.Version != p.origin.IdentifierVersion":                                                         "identifier record version",
-	"reset_request_delivery.go generateResetRequestDeliveryMode origin.IdentifierVersion != recipient.Identifier.Version":                         "identifier record version",
-	"reset_request_output.go restoreOutput o.IdentifierVersion != recipient.Identifier.Version":                                                   "identifier record version",
-	"trusted_device_password_primary.go trustedDevicePasswordPrimaryEvidence recipient.Identifier.Version != primary.IdentifierVersion":           "identifier record version",
-	"trusted_device_password_primary.go trustedDevicePasswordPrimaryEvidence recipient.IdentifierAuthorityVersion != original.Identifier.Version": "signin primary snapshot, not an action proof",
-	"verification_mfa_output.go RestoreFeaturePreparation stored.Metadata.IdentifierVersion != p.input.recipient.Identifier.Version":              "identifier record version",
-	"verification_mfa_primary.go ReadMFAVerificationPrimary recipient.Identifier.Version != m.IdentifierVersion":                                  "identifier record version",
-	"verification_mfa_primary.go ReadMFAVerificationPrimary recipient.IdentifierAuthorityVersion != a.Identifier.Version":                         "signin primary snapshot, not an action proof",
-	"verification_signin_service.go VerificationConfirmAndSignin recipient.Identifier.Version != confirmation.Feature.AfterVersion":               "identifier record version",
+	"email_management.go prepareManagedRequest previous.IdentifierVersion != old.Identifier.Version":                                    "identifier record version",
+	"email_otp_reset_request.go restoreEmailOTPResetSource o.IdentifierVersion != recipient.Identifier.Version":                         "identifier record version",
+	"mfa_signin_primary_source.go ReadMFAPasswordPrimary recipient.Identifier.Version != primary.IdentifierVersion":                     "identifier record version",
+	"phone_change_send.go prepareSend recipient.Identifier.Version != r.ExpectedIdentifierVersion":                                      "client identifier precondition",
+	"phone_reset_completion_phase.go current recipient.Identifier.Version != p.origin.IdentifierVersion":                                "identifier record version",
+	"reset_phase.go current p.recipient.Identifier.Version != p.origin.IdentifierVersion":                                               "identifier record version",
+	"reset_request_delivery.go generateResetRequestDeliveryMode origin.IdentifierVersion != recipient.Identifier.Version":               "identifier record version",
+	"reset_request_output.go restoreOutput o.IdentifierVersion != recipient.Identifier.Version":                                         "identifier record version",
+	"trusted_device_password_primary.go trustedDevicePasswordPrimaryEvidence recipient.Identifier.Version != primary.IdentifierVersion": "identifier record version",
+	"verification_mfa_output.go RestoreFeaturePreparation stored.Metadata.IdentifierVersion != p.input.recipient.Identifier.Version":    "identifier record version",
+	"verification_mfa_primary.go ReadMFAVerificationPrimary recipient.Identifier.Version != m.IdentifierVersion":                        "identifier record version",
+	"verification_signin_service.go VerificationConfirmAndSignin recipient.Identifier.Version != confirmation.Feature.AfterVersion":     "identifier record version",
 }
 
 // Every action proof's identifier authority is compared through

@@ -20,3 +20,20 @@ func currentIdentifierProof(current uint64, proof session.AuthoritySnapshotSpec)
 		return nil
 	}
 }
+
+// currentSigninIdentifierAuthority compares the identifier authority a
+// sign-in primary was minted against with the user's current one. An older
+// snapshot is a definite stale primary, identity.ForbiddenError, as the rest
+// of the primary read refuses. A snapshot ahead of the current authority
+// means an inconsistent or restored primary read, identity.UnavailableError,
+// never a denial.
+func currentSigninIdentifierAuthority(current, snapshot uint64) error {
+	switch {
+	case snapshot < current:
+		return identity.ForbiddenError{}
+	case snapshot > current:
+		return identity.UnavailableError{}
+	default:
+		return nil
+	}
+}

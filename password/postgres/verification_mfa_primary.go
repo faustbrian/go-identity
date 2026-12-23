@@ -180,8 +180,11 @@ func (s *VerificationSigninService) ReadMFAVerificationPrimary(ctx context.Conte
 		break
 	}
 	a := stored.Authority
-	if recipient.Validate() != nil || recipient.Suppressed || recipient.User.ID != q.UserID || recipient.Identifier.ID != m.IdentifierID || recipient.Identifier.Version != m.IdentifierVersion || recipient.Verification.Version != m.VerificationVersion || recipient.UserAuthorityVersion != a.User.Version || recipient.IdentifierAuthorityVersion != a.Identifier.Version || recipient.CredentialAuthorityVersion != a.Credential.Version {
+	if recipient.Validate() != nil || recipient.Suppressed || recipient.User.ID != q.UserID || recipient.Identifier.ID != m.IdentifierID || recipient.Identifier.Version != m.IdentifierVersion || recipient.Verification.Version != m.VerificationVersion || recipient.UserAuthorityVersion != a.User.Version || recipient.CredentialAuthorityVersion != a.Credential.Version {
 		return deny()
+	}
+	if err := currentSigninIdentifierAuthority(recipient.IdentifierAuthorityVersion, a.Identifier.Version); err != nil {
+		return out, err
 	}
 	directory, err := s.signup.directory.GetDirectoryAuthority(ctx, kernel.DirectoryAuthorityQuery{GlobalAuthorityID: s.c.Profile.GlobalAuthorityID, TenantID: q.TenantID})
 	if err != nil {

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The MFA password, trusted-device and verification sign-in primaries
+  answer a current identifier authority behind the primary's snapshot with
+  `identity.UnavailableError` (an inconsistent or restored read) instead of
+  `identity.ForbiddenError`. An authority that moved past the snapshot is
+  still a definite `ForbiddenError`. Only the identifier authority is split;
+  the user, credential and other version terms still deny on any mismatch.
+
 - Refuse an action proof minted against an older identifier authority as
   `identity.ProofDeniedError` (403) instead of `identity.ForbiddenError`,
   which keyed preparation reported as unavailable (503). A proof ahead of

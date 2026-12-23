@@ -144,8 +144,11 @@ func (s *SigninService) ReadMFAPasswordPrimary(ctx context.Context, proof capabi
 		return MFAPasswordPrimary{}, err
 	}
 	now = s.c.Issuance.Clock.Now()
-	if !directory.Enabled || directory.GlobalVersion != a.Global.Version || directory.TenantVersion != a.Tenant.Version || identity.CheckCredentialAuthority(credential, ref, a.Credential.Version, now) != nil || identifiers.AuthorityVersion != a.Identifier.Version || credential.User.Status != identity.StatusActive || identifiers.User.Status != identity.StatusActive || policy.Version != a.Authorization.Version {
+	if !directory.Enabled || directory.GlobalVersion != a.Global.Version || directory.TenantVersion != a.Tenant.Version || identity.CheckCredentialAuthority(credential, ref, a.Credential.Version, now) != nil || credential.User.Status != identity.StatusActive || identifiers.User.Status != identity.StatusActive || policy.Version != a.Authorization.Version {
 		return deny()
+	}
+	if err := currentSigninIdentifierAuthority(identifiers.AuthorityVersion, a.Identifier.Version); err != nil {
+		return MFAPasswordPrimary{}, err
 	}
 	status, err := s.domain.GetStatus(ctx, identity.UserStatusQuery{TenantID: scope.TenantID, UserID: ref.UserID})
 	if err != nil {
@@ -177,8 +180,11 @@ func (s *SigninService) ReadMFAPasswordPrimary(ctx context.Context, proof capabi
 		}
 		break
 	}
-	if recipient.Validate() != nil || recipient.Suppressed || recipient.User.ID != ref.UserID || recipient.Identifier.ID != primary.IdentifierID || recipient.Identifier.Version != primary.IdentifierVersion || recipient.Verification.Version != primary.VerificationVersion || recipient.UserAuthorityVersion != a.User.Version || recipient.IdentifierAuthorityVersion != a.Identifier.Version || recipient.CredentialAuthorityVersion != a.Credential.Version {
+	if recipient.Validate() != nil || recipient.Suppressed || recipient.User.ID != ref.UserID || recipient.Identifier.ID != primary.IdentifierID || recipient.Identifier.Version != primary.IdentifierVersion || recipient.Verification.Version != primary.VerificationVersion || recipient.UserAuthorityVersion != a.User.Version || recipient.CredentialAuthorityVersion != a.Credential.Version {
 		return deny()
+	}
+	if err := currentSigninIdentifierAuthority(recipient.IdentifierAuthorityVersion, a.Identifier.Version); err != nil {
+		return MFAPasswordPrimary{}, err
 	}
 	authority, err := session.NewAuthoritySnapshot(a)
 	if err != nil {

@@ -74,8 +74,11 @@ func (s *SigninService) trustedDevicePasswordPrimaryEvidence(wire, storedDigest 
 			return deny()
 		}
 	}
-	if recipient.Validate() != nil || recipient.Suppressed || recipient.Query.TenantID != scope.TenantID || recipient.Query.UserID != "" || recipient.Query.Kind != kind || recipient.Query.Eligibility != kernel.RecipientVerified || recipient.User.ID != record.UserID || recipient.Identifier.ID != primary.IdentifierID || recipient.Identifier.Version != primary.IdentifierVersion || recipient.Verification.Version != primary.VerificationVersion || recipient.UserAuthorityVersion != original.User.Version || recipient.IdentifierAuthorityVersion != original.Identifier.Version || recipient.CredentialAuthorityVersion != original.Credential.Version {
+	if recipient.Validate() != nil || recipient.Suppressed || recipient.Query.TenantID != scope.TenantID || recipient.Query.UserID != "" || recipient.Query.Kind != kind || recipient.Query.Eligibility != kernel.RecipientVerified || recipient.User.ID != record.UserID || recipient.Identifier.ID != primary.IdentifierID || recipient.Identifier.Version != primary.IdentifierVersion || recipient.Verification.Version != primary.VerificationVersion || recipient.UserAuthorityVersion != original.User.Version || recipient.CredentialAuthorityVersion != original.Credential.Version {
 		return deny()
+	}
+	if err := currentSigninIdentifierAuthority(recipient.IdentifierAuthorityVersion, original.Identifier.Version); err != nil {
+		return mfaSigninPrimary{}, err
 	}
 	return primary, nil
 }
