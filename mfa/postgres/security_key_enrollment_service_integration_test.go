@@ -159,12 +159,12 @@ func (p *securityKeyServicePrimary) RestoreSecurityKeyEnrollment(_ context.Conte
 	}
 	return securityKeyServicePrimaryCustody{p.enrollment, p.session}, nil
 }
-func (p *securityKeyServicePrimary) RequireSecurityKeySession(_ context.Context, _ identity.TenantID, _ bearerauth.BearerCredential, user identity.UserID, sessionID string, version uint64) error {
+func (p *securityKeyServicePrimary) AuthenticateSecurityKeySession(_ context.Context, _ identity.TenantID, _ bearerauth.BearerCredential, _ session.CSRFToken, user identity.UserID) (string, uint64, error) {
 	spec, err := p.session.Bindings()
-	if err != nil || spec.UserID != user || spec.SessionID != sessionID || spec.Version != version {
-		return identity.ForbiddenError{}
+	if err != nil || spec.UserID != user {
+		return "", 0, identity.ForbiddenError{}
 	}
-	return nil
+	return spec.SessionID, spec.Version, nil
 }
 func (p *securityKeyServicePrimary) RestoreSecurityKeyActivation(_ context.Context, _ SecurityKeyVerifyRequest, id, parent identity.CommandID, factor string, snapshot []byte) (SecurityKeyActivationPrimary, error) {
 	p.activations++

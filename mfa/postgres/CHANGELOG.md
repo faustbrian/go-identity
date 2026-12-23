@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- SecurityKeyEnrollmentPrimarySource gains RequireSecurityKeySession. A
-  verify, including a retry, discloses its outcome only after the bearer
-  resolves to the original user's unrevoked session at the version the
-  options command was admitted with.
+- SecurityKeyEnrollmentPrimarySource gains AuthenticateSecurityKeySession.
+  Verify authenticates the current session and CSRF synchronizer before
+  admission, and discloses an outcome only to the original user's unrevoked
+  session at the version the options command was admitted with. Refused
+  options and verify retries return the command ID at most.
 
 - Add `RequireOrganizationActorTOTPSessionFactor`, which fences the acting
   user's original TOTP enrollment and factor generation in native

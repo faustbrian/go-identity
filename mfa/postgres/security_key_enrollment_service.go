@@ -73,10 +73,11 @@ type SecurityKeyEnrollmentPrimarySource interface {
 	PrepareSecurityKeyEnrollment(context.Context, SecurityKeyOptionsRequest, identity.CommandID, string) (SecurityKeyEnrollmentPrimary, error)
 	RestoreSecurityKeyEnrollment(context.Context, SecurityKeyOptionsRequest, identity.CommandID, string, []byte) (SecurityKeyEnrollmentPrimary, error)
 	RestoreSecurityKeyActivation(context.Context, SecurityKeyVerifyRequest, identity.CommandID, identity.CommandID, string, []byte) (SecurityKeyActivationPrimary, error)
-	// RequireSecurityKeySession requires the bearer to resolve to the user's
-	// unrevoked session with the given ID at the given version. A verify retry
-	// calls it before it discloses the original command's outcome.
-	RequireSecurityKeySession(context.Context, identity.TenantID, bearerauth.BearerCredential, identity.UserID, string, uint64) error
+	// AuthenticateSecurityKeySession resolves the bearer to the user's current
+	// unrevoked session, checks its CSRF synchronizer, and returns the session
+	// ID and version. Verify calls it before admitting the request, so a
+	// refused caller writes nothing and learns nothing.
+	AuthenticateSecurityKeySession(context.Context, identity.TenantID, bearerauth.BearerCredential, session.CSRFToken, identity.UserID) (string, uint64, error)
 }
 
 // SecurityKeyEnrollmentConfig selects native security-key second-factor
@@ -370,12 +371,13 @@ func (s *SecurityKeyEnrollmentService) BeginEnrollment(ctx context.Context, r Se
 		return out, err
 	}
 	q.RecordID = p.input.FactorID
-	out.FactorID, out.ExpiresAt = p.input.FactorID, p.input.CreatedAt.Add(state.config.TTL)
 	// The original primary is restored first, so recovery of an interrupted
-	// original attempt reconciles its exact primary one-use marker.
+	// original attempt reconciles its exact primary one-use marker. A caller
+	// it refuses learns nothing of the original command but its ID.
 	if p.primary, err = state.config.Primary.RestoreSecurityKeyEnrollment(ctx, r, id, p.input.FactorID, p.input.Primary); err != nil {
-		return out, err
+		return SecurityKeyOptionsResult{CommandID: id}, err
 	}
+	out.FactorID, out.ExpiresAt = p.input.FactorID, p.input.CreatedAt.Add(state.config.TTL)
 	receipt, found, err := securityKeyMetadata(ctx, coordinator, q, r.Caller)
 	if found {
 		out.Replayed, out.Outcome = true, receipt.Outcome
@@ -430,6 +432,12 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 	}
 	ctx, stop := context.WithTimeout(ctx, state.config.MaximumDuration)
 	defer stop()
+	// Authenticate the current session and synchronizer before admission, so
+	// a refused caller writes no request-key rows and learns no outcome.
+	sessionID, sessionVersion, err := state.config.Primary.AuthenticateSecurityKeySession(ctx, r.TenantID, r.Session, r.CSRFToken, user)
+	if err != nil {
+		return SecurityKeyVerifyResult{}, err
+	}
 	p := &securityKeyActivationPhase{state: state, request: r, user: user, parent: parent}
 	defer p.destroy()
 	coordinator, contributors, err := state.coordinator(p)
@@ -464,12 +472,12 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 	if err := p.restoreInput(ctx, binding, wire); err != nil {
 		return out, err
 	}
-	out.FactorID = p.input.FactorID
-	// A retry discloses the original outcome only to the original session,
-	// still unrevoked at the version the verify was admitted with.
-	if err := state.config.Primary.RequireSecurityKeySession(ctx, r.TenantID, r.Session, user, p.input.SessionID, p.input.SessionVersion); err != nil {
-		return out, err
+	// The original outcome belongs to the original session at the version
+	// the options command was admitted with; anyone else gets no metadata.
+	if sessionID != p.input.SessionID || sessionVersion != p.input.SessionVersion {
+		return SecurityKeyVerifyResult{CommandID: id}, identity.ForbiddenError{}
 	}
+	out.FactorID = p.input.FactorID
 	q := identity.RecoveryQuery{CommandID: id, TenantID: r.TenantID, UserID: user, ActorID: identity.ActorID(user), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, RecordID: p.input.FactorID}
 	receipt, found, err := securityKeyMetadata(ctx, coordinator, q, r.Caller)
 	if found {
