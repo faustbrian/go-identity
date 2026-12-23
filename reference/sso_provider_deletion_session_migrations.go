@@ -13,6 +13,14 @@ import (
 const ssoProviderDeletionSessionSourceHistory = "identity_sso_provider_deletion_session_sources"
 const ssoProviderDeletionSessionOwnerHistory = "identity_sso_provider_deletion_session_owner"
 
+// Every session_revocations purpose guard name the native selector may extend.
+var ssoProviderDeletionSessionRevocationGuards = []string{
+	"session_revocations.session_revocations_purpose_check",
+	"session_revocations.session_revocations_purpose_oidc_v1",
+	"session_revocations." + enterpriseOIDCLogoutSessionConstraint,
+	"session_revocations." + enterpriseSAMLLogoutStartConstraint,
+}
+
 // SSOProviderDeletionSessionIndexNamespace retains the native concurrent SP
 // inventory index independently of the transactional Reference migration plan.
 const SSOProviderDeletionSessionIndexNamespace = "identity_sso_provider_deletion_session_idx"
@@ -38,22 +46,15 @@ func (s StoreSet) ssoProviderDeletionSessionMigrationCatalog(ctx context.Context
 			return nil, err
 		}
 	}
-	// The native expansion retains the installed predecessor's full predicate
-	// and name. Co-selected SAML/logout histories must remain valid siblings.
-	predecessor := "session_revocations_purpose_check"
-	for _, history := range catalog {
-		if history.namespace == enterpriseOIDCLogoutSessionHistory {
-			predecessor = enterpriseOIDCLogoutSessionConstraint
-		}
-		if history.namespace == "identity_enterprise_saml_logout_start_session" {
-			predecessor = enterpriseSAMLLogoutStartConstraint
-		}
-	}
+	// The native selector picks the sole installed purpose guard when it runs,
+	// so this history's SQL and checksums do not depend on which enterprise
+	// logout histories are co-selected or installed before or after it. The
+	// guard accepts any known guard name that already admits the purpose.
 	schema := selected.owner.provider.Session.Schema
 	sessions := migrationHistory{namespace: ssoProviderDeletionSessionOwnerHistory, owners: map[migrations.Version]ModuleID{}}
 	if err := appendEnterpriseMigration(ctx, &sessions, "identity/session/postgres",
-		sessionpg.SSOProviderDeletionSessionRevocationMigrationSource{Schema: schema, Version: 1, ValidationVersion: 2, PreviousConstraint: predecessor},
-		migrationGuard{version: 1, schema: schema, constraints: []string{"session_revocations." + predecessor},
+		sessionpg.SSOProviderDeletionSessionRevocationMigrationSource{Schema: schema, Version: 1, ValidationVersion: 2},
+		migrationGuard{version: 1, schema: schema, constraints: slices.Clone(ssoProviderDeletionSessionRevocationGuards),
 			constraintValue: "identity.sso.provider-deletion.session-revoke"}); err != nil {
 		return nil, err
 	}

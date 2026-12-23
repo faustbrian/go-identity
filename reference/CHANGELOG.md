@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Provider-deletion session storage now uses the native order-independent
+  purpose-guard selector. Selecting enterprise OIDC or SAML logout before or
+  after provider deletion no longer changes the installed history's SQL or
+  checksum, which `BuildStatus` used to report as incompatible. The guard
+  accepts any known purpose-guard name that admits the deletion purpose,
+  and readiness treats it as one of the mutually exclusive purpose guards.
+  A database that applied the earlier provider-deletion session steps
+  (versions 1 and 2) is marked `MigrationIncompatible` and refuses to boot
+  until its ledger checksums are repaired. This is pre-release and no
+  deployed environment has applied those steps. Pins session/postgres
+  ba1865c4.
+
 - OTP send and Magic-link request report a journaled risk denial as 403
   `denied` and a risk throttle as 429 `rate_limited` with `Retry-After`; a
   same-key retry returns the same refusal. Localized OTP send catalogs need
