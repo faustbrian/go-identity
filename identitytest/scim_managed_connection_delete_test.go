@@ -171,11 +171,15 @@ func TestIdentitytestSCIMManagedConnectionDeleteLifetimeAndCancellation(t *testi
 	if response, err := identitytest.IdentitytestSCIMManagedConnectionDelete(t, t.Context(), expired); response != nil || err == nil {
 		t.Fatal("connection deletion accepted closed fixture")
 	}
+	// The handler holds every body until cleanup, even after its request ends,
+	// so no read can meet a clean end of body; only a client timeout ends one.
+	release := make(chan struct{})
 	request := scimManagedConnectionDeleteRequest(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		w.(http.Flusher).Flush()
-		<-r.Context().Done()
+		<-release
 	}))
+	t.Cleanup(func() { close(release) })
 	var response *http.Response
 	t.Run("response lifetime", func(t *testing.T) {
 		var err error
@@ -194,9 +198,8 @@ func TestIdentitytestSCIMManagedConnectionDeleteLifetimeAndCancellation(t *testi
 	if _, err := response.Body.Read(make([]byte, 1)); err == nil {
 		t.Fatal("connection deletion cleanup failed to close response")
 	}
-	// Long enough for the headers under -race and load; the handler holds the
-	// body until the request ends, so only the client timeout can end the read,
-	// well before the 8s response bound.
+	// Long enough for the headers under -race and load; the held body leaves
+	// only the client timeout to end the read, well before the 8s response bound.
 	request.Client.Timeout = 1500 * time.Millisecond
 	started := time.Now()
 	response, err := identitytest.IdentitytestSCIMManagedConnectionDelete(t, t.Context(), request)
