@@ -35,6 +35,23 @@ func (TokenCredential) MarshalJSON() ([]byte, error) { return nil, failure(Inval
 // MarshalText refuses credential serialization.
 func (TokenCredential) MarshalText() ([]byte, error) { return nil, failure(InvalidInput, nil) }
 
+// TokenCredentialVerifier is a provider that can verify directly presented
+// ID tokens. AcceptsTokenCredentials reports whether this configuration
+// enables them; a token-mode signin-start is refused when it does not.
+type TokenCredentialVerifier interface {
+	Provider
+	AcceptsTokenCredentials() bool
+	VerifyTokenCredential(context.Context, TokenCredential, string, time.Time) (ProviderIdentity, error)
+}
+
+// AcceptsTokenCredentials reports whether VerifyTokenCredential can accept any
+// token: a ready generic profile with at least one platform audience.
+func (p *OIDCProvider) AcceptsTokenCredentials() bool {
+	return p != nil && p.ready() && !p.googleAccounts && len(p.config.PlatformAudiences) > 0
+}
+
+var _ TokenCredentialVerifier = (*OIDCProvider)(nil)
+
 // singleAudience reports whether the validated payload names exactly one aud.
 func singleAudience(token []byte) bool {
 	parts := bytes.Split(token, []byte("."))

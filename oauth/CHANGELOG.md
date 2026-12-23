@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add the direct-token signin contracts: `SigninStartRequest.TokenMode`, the
+  `State` and `Nonce` that a token-mode start returns, `NewTokenCallback` for
+  the state-only callback variant, `SigninTokenRequest`, and
+  `TokenCredentialVerifier` with `OIDCProvider.AcceptsTokenCredentials`.
+  `SigninCallbackRequest` accepts exactly one of success, denial or token, and
+  the account-link `CallbackRequest` refuses the token variant.
+
 - Add the RP-Initiated Logout profile: `OIDCConfig.EndSessionEndpoint` and
   an exact `PostLogoutRedirectURIs` allowlist (at most 8, HTTPS), carried by
   `ProviderProfile` and omitted when absent so existing profile bytes are

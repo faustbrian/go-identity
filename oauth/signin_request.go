@@ -26,11 +26,16 @@ type SigninStartRequest struct {
 	Callback, ErrorCallback ValidatedCallbackURL
 	Scopes                  ScopeSet
 	SignupDisabled          bool
-	IdempotencyKey          identity.IdempotencyKey
-	FlowID                  identity.PreAuthTransactionID
-	FlowCookie              auth.BearerCredential
-	Remember                session.RememberPolicy
-	Caller                  authorization.DecisionContext
+	// TokenMode selects the direct-token profile: the result returns State and
+	// Nonce for a platform client instead of a provider redirect, and only
+	// SigninToken can complete the transaction. Redirect-mode transactions are
+	// never completed by SigninToken, nor token-mode ones by the callback.
+	TokenMode      bool
+	IdempotencyKey identity.IdempotencyKey
+	FlowID         identity.PreAuthTransactionID
+	FlowCookie     auth.BearerCredential
+	Remember       session.RememberPolicy
+	Caller         authorization.DecisionContext
 	// Device is the bounded browser identity established by trusted transport,
 	// never a provider claim or arbitrary request-body override. It remains a
 	// separate abuse dimension from this one login flow's random identifier.
@@ -64,8 +69,12 @@ func (r SigninStartRequest) Validate() error {
 // transaction to its browser. It is not provider authentication or a session.
 // RedirectURI carries original state/nonce; never log it. Expiry is not renewed
 // by replay or delivery. No raw browser cookie is returned by this operation.
+// A token-mode start returns State and Nonce instead and leaves RedirectURI
+// zero: the platform client asks the provider for an ID token bound to Nonce
+// and presents it with State to SigninToken. Both are one-use secrets.
 type SigninStartResult struct {
 	RedirectURI   url.URL
+	State, Nonce  string
 	TransactionID string
 	ExpiresAt     time.Time
 }
@@ -98,3 +107,43 @@ func (SigninStartResult) MarshalJSON() ([]byte, error) { return nil, failure(Inv
 
 // MarshalText rejects implicit authorization URL export.
 func (SigninStartResult) MarshalText() ([]byte, error) { return nil, failure(InvalidInput, nil) }
+
+// SigninTokenRequest completes a token-mode signin-start with a provider ID
+// token presented directly by a platform client. State selects the original
+// transaction, whose one-use nonce the token must carry; the caller cannot
+// supply a nonce, user, flow, Remember choice or callback. FlowCookie must be
+// the original preauth cookie. Origin, Network and Device are trusted transport
+// attribution. The caller owns Credential.IDToken and clears it after the call.
+type SigninTokenRequest struct {
+	TenantID                identity.TenantID
+	Provider                ProviderID
+	State                   string
+	Credential              TokenCredential
+	FlowCookie              auth.BearerCredential
+	Origin, Network, Device string
+}
+
+// Validate checks bounded shape only, without IO, state lookup or token
+// verification.
+func (r SigninTokenRequest) Validate() error {
+	if !identifier(string(r.Provider)) || !canonical32(r.State) || len(r.Credential.IDToken) < 1 || len(r.Credential.IDToken) > 16<<10 || !visible(r.Credential.Audience, 1, 1024) || !visible(r.Device, 1, 128) {
+		return failure(InvalidInput, nil)
+	}
+	return validateRPBrowser(r.TenantID, r.FlowCookie, r.Origin, r.Network)
+}
+
+// SigninTokenCompleter supplies native direct-token signin completion.
+type SigninTokenCompleter interface {
+	SigninToken(context.Context, SigninTokenRequest) (SigninCallbackResult, error)
+}
+
+// Format redacts the credential, state and browser custody.
+func (SigninTokenRequest) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("oauth.SigninTokenRequest(redacted)"))
+}
+
+// MarshalJSON rejects export of the credential and browser custody.
+func (SigninTokenRequest) MarshalJSON() ([]byte, error) { return nil, failure(InvalidInput, nil) }
+
+// MarshalText rejects text export of the credential and browser custody.
+func (SigninTokenRequest) MarshalText() ([]byte, error) { return nil, failure(InvalidInput, nil) }

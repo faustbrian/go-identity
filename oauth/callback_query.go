@@ -20,6 +20,7 @@ import (
 type QueryCallback struct {
 	input            identity.OAuthCallbackInput
 	denial           func() *queryDeniedState
+	token            func() *queryDeniedState
 	profile          ProviderProfile
 	success          bool
 	oauth2           *OAuth2UserInfoDetails
@@ -414,6 +415,24 @@ func (q QueryCallback) Profile() ProviderProfile { return queryProfileSnapshot(q
 // text is not exposed. Variant metadata remains readable after Destroy.
 func (q QueryCallback) Denied() bool { return q.denial != nil }
 
+// Token identifies the direct-token variant built by NewTokenCallback. It has
+// neither code input nor provider denial; the presented ID token travels
+// separately and is verified only by the native owner after state consumption.
+func (q QueryCallback) Token() bool { return q.token != nil }
+
+// NewTokenCallback builds the direct-token signin variant: the exact 43-byte
+// state a token-mode signin-start returned, under the trusted transaction-bound
+// generic OIDC profile. Like parsed callbacks it authenticates and reserves
+// nothing and performs no IO. The Google Accounts profile has no direct-token
+// variant. Destroy after bounded native processing.
+func NewTokenCallback(profile ProviderProfile, state string) (QueryCallback, error) {
+	if !queryProfileValid(profile) || profile.GoogleAccounts || !canonical32(state) {
+		return QueryCallback{}, failure(InvalidInput, nil)
+	}
+	owner := &queryDeniedState{value: []byte(state)}
+	return QueryCallback{token: func() *queryDeniedState { return owner }, profile: queryProfileSnapshot(profile), protocol: queryCallbackOIDC}, nil
+}
+
 // UseDeniedState lends one exact private state copy synchronously for native
 // transaction lookup/auditing only, never admission or proof. The consumer must
 // retain neither bytes nor copies or use them asynchronously. It must enforce
@@ -421,14 +440,24 @@ func (q QueryCallback) Denied() bool { return q.denial != nil }
 // destroyed, nil, cancelled, concurrent and reentrant borrows deny. No callback
 // runs under a lock; admitted borrows survive Destroy and clear on all exits.
 // Panics are suppressed; consumer error classification survives redacted errors.
-func (q QueryCallback) UseDeniedState(ctx context.Context, consume func(context.Context, []byte) error) (err error) {
-	if ctx == nil || consume == nil || q.denial == nil {
+func (q QueryCallback) UseDeniedState(ctx context.Context, consume func(context.Context, []byte) error) error {
+	return useQueryState(ctx, q.denial, consume)
+}
+
+// UseTokenState lends the token variant's exact state with the same borrow
+// rules as UseDeniedState. It is lookup custody only, never admission or proof.
+func (q QueryCallback) UseTokenState(ctx context.Context, consume func(context.Context, []byte) error) error {
+	return useQueryState(ctx, q.token, consume)
+}
+
+func useQueryState(ctx context.Context, state func() *queryDeniedState, consume func(context.Context, []byte) error) (err error) {
+	if ctx == nil || consume == nil || state == nil {
 		return failure(InvalidInput, ctx)
 	}
 	if ctx.Err() != nil {
 		return failure(Unavailable, ctx)
 	}
-	owner := q.denial()
+	owner := state()
 	owner.mu.Lock()
 	if owner.busy || len(owner.value) == 0 {
 		owner.mu.Unlock()
@@ -466,14 +495,16 @@ func (c queryStateCause) Unwrap() error { return c() }
 // idempotent and safe during a borrow; no asynchronous work is started or awaited.
 func (q QueryCallback) Destroy() {
 	q.input.Destroy()
-	if q.denial == nil {
-		return
+	for _, state := range []func() *queryDeniedState{q.denial, q.token} {
+		if state == nil {
+			continue
+		}
+		owner := state()
+		owner.mu.Lock()
+		clear(owner.value)
+		owner.value = nil
+		owner.mu.Unlock()
 	}
-	owner := q.denial()
-	owner.mu.Lock()
-	clear(owner.value)
-	owner.value = nil
-	owner.mu.Unlock()
 }
 
 // Format redacts all callback diagnostics.

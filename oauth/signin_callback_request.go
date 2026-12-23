@@ -21,14 +21,21 @@ type SigninCallbackRequest struct {
 	Origin, Network, Device string
 }
 
-// Validate bounds the selected query/S256 response and borrowed cookie without
-// IO, state authentication, provider exchange or choosing a local identity.
+// Validate bounds the selected query/S256 response, provider denial or
+// direct-token state, and the borrowed cookie, without IO, state
+// authentication, provider exchange or choosing a local identity.
 func (r SigninCallbackRequest) Validate() error {
 	if !r.Callback.validProfile() || !visible(r.Device, 1, 128) {
 		return failure(InvalidInput, nil)
 	}
 	_, success := r.Callback.Input()
-	if success == r.Callback.Denied() {
+	variants := 0
+	for _, selected := range []bool{success, r.Callback.Denied(), r.Callback.Token()} {
+		if selected {
+			variants++
+		}
+	}
+	if variants != 1 {
 		return failure(InvalidInput, nil)
 	}
 	return validateRPBrowser(r.TenantID, r.FlowCookie, r.Origin, r.Network)

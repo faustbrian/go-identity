@@ -36,7 +36,7 @@ func (r CallbackRequest) Validate() error {
 		return failure(InvalidInput, nil)
 	}
 	_, success := r.Callback.Input()
-	if success == r.Callback.Denied() {
+	if success == r.Callback.Denied() || r.Callback.Token() {
 		return failure(InvalidInput, nil)
 	}
 	return validateRPBrowser(r.TenantID, r.Session, r.Origin, r.Network)
