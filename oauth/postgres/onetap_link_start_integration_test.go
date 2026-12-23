@@ -180,12 +180,12 @@ ALTER TABLE onetap_sessions.session_issuances ADD CONSTRAINT session_issuances_p
 	}
 	query := kernel.CommandQueryPolicy{Authorization: oneTapLinkAllowPolicy{}, Clock: clock.System{}, PolicyVersion: 3}
 	profile := oneTapLinkPasswordProfile(c)
-	sc := passwordpg.SigninConfig{Repository: passwordpg.Config{MaximumDuration: 3 * time.Second, HashPolicy: hashPolicy},
+	sc := passwordpg.SigninConfig{Repository: passwordpg.Config{MaximumDuration: fixtureStepDeadline, HashPolicy: hashPolicy},
 		Verifier: password.VerifierConfig{Primitive: crypto, MaximumBytes: 128, Timeout: time.Second, DummyHash: hash, Now: time.Now}, Session: c.Session, Profile: profile,
 		Address: email.AddressPolicy{MaximumBytes: 512, Canonicalization: normalization}, FlowKeys: []session.DigestKey{flowKey},
-		Issuance: session.IssuerConfig{Clock: clock.System{}, MaximumDuration: 2 * time.Second, LookupKey: lookup, TokenSize: 32, Cookie: cookies}, CSRFKey: csrfKey,
+		Issuance: session.IssuerConfig{Clock: clock.System{}, MaximumDuration: fixtureStepDeadline, LookupKey: lookup, TokenSize: 32, Cookie: cookies}, CSRFKey: csrfKey,
 		Risk:        oneTapStartIntegrationRisk(t, pool, &oneTapStartCounterBoundary{}),
-		Coordinator: kernel.CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: 2 * time.Second, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {95}}, QueryPolicy: &query, AdmissionPolicy: &query},
+		Coordinator: kernel.CoordinatorConfig{MaximumDuration: fixtureCoordinatorDeadline, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {95}}, QueryPolicy: &query, AdmissionPolicy: &query},
 		SigningKey:  signer, VerificationKeys: map[string]ed25519.PublicKey{"link-signin": public}, Issuer: "issuer", Environment: "test", ProofTTL: time.Minute, PolicyID: "login",
 		IdentifierKey: bytes.Repeat([]byte{96}, 32), Origins: []string{oneTapStartOrigin}, CallbackURLs: []string{oneTapStartOrigin + "/after"}}
 	signin, err := passwordpg.NewSigninService(pool, sc)
@@ -245,7 +245,7 @@ func oneTapLinkPasswordProfile(c OneTapStartConfig) sessionpg.IdentifierAdmissio
 func oneTapLinkStartConfig(c OneTapStartConfig, completion OneTapCompletionConfig) OneTapLinkStartConfig {
 	return OneTapLinkStartConfig{Start: c, CSRFKeys: []session.CSRFKey{completion.CSRF}, Session: sessionpg.SessionServiceConfig{Repository: c.Session,
 		Profile:    oneTapLinkPasswordProfile(c),
-		Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: "identity", Clock: clock.System{}, MaximumDuration: time.Second, ClockUncertainty: 100 * time.Millisecond, LookupKeys: []session.DigestKey{completion.Issuer.LookupKey}}}}
+		Validation: session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: "identity", Clock: clock.System{}, MaximumDuration: fixtureSessionDeadline, ClockUncertainty: 100 * time.Millisecond, LookupKeys: []session.DigestKey{completion.Issuer.LookupKey}}}}
 }
 
 func (f oneTapLinkSignedIn) request(t *testing.T, key string) OneTapLinkStartRequest {

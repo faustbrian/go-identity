@@ -220,7 +220,7 @@ func oneTapNativeCallbackFixtureWithStart(t *testing.T, assertionProfile ...bool
 	ctx, pool, c, _ := oneTapStartIntegrationFixture(t)
 	// A valid overall callback budget can exceed the independent MFA reader's
 	// limit. The callback must bound that sub-read without rejecting the flow.
-	c.MaximumDuration = 10 * time.Second
+	c.MaximumDuration = fixtureServiceDeadline
 	accounts := kernel.AccountMigrationSource{Base: kernel.CredentialMigrationSource{Base: kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 50}, Version: 51}, Version: 52}
 	history := kernel.OneTapCallbackPreparationErasureMigrationSource{Base: accounts, Version: 53}
 	for _, source := range []migrations.Source{history, mfapg.MigrationSource{Version: 54},

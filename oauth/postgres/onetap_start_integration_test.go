@@ -179,7 +179,7 @@ func oneTapStartIntegrationFixture(t *testing.T) (context.Context, *database.Poo
 		t.Fatal("application decision service", err)
 	}
 	query := kernel.CommandQueryPolicy{Authorization: authorize, Clock: clock.System{}, PolicyVersion: 9}
-	coordinator := kernel.CoordinatorConfig{MaximumDuration: 3 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {71}}, QueryPolicy: &query, AdmissionPolicy: &query}
+	coordinator := kernel.CoordinatorConfig{MaximumDuration: fixtureCoordinatorDeadline, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {71}}, QueryPolicy: &query, AdmissionPolicy: &query}
 
 	signing := bytes.Repeat([]byte{72}, 32)
 	signer, err := capability.NewHMACSHA256Signer("onetap-signing", signing)
@@ -215,12 +215,12 @@ func oneTapStartIntegrationFixture(t *testing.T) (context.Context, *database.Poo
 	counter := &oneTapStartCounterBoundary{}
 	config := OneTapStartConfig{
 		Schema: "onetap_oauth", ConfigurationID: "onetap-start-v1", GlobalAuthorityID: "onetap-deployment", TenantID: oneTapStartTenant, Provider: provider,
-		Issuance: session.PreAuthIssuerConfig{ActorID: oneTapStartActor, Action: "identity.oauth.onetap-start", Origin: oneTapStartOrigin, PolicyID: oneTapStartPolicy, PolicyVersion: 9, Clock: clock.System{}, MaximumDuration: 3 * time.Second, FlowTTL: 5 * time.Minute, LookupKey: flowKey, TokenSize: 32, Cookie: cookie},
-		Session:  sessionpg.Config{Schema: "onetap_sessions", MaximumDuration: time.Second},
+		Issuance: session.PreAuthIssuerConfig{ActorID: oneTapStartActor, Action: "identity.oauth.onetap-start", Origin: oneTapStartOrigin, PolicyID: oneTapStartPolicy, PolicyVersion: 9, Clock: clock.System{}, MaximumDuration: fixtureStepDeadline, FlowTTL: 5 * time.Minute, LookupKey: flowKey, TokenSize: 32, Cookie: cookie},
+		Session:  sessionpg.Config{Schema: "onetap_sessions", MaximumDuration: fixtureSessionDeadline},
 		Risk:     oneTapStartIntegrationRisk(t, pool, counter), Coordinator: coordinator,
 		Capability:            capabilitypg.IssuerConfig{Crypto: capability.ServiceConfig{Issuer: oneTapStartOrigin, Signer: signer, Resolver: keys, Clock: time.Now, Limits: capability.DefaultLimits()}, Audience: "identity", CurrentReplayKeyVersion: 1, RetainedReplayKeys: map[uint32][32]byte{1: {74}}, PreparationTimeout: time.Second},
 		CapabilityPreparation: capabilitypg.IssuancePreparationConfig{Deployment: "onetap-deployment", ActiveEnvelopeKey: "checkpoint", EnvelopeKeys: map[string][]byte{"checkpoint": bytes.Repeat([]byte{75}, 32)}, VerificationKeys: []capabilitypg.PreparationVerificationKey{{ID: "onetap-signing", HMAC: signing}}, Clock: time.Now},
-		MaximumDuration:       3 * time.Second, AuditRetentionPolicyVersion: 1, IntentKey: [32]byte{76}, CurrentEnvelopeKey: "onetap", EnvelopeKeys: map[string][]byte{"onetap": bytes.Repeat([]byte{77}, 32)},
+		MaximumDuration:       fixtureServiceDeadline, AuditRetentionPolicyVersion: 1, IntentKey: [32]byte{76}, CurrentEnvelopeKey: "onetap", EnvelopeKeys: map[string][]byte{"onetap": bytes.Repeat([]byte{77}, 32)},
 	}
 	return ctx, pool, config, counter
 }
@@ -320,7 +320,7 @@ func oneTapStartIntegrationRisk(t *testing.T, pool *database.Pool, counter *oneT
 	if err != nil {
 		t.Fatal(err)
 	}
-	counted, err := risk.NewCounterCoordinator(risk.CounterCoordinatorConfig{Policy: policy, Store: counter, Clock: time.Now, Timeout: time.Second, Keys: []risk.CounterDigestKey{key}})
+	counted, err := risk.NewCounterCoordinator(risk.CounterCoordinatorConfig{Policy: policy, Store: counter, Clock: time.Now, Timeout: fixtureStepDeadline, Keys: []risk.CounterDigestKey{key}})
 	if err != nil {
 		t.Fatal("actual counted risk coordinator", err)
 	}
@@ -328,11 +328,11 @@ func oneTapStartIntegrationRisk(t *testing.T, pool *database.Pool, counter *oneT
 	if err != nil {
 		t.Fatal("actual decision audit sink", err)
 	}
-	evaluation, err := risk.NewEvaluator(risk.EvaluatorConfig{Policy: policy, Clock: time.Now, Timeout: 2 * time.Second, Counters: &counted,
+	evaluation, err := risk.NewEvaluator(risk.EvaluatorConfig{Policy: policy, Clock: time.Now, Timeout: fixtureStepDeadline, Counters: &counted,
 		Sources: []risk.Source{{Name: "status", Version: "onetap-test-v1", Timeout: time.Second, Read: func(_ context.Context, c risk.Context) (risk.Signal, error) {
 			return risk.Signal{Tenant: c.Tenant, Operation: c.Operation, Attempt: c.Attempt, Name: "status", State: risk.SignalClean, Trust: risk.ServerVerified, ObservedAt: c.Now, ExpiresAt: c.Now.Add(30 * time.Second)}, nil
 		}}},
-		DecisionAudit: &risk.DecisionAuditConfig{PolicyID: oneTapStartPolicy, Timeout: time.Second, Delivery: audit.RecorderConfig{Sink: sink, Mode: audit.DeliveryFailClosed}, OnLoss: func(ctx context.Context, lost risk.DecisionDelivery) error {
+		DecisionAudit: &risk.DecisionAuditConfig{PolicyID: oneTapStartPolicy, Timeout: fixtureAuditDeadline, Delivery: audit.RecorderConfig{Sink: sink, Mode: audit.DeliveryFailClosed}, OnLoss: func(ctx context.Context, lost risk.DecisionDelivery) error {
 			_, err := sink.Append(ctx, lost.Record())
 			return err
 		}},

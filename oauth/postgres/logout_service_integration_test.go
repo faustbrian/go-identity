@@ -95,7 +95,7 @@ func newLogoutFixtureWith(t *testing.T, o logoutFixtureOptions) *logoutFixture {
 	selection := LogoutServiceConfig{Schema: f.config.Schema, ConfigurationID: "generic-logout", PolicyID: oneTapStartPolicy,
 		Origin: oneTapStartOrigin, CallbackURI: logoutTestCallback, FinalRedirectAllowlist: []string{logoutTestFinal}, Providers: []oauth.Provider{provider, other},
 		ProviderAuthority: authority, Session: f.config.Session, CSRFKeys: f.config.CSRFKeys, Coordinator: f.config.Coordinator, ActorID: oneTapStartActor,
-		MaximumDuration: 10 * time.Second, StateLifetime: 5 * time.Minute, AuditRetentionPolicyVersion: 1, IntentKey: [32]byte{131},
+		MaximumDuration: fixtureServiceDeadline, StateLifetime: 5 * time.Minute, AuditRetentionPolicyVersion: 1, IntentKey: [32]byte{131},
 		CurrentStateKeyVersion: 1, StateKeys: map[uint32][32]byte{1: {132}}, CurrentEnvelopeKey: f.config.CurrentEnvelopeKey, EnvelopeKeys: f.config.EnvelopeKeys}
 	service, err := NewLogoutService(f.pool, selection)
 	if err != nil {

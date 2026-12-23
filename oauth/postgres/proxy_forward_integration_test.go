@@ -163,7 +163,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7,1,$8,$9,1,$10,$11,$11,'onetap-signing',$12,clock_tim
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = nil, nil
 	service, err := NewProxyForwardService(pool, ProxyForwardConfig{
 		Schema: start.Schema, ProductionDeployment: locator.Production, Actor: oneTapStartActor, PolicyID: oneTapStartPolicy,
-		GlobalAuthorityID: start.GlobalAuthorityID, PolicyVersion: 9, AuditRetention: 1, MaximumDuration: 3 * time.Second,
+		GlobalAuthorityID: start.GlobalAuthorityID, PolicyVersion: 9, AuditRetention: 1, MaximumDuration: fixtureServiceDeadline,
 		Coordinator: coordinator, Capability: start.Capability, StateKeys: map[uint32][32]byte{locator.StateKeyVersion: stateKey},
 		CurrentEnvelopeKey: "binding-v1", EnvelopeKeys: map[string][]byte{"binding-v1": bytes.Repeat([]byte{1}, 32)},
 	})

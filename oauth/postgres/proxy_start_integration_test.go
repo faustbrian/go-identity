@@ -86,7 +86,7 @@ func newProxyStartIntegration(t *testing.T, providers ...*oauth.OIDCProvider) pr
 	coordinator.QueryPolicy, coordinator.AdmissionPolicy = nil, nil
 	forward, err := NewProxyForwardService(pool, ProxyForwardConfig{
 		Schema: existing.Schema, ProductionDeployment: "production-a", Actor: oneTapStartActor, PolicyID: oneTapStartPolicy,
-		GlobalAuthorityID: existing.GlobalAuthorityID, PolicyVersion: 9, AuditRetention: 1, MaximumDuration: 3 * time.Second,
+		GlobalAuthorityID: existing.GlobalAuthorityID, PolicyVersion: 9, AuditRetention: 1, MaximumDuration: fixtureServiceDeadline,
 		Coordinator: coordinator, Capability: existing.Capability, StateKeys: map[uint32][32]byte{3: {82}},
 		CurrentEnvelopeKey: "binding-v1", EnvelopeKeys: map[string][]byte{"binding-v1": bytes.Repeat([]byte{1}, 32)},
 	})

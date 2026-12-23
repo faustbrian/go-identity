@@ -485,7 +485,7 @@ func proxyPreviewAuthenticationRisk(t *testing.T, pool *database.Pool, original 
 	if err != nil {
 		t.Fatal(err)
 	}
-	counted, err := risk.NewCounterCoordinator(risk.CounterCoordinatorConfig{Policy: p, Store: counter, Clock: time.Now, Timeout: time.Second, Keys: []risk.CounterDigestKey{key}})
+	counted, err := risk.NewCounterCoordinator(risk.CounterCoordinatorConfig{Policy: p, Store: counter, Clock: time.Now, Timeout: fixtureStepDeadline, Keys: []risk.CounterDigestKey{key}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,10 +493,10 @@ func proxyPreviewAuthenticationRisk(t *testing.T, pool *database.Pool, original 
 	if err != nil {
 		t.Fatal(err)
 	}
-	evaluation, err := risk.NewEvaluator(risk.EvaluatorConfig{Policy: p, Clock: time.Now, Timeout: 2 * time.Second, Counters: &counted,
+	evaluation, err := risk.NewEvaluator(risk.EvaluatorConfig{Policy: p, Clock: time.Now, Timeout: fixtureStepDeadline, Counters: &counted,
 		Sources: []risk.Source{{Name: "status", Version: "proxy-preview-test-v1", Timeout: time.Second, Read: func(_ context.Context, c risk.Context) (risk.Signal, error) {
 			return risk.Signal{Tenant: c.Tenant, Operation: c.Operation, Attempt: c.Attempt, Name: "status", State: risk.SignalClean, Trust: risk.ServerVerified, ObservedAt: c.Now, ExpiresAt: c.Now.Add(30 * time.Second)}, nil
-		}}}, DecisionAudit: &risk.DecisionAuditConfig{PolicyID: oneTapStartPolicy, Timeout: time.Second, Delivery: audit.RecorderConfig{Sink: sink, Mode: audit.DeliveryFailClosed}, OnLoss: func(ctx context.Context, lost risk.DecisionDelivery) error {
+		}}}, DecisionAudit: &risk.DecisionAuditConfig{PolicyID: oneTapStartPolicy, Timeout: fixtureAuditDeadline, Delivery: audit.RecorderConfig{Sink: sink, Mode: audit.DeliveryFailClosed}, OnLoss: func(ctx context.Context, lost risk.DecisionDelivery) error {
 			_, err := sink.Append(ctx, lost.Record())
 			return err
 		}}})

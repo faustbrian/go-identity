@@ -134,9 +134,11 @@ func TestReauthenticationNativeFirstPasswordCommitsOriginalProofAndVerifier(t *t
 	}
 	query := kernel.CommandQueryPolicy{Authorization: decisionService, Clock: clock.System{}, PolicyVersion: 9}
 	coordinator.AdmissionPolicy, coordinator.QueryPolicy = &query, &query
+	// The password owner bounds its coordinator by its 10s repository limit.
+	coordinator.MaximumDuration = fixtureStepDeadline
 	screened := 0
 	owner, err := passwordpg.NewOAuthFirstPasswordService(f.pool, passwordpg.OAuthFirstPasswordConfig{
-		Repository: passwordpg.Config{MaximumDuration: 10 * time.Second, HashPolicy: cryptoPolicy}, Coordinator: coordinator,
+		Repository: passwordpg.Config{MaximumDuration: fixtureStepDeadline, HashPolicy: cryptoPolicy}, Coordinator: coordinator,
 		Session: f.config.Session, CSRFKeys: f.config.CSRFKeys, Proofs: producer, Counters: counters,
 		CredentialID: "native-initial-password", PolicyID: oneTapStartPolicy, Origin: oneTapStartOrigin, MaximumAge: time.Minute,
 		Screening: password.HashPreparationConfig{Primitive: crypto, MinimumBytes: 8, MaximumBytes: 128, Timeout: time.Second, DummyHash: dummy, Policy: policy, Now: time.Now,
@@ -377,7 +379,7 @@ func reauthenticationFirstPasswordSibling(t *testing.T, f *reauthenticationNativ
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := NewSigninService(f.pool, SigninServiceConfig{Schema: c.Schema, ConfigurationID: "generic-sibling", PolicyID: c.PolicyID, GlobalAuthorityID: c.Session.Profile.GlobalAuthorityID, Origin: c.Origin, Providers: []oauth.Provider{f.provider.provider}, CallbackAllowlist: []string{c.Origin + "/complete", c.Origin + "/failed"}, Session: c.Session.Repository, FlowKeys: []session.DigestKey{flowKey}, Risk: custody, Coordinator: c.Coordinator, Capability: c.Capability, CapabilityPreparation: c.CapabilityPreparation, MaximumDuration: 10 * time.Second, StateLifetime: 5 * time.Minute, AuditRetentionPolicyVersion: 1, IntentKey: [32]byte{132}, CurrentStateKeyVersion: 1, StateKeys: map[uint32][32]byte{1: {133}}, CurrentPKCEKeyVersion: 1, PKCECommitmentKeys: map[uint32][32]byte{1: {134}}, CurrentEnvelopeKey: c.CurrentEnvelopeKey, EnvelopeKeys: c.EnvelopeKeys})
+	owner, err := NewSigninService(f.pool, SigninServiceConfig{Schema: c.Schema, ConfigurationID: "generic-sibling", PolicyID: c.PolicyID, GlobalAuthorityID: c.Session.Profile.GlobalAuthorityID, Origin: c.Origin, Providers: []oauth.Provider{f.provider.provider}, CallbackAllowlist: []string{c.Origin + "/complete", c.Origin + "/failed"}, Session: c.Session.Repository, FlowKeys: []session.DigestKey{flowKey}, Risk: custody, Coordinator: c.Coordinator, Capability: c.Capability, CapabilityPreparation: c.CapabilityPreparation, MaximumDuration: fixtureServiceDeadline, StateLifetime: 5 * time.Minute, AuditRetentionPolicyVersion: 1, IntentKey: [32]byte{132}, CurrentStateKeyVersion: 1, StateKeys: map[uint32][32]byte{1: {133}}, CurrentPKCEKeyVersion: 1, PKCECommitmentKeys: map[uint32][32]byte{1: {134}}, CurrentEnvelopeKey: c.CurrentEnvelopeKey, EnvelopeKeys: c.EnvelopeKeys})
 	if err != nil {
 		t.Fatal("compose genuine sibling RP", err)
 	}
@@ -389,7 +391,7 @@ func reauthenticationFirstPasswordSibling(t *testing.T, f *reauthenticationNativ
 	if err != nil {
 		t.Fatal(err)
 	}
-	issuer, err := session.NewPreAuthIssuer(executor, session.PreAuthIssuerConfig{ActorID: oneTapStartActor, Action: "identity.oauth.callback", Origin: c.Origin, CallbackURL: c.Origin + "/complete", PolicyID: c.PolicyID, PolicyVersion: 9, Clock: clock.System{}, MaximumDuration: 3 * time.Second, FlowTTL: 5 * time.Minute, LookupKey: flowKey, TokenSize: 32, Cookie: flowCookie})
+	issuer, err := session.NewPreAuthIssuer(executor, session.PreAuthIssuerConfig{ActorID: oneTapStartActor, Action: "identity.oauth.callback", Origin: c.Origin, CallbackURL: c.Origin + "/complete", PolicyID: c.PolicyID, PolicyVersion: 9, Clock: clock.System{}, MaximumDuration: fixtureStepDeadline, FlowTTL: 5 * time.Minute, LookupKey: flowKey, TokenSize: 32, Cookie: flowCookie})
 	if err != nil {
 		t.Fatal(err)
 	}
