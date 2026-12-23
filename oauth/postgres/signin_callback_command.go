@@ -22,9 +22,10 @@ func signinCallbackOperation() identity.FeatureOperation {
 // fingerprints this secret-free command before any provider exchange. A retry
 // with another code keeps the command ID but conflicts on immutable intent.
 //
-// A direct-token command binds the presented audience and ID token in place of
-// the code, under its own domain separator, so another token conflicts too.
-func (s *SigninService) signinCallbackCommand(ctx context.Context, r oauth.SigninCallbackRequest, flow signinCallbackFlow, token *oauth.TokenCredential) (identity.Command, error) {
+// A direct-token command binds the idempotency key digest, the presented
+// audience and the ID token in place of the code, under its own domain
+// separator, so another key or token conflicts too.
+func (s *SigninService) signinCallbackCommand(ctx context.Context, r oauth.SigninCallbackRequest, flow signinCallbackFlow, token *signinTokenPresentation) (identity.Command, error) {
 	if ctx == nil || s == nil || s.config.IntentKey == ([32]byte{}) || r.Validate() != nil || flow.statePlan.CapabilityID == "" || r.Callback.Denied() || !reflect.DeepEqual(r.Callback.Profile(), flow.binding.Provider) {
 		return identity.Command{}, identity.InvalidInputError{Field: "oauth_signin_command"}
 	}
@@ -48,8 +49,9 @@ func (s *SigninService) signinCallbackCommand(ctx context.Context, r oauth.Signi
 	if token != nil {
 		_, _ = mac.Write([]byte("identity-oauth-signin-token-input-v1\x00"))
 		field(frame)
-		field([]byte(token.Audience))
-		field(token.IDToken)
+		field(token.key[:])
+		field([]byte(token.credential.Audience))
+		field(token.credential.IDToken)
 		err = r.Callback.UseTokenState(ctx, func(_ context.Context, state []byte) error {
 			if !bytes.Equal(state, []byte(flow.binding.State)) {
 				return identity.ForbiddenError{}

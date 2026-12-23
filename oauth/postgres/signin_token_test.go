@@ -133,7 +133,7 @@ func TestSigninTokenCommandBindsPresentedToken(t *testing.T) {
 	}
 	defer flow.destroy()
 	credential := oauth.TokenCredential{IDToken: []byte("header.payload.signature"), Audience: "platform-client"}
-	command, err := p.service.signinCallbackCommand(context.Background(), r, flow, &credential)
+	command, err := p.service.signinCallbackCommand(context.Background(), r, flow, &signinTokenPresentation{credential: credential, key: [32]byte{41}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestSigninTokenCommandBindsPresentedToken(t *testing.T) {
 	if !ok || feature.Binding.CommandID != out.Binding.CallbackCommandID || feature.Binding.UserID != "" || feature.Operation != signinCallbackOperation() {
 		t.Fatal("token command replaced original callback custody")
 	}
-	replayed, err := p.service.signinCallbackCommand(context.Background(), r, flow, &credential)
+	replayed, err := p.service.signinCallbackCommand(context.Background(), r, flow, &signinTokenPresentation{credential: credential, key: [32]byte{41}})
 	again, _ := replayed.Feature()
 	if err != nil || again.Binding != feature.Binding || !sameRPFields(again.Fields, feature.Fields) {
 		t.Fatal("identical token did not reproduce the original command", err)
@@ -151,7 +151,7 @@ func TestSigninTokenCommandBindsPresentedToken(t *testing.T) {
 		"other audience": {IDToken: credential.IDToken, Audience: "other-client"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			changed, err := p.service.signinCallbackCommand(context.Background(), r, flow, &other)
+			changed, err := p.service.signinCallbackCommand(context.Background(), r, flow, &signinTokenPresentation{credential: other, key: [32]byte{41}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -160,6 +160,13 @@ func TestSigninTokenCommandBindsPresentedToken(t *testing.T) {
 				t.Fatal("presented token not bound into the command intent")
 			}
 		})
+	}
+	otherKey, err := p.service.signinCallbackCommand(context.Background(), r, flow, &signinTokenPresentation{credential: credential, key: [32]byte{42}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k, _ := otherKey.Feature(); sameRPFields(k.Fields, feature.Fields) {
+		t.Fatal("idempotency key not bound into the command intent")
 	}
 	if _, err := p.service.signinCallbackCommand(context.Background(), r, flow, nil); err == nil {
 		t.Fatal("token callback built a command without its credential")
@@ -179,7 +186,7 @@ func TestSigninCallbackCommandRefusesCredentialForRedirect(t *testing.T) {
 	}
 	defer flow.destroy()
 	credential := oauth.TokenCredential{IDToken: []byte("header.payload.signature"), Audience: "platform-client"}
-	if _, err := p.service.signinCallbackCommand(context.Background(), r, flow, &credential); err == nil {
+	if _, err := p.service.signinCallbackCommand(context.Background(), r, flow, &signinTokenPresentation{credential: credential, key: [32]byte{41}}); err == nil {
 		t.Fatal("redirect callback command accepted a presented token")
 	}
 }
@@ -212,7 +219,7 @@ func TestSigninTokenRefusalSealsOnlyForTokenTransactions(t *testing.T) {
 	}
 	defer flow.destroy()
 	credential := oauth.TokenCredential{IDToken: []byte("header.payload.signature"), Audience: "platform-client"}
-	command, err := p.service.signinCallbackCommand(context.Background(), r, flow, &credential)
+	command, err := p.service.signinCallbackCommand(context.Background(), r, flow, &signinTokenPresentation{credential: credential, key: [32]byte{41}})
 	if err != nil {
 		t.Fatal(err)
 	}

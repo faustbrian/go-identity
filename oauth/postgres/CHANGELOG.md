@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- signin-token binds the request's idempotency key into its command. A
+  consumed transaction replays only through the journal: the same key and
+  token return the original outcome (the refusal, or the committed signin
+  without credentials), and another key or token returns
+  `oauth.SigninTokenReplayedError`.
+
 - A presented token whose own evidence lapses during preparation, on
   signin-token or link-token, is now a definite refusal that closes the
   transaction instead of an unknown outcome.

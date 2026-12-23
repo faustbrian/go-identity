@@ -54,15 +54,17 @@ func TestAccountRefusalSealsForExistingAccountSigninOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 		var credential *oauth.TokenCredential
+		var presentation *signinTokenPresentation
 		if tokenMode {
 			r = tokenCallbackRequest(t, r, r.Callback.Profile(), out.Binding.State)
 			credential = &oauth.TokenCredential{IDToken: []byte("header.payload.signature"), Audience: "platform-client"}
+			presentation = &signinTokenPresentation{credential: *credential, key: [32]byte{41}}
 		}
 		flow, err := p.service.authenticateSigninCallback(context.Background(), r, stored, p.flow, out.StateProofCiphertext, now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		command, err := p.service.signinCallbackCommand(context.Background(), r, flow, credential)
+		command, err := p.service.signinCallbackCommand(context.Background(), r, flow, presentation)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -112,11 +113,11 @@ func (s *SigninCompletionService) Callback(ctx context.Context, r oauth.SigninCa
 // MFA, policy and session path as Callback. The token is verified only after
 // acknowledged one-use state reservation, against the transaction's nonce and
 // start time. A token that fails verification consumes the transaction with a
-// definite identity.ForbiddenError, so it cannot be probed and retried. Every
-// later attempt on a consumed transaction, committed or refused, returns
-// oauth.SigninTokenReplayedError with no session or historical receipt; a
-// client whose response was lost starts a new transaction. The caller owns
-// the ID token bytes.
+// definite identity.ForbiddenError, so it cannot be probed and retried. An
+// exact retry with the same idempotency key and token replays the original
+// outcome: the refusal, or a committed signin without its credentials.
+// Another key or token for a consumed transaction returns
+// oauth.SigninTokenReplayedError. The caller owns the ID token bytes.
 func (s *SigninCompletionService) SigninToken(ctx context.Context, r oauth.SigninTokenRequest) (out oauth.SigninCallbackResult, err error) {
 	if ctx == nil || s == nil || s.start == nil || r.Validate() != nil {
 		return out, identity.InvalidInputError{Field: "oauth_signin_token"}
@@ -134,11 +135,21 @@ func (s *SigninCompletionService) SigninToken(ctx context.Context, r oauth.Signi
 	if request.Validate() != nil {
 		return out, identity.InvalidInputError{Field: "oauth_signin_token"}
 	}
-	credential := r.Credential
-	return s.complete(ctx, request, &credential)
+	key, err := r.IdempotencyKey.Digest(s.start.config.IntentKey)
+	if err != nil {
+		return out, identity.InvalidInputError{Field: "oauth_signin_token"}
+	}
+	return s.complete(ctx, request, &signinTokenPresentation{credential: r.Credential, key: key})
 }
 
-func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCallbackRequest, token *oauth.TokenCredential) (out oauth.SigninCallbackResult, err error) {
+// signinTokenPresentation is the presented credential and the digest of the
+// request's idempotency key, both bound into the signin command.
+type signinTokenPresentation struct {
+	credential oauth.TokenCredential
+	key        [32]byte
+}
+
+func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCallbackRequest, token *signinTokenPresentation) (out oauth.SigninCallbackResult, err error) {
 	ctx, stop := context.WithTimeout(ctx, s.start.config.MaximumDuration)
 	defer stop()
 	defer func() {
@@ -151,8 +162,19 @@ func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCa
 		return out, err
 	}
 	defer flow.destroyWith(ctx)
-	if flow.erased && (token != nil || flow.binding.Input.TokenMode) {
+	if flow.erased && token == nil && flow.binding.Input.TokenMode {
 		return out, oauth.SigninTokenReplayedError{}
+	}
+	if token != nil && flow.erased {
+		// A consumed transaction replays only through the journal: the exact
+		// key and token reproduce the original command and its historical
+		// outcome; the only conflict left is another key or token.
+		defer func() {
+			var conflict identity.ConflictError
+			if errors.As(err, &conflict) {
+				out, err = oauth.SigninCallbackResult{}, oauth.SigninTokenReplayedError{}
+			}
+		}()
 	}
 	if r.Callback.Denied() {
 		return s.deniedCallback(ctx, r, flow)
@@ -167,7 +189,10 @@ func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCa
 	if err != nil {
 		return out, err
 	}
-	p := &signinCallbackPhase{service: s, request: r, flow: flow, original: original, token: token}
+	p := &signinCallbackPhase{service: s, request: r, flow: flow, original: original}
+	if token != nil {
+		p.token = &token.credential
+	}
 	p.issuer, err = session.NewOAuthSessionIssuerWithCSRF(p, s.config.Issuer, s.config.CSRF)
 	if err != nil {
 		return out, err
@@ -182,6 +207,10 @@ func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCa
 	}
 	receipt, err := coordinator.ExecutePreparedFeature(ctx, original, plan)
 	out.Session = session.IssueResult{CommandID: spec.Binding.CommandID, CommitOutcome: receipt.Outcome, Replayed: receipt.Outcome == identity.CommitOutcomeCommitted, RetryAfter: receipt.RetryAfter}
+	if err == nil && token != nil && receipt.Outcome == identity.CommitOutcomeNotCommitted {
+		// The journal replayed this exact key and token's terminal refusal.
+		return out, identity.ForbiddenError{}
+	}
 	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted {
 		return out, err
 	}
