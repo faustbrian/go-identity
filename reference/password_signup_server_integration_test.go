@@ -42,6 +42,7 @@ import (
 	"github.com/faustbrian/go-identity/mfa"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
+	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	"github.com/faustbrian/go-identity/password"
 	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -940,6 +941,7 @@ type signupGraphExtensions struct {
 	phoneResetRollback                   bool
 	phoneTOTPRollback                    bool
 	phoneOTP                             string
+	phoneOTPTOTP                         bool
 	phoneOTPToolkit                      string
 	phoneOTPSendLocalization             *referencePhoneOTPSendLocalizationFixture
 	phoneOTPSigninLocalization           *referencePhoneOTPSigninLocalizationFixture
@@ -2472,7 +2474,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.HTTPMFARecoveryRegeneration = &reference.HTTPMFARecoveryRegenerationConfiguration{TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)}, RateNamespace: c.HTTPMFAEnrollment.RateNamespace, RateKey: c.HTTPMFAEnrollment.RateKey}
 		f.regenerationHTTP = true
 	}
-	if extensions.passwordMFA || extensions.phoneTOTP {
+	if extensions.passwordMFA || extensions.phoneTOTP || extensions.phoneOTPTOTP {
 		configureReferencePasswordMFA(t, &c, origin)
 		if extensions.anonymizeMFAMaterialCleanup || extensions.anonymizeNativeMFAOTPInput || otpActiveOutput || otpReplacementPrivacy || replacementCleanup {
 			c.PasswordSignin.MFA.AllowedMethods = []string{"otp", "totp"}
@@ -2851,6 +2853,19 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.phoneOTP != "" {
 		configureReferencePhoneOTPSignin(t, &c)
+		if extensions.phoneOTPTOTP {
+			// Only the phone SMS-code primary selects MFA; password login does not.
+			m := *c.PasswordSignin.MFA
+			c.PhoneOTPSignin.TOTP = &reference.PhoneOTPTOTPConfiguration{Challenge: otppg.PhoneMFAChallengeConfig{Lifetime: m.Lifetime, MaxAttempts: m.MaxAttempts, IssuerURL: m.IssuerURL, Issuer: m.Issuer}, Completion: reference.MagicLinkTOTPConfiguration(*c.PasswordSignin.TOTP)}
+			// The phone-only completion route shares the strict verification quota.
+			quota := c.HTTPMFA
+			// TOTP completion admits through the OTP signin coordinator, so it
+			// needs the deployment's admission policy, not only its query policy.
+			c.OTP.Signin.Coordinator.AdmissionPolicy = c.OTP.Signin.Coordinator.QueryPolicy
+			c.OTP.PreAuth.CallbackURL = origin + "/reset"
+			c.PasswordSignin.MFA, c.PasswordSignin.TOTP = nil, nil
+			c.HTTPMFA = &reference.HTTPMFAConfiguration{PhoneOTPTOTPVerify: true, ActorID: c.OTP.PreAuth.ActorID, PolicyRevision: authorization.Revision(c.OTP.Signin.Coordinator.QueryPolicy.PolicyVersion), VerificationNamespace: quota.VerificationNamespace, VerificationKey: quota.VerificationKey}
+		}
 		if fixture := extensions.phoneOTPSendLocalization; fixture != nil {
 			fixture.configure(t, &c)
 		}
@@ -4160,6 +4175,9 @@ END $$`); err != nil {
 	}
 	if extensions.anonymizeExpiredDelivery {
 		installReferenceExpiredDeliveryAnonymizationIndex(t, ctx, f, stores, features)
+	}
+	if extensions.phoneOTPTOTP {
+		installReferencePhoneOTPTOTPNativeIndex(t, ctx, f, stores)
 	}
 	if extensions.anonymizeSessionCompletion {
 		installReferenceSessionCompletionNativeIndexes(t, ctx, f, stores, features)
@@ -6813,7 +6831,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			if fixture := extensions.mfaOTPEnrollmentLocale; fixture != nil && fixture.sms {
 				fixture.proveVerifiedPhone(t, ctx, f, features, workers, client, network.URL, origin, user, fresh, messages)
 			}
-			if extensions.phoneTOTP {
+			if extensions.phoneTOTP || extensions.phoneOTPTOTP {
 				// Phone verification correctly invalidates its initiating session.
 				// Obtain a real new email/password session before TOTP enrollment;
 				// never revive the original session or seed factor authority.
@@ -6843,6 +6861,11 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 					// This profile needs the genuine existing password/TOTP device
 					// before the phone-use hook, not another fresh phone factor use.
 					enrollment.phoneTOTP, issuePasswordDevice = false, true
+				}
+				if extensions.phoneOTPTOTP {
+					enrollment.afterTOTPEnrollment = func(factor mfa.FactorID, secret []byte) {
+						proveReferencePhoneOTPTOTPHTTPS(t, ctx, f, features, workers, messages, client, network.URL, origin, user, readSession, factor, secret)
+					}
 				}
 				proveReferenceMFAEnrollment(t, ctx, enrollment, features, client, network.URL, origin, currentCookies, currentCSRF, bindings.SessionID, issuePasswordDevice)
 			}
