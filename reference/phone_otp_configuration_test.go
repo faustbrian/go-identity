@@ -15,6 +15,7 @@ import (
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	"github.com/faustbrian/go-identity/phone"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
 )
 
@@ -76,10 +77,10 @@ func TestPhoneOTPSendLocalizationCopiesCatalogInput(t *testing.T) {
 }
 
 func TestPhoneOTPSigninSelectionAndLifetime(t *testing.T) {
-	if selected, err := composePhoneOTPSignin(StoreConfiguration{}, ReferenceDependencies{}, otppg.SendConfig{}, nil); err != nil || selected != nil {
+	if selected, err := composePhoneOTPSignin(StoreConfiguration{}, ReferenceDependencies{}, otppg.SendConfig{}, nil, risk.Evaluator{}); err != nil || selected != nil {
 		t.Fatal("unselected phone OTP acquired an owner", err)
 	}
-	if selected, err := composePhoneOTPSignin(StoreConfiguration{PhoneOTPSignin: &PhoneOTPSigninConfiguration{}}, ReferenceDependencies{}, otppg.SendConfig{}, nil); err == nil || selected != nil {
+	if selected, err := composePhoneOTPSignin(StoreConfiguration{PhoneOTPSignin: &PhoneOTPSigninConfiguration{}}, ReferenceDependencies{}, otppg.SendConfig{}, nil, risk.Evaluator{}); err == nil || selected != nil {
 		t.Fatal("phone OTP accepted missing real dependencies")
 	}
 	if selected, err := composePhoneOTPSigninHTTP(StoreConfiguration{}, nil, nil); err != nil || selected != nil {

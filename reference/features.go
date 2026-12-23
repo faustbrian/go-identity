@@ -1701,7 +1701,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			return err
 		}
 	}
-	phoneOTPSigninOwner, err := composePhoneOTPSignin(c, d, otpConfig, crypto)
+	phoneOTPSigninOwner, err := composePhoneOTPSignin(c, d, otpConfig, crypto, evaluator)
 	if err != nil {
 		return err
 	}

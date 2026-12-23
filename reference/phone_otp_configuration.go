@@ -10,8 +10,11 @@ import (
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
 	"github.com/faustbrian/go-identity/phone"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
+	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 )
 
 // PhoneOTPSigninConfiguration independently selects verified-phone SMS-code
@@ -30,6 +33,35 @@ type PhoneOTPSigninConfiguration struct {
 	TemplateVersion uint32
 	ProviderVersion uint64
 	LocaleChain     []string
+	// TOTP explicitly selects a non-final MFA continuation for recipients
+	// with confirmed TOTP and its native completion owner. Nil keeps the
+	// known-empty-factor single-factor profile. Only TOTP is supported; no
+	// recovery-code, second SMS or trusted-device fallback follows selection.
+	TOTP *PhoneOTPTOTPConfiguration
+}
+
+// PhoneOTPTOTPConfiguration selects the SMS-code primary's MFA challenge and
+// its TOTP completion. Completion retains MagicLinkTOTPConfiguration's bounded
+// counter, encryption and comparison-key semantics; the graph injects the
+// original OTP signin coordinator, session, issuer and browser keys.
+type PhoneOTPTOTPConfiguration struct {
+	Challenge  otppg.PhoneMFAChallengeConfig
+	Completion MagicLinkTOTPConfiguration
+}
+
+// Format redacts signing, comparison and envelope configuration.
+func (PhoneOTPTOTPConfiguration) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("reference.PhoneOTPTOTPConfiguration(redacted)"))
+}
+
+// MarshalJSON denies implicit configuration export.
+func (PhoneOTPTOTPConfiguration) MarshalJSON() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
+}
+
+// MarshalText denies implicit configuration export and map-key use.
+func (PhoneOTPTOTPConfiguration) MarshalText() ([]byte, error) {
+	return nil, otp.ErrSensitiveSerialization
 }
 
 // Format redacts deployment keys and borrowed policy.
@@ -53,9 +85,10 @@ type phoneOTPSigninState struct {
 	bind     func(context.Context, identity.TenantID, string) ([32]byte, error)
 	policy   *phone.NumberPolicy
 	provider uint64
+	totp     *magicLinkTOTPService
 }
 
-func composePhoneOTPSignin(c StoreConfiguration, d ReferenceDependencies, send otppg.SendConfig, crypto *envelope.Service) (*phoneOTPSigninState, error) {
+func composePhoneOTPSignin(c StoreConfiguration, d ReferenceDependencies, send otppg.SendConfig, crypto *envelope.Service, evaluator risk.Evaluator) (*phoneOTPSigninState, error) {
 	if c.PhoneOTPSignin == nil {
 		return nil, nil
 	}
@@ -70,7 +103,18 @@ func composePhoneOTPSignin(c StoreConfiguration, d ReferenceDependencies, send o
 	send.Policy = selected.CodePolicy
 	send.TemplateID, send.TemplateVersion = selected.TemplateID, selected.TemplateVersion
 	send.ProviderVersion, send.LocaleChain = selected.ProviderVersion, slices.Clone(selected.LocaleChain)
-	owner, err := otppg.NewPhoneSigninService(d.PostgreSQL, otppg.PhoneSigninConfig{Policy: &policy, Send: send, Signin: *o.Signin}, crypto)
+	native := otppg.PhoneSigninConfig{Policy: &policy, Send: send, Signin: *o.Signin}
+	var owner *otppg.PhoneSigninService
+	var err error
+	if selected.TOTP == nil {
+		owner, err = otppg.NewPhoneSigninService(d.PostgreSQL, native, crypto)
+	} else {
+		owner, err = otppg.NewPhoneMFASigninService(d.PostgreSQL, native, selected.TOTP.Challenge, crypto)
+	}
+	if err != nil {
+		return nil, err
+	}
+	totp, err := composePhoneOTPTOTP(c, d, owner, evaluator)
 	if err != nil {
 		return nil, err
 	}
@@ -81,13 +125,54 @@ func composePhoneOTPSignin(c StoreConfiguration, d ReferenceDependencies, send o
 		return nil, err
 	}
 	key := o.IdentifierKey
-	return &phoneOTPSigninState{owner: owner, preauth: preauth, policy: &policy, provider: selected.ProviderVersion, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
+	return &phoneOTPSigninState{owner: owner, preauth: preauth, policy: &policy, provider: selected.ProviderVersion, totp: totp, bind: func(ctx context.Context, tenant identity.TenantID, raw string) ([32]byte, error) {
 		number, err := policy.Canonicalize(ctx, raw)
 		if err != nil {
 			return [32]byte{}, invalid
 		}
 		return phone.OTPSigninIdentifierBinding(number, tenant, key[:])
 	}}, nil
+}
+
+// composePhoneOTPTOTP derives completion custody only from the selected OTP
+// signin graph: its coordinator, session store, issuer, CSRF key and original
+// browser keys. Counters must use the graph's durable risk namespace/policy.
+func composePhoneOTPTOTP(c StoreConfiguration, d ReferenceDependencies, primary *otppg.PhoneSigninService, evaluator risk.Evaluator) (*magicLinkTOTPService, error) {
+	t := c.PhoneOTPSignin.TOTP
+	if t == nil {
+		return nil, nil
+	}
+	invalid := identity.InvalidInputError{Field: "reference_phone_otp_totp"}
+	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
+	o := c.OTP
+	if !ok || keys == nil || primary == nil || o.Signin == nil {
+		return nil, invalid
+	}
+	n, s := t.Completion, *o.Signin
+	if n.MaximumDuration <= 0 || n.MaximumDuration > o.Timeout || n.Counters.Schema != c.Velocity.Schema || n.Counters.CommandCounters == nil || n.Counters.CommandCounters.Policy != c.Velocity.Native.Policy {
+		return nil, invalid
+	}
+	admitted, err := n.Counters.CommandCounters.Policy.Admit("identity.mfa.totp-verify")
+	if err != nil || admitted.PolicyVersion != n.Counters.PolicyVersion {
+		return nil, invalid
+	}
+	cookies := make(map[uint32]session.DigestKey, len(o.Store.PreAuthCookieKeys))
+	for version, raw := range o.Store.PreAuthCookieKeys {
+		key, err := session.NewDigestKey(version, raw)
+		if err != nil {
+			return nil, invalid
+		}
+		cookies[version] = key
+	}
+	config := MagicLinkTOTPCompletionConfig{
+		MaximumDuration: n.MaximumDuration, ConfigurationID: n.ConfigurationID, PolicyID: n.PolicyID,
+		Coordinator: s.Coordinator, Issuer: t.Challenge.Issuer, Session: s.Session,
+		Profile:       sessionpg.MagicLinkAdmissionConfig(s.Profile),
+		SessionIssuer: s.Issuer, CSRF: s.CSRFKey, CookieKeys: cookies,
+		Risk:     risk.ProtectedProviderAdmissionCustodyConfig{Evaluation: evaluator, ConfigurationID: n.ConfigurationID, Keys: n.RiskKeys},
+		Counters: n.Counters, ComparisonKey: n.ComparisonKey, ComparisonKeyVersion: n.ComparisonKeyVersion, ActiveEnvelopeKeyID: n.ActiveEnvelopeKeyID,
+	}
+	return newPhoneOTPTOTPService(d.PostgreSQL, primary, config, keys)
 }
 
 // PhoneOTPSigninService adds original code-free source resolution for trusted

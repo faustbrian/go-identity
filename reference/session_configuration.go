@@ -302,6 +302,16 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		}
 		passwordMFA = &profile
 	}
+	var mfaPhoneOTP *sessionpg.MagicLinkAdmissionConfig
+	if p := c.PhoneOTPSignin; p != nil && p.TOTP != nil {
+		if selection.OTP == nil {
+			return nil, invalid
+		}
+		// SMS-code plus TOTP sessions keep OTP provenance; select their native
+		// reader/revoker without enabling magic-link or password MFA login.
+		profile := sessionpg.MagicLinkAdmissionConfig(*selection.OTP)
+		mfaPhoneOTP = &profile
+	}
 	var enterprise *sessionpg.SSOOIDCSessionAdmission
 	var enterpriseOAuth2 *sessionpg.SSOOAuth2SessionAdmission
 	var enterpriseSAML *sessionpg.SSOSAMLSessionAdmission
@@ -340,7 +350,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 		organizationPassword = &sessionpg.OrganizationPasswordSessionAdmission{Profile: *selection.Verified, Authority: authority}
 	}
 	readerConfig := sessionpg.SelectedSessionServiceConfig{Repository: e.Repository, Admission: sessionpg.SelectedSessionAdmissionConfig{SingleFactor: selection,
-		MFAMagicLink: mfa, MFAPassword: passwordMFA, TrustedDevicePassword: trustedDevicePassword, Passkey: passkey, MFAPasskey: mfaPasskey,
+		MFAMagicLink: mfa, MFAPhoneOTP: mfaPhoneOTP, MFAPassword: passwordMFA, TrustedDevicePassword: trustedDevicePassword, Passkey: passkey, MFAPasskey: mfaPasskey,
 		SSOOIDC: enterprise, OrganizationPassword: organizationPassword}, Validation: validation}
 	var reader *session.SessionService
 	switch {
@@ -354,7 +364,7 @@ func composeSession(c StoreConfiguration, d ReferenceDependencies, passkeyAuthor
 	if err != nil {
 		return nil, invalid
 	}
-	execution := sessionpg.RevokeOneExecutorConfig{Execution: e, Sessions: reader, Admission: &selection, MFAMagicLink: mfa, MFAPassword: passwordMFA, Passkey: passkey, MFAPasskey: mfaPasskey, SSOOIDC: enterprise, OrganizationPassword: organizationPassword}
+	execution := sessionpg.RevokeOneExecutorConfig{Execution: e, Sessions: reader, Admission: &selection, MFAMagicLink: mfa, MFAPhoneOTP: mfaPhoneOTP, MFAPassword: passwordMFA, Passkey: passkey, MFAPasskey: mfaPasskey, SSOOIDC: enterprise, OrganizationPassword: organizationPassword}
 	execution.CanonicalCacheCheckpoint = c.Session.Cache != nil && c.Session.Cache.CanonicalLifecycle
 	if selection.Verified == nil && selection.OAuth == nil && selection.OTP == nil && selection.MagicLink == nil {
 		execution.Admission = nil

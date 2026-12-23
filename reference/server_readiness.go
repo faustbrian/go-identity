@@ -653,7 +653,34 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 func readinessCatalogGuardsForHistory(state *storeState, history migrationHistory, trustedDeviceSchema string) []migrationGuard {
 	guards := trustedDeviceUseReadinessGuards(readinessCatalogGuards(state, history), trustedDeviceSchema)
 	guards = phoneSignupReadinessGuards(state, guards)
+	guards = phoneOTPTOTPReadinessGuards(state, guards)
 	return anonymousDisplayReadinessGuards(state, history, guards)
+}
+
+// The phone SMS-code MFA suffix is installed last and replaces whichever
+// continuation-origin and session-record CHECKs preceded it. Historical
+// collision guards stay unchanged; readiness requires the installed successors.
+func phoneOTPTOTPReadinessGuards(state *storeState, guards []migrationGuard) []migrationGuard {
+	f := state.features
+	if f == nil || f.phoneOTPSignin == nil || f.phoneOTPSignin.totp == nil {
+		return guards
+	}
+	schema := f.phoneOTPSessionSchema()
+	guards = slices.Clone(guards)
+	for i := range guards {
+		guards[i].constraints = slices.Clone(guards[i].constraints)
+		for j, name := range guards[i].constraints {
+			switch {
+			case guards[i].schema == "identity_mfa" && strings.HasPrefix(name, "continuations.continuations_origin_purpose_"):
+				guards[i].constraints[j] = "continuations.continuations_origin_purpose_phone_otp_v1"
+			case guards[i].schema == schema && strings.HasPrefix(name, "sessions.session_record_binding_"):
+				guards[i].constraints[j] = "sessions.session_record_binding_phone_otp_mfa_v1"
+			case guards[i].schema == schema && strings.HasPrefix(name, "sessions.session_credential_continuation_"):
+				guards[i].constraints[j] = "sessions.session_credential_continuation_phone_otp_mfa_v1"
+			}
+		}
+	}
+	return guards
 }
 
 func trustedDeviceUseCatalogSchema(catalog []migrationHistory) string {

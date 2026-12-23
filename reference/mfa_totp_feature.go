@@ -43,8 +43,23 @@ func (f FeatureSet) PasswordTOTP() (mfa.TOTPCompletionService, error) {
 	return composedMagicTOTP{state: s, password: true}, nil
 }
 
+// PhoneOTPTOTP returns only the explicitly composed phone SMS-code/TOTP
+// completion owner. It cannot select password, email or another factor and
+// retains graph startup, tenant, deadline and shutdown admission.
+func (f FeatureSet) PhoneOTPTOTP() (mfa.TOTPCompletionService, error) {
+	s, err := f.selectedPhoneOTPSignin()
+	if err != nil {
+		return nil, err
+	}
+	if s.totp == nil {
+		return nil, identity.UnavailableError{}
+	}
+	return composedMagicTOTP{state: f.state, phoneOTP: true}, nil
+}
+
 type composedMagicTOTP struct {
 	state        *storeState
+	phoneOTP     bool
 	password     bool
 	verification bool
 	username     bool
@@ -122,6 +137,9 @@ func (f composedMagicTOTP) owner() *magicLinkTOTPService {
 	}
 	if f.phone {
 		return f.state.features.phoneSignin.totp
+	}
+	if f.phoneOTP {
+		return f.state.features.phoneOTPSignin.totp
 	}
 	if f.username {
 		return f.state.features.username.totp
