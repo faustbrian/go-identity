@@ -34,7 +34,9 @@ type referenceUserStatusAdministrationPolicy struct {
 
 func (p *referenceUserStatusAdministrationPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
 	request := c.Request
-	if request.Action != "identity.admin.user-ban" && request.Action != "identity.admin.user-unban" {
+	switch request.Action {
+	case "identity.admin.user-ban", "identity.admin.user-unban", "identity.user.suspend", "identity.user.restore":
+	default:
 		return (referenceRegistrationPolicy{}).Decide(ctx, c)
 	}
 	if err := ctx.Err(); err != nil {
@@ -73,6 +75,8 @@ func configureReferenceUserStatusAdministration(t *testing.T, c *reference.Store
 				AllowedTransitions: []identity.StatusTransition{
 					{From: identity.StatusActive, To: identity.StatusBanned},
 					{From: identity.StatusBanned, To: identity.StatusActive},
+					{From: identity.StatusActive, To: identity.StatusSuspended, ReasonRequired: true},
+					{From: identity.StatusSuspended, To: identity.StatusActive},
 				},
 			},
 			PolicyVersion: 1, Reasons: []string{"security", "reviewed"},

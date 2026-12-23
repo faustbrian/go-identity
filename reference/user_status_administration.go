@@ -21,6 +21,8 @@ import (
 const (
 	adminUserBanAction   = "identity.admin.user-ban"
 	adminUserUnbanAction = "identity.admin.user-unban"
+	userSuspendAction    = "identity.user.suspend"
+	userRestoreAction    = "identity.user.restore"
 	adminStatusFreshness = 15 * time.Minute
 )
 
@@ -78,7 +80,7 @@ type userStatusAdministrationState struct {
 }
 
 func validateUserStatusAdministrationSelection(c StoreConfiguration) error {
-	if h := c.HTTPUserStatusAdministration; h != nil && (c.UserStatusAdministration == nil || c.HTTPRate == nil || !h.Ban && !h.Unban || len(h.TrustedOrigins) < 1 || len(h.TrustedOrigins) > 128) {
+	if h := c.HTTPUserStatusAdministration; h != nil && (c.UserStatusAdministration == nil || c.HTTPRate == nil || !h.Ban && !h.Unban && !h.Suspend && !h.Restore || len(h.TrustedOrigins) < 1 || len(h.TrustedOrigins) > 128) {
 		return identity.InvalidInputError{Field: "reference_http_user_status"}
 	}
 	if c.UserStatusAdministration == nil {
@@ -271,10 +273,17 @@ func (n *userStatusAdministrationState) executeStatus(work context.Context, acti
 		ExpectedVersion: req.ExpectedVersion, ExpectedAuthorityVersion: req.ExpectedAuthorityVersion,
 		Reason: req.Reason, ExpiresAt: req.ExpiresAt, ActorScope: scope,
 	}
-	if action == adminUserBanAction {
+	switch action {
+	case adminUserBanAction:
 		return n.native.AdminUserBan(work, command)
+	case adminUserUnbanAction:
+		return n.native.AdminUserUnban(work, command)
+	case userSuspendAction:
+		return n.native.UserSuspend(work, command)
+	case userRestoreAction:
+		return n.native.UserRestore(work, command)
 	}
-	return n.native.AdminUserUnban(work, command)
+	return identity.UserStatusResult{}, identity.UnavailableError{}
 }
 
 func (n *userStatusAdministrationState) validateRequest(ctx context.Context, action string, req AdminUserStatusRequest) error {
@@ -283,8 +292,9 @@ func (n *userStatusAdministrationState) validateRequest(ctx context.Context, act
 		n.status.Query.ValidateCanonicalUserID(ctx, req.UserID) != nil {
 		return identity.InvalidInputError{Field: "admin_user_status_request"}
 	}
-	if action == adminUserBanAction && !slices.Contains(n.status.Reasons, req.Reason) ||
-		action == adminUserUnbanAction && (req.Reason != "" || !req.ExpiresAt.IsZero()) {
+	imposes := action == adminUserBanAction || action == userSuspendAction
+	if imposes && !slices.Contains(n.status.Reasons, req.Reason) ||
+		!imposes && (req.Reason != "" || !req.ExpiresAt.IsZero()) {
 		return identity.InvalidInputError{Field: "admin_user_status_reason"}
 	}
 	if expiry := req.ExpiresAt.UTC(); !req.ExpiresAt.IsZero() && (expiry.Year() < 1 || expiry.Year() > 9999 || expiry.Nanosecond()%1000 != 0) {

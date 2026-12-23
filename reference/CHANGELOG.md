@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into keyed administrator suspend and restore with
+  `HTTPUserStatusAdministration.Suspend`/`.Restore` over the existing status
+  owner, quota and original-session authentication.
+
 - Opt into `GET /v1/otp/check` with `HTTPEmailSigninConfiguration.Check`,
   composing the native check owner over the graph's own Send owner and a
   `rate.verify` limiter. False mounts no check route.

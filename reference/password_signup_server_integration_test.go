@@ -845,6 +845,7 @@ type signupGraphExtensions struct {
 	auditExport                        bool
 	auditExportHTTPS                   bool
 	userStatusHTTP                     bool
+	userSuspensionHTTP                 bool
 	adminSessionListHTTP               bool
 	adminSessionRevokeHTTP             bool
 	adminSessionRevokeAllHTTP          bool
@@ -2476,6 +2477,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		configureReferenceUserStatusAdministration(t, &c)
 		if extensions.userStatusHTTP {
 			configureReferenceUserStatusHTTP(t, &c, origin)
+			if extensions.userSuspensionHTTP {
+				c.HTTPUserStatusAdministration.Suspend, c.HTTPUserStatusAdministration.Restore = true, true
+			}
 		}
 	}
 	if extensions.userAnonymization {
@@ -4858,6 +4862,8 @@ END $$`); err != nil {
 	}{
 		{"identity.admin.user-ban", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.Ban},
 		{"identity.admin.user-unban", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.Unban},
+		{"identity.user.suspend", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.Suspend},
+		{"identity.user.restore", c.HTTPUserStatusAdministration != nil && c.HTTPUserStatusAdministration.Restore},
 		{"identity.user.anonymize", c.HTTPUserAnonymization != nil},
 	} {
 		if operation.selected {
@@ -7344,7 +7350,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 		return
 	}
 	if extensions.userStatusAdministration {
-		if extensions.userStatusHTTP {
+		if extensions.userSuspensionHTTP {
+			proveReferenceUserSuspensionHTTP(t, ctx, f, features, workers, c, userStatusPolicy, client, network.URL, origin, messages)
+		} else if extensions.userStatusHTTP {
 			proveReferenceUserStatusHTTP(t, ctx, f, features, workers, c, userStatusPolicy, client, network.URL, origin, messages)
 		} else {
 			proveReferenceUserStatusAdministration(t, ctx, f, features, workers, c, userStatusPolicy, client, network.URL, origin, messages)

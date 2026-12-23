@@ -20,11 +20,14 @@ import (
 // HTTPS origins. When another selected feature owns the shared administrative
 // quota, leave AdminNamespace, AdminKey and Denied unset to borrow that quota.
 type HTTPUserStatusAdministrationConfiguration struct {
-	Ban, Unban     bool
-	TrustedOrigins []identityhttp.Origin
-	AdminNamespace string
-	AdminKey       [32]byte
-	Denied         func(context.Context, organizationhttp.AdminRateEvent) error
+	Ban, Unban bool
+	// Suspend and Restore select /v1/user/suspend and /v1/user/restore over
+	// the same keyed status owner. A suspension is distinct from a ban.
+	Suspend, Restore bool
+	TrustedOrigins   []identityhttp.Origin
+	AdminNamespace   string
+	AdminKey         [32]byte
+	Denied           func(context.Context, organizationhttp.AdminRateEvent) error
 }
 
 func (HTTPUserStatusAdministrationConfiguration) Format(w fmt.State, _ rune) {
@@ -40,11 +43,12 @@ func (HTTPUserStatusAdministrationConfiguration) MarshalText() ([]byte, error) {
 }
 
 type userStatusHTTPState struct {
-	ban, unban bool
-	origins    []identityhttp.Origin
-	cookie     string
-	admin      *organizationhttp.AdminRateLimiter
-	ownsAdmin  bool
+	ban, unban       bool
+	suspend, restore bool
+	origins          []identityhttp.Origin
+	cookie           string
+	admin            *organizationhttp.AdminRateLimiter
+	ownsAdmin        bool
 }
 
 func (n *userStatusAdministrationState) closeHTTP() {
@@ -66,7 +70,7 @@ func composeUserStatusHTTP(c StoreConfiguration, n *userStatusAdministrationStat
 	if err != nil {
 		return invalid
 	}
-	selected := &userStatusHTTPState{ban: h.Ban, unban: h.Unban, origins: slices.Clone(h.TrustedOrigins), cookie: cookie.Name}
+	selected := &userStatusHTTPState{ban: h.Ban, unban: h.Unban, suspend: h.Suspend, restore: h.Restore, origins: slices.Clone(h.TrustedOrigins), cookie: cookie.Name}
 	options := organizationhttp.AdminRateConfig{
 		Shared: rate.backend, Namespace: h.AdminNamespace, Key: h.AdminKey, Denied: h.Denied,
 		Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
@@ -124,7 +128,7 @@ func (s *Server) userStatusFeature(network identityhttp.NetworkConfig) (*identit
 	}
 	h := n.http
 	feature, err := sessionhttp.NewAdminUserStatusFeature(sessionhttp.AdminUserStatusConfig{
-		Ban: h.ban, Unban: h.unban, Network: network, TrustedOrigins: h.origins, OriginalCookieName: h.cookie,
+		Ban: h.ban, Unban: h.unban, Suspend: h.suspend, Restore: h.restore, Suspension: httpUserStatusOwner{state: s.state}, Network: network, TrustedOrigins: h.origins, OriginalCookieName: h.cookie,
 		Native: httpUserStatusOwner{state: s.state}, Rate: h.admin, MaximumDuration: n.status.Query.MaximumDuration,
 	})
 	if err != nil {
@@ -137,6 +141,16 @@ type httpUserStatusOwner struct{ state *storeState }
 
 func (s httpUserStatusOwner) BanUserWithAdmission(ctx context.Context, input sessionhttp.AdminUserStatusInput, admit func(context.Context, identity.UserID) error) (identity.UserStatusResult, error) {
 	return s.change(ctx, adminUserBanAction, input, admit)
+}
+
+// SuspendUserWithAdmission imposes a suspension through the keyed owner.
+func (s httpUserStatusOwner) SuspendUserWithAdmission(ctx context.Context, input sessionhttp.AdminUserStatusInput, admit func(context.Context, identity.UserID) error) (identity.UserStatusResult, error) {
+	return s.change(ctx, userSuspendAction, input, admit)
+}
+
+// RestoreUserWithAdmission lifts only a suspension through the keyed owner.
+func (s httpUserStatusOwner) RestoreUserWithAdmission(ctx context.Context, input sessionhttp.AdminUserStatusInput, admit func(context.Context, identity.UserID) error) (identity.UserStatusResult, error) {
+	return s.change(ctx, userRestoreAction, input, admit)
 }
 
 func (s httpUserStatusOwner) UnbanUserWithAdmission(ctx context.Context, input sessionhttp.AdminUserStatusInput, admit func(context.Context, identity.UserID) error) (identity.UserStatusResult, error) {
@@ -156,7 +170,8 @@ func (s httpUserStatusOwner) change(ctx context.Context, action string, input se
 	defer done()
 	n := s.state.features.userStatusAdministration
 	if n == nil || n.http == nil || n.preparation == nil || admit == nil ||
-		action == adminUserBanAction && !n.http.ban || action == adminUserUnbanAction && !n.http.unban {
+		action == adminUserBanAction && !n.http.ban || action == adminUserUnbanAction && !n.http.unban ||
+		action == userSuspendAction && !n.http.suspend || action == userRestoreAction && !n.http.restore {
 		return result, identity.UnavailableError{}
 	}
 	work, cancel := context.WithTimeout(request, n.status.Query.MaximumDuration)
