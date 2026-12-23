@@ -6,6 +6,8 @@ import (
 	"crypto/hmac"
 	"encoding/base64"
 	"errors"
+	"slices"
+	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -153,4 +155,52 @@ WHERE r.namespace=$1 AND r.tenant_id=$2 AND r.actor_id=$3 AND r.actor_kind=$4 AN
 		return binding, wire, true, identity.ConflictError{}
 	}
 	return c.requestPreparationBinding(scope, RequestKeyAdmission{CommandID: id, FingerprintKeyVersion: uint32(version)}, feature, expected), wire, true, nil
+}
+
+// ReadCommittedPreparedRequestKey reports whether key maps, under the exact
+// intent and current request-admission policy, to a command whose journal
+// record is committed for the same scope as one of executed. executed lists
+// every feature operation the owner may journal for this key's feature, such
+// as a suppressed no-op variant; it defaults to feature.Operation. A committed journal
+// record is immutable: replaying the original request only returns it and
+// never executes the command again. Every other state (absent, pending,
+// refused, aborted, retired or unreadable) reports false, so a transport that
+// skips a budget on true can never let a skipped call perform new work.
+//
+// Like ReadPreparedRequestKey it reads only: no transaction, preparation,
+// journal write or result disclosure. True grants no execution authority; the
+// native owner still authenticates and replays the original request itself.
+// Errors report false. Conflicting intent returns the read's conflict error.
+func (c *Coordinator) ReadCommittedPreparedRequestKey(ctx context.Context, scope RequestKeyScope, key identity.IdempotencyKey, intent identity.RequestIntent, caller authorization.DecisionContext, feature FeatureRegistration, owner RequestKeyPreparationContributor, executed ...identity.FeatureOperation) (bool, error) {
+	if len(executed) == 0 {
+		executed = []identity.FeatureOperation{feature.Operation}
+	}
+	binding, wire, found, err := c.readPreparedRequestKey(ctx, scope, key, intent, caller, feature, owner, nil)
+	clear(wire)
+	if err != nil || !found {
+		return false, err
+	}
+	if c.commandRead == nil || c.maximumDuration <= 0 || c.maximumDuration > time.Minute {
+		return false, coordinatorError()
+	}
+	bounded, cancel := context.WithTimeout(ctx, c.maximumDuration)
+	defer cancel()
+	observed, err := c.commandRead(bounded, binding.Admission.CommandID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil || bounded.Err() != nil {
+		return false, readFailure(bounded, err)
+	}
+	if observed.retired || observed.tenant != string(scope.TenantID) || observed.purpose != scope.RouteID || observed.state == nil || *observed.state != "committed" {
+		return false, nil
+	}
+	recorded, operation, err := decodeObservedScope(observed.scope)
+	if err != nil || operation == nil || !slices.Contains(executed, *operation) || recorded.CommandID != binding.Admission.CommandID ||
+		recorded.TenantID != scope.TenantID || recorded.ActorID != scope.ActorID || recorded.ActorKind != scope.ActorKind || recorded.OperationID != scope.RouteID {
+		return false, nil
+	}
+	q := identity.RecoveryQuery{CommandID: recorded.CommandID, TenantID: recorded.TenantID, UserID: recorded.UserID, AnonymousFlowID: recorded.AnonymousFlowID, ActorID: recorded.ActorID, ActorKind: recorded.ActorKind, OperationID: recorded.OperationID, RecordID: recorded.RecordID, LinkMode: recorded.LinkMode}
+	result, err := commandReceipt(q, observed, nil)
+	return err == nil && result.Outcome == identity.CommitOutcomeCommitted, nil
 }
