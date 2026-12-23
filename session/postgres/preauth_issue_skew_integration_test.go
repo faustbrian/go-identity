@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -35,7 +36,9 @@ func testPreAuthIssueAcrossClocks(t *testing.T, ctx context.Context, pool *datab
 		ahead     time.Duration
 		committed bool
 	}{
-		{"application 100ms ahead", 100 * time.Millisecond, true},
+		// Two seconds is far beyond any host-to-database offset or runner delay
+		// while staying well inside the bound, so a reverted fix always fails.
+		{"application 2s ahead", 2 * time.Second, true},
 		{"application 100ms behind", -100 * time.Millisecond, true},
 		{"application beyond the maximum lead", identity.MaximumStampLead + time.Second, false},
 	} {
@@ -84,7 +87,7 @@ func testPreAuthIssueWithAppClock(t *testing.T, ctx context.Context, pool *datab
 	if committed && (err != nil || out.CommitOutcome != identity.CommitOutcomeCommitted || out.Replayed) {
 		t.Fatal("issuance within the maximum stamp lead was refused", ahead, out.CommitOutcome, err)
 	}
-	if !committed && (err == nil || out.CommitOutcome == identity.CommitOutcomeCommitted) {
-		t.Fatal("issuance beyond the maximum stamp lead committed", ahead, out.CommitOutcome)
+	if !committed && (out.CommitOutcome != identity.CommitOutcomeNotCommitted || !errors.As(err, new(identity.NotCommittedError))) {
+		t.Fatal("issuance beyond the maximum stamp lead was not refused as not committed", ahead, out.CommitOutcome, err)
 	}
 }
