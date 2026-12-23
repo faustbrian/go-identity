@@ -154,7 +154,7 @@ func (s *MFAEnablePrimarySource) Restore(ctx context.Context, r MFAEnablePrimary
 	fields = append(fields, identity.FeatureField{Name: "mfa.primary.proof.digest", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: slices.Clone(digest[:])}})
 	r.Caller = r.Caller.Clone()
 	c := mfaEnablePrimaryCustody{source: s, request: r, original: original, record: record, use: use, fields: fields}
-	if err = attachMFAEnableCSRF(&c); err != nil {
+	if err = attachMFAEnableCSRF(&c, false); err != nil {
 		return MFAEnableAdmission{}, err
 	}
 	if err := ctx.Err(); err != nil {

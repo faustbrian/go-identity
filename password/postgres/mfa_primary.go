@@ -118,6 +118,17 @@ func mfaEnableOperation() identity.FeatureOperation {
 // earlier caller deadlines win over the existing source's bounded read budget.
 // Native cookie composition must additionally check and fence its synchronizer.
 func (s *MFAEnablePrimarySource) Prepare(ctx context.Context, r MFAEnablePrimaryRequest) (MFAEnableAdmission, error) {
+	return s.prepare(ctx, r, false)
+}
+
+// prepareKeyed is Prepare for keyed enrollment preparation: a policy Deny, a
+// rejected or mismatched signed proof and an absent proof are the definite
+// ProofDeniedError, and an authorization or proof-store outage is unavailable.
+func (s *MFAEnablePrimarySource) prepareKeyed(ctx context.Context, r MFAEnablePrimaryRequest) (MFAEnableAdmission, error) {
+	return s.prepare(ctx, r, true)
+}
+
+func (s *MFAEnablePrimarySource) prepare(ctx context.Context, r MFAEnablePrimaryRequest, definite bool) (MFAEnableAdmission, error) {
 	if ctx == nil || s == nil || s.source == nil || s.validator == nil {
 		return MFAEnableAdmission{}, password.ErrPasswordWork
 	}
@@ -142,20 +153,31 @@ func (s *MFAEnablePrimarySource) Prepare(ctx context.Context, r MFAEnablePrimary
 	}
 	target := ReauthenticationTarget{Purpose: "identity.password.verify", Action: s.enrollment.operation().OperationID, Audience: s.config.Audience}
 	b := identity.CommandBinding{CommandID: r.CommandID, TenantID: r.TenantID, UserID: bindings.UserID, ActorID: identity.ActorID(bindings.UserID), ActorKind: authorization.SubjectUser, OperationID: target.Action, RecordID: r.FactorID}
-	if err := s.source.authorize(bounded, r.Caller, b, target); err != nil {
-		return MFAEnableAdmission{}, err
-	}
-	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(r.TenantID), Subject: string(bindings.UserID), Purpose: target.Purpose, Audience: target.Audience}, SessionID: bindings.SessionID, SessionVersion: bindings.Version, Action: target.Action, MaximumAge: s.config.MaximumAge}
-	if s.validator.ValidateReauthenticationProof(bounded, r.Proof, use) != nil {
-		if err := bounded.Err(); err != nil {
+	if !definite {
+		if err := s.source.authorize(bounded, r.Caller, b, target); err != nil {
 			return MFAEnableAdmission{}, err
 		}
-		return MFAEnableAdmission{}, identity.ForbiddenError{}
+	} else {
+		allowed, err := s.source.decideProofMethod(bounded, r.Caller, b, target, "password", "single-factor", 1)
+		if err := proofDecisionFailure(bounded, allowed, err); err != nil {
+			return MFAEnableAdmission{}, err
+		}
+	}
+	use := auth.ReauthenticationUse{ProofUse: auth.ProofUse{Tenant: string(r.TenantID), Subject: string(bindings.UserID), Purpose: target.Purpose, Audience: target.Audience}, SessionID: bindings.SessionID, SessionVersion: bindings.Version, Action: target.Action, MaximumAge: s.config.MaximumAge}
+	if err := s.validator.ValidateReauthenticationProof(bounded, r.Proof, use); err != nil {
+		if e := bounded.Err(); e != nil {
+			return MFAEnableAdmission{}, e
+		}
+		return MFAEnableAdmission{}, proofValidationFailure(bounded, err, definite)
 	}
 	record, err := s.source.repository.Reauthentication(bounded, r.Proof.Proof.ID)
-	if err != nil || record.Proof != r.Proof || record.Issuer != s.source.c.Issuer || record.Environment != s.source.c.Environment || record.CredentialID != bindings.Authentication.CredentialID || record.CredentialVersion != original.EffectiveCredentialVersion() {
-		if err := bounded.Err(); err != nil {
-			return MFAEnableAdmission{}, err
+	mismatch := err == nil && (record.Proof != r.Proof || record.Issuer != s.source.c.Issuer || record.Environment != s.source.c.Environment || record.CredentialID != bindings.Authentication.CredentialID || record.CredentialVersion != original.EffectiveCredentialVersion())
+	if err != nil || mismatch {
+		if e := bounded.Err(); e != nil {
+			return MFAEnableAdmission{}, e
+		}
+		if definite {
+			return MFAEnableAdmission{}, proofRecordFailure(bounded, err, mismatch, true)
 		}
 		return MFAEnableAdmission{}, identity.ForbiddenError{}
 	}
@@ -180,7 +202,7 @@ func (s *MFAEnablePrimarySource) Prepare(ctx context.Context, r MFAEnablePrimary
 	clear(payload)
 	fields = append(fields, identity.FeatureField{Name: "mfa.primary.proof.digest", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: slices.Clone(digest[:])}})
 	custody.fields = fields
-	if err = attachMFAEnableCSRF(&custody); err != nil {
+	if err = attachMFAEnableCSRF(&custody, definite); err != nil {
 		return MFAEnableAdmission{}, err
 	}
 	custody.request.Caller = r.Caller.Clone()

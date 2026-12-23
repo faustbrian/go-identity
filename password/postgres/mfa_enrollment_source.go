@@ -23,7 +23,7 @@ func (s *MFAEnablePrimarySource) PrepareEnrollment(ctx context.Context, r mfa.En
 	if r.Validate() != nil {
 		return nil, identity.InvalidInputError{Field: "mfa_enable"}
 	}
-	a, err := s.Prepare(ctx, enrollmentPrimaryRequest(r, command, factor))
+	a, err := s.prepareKeyed(ctx, enrollmentPrimaryRequest(r, command, factor))
 	if err != nil {
 		return nil, err
 	}
