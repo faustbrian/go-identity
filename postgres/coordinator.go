@@ -139,6 +139,9 @@ func NewCoordinator(pool *database.Pool, registry *ContributorRegistry, config C
 	if err != nil {
 		return nil, err
 	}
+	if err := hooks.validate(c.registry); err != nil {
+		return nil, err
+	}
 	c.hooks = hooks
 	if config.TrackEmailVerificationHistory && !config.TrackLifecyclePositions {
 		return nil, coordinatorError()

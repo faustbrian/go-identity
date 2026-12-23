@@ -5,7 +5,10 @@
 - Add `CoordinatorConfig.Hooks` and `HookOperations`. For selected operations
   on the prepared-request path, before hooks run after request-key
   authorization and before the first durable write; after hooks run once on
-  the returned outcome, with `Replayed` for exact keyed replays.
+  the returned outcome, with `Replayed` for terminal journal replays.
+  Selection is limited to operations whose path runs both sides; other
+  request-key entry points refuse a selected operation. Conflicts are
+  observed as unknown.
 
 - Keyed request preparation passes the signed-in One Tap link start owner's
   bare `ProofDeniedError` (a user with enrolled MFA or no MFA authority row) instead of

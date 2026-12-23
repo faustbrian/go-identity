@@ -4644,7 +4644,12 @@ See [PostgreSQL numeric semantics](https://www.postgresql.org/docs/18/datatype-n
 Set `CoordinatorConfig.Hooks` to an `identity.HookRunner` and
 `HookOperations` to the operation IDs it applies to (both or neither). Hooks
 apply to the prepared-request path, `ResolvePreparedRequestKey` followed by
-`ExecutePreparedFeature`; other entry points and unselected operations are
+`ExecutePreparedFeature`. `NewCoordinator` accepts only registered feature
+operations whose owner implements `RequestKeyPreparationContributor`, and
+refuses the dedicated entry points (account unlink, user anonymize, admin user
+ban/unban, SCIM Bulk). For a selected operation, `ResolveRequestKey`,
+`ResolvePreparedCanonicalRequest` and SCIM standalone preparation refuse the
+request, so every command that executes ran Before. Unselected operations are
 unchanged.
 
 - **Before** runs once per new request key, after request-key authorization
@@ -4654,10 +4659,12 @@ unchanged.
   `identity.UnavailableError` and writes nothing. No fields are passed and
   enrichment is refused.
 - **After** runs once when `ExecutePreparedFeature` returns, after the
-  transaction closed, with the outcome committed, not committed (including
-  conflicts) or unknown (including in-progress). An exact keyed replay is
-  observed with `Replayed` set. After errors are dropped: they never change the
-  result or roll anything back.
+  transaction closed, with the outcome committed, not committed, or unknown
+  (including in-progress and fingerprint conflicts, which say nothing about
+  the command's own outcome). A replay of a terminal journal entry is observed
+  with `Replayed` set. After errors are dropped: they never change the result
+  or roll anything back. After shares the caller's deadline; once it has
+  passed, After is skipped and nothing is observed.
 
 Hooks see the operation, tenant, actor, `CommandID` and the caller's deadline.
 Deduplicate on `CommandID` and act on the first committed or not-committed

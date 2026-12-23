@@ -82,6 +82,9 @@ type requestKeyPreparation struct {
 	scimProvenance                               *SCIMStandalonePatchPreparationProvenance
 	phoneProvenance                              bool
 	phoneSubject                                 identity.UserID
+	// hooked marks the ResolvePreparedRequestKey entry point, the only one
+	// selected operation hooks admit.
+	hooked bool
 }
 
 // ResolvePreparedRequestKey retains original native code-free ciphertext in
@@ -105,7 +108,7 @@ func (c *Coordinator) resolvePreparedRequestKey(ctx context.Context, scope Reque
 	if err := c.validateRequestPreparation(scope, feature, owner); err != nil {
 		return RequestKeyPreparationBinding{}, nil, err
 	}
-	p := &requestKeyPreparation{owner: owner, feature: feature, identity: requestPreparationIdentity(feature), scimProvenance: scimProvenance}
+	p := &requestKeyPreparation{owner: owner, feature: feature, identity: requestPreparationIdentity(feature), scimProvenance: scimProvenance, hooked: scimProvenance == nil}
 	p.phoneProvenance = c.requestKeys != nil && c.requestKeys.PhonePasswordResetRequestPreparationProvenance && scope.RouteID == phoneResetRequestOutputPurpose
 	_, err := c.resolveRequestKey(ctx, scope, key, intent, caller, p)
 	clear(p.ciphertext)

@@ -111,7 +111,7 @@ func TestOperationHooksAfterMapsOutcomesAndReplay(t *testing.T) {
 		{identity.CommitOutcomeCommitted, false, identity.AttemptedCommitOutcomeCommitted},
 		{identity.CommitOutcomeCommitted, true, identity.AttemptedCommitOutcomeCommitted},
 		{identity.CommitOutcomeNotCommitted, false, identity.AttemptedCommitOutcomeNotCommitted},
-		{identity.CommitOutcomeConflict, false, identity.AttemptedCommitOutcomeNotCommitted},
+		{identity.CommitOutcomeConflict, false, identity.AttemptedCommitOutcomeUnknown},
 		{identity.CommitOutcomeUnknown, false, identity.AttemptedCommitOutcomeUnknown},
 		{identity.CommitOutcomeInProgress, false, identity.AttemptedCommitOutcomeUnknown},
 	} {
@@ -152,5 +152,47 @@ func TestOperationHooksUnknownThenResolvedReplay(t *testing.T) {
 	if len(h.observed) != 3 || h.observed[0].Observation.Outcome != identity.AttemptedCommitOutcomeUnknown || h.observed[0].Observation.Replayed ||
 		!h.observed[1].Observation.Replayed || len(acted) != 1 || acted[b.CommandID] != identity.AttemptedCommitOutcomeCommitted {
 		t.Fatal("unknown attempt and resolved replays were not observable once", h.observed)
+	}
+}
+
+func TestOperationHooksSelectOnlyBothSidedOperations(t *testing.T) {
+	_, command, _ := featurePlanFixture(t)
+	s, _ := command.Feature()
+	runner, err := identity.NewHookRunner([]identity.Hook{&recordingOperationHook{}}, identity.HookRunnerConfig{MaximumDuration: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := func(c Contributor) *ContributorRegistry {
+		r, err := NewContributorRegistry([]Contributor{c})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	preparing := registry(&requestPreparationParticipant{scopeFeatureParticipant: scopeFeatureParticipant{operations: []identity.FeatureOperation{s.Operation}}})
+	plain := registry(&scopeFeatureParticipant{operations: []identity.FeatureOperation{s.Operation}})
+	for name, tc := range map[string]struct {
+		registry *ContributorRegistry
+		op       string
+		ok       bool
+	}{
+		"prepared owner":       {preparing, s.Operation.OperationID, true},
+		"owner cannot prepare": {plain, s.Operation.OperationID, false},
+		"unregistered":         {preparing, "identity.unregistered", false},
+		"dedicated unlink":     {preparing, accountUnlinkRequestKeyOperation, false},
+		"dedicated anonymize":  {preparing, identity.UserAnonymizeOperation, false},
+		"dedicated ban":        {preparing, adminStatusBan, false},
+	} {
+		hooks, err := newOperationHooks(runner, []string{tc.op})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := hooks.validate(tc.registry); (err == nil) != tc.ok {
+			t.Fatal(name, err)
+		}
+	}
+	var none *operationHooks
+	if err := none.validate(plain); err != nil {
+		t.Fatal("unselected hooks refused", err)
 	}
 }

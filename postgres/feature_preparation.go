@@ -242,7 +242,9 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 	}
 	r, result, err := c.startFeaturePreparation(ctx, original, q, admitted, phase, owner, gated)
 	if err != nil || r.journal.disposition != journalOwned {
-		replayed = err == nil && (result.Outcome == identity.CommitOutcomeCommitted || result.Outcome == identity.CommitOutcomeNotCommitted)
+		// Replayed comes from the journal, not the error: a terminal failure
+		// replays with its original failure error.
+		replayed = r.journal.disposition == journalTerminal && r.journal.result != nil
 		return result, err
 	}
 	started = true

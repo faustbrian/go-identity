@@ -9,18 +9,28 @@ import (
 
 // operationHooks is the coordinator's selection of application hooks.
 //
-// OperationHooks: for each selected operation on the prepared-request path,
-// Before runs once per new request key, after request-key authorization and
-// before the first durable write (the request-key mapping), outside any SQL
-// transaction. A replay of an existing key never runs Before. A rejection
-// returns identity.HookRejectedError and writes nothing; a hook failure or
-// timeout returns a redacted UnavailableError and writes nothing.
+// Selection: NewCoordinator admits only registered feature operations whose
+// exact owner implements RequestKeyPreparationContributor, and refuses the
+// dedicated entry points (account unlink, user anonymize, admin user
+// ban/unban, SCIM Bulk). For a selected operation the only request-key entry
+// point is ResolvePreparedRequestKey; ResolveRequestKey,
+// ResolvePreparedCanonicalRequest and SCIM standalone preparation refuse it,
+// so every command that reaches ExecutePreparedFeature ran Before.
+//
+// Before runs once per new request key in ResolvePreparedRequestKey, after
+// request-key authorization and before the first durable write (the
+// request-key mapping), outside any SQL transaction. A replay of an existing
+// key never runs Before. A rejection returns identity.HookRejectedError and
+// writes nothing; a hook failure or timeout returns a redacted
+// UnavailableError and writes nothing.
 //
 // After runs once when ExecutePreparedFeature returns a result for a selected
-// operation, after its transaction closed: committed, not committed (including
-// conflicts) or unknown (including in-progress). An exact keyed replay is
+// operation, after its transaction closed: committed, not committed, or
+// unknown (including in-progress and fingerprint conflicts, which say nothing
+// about the command's own outcome). A replay of a terminal journal entry is
 // observed with Replayed set. After errors are redacted and never change the
-// returned result or roll anything back. Hooks see only the operation, tenant,
+// returned result or roll anything back. After shares the caller's deadline:
+// once it has passed, the runner skips After and nothing is observed. Hooks see only the operation, tenant,
 // actor, command ID (OperationContext.CommandID, the dedupe key) and the
 // caller's deadline; no fields are passed and enrichment is refused in this
 // profile. Observers act on the first terminal outcome per command ID: an
@@ -43,6 +53,34 @@ func newOperationHooks(runner *identity.HookRunner, operations []string) (*opera
 		}
 	}
 	return &operationHooks{runner: runner, operations: slices.Clone(operations)}, nil
+}
+
+// dedicatedRequestKeyOperations prepare through their own entry points, which
+// never reach ExecutePreparedFeature, so a hook could run on one side only.
+var dedicatedRequestKeyOperations = []string{
+	accountUnlinkRequestKeyOperation, identity.UserAnonymizeOperation, adminStatusBan, adminStatusUnban, scimBulkRequestRoute,
+}
+
+// validateHookOperations admits only operations whose path runs both sides:
+// a registered feature whose exact owner prepares request keys
+// (ResolvePreparedRequestKey) and executes through ExecutePreparedFeature.
+func (h *operationHooks) validate(registry *ContributorRegistry) error {
+	if h == nil {
+		return nil
+	}
+	for _, op := range h.operations {
+		if slices.Contains(dedicatedRequestKeyOperations, op) {
+			return coordinatorError()
+		}
+		i, exists := registry.state.featureOwner[op]
+		if !exists {
+			return coordinatorError()
+		}
+		if _, prepares := registry.state.entries[i].contributor.(RequestKeyPreparationContributor); !prepares {
+			return coordinatorError()
+		}
+	}
+	return nil
 }
 
 func (h *operationHooks) selects(operation string) bool {
@@ -89,10 +127,11 @@ func (h *operationHooks) after(ctx context.Context, b identity.CommandBinding, r
 	switch result.Outcome {
 	case identity.CommitOutcomeCommitted:
 		outcome = identity.AttemptedCommitOutcomeCommitted
-	case identity.CommitOutcomeNotCommitted, identity.CommitOutcomeConflict:
+	case identity.CommitOutcomeNotCommitted:
 		outcome = identity.AttemptedCommitOutcomeNotCommitted
-	case identity.CommitOutcomeUnknown, identity.CommitOutcomeInProgress, identity.CommitOutcomeInvalid:
-		// Not terminal: observed as unknown, never as rolled back.
+	case identity.CommitOutcomeConflict, identity.CommitOutcomeUnknown, identity.CommitOutcomeInProgress, identity.CommitOutcomeInvalid:
+		// A fingerprint conflict says nothing about the command's own outcome,
+		// and the rest are not terminal: observed as unknown, never rolled back.
 	}
 	// The result is already final; an observer failure is intentionally dropped.
 	_ = h.runner.After(ctx, identity.AfterHookInput{

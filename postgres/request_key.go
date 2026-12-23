@@ -122,6 +122,11 @@ func (c *Coordinator) resolveRequestKey(ctx context.Context, scope RequestKeySco
 		(preparation == nil || !preparation.phoneProvenance) {
 		return RequestKeyAdmission{}, invalidRequestKey()
 	}
+	// A selected operation runs Before only on ResolvePreparedRequestKey; any
+	// other entry point would let its command execute without Before.
+	if c.hooks.selects(scope.RouteID) && (preparation == nil || !preparation.hooked) {
+		return RequestKeyAdmission{}, invalidRequestKey()
+	}
 	lookupKey := c.requestKeys.lookupKey()
 	var lookup [32]byte
 	var err error
