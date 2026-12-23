@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/reference"
@@ -37,6 +39,7 @@ func proveReferenceUserSuspensionHTTP(t *testing.T, ctx context.Context, f liveS
 	otherCookies, otherCSRF := referenceImpersonationAdmin(t, ctx, &transport, base, origin, features, workers, messages, "suspend-http-unauthorized")
 	target := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, "suspend-http-target")
 	policy.actor, policy.target = actor.user, target.user
+	var lastRetryAfter string
 	invoke := func(path string, body any, cookies []*http.Cookie, csrf, key string) (int, []byte) {
 		t.Helper()
 		wire, err := json.Marshal(body)
@@ -63,6 +66,7 @@ func proveReferenceUserSuspensionHTTP(t *testing.T, ctx context.Context, f liveS
 		if response.Header.Get("Cache-Control") != "no-store" || len(response.Header.Values("Set-Cookie")) != 0 || bytes.Contains(data, []byte(actorCSRF)) || bytes.Contains(data, []byte(key)) {
 			t.Fatal("suspension HTTPS response violated metadata-only custody")
 		}
+		lastRetryAfter = response.Header.Get("Retry-After")
 		return response.StatusCode, data
 	}
 	status := func() identity.Status {
@@ -80,8 +84,27 @@ func proveReferenceUserSuspensionHTTP(t *testing.T, ctx context.Context, f liveS
 		current, err := sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: credential})
 		return err == nil && current.Authenticated
 	}
+	expiry := func() (time.Time, string) {
+		t.Helper()
+		var reason string
+		var until *time.Time
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT COALESCE(status_reason,''), status_expires_at FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target.user)).Scan(&reason, &until); err != nil {
+			t.Fatal(err)
+		}
+		if until == nil {
+			return time.Time{}, reason
+		}
+		return *until, reason
+	}
 	var receipt referenceUserStatusHTTPReceipt
-	suspend := map[string]any{"userID": target.user, "reason": "security"}
+	// The policy caps suspension at one hour: a longer expiry is refused
+	// before any effect, a bounded one is persisted exactly.
+	tooLong := map[string]any{"userID": target.user, "reason": "security", "expiresAt": time.Now().Add(2 * time.Hour).UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)}
+	if code, _ := invoke("/v1/user/suspend", tooLong, actorCookies, actorCSRF, "suspend-too-long"); code != 400 || status() != identity.StatusActive {
+		t.Fatal("suspension beyond MaximumSuspension was admitted", code)
+	}
+	until := time.Now().Add(30 * time.Minute).UTC().Truncate(time.Microsecond)
+	suspend := map[string]any{"userID": target.user, "reason": "security", "expiresAt": until.Format(time.RFC3339Nano)}
 	if code, _ := invoke("/v1/user/suspend", suspend, actorCookies, otherCSRF, "suspend-wrong-csrf"); code != 403 || status() != identity.StatusActive {
 		t.Fatal("wrong-CSRF suspend admitted", code)
 	}
@@ -91,6 +114,9 @@ func proveReferenceUserSuspensionHTTP(t *testing.T, ctx context.Context, f liveS
 	code, suspended := invoke("/v1/user/suspend", suspend, actorCookies, actorCSRF, "suspend-http")
 	if code != 200 || json.Unmarshal(suspended, &receipt) != nil || receipt.User.Status != identity.StatusSuspended || receipt.CommitOutcome != "committed" || receipt.Revocation.Status != "pending" || status() != identity.StatusSuspended {
 		t.Fatal("administrator could not suspend over HTTPS", code, string(suspended))
+	}
+	if stored, reason := expiry(); !stored.Equal(until) || reason != "security" {
+		t.Fatal("suspension did not persist its exact expiry and reason", stored, reason)
 	}
 	if authenticated(oldCredential) {
 		t.Fatal("suspension left the target's session authenticated")
@@ -102,7 +128,7 @@ func proveReferenceUserSuspensionHTTP(t *testing.T, ctx context.Context, f liveS
 		t.Fatal("changed suspend intent under the same key did not conflict", code)
 	}
 	// A suspension is not a ban: unban cannot lift it.
-	if code, _ := invoke("/v1/admin/user-unban", map[string]any{"userID": target.user, "expectedVersion": receipt.User.Version}, actorCookies, actorCSRF, "suspend-not-ban"); code == 200 || status() != identity.StatusSuspended {
+	if code, _ := invoke("/v1/admin/user-unban", map[string]any{"userID": target.user, "expectedVersion": receipt.User.Version}, actorCookies, actorCSRF, "suspend-not-ban"); code != 403 || status() != identity.StatusSuspended {
 		t.Fatal("unban lifted a suspension", code)
 	}
 	if code, _ := invoke("/v1/user/restore", map[string]any{"userID": target.user, "expectedVersion": receipt.User.Version - 1}, actorCookies, actorCSRF, "restore-stale"); code != 409 || status() != identity.StatusSuspended {
@@ -125,7 +151,25 @@ func proveReferenceUserSuspensionHTTP(t *testing.T, ctx context.Context, f liveS
 	if code != 200 || json.Unmarshal(banned, &ban) != nil || ban.User.Status != identity.StatusBanned {
 		t.Fatal("ban after restore", code)
 	}
-	if code, _ := invoke("/v1/user/restore", map[string]any{"userID": target.user, "expectedVersion": ban.User.Version}, actorCookies, actorCSRF, "restore-not-unban"); code == 200 || status() != identity.StatusBanned {
+	if code, _ := invoke("/v1/user/restore", map[string]any{"userID": target.user, "expectedVersion": ban.User.Version}, actorCookies, actorCSRF, "restore-not-unban"); code != 403 || status() != identity.StatusBanned {
 		t.Fatal("restore lifted a ban", code)
 	}
+	// Every admitted call, replays included, charges the shared rate.admin
+	// actor budget; exhausting it yields a bounded 429 with no effect.
+	for range 64 {
+		code, data := invoke("/v1/user/suspend", suspend, actorCookies, actorCSRF, "suspend-http")
+		if code == 200 && bytes.Equal(data, suspended) {
+			continue
+		}
+		var limited struct {
+			CommitOutcome string `json:"commitOutcome"`
+			Error         string `json:"error"`
+		}
+		seconds, err := strconv.Atoi(lastRetryAfter)
+		if code != http.StatusTooManyRequests || err != nil || seconds < 1 || seconds > 3600 || json.Unmarshal(data, &limited) != nil || limited.CommitOutcome != "none" || limited.Error != "rate_limited" || status() != identity.StatusBanned {
+			t.Fatal("exhausted suspend quota did not return a bounded 429", code, lastRetryAfter, string(data))
+		}
+		return
+	}
+	t.Fatal("suspend quota never limited the administrator")
 }
