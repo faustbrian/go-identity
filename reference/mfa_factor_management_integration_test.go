@@ -328,7 +328,7 @@ func proveReferenceFactorRenameDenials(t *testing.T, ctx context.Context, f live
 		return snapshot
 	}
 	before := state()
-	deny := func(name string, request mfa.FactorUpdateRequest, conflict bool) {
+	deny := func(name string, request mfa.FactorUpdateRequest, conflict bool) error {
 		t.Helper()
 		request.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("rename-denial-" + name))
 		if err := request.Validate(); err != nil {
@@ -336,18 +336,28 @@ func proveReferenceFactorRenameDenials(t *testing.T, ctx context.Context, f live
 		}
 		out, err := service.FactorUpdate(ctx, request)
 		var forbidden identity.ForbiddenError
+		var proofDenied identity.ProofDeniedError
 		var unavailable identity.UnavailableError
 		var stale identity.ConflictError
 		// The existing keyed preparation owner deliberately conceals callback
 		// rejections as Unavailable before exposing a command. This is not a
 		// protected commit; only later authoritative denials retain a command.
 		concealedPreparation := errors.As(err, &unavailable) && out.CommandID == "" && out.Outcome == 0
-		denied := errors.As(err, &forbidden) || conflict && errors.As(err, &stale) || concealedPreparation
+		denied := errors.As(err, &forbidden) || errors.As(err, &proofDenied) || conflict && errors.As(err, &stale) || concealedPreparation
 		if !denied || out.Outcome == identity.CommitOutcomeCommitted || out.Factor.ID != "" || out.Replacement != nil {
 			t.Fatal(name, "did not deny without factor metadata", out.Outcome, err)
 		}
 		if state() != before {
 			t.Fatal(name, "changed protected factor/proof/session state")
+		}
+		return err
+	}
+	// A genuine proof mismatch is the owner's definite denial, not a
+	// concealed preparation outage.
+	proofDenial := func(name string, request mfa.FactorUpdateRequest) {
+		t.Helper()
+		if err := deny(name, request, false); err != (identity.ProofDeniedError{}) {
+			t.Fatal(name, "was not a definite proof denial", err)
 		}
 	}
 	if original.Action == mfa.Remove {
@@ -388,7 +398,7 @@ func proveReferenceFactorRenameDenials(t *testing.T, ctx context.Context, f live
 	if err != nil || string(bindings.UserID) != original.FactorProof.Subject {
 		t.Fatal("substituted session subject mismatch")
 	}
-	deny("other-live-session", other, false)
+	proofDenial("other-live-session", other)
 	foreign := original
 	foreign.TenantID = "AAAAAAAAAAAAAAAAAAAAAg"
 	foreign.Caller = original.Caller.Clone()
@@ -400,7 +410,14 @@ func proveReferenceFactorRenameDenials(t *testing.T, ctx context.Context, f live
 	deny("stale-factor-version", stale, true)
 	changedProof := original
 	changedProof.FactorProof.IssuedAt = changedProof.FactorProof.IssuedAt.Add(time.Microsecond)
-	deny("altered-proof-time", changedProof, false)
+	proofDenial("altered-proof-time", changedProof)
+	absentProof := original
+	absentID, err := identity.NewSubjectID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	absentProof.FactorProof.ID = proofauth.ProofID(absentID)
+	proofDenial("absent-proof", absentProof)
 	changed, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1 WHERE tenant_id=$1 AND user_id=$2`, original.TenantID, original.FactorProof.Subject)
 	if err != nil || changed.RowsAffected() != 1 {
 		t.Fatal("factor authority invalidation failed")
