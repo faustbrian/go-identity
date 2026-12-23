@@ -93,6 +93,7 @@ func setReferenceMFAActive(t *testing.T, ctx context.Context, d reference.Refere
 type platformToken struct {
 	subject, nonce string
 	issuedAt       time.Time
+	expiresAt      time.Time
 	extra          map[string]any
 	// key and issuer sign as another configured provider when set.
 	key    *ecdsa.PrivateKey
@@ -117,7 +118,11 @@ func (p *referenceSocialOIDCIssuer) signPlatformToken(t *testing.T, spec platfor
 	if spec.key != nil {
 		key, issuer = spec.key, spec.issuer
 	}
-	values := map[string]any{"iss": issuer, "aud": referencePlatformAudience, "sub": spec.subject, "nonce": spec.nonce, "iat": issued.Unix(), "auth_time": issued.Unix(), "exp": now.Add(5 * time.Minute).Unix()}
+	expires := spec.expiresAt
+	if expires.IsZero() {
+		expires = now.Add(5 * time.Minute)
+	}
+	values := map[string]any{"iss": issuer, "aud": referencePlatformAudience, "sub": spec.subject, "nonce": spec.nonce, "iat": issued.Unix(), "auth_time": issued.Unix(), "exp": expires.Unix()}
 	for name, value := range spec.extra {
 		values[name] = value
 	}
@@ -462,6 +467,11 @@ func proveReferenceSocialSigninTokenHTTP(t *testing.T, ctx context.Context, base
 		return post("/v1/oauth/signin-token", origin, map[string]any{"state": state, "idToken": string(token), "audience": referencePlatformAudience}, nil)
 	}
 	refused(present(forgedState, forged), http.StatusForbidden, "forged token was not a definite denial", "denied")
+	// Within the verifier's clock skew but already past its own expiry: the
+	// evidence cannot outlive preparation, so it is refused definitely.
+	expiredState, expiredNonce := startToken("reference-http-token-expired")
+	refused(present(expiredState, provider.signPlatformToken(t, platformToken{subject: "stable-provider-subject", nonce: expiredNonce, expiresAt: time.Now().Add(-20 * time.Second)})), http.StatusForbidden, "expired evidence was not a definite denial", "denied")
+	refused(signinToken(origin, expiredState, "stable-provider-subject", expiredNonce), http.StatusConflict, "corrected token reopened an expired-evidence refusal", "replayed")
 	refused(present(forgedState, forged), http.StatusConflict, "same forged token retry was not replayed", "replayed")
 	refused(signinToken(origin, forgedState, "stable-provider-subject", forgedNonce), http.StatusConflict, "corrected token reopened a refused transaction", "replayed")
 

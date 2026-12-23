@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
@@ -210,6 +211,16 @@ func proveReferenceSocialLinkTokenHTTP(t *testing.T, ctx context.Context, base *
 	refusal(out, wire, http.StatusConflict, "replayed", "corrected token reopened a refused transaction")
 	out, wire = linkTokenKeyed(owner, csrf, "reference-link-token-other-key", forgedState, forged)
 	refusal(out, wire, http.StatusConflict, "replayed", "another key reopened a refused transaction")
+
+	// Evidence that already lapsed is refused definitely, never left unknown.
+	expiredState, expiredNonce, expiredTransaction := startToken(owner, csrf, "reference-link-token-expired")
+	out, wire = linkToken(owner, csrf, expiredState, provider.signPlatformToken(t, platformToken{subject: "token-linked-subject", nonce: expiredNonce, expiresAt: time.Now().Add(-20 * time.Second)}))
+	if expired := refusal(out, wire, http.StatusForbidden, "denied", "expired evidence was not a definite refusal"); expired != rejected {
+		t.Fatal("expired evidence refusal is distinguishable")
+	}
+	if _, erased := transactionState(expiredTransaction); !erased {
+		t.Fatal("expired evidence left its transaction open")
+	}
 
 	// The refused responses are indistinguishable to the caller.
 	if crossSession != crossMode || crossSession != rejected || crossSession != crossUser {
