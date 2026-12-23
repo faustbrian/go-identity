@@ -473,8 +473,11 @@ func (p *deletionPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestK
 		return nil, identity.ForbiddenError{}
 	}
 	source, err := guest.Session.Bindings()
-	if err != nil || source.TenantID != k.Scope.TenantID || string(source.UserID) != string(k.Scope.ActorID) || !s.possesses(r.TenantID, r.Credential, r.CSRFToken, guest.Session) {
+	if err != nil {
 		return nil, identity.ForbiddenError{}
+	}
+	if source.TenantID != k.Scope.TenantID || string(source.UserID) != string(k.Scope.ActorID) || !s.possesses(r.TenantID, r.Credential, r.CSRFToken, guest.Session) {
+		return nil, identity.ProofDeniedError{}
 	}
 	snapshot, err := s.directory.GetAnonymousDisposal(ctx, identity.UserStatusQuery{TenantID: r.TenantID, UserID: source.UserID})
 	if err != nil {
@@ -495,8 +498,8 @@ func (p *deletionPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestK
 	}
 	b := identity.CommandBinding{CommandID: k.Admission.CommandID, TenantID: r.TenantID, UserID: source.UserID, ActorID: identity.ActorID(source.UserID), ActorKind: authorization.SubjectUser, OperationID: deletionOperation().OperationID, SchemaID: deletionOperation().SchemaID, SchemaVersion: 1, PolicyID: c.PolicyID, PolicyVersion: k.PolicyVersion, CorrelationID: string(k.Admission.CommandID), RecordID: string(source.UserID)}
 	decision, err := c.Coordinator.AdmissionPolicy.Authorization.Decide(ctx, s.caller(b.TenantID, b.UserID, b.OperationID, "identity.anonymous", string(b.UserID)))
-	if err != nil || decision.Outcome != authorization.Allow || decision.Revision != authorization.Revision(b.PolicyVersion) {
-		return nil, identity.ForbiddenError{}
+	if err := upgradeDecisionFailure(ctx, decision, err, b.PolicyVersion); err != nil {
+		return nil, err
 	}
 	action := identity.RetentionDelete
 	disposal := kernel.AnonymousDisposeDelete

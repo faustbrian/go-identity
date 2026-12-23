@@ -243,6 +243,11 @@ func testNativePublicAnonymousSelfDeletion(t *testing.T, group string) {
 				if err == nil || out.Outcome == identity.CommitOutcomeCommitted {
 					t.Fatal("invalid self-deletion accepted", mode, err)
 				}
+				// A wrong synchronizer is the owner's definite denial (403), not
+				// the kernel's redacted retryable outage.
+				if mode == "wrong-csrf" && err != (identity.ForbiddenError{}) {
+					t.Fatal("wrong synchronizer self-deletion was not a definite denial", err)
+				}
 				assertActive(t, original)
 			})
 		}
