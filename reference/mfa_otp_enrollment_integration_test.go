@@ -388,9 +388,9 @@ func proveReferencePasswordOTPHTTPJourney(t *testing.T, ctx context.Context, f l
 	// A fresh-key login send inside the resend interval is a definite 429
 	// with the remaining wait; its same-key retry is the same refusal, and no
 	// second delivery is queued. Only the plain journey runs it: each
-	// attempt is charged to the login velocity budget the other journeys
-	// spend on their extra logins.
-	if original == nil && f.mfaOTPActiveCase == "" && len(expectedLabel) == 0 && (f.config.MFAOTPEnrollment.ActiveStepUp == nil || f.config.MFAOTPEnrollment.ActiveStepUp.FactorManagement == nil) {
+	// attempt is charged to the user's MFA send budget (five a quarter hour),
+	// which the step-up and rename journeys need for their own sends.
+	if original == nil && f.mfaOTPActiveCase == "" && len(expectedLabel) == 0 && f.config.MFAOTPEnrollment.ActiveStepUp == nil {
 		proveReferenceMFALoginResendLimited(t, ctx, f, invoke, sending, sendKey+"-resend", cookies)
 	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {

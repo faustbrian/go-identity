@@ -191,6 +191,11 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 	if err != nil || repeat.Outcome != identity.CommitOutcomeCommitted || repeat.CommandID != sent.CommandID {
 		t.Fatal("active send keyed retry changed original issuance", err)
 	}
+	// Journeys that send again afterwards (rename's second login) need the
+	// budget this proof spends.
+	if f.mfaOTPActiveCase == "" && f.config.MFAOTPEnrollment.ActiveStepUp.FactorManagement == nil {
+		proveReferenceMFAStepUpResendLimited(t, ctx, f, service, r)
+	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("active OTP actual delivery worker", err)
 	}
@@ -378,4 +383,38 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 		return request.Name
 	}
 	return ""
+}
+
+// proveReferenceMFAStepUpResendLimited sends the step-up code again with a
+// fresh key inside the resend interval, while the user's MFA send budget
+// still has room: a definite refusal with the remaining wait, the same on a
+// same-key retry, and no second delivery queued. Once the budget is spent the
+// counter refuses first.
+func proveReferenceMFAStepUpResendLimited(t *testing.T, ctx context.Context, f liveStores, service mfa.OTPCompletionService, r mfa.OtpSendRequest) {
+	t.Helper()
+	var intents int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.delivery_intents`).Scan(&intents); err != nil {
+		t.Fatal(err)
+	}
+	resend := r
+	resend.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("reference-otp-active-resend"))
+	for range 2 {
+		limited, err := service.OtpSend(ctx, resend)
+		wait, ok := errors.AsType[otp.SendLimitedError](err)
+		if !ok || wait.RetryAfter < time.Second || wait.RetryAfter > profileResendInterval(t, f) || limited.Outcome != identity.CommitOutcomeNotCommitted || limited.ChallengeID != "" {
+			t.Fatalf("step-up resend inside the interval not a typed wait %T %v", err, err)
+		}
+	}
+	// That attempt spent the last of the user's MFA send budget: another
+	// fresh key is refused at the counter, before the send family, as a
+	// definite denial.
+	exhausted := r
+	exhausted.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("reference-otp-active-resend-exhausted"))
+	if denied, err := service.OtpSend(ctx, exhausted); !errors.As(err, new(identity.ForbiddenError)) || denied.ChallengeID != "" {
+		t.Fatalf("budget-exhausted step-up resend was not a definite denial %T %v", err, err)
+	}
+	var after int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.delivery_intents`).Scan(&after); err != nil || after != intents {
+		t.Fatal("a refused step-up resend queued a delivery", intents, after, err)
+	}
 }
