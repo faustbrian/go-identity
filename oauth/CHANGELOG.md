@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `FormPostCallbackRequest`, a form_post callback with the original flow
+  bearer from the frontchannel cookie and no device, and the `FormPostSignin`
+  owner contract. It is the only carrier of a form_post callback:
+  `SigninCallbackRequest.Validate` and `CallbackRequest.Validate` refuse one.
+  OAuth2 profile validation refuses `ResponseIssuerUnadvertised`.
+
 - Add the OAuth 2.0 Form Post Response Mode for generic OIDC providers.
   `OIDCConfig.ResponseMode` selects `"form_post"` (the default stays
   `"query"`; Google Accounts stays query-only), and authorization requests

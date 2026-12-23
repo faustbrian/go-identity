@@ -8,12 +8,15 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"time"
 
 	authentication "github.com/faustbrian/go-authentication"
 	authoidc "github.com/faustbrian/go-authentication/oidc"
+	auth "github.com/faustbrian/go-authentication/v2"
+	identity "github.com/faustbrian/go-identity"
 )
 
 // VerifyFormPostIDToken proves the front-channel ID token of a form_post
@@ -150,6 +153,50 @@ func formPostAuthorizedParty(token []byte, clientID string) bool {
 		return false
 	}
 	return claims.AuthorizedParty == nil || *claims.AuthorizedParty == clientID
+}
+
+// FormPostCallbackRequest carries a form_post provider callback and the
+// original browser. FlowCookie is the original preauth bearer, which the
+// cross-site POST delivers only in the path-scoped SameSite=None frontchannel
+// cookie that the form_post signin-start issued. There is no Device: the POST
+// carries no device cookie, so the native owner uses the device bound at
+// signin-start. Origin is the trusted application origin and Network the
+// canonical client IP. Destroy Callback after the bounded native call.
+type FormPostCallbackRequest struct {
+	Callback        Callback
+	TenantID        identity.TenantID
+	FlowCookie      auth.BearerCredential
+	Origin, Network string
+}
+
+// Validate requires a parsed form_post success or denial and bounded browser
+// custody, without IO.
+func (r FormPostCallbackRequest) Validate() error {
+	_, success := r.Callback.Input()
+	if !r.Callback.FormPost() || !r.Callback.validProfile() || success == r.Callback.Denied() || r.Callback.Token() {
+		return failure(InvalidInput, nil)
+	}
+	return validateRPBrowser(r.TenantID, r.FlowCookie, r.Origin, r.Network)
+}
+
+// Format redacts the callback and browser custody.
+func (FormPostCallbackRequest) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("oauth.FormPostCallbackRequest(redacted)"))
+}
+
+// MarshalJSON rejects export of callback and browser custody.
+func (FormPostCallbackRequest) MarshalJSON() ([]byte, error) { return nil, failure(InvalidInput, nil) }
+
+// MarshalText rejects text export of callback and browser custody.
+func (FormPostCallbackRequest) MarshalText() ([]byte, error) { return nil, failure(InvalidInput, nil) }
+
+// FormPostSignin supplies native form_post signin completion: rate
+// attribution from the original transaction, then completion through the
+// same reservation, account, MFA, policy and session path as the query
+// callback, with the front-channel ID token proved before exchange.
+type FormPostSignin interface {
+	FormPostCallbackRateSource(context.Context, FormPostCallbackRequest) (CallbackRateContext, error)
+	FormPostCallback(context.Context, FormPostCallbackRequest) (SigninCallbackResult, error)
 }
 
 // formPostTokenAlgorithm reads the unverified header alg; the validator then

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -249,6 +250,35 @@ func TestVerifyFormPostIDTokenRefusesWrongModesAndOutages(t *testing.T) {
 	requireTokenKind(t, err, oauth.Unavailable, "closed provider")
 }
 
+func TestFormPostCallbackRequestShape(t *testing.T) {
+	start := signinStartRequest(t)
+	callback := parseFormPost(t, formPostProfile(), formPostBody(url.Values{"code": {formPostCode}, "id_token": {"a.b.c"}}))
+	r := oauth.FormPostCallbackRequest{Callback: callback, TenantID: start.TenantID, FlowCookie: start.FlowCookie, Origin: start.Origin, Network: start.Network}
+	if err := r.Validate(); err != nil {
+		t.Fatal("complete form_post request refused", err)
+	}
+	query, err := oauth.ParseQueryCallback(context.Background(), formPostBody(url.Values{"code": {formPostCode}}), queryProfile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer query.Destroy()
+	for name, change := range map[string]func(*oauth.FormPostCallbackRequest){
+		"query callback":   func(r *oauth.FormPostCallbackRequest) { r.Callback = query },
+		"no callback":      func(r *oauth.FormPostCallbackRequest) { r.Callback = oauth.Callback{} },
+		"origin with path": func(r *oauth.FormPostCallbackRequest) { r.Origin += "/" },
+		"network port":     func(r *oauth.FormPostCallbackRequest) { r.Network += ":443" },
+	} {
+		bad := r
+		change(&bad)
+		if bad.Validate() == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+	if text := fmt.Sprintf("%v", r); !strings.Contains(text, "redacted") {
+		t.Fatal("request formatting not redacted")
+	}
+}
+
 func unadvertisedProvider(t *testing.T, key *ecdsa.PrivateKey) *oauth.OIDCProvider {
 	t.Helper()
 	c := providerConfig(t, "https://issuer.example/token", nil, key)
@@ -343,4 +373,44 @@ func TestVerifyFormPostIDTokenRefusesFoldInShapes(t *testing.T) {
 	other := p.Profile()
 	other.ClientID = "another-client"
 	requireTokenKind(t, verify(esToken(t, key, formPostClaims()), other), oauth.InvalidInput, "callback parsed under another profile")
+}
+
+func TestFormPostCallbackTravelsOnlyInItsOwnRequest(t *testing.T) {
+	start := signinStartRequest(t)
+	callback := parseFormPost(t, formPostProfile(), formPostBody(url.Values{"code": {formPostCode}, "id_token": {"a.b.c"}}))
+	signin := oauth.SigninCallbackRequest{Callback: callback, TenantID: start.TenantID, FlowCookie: start.FlowCookie, Origin: start.Origin, Network: start.Network, Device: start.Device}
+	if signin.Validate() == nil {
+		t.Fatal("SigninCallbackRequest carried a form_post callback")
+	}
+	link := oauth.CallbackRequest{Callback: callback, TenantID: start.TenantID, Session: start.FlowCookie, Origin: start.Origin, Network: start.Network}
+	if link.Validate() == nil {
+		t.Fatal("CallbackRequest carried a form_post callback")
+	}
+	if (oauth.FormPostCallbackRequest{Callback: callback, TenantID: start.TenantID, FlowCookie: start.FlowCookie, Origin: start.Origin, Network: start.Network}).Validate() != nil {
+		t.Fatal("FormPostCallbackRequest refused its callback")
+	}
+}
+
+func TestOAuth2ProfilesRefuseTheUnadvertisedIssuerFlag(t *testing.T) {
+	shared := sharedOAuth2QueryProfile()
+	body := "code=c&state=" + testNonce + "&iss=" + url.QueryEscape(shared.Issuer)
+	control, err := oauth.ParseSharedOAuth2QueryCallback(context.Background(), body, shared.RedirectURI, shared)
+	if err != nil {
+		t.Fatal("control: shared OAuth2 callback refused", err)
+	}
+	control.Destroy()
+	distinct := shared
+	distinct.ClientAuthentication = oauth.ClientSecretPost
+	controlDistinct := distinct.ValidateOAuth2Callback() == nil
+	shared.ResponseIssuerUnadvertised = true
+	if _, err := oauth.ParseSharedOAuth2QueryCallback(context.Background(), body, shared.RedirectURI, shared); err == nil {
+		t.Fatal("a shared OAuth2 profile accepted the unadvertised issuer flag")
+	}
+	distinct.ResponseIssuerUnadvertised = true
+	if controlDistinct && distinct.ValidateOAuth2Callback() == nil {
+		t.Fatal("a distinct-route OAuth2 profile accepted the unadvertised issuer flag")
+	}
+	if !controlDistinct {
+		t.Fatal("control: distinct-route OAuth2 profile invalid")
+	}
 }

@@ -195,7 +195,7 @@ func (p OAuth2UserInfoProfile) Validate() error {
 }
 
 func oauth2QueryProfileValid(p ProviderProfile) bool {
-	return identifier(p.ID) && p.Version > 0 && httpsURL(p.Issuer) && sameOAuth2Origin(p.Issuer, p.AuthorizationEndpoint) && sameOAuth2Origin(p.Issuer, p.TokenEndpoint) && httpsURL(p.RedirectURI) && visible(p.ClientID, 1, 1024) && p.ClientAuthentication == ClientSecretPost && validScopes(p.Scopes) && !slices.Contains(p.Scopes, "openid") && len(p.Algorithms) == 0 && !p.GoogleAccounts && !p.NonceRequired && p.NonceBytes == 0 && p.StateBytes == 32 && p.ResponseMode == "query" && p.PKCEMethod == "S256" && p.Timeout >= time.Second && p.Timeout <= 30*time.Second && p.MaxResponseBytes >= 1024 && p.MaxResponseBytes <= 1<<20 && p.MaxTokenBytes >= 256 && p.MaxTokenBytes <= 16<<10 && p.MaxCodeBytes >= 1 && p.MaxCodeBytes <= 64<<10
+	return identifier(p.ID) && p.Version > 0 && httpsURL(p.Issuer) && sameOAuth2Origin(p.Issuer, p.AuthorizationEndpoint) && sameOAuth2Origin(p.Issuer, p.TokenEndpoint) && httpsURL(p.RedirectURI) && visible(p.ClientID, 1, 1024) && p.ClientAuthentication == ClientSecretPost && validScopes(p.Scopes) && !slices.Contains(p.Scopes, "openid") && len(p.Algorithms) == 0 && !p.GoogleAccounts && !p.ResponseIssuerUnadvertised && !p.NonceRequired && p.NonceBytes == 0 && p.StateBytes == 32 && p.ResponseMode == "query" && p.PKCEMethod == "S256" && p.Timeout >= time.Second && p.Timeout <= 30*time.Second && p.MaxResponseBytes >= 1024 && p.MaxResponseBytes <= 1<<20 && p.MaxTokenBytes >= 256 && p.MaxTokenBytes <= 16<<10 && p.MaxCodeBytes >= 1 && p.MaxCodeBytes <= 64<<10
 }
 
 // ValidateOAuth2Callback validates only this distinct-route OAuth2 base shape.

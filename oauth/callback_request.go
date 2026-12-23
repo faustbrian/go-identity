@@ -43,7 +43,8 @@ func (r CallbackRequest) Validate() error {
 			variants++
 		}
 	}
-	if variants != 1 {
+	// A form_post callback travels only in FormPostCallbackRequest.
+	if variants != 1 || r.Callback.FormPost() {
 		return failure(InvalidInput, nil)
 	}
 	return validateRPBrowser(r.TenantID, r.Session, r.Origin, r.Network)
