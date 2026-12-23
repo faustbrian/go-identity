@@ -144,7 +144,11 @@ func (s StoreSet) phoneOTPTOTPMigrationCatalog(ctx context.Context, catalog []mi
 		case "identity_mfa":
 			factors = h.history
 		case "identity_verification_mfa", "identity_username_mfa_continuation", "identity_phone_mfa_continuation", "identity_passkey_mfa":
-			origins = append(origins, h.history...)
+			for _, step := range h.history {
+				if phoneOTPOriginSteps[step.Name()] {
+					origins = append(origins, step)
+				}
+			}
 		}
 		for _, guard := range h.guards {
 			if guard.schema != schema {
@@ -160,7 +164,10 @@ func (s StoreSet) phoneOTPTOTPMigrationCatalog(ctx context.Context, catalog []mi
 	if len(factors) == 0 || previous == "" {
 		return nil, invalid
 	}
-	base := append(slices.Clone(factors), origins...)
+	base, err := phoneOTPContinuationOriginBase(factors, origins)
+	if err != nil {
+		return nil, err
+	}
 	continuation, err := (mfapg.PhoneOTPContinuationMigrationSource{Base: fixedMigrationSource(base), Version: phoneOTPMFAContinuationVersion, ValidationVersion: phoneOTPMFAContinuationVersion + 1}).Load(ctx)
 	if err != nil {
 		return nil, err
@@ -190,6 +197,37 @@ func (s StoreSet) phoneOTPTOTPMigrationCatalog(ctx context.Context, catalog []mi
 		migrationHistory{namespace: PhoneOTPMFAIndexMigrationNamespace, history: indexSteps, owners: owners("identity/mfa/postgres", indexSteps), nativeOnly: true, nativeAfterReference: true, guards: []migrationGuard{{version: phoneOTPMFAIndexVersion, schema: "identity_mfa", tables: []string{"mfa_confirmed_totp_by_user"}}}},
 		migrationHistory{namespace: "identity_phone_otp_mfa_session", history: records, owners: owners("identity/session/postgres", records), guards: []migrationGuard{{version: 1, schema: schema, constraints: []string{"sessions.session_record_binding_phone_otp_mfa_v1", "sessions.session_credential_continuation_phone_otp_mfa_v1"}}}},
 	), nil
+}
+
+// Continuation-origin replacements other owners install in their own ledgers.
+var phoneOTPOriginSteps = map[string]bool{
+	"identity_mfa_verification_continuations": true,
+	"identity_mfa_username_continuations":     true,
+	"identity_mfa_phone_continuations":        true,
+	"identity_mfa_passkey_continuations":      true,
+}
+
+// phoneOTPContinuationOriginBase lays the identity_mfa history and the other
+// ledgers' origin replacements, in installation order, into one ascending
+// history. It only lets the native source derive which CHECK and purposes
+// are installed; it is never run, and only the suffix's own two steps are
+// kept. The suffixes keep their exact SQL under synthetic versions above
+// identity_mfa, so a separate ledger's version cannot break the order.
+func phoneOTPContinuationOriginBase(factors, origins []migrations.Migration) ([]migrations.Migration, error) {
+	base := slices.Clone(factors)
+	next := factors[len(factors)-1].Version()
+	for _, step := range origins {
+		next++
+		if next >= phoneOTPMFAContinuationVersion {
+			return nil, identity.InvalidInputError{Field: "reference_phone_otp_totp_migrations"}
+		}
+		renumbered, err := migrations.NewMigration(next, step.Name(), step.TransactionMode(), step.UpSQL(), step.DownSQL())
+		if err != nil {
+			return nil, err
+		}
+		base = append(base, renumbered)
+	}
+	return base, nil
 }
 
 // PhoneOTPMFAIndexMigrationSource returns the selected native-only index
