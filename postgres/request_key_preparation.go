@@ -334,8 +334,9 @@ func anonymousUpgradePreparationDenial(b RequestKeyPreparationBinding) bool {
 // mfaFactorPreparationDenial admits only the exact native MFA factor update
 // and disable owner, whose preparation returns ProofDeniedError for a signed
 // factor proof that is absent, invalid, expired, too old or bound to another
-// session or factor, and for primary authentication older than the owner's
-// PrimaryMaximumAge.
+// session or factor, for primary authentication older than the owner's
+// PrimaryMaximumAge and for a synchronizer that does not match the original
+// session.
 func mfaFactorPreparationDenial(b RequestKeyPreparationBinding) bool {
 	if b.Scope.Method != "POST" || b.Scope.ActorKind != authorization.SubjectUser || b.Feature.Contributor != (ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}) {
 		return false

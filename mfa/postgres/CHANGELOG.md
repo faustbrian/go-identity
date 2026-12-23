@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keyed factor update, disable and OTP step-up send now refuse a synchronizer
+  that does not match the original session with `identity.ProofDeniedError`
+  (403), reported by the session/postgres active primary, instead of a redacted
+  503.
+
 - Add ReadOneTapLinkFactors, RequireOneTapLinkStartFactors and
   RequireOneTapExplicitLinkFactors. The signed-in One Tap link start and
   callback admit only a user with known-empty MFA, as the RP and enterprise
