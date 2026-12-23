@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `SessionService.PreparePlatformAdmin` and `PlatformAdminAdmission`:
+  original password/TOTP cookie custody of a control-plane administrator,
+  bound to one platform catalog request intent and checked against the stored
+  synchronizer, under the administrator-write profile and a deployment bound
+  on the TOTP confirmation age of at most 15 minutes
+  (`PlatformAdminMaximumAge`). `Validate` keeps the prepared bound.
+
 - Add `LastLoginMethodPolicy.Methods`, the configured method IDs in sorted
   order, so a composition can confirm each has a recording owner.
 
