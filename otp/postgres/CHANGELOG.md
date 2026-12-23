@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `SigninConfig.LastLoginMethod` and `LastLoginMethodID` record the
+  durable last-login method inside each successful signin commit.
+
 - Add `PhoneSigninService.ReadMFAPhoneOTPPrimary`, which rebuilds the
   original SMS-code first step behind a phone MFA continuation from durable
   history: the committed signin, the finalized SMS challenge, original

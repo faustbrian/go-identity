@@ -311,7 +311,7 @@ func TestNativeSigninFeatureRequiresCompleteConsumingIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 	base, _, _ := nativeContributorFixture(t)
-	p, err := newSigninContributor(base, sessionpg.Config{Schema: "session_store", MaximumDuration: time.Second}, sessionpg.OTPAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "users", Audience: "service-a"})
+	p, err := newSigninContributor(base, sessionpg.Config{Schema: "session_store", MaximumDuration: time.Second}, sessionpg.OTPAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "users", Audience: "service-a"}, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

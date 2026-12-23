@@ -80,11 +80,17 @@ func (p *Contributor) signinFactorsFromSpec(spec identity.FeatureCommandSpec, pl
 // Keep the raw Contributor as every OTP and feature phase's exact owner. A
 // same-descriptor wrapper would fail the kernel's pointer-identity fencing.
 // Borrowed immutable custody survives; Send mutation is not enabled here.
-func newSigninContributor(base *Contributor, config sessionpg.Config, profile sessionpg.OTPAdmissionConfig) (*Contributor, error) {
-	if base == nil || base.codec == nil || base.preauth == nil || profile.GlobalAuthorityID != base.global || profile.PolicyNamespace != base.namespace {
+func newSigninContributor(base *Contributor, config sessionpg.Config, profile sessionpg.OTPAdmissionConfig, lastLogin *session.LastLoginMethodPolicy, method session.LoginMethodID) (*Contributor, error) {
+	if base == nil || base.codec == nil || base.preauth == nil || profile.GlobalAuthorityID != base.global || profile.PolicyNamespace != base.namespace || lastLogin == nil && method != "" {
 		return nil, ErrInvalidConfiguration
 	}
-	effect, err := sessionpg.NewOTPSigninEffect(config, profile)
+	var effect *sessionpg.OTPSigninEffect
+	var err error
+	if lastLogin != nil {
+		effect, err = sessionpg.NewOTPSigninEffectWithLastLoginMethod(config, profile, *lastLogin, method)
+	} else {
+		effect, err = sessionpg.NewOTPSigninEffect(config, profile)
+	}
 	if err != nil {
 		return nil, ErrInvalidConfiguration
 	}

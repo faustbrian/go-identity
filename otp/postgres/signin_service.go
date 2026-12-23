@@ -48,6 +48,12 @@ type SigninConfig struct {
 	Profile                  sessionpg.OTPAdmissionConfig
 	Issuer                   session.IssuerConfig
 	CSRFKey                  session.CSRFKey
+	// LastLoginMethod optionally records LastLoginMethodID (which the policy
+	// must allow) as the durable last-login observation inside each
+	// successful signin's own commit, with no second debit. Users without
+	// consent get no write. Nil records nothing.
+	LastLoginMethod   *session.LastLoginMethodPolicy
+	LastLoginMethodID session.LoginMethodID
 }
 
 // SigninService borrows the sender's primary pool and immutable native owners.
@@ -100,7 +106,7 @@ func newSigninService(sender *SendService, c SigninConfig, captcha *SigninCaptch
 	if err != nil {
 		return nil, err
 	}
-	owner, err := newSigninContributor(sender.owner.store, c.Session, c.Profile)
+	owner, err := newSigninContributor(sender.owner.store, c.Session, c.Profile, c.LastLoginMethod, c.LastLoginMethodID)
 	if err != nil {
 		return nil, err
 	}
