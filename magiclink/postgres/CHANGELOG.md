@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `ConsumeConfig.LastLoginMethod` and `LastLoginMethodID`: a successful
+  magic-link signin records the method as the durable last-login observation
+  inside its own commit. Both go together and the policy must allow the
+  method. MFA challenge selection refuses them, since enrolled accounts
+  complete in the MFA owner and never record.
+
 - Add immutable bounded `ConsumeService.WithOriginalRequestProfiles` selection
   for authenticated historical refusal metadata. A retained prospective signup
   link can return `SignupDisabledError` only under current result-access and

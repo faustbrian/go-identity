@@ -38,6 +38,12 @@ type ConsumeConfig struct {
 	Issuer                           session.IssuerConfig
 	CSRF                             session.CSRFKey
 	MFA                              *MFAChallengeConfig
+	// LastLoginMethod, when set, records LastLoginMethodID as the durable
+	// last-login observation inside each successful magic-link signin's own
+	// commit. Both go together, the policy must allow the method, and MFA
+	// selection refuses them.
+	LastLoginMethod   *session.LastLoginMethodPolicy
+	LastLoginMethodID session.LoginMethodID
 }
 
 // MFAChallengeConfig enables native TOTP continuation, never a single-factor
@@ -90,7 +96,16 @@ func NewConsumeService(request *RequestService, c ConsumeConfig) (*ConsumeServic
 	if err != nil {
 		return nil, err
 	}
-	effect, err := sessionpg.NewMagicLinkSigninEffect(r.Session, sessionpg.MagicLinkAdmissionConfig{GlobalAuthorityID: r.GlobalAuthorityID, PolicyNamespace: c.PolicyNamespace, Audience: r.Issuer.Audience})
+	if !validLastLoginSelection(c) {
+		return nil, invalid()
+	}
+	profile := sessionpg.MagicLinkAdmissionConfig{GlobalAuthorityID: r.GlobalAuthorityID, PolicyNamespace: c.PolicyNamespace, Audience: r.Issuer.Audience}
+	var effect *sessionpg.MagicLinkSigninEffect
+	if c.LastLoginMethod != nil {
+		effect, err = sessionpg.NewMagicLinkSigninEffectWithLastLoginMethod(r.Session, profile, *c.LastLoginMethod, c.LastLoginMethodID)
+	} else {
+		effect, err = sessionpg.NewMagicLinkSigninEffect(r.Session, profile)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -364,3 +379,14 @@ func (s *ConsumeService) RecoverConsume(ctx context.Context, q identity.Recovery
 var _ magiclink.ConsumptionService = (*ConsumeService)(nil)
 
 func emptyCookie() http.Cookie { return http.Cookie{} }
+
+// validLastLoginSelection requires the policy and method ID together and a
+// policy that allows the method. The MFA challenge profile refuses them:
+// enrolled accounts complete in the MFA owner, which records no magic-link
+// method, so a selected history would be silently partial.
+func validLastLoginSelection(c ConsumeConfig) bool {
+	if c.LastLoginMethod == nil {
+		return c.LastLoginMethodID == ""
+	}
+	return c.MFA == nil && c.LastLoginMethod.Allows(c.LastLoginMethodID)
+}
