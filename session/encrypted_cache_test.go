@@ -325,3 +325,42 @@ func TestEncryptedCacheRejectsAuthenticatedMalformedProjections(t *testing.T) {
 		t.Fatal("transport mismatch accepted", e)
 	}
 }
+
+// The restore limit is read on the same nanosecond-capable clock as Get, so
+// a restored admission keeps a microsecond-exact deadline when a tightened
+// cache age binds it.
+func TestEncryptedCacheAgeLimitIsMicrosecondExactUnderNanosecondClock(t *testing.T) {
+	service, request, clock, _, _, _ := validationFixture(t)
+	keys, err := keyring.New(map[string][]byte{"cache-v1": make([]byte, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	crypto, _ := envelope.NewService(keys)
+	profile := session.EncryptedCacheConfig{Issuer: "issuer", Environment: "test", DeploymentEpoch: 1, KeyReference: "cache-v1", MaximumAge: 5 * time.Minute, MaximumBytes: 32768}
+	sealer, err := session.NewEncryptedCacheCodec(service, crypto, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.Get(context.Background(), request)
+	if err != nil || !result.Authenticated {
+		t.Fatal(err)
+	}
+	clock.now = clock.now.Add(123 * time.Nanosecond)
+	stored := clock.now
+	blob, err := sealer.Seal(context.Background(), result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile.MaximumAge = 500 * time.Millisecond
+	restorer, err := session.NewEncryptedCacheCodec(service, crypto, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warm, err := restorer.Get(context.Background(), request, blob)
+	if err != nil || !warm.Authenticated {
+		t.Fatal("restored admission denied", err)
+	}
+	if until := warm.ValidUntil(); until.Nanosecond()%1000 != 0 || !until.Equal(stored.Add(500*time.Millisecond).Truncate(time.Microsecond)) {
+		t.Fatal("restored deadline carries sub-microsecond precision", until)
+	}
+}
