@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2 by v1 operation coverage: 125/329 ops covered, 79 W2 queue items · W3: 0/67 · slots busy: 12/12 (2026-12-23 01:35 UTC)
+# W1+: 67/67 · W2 by v1 operation coverage: ~51 W2 queue items left · W3: 0/67 · slots busy: 14/12 (2026-12-23 05:15 UTC)
 
-Overall launch-scope estimate: ~50–60% (judgment; lowered from 72–76% after the v1 coverage sweep). USER DECISION 2026-12-23: W2 counts v1 operations and behaviour only; native Go names/shapes are recorded as reviewed naming corrections (no pure-naming facades; typed errors with stable identities kept). Sweep artifacts: ~/.cache/golib-identity-claude/contracts_sweep/ (operations.md coverage matrix, corrections/<repo>.md naming record, W2_QUEUE.md = 91 rows, 79 W2, 12 deferred). Landed since 18:10: risk/valkey epoch_unavailable complete (ed460782), global-compromise kernel consumer and checkpoint (d359f3e4, 8eefec3c), v1 error identities (9fd47d8e); CAPTCHA managed serving (1450d68a); OAuth discovery, RFC 9728 and challenger (5947e82a..8401eea2, go-oauth-server 52eb187); One Tap link b2 (09fd6cf8) and MFA guard (5efb3e78), go-capability #71; keyed denials admin-set/link-start (da00db93); email OTP reset denials (16682177); apikey retained revision (4affe0e7); SSO break-glass expiry kernel (70e56a0e); go-sso enforcement v1 and domains table (e7ecc584, main green).
+Overall launch-scope estimate: ~55–60% (judgment). USER DECISION 2026-12-23: W2 counts v1 operations and behaviour only; native Go names/shapes are recorded as reviewed naming corrections. Queue: ~/.cache/golib-identity-claude/W2_QUEUE.md; sweep artifacts in contracts_sweep/. Landed since 01:35: email /v1/otp/check (a88709eb); member role/team sets HTTP + Reference (4c3421b3, ef9634c4); MFA factor and enrollment keyed denials incl. wrong-CSRF 403 (fcf6dd9d, ad864f5c..101b5008, cb459fa8..0e1e752d); security-key options denial kernel (80dfa58d); admin user suspend/restore HTTP + Reference (a18c885b..405b8cc2); http unit-test fixes (70238beb, f018f0b6); go-oauth-server main green (612ab53). Found: CI ran unit tests for only 15 modules; all-module unit sweep and UNIT_MODULES in progress (DEVELOP-8975).
 
 ## Unit table
 
@@ -81,26 +81,28 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md; one heavy PostgreSQL/Valkey run at a time under heavy-lock.sh; every commit gets one independent review before push; decisions in ~/.cache/golib-identity-claude/decisions.log.
 
 - primary → dispatch, review routing, status
-- sso_registry → bisect "required SSO did not deny password-only sign-in" on go-identity main; go-capability #72 merge; 1.2 companion; 1.3/1.4
-- risk_valkey_topology → identity/risk global_compromise 9.3a–9.4
-- password_change → oauth-server slice 1a fixes, 1b–1d JWT access, then cleanup/rotation/audience/errors
-- onetap_link_c → One Tap link c2 RecoverLink fix, pins, push c1/c2
-- otp_send_captcha → CAPTCHA on identity.otp.send (6 layers), then 14 more attachment targets
-- apikey_revision → revoke disposition (kernel event pair), archive revocation, cleanup, quotas, secret profile, queue rows
-- email_current_address → /v1/otp/check landing; email current-address sole-verified start and gaps
-- ci_lint_sweep → DEVELOP-8905: anonymous upgrade, MFA factor, OAuth reauth landing; remaining OAuth owners
-- impersonation_status → member.update role/team sets HTTP + Reference; organization/authorization queue rows
-- mfa_security_key → B-3b-1 security-key enrollment service, B-3b-2, B-3c; mfa queue rows
-- session_valkey_family → tenant lifecycle control-plane re-review
-- passkey_rs256 → passkey already-deleted Reference proof; passkey queue rows
-- phone_signin_ref → phone sign-in Reference steps (b)–(e)
-- org_native_hold → identity/identitytest queue rows
+- risk_valkey_topology → global_compromise 9.3c+d approved (7 commits), completeness hardening then push; 9.3e sealed checkpoint; 9.4 Reference
+- apikey_revision → gap 2 Revoke disposition approved, final run then push; gap 1a archive revocation (go-organization retired-authority reader, revoker, trigger); gap 8 test; gaps 3–9
+- email_current_address → admin user routes: update-admin approved (4 oracles), create (key-derived ID), get/list
+- ci_lint_sweep → DEVELOP-8905 last slice (enrollment OTP send) pushing; then Reference operator surface evidence; platform bootstrap pending platform-role check
+- onetap_retirement → CI unit tests for every module (UNIT_MODULES), stale-test fixes
+- password_change → oauth-server 1b JWT access: exchange JWT subject, pins, oracles; then 1c/1d
+- sso_registry → repin additions and EnforcementUpdate drift fix (denial-equality diagnosed as per-attempt IDs); 1.3, 1.4
+- session_valkey_family → tenant lifecycle approved, rebased, PG run then push; HIBP tenant tests via Disable/Restore
+- impersonation_status → identity/authorization user-role-set owner (commit path failing, diagnosing)
+- mfa_security_key → B-3b-1 security-key enrollment service, then B-3b-2, B-3c, B-3d
+- passkey_rs256 → Reference algorithm fix + slice 1 already-deleted reruns; slices 2–3
+- onetap_link_c → c2 RecoverLink fix in re-check; push series
+- otp_send_captcha → CAPTCHA on identity.otp.send: rejected-token step failing before provider, debugging
+- phone_signin_ref → step (b) approved (helper test then push); (c)–(e)
+- org_native_hold → identitytest store conformance (approved), reset fixture D, Reference host B
+- Parked: email sole-verified current-address start (no v1 requirement)
 
 Held by another session: DEVELOP-7861 clock work; go-identifier /v3 bump DEVELOP-8715; it also lands go-sso 8851/7850 and tracks DEVELOP-8958.
 
 ## Ready
 
-Authoritative queue: ~/.cache/golib-identity-claude/W2_QUEUE.md (79 W2 rows by unit, security order). Unassigned: identity (8), identity/reference (14), identity/oauth (6), identity/delivery (2), identity/i18n (1), identity/risk/hibp (1), identity/http (1). Next lanes take these as slots free.
+Authoritative queue: ~/.cache/golib-identity-claude/W2_QUEUE.md. Unassigned: platform role/permission-statement HTTP (6), identity hooks before/after, identity/oauth (6), identity/delivery (2), identity/i18n resolve, identity/risk/hibp proof, identity/http (1), apikey session-authenticate.
 
 ## Open deferred Linear issues per unit
 

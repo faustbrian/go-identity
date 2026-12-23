@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `TenantLifecycleExecutor` with `Disable`, `Restore` and `Recover`, and
+  `TenantLifecycleMigrationSource`. An authorized operator service account
+  disables or restores a tenant's directory authority through the native
+  Coordinator: the tenant version advances, an immutable transition row, one
+  protected audit record and one `tenant.disabled.v1` or `tenant.restored.v1`
+  lifecycle event commit together, with exact replay and recovery. Decisions
+  are evaluated in the operator's control-plane tenant, not the target.
+
 - Add `LockRiskGlobalLogoutConsumer` and `AcknowledgeRiskGlobalLogoutConsumer`,
   the identity/risk consumer's proof-only acknowledgement of an
   `authority.global_logged_out.v1` cascade, refusing compromise cascades and

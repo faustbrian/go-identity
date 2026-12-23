@@ -412,6 +412,13 @@ func TestStoreIntentDoesNotFreezeCurrentEligibility(t *testing.T) {
 	}
 	f, s = newFixture(t, "committed", false)
 	s.state.timeout = time.Nanosecond
+	// A context's deadline error appears only once its timer fires, so wait for
+	// it in the first check instead of racing a one-nanosecond timer.
+	check := s.state.journal.state.check
+	s.state.journal.state.check = func(ctx context.Context, c risk.CounterCommand) error {
+		<-ctx.Done()
+		return check(ctx, c)
+	}
 	if _, err := s.Mutate(context.Background(), f.command); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("expired crossing bound admitted", err)
 	}
