@@ -381,8 +381,22 @@ CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identit
 	if err != nil || string(primary.CommandID) != string(sb.PrimaryProofID) || primary.Authentication.ChallengeID != string(sent.CommandID) || primary.Authentication.IdentifierKind != identity.IdentifierPhone || !primary.Authentication.AuthenticatedAt.Equal(sb.IssuedAt) || !primary.Authentication.ValidUntil.Equal(sb.PrimaryProofExpiresAt) || primary.Recipient.User.ID != user {
 		t.Fatal("original SMS primary was not rebuilt from durable history", err)
 	}
-	if _, err := service.ReadMFAPhoneOTPPrimary(ctx, child(), original, bearerauth.NewBearerCredential(strings.Repeat("Z", 42)+"A"), readCaller); err == nil {
-		t.Fatal("foreign browser rebuilt the SMS primary")
+	// A foreign browser does not possess the original flow: forbidden.
+	if _, err := service.ReadMFAPhoneOTPPrimary(ctx, child(), original, bearerauth.NewBearerCredential(strings.Repeat("Z", 42)+"A"), readCaller); !errors.As(err, new(identity.ForbiddenError)) {
+		t.Fatal("foreign browser was not refused as forbidden", err)
+	}
+	// A changed send policy is drift in the retained initiation, not a
+	// possession mismatch: it stays a custody fault and is never forbidden.
+	driftedConfig := c
+	if driftedConfig.Send.Policy, err = otp.NewAttemptPolicy(codeProfile, otp.CheckPolicySpec{LockoutAfter: checks.LockoutAfter + time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	drifted, err := NewPhoneMFASigninService(pool, driftedConfig, m, crypto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := drifted.ReadMFAPhoneOTPPrimary(ctx, child(), original, bearer, readCaller); err == nil || errors.As(err, new(identity.ForbiddenError)) || !errors.Is(err, ErrInvalidCommand) {
+		t.Fatal("send-policy drift was reported as a refusal or lost its fault class", err)
 	}
 	foreignTenant := readCaller.Clone()
 	foreignTenant.Request.Tenant = "AAAAAAAAAAAAAAAAAAAAAw"

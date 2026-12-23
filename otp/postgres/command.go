@@ -25,6 +25,11 @@ var (
 	// ErrInvalidCommand rejects unsupported or changed private command custody.
 	// It contains no code, destination, keys or private correlation fields.
 	ErrInvalidCommand = errors.New("otp postgres: invalid command")
+	// errFlowPossession is the one ErrInvalidCommand case that is a definite
+	// refusal: the presented session or browser credential does not match the
+	// original flow it must possess. Every other ErrInvalidCommand (corrupt or
+	// drifted stored custody, configuration and wiring faults) stays a fault.
+	errFlowPossession = fmt.Errorf("%w: flow possession", ErrInvalidCommand)
 	// ErrUnavailable means local custody encryption could not finish. No provider
 	// diagnostics or partial command output are retained.
 	ErrUnavailable = errors.New("otp postgres: unavailable")

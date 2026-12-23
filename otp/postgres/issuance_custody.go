@@ -513,7 +513,7 @@ func (p *Contributor) authenticateSendFlow(ctx context.Context, command identity
 		}
 		actual, err := token.Digest(key, string(projection.TenantID))
 		if err != nil || actual.KeyVersion != projection.Lookup.KeyVersion || !hmac.Equal(actual.Sum[:], projection.Lookup.Sum[:]) {
-			return bad(ErrInvalidCommand)
+			return bad(errFlowPossession)
 		}
 		flow.session = original
 	} else {
@@ -540,7 +540,7 @@ func (p *Contributor) authenticateSendFlow(ctx context.Context, command identity
 		}
 		actual, err := token.PreAuthDigest(key, projection.Binding)
 		if err != nil || actual.KeyVersion != projection.Cookie.KeyVersion || !hmac.Equal(actual.Sum[:], projection.Cookie.Sum[:]) {
-			return bad(ErrInvalidCommand)
+			return bad(errFlowPossession)
 		}
 		if mfaBound {
 			flow = mfaFlow
