@@ -13,6 +13,42 @@ import (
 
 const workloadExchangeVersion = 3
 
+// oauthAccessSigningVersion is the signing lifecycle step of JWT access in
+// its own namespace, so its version, predecessor and checksum never depend on
+// which other optional protocol steps are selected.
+const oauthAccessSigningVersion = 100
+
+const oauthAccessSigningNamespace = "identity_oauth_access_signing"
+
+func oauthAccessSigningGuard(schema string) migrationGuard {
+	return migrationGuard{version: oauthAccessSigningVersion, schema: schema, tables: []string{"signing_keys", "signing_selection"}}
+}
+
+// oauthAccessSigningHistory is the one-step signing lifecycle history of a
+// JWT access issuer. The SQL is the owner's fixed schema; the step is loaded
+// beneath an unrelated fixed base only to satisfy the owner's ordering rule.
+func oauthAccessSigningHistory(ctx context.Context, schema string) (migrationHistory, error) {
+	steps, err := (oauthpg.SigningMigrationSource{Base: oauthpg.MigrationSource{Schema: schema, Version: 1}, Schema: schema, Version: oauthAccessSigningVersion}).Load(ctx)
+	if err != nil {
+		return migrationHistory{}, err
+	}
+	step := steps[len(steps)-1:]
+	return migrationHistory{namespace: oauthAccessSigningNamespace, history: step, owners: map[migrations.Version]ModuleID{oauthAccessSigningVersion: "oauth-server/postgres"}, guards: []migrationGuard{oauthAccessSigningGuard(schema)}}, nil
+}
+
+func (s StoreSet) requireOAuthAccessSigningMigration(ctx context.Context, schema string) error {
+	present, err := readinessSchemaPresent(ctx, s.state, []migrationHistory{{
+		owners: map[migrations.Version]ModuleID{oauthAccessSigningVersion: "oauth-server/postgres"}, guards: []migrationGuard{oauthAccessSigningGuard(schema)},
+	}})
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	if !present {
+		return identity.UnavailableError{}
+	}
+	return ctx.Err()
+}
+
 func oauthWorkloadExchangeGuard(schema string) migrationGuard {
 	return migrationGuard{version: workloadExchangeVersion, schema: schema,
 		columns:     []string{"artifacts.workload_exchange", "artifacts.metadata_version"},
@@ -21,8 +57,11 @@ func oauthWorkloadExchangeGuard(schema string) migrationGuard {
 
 func (s StoreSet) requireOAuthWorkloadExchangeMigration(ctx context.Context, schema string) error {
 	const owner ModuleID = "oauth-server/postgres"
+	// The owner's current version is its highest step across namespaces; the
+	// access signing step sits above the exchange step, and the guard below
+	// proves the exchange schema itself.
 	status, err := s.ReferenceMigrationCheck(ctx, ReferenceMigrationCheckRequest{Modules: []ModuleID{owner}})
-	if err != nil || len(status.Statuses) != 1 || status.Statuses[0].CurrentVersion != workloadExchangeVersion || status.Statuses[0].Compatibility != MigrationCompatible {
+	if err != nil || len(status.Statuses) != 1 || status.Statuses[0].CurrentVersion < workloadExchangeVersion || status.Statuses[0].Compatibility != MigrationCompatible {
 		return oauthWorkloadFailure(ctx)
 	}
 	present, err := readinessSchemaPresent(ctx, s.state, []migrationHistory{{
@@ -103,5 +142,12 @@ func (s StoreSet) oauthWorkloadMigrationCatalog(ctx context.Context, catalog []m
 		protocolHistory.guards = append(protocolHistory.guards, oauthWorkloadExchangeGuard(n.schema))
 	}
 	catalog = append(catalog, protocolHistory)
+	if n.accessSigning != nil {
+		signing, err := oauthAccessSigningHistory(ctx, n.schema)
+		if err != nil {
+			return nil, err
+		}
+		catalog = append(catalog, signing)
+	}
 	return infrastructureMigrationCatalog(ctx, catalog)
 }

@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
@@ -53,6 +55,10 @@ type OAuthWorkloadConfiguration struct {
 	// WorkloadExchangeClientNamespace must be exclusive to configured client
 	// registration IDs and distinct from the machine PolicyNamespace.
 	WorkloadExchangeClientNamespace string
+	// AccessSigning is the ES256 authority for RFC 9068 JWT access. It is
+	// required exactly when Protocol.AccessFormat is JWT. The same authority
+	// signs every access token and backs the issuer's only JWKS route.
+	AccessSigning *oauth.SigningAuthority
 }
 
 // HTTPOAuthWorkloadConfiguration independently opts into canonical workload
@@ -67,6 +73,11 @@ type HTTPOAuthWorkloadConfiguration struct {
 	// WorkloadExchange adds the selected RFC 8693 workload grant to Token.
 	// It requires the native policy and never implicitly selects the route.
 	WorkloadExchange bool
+	// EmergencyMaximumKeys and Degraded configure the rate.safe owner of the
+	// JWKS route, which JWT access mounts with these routes. Both are
+	// required exactly when the workload issuer uses JWT access.
+	EmergencyMaximumKeys int
+	Degraded             func(context.Context, identityhttp.SafeRateEvent) error
 }
 
 type oauthWorkloadState struct {
@@ -84,6 +95,9 @@ type oauthWorkloadState struct {
 	http            *HTTPOAuthWorkloadConfiguration
 	rateMaximum     time.Duration
 	exchangeClients []workloadExchangeClient
+	// accessSigning is the store-bound signing service of JWT access, nil for
+	// opaque access. The JWKS route serves exactly its published keys.
+	accessSigning *oauth.SigningService
 }
 
 type workloadExchangeClient struct {
@@ -176,11 +190,30 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 		if h.WorkloadExchange && (!h.Token || len(exchangeClients) == 0) {
 			return invalid
 		}
+		if (protocol.AccessFormat == oauth.AccessFormatJWT) != (h.Degraded != nil && h.EmergencyMaximumKeys > 0) {
+			return invalid
+		}
 		httpConfig, rateMaximum = &h, c.HTTPRate.MaximumDuration
 	}
-	native, err := oauthpg.NewService(d.PostgreSQL, oauthpg.Config{Protocol: protocol, Schema: p.Schema, WorkloadAuthority: oauthpg.WorkloadAuthorityConfig{GlobalAuthorityID: p.GlobalAuthorityID, PolicyNamespace: p.PolicyNamespace}, TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys, PolicyID: p.PolicyID, Counters: p.Counters, WorkloadExchangeClientNamespace: p.WorkloadExchangeClientNamespace}, keys)
+	if (protocol.AccessFormat == oauth.AccessFormatJWT) != (p.AccessSigning != nil) {
+		return invalid
+	}
+	storeConfig := oauthpg.Config{Protocol: protocol, Schema: p.Schema, WorkloadAuthority: oauthpg.WorkloadAuthorityConfig{GlobalAuthorityID: p.GlobalAuthorityID, PolicyNamespace: p.PolicyNamespace}, TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys, PolicyID: p.PolicyID, Counters: p.Counters, WorkloadExchangeClientNamespace: p.WorkloadExchangeClientNamespace, AccessSigning: p.AccessSigning}
+	native, err := oauthpg.NewService(d.PostgreSQL, storeConfig, keys)
 	if err != nil {
 		return invalid
+	}
+	var accessSigning *oauth.SigningService
+	if p.AccessSigning != nil {
+		// The JWKS route's signing service binds the same authority to the same
+		// store lifecycle the issuer signs through, never a second authority.
+		store, err := oauthpg.NewStore(d.PostgreSQL, storeConfig, keys)
+		if err != nil {
+			return invalid
+		}
+		if accessSigning, err = oauth.NewSigningService(p.AccessSigning, store); err != nil {
+			return invalid
+		}
 	}
 	crypto, err := envelope.NewService(keys)
 	if err != nil {
@@ -194,7 +227,7 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 	if err != nil {
 		return invalid
 	}
-	s.features = &featureState{timeout: protocol.MaximumDuration, authorize: p.RequestKeys.Policy.Authorization, oauthWorkload: &oauthWorkloadState{native: native, crypto: crypto, envelopeKey: p.ActiveEnvelopeKeyID, directory: directory, authority: current, scopes: scopes, global: p.GlobalAuthorityID, tenants: slices.Clone(p.BootstrapTenantIDs), schema: p.Schema, issuer: protocol.Issuer.String(), maximum: protocol.MaximumDuration, http: httpConfig, rateMaximum: rateMaximum, exchangeClients: exchangeClients}}
+	s.features = &featureState{timeout: protocol.MaximumDuration, authorize: p.RequestKeys.Policy.Authorization, oauthWorkload: &oauthWorkloadState{native: native, crypto: crypto, envelopeKey: p.ActiveEnvelopeKeyID, directory: directory, authority: current, scopes: scopes, global: p.GlobalAuthorityID, tenants: slices.Clone(p.BootstrapTenantIDs), schema: p.Schema, issuer: protocol.Issuer.String(), maximum: protocol.MaximumDuration, http: httpConfig, rateMaximum: rateMaximum, exchangeClients: exchangeClients, accessSigning: accessSigning}}
 	return nil
 }
 
@@ -251,6 +284,11 @@ func (n *oauthWorkloadState) initialize(ctx context.Context, stores StoreSet) er
 	}
 	if len(n.exchangeClients) != 0 {
 		if err := stores.requireOAuthWorkloadExchangeMigration(ctx, n.schema); err != nil {
+			return err
+		}
+	}
+	if n.accessSigning != nil {
+		if err := stores.requireOAuthAccessSigningMigration(ctx, n.schema); err != nil {
 			return err
 		}
 	}
@@ -388,4 +426,42 @@ func (HTTPOAuthWorkloadConfiguration) MarshalJSON() ([]byte, error) {
 }
 func (HTTPOAuthWorkloadConfiguration) MarshalText() ([]byte, error) {
 	return nil, risk.ErrSensitiveSerialization
+}
+
+// OAuthWorkloadAdministration is the selected JWT access workload issuer's
+// in-process signing administration. Calls respect FeatureSet initialization
+// and lifetime.
+type OAuthWorkloadAdministration struct{ state *storeState }
+
+// OAuthWorkloadAdministration returns the signing administration of a workload
+// issuer that uses JWT access. It mounts no route and begins no transaction;
+// an opaque issuer has none.
+func (f FeatureSet) OAuthWorkloadAdministration() (OAuthWorkloadAdministration, error) {
+	if f.state == nil || f.state.features == nil || f.state.features.oauthWorkload == nil || f.state.features.oauthWorkload.accessSigning == nil {
+		return OAuthWorkloadAdministration{}, identity.UnavailableError{}
+	}
+	return OAuthWorkloadAdministration(f), nil
+}
+
+// InstallAccessSigningKey registers an operator-supplied ES256 key through the
+// native signing lifecycle. Installation alone neither publishes nor selects
+// it; the JWKS route publishes it, and ActivateAccessSigningKey selects it.
+func (a OAuthWorkloadAdministration) InstallAccessSigningKey(ctx context.Context, kid string, key *ecdsa.PrivateKey) error {
+	work, done, err := a.state.enterFeature(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer done()
+	return a.state.features.oauthWorkload.accessSigning.Install(work, kid, key)
+}
+
+// ActivateAccessSigningKey selects an already published key through the
+// native lifecycle. It cannot activate out of order or bypass durable state.
+func (a OAuthWorkloadAdministration) ActivateAccessSigningKey(ctx context.Context, kid string) error {
+	work, done, err := a.state.enterFeature(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer done()
+	return a.state.features.oauthWorkload.accessSigning.Activate(work, kid)
 }

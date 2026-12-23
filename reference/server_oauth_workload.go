@@ -50,6 +50,25 @@ func (s *Server) oauthWorkloadFeature(network identityhttp.NetworkConfig) (*iden
 	if err != nil {
 		return nil, err
 	}
+	if n.accessSigning != nil {
+		// JWT access: the issuer's only JWKS route, bound to the signing
+		// service of the same authority and store that signs its tokens.
+		safe, err := identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{
+			Shared: s.state.httpRate.backend, Namespace: h.Namespace, Now: time.Now, MaximumDuration: n.rateMaximum,
+			Degraded: h.Degraded, EmergencyMaximumKeys: h.EmergencyMaximumKeys,
+		})
+		if err != nil {
+			return nil, err
+		}
+		//glippy:ignore context/no-background -- server construction has no request lifecycle; same root as the issuer feature above
+		feature, err = oauthhttp.NewFeatureWithOAuthJWKS(context.Background(), feature, oauthhttp.OAuthJWKSConfig{
+			Service: n.native, Signing: n.accessSigning, Network: network, SafeRate: safe, MaximumDuration: min(n.maximum, 5*time.Second),
+		})
+		if err != nil {
+			_ = safe.Close()
+			return nil, err
+		}
+	}
 	ops, err := identityhttp.NewOperationDescriptors(identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
 	if err != nil {
 		return nil, err

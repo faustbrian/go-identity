@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The workload issuer supports RFC 9068 JWT access. Set
+  `Protocol.AccessFormat` to `AccessFormatJWT`, `OAuthWorkloadConfiguration.AccessSigning`
+  to its ES256 authority, and the HTTP JWKS rate owner
+  (`EmergencyMaximumKeys`, `Degraded`). The issuer then mounts its only JWKS
+  route bound to that authority and store, installs the signing lifecycle in
+  its own migration namespace, and `FeatureSet.OAuthWorkloadAdministration`
+  installs and activates keys. Opaque access is unchanged.
+
 - Administrator user delete now refuses the sole owner of an organization in
   any state, archived and deletion-pending included, not only an active one.
   Deleting an archived organization's sole owner would leave nobody able to
