@@ -6868,7 +6868,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				}
 				if extensions.phoneOTPTOTP {
 					enrollment.afterTOTPEnrollment = func(factor mfa.FactorID, secret []byte) {
-						proveReferencePhoneOTPTOTPHTTPS(t, ctx, f, features, workers, messages, client, network.URL, origin, user, readSession, factor, secret)
+						proveReferencePhoneOTPTOTPHTTPS(t, ctx, f, c, features, workers, messages, client, network.URL, origin, user, readSession, factor, secret)
 					}
 				}
 				proveReferenceMFAEnrollment(t, ctx, enrollment, features, client, network.URL, origin, currentCookies, currentCSRF, bindings.SessionID, issuePasswordDevice)

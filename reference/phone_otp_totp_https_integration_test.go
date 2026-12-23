@@ -41,7 +41,7 @@ type referencePhoneOTPChallenge struct {
 // code primary runs over HTTPS; the selected native owner completes TOTP.
 // Nothing is seeded: each denial uses genuine foreign custody or one bounded,
 // restored row change that the native readers must refuse.
-func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, readSession func([]*http.Cookie) bool, factor mfa.FactorID, secret []byte) {
+func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveStores, config reference.StoreConfiguration, features reference.FeatureSet, workers reference.WorkerSet, messages <-chan string, client *http.Client, base, origin string, user identity.UserID, readSession func([]*http.Cookie) bool, factor mfa.FactorID, secret []byte) {
 	t.Helper()
 	call := func(path string, body any, cookies []*http.Cookie, key, csrf string) (*http.Response, []byte) {
 		t.Helper()
@@ -117,7 +117,7 @@ func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveSt
 		// The SMS-code primary consumed the original identity.phone.signin
 		// browser atomically with the continuation, and issued no session.
 		var state, purpose string
-		preauth := pgx.Identifier{f.config.OTP.Store.PreAuth.Schema}.Sanitize()
+		preauth := pgx.Identifier{config.OTP.Store.PreAuth.Schema}.Sanitize()
 		if err := f.pool.Raw().QueryRow(ctx, `SELECT f.state,j.purpose FROM `+preauth+`.preauth_transactions f JOIN identity.commands j ON j.command_id=f.command_id AND j.tenant_id=f.tenant_id WHERE f.tenant_id=$1 AND f.flow_id=$2`, otpTenant, out.flow.FlowID).Scan(&state, &purpose); err != nil || state != "consumed" || purpose != "identity.phone.signin" {
 			t.Fatal("phone signin browser not consumed by its SMS-code primary", state, purpose, err)
 		}
@@ -144,7 +144,7 @@ func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveSt
 	if _, err := features.PasswordTOTP(); err == nil {
 		t.Fatal("phone OTP selection exposed unselected password TOTP")
 	}
-	callback := f.config.OTP.PreAuth.CallbackURL
+	callback := config.OTP.PreAuth.CallbackURL
 	body := func(c referencePhoneOTPChallenge, at time.Time) map[string]any {
 		command, _ := identity.NewCommandID()
 		return map[string]any{"commandID": command, "preAuthID": c.flow.FlowID, "challengeID": c.signin.ChallengeID, "factorID": factor, "token": c.token, "code": passwordMFAFixtureCode(secret, at), "callbackURL": callback, "trustDevice": false}
@@ -296,7 +296,7 @@ func proveReferencePhoneOTPTOTPHTTPS(t *testing.T, ctx context.Context, f liveSt
 		t.Fatal("selected session reader did not admit the SMS-code plus TOTP session", err)
 	}
 	// A reader selecting only single-factor OTP sessions must not admit it.
-	n := f.config.Session.Native
+	n := config.Session.Native
 	e := n.Execution
 	validation := n.Validation
 	validation.Clock = e.Clock
