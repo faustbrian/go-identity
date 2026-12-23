@@ -97,4 +97,37 @@ func proveReferenceLocalePreferences(t *testing.T, ctx context.Context, features
 	assertLocale(reader, input, "fi", "Tervetuloa")
 	input.Explicit = "en"
 	assertLocale(reader, input, "en", "Welcome")
+	proveReferenceDirectLocalization(t, ctx, features, cause)
+}
+
+// The direct identity.i18n.resolve operation uses only the caller's locale
+// inputs: the saved Finnish preference above never applies, the configured
+// fallback fills an empty default, and the envelope keeps machine identity.
+func proveReferenceDirectLocalization(t *testing.T, ctx context.Context, features reference.FeatureSet, cause localizedGreeting) {
+	t.Helper()
+	service, err := features.Localization()
+	if err != nil {
+		t.Fatal("direct localization unavailable", err)
+	}
+	for _, tc := range []struct {
+		input        i18n.ResolveInput
+		locale, text string
+	}{
+		{i18n.ResolveInput{Session: "fi", Error: cause}, "fi", "Tervetuloa"},
+		{i18n.ResolveInput{AcceptLanguage: "fi-FI,en;q=0.5", Error: cause}, "fi", "Tervetuloa"},
+		{i18n.ResolveInput{AcceptLanguage: "de", Error: cause}, "en", "Welcome"},
+		{i18n.ResolveInput{Error: cause}, "en", "Welcome"},
+	} {
+		result, err := service.I18nResolve(ctx, i18n.I18nResolveRequest{Input: tc.input})
+		localized := result.Localized
+		if err != nil || localized.Locale != tc.locale || localized.Message != tc.text || localized.Code != "example.welcome" || localized.MessageID != "welcome" || !errors.Is(localized, cause) {
+			t.Fatalf("direct resolve want %s; got locale %q, err %v", tc.locale, localized.Locale, err)
+		}
+	}
+	if result, err := service.I18nResolve(ctx, i18n.I18nResolveRequest{Input: i18n.ResolveInput{Explicit: "not a locale!", Error: cause}}); err == nil || result.Localized.Code != "" || result.Localized.Cause != nil {
+		t.Fatal("malformed explicit locale resolved", err)
+	}
+	if result, err := service.I18nResolve(ctx, i18n.I18nResolveRequest{}); err == nil || result.Localized.Code != "" || result.Localized.Cause != nil {
+		t.Fatal("missing original error resolved", err)
+	}
 }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `FeatureSet.Localization()`, the direct `identity.i18n.resolve`
+  operation over the selected resolver: caller-supplied locale inputs, the
+  configured fallback for an empty default, and a localized envelope keeping
+  machine code, message ID and the original error chain.
+
 - `StoreSet.RecoverVelocity` probes the velocity endpoint once with
   `riskvalkey.VelocityRecovery.CheckTopology` before recovery and refuses a
   topology mismatch (such as a standalone profile against a primary with
