@@ -39,9 +39,12 @@ func (TokenCredential) MarshalJSON() ([]byte, error) { return nil, failure(Inval
 func (TokenCredential) MarshalText() ([]byte, error) { return nil, failure(InvalidInput, nil) }
 
 // ErrKeySetUnavailable is what a SigningKeySet wraps when it cannot verify
-// because its keys are temporarily unavailable, as opposed to a signature that
-// does not verify. VerifyTokenCredential then reports Unavailable, a retryable
-// outage, instead of InvalidProof.
+// because it cannot obtain its keys at all, such as a key source outage.
+// VerifyTokenCredential then reports Unavailable, a retryable outage, instead
+// of InvalidProof. Implementations must never wrap it for an unknown or
+// rotated-out kid or for a signature that does not verify: those prove the
+// token is not acceptable, and reporting them as an outage would let a forged
+// token keep its one-use transaction open for retries.
 var ErrKeySetUnavailable = errors.New("oauth: signing keys unavailable")
 
 // reportingKeySet records, for one verification, whether the configured key

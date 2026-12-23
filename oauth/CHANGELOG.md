@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Document that a `SigningKeySet` wraps `ErrKeySetUnavailable` only when it
+  cannot obtain its keys, never for an unknown kid or a failed signature.
+
 - `VerifyTokenCredential` reports a key-set outage as `Unavailable`, a
   retryable outage, instead of `InvalidProof`: a `SigningKeySet` signals it by
   wrapping `ErrKeySetUnavailable`, and an authentication `FailureUnavailable`
