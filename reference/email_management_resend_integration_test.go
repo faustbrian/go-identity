@@ -34,6 +34,20 @@ import (
 	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
 )
 
+// A verification-send proof minted before an earlier send attached a pending
+// address (advancing the identifier authority) is a definite ProofDeniedError
+// that attaches nothing; a fresh sign-in's proof passes the proof gate.
+func TestReferencePostgresEmailManagementStaleProof(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailManagementResend: true, emailStaleProof: true})
+}
+
+// An address-removal proof minted before a verification confirm advanced the
+// identifier authority is a definite ProofDeniedError that removes nothing;
+// the journey's later fresh sign-in proof then removes the address.
+func TestReferencePostgresEmailRemovalStaleProof(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailManagementResend: true, emailRemoval: true, emailChangeCase: "removal", emailStaleProof: true})
+}
+
 func TestReferencePostgresEmailManagementResend(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailManagementResend: true})
 }
@@ -233,9 +247,22 @@ func proveReferenceEmailManagementResend(t *testing.T, ctx context.Context, f li
 		initial.Address = "primary@example.invalid"
 		call = service.ChangeRequest
 	}
+	var spare passwordpg.EmailManagementRequest
+	if f.emailStaleProof && f.afterEmailRemovalPreparation == nil {
+		// A second proof minted now, before the send below attaches a pending
+		// address and advances the identifier authority; stale afterwards.
+		spare = request(cookies, csrfWire)
+	}
 	result, err := call(ctx, initial)
 	if err != nil || result.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("genuine account pending add", result.Outcome, err)
+	}
+	if f.emailStaleProof && f.afterEmailRemovalPreparation == nil {
+		proveReferenceEmailManagementStaleProof(t, ctx, f, service, user, spare, func() passwordpg.EmailManagementRequest {
+			current, currentCSRF := freshLogin()
+			return request(current, currentCSRF)
+		})
+		return
 	}
 	initial.Primary.CommandID, initial.Primary.AddressID = result.CommandID, result.AddressID
 	capture := func() capability.Proof {
@@ -287,12 +314,22 @@ func proveReferenceEmailManagementResend(t *testing.T, ctx context.Context, f li
 				t.Fatal("old-address notice missing")
 			}
 		} else if f.emailRemovalMode != "removal-pending" {
+			var staleRemoval passwordpg.EmailManagementRequest
+			if f.emailStaleProof {
+				// A removal proof minted now on a current sign-in, before the
+				// confirm below advances the identifier authority; stale after.
+				current, currentCSRF := freshLogin()
+				staleRemoval = requestFor(current, currentCSRF, "identity.email.address-remove")
+			}
 			id, _ := identity.NewCommandID()
 			callback, _ := url.Parse(initial.CallbackURL)
 			caller := authorization.DecisionContext{PolicyRevision: 9, CorrelationID: string(id), Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: "AAAAAAAAAAAAAAAAAAAAAw"}, Action: "identity.email.verification-confirm", Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)}}}
 			confirmed, err := service.VerificationConfirm(ctx, email.VerificationConfirmRequest{TenantID: otpTenant, CommandID: id, Token: old, Callback: *callback, Caller: caller, Network: "127.0.0.1"})
 			if err != nil || confirmed.Outcome != identity.CommitOutcomeCommitted {
 				t.Fatal("actual surviving-address verification", err)
+			}
+			if f.emailStaleProof {
+				proveReferenceEmailRemovalStaleProof(t, ctx, f, features, user, staleRemoval)
 			}
 		}
 		cookies, csrfWire = freshLogin()
@@ -397,5 +434,67 @@ func proveReferenceEmailManagementResend(t *testing.T, ctx context.Context, f li
 		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM public.capability_identity_one_use WHERE tenant_id=$1 AND origin_command_id=$2`, otpTenant, string(failed.CommandID)).Scan(&failedGrants); err != nil || failedGrants != 0 {
 			t.Fatal("rolled-back replacement grant survived", err)
 		}
+	}
+}
+
+// proveReferenceEmailManagementStaleProof sends verification for a new address
+// with a proof minted before the committed send advanced the identifier
+// authority: a definite refusal that attaches nothing. A fresh sign-in's proof
+// then passes the proof gate (the pending addition makes it a conflict).
+func proveReferenceEmailManagementStaleProof(t *testing.T, ctx context.Context, f liveStores, service emailManagementConsumer, user identity.UserID, stale passwordpg.EmailManagementRequest, fresh func() passwordpg.EmailManagementRequest) {
+	t.Helper()
+	const address = "stale-proof@example.invalid"
+	attached := func() int {
+		t.Helper()
+		var n int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND canonical_value=$3`, otpTenant, string(user), address).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	stale.Address = address
+	denied, err := service.VerificationSend(ctx, stale)
+	var refused identity.ProofDeniedError
+	if !errors.As(err, &refused) || denied.Outcome == identity.CommitOutcomeCommitted || attached() != 0 {
+		t.Fatal("a stale verification-send proof was not a definite refusal without writes", err, denied.Outcome)
+	}
+	// A fresh sign-in's proof passes the proof gate and reaches the address
+	// decision. The account already has one pending address, so the native
+	// answer is a conflict with that pending addition, not a proof refusal.
+	current := fresh()
+	current.Address = address
+	out, err := service.VerificationSend(ctx, current)
+	var conflict identity.ConflictError
+	if errors.As(err, &refused) || !errors.As(err, &conflict) || out.Outcome == identity.CommitOutcomeCommitted || attached() != 0 {
+		t.Fatal("a fresh sign-in proof did not proceed past the proof gate", err, out.Outcome)
+	}
+}
+
+// proveReferenceEmailRemovalStaleProof removes the surviving address with a
+// proof minted before the confirm advanced the identifier authority: a
+// definite refusal that removes nothing.
+func proveReferenceEmailRemovalStaleProof(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, user identity.UserID, stale passwordpg.EmailManagementRequest) {
+	t.Helper()
+	owner, err := features.EmailRemoval()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var address string
+	var version, verification uint64
+	read := func() {
+		t.Helper()
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT identifier_id,version,verification_version FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND canonical_value='registered@example.invalid'`, otpTenant, string(user)).Scan(&address, &version, &verification); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read()
+	before := [2]uint64{version, verification}
+	key, _ := identity.NewIdempotencyKey([]byte("email-removal-stale-proof"))
+	r := email.AddressRemoveRequest{TenantID: otpTenant, AddressID: identity.IdentifierID(address), ExpectedIdentifierVersion: version, ExpectedVerificationVersion: verification, Reason: "user-requested", PrimaryDisposition: email.LeavePrimaryUnassigned, RecoveryDisposition: email.PreserveVerifiedEmailRecovery, IdempotencyKey: key, Primary: email.RequestPrimary{Session: stale.Primary.Session, Proof: stale.Primary.Proof, CSRFToken: stale.Primary.CSRFToken}, Caller: stale.Primary.Caller, Network: "127.0.0.1"}
+	out, err := owner.AddressRemove(ctx, r)
+	var refused identity.ProofDeniedError
+	read()
+	if !errors.As(err, &refused) || out.Outcome == identity.CommitOutcomeCommitted || [2]uint64{version, verification} != before {
+		t.Fatal("a stale removal proof was not a definite refusal without writes", err, out.Outcome)
 	}
 }
