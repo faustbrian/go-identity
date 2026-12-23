@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select `POST /v1/user/suspend` and `POST /v1/user/restore` with
+  `AdminUserStatusConfig.Suspend`/`.Restore` over an `AdminUserSuspensionService`.
+  A suspension is distinct from a ban: restore lifts only a suspension.
+
 - Add a separately selected sibling-session revocation port that supplies one
   original canonical event identity after successful original subject admission.
   Keep the existing strict wire, legacy owner and ambiguity/recovery behavior.

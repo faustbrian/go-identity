@@ -58,6 +58,15 @@ type AdminUserStatusService interface {
 	UnbanUserWithAdmission(context.Context, AdminUserStatusInput, func(context.Context, identity.UserID) error) (identity.UserStatusResult, error)
 }
 
+// AdminUserSuspensionService is the selected keyed suspend/restore owner,
+// with the same admission contract as AdminUserStatusService. Suspension is a
+// distinct status from a ban: suspend reaches suspended, restore lifts only a
+// suspension, and neither lifts or imposes a ban.
+type AdminUserSuspensionService interface {
+	SuspendUserWithAdmission(context.Context, AdminUserStatusInput, func(context.Context, identity.UserID) error) (identity.UserStatusResult, error)
+	RestoreUserWithAdmission(context.Context, AdminUserStatusInput, func(context.Context, identity.UserID) error) (identity.UserStatusResult, error)
+}
+
 // AdminUserStatusRate is the configured shared audited administrative quota.
 // Success returns no retry hint. ErrRateLimited requires 1..60 whole seconds;
 // all other errors or malformed hints fail closed without advertising retry.
@@ -78,6 +87,11 @@ type AdminUserStatusConfig struct {
 	Rate               AdminUserStatusRate
 	MaximumDuration    time.Duration
 	Ban, Unban         bool
+	// Suspend and Restore select POST /v1/user/suspend and /v1/user/restore
+	// over Suspension. Suspend takes a reason and optional expiry; restore
+	// takes the expected version of a suspended user.
+	Suspend, Restore bool
+	Suspension       AdminUserSuspensionService
 }
 
 // NewAdminUserStatusFeature constructs only selected canonical identity-owned
@@ -87,7 +101,7 @@ type AdminUserStatusConfig struct {
 // is admitted; query, trailers and alternate credentials deny. Every native
 // error or noncommitted outcome is non-2xx; no cookies or secrets are returned.
 func NewAdminUserStatusFeature(c AdminUserStatusConfig) (identityhttp.Feature, error) {
-	if !c.Ban && !c.Unban || adminStatusMissing(c.Native) || adminStatusMissing(c.Rate) || !c.Rate.Configured() ||
+	if !c.Ban && !c.Unban && !c.Suspend && !c.Restore || (c.Ban || c.Unban) && adminStatusMissing(c.Native) || (c.Suspend || c.Restore) && adminStatusMissing(c.Suspension) || adminStatusMissing(c.Rate) || !c.Rate.Configured() ||
 		c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second ||
 		!strings.HasPrefix(c.OriginalCookieName, "__Host-") || c.OriginalCookieName == "__Host-" || len(c.OriginalCookieName) > 128 ||
 		c.OriginalCookieName == "__Host-identity_impersonation" || c.OriginalCookieName == "__Host-identity_impersonation_csrf" ||
@@ -110,7 +124,7 @@ func NewAdminUserStatusFeature(c AdminUserStatusConfig) (identityhttp.Feature, e
 	if err != nil {
 		return identityhttp.Feature{}, err
 	}
-	operations := make([]identityhttp.OperationDescriptor, 0, 2)
+	operations := make([]identityhttp.OperationDescriptor, 0, 4)
 	for _, selected := range []struct {
 		enabled         bool
 		operation, path string
@@ -118,11 +132,13 @@ func NewAdminUserStatusFeature(c AdminUserStatusConfig) (identityhttp.Feature, e
 	}{
 		{c.Ban, "identity.admin.user-ban", "/v1/admin/user-ban", identity.StatusBanned},
 		{c.Unban, "identity.admin.user-unban", "/v1/admin/user-unban", identity.StatusActive},
+		{c.Suspend, "identity.user.suspend", "/v1/user/suspend", identity.StatusSuspended},
+		{c.Restore, "identity.user.restore", "/v1/user/restore", identity.StatusActive},
 	} {
 		if !selected.enabled {
 			continue
 		}
-		h := adminStatusHandler{network: network, decoder: decoder, origin: origin, csrf: csrf, cookie: c.OriginalCookieName, native: c.Native, rate: c.Rate, duration: c.MaximumDuration, operation: selected.operation, path: selected.path, target: selected.target}
+		h := adminStatusHandler{network: network, decoder: decoder, origin: origin, csrf: csrf, cookie: c.OriginalCookieName, native: c.Native, suspension: c.Suspension, rate: c.Rate, duration: c.MaximumDuration, operation: selected.operation, path: selected.path, target: selected.target}
 		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 			Owner: "identity", OperationID: selected.operation, Handler: h,
 			CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384,
@@ -156,6 +172,7 @@ type adminStatusHandler struct {
 	cookie, operation, path string
 	target                  identity.Status
 	native                  AdminUserStatusService
+	suspension              AdminUserSuspensionService
 	rate                    AdminUserStatusRate
 	duration                time.Duration
 }
@@ -240,10 +257,15 @@ func (h adminStatusHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return admissionErr
 	}
 	var result identity.UserStatusResult
-	if h.target == identity.StatusBanned {
+	switch h.operation {
+	case "identity.admin.user-ban":
 		result, err = h.native.BanUserWithAdmission(ctx, input, admit)
-	} else {
+	case "identity.admin.user-unban":
 		result, err = h.native.UnbanUserWithAdmission(ctx, input, admit)
+	case "identity.user.suspend":
+		result, err = h.suspension.SuspendUserWithAdmission(ctx, input, admit)
+	default:
+		result, err = h.suspension.RestoreUserWithAdmission(ctx, input, admit)
 	}
 	if !attempted {
 		status, code := 503, "unavailable"
@@ -311,7 +333,7 @@ func (h adminStatusHandler) decode(r *http.Request) (AdminUserStatusInput, ident
 		return input, empty, identityhttp.DecodeError{}
 	}
 	input = AdminUserStatusInput{TenantID: facts.TenantID(), Bearer: bearer, Key: key, UserID: identity.UserID(id)}
-	if h.target == identity.StatusBanned {
+	if adminStatusImposes(h.operation) {
 		if len(fields) < 2 || len(fields) > 3 || !adminStatusValue(fields["reason"], &input.Reason) || !adminStatusReason(input.Reason) {
 			return AdminUserStatusInput{}, empty, identityhttp.DecodeError{}
 		}
@@ -473,4 +495,10 @@ func writeAdminStatus(w http.ResponseWriter, status int, out adminStatusResponse
 		return
 	}
 	response(w, status, string(body))
+}
+
+// adminStatusImposes reports the operations that impose a restriction and so
+// take a reason and optional expiry; the lifting operations take a version.
+func adminStatusImposes(operation string) bool {
+	return operation == "identity.admin.user-ban" || operation == "identity.user.suspend"
 }

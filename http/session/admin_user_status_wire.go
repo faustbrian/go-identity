@@ -18,9 +18,8 @@ func adminUserStatusWire(operation, cookie string, target identity.Status) *iden
 	version := map[string]any{"type": "integer", "minimum": 2, "maximum": uint64(18446744073709551615)}
 	requestFields := map[string]any{"userID": text(128)}
 	required := []string{"userID", "expectedVersion"}
-	schemeName := "AdminUserUnbanCookie"
-	if target == identity.StatusBanned {
-		schemeName = "AdminUserBanCookie"
+	schemeName := map[string]string{"identity.admin.user-ban": "AdminUserBanCookie", "identity.admin.user-unban": "AdminUserUnbanCookie", "identity.user.suspend": "AdminUserSuspendCookie", "identity.user.restore": "AdminUserRestoreCookie"}[operation]
+	if adminStatusImposes(operation) {
 		required = []string{"userID", "reason"}
 		requestFields["reason"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 512, "writeOnly": true, "description": "Registered redacted UTF-8 reason code, at most 512 bytes, without whitespace or controls. Never returned."}
 		requestFields["expiresAt"] = map[string]any{"type": "string", "format": "date-time", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$", "description": "Optional explicit non-null UTC instant in years 1..9999, with at most six fractional digits and nonzero. Omission means indefinite. Native policy owns its permitted future duration."}
