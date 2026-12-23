@@ -35,7 +35,7 @@ func configureReferenceUserStatusHTTP(t *testing.T, c *reference.StoreConfigurat
 		Ban: true, Unban: true, TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)},
 		AdminNamespace: "reference-user-status-admin", AdminKey: [32]byte{221},
 		Denied: func(ctx context.Context, event organizationhttp.AdminRateEvent) error {
-			if event.Operation != "identity.admin.user-ban" && event.Operation != "identity.admin.user-unban" && event.Operation != "identity.user.suspend" && event.Operation != "identity.user.restore" || event.Reason != "limited" && event.Reason != "unavailable" {
+			if event.Operation != "identity.admin.user-ban" && event.Operation != "identity.admin.user-unban" && event.Operation != "identity.user.suspend" && event.Operation != "identity.user.restore" && event.Operation != "identity.user.update-admin" || event.Reason != "limited" && event.Reason != "unavailable" {
 				t.Error("user status quota lost exact operation or redacted denial reason")
 			}
 			return ctx.Err()

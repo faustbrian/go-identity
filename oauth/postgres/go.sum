@@ -47,6 +47,8 @@ github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c 
 github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c/go.mod h1:/WR+t/pTmCfXbFQBA82+Sg9i4IoUco4y5tJ3sd0fL74=
 github.com/faustbrian/go-authorization/v3 v3.1.0 h1:gRHgfpbrbiBiT6BV7tYicNXfoHritrzHa9f4HVtv3Oo=
 github.com/faustbrian/go-authorization/v3 v3.1.0/go.mod h1:1CrqZmsebZ1miA3k8hitH0g2fCSHuzdsmSoCRJ58zfw=
+github.com/faustbrian/go-authorization/v5 v5.1.0 h1:Z9+sslD0PM/q8Edbixxs/MI8McFNZY/QgX02qcszJ8s=
+github.com/faustbrian/go-authorization/v5 v5.1.0/go.mod h1:xM3M5yqcbYLKGT3guRDC/Lq+AzJf5vDNncH8mdSsQKU=
 github.com/faustbrian/go-cache/v2 v2.0.0 h1:I/e1YaZzs4DMFmqyvOs/kG8U/env6/5ZH+5H9o8/ba0=
 github.com/faustbrian/go-cache/v2 v2.0.0/go.mod h1:dB+6KBmhLYDO7UqjNiqdl/G8q8dlDrzwNjeYSzKHrVo=
 github.com/faustbrian/go-capability/postgres/identity v0.0.0-20261221083404-65db57a8d81e h1:hVy4iglH4FaDRQXx7MYZYBGJ52ZBe8FpPfJ2S7MNqSE=
@@ -123,6 +125,8 @@ github.com/faustbrian/go-identity/postgres v0.0.0-20261223023535-2d0ac70180d3 h1
 github.com/faustbrian/go-identity/postgres v0.0.0-20261223023535-2d0ac70180d3/go.mod h1:3ZUVtlweUlr+pEt3EDGnlg5Br4QuRG1dxGbbP9gr03k=
 github.com/faustbrian/go-identity/postgres v0.0.0-20261223055437-e23dc4867caf h1:vMCW3jec5/iXCkvj6yvyBbXly1WFS4OnMYmSx1qWnI8=
 github.com/faustbrian/go-identity/postgres v0.0.0-20261223055437-e23dc4867caf/go.mod h1:3ZUVtlweUlr+pEt3EDGnlg5Br4QuRG1dxGbbP9gr03k=
+github.com/faustbrian/go-identity/postgres v0.0.0-20261223062949-d98b06236e2e h1:yHrqkCi0h+O7UNpn7030TY3/gOueVXInjvuA0IAPZMI=
+github.com/faustbrian/go-identity/postgres v0.0.0-20261223062949-d98b06236e2e/go.mod h1:Ligq6o3TtRfspYYJcgcMmNGMcb/pDBb6uU9bVzbY7/w=
 github.com/faustbrian/go-identity/risk v0.0.0-20261215212901-fbc3670f3126 h1:/XBpbgTgx5fR0X7LPgy5M0dxKmNpNtSTc/R4yeRnv+U=
 github.com/faustbrian/go-identity/risk v0.0.0-20261215212901-fbc3670f3126/go.mod h1:jABiJLryEX2erstjE9NAPGpzOMHJE75JIwRrGiJNgJo=
 github.com/faustbrian/go-identity/risk v0.0.0-20261221120007-d4bdcf0b5767 h1:yvQNxKWmzzO2nhS2afOWfpqzD5osX5G6h5L0cq4Kqo0=

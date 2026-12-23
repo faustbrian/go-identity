@@ -1639,6 +1639,19 @@ with at most six fractional digits. Unban accepts `{ "userID": "…",
 admission captures the internal versions. Exact retries reuse those versions
 and do not renew authority or complete pending cleanup.
 
+`Suspend` and `Restore` mount `POST /v1/user/suspend` and `POST
+/v1/user/restore` on the same quota and session profile. Suspend takes the ban
+body; restore takes the unban body. Restore lifts only a suspension and unban
+lifts only a ban.
+
+`UpdateAdmin` mounts `POST /v1/user/update-admin` with `{ "userID": "…",
+"expectedVersion": 2, "fields": [{ "name": "…", "kind": "string", "value":
+"…" }] }`, 1 to 64 fields. Set `UserStatusAdministration.UpdateAdmin.Schema`
+to the exact schema registration writes, normally
+`PasswordSignup.Native.FieldSchema`; registration and administrative updates
+must share one immutable schema. A batch with any field the administrator may not write is
+refused whole.
+
 ## Impersonation
 
 For an explicit no-approval profile, set `Impersonation.Policy` with

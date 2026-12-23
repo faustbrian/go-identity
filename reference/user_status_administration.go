@@ -19,11 +19,12 @@ import (
 )
 
 const (
-	adminUserBanAction   = "identity.admin.user-ban"
-	adminUserUnbanAction = "identity.admin.user-unban"
-	userSuspendAction    = "identity.user.suspend"
-	userRestoreAction    = "identity.user.restore"
-	adminStatusFreshness = 15 * time.Minute
+	adminUserBanAction    = "identity.admin.user-ban"
+	adminUserUnbanAction  = "identity.admin.user-unban"
+	userSuspendAction     = "identity.user.suspend"
+	userRestoreAction     = "identity.user.restore"
+	userUpdateAdminAction = "identity.user.update-admin"
+	adminStatusFreshness  = 15 * time.Minute
 )
 
 // UserStatusAdministrationConfiguration selects the native status policy and
@@ -36,6 +37,10 @@ type UserStatusAdministrationConfiguration struct {
 	RetentionPolicyVersion uint64
 	MaximumCascadeDuration time.Duration
 	ConsumerContracts      map[string]kernel.StatusConsumerContract
+	// UpdateAdmin selects the native administrative versioned field update
+	// over its own field schema. Query must use Status.Query's policy version.
+	// Nil composes no update owner.
+	UpdateAdmin *identity.UserCreationConfig
 }
 
 // AdminUserStatusRequest submits one keyed operation using the original
@@ -77,10 +82,13 @@ type userStatusAdministrationState struct {
 	csrf        session.CSRFKey
 	status      identity.UserStatusConfig
 	http        *userStatusHTTPState
+	update      *identity.UserUpdateAdminService
+	updateKeys  *kernel.Coordinator
+	updateSet   identity.AttributeSchema
 }
 
 func validateUserStatusAdministrationSelection(c StoreConfiguration) error {
-	if h := c.HTTPUserStatusAdministration; h != nil && (c.UserStatusAdministration == nil || c.HTTPRate == nil || !h.Ban && !h.Unban && !h.Suspend && !h.Restore || len(h.TrustedOrigins) < 1 || len(h.TrustedOrigins) > 128) {
+	if h := c.HTTPUserStatusAdministration; h != nil && (c.UserStatusAdministration == nil || c.HTTPRate == nil || !h.Ban && !h.Unban && !h.Suspend && !h.Restore && !h.UpdateAdmin || len(h.TrustedOrigins) < 1 || len(h.TrustedOrigins) > 128) {
 		return identity.InvalidInputError{Field: "reference_http_user_status"}
 	}
 	if c.UserStatusAdministration == nil {
@@ -143,12 +151,42 @@ func composeUserStatusAdministration(c StoreConfiguration, d ReferenceDependenci
 	if err != nil {
 		return nil, err
 	}
+	var update *identity.UserUpdateAdminService
+	var updateKeys *kernel.Coordinator
+	var updateSchema identity.AttributeSchema
+	if u := n.UpdateAdmin; u != nil {
+		if u.Query.PolicyVersion != n.Status.Query.PolicyVersion {
+			return nil, identity.InvalidInputError{Field: "reference_user_update_admin"}
+		}
+		fields, err := kernel.NewRepository(d.PostgreSQL, kernel.Config{MaximumDuration: u.Query.MaximumDuration, AttributeSchemas: []identity.AttributeSchema{u.Schema}})
+		if err != nil {
+			return nil, err
+		}
+		updateRegistry, err := kernel.NewContributorRegistry([]kernel.Contributor{fields, audit, outbox})
+		if err != nil {
+			return nil, err
+		}
+		updateKeys, err = kernel.NewCoordinatorWithRequestKeys(d.PostgreSQL, updateRegistry, c.OTP.Coordinator, c.OTP.RequestKeys)
+		if err != nil {
+			return nil, err
+		}
+		updateWork, err := kernel.NewUserUpdateUnitOfWork(updateKeys, fields, kernel.CreationUnitOfWorkConfig{RetentionPolicyVersion: n.RetentionPolicyVersion})
+		if err != nil {
+			return nil, err
+		}
+		update, err = identity.NewUserUpdateAdminService(fields, updateWork, auth, n.Redact, *u)
+		if err != nil {
+			return nil, err
+		}
+		updateSchema = u.Schema
+	}
 	status := n.Status
 	status.Reasons = slices.Clone(status.Reasons)
 	status.Policy.AllowedTransitions = slices.Clone(status.Policy.AllowedTransitions)
 	status.Query.RedactionReasons = slices.Clone(status.Query.RedactionReasons)
 	return &userStatusAdministrationState{
 		native: native, sessions: sessions, keys: keys, preparation: uow, auth: auth, clock: validation.Clock, csrf: login.CSRFKey, status: status,
+		update: update, updateKeys: updateKeys, updateSet: updateSchema,
 	}, nil
 }
 
