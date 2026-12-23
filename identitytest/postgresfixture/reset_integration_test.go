@@ -26,7 +26,14 @@ func TestIdentitytestResetIntegration(t *testing.T) {
 			_, err = pool.SQLDB().ExecContext(ctx, `CREATE SCHEMA fixture_ns;
 CREATE TABLE fixture_ns.parent (id integer PRIMARY KEY);
 CREATE TABLE fixture_ns.child (id integer PRIMARY KEY, parent integer NOT NULL REFERENCES fixture_ns.parent(id));
-CREATE TABLE public.untouched (id integer PRIMARY KEY)`)
+CREATE TABLE public.untouched (id integer PRIMARY KEY);
+CREATE SCHEMA other_ns;
+CREATE TABLE fixture_ns.measure (id integer NOT NULL) PARTITION BY RANGE (id);
+CREATE TABLE other_ns.measure_outside PARTITION OF fixture_ns.measure FOR VALUES FROM (0) TO (1000);
+CREATE TABLE other_ns.events (id integer NOT NULL) PARTITION BY RANGE (id);
+CREATE TABLE fixture_ns.events_inside PARTITION OF other_ns.events FOR VALUES FROM (0) TO (1000);
+CREATE TABLE fixture_ns.base_rows (id integer);
+CREATE TABLE other_ns.child_rows () INHERITS (fixture_ns.base_rows)`)
 			return err
 		},
 	})
@@ -57,6 +64,10 @@ CREATE TABLE public.untouched (id integer PRIMARY KEY)`)
 		return postgresfixture.IdentitytestReset(t, ctx, database, postgresfixture.IdentitytestResetRequest{Namespace: ns})
 	}
 	exec(`INSERT INTO fixture_ns.parent SELECT generate_series(1, 3); INSERT INTO fixture_ns.child VALUES (1, 1), (2, 2); INSERT INTO public.untouched VALUES (1)`)
+	// Cross-schema partitions and inheritance: rows stored in fixture_ns
+	// relations are reset; rows stored in other_ns relations are not.
+	exec(`INSERT INTO fixture_ns.measure VALUES (1), (2); INSERT INTO other_ns.events VALUES (5), (6), (7);
+INSERT INTO fixture_ns.base_rows VALUES (1); INSERT INTO other_ns.child_rows VALUES (2), (3)`)
 
 	t.Run("reserved and non-fixture schemas", func(t *testing.T) {
 		exec(`CREATE SCHEMA later_ns; CREATE TABLE later_ns.rows (id integer); INSERT INTO later_ns.rows VALUES (1)`)
@@ -67,6 +78,36 @@ CREATE TABLE public.untouched (id integer PRIMARY KEY)`)
 		}
 		if count("public.untouched") != 1 || count("later_ns.rows") != 1 || count("fixture_ns.parent") != 3 {
 			t.Fatal("a refused reset deleted rows")
+		}
+	})
+
+	t.Run("concurrent lock holder times out without deletion", func(t *testing.T) {
+		holder, err := db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := holder.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(ctx, `LOCK TABLE ONLY fixture_ns.parent IN ACCESS SHARE MODE`); err != nil {
+			t.Fatal(err)
+		}
+		started := time.Now()
+		_, resetErr := reset("fixture_ns")
+		waited := time.Since(started)
+		if err := tx.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		// Return the test pool's only connection before counting rows.
+		if err := holder.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if !errors.Is(resetErr, postgresfixture.ErrReset) || waited > 30*time.Second {
+			t.Fatal("a held lock did not fail the reset within its lock timeout", resetErr, waited)
+		}
+		if count("fixture_ns.parent") != 3 || count("fixture_ns.child") != 2 || count("ONLY fixture_ns.base_rows") != 1 {
+			t.Fatal("a timed-out reset deleted rows")
 		}
 	})
 
@@ -112,12 +153,19 @@ CREATE TABLE public.untouched (id integer PRIMARY KEY)`)
 	})
 
 	t.Run("reset removes only the namespace rows", func(t *testing.T) {
+		// parent 3 + child 2 + events_inside 3 + base_rows' own 1 row.
 		got, err := reset("fixture_ns")
-		if err != nil || got.RemovedCount != 5 {
+		if err != nil || got.RemovedCount != 9 {
 			t.Fatal("fixture namespace was not reset with its exact count", got.RemovedCount, err)
 		}
 		if count("fixture_ns.parent") != 0 || count("fixture_ns.child") != 0 || count("public.untouched") != 1 || count("later_ns.rows") != 1 {
 			t.Fatal("reset removed the wrong rows")
+		}
+		if count("fixture_ns.events_inside") != 0 || count("ONLY fixture_ns.base_rows") != 0 {
+			t.Fatal("reset left rows stored in namespace partitions or parents")
+		}
+		if count("other_ns.measure_outside") != 2 || count("other_ns.child_rows") != 2 {
+			t.Fatal("reset removed rows stored in another schema's partition or inheritance child")
 		}
 		if got, err := reset("fixture_ns"); !errors.Is(err, postgresfixture.ErrNotFound) || got.RemovedCount != 0 {
 			t.Fatal("empty repeat invented a count", err)

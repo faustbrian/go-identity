@@ -75,8 +75,11 @@ type IdentitytestResetResult struct {
 // before Setup ran or was created after it. Tables are locked with
 // SET LOCAL lock_timeout before counting; more than MaxResetRows rows returns
 // ErrLimit and an empty namespace returns ErrNotFound, both with no deletion.
-// Rows are removed with TRUNCATE ... RESTRICT, so a reference from another
-// schema fails the reset rather than cascading outside the namespace.
+// Rows are removed with TRUNCATE ONLY ... RESTRICT, so a reference from
+// another schema fails the reset rather than cascading outside the namespace,
+// and inheritance children or partitions in other schemas keep their rows.
+// Open always starts its own container through postgrestest, which accepts no
+// external DSN, so a reset can only reach a database this package created.
 func IdentitytestReset(owner testing.TB, ctx context.Context, database *postgrestest.Database, req IdentitytestResetRequest) (IdentitytestResetResult, error) {
 	if !testing.Testing() || owner == nil || (reflect.ValueOf(owner).Kind() == reflect.Pointer && reflect.ValueOf(owner).IsNil()) {
 		return IdentitytestResetResult{}, ErrOwner
@@ -132,8 +135,12 @@ func resetNamespace(ctx context.Context, db *sql.DB, marker, namespace string) (
 	if !comment.Valid || comment.String != markerPrefix+marker {
 		return 0, ErrNotFixture
 	}
+	// Every ordinary table in the namespace, partitions included. Partitioned
+	// parents hold no rows of their own and are skipped. Each statement below
+	// uses ONLY, so inheritance children and partitions in other schemas are
+	// neither locked, counted nor truncated.
 	rows, err := tx.QueryContext(ctx, `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND NOT c.relispartition ORDER BY c.relname`, namespace)
+WHERE n.nspname = $1 AND c.relkind = 'r' ORDER BY c.relname`, namespace)
 	if err != nil {
 		return 0, ErrReset
 	}
@@ -144,7 +151,7 @@ WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND NOT c.relispartition ORDER 
 			_ = rows.Close()
 			return 0, ErrReset
 		}
-		tables = append(tables, quoteIdent(namespace)+"."+quoteIdent(name))
+		tables = append(tables, "ONLY "+quoteIdent(namespace)+"."+quoteIdent(name))
 	}
 	if rows.Close() != nil || rows.Err() != nil {
 		return 0, ErrReset
@@ -182,6 +189,17 @@ WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND NOT c.relispartition ORDER 
 
 // validNamespace accepts lowercase unquoted identifiers of 1..63 bytes and
 // refuses every reserved or system schema.
+// createdSchemas returns the schemas present after Setup but not before it.
+func createdSchemas(before, after []string) []string {
+	var created []string
+	for _, s := range after {
+		if !slices.Contains(before, s) {
+			created = append(created, s)
+		}
+	}
+	return created
+}
+
 func validNamespace(s string) bool {
 	if len(s) == 0 || len(s) > 63 || s == "public" || s == "information_schema" || strings.HasPrefix(s, "pg_") {
 		return false
@@ -236,11 +254,7 @@ func ownSetup(setup func(context.Context, string) error, record *fixtureOwnershi
 		if err != nil {
 			return nil
 		}
-		for _, s := range after {
-			if !slices.Contains(before, s) {
-				record.schemas = append(record.schemas, s)
-			}
-		}
+		record.schemas = createdSchemas(before, after)
 		record.marker = marker
 		return nil
 	}

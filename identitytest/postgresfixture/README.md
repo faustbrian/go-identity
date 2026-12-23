@@ -58,14 +58,20 @@ coordinate its container through unrelated global state.
 removes every row from the tables of one schema and returns the count. It runs
 only in a test binary and only on a database this package's `Open` created:
 `Open` records the schemas the caller's Setup created and writes a random
-marker into the database comment, and Reset checks both. It refuses
+marker into the database comment, and Reset checks both. `Open` therefore
+overwrites any existing comment on the fixture database. `Open` always starts
+its own container and accepts no external DSN, so Reset cannot reach another
+database. It refuses
 `pg_catalog`, `information_schema`, `public`, `pg_toast`, every other `pg_`
 schema, schemas that existed before Setup or were created after it, and a
 changed marker (`ErrNotFixture`, `ErrNamespace`). Tables are locked under
 `SET LOCAL lock_timeout`; more than 100000 rows returns `ErrLimit` and an empty
-namespace returns `ErrNotFound`, both without deleting anything. Rows are
-removed with `TRUNCATE ... RESTRICT`, so a reference from another schema fails
-the reset (`ErrReset`) instead of cascading outside the namespace.
+namespace returns `ErrNotFound`, both without deleting anything. Every table in
+the namespace, partitions included, is locked, counted and truncated with
+`ONLY`, so inheritance children and partitions in other schemas keep their
+rows. `TRUNCATE ... RESTRICT` makes a reference from another schema fail the
+reset (`ErrReset`) instead of cascading outside the namespace, and a lock held
+elsewhere fails it with `ErrReset` after the lock timeout.
 
 ## Focused unit checks
 

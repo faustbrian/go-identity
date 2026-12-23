@@ -3,6 +3,7 @@ package postgresfixture
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,5 +53,21 @@ func TestOpenRecordsFixtureOwnershipOnlyAfterSetup(t *testing.T) {
 	}
 	if n := ownedCount(); n != 0 {
 		t.Fatal("failed acquisition registered fixture ownership")
+	}
+}
+
+func TestResetOwnsOnlySchemasSetupCreated(t *testing.T) {
+	before := []string{"information_schema", "legacy_ns", "pg_catalog", "pg_toast", "public"}
+	after := []string{"fixture_ns", "information_schema", "legacy_ns", "other_ns", "pg_catalog", "pg_toast", "public"}
+	if got := createdSchemas(before, after); !slices.Equal(got, []string{"fixture_ns", "other_ns"}) {
+		t.Fatalf("created schemas = %v", got)
+	}
+	// A valid, non-reserved schema that existed before Setup is not owned:
+	// Reset refuses it before connecting.
+	database := &postgrestest.Database{}
+	owned.Store(database, fixtureOwnership{marker: "m", schemas: createdSchemas(before, after)})
+	t.Cleanup(func() { owned.Delete(database) })
+	if _, err := IdentitytestReset(t, t.Context(), database, IdentitytestResetRequest{Namespace: "legacy_ns"}); !errors.Is(err, ErrNamespace) {
+		t.Fatal("a schema that existed before Setup was accepted", err)
 	}
 }
