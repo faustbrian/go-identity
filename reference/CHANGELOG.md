@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `FeatureSet.RecordDeliveryReceipt` and `FeatureSet.ReconcileDelivery`:
+  signed provider receipts and outcome reconciliation for user-bound and
+  flow-bound deliveries. Grant the provider service account
+  `identity.user/<user>` or `identity.anonymous-flow/<flow>` by subject kind.
+
 - Add `StoreConfiguration.OperationHooks`: one `identity.HookRunner` on
   password signup and email OTP send. A rejection is `403 rejected` with
   nothing written; After observes each outcome once, replays included.
