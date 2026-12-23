@@ -101,11 +101,61 @@ func wireSigninStart(c SigninStartConfig) *identityhttp.WireOperation {
 	properties := schema["properties"].(map[string]any)
 	properties["flowID"] = map[string]any{"type": "string", "minLength": 22, "maxLength": 22, "description": "Safe original OAuth preauth locator, not browser possession or a user."}
 	properties["remember"] = map[string]any{"type": "boolean", "description": "Omission resolves the configured default. Must match the original flow; retries must not change it. Null denies."}
+	if c.TokenMode {
+		properties["mode"] = map[string]any{"const": "token", "description": "Direct-token start for a platform client: returns one-use state and nonce instead of a provider redirect. Only signin-token completes it; the callback refuses it."}
+		redirect := definition["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"]
+		token := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"state", "nonce", "transactionID", "expiresAt"}, "properties": map[string]any{"state": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}, "nonce": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}, "transactionID": map[string]any{"type": "string", "minLength": 1, "maxLength": 128}, "expiresAt": map[string]any{"type": "string", "format": "date-time"}}}
+		definition["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"] = map[string]any{"oneOf": []any{redirect, token}}
+	}
 	encoded, _ := json.Marshal(definition)
 	var schemes []identityhttp.WireComponent
 	for _, selected := range []struct{ component, name string }{{"SocialSigninStartFlow", "__Host-identity_flow"}, {"SocialSigninStartDevice", "__Host-identity_device"}} {
 		wire, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": selected.name, "description": "Original preauth browser custody. Device is non-authenticating correlation; native initiation still verifies current admission."})
 		schemes = append(schemes, identityhttp.WireComponent{Name: selected.component, Definition: wire})
+	}
+	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: schemes}
+}
+
+func wireSigninToken(c SigninTokenConfig) *identityhttp.WireOperation {
+	text := func(minimum, maximum int) map[string]any {
+		return map[string]any{"type": "string", "minLength": minimum, "maxLength": maximum}
+	}
+	secret := func(minimum, maximum int) map[string]any {
+		schema := text(minimum, maximum)
+		schema["writeOnly"] = true
+		return schema
+	}
+	failed := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error"}, "properties": map[string]any{"error": map[string]any{"enum": []string{"invalid_request", "denied", "conflict", "rate_limited", "unavailable"}}}}
+	response := func(schema any) map[string]any {
+		return map[string]any{"description": "No-store result without credential or provider diagnostics.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
+	}
+	responses := map[string]map[string]any{}
+	for _, code := range []string{"400", "403", "409", "429", "503"} {
+		responses[code] = response(failed)
+	}
+	responses["429"]["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Known provider/IP or original-transaction denial: bounded ceiling seconds, not permission to replay a token.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+	responses["200"] = response(map[string]any{"type": "object", "additionalProperties": false, "required": []string{"status"}, "properties": map[string]any{"status": map[string]any{"const": "signed_in"}}})
+	responses["200"]["headers"] = map[string]any{"Set-Cookie": map[string]any{"description": "Exactly two separate fields only for a fresh exact committed signin: secure host-only HttpOnly session and readable synchronizer cookies with the original Remember semantics. Replay, denial and unknown outcomes issue neither.", "schema": text(1, 8192)}}
+	definition := map[string]any{
+		"operationId": "identity.oauth.signin-token",
+		"description": "Direct-token existing-account signin for the configured generic OIDC provider. A platform client presents the provider ID token it obtained for the nonce of a token-mode signin-start, with that start's state and the exact platform audience. Exact Origin and the original flow/device cookies are required; no Idempotency-Key, header CSRF, caller nonce, user or callback alternatives. The token is verified only after one-use state reservation against the allowlisted audience, pinned algorithms, bounded clock skew, the transaction nonce and its start time. Account, collision, MFA and policy match the redirect callback. A consumed or redirect-mode transaction is refused.",
+		"security":    []any{map[string]any{"SocialSigninTokenFlow": []string{}, "SocialSigninTokenDevice": []string{}}},
+		"parameters":  []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"const": string(c.Origin)}}},
+		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{
+			"type": "object", "additionalProperties": false, "required": []string{"state", "idToken", "audience"},
+			"properties": map[string]any{"state": secret(43, 43), "idToken": secret(1, c.Provider.MaxTokenBytes), "audience": text(1, 1024)},
+		}}}},
+		"responses": responses,
+	}
+	encoded, _ := json.Marshal(definition)
+	device, _ := c.Device.Cookie.DeletionAttributes()
+	var schemes []identityhttp.WireComponent
+	for _, selected := range []struct{ component, name, description string }{
+		{"SocialSigninTokenFlow", "__Host-identity_flow", "Exact original native preauth possession, not an active session."},
+		{"SocialSigninTokenDevice", device.Name, "Original signed browser correlation; not authentication or MFA authority."},
+	} {
+		scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": selected.name, "description": selected.description})
+		schemes = append(schemes, identityhttp.WireComponent{Name: selected.component, Definition: scheme})
 	}
 	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: schemes}
 }

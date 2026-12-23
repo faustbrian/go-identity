@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add opt-in direct-token signin: `SigninStartConfig.TokenMode` accepts
+  `"mode":"token"` and returns the transaction's state and nonce, and
+  `FeatureConfig.SigninToken` mounts `POST /v1/oauth/signin-token` for a
+  platform client's provider ID token with exact Origin, the original flow and
+  device cookies, and fresh-commit-only session and CSRF cookie delivery.
+
 - Sign-in start maps the owner's `identity.ProofDeniedError` to 403 `denied`,
   like `identity.ForbiddenError`, instead of 503.
 

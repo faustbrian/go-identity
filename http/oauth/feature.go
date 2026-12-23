@@ -38,8 +38,8 @@ type SessionReader interface {
 // Config selects one explicitly configured query provider at its exact
 // callback URL, not a provider selected by inbound issuer/host. This finite
 // profile supports cookie explicit-self linking, with existing-account signin
-// callback only when Signin is explicitly configured. Popup, direct-token,
-// hybrid and form-post are not enabled. Compose each chosen operation
+// callback only when Signin is explicitly configured. Popup, hybrid and
+// form-post are not enabled; direct-token signin is a separate opt-in route. Compose each chosen operation
 // explicitly with NewFeature. All services/clock/limiter are borrowed and must
 // be prompt, bounded and concurrency-safe. Construction performs no IO.
 type Config struct {
@@ -71,6 +71,9 @@ type Config struct {
 type FeatureConfig struct {
 	LinkStart, Callback *Config
 	SigninStart         *SigninStartConfig
+	// SigninToken selects POST /v1/oauth/signin-token for token-mode starts.
+	// It requires SigninStart with TokenMode in the same composition.
+	SigninToken *SigninTokenConfig
 	// Refresh selects stored provider refresh independently of linking and signin.
 	Refresh *ProviderRefreshConfig
 	// ProviderInfo selects one current-cookie read of an owned provider account.
@@ -83,6 +86,9 @@ type FeatureConfig struct {
 // NewFeature contributes only actual selected handlers and their wire contracts.
 func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 	if c.LinkStart == nil && c.Callback == nil && c.SigninStart == nil && c.Refresh == nil && c.ProviderInfo == nil && c.AccessToken == nil {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	if c.SigninToken != nil && (c.SigninStart == nil || !c.SigninStart.TokenMode || c.SigninToken.Provider.ID != c.SigninStart.Provider.ID || c.SigninToken.Origin != c.SigninStart.Origin) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
@@ -121,6 +127,18 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 			return identityhttp.Feature{}, err
 		}
 		op.Wire = wireSigninStart(*c.SigninStart)
+		operations = append(operations, op)
+	}
+	if c.SigninToken != nil {
+		handler, err := NewSigninTokenHandler(*c.SigninToken)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/oauth", OperationID: "identity.oauth.signin-token", Handler: handler, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384})
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op.Wire = wireSigninToken(*c.SigninToken)
 		operations = append(operations, op)
 	}
 	if c.Refresh != nil {

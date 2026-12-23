@@ -1,6 +1,7 @@
 package oauthhttp
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +45,10 @@ type SigninStartConfig struct {
 	PolicyRevision    authorization.Revision
 	Now               func() time.Time
 	MaximumDuration   time.Duration
+	// TokenMode opts in to the direct-token start: a body "mode":"token"
+	// returns the transaction's state and nonce for a platform client instead
+	// of a provider redirect. False refuses every mode member.
+	TokenMode bool
 }
 
 type signinStartState struct {
@@ -185,7 +190,19 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 				return s, identityhttp.ErrInvalidInput
 			}
 			body, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
-			if err != nil || len(body) < 6 || len(body) > 7 {
+			if err != nil || len(body) < 6 || len(body) > 8 {
+				return s, identityhttp.ErrInvalidInput
+			}
+			tokenMode := false
+			if raw, exists := body["mode"]; exists {
+				var mode string
+				if !c.TokenMode || json.Unmarshal(raw, &mode) != nil || mode != "token" {
+					return s, identityhttp.ErrInvalidInput
+				}
+				tokenMode = true
+				delete(body, "mode")
+			}
+			if len(body) > 7 {
 				return s, identityhttp.ErrInvalidInput
 			}
 			var flowID string
@@ -229,7 +246,7 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			s.request = oauth.SigninStartRequest{TenantID: s.facts.TenantID(), Provider: oauth.ProviderID(wire.Provider), Callback: success, ErrorCallback: failure, Scopes: scopes, SignupDisabled: true, IdempotencyKey: key, FlowID: id, FlowCookie: bearer, Remember: remember, Caller: caller(s.facts.TenantID(), id), Origin: string(c.Origin), Network: s.facts.ClientIP().String(), Device: s.device.DeviceID()}
+			s.request = oauth.SigninStartRequest{TenantID: s.facts.TenantID(), Provider: oauth.ProviderID(wire.Provider), Callback: success, ErrorCallback: failure, Scopes: scopes, SignupDisabled: true, TokenMode: tokenMode, IdempotencyKey: key, FlowID: id, FlowCookie: bearer, Remember: remember, Caller: caller(s.facts.TenantID(), id), Origin: string(c.Origin), Network: s.facts.ClientIP().String(), Device: s.device.DeviceID()}
 			return s, s.request.Validate()
 		},
 		Authenticate: func(r *http.Request, s signinStartState) (signinStartState, error) {
@@ -258,15 +275,25 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 				reject(w, r, err)
 				return
 			}
-			if r.Context().Err() != nil || !validSigninStartProjection(out, c.Provider, c.Now()) {
+			if r.Context().Err() != nil || s.request.TokenMode && !validSigninTokenStartProjection(out, c.Now()) || !s.request.TokenMode && !validSigninStartProjection(out, c.Provider, c.Now()) {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			wire, err := json.Marshal(struct {
-				RedirectURI   string    `json:"redirectURI"`
-				TransactionID string    `json:"transactionID"`
-				ExpiresAt     time.Time `json:"expiresAt"`
-			}{out.RedirectURI.String(), out.TransactionID, out.ExpiresAt})
+			var wire []byte
+			if s.request.TokenMode {
+				wire, err = json.Marshal(struct {
+					State         string    `json:"state"`
+					Nonce         string    `json:"nonce"`
+					TransactionID string    `json:"transactionID"`
+					ExpiresAt     time.Time `json:"expiresAt"`
+				}{out.State, out.Nonce, out.TransactionID, out.ExpiresAt})
+			} else {
+				wire, err = json.Marshal(struct {
+					RedirectURI   string    `json:"redirectURI"`
+					TransactionID string    `json:"transactionID"`
+					ExpiresAt     time.Time `json:"expiresAt"`
+				}{out.RedirectURI.String(), out.TransactionID, out.ExpiresAt})
+			}
 			if err != nil || len(wire) > 16384 {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
@@ -278,6 +305,23 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 			_, _ = w.Write(wire)
 		},
 	})
+}
+
+// A token-mode start carries only canonical one-use state and nonce, never a
+// redirect destination.
+func validSigninTokenStartProjection(out oauth.SigninStartResult, now time.Time) bool {
+	if _, err := identity.ParseCommandID(out.TransactionID); err != nil || now.IsZero() || !out.ExpiresAt.After(now) || out.RedirectURI != (url.URL{}) || out.State == out.Nonce {
+		return false
+	}
+	for _, value := range []string{out.State, out.Nonce} {
+		raw, err := base64.RawURLEncoding.Strict().DecodeString(value)
+		valid := err == nil && len(value) == 43 && len(raw) == 32
+		clear(raw)
+		if !valid {
+			return false
+		}
+	}
+	return true
 }
 
 // Native state/nonce/PKCE generation remains the provider owner's contract.
