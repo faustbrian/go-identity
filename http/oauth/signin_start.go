@@ -49,6 +49,10 @@ type SigninStartConfig struct {
 	// returns the transaction's state and nonce for a platform client instead
 	// of a provider redirect. False refuses every mode member.
 	TokenMode bool
+	// PopupMode opts in to the popup start: a body "mode":"popup" with the
+	// opener's "popupCommitment" returns the popup redirect and its result
+	// channel. False refuses the popup mode and its commitment member.
+	PopupMode bool
 }
 
 type signinStartState struct {
@@ -190,16 +194,31 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 				return s, identityhttp.ErrInvalidInput
 			}
 			body, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
-			if err != nil || len(body) < 6 || len(body) > 8 {
+			if err != nil || len(body) < 6 || len(body) > 9 {
 				return s, identityhttp.ErrInvalidInput
 			}
-			tokenMode := false
+			tokenMode, popup := false, oauth.PopupCommitment{}
 			if raw, exists := body["mode"]; exists {
 				var mode string
-				if !c.TokenMode || json.Unmarshal(raw, &mode) != nil || mode != "token" {
+				if json.Unmarshal(raw, &mode) != nil {
 					return s, identityhttp.ErrInvalidInput
 				}
-				tokenMode = true
+				switch {
+				case mode == "token" && c.TokenMode:
+					tokenMode = true
+				case mode == "popup" && c.PopupMode:
+					var commitment string
+					raw, exists := body["popupCommitment"]
+					if !exists || len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &commitment) != nil {
+						return s, identityhttp.ErrInvalidInput
+					}
+					if popup, err = oauth.ParsePopupCommitment(commitment); err != nil {
+						return s, identityhttp.ErrInvalidInput
+					}
+					delete(body, "popupCommitment")
+				default:
+					return s, identityhttp.ErrInvalidInput
+				}
 				delete(body, "mode")
 			}
 			if len(body) > 7 {
@@ -246,7 +265,7 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			s.request = oauth.SigninStartRequest{TenantID: s.facts.TenantID(), Provider: oauth.ProviderID(wire.Provider), Callback: success, ErrorCallback: failure, Scopes: scopes, SignupDisabled: true, TokenMode: tokenMode, IdempotencyKey: key, FlowID: id, FlowCookie: bearer, Remember: remember, Caller: caller(s.facts.TenantID(), id), Origin: string(c.Origin), Network: s.facts.ClientIP().String(), Device: s.device.DeviceID()}
+			s.request = oauth.SigninStartRequest{TenantID: s.facts.TenantID(), Provider: oauth.ProviderID(wire.Provider), Callback: success, ErrorCallback: failure, Scopes: scopes, SignupDisabled: true, TokenMode: tokenMode, Popup: popup, IdempotencyKey: key, FlowID: id, FlowCookie: bearer, Remember: remember, Caller: caller(s.facts.TenantID(), id), Origin: string(c.Origin), Network: s.facts.ClientIP().String(), Device: s.device.DeviceID()}
 			return s, s.request.Validate()
 		},
 		Authenticate: func(r *http.Request, s signinStartState) (signinStartState, error) {
@@ -275,7 +294,8 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 				reject(w, r, err)
 				return
 			}
-			if r.Context().Err() != nil || s.request.TokenMode && !validSigninTokenStartProjection(out, c.Now()) || !s.request.TokenMode && !validSigninStartProjection(out, c.Provider, c.Now()) {
+			popup := s.request.Popup != (oauth.PopupCommitment{})
+			if r.Context().Err() != nil || s.request.TokenMode && !validSigninTokenStartProjection(out, c.Now()) || !s.request.TokenMode && !validSigninStartProjection(out, c.Provider, c.Now()) || popup != out.Channel.Valid() || !popup && out.Channel != "" {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
@@ -287,6 +307,13 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 					TransactionID string    `json:"transactionID"`
 					ExpiresAt     time.Time `json:"expiresAt"`
 				}{out.State, out.Nonce, out.TransactionID, out.ExpiresAt})
+			} else if popup {
+				wire, err = json.Marshal(struct {
+					RedirectURI   string             `json:"redirectURI"`
+					Channel       oauth.PopupChannel `json:"channel"`
+					TransactionID string             `json:"transactionID"`
+					ExpiresAt     time.Time          `json:"expiresAt"`
+				}{out.RedirectURI.String(), out.Channel, out.TransactionID, out.ExpiresAt})
 			} else {
 				wire, err = json.Marshal(struct {
 					RedirectURI   string    `json:"redirectURI"`

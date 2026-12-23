@@ -38,8 +38,8 @@ type SessionReader interface {
 // Config selects one explicitly configured query provider at its exact
 // callback URL, not a provider selected by inbound issuer/host. This finite
 // profile supports cookie explicit-self linking, with existing-account signin
-// callback only when Signin is explicitly configured. Popup, hybrid and
-// form-post are not enabled; direct-token signin is a separate opt-in route. Compose each chosen operation
+// callback only when Signin is explicitly configured. Hybrid and form-post are
+// not enabled; direct-token and popup signin are separate opt-in routes. Compose each chosen operation
 // explicitly with NewFeature. All services/clock/limiter are borrowed and must
 // be prompt, bounded and concurrency-safe. Construction performs no IO.
 type Config struct {
@@ -78,6 +78,11 @@ type FeatureConfig struct {
 	// SigninToken selects POST /v1/oauth/signin-token for token-mode starts.
 	// It requires SigninStart with TokenMode in the same composition.
 	SigninToken *SigninTokenConfig
+	// PopupComplete selects POST /v1/oauth/popup-complete for popup-mode
+	// starts. It requires SigninStart with PopupMode and a Callback whose
+	// Signin answers popup callbacks, in the same composition; a PopupMode
+	// start without it is refused.
+	PopupComplete *PopupCompleteConfig
 	// LinkToken selects POST /v1/account/link-token for token-mode link
 	// starts. It requires LinkStart with LinkTokenMode in the same composition.
 	LinkToken *LinkTokenConfig
@@ -98,6 +103,9 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 	// signin-token completes only what this composition's token-mode start
 	// issued: the same provider profile, origin and original browser custody.
 	if c.SigninToken != nil && (c.SigninStart == nil || !c.SigninStart.TokenMode || c.SigninStart.OAuth2 != nil || !reflect.DeepEqual(c.SigninToken.Provider, c.SigninStart.Provider) || c.SigninToken.Origin != c.SigninStart.Origin || c.SigninToken.FlowCookie != c.SigninStart.FlowCookie || !reflect.DeepEqual(c.SigninToken.Device, c.SigninStart.Device) || !slices.Equal(c.SigninToken.CallbackAllowlist, c.SigninStart.CallbackAllowlist)) {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	if !validPopupComposition(c) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
@@ -148,6 +156,18 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 			return identityhttp.Feature{}, err
 		}
 		op.Wire = wireSigninToken(*c.SigninToken)
+		operations = append(operations, op)
+	}
+	if c.PopupComplete != nil {
+		handler, err := NewPopupCompleteHandler(*c.PopupComplete)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/oauth", OperationID: popupCompleteOperation, Handler: handler, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFExactOrigin, RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 16384})
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op.Wire = wirePopupComplete(*c.PopupComplete)
 		operations = append(operations, op)
 	}
 	if c.LinkToken != nil {
@@ -496,3 +516,20 @@ func (h *custodyHandler) WithOperationMiddleware(m []identityhttp.MiddlewareDesc
 func (Config) Format(s fmt.State, _ rune)   { _, _ = s.Write([]byte("oauthhttp.Config(redacted)")) }
 func (Config) MarshalJSON() ([]byte, error) { return nil, identityhttp.ErrInvalidInput }
 func (Config) MarshalText() ([]byte, error) { return nil, identityhttp.ErrInvalidInput }
+
+// validPopupComposition requires popup start, callback and completion to be
+// selected together over one provider profile, origin and original browser
+// custody: a popup start nothing can complete, or a completion for starts this
+// composition never issues, is refused.
+func validPopupComposition(c FeatureConfig) bool {
+	popupStart := c.SigninStart != nil && c.SigninStart.PopupMode
+	if c.PopupComplete == nil {
+		return !popupStart && (c.Callback == nil || c.Callback.Signin == nil || missing(c.Callback.Signin.Popup))
+	}
+	p := c.PopupComplete
+	if !popupStart || c.Callback == nil || c.Callback.Signin == nil || missing(c.Callback.Signin.Popup) {
+		return false
+	}
+	start, callback := c.SigninStart, c.Callback
+	return reflect.DeepEqual(p.Provider, start.Provider) && reflect.DeepEqual(p.Provider, callback.Provider) && p.Origin == start.Origin && p.Origin == callback.Origin && p.FlowCookie == start.FlowCookie && p.FlowCookie == callback.Signin.FlowCookie && reflect.DeepEqual(p.Device, start.Device) && reflect.DeepEqual(p.Device, callback.Signin.Device) && p.Cookie == callback.Cookie && p.CSRFCookie == callback.Signin.CSRFCookie && p.Audience == callback.Signin.Audience && slices.Equal(p.CallbackAllowlist, start.CallbackAllowlist) && slices.Equal(p.CallbackAllowlist, callback.CallbackAllowlist)
+}

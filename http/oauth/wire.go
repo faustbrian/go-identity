@@ -2,7 +2,9 @@ package oauthhttp
 
 import (
 	"encoding/json"
+
 	identityhttp "github.com/faustbrian/go-identity/http"
+	"github.com/faustbrian/go-identity/oauth"
 )
 
 func wireOperation(c Config, callback bool) *identityhttp.WireOperation {
@@ -61,6 +63,11 @@ func wireOperation(c Config, callback bool) *identityhttp.WireOperation {
 				"Location":   map[string]any{"required": true, "schema": text(1, 2048)},
 				"Set-Cookie": map[string]any{"description": "Two separate fields only for new exact committed signin: HttpOnly session and browser-readable synchronizer token. Both Secure, host-only, Path=/, explicit SameSite and original expiry; never combine fields or expose tokens in URLs.", "schema": text(1, 8192)},
 			}}
+			if !missing(c.Signin.Popup) {
+				replayed := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error"}, "properties": map[string]any{"error": map[string]any{"enum": []string{"conflict", "replayed"}}}}
+				responses["409"] = map[string]any{"description": "replayed: a popup transaction that was already completed, refused or denied; no page, session or credential is returned.", "content": map[string]any{"application/json": map[string]any{"schema": replayed}}}
+				responses["200"] = map[string]any{"description": "Popup-mode signin only: a bounded no-store HTML page, without cookies, redirect or exchange, whose single CSP-hashed static script posts {type, channel, result} or {type, channel, error:\"denied\"} to the opener at exactly the configured origin, or, only when there is no opener or postMessage threw, on a same-origin BroadcastChannel named after the channel (same-origin deployments only), then closes. Openers must check event.origin and event.source. result is the sealed popup result for popup-complete; no provider error text, token, session or identity appears in the page.", "headers": map[string]any{"Content-Security-Policy": map[string]any{"required": true, "schema": map[string]any{"const": popupPageCSP}}}, "content": map[string]any{"text/html": map[string]any{"schema": text(1, popupPageLimit)}}}
+			}
 		}
 		if c.OAuth2 != nil {
 			definition["description"] = "Explicitly configured generic OAuth2 code/query/S256 callback. The sole configured provider's exact distinct callback and same-origin UserInfo facts bind native state; inbound data never selects a provider. The iss parameter is forbidden. Original browser, one-use state and native link/signin admission remain required. Only fresh committed signin delivers credentials; replay and denial emit none."
@@ -108,11 +115,23 @@ func wireSigninStart(c SigninStartConfig) *identityhttp.WireOperation {
 	properties := schema["properties"].(map[string]any)
 	properties["flowID"] = map[string]any{"type": "string", "minLength": 22, "maxLength": 22, "description": "Safe original OAuth preauth locator, not browser possession or a user."}
 	properties["remember"] = map[string]any{"type": "boolean", "description": "Omission resolves the configured default. Must match the original flow; retries must not change it. Null denies."}
+	success := definition["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
+	variants := []any{success["schema"]}
 	if c.TokenMode {
 		properties["mode"] = map[string]any{"const": "token", "description": "Direct-token start for a platform client: returns one-use state and nonce instead of a provider redirect. Only signin-token completes it; the callback refuses it."}
-		redirect := definition["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"]
-		token := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"state", "nonce", "transactionID", "expiresAt"}, "properties": map[string]any{"state": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}, "nonce": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}, "transactionID": map[string]any{"type": "string", "minLength": 1, "maxLength": 128}, "expiresAt": map[string]any{"type": "string", "format": "date-time"}}}
-		definition["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"] = map[string]any{"oneOf": []any{redirect, token}}
+		variants = append(variants, map[string]any{"type": "object", "additionalProperties": false, "required": []string{"state", "nonce", "transactionID", "expiresAt"}, "properties": map[string]any{"state": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}, "nonce": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}, "transactionID": map[string]any{"type": "string", "minLength": 1, "maxLength": 128}, "expiresAt": map[string]any{"type": "string", "format": "date-time"}}})
+	}
+	if c.PopupMode {
+		popup := map[string]any{"const": "popup", "description": "Popup start: requires popupCommitment and returns the provider redirect for the popup window plus the result channel the opener listens on. Only popup-complete completes it; the callback answers it with the popup result page."}
+		if c.TokenMode {
+			popup = map[string]any{"enum": []string{"token", "popup"}, "description": "token: direct-token start returning one-use state and nonce, completed only by signin-token. popup: requires popupCommitment and returns the popup redirect and result channel, completed only by popup-complete."}
+		}
+		properties["mode"] = popup
+		properties["popupCommitment"] = map[string]any{"type": "string", "minLength": 43, "maxLength": 43, "pattern": "^[A-Za-z0-9_-]{43}$", "description": "Only with mode popup: unpadded base64url SHA-256 of the 32-byte acknowledgement the opener draws from crypto.getRandomValues, keeps in memory and reveals only to popup-complete."}
+		variants = append(variants, map[string]any{"type": "object", "additionalProperties": false, "required": []string{"redirectURI", "channel", "transactionID", "expiresAt"}, "properties": map[string]any{"redirectURI": map[string]any{"type": "string", "minLength": 1, "maxLength": 16384}, "channel": map[string]any{"type": "string", "minLength": 43, "maxLength": 43}, "transactionID": map[string]any{"type": "string", "minLength": 1, "maxLength": 128}, "expiresAt": map[string]any{"type": "string", "format": "date-time"}}})
+	}
+	if len(variants) > 1 {
+		success["schema"] = map[string]any{"oneOf": variants}
 	}
 	encoded, _ := json.Marshal(definition)
 	var schemes []identityhttp.WireComponent
@@ -208,4 +227,49 @@ func wireLinkToken(c LinkTokenConfig) *identityhttp.WireOperation {
 	cookie, _ := c.Cookie.DeletionAttributes()
 	scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": cookie.Name, "description": "The fresh session that started the token-mode link transaction."})
 	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: []identityhttp.WireComponent{{Name: "SocialLinkTokenSession", Definition: scheme}}}
+}
+
+func wirePopupComplete(c PopupCompleteConfig) *identityhttp.WireOperation {
+	text := func(minimum, maximum int) map[string]any {
+		return map[string]any{"type": "string", "minLength": minimum, "maxLength": maximum}
+	}
+	failed := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error"}, "properties": map[string]any{"error": map[string]any{"enum": []string{"invalid_request", "denied", "conflict", "rate_limited", "unavailable"}}}}
+	response := func(schema any) map[string]any {
+		return map[string]any{"description": "No-store result without credential or provider diagnostics.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
+	}
+	responses := map[string]map[string]any{}
+	for _, code := range []string{"400", "403", "503"} {
+		responses[code] = response(failed)
+	}
+	replayed := response(map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error"}, "properties": map[string]any{"error": map[string]any{"enum": []string{"conflict", "replayed"}}}})
+	replayed["description"] = "replayed: the one-use popup transaction was already completed, refused or denied. No session or credential is returned; start a new transaction."
+	responses["409"] = replayed
+	limited := response(failed)
+	limited["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Known provider/IP denial: bounded ceiling seconds.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+	responses["429"] = limited
+	signedIn := response(map[string]any{"type": "object", "additionalProperties": false, "required": []string{"status"}, "properties": map[string]any{"status": map[string]any{"const": "signed_in"}}})
+	signedIn["headers"] = map[string]any{"Set-Cookie": map[string]any{"description": "Exactly two separate fields only for a fresh exact committed signin: secure host-only HttpOnly session and readable synchronizer cookies with the original Remember semantics. Denial and unknown outcomes issue neither.", "schema": text(1, 8192)}}
+	responses["200"] = signedIn
+	definition := map[string]any{
+		"operationId": popupCompleteOperation,
+		"description": "Completes a popup-mode signin for the opener window. The opener presents the channel and sealed result its popup page posted to it, and the acknowledgement secret whose SHA-256 it sent to signin-start. Exact Origin and the original flow/device cookies are required; Idempotency-Key, header CSRF and query are refused. The sealed result opens only under this tenant, channel and provider, and the acknowledgement is checked before the transaction is reserved, so a wrong one is 403 denied and leaves the transaction intact. Reservation, exchange, account, collision, MFA and policy then match the redirect callback. A completed, refused or denied transaction is 409 replayed. A redirect-mode or token-mode transaction is refused. An account the redirect callback refuses, such as an MFA-enrolled user, is 403 denied, which closes the transaction, then 409 replayed; there is no MFA continuation. Admission is the provider/IP budget only, since the transaction is unknown until the result opens. The sealed result is usable exactly as long as its transaction. Openers accept the popup's message only when event.origin is exactly this origin and event.source is their popup, and check its channel.",
+		"security":    []any{map[string]any{"SocialPopupCompleteFlow": []string{}, "SocialPopupCompleteDevice": []string{}}},
+		"parameters":  []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"const": string(c.Origin)}}},
+		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{
+			"type": "object", "additionalProperties": false, "required": []string{"channel", "result", "acknowledgement"},
+			"properties": map[string]any{"channel": text(43, 43), "result": map[string]any{"type": "string", "minLength": 1, "maxLength": oauth.MaxEncryptedIdentityResultBytes, "pattern": "^[A-Za-z0-9_-]+$"}, "acknowledgement": map[string]any{"type": "string", "minLength": 43, "maxLength": 43, "pattern": "^[A-Za-z0-9_-]{43}$", "writeOnly": true}},
+		}}}},
+		"responses": responses,
+	}
+	encoded, _ := json.Marshal(definition)
+	device, _ := c.Device.Cookie.DeletionAttributes()
+	var schemes []identityhttp.WireComponent
+	for _, selected := range []struct{ component, name, description string }{
+		{"SocialPopupCompleteFlow", "__Host-identity_flow", "Exact original native preauth possession, not an active session."},
+		{"SocialPopupCompleteDevice", device.Name, "Original signed browser correlation; not authentication or MFA authority."},
+	} {
+		scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": selected.name, "description": selected.description})
+		schemes = append(schemes, identityhttp.WireComponent{Name: selected.component, Definition: scheme})
+	}
+	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: schemes}
 }

@@ -56,6 +56,10 @@ type SigninCallbackConfig struct {
 	Device     session.BrowserDeviceConfig
 	CSRFCookie session.CSRFCookiePolicy
 	Audience   string
+	// Popup answers callbacks of popup-mode signin starts with the bounded
+	// popup result page instead of a redirect. Nil refuses popup
+	// transactions at this callback.
+	Popup oauth.PopupSignin
 }
 
 // Format redacts borrowed owners and browser-device custody.
@@ -145,7 +149,10 @@ func newSigninCallbackHandler(c Config) (http.Handler, error) {
 		var conflict identity.ConflictError
 		var native *oauth.Error
 		var limited providerRateFailure
+		var replayed oauth.PopupReplayedError
 		switch {
+		case errors.As(cause, &replayed):
+			status, code = http.StatusConflict, "replayed"
 		case errors.As(cause, &limited):
 			status, code = http.StatusTooManyRequests, "rate_limited"
 			retry := min(max(limited.retry, time.Second), time.Hour)
@@ -246,6 +253,9 @@ func newSigninCallbackHandler(c Config) (http.Handler, error) {
 					return s, err
 				}
 				s.source, err = selected.Source.SigninCallbackRateSource(r.Context(), s.signin)
+				if err == nil && s.source.Popup && missing(selected.Popup) {
+					return s, identity.ForbiddenError{}
+				}
 				return s, err
 			default:
 				return s, identity.ForbiddenError{}
@@ -283,6 +293,19 @@ func newSigninCallbackHandler(c Config) (http.Handler, error) {
 			} else {
 				if !s.device.ExpiresAt().After(c.Now()) {
 					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				if s.source.Popup {
+					// A popup transaction answers with its result page: no
+					// exchange, session, cookie or redirect happens here.
+					out, err := selected.Popup.PopupCallback(r.Context(), oauth.PopupCallbackRequest{Signin: s.signin, Raw: r.URL.RawQuery})
+					if err != nil {
+						reject(w, r, err)
+						return
+					}
+					if out.TargetOrigin != string(c.Origin) || r.Context().Err() != nil || renderPopupPage(w, out) != nil {
+						reject(w, r, identityhttp.ErrUnavailable)
+					}
 					return
 				}
 				out, err := selected.Complete.Callback(r.Context(), s.signin)

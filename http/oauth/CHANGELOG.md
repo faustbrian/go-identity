@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Add popup signin. `SigninStartConfig.PopupMode` accepts
+  `"mode":"popup"` with the opener's `popupCommitment` and returns the popup
+  redirect with its result `channel`. `SigninCallbackConfig.Popup` answers a
+  popup transaction's callback with a bounded no-store HTML page, without
+  cookies, redirect or exchange, whose single CSP-hashed script posts the
+  channel and the sealed result (or only `"denied"`) to the opener at exactly
+  the configured origin, or only when there is no opener or `postMessage`
+  threw on a same-origin BroadcastChannel, then closes. Openers must check
+  `event.origin` and `event.source`.
+  `FeatureConfig.PopupComplete` mounts `POST /v1/oauth/popup-complete`
+  (`NewPopupCompleteHandler`): exact Origin, the original flow and device
+  cookies and `{channel, result, acknowledgement}`, with Idempotency-Key and
+  header CSRF refused. A fresh commit returns 200 `{"status":"signed_in"}`
+  with the session and synchronizer cookies; a closed transaction or a
+  historical result is 409 `replayed`. An account the redirect callback
+  refuses, such as an MFA-enrolled user, is 403 then 409; admission is the
+  provider/IP budget only; the sealed result lives as long as its
+  transaction. Popup start, callback and completion must be composed
+  together over one provider, origin and browser custody.
+
 - Breaking: signin-token requires exactly one Idempotency-Key, per the v1
   catalog, and answers 400 `invalid_request` without one. The
   same key and token replay a committed signin as 200
