@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Add `PlatformCatalogSetup.UpgradeBuiltins` and
+  `PlatformBuiltinUpgradeMigrationSource`. Deploy tooling runs it on every
+  release after `InitializeCatalog`: one fresh, audited operator command adds
+  every built-in statement the catalog lacks, replaces every built-in
+  statement whose body differs from this release's with its next version,
+  and gives the built-in platform.administrator role every built-in
+  statement it lacks, in one new revision, and writes no revision when
+  nothing differs. It never removes a statement or role or touches an
+  operator-made one, and refuses a built-in ID held as an operator
+  statement. platform.administrator's built-in actions now include
+  `identity.admin.user-delete`.
+- Fix the built-in platform statements' resource types: user-role-set and
+  user-delete are now granted on `identity.user` and permission-check on
+  `identity.admin.permission-check`, the types their owners decide on, so
+  the built-in role actually grants them. Existing catalogs get the
+  corrected statements through `UpgradeBuiltins`.
+  **Privilege change for operators to review:** replacing a built-in body
+  also changes what every operator-made role holding that statement, and
+  every direct assignment of it, grants. `UpgradeBuiltins` reports each
+  replaced statement with its operator role count (listing up to 8 roles)
+  and direct assignment count, in its result, its history row and its audit
+  (`platform.builtins.replaced_impact`); review those roles and assignments
+  after upgrading.
 - Add `FeatureFailureOTPSendLimited`, the journaled definite refusal of an
   OTP issuance by its send family's resend interval or hourly limit. It is
   allowed only for the OTP owner's send operations (user and anonymous flow)

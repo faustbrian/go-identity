@@ -51,7 +51,7 @@ func TestPlatformCatalogDigestGoldenVector(t *testing.T) {
 		t.Fatal(err)
 	}
 	builtin, err := platformCatalogDigest("deployment-a", 1, statements, []platformCatalogRole{role})
-	if err != nil || hex.EncodeToString(builtin[:]) != "eb97a92486a73f08443d9edde1873f462264e6ea1ee3a10c1e1c21e214779374" {
+	if err != nil || hex.EncodeToString(builtin[:]) != "87f5e68ddb20e03c9e993831b4d71d7bbcfacfb3607889d66d13614ec820c948" {
 		t.Fatal("built-in catalog digest golden vector changed", err)
 	}
 }

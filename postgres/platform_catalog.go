@@ -21,10 +21,14 @@ const PlatformAdministratorRoleID authorization.RoleID = "platform.administrator
 
 const platformAdministratorRoleName = "Platform administrator"
 
-// platformBuiltinActions are the platform operations the built-in
-// administrator role may perform, on the identity.platform resource type.
+// platformBuiltinActions are the operations the built-in administrator role
+// may perform, each on the resource type its owner decides it on
+// (platformBuiltinResource). A new seed gets every action;
+// PlatformCatalogSetup.UpgradeBuiltins adds an action added here later to an
+// already seeded catalog and replaces a built-in whose body changed.
 var platformBuiltinActions = []authorization.Action{
 	"identity.admin.permission-check",
+	"identity.admin.user-delete",
 	"identity.admin.user-role-set",
 	"identity.platform.permission-statement.create",
 	"identity.platform.permission-statement.delete",
@@ -41,6 +45,29 @@ func platformBuiltinStatementID(action authorization.Action) authorization.State
 	return authorization.StatementID(base64.RawURLEncoding.EncodeToString(sum[:16]))
 }
 
+// platformBuiltinResource is the resource type an action's owner decides on:
+// the administrative user owners decide on the target user, the permission
+// check on its own resource, and the platform catalog owner on
+// identity.platform. go-authorization matches resource types exactly, so a
+// statement on another type would never grant the action.
+func platformBuiltinResource(action authorization.Action) authorization.ResourceType {
+	return platformBuiltinResourceOf(action)
+}
+
+// platformBuiltinResourceOf is this release's mapping; tests replace it to
+// seed an earlier release's catalog through the same encoder.
+var platformBuiltinResourceOf = currentPlatformBuiltinResource
+
+func currentPlatformBuiltinResource(action authorization.Action) authorization.ResourceType {
+	switch action {
+	case adminUserRoleSetAction, adminUserDeleteAction:
+		return adminUserRoleSetSubject
+	case adminPermissionCheckAction:
+		return adminPermissionCheckResource
+	}
+	return platformResourceType
+}
+
 // platformBuiltinCatalog returns the built-in statements and role in canonical
 // form. Statement and role versions are 1.
 func platformBuiltinCatalog() ([]platformCatalogStatement, platformCatalogRole, error) {
@@ -48,7 +75,7 @@ func platformBuiltinCatalog() ([]platformCatalogStatement, platformCatalogRole, 
 	ids := make([]authorization.StatementID, 0, len(platformBuiltinActions))
 	for _, action := range platformBuiltinActions {
 		id := platformBuiltinStatementID(action)
-		body, err := encodePlatformStatement(authorization.PermissionStatement{PermissionID: authorization.PermissionID(id), ResourceType: "identity.platform", Action: action})
+		body, err := encodePlatformStatement(authorization.PermissionStatement{PermissionID: authorization.PermissionID(id), ResourceType: platformBuiltinResource(action), Action: action})
 		if err != nil {
 			return nil, platformCatalogRole{}, err
 		}

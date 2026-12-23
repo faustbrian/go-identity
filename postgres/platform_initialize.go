@@ -35,13 +35,19 @@ func platformInitializeOperation() identity.FeatureOperation {
 
 // PlatformCatalogSetupConfig selects the deployment-setup owner of the
 // platform catalog. Coordinator must set QueryPolicy and AdmissionPolicy;
-// they must allow the setup operator, a service account, both
-// identity.platform.catalog.initialize and
-// identity.platform.bootstrap-administrator on resource type
+// they must allow the setup operator, a service account,
+// identity.platform.catalog.initialize,
+// identity.platform.bootstrap-administrator and
+// identity.platform.catalog.upgrade-builtins on resource type
 // identity.platform, whose resource ID is a digest of the global authority
 // ID, so grant them type-level. Without that the commands' receipts cannot be
 // observed and the commands are refused. KeyAuthority derives each initialize
 // command identity from the setup tool's idempotency key.
+//
+// Deploy tooling runs UpgradeBuiltins on every release, after
+// InitializeCatalog, not only at first setup: a release that adds a built-in
+// action reaches an already seeded catalog only through it. It adds what is
+// missing and otherwise writes no revision.
 type PlatformCatalogSetupConfig struct {
 	Coordinator           CoordinatorConfig
 	Audit                 Contributor

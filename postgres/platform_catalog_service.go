@@ -54,6 +54,8 @@ func platformSubject(action string) string {
 		return platformCatalogRecord
 	case platformBootstrapAction:
 		return platformBootstrapRecord
+	case platformBuiltinUpgradeAction:
+		return platformBuiltinUpgradeRecord
 	}
 	return ""
 }
