@@ -540,6 +540,7 @@ account. Receipt key profiles (`Delivery.Enqueue.Receipts.Profiles`) must cover
 every custody provider profile whose deliveries can be receipted, phone and
 email alike: a receipt naming a provider version without a key profile is
 refused.
+
 ## Opt-in operation hooks for signup and email OTP send
 
 Set `StoreConfiguration.OperationHooks` to an `identity.HookRunner` and the
