@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Admit `identity.user.update-admin` on the shared administrative quota.
+
 - Admit `identity.user.suspend` and `identity.user.restore` on the shared
   administrative quota in `AdminRateLimiter.AdmitUserStatus`.
 

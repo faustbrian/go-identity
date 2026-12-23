@@ -445,7 +445,7 @@ func (l *AdminRateLimiter) AdmitEnforcementUpdate(ctx context.Context, facts ide
 // aliases and generic organization/directory admission remain unsupported.
 func (l *AdminRateLimiter) AdmitUserStatus(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (retryAfter time.Duration, err error) {
 	switch operationID {
-	case "identity.admin.user-ban", "identity.admin.user-unban", "identity.user.suspend", "identity.user.restore":
+	case "identity.admin.user-ban", "identity.admin.user-unban", "identity.user.suspend", "identity.user.restore", "identity.user.update-admin":
 	default:
 		return 0, identityhttp.ErrInvalidInput
 	}

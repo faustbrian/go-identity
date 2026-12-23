@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Select the stored-session synchronizer for `identity.user.update-admin`.
+
 - Select the stored-session synchronizer for `identity.user.suspend` and
   `identity.user.restore`, as for administrator ban and unban.
 
