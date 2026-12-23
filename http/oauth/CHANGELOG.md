@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add opt-in direct-token account linking: `Config.LinkTokenMode` accepts a
+  link-start `"mode":"token"` returning the transaction's state and nonce, and
+  `FeatureConfig.LinkToken` mounts `POST /v1/account/link-token` for the
+  signed-in platform client's ID token with exact Origin, the session cookie
+  and its X-CSRF-Token. A consumed transaction is 409 `replayed`.
+
 - Add `NewLogoutFeature` for `POST /v1/oauth/logout-start` and
   `GET /v1/oauth/logout-complete`. Start passes the cookie, synchronizer and
   key to the owner, returns `provider_redirect` or `local_only` and clears

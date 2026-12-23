@@ -166,3 +166,39 @@ func wireSigninToken(c SigninTokenConfig) *identityhttp.WireOperation {
 	}
 	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: schemes}
 }
+
+func wireLinkToken(c LinkTokenConfig) *identityhttp.WireOperation {
+	text := func(minimum, maximum int) map[string]any {
+		return map[string]any{"type": "string", "minLength": minimum, "maxLength": maximum}
+	}
+	failed := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error"}, "properties": map[string]any{"error": map[string]any{"enum": []string{"invalid_request", "denied", "conflict", "replayed", "rate_limited", "unavailable"}}}}
+	response := func(schema any) map[string]any {
+		return map[string]any{"description": "No-store result without credential or provider diagnostics.", "content": map[string]any{"application/json": map[string]any{"schema": schema}}}
+	}
+	responses := map[string]map[string]any{}
+	for _, code := range []string{"400", "403", "503"} {
+		responses[code] = response(failed)
+	}
+	conflict := response(failed)
+	conflict["description"] = "conflict: the verified subject is already linked elsewhere. replayed: the one-use transaction was already consumed by a committed link or a refused token; nothing is linked, start a new transaction."
+	responses["409"] = conflict
+	limited := response(failed)
+	limited["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Known provider/IP or original-transaction denial: bounded ceiling seconds, not permission to replay a token.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+	responses["429"] = limited
+	responses["200"] = response(map[string]any{"type": "object", "additionalProperties": false, "required": []string{"status", "accountID"}, "properties": map[string]any{"status": map[string]any{"const": "linked"}, "accountID": text(1, 128)}})
+	definition := map[string]any{
+		"operationId": linkTokenOperation,
+		"description": "Direct-token explicit-self account linking for the configured generic OIDC provider. The signed-in platform client presents the provider ID token it obtained for the nonce of its token-mode link-start, with that start's state and the exact platform audience. The same fresh session cookie and its X-CSRF-Token are required; no Idempotency-Key, caller nonce, user or callback alternatives. The token is verified only after one-use state reservation against the allowlisted audience, pinned algorithms, bounded clock skew, the transaction nonce and its start time. A token that fails verification consumes the transaction with 403 denied; every later attempt returns 409 replayed. A redirect-mode transaction is refused. No provider tokens are stored and no session is issued.",
+		"security":    []any{map[string]any{"SocialLinkTokenSession": []string{}}},
+		"parameters":  []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"const": string(c.Origin)}}, map[string]any{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": text(43, 43)}},
+		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{
+			"type": "object", "additionalProperties": false, "required": []string{"state", "idToken", "audience"},
+			"properties": map[string]any{"state": map[string]any{"type": "string", "minLength": 43, "maxLength": 43, "writeOnly": true}, "idToken": map[string]any{"type": "string", "minLength": 1, "maxLength": c.Provider.MaxTokenBytes, "pattern": "^[A-Za-z0-9._-]+$", "writeOnly": true}, "audience": text(1, 1024)},
+		}}}},
+		"responses": responses,
+	}
+	encoded, _ := json.Marshal(definition)
+	cookie, _ := c.Cookie.DeletionAttributes()
+	scheme, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": cookie.Name, "description": "The fresh session that started the token-mode link transaction."})
+	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: []identityhttp.WireComponent{{Name: "SocialLinkTokenSession", Definition: scheme}}}
+}

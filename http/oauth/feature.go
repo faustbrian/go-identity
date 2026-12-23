@@ -63,6 +63,10 @@ type Config struct {
 	// Signin explicitly adds existing-account native signin to the shared
 	// callback URL. Nil preserves the original linking-only callback unchanged.
 	Signin *SigninCallbackConfig
+	// LinkTokenMode opts link-start in to "mode":"token", which returns the
+	// transaction's state and nonce for a signed-in platform client instead
+	// of a provider redirect. False refuses every mode member.
+	LinkTokenMode bool
 }
 
 // FeatureConfig selects operations independently; nil advertises no operation.
@@ -74,6 +78,9 @@ type FeatureConfig struct {
 	// SigninToken selects POST /v1/oauth/signin-token for token-mode starts.
 	// It requires SigninStart with TokenMode in the same composition.
 	SigninToken *SigninTokenConfig
+	// LinkToken selects POST /v1/account/link-token for token-mode link
+	// starts. It requires LinkStart with LinkTokenMode in the same composition.
+	LinkToken *LinkTokenConfig
 	// Refresh selects stored provider refresh independently of linking and signin.
 	Refresh *ProviderRefreshConfig
 	// ProviderInfo selects one current-cookie read of an owned provider account.
@@ -143,6 +150,18 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 		op.Wire = wireSigninToken(*c.SigninToken)
 		operations = append(operations, op)
 	}
+	if c.LinkToken != nil {
+		// link-token completes only what this composition's token-mode link
+		// start issued: the same provider, origin, session cookie and callbacks.
+		if c.LinkStart == nil || !c.LinkStart.LinkTokenMode || c.LinkStart.OAuth2 != nil || !reflect.DeepEqual(c.LinkToken.Provider, c.LinkStart.Provider) || c.LinkToken.Origin != c.LinkStart.Origin || c.LinkToken.Cookie != c.LinkStart.Cookie || !slices.Equal(c.LinkToken.CallbackAllowlist, c.LinkStart.CallbackAllowlist) {
+			return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+		}
+		op, err := newLinkTokenOperation(*c.LinkToken)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		operations = append(operations, op)
+	}
 	if c.Refresh != nil {
 		op, err := newProviderRefreshOperation(*c.Refresh)
 		if err != nil {
@@ -202,6 +221,7 @@ type wireStart struct {
 	ErrorCallback  string   `json:"errorCallback"`
 	Scopes         []string `json:"scopes"`
 	SignupDisabled bool     `json:"signupDisabled"`
+	Mode           *string  `json:"mode,omitempty"`
 }
 
 func missing(v any) bool {
@@ -330,7 +350,7 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 				return s, identity.ForbiddenError{}
 			}
 			body, err := identityhttp.DecodeJSON[wireStart](decoder, r)
-			if err != nil || body.Provider != c.Provider.ID {
+			if err != nil || body.Provider != c.Provider.ID || body.Mode != nil && (!c.LinkTokenMode || *body.Mode != "token") {
 				return s, identityhttp.ErrInvalidInput
 			}
 			success, err := oauth.NewValidatedCallbackURL(body.Callback, c.CallbackAllowlist)
@@ -345,7 +365,7 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 			if err != nil || !slices.Equal(scopes.Values(), c.Provider.Scopes) {
 				return s, identityhttp.ErrInvalidInput
 			}
-			s.start = oauth.LinkStartRequest{TenantID: s.facts.TenantID(), Provider: oauth.ProviderID(body.Provider), Callback: success, ErrorCallback: failure, Scopes: scopes, SignupDisabled: body.SignupDisabled, IdempotencyKey: key, Session: bearer, CSRFToken: csrfToken, Origin: string(c.Origin), Network: s.facts.ClientIP().String()}
+			s.start = oauth.LinkStartRequest{TenantID: s.facts.TenantID(), Provider: oauth.ProviderID(body.Provider), Callback: success, ErrorCallback: failure, Scopes: scopes, SignupDisabled: body.SignupDisabled, TokenMode: body.Mode != nil, IdempotencyKey: key, Session: bearer, CSRFToken: csrfToken, Origin: string(c.Origin), Network: s.facts.ClientIP().String()}
 			return s, nil
 		},
 		Authenticate: func(r *http.Request, s requestState) (requestState, error) {
@@ -416,6 +436,20 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 			out, err := c.Start.LinkStart(r.Context(), s.start)
 			if err != nil {
 				reject(w, r, err)
+				return
+			}
+			if s.start.TokenMode {
+				if !validSigninTokenStartProjection(oauth.SigninStartResult{RedirectURI: out.RedirectURI, State: out.State, Nonce: out.Nonce, TransactionID: out.TransactionID, ExpiresAt: out.ExpiresAt}, c.Now()) {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(struct {
+					State         string    `json:"state"`
+					Nonce         string    `json:"nonce"`
+					TransactionID string    `json:"transactionID"`
+					ExpiresAt     time.Time `json:"expiresAt"`
+				}{out.State, out.Nonce, out.TransactionID, out.ExpiresAt})
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
