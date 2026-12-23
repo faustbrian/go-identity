@@ -68,6 +68,11 @@ func OAuthLogoutFields(source session.Session, until time.Time) ([]identity.Feat
 // identity/oauth logout-start coordinator Work. It performs no provider IO
 // and exposes no cookie, redirect or authority to write other sessions. The
 // revocation commits whether or not the provider offers logout.
+//
+// It admits single-factor oauth sessions only, which is every oauth session
+// the platform issues: OAuth sign-in requires a known-empty MFA generation and
+// has no MFA continuation. When an OAuth-primary MFA continuation is added,
+// this effect must admit it with that factor's guard.
 type OAuthLogoutEffect struct {
 	native Repository
 }

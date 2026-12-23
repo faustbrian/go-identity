@@ -8,7 +8,8 @@
   and original factor generation. `OAuthLogoutMigrationSource` adds the
   `identity.oauth.logout-start` revocation purpose, retaining the predecessor
   constraint's name so it composes with the administrative and SSO
-  expansions in any order.
+  expansions in any order. Only single-factor oauth sessions are admitted,
+  which is every session OAuth sign-in issues today.
 
 - `RetireAssertionOneTapPreAuth` also retires a signed-in One Tap link flow
   when the retirement scope names its user: the original must be that user's
