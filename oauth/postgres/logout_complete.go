@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -193,6 +194,9 @@ func (s *LogoutService) admitLogoutCallback(ctx context.Context, request LogoutC
 		return nil, err
 	}
 	row, wire, err := s.pendingLogout(ctx, request.TenantID, request.Origin, state)
+	if _, refused := errors.AsType[identity.ForbiddenError](err); refused {
+		return nil, s.consumedLogout(ctx, request.TenantID, request.Origin, state, kind)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -202,6 +206,49 @@ func (s *LogoutService) admitLogoutCallback(ctx context.Context, request LogoutC
 		return nil, identity.ForbiddenError{}
 	}
 	return &logoutCompletePhase{service: s, row: row, bound: bound, wire: wire, requested: kind}, nil
+}
+
+// consumedLogout classifies a return for a state that is no longer pending.
+// A completed state whose recorded provider result differs from this return
+// is a conflict: two different provider results for one logout. The same
+// result is a replay. A timeout records no provider result, so every later
+// return is a replay. Unknown and foreign-origin states stay refused.
+func (s *LogoutService) consumedLogout(ctx context.Context, tenant identity.TenantID, origin, state, kind string) error {
+	keys := s.config().StateKeys
+	versions := make([]int64, 0, len(keys))
+	digests := make([][]byte, 0, len(keys))
+	for version, key := range keys {
+		digest := logoutStateDigest(tenant, key, state)
+		versions, digests = append(versions, int64(version)), append(digests, digest[:])
+	}
+	rows, err := s.pool.Raw().Query(ctx, `SELECT t.state_key_version,t.state_digest,t.completion_kind
+ FROM unnest($2::bigint[],$3::bytea[]) AS k(version,digest)
+ JOIN `+s.table()+` t ON (t.tenant_id,t.state_key_version,t.state_digest)=($1,k.version,k.digest)
+ WHERE t.callback_origin=$4 AND t.completed_at IS NOT NULL LIMIT 2`, string(tenant), versions, digests, origin)
+	if err != nil {
+		return contextOr(ctx, identity.UnavailableError{})
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if rows.Err() != nil {
+			return contextOr(ctx, identity.UnavailableError{})
+		}
+		return identity.ForbiddenError{}
+	}
+	var version int64
+	var digest []byte
+	var recorded string
+	if rows.Scan(&version, &digest, &recorded) != nil || rows.Next() || rows.Err() != nil || version <= 0 || version > int64(^uint32(0)) {
+		return identity.UnavailableError{}
+	}
+	want := logoutStateDigest(tenant, keys[uint32(version)], state)
+	if want == ([32]byte{}) || !hmac.Equal(digest, want[:]) {
+		return identity.ForbiddenError{}
+	}
+	if recorded != logoutTimeoutKind && recorded != kind {
+		return identity.ConflictError{}
+	}
+	return identity.ForbiddenError{}
 }
 
 func (s *LogoutService) pendingSQL() string {

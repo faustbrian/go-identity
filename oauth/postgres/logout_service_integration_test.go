@@ -254,8 +254,19 @@ func TestLogoutCompleteProviderErrorAndTimeoutNeverRedirect(t *testing.T) {
 	if err != nil || failed.Outcome != LogoutProviderError || failed.Redirect() != "" {
 		t.Fatalf("provider error: outcome=%d err=%v", failed.Outcome, err)
 	}
-	if _, err := f.complete(oneTapStartOrigin, "state="+state); !errors.Is(err, identity.ForbiddenError{}) {
-		t.Fatal("provider error left the state usable", err)
+	// A different provider result for the consumed state is a conflict; the
+	// same result again is a replay.
+	if again, err := f.complete(oneTapStartOrigin, "state="+state); !errors.As(err, new(identity.ConflictError)) || again.Redirect() != "" {
+		t.Fatal("different result after provider error", err)
+	}
+	if _, err := f.complete(oneTapStartOrigin, url.Values{"state": {state}, "error": {"access_denied"}}.Encode()); !errors.Is(err, identity.ForbiddenError{}) {
+		t.Fatal("provider error replay", err)
+	}
+	if _, err := f.service.CompleteRateSource(f.ctx, LogoutCompleteRequest{TenantID: f.source.TenantID, Origin: oneTapStartOrigin, RawQuery: "state=" + state}); !errors.As(err, new(identity.ConflictError)) {
+		t.Fatal("rate source for a different result", err)
+	}
+	if _, err := f.complete("https://other.example", "state="+state); !errors.Is(err, identity.ForbiddenError{}) {
+		t.Fatal("foreign origin for a consumed state", err)
 	}
 	if _, err := f.complete(oneTapStartOrigin, "state="+state+"&state="+state); err == nil {
 		t.Fatal("duplicate state accepted")
@@ -299,6 +310,9 @@ func TestLogoutCompleteAfterExpiryIsTimeout(t *testing.T) {
 	}
 	if _, err := f.complete(oneTapStartOrigin, "state="+state); !errors.Is(err, identity.ForbiddenError{}) {
 		t.Fatal("timed-out state was retryable", err)
+	}
+	if _, err := f.complete(oneTapStartOrigin, "state="+state+"&error=server_error"); !errors.Is(err, identity.ForbiddenError{}) {
+		t.Fatal("a timeout records no provider result to conflict with", err)
 	}
 }
 

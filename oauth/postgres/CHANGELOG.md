@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- An OAuth logout return whose provider result differs from the one already
+  recorded for that state is now `identity.ConflictError`, from both
+  `Complete` and `CompleteRateSource`. The same result again stays a refused
+  replay, and every return after a timeout is a replay.
+
 - signin-token binds the request's idempotency key into its command. A
   consumed transaction replays only through the journal: the same key and
   token return the original outcome (the refusal, or the committed signin
