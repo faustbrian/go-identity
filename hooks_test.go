@@ -297,3 +297,31 @@ func FuzzHookRunnerBoundsTypedMetadata(f *testing.F) {
 		}
 	})
 }
+
+func TestHookRejectedErrorIsRedactedAndCarriesReasons(t *testing.T) {
+	err := error(identity.HookRejectedError{Reasons: []identity.PolicyReason{"rejected"}})
+	var rejected identity.HookRejectedError
+	if !errors.As(err, &rejected) || len(rejected.Reasons) != 1 || err.Error() != "identity: rejected by hook" {
+		t.Fatal("hook rejection lost its registered reasons or leaked detail")
+	}
+}
+
+func TestHookRunnerAfterObservesReplayedFlag(t *testing.T) {
+	var seen []bool
+	r, err := identity.NewHookRunner([]identity.Hook{testHook{after: func(_ context.Context, in identity.AfterHookInput) error {
+		seen = append(seen, in.Observation.Replayed)
+		return nil
+	}}}, hookConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := identity.OperationContext{OperationID: "identity.otp.send", TenantID: "tenant-a", CorrelationID: "command-a"}
+	for _, replayed := range []bool{false, true} {
+		if err := r.After(t.Context(), identity.AfterHookInput{Context: ctx, Observation: identity.HookObservation{Outcome: identity.AttemptedCommitOutcomeCommitted, Notes: []identity.PolicyReason{}, Replayed: replayed}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(seen) != 2 || seen[0] || !seen[1] {
+		t.Fatal("after hook did not see the replay flag", seen)
+	}
+}

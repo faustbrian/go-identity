@@ -81,7 +81,19 @@ const (
 type HookObservation struct {
 	Outcome AttemptedCommitOutcome
 	Notes   []PolicyReason
+	// Replayed is true when the outcome is the original result of an exact
+	// keyed retry, not a new attempt. After hooks run again on every replay;
+	// observers that act once per command must deduplicate on the command ID
+	// (OperationContext.CorrelationID) and ignore or count Replayed outcomes.
+	Replayed bool
 }
+
+// HookRejectedError reports that a before hook rejected the operation before
+// any durable effect. Reasons are the registered diagnostic codes the hooks
+// returned, never user values. Transports map it to a client denial.
+type HookRejectedError struct{ Reasons []PolicyReason }
+
+func (HookRejectedError) Error() string { return "identity: rejected by hook" }
 
 // AfterHookInput contains the original operation and an owned outcome copy.
 type AfterHookInput struct {
@@ -289,7 +301,8 @@ func (r *HookRunner) Before(ctx context.Context, in BeforeHookInput) (BeforeHook
 // After observes an already closed transaction and stops on the first error.
 // Errors/panics are redacted, not translated to rollback. The workflow must
 // conserve its original known result even if this returns an error. There is
-// no automatic retry, exactly-once external-effect claim or replay observation.
+// no automatic retry or exactly-once external-effect claim; a replayed outcome
+// is observed again with Observation.Replayed set.
 func (r *HookRunner) After(ctx context.Context, in AfterHookInput) error {
 	if r == nil || ctx == nil || ctx.Value(hookInvocationKey{}) != nil || !validHookContext(in.Context) || in.Observation.Notes == nil || !r.reasons(in.Observation.Notes) {
 		return InvalidInputError{Field: "hook_input"}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `HookObservation.Replayed` so after hooks can tell an exact keyed
+  replay from a new attempt, and `HookRejectedError` for a before-hook
+  rejection that transports map to a client denial.
+
 - Add `BuildRiskValkeyRetirement`, the protected
   `identity.risk_valkey.retire_epoch` security event for a recovery
   acquisition that ends a published velocity epoch. Its command ID is the
