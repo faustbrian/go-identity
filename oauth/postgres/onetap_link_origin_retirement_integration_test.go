@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -241,8 +242,16 @@ func TestOneTapLinkCallbackGrantMigrationDoesNotRewrite(t *testing.T) {
 	if after != before {
 		t.Fatal("adding the user column rewrote the custody table", before, after)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE onetap_oauth.onetap_callback_grants SET origin_user_id=' bad'`); err == nil {
-		t.Fatal("a malformed user ID was written")
+	for _, bad := range []string{" bad", "", strings.Repeat("u", 129)} {
+		if _, err := tx.Exec(ctx, `SAVEPOINT bad_user`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE onetap_oauth.onetap_callback_grants SET origin_user_id=$1`, bad); err == nil {
+			t.Fatal("a malformed user ID was written", len(bad))
+		}
+		if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT bad_user`); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

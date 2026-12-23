@@ -9,12 +9,13 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
-// oneTapLinkApplyUnlink commits an account unlink's durable effect as the
-// kernel's own planner computes it: identity.ApplyAccountUnlink over the
+// oneTapLinkApplyUnlink writes an account unlink's version changes as the
+// kernel's planner computes them: identity.ApplyAccountUnlink over the
 // kernel's primary read gives the next user, credential, account and link
-// generations, the rows are written with those values, and the read-back must
-// equal the planned mutation, so drift in the planner fails this proof.
-// Composing the full RP unlink owner adds nothing the refusal depends on.
+// generations, and the read-back must equal that planned mutation. A change in
+// which epochs an unlink advances therefore shows up in the refusals below.
+// It does not catch new effects the real unlink owner might write to other
+// tables; it is not a substitute for composing that owner.
 func oneTapLinkApplyUnlink(t *testing.T, f oneTapLinkCallbackFixture, account identity.AccountID) {
 	t.Helper()
 	ctx := f.ctx
@@ -117,7 +118,9 @@ SELECT $1,$2,'kept-account',provider,issuer,subject,sha256(convert_to(octet_leng
 		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM onetap_sessions.sessions`).Scan(&sessions); err != nil {
 			t.Fatal(err)
 		}
-		if state, erased := f.flowState(t, pending.FlowID); state == "reserved" || erased && state != "consumed" ||
+		// The callback is refused before reservation: the flow stays issued
+		// and its custody stays sealed, and every retry is refused again.
+		if state, erased := f.flowState(t, pending.FlowID); state != "issued" || erased ||
 			f.linked(t, oneTapLinkUser, "second-subject") != 0 || sessions != sessionsBefore {
 			t.Fatal("a refused link callback left usable or partial effects", attempt, state, erased, sessions)
 		}
