@@ -2,6 +2,7 @@ package mfahttp
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -158,6 +159,10 @@ func TestPhoneOTPPrimaryStaysInItsOwnSlot(t *testing.T) {
 		"username":     func(c *TOTPVerifyConfig) FeatureConfig { return FeatureConfig{UsernameTOTPVerify: c} },
 		"passkey":      func(c *TOTPVerifyConfig) FeatureConfig { return FeatureConfig{PasskeyTOTPVerify: c} },
 	} {
+		control, _, _, _ := handlerFixture(t)
+		if _, err := NewFeature(build(&control)); err != nil {
+			t.Fatal("control fixture does not build the", name, "slot", err)
+		}
 		c, _, _, _ := handlerFixture(t)
 		c.PhoneOTPPrimary = true
 		if _, err := NewFeature(build(&c)); err == nil {
@@ -194,7 +199,10 @@ func TestPhoneOTPTOTPRequiresExactOrigin(t *testing.T) {
 	}
 }
 
-func TestPhoneOTPTOTPDeliveryRequiresFactorToNameItsPrimary(t *testing.T) {
+// Tripwire: the session record constructor itself refuses a phone OTP primary
+// whose factor names another command, so delivery never sees such a session.
+// If the constructor ever admits it, delivery must still refuse it.
+func TestPhoneOTPMFASessionConstructorRefusesForeignPrimaryFactor(t *testing.T) {
 	c, owner, body, device := handlerFixture(t)
 	c.PhoneOTPPrimary = true
 	owner.result = func(r mfa.TotpVerifyRequest) (mfa.TotpVerifyResult, error) {
@@ -213,11 +221,10 @@ func TestPhoneOTPTOTPDeliveryRequiresFactorToNameItsPrimary(t *testing.T) {
 			t.Fatal(err)
 		}
 		out.Session.Session, err = session.NewSessionWithOTPMFAAndCSRF(spec, otp, metadata, csrf)
-		if err != nil {
-			// The record constructor already refuses the mismatch.
-			return mfa.TotpVerifyResult{}, err
+		if !errors.Is(err, session.ErrInvalidSession) {
+			t.Fatal("session constructor admitted a factor naming another primary", err)
 		}
-		return out, nil
+		return mfa.TotpVerifyResult{}, err
 	}
 	h, err := NewTOTPVerifyHandler(c)
 	if err != nil {
@@ -231,7 +238,7 @@ func TestPhoneOTPTOTPDeliveryRequiresFactorToNameItsPrimary(t *testing.T) {
 	r.AddCookie(device)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
-	if w.Code == http.StatusOK || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" {
-		t.Fatal("phone OTP session whose factor names another primary was delivered", w.Code)
+	if owner.calls != 1 || w.Code == http.StatusOK || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" {
+		t.Fatal("phone OTP session whose factor names another primary was delivered", owner.calls, w.Code)
 	}
 }
