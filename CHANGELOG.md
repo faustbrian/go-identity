@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add the `identity.admin.user-delete` contract: `AdminUserDeleteRequest`
+  (target, reason and the expected user, authority, privacy and legal-hold
+  versions with the retention policy version), `AdminUserDeleteResult`, the
+  pending cascade admission, and the closed `AdminUserDeleteError` kinds,
+  including `self-target`, `sole-owner` and `last-administrator`.
+
 - Apply creation schema defaults outside the caller's field write
   authorization, for both user creation and resource creation
   (`ResourceAttributeProcessor`). Only caller-supplied fields are checked
