@@ -256,7 +256,7 @@ func TestEmailSigninSendFeatureActualWire(t *testing.T) {
 }
 
 func TestEmailSigninSendRouterResponsesMatchWire(t *testing.T) {
-	for _, mode := range []string{"success", "unknown", "conflict", "in_progress", "canceled-commit", "canceled-unknown", "canceled-conflict", "canceled-in_progress", "invalid", "plaintext", "origin", "host", "method"} {
+	for _, mode := range []string{"success", "unknown", "conflict", "in_progress", "canceled-commit", "canceled-unknown", "canceled-conflict", "canceled-in_progress", "invalid", "plaintext", "origin", "host", "method", "rejected"} {
 		t.Run(mode, func(t *testing.T) {
 			c, owner, r := sendFixture(t)
 			want, media := 202, "application/json"
@@ -292,6 +292,10 @@ func TestEmailSigninSendRouterResponsesMatchWire(t *testing.T) {
 				r.Host, want = "unknown.example", 421
 			case "method":
 				r.Method, want = http.MethodGet, 405
+			case "rejected":
+				owner.result = otp.SendResult{}
+				owner.err = identity.HookRejectedError{Reasons: []identity.PolicyReason{"private-operator-reason"}}
+				want = http.StatusForbidden
 			}
 			f, err := otphttp.NewEmailSigninSendFeature(c)
 			if err != nil {

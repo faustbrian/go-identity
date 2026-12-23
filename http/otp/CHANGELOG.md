@@ -5,6 +5,9 @@
 - OTP send maps an operation hook rejection (`identity.HookRejectedError`)
   to `403 {"error":"rejected"}` with `commit_outcome` `not_committed`; hook
   reasons are never sent to the client. A hook failure stays `503`.
+  `rejected` joins the published error codes, so a selected localization
+  catalog must now also provide `identity.otp.send.rejected`; one
+  without it is refused at construction.
 
 - Add `NewCheckFeature` and `NewCheckHandler` for `GET /v1/otp/check`: a
   non-consuming original-flow code check. The code travels only in the

@@ -297,6 +297,44 @@ func TestSignupFeatureOptInAndActualWire(t *testing.T) {
 		t.Fatal("disabled signup advertised")
 	}
 }
+func TestSignupHookRejectionMatchesWire(t *testing.T) {
+	f, c, work, device := newSignup(t)
+	work.result = password.SignupResult{}
+	work.err = identity.HookRejectedError{Reasons: []identity.PolicyReason{"private-operator-reason"}}
+	feature, err := passwordhttp.NewSignupFeature(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, doc, err := identityhttp.NewDocumentedHandler(context.Background(), identityhttp.DocumentConfig{Title: "Signup", Version: "1"}, identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := signupRecorder(h, signupRequest(f, device))
+	if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "private") {
+		t.Fatalf("hook rejection status=%d", w.Code)
+	}
+	parsed, err := openapi.ParseJSON(context.Background(), bytes.NewReader(doc.JSON()), parse.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := parsed.Raw()
+	for _, key := range []string{"paths", "/v1/password/signup", "post", "responses", "403", "content", "application/json", "schema"} {
+		var ok bool
+		node, ok = node.Lookup(key)
+		if !ok {
+			t.Fatal("403 response schema absent")
+		}
+	}
+	instance, err := parse.JSON(context.Background(), bytes.NewReader(w.Body.Bytes()), parse.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := validate.SchemaInstance(context.Background(), parsed, node, instance, validate.InstanceOptions{Direction: validate.DirectionResponse})
+	if err != nil || !report.Valid() {
+		t.Fatalf("hook rejection violates wire: %v %+v", err, report.Diagnostics())
+	}
+}
+
 func signupBody(r *http.Request, body string) io.ReadCloser {
 	r.ContentLength = int64(len(body))
 	return io.NopCloser(strings.NewReader(body))

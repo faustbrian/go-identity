@@ -5,6 +5,9 @@
 - Signup maps an operation hook rejection (`identity.HookRejectedError`)
   to `403 {"error":"rejected"}` with `commit_outcome` `not_committed`; hook
   reasons are never sent to the client. A hook failure stays `503`.
+  `rejected` joins the published error codes, so a selected localization
+  catalog must now also provide `identity.password.signup.rejected`; one
+  without it is refused at construction.
 
 - A session past its absolute or idle lifetime returns `401 denied` instead
   of `503 unavailable` on password change, verification, first-password set

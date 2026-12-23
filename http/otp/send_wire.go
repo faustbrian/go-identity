@@ -12,7 +12,7 @@ func emailSigninSendWireSelected(localized bool) *identityhttp.WireOperation {
 		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": fields}
 	}
 	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$", "not": map[string]any{"const": "AAAAAAAAAAAAAAAAAAAAAA"}}
-	errorCode := map[string]any{"type": "string", "enum": []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable", "conflict", "in_progress"}}
+	errorCode := map[string]any{"type": "string", "enum": sendPublicErrorCodes}
 	success := object([]string{"accepted", "commandID", "commitOutcome"}, map[string]any{"accepted": map[string]any{"const": true}, "commandID": id, "commitOutcome": map[string]any{"const": "committed"}})
 	failedAttempt := object([]string{"accepted", "commitOutcome", "error"}, map[string]any{"accepted": map[string]any{"const": false}, "commandID": id, "commitOutcome": map[string]any{"type": "string", "enum": []string{"none", "not_committed", "committed", "unknown", "conflict", "in_progress"}}, "error": errorCode})
 	failure := map[string]any{"oneOf": []any{object([]string{"error"}, map[string]any{"error": errorCode}), failedAttempt}}

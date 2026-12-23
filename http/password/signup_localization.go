@@ -41,7 +41,7 @@ const (
 )
 
 var signupPublicErrorCodes = []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request",
-	"rate_limited", "rate_limiter_unavailable", "denied", "unavailable", "conflict", "in_progress"}
+	"rate_limited", "rate_limiter_unavailable", "denied", "unavailable", "conflict", "in_progress", "rejected"}
 
 // signupPublicError carries only the final public classification. Internal
 // errors, request identifiers and native denial details never enter i18n.
