@@ -80,7 +80,7 @@ type OIDCConfig struct {
 	MaxTokenBytes, MaxCodeBytes int
 	// PlatformAudiences is the exact allowlist of platform client IDs whose
 	// directly presented ID tokens VerifyTokenCredential accepts (at most 8,
-	// unique). Empty disables token credentials for this provider.
+	// unique, never the redirect ClientID). Empty disables token credentials.
 	PlatformAudiences []string
 }
 
@@ -153,7 +153,7 @@ func NewOIDCProvider(c OIDCConfig) (*OIDCProvider, error) {
 	if c.ClientAuthentication != PublicClient && !visible(string(c.ClientSecret), 1, 4096) {
 		return nil, failure(InvalidInput, nil)
 	}
-	if !validScopes(c.Scopes) || !slices.Contains(c.Scopes, "openid") || len(c.Algorithms) == 0 || len(c.Algorithms) > 2 || !validPlatformAudiences(c.PlatformAudiences) {
+	if !validScopes(c.Scopes) || !slices.Contains(c.Scopes, "openid") || len(c.Algorithms) == 0 || len(c.Algorithms) > 2 || !validPlatformAudiences(c.PlatformAudiences, c.ClientID) {
 		return nil, failure(InvalidInput, nil)
 	}
 	seen := map[string]bool{}

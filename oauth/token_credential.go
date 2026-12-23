@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
@@ -33,13 +35,38 @@ func (TokenCredential) MarshalJSON() ([]byte, error) { return nil, failure(Inval
 // MarshalText refuses credential serialization.
 func (TokenCredential) MarshalText() ([]byte, error) { return nil, failure(InvalidInput, nil) }
 
-func validPlatformAudiences(audiences []string) bool {
+// singleAudience reports whether the validated payload names exactly one aud.
+func singleAudience(token []byte) bool {
+	parts := bytes.Split(token, []byte("."))
+	if len(parts) != 3 {
+		return false
+	}
+	payload, err := base64.RawURLEncoding.Strict().DecodeString(string(parts[1]))
+	defer clear(payload)
+	if err != nil {
+		return false
+	}
+	var claims struct {
+		Audience json.RawMessage `json:"aud"`
+	}
+	if json.Unmarshal(payload, &claims) != nil {
+		return false
+	}
+	var one string
+	if json.Unmarshal(claims.Audience, &one) == nil {
+		return true
+	}
+	var many []string
+	return json.Unmarshal(claims.Audience, &many) == nil && len(many) == 1
+}
+
+func validPlatformAudiences(audiences []string, clientID string) bool {
 	if len(audiences) > maxPlatformAudiences {
 		return false
 	}
 	seen := make(map[string]bool, len(audiences))
 	for _, a := range audiences {
-		if !visible(a, 1, 1024) || seen[a] {
+		if !visible(a, 1, 1024) || seen[a] || a == clientID {
 			return false
 		}
 		seen[a] = true
@@ -53,12 +80,20 @@ func validPlatformAudiences(audiences []string) bool {
 // nonce, and must apply the same account, collision and MFA policy as the
 // redirect callback.
 //
-// The token must name exactly c.Audience, which must be in the configured
-// PlatformAudiences allowlist (a multi-audience token also needs a matching
-// azp). Issuer, signature with the provider's pinned algorithms, exp, iat and
-// nbf are checked by the provider's strict validator with its bounded clock
-// skew; nonce must equal the transaction nonce; and a token issued more than
-// the clock skew before issuedAfter, the transaction start, is refused.
+// The token's aud must be exactly c.Audience, a single value that is in the
+// configured PlatformAudiences allowlist; a token with more than one audience
+// is refused even when its azp matches. Issuer, signature by the configured
+// KeySet with the provider's pinned algorithms (alg none, HMAC and
+// header-selected keys such as jku or x5u are never used), exp, iat and nbf
+// are checked by the provider's strict validator with its bounded clock skew;
+// nonce must equal the transaction nonce; and a token issued more than the
+// clock skew before issuedAfter, the transaction start, is refused.
+//
+// A token carrying c_hash was issued in a front-channel hybrid response and is
+// refused, because no authorization code is presented to bind it. at_hash is
+// accepted unverified: native SDKs receive ID tokens from the provider's token
+// endpoint alongside an access token the platform client does not present
+// here, and the ID token's own signature, audience and nonce bind it.
 // Providers without platform audiences, and the Google Accounts profile,
 // refuse every token credential.
 func (p *OIDCProvider) VerifyTokenCredential(ctx context.Context, c TokenCredential, nonce string, issuedAfter time.Time) (ProviderIdentity, error) {
@@ -96,7 +131,7 @@ func (p *OIDCProvider) VerifyTokenCredential(ctx context.Context, c TokenCredent
 		return ProviderIdentity{}, failure(InvalidProof, nil)
 	}
 	metadata, ok := validatedMetadata(token)
-	if !ok {
+	if !ok || len(metadata.CodeHash) > 0 || !singleAudience(token) {
 		return ProviderIdentity{}, failure(InvalidProof, nil)
 	}
 	verified, ok := p.projectValidatedIdentity(token, principal, metadata)
