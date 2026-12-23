@@ -151,6 +151,23 @@ func TestSigninStartBindsOriginalAnonymousFlowAndTrustedBrowser(t *testing.T) {
 	}
 }
 
+// A native owner's definite policy denial is 403, like ForbiddenError; an
+// owner outage stays 503.
+func TestSigninStartMapsProofDenialAndOutage(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{{identity.ProofDeniedError{}, http.StatusForbidden, `"denied"`}, {identity.UnavailableError{}, http.StatusServiceUnavailable, `"unavailable"`}} {
+		c, p, _, cookie, _ := signinStartFixture(t)
+		p.err = tc.err
+		w := serveSigninStart(t, c, signinStartRequest(signinStartBody, cookie))
+		if w.Code != tc.status || p.calls != 1 || !strings.Contains(w.Body.String(), tc.code) {
+			t.Fatal("owner failure mapped to the wrong status", tc.err, w.Code, w.Body.String())
+		}
+	}
+}
+
 func TestSigninStartRejectsMalformedOrUnsupportedIntentBeforeNativeAdmission(t *testing.T) {
 	cases := []struct {
 		name  string

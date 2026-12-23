@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Sign-in start maps the owner's `identity.ProofDeniedError` to 403 `denied`,
+  like `identity.ForbiddenError`, instead of 503.
+
 - Map an owner's `identity.ProofDeniedError` to 403 `denied`, like
   `identity.ForbiddenError`, instead of 503.
 

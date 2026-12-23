@@ -117,6 +117,7 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 		status, code := http.StatusServiceUnavailable, "unavailable"
 		var invalid identity.InvalidInputError
 		var forbidden identity.ForbiddenError
+		var proofDenied identity.ProofDeniedError
 		var conflict identity.ConflictError
 		var native *oauth.Error
 		var limited providerRateFailure
@@ -127,7 +128,7 @@ func NewSigninStartHandler(c SigninStartConfig) (http.Handler, error) {
 			w.Header().Set("Retry-After", strconv.FormatInt(int64((retry+time.Second-1)/time.Second), 10))
 		case errors.Is(cause, identityhttp.ErrInvalidInput), errors.As(cause, &invalid):
 			status, code = http.StatusBadRequest, "invalid_request"
-		case errors.As(cause, &forbidden):
+		case errors.As(cause, &forbidden), errors.As(cause, &proofDenied):
 			status, code = http.StatusForbidden, "denied"
 		case errors.As(cause, &conflict):
 			status, code = http.StatusConflict, "conflict"
