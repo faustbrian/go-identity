@@ -16,88 +16,164 @@ type riskSchemaQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-// riskSchemaColumn is one installed column of a risk-owned table.
-type riskSchemaColumn struct{ Table, Column, Type string }
+// riskSchemaVetting is a closed vetted shape of a risk schema: every table's
+// columns with exact types, every function with its allowed bodies (md5 of
+// prosrc) and every user trigger per table.
+type riskSchemaVetting struct {
+	Tables    map[string]map[string]string
+	Functions map[string][]string
+	Triggers  map[string][]string
+}
 
-// riskSchemaViolations lists every installed table or column in schema that
-// is not in the vetted allowlist with exactly its allowed type, and every
-// global binding: a foreign key from the schema into the global-authority
-// tables, or a column of the global-authority version type (the type of
-// identity.global_authorities.version, the identity.version domain). CHECK bodies are
-// not compared; they cannot bind the global authority without such a key or
-// column. An empty result is the no-global-binding proof for that schema.
+// riskSchemaVetted is the production vetted shape.
+var riskSchemaVetted = riskSchemaVetting{Tables: riskSchemaAllowlist, Functions: riskSchemaFunctions, Triggers: riskSchemaTriggers}
+
+// riskSchemaViolations is the no-global-binding proof for one installed risk
+// schema, against the production vetted shape. An empty result means:
+// every table, column (with its exact type), function body and user trigger
+// is vetted; the schema holds no view, materialized view or foreign table; no
+// foreign key reaches the global-authority tables; no column has the global
+// authority's version type; and no object in the schema depends, by catalog
+// dependency, on the global-authority tables or that type. CHECK bodies are
+// not compared. Remaining limit: a value copied in by application code (for
+// example a global version number stored as an ordinary integer) is not a
+// catalog object; the contributor registry covers command-held bindings.
 func riskSchemaViolations(ctx context.Context, q riskSchemaQuerier, schema string) ([]string, error) {
+	return riskSchemaViolationsAgainst(ctx, q, schema, riskSchemaVetted)
+}
+
+func riskSchemaViolationsAgainst(ctx context.Context, q riskSchemaQuerier, schema string, vetted riskSchemaVetting) ([]string, error) {
+	fail := func() ([]string, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, identity.UnavailableError{}
+	}
+	var violations []string
 	rows, err := q.Query(ctx, `SELECT c.relname, a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod)
  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
  JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
  WHERE n.nspname=$1 AND c.relkind IN ('r','p')
  ORDER BY c.relname, a.attnum`, schema)
 	if err != nil {
-		return nil, identity.UnavailableError{}
+		return fail()
 	}
-	var installed []riskSchemaColumn
 	for rows.Next() {
-		var col riskSchemaColumn
-		if err := rows.Scan(&col.Table, &col.Column, &col.Type); err != nil {
+		var table, column, typ string
+		if err := rows.Scan(&table, &column, &typ); err != nil {
 			rows.Close()
-			return nil, identity.UnavailableError{}
+			return fail()
 		}
-		installed = append(installed, col)
+		columns, ok := vetted.Tables[table]
+		if !ok {
+			violations = append(violations, "table "+table)
+			continue
+		}
+		want, ok := columns[column]
+		if !ok {
+			violations = append(violations, "column "+table+"."+column+" "+typ)
+		} else if want != typ {
+			violations = append(violations, "type "+table+"."+column+" "+typ+" want "+want)
+		}
 	}
 	rows.Close()
 	if rows.Err() != nil {
-		return nil, identity.UnavailableError{}
+		return fail()
 	}
-	var violations []string
-	for _, col := range installed {
-		columns, ok := riskSchemaAllowlist[col.Table]
+	rows, err = q.Query(ctx, `SELECT p.proname, md5(p.prosrc) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=$1 ORDER BY 1`, schema)
+	if err != nil {
+		return fail()
+	}
+	for rows.Next() {
+		var name, body string
+		if err := rows.Scan(&name, &body); err != nil {
+			rows.Close()
+			return fail()
+		}
+		bodies, ok := vetted.Functions[name]
 		if !ok {
-			violations = append(violations, "table "+col.Table)
-			continue
-		}
-		if want, ok := columns[col.Column]; !ok || want != col.Type {
-			violations = append(violations, "column "+col.Table+"."+col.Column+" "+col.Type)
+			violations = append(violations, "function "+name)
+		} else if !slices.Contains(bodies, body) {
+			violations = append(violations, "function body "+name)
 		}
 	}
-	var foreignKeys int
-	if err := q.QueryRow(ctx, `SELECT count(*) FROM pg_catalog.pg_constraint k
- JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
- JOIN pg_catalog.pg_class r ON r.oid=k.confrelid JOIN pg_catalog.pg_namespace rn ON rn.oid=r.relnamespace
- WHERE k.contype='f' AND n.nspname=$1 AND rn.nspname='identity'
- AND r.relname IN ('global_authorities','global_authority_cascades','global_authority_consumers')`, schema).Scan(&foreignKeys); err != nil {
-		return nil, identity.UnavailableError{}
+	rows.Close()
+	if rows.Err() != nil {
+		return fail()
+	}
+	rows, err = q.Query(ctx, `SELECT c.relname, t.tgname FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+ JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND NOT t.tgisinternal ORDER BY 1, 2`, schema)
+	if err != nil {
+		return fail()
+	}
+	for rows.Next() {
+		var table, name string
+		if err := rows.Scan(&table, &name); err != nil {
+			rows.Close()
+			return fail()
+		}
+		if !slices.Contains(vetted.Triggers[table], name) {
+			violations = append(violations, "trigger "+table+"."+name)
+		}
+	}
+	rows.Close()
+	if rows.Err() != nil {
+		return fail()
+	}
+	var views, foreignKeys, globalTyped, dependencies int
+	if err := q.QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relkind IN ('v','m','f')),
+ (SELECT count(*) FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+   WHERE k.contype='f' AND n.nspname=$1 AND k.confrelid IN (SELECT oid FROM pg_catalog.pg_class WHERE oid IN (to_regclass('identity.global_authorities'),to_regclass('identity.global_authority_cascades'),to_regclass('identity.global_authority_consumers')))),
+ (SELECT count(*) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname=$1 AND a.attnum>0 AND NOT a.attisdropped AND a.atttypid=to_regtype('identity.version')),
+ (SELECT count(*) FROM pg_catalog.pg_depend d, pg_catalog.pg_namespace n WHERE n.nspname=$1
+   AND d.refobjid IN (SELECT o FROM (VALUES (to_regclass('identity.global_authorities')::oid),(to_regclass('identity.global_authority_cascades')::oid),(to_regclass('identity.global_authority_consumers')::oid),(to_regtype('identity.version')::oid)) v(o) WHERE o IS NOT NULL)
+   AND ((d.classid='pg_catalog.pg_class'::regclass AND d.objid IN (SELECT oid FROM pg_catalog.pg_class WHERE relnamespace=n.oid))
+     OR (d.classid='pg_catalog.pg_proc'::regclass AND d.objid IN (SELECT oid FROM pg_catalog.pg_proc WHERE pronamespace=n.oid))
+     OR (d.classid='pg_catalog.pg_constraint'::regclass AND d.objid IN (SELECT oid FROM pg_catalog.pg_constraint WHERE connamespace=n.oid))
+     OR (d.classid='pg_catalog.pg_type'::regclass AND d.objid IN (SELECT oid FROM pg_catalog.pg_type WHERE typnamespace=n.oid))
+     OR (d.classid='pg_catalog.pg_trigger'::regclass AND d.objid IN (SELECT t.oid FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid WHERE c.relnamespace=n.oid))
+     OR (d.classid='pg_catalog.pg_attrdef'::regclass AND d.objid IN (SELECT a.oid FROM pg_catalog.pg_attrdef a JOIN pg_catalog.pg_class c ON c.oid=a.adrelid WHERE c.relnamespace=n.oid))
+     OR (d.classid='pg_catalog.pg_rewrite'::regclass AND d.objid IN (SELECT r.oid FROM pg_catalog.pg_rewrite r JOIN pg_catalog.pg_class c ON c.oid=r.ev_class WHERE c.relnamespace=n.oid))))`, schema).Scan(&views, &foreignKeys, &globalTyped, &dependencies); err != nil {
+		return fail()
+	}
+	if views != 0 {
+		violations = append(violations, "view, materialized view or foreign table")
 	}
 	if foreignKeys != 0 {
 		violations = append(violations, "foreign key into the global authority")
 	}
-	var globalTyped int
-	if err := q.QueryRow(ctx, `SELECT count(*) FROM pg_catalog.pg_attribute a
- JOIN pg_catalog.pg_class c ON c.oid=a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
- WHERE n.nspname=$1 AND a.attnum>0 AND NOT a.attisdropped AND a.atttypid IN (
- SELECT ga.atttypid FROM pg_catalog.pg_attribute ga JOIN pg_catalog.pg_class gc ON gc.oid=ga.attrelid
- JOIN pg_catalog.pg_namespace gn ON gn.oid=gc.relnamespace
- WHERE gn.nspname='identity' AND gc.relname='global_authorities' AND ga.attname='version')`, schema).Scan(&globalTyped); err != nil {
-		return nil, identity.UnavailableError{}
-	}
 	if globalTyped != 0 {
 		violations = append(violations, "column of the global authority version type")
+	}
+	if dependencies != 0 {
+		violations = append(violations, "dependency on the global authority")
 	}
 	sort.Strings(violations)
 	return slices.Compact(violations), nil
 }
 
-// riskContributorGlobalBindings declares, for every kernel contributor this
-// package registers, what it binds of the global authority. Every entry must be
-// "none" for the identity/risk global-compromise acknowledgement to hold; a
-// test fails on any contributor missing from this registry.
-var riskContributorGlobalBindings = map[string]string{
-	"CaptchaSiteAuthority":             "none",
-	"CaptchaSiteConfigurationChange":   "none",
-	"CaptchaSiteSecretRotation":        "none",
-	"HIBPCacheResetAuthority":          "none",
-	"HIBPConfigurationChangeAuthority": "none",
-	"Repository":                       "none",
-	"RiskPolicyChangeAuthority":        "none",
+// riskContributorBinding declares what one kernel contributor binds of the
+// global authority. "none" binds nothing. "live-recheck" holds the deployment
+// global-authority identity in its command fields and rechecks the current
+// directory authority inside its own Work, so a global advance after Prepare
+// refuses the original command; Test names the integration test proving it.
+// Such command-held bindings are not catalog objects, so this registry, not
+// the schema proof, covers them.
+type riskContributorBinding struct{ Binding, Test string }
+
+// riskContributorGlobalBindings declares the binding of every kernel
+// contributor this package registers; a test fails on any contributor missing
+// from it, and on any live-recheck entry whose test does not exist.
+var riskContributorGlobalBindings = map[string]riskContributorBinding{
+	"CaptchaSiteAuthority":             {Binding: "none"},
+	"CaptchaSiteConfigurationChange":   {Binding: "none"},
+	"CaptchaSiteSecretRotation":        {Binding: "none"},
+	"HIBPCacheResetAuthority":          {Binding: "live-recheck", Test: "TestHIBPMutationsRequireActiveDirectoryAuthorityPostgres"},
+	"HIBPConfigurationChangeAuthority": {Binding: "live-recheck", Test: "TestHIBPMutationsRequireActiveDirectoryAuthorityPostgres"},
+	"Repository":                       {Binding: "none"},
+	"RiskPolicyChangeAuthority":        {Binding: "none"},
 }
 
 // riskSchemaAllowlist is the closed set of risk-owned tables and their columns
@@ -503,4 +579,26 @@ var riskSchemaAllowlist = map[string]map[string]string{
 		"sequence":  "bigint",
 		"window_us": "bigint",
 	},
+}
+
+// riskSchemaFunctions is the closed set of risk schema functions and every
+// vetted body (md5 of prosrc); later migrations may replace a body.
+var riskSchemaFunctions = map[string][]string{
+	"captcha_configuration_effect_immutable": {"99a25b28873ad4ef31a058e9aa45cfc3"},
+	"captcha_configuration_successor_only":   {"96891cf346cc62c3b79754b2b401a76a"},
+	"captcha_site_disable_only":              {"0c5f5d1af425476b5d500109c26f334b", "55a5ff6ded947d041e501c53680b6e31", "c4e53132fee982f331ee6c44eb0bc1a1"},
+	"hibp_cache_effect_immutable":            {"879d87bdb9bd811277aed1bb74548768"},
+	"hibp_cache_profile_sequential":          {"23b49bd6e72f2ffa5be595abc761647c", "765e4b06b0ef507521d1ae6e172fb1fc"},
+	"risk_policy_effect_immutable":           {"af7044a9be101787c8786d22dac1a222"},
+	"risk_policy_sequential":                 {"fa8b5be4f5a9e5984400fbd2c2bd39dd"},
+}
+
+// riskSchemaTriggers is the closed set of user triggers per risk table.
+var riskSchemaTriggers = map[string][]string{
+	"captcha_configuration_effects": {"captcha_configuration_effect_immutable"},
+	"captcha_site_authority":        {"captcha_configuration_successor_update", "captcha_site_disable_only", "captcha_site_initial_update"},
+	"hibp_cache_profiles":           {"hibp_cache_profile_sequential"},
+	"hibp_cache_resets":             {"hibp_cache_effect_immutable"},
+	"risk_policies":                 {"risk_policy_sequential"},
+	"risk_policy_changes":           {"risk_policy_effect_immutable"},
 }

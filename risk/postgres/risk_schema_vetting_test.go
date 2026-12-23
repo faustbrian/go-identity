@@ -51,9 +51,31 @@ func TestRiskContributorsDeclareNoGlobalBinding(t *testing.T) {
 	if len(found) == 0 {
 		t.Fatal("no contributors found; the scan is broken")
 	}
+	tests := map[string]bool{}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && strings.HasPrefix(fn.Name.Name, "Test") {
+				tests[fn.Name.Name] = true
+			}
+		}
+	}
 	for name := range found {
-		if binding, ok := riskContributorGlobalBindings[name]; !ok || binding != "none" {
-			t.Fatal("contributor does not declare that it binds no global authority", name)
+		binding, ok := riskContributorGlobalBindings[name]
+		switch {
+		case !ok:
+			t.Fatal("contributor does not declare its global binding", name)
+		case binding.Binding == "none" && binding.Test == "":
+		case binding.Binding == "live-recheck" && tests[binding.Test]:
+		default:
+			t.Fatal("contributor declares an unproven global binding", name, binding)
 		}
 	}
 	for name := range riskContributorGlobalBindings {
