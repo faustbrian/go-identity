@@ -92,7 +92,10 @@ func (r *Repository) applySingleSessionRevocation(ctx context.Context, w kernel.
 // journal. Enterprise logout checks its original CSRF after the write lock;
 // the other profiles have independent admission and retain their old checks.
 func (r *Repository) applySingleSessionRevocationWithCSRF(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, b identity.CommandBinding, feature kernel.FeatureRegistration, transition kernel.LifecyclePlan, original session.Session, csrf *revokeCSRFInput) (identity.FeatureReceipt, error) {
-	enterprise := b.OperationID == kernel.SSOOIDCLogoutOperation().OperationID || b.OperationID == kernel.SSOSAMLLogoutStartOperation().OperationID
+	// Provider logout starts (enterprise and identity/oauth) carry the
+	// original session's CSRF; the other profiles retain their old checks.
+	enterprise := b.OperationID == kernel.SSOOIDCLogoutOperation().OperationID || b.OperationID == kernel.SSOSAMLLogoutStartOperation().OperationID ||
+		b.OperationID == kernel.OAuthLogoutStartOperation().OperationID
 	if enterprise != (csrf != nil) {
 		return identity.FeatureReceipt{}, session.ErrInvalidSessionCommand
 	}

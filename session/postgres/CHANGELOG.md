@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `OAuthLogoutEffect` and `OAuthLogoutFields`: the identity/oauth
+  logout-start single-session revocation, admitted only for an oauth
+  session-issue session with its CSRF, fencing the linked provider credential
+  and original factor generation. `OAuthLogoutMigrationSource` adds the
+  `identity.oauth.logout-start` revocation purpose, retaining the predecessor
+  constraint's name so it composes with the administrative and SSO
+  expansions in any order.
+
 - `RetireAssertionOneTapPreAuth` also retires a signed-in One Tap link flow
   when the retirement scope names its user: the original must be that user's
   own link start and the flow committed to that user.

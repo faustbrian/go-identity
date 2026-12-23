@@ -333,6 +333,9 @@ func (r *Repository) requireRevokeRecordAuthorityFor(ctx context.Context, w kern
 		if err := w.RequireLinkedProviderCredential(ctx, owner, *a.credential); err != nil {
 			return err
 		}
+		if b.OperationID == kernel.OAuthLogoutStartOperation().OperationID {
+			return mfapg.RequireOAuthLogoutStartFactors(ctx, w, owner, record)
+		}
 		return mfapg.RequireOAuthSessionFactors(ctx, w, owner, record)
 	}
 	if a.passkey {
