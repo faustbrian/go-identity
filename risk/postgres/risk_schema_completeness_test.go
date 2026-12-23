@@ -155,10 +155,12 @@ func TestRiskSchemaAllowlistCoversEveryMigrationSource(t *testing.T) {
 		if _, ok := riskSchemaAllowlist[table][name]; !ok {
 			t.Errorf("%T creates unvetted column %s.%s", source, table, name)
 		}
-		if columns[table] == nil {
-			columns[table] = map[string]bool{}
+		set := columns[table]
+		if set == nil {
+			set = map[string]bool{}
+			columns[table] = set
 		}
-		columns[table][name] = true
+		set[name] = true
 	}
 	for _, c := range sources {
 		history, err := c.source.Load(context.Background())
@@ -228,10 +230,12 @@ func TestRiskSchemaAllowlistCoversEveryMigrationSource(t *testing.T) {
 				if want, ok := riskSchemaTriggers[table][trigger]; !ok || want != function {
 					t.Errorf("%T trigger %s.%s -> %s is not vetted", c.source, table, trigger, function)
 				}
-				if triggers[table] == nil {
-					triggers[table] = map[string]string{}
+				set := triggers[table]
+				if set == nil {
+					set = map[string]string{}
+					triggers[table] = set
 				}
-				triggers[table][trigger] = function
+				set[trigger] = function
 			}
 			loose := 0
 			for _, match := range completenessLoose.FindAllStringSubmatch(sql, -1) {
