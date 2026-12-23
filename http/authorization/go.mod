@@ -7,7 +7,7 @@ require (
 	github.com/faustbrian/go-authorization/v5 v5.1.0
 	github.com/faustbrian/go-identity v0.0.0-20261223124605-63c36d4056a2
 	github.com/faustbrian/go-identity/http v0.0.0-20261223124605-63c36d4056a2
-	github.com/faustbrian/go-identity/session v0.0.0-20261223124605-63c36d4056a2
+	github.com/faustbrian/go-identity/session v0.0.0-20261223131910-55a2ef666113
 )
 
 require (
