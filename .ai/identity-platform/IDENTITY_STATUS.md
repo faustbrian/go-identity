@@ -1,6 +1,6 @@
-# W1+: 67/67 · W2 by v1 operation coverage: ~51 W2 queue items left · W3: 0/67 · slots busy: 14/12 (2026-12-23 05:15 UTC)
+# W1+: 67/67 · W2 by v1 operation coverage: 43 W2 queue items left · W3: 0/67 · slots busy: 15 (2026-12-23 09:10 UTC)
 
-Overall launch-scope estimate: ~55–60% (judgment). USER DECISION 2026-12-23: W2 counts v1 operations and behaviour only; native Go names/shapes are recorded as reviewed naming corrections. Queue: ~/.cache/golib-identity-claude/W2_QUEUE.md; sweep artifacts in contracts_sweep/. Landed since 01:35: email /v1/otp/check (a88709eb); member role/team sets HTTP + Reference (4c3421b3, ef9634c4); MFA factor and enrollment keyed denials incl. wrong-CSRF 403 (fcf6dd9d, ad864f5c..101b5008, cb459fa8..0e1e752d); security-key options denial kernel (80dfa58d); admin user suspend/restore HTTP + Reference (a18c885b..405b8cc2); http unit-test fixes (70238beb, f018f0b6); go-oauth-server main green (612ab53). Found: CI ran unit tests for only 15 modules; all-module unit sweep and UNIT_MODULES in progress (DEVELOP-8975).
+Overall launch-scope estimate: ~62% (judgment). USER DECISION 2026-12-23: W2 counts v1 operations and behaviour only. Queue: ~/.cache/golib-identity-claude/contracts_sweep/W2_QUEUE.md. Landed since 05:15: global_compromise unit complete (9.3c-9.4, 8a8f30dd); tenant lifecycle (a3b2b623, 4ddf96c0); admin role-set owner (1607c770..); admin user suspend/restore/update-admin (405b8cc2, 6205d647); One Tap link recovery and MFA denial (5d9818c1, 84f2305b); DEVELOP-8905 closed; MFA security-key enrollment B-3b-1 (8d9ce50d); identitytest W2 complete (2ae9ecc5); hooks root (63a2b7d6); OIDC token verifier (48ff252e); go-sso enforcement retry fix (665931d); oauth-server JWT root half (2b0bbbf). CI now runs unit tests for every module and the reference integration suite (non-required, be803bcd/8f0a27a1); found and fixing: delivery receipts/reconcile refused flow-bound deliveries.
 
 ## Unit table
 
@@ -78,25 +78,24 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 ## Running
 
-Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md; one heavy PostgreSQL/Valkey run at a time under heavy-lock.sh; every commit gets one independent review before push; decisions in ~/.cache/golib-identity-claude/decisions.log.
+Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md (no merge commits; pins first; one heavy PG/Valkey run at a time under heavy-lock.sh; one review per commit before push). Decisions in ~/.cache/golib-identity-claude/decisions.log.
 
-- primary → dispatch, review routing, status
-- risk_valkey_topology → global_compromise 9.3c+d approved (7 commits), completeness hardening then push; 9.3e sealed checkpoint; 9.4 Reference
-- apikey_revision → gap 2 Revoke disposition approved, final run then push; gap 1a archive revocation (go-organization retired-authority reader, revoker, trigger); gap 8 test; gaps 3–9
-- email_current_address → admin user routes: update-admin approved (4 oracles), create (key-derived ID), get/list
-- ci_lint_sweep → DEVELOP-8905 last slice (enrollment OTP send) pushing; then Reference operator surface evidence; platform bootstrap pending platform-role check
-- onetap_retirement → CI unit tests for every module (UNIT_MODULES), stale-test fixes
-- password_change → oauth-server 1b JWT access: exchange JWT subject, pins, oracles; then 1c/1d
-- sso_registry → repin additions and EnforcementUpdate drift fix (denial-equality diagnosed as per-attempt IDs); 1.3, 1.4
-- session_valkey_family → tenant lifecycle approved, rebased, PG run then push; HIBP tenant tests via Disable/Restore
-- impersonation_status → identity/authorization user-role-set owner (commit path failing, diagnosing)
-- mfa_security_key → B-3b-1 security-key enrollment service, then B-3b-2, B-3c, B-3d
-- passkey_rs256 → Reference algorithm fix + slice 1 already-deleted reruns; slices 2–3
-- onetap_link_c → c2 RecoverLink fix in re-check; push series
-- otp_send_captcha → CAPTCHA on identity.otp.send: rejected-token step failing before provider, debugging
-- phone_signin_ref → step (b) approved (helper test then push); (c)–(e)
-- org_native_hold → identitytest store conformance (approved), reset fixture D, Reference host B
-- Parked: email sole-verified current-address start (no v1 requirement)
+- risk_valkey_topology → i18n resolve, openapi document proof, apikey session-authenticate (planning)
+- session_valkey_family → hooks kernel (approved) push, hooks HTTP + Reference; delivery flow-bound receipts/reconcile (R1 positive proof)
+- oauth_signin_token → OAuth signin-token 1b (oauth, oauth/postgres, http/oauth, reference)
+- onetap_link_c → One Tap 3a/3c push (pin order), 3b global compromise fail-closed
+- onetap_retirement → reference CI suite measurement and fixes; RACE_MODULES
+- ci_lint_sweep → platform authority catalog S1 (lock test), S2–S7, then bootstrap-administrator
+- impersonation_status → admin role-set retiring commit push; permission-check
+- email_current_address → admin user create (slice 3), get/list
+- apikey_revision → gap 2 push after flake triage; gap 8; gap 1a archive revocation (go-organization reader)
+- mfa_security_key → B-3b-2 production password adapter, HTTPS proof, B-3c, B-3d
+- password_change → oauth-server 1b postgres half push; 1c JWKS, 1d
+- sso_registry → go-identity Reference repin push; 1.3, 1.4
+- phone_signin_ref → phone SMS+TOTP (c), (d), http/mfa push; Reference wiring; (e) HTTPS proof
+- passkey_rs256 → Reference fix push; slice 1 already-deleted; slices 2–3
+- otp_send_captcha → CAPTCHA on identity.otp.send proof and six-layer review
+- Unassigned ready: identity.account.link-token, oauth logout-start/complete, popup-complete (see ready-additions.md)
 
 Held by another session: DEVELOP-7861 clock work; go-identifier /v3 bump DEVELOP-8715; it also lands go-sso 8851/7850 and tracks DEVELOP-8958.
 
