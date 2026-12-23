@@ -1787,7 +1787,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Organization.Core.DynamicRoles = organization.DynamicRoleConfig{Version: 1, MaximumRoles: 10, TeamBindingsVersion: 1, Catalog: []organization.Permission{{ID: "document-read", Action: "document.read", ResourceType: "document"}}}
 		c.HTTPOrganization.RoleCreate, c.HTTPOrganization.RoleUpdate, c.HTTPOrganization.RoleDelete, c.HTTPOrganization.RoleGet, c.HTTPOrganization.RoleList = true, true, true, true, true
 		c.Organization.DirectRoleBindings = extensions.organizationBindings
-		c.Organization.TeamRoleBindings = extensions.organizationTeamBindings
+		c.Organization.TeamRoleBindings = extensions.organizationTeamBindings || extensions.organizationRoleDirectory
 		c.HTTPOrganization.RoleListDirectory = extensions.organizationRoleDirectory
 		if extensions.organizationRoleDirectory {
 			c.Organization.MemberRoles = true
