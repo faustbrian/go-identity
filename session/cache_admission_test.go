@@ -198,3 +198,29 @@ func TestCachedAdmissionCancellationClockAndConcurrency(t *testing.T) {
 		t.Fatal("foreign proof before clock", e)
 	}
 }
+
+// The cache cap is read on the same nanosecond-capable clock as Get, so a
+// cached admission keeps the microsecond-exact deadline too.
+func TestCachedAdmissionDeadlineIsMicrosecondExactUnderNanosecondClock(t *testing.T) {
+	_, request, clock, observed, config, _ := validationFixture(t)
+	reader := observedSession(func(context.Context, session.SessionLookup) (session.SessionObservation, error) {
+		return *observed, nil
+	})
+	service, _ := session.NewSessionService(reader, config)
+	original, err := service.Get(context.Background(), request)
+	if err != nil || !original.Authenticated {
+		t.Fatal(err)
+	}
+	clock.now = clock.now.Add(123 * time.Nanosecond)
+	cached, err := service.CacheAdmission(original, time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warm, err := service.GetCached(context.Background(), request, cached)
+	if err != nil || !warm.Authenticated {
+		t.Fatal("cached admission denied", err)
+	}
+	if until := warm.ValidUntil(); until.Nanosecond()%1000 != 0 || !until.Equal(clock.now.Add(time.Millisecond).Truncate(time.Microsecond)) {
+		t.Fatal("cached admission deadline carries sub-microsecond precision", until)
+	}
+}

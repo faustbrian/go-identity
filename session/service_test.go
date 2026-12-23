@@ -486,3 +486,34 @@ func TestStatefulSessionGetRequiresCurrentBoundAuthority(t *testing.T) {
 		t.Fatal("source validity extended")
 	}
 }
+
+// A nanosecond clock, as on Linux, must not leak sub-microsecond precision
+// into the admission deadline: microsecond-exact consumers such as API-key
+// creation refuse it, and the database cannot store it.
+func TestSessionGetValidUntilIsMicrosecondExactUnderNanosecondClock(t *testing.T) {
+	_, request, clock, observed, config, _ := validationFixture(t)
+	clock.now = clock.now.Add(123 * time.Nanosecond)
+	// The primary stamps the read on its own microsecond clock just after
+	// this host's nanosecond reading, so the host's 20-second cap is the
+	// tightest bound on the deadline.
+	observed.ReadStartedAt = clock.now.Truncate(time.Microsecond).Add(time.Microsecond)
+	observed.ValidUntil = observed.ReadStartedAt.Add(20 * time.Second)
+	reader := observedSession(func(context.Context, session.SessionLookup) (session.SessionObservation, error) {
+		return *observed, nil
+	})
+	service, err := session.NewSessionService(reader, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.Get(context.Background(), request)
+	if err != nil || !result.Authenticated {
+		t.Fatal("nanosecond clock denied a valid session", err)
+	}
+	until := result.ValidUntil()
+	if until.Nanosecond()%1000 != 0 {
+		t.Fatal("admission deadline carries sub-microsecond precision", until)
+	}
+	if want := clock.now.Add(20*time.Second - config.ClockUncertainty).Truncate(time.Microsecond); !until.Equal(want) {
+		t.Fatal("admission deadline did not round down to the microsecond", until, want)
+	}
+}

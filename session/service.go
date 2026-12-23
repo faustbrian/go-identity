@@ -584,6 +584,13 @@ func (s *SessionService) get(ctx context.Context, request GetRequest, transferre
 	if lifetime.ExpiresAt.Before(until) {
 		until = lifetime.ExpiresAt
 	}
+	// This clock may read nanoseconds (Linux) while every consumer of the
+	// deadline and the database are microsecond-exact; rounding down only
+	// shortens the window.
+	until = until.Truncate(time.Microsecond)
+	if !now.Before(until) {
+		return GetResult{}, nil
+	}
 	eligible := spec.LastActivityAt.Add(spec.Remember.refresh)
 	if bounded.Err() != nil {
 		return GetResult{}, sessionReadFailure(bounded)

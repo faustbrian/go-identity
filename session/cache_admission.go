@@ -38,7 +38,8 @@ func (s *SessionService) CacheAdmission(result GetResult, maximumAge time.Durati
 		return out, ErrUnauthenticated
 	}
 	p := *result.validity
-	if cap := now.Add(maximumAge); cap.Before(p.until) {
+	// Microsecond-exact like every admission deadline; see SessionService.Get.
+	if cap := now.Add(maximumAge).Truncate(time.Microsecond); cap.Before(p.until) {
 		p.until = cap
 	}
 	result.validity = &p

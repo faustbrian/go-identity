@@ -339,7 +339,8 @@ func (c *EncryptedCacheCodec) restore(plaintext []byte, tenant identity.TenantID
 			return CachedAdmission{}
 		}
 	}
-	if cap := r.StoredAt.Add(c.config.MaximumAge); cap.Before(r.Until) {
+	// Microsecond-exact like every admission deadline; see SessionService.Get.
+	if cap := r.StoredAt.Add(c.config.MaximumAge).Truncate(time.Microsecond); cap.Before(r.Until) {
 		r.Until = cap
 	}
 	result := GetResult{Authenticated: true, Session: record, NeedsRefresh: r.NeedsRefresh, RefreshEligibleAt: r.Eligible, validity: &sessionAdmission{owner: c.service, transport: r.Transport, session: record, refresh: r.NeedsRefresh, eligible: r.Eligible, acceptedAt: r.AcceptedAt, until: r.Until}}
