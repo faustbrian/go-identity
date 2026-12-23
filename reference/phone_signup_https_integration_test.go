@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,7 +102,9 @@ func newReferencePhoneSignupHTTPSFixture(t *testing.T, ctx context.Context) refe
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile, err := otp.NewCodeProfile(otp.CodeProfileSpec{Purpose: otp.PurposePhoneVerification, Alphabet: "0123456789", Length: 6, TTL: 5 * time.Minute, ResendInterval: 30 * time.Second, MaximumSends: 3, Attempts: 3, Replacement: otp.ReplacePrevious})
+	// A two-minute resend interval holds through the whole journey, so the
+	// taken-number resend at its end is still inside it on a slow runner.
+	profile, err := otp.NewCodeProfile(otp.CodeProfileSpec{Purpose: otp.PurposePhoneVerification, Alphabet: "0123456789", Length: 6, TTL: 5 * time.Minute, ResendInterval: 2 * time.Minute, MaximumSends: 3, Attempts: 3, Replacement: otp.ReplacePrevious})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,6 +257,55 @@ func TestReferencePostgresPhoneSignupHTTPS(t *testing.T) {
 				t.Fatal("phone signup SMS was not delivered")
 			}
 			code := message.body
+			// resend sends again from a fresh flow and key, then retries that
+			// same key: the retry must be the identical answer.
+			resend := func(key string) (int, []byte) {
+				t.Helper()
+				r, wire := f.call(t, http.MethodPost, "/v1/session/preauth-issue", map[string]any{"method": "phone-signup", "identifier": number, "remember": remember}, "", nil)
+				var fresh sessionhttp.PreAuthResponse
+				if r.StatusCode != http.StatusOK || json.Unmarshal(wire, &fresh) != nil || !fresh.Issued {
+					t.Fatal("fresh phone signup flow failed", r.StatusCode)
+				}
+				body, cookies := map[string]any{"flowID": fresh.FlowID, "number": number}, r.Cookies()
+				r, first := f.call(t, http.MethodPost, "/v1/phone/send-verification", body, key, cookies)
+				retry, err := strconv.Atoi(r.Header.Get("Retry-After"))
+				if r.StatusCode == http.StatusTooManyRequests && (err != nil || retry < 1 || retry > 120) {
+					t.Fatal("phone signup 429 without a bounded Retry-After", r.Header.Get("Retry-After"))
+				}
+				if again, replay := f.call(t, http.MethodPost, "/v1/phone/send-verification", body, key, cookies); again.StatusCode != r.StatusCode || !bytes.Equal(replay, first) {
+					t.Fatal("same-key phone signup retry changed its answer", r.StatusCode, again.StatusCode)
+				}
+				return r.StatusCode, first
+			}
+			withoutCommand := func(body []byte) []byte {
+				t.Helper()
+				var out map[string]any
+				if json.Unmarshal(body, &out) != nil {
+					t.Fatal("phone signup body is not JSON", string(body))
+				}
+				delete(out, "commandID")
+				wire, _ := json.Marshal(out)
+				return wire
+			}
+			effects := func() [2]int {
+				t.Helper()
+				var out [2]int
+				if err := f.stores.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.delivery_intents),(SELECT count(*) FROM otp_store.challenges)`).Scan(&out[0], &out[1]); err != nil {
+					t.Fatal(err)
+				}
+				return out
+			}
+			// A fresh send for the still-available number inside the resend
+			// interval is a definite 429: no delivery is queued, no challenge
+			// is stored and the worker finds nothing to send.
+			before := effects()
+			availableStatus, availableBody := resend("reference-phone-signup-resend-available")
+			if availableStatus != http.StatusTooManyRequests {
+				t.Fatal("phone signup resend inside the interval not a 429", availableStatus, string(availableBody))
+			}
+			if out, err := f.workers.ProcessDeliveryOne(ctx, 1); err != nil || out.Claimed || effects() != before {
+				t.Fatal("a limited phone signup resend queued, stored or sent something", err, out.Claimed, before, effects())
+			}
 			if message.recipient != number || message.contentType != "text/plain" || len(code) != 6 || strings.Trim(code, "0123456789") != "" {
 				t.Fatal("phone signup sender did not receive the original bounded SMS")
 			}
@@ -299,6 +351,13 @@ func TestReferencePostgresPhoneSignupHTTPS(t *testing.T) {
   (SELECT count(*) FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND kind='phone' AND canonical_value=$3 AND verified),
   (SELECT count(*) FROM identity_password.credentials WHERE tenant_id=$1 AND user_id=$2)`, otpTenant, string(current.Principal.UserID), number).Scan(&users, &phones, &verifiedPhones, &passwords); err != nil || users != 1 || phones != 1 || verifiedPhones != 1 || passwords != 0 {
 				t.Fatal("public SMS signup did not create exactly its verified phone account without a password", err)
+			}
+			// The number is now taken. A send for it inside the interval is
+			// the same refusal as for an available number, so the route does
+			// not tell whether the number has an account.
+			takenStatus, takenBody := resend("reference-phone-signup-resend-taken")
+			if takenStatus != http.StatusTooManyRequests || !bytes.Equal(withoutCommand(takenBody), withoutCommand(availableBody)) || len(takenBody) != len(availableBody) {
+				t.Fatal("phone signup resend depends on whether the number is taken", takenStatus, string(takenBody), string(availableBody))
 			}
 		})
 	}
