@@ -117,6 +117,15 @@ type magicLinkTOTPState struct {
 	trustedDevice      *passwordTOTPTrustedDevice
 }
 
+// continuationPolicyVersion is the policy version a continuation of this
+// origin records: the completion policy, or the phone OTP signin policy.
+func (s *magicLinkTOTPState) continuationPolicyVersion() uint64 {
+	if s.phoneOTP != nil {
+		return s.phonePolicyVersion
+	}
+	return s.config.Coordinator.AdmissionPolicy.PolicyVersion
+}
+
 func invalidTOTPCompletion() error {
 	return identity.InvalidInputError{Field: "reference_mfa_totp"}
 }
@@ -546,11 +555,7 @@ func (s *magicLinkTOTPService) readNativeMFAInput(ctx context.Context, r nativeM
 	c, err := continuation.Bindings()
 	// Each origin's continuation records the policy version of the command
 	// that issued it: the completion policy, or the phone OTP signin policy.
-	continuationPolicy := state.config.Coordinator.AdmissionPolicy.PolicyVersion
-	if state.phoneOTP != nil {
-		continuationPolicy = state.phonePolicyVersion
-	}
-	if err != nil || c.SourcePreAuthID != r.PreAuthID || c.Origin != r.Origin || c.PolicyVersion != continuationPolicy {
+	if err != nil || c.SourcePreAuthID != r.PreAuthID || c.Origin != r.Origin || c.PolicyVersion != state.continuationPolicyVersion() {
 		return nil, identity.ForbiddenError{}
 	}
 	method := "totp"

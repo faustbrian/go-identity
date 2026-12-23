@@ -2,10 +2,12 @@ package reference
 
 import (
 	"context"
+	"errors"
 
 	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	otppg "github.com/faustbrian/go-identity/otp/postgres"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"net/http"
 	"net/http/httptest"
@@ -224,5 +226,36 @@ func TestPhoneOTPTOTPRouteBindsTheSigninActor(t *testing.T) {
 	noCallback.OTP = &otp
 	if _, err := phoneOTPTOTPHTTPProfile(noCallback, base, HTTPMFAConfiguration{PhoneOTPTOTPVerify: true, ActorID: "AAAAAAAAAAAAAAAAAAAAAw", PolicyRevision: 9}); err == nil {
 		t.Fatal("phone OTP TOTP route accepted a pre-auth deployment without a callback")
+	}
+}
+
+func TestPhoneAndPasswordTOTPRoutesShareOneActor(t *testing.T) {
+	query := kernel.CommandQueryPolicy{PolicyVersion: 9}
+	base := &preAuthHTTPState{deployment: browserFlowDeployment{Origin: "https://login.example"}}
+	configure := func(passwordActor, phoneActor identity.ActorID) StoreConfiguration {
+		return StoreConfiguration{
+			OTP:                &OTPSendConfiguration{Signin: &otppg.SigninConfig{Coordinator: kernel.CoordinatorConfig{QueryPolicy: &query, AdmissionPolicy: &query}}, PreAuth: &OTPPreAuthConfiguration{ActorID: "preauth-service", Origin: "https://login.example", CallbackURL: "https://login.example/reset"}},
+			PhoneOTPSignin:     &PhoneOTPSigninConfiguration{TOTP: &PhoneOTPTOTPConfiguration{}},
+			HTTPPhoneOTPSignin: &HTTPPhoneOTPSigninConfiguration{ActorID: phoneActor},
+			PasswordSignin: &PasswordSigninConfiguration{PreAuth: &PasswordPreAuthConfiguration{ActorID: passwordActor, Origin: "https://login.example", CallbackURL: "https://login.example/reset"},
+				Native: passwordpg.SigninConfig{Coordinator: kernel.CoordinatorConfig{QueryPolicy: &query, AdmissionPolicy: &query}}, MFA: &passwordpg.MFAChallengeConfig{}, TOTP: &PasswordTOTPConfiguration{}},
+		}
+	}
+	selected := HTTPMFAConfiguration{PasswordTOTPVerify: true, PhoneOTPTOTPVerify: true, ActorID: "AAAAAAAAAAAAAAAAAAAAAw", PolicyRevision: 9}
+	shared := configure("AAAAAAAAAAAAAAAAAAAAAw", "AAAAAAAAAAAAAAAAAAAAAw")
+	if _, err := passwordTOTPHTTPProfileFor(shared, base, selected); err != nil {
+		t.Fatal("shared actor refused the password route", err)
+	}
+	if _, err := phoneOTPTOTPHTTPProfile(shared, base, selected); err != nil {
+		t.Fatal("shared actor refused the phone route", err)
+	}
+	split := configure("AAAAAAAAAAAAAAAAAAAAAw", "AAAAAAAAAAAAAAAAAAAAAg")
+	if _, err := passwordTOTPHTTPProfileFor(split, base, selected); err != nil {
+		t.Fatal("password route refused its own actor", err)
+	}
+	_, err := phoneOTPTOTPHTTPProfile(split, base, selected)
+	var invalid identity.InvalidInputError
+	if !errors.As(err, &invalid) || invalid.Field != "reference_http_mfa_phone_otp_actor" {
+		t.Fatal("split phone and password actors not refused with a clear field", err)
 	}
 }

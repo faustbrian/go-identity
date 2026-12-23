@@ -202,3 +202,23 @@ func TestPhoneOTPSigninHTTPRequiresCompletionRouteWithTOTP(t *testing.T) {
 		t.Fatal("phone OTP TOTP signin with its completion route was refused", err)
 	}
 }
+
+func TestPhoneOTPContinuationPolicyIsTheSigninPolicy(t *testing.T) {
+	admission := kernel.CommandQueryPolicy{PolicyVersion: 9}
+	state := &magicLinkTOTPState{config: MagicLinkTOTPCompletionConfig{Coordinator: kernel.CoordinatorConfig{AdmissionPolicy: &admission}}}
+	if got := state.continuationPolicyVersion(); got != 9 {
+		t.Fatal("non-phone continuation does not use the completion policy", got)
+	}
+	state.phoneOTP, state.phonePolicyVersion = &otppg.PhoneSigninService{}, 7
+	if got := state.continuationPolicyVersion(); got != 7 {
+		t.Fatal("phone continuation does not use the OTP signin policy", got)
+	}
+	for version, field := range map[uint64]string{0: "reference_phone_otp_totp_policy_version", 7: "reference_phone_otp_totp"} {
+		c := StoreConfiguration{OTP: &OTPSendConfiguration{PolicyVersion: version}, PhoneOTPSignin: &PhoneOTPSigninConfiguration{TOTP: &PhoneOTPTOTPConfiguration{}}}
+		_, err := composePhoneOTPTOTP(c, ReferenceDependencies{}, nil, risk.Evaluator{})
+		var invalid identity.InvalidInputError
+		if !errors.As(err, &invalid) || invalid.Field != field {
+			t.Fatal("phone TOTP composition policy version", version, err)
+		}
+	}
+}

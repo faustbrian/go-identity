@@ -143,8 +143,13 @@ func composePhoneOTPTOTP(c StoreConfiguration, d ReferenceDependencies, primary 
 		return nil, nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_phone_otp_totp"}
-	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
 	o := c.OTP
+	// The continuation records the OTP signin command policy version, which
+	// completion compares; an unset version would match nothing real.
+	if o == nil || o.PolicyVersion == 0 {
+		return nil, identity.InvalidInputError{Field: "reference_phone_otp_totp_policy_version"}
+	}
+	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
 	if !ok || keys == nil || primary == nil || o.Signin == nil {
 		return nil, invalid
 	}
@@ -175,9 +180,6 @@ func composePhoneOTPTOTP(c StoreConfiguration, d ReferenceDependencies, primary 
 	service, err := newPhoneOTPTOTPService(d.PostgreSQL, primary, config, keys)
 	if err != nil {
 		return nil, err
-	}
-	if o.PolicyVersion == 0 {
-		return nil, invalid
 	}
 	service.state().phonePolicyVersion = o.PolicyVersion
 	return service, nil

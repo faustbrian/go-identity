@@ -238,7 +238,12 @@ Readiness reports the schema as incompatible until that index exists.
 With `HTTPPhoneOTPSignin`, `PhoneOTPSignin.TOTP` also requires
 `HTTPMFA.PhoneOTPTOTPVerify`, and that route requires an `OTP.PreAuth`
 `CallbackURL`, which the original phone flow binds, and an `HTTPMFA.ActorID`
-equal to `HTTPPhoneOTPSignin.ActorID`, whose signin history completion reads. `POST /v1/phone/signin`
+equal to `HTTPPhoneOTPSignin.ActorID`, whose signin history completion reads.
+`HTTPMFA` has one actor for every selected completion route, so selecting
+`PhoneOTPTOTPVerify` beside `PasswordTOTPVerify` (or another password-origin
+route) requires the password pre-auth actor and `HTTPPhoneOTPSignin.ActorID`
+to be the same; a split is refused with field
+`reference_http_mfa_phone_otp_actor`. `POST /v1/phone/signin`
 then returns `challengeRequired`, `challengeID`, `challengeMethod: totp` and
 `challengeExpiresAt`, with the one-use continuation proof in `X-MFA-Token` and
 no session cookie or CSRF token. Complete it at `POST /v1/mfa/totp-verify` with

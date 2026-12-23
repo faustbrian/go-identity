@@ -135,15 +135,12 @@ func composeMFAHTTP(c StoreConfiguration, base *preAuthHTTPState, rate *httpRate
 		out.preauth, out.cookie, out.audience, out.timeout = p, c.MagicLink.Consume.Issuer.Cookie, n.Issuer.Audience, c.MagicLink.TOTP.MaximumDuration
 	}
 	if h.PasswordTOTPVerify {
-		if c.PasswordSignin == nil || c.PasswordSignin.PreAuth == nil || c.PasswordSignin.MFA == nil || c.PasswordSignin.TOTP == nil {
-			return nil, invalid
+		profile, err := passwordTOTPHTTPProfileFor(c, base, h)
+		if err != nil {
+			return nil, err
 		}
-		n, p := c.PasswordSignin.Native, *c.PasswordSignin.PreAuth
-		if p.Origin != base.deployment.Origin || p.ActorID != h.ActorID || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || uint64(h.PolicyRevision) != n.Coordinator.QueryPolicy.PolicyVersion || uint64(h.PolicyRevision) != n.Coordinator.AdmissionPolicy.PolicyVersion {
-			return nil, invalid
-		}
-		out.password = &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuance.Cookie, timeout: c.PasswordSignin.TOTP.MaximumDuration, trustedDevice: c.PasswordSignin.TrustedDevice != nil}
-		if h.TOTPVerify && (p.Origin != out.preauth.Origin || p.CallbackURL != out.preauth.CallbackURL || n.Profile.Audience != out.audience) {
+		out.password = profile
+		if h.TOTPVerify && (profile.origin != out.preauth.Origin || profile.callback != out.preauth.CallbackURL || profile.audience != out.audience) {
 			return nil, invalid
 		}
 	}
@@ -397,8 +394,27 @@ func phoneOTPTOTPHTTPProfile(c StoreConfiguration, base *preAuthHTTPState, h HTT
 		return nil, invalid
 	}
 	n, p := c.OTP.Signin, *c.OTP.PreAuth
-	if p.CallbackURL == "" || p.Origin != base.deployment.Origin || c.HTTPPhoneOTPSignin.ActorID != h.ActorID || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || uint64(h.PolicyRevision) != n.Coordinator.QueryPolicy.PolicyVersion || uint64(h.PolicyRevision) != n.Coordinator.AdmissionPolicy.PolicyVersion {
+	// One HTTPMFA actor serves every selected completion route, so combined
+	// selections must share it with the phone signin actor.
+	if c.HTTPPhoneOTPSignin.ActorID != h.ActorID {
+		return nil, identity.InvalidInputError{Field: "reference_http_mfa_phone_otp_actor"}
+	}
+	if p.CallbackURL == "" || p.Origin != base.deployment.Origin || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || uint64(h.PolicyRevision) != n.Coordinator.QueryPolicy.PolicyVersion || uint64(h.PolicyRevision) != n.Coordinator.AdmissionPolicy.PolicyVersion {
 		return nil, invalid
 	}
 	return &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuer.Cookie, timeout: c.PhoneOTPSignin.TOTP.Completion.MaximumDuration}, nil
+}
+
+// passwordTOTPHTTPProfileFor binds the password-primary completion route to
+// the password signin deployment and its pre-auth actor.
+func passwordTOTPHTTPProfileFor(c StoreConfiguration, base *preAuthHTTPState, h HTTPMFAConfiguration) (*passwordTOTPHTTPProfile, error) {
+	invalid := identity.InvalidInputError{Field: "reference_http_mfa"}
+	if base == nil || c.PasswordSignin == nil || c.PasswordSignin.PreAuth == nil || c.PasswordSignin.MFA == nil || c.PasswordSignin.TOTP == nil {
+		return nil, invalid
+	}
+	n, p := c.PasswordSignin.Native, *c.PasswordSignin.PreAuth
+	if p.Origin != base.deployment.Origin || p.ActorID != h.ActorID || n.Coordinator.QueryPolicy == nil || n.Coordinator.AdmissionPolicy == nil || uint64(h.PolicyRevision) != n.Coordinator.QueryPolicy.PolicyVersion || uint64(h.PolicyRevision) != n.Coordinator.AdmissionPolicy.PolicyVersion {
+		return nil, invalid
+	}
+	return &passwordTOTPHTTPProfile{origin: p.Origin, callback: p.CallbackURL, audience: n.Profile.Audience, cookie: n.Issuance.Cookie, timeout: c.PasswordSignin.TOTP.MaximumDuration, trustedDevice: c.PasswordSignin.TrustedDevice != nil}, nil
 }
