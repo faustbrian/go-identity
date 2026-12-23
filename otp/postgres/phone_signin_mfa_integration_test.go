@@ -34,7 +34,19 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-type phoneMFAScenario struct{ mode string }
+type phoneMFAScenario struct {
+	mode string
+	// crossAccount runs the continuation mode, then a second account's own
+	// SMS sign-in in the same database, and mixes their artifacts.
+	crossAccount bool
+}
+
+// Two accounts sign in by SMS up to the TOTP step in one database. A
+// continuation for one account never rebuilds its SMS primary with the other
+// account's browser, child proof or continuation, and nothing is written.
+func TestNativePhoneMFASigninCrossAccountPostgres(t *testing.T) {
+	testPublicSendPostgresScenario(t, false, false, &publicSigninScenario{anonymous: true, phoneMFA: &phoneMFAScenario{mode: "continuation", crossAccount: true}})
+}
 
 func TestNativePhoneMFASigninPostgres(t *testing.T) {
 	for _, mode := range []string{"continuation", "wrong-code", "known-empty-wrong-code", "foreign-cookie", "stale-factor", "rollback", "known-empty", "ordinary-known-empty", "ordinary-enrolled", "enrolled-no-totp"} {
@@ -489,6 +501,139 @@ CREATE TRIGGER reject_phone_mfa_child BEFORE INSERT ON public.capability_identit
 	replay, err := restarted.Signin(ctx, request)
 	if err == nil || replay.Continuation != nil || replay.SessionID != "" {
 		t.Fatal("finalized SMS became a second primary/child")
+	}
+	if !scenario.crossAccount {
+		return
+	}
+
+	// Account B: its own verified phone, enrolled TOTP, browser and SMS
+	// sign-in through the same service, seeded like account A's fixture.
+	const userB = "AAAAAAAAAAAAAAAAAAAABA"
+	numberB, err := policy.Canonicalize(ctx, "+12025550124")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`INSERT INTO identity.users(tenant_id,user_id,status,version,authority_version,identifier_version,credential_version) VALUES($1,$2,'active',7,4,5,6)`,
+		`INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled) VALUES($1,$2,'credential',1,'identity/password',14,true)`,
+		`INSERT INTO authorization_subject_authorities VALUES($1,'users',$2,9)`,
+	} {
+		if _, err := db.Exec(ctx, statement, tenant, userB); err != nil {
+			t.Fatal("account B fixture", err)
+		}
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO identity.identifiers(tenant_id,user_id,identifier_id,kind,canonical_value,verified,is_primary,version,verification_state,verification_version,verified_at,normalization_profile,normalization_version) VALUES($1,$2,'phone-b','phone','+12025550124',true,true,9,2,3,clock_timestamp(),$3,$4)`, tenant, userB, profile.ID, int64(profile.Version)); err != nil {
+		t.Fatal("account B phone", err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO identity_mfa.factor_authorities VALUES($1,$2,7,1,$3,'identity.password.signup')`, tenant, userB, seedCommand("identity.password.signup")); err != nil {
+		t.Fatal(err)
+	}
+	factorB, _ := identity.NewCommandID()
+	if _, err := db.Exec(ctx, `INSERT INTO identity_mfa.totp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,algorithm,digits,period_seconds,skew_steps,issuer,encrypted_secret,created_command_id,created_purpose,created_at,enrollment_expires_at,confirmed_at)
+ VALUES($1,$2,$3,2,1,1,'SHA1',6,30,1,'native-test',$5,$4,'identity.mfa.enable',clock_timestamp(),clock_timestamp()+interval '5 minutes',clock_timestamp())`, tenant, userB, string(factorB), seedCommand("identity.mfa.enable"), storedSecret); err != nil {
+		t.Fatal(err)
+	}
+	idB, _ := identity.NewPreAuthTransactionID()
+	bearerB := bearerauth.NewBearerCredential(strings.Repeat("B", 42) + "Q")
+	commitmentB, _ := phone.OTPSigninIdentifierBinding(numberB, tenant, config.IdentifierKey[:])
+	nowB := time.Now().UTC().Truncate(time.Microsecond)
+	bindingB := session.PreAuthBinding{ID: idB, Intent: session.PreAuthIntent{TenantID: tenant, Action: "identity.phone.signin", Origin: "https://identity.example.invalid", IdentifierBinding: commitmentB, Nonce: [32]byte{2}, Remember: remember, PolicyID: config.PolicyID, PolicyVersion: config.PolicyVersion}, IssuedAt: nowB, ExpiresAt: nowB.Add(5 * time.Minute)}
+	tokenB, _ := session.ParseToken(bearerB.Token())
+	digestB, _ := tokenB.PreAuthDigest(flowKey, bindingB)
+	preauthB, err := session.NewPreAuthTransaction(session.PreAuthTransactionSpec{Binding: bindingB, Cookie: digestB, Version: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admissionInsert(t, ctx, db, service.signin.owner.preauth, preauthB)
+	flowB, _ := otp.NewPreAuthSendFlow(idB, bearerB)
+	caller.Request.Action = "identity.phone.signin"
+	idempotencyB, _ := identity.NewIdempotencyKey([]byte("native-phone-mfa-b"))
+	sendB, err := phone.NewSigninSendRequest(phone.SigninSendRequestSpec{TenantID: tenant, Number: numberB, Caller: caller, Flow: flowB, Network: "192.0.2.9", Device: "phone-mfa-test-b", IdempotencyKey: idempotencyB})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sentB, err := service.SendSignin(ctx, sendB)
+	if err != nil || sentB.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("account B SendSignin", err)
+	}
+	rawB, _ := base64.RawURLEncoding.DecodeString(string(sentB.CommandID))
+	codeB, err := auth.NewOneTimeCode(persistedSendMessage(t, ctx, db, rawB).Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resultB, err := service.Signin(ctx, otp.SigninRequest{TenantID: tenant, Caller: caller, Flow: flowB, SendCommandID: sentB.CommandID, Code: codeB})
+	if err != nil || resultB.ValidateMFAContinuation() != nil || resultB.SessionID != "" {
+		t.Fatal("account B did not reach its own MFA continuation", err)
+	}
+	continuationB, proofB, err := resultB.Continuation.(otp.MFASigninContinuation).Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var childBWire string
+	if err := proofB.Transfer(ctx, func(_ context.Context, raw []byte) error { childBWire = string(raw); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	childB := func() capability.Proof {
+		t.Helper()
+		p, err := capability.ParseProof(childBWire, capability.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	sbB, _ := continuationB.Bindings()
+	if sbB.SubjectID != identity.SubjectID(userB) || sb.SubjectID != identity.SubjectID(user) {
+		t.Fatal("continuations are not bound to their own accounts")
+	}
+	// B's own artifacts rebuild B's primary: the fixture is genuinely usable.
+	primaryB, err := service.ReadMFAPhoneOTPPrimary(ctx, childB(), continuationB, bearerB, readCaller)
+	if err != nil || primaryB.Recipient.User.ID != userB {
+		t.Fatal("account B's own SMS primary was not rebuilt", err)
+	}
+
+	snapshot := func() [6]int {
+		t.Helper()
+		var counts [6]int
+		if err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM session_store.sessions),(SELECT count(*) FROM session_store.session_issuances),
+ (SELECT count(*) FROM identity_mfa.continuations),(SELECT count(*) FROM identity_mfa.continuations WHERE state<>1),
+ (SELECT count(*) FROM otp_store.challenges WHERE state='finalized'),(SELECT count(*) FROM public.capability_identity_one_use WHERE purpose='identity.mfa.complete')`).Scan(&counts[0], &counts[1], &counts[2], &counts[3], &counts[4], &counts[5]); err != nil {
+			t.Fatal(err)
+		}
+		return counts
+	}
+	before := snapshot()
+	// The caller acting for account B is attributed to B.
+	callerB := readCaller.Clone()
+	callerB.Request.Subject = authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(userB)}
+	for name, attempt := range map[string]struct {
+		proof        capability.Proof
+		continuation mfa.PartialAuthContinuation
+		browser      bearerauth.BearerCredential
+		caller       authorization.DecisionContext
+	}{
+		"A continuation and proof with B's browser":            {child(), original, bearerB, readCaller},
+		"A continuation with B's proof":                        {childB(), original, bearer, readCaller},
+		"A continuation with B's proof and browser":            {childB(), original, bearerB, readCaller},
+		"B continuation with A's proof and browser":            {child(), continuationB, bearer, readCaller},
+		"A continuation and proof with B's browser and caller": {child(), original, bearerB, callerB},
+	} {
+		// Refusal is the contract; the reader fails closed with whichever
+		// fence trips first (forbidden, or an invalid foreign browser flow).
+		primary, err := service.ReadMFAPhoneOTPPrimary(ctx, attempt.proof, attempt.continuation, attempt.browser, attempt.caller)
+		if err == nil || primary.Recipient.User.ID != "" || primary.CommandID != "" || primary.Authentication != (session.OTPAuthenticationSpec{}) {
+			t.Fatal("cross-account SMS primary was rebuilt:", name, err)
+		}
+		t.Logf("%s refused: %T", name, err)
+	}
+	if after := snapshot(); after != before {
+		t.Fatal("cross-account attempts wrote state", before, after)
+	}
+	// Each account's own read still succeeds afterwards.
+	if primary, err := service.ReadMFAPhoneOTPPrimary(ctx, child(), original, bearer, readCaller); err != nil || primary.Recipient.User.ID != user {
+		t.Fatal("account A's own primary stopped rebuilding", err)
+	}
+	if primary, err := service.ReadMFAPhoneOTPPrimary(ctx, childB(), continuationB, bearerB, readCaller); err != nil || primary.Recipient.User.ID != userB {
+		t.Fatal("account B's own primary stopped rebuilding", err)
 	}
 }
 
