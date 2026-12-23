@@ -168,9 +168,9 @@ func proveReferenceMFAEnrollment(t *testing.T, ctx context.Context, f liveStores
 	}
 	badStatus, bad := requestEnable(strings.Repeat("A", 43))
 	defer clear(bad.RecoveryCodes)
-	// Keyed preparation intentionally conceals callback rejection details as
-	// unavailable. That observation is not enrollment, proof use or rollback.
-	if badStatus != http.StatusServiceUnavailable || bad.Error != "unavailable" || bad.Enabled || bad.CommandID != "" || len(bad.RecoveryCodes) != 0 {
+	// A wrong original synchronizer is the owner's definite denial, not a
+	// retryable outage. It is not enrollment, proof use or rollback.
+	if badStatus != http.StatusForbidden || bad.Error != "denied" || bad.Enabled || bad.CommandID != "" || len(bad.RecoveryCodes) != 0 {
 		t.Fatal("wrong original synchronizer response", badStatus, "code", bad.Error, "outcome", bad.CommitOutcome, "has-command", bad.CommandID != "")
 	}
 	var factors, proofUses int64
