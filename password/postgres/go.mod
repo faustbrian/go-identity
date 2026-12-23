@@ -12,7 +12,7 @@ require (
 	github.com/faustbrian/go-capability/v2 v2.1.1-0.20261220064427-add80efc27d3
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0
-	github.com/faustbrian/go-identity v0.0.0-20261223082740-63a2b7d6b21b
+	github.com/faustbrian/go-identity v0.0.0-20261223122541-ccbc9e3548db
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261220073612-ec0e8a0fe838
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758
 	github.com/faustbrian/go-identity/email v0.0.0-20261221095732-e917ae3d20e3
