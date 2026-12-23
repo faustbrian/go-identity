@@ -25,7 +25,9 @@ type passkeyRemovalPhase struct {
 }
 
 func (p *passkeyRemovalPhase) retire(ctx context.Context, w Work, owner FeatureExecutionContributor, c identity.Command, credential identity.CredentialRef) error {
-	if p.compromise {
+	// cross-profile calls the other retirement with this profile's command:
+	// a removal command cannot compromise a reference, nor the reverse.
+	if p.compromise != (p.mode == "cross-profile") {
 		return w.CompromisePasskeyCredential(ctx, owner, c, credential, p.authority)
 	}
 	return w.RemovePasskeyCredential(ctx, owner, c, credential, p.authority)
@@ -109,7 +111,7 @@ func proveKernelPasskeyRetirement(t *testing.T, retirement passkeyRetirementCase
 	ctx, pool, repo := anonymousKernelDatabase(t)
 	for _, schema := range retirement.schemas {
 		t.Run(schema, func(t *testing.T) {
-			for _, mode := range []string{"commit", "options-schema", "foreign-schema", "foreign-version", "foreign-lifecycle", "foreign-index", "reconstructed-command", "changed-reference", "foreign-owner", "unknown-field", "duplicate", "already-disabled", "stale-reference", "stale-authority", "banned", "skip-removal", "altered-successor", "native-failure", "audit-failure", "outbox-failure", "final-check-failure"} {
+			for _, mode := range []string{"commit", "options-schema", "foreign-schema", "foreign-version", "foreign-lifecycle", "foreign-index", "reconstructed-command", "changed-reference", "foreign-owner", "cross-profile", "unknown-field", "duplicate", "already-disabled", "stale-reference", "stale-authority", "banned", "skip-removal", "altered-successor", "native-failure", "audit-failure", "outbox-failure", "final-check-failure"} {
 				t.Run(mode, func(t *testing.T) {
 					p := &passkeyRemovalPhase{mode: mode, compromise: retirement.compromise}
 					op := identity.FeatureOperation{Owner: "passkey", OperationID: retirement.operation, SchemaID: schema, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
