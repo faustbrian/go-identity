@@ -11,7 +11,7 @@ import (
 
 // ErrOutcomeUnknown means an external effect may have occurred. Recover the
 // durable attempt; neither rejection nor automatic resubmission is permitted.
-var ErrOutcomeUnknown = errors.New("delivery: outcome unknown")
+var ErrOutcomeUnknown = errors.New("identity/delivery:outcome-unknown")
 
 // ErrExpired prevents invocation of an expired effect before a send begins.
 var ErrExpired = errors.New("delivery: expired")
@@ -162,7 +162,7 @@ type Sender interface {
 type OutcomeUnknownError struct{ IntentID IntentID }
 
 // Error returns a fixed redacted description without the recovery handle.
-func (OutcomeUnknownError) Error() string { return "delivery: outcome unknown" }
+func (OutcomeUnknownError) Error() string { return ErrOutcomeUnknown.Error() }
 
 // Is preserves stable unknown-outcome classification without an external cause.
 func (OutcomeUnknownError) Is(err error) bool { return err == ErrOutcomeUnknown }

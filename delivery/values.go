@@ -15,7 +15,7 @@ import (
 
 // ErrInvalidInput rejects malformed, conflicting or unbounded message values.
 // It never retains or describes the caller's recipient, code, URL or content.
-var ErrInvalidInput = errors.New("delivery: invalid input")
+var ErrInvalidInput = errors.New("identity/delivery:invalid-input")
 
 // ErrSerializationForbidden refuses implicit sensitive JSON/text serialization.
 // It remains classifiable through Go1.27 JSON wrappers, unlike ErrUnsupported,

@@ -11,11 +11,11 @@ import (
 
 // ErrConflict rejects a stale generation or conflicting durable checkpoint.
 // It contains no recipient, provider evidence or raw queue diagnostics.
-var ErrConflict = errors.New("delivery: conflict")
+var ErrConflict = errors.New("identity/delivery:conflict")
 
 // ErrUnavailable means bounded queue/provider work could not be completed.
 // It does not establish rejection, commit failure or permission to resubmit.
-var ErrUnavailable = errors.New("delivery: unavailable")
+var ErrUnavailable = errors.New("identity/delivery:unavailable")
 
 // CompletionSnapshot is the owned adapter's current database-time view of one
 // recorded attempt. State must be Attempting; both generations must be positive

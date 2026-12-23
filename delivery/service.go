@@ -18,10 +18,10 @@ import (
 type CommandID = identity.CommandID
 
 // ErrNotFound is an enumeration-safe missing intent in the authorized scope.
-var ErrNotFound = errors.New("delivery: not found")
+var ErrNotFound = errors.New("identity/delivery:not-found")
 
 // ErrForbidden rejects workflow, operator or authenticated provider binding.
-var ErrForbidden = errors.New("delivery: forbidden")
+var ErrForbidden = errors.New("identity/delivery:forbidden")
 
 // QueueBackend identifies explicit adapter selection, not a durability proof.
 // Production composition must supply the owned PostgreSQL adapter, never an

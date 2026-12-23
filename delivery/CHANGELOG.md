@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Error text changes to the v1 identities; code that matches or snapshots
+  the old text must update, and `errors.Is` is unchanged:
+  `delivery: conflict` to `identity/delivery:conflict`, `delivery: forbidden`
+  to `identity/delivery:forbidden`, `delivery: invalid input` to
+  `identity/delivery:invalid-input`, `delivery: not found` to
+  `identity/delivery:not-found`, `delivery: outcome unknown` to
+  `identity/delivery:outcome-unknown` (also `OutcomeUnknownError`), and
+  `delivery: unavailable` to `identity/delivery:unavailable`.
+
 - Add `CaptureSender.Captured`, returning each captured attempt with the UTC
   instant Send retained it, so test helpers can report capture time.
 
