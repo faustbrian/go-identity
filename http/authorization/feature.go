@@ -1,5 +1,7 @@
-// Package authorizationhttp serves the administrative authorization routes:
-// identity.admin.permission-check and identity.admin.user-role-set. The actor
+// Package authorizationhttp serves the administrative authorization routes,
+// identity.admin.permission-check and identity.admin.user-role-set
+// (NewFeature), and identity.admin.user-delete (NewUserDeleteFeature), which
+// the catalog assigns to the identity feature. The actor
 // is always the current session's verified user, never a request field; the
 // tenant is the HTTPS host-mapped tenant. Native owners authorize the actor,
 // enforce no-escalation and fence revisions; this package only authenticates,
@@ -61,8 +63,14 @@ type Config struct {
 
 	// RoleSet selects POST /v1/admin/user-role-set with RoleSetOwners,
 	// AdminRate, CSRFKey and TrustedOrigins.
-	RoleSet        bool
-	RoleSetOwners  RoleSetOwners
+	RoleSet       bool
+	RoleSetOwners RoleSetOwners
+
+	// UserDeleteOwners serves NewUserDeleteFeature, which also needs
+	// AdminRate, CSRFKey and TrustedOrigins. NewFeature ignores it.
+	UserDeleteOwners UserDeleteOwners
+
+	// AdminRate, CSRFKey and TrustedOrigins serve both administrator writes.
 	AdminRate      AdminRate
 	CSRFKey        session.CSRFKey
 	TrustedOrigins []identityhttp.Origin
@@ -89,6 +97,20 @@ func NewFeature(c Config) (identityhttp.Feature, error) {
 		operations = append(operations, op)
 	}
 	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "authorization", Operations: operations})
+}
+
+// NewUserDeleteFeature builds POST /v1/admin/user-delete as an identity
+// feature, beside or without NewFeature. It needs Sessions, Cookie, Now,
+// MaximumDuration, UserDeleteOwners, AdminRate, CSRFKey and TrustedOrigins.
+func NewUserDeleteFeature(c Config) (identityhttp.Feature, error) {
+	if c.Sessions == nil || !c.Sessions.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
+		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
+	}
+	op, err := userDeleteOperationDescriptor(c)
+	if err != nil {
+		return identityhttp.Feature{}, err
+	}
+	return identityhttp.NewFeature(identityhttp.FeatureConfig{ID: "identity", Operations: []identityhttp.OperationDescriptor{op}})
 }
 
 func permissionCheckOperationDescriptor(c Config) (identityhttp.OperationDescriptor, error) {

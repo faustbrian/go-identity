@@ -241,6 +241,21 @@ func TestRoleSetMapsOwnerFailures(t *testing.T) {
 	}
 }
 
+// An owner answer that fails validation, or an error outside the closed set,
+// came after the command may have run, so it is an unknown commit, never a 503.
+func TestRoleSetAnswersAnInvalidOwnerResultAsUnknown(t *testing.T) {
+	f := newRoleSetFixture(t)
+	f.owner.out.AuthorityVersion = 7
+	if code, body, _ := serve(t, f.handler(t), f.request(roleSetBody)); code != 202 || body["commit_outcome"] != "unknown" || body["command_id"] != nil {
+		t.Fatal("invalid owner result", code, body)
+	}
+	f = newRoleSetFixture(t)
+	f.owner.err = errors.New("outside the closed set")
+	if code, body, _ := serve(t, f.handler(t), f.request(roleSetBody)); code != 202 || body["commit_outcome"] != "unknown" {
+		t.Fatal("foreign owner error", code, body)
+	}
+}
+
 func roleSetKind(kind authorization.AdminUserRoleSetErrorKind) func(*testing.T) error {
 	return func(t *testing.T) error {
 		t.Helper()

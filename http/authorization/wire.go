@@ -80,18 +80,19 @@ func roleSetWire(cookie session.CookiePolicy, includeScheme bool) (*identityhttp
 		"authority_version": version,
 	})
 	errorBody := object([]string{"error"}, map[string]any{"error": map[string]any{"type": "string", "enum": []string{"invalid_request", "forbidden", "not_found", "method_not_allowed", "conflict", "catalog_revision_moved", "misdirected_request", "rate_limited", "unavailable"}}})
-	unknown := object([]string{"commit_outcome", "command_id"}, map[string]any{"commit_outcome": map[string]any{"const": "unknown"}, "command_id": map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$"}})
+	unknown := object([]string{"commit_outcome"}, map[string]any{"commit_outcome": map[string]any{"const": "unknown"}, "command_id": map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$"}})
 	content := func(schema any) map[string]any {
 		return map[string]any{"application/json": map[string]any{"schema": schema}}
 	}
 	responses := map[string]any{
 		"200": map[string]any{"description": "Allow with the target's committed projection and authority version, or an explicit deny without them.", "content": content(result)},
-		"202": map[string]any{"description": "The original command's outcome is unknown; reconcile it by command_id before another attempt.", "content": content(unknown)},
+		"202": map[string]any{"description": "The original command's outcome is unknown: it may have committed. Retry with the same Idempotency-Key, or reconcile it by command_id when present, before any new attempt.", "content": content(unknown)},
 	}
 	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
 		responses[status] = map[string]any{"description": "Closed bounded no-store error.", "content": content(errorBody)}
 	}
 	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Bounded ceiling seconds for a known audited rate rejection.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+	responses["503"].(map[string]any)["description"] = "Nothing was committed. Retry with a new Idempotency-Key."
 	definition := map[string]any{
 		"operationId": roleSetOperation,
 		"security":    []any{map[string]any{permissionCheckScheme: []string{}}},
@@ -118,4 +119,65 @@ func roleSetWire(cookie session.CookiePolicy, includeScheme bool) (*identityhttp
 		out.SecuritySchemes = []identityhttp.WireComponent{{Name: permissionCheckScheme, Definition: scheme}}
 	}
 	return out, nil
+}
+
+// userDeleteScheme is the deletion route's own name for the session cookie
+// scheme, so it documents beside the authorization feature's scheme.
+const userDeleteScheme = "AdminUserDeleteCookie"
+
+func userDeleteWire(cookie session.CookiePolicy) (*identityhttp.WireOperation, error) {
+	attributes, err := cookie.DeletionAttributes()
+	if err != nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	object := func(required []string, properties map[string]any) map[string]any {
+		return map[string]any{"type": "object", "additionalProperties": false, "required": required, "properties": properties}
+	}
+	version := map[string]any{"type": "integer", "minimum": 1}
+	id := map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$"}
+	result := object([]string{"command_id", "status", "cascade_id", "generation", "user_version", "authority_version", "privacy_epoch", "legal_hold", "legal_hold_version", "retention_policy_version"}, map[string]any{
+		"command_id": id, "status": map[string]any{"const": "deletion-pending"}, "cascade_id": id, "generation": map[string]any{"const": 1},
+		"user_version": version, "authority_version": version, "privacy_epoch": version, "legal_hold": map[string]any{"type": "boolean"}, "legal_hold_version": version, "retention_policy_version": version,
+	})
+	errorBody := object([]string{"error"}, map[string]any{
+		"error":        map[string]any{"type": "string", "enum": []string{"invalid_request", "forbidden", "self_target", "not_found", "method_not_allowed", "conflict", "sole_owner", "last_administrator", "misdirected_request", "rate_limited", "unavailable"}},
+		"self_service": map[string]any{"const": userDeleteSelfService, "description": "Present with self_target: the route for deleting one's own account."},
+	})
+	unknown := object([]string{"commit_outcome"}, map[string]any{"commit_outcome": map[string]any{"const": "unknown"}, "command_id": id})
+	content := func(schema any) map[string]any {
+		return map[string]any{"application/json": map[string]any{"schema": schema}}
+	}
+	responses := map[string]any{
+		"200": map[string]any{"description": "The original command's committed pending admission: the target is suspended and deletion-pending with its authority denied, and every deletion consumer starts pending. It reports no consumer cleanup, erasure or terminal deletion; legal hold and retention are historical receipt data.", "content": content(result)},
+		"202": map[string]any{"description": "The original command's outcome is unknown: it may have committed. Retry with the same Idempotency-Key, or reconcile it by command_id when present, before any new attempt.", "content": content(unknown)},
+	}
+	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
+		responses[status] = map[string]any{"description": "Closed bounded no-store error.", "content": content(errorBody)}
+	}
+	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Bounded ceiling seconds for a known audited rate rejection.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+	responses["503"].(map[string]any)["description"] = "Nothing was committed. Retry with a new Idempotency-Key."
+	definition := map[string]any{
+		"operationId": userDeleteOperation,
+		"security":    []any{map[string]any{userDeleteScheme: []string{}}},
+		"parameters": []any{
+			map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 256, "writeOnly": true}},
+			map[string]any{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}},
+		},
+		"requestBody": map[string]any{"required": true, "content": content(object([]string{"user_id", "reason", "expected_user_version", "expected_authority_version", "expected_privacy_epoch", "expected_legal_hold_version", "retention_policy_version"}, map[string]any{
+			"user_id":               map[string]any{"type": "string", "minLength": 1, "maxLength": 128},
+			"reason":                map[string]any{"type": "string", "minLength": 1, "maxLength": 512, "description": "Registered reason code without whitespace or controls."},
+			"expected_user_version": version, "expected_authority_version": version, "expected_privacy_epoch": version, "expected_legal_hold_version": version, "retention_policy_version": version,
+		}))},
+		"responses":   responses,
+		"description": "The current original administrator cookie session, with a fresh password session and a TOTP confirmation under fifteen minutes old, deletes another user on the HTTPS host-mapped tenant. Exact Origin, the stored session CSRF synchronizer and exactly one Idempotency-Key are required; Authorization headers and query strings are refused. Canonical rate.admin applies before the native owner, which rechecks the session inside its protected Work, authorizes the actor, fences the target's expected versions and the configured retention policy, and refuses the sole owner of an active organization and the last active administrator. An administrator deletes their own account through POST /v1/deletion/request instead (self_target). A same-key retry returns the original outcome.",
+	}
+	wire, err := json.Marshal(definition)
+	if err != nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	scheme, err := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": attributes.Name, "description": "Exact configured secure original session cookie. No Authorization or fallback credential."})
+	if err != nil {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	return &identityhttp.WireOperation{Definition: wire, SecuritySchemes: []identityhttp.WireComponent{{Name: userDeleteScheme, Definition: scheme}}}, nil
 }

@@ -24,6 +24,11 @@ const (
 	roleSetCSRFMaximumAge = 15 * time.Minute
 )
 
+// adminWriteCSRF is the administrator writes' CSRF policy: exact Origin and
+// the stored session synchronizer in X-CSRF-Token, no older than the TOTP
+// window, without a Referer fallback.
+var adminWriteCSRF = identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: roleSetCSRFMaximumAge, RefererFallback: identityhttp.RefererFallbackDeny} // #nosec G101 -- TokenHeader is the header name, not a credential
+
 // ErrCatalogRevisionMoved marks a role set refused because the catalog
 // revision it was decided at moved. A RoleSetOwner wraps it with the
 // owner's Conflict so the route can answer catalog_revision_moved.
@@ -117,7 +122,7 @@ func roleSetOperationDescriptor(c Config) (identityhttp.OperationDescriptor, err
 	}
 	op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{
 		Owner: "authorization", OperationID: roleSetOperation, Handler: h,
-		CSRF:                   identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionOriginAndToken, TokenHeader: "X-CSRF-Token", TokenMaximumAge: roleSetCSRFMaximumAge, RefererFallback: identityhttp.RefererFallbackDeny},
+		CSRF:                   adminWriteCSRF,
 		MaximumSerializedBytes: maximumResponseBytes,
 	})
 	if err != nil {
@@ -208,7 +213,9 @@ func newRoleSetHandler(c Config) (http.Handler, error) {
 				return
 			}
 			if out.Validate(s.request) != nil {
-				rejectRoleSet(w, r, identityhttp.ErrUnavailable)
+				// The owner answered after its command ran; the outcome is
+				// not known to be uncommitted, so it is never a 503.
+				writeUnknownCommit(w, "")
 				return
 			}
 			writeJSON(w, http.StatusOK, roleSetResponse(s.request, out))
@@ -274,7 +281,7 @@ func roleSetResponse(r authorization.AdminUserRoleSetRequest, out authorization.
 func writeRoleSetFailure(w http.ResponseWriter, err error) {
 	var failure *authorization.AdminUserRoleSetError
 	if !errors.As(err, &failure) {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable"})
+		writeUnknownCommit(w, "")
 		return
 	}
 	switch failure.Kind() {
@@ -296,12 +303,26 @@ func writeRoleSetFailure(w http.ResponseWriter, err error) {
 		}
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable"})
 	case authorization.AdminUserRoleSetUnknownCommit:
-		writeJSON(w, http.StatusAccepted, map[string]string{"commit_outcome": "unknown", "command_id": string(failure.CommandID())})
+		writeUnknownCommit(w, string(failure.CommandID()))
 	case authorization.AdminUserRoleSetUnavailable, authorization.AdminUserRoleSetCancelled, authorization.AdminUserRoleSetDeadlineExceeded:
+		// The owner journaled a definite not-committed result.
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable"})
 	default:
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable"})
+		writeUnknownCommit(w, "")
 	}
+}
+
+// writeUnknownCommit answers 202 for an outcome that is not known to be
+// uncommitted: an unknown commit, an owner answer that fails validation, or
+// an error outside the owner's closed set. A 503 always means nothing was
+// committed, so these never answer 503. The command ID is included when it
+// parses, so the caller can reconcile it.
+func writeUnknownCommit(w http.ResponseWriter, command string) {
+	body := map[string]string{"commit_outcome": "unknown"}
+	if _, err := identity.ParseCommandID(command); err == nil {
+		body["command_id"] = command
+	}
+	writeJSON(w, http.StatusAccepted, body)
 }
 
 func decodeRoleSet(r *http.Request, cookie string, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, origin *identityhttp.OriginGuard, csrf *identityhttp.CSRFDecoder) (roleSetState, error) {
