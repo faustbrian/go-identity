@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -171,19 +172,20 @@ func TestSigninTokenReplayedErrorIsTyped(t *testing.T) {
 func TestLinkTokenRequestShapeAndRedaction(t *testing.T) {
 	start := linkStartRequest(t)
 	token := []byte("header.payload.signature")
-	request := oauth.LinkTokenRequest{TenantID: start.TenantID, Provider: start.Provider, State: testNonce, Credential: oauth.TokenCredential{IDToken: token, Audience: "platform-client"}, Session: start.Session, CSRFToken: start.CSRFToken, Origin: start.Origin, Network: start.Network}
+	request := oauth.LinkTokenRequest{TenantID: start.TenantID, Provider: start.Provider, State: testNonce, Credential: oauth.TokenCredential{IDToken: token, Audience: "platform-client"}, IdempotencyKey: start.IdempotencyKey, Session: start.Session, CSRFToken: start.CSRFToken, Origin: start.Origin, Network: start.Network}
 	if err := request.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*oauth.LinkTokenRequest){
-		"provider":       func(r *oauth.LinkTokenRequest) { r.Provider = "" },
-		"state":          func(r *oauth.LinkTokenRequest) { r.State = testNonce[:42] },
-		"empty token":    func(r *oauth.LinkTokenRequest) { r.Credential.IDToken = nil },
-		"oversize token": func(r *oauth.LinkTokenRequest) { r.Credential.IDToken = make([]byte, 16<<10+1) },
-		"audience":       func(r *oauth.LinkTokenRequest) { r.Credential.Audience = "" },
-		"csrf":           func(r *oauth.LinkTokenRequest) { r.CSRFToken = session.CSRFToken{} },
-		"session":        func(r *oauth.LinkTokenRequest) { r.Session = auth.BearerCredential{} },
-		"origin":         func(r *oauth.LinkTokenRequest) { r.Origin += "/" },
+		"provider":        func(r *oauth.LinkTokenRequest) { r.Provider = "" },
+		"state":           func(r *oauth.LinkTokenRequest) { r.State = testNonce[:42] },
+		"empty token":     func(r *oauth.LinkTokenRequest) { r.Credential.IDToken = nil },
+		"oversize token":  func(r *oauth.LinkTokenRequest) { r.Credential.IDToken = make([]byte, 16<<10+1) },
+		"audience":        func(r *oauth.LinkTokenRequest) { r.Credential.Audience = "" },
+		"csrf":            func(r *oauth.LinkTokenRequest) { r.CSRFToken = session.CSRFToken{} },
+		"idempotency key": func(r *oauth.LinkTokenRequest) { r.IdempotencyKey = identity.IdempotencyKey{} },
+		"session":         func(r *oauth.LinkTokenRequest) { r.Session = auth.BearerCredential{} },
+		"origin":          func(r *oauth.LinkTokenRequest) { r.Origin += "/" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			changed := request

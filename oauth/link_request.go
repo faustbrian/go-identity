@@ -171,11 +171,16 @@ type LinkStartResult struct {
 // must be the same fresh session that started it. The native owner resolves
 // the user from that transaction, never from this request. The caller owns
 // Credential.IDToken and clears it after the call.
+//
+// IdempotencyKey keys the operation together with the one-use state: an exact
+// retry with the same key and token replays the original outcome, while
+// another key or token for a consumed transaction is LinkTokenReplayedError.
 type LinkTokenRequest struct {
 	TenantID        identity.TenantID
 	Provider        ProviderID
 	State           string
 	Credential      TokenCredential
+	IdempotencyKey  identity.IdempotencyKey
 	Session         auth.BearerCredential
 	CSRFToken       session.CSRFToken
 	Origin, Network string
@@ -184,7 +189,7 @@ type LinkTokenRequest struct {
 // Validate checks bounded shape only, without IO, state lookup or token
 // verification.
 func (r LinkTokenRequest) Validate() error {
-	if !identifier(string(r.Provider)) || !canonical32(r.State) || len(r.Credential.IDToken) < 1 || len(r.Credential.IDToken) > 16<<10 || !visible(r.Credential.Audience, 1, 1024) || r.CSRFToken == (session.CSRFToken{}) {
+	if !identifier(string(r.Provider)) || !canonical32(r.State) || len(r.Credential.IDToken) < 1 || len(r.Credential.IDToken) > 16<<10 || !visible(r.Credential.Audience, 1, 1024) || r.CSRFToken == (session.CSRFToken{}) || r.IdempotencyKey == (identity.IdempotencyKey{}) {
 		return failure(InvalidInput, nil)
 	}
 	return validateRPBrowser(r.TenantID, r.Session, r.Origin, r.Network)
@@ -192,8 +197,9 @@ func (r LinkTokenRequest) Validate() error {
 
 // LinkTokenReplayedError is the definite identity.account.link-token.replayed
 // outcome: the transaction was already consumed, by a committed link or by a
-// refused token, and nothing is linked. A client whose response was lost
-// starts a new transaction; the nonce is one-use.
+// refused token, under another idempotency key or token, and nothing is linked
+// by this request. A client whose response was lost retries with the same key
+// and token to get the original outcome; the nonce is one-use.
 type LinkTokenReplayedError struct{}
 
 func (LinkTokenReplayedError) Error() string { return "oauth: link-token transaction replayed" }
