@@ -28,6 +28,7 @@ type adminRecoveryIssueOwner struct {
 	network  string
 	result   identity.CommandResult
 	err      error
+	during   func()
 }
 
 func (o *adminRecoveryIssueOwner) Issue(ctx context.Context, req session.GetRequest, csrf session.CSRFToken, key identity.IdempotencyKey, intent mfa.AdminMFARecoveryIssueIntent, approval mfa.AdminMFARecoveryIssueApprovalReference, network string) (identity.CommandResult, error) {
@@ -41,6 +42,9 @@ func (o *adminRecoveryIssueOwner) Issue(ctx context.Context, req session.GetRequ
 	o.keys = append(o.keys, digest)
 	o.calls++
 	o.last, o.approval, o.request, o.csrf, o.network = intent, approval, req, csrf, network
+	if o.during != nil {
+		o.during()
+	}
 	return o.result, o.err
 }
 
@@ -256,5 +260,24 @@ func TestAdminRecoveryIssueHTTPKeepsCommitAndAvailabilityDistinct(t *testing.T) 
 				t.Fatal("rate denial reached native issuance")
 			}
 		})
+	}
+}
+
+func TestAdminRecoveryIssueHTTPAnswersACommitWhateverHappensAfterTheCall(t *testing.T) {
+	c, owner, _, request, body := adminRecoveryIssueFixture(t)
+	current := c.Now()
+	c.Now = func() time.Time { return current }
+	// The administrator's session expires while the native issuance commits.
+	owner.during = func() { current = current.Add(time.Hour) }
+	h, err := NewAdminMFARecoveryIssueHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := request.Clone(request.Context())
+	r.Body = ioBody(body)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"queued":true`) {
+		t.Fatal("committed issuance reported as failed after the call", w.Code, w.Body.String())
 	}
 }

@@ -218,7 +218,9 @@ func NewAdminMFARecoveryIssueHandlerWithMiddleware(c AdminMFARecoveryIssueConfig
 				adminRecoveryIssueWriteFailure(w, err, out)
 				return
 			}
-			if !adminRecoveryIssueReceipt(s, result) || r.Context().Err() != nil || s.read.ValidateAt(c.Now()) != nil {
+			// A valid receipt is the native answer: a context or session that
+			// ends after the call must not report a committed issuance as failed.
+			if !adminRecoveryIssueReceipt(s, result) {
 				adminRecoveryIssueWriteFailure(w, identityhttp.ErrUnavailable, out)
 				return
 			}

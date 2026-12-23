@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Administrative recovery issuance answers a valid committed receipt with
+  200 even when the request context or the administrator's session ends
+  after the native call; it answered 503 for an issuance that committed.
+
 - Answer an MFA OTP send refused by the factor's resend interval or hourly
   limit with 429 `rate_limited` and `Retry-After`, instead of 503. The
   refusal is final for its `Idempotency-Key`; send again with a new key.
