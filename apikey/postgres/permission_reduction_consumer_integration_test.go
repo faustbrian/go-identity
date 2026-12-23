@@ -73,7 +73,19 @@ func (p reductionConsumerPolicy) Evaluate(ctx context.Context, r authorization.R
 
 func setupReductionConsumer(t *testing.T, gate *reductionPreparationGate) (nativeConsumerFixture, apikeypg.ServiceConfig, *apikeypg.PermissionReductionStore, apikey.PermissionReductionDecision, *atomic.Bool) {
 	t.Helper()
+	return setupReductionConsumerWith(t, gate, apikey.PermissionReductionNarrow)
+}
+
+func setupReductionConsumerWith(t *testing.T, gate *reductionPreparationGate, disposition apikey.PermissionReductionDisposition) (nativeConsumerFixture, apikeypg.ServiceConfig, *apikeypg.PermissionReductionStore, apikey.PermissionReductionDecision, *atomic.Bool) {
+	t.Helper()
 	f := setupNativeConsumer(t)
+	spec := f.config.Configuration.Spec()
+	spec.PermissionReduction = disposition
+	selected, err := apikey.NewConfiguration(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.config.Configuration = selected
 	var denied atomic.Bool
 	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "maintenance-consumer", Revision: 9, Evaluator: reductionConsumerPolicy{base: f.config.Authorization, user: f.user, denied: &denied, gate: gate}})
 	if err != nil {

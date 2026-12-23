@@ -396,10 +396,13 @@ private and retain versions needed by pending original commands. Do not log
 request, result, key or session material.
 
 Verification intersects the stored ceiling with current owner, tenant and
-policy authority. Only Narrow reduction is supported; construction rejects
-Revoke rather than emit the wrong terminal lifecycle. It persists a strict
-reduction and its required update audit/lifecycle atomically even when the requested removed
-permission denies authentication. Restoring policy never expands that ceiling.
+policy authority. Under Narrow it persists a strict reduction and its
+required update audit/lifecycle atomically even when the requested removed
+permission denies authentication. Under Revoke it revokes the key in the same
+Work with `api_key.revoked.v1` and the `identity.api_key.delete` audit and does
+not authenticate. The plan declares that pair from the configured disposition.
+A Revoke service refuses a legacy configuration: imported profiles remain
+Narrow-only. Restoring policy never expands that ceiling.
 Ordinary successful or denied attempts retain their distinct authentication
 audit without inventing an update event.
 
@@ -586,7 +589,11 @@ it must differ from the USER policy namespace. Actual current application policy
 must authorize `identity.apikey.update` for that service actor and fixed owner.
 No user session, API-key actor or caller decision substitutes for this admission.
 
-The selected profile is modern USER/Narrow. Each genuinely new command re-reads
+The selected profile is modern USER with the configured disposition. Narrow
+writes the strict subset with `api_key.permissions_changed.v1`; Revoke writes a
+deny-all revoked key with `api_key.revoked.v1` and the `identity.api_key.delete`
+audit, and its post-apply fence compares the exact revoked record. Each
+genuinely new command re-reads
 the exact current key, owner, configuration and permission policy and compares
 the entire strict reduction decision before mutation. Existing Work fences the
 owner and independent actor epoch, then configuration and key, and rechecks the

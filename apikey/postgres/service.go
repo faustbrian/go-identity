@@ -103,7 +103,9 @@ func validateServiceConfigurations(c ServiceConfig) error {
 	}
 	if c.LegacyConfiguration != (apikey.Configuration{}) {
 		modern, legacy := c.Configuration.Spec(), c.LegacyConfiguration.Spec()
-		if c.LegacyConfiguration.Validate() != nil || legacy.Algorithm != apikey.AlgorithmLegacySHA256V1 || legacy.PermissionReduction != apikey.PermissionReductionNarrow || legacy.ID == modern.ID || legacy.Issuer != modern.Issuer || legacy.Environment != modern.Environment || legacy.Audience != modern.Audience || c.ValidateCanonicalKeyID == nil {
+		// Legacy imported keys are Narrow-only. A Revoke service would narrow
+		// them silently instead of revoking, so that combination is refused.
+		if c.LegacyConfiguration.Validate() != nil || legacy.Algorithm != apikey.AlgorithmLegacySHA256V1 || legacy.PermissionReduction != apikey.PermissionReductionNarrow || modern.PermissionReduction != apikey.PermissionReductionNarrow || legacy.ID == modern.ID || legacy.Issuer != modern.Issuer || legacy.Environment != modern.Environment || legacy.Audience != modern.Audience || c.ValidateCanonicalKeyID == nil {
 			return apikey.ErrInvalid
 		}
 	}
@@ -113,8 +115,9 @@ func validateServiceConfigurations(c ServiceConfig) error {
 // NewService validates immutable composition without SQL, policy/provider calls
 // or secret generation. Apply the native and prerequisite migrations, explicitly
 // initialize each tenant/configuration, and retain the actual public owners.
-// Only PermissionReductionNarrow is supported: Revoke requires a distinct
-// atomic lifecycle profile, not a permission-changed event for a revoked key.
+// PermissionReductionNarrow and PermissionReductionRevoke are supported. Under
+// Revoke a strict reduction revokes the key with api_key.revoked.v1 instead of
+// narrowing it with api_key.permissions_changed.v1.
 func NewService(pool *database.Pool, c ServiceConfig) (*Service, error) {
 	if err := validateServiceConfigurations(c); err != nil {
 		return nil, err
@@ -128,7 +131,7 @@ func NewService(pool *database.Pool, c ServiceConfig) (*Service, error) {
 		observer := *c.Usage
 		c.Usage = &observer
 	}
-	if pool == nil || pool.Raw() == nil || c.Configuration.Validate() != nil || c.Configuration.Spec().PermissionReduction != apikey.PermissionReductionNarrow || c.Configuration.Spec().MaximumLifetime < 24*time.Hour || c.Clock == nil || c.MaximumDuration <= 0 || c.MaximumDuration > 5*time.Second || !c.Sessions.Configured() || c.Session.MaximumDuration <= 0 || c.Session.MaximumDuration > time.Minute || c.Profile.Validate() != nil || c.Profile.AuthenticationMethod != "password" || c.Profile.CredentialKind != identity.CredentialPassword || c.Profile.CredentialOwner != "identity/password" || c.Authorization == nil || !scope(c.PolicyID) || c.PolicyVersion == 0 || c.Pepper == (apikey.Pepper{}) || c.Counters == nil || len(c.LookupKeys) < 1 || len(c.LookupKeys) > 4 || !scope(c.ActiveEnvelopeKeyID) || len(c.RetainedEnvelopeKeys) < 1 || len(c.RetainedEnvelopeKeys) > 16 || len(c.RetainedEnvelopeKeys[c.ActiveEnvelopeKeyID]) != 32 || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || c.Coordinator.QueryPolicy.PolicyVersion != c.PolicyVersion || c.Coordinator.AdmissionPolicy.PolicyVersion != c.PolicyVersion || c.RequestKeys.Policy.PolicyVersion != c.PolicyVersion {
+	if pool == nil || pool.Raw() == nil || c.Configuration.Validate() != nil || !supportedReduction(c.Configuration.Spec().PermissionReduction) || c.Configuration.Spec().MaximumLifetime < 24*time.Hour || c.Clock == nil || c.MaximumDuration <= 0 || c.MaximumDuration > 5*time.Second || !c.Sessions.Configured() || c.Session.MaximumDuration <= 0 || c.Session.MaximumDuration > time.Minute || c.Profile.Validate() != nil || c.Profile.AuthenticationMethod != "password" || c.Profile.CredentialKind != identity.CredentialPassword || c.Profile.CredentialOwner != "identity/password" || c.Authorization == nil || !scope(c.PolicyID) || c.PolicyVersion == 0 || c.Pepper == (apikey.Pepper{}) || c.Counters == nil || len(c.LookupKeys) < 1 || len(c.LookupKeys) > 4 || !scope(c.ActiveEnvelopeKeyID) || len(c.RetainedEnvelopeKeys) < 1 || len(c.RetainedEnvelopeKeys) > 16 || len(c.RetainedEnvelopeKeys[c.ActiveEnvelopeKeyID]) != 32 || c.Coordinator.QueryPolicy == nil || c.Coordinator.AdmissionPolicy == nil || c.Coordinator.QueryPolicy.PolicyVersion != c.PolicyVersion || c.Coordinator.AdmissionPolicy.PolicyVersion != c.PolicyVersion || c.RequestKeys.Policy.PolicyVersion != c.PolicyVersion {
 		return nil, apikey.ErrInvalid
 	}
 	probe, _ := session.ParseToken("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")

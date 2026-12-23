@@ -53,7 +53,7 @@ func NewPermissionReductionStore(primary *Service, c PermissionReductionStoreCon
 	}
 	source := primary.config()
 	profile := source.Configuration.Spec()
-	if !scope(string(c.TenantID)) || !scope(string(c.UserID)) || !scope(string(c.ActorID)) || !scope(c.ActorPolicyNamespace) || c.ActorPolicyNamespace == source.Profile.PolicyNamespace || profile.Algorithm != apikey.AlgorithmModernHMACSHA256 || profile.State != apikey.ConfigurationActive || profile.PermissionReduction != apikey.PermissionReductionNarrow || profile.Cache != apikey.CacheDisabled {
+	if !scope(string(c.TenantID)) || !scope(string(c.UserID)) || !scope(string(c.ActorID)) || !scope(c.ActorPolicyNamespace) || c.ActorPolicyNamespace == source.Profile.PolicyNamespace || profile.Algorithm != apikey.AlgorithmModernHMACSHA256 || profile.State != apikey.ConfigurationActive || !supportedReduction(profile.PermissionReduction) || profile.Cache != apikey.CacheDisabled {
 		return nil, apikey.ErrInvalid
 	}
 	return &PermissionReductionStore{primary: primary, config: c}, nil

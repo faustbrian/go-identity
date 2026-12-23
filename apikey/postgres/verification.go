@@ -454,12 +454,14 @@ func (p *verificationPhase) caller(kind, id string) authorization.DecisionContex
 func (p *verificationPhase) plan() (kernel.CommandPlan, error) {
 	b := p.binding
 	op := verificationBindingOperation(b)
-	plan := kernel.CommandPlan{Contributors: p.registry.Descriptors(), Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, SubjectType: "authentication_attempt", APIKeyVerification: &kernel.APIKeyVerificationPlan{}, Lifecycle: &kernel.LifecyclePlan{EventType: "api_key.permissions_changed.v1"}}
+	plan := kernel.CommandPlan{Contributors: p.registry.Descriptors(), Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, SubjectType: "authentication_attempt", APIKeyVerification: &kernel.APIKeyVerificationPlan{}}
+	event, reductionAudit := reductionLifecycle(p.service.config().Configuration)
+	plan.Lifecycle = &kernel.LifecyclePlan{EventType: event}
 	target := string(b.AnonymousFlowID)
 	events := []string{"identity.api_key.authenticate"}
 	if p.candidate != nil {
 		plan.SubjectType, target, plan.APIKeyVerification.KeyVersion = "api_key", string(b.ActorID), p.candidate.Version
-		events = append(events, "identity.api_key.update")
+		events = append(events, reductionAudit)
 	}
 	builder, err := audit.NewBuilder(audit.BuilderConfig{})
 	if err != nil {

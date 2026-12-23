@@ -442,6 +442,11 @@ func (p *verificationPhase) ApplyAPIKeyVerification(ctx context.Context, w kerne
 					return zero(err)
 				}
 				record.Owner, record.Grant = owner, slices.Clone(decision.Grant)
+				if decision.Disposition == apikey.PermissionReductionRevoke {
+					// Under Revoke a strict reduction ends the key in the same
+					// Work, recorded with the planned api_key.revoked.v1 pair.
+					record.Status = apikey.KeyRevoked
+				}
 				record.Version++
 				record.AuthorityVersion++
 				record.RootVersion++

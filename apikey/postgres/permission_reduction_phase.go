@@ -97,7 +97,7 @@ func (p *reductionPhase) ValidateFeatureCommand(command identity.Command, plan k
 		return apikey.ErrInvalid
 	}
 	spec, ok := command.Feature()
-	if !ok || spec.Binding != p.binding || spec.Operation != p.store.operation() || plan.Lifecycle.EventType != "api_key.permissions_changed.v1" || plan.Lifecycle.BeforeVersion != p.decision.ExpectedKeyVersion || plan.Lifecycle.AfterVersion != p.decision.ExpectedKeyVersion+1 {
+	if !ok || spec.Binding != p.binding || spec.Operation != p.store.operation() || plan.Lifecycle.EventType != p.store.reductionEvent() || plan.Lifecycle.BeforeVersion != p.decision.ExpectedKeyVersion || plan.Lifecycle.AfterVersion != p.decision.ExpectedKeyVersion+1 {
 		return apikey.ErrInvalid
 	}
 	return p.store.validateDecision(p.decision)
@@ -116,12 +116,13 @@ func (p *reductionPhase) AdmitFeaturePreparation(ctx context.Context, w kernel.W
 
 func (p *reductionPhase) plan() (kernel.CommandPlan, error) {
 	b := p.binding
-	life := kernel.LifecyclePlan{EventType: "api_key.permissions_changed.v1", BeforeVersion: p.decision.ExpectedKeyVersion, AfterVersion: p.decision.ExpectedKeyVersion + 1}
+	life := kernel.LifecyclePlan{EventType: p.store.reductionEvent(), BeforeVersion: p.decision.ExpectedKeyVersion, AfterVersion: p.decision.ExpectedKeyVersion + 1}
+	action := p.store.reductionAction()
 	builder, err := audit.NewBuilder(audit.BuilderConfig{})
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
-	seed, err := builder.Build(audit.RecordInput{OccurredAt: p.store.primary.config().Clock.Now().UTC(), Action: "identity.api_key.update", Outcome: audit.OutcomeDenied, ReasonCode: "not_authorized", Actor: audit.ActorInput{Kind: audit.ActorService, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: "api_key", ID: b.RecordID}, Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID, CausationID: string(b.CommandID)}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{NoChange: true}, Attributes: map[string]string{"command.id": string(b.CommandID), "aggregate.type": "api_key", "aggregate.id": b.RecordID, "aggregate.before_version": strconv.FormatUint(life.BeforeVersion, 10), "aggregate.after_version": strconv.FormatUint(life.AfterVersion, 10), "retention.class": "protected"}})
+	seed, err := builder.Build(audit.RecordInput{OccurredAt: p.store.primary.config().Clock.Now().UTC(), Action: action, Outcome: audit.OutcomeDenied, ReasonCode: "not_authorized", Actor: audit.ActorInput{Kind: audit.ActorService, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: "api_key", ID: b.RecordID}, Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID, CausationID: string(b.CommandID)}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)}, Changes: audit.ChangeSetInput{NoChange: true}, Attributes: map[string]string{"command.id": string(b.CommandID), "aggregate.type": "api_key", "aggregate.id": b.RecordID, "aggregate.before_version": strconv.FormatUint(life.BeforeVersion, 10), "aggregate.after_version": strconv.FormatUint(life.AfterVersion, 10), "retention.class": "protected"}})
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
@@ -129,7 +130,7 @@ func (p *reductionPhase) plan() (kernel.CommandPlan, error) {
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
-	plan := kernel.CommandPlan{Contributors: p.registry.Descriptors(), Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: p.store.operation()}, SubjectType: "api_key", Lifecycle: &life, Audits: []kernel.AuditPlan{{EventType: "identity.api_key.update", SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}}
+	plan := kernel.CommandPlan{Contributors: p.registry.Descriptors(), Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: p.store.operation()}, SubjectType: "api_key", Lifecycle: &life, Audits: []kernel.AuditPlan{{EventType: action, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}}
 	return p.coordinator.PrepareFeaturePreparationPlan(p.original, plan)
 }
 
@@ -309,6 +310,9 @@ func (p *reductionPhase) check(ctx context.Context, w kernel.Work) error {
 	if err := p.requireActor(ctx, w); err != nil {
 		return err
 	}
+	if p.applied && p.decision.Disposition == apikey.PermissionReductionRevoke {
+		return primary.requireRevokedReductionRecord(ctx, w, observed.Binding, observed.ConfigurationAuthority, observed.Record, false, string(observed.Binding.Owner.Spec().UserID))
+	}
 	return primary.requireSourceRecord(ctx, w, observed)
 }
 
@@ -345,6 +349,9 @@ func (p *reductionPhase) ApplyFeature(ctx context.Context, w kernel.Work, comman
 		record.Owner = observed.Owner
 	}
 	record.Grant = slices.Clone(p.decision.Grant)
+	if p.decision.Disposition == apikey.PermissionReductionRevoke {
+		record.Status = apikey.KeyRevoked
+	}
 	record.Version++
 	record.AuthorityVersion++
 	record.RootVersion++

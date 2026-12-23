@@ -43,7 +43,7 @@ func NewOrganizationPermissionReductionStore(primary *Service, c OrganizationPer
 	}
 	source := primary.config()
 	profile := source.Configuration.Spec()
-	if !scope(string(c.TenantID)) || !scope(string(c.OrganizationID)) || !scope(string(c.ActorID)) || !scope(c.ActorPolicyNamespace) || c.ActorPolicyNamespace == source.Profile.PolicyNamespace || profile.Algorithm != apikey.AlgorithmModernHMACSHA256 || profile.State != apikey.ConfigurationActive || profile.PermissionReduction != apikey.PermissionReductionNarrow || profile.Cache != apikey.CacheDisabled {
+	if !scope(string(c.TenantID)) || !scope(string(c.OrganizationID)) || !scope(string(c.ActorID)) || !scope(c.ActorPolicyNamespace) || c.ActorPolicyNamespace == source.Profile.PolicyNamespace || profile.Algorithm != apikey.AlgorithmModernHMACSHA256 || profile.State != apikey.ConfigurationActive || !supportedReduction(profile.PermissionReduction) || profile.Cache != apikey.CacheDisabled {
 		return nil, apikey.ErrInvalid
 	}
 	return &PermissionReductionStore{primary: primary, config: PermissionReductionStoreConfig{TenantID: c.TenantID, ActorID: c.ActorID, ActorPolicyNamespace: c.ActorPolicyNamespace}, organizationID: c.OrganizationID}, nil
@@ -135,6 +135,9 @@ func (p *reductionPhase) checkOrganization(ctx context.Context, w kernel.Work) e
 	}
 	if err := p.requireActor(ctx, w); err != nil {
 		return err
+	}
+	if p.applied && p.decision.Disposition == apikey.PermissionReductionRevoke {
+		return primary.requireRevokedReductionRecord(ctx, w, apikey.SourceAuthorityBinding(observed.Binding), observed.ConfigurationAuthority, observed.Record, true, string(observed.Binding.Owner.Spec().OrganizationID))
 	}
 	return primary.requireOrganizationSourceRecord(ctx, w, observed)
 }

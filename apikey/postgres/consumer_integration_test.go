@@ -447,21 +447,6 @@ func TestGenuinePasswordCreateCommitsBeforeOneTimeReveal(t *testing.T) {
 	f := setupNativeConsumer(t)
 	ctx, pool, c, caller, user := f.ctx, f.pool, f.config, f.caller, f.user
 	maximumGrants, deniedGrant, deniedManagement := f.maximumGrants, f.deniedGrant, f.deniedManagement
-	if !t.Run("unsupported-revoke-policy", func(t *testing.T) {
-		spec := c.Configuration.Spec()
-		spec.PermissionReduction = apikey.PermissionReductionRevoke
-		revoke, err := apikey.NewConfiguration(spec)
-		if err != nil {
-			t.Fatal("root configuration no longer permits the distinct Revoke profile", err)
-		}
-		unsupported := c
-		unsupported.Configuration = revoke
-		if service, err := apikeypg.NewService(pool, unsupported); service != nil || !errors.Is(err, apikey.ErrInvalid) {
-			t.Fatal("Narrow-only native service accepted Revoke without its required lifecycle", err)
-		}
-	}) {
-		return
-	}
 	s, err := apikeypg.NewService(pool, c)
 	if err != nil {
 		t.Fatal("native Create configuration rejected", err)

@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -22,7 +23,7 @@ func (s *PermissionReductionStore) validateDecision(d apikey.PermissionReduction
 		return apikey.ErrInvalid
 	}
 	profile := s.primary.config().Configuration.Spec()
-	if !s.owns(d.Owner) || d.ConfigurationAuthority.ConfigurationID != profile.ID || d.PolicyVersion != s.primary.config().PolicyVersion || d.Disposition != apikey.PermissionReductionNarrow {
+	if !s.owns(d.Owner) || d.ConfigurationAuthority.ConfigurationID != profile.ID || d.PolicyVersion != s.primary.config().PolicyVersion || d.Disposition != s.primary.config().Configuration.Spec().PermissionReduction {
 		return apikey.ErrDenied
 	}
 	return nil
@@ -295,4 +296,54 @@ func (p *reductionPhase) RecoverParticipant(ctx context.Context, w kernel.Recove
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
 	return kernel.RecoveryCommitted, nil
+}
+
+func supportedReduction(d apikey.PermissionReductionDisposition) bool {
+	return d == apikey.PermissionReductionNarrow || d == apikey.PermissionReductionRevoke
+}
+
+// reductionLifecycle selects the lifecycle and audit of a configuration's
+// disposition, never request input: Narrow changes permissions, Revoke revokes
+// the key. The kernel admits only these two pairs.
+func reductionLifecycle(c apikey.Configuration) (event, action string) {
+	if c.Spec().PermissionReduction == apikey.PermissionReductionRevoke {
+		return "api_key.revoked.v1", "identity.api_key.delete"
+	}
+	return "api_key.permissions_changed.v1", "identity.api_key.update"
+}
+
+func (s *PermissionReductionStore) reductionEvent() string {
+	event, _ := reductionLifecycle(s.primary.config().Configuration)
+	return event
+}
+
+func (s *PermissionReductionStore) reductionAction() string {
+	_, action := reductionLifecycle(s.primary.config().Configuration)
+	return action
+}
+
+// requireRevokedReductionRecord is the post-apply fence for a Revoke
+// reduction. The source fences require an active key, so it holds the same
+// configuration authority and compares the exact stored revoked record.
+func (s *Service) requireRevokedReductionRecord(ctx context.Context, w kernel.Work, binding apikey.SourceAuthorityBinding, expected apikey.ConfigurationAuthorityBinding, record apikey.Record, organization bool, owner string) error {
+	if err := s.requireSourceConfiguration(ctx, w, binding, expected); err != nil {
+		return err
+	}
+	if record.Status != apikey.KeyRevoked || len(record.Grant) != 0 {
+		return apikey.ErrDenied
+	}
+	var wire []byte
+	query := `SELECT record FROM identity_api_keys.keys WHERE tenant_id=$1 AND configuration_id=$2 AND key_id=$3 AND user_id=$4 FOR UPDATE`
+	if organization {
+		query = `SELECT record FROM identity_api_keys.keys WHERE tenant_id=$1 AND configuration_id=$2 AND key_id=$3 AND organization_id=$4 FOR UPDATE`
+	}
+	rows, err := w.Query(ctx, query, string(binding.Owner.Spec().TenantID), s.config().Configuration.Spec().ID, string(record.ID), owner)
+	if err := scanSourceAuthorityRow(rows, err, &wire); err != nil {
+		return err
+	}
+	want, err := encodeRecord(record, s.config().Configuration)
+	if err != nil || !bytes.Equal(wire, want) {
+		return apikey.ErrDenied
+	}
+	return nil
 }

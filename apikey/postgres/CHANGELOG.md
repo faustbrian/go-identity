@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Support the `PermissionReductionRevoke` disposition for modern user and
+  organization keys. The reduction stores revoke the key (deny-all grant,
+  revoked status, `api_key.revoked.v1`, `identity.api_key.delete` audit) and
+  replay it by the original command. Verification under Revoke revokes the key
+  in the verifying Work with the same pair and never authenticates it; the
+  plan declares the pair from the configured disposition. A Revoke service
+  refuses a legacy configuration, whose imported keys stay Narrow-only. Pin the
+  identity/postgres kernel that admits the Revoke verification pair.
+
 - Select one compatible bounded retained modern configuration revision beneath
   the existing current configuration authority, with explicit deployment CAS,
   original attempt/debit custody and current-only issuance. Enforce the original

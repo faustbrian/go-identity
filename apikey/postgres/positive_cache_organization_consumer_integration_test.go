@@ -86,6 +86,11 @@ type organizationCacheFixture struct {
 
 func setupOrganizationCache(t *testing.T, capacity uint64) organizationCacheFixture {
 	t.Helper()
+	return setupOrganizationCacheWith(t, capacity, apikey.PermissionReductionNarrow)
+}
+
+func setupOrganizationCacheWith(t *testing.T, capacity uint64, disposition apikey.PermissionReductionDisposition) organizationCacheFixture {
+	t.Helper()
 	f := setupNativeConsumerWithMigrationBatches(t, [][]reference.ModuleID{
 		{"identity/postgres", "identity/risk/postgres", "identity/otp/postgres", "identity/session/postgres", "identity/delivery/postgres", "authorization/postgres"},
 		{"audit/postgres", "outbox/postgres", "outbox/postgres/identity"},
@@ -114,6 +119,15 @@ func setupOrganizationCache(t *testing.T, capacity uint64) organizationCacheFixt
 		t.Fatal("actual second organization manager admission failed", err)
 	}
 	config = quotaConfiguration(t, config, apikey.TokenBucketPolicy{Capacity: capacity, RefillAmount: 1, RefillInterval: time.Hour})
+	spec := config.Configuration.Spec()
+	spec.PermissionReduction = disposition
+	if config.Configuration, err = apikey.NewConfiguration(spec); err != nil {
+		t.Fatal(err)
+	}
+	if disposition == apikey.PermissionReductionRevoke {
+		// Narrow-only legacy keys cannot be composed with a Revoke service.
+		config.LegacyConfiguration, config.ValidateCanonicalKeyID = apikey.Configuration{}, nil
+	}
 	gate := &reductionPreparationGate{entered: make(chan struct{}), release: make(chan struct{})}
 	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "organization-maintenance", Revision: 9, Evaluator: organizationMaintenancePolicy{base: config.Authorization, organization: organization.ID(id), gate: gate}})
 	if err != nil {

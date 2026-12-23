@@ -86,6 +86,16 @@ func TestNativeLegacyConfigurationRejectsUnsupportedRevoke(t *testing.T) {
 	if err := validateServiceConfigurations(c); !errors.Is(err, apikey.ErrInvalid) {
 		t.Fatal("native legacy Revoke policy reached Narrow-only verification")
 	}
+	// A Revoke modern profile would narrow legacy keys silently; refuse it.
+	c.LegacyConfiguration = legacy.Configuration
+	modern := x.Configuration.Spec()
+	modern.PermissionReduction = apikey.PermissionReductionRevoke
+	if c.Configuration, err = apikey.NewConfiguration(modern); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateServiceConfigurations(c); !errors.Is(err, apikey.ErrInvalid) {
+		t.Fatal("Revoke service admitted Narrow-only legacy keys")
+	}
 }
 
 func legacyInput(t *testing.T) creationInput {
