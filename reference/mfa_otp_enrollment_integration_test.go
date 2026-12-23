@@ -198,9 +198,28 @@ func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveSto
 	caller.Request.Action = "identity.mfa.otp-send"
 	key, _ = identity.NewIdempotencyKey([]byte("reference-otp-enrollment-send"))
 	send := mfa.OtpSendRequest{TenantID: otpTenant, FactorID: mfa.FactorID(pending.Enrollment.ID), Channel: channel, Caller: caller, Origin: origin, Network: "127.0.0.1", IdempotencyKey: key, Enrollment: &mfa.OTPEnrollmentContext{Session: enable.Session, CSRFToken: csrf}}
+	// A synchronizer of no session is the enrollment send owner's definite
+	// denial, not the kernel's redacted retryable outage.
+	wrongSend := send
+	wrongCSRF, csrfErr := session.NewCSRFToken()
+	if csrfErr != nil {
+		t.Fatal(csrfErr)
+	}
+	wrongSend.Enrollment = &mfa.OTPEnrollmentContext{Session: enable.Session, CSRFToken: wrongCSRF}
+	wrongSend.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("otp-enrollment-send-wrong-synchronizer"))
+	if denied, err := confirmation.OtpSend(ctx, wrongSend); err != (identity.ProofDeniedError{}) || denied.ChallengeID != "" {
+		t.Fatalf("wrong synchronizer enrollment send was not a definite proof denial %T %v", err, err)
+	}
 	sent, err := confirmation.OtpSend(ctx, send)
 	if err != nil || sent.Outcome != identity.CommitOutcomeCommitted || sent.DeliveryState != delivery.StateQueued {
 		t.Fatal("public graph enrollment delivery", err)
+	}
+	// A same-key retry with a wrong synchronizer is refused definitely at
+	// restore too, and returns no challenge.
+	wrongRetry := send
+	wrongRetry.Enrollment = &mfa.OTPEnrollmentContext{Session: enable.Session, CSRFToken: wrongCSRF}
+	if denied, err := confirmation.OtpSend(ctx, wrongRetry); err != (identity.ProofDeniedError{}) || denied.ChallengeID != "" {
+		t.Fatalf("wrong synchronizer enrollment send retry was not a definite proof denial %T %v", err, err)
 	}
 	if locale != nil {
 		locale.beforeDelivery(t, ctx, features, bindings.UserID, cookies, csrfWire)
