@@ -655,6 +655,8 @@ type storeState struct {
 	tenants                map[string]*tenantRecovery
 	native                 riskvalkey.VelocityRecovery
 	primary                riskpostgres.VelocityRecovery
+	journal                riskpostgres.VelocityJournal
+	nativeVerifier         risk.VelocityNativeVerifier
 	velocityPublication    *velocityPublicationLifecycleState
 	config                 VelocityStoreConfiguration
 	policy                 risk.Policy
@@ -988,7 +990,7 @@ func composeStores(c StoreConfiguration, d ReferenceDependencies, proxyAuthority
 	// Resource owners already copied the sensitive configuration. Retain only
 	// traversal bounds; no caller TLS objects, secret slices or tenant slices.
 	retained := VelocityStoreConfiguration{Schema: v.Schema, Batch: v.Batch, MaxRecords: v.MaxRecords, RecoveryTimeout: v.RecoveryTimeout, PrimaryTimeout: v.PrimaryTimeout, RetainPublicationLifecycleHistory: v.RetainPublicationLifecycleHistory, RetainReplayCompletionHistory: v.RetainReplayCompletionHistory, RetainUnavailableLifecycleHistory: v.RetainUnavailableLifecycleHistory}
-	state := &storeState{pool: d.PostgreSQL, drained: drained, lifetime: lifetime, cancel: cancel, tenants: tenants, native: native, primary: primary, velocityPublication: publicationProfile, config: retained, policy: v.Native.Policy, keys: slices.Clone(v.Native.Keys), migrations: migrationPolicy, httpRate: httpRate, proxyPreviewAuthority: proxyAuthority, proxyPreviewRetirement: proxyRetirement, proxyMaintenance: maintenance}
+	state := &storeState{pool: d.PostgreSQL, drained: drained, lifetime: lifetime, cancel: cancel, tenants: tenants, native: native, primary: primary, journal: journal, nativeVerifier: verifier, velocityPublication: publicationProfile, config: retained, policy: v.Native.Policy, keys: slices.Clone(v.Native.Keys), migrations: migrationPolicy, httpRate: httpRate, proxyPreviewAuthority: proxyAuthority, proxyPreviewRetirement: proxyRetirement, proxyMaintenance: maintenance}
 	if err := state.composeSelectedFeatureStores(c, d, profiles); err != nil {
 		cancel()
 		return StoreSet{}, err
@@ -1151,6 +1153,9 @@ func (s StoreSet) RecoverVelocity(ctx context.Context, tenant string) (store ris
 			check: func(ctx context.Context) error { return state.native.CheckCurrent(ctx, journal) },
 			recoverPending: func(ctx context.Context, command risk.CounterCommand) (risk.CounterResult, error) {
 				return state.native.RecoverPendingCounter(ctx, journal, command)
+			},
+			checkpoint: func(ctx context.Context, cascade identity.CascadeID) (riskvalkey.GlobalCompromiseCheckpoint, error) {
+				return state.native.CheckpointGlobalCompromise(ctx, journal, cascade)
 			},
 		}
 	}

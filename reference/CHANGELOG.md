@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `StoreSet.RiskGlobalCascade`, the identity/risk consumer of the
+  global compromise and logout cascades over the store set's own velocity
+  journal and native owner. `Checkpoint` records a sealed observation of
+  every configured tenant's activated velocity pair; `Acknowledge` records
+  the identity/risk consumer once every tenant is checkpointed and every risk
+  schema, `RiskSchemas`, passes the no-global-binding proof. `Checkpoint`
+  attempts every tenant, records each it can and returns
+  `identity.UnavailableError` for an inactive one. Durable store sets are
+  refused; `Close` drains in-flight calls.
+
 - Opt into keyed administrative field updates with
   `UserStatusAdministration.UpdateAdmin` and
   `HTTPUserStatusAdministration.UpdateAdmin`.

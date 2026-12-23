@@ -5,7 +5,9 @@ import (
 	"slices"
 	"strings"
 
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
+	riskvalkey "github.com/faustbrian/go-identity/risk/valkey"
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
@@ -15,6 +17,9 @@ import (
 type velocityHealth struct {
 	check          func(context.Context) error
 	recoverPending func(context.Context, risk.CounterCommand) (risk.CounterResult, error)
+	// checkpoint observes the activated pair for one global cascade; it is
+	// read-only and never refreshes the activation.
+	checkpoint func(context.Context, identity.CascadeID) (riskvalkey.GlobalCompromiseCheckpoint, error)
 }
 
 type readinessTenant struct {
