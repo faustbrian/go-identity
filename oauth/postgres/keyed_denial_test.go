@@ -7,6 +7,7 @@ import (
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
 )
 
 // Only an explicit Deny at the bound revision is a definite keyed denial;
@@ -59,5 +60,31 @@ func TestSameCredentialIdentityIgnoresVersionDrift(t *testing.T) {
 		if sameCredentialIdentity(ref, other) {
 			t.Fatal("different credential matched", other)
 		}
+	}
+}
+
+// The reauthentication start call site: same admission passes, drift on the
+// same credential is retryable and a different credential is definite.
+func TestReauthCredentialFailureClassifiesAdmission(t *testing.T) {
+	session := kernel.CredentialAdmission{Credential: identity.CredentialRef{ID: "credential", TenantID: "tenant", UserID: "user", Kind: 3, Owner: "identity/oauth", Version: 1}, UserAuthorityVersion: 2, IdentifierAuthorityVersion: 3, CredentialAuthorityVersion: 4}
+	if err := reauthCredentialFailure(session, session); err != nil {
+		t.Fatal("same admission refused", err)
+	}
+	for _, drift := range []func(*kernel.CredentialAdmission){
+		func(a *kernel.CredentialAdmission) { a.Credential.Version++ },
+		func(a *kernel.CredentialAdmission) { a.UserAuthorityVersion++ },
+		func(a *kernel.CredentialAdmission) { a.IdentifierAuthorityVersion++ },
+		func(a *kernel.CredentialAdmission) { a.CredentialAuthorityVersion++ },
+	} {
+		account := session
+		drift(&account)
+		if err := reauthCredentialFailure(account, session); err != (identity.ForbiddenError{}) {
+			t.Fatal("drift was not retryable", err)
+		}
+	}
+	other := session
+	other.Credential.ID = "other-credential"
+	if err := reauthCredentialFailure(other, session); err != (identity.ProofDeniedError{}) {
+		t.Fatal("different credential was not definite", err)
 	}
 }

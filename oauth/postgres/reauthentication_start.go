@@ -235,13 +235,8 @@ func (p *reauthenticationStartPhase) PrepareRequestKey(ctx context.Context, k ke
 	if err != nil {
 		return nil, err
 	}
-	if !sameCredentialIdentity(account.Credential.Credential, credential.Credential) {
-		return nil, identity.ProofDeniedError{}
-	}
-	// Version or authority-epoch drift on the session's own credential is
-	// stale state, so it stays a retryable ForbiddenError.
-	if account.Credential != credential {
-		return nil, identity.ForbiddenError{}
+	if err := reauthCredentialFailure(account.Credential, credential); err != nil {
+		return nil, err
 	}
 	provider := s.providers[account.Account.Provider]
 	if provider == nil || provider.Profile().Issuer != account.Account.Issuer {
