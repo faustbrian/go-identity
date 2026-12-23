@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -501,6 +502,10 @@ func testSSOSigninSessionPreparedPostgres(t *testing.T, method string) {
 	if idp {
 		sessionHistory = append(sessionHistory, SSOSAMLIDPSigninMigrationSource{Schema: "session_store", Version: 49, ValidationVersion: 50})
 	}
+	// Durable last-login history: every effect below is its recording copy, so
+	// each mode also proves the observation commits or rolls back with the
+	// session, including a denial after the row was written.
+	sessionHistory = append(sessionHistory, LastLoginMethodMigrationSource{Schema: "session_store", Version: 160, ValidationVersion: 161})
 	for _, source := range sessionHistory {
 		steps, err := source.Load(ctx)
 		if err != nil {
@@ -574,6 +579,33 @@ WHERE tenant_id='guest-tenant' AND account_id='enterprise-account'`, samlFixture
 	if err != nil {
 		t.Fatal(err)
 	}
+	lastLogin, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
+		Namespace: "application", NoticeVersion: "notice-v1", Retention: time.Hour, Methods: []session.LoginMethodID{"password", "sso"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch selected := effect.(type) {
+	case *SSOOIDCSigninEffect:
+		effect, err = selected.WithLastLoginMethod(lastLogin, "sso")
+	case *SSOOAuth2SigninEffect:
+		effect, err = selected.WithLastLoginMethod(lastLogin, "sso")
+	case *SSOSAMLSigninEffect:
+		effect, err = selected.WithLastLoginMethod(lastLogin, "sso")
+	case samlIDPSessionEffectFixture:
+		var recording *SSOSAMLIDPConfirmationEffect
+		recording, err = selected.SSOSAMLIDPConfirmationEffect.WithLastLoginMethod(lastLogin, "sso")
+		effect = samlIDPSessionEffectFixture{recording}
+	default:
+		t.Fatalf("unrecorded SSO effect fixture %T", effect)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Raw().Exec(ctx, `INSERT INTO session_store.last_login_methods(tenant_id,user_id,namespace,notice_version,consented_at)
+ VALUES('guest-tenant','enterprise-user','application','notice-v1','2026-01-01T10:00:00.000000000Z')`); err != nil {
+		t.Fatal("consent precondition", err)
+	}
 	native, err := NewRepository(pool, config)
 	if err != nil {
 		t.Fatal(err)
@@ -593,6 +625,9 @@ WHERE tenant_id='guest-tenant' AND account_id='enterprise-account'`, samlFixture
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			organization.requireCalls, organization.update = 0, nil
+			if _, err := pool.Raw().Exec(ctx, `UPDATE session_store.last_login_methods SET method=NULL,observed_at=NULL,expires_at=NULL`); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := pool.Raw().Exec(ctx, `UPDATE public.sso_session_membership SET version=7,active=true,provider_updates=0`); err != nil {
 				t.Fatal(err)
 			}
@@ -687,6 +722,16 @@ WHERE tenant_id='guest-tenant' AND account_id='enterprise-account'`, samlFixture
 				if !errors.Is(owner.applyErr, session.ErrInvalidSessionCommand) || owner.applied || owner.finalEntered || organization.requireCalls != 0 {
 					t.Fatal("absent update did not fail closed", owner.applyErr)
 				}
+			}
+			var recordedMethod sql.NullString
+			if err := pool.Raw().QueryRow(ctx, `SELECT method FROM session_store.last_login_methods WHERE tenant_id='guest-tenant' AND user_id='enterprise-user'`).Scan(&recordedMethod); err != nil {
+				t.Fatal(err)
+			}
+			// Every non-success mode, including denials that run after the
+			// observation was written (late membership or factor changes,
+			// audit and outbox failures), leaves the row unchanged.
+			if success != (recordedMethod.Valid && recordedMethod.String == "sso") || !success && recordedMethod.Valid {
+				t.Fatal("last-login observation did not commit or roll back with the session", mode, recordedMethod.String)
 			}
 			var providerUpdates int
 			if err := pool.Raw().QueryRow(ctx, `SELECT provider_updates FROM public.sso_session_membership WHERE tenant_id='guest-tenant' AND user_id='enterprise-user' AND organization_id='selected-org'`).Scan(&providerUpdates); err != nil {

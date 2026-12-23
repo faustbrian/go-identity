@@ -48,7 +48,8 @@ func (*SSOSAMLSigninEffect) MarshalText() ([]byte, error) { return nil, session.
 // WithLastLoginMethod returns a copy that also records method as the durable
 // last-login observation inside each SAML SP-initiated signin's own commit.
 // The policy must allow the method. A user without consent for policy's
-// namespace and notice gets no write.
+// namespace and notice gets no write. Install both steps of
+// LastLoginMethodMigrationSource first.
 func (e *SSOSAMLSigninEffect) WithLastLoginMethod(policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*SSOSAMLSigninEffect, error) {
 	if e == nil {
 		return nil, session.ErrInvalidSessionCommand

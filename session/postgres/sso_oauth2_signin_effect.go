@@ -56,7 +56,8 @@ func (*SSOOAuth2SigninEffect) MarshalText() ([]byte, error) {
 // WithLastLoginMethod returns a copy that also records method as the durable
 // last-login observation inside each SSO OAuth 2.0 signin's own commit. The
 // policy must allow the method. A user without consent for policy's namespace
-// and notice gets no write.
+// and notice gets no write. Install both steps of
+// LastLoginMethodMigrationSource first.
 func (e *SSOOAuth2SigninEffect) WithLastLoginMethod(policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*SSOOAuth2SigninEffect, error) {
 	if e == nil {
 		return nil, session.ErrInvalidSessionCommand

@@ -21,7 +21,8 @@ type SSOSAMLIDPConfirmationEffect struct{ effect *ssoSigninEffect }
 // WithLastLoginMethod returns a copy that also records method as the durable
 // last-login observation inside each SAML IdP-initiated confirmation's own
 // commit. The policy must allow the method. A user without consent for
-// policy's namespace and notice gets no write.
+// policy's namespace and notice gets no write. Install both steps of
+// LastLoginMethodMigrationSource first.
 func (e *SSOSAMLIDPConfirmationEffect) WithLastLoginMethod(policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*SSOSAMLIDPConfirmationEffect, error) {
 	if e == nil {
 		return nil, session.ErrInvalidSessionCommand
