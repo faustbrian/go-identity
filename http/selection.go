@@ -584,10 +584,10 @@ func validOperation(owner ModuleID, op OperationDescriptor, catalog map[string]c
 			r.CSRFOrigin.TokenMaximumAge == 0 && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true
 		}
-		// Native administrator ban/unban consumes the original ordinary-session
-		// synchronizer. Its lifetime follows session state, not an independent
-		// token age; other administrative rows retain their canonical profile.
-		if (r.OperationID == "identity.admin.user-ban" || r.OperationID == "identity.admin.user-unban") &&
+		// Native administrator ban/unban and suspend/restore consume the original
+		// ordinary-session synchronizer. Its lifetime follows session state, not
+		// an independent token age; other administrative rows keep their profile.
+		if (r.OperationID == "identity.admin.user-ban" || r.OperationID == "identity.admin.user-unban" || r.OperationID == "identity.user.suspend" || r.OperationID == "identity.user.restore") &&
 			r.CSRFOrigin.Mode == CSRFSessionState && r.CSRFOrigin.TokenHeader == "X-CSRF-Token" &&
 			r.CSRFOrigin.TokenMaximumAge == 0 && r.CSRFOrigin.RefererFallback == RefererFallbackDeny {
 			csrfMatches = true

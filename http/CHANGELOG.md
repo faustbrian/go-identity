@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select the stored-session synchronizer for `identity.user.suspend` and
+  `identity.user.restore`, as for administrator ban and unban.
+
 - Recognize the opt-in email OTP password-reset historical recovery contract
   with exact original-browser Origin policy and no consuming-command retry.
 

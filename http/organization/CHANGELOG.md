@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit `identity.user.suspend` and `identity.user.restore` on the shared
+  administrative quota in `AdminRateLimiter.AdmitUserStatus`.
+
 - Accept optional `dynamicRoleIDs` and `teamIDs` on the selected member.update
   route when a `MemberRoles` owner is supplied, replacing the member's direct
   custom roles and teams in the same original command. Bodies without them

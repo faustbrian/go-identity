@@ -13,13 +13,21 @@ import (
 )
 
 const (
-	adminStatusBan   = "identity.admin.user-ban"
-	adminStatusUnban = "identity.admin.user-unban"
+	adminStatusBan     = "identity.admin.user-ban"
+	adminStatusUnban   = "identity.admin.user-unban"
+	adminStatusSuspend = "identity.user.suspend"
+	adminStatusRestore = "identity.user.restore"
 )
 
-// AdminStatusKeyRequest contains the caller's exact status intent. Ban requires
-// a registered reason and accepts an optional absolute expiry. Unban requires
-// ExpectedVersion instead. Neither operation accepts a caller-supplied epoch.
+// adminStatusLifts reports the operations that lift a restriction and so bind
+// the caller's exact expected version.
+func adminStatusLifts(action string) bool {
+	return action == adminStatusUnban || action == adminStatusRestore
+}
+
+// AdminStatusKeyRequest contains the caller's exact status intent. Ban and
+// suspend require a registered reason and accept an optional absolute expiry.
+// Unban and restore require ExpectedVersion instead. Neither operation accepts a caller-supplied epoch.
 type AdminStatusKeyRequest struct {
 	UserID          identity.UserID
 	ExpectedVersion uint64
@@ -145,7 +153,7 @@ func adminStatusKeyIntent(action string, tenant identity.TenantID, input AdminSt
 		{Name: "status.retention-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: status.config.RetentionPolicyVersion}},
 	}
 	switch action {
-	case adminStatusBan:
+	case adminStatusBan, adminStatusSuspend:
 		if input.ExpectedVersion != 0 || !slices.Contains(status.config.Reasons, input.Reason) {
 			return identity.RequestIntent{}, invalidRequestKey()
 		}
@@ -157,7 +165,7 @@ func adminStatusKeyIntent(action string, tenant identity.TenantID, input AdminSt
 			}
 			fields = append(fields, identity.FeatureField{Name: "status.expires-at", Value: identity.FeatureValue{Kind: identity.FeatureTime, Time: expiry}})
 		}
-	case adminStatusUnban:
+	case adminStatusUnban, adminStatusRestore:
 		if !usableStatusVersion(input.ExpectedVersion) || input.Reason != "" || !input.ExpiresAt.IsZero() {
 			return identity.RequestIntent{}, invalidRequestKey()
 		}
@@ -183,7 +191,7 @@ func (p *adminStatusKeyPreparation) PrepareRequestKey(ctx context.Context, b Req
 		return nil, err
 	case current.User.Status == identity.StatusAnonymized || current.User.Status == identity.StatusDeleted:
 		p.rejected = identity.ForbiddenError{}
-	case b.Scope.RouteID == adminStatusUnban && current.User.Version != p.input.ExpectedVersion:
+	case adminStatusLifts(b.Scope.RouteID) && current.User.Version != p.input.ExpectedVersion:
 		p.rejected = identity.ConflictError{}
 	}
 	if p.rejected != nil {

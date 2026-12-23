@@ -444,7 +444,9 @@ func (l *AdminRateLimiter) AdmitEnforcementUpdate(ctx context.Context, facts ide
 // ErrInvalidInput before backend access. Audits retain the exact operation;
 // aliases and generic organization/directory admission remain unsupported.
 func (l *AdminRateLimiter) AdmitUserStatus(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (retryAfter time.Duration, err error) {
-	if operationID != "identity.admin.user-ban" && operationID != "identity.admin.user-unban" {
+	switch operationID {
+	case "identity.admin.user-ban", "identity.admin.user-unban", "identity.user.suspend", "identity.user.restore":
+	default:
 		return 0, identityhttp.ErrInvalidInput
 	}
 	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || !boundedID(string(user)) {

@@ -15,6 +15,8 @@ func TestCanonicalAdminUserStatusSelectsStoredSynchronizer(t *testing.T) {
 		{"identity.admin.user-ban", "/v1/admin/user-ban"},
 		{"identity.admin.user-unban", "/v1/admin/user-unban"},
 		{"identity.user.anonymize", "/v1/user/anonymize"},
+		{"identity.user.suspend", "/v1/user/suspend"},
+		{"identity.user.restore", "/v1/user/restore"},
 	} {
 		for _, profile := range []struct {
 			name string
