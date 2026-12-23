@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Journal an MFA OTP enrollment or login send refused by the factor's
+  resend interval or hourly limit as a definite refusal, and add
+  `MFAEnrollmentIssuer.EnrollmentSendRetryAfter` and
+  `MFALoginIssuer.SendRetryAfter`. A send-limited refusal on an operation
+  the kernel does not allow to journal it keeps its earlier path.
+
 - CAPTCHA send scopes velocity to each admission attempt, so released
   same-key retries are counted, and classifies provider rejection, outage,
   cancellation and timeout through `IssueObserving` for secret verifiers too.

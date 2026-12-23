@@ -233,7 +233,22 @@ func (p PreparedMFALoginSend) Persist(ctx context.Context, w kernel.Work, owner 
 		return ErrInvalidCommand
 	}
 	_, err := p.phase.applyIssuance(ctx, w, p.generated, owner)
-	return err
+	return denySendLimited(ctx, w, owner, root, err)
+}
+
+// SendRetryAfter reads, without locking, how long the login send family of
+// input must still wait at database time; at least one second, and one
+// second when the family no longer exists. The login owner calls it on a
+// journaled send-limited refusal and on every same-key replay.
+func (s *MFALoginIssuer) SendRetryAfter(ctx context.Context, db SendFamilyReader, input MFALoginSendInput) (time.Duration, error) {
+	if s == nil || s.store == nil || s.store.send == nil {
+		return 0, ErrInvalidCommand
+	}
+	c, err := input.Continuation.Bindings()
+	if err != nil {
+		return 0, ErrInvalidCommand
+	}
+	return s.store.SendRetryAfter(ctx, db, c.Scope, s.store.send.policy)
 }
 
 // Format redacts retained keys, configuration and original delivery custody.

@@ -526,7 +526,26 @@ func (p PreparedMFAEnrollmentSend) Persist(ctx context.Context, w kernel.Work, o
 		}
 	}
 	_, err := p.phase.applyIssuance(ctx, w, p.generated, owner)
-	return err
+	return denySendLimited(ctx, w, owner, root, err)
+}
+
+// EnrollmentSendRetryAfter reads, without locking, how long the send family
+// of the retained input must still wait at database time; at least one
+// second, and one second when the family no longer exists. The MFA owner
+// calls it on a journaled send-limited refusal and on every same-key replay.
+func (s *MFAEnrollmentIssuer) EnrollmentSendRetryAfter(ctx context.Context, pool *database.Pool, root identity.Command, inputWire []byte) (time.Duration, error) {
+	if pool == nil {
+		return 0, ErrInvalidCommand
+	}
+	input, err := s.restoreEnrollmentInput(root, inputWire)
+	if err != nil {
+		return 0, err
+	}
+	c, err := input.Continuation.Bindings()
+	if err != nil {
+		return 0, ErrInvalidCommand
+	}
+	return s.store.SendRetryAfter(ctx, pool.Raw(), c.Scope, s.store.send.policy)
 }
 
 // Format redacts borrowed configuration and crypto ownership.

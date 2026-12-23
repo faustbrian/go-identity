@@ -120,12 +120,18 @@ func sendWait(p otp.CodeProfileSpec, sent []time.Time, now time.Time) time.Durat
 
 // denySendLimited journals a send family's refusal through the invoked owner
 // and command, so it is a definite finite refusal on the call and every
-// same-key retry. Any other error passes unchanged.
+// same-key retry. Any other error, and a refusal on an operation the kernel
+// does not allow to journal it, passes unchanged.
 func denySendLimited(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, invoked identity.Command, err error) error {
-	if errors.As(err, new(sendLimitedError)) {
-		return w.DenyFeature(ctx, owner, invoked, kernel.FeatureFailureOTPSendLimited)
+	if !errors.As(err, new(sendLimitedError)) {
+		return err
 	}
-	return err
+	// An operation the kernel does not let journal the refusal keeps its
+	// invalid-command path, as before its owner maps the wait.
+	if spec, ok := invoked.Feature(); !ok || !kernel.OTPSendLimitedOperation(spec.Operation) {
+		return err
+	}
+	return w.DenyFeature(ctx, owner, invoked, kernel.FeatureFailureOTPSendLimited)
 }
 
 // SendFamilyReader runs one read-only query; a pool or a Work satisfies it.
