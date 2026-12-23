@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Link-start's wire documents `"mode":"token"` and its state and nonce
+  response, and an explicit `"mode":null` is refused like any other value.
+
 - Add opt-in direct-token account linking: `Config.LinkTokenMode` accepts a
   link-start `"mode":"token"` returning the transaction's state and nonce, and
   `FeatureConfig.LinkToken` mounts `POST /v1/account/link-token` for the

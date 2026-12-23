@@ -69,7 +69,14 @@ func wireOperation(c Config, callback bool) *identityhttp.WireOperation {
 		definition["description"] = "Selected cookie/fresh-self linking initiation. Requires exact Origin, X-CSRF-Token, Idempotency-Key and configured provider/scopes. Native admission rechecks original session/credential/factor/policy in its protected transaction. No implicit linking, signup or signin is selected."
 		definition["parameters"] = []any{parameter("Origin", "header", true, map[string]any{"const": string(c.Origin)}), parameter("X-CSRF-Token", "header", true, text(43, 43)), parameter("Idempotency-Key", "header", true, text(1, 256))}
 		definition["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"provider", "callback", "errorCallback", "scopes", "signupDisabled"}, "properties": map[string]any{"provider": map[string]any{"const": c.Provider.ID}, "callback": map[string]any{"type": "string", "enum": c.CallbackAllowlist}, "errorCallback": map[string]any{"type": "string", "enum": c.CallbackAllowlist}, "scopes": map[string]any{"const": c.Provider.Scopes}, "signupDisabled": map[string]any{"const": true}}}}}}
-		responses["200"] = response(map[string]any{"type": "object", "additionalProperties": false, "required": []string{"redirectURI", "transactionID", "expiresAt"}, "properties": map[string]any{"redirectURI": text(1, 16384), "transactionID": text(1, 128), "expiresAt": map[string]any{"type": "string", "format": "date-time"}}})
+		redirect := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"redirectURI", "transactionID", "expiresAt"}, "properties": map[string]any{"redirectURI": text(1, 16384), "transactionID": text(1, 128), "expiresAt": map[string]any{"type": "string", "format": "date-time"}}}
+		responses["200"] = response(redirect)
+		if c.LinkTokenMode {
+			body := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+			body["properties"].(map[string]any)["mode"] = map[string]any{"const": "token", "description": "Direct-token link start for a signed-in platform client: returns one-use state and nonce instead of a provider redirect. Only link-token completes it; the callback refuses it. Null and every other value are refused."}
+			token := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"state", "nonce", "transactionID", "expiresAt"}, "properties": map[string]any{"state": text(43, 43), "nonce": text(43, 43), "transactionID": text(1, 128), "expiresAt": map[string]any{"type": "string", "format": "date-time"}}}
+			responses["200"] = response(map[string]any{"oneOf": []any{redirect, token}})
+		}
 	}
 	wire, _ := json.Marshal(definition)
 	cookie, _ := c.Cookie.DeletionAttributes()

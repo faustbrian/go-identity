@@ -204,3 +204,57 @@ func TestLinkTokenFeaturePairing(t *testing.T) {
 		t.Fatal("matching link-token composition refused", err)
 	}
 }
+
+func TestLinkStartTokenModeDecodeAndWire(t *testing.T) {
+	_, link, _, _, _ := linkTokenFixture(t)
+	request := func(mode string) *http.Request {
+		body := `{"provider":"configured","callback":"https://app.example/complete","errorCallback":"https://app.example/failed","scopes":["openid"],"signupDisabled":true` + mode + `}`
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://app.example/v1/account/link-start", strings.NewReader(body))
+		r.RequestURI = r.URL.RequestURI()
+		r.RemoteAddr = "192.0.2.1:1234"
+		r.Header.Set("Origin", "https://app.example")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-CSRF-Token", base64.RawURLEncoding.EncodeToString(make([]byte, 32)))
+		r.Header.Set("Idempotency-Key", "link-start-key")
+		r.AddCookie(&http.Cookie{Name: "__Host-identity_session", Value: strings.Repeat("A", 43)})
+		return r
+	}
+	serve := func(c oauthhttp.Config, r *http.Request) int {
+		h, err := oauthhttp.NewLinkStartHandler(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	for _, mode := range []string{`,"mode":null`, `,"mode":"redirect"`, `,"mode":"TOKEN"`, `,"mode":true`} {
+		if code := serve(link, request(mode)); code != http.StatusBadRequest {
+			t.Fatal("unsupported link-start mode accepted", mode, code)
+		}
+	}
+	// A decoded token mode proceeds to session authentication, which this
+	// probe makes unavailable; without the opt-in the mode is refused.
+	if code := serve(link, request(`,"mode":"token"`)); code == http.StatusBadRequest {
+		t.Fatal("opted-in token mode refused at decode")
+	}
+	link.LinkTokenMode = false
+	if code := serve(link, request(`,"mode":"token"`)); code != http.StatusBadRequest {
+		t.Fatal("token mode accepted without opt-in", code)
+	}
+	link.LinkTokenMode = true
+	c, _, _, _, _ := linkTokenFixture(t)
+	feature, err := oauthhttp.NewFeature(oauthhttp.FeatureConfig{LinkStart: &link, LinkToken: &c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range feature.Operations() {
+		if op.Record.OperationID != "identity.account.link-start" {
+			continue
+		}
+		wire := string(op.Wire.Definition)
+		if !strings.Contains(wire, `"mode":{"const":"token"`) || !strings.Contains(wire, `"oneOf"`) || !strings.Contains(wire, `"nonce"`) {
+			t.Fatal("link-start wire lacks the token mode and its response")
+		}
+	}
+}

@@ -216,12 +216,12 @@ type requestState struct {
 	source   oauth.CallbackRateContext
 }
 type wireStart struct {
-	Provider       string   `json:"provider"`
-	Callback       string   `json:"callback"`
-	ErrorCallback  string   `json:"errorCallback"`
-	Scopes         []string `json:"scopes"`
-	SignupDisabled bool     `json:"signupDisabled"`
-	Mode           *string  `json:"mode,omitempty"`
+	Provider       string          `json:"provider"`
+	Callback       string          `json:"callback"`
+	ErrorCallback  string          `json:"errorCallback"`
+	Scopes         []string        `json:"scopes"`
+	SignupDisabled bool            `json:"signupDisabled"`
+	Mode           json.RawMessage `json:"mode,omitempty"`
 }
 
 func missing(v any) bool {
@@ -350,7 +350,8 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 				return s, identity.ForbiddenError{}
 			}
 			body, err := identityhttp.DecodeJSON[wireStart](decoder, r)
-			if err != nil || body.Provider != c.Provider.ID || body.Mode != nil && (!c.LinkTokenMode || *body.Mode != "token") {
+			// An explicit null, like any other value but "token", is refused.
+			if err != nil || body.Provider != c.Provider.ID || body.Mode != nil && (!c.LinkTokenMode || string(body.Mode) != `"token"`) {
 				return s, identityhttp.ErrInvalidInput
 			}
 			success, err := oauth.NewValidatedCallbackURL(body.Callback, c.CallbackAllowlist)
