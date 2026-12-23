@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/faustbrian/go-identity/otp"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -280,6 +281,13 @@ func NewOTPSendHandlerWithMiddleware(c OTPSendConfig, m []identityhttp.Middlewar
 			}
 			if r.Context().Err() != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
+				return
+			}
+			// The factor's send family refused it, definitely: nothing was
+			// sent; retry after the wait with a new Idempotency-Key.
+			if limited, ok := errors.AsType[otp.SendLimitedError](err); ok && limited.RetryAfter >= time.Second && limited.RetryAfter <= time.Hour {
+				a.out.CommitOutcome = "not_committed"
+				reject(w, r, rejection{status: 429, code: "rate_limited", retry: limited.RetryAfter})
 				return
 			}
 			if err != nil {

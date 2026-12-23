@@ -3,6 +3,7 @@ package mfahttp
 import (
 	"context"
 	"encoding/json"
+	"github.com/faustbrian/go-identity/otp"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -36,6 +37,7 @@ type otpSendNative struct {
 	reads, calls int
 	fail         bool
 	result       mfa.OtpSendResult
+	err          error
 	last         mfa.OtpSendRequest
 }
 
@@ -55,7 +57,7 @@ func (s *otpSendNative) OtpSend(ctx context.Context, r mfa.OtpSendRequest) (mfa.
 	if _, ok := ctx.Deadline(); !ok || s.rate.calls != 2 || r.Validate() != nil {
 		panic("unadmitted native send")
 	}
-	return s.result, nil
+	return s.result, s.err
 }
 
 func otpSendFixture(t *testing.T) (OTPSendConfig, *otpSendNative, string, *http.Cookie) {
@@ -206,5 +208,21 @@ func TestOTPSendHTTPSelectedFeatureHasClosedKeyContract(t *testing.T) {
 	ops[0].Handler.ServeHTTP(w, otpSendRequest(c, body, device))
 	if w.Code != 202 || owner.calls != 1 {
 		t.Fatal("selected sending route did not invoke native owner", w.Code)
+	}
+}
+
+func TestOTPSendHTTPAnswersASendLimitedRefusalWith429(t *testing.T) {
+	c, owner, body, device := otpSendFixture(t)
+	owner.result = mfa.OtpSendResult{CommandID: owner.result.CommandID, Outcome: identity.CommitOutcomeNotCommitted}
+	owner.err = otp.NewSendLimitedError(7500 * time.Millisecond)
+	h, err := NewOTPSendHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, otpSendRequest(c, body, device))
+	var out OTPSendResponse
+	if w.Code != http.StatusTooManyRequests || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Accepted || out.Error != "rate_limited" || out.CommitOutcome != "not_committed" || w.Header().Get("Retry-After") != "8" || owner.calls != 1 {
+		t.Fatal("send limit not mapped to 429 with Retry-After", w.Code, w.Header().Get("Retry-After"), w.Body.String())
 	}
 }

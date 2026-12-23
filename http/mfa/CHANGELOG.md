@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Answer an MFA OTP send refused by the factor's resend interval or hourly
+  limit with 429 `rate_limited` and `Retry-After`, instead of 503. The
+  refusal is final for its `Idempotency-Key`; send again with a new key.
+
 - Enable maps the keyed owner's `identity.ProofDeniedError` to 403 `denied`,
   like `identity.ForbiddenError`.
 

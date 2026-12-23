@@ -42,9 +42,9 @@ func otpSendWire(c OTPSendConfig) *identityhttp.WireOperation {
 	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
 		responses[status] = response(false)
 	}
-	for _, status := range []string{"409", "429"} {
-		responses[status].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
-	}
+	responses["409"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+	responses["429"].(map[string]any)["description"] = "A definite refusal with commitOutcome not_committed: delivery admission, or the factor's resend interval or hourly send limit. Nothing was sent. A send-family refusal is final for its Idempotency-Key, even after Retry-After has passed; send again after Retry-After with a new key."
+	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Whole seconds, 1 to 3600, before a send with a new Idempotency-Key can be accepted; 1 once the wait has passed.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	d["responses"] = responses
 	wire.Definition, _ = json.Marshal(d)
 	return wire
