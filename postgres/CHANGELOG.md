@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- An `AdminUserDeleteOwnership` port's `identity.ConflictError` is a
+  definite refusal: the admin user deletion journals it and a same-key retry
+  returns the same Conflict.
+
 - Add `PlatformCatalogSetup.UpgradeBuiltins` and
   `PlatformBuiltinUpgradeMigrationSource`. Deploy tooling runs it on every
   release after `InitializeCatalog`: one fresh, audited operator command adds

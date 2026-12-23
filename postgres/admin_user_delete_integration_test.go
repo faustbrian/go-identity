@@ -352,6 +352,18 @@ func TestAdminUserDeleteRefusesSoleOwnerAndReplaysIt(t *testing.T) {
 	if cascades, receipts, status, _ := f.written(t, "owner"); cascades != 0 || receipts != 0 || status != "active" {
 		t.Fatal("sole owner wrote", cascades, receipts, status)
 	}
+	// A port's definite refusal is a journaled Conflict, replayed on the same key.
+	f.ownership.fail = identity.ConflictError{}
+	bounded := f.request(t, "operator", "target", "port-bound")
+	for range 2 {
+		if _, err := f.service.AdminUserDelete(f.ctx, bounded); adminDeleteKind(err) != identity.AdminUserDeleteConflict {
+			t.Fatal("port refusal", err)
+		}
+	}
+	f.ownership.fail = nil
+	if _, err := f.service.AdminUserDelete(f.ctx, bounded); adminDeleteKind(err) != identity.AdminUserDeleteConflict {
+		t.Fatal("port refusal not journaled", err)
+	}
 	// A failing port refuses as an outage; it never skips the check.
 	f.ownership.fail = errors.New("organization store down")
 	if _, err := f.service.AdminUserDelete(f.ctx, f.request(t, "operator", "target", "port-down")); adminDeleteKind(err) != identity.AdminUserDeleteUnavailable {

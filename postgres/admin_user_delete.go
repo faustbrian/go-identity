@@ -62,8 +62,10 @@ type AdminUserDeleteCatalog interface {
 // catalog lock and before the user rows are locked, must read only through w
 // and must lock what it reads (for example FOR SHARE on the owner
 // memberships) until the Work ends, so an owner change cannot commit between
-// the check and the deletion. An error refuses the deletion as an outage; it
-// never skips the check.
+// the check and the deletion. identity.ConflictError is a definite refusal,
+// such as a user owning more organizations than the port reads in one bound:
+// it is journaled and a same-key retry returns the same Conflict. Any other
+// error refuses the deletion as an outage. Neither ever skips the check.
 type AdminUserDeleteOwnership interface {
 	SoleOrganizationOwner(ctx context.Context, w Work, tenant identity.TenantID, user identity.UserID) (bool, error)
 }
@@ -705,6 +707,8 @@ func (p *adminUserDeletePhase) ApplyFeature(ctx context.Context, w Work, command
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return identity.FeatureReceipt{}, err
+	case errors.As(err, new(identity.ConflictError)):
+		return identity.FeatureReceipt{}, identity.ConflictError{CommandID: p.binding.CommandID}
 	case err != nil:
 		return identity.FeatureReceipt{}, identity.UnavailableError{}
 	case sole:
