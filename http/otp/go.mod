@@ -7,7 +7,7 @@ require (
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0
-	github.com/faustbrian/go-identity v0.0.0-20261221085729-6bfcd49173e0
+	github.com/faustbrian/go-identity v0.0.0-20261223082740-63a2b7d6b21b
 	github.com/faustbrian/go-identity/email v0.0.0-20261130091526-b13c306ed19c
 	github.com/faustbrian/go-identity/http v0.0.0-20261221104932-035cc7b38a0b
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261216091803-deb27db79ad2
