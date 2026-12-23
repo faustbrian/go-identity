@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Answer password-proof delete for the caller's own removed reference with
+  `200 {"alreadyDeleted":true}` when the native owner reports
+  `passkey.ErrAlreadyDeleted`, and document that response variant.
+
 - Answer session-bound delete options for the caller's own removed reference
   with `200 {"alreadyDeleted":true}` when the native owner reports
   `passkey.ErrAlreadyDeleted`, without a command, ceremony or session change.

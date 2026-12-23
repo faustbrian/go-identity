@@ -439,3 +439,53 @@ func TestDeleteRateDenialAndOutageNeverReachNative(t *testing.T) {
 		})
 	}
 }
+
+func TestDeleteProjectsNativeAlreadyDeleted(t *testing.T) {
+	c, owner, _, cookie, csrf := deletionFixture(t)
+	f, err := NewFeature(FeatureConfig{Delete: &c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, doc, err := identityhttp.NewDocumentedHandler(t.Context(), identityhttp.DocumentConfig{Title: "Identity", Version: "1"}, identityhttp.FeatureServices{Features: []identityhttp.Feature{f}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := openapi.ParseJSON(t.Context(), strings.NewReader(string(doc.JSON())), parse.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(wire string, valid bool) {
+		t.Helper()
+		node := parsed.Raw()
+		for _, key := range []string{"paths", "/v1/passkey/delete", "post", "responses", "200", "content", "application/json", "schema"} {
+			var ok bool
+			if node, ok = node.Lookup(key); !ok {
+				t.Fatal("missing deletion response schema", key)
+			}
+		}
+		instance, err := parse.JSON(t.Context(), strings.NewReader(wire), parse.DefaultLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := validate.SchemaInstance(t.Context(), parsed, node, instance, validate.InstanceOptions{Direction: validate.DirectionResponse})
+		if err != nil || report.Valid() != valid {
+			t.Fatal("deletion response schema disagreed", wire, err)
+		}
+	}
+	owner.out, owner.err = passkey.DeleteResult{}, passkey.ErrAlreadyDeleted
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, deletionRequest(deleteWire, cookie, csrf))
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"alreadyDeleted":true}` || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-CSRF-Token") != "" {
+		t.Fatal("own removed reference did not report already-deleted", w.Code, w.Body.String())
+	}
+	check(w.Body.String(), true)
+	check(`{"alreadyDeleted":false}`, false)
+	check(`{"alreadyDeleted":true,"commandID":"AAAAAAAAAAAAAAAAAAAAAQ"}`, false)
+	// A command or outcome alongside the repeat state contradicts it.
+	owner.out = deletionObservation(t, identity.CommitOutcomeCommitted)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, deletionRequest(deleteWire, cookie, csrf))
+	if w.Code == 200 {
+		t.Fatal("already-deleted with a command was accepted")
+	}
+}

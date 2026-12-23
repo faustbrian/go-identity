@@ -181,6 +181,10 @@ func NewDeleteHandlerWithMiddleware(c DeleteConfig, middleware []identityhttp.Mi
 				return
 			}
 			out, err := c.Service.Delete(r.Context(), s.request)
+			if errors.Is(err, passkey.ErrAlreadyDeleted) {
+				deleteAlreadyDeleted(w, r, out, func() bool { return fresh(s) })
+				return
+			}
 			valid := validDeleteReceipt(out, s.request)
 			if valid {
 				switch out.Outcome {
@@ -223,4 +227,15 @@ func validDeleteReceipt(out passkey.DeleteResult, r passkey.DeleteRequest) bool 
 	// not the independently versioned display metadata selected by the request.
 	// The native keyed owner binds that expected metadata into original intent.
 	return out.CommandID != "" && out.Receipt.Validate() == nil && out.Outcome == out.Receipt.Outcome && out.CommandID == b.CommandID && b.TenantID == r.Primary.TenantID && b.UserID == identity.UserID(r.Primary.Caller.Request.Subject.ID) && b.ActorKind == authorization.SubjectUser && b.ActorID == identity.ActorID(b.UserID) && b.OperationID == "identity.passkey.delete" && b.RecordID == string(r.ReferenceID) && b.SchemaID == "identity.passkey.delete.native-v1" && b.SchemaVersion == 1 && b.PolicyVersion == uint64(r.Primary.Caller.PolicyRevision) && (out.Outcome != identity.CommitOutcomeCommitted || out.Receipt.Feature != nil && out.Receipt.Feature.BeforeVersion > 0 && out.Receipt.Feature.AfterVersion == out.Receipt.Feature.BeforeVersion+1)
+}
+
+// deleteAlreadyDeleted projects the native repeat state of the caller's own
+// removal. Any command, outcome or replay contradicts it and is withheld.
+func deleteAlreadyDeleted(w http.ResponseWriter, r *http.Request, out passkey.DeleteResult, deliver func() bool) {
+	d := requestDelivery(r)
+	if out.CommandID != "" || out.Outcome != 0 || out.Replayed || d == nil {
+		reject(w, r, identityhttp.ErrUnavailable)
+		return
+	}
+	d.render(w, r, alreadyDeletedResponse{AlreadyDeleted: true}, deliver)
 }

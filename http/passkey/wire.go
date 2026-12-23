@@ -109,7 +109,9 @@ func passkeyWire(c FeatureConfig, name string) *identityhttp.WireOperation {
 	var success any
 	switch {
 	case deletion:
-		success = wireObject([]string{"commandID", "commitOutcome", "replayed"}, map[string]any{"commandID": wireID(), "commitOutcome": map[string]any{"const": "committed"}, "replayed": map[string]any{"type": "boolean"}})
+		metadata := wireObject([]string{"commandID", "commitOutcome", "replayed"}, map[string]any{"commandID": wireID(), "commitOutcome": map[string]any{"const": "committed"}, "replayed": map[string]any{"type": "boolean"}})
+		alreadyDeleted := wireObject([]string{"alreadyDeleted"}, map[string]any{"alreadyDeleted": map[string]any{"const": true}})
+		success = map[string]any{"oneOf": []any{metadata, alreadyDeleted}}
 		if c.SessionDeletion != nil {
 			success = sessionDeletionResultWire()
 		}

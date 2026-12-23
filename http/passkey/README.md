@@ -287,6 +287,12 @@ original password session: it remains usable for authorized metadata-only
 retries. Unknown outcomes do not establish rollback and disclose only validated
 original durability metadata. No removed credential projection is returned.
 
+A fresh key for the caller's own already removed reference returns
+`200 {"alreadyDeleted":true}` when the native owner reports
+`passkey.ErrAlreadyDeleted`, with no command or cookie change. The matching
+original key still returns its committed metadata, and an unowned or unknown
+reference keeps the generic denial.
+
 ## Rates, responses and retries
 
 Options admit the shared IP budget before device/proof crypto; identified
