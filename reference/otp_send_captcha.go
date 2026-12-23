@@ -57,8 +57,11 @@ func selectOTPSendCaptchaRisk(c StoreConfiguration) (StoreConfiguration, error) 
 
 // OTPSendCaptchaService sends only through the selected native owner. Empty
 // locales keeps the configured delivery language.
+// CaptchaRejected reports a definite provider rejection whose key is usable
+// again at once.
 type OTPSendCaptchaService interface {
 	SendWithLocalesAndCaptcha(context.Context, otp.SendRequest, []string, []byte) (otp.SendResult, error)
+	CaptchaRejected(error) bool
 }
 
 // OTPSendCaptcha returns a lifetime-guarded handle only for explicit selection.
@@ -86,4 +89,11 @@ func (f composedOTP) SendWithLocalesAndCaptcha(ctx context.Context, r otp.SendRe
 	}
 	// Never discard the native result on cancellation; see Send.
 	return f.state.features.otp.SendWithLocalesAndCaptcha(w, r, locales, token)
+}
+
+// CaptchaRejected classifies only the selected native owner's rejection.
+func (f composedOTP) CaptchaRejected(err error) bool {
+	f.state.mu.Lock()
+	defer f.state.mu.Unlock()
+	return f.state.features != nil && f.state.features.otpSendCaptcha && f.state.features.otp != nil && f.state.features.otp.CaptchaRejected(err)
 }

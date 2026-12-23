@@ -251,7 +251,7 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Co
 	// corrected token. Both recipients behave alike.
 	rejectedKnown := send(known, knownBrowser, "registered@example.invalid", "rejected-proof", "otp-send-captcha-known")
 	rejectedUnknown := send(unknown, unknownBrowser, "absent@example.invalid", "rejected-proof", "otp-send-captcha-unknown")
-	if rejectedKnown.status != http.StatusForbidden || rejectedKnown.sent.Accepted || rejectedKnown.sent.CommitOutcome != "not_committed" || rejectedKnown.sent.Error != "denied" ||
+	if rejectedKnown.status != http.StatusForbidden || rejectedKnown.sent.Accepted || rejectedKnown.sent.CommitOutcome != "not_committed" || rejectedKnown.sent.Error != "captcha_rejected" ||
 		public(rejectedKnown) != public(rejectedUnknown) || j.verifies.Load() != 4 || facts() != initial {
 		t.Fatal("rejected CAPTCHA was not a definite effect-free denial, or revealed the recipient", public(rejectedKnown), public(rejectedUnknown), j.verifies.Load(), facts(), initial)
 	}
