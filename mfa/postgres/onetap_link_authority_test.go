@@ -127,8 +127,12 @@ func TestOneTapLinkFactorScopeIsExact(t *testing.T) {
 				t.Fatal("substituted original binding admitted")
 			}
 			for name, mutate := range map[string]func(*identity.FeatureCommandSpec, *kernel.FeatureRegistration, *kernel.LifecyclePlan){
-				"other-actor":   func(s *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) { s.Binding.ActorID = "other-user" },
-				"service-actor": func(s *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) { s.Binding.ActorKind = authorization.SubjectServiceAccount },
+				"other-actor": func(s *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+					s.Binding.ActorID = "other-user"
+				},
+				"service-actor": func(s *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+					s.Binding.ActorKind = authorization.SubjectServiceAccount
+				},
 				"anonymous": func(s *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
 					s.Operation.SubjectRequirement = identity.FeatureSubjectAnonymousFlow
 					s.Binding.UserID, s.Binding.AnonymousFlowID = "", "anonymous"
@@ -140,14 +144,30 @@ func TestOneTapLinkFactorScopeIsExact(t *testing.T) {
 				"schema-version": func(s *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
 					s.Operation.SchemaVersion, s.Binding.SchemaVersion = 2, 2
 				},
-				"operation-owner": func(s *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) { s.Operation.Owner = "identity/oauth" },
-				"owner":           func(_ *identity.FeatureCommandSpec, f *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) { f.Contributor.Owner = "sso/postgres" },
-				"contract":        func(_ *identity.FeatureCommandSpec, f *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) { f.Contributor.ContractID += ".alias" },
-				"owner-version":   func(_ *identity.FeatureCommandSpec, f *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) { f.Contributor.Version = 2 },
-				"event":           func(_ *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) { l.EventType = "session.created.v1" },
-				"event-index":     func(_ *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) { l.EventIndex = 1 },
-				"before-version":  func(_ *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) { l.BeforeVersion++ },
-				"after-version":   func(_ *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) { l.AfterVersion++ },
+				"operation-owner": func(s *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+					s.Operation.Owner = "identity/oauth"
+				},
+				"owner": func(_ *identity.FeatureCommandSpec, f *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+					f.Contributor.Owner = "sso/postgres"
+				},
+				"contract": func(_ *identity.FeatureCommandSpec, f *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+					f.Contributor.ContractID += ".alias"
+				},
+				"owner-version": func(_ *identity.FeatureCommandSpec, f *kernel.FeatureRegistration, _ *kernel.LifecyclePlan) {
+					f.Contributor.Version = 2
+				},
+				"event": func(_ *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) {
+					l.EventType = "session.created.v1"
+				},
+				"event-index": func(_ *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) {
+					l.EventIndex = 1
+				},
+				"before-version": func(_ *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) {
+					l.BeforeVersion++
+				},
+				"after-version": func(_ *identity.FeatureCommandSpec, _ *kernel.FeatureRegistration, l *kernel.LifecyclePlan) {
+					l.AfterVersion++
+				},
 			} {
 				t.Run(name, func(t *testing.T) {
 					s, f, l := oneTapLinkFactorFixture(t, callback)

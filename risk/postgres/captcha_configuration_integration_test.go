@@ -261,7 +261,7 @@ func TestCaptchaConfigurationChangeNativeProduction(t *testing.T) {
 			}
 			nextConfig.Clock = time.Now
 			testNativeCaptchaUse(t, ctx, pool, nextRepo, nextConfig, nextIssue, nextRecord, "native-domain-success")
-				configurationIssue(t, ctx, nextIssuer, flow, "before-change", risk.EvidenceDenied)
+			configurationIssue(t, ctx, nextIssuer, flow, "before-change", risk.EvidenceDenied)
 		})
 	}
 }

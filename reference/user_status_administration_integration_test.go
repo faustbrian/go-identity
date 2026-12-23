@@ -3,12 +3,12 @@
 package reference_test
 
 import (
-	"sync/atomic"
 	"context"
 	"errors"
 	"net/http"
 	"reflect"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 

@@ -47,6 +47,7 @@ type PasswordResetConfig struct {
 func (PasswordResetConfig) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("otphttp.PasswordResetConfig(redacted)"))
 }
+
 // MarshalJSON rejects implicit deployment export.
 func (PasswordResetConfig) MarshalJSON() ([]byte, error) { return nil, otp.ErrSensitiveSerialization }
 

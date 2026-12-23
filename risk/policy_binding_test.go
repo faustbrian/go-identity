@@ -116,8 +116,8 @@ func TestPolicyBindingPreservesExecutableSignalOrder(t *testing.T) {
 func TestPolicyBindingCoversEveryCurrentDefinitionSelection(t *testing.T) {
 	base := testPolicy(t)
 	for name, edit := range map[string]func(*policyState){
-		"limits":                 func(s *policyState) { s.limits.MaxLimit-- },
-		"hibp ttl":               func(s *policyState) { s.hibpTTL = time.Minute },
+		"limits":   func(s *policyState) { s.limits.MaxLimit-- },
+		"hibp ttl": func(s *policyState) { s.hibpTTL = time.Minute },
 		//glippy:ignore missing-enum-map-key -- a one-action selection is the edit under test.
 		"hibp operations":        func(s *policyState) { s.hibpOperations = map[Action]bool{"identity.password.change": true} },
 		"passkey discovery":      func(s *policyState) { s.passkeyDiscovery = true },

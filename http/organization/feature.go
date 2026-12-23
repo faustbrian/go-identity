@@ -247,7 +247,7 @@ type Config struct {
 	// on the selected MemberUpdate route. MemberUpdater still serves bodies
 	// without them.
 	MemberRoles MemberRolesUpdater
-	Invitations       InvitationReader
+	Invitations InvitationReader
 	// RecipientInvitationDetails explicitly enables view=recipient on the
 	// selected InvitationGet route. Omission retains its manager-only contract;
 	// the existing Invitations owner is still required for the default view.
