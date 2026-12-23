@@ -121,12 +121,13 @@ func siteFixtureWithProvisioning(t *testing.T, ctx context.Context, production b
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		// Vet first, so the drop keeps its own cleanup budget.
+		vetRiskDatabase(t, name)
 		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		if err := pool.Close(cleanup); err != nil {
 			t.Error(err)
 		}
-		vetRiskDatabase(t, name)
 		if _, err := admin.Exec(cleanup, "DROP DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 			t.Error(err)
 		}

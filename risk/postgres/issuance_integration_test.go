@@ -196,9 +196,10 @@ func TestIssuedEvidenceSameWorkIntegration(t *testing.T) {
 	}
 	ownedAuditRoles := false
 	defer func() {
+		// Vet first, so the drop keeps its own cleanup budget.
+		vetRiskDatabase(t, name)
 		c, s := context.WithTimeout(context.Background(), 3*time.Second)
 		defer s()
-		vetRiskDatabase(t, name)
 		if _, e := admin.Exec(c, "DROP DATABASE "+quoted); e != nil {
 			t.Error("database cleanup")
 		}
