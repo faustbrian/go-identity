@@ -38,3 +38,9 @@ func TestRiskGlobalConsumerMigrationReplacesShapeThenValidates(t *testing.T) {
 		t.Fatal("nil context accepted")
 	}
 }
+
+func TestRiskGlobalLogoutConsumerSQLDiffersOnlyInEvent(t *testing.T) {
+	if strings.Replace(lockRiskGlobalLogoutConsumerSQL, "authority.global_logged_out.v1", "authority.global_compromised.v1", 1) != lockRiskGlobalConsumerSQL {
+		t.Fatal("logout consumer lock diverged from the compromise lock beyond its event")
+	}
+}

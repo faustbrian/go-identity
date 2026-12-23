@@ -294,9 +294,43 @@ func TestRiskGlobalConsumerRefusesLogoutCascade(t *testing.T) {
 		t.Fatal("compromise acknowledgement accepted a logout cascade", err)
 	}
 	_ = tx.Rollback(ctx)
+	// The logout acknowledgement admits exactly this cascade, once.
+	tx, err = pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acked, err := AcknowledgeRiskGlobalLogoutConsumer(ctx, tx, scope, contract)
+	if err != nil || acked.AcknowledgedAt.IsZero() {
+		t.Fatal("logout acknowledgement failed", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tx, err = pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := AcknowledgeRiskGlobalLogoutConsumer(ctx, tx, scope, contract)
+	if err != nil || !replay.AcknowledgedAt.Equal(acked.AcknowledgedAt) {
+		t.Fatal("logout acknowledgement replay changed the original", err)
+	}
+	_ = tx.Rollback(ctx)
 	// No global cascade can terminalize today: the cascade row admits only
 	// 'pending', so unacknowledged logout consumers block no completion.
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity.global_authority_cascades SET state='completed' WHERE cascade_id=$1`, string(scope.CascadeID)); err == nil {
 		t.Fatal("a global cascade reached a terminal state")
+	}
+}
+
+func TestRiskGlobalLogoutConsumerRefusesCompromiseCascade(t *testing.T) {
+	ctx, pool, scope, contract, _ := riskGlobalCompromise(t)
+	tx, err := pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var forbidden identity.ForbiddenError
+	if _, err := AcknowledgeRiskGlobalLogoutConsumer(ctx, tx, scope, contract); !errors.As(err, &forbidden) {
+		t.Fatal("logout acknowledgement accepted a compromise cascade", err)
 	}
 }

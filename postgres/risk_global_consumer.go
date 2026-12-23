@@ -46,6 +46,16 @@ func (RiskGlobalConsumerAdmission) Format(s fmt.State, _ rune) {
 // with the matching frozen contract is accepted; a later global advance does
 // not replace this source.
 func LockRiskGlobalConsumer(ctx context.Context, tx pgx.Tx, scope RiskGlobalConsumerScope, contract StatusConsumerContract) (RiskGlobalConsumerAdmission, error) {
+	return lockRiskGlobalConsumer(ctx, tx, scope, contract, lockRiskGlobalConsumerSQL)
+}
+
+// LockRiskGlobalLogoutConsumer is LockRiskGlobalConsumer for the original
+// authority.global_logged_out.v1 cascade. A compromise cascade never admits.
+func LockRiskGlobalLogoutConsumer(ctx context.Context, tx pgx.Tx, scope RiskGlobalConsumerScope, contract StatusConsumerContract) (RiskGlobalConsumerAdmission, error) {
+	return lockRiskGlobalConsumer(ctx, tx, scope, contract, lockRiskGlobalLogoutConsumerSQL)
+}
+
+func lockRiskGlobalConsumer(ctx context.Context, tx pgx.Tx, scope RiskGlobalConsumerScope, contract StatusConsumerContract, query string) (RiskGlobalConsumerAdmission, error) {
 	var zero RiskGlobalConsumerAdmission
 	_, cascadeErr := identity.ParseCascadeID(string(scope.CascadeID))
 	_, commandErr := identity.ParseCommandID(string(scope.SourceCommandID))
@@ -58,7 +68,7 @@ func LockRiskGlobalConsumer(ctx context.Context, tx pgx.Tx, scope RiskGlobalCons
 	var fingerprint []byte
 	var requested time.Time
 	var acknowledged *time.Time
-	err := tx.QueryRow(ctx, lockRiskGlobalConsumerSQL, scope.AuthorityID, string(scope.CascadeID), command).Scan(&before, &after, &requested, &event, &version, &fingerprint, &state, &acknowledged)
+	err := tx.QueryRow(ctx, query, scope.AuthorityID, string(scope.CascadeID), command).Scan(&before, &after, &requested, &event, &version, &fingerprint, &state, &acknowledged)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return zero, identity.ForbiddenError{}
 	}
@@ -88,7 +98,19 @@ func LockRiskGlobalConsumer(ctx context.Context, tx pgx.Tx, scope RiskGlobalCons
 // original acknowledgement. Commit belongs to the caller; read back an
 // unknown commit through LockRiskGlobalConsumer.
 func AcknowledgeRiskGlobalConsumer(ctx context.Context, tx pgx.Tx, scope RiskGlobalConsumerScope, contract StatusConsumerContract) (RiskGlobalConsumerAdmission, error) {
-	admission, err := LockRiskGlobalConsumer(ctx, tx, scope, contract)
+	return acknowledgeRiskGlobalConsumer(ctx, tx, scope, contract, lockRiskGlobalConsumerSQL)
+}
+
+// AcknowledgeRiskGlobalLogoutConsumer is AcknowledgeRiskGlobalConsumer for the
+// original authority.global_logged_out.v1 cascade, under the same proof-only
+// closure: identity/risk binds no global authority, so logout changes nothing
+// it owns. A compromise cascade never admits.
+func AcknowledgeRiskGlobalLogoutConsumer(ctx context.Context, tx pgx.Tx, scope RiskGlobalConsumerScope, contract StatusConsumerContract) (RiskGlobalConsumerAdmission, error) {
+	return acknowledgeRiskGlobalConsumer(ctx, tx, scope, contract, lockRiskGlobalLogoutConsumerSQL)
+}
+
+func acknowledgeRiskGlobalConsumer(ctx context.Context, tx pgx.Tx, scope RiskGlobalConsumerScope, contract StatusConsumerContract, query string) (RiskGlobalConsumerAdmission, error) {
+	admission, err := lockRiskGlobalConsumer(ctx, tx, scope, contract, query)
 	if err != nil || !admission.AcknowledgedAt.IsZero() {
 		return admission, err
 	}
@@ -109,6 +131,17 @@ const lockRiskGlobalConsumerSQL = `SELECT c.before_version::text,c.after_version
  JOIN identity.commands j ON (j.tenant_id,j.purpose,j.command_id)=(c.partition_id,c.operation,c.command_key)
  WHERE c.authority_id=$1 AND c.cascade_id=$2 AND c.command_key=$3 AND c.generation=1
  AND c.manifest_version='identity-lifecycle-consumers-v1' AND c.event_type='authority.global_compromised.v1'
+ AND c.state='pending' AND g.version>=c.after_version AND j.state='committed'
+ AND m.consumer_id='identity/risk' FOR UPDATE OF m FOR SHARE OF g`
+
+const lockRiskGlobalLogoutConsumerSQL = `SELECT c.before_version::text,c.after_version::text,c.requested_at,c.event_id,
+ m.contract_version,m.contract_fingerprint,m.state,m.acknowledged_at
+ FROM identity.global_authority_cascades c
+ JOIN identity.global_authority_consumers m USING(cascade_id)
+ JOIN identity.global_authorities g ON g.authority_id=c.authority_id
+ JOIN identity.commands j ON (j.tenant_id,j.purpose,j.command_id)=(c.partition_id,c.operation,c.command_key)
+ WHERE c.authority_id=$1 AND c.cascade_id=$2 AND c.command_key=$3 AND c.generation=1
+ AND c.manifest_version='identity-lifecycle-consumers-v1' AND c.event_type='authority.global_logged_out.v1'
  AND c.state='pending' AND g.version>=c.after_version AND j.state='committed'
  AND m.consumer_id='identity/risk' FOR UPDATE OF m FOR SHARE OF g`
 

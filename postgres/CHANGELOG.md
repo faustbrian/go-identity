@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `LockRiskGlobalLogoutConsumer` and `AcknowledgeRiskGlobalLogoutConsumer`,
+  the identity/risk consumer's proof-only acknowledgement of an
+  `authority.global_logged_out.v1` cascade, refusing compromise cascades and
+  vice versa.
+
 - Resolve keyed administrator suspend and restore through
   `ResolveAdminStatusKey`: suspend binds a reason and optional expiry, restore
   the caller's exact expected version.
