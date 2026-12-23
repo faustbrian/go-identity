@@ -461,6 +461,16 @@ func (p *referenceSocialOIDCPolicy) Decide(ctx context.Context, c authorization.
 				r.Resource.Type == "identity.request-admission" && r.Resource.ID == authorization.ResourceID(r.Action)) {
 				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 			}
+		case "identity.oauth.logout-start":
+			self := r.Subject.Kind == authorization.SubjectUser && (r.Resource.Type == "identity.user" && string(r.Resource.ID) == string(r.Subject.ID) ||
+				r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action))
+			if self {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
+		case "identity.oauth.logout-complete":
+			if p.actor != "" && r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == p.actor && r.Resource.Type == "identity.user" && r.Resource.ID != "" {
+				return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+			}
 		case "identity.account.link-start", "identity.account.link-token", "identity.account.unlink", "identity.oauth.signin-start", "identity.oauth.callback":
 			self := r.Subject.Kind == authorization.SubjectUser && r.Resource.Type == "identity.user" && string(r.Resource.ID) == string(r.Subject.ID)
 			admission := p.actor != "" && r.Subject.Kind == authorization.SubjectServiceAccount && r.Subject.ID == p.actor && r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action)
@@ -541,6 +551,9 @@ type referenceSocialOIDCIssuer struct {
 	formPostRedirect string
 	// formPostClaims edits the front-channel ID token claims when set.
 	formPostClaims atomic.Pointer[func(map[string]any)]
+	// logoutError makes the next end-session return report a provider error.
+	logoutError atomic.Bool
+	logouts     atomic.Int32
 }
 
 func configureReferenceSocialOIDC(t *testing.T, c *reference.StoreConfiguration, origin string, linkOnly, postAuthentication bool, proxyRedirect ...string) *referenceSocialOIDCIssuer {
@@ -555,11 +568,7 @@ func configureReferenceSocialOIDC(t *testing.T, c *reference.StoreConfiguration,
 	}
 	p.server = httptest.NewTLSServer(http.HandlerFunc(p.serve))
 	t.Cleanup(p.server.Close)
-	providerConfig := oauth.OIDCConfig{ID: "reference-oidc", Version: 1, Issuer: p.server.URL, AuthorizationEndpoint: p.server.URL + "/authorize", TokenEndpoint: p.server.URL + "/token", RedirectURI: p.redirect, ClientID: "reference-social-client", ClientAuthentication: oauth.PublicClient, Scopes: []string{"openid", "profile"}, Algorithms: []string{"ES256"}, KeySet: p, HTTPClient: p.server.Client(), Timeout: 2 * time.Second, PlatformAudiences: []string{referencePlatformAudience}}
-	if postAuthentication {
-		providerConfig.ClientAuthentication = oauth.ClientAuthentication("client_secret_post")
-		providerConfig.ClientSecret = []byte("reference-post-credential:+ & value")
-	}
+	providerConfig := p.providerConfig(postAuthentication)
 	provider, err := oauth.NewOIDCProvider(providerConfig)
 	clear(providerConfig.ClientSecret)
 	if err != nil {
@@ -569,6 +578,16 @@ func configureReferenceSocialOIDC(t *testing.T, c *reference.StoreConfiguration,
 	configureReferenceSocialLink(t, c, origin, provider)
 	c.HTTPSocialOAuth = &reference.HTTPSocialOAuthConfiguration{LinkStart: true, SigninStart: !linkOnly, Callback: true}
 	return p
+}
+
+// providerConfig is the controlled provider's selected OIDC profile.
+func (p *referenceSocialOIDCIssuer) providerConfig(postAuthentication bool) oauth.OIDCConfig {
+	c := oauth.OIDCConfig{ID: "reference-oidc", Version: 1, Issuer: p.server.URL, AuthorizationEndpoint: p.server.URL + "/authorize", TokenEndpoint: p.server.URL + "/token", RedirectURI: p.redirect, ClientID: "reference-social-client", ClientAuthentication: oauth.PublicClient, Scopes: []string{"openid", "profile"}, Algorithms: []string{"ES256"}, KeySet: p, HTTPClient: p.server.Client(), Timeout: 2 * time.Second, PlatformAudiences: []string{referencePlatformAudience}}
+	if postAuthentication {
+		c.ClientAuthentication = oauth.ClientAuthentication("client_secret_post")
+		c.ClientSecret = []byte("reference-post-credential:+ & value")
+	}
+	return c
 }
 
 func configureReferenceSocialLink(t *testing.T, c *reference.StoreConfiguration, origin string, provider oauth.Provider) {
@@ -587,6 +606,22 @@ func configureReferenceSocialLink(t *testing.T, c *reference.StoreConfiguration,
 
 func (p *referenceSocialOIDCIssuer) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/logout" && r.Method == http.MethodGet {
+		// RP-Initiated Logout: return to the registered callback with state.
+		p.logouts.Add(1)
+		q := r.URL.Query()
+		if q.Get("client_id") != "reference-social-client" || len(q.Get("state")) != 43 || q.Get("post_logout_redirect_uri") == "" || q.Has("id_token_hint") || len(q) != 3 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		back := url.Values{"state": {q.Get("state")}}
+		if p.logoutError.Swap(false) {
+			back.Set("error", "server_error")
+			back.Set("error_description", "<b>provider text</b>")
+		}
+		http.Redirect(w, r, q.Get("post_logout_redirect_uri")+"?"+back.Encode(), http.StatusSeeOther)
+		return
+	}
 	if r.URL.Path == "/authorize" && r.Method == http.MethodGet {
 		q := r.URL.Query()
 		redirect := q.Get("redirect_uri")

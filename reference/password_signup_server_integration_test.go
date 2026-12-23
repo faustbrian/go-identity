@@ -756,6 +756,8 @@ type signupGraphExtensions struct {
 	socialOIDCUnlinkHTTPS                bool
 	linkedAccountList                    bool
 	socialOIDCHTTPSignin                 bool
+	socialOIDCLogout                     bool
+	socialOIDCLogoutLater                bool
 	socialOIDCHTTPSigninToken            bool
 	socialOIDCHTTPPopup                  bool
 	socialOIDCPopupRefusals              bool
@@ -3238,6 +3240,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.HTTPSocialOAuth.Popup = true
 		rejectReferenceSigninToken(t, &c, extensions.socialOIDCPopupReject)
 	}
+	if extensions.socialOIDCLogout {
+		configureReferenceSocialLogout(t, &c, socialIssuer)
+	}
 	if extensions.socialOIDCHTTPSigninToken {
 		c.HTTPSocialOAuth.SigninToken = true
 		rejectReferenceSigninToken(t, &c, extensions.socialOIDCSigninTokenReject)
@@ -4349,6 +4354,12 @@ END $$`); err != nil {
 	}
 	wantOperations := 8
 	if extensions.bearerIssuance != nil {
+		wantOperations += 2
+	}
+	if seen["identity.oauth.logout-start"] != extensions.socialOIDCLogout || seen["identity.oauth.logout-complete"] != extensions.socialOIDCLogout {
+		t.Fatal("OAuth logout OpenAPI differs from explicit HTTP selection")
+	}
+	if extensions.socialOIDCLogout {
 		wantOperations += 2
 	}
 	if seen["identity.account.provider-info"] != extensions.socialProviderInfoHTTPS {
@@ -5612,6 +5623,12 @@ END $$`); err != nil {
 		}
 		if extensions.enterpriseOIDCLogout {
 			proveReferenceEnterpriseOIDCLogoutJourney(t, ctx, client, origin, features, enterpriseIssuer, selected, enterpriseLogoutRequests)
+			if extensions.socialOIDCLogout {
+				proveReferenceLogoutPurposes(t, ctx, deps, c.Session.Native.Execution.Repository.Schema)
+			}
+			if extensions.socialOIDCLogoutLater {
+				proveReferenceEnterpriseAllowsLaterSocialLogout(t, ctx, c, deps, config, selected, workerConfigs, modules, origin)
+			}
 			return
 		}
 		if extensions.auditExportHTTPS {
@@ -6545,6 +6562,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				} else {
 					proveReferenceSocialSigninHTTP(t, ctx, client, network.URL, origin, socialIssuer, user, extensions.socialOIDCHTTPRemember, extensions.socialOIDCHTTPDenial)
 				}
+			}
+			if extensions.socialOIDCLogout {
+				proveReferenceSocialLogoutHTTP(t, ctx, client, network.URL, origin, socialIssuer, user)
 			}
 			if (extensions.socialOIDCFailure == socialAttachedProofExpiry || extensions.socialOIDCFailure == socialAttachedRPExpiry) && !f.completionFault.hit.Load() {
 				t.Fatal("callback never lost its actual attachment COMMIT acknowledgement")

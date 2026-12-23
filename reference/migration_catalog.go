@@ -196,6 +196,12 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	// Social logout expands the same session_revocations CHECK, so it follows
+	// every enterprise logout expansion and names the last one as predecessor.
+	catalog, err = s.socialLogoutMigrationCatalog(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
 	catalog, err = s.oneTapMigrationCatalog(ctx, catalog)
 	if err != nil {
 		return nil, err

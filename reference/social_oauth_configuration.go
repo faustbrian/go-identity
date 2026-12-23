@@ -45,6 +45,9 @@ type SocialOAuthConfiguration struct {
 	Signin                                    *SocialOAuthSigninConfiguration
 	Unlink                                    *SocialOAuthUnlinkConfiguration
 	Refresh                                   *SocialOAuthRefreshConfiguration
+	// Logout selects OAuth RP-Initiated Logout for sessions the selected
+	// Signin issued. It requires Signin.
+	Logout *SocialOAuthLogoutConfiguration
 	// AccessTokenRate explicitly enables native stored-token disclosure. The
 	// borrowed policy is required for every direct invocation, including retry.
 	AccessTokenRate oauthpg.ProviderAccessTokenRateAdmission
@@ -89,6 +92,9 @@ type HTTPSocialOAuthConfiguration struct {
 	// token. It requires LinkStart and a generic OIDC provider with platform
 	// audiences.
 	LinkToken bool
+	// Logout adds POST /v1/oauth/logout-start and GET
+	// /v1/oauth/logout-complete. It requires the native Logout selection.
+	Logout bool
 }
 
 type socialOAuthState struct {
@@ -109,6 +115,7 @@ type socialOAuthState struct {
 	refresh                 *oauthpg.ProviderRefreshService
 	refreshHistory          bool
 	accessToken             *oauthpg.ProviderAccessTokenService
+	logout                  *socialLogoutState
 	sessionNow              func() time.Time
 }
 
@@ -131,7 +138,7 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 	}
 	if c.HTTPSocialOAuth != nil {
 		h := *c.HTTPSocialOAuth
-		if !h.LinkStart && !h.SigninStart && !h.Callback && !h.Refresh && !h.ProviderInfo && !h.AccessToken || len(n.Providers) != 1 || c.HTTPRate == nil {
+		if !h.LinkStart && !h.SigninStart && !h.Callback && !h.Refresh && !h.ProviderInfo && !h.AccessToken && !h.Logout || len(n.Providers) != 1 || c.HTTPRate == nil {
 			return nil, invalid
 		}
 		// A query provider completes at the shared callback; a form_post
@@ -161,6 +168,9 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 			return nil, invalid
 		}
 		if h.AccessToken && n.AccessTokenRate == nil {
+			return nil, invalid
+		}
+		if h.Logout && n.Logout == nil {
 			return nil, invalid
 		}
 	}
@@ -193,6 +203,9 @@ func composeSocialOAuth(c StoreConfiguration, d ReferenceDependencies, selectedS
 		if err != nil {
 			return nil, err
 		}
+	}
+	if s.logout, err = composeSocialLogout(c, d); err != nil {
+		return nil, err
 	}
 	if n.AccessTokenRate != nil {
 		s.accessToken, err = oauthpg.NewProviderAccessTokenService(owner, n.AccessTokenRate)

@@ -108,6 +108,19 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 		return nil, err
 	}
 	ops := feature.Operations()
+	if n.http.Logout {
+		if n.logout == nil {
+			return nil, identity.InvalidInputError{Field: "reference_http_social_logout"}
+		}
+		logout, err := oauthhttp.NewLogoutFeature(oauthhttp.LogoutConfig{
+			Network: network, Service: logoutHTTP{owner: n.logout.service}, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie,
+			Origin: identityhttp.Origin(n.origin), FinalRedirectAllowlist: n.logout.finals, MaximumDuration: n.duration,
+		})
+		if err != nil {
+			return nil, err
+		}
+		ops = append(ops, logout.Operations()...)
+	}
 	for i := range ops {
 		ops[i].Handler = s.guardSessionLifetime(ops[i].Handler)
 	}
