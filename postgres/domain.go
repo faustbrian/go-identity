@@ -729,7 +729,7 @@ func (c *Coordinator) Abort(w Work, cause error) (identity.CommandResult, error)
 		if r.plan.lifecycle != nil {
 			before = strconv.FormatUint(r.plan.lifecycle.BeforeVersion, 10)
 		} else if w.state.binding.OperationID != identity.DirectoryUserImportOperation && !breakGlassAuditOnlySelected(r.plan.feature) &&
-			!privacyDownloadAuditOnlySelected(r.plan.feature) && !privacyExportCancellationSelected(r.plan.feature) &&
+			!privacyDownloadAuditOnlySelected(r.plan.feature) && !privacyExportCancellationSelected(r.plan.feature) && w.state.binding.OperationID != identity.DeletionRequestOperation &&
 			!scimManagedReconcileDryRunSelected(r.plan.feature) && !scimManagedReconcileWithdrawalSelected(r.plan.feature) && !scimManagedReconcileApplySelected(r.plan.feature) && !oauthAccountAccessTokenSelected(r.plan.feature) && !sessionBearerSelected(r.plan.feature) && r.plan.scimBulkDenial == 0 {
 			complete = false
 		}

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `DeletionService` journals a definite refusal inside its Work, such as a
+  spent password proof on a new request or a version that moves under the
+  user lock on confirm, as denied and returns `ForbiddenError` (HTTP 403);
+  it returned `UnavailableError`, which HTTP answered as a 503 outage. A
+  request journals every abort class; a replay returns it (`ForbiddenError`,
+  `UnavailableError`, `CancelledError` or `DeadlineExceededError`). A
+  confirmation journals only denials and conflicts, which spend it; an
+  outage inside its Work returns `UnknownCommitError` and leaves the journal
+  pending with the capability reserved, so repeating the same confirmation
+  completes it.
+
 - `ExecutePreparedFeature` refuses a hook-selected operation's command that
   no request key mapped for its tenant, actor and route
   (`CoordinatorConfig.HookOperations`), before any

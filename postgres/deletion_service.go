@@ -173,6 +173,7 @@ func (s *DeletionService[Authentication]) Request(ctx context.Context, command i
 	r, res, err := s.reserve(bounded, command, spec.Binding, plan)
 	result = res
 	if err != nil || r.state == nil {
+		result, err = s.terminalReplay(bounded, spec.Binding, result, err)
 		return result, proof, err
 	}
 	w, err := c.Begin(bounded, r)
@@ -186,6 +187,13 @@ func (s *DeletionService[Authentication]) Request(ctx context.Context, command i
 		}
 	}()
 	w.state.deletion = &deletionWorkProgress{deadline: deadline}
+	// A definite refusal inside Work, such as a spent password proof, is
+	// journaled as denied, not reported as an outage.
+	if err = stageDeletionAbortAudits(bounded, w, 0, deletionRequestAbortClasses); err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
+		result, err = c.Abort(w, err)
+		return result, proof, err
+	}
 	if err = runDeletionAdmission(bounded, w, spec, true, primary.CheckDeletion); err != nil {
 		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		result, err = c.Abort(w, err)
@@ -242,6 +250,13 @@ func (s *DeletionService[Authentication]) Confirm(ctx context.Context, command i
 	}
 	spec, ok := command.ConfirmDeletion()
 	proof, hasProof := command.DeletionConfirmationProof()
+	// An outage inside Work leaves the journal pending: the outcome is
+	// unknown, and repeating the same confirmation takes the reservation over.
+	defer func() {
+		if err != nil && result.Outcome == identity.CommitOutcomeUnknown {
+			err = identity.UnknownCommitError{CommandID: spec.Binding.CommandID}
+		}
+	}()
 	if !ok || !hasProof || !s.matches(spec.Request) {
 		return result, identity.ForbiddenError{}
 	}
@@ -283,7 +298,7 @@ func (s *DeletionService[Authentication]) Confirm(ctx context.Context, command i
 	r, res, err := s.reserve(bounded, command, spec.Binding, plan)
 	result = res
 	if err != nil || r.state == nil {
-		return result, err
+		return s.terminalReplay(bounded, spec.Binding, result, err)
 	}
 	w, err := c.Begin(bounded, r)
 	if err != nil {
@@ -296,6 +311,10 @@ func (s *DeletionService[Authentication]) Confirm(ctx context.Context, command i
 		}
 	}()
 	w.state.deletion = &deletionWorkProgress{deadline: deadline}
+	if err = stageDeletionAbortAudits(bounded, w, lifecycle.BeforeVersion, deletionConfirmAbortClasses); err != nil {
+		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
+		return c.Abort(w, err)
+	}
 	if err = runDeletionAdmission(bounded, w, spec.Request, false, primary.CheckDeletion); err != nil {
 		//glippy:ignore callee-drops-context -- Abort must survive caller cancellation and bounds rollback/terminalization with maximumDuration.
 		return c.Abort(w, err)
@@ -475,4 +494,63 @@ func requireDeletionFresh(ctx context.Context, w Work) error {
 		return w.fail(ctx, identity.ForbiddenError{})
 	}
 	return nil
+}
+
+// A request journals every abort class: a retry uses a new key. A
+// confirmation journals only definite refusals, which spend it. An outage
+// class stays unstaged, so Abort answers unknown and leaves the journal
+// pending with the capability reserved: repeating the same confirmation
+// takes the reservation over and runs again.
+var (
+	deletionRequestAbortClasses = []string{"denied", "conflict", "cancelled", "deadline-exceeded", "dependency-failure"}
+	deletionConfirmAbortClasses = []string{"denied", "conflict"}
+)
+
+// stageDeletionAbortAudits prepares the no-change audit each listed abort
+// class journals, so a refusal inside Work answers as itself.
+func stageDeletionAbortAudits(ctx context.Context, w Work, before uint64, classes []string) error {
+	now, err := w.DatabaseTime(ctx)
+	if err != nil {
+		return err
+	}
+	w.state.execution.abortAudits = make(map[string]audit.Record, len(classes))
+	for _, class := range classes {
+		record, err := securityMutationAudit(ctx, w.state.binding, before, before, now, class, w.state.binding.OperationID, "user", string(w.state.binding.UserID), "protected", false)
+		if err != nil {
+			return err
+		}
+		w.state.execution.abortAudits[class] = record
+	}
+	return nil
+}
+
+// terminalReplay answers a replayed aborted command with its journaled class.
+// Reservation returns such a replay as NotCommitted without an error; the
+// class-carrying receipt read restores ForbiddenError for a denial and
+// UnavailableError, CancelledError or DeadlineExceededError for the others.
+func (s *DeletionService[Authentication]) terminalReplay(ctx context.Context, b identity.CommandBinding, result identity.CommandResult, err error) (identity.CommandResult, error) {
+	if err != nil || result.Outcome != identity.CommitOutcomeNotCommitted {
+		return result, err
+	}
+	c := s.owner.coordinator
+	tx, err := c.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return result, readFailure(ctx, err)
+	}
+	defer func() {
+		//glippy:ignore context/no-background -- Rollback must survive caller cancellation; maximumDuration bounds this detached cleanup.
+		cleanup, cancel := context.WithTimeout(context.Background(), c.maximumDuration)
+		defer cancel()
+		_ = tx.Rollback(cleanup)
+	}()
+	key, _ := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
+	observed, err := readRecoveryObservation(ctx, tx, key)
+	if err != nil {
+		return result, readFailure(ctx, err)
+	}
+	replayed, err := commandReceipt(creationRecoveryQuery(b), observed, nil)
+	if replayed.Binding != b || replayed.Outcome != identity.CommitOutcomeNotCommitted {
+		return result, identity.UnavailableError{}
+	}
+	return replayed, err
 }
