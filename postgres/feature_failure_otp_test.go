@@ -11,11 +11,11 @@ func TestOTPSendLimitedCodeScope(t *testing.T) {
 	code := FeatureFailureOTPSendLimited
 	send := otpIssuanceOperations[0]
 	preauth := otpIssuanceOperations[1]
-	if !code.valid() || !featureFailureCodeAllowed(send, code) || !featureFailureCodeAllowed(preauth, code) {
+	if !code.valid() || !featureFailureCodeAllowed(send, code) || !featureFailureCodeAllowed(preauth, code) || !featureFailureCodeAllowed(identity.OTPPasswordResetRequestOperation(), code) {
 		t.Fatal("OTP send-limited code refused for the OTP send operations")
 	}
 	// The OTP code on any other operation is refused.
-	for _, op := range []identity.FeatureOperation{adminUserRoleSetOperation(), platformOperation(platformRoleUpdateAction), identity.OTPPasswordResetRequestOperation(), {Owner: "identity/mfa", OperationID: "identity.mfa.otp-send", SchemaID: "mfa-otp-send", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}} {
+	for _, op := range []identity.FeatureOperation{adminUserRoleSetOperation(), platformOperation(platformRoleUpdateAction), {Owner: "identity/mfa", OperationID: "identity.mfa.otp-send", SchemaID: "mfa-otp-send", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}} {
 		if featureFailureCodeAllowed(op, code) {
 			t.Fatal("OTP send-limited code allowed for", op.OperationID, op.SchemaID)
 		}
@@ -80,6 +80,8 @@ func TestOTPSendLimitedSubjectMatchesThePlan(t *testing.T) {
 		"suppressed user for a flow": {suppressed, "user", flow, false},
 		"suppressed as challenge":    {suppressed, "otp_challenge", user, false},
 		"other subject":              {issue, "identifier", user, false},
+		"email reset user":           {identity.OTPPasswordResetRequestOperation(), "user", flow, true},
+		"email reset challenge":      {identity.OTPPasswordResetRequestOperation(), "otp_challenge", flow, false},
 	} {
 		if got := otpSendLimitedSubject(c.op, c.subject, c.b); got != c.want {
 			t.Fatal(name, got)

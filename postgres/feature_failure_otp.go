@@ -8,8 +8,8 @@ import (
 // otpIssuanceOperations are the exact native feature operations whose Work
 // may journal FeatureFailureOTPSendLimited: issuances through a send family
 // whose owner maps the refusal to a typed wait. Today that is the OTP owner's
-// own send, for a user or an anonymous flow; other issuing owners join as
-// they map it.
+// own send, for a user or an anonymous flow, and the email OTP password reset
+// request; other issuing owners join as they map it.
 var otpIssuanceOperations = []identity.FeatureOperation{
 	{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired},
 	{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send-preauth", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow},
@@ -17,6 +17,9 @@ var otpIssuanceOperations = []identity.FeatureOperation{
 	// unknown recipient is limited exactly as a real one.
 	{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send-suppressed", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted},
 	{Owner: "identity/otp", OperationID: "identity.otp.send", SchemaID: "identity-otp-send-preauth-suppressed", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow},
+	// The email OTP password reset request, run by the password owner; it
+	// charges the same family whether or not the address has an account.
+	identity.OTPPasswordResetRequestOperation(),
 }
 
 // OTPSendLimitedOperation reports whether op may journal
@@ -62,6 +65,11 @@ func otpSendLimitedActor(op identity.FeatureOperation, b identity.CommandBinding
 // request, or with public auditing the authentication attempt (and, for a
 // suppressed send for a user, that user).
 func otpSendLimitedSubject(op identity.FeatureOperation, subjectType string, b identity.CommandBinding) bool {
+	if op == identity.OTPPasswordResetRequestOperation() {
+		// The reset request plan's subject is the user, for a real and a
+		// suppressed reset alike.
+		return subjectType == "user"
+	}
 	if subjectType == "authentication_attempt" {
 		return true
 	}

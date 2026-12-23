@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Allow `FeatureFailureOTPSendLimited` on the email OTP password reset
+  request (`identity.OTPPasswordResetRequestOperation`), whose plan subject
+  is the user.
+
 - Add `ErrAdminDeleteOwnershipUnbounded`: an ownership port's refusal of a
   target owning more organizations than it reads, journaled as
   `FeatureFailureAdminDeleteOwnershipUnbounded` and returned as
