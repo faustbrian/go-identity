@@ -108,11 +108,16 @@ type LinkStartRequest struct {
 	Callback, ErrorCallback ValidatedCallbackURL
 	Scopes                  ScopeSet
 	SignupDisabled          bool
-	IdempotencyKey          identity.IdempotencyKey
-	Session                 auth.BearerCredential
-	CSRFToken               session.CSRFToken
-	Caller                  authorization.DecisionContext
-	Origin, Network         string
+	// TokenMode selects the direct-token profile: the result returns State and
+	// Nonce for a platform client instead of a provider redirect, and only
+	// LinkToken can complete the transaction, never the redirect callback.
+	// Callback and ErrorCallback stay required and validated, as for signin.
+	TokenMode       bool
+	IdempotencyKey  identity.IdempotencyKey
+	Session         auth.BearerCredential
+	CSRFToken       session.CSRFToken
+	Caller          authorization.DecisionContext
+	Origin, Network string
 }
 
 // Validate checks original bounded shape only; it grants no possession,
@@ -151,10 +156,53 @@ func validateRPBrowser(tenant identity.TenantID, bearer auth.BearerCredential, o
 // LinkStartResult carries one durably issued RP transaction, not an account
 // link or session. RedirectURI deliberately transfers original state/nonce to
 // the browser and must never be logged. Expiry is the original UTC deadline.
+// A token-mode start returns State and Nonce instead and leaves RedirectURI
+// zero; both are one-use secrets.
 type LinkStartResult struct {
 	RedirectURI   url.URL
+	State, Nonce  string
 	TransactionID string
 	ExpiresAt     time.Time
+}
+
+// LinkTokenRequest completes a token-mode link-start with a provider ID token
+// presented by the signed-in platform client. State selects the original
+// transaction, whose one-use nonce the token must carry; Session and CSRFToken
+// must be the same fresh session that started it. The native owner resolves
+// the user from that transaction, never from this request. The caller owns
+// Credential.IDToken and clears it after the call.
+type LinkTokenRequest struct {
+	TenantID        identity.TenantID
+	Provider        ProviderID
+	State           string
+	Credential      TokenCredential
+	Session         auth.BearerCredential
+	CSRFToken       session.CSRFToken
+	Origin, Network string
+}
+
+// Validate checks bounded shape only, without IO, state lookup or token
+// verification.
+func (r LinkTokenRequest) Validate() error {
+	if !identifier(string(r.Provider)) || !canonical32(r.State) || len(r.Credential.IDToken) < 1 || len(r.Credential.IDToken) > 16<<10 || !visible(r.Credential.Audience, 1, 1024) || r.CSRFToken == (session.CSRFToken{}) {
+		return failure(InvalidInput, nil)
+	}
+	return validateRPBrowser(r.TenantID, r.Session, r.Origin, r.Network)
+}
+
+// LinkTokenReplayedError is the definite identity.account.link-token.replayed
+// outcome: the transaction was already consumed, by a committed link or by a
+// refused token, and nothing is linked. A client whose response was lost
+// starts a new transaction; the nonce is one-use.
+type LinkTokenReplayedError struct{}
+
+func (LinkTokenReplayedError) Error() string { return "oauth: link-token transaction replayed" }
+
+// LinkTokenCompleter supplies native direct-token account linking. A token
+// that fails verification consumes its transaction and is refused definitely;
+// any later attempt on it returns LinkTokenReplayedError.
+type LinkTokenCompleter interface {
+	LinkToken(context.Context, LinkTokenRequest) (CallbackResult, error)
 }
 
 // LinkStarter supplies native-backed explicit account-link initiation.
@@ -183,3 +231,8 @@ func (LinkStartResult) Format(s fmt.State, _ rune) {
 }
 func (LinkStartResult) MarshalJSON() ([]byte, error) { return nil, failure(InvalidInput, nil) }
 func (LinkStartResult) MarshalText() ([]byte, error) { return nil, failure(InvalidInput, nil) }
+func (LinkTokenRequest) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("oauth.LinkTokenRequest(redacted)"))
+}
+func (LinkTokenRequest) MarshalJSON() ([]byte, error) { return nil, failure(InvalidInput, nil) }
+func (LinkTokenRequest) MarshalText() ([]byte, error) { return nil, failure(InvalidInput, nil) }

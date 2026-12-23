@@ -14,6 +14,7 @@ import (
 
 	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-identity/oauth"
+	"github.com/faustbrian/go-identity/session"
 )
 
 func TestTokenCallbackCarriesOnlyState(t *testing.T) {
@@ -91,8 +92,11 @@ func TestSigninCallbackRequestAcceptsExactlyOneVariant(t *testing.T) {
 		t.Fatal("token variant refused by signin callback", err)
 	}
 	link := oauth.CallbackRequest{Callback: callback, TenantID: start.TenantID, Session: start.FlowCookie, Origin: start.Origin, Network: start.Network}
-	if link.Validate() == nil {
-		t.Fatal("account-link callback accepted a direct-token variant")
+	if err := link.Validate(); err != nil {
+		t.Fatal("account-link callback refused the direct-token variant LinkToken builds", err)
+	}
+	if (oauth.CallbackRequest{TenantID: start.TenantID, Session: start.FlowCookie, Origin: start.Origin, Network: start.Network}).Validate() == nil {
+		t.Fatal("account-link callback accepted no variant")
 	}
 }
 
@@ -161,5 +165,42 @@ func TestSigninTokenReplayedErrorIsTyped(t *testing.T) {
 	var replayed oauth.SigninTokenReplayedError
 	if !errors.As(fmt.Errorf("wrapped: %w", err), &replayed) || strings.Contains(err.Error(), "token=") {
 		t.Fatal("replayed outcome is not a typed redacted error")
+	}
+}
+
+func TestLinkTokenRequestShapeAndRedaction(t *testing.T) {
+	start := linkStartRequest(t)
+	token := []byte("header.payload.signature")
+	request := oauth.LinkTokenRequest{TenantID: start.TenantID, Provider: start.Provider, State: testNonce, Credential: oauth.TokenCredential{IDToken: token, Audience: "platform-client"}, Session: start.Session, CSRFToken: start.CSRFToken, Origin: start.Origin, Network: start.Network}
+	if err := request.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*oauth.LinkTokenRequest){
+		"provider":       func(r *oauth.LinkTokenRequest) { r.Provider = "" },
+		"state":          func(r *oauth.LinkTokenRequest) { r.State = testNonce[:42] },
+		"empty token":    func(r *oauth.LinkTokenRequest) { r.Credential.IDToken = nil },
+		"oversize token": func(r *oauth.LinkTokenRequest) { r.Credential.IDToken = make([]byte, 16<<10+1) },
+		"audience":       func(r *oauth.LinkTokenRequest) { r.Credential.Audience = "" },
+		"csrf":           func(r *oauth.LinkTokenRequest) { r.CSRFToken = session.CSRFToken{} },
+		"session":        func(r *oauth.LinkTokenRequest) { r.Session = auth.BearerCredential{} },
+		"origin":         func(r *oauth.LinkTokenRequest) { r.Origin += "/" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			changed := request
+			change(&changed)
+			if changed.Validate() == nil {
+				t.Fatal("unsupported link-token shape admitted")
+			}
+		})
+	}
+	if _, err := json.Marshal(request); err == nil {
+		t.Fatal("link-token custody serialized")
+	}
+	if text := fmt.Sprintf("%#v %s %v", request, request, request); strings.Contains(text, string(token)) || strings.Contains(text, testNonce) || strings.Contains(text, start.Session.Token()) {
+		t.Fatal("link-token custody disclosed")
+	}
+	var replayed oauth.LinkTokenReplayedError
+	if !errors.As(fmt.Errorf("wrapped: %w", oauth.LinkTokenReplayedError{}), &replayed) || errors.As(oauth.LinkTokenReplayedError{}, new(oauth.SigninTokenReplayedError)) {
+		t.Fatal("link-token replay is not its own typed outcome")
 	}
 }

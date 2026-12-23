@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add the direct-token account-link contracts: `LinkStartRequest.TokenMode`,
+  the `State` and `Nonce` a token-mode link start returns, `LinkTokenRequest`,
+  `LinkTokenCompleter` and `LinkTokenReplayedError`. `CallbackRequest` now
+  accepts exactly one of success, denial or the token variant; only the native
+  link-token owner completes the token variant.
+
 - Document that a `SigningKeySet` wraps `ErrKeySetUnavailable` only when it
   cannot obtain its keys, never for an unknown kid or a failed signature.
 

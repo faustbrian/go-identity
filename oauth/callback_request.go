@@ -29,14 +29,21 @@ type CallbackRequest struct {
 }
 
 // Validate rejects unsupported callback/browser shapes without IO,
-// exchange, decryption or callbacks. Success and coherent provider denial remain
-// distinct variants; destroyed custody still denies at its next attempted use.
+// exchange, decryption or callbacks. Success, coherent provider denial and the
+// direct-token state remain distinct variants; only LinkToken completes the
+// token variant; destroyed custody still denies at its next attempted use.
 func (r CallbackRequest) Validate() error {
 	if !r.Callback.validProfile() {
 		return failure(InvalidInput, nil)
 	}
 	_, success := r.Callback.Input()
-	if success == r.Callback.Denied() || r.Callback.Token() {
+	variants := 0
+	for _, selected := range []bool{success, r.Callback.Denied(), r.Callback.Token()} {
+		if selected {
+			variants++
+		}
+	}
+	if variants != 1 {
 		return failure(InvalidInput, nil)
 	}
 	return validateRPBrowser(r.TenantID, r.Session, r.Origin, r.Network)
