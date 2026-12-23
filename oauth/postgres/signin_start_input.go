@@ -149,8 +149,8 @@ func (p *signinStartPhase) PrepareRequestKey(ctx context.Context, k kernel.Reque
 	caller := r.Caller.Clone()
 	caller.Request.Environment.Time = now
 	decision, err := s.config.Coordinator.AdmissionPolicy.Authorization.Decide(ctx, caller)
-	if err != nil || decision.Outcome != authorization.Allow || uint64(decision.Revision) != s.config.Coordinator.AdmissionPolicy.PolicyVersion {
-		return nil, identity.ForbiddenError{}
+	if err := keyedDecisionFailure(ctx, decision, err, s.config.Coordinator.AdmissionPolicy.PolicyVersion); err != nil {
+		return nil, err
 	}
 	fields, ok := intent.Fields()
 	if !ok {

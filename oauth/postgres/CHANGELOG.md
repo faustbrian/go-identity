@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keyed sign-in start preparation returns `identity.ProofDeniedError` for an
+  explicit policy Deny and `identity.UnavailableError` for an authorization
+  outage. Browser custody is still checked before preparation.
+
 - Keyed reauthentication start preparation returns `identity.ProofDeniedError`
   for a session of another user, failed bearer or CSRF possession, a provider
   account other than the session's credential or an explicit policy Deny.
