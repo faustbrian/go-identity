@@ -30,87 +30,75 @@ var _ migrations.Source = UserAnonymizeConsumptionMigrationSource{}
 // Unknown or changed native history, invalid ordering, nil inputs and cancellation
 // return no partial history. Base and context errors retain their classification.
 func (s UserAnonymizeConsumptionMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
-	if ctx == nil || s.Base == nil || s.AddVersion == 0 || s.ValidateVersion <= s.AddVersion || s.CutoverVersion <= s.ValidateVersion || s.CutoverVersion > migrations.Version(math.MaxInt64) {
+	return loadConsumptionHistory(ctx, s.Base, userAnonymizeConsumption, s.AddVersion, s.ValidateVersion, s.CutoverVersion)
+}
+
+// consumptionProfile is one request-specific consumption suffix: the purpose
+// it admits and the label in its migration, constraint and guard names.
+type consumptionProfile struct {
+	purpose, label string
+}
+
+var (
+	userAnonymizeConsumption = consumptionProfile{purpose: "identity.user.anonymize", label: "user_anonymize"}
+	deletionConsumption      = consumptionProfile{purpose: "identity.deletion.request", label: "identity_deletion"}
+	stackedConsumptions      = []consumptionProfile{userAnonymizeConsumption, deletionConsumption}
+)
+
+// template renders one of the shared suffix templates for p. Names and the
+// purpose are substituted in the template text only, never in the predicate,
+// so a predecessor that already admits another profile's purpose keeps it.
+func (p consumptionProfile) template(t string) string {
+	return strings.NewReplacer("identity.user.anonymize", p.purpose, "user_anonymize", p.label).Replace(t)
+}
+
+func (p consumptionProfile) stepNames() [3]string {
+	return [3]string{
+		"identity_password_" + p.label + "_consumption_add",
+		"identity_password_" + p.label + "_consumption_validate",
+		"identity_password_" + p.label + "_consumption_cutover",
+	}
+}
+
+// loadConsumptionHistory authenticates Base as the native password history
+// plus known native suffixes, including another profile's consumption suffix
+// regenerated from its own prefix, and appends p's three steps.
+func loadConsumptionHistory(ctx context.Context, source migrations.Source, p consumptionProfile, add, validate, cutover migrations.Version) ([]migrations.Migration, error) {
+	if ctx == nil || source == nil || add == 0 || validate <= add || cutover <= validate || cutover > migrations.Version(math.MaxInt64) {
 		return nil, password.ErrPasswordWork
 	}
-	base := reflect.ValueOf(s.Base)
-	switch base.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		if base.IsNil() {
-			return nil, password.ErrPasswordWork
-		}
+	base := reflect.ValueOf(source)
+	if nillable := base.Kind() == reflect.Chan || base.Kind() == reflect.Func || base.Kind() == reflect.Interface || base.Kind() == reflect.Map || base.Kind() == reflect.Pointer || base.Kind() == reflect.Slice; nillable && base.IsNil() {
+		return nil, password.ErrPasswordWork
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	history, err := s.Base.Load(ctx)
+	history, err := source.Load(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	canonical, err := (MigrationSource{}).Load(ctx)
+	predicate, err := consumptionPredicate(ctx, history, add, p)
 	if err != nil {
 		return nil, err
 	}
-	if len(history) < len(canonical) || len(history) > migrations.MaxMigrationFiles-3 {
-		return nil, password.ErrPasswordWork
-	}
-	for i, expected := range canonical {
-		if history[i] != expected {
-			return nil, password.ErrPasswordWork
-		}
-	}
-	previousSQL := mfaReauthenticationConsumptionSQL
-	seen := make(map[string]bool, len(history))
-	var previousVersion migrations.Version
-	for i, step := range history {
-		if step.Version() <= previousVersion || step.Version() >= s.AddVersion || seen[step.Name()] {
-			return nil, password.ErrPasswordWork
-		}
-		previousVersion = step.Version()
-		seen[step.Name()] = true
-		if i < len(canonical) {
-			continue
-		}
-		knownSQL, consumption := userAnonymizeKnownPredecessorSQL(ctx, step)
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if knownSQL == "" {
-			return nil, password.ErrPasswordWork
-		}
-		expected, err := migrations.NewMigration(step.Version(), step.Name(), migrations.TransactionModeDefault, knownSQL, "")
-		if err != nil || step != expected {
-			return nil, password.ErrPasswordWork
-		}
-		if consumption {
-			previousSQL = knownSQL
-		}
-	}
-	// Each authentic native consumption suffix has the same closed tuple shape;
-	// only the last installed definition determines which optional purposes exist.
-	const marker = " ADD CONSTRAINT reauthentication_consumption_complete CHECK "
-	_, predicate, ok := strings.Cut(previousSQL, marker)
-	if !ok || !strings.HasSuffix(predicate, ";\n") {
-		return nil, password.ErrPasswordWork
-	}
-	predicate = strings.TrimSuffix(predicate, ";\n")
-	const purposeList = "consumed_purpose IN ("
-	expanded := strings.Replace(predicate, purposeList, purposeList+"'identity.user.anonymize',", 1)
+	expanded := strings.Replace(predicate, consumptionPurposeList, consumptionPurposeList+"'"+p.purpose+"',", 1)
 	if expanded == predicate {
 		return nil, password.ErrPasswordWork
 	}
 	replacements := strings.NewReplacer("@previous@", predicate, "@expanded@", expanded)
+	names := p.stepNames()
 	steps := []struct {
 		version migrations.Version
 		name    string
 		sql     string
 	}{
-		{s.AddVersion, "identity_password_user_anonymize_consumption_add", replacements.Replace(userAnonymizeConsumptionAddSQL)},
-		{s.ValidateVersion, "identity_password_user_anonymize_consumption_validate", userAnonymizeConsumptionValidateSQL},
-		{s.CutoverVersion, "identity_password_user_anonymize_consumption_cutover", replacements.Replace(userAnonymizeConsumptionCutoverSQL)},
+		{add, names[0], replacements.Replace(p.template(userAnonymizeConsumptionAddSQL))},
+		{validate, names[1], p.template(userAnonymizeConsumptionValidateSQL)},
+		{cutover, names[2], replacements.Replace(p.template(userAnonymizeConsumptionCutoverSQL))},
 	}
 	result := append([]migrations.Migration(nil), history...)
 	for _, step := range steps {
@@ -124,6 +112,139 @@ func (s UserAnonymizeConsumptionMigrationSource) Load(ctx context.Context) ([]mi
 		return nil, err
 	}
 	return result, nil
+}
+
+const consumptionPurposeList = "consumed_purpose IN ("
+
+// consumptionPredicate authenticates history and returns the one-use tuple
+// predicate its last consumption step installed. A suffix of another
+// profile is accepted only when it equals that profile's own regeneration
+// from the preceding history; p's own suffix, or any unknown step, denies.
+func consumptionPredicate(ctx context.Context, history []migrations.Migration, before migrations.Version, p consumptionProfile) (string, error) {
+	canonical, err := (MigrationSource{}).Load(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(history) < len(canonical) || len(history) > migrations.MaxMigrationFiles-3 {
+		return "", password.ErrPasswordWork
+	}
+	for i, expected := range canonical {
+		if history[i] != expected {
+			return "", password.ErrPasswordWork
+		}
+	}
+	predicate, err := installedPredicate(mfaReauthenticationConsumptionSQL)
+	if err != nil {
+		return "", err
+	}
+	seen := make(map[string]bool, len(history))
+	var previousVersion migrations.Version
+	// stackedSeen marks an installed suffix of another profile: it must be
+	// the last step that changes the consumption tuple.
+	stackedSeen := false
+	for i := 0; i < len(history); i++ {
+		step := history[i]
+		if step.Version() <= previousVersion || step.Version() >= before || seen[step.Name()] {
+			return "", password.ErrPasswordWork
+		}
+		previousVersion = step.Version()
+		seen[step.Name()] = true
+		if i < len(canonical) {
+			continue
+		}
+		if stacked, ok := stackedConsumption(step.Name()); ok {
+			if stacked == p || stackedSeen || i+2 >= len(history) {
+				return "", password.ErrPasswordWork
+			}
+			regenerated, err := loadConsumptionHistory(ctx, fixedPasswordHistory(history[:i]), stacked, step.Version(), history[i+1].Version(), history[i+2].Version())
+			if err != nil {
+				return "", err
+			}
+			suffix := regenerated[len(regenerated)-3:]
+			for j := range suffix {
+				if history[i+j] != suffix[j] {
+					return "", password.ErrPasswordWork
+				}
+			}
+			// The cutover installs the regenerated expansion.
+			if predicate, err = regeneratedPredicate(ctx, history[:i], stacked); err != nil {
+				return "", err
+			}
+			for j := 1; j <= 2; j++ {
+				if history[i+j].Version() >= before || seen[history[i+j].Name()] {
+					return "", password.ErrPasswordWork
+				}
+				seen[history[i+j].Name()] = true
+			}
+			previousVersion = history[i+2].Version()
+			stackedSeen = true
+			i += 2
+			continue
+		}
+		knownSQL, consumption := userAnonymizeKnownPredecessorSQL(ctx, step)
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if knownSQL == "" {
+			return "", password.ErrPasswordWork
+		}
+		expected, err := migrations.NewMigration(step.Version(), step.Name(), migrations.TransactionModeDefault, knownSQL, "")
+		if err != nil || step != expected {
+			return "", password.ErrPasswordWork
+		}
+		if consumption {
+			// A native predecessor after another profile's suffix would
+			// replace the predicate that suffix installed.
+			if stackedSeen {
+				return "", password.ErrPasswordWork
+			}
+			if predicate, err = installedPredicate(knownSQL); err != nil {
+				return "", err
+			}
+		}
+	}
+	return predicate, nil
+}
+
+// regeneratedPredicate is the predicate a stacked profile's cutover leaves:
+// its predecessor's, expanded by its purpose.
+func regeneratedPredicate(ctx context.Context, prefix []migrations.Migration, stacked consumptionProfile) (string, error) {
+	previous, err := consumptionPredicate(ctx, prefix, migrations.Version(math.MaxInt64), stacked)
+	if err != nil {
+		return "", err
+	}
+	expanded := strings.Replace(previous, consumptionPurposeList, consumptionPurposeList+"'"+stacked.purpose+"',", 1)
+	if expanded == previous {
+		return "", password.ErrPasswordWork
+	}
+	return expanded, nil
+}
+
+func stackedConsumption(name string) (consumptionProfile, bool) {
+	for _, p := range stackedConsumptions {
+		if name == p.stepNames()[0] {
+			return p, true
+		}
+	}
+	return consumptionProfile{}, false
+}
+
+// installedPredicate extracts the complete tuple predicate a native
+// consumption step installs.
+func installedPredicate(sql string) (string, error) {
+	const marker = " ADD CONSTRAINT reauthentication_consumption_complete CHECK "
+	_, predicate, ok := strings.Cut(sql, marker)
+	if !ok || !strings.HasSuffix(predicate, ";\n") {
+		return "", password.ErrPasswordWork
+	}
+	return strings.TrimSuffix(predicate, ";\n"), nil
+}
+
+// fixedPasswordHistory replays an already authenticated prefix.
+type fixedPasswordHistory []migrations.Migration
+
+func (h fixedPasswordHistory) Load(context.Context) ([]migrations.Migration, error) {
+	return append([]migrations.Migration(nil), h...), nil
 }
 
 // Authenticate the complete native step, not a matching migration name or a

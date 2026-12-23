@@ -8,6 +8,14 @@
   a 503 for a registered address and accepted for an absent one, which told
   a caller whether the account existed.
 
+- `DeletionConsumptionMigrationSource` now stacks on an installed
+  `UserAnonymizeConsumptionMigrationSource` suffix, and the anonymization
+  source on a deletion suffix: the other profile's three steps are
+  authenticated by regenerating them from their own prefix, and the new
+  purpose is added beside the existing one. Histories without the other
+  suffix are byte-identical to before. The other profile's suffix must be
+  the last step that changes consumption.
+
 - `RestoreEnrollmentForOTPSend` returns `ProofDeniedError` for a synchronizer
   that fails the original enrollment session's CSRF check, so keyed OTP
   enrollment send refuses it definitely at both the preparation stage and a
