@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The deletion request route's 503 now says to retry with a new
+  Idempotency-Key. The confirm route has its own 503 (only before the
+  confirmation is reserved; retry it), 202 (the confirmation stays reserved;
+  repeat it), 403 (a refusal after reservation may have spent it) and 409 (already
+  spent) texts. `DeletionConfirmAdmit` is keyed on the request command that
+  issued the confirmation.
+
 - Add `NewAdminUserReadFeature` for `GET /v1/user/get` and
   `GET /v1/user/list` over an `AdminUserReadService` on the shared
   administrative quota. An unknown user, a user outside the mapped tenant

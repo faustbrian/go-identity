@@ -83,7 +83,8 @@ type DeletionConfirmOutcome struct {
 type DeletionAdmit func(ctx context.Context, tenant identity.TenantID, user identity.UserID) error
 
 // DeletionConfirmAdmit charges the confirmation's rate.secret buckets for
-// the authenticated subject and its original confirmation command. The owner
+// the authenticated subject and the original request command that issued the
+// confirmation, so every attempt at one confirmation shares a budget. The owner
 // must call it exactly once, before consuming the confirmation or committing;
 // an outcome reported without exactly one call answers 202 unknown.
 type DeletionConfirmAdmit func(ctx context.Context, tenant identity.TenantID, user identity.UserID, command identity.CommandID) error
