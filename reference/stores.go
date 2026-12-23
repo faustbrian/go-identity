@@ -1034,10 +1034,6 @@ func (s StoreSet) RecoverVelocity(ctx context.Context, tenant string) (store ris
 	}
 	state.active++
 	t.busy = true
-	// A new recovery generation may fence the old owner even when it fails.
-	// Never fall back to a previously installed activation after that attempt.
-	t.counter = nil
-	t.health = nil
 	state.mu.Unlock()
 	defer func() {
 		state.mu.Lock()
@@ -1048,6 +1044,23 @@ func (s StoreSet) RecoverVelocity(ctx context.Context, tenant string) (store ris
 		}
 		state.mu.Unlock()
 	}()
+	// Refuse a mismatched endpoint before recovery touches the native owner:
+	// its first operation against the wrong topology would retire it for good.
+	// The refusal leaves any installed activation in place; shutdown cancels it.
+	probe, stopProbe := context.WithCancel(ctx)
+	stopProbeLifetime := context.AfterFunc(state.lifetime, stopProbe)
+	err = state.native.CheckTopology(probe)
+	stopProbeLifetime()
+	stopProbe()
+	if err != nil {
+		return nil, err
+	}
+	state.mu.Lock()
+	// A new recovery generation may fence the old owner even when it fails.
+	// Never fall back to a previously installed activation after that attempt.
+	t.counter = nil
+	t.health = nil
+	state.mu.Unlock()
 	bounded, cancel := context.WithTimeout(ctx, state.config.RecoveryTimeout)
 	var health *velocityHealth
 	stop := context.AfterFunc(state.lifetime, cancel)

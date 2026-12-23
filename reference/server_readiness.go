@@ -22,6 +22,17 @@ type velocityHealth struct {
 	checkpoint func(context.Context, identity.CascadeID) (riskvalkey.GlobalCompromiseCheckpoint, error)
 }
 
+// topologyChecker is the velocity owner's topology probe.
+type topologyChecker interface {
+	CheckTopology(context.Context) error
+}
+
+// velocityTopologyReady probes a native velocity endpoint; durable admission
+// has no native endpoint to probe.
+func velocityTopologyReady(ctx context.Context, native topologyChecker, durable bool) bool {
+	return durable || native.CheckTopology(ctx) == nil
+}
+
 type readinessTenant struct {
 	tenant *tenantRecovery
 	health *velocityHealth
@@ -46,6 +57,7 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 		state.mu.Unlock()
 		return deny("native_unavailable")
 	}
+	native, durable := state.native, state.durable
 	selected := make([]readinessTenant, 0, len(state.tenants))
 	for _, tenant := range state.tenants {
 		if tenant.busy || tenant.counter == nil || tenant.health == nil || tenant.health.check == nil {
@@ -72,6 +84,11 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 		state.mu.Unlock()
 	}()
 
+	// The velocity endpoint must still match its topology profile. The probe
+	// is bounded and its result reused briefly, so polling cannot storm it.
+	if !velocityTopologyReady(bounded, native, durable) {
+		return deny("velocity_topology")
+	}
 	// All selected native histories participate, including independent owner
 	// ledgers. Discovery reads compatibility; it never applies or repairs them.
 	stores := StoreSet{state: state}

@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"net"
 	"os"
 	"strconv"
@@ -23,6 +24,9 @@ import (
 // admits through it; after a replica detaches, no debit is admitted.
 // Run with the repository testenv valkey-tls fixture.
 func TestReferenceVelocityReplicatedPrimaryTopology(t *testing.T) {
+	// While the replica is still attached, a standalone profile against this
+	// primary is refused by recovery's probe before any native operation.
+	proveReferenceVelocityStandaloneRefused(t)
 	proveReferenceVelocityTopology(t, riskvalkey.TopologyReplicatedPrimary, func(t *testing.T) {
 		if reply := referenceValkeyFixtureCommand(t, "VALKEY_TLS_REPLICA_ENDPOINT", "REPLICAOF", "NO", "ONE"); reply != "+OK" {
 			t.Fatal("fixture replica detachment was not acknowledged", reply)
@@ -138,4 +142,22 @@ func referenceValkeyFixtureCommand(t *testing.T, endpointEnv string, args ...str
 		t.Fatal("testenv TLS Valkey command failed", err)
 	}
 	return line()
+}
+
+// proveReferenceVelocityStandaloneRefused composes a standalone velocity
+// profile against the replicated testenv primary. Recovery's topology probe
+// refuses it before any native operation, so the owner is never retired and
+// the refusal is the same on retry, not an unknown outcome.
+func proveReferenceVelocityStandaloneRefused(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	// The explicit-topology fixture path points at the replicated primary.
+	f := newLiveStoresWithValkey(t, ctx, true, 5*time.Minute, false, riskvalkey.TopologyStandalone)
+	for attempt := range 2 {
+		store, err := f.stores.RecoverVelocity(ctx, "tenant")
+		if store != nil || !errors.Is(err, riskvalkey.ErrUnavailable) || errors.Is(err, riskvalkey.ErrOutcomeUnknown) || !strings.Contains(err.Error(), "does not match the standalone profile") {
+			t.Fatal("mismatched velocity topology was not refused by the probe", attempt, err)
+		}
+	}
 }

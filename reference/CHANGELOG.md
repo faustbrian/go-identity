@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `StoreSet.RecoverVelocity` probes the velocity endpoint once with
+  `riskvalkey.VelocityRecovery.CheckTopology` before recovery and refuses a
+  topology mismatch (such as a standalone profile against a primary with
+  replicas) without retiring the native owner. Server readiness reports
+  `velocity_topology` while the probe fails; results are reused for 5s.
+
 - Prove over HTTPS and PostgreSQL that password-proof passkey delete with a
   fresh key for the caller's own removed key reports already-deleted while
   the original key keeps its committed metadata.

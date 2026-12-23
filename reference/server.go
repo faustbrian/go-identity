@@ -761,7 +761,9 @@ func (s *Server) Health(ctx context.Context) Readiness {
 // Readiness never substitutes a listener or initialized flag for native health.
 // Before startup it performs no IO. Initialized selected graphs require fresh
 // complete migration compatibility and every selected tenant's original native
-// custody. One server budget bounds the observation; closure joins/cancels it.
+// custody, and the velocity endpoint must still match its topology profile
+// ("velocity_topology"; the probe result is reused for 5s). One server budget
+// bounds the observation; closure joins/cancels it.
 // Success is momentary, not cached admission or permission to skip workflow
 // checks. No counter, marker, TTL, evidence or health authority is renewed.
 func (s *Server) Readiness(ctx context.Context) Readiness {
