@@ -96,6 +96,13 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 		}
 		return response, wire
 	}
+	// The fixed transport delivery budget (IP 10/h, destination 5/h) is shared
+	// with every earlier delivery in the graph journey, which can exhaust it
+	// before this journey's keyed send replay. Start from fresh test-owned
+	// budget state; the replay itself is still admitted by the real limiter.
+	if _, err := f.pool.Raw().Exec(ctx, `DELETE FROM public.rate_limit_states`); err != nil {
+		t.Fatal("reset test-owned delivery budget", err)
+	}
 	issue := func() (sessionhttp.PreAuthResponse, []*http.Cookie) {
 		t.Helper()
 		r, wire := call("/v1/session/preauth-issue", map[string]any{"method": "phone-otp", "identifier": "+12025550123", "remember": remember}, nil, "", origin, "")
