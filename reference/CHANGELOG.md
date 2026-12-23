@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Compose CAPTCHA-required email OTP send with
+  `ComposeStoresWithOTPSendCaptcha` and `FeatureSet.OTPSendCaptcha`. The HTTPS
+  send route then requires `captchaToken`. The OTP coordinator needs an
+  explicit `QueryPolicy`, and plain Send fails closed.
+
 - Select self-service deletion with `StoreConfiguration.SelfDeletion`: the
   fresh single-factor password-cookie profile over the native
   `DeletionService`, with `SelfDeletion.HTTP` serving POST

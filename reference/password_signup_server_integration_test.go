@@ -498,6 +498,7 @@ type signupGraphExtensions struct {
 	signinCaptcha             *referenceSigninCaptchaJourney
 	managedSigninCaptcha      *referenceManagedSigninCaptchaJourney
 	otpSigninCaptcha          *referenceOTPSigninCaptchaHTTPSJourney
+	otpSendCaptcha            *referenceOTPSendCaptchaHTTPSJourney
 
 	localePreferenceMagicLinkRead     *referenceLocalePreferenceMagicLinkReadFixture
 	localePreferenceTrustedDeviceRead *referenceLocalePreferenceTrustedDeviceReadFixture
@@ -1311,6 +1312,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.otpSigninCaptcha != nil {
 		selectedAuthorization = referenceOTPSigninCaptchaHTTPSPolicy{}
+	}
+	if extensions.otpSendCaptcha != nil {
+		selectedAuthorization = referenceOTPSendCaptchaHTTPSPolicy{}
 	}
 	if extensions.sessionSelfDeviceList {
 		selectedAuthorization = referenceSelfSessionListPolicy{}
@@ -3691,6 +3695,19 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		stores, err = reference.ComposeStoresWithOrganizationCookieReads(c, deps, organizationCookieReadHTTP.selection())
 	} else if journey := extensions.passkeySigninCaptcha; journey != nil {
 		stores, err = reference.ComposeStoresWithPasskeySigninCaptcha(c, deps, journey.configure(t, &c))
+	} else if extensions.otpSendCaptcha != nil {
+		profile := extensions.otpSendCaptcha.configure(t, c)
+		missing := c
+		otpConfig := *c.OTP
+		otpConfig.Coordinator.QueryPolicy = nil
+		missing.OTP = &otpConfig
+		if _, e := reference.ComposeStoresWithOTPSendCaptcha(missing, deps, profile); e == nil {
+			t.Fatal("OTP send CAPTCHA composed without an explicit query policy")
+		}
+		query := c.OTP.RequestKeys.Policy
+		otpConfig.Coordinator.QueryPolicy = &query
+		c.OTP = &otpConfig
+		stores, err = reference.ComposeStoresWithOTPSendCaptcha(c, deps, profile)
 	} else if extensions.otpSigninCaptcha != nil {
 		profile := extensions.otpSigninCaptcha.configure(t, c)
 		assertOTPSigninManagedSiteAllOrNone(t, ctx, c, deps, profile)
@@ -5215,6 +5232,10 @@ END $$`); err != nil {
 	}
 	if extensions.otpSigninCaptcha != nil {
 		extensions.otpSigninCaptcha.prove(t, ctx, f, features, workers, client, network.URL, origin, messages, server)
+		return
+	}
+	if extensions.otpSendCaptcha != nil {
+		extensions.otpSendCaptcha.prove(t, ctx, f, workers, client, network.URL, origin, messages, server)
 		return
 	}
 	if j := extensions.managedSigninCaptcha; j != nil {

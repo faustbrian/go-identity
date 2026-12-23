@@ -159,6 +159,12 @@ func (s *Server) emailSigninFeature(network identityhttp.NetworkConfig, f Featur
 			return nil, err
 		}
 	}
+	if s.state.features.otpSendCaptcha {
+		send.Captcha, err = f.OTPSendCaptcha()
+		if err != nil {
+			return nil, err
+		}
+	}
 	finish := otphttp.SigninConfig{Network: network, Service: signin, Source: source, Rate: rate, Origin: origin, FlowCookie: p.deployment.Cookie, SessionCookie: h.sessionCookie, ActorID: common.ActorID, PolicyRevision: common.PolicyRevision, Audience: h.audience, Now: time.Now, MaximumDuration: timeout}
 	if s.state.features.otpSigninCaptcha {
 		finish.Captcha, err = f.OTPSigninCaptcha()

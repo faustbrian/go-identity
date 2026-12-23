@@ -199,6 +199,7 @@ type featureState struct {
 	otp                                   *otppg.SendService
 	signin                                *otppg.SigninService
 	otpSigninCaptcha                      bool
+	otpSendCaptcha                        bool
 	reset                                 *passwordpg.ResetService
 	magicRequest                          *magicpg.RequestService
 	magicLinkCaptcha                      bool
@@ -808,7 +809,31 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	// otpConfig without them.
 	sendConfig := otpConfig
 	sendConfig.Hooks = c.OperationHooks.runnerFor(EmailOTPSendHookOperation)
-	otpOwner, err := otppg.NewSendService(d.PostgreSQL, sendConfig, crypto)
+	var otpOwner *otppg.SendService
+	if profiles.otpSendCaptcha != nil {
+		profile := profiles.otpSendCaptcha
+		// CAPTCHA issuance reads its journal back under this explicit policy.
+		if o.Coordinator.QueryPolicy == nil {
+			return identity.InvalidInputError{Field: "reference_otp_send_captcha"}
+		}
+		if c.PasswordSignup != nil && !managedSiteMatches(c.PasswordSignup.Captcha, PasswordSignupCaptchaConfiguration(*profile)) {
+			return identity.InvalidInputError{Field: "reference_otp_send_captcha"}
+		}
+		selected, e := PasswordSigninCaptchaConfiguration(*profile).composeForAction(s.policy, nil, "identity.otp.send")
+		if e != nil {
+			return e
+		}
+		if migrationConfig.captchaSchema != "" && migrationConfig.captchaSchema != profile.Schema {
+			return identity.InvalidInputError{Field: "reference_otp_send_captcha"}
+		}
+		migrationConfig.captchaSchema = profile.Schema
+		if e := migrationConfig.validateNamespaces(c.Velocity.Schema); e != nil {
+			return e
+		}
+		otpOwner, err = otppg.NewSendServiceWithCaptcha(d.PostgreSQL, sendConfig, crypto, otppg.SendCaptchaConfig{ConfigurationID: selected.ConfigurationID, Repository: selected.Repository, Issuer: selected.Issuer})
+	} else {
+		otpOwner, err = otppg.NewSendService(d.PostgreSQL, sendConfig, crypto)
+	}
 	if err != nil {
 		return err
 	}
@@ -2131,6 +2156,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.resetCaptcha = resetCaptcha != nil
 	s.features.signinCaptcha = signinCaptcha != nil
 	s.features.otpSigninCaptcha = profiles.otpSigninCaptcha != nil
+	s.features.otpSendCaptcha = profiles.otpSendCaptcha != nil
 	s.features.httpPhonePasswordReset = httpPhonePasswordReset
 	phoneResetRetained = true
 	s.features.httpPhoneRemoval = httpPhoneRemoval

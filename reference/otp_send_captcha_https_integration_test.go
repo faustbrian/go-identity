@@ -1,0 +1,293 @@
+//go:build integration
+
+package reference_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+	emailhttp "github.com/faustbrian/go-identity/http/email"
+	otphttp "github.com/faustbrian/go-identity/http/otp"
+	passwordhttp "github.com/faustbrian/go-identity/http/password"
+	sessionhttp "github.com/faustbrian/go-identity/http/session"
+	"github.com/faustbrian/go-identity/reference"
+	"github.com/faustbrian/go-identity/risk"
+)
+
+type referenceOTPSendCaptchaHTTPSJourney struct {
+	verifies atomic.Int32
+	// The browser flow currently sending; the provider must see only it.
+	flow atomic.Value
+}
+
+type referenceOTPSendCaptchaHTTPSPolicy struct{}
+
+func (referenceOTPSendCaptchaHTTPSPolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
+	if c.Request.Action == "identity.risk.captcha-issue" {
+		operation, _ := c.Request.Attributes["identity.captcha.operation"].String()
+		kind, _ := c.Request.Attributes["identity.captcha.flow-kind"].String()
+		flow, _ := c.Request.Attributes["identity.captcha.pre-auth"].String()
+		if c.PolicyRevision == 9 && c.Request.Tenant == otpTenant && c.Request.Subject.Kind == authorization.SubjectServiceAccount &&
+			c.Request.Subject.ID == "AAAAAAAAAAAAAAAAAAAAAw" && c.Request.Resource.Type == "identity.anonymous-flow" &&
+			string(c.Request.Resource.ID) == flow && flow != "" && kind == string(risk.FlowPreAuth) && operation == "identity.otp.send" {
+			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
+		}
+		return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
+	}
+	return (referenceRegistrationPolicy{}).Decide(ctx, c)
+}
+
+func TestReferencePostgresOTPSendCaptchaHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailSignin: "captcha", otpSendCaptcha: &referenceOTPSendCaptchaHTTPSJourney{}})
+}
+
+func (j *referenceOTPSendCaptchaHTTPSJourney) configure(t *testing.T, c reference.StoreConfiguration) reference.OTPSendCaptchaConfiguration {
+	t.Helper()
+	key, err := risk.NewCaptchaReplayKey(1, bytes.Repeat([]byte{0x91}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reference.OTPSendCaptchaConfiguration{
+		ConfigurationID: "otp-send-captcha-https-v1", Schema: "otp_send_captcha",
+		Replay:       risk.CaptchaReplayPolicyConfig{Provider: "turnstile", Site: "fixture", APIProfile: "siteverify/v0", ConfigurationVersion: "fixture-v1", MaxTokenBytes: 8192, Keys: []risk.CaptchaReplayKey{key}},
+		EnvelopeKeys: map[string][]byte{"wrap": bytes.Repeat([]byte{0x92}, 32)}, CurrentEnvelopeKey: "wrap",
+		Issuer: risk.CaptchaEvidenceIssuerConfig{API: "siteverify", Version: "v0", Tier: "free", Capabilities: risk.CaptchaCapabilities{Hostname: true}, Hostnames: []string{"example.invalid"}, Lifetime: time.Minute, Timeout: time.Second, Clock: func() time.Time { return time.Now().UTC() }, Keys: c.OTP.RiskKeys,
+			Verify: func(ctx context.Context, r risk.CaptchaVerificationRequest) (risk.CaptchaObservation, error) {
+				j.verifies.Add(1)
+				flow, err := r.Flow.Bindings()
+				current, _ := j.flow.Load().(string)
+				if err != nil || ctx.Err() != nil || flow.Operation != "identity.otp.send" || flow.Tenant != otpTenant || flow.AnonymousFlow == "" || flow.AnonymousFlow != current ||
+					flow.PreAuthTransaction != flow.AnonymousFlow || flow.ChallengeID != flow.AnonymousFlow || flow.Subject != "" || flow.Session != "" || flow.Actor != "" {
+					t.Error("HTTPS native send CAPTCHA lost the original browser flow")
+					return risk.CaptchaObservation{}, risk.ErrInvalidEvidenceRequest
+				}
+				if string(r.Token) == "outage-proof" {
+					return risk.CaptchaObservation{}, context.DeadlineExceeded
+				}
+				now := time.Now().UTC()
+				outcome := risk.CaptchaSolved
+				if string(r.Token) == "rejected-proof" {
+					outcome = risk.CaptchaRejected
+				}
+				return risk.CaptchaObservation{Flow: r.Flow, CommandID: r.CommandID, Provider: "turnstile", Site: "fixture", APIProfile: "siteverify/v0", ConfigurationVersion: "fixture-v1", API: "siteverify", Version: "v0", Tier: "free", Outcome: outcome, Hostname: risk.CaptchaString{Available: true, Value: "example.invalid"}, ObservedAt: now, ExpiresAt: now.Add(time.Minute)}, nil
+			}},
+	}
+}
+
+func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Context, f liveStores, workers reference.WorkerSet, client *http.Client, base, origin string, messages <-chan string, server *reference.Server) {
+	t.Helper()
+	transport := *client
+	transport.Jar = nil
+	invoke := func(path string, body any, key string, cookies []*http.Cookie) (*http.Response, []byte) {
+		t.Helper()
+		wire, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer clear(wire)
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Origin", origin)
+		if key != "" {
+			request.Header.Set("Idempotency-Key", key)
+		}
+		for _, cookie := range cookies {
+			request.AddCookie(cookie)
+		}
+		response, err := transport.Do(request)
+		if err != nil {
+			t.Fatal("Reference OTP send CAPTCHA HTTPS exchange", err)
+		}
+		payload, readErr := io.ReadAll(io.LimitReader(response.Body, 16385))
+		closeErr := response.Body.Close()
+		if readErr != nil || closeErr != nil || len(payload) > 16384 || response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || response.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("unbounded, unverified or cacheable HTTPS response")
+		}
+		return response, payload
+	}
+	issue := func(body any) (sessionhttp.PreAuthResponse, []*http.Cookie) {
+		t.Helper()
+		response, wire := invoke("/v1/session/preauth-issue", body, "", nil)
+		var flow sessionhttp.PreAuthResponse
+		if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &flow) != nil || !flow.Issued || flow.CommitOutcome != "committed" {
+			t.Fatal("native original browser issuance", response.StatusCode)
+		}
+		return flow, response.Cookies()
+	}
+	var document struct {
+		Paths map[string]struct {
+			Post struct {
+				RequestBody struct {
+					Content map[string]struct {
+						Schema struct {
+							Required   []string
+							Properties map[string]struct{ WriteOnly bool }
+						}
+					}
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(server.OpenAPI().JSON(), &document); err != nil {
+		t.Fatal(err)
+	}
+	requestSchema := document.Paths["/v1/otp/send"].Post.RequestBody.Content["application/json"].Schema
+	if !slices.Contains(requestSchema.Required, "captchaToken") || !requestSchema.Properties["captchaToken"].WriteOnly {
+		t.Fatal("selected Reference server did not advertise required secret CAPTCHA token")
+	}
+
+	registration, registrationCookies := issue(map[string]string{"method": "signup"})
+	response, wire := invoke("/v1/password/signup", map[string]any{"flowID": registration.FlowID, "email": "registered@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/confirm"}, "otp-send-captcha-https-signup", registrationCookies)
+	var registered passwordhttp.SignupResponse
+	if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &registered) != nil || !registered.VerificationRequired || registered.CommitOutcome != "committed" {
+		t.Fatal("genuine native signup", response.StatusCode)
+	}
+	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	var link string
+	select {
+	case link = <-messages:
+	case <-ctx.Done():
+		t.Fatal("verification delivery absent")
+	}
+	callback, err := url.Parse(link)
+	if err != nil || callback.Query().Get("token") == "" {
+		t.Fatal("native verification message malformed")
+	}
+	response, wire = invoke("/v1/email/verification-confirm", map[string]string{"token": callback.Query().Get("token"), "callback": origin + "/confirm", "commandID": string(commandIDForReference(t))}, "", nil)
+	var confirmed emailhttp.ConfirmationResponse
+	if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &confirmed) != nil || !confirmed.Confirmed || confirmed.Address == nil {
+		t.Fatal("genuine native verification", response.StatusCode)
+	}
+
+	// challenges, OTP delivery intents, finalized send CAPTCHA evidence.
+	facts := func() [3]int {
+		t.Helper()
+		var out [3]int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM otp_store.challenges),(SELECT count(*) FROM identity.delivery_intents WHERE purpose='otp-signin'),
+(SELECT count(*) FROM otp_send_captcha.captcha_issued_evidence WHERE state='finalized' AND consumer_purpose='identity.otp.send' AND terminal_at<expires_at)`).Scan(&out[0], &out[1], &out[2]); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	type outcome struct {
+		status int
+		sent   otphttp.SendResponse
+	}
+	send := func(flow sessionhttp.PreAuthResponse, browser []*http.Cookie, address, token, key string) outcome {
+		t.Helper()
+		j.flow.Store(string(flow.FlowID))
+		body := map[string]any{"flowID": flow.FlowID, "email": address}
+		if token != "" {
+			body["captchaToken"] = token
+		}
+		response, wire := invoke("/v1/otp/send", body, key, browser)
+		var sent otphttp.SendResponse
+		if json.Unmarshal(wire, &sent) != nil || len(response.Cookies()) != 0 || bytes.Contains(wire, []byte(address)) || token != "" && bytes.Contains(wire, []byte(token)) {
+			t.Fatal("send response malformed or disclosed custody", response.StatusCode)
+		}
+		return outcome{status: response.StatusCode, sent: sent}
+	}
+	public := func(o outcome) outcome {
+		o.sent.CommandID = ""
+		return o
+	}
+	known, knownBrowser := issue(map[string]bool{"remember": false})
+	unknown, unknownBrowser := issue(map[string]bool{"remember": false})
+	initial := facts()
+
+	// Missing token: rejected by the selected wire before any provider call,
+	// identically for a known and an absent recipient.
+	missingKnown := send(known, knownBrowser, "registered@example.invalid", "", "otp-send-captcha-missing-known")
+	missingUnknown := send(unknown, unknownBrowser, "absent@example.invalid", "", "otp-send-captcha-missing-unknown")
+	if missingKnown.status != http.StatusBadRequest || public(missingKnown) != public(missingUnknown) || j.verifies.Load() != 0 || facts() != initial {
+		t.Fatal("missing CAPTCHA reached the provider or delivery, or revealed the recipient", missingKnown.status, missingUnknown.status)
+	}
+
+	// A provider outage is a retryable failure that keeps its live lease: an
+	// immediate same-key attempt is in progress and reaches no provider.
+	outageKnown := send(known, knownBrowser, "registered@example.invalid", "outage-proof", "otp-send-captcha-outage-known")
+	// Separate absent mailboxes keep each recipient within the shared
+	// per-identifier delivery budget across every row.
+	outageUnknown := send(unknown, unknownBrowser, "absent-outage@example.invalid", "outage-proof", "otp-send-captcha-outage-unknown")
+	if outageKnown.status != http.StatusServiceUnavailable || outageKnown.sent.Accepted || public(outageKnown) != public(outageUnknown) || j.verifies.Load() != 2 || facts() != initial {
+		t.Fatal("provider outage was not a retryable effect-free failure, or revealed the recipient", public(outageKnown), public(outageUnknown), j.verifies.Load(), facts(), initial)
+	}
+	// One held row: the transport delivery budget is ten sends per IP an hour.
+	held := send(known, knownBrowser, "registered@example.invalid", "solved-proof-held", "otp-send-captcha-outage-known")
+	if held.status != http.StatusConflict || held.sent.CommitOutcome != "in_progress" || j.verifies.Load() != 2 || facts() != initial {
+		t.Fatal("provider outage released its lease", public(held))
+	}
+
+	// A provider rejection is a definite denial before any send effect that
+	// releases its own lease, so the same key succeeds at once with a
+	// corrected token. Both recipients behave alike.
+	rejectedKnown := send(known, knownBrowser, "registered@example.invalid", "rejected-proof", "otp-send-captcha-known")
+	rejectedUnknown := send(unknown, unknownBrowser, "absent@example.invalid", "rejected-proof", "otp-send-captcha-unknown")
+	if rejectedKnown.status != http.StatusForbidden || rejectedKnown.sent.Accepted || rejectedKnown.sent.CommitOutcome != "not_committed" || rejectedKnown.sent.Error != "denied" ||
+		public(rejectedKnown) != public(rejectedUnknown) || j.verifies.Load() != 4 || facts() != initial {
+		t.Fatal("rejected CAPTCHA was not a definite effect-free denial, or revealed the recipient", public(rejectedKnown), public(rejectedUnknown), j.verifies.Load(), facts(), initial)
+	}
+
+	// Corrected token under the same key: exactly one delivery and one
+	// finalized evidence.
+	accepted := send(known, knownBrowser, "registered@example.invalid", "solved-proof-known", "otp-send-captcha-known")
+	if accepted.status != http.StatusAccepted || !accepted.sent.Accepted || accepted.sent.CommitOutcome != "committed" || accepted.sent.CommandID == "" || j.verifies.Load() != 5 {
+		t.Fatal("corrected token under the rejected key did not send at once", accepted.status)
+	}
+	delivered := facts()
+	if delivered != [3]int{initial[0] + 1, initial[1] + 1, initial[2] + 1} {
+		t.Fatal("valid CAPTCHA send did not commit one challenge, delivery and evidence", delivered, initial)
+	}
+	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case code := <-messages:
+		if code == "" {
+			t.Fatal("OTP delivery empty")
+		}
+	case <-ctx.Done():
+		t.Fatal("OTP delivery absent")
+	}
+
+	// Same-key retry restores the original outcome without a second provider
+	// call, challenge, delivery or evidence, even with another token.
+	retry := send(known, knownBrowser, "registered@example.invalid", "different-proof", "otp-send-captcha-known")
+	if retry != accepted || j.verifies.Load() != 5 || facts() != delivered {
+		t.Fatal("same-key retry repeated provider work or effects", retry.status)
+	}
+
+	// A consumed provider response is refused under a fresh key.
+	// Another mailbox keeps this row clear of the delivery budget, so the
+	// refusal comes from native CAPTCHA replay protection.
+	replayed := send(known, knownBrowser, "replayed@example.invalid", "solved-proof-known", "otp-send-captcha-replayed")
+	if replayed.status == http.StatusAccepted || replayed.status == http.StatusTooManyRequests || replayed.sent.Accepted || facts() != delivered {
+		t.Fatal("replayed CAPTCHA response sent again", replayed.status)
+	}
+	verified := j.verifies.Load()
+
+	// Absent recipient: the same wire outcome and the same one finalized
+	// evidence, with no challenge or delivery.
+	suppressed := send(unknown, unknownBrowser, "absent@example.invalid", "solved-proof-unknown", "otp-send-captcha-unknown")
+	if public(suppressed) != public(accepted) || suppressed.sent.CommandID == "" || j.verifies.Load() != verified+1 || facts() != [3]int{delivered[0], delivered[1], delivered[2] + 1} {
+		t.Fatal("suppressed send CAPTCHA behaviour revealed the recipient", suppressed.status, facts())
+	}
+	retry = send(unknown, unknownBrowser, "absent@example.invalid", "different-proof", "otp-send-captcha-unknown")
+	if retry != suppressed || j.verifies.Load() != verified+1 {
+		t.Fatal("suppressed same-key retry repeated provider work", retry.status)
+	}
+}
