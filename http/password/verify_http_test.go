@@ -112,7 +112,7 @@ func TestBearerVerificationConservesCustodyAndProjectsOriginalProof(t *testing.T
 		t.Fatal("custody or cleanup lost")
 	}
 	var out passwordhttp.VerificationResponse
-	if json.Unmarshal(w.Body.Bytes(), &out) != nil || !out.Verified || out.Proof == nil || out.Proof.ProofID != string(work.result.Proof.Proof.ID) || out.Proof.ExpiresAt != work.result.Proof.Proof.ExpiresAt || out.CommandID != work.result.CommandID || out.CommitOutcome != "committed" {
+	if json.Unmarshal(w.Body.Bytes(), &out) != nil || !out.Verified || out.Proof == nil || out.Proof.ProofID != string(work.result.Proof.Proof.ID) || !out.Proof.ExpiresAt.Equal(work.result.Proof.Proof.ExpiresAt) || out.CommandID != work.result.CommandID || out.CommitOutcome != "committed" {
 		t.Fatal("original proof projection lost")
 	}
 	for _, forbidden := range []string{f.wire, "synthetic-current-password", "session-a", "user-a", "Signature", "credential"} {

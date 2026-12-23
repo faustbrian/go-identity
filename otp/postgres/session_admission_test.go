@@ -51,7 +51,8 @@ func nativeSessionFixture(t *testing.T, age ...time.Duration) (nativeSessionConf
 		t.Fatal(err)
 	}
 	s.Authentication.Proof.Assurance = auth.AssuranceSingleFactor
-	s.IssuedAt = time.Now().UTC()
+	// PostgreSQL keeps microseconds; Linux clocks carry nanoseconds.
+	s.IssuedAt = time.Now().UTC().Truncate(time.Microsecond)
 	if len(age) != 0 {
 		s.IssuedAt = s.IssuedAt.Add(-age[0])
 	}

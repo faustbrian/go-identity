@@ -41,7 +41,8 @@ func signinMatchFixture(t *testing.T) (password.VerifierConfig, func(enabled boo
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC()
+	// PostgreSQL keeps microseconds; Linux clocks carry nanoseconds.
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	snapshot := func(enabled bool, authorityVersion uint64) password.CredentialSnapshot {
 		s, err := password.NewCredentialSnapshot(identity.CredentialAuthorityRecord{
 			User:             identity.User{ID: "user-a", TenantID: "tenant-a", Status: identity.StatusActive, Version: 3},
