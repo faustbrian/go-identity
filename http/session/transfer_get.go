@@ -102,7 +102,7 @@ func withTransferredTarget(ordinary http.Handler, c GetConfig, target Transferre
 				record := state.result.Record()
 				spec, err := record.Bindings()
 				now := c.Now()
-				lifetime, lifeErr := record.Lifetime(now)
+				lifetime, lifeErr := record.LifetimeAcross(now)
 				if err != nil || lifeErr != nil || state.result.ValidateAt(state.input.facts.Origin(), now) != nil {
 					reject(w, r, identityhttp.ErrUnavailable)
 					return

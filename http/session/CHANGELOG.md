@@ -7,6 +7,12 @@
   initial User with a server-derived ID, 409 for a reused key with another
   intent and 403 for a field the administrator may not write.
 
+- Session get, refresh, transfer get, anonymous get and account-set handlers
+  judge an admitted session with `session.Session.LifetimeAcross`, so a
+  session stamped on the database clock or another host up to
+  `identity.MaximumStampLead` ahead of this host reads as authenticated
+  instead of failing with 503.
+
 - Select `POST /v1/user/update-admin` with `AdminUserStatusConfig.UpdateAdmin`
   over an `AdminUserUpdateService`: versioned typed fields, a safe User
   result, 409 for a stale version and 403 for a field the administrator may

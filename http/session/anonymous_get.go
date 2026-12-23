@@ -36,7 +36,7 @@ func anonymousResponse(result session.AnonymousGetResult, principal Principal, n
 	if err != nil {
 		return AnonymousResponse{}, err
 	}
-	lifetime, err := result.Session.Lifetime(now)
+	lifetime, err := result.Session.LifetimeAcross(now)
 	if err != nil {
 		return AnonymousResponse{}, err
 	}
