@@ -71,6 +71,7 @@ type Contributor struct {
 	emailOTPReset             bool
 	firstPassword             *firstPasswordProfile
 	firstPasswordConfirmation *firstPasswordConfirmation
+	sendCaptcha               *SendCaptchaConfig
 }
 
 var _ kernel.OTPAttemptContributor = (*Contributor)(nil)

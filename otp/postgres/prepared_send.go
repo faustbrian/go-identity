@@ -138,6 +138,11 @@ func newPreparedSendContributor(store *Contributor, d *deliverypg.Contributor, c
 		frame = append(frame, []byte("phone-signup-send-v1\x00")...)
 		frame = append(frame, store.phoneSignup.configuration[:]...)
 	}
+	if store.sendCaptcha != nil {
+		// A CAPTCHA-selected deployment can never replay an ordinary send.
+		frame = append(frame, []byte("otp-send-captcha-v1\x00")...)
+		frame = appendAuthorityText(frame, store.sendCaptcha.ConfigurationID)
+	}
 	copyOfStore := *store
 	copyOfStore.send = &preparedSendProfile{preparer: preparer, delivery: d, policy: c.preparation.Policy, template: c.preparation.TemplateID, templateVersion: c.preparation.TemplateVersion, provider: c.provider, contributors: append([]kernel.ContributorDescriptor(nil), c.contributors...), configuration: sha256.Sum256(frame), renderer: renderer, locales: append([]string(nil), c.preparation.LocaleChain...), publicAudit: c.publicAudit}
 	return &copyOfStore, nil

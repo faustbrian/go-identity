@@ -11,8 +11,6 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/faustbrian/go-audit"
-	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/otp"
 	kernel "github.com/faustbrian/go-identity/postgres"
@@ -30,6 +28,7 @@ type authenticationSendContributor struct {
 	configuration  string
 	phoneSignup    *phoneSignupSendInvocation
 	requestLocales []string
+	captcha        *sendCaptchaInvocation
 }
 
 func (*authenticationSendContributor) Format(s fmt.State, _ rune) {
@@ -276,19 +275,25 @@ func (p *authenticationSendContributor) PrepareFeatureAdmission(ctx context.Cont
 	if err != nil {
 		return nil, err
 	}
-	spec, _ := base.Feature()
-	kind := audit.ActorSystem
-	if spec.Binding.ActorKind == authorization.SubjectUser {
-		kind = audit.ActorHuman
-	}
-	scope, subject := sendRiskScope(base), sendRiskSubject(dims)
-	result, err := p.evaluation.Evaluate(ctx, risk.EvaluateRequest{Context: scope, Subject: subject, Phase: risk.NonIssuing, Attribution: &risk.DecisionAttribution{CommandID: spec.Binding.CommandID, CorrelationID: identity.CommandID(spec.Binding.CorrelationID), Actor: audit.ActorInput{Kind: kind, ID: string(spec.Binding.ActorID)}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: scope.Attempt}})
-	if err != nil {
-		return nil, err
-	}
-	admission, err := p.custody.Prepare(ctx, result, scope, subject)
-	if err != nil {
-		return nil, err
+	var admission risk.AuthenticationAdmission
+	pending := p.store.sendCaptcha != nil
+	if pending {
+		// Selected CAPTCHA replaces ordinary evaluation, which fails closed;
+		// it is verified below, before the generation start marker.
+		spec, _ := base.Feature()
+		if _, preauth := base.PreAuthCookie(); p.captcha == nil || len(p.captcha.token) == 0 || !preauth || spec.Binding.UserID != "" || spec.Operation.SubjectRequirement != identity.FeatureSubjectAnonymousFlow {
+			return nil, ErrInvalidCommand
+		}
+	} else {
+		request := sendRiskRequest(base, dims)
+		result, err := p.evaluation.Evaluate(ctx, request)
+		if err != nil {
+			return nil, err
+		}
+		admission, err = p.custody.Prepare(ctx, result, request.Context, request.Subject)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var preparer *otp.SendPreparer
 	if len(p.requestLocales) != 0 {
@@ -312,6 +317,11 @@ func (p *authenticationSendContributor) PrepareFeatureAdmission(ctx context.Cont
 		}
 	}
 	a := &authenticationSendAdmission{owner: p, original: base, dimensions: dims, admission: admission, generates: true, preparer: preparer}
+	if pending {
+		if err := a.admitCaptcha(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if p.store.phoneSignup != nil {
 		a.phoneSignupNeutral = !p.phoneSignup.available
 	}
@@ -326,6 +336,7 @@ type authenticationSendAdmission struct {
 	generates          bool
 	preparer           *otp.SendPreparer
 	phoneSignupNeutral bool
+	captcha            *sendCaptchaCheckpoint
 }
 
 func (*authenticationSendAdmission) Format(s fmt.State, _ rune) {
@@ -367,6 +378,14 @@ func (a *authenticationSendAdmission) Generate(ctx context.Context, generation u
 		return nil, err
 	}
 	defer clear(plain)
+	if a.owner.store.sendCaptcha != nil {
+		framed, err := encodeSendCaptchaOutput(plain, a.captcha)
+		if err != nil {
+			return nil, err
+		}
+		defer clear(framed)
+		plain = framed
+	}
 	return a.owner.seal(ctx, a.original, generation, "output", plain)
 }
 
@@ -376,6 +395,15 @@ func (p *authenticationSendContributor) retained(ctx context.Context, original i
 		return nil, nil, err
 	}
 	defer clear(plain)
+	var checkpoint *sendCaptchaCheckpoint
+	if p.store.sendCaptcha != nil {
+		base, retained, err := decodeSendCaptchaOutput(plain)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer clear(base)
+		plain, checkpoint = base, retained
+	}
 	dims, prepared, inner, err := decodeAuthenticationSend(plain)
 	if err != nil {
 		return nil, nil, err
@@ -385,7 +413,7 @@ func (p *authenticationSendContributor) retained(ctx context.Context, original i
 		clear(inner)
 		return nil, nil, err
 	}
-	return &authenticationSendAdmission{owner: p, original: original, dimensions: dims, admission: admission,
+	return &authenticationSendAdmission{owner: p, original: original, dimensions: dims, admission: admission, captcha: checkpoint,
 		phoneSignupNeutral: p.store.phoneSignup != nil && bytes.Equal(inner, []byte(phoneSignupNeutralOutput))}, inner, nil
 }
 
@@ -467,13 +495,24 @@ func (p *authenticationSendContributor) RestoreFeaturePreparation(ctx context.Co
 			return identity.Command{}, kernel.CommandPlan{}, ErrInvalidCommand
 		}
 		plan, err := p.suppressedSendPlan(command)
-		return command, plan, err
+		if err != nil {
+			return identity.Command{}, kernel.CommandPlan{}, err
+		}
+		return p.withSendCaptcha(command, plan, a.captcha)
 	}
-	return p.store.RestoreFeaturePreparation(ctx, base, generation, inner)
+	generated, plan, err := p.store.RestoreFeaturePreparation(ctx, base, generation, inner)
+	if err != nil {
+		return identity.Command{}, kernel.CommandPlan{}, err
+	}
+	return p.withSendCaptcha(generated, plan, a.captcha)
 }
 func (p *authenticationSendContributor) ValidateFeatureCommand(command identity.Command, plan kernel.CommandPlan) error {
 	if p.store.phoneSignup != nil && phoneSignupOriginalCommand(command) {
 		return p.validatePhoneSignupNeutral(command, plan)
+	}
+	command, plan, _, err := p.withoutSendCaptcha(command, plan)
+	if err != nil {
+		return err
 	}
 	if isSuppressedSend(command) {
 		ctx, stop := context.WithTimeout(context.Background(), p.store.codec.maximumDuration)
@@ -489,8 +528,20 @@ func (p *authenticationSendContributor) ApplyFeature(ctx context.Context, w kern
 		receipt, err := p.applyPhoneSignupSend(ctx, w, command)
 		return receipt, denySendLimited(ctx, w, p, command, err)
 	}
+	spec, ok := command.Feature()
+	if !ok {
+		return identity.FeatureReceipt{}, ErrInvalidCommand
+	}
+	base, captcha, err := splitSendCaptchaFields(spec.Fields)
+	if err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	spec.Fields = base
+	if command, err = sendCommandWithBearer(spec, command); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
 	if isSuppressedSend(command) {
-		return p.applySuppressedSend(ctx, w, command)
+		return p.applySuppressedSend(ctx, w, command, captcha)
 	}
 	original, err := p.store.originalFromGenerated(ctx, command)
 	if err != nil {
@@ -504,6 +555,9 @@ func (p *authenticationSendContributor) ApplyFeature(ctx context.Context, w kern
 	a, inner, err := p.retained(ctx, original, generation, wire)
 	defer clear(inner)
 	if err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	if err := p.requireSendCaptcha(a, captcha); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	phase, restored, err := p.store.restorePreparedSend(ctx, original, generation, inner)

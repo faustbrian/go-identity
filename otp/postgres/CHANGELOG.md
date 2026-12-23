@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `NewSendServiceWithCaptcha`, `SendWithCaptcha` and
+  `SendWithLocalesAndCaptcha` for the public anonymous pre-auth email OTP send.
+  Admission verifies one provider response before the generation start
+  marker and the send's own Work consumes its one-use evidence, for issued
+  and suppressed sends alike. A provider rejection is a definite
+  `ForbiddenError` (`NotCommitted`) that keeps the key usable at once; an
+  outage is a retryable `UnavailableError`. Committed same-key retries restore
+  the preparation without provider work. Ordinary Send fails closed on a
+  selected service, which requires an explicit `Coordinator.QueryPolicy`.
+
 - Journal a phone signup verification send refused by the number's resend
   interval or hourly limit as a definite refusal, for an available and an
   already taken number alike; `SendService` returns `otp.SendLimitedError`.

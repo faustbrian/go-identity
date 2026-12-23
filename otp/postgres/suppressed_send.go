@@ -134,7 +134,7 @@ func (p *authenticationSendContributor) admitSuppressedSend(ctx context.Context,
 	return p.store.admitSendPrimary(ctx, w, r, flow, binding, p, command)
 }
 
-func (p *authenticationSendContributor) applySuppressedSend(ctx context.Context, w kernel.Work, command identity.Command) (identity.FeatureReceipt, error) {
+func (p *authenticationSendContributor) applySuppressedSend(ctx context.Context, w kernel.Work, command identity.Command, captcha []identity.FeatureField) (identity.FeatureReceipt, error) {
 	wire, generation, err := w.FeaturePreparationOutput(p)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
@@ -146,7 +146,7 @@ func (p *authenticationSendContributor) applySuppressedSend(ctx context.Context,
 		return identity.FeatureReceipt{}, err
 	}
 	input, _, err := p.suppressedInput(ctx, command)
-	if err != nil || a.dimensions != input.risk || !bytes.Equal(inner, []byte("IOAS1")) {
+	if err != nil || a.dimensions != input.risk || !bytes.Equal(inner, []byte("IOAS1")) || p.requireSendCaptcha(a, captcha) != nil {
 		return identity.FeatureReceipt{}, ErrInvalidCommand
 	}
 	if err := a.Check(ctx); err != nil {

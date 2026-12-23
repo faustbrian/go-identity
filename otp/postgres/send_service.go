@@ -98,6 +98,10 @@ func newSendService(pool *database.Pool, c SendConfig, crypto *envelope.Service,
 }
 
 func newSendServiceWithFirstPassword(pool *database.Pool, c SendConfig, crypto *envelope.Service, first *firstPasswordProfile, email, changeDomain *emailVerificationProfile, phoneProfile ...*phoneSigninProfile) (*SendService, error) {
+	return buildSendService(pool, c, crypto, first, email, changeDomain, nil, phoneProfile...)
+}
+
+func buildSendService(pool *database.Pool, c SendConfig, crypto *envelope.Service, first *firstPasswordProfile, email, changeDomain *emailVerificationProfile, captcha *SendCaptchaConfig, phoneProfile ...*phoneSigninProfile) (*SendService, error) {
 	if pool == nil || pool.Raw() == nil || crypto == nil || c.Timeout < time.Millisecond || c.Timeout > 5*time.Second || c.Store.Codec != nil {
 		return nil, ErrInvalidConfiguration
 	}
@@ -117,6 +121,13 @@ func newSendServiceWithFirstPassword(pool *database.Pool, c SendConfig, crypto *
 	}
 	if len(phoneProfile) == 1 {
 		store.phoneSignin = phoneProfile[0]
+	}
+	if captcha != nil {
+		// Only the public anonymous pre-auth Send profile selects CAPTCHA.
+		if first != nil || email != nil || changeDomain != nil || len(phoneProfile) != 0 || requireSendCaptchaQueryPolicy(c) != nil {
+			return nil, ErrInvalidConfiguration
+		}
+		store.sendCaptcha = captcha
 	}
 	deliveryOwner, err := deliverypg.NewContributor(c.Delivery, crypto)
 	if err != nil {
@@ -148,6 +159,9 @@ func newSendServiceWithFirstPassword(pool *database.Pool, c SendConfig, crypto *
 		return nil, ErrInvalidConfiguration
 	}
 	participants := []kernel.Contributor{repo, auditOwner, lifecycleOwner, owner, deliveryOwner}
+	if captcha != nil {
+		participants = append(participants, captcha.Repository)
+	}
 	registry, err := kernel.NewContributorRegistry(participants)
 	if err != nil {
 		return nil, ErrInvalidConfiguration
@@ -250,7 +264,7 @@ func initializeIssuanceKeys(ctx context.Context, pool *database.Pool, store *Con
 // possession is checked on every call, including terminal replay. Public results
 // never distinguish suppression from issuance or queue acceptance from delivery.
 func (s *SendService) Send(ctx context.Context, r otp.SendRequest) (result otp.SendResult, err error) {
-	if r.Validate() != nil {
+	if r.Validate() != nil || s != nil && s.owner != nil && s.owner.store != nil && s.owner.store.sendCaptcha != nil {
 		return result, ErrInvalidCommand
 	}
 	return s.send(ctx, r, nil)
@@ -289,6 +303,13 @@ func (s *SendService) send(ctx context.Context, r otp.SendRequest, email *otp.Em
 	}
 	caller.Request.Action = authorization.Action(operationID)
 	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(operationID)}
+	if s.owner.store.sendCaptcha != nil {
+		// The invocation-local owner alone holds the borrowed provider token.
+		if s.owner.captcha == nil || email != nil || r.UserID != "" {
+			return result, ErrInvalidCommand
+		}
+		s.owner.captcha.caller = caller.Clone()
+	}
 	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(caller.Request.Subject.ID), ActorKind: caller.Request.Subject.Kind, Method: "POST", RouteID: operationID}
 	request := sendInitiatingRequest{userID: r.UserID, flowKind: kind, flowID: id, purpose: r.Purpose, channel: r.Channel, destination: r.Destination, target: r.TargetID, network: r.Network, device: r.Device}
 	if email != nil {
@@ -356,6 +377,12 @@ func (s *SendService) send(ctx context.Context, r otp.SendRequest, email *otp.Em
 		}
 		result.Outcome = identity.CommitOutcomeNotCommitted
 		return result, otp.NewSendLimitedError(retry)
+	}
+	var forbidden identity.ForbiddenError
+	if s.owner.store.sendCaptcha != nil && outcome.Outcome == 0 && errors.As(err, &forbidden) {
+		// A selected CAPTCHA denial precedes the generation start marker:
+		// nothing committed, and the same key may be retried.
+		result.Outcome = identity.CommitOutcomeNotCommitted
 	}
 	return result, err
 }

@@ -315,8 +315,13 @@ func (s *CheckService) restoreSource(ctx context.Context, tenant identity.Tenant
 	if err != nil {
 		return bad(err)
 	}
-	generated, _, err := s.sender.owner.RestoreFeaturePreparation(ctx, original, record.OutputGeneration, record.OutputCiphertext)
+	generated, plan, err := s.sender.owner.RestoreFeaturePreparation(ctx, original, record.OutputGeneration, record.OutputCiphertext)
 	if err != nil {
+		return bad(err)
+	}
+	// A selected send's consumed CAPTCHA use is not part of OTP challenge
+	// custody; authenticate and remove it before reading the challenge.
+	if generated, _, _, err = s.sender.owner.withoutSendCaptcha(generated, plan); err != nil {
 		return bad(err)
 	}
 	custody, native, err := s.sender.owner.store.authenticateIssuance(ctx, generated)
