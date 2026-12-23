@@ -207,8 +207,13 @@ func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCa
 	}
 	receipt, err := coordinator.ExecutePreparedFeature(ctx, original, plan)
 	out.Session = session.IssueResult{CommandID: spec.Binding.CommandID, CommitOutcome: receipt.Outcome, Replayed: receipt.Outcome == identity.CommitOutcomeCommitted, RetryAfter: receipt.RetryAfter}
-	if err == nil && token != nil && receipt.Outcome == identity.CommitOutcomeNotCommitted {
-		// The journal replayed this exact key and token's terminal refusal.
+	// The journal replayed this exact key and token's terminal refusal. Only
+	// the refusal ("denied") class closes the RP transaction without a
+	// result, in the same transaction as its terminal record (the refusal
+	// cleanup in signup_refusal.go). Any other not-committed terminal, such as
+	// a dependency-failure rollback, leaves the transaction active, so it is
+	// not mapped here and stays an unknown outcome.
+	if err == nil && token != nil && receipt.Outcome == identity.CommitOutcomeNotCommitted && flow.erased && len(flow.resultFields) == 0 {
 		return out, identity.ForbiddenError{}
 	}
 	if err != nil || receipt.Outcome != identity.CommitOutcomeCommitted {
