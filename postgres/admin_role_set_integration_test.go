@@ -68,6 +68,9 @@ type adminRoleCatalog struct {
 	// retiring IDs stay known to ContainsAssignment.
 	retiringRoles      []authorization.RoleID
 	retiringStatements []authorization.StatementID
+	// beforeCheck runs once at the first in-Work check, after the preflight
+	// and before the user locks.
+	beforeCheck func()
 }
 
 func (c *adminRoleCatalog) Retiring(ctx context.Context, w Work, revision authorization.Revision, roles []authorization.RoleID, statements []authorization.StatementID) ([]authorization.RoleID, []authorization.StatementID, error) {
@@ -106,6 +109,10 @@ func (c *adminRoleCatalog) ContainsAssignment(ctx context.Context, w Work, revis
 	}
 	rows.Close()
 	c.revisions = append(c.revisions, revision)
+	if hook := c.beforeCheck; hook != nil {
+		c.beforeCheck = nil
+		hook()
+	}
 	if c.conflict || revision != c.current {
 		return false, authorization.ErrRevisionConflict
 	}
@@ -655,5 +662,26 @@ func TestAdminRoleRewriteDrainsAUserHoldingTwoDeletedIDs(t *testing.T) {
 	}
 	if _, err := f.service.RewriteRemovedAssignment(f.ctx, AdminRoleRewrite{Actor: platform, RoleID: "owner-role", Replacement: "ghost", Limit: 100}); adminRoleKind(err) != authorization.AdminUserRoleSetInvalidInput {
 		t.Fatal("unknown replacement admitted", err)
+	}
+}
+
+func TestAdminRoleRewriteConflictsWhenAssignmentChangesAfterPreflight(t *testing.T) {
+	f := newAdminRoleFixture(t)
+	f.catalog.roles = []authorization.RoleID{"owner-role", "reader"}
+	// Between admin's preflight and its locks, reader is dropped from admin's
+	// assignment directly, without an authority version advance. The rewrite
+	// computed from the preflight would now add reader, which it never
+	// checked against the catalog.
+	f.catalog.beforeCheck = func() {
+		if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.user_role_assignments SET role_ids='["auditor"]' WHERE tenant_id=$1 AND user_id='admin'`, string(adminRoleTenant)); err != nil {
+			t.Error(err)
+		}
+	}
+	out, err := f.service.RewriteRemovedAssignment(f.ctx, AdminRoleRewrite{Actor: authorization.Subject{Kind: authorization.SubjectUser, ID: "platform"}, RoleID: "auditor", Limit: 100})
+	if adminRoleKind(err) != authorization.AdminUserRoleSetConflict || !out.Remaining || out.Rewritten != 0 {
+		t.Fatal("rewrite added an unchecked ID after the assignment moved", out, err)
+	}
+	if version, value, updates := f.state(t, "admin"); version != 1 || !slices.Equal(value.roles, []authorization.RoleID{"auditor"}) || updates != 0 {
+		t.Fatal("conflicting rewrite changed state", version, value, updates)
 	}
 }

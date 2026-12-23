@@ -81,7 +81,7 @@ func (c FeatureFailureCode) valid() bool {
 	return c >= FeatureFailureUniqueness && c <= FeatureFailureAdminRoleRetiringID
 }
 
-// adminRoleFailureCode reports the two codes only the admin role set owner,
+// adminRoleFailureCode reports the three codes only the admin role set owner,
 // acting for a user, may journal.
 func adminRoleFailureCode(c FeatureFailureCode) bool {
 	return c == FeatureFailureAdminRoleUnknownID || c == FeatureFailureAdminRoleCatalogMoved || c == FeatureFailureAdminRoleRetiringID

@@ -83,7 +83,8 @@ type AdminRoleServiceConfig struct {
 	Clock                 clock.Clock
 	// SecurityLog receives one structured warning per policy or escalation
 	// denial refused before reservation, which writes no journal or audit
-	// record.
+	// record. It is not rate limited here: callers rate limit the operation
+	// upstream (rate.admin), which bounds these records too.
 	SecurityLog *slog.Logger
 }
 
@@ -318,6 +319,19 @@ func (s *AdminRoleService) roleSet(ctx context.Context, r authorization.AdminUse
 	if err != nil {
 		return zero, roleSetFailure(bounded, err)
 	}
+	allowed, err := s.decide(bounded, rev, r.Actor, adminUserRoleSetSubject, targetID)
+	if err != nil {
+		return zero, roleSetFailure(bounded, err)
+	}
+	if allowed && actorID == targetID {
+		if allowed, err = s.decide(bounded, rev, r.Actor, adminSelfTargetResource, targetID); err != nil {
+			return zero, roleSetFailure(bounded, err)
+		}
+	}
+	if !allowed {
+		s.logDenial(bounded, id, r, rev, rewrite, "policy")
+		return denied(rev), nil
+	}
 	phase := &adminRoleSetPhase{service: s, input: r, revision: rev, rewrite: rewrite, actor: actorID, target: targetID, after: adminAssignment{roles: r.RoleIDs, statements: r.PermissionIDs}}
 	if phase.after.roles == nil {
 		phase.after.roles = []authorization.RoleID{}
@@ -344,19 +358,6 @@ func (s *AdminRoleService) roleSet(ctx context.Context, r authorization.AdminUse
 	phase.command, err = identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: phase.binding, Operation: adminUserRoleSetOperation(), Fields: fields})
 	if err != nil {
 		return zero, roleSetError(authorization.AdminUserRoleSetInvalidInput)
-	}
-	allowed, err := s.decide(bounded, rev, r.Actor, adminUserRoleSetSubject, targetID)
-	if err != nil {
-		return zero, roleSetFailure(bounded, err)
-	}
-	if allowed && actorID == targetID {
-		if allowed, err = s.decide(bounded, rev, r.Actor, adminSelfTargetResource, targetID); err != nil {
-			return zero, roleSetFailure(bounded, err)
-		}
-	}
-	if !allowed {
-		s.logDenial(bounded, phase, "policy")
-		return denied(rev), nil
 	}
 	return s.execute(bounded, phase)
 }
@@ -408,7 +409,7 @@ func (s *AdminRoleService) execute(ctx context.Context, p *adminRoleSetPhase) (a
 		if actorStatus != string(identity.StatusActive) {
 			reason = "inactive_actor"
 		}
-		s.logDenial(ctx, p, reason)
+		s.logDenial(ctx, p.binding.CommandID, p.input, p.revision, p.rewrite, reason)
 		return denied(p.revision), nil
 	}
 	p.actorVersion, p.before = actorVersion, before
@@ -584,18 +585,24 @@ type adminRoleSetPhase struct {
 // no-escalation rule or for an inactive actor. It names the
 // command, actor and target and counts the change; it carries no role or
 // statement IDs and no request key.
-func (s *AdminRoleService) logDenial(ctx context.Context, p *adminRoleSetPhase, reason string) {
+// The record is built from the request and its derived command ID, so a
+// policy denial logs before any command is constructed.
+func (s *AdminRoleService) logDenial(ctx context.Context, id identity.CommandID, r authorization.AdminUserRoleSetRequest, rev authorization.Revision, rewrite *adminRewrite, reason string) {
+	cause := "admin-set"
+	if rewrite != nil {
+		cause = "catalog-rewrite"
+	}
 	s.config.SecurityLog.LogAttrs(ctx, slog.LevelWarn, "identity.admin.user-role-set.denied",
 		slog.String("event", "identity.admin.user-role-set.denied"),
 		slog.String("reason", reason),
-		slog.String("cause", p.cause()),
-		slog.String("command_id", string(p.binding.CommandID)),
-		slog.String("tenant_id", string(p.service.tenant)),
-		slog.String("actor_id", string(p.actor)),
-		slog.String("target_id", string(p.target)),
-		slog.Uint64("catalog_revision", uint64(p.revision)),
-		slog.Int("role_count", len(p.after.roles)),
-		slog.Int("statement_count", len(p.after.statements)),
+		slog.String("cause", cause),
+		slog.String("command_id", string(id)),
+		slog.String("tenant_id", string(s.tenant)),
+		slog.String("actor_id", string(r.Actor.ID)),
+		slog.String("target_id", string(r.Target.ID)),
+		slog.Uint64("catalog_revision", uint64(rev)),
+		slog.Int("role_count", len(r.RoleIDs)),
+		slog.Int("statement_count", len(r.PermissionIDs)),
 	)
 }
 

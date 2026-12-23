@@ -35,7 +35,8 @@ type AdminRoleRewrite struct {
 // AdminRoleRewriteResult reports one batch. Refused lists users the actor was
 // definitively denied for; they keep the removed ID and need another actor.
 // Next is the cursor for the following batch. Remaining is true while users
-// after Next still hold the removed ID.
+// after Next still hold the removed ID. When an error is returned, Remaining
+// is always true and carries no information; resume from Next.
 type AdminRoleRewriteResult struct {
 	Rewritten int
 	Refused   []identity.UserID
