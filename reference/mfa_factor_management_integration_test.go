@@ -178,6 +178,19 @@ func proveReferenceFactorRename(t *testing.T, ctx context.Context, f liveStores,
 		if out, err := invokeReferenceFactorUpdateHTTP(t, ctx, client, base, origin, bearer, "", cookieName, keyText, r); err == nil || out.Factor.ID != "" {
 			t.Fatal("HTTP rename without synchronizer disclosed metadata")
 		}
+		// A well-formed synchronizer of no session is the owner's definite
+		// denial over HTTPS, not a retryable 503.
+		foreignCSRF, csrfErr := session.NewCSRFToken()
+		if csrfErr != nil {
+			t.Fatal(csrfErr)
+		}
+		foreignWire, csrfErr := foreignCSRF.Reveal()
+		if csrfErr != nil {
+			t.Fatal(csrfErr)
+		}
+		if out, err := invokeReferenceFactorUpdateHTTP(t, ctx, client, base, origin, bearer, foreignWire, cookieName, keyText+"-wrong-csrf", r); err != (identity.ForbiddenError{}) || out.Factor.ID != "" {
+			t.Fatal("HTTP rename with a wrong synchronizer was not a definite 403", err)
+		}
 	}
 	var epoch string
 	if f.pool.Raw().QueryRow(ctx, `SELECT version::text FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(spec.UserID)).Scan(&epoch) != nil {
@@ -418,6 +431,11 @@ func proveReferenceFactorRenameDenials(t *testing.T, ctx context.Context, f live
 	}
 	absentProof.FactorProof.ID = proofauth.ProofID(absentID)
 	proofDenial("absent-proof", absentProof)
+	wrongCSRF := original
+	if wrongCSRF.CSRFToken, err = session.NewCSRFToken(); err != nil {
+		t.Fatal(err)
+	}
+	proofDenial("wrong-synchronizer", wrongCSRF)
 	changed, err := f.pool.Raw().Exec(ctx, `UPDATE identity_mfa.factor_authorities SET version=version+1 WHERE tenant_id=$1 AND user_id=$2`, original.TenantID, original.FactorProof.Subject)
 	if err != nil || changed.RowsAffected() != 1 {
 		t.Fatal("factor authority invalidation failed")
@@ -515,6 +533,9 @@ func invokeReferenceFactorUpdateHTTP(t *testing.T, ctx context.Context, client *
 	if response.StatusCode != 200 {
 		if payload.Factor.ID != "" || payload.Replacement != nil {
 			t.Fatal("failed HTTP update returned factor metadata")
+		}
+		if response.StatusCode == http.StatusForbidden && payload.Error == "denied" {
+			return out, identity.ForbiddenError{}
 		}
 		return out, identity.UnavailableError{}
 	}

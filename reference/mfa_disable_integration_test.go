@@ -127,6 +127,19 @@ func proveReferenceDisable(t *testing.T, ctx context.Context, f liveStores, feat
 		if denied, err := invokeReferenceDisableHTTP(t, ctx, client, base, origin, bearer, "", cookieName, "disable-no-csrf", r); err == nil || denied.Factors != nil {
 			t.Fatal("HTTP disable bypassed original CSRF")
 		}
+		// A well-formed synchronizer of no session is the owner's definite
+		// denial over HTTPS, not a retryable 503.
+		foreignCSRF, err := session.NewCSRFToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		foreignWire, err := foreignCSRF.Reveal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if denied, err := invokeReferenceDisableHTTP(t, ctx, client, base, origin, bearer, foreignWire, cookieName, "disable-wrong-csrf", r); err != (identity.ForbiddenError{}) || denied.Factors != nil {
+			t.Fatal("HTTP disable with a wrong synchronizer was not a definite 403", err)
+		}
 	}
 	if f.completionFault != nil {
 		f.completionFault.armed.Store(true)
@@ -283,6 +296,12 @@ func proveReferenceDisableDenials(t *testing.T, ctx context.Context, f liveStore
 	other.Session = auth.NewBearerCredential(f.secondBearer)
 	other.CSRFToken, _ = session.ParseCSRFToken(f.secondCSRF)
 	deny("other-live-session", other)
+	wrongCSRF := original
+	wrongCSRF.CSRFToken, _ = session.NewCSRFToken()
+	wrongCSRF.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("disable-denial-wrong-synchronizer"))
+	if out, err := owner.Disable(ctx, wrongCSRF); err != (identity.ProofDeniedError{}) || out.Factors != nil {
+		t.Fatal("wrong synchronizer disable was not a definite proof denial", err)
+	}
 	wrong := original
 	wrong.FactorID = "AAAAAAAAAAAAAAAAAAAABQ"
 	deny("other-target", wrong)
@@ -387,6 +406,9 @@ func invokeReferenceDisableHTTP(t *testing.T, ctx context.Context, client *http.
 	if response.StatusCode != http.StatusOK {
 		if payload.Factors != nil {
 			t.Fatal("failed disable disclosed fresh factors")
+		}
+		if response.StatusCode == http.StatusForbidden && payload.Error == "denied" {
+			return out, identity.ForbiddenError{}
 		}
 		return out, identity.UnavailableError{}
 	}

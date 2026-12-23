@@ -163,6 +163,18 @@ func proveReferenceMFAOTPActive(t *testing.T, ctx context.Context, f liveStores,
 		custody.Purpose = "identity.mfa.recovery-regenerate"
 	}
 	r := mfa.OtpSendRequest{TenantID: otpTenant, FactorID: factor, Channel: delivery.ChannelEmail, Caller: caller, Origin: origin, Network: "127.0.0.1", IdempotencyKey: key, StepUp: &custody}
+	// A synchronizer of no session is the step-up send owner's definite
+	// denial, not the kernel's redacted retryable outage.
+	wrongCustody := custody
+	if wrongCustody.CSRFToken, err = session.NewCSRFToken(); err != nil {
+		t.Fatal(err)
+	}
+	wrongSend := r
+	wrongSend.StepUp = &wrongCustody
+	wrongSend.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("active-otp-send-wrong-synchronizer"))
+	if denied, err := service.OtpSend(ctx, wrongSend); err != (identity.ProofDeniedError{}) || denied.ChallengeID != "" {
+		t.Fatal("wrong synchronizer step-up send was not a definite proof denial", err)
+	}
 	sent, err := service.OtpSend(ctx, r)
 	if err != nil || sent.Outcome != identity.CommitOutcomeCommitted || sent.CommandID == "" || sent.DeliveryState != delivery.StateQueued {
 		if sent.CommandID != "" {
