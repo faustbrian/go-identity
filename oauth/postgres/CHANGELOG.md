@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A presented token whose own evidence lapses during preparation, on
+  signin-token or link-token, is now a definite refusal that closes the
+  transaction instead of an unknown outcome.
+
 - Add direct-token account linking. `LinkStart` with `TokenMode` returns the
   transaction's state and nonce instead of a provider redirect, only for a
   generic OIDC provider with platform audiences. `LinkService.LinkToken`

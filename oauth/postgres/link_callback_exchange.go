@@ -133,8 +133,13 @@ func (p *rpLinkPhase) generateTokenLink(ctx context.Context, command identity.Co
 		}
 		return nil, err
 	}
-	if verified.ProviderID() != spec.ProviderID || verified.Issuer() != flow.Provider.Issuer || verified.Subject() == "" || !verified.EvidenceExpiresAt().After(now) {
+	if verified.ProviderID() != spec.ProviderID || verified.Issuer() != flow.Provider.Issuer || verified.Subject() == "" {
 		return nil, identity.ForbiddenError{}
+	}
+	// A presented token whose own evidence lapsed during preparation can
+	// never be accepted: refuse it definitely so the transaction closes.
+	if !verified.EvidenceExpiresAt().After(now) {
+		return p.sealProviderRefusal(ctx, command, generation)
 	}
 	account := identity.Account{ID: identity.AccountID(spec.Binding.RecordID), TenantID: spec.Binding.TenantID, UserID: spec.Binding.UserID, Provider: verified.ProviderID(), Issuer: verified.Issuer(), Subject: verified.Subject(), Version: 1}
 	state, err := p.service.directory.GetAccountLinkState(ctx, identity.AccountLinkQuery{Mode: identity.AccountLinkExplicit, Account: account})

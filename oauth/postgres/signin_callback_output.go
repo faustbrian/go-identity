@@ -191,6 +191,11 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 	if v.ExpiresAt.Before(until) {
 		until = v.ExpiresAt
 	}
+	// A presented token whose own evidence lapsed during preparation can
+	// never be accepted: refuse it definitely so the transaction closes.
+	if p.token != nil && !providerExpiresAt.After(now) {
+		return p.sealPreparationRefusal(ctx, generation, preparationRefusalToken)
+	}
 	if !until.After(now) {
 		return nil, identity.ForbiddenError{}
 	}

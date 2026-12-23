@@ -146,8 +146,10 @@ func (s *LinkService) link(ctx context.Context, r oauth.CallbackRequest, token *
 		return out, oauth.LinkTokenReplayedError{}
 	}
 	if token != nil && flow.erased {
-		// On a consumed transaction the only conflict left is the journal
-		// refusing a different command: another key or token.
+		// On a consumed transaction the journal reports another key or token
+		// as a conflict; it is replayed, never a new link. The journal does not
+		// distinguish an exact replay of a terminal collision from that, so a
+		// collision replay is answered as replayed too.
 		defer func() {
 			var conflict identity.ConflictError
 			if errors.As(err, &conflict) {
