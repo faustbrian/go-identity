@@ -28,7 +28,7 @@ func (referenceCatalogSetupPolicy) Decide(ctx context.Context, d authzv3.Decisio
 		return authzv3.Decision{}, err
 	}
 	r := d.Request
-	if r.Subject.Kind == authzv3.SubjectServiceAccount && r.Subject.ID == referenceCatalogOperator && (r.Action == "identity.platform.catalog.initialize" || r.Action == "identity.platform.catalog.upgrade-builtins") && r.Resource.Type == "identity.platform" {
+	if r.Subject.Kind == authzv3.SubjectServiceAccount && r.Subject.ID == referenceCatalogOperator && (r.Action == "identity.platform.catalog.initialize" || r.Action == "identity.platform.catalog.upgrade-builtins" || r.Action == "identity.platform.bootstrap-administrator") && r.Resource.Type == "identity.platform" {
 		return authzv3.Decision{Outcome: authzv3.Allow, Revision: d.PolicyRevision}, nil
 	}
 	return authzv3.Decision{Outcome: authzv3.Deny, Revision: d.PolicyRevision}, nil

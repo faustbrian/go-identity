@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Install the platform bootstrap record (migration 10500) with the admin
+  authorization histories, so deploy tooling can make the deployment's first
+  platform administrator through `PlatformCatalogSetup.BootstrapAdministrator`.
+  No route or serving-graph handle reaches it.
+
 - A self-service deletion confirmation refused inside its Work answers 403
   and spends that confirmation, and repeating it replays the 403; the user
   requests deletion again. An outage inside its Work answers 202 and keeps

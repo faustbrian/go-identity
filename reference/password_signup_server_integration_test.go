@@ -868,6 +868,7 @@ type signupGraphExtensions struct {
 	adminSessionListHTTP                 bool
 	adminSessionRevokeHTTP               bool
 	adminAuthorizationHTTP               bool
+	platformBootstrap                    bool
 	adminUserDeleteHTTP                  bool
 	adminUserDeleteAbsentOrganizations   bool
 	selfDeletionHTTP                     bool
@@ -7502,6 +7503,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.adminSessionRevokeHTTP {
 		proveReferenceAdminSessionRevokeHTTP(t, ctx, f, features, workers, c, adminSessionRevokePolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.adminAuthorizationHTTP && extensions.platformBootstrap {
+		proveReferencePlatformBootstrapHTTPS(t, ctx, f, features, workers, c, adminAuthorizationPolicy, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.adminAuthorizationHTTP {

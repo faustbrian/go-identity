@@ -50,6 +50,9 @@ type referenceAdminAuthorizationPolicy struct {
 	// inside the next deletion decision.
 	deleters map[identity.UserID]bool
 	onDelete func()
+	// platformRoles, when set, decides the platform actions from the
+	// catalog roles the subject actually holds instead of platformAdmin.
+	platformRoles func(context.Context, identity.UserID) bool
 }
 
 func (p *referenceAdminAuthorizationPolicy) Decide(ctx context.Context, d authorization.DecisionContext) (authorization.Decision, error) {
@@ -83,6 +86,9 @@ func (p *referenceAdminAuthorizationPolicy) Decide(ctx context.Context, d author
 				hook()
 			}
 			allow = p.platformAdmin != "" && r.Subject.ID == authorization.SubjectID(p.platformAdmin) && r.Tenant == otpTenant && r.Resource.Type == "identity.platform"
+			if p.platformRoles != nil {
+				allow = r.Subject.Kind == authorization.SubjectUser && r.Tenant == otpTenant && r.Resource.Type == "identity.platform" && p.platformRoles(ctx, identity.UserID(r.Subject.ID))
+			}
 		}
 	}
 	outcome := authorization.Deny

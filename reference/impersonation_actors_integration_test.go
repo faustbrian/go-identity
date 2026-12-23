@@ -207,6 +207,12 @@ func referenceAdminThroughMFAObserved(t *testing.T, ctx context.Context, client 
 	if original.user != approver.user {
 		t.Fatal("enrollment changed approver identity")
 	}
+	// An optional hook runs after MFA enrollment and before the signin that
+	// issues the returned session, so authority it changes is reflected in
+	// that session.
+	if beforeSignin, ok := ctx.Value(referenceAdminBeforeSigninKey{}).(func(organizationTestHuman)); ok {
+		beforeSignin(approver)
+	}
 
 	response, wire = post("/v1/session/preauth-issue", map[string]string{"method": "password"}, nil, "", "", "")
 	var flow sessionhttp.PreAuthResponse
@@ -299,3 +305,7 @@ func referenceAdminThroughMFAObserved(t *testing.T, ctx context.Context, client 
 	}
 	return approverCookies, approverCSRF
 }
+
+// referenceAdminBeforeSigninKey selects a hook referenceAdminThroughMFA runs
+// between the administrator's MFA enrollment and its final signin.
+type referenceAdminBeforeSigninKey struct{}
