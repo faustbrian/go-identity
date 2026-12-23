@@ -108,7 +108,7 @@ func TestNativeContinuationPostgres(t *testing.T) {
 	if _, err := install.Exec(ctx, auditpostgres.FreshInstallPreflightSQL()); err != nil {
 		t.Fatal(err)
 	}
-	for _, source := range []fs.FS{auditpostgres.Migrations(), outboxpostgres.Migrations(), identityoutbox.Migrations(), identitycapability.Migrations()} {
+	for _, source := range []fs.FS{auditpostgres.Migrations(), outboxpostgres.Migrations(), identityoutbox.Migrations()} {
 		entries, err := fs.ReadDir(source, ".")
 		if err != nil {
 			t.Fatal(err)
@@ -127,6 +127,23 @@ func TestNativeContinuationPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	rolesOwned = true
+	// The capability history includes nontransactional CREATE INDEX
+	// CONCURRENTLY steps, so each file runs on its own outside the install
+	// transaction, as the native runner applies them.
+	capabilities := identitycapability.Migrations()
+	entries, err := fs.ReadDir(capabilities, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		contents, err := fs.ReadFile(capabilities, entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Raw().Exec(ctx, strings.Split(string(contents), "-- +migrations Down")[0]); err != nil {
+			t.Fatal("capability install failed", entry.Name(), err)
+		}
+	}
 	deliveryRunner, err := migrations.NewRunner(deliverypostgres.MigrationSource{Base: identitypostgres.MigrationSource{}, Version: 10, WorkerVersion: 11, PolicyVersion: 12, KeyedVersion: 13, StateVersion: 14}, backend)
 	if err != nil {
 		t.Fatal(err)
