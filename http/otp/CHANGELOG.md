@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Answer an OTP send refused by its resend interval or hourly limit with 429
+  `rate_limited` and `Retry-After`, instead of 503. The refusal is final for
+  its `Idempotency-Key`: a same-key retry returns it again, with
+  `Retry-After: 1` once the wait has passed, so send again with a new key.
+
 - OTP send maps an operation hook rejection (`identity.HookRejectedError`)
   to `403 {"error":"rejected"}` with `commit_outcome` `not_committed`; hook
   reasons are never sent to the client. A hook failure stays `503`.

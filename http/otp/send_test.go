@@ -556,3 +556,19 @@ func TestEmailSigninSendRechecksDeviceLifetimeAndCancellationAfterHooks(t *testi
 		}
 	}
 }
+
+func TestEmailSigninSendLimitedIsRateLimitedWithRetryAfter(t *testing.T) {
+	c, s, r := sendFixture(t)
+	s.result = otp.SendResult{CommandID: s.result.CommandID, Outcome: identity.CommitOutcomeNotCommitted}
+	s.err = otp.NewSendLimitedError(41500 * time.Millisecond)
+	h, err := otphttp.NewEmailSigninSendHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	var out otphttp.SendResponse
+	if w.Code != http.StatusTooManyRequests || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Accepted || out.Error != "rate_limited" || out.CommitOutcome != "not_committed" || w.Header().Get("Retry-After") != "42" || s.calls != 1 {
+		t.Fatal("send limit not mapped to 429 with Retry-After", w.Code, w.Header().Get("Retry-After"), w.Body.String())
+	}
+}

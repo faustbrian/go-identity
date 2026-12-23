@@ -23,9 +23,9 @@ func emailSigninSendWireSelected(localized bool) *identityhttp.WireOperation {
 	for _, status := range []string{"400", "403", "404", "405", "409", "421", "429", "503"} {
 		responses[status] = response(failure)
 	}
-	for _, status := range []string{"409", "429"} {
-		responses[status].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Bounded whole seconds when available; preserve original key and input for native replay resolution, never replace ambiguous commands.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
-	}
+	responses["409"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Bounded whole seconds when available; preserve original key and input for native replay resolution, never replace ambiguous commands.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
+	responses["429"].(map[string]any)["description"] = "A definite refusal with commitOutcome not_committed: delivery admission, or the send family's resend interval or hourly send limit. Nothing was sent. A send-family refusal is final for its Idempotency-Key: a same-key retry returns it again, even after Retry-After has passed. Send again after Retry-After with a new Idempotency-Key. No-store/nosniff; no cookies, credentials or response trailers."
+	responses["429"].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Whole seconds, 1 to 3600, before a send with a new Idempotency-Key can be accepted; 1 once the wait has passed.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	plain := map[string]any{"schema": map[string]any{"type": "string", "const": "identity.http.origin_denied\n"}}
 	responses["403"].(map[string]any)["content"].(map[string]any)["text/plain"] = plain
 	responses["408"] = map[string]any{"description": "Canceled during shared origin admission; no native Send.", "content": map[string]any{"text/plain": plain}}

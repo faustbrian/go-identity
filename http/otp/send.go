@@ -126,6 +126,8 @@ func (SendState) LogValue() slog.Value { return slog.StringValue("otphttp.SendSt
 // Shared rate.delivery precedes one Send, with no automatic retries. Responses
 // are no-store/nosniff JSON: 202 accepted, 400 input, 403 origin, 404 path,
 // 405 method, 421 host, 429 rate, 409 conflict/in-progress, 503 unavailable.
+// A 429 for the send family's resend interval or hourly limit is final for
+// its Idempotency-Key; a later send needs a new key.
 // Errors preserve safe original outcome without claiming rollback or delivery.
 // This constructor selects no feature metadata or full OTP/reference journey.
 func NewEmailSigninSendHandler(c EmailSigninSendConfig) (http.Handler, error) {
@@ -374,6 +376,13 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 			if _, rejected := errors.AsType[identity.HookRejectedError](err); rejected && result.CommandID == "" {
 				a.out.CommitOutcome = "not_committed"
 				reject(w, r, signinFailure{status: 403, code: "rejected"})
+				return
+			}
+			// The send family's resend interval or hourly limit refused it,
+			// definitely: nothing was sent, and the client waits RetryAfter.
+			if limited, ok := errors.AsType[otp.SendLimitedError](err); ok && limited.RetryAfter >= time.Second && limited.RetryAfter <= time.Hour {
+				a.out.CommitOutcome = "not_committed"
+				reject(w, r, signinFailure{status: 429, code: "rate_limited", retry: limited.RetryAfter})
 				return
 			}
 			if result.Outcome == identity.CommitOutcomeConflict {
