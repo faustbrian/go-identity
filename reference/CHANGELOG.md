@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Prove over HTTPS and PostgreSQL that session-bound passkey delete options
+  for the caller's own removed key report already-deleted, while CSRF,
+  Origin, an unknown reference, another user's revoked reference and the
+  caller's own active reference keep their denials or normal path.
+
 - Add the opt-in `HTTPSocialOAuth.SigninToken` selection: token-mode
   signin-start and `POST /v1/oauth/signin-token` for platform clients that
   present a generic OIDC provider ID token. It requires `SigninStart`,

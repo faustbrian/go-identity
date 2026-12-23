@@ -5,8 +5,12 @@ package reference_test
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -178,8 +182,16 @@ func proveReferenceHTTPSessionDeletion(t *testing.T, ctx context.Context, featur
 		t.Fatal("signin/options history substituted for removal completion")
 	}
 	last := map[string]any{"phase": "options", "referenceID": second.ReferenceID, "expectedVersion": second.Version}
-	if denied := call("/v1/passkey/delete", last, "http-removal-last-key", signedIn.cookies, newCSRF, origin); denied.code != 403 {
+	// The caller's own active reference takes the normal native path: its
+	// last-usable-key denial, never the already-deleted state.
+	if denied := call("/v1/passkey/delete", last, "http-removal-last-key", signedIn.cookies, newCSRF, origin); denied.code != 403 || strings.Contains(string(denied.body), "alreadyDeleted") {
 		t.Fatal("HTTP graph permitted last usable key removal", denied.code)
+	}
+	// These run after the last-key check so they cannot exhaust its shared
+	// secret rate budget first.
+	proveReferenceHTTPSessionAlreadyDeleted(t, first, signedIn.cookies, newCSRF, origin, call)
+	if c.Passkey.Signup != nil {
+		proveReferenceHTTPAlreadyDeletedOwnerScoped(t, ctx, first, origin, call, flow)
 	}
 	credential, _ := referenceRemovalCredential(t, session.CredentialCookie, signedIn.cookies[0].Value, newCSRF)
 	proveReferencePasskeySessionHTTP(t, ctx, handler, c, user, signedIn.cookies[0].Value, newCSRF, func() bool {
@@ -189,4 +201,75 @@ func proveReferenceHTTPSessionDeletion(t *testing.T, ctx context.Context, featur
 		}
 		return got.Authenticated
 	})
+}
+
+// A fresh key for the caller's own removed reference reports the repeat state
+// over the real HTTPS graph without a command, ceremony or session change. An
+// unowned reference keeps the ordinary generic denial.
+func proveReferenceHTTPSessionAlreadyDeleted(t *testing.T, removed passkeyhttp.CredentialMetadata, cookies []*http.Cookie, csrf, origin string, call func(string, any, string, []*http.Cookie, string, string) passkeyDeletionHTTPObservation) {
+	t.Helper()
+	for _, version := range []uint64{removed.Version, removed.Version + 1} {
+		repeat := map[string]any{"phase": "options", "referenceID": removed.ReferenceID, "expectedVersion": version}
+		got := call("/v1/passkey/delete", repeat, "http-removal-repeat-"+strconv.FormatUint(version, 10), cookies, csrf, origin)
+		if got.code != 200 || strings.TrimSpace(string(got.body)) != `{"alreadyDeleted":true}` || len(got.cookies) != 0 || got.header.Get("X-CSRF-Token") != "" {
+			t.Fatal("own removed reference did not report already-deleted over HTTPS", got.code)
+		}
+	}
+	unowned, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := map[string]any{"phase": "options", "referenceID": string(unowned), "expectedVersion": 1}
+	if got := call("/v1/passkey/delete", foreign, "http-removal-unowned", cookies, csrf, origin); got.code != 403 {
+		t.Fatal("unowned reference disclosed removal state", got.code)
+	}
+}
+
+// A second, genuinely signed-up user targets the first user's actually
+// revoked reference. It must receive the generic denial, never the owner's
+// already-deleted state, so removal state is not an enumeration oracle.
+func proveReferenceHTTPAlreadyDeletedOwnerScoped(t *testing.T, ctx context.Context, revoked passkeyhttp.CredentialMetadata, origin string, call func(string, any, string, []*http.Cookie, string, string) passkeyDeletionHTTPObservation, flow func(string) (string, []*http.Cookie)) {
+	t.Helper()
+	flowID, cookies := flow("passkey-signup")
+	options := call("/v1/passkey/register-options", map[string]any{"mode": "signup", "flowID": flowID}, "http-second-user-signup", cookies, "", origin)
+	var created struct {
+		CommandID string          `json:"commandID"`
+		Options   json.RawMessage `json:"options"`
+	}
+	if options.code != 200 || json.Unmarshal(options.body, &created) != nil || len(created.Options) == 0 {
+		t.Fatal("second user signup options", options.code)
+	}
+	challenge := referencePasskeyChallenge(t, ctx, func(ctx context.Context, transfer func(context.Context, []byte) error) error {
+		return transfer(ctx, created.Options)
+	})
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := make([]byte, 32)
+	if _, err := rand.Read(id); err != nil {
+		t.Fatal(err)
+	}
+	var attestation map[string]json.RawMessage
+	if json.Unmarshal(referencePasskeyRegistration(t, key, id, challenge), &attestation) != nil {
+		t.Fatal("second user authenticator response invalid")
+	}
+	attestation["clientExtensionResults"] = json.RawMessage(`{"credProps":{"rk":true}}`)
+	raw, err := json.Marshal(attestation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued := call("/v1/passkey/register-verify", map[string]any{"mode": "signup", "flowID": flowID, "commandID": command, "ceremonyID": created.CommandID, "response": json.RawMessage(raw), "label": "Second user key"}, "", cookies, "", origin)
+	csrf := issued.header.Get("X-CSRF-Token")
+	if issued.code != 200 || len(issued.cookies) != 1 || csrf == "" {
+		t.Fatal("second user signup session", issued.code)
+	}
+	foreign := map[string]any{"phase": "options", "referenceID": revoked.ReferenceID, "expectedVersion": revoked.Version}
+	if got := call("/v1/passkey/delete", foreign, "http-removal-foreign-revoked", issued.cookies, csrf, origin); got.code != 403 || strings.Contains(string(got.body), "alreadyDeleted") {
+		t.Fatal("another user's revoked reference disclosed removal state", got.code)
+	}
 }
