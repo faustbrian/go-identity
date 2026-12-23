@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `OTPCapture.IdentitytestOtpGet` and `IdentitytestDeliveryCapture`,
+  reading the same instance-scoped capture that `IdentitytestOtpClear`
+  clears. Absence is an explicit result; ambiguous matches, non-code bodies
+  and wrong-instance selectors fail closed. `CapturedOTP` gains `Purpose` and
+  `ExpiresAt` and now refuses JSON and text serialization.
+
 - Breaking: `PasswordChangeRequest` requires `SessionDisposition`
   (`preserve`, `revoke-other` or `revoke-all`), sent unchanged as the change
   body's `sessionDisposition`; non-canonical values deny before any request.

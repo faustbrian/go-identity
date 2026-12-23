@@ -28,6 +28,8 @@ type otpCaptureState struct {
 	id     TestInstanceID
 	sender *delivery.CaptureSender
 	closed bool
+	// done is closed at cleanup so returned CapturedOTP values stop working.
+	done chan struct{}
 }
 
 // NewOTPCapture creates a bounded native test capture for an explicit tenant
@@ -47,7 +49,7 @@ func NewOTPCapture(owner testing.TB, config delivery.CaptureConfig) (OTPCapture,
 	if err != nil {
 		return OTPCapture{}, err
 	}
-	state := &otpCaptureState{id: TestInstanceID(id), sender: sender}
+	state := &otpCaptureState{id: TestInstanceID(id), sender: sender, done: make(chan struct{})}
 	owner.Cleanup(state.close)
 	return OTPCapture{state: state}, nil
 }
@@ -59,6 +61,7 @@ func (s *otpCaptureState) close() {
 		return
 	}
 	s.closed = true
+	close(s.done)
 	_ = s.sender.Close()
 	s.id = ""
 }

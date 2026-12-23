@@ -9,6 +9,7 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/delivery"
 )
 
 // OTPMailRequest selects a byte-exact recipient in the Reference baseline's
@@ -20,12 +21,14 @@ type OTPMailRequest struct {
 	VerificationCallbackURL string
 }
 
-// CapturedOTP retains one current sign-in code and its original delivered
-// expiry. Copies share the mailbox's test cleanup lifetime. Only Code exposes
-// the credential; all diagnostic formatting is redacted.
+// CapturedOTP retains one captured code, its registered purpose and original
+// delivered expiry. Copies share the originating capture's test cleanup
+// lifetime. Only Code exposes the credential; all diagnostic formatting is
+// redacted. The zero value means no OTP was captured.
 type CapturedOTP struct {
-	state      *verificationMailState
+	done       <-chan struct{}
 	code       string
+	purpose    delivery.MessagePurpose
 	validUntil time.Time
 }
 
@@ -34,11 +37,11 @@ type CapturedOTP struct {
 // through the normal public sign-in endpoint. Capture does not establish server
 // acceptance, challenge identity, purpose binding or one-time consumption.
 func (v CapturedOTP) Code() (string, error) {
-	if v.state == nil || v.code == "" {
+	if v.done == nil || v.code == "" {
 		return "", identity.InvalidInputError{Field: "otp"}
 	}
 	select {
-	case <-v.state.done:
+	case <-v.done:
 		return "", identity.ConflictError{}
 	default:
 	}
@@ -47,6 +50,13 @@ func (v CapturedOTP) Code() (string, error) {
 	}
 	return v.code, nil
 }
+
+// Purpose returns the registered delivery purpose, or empty for mailbox
+// captures, which carry no purpose metadata.
+func (v CapturedOTP) Purpose() delivery.MessagePurpose { return v.purpose }
+
+// ExpiresAt returns the delivered UTC expiry; zero means no OTP was captured.
+func (v CapturedOTP) ExpiresAt() time.Time { return v.validUntil }
 
 // Format redacts recipient and callback data for every formatting verb.
 func (OTPMailRequest) Format(s fmt.State, _ rune) {
@@ -68,7 +78,7 @@ func (c VerificationMailCapture) GetOTP(ctx context.Context, req OTPMailRequest)
 		return CapturedOTP{}, false, err
 	}
 	code, err := c.state.currentOTP(ctx, req.Recipient, callback)
-	return code, code.state != nil, err
+	return code, code.done != nil, err
 }
 
 // WaitOTP reads the existing private Reference mailbox for at most five seconds
@@ -128,7 +138,7 @@ func (s *verificationMailState) currentOTP(ctx context.Context, recipient string
 	if err := s.check(ctx); err != nil {
 		return CapturedOTP{}, err
 	}
-	if candidate.state != nil {
+	if candidate.done != nil {
 		if _, err := candidate.Code(); err != nil {
 			return CapturedOTP{}, err
 		}
@@ -149,7 +159,7 @@ func (s *verificationMailState) scanOTP(ctx context.Context, recipient string, c
 		if !baselineSigninCode(message) || candidate.code != "" {
 			return identity.ConflictError{}
 		}
-		candidate = CapturedOTP{state: s, code: message.Body, validUntil: message.ValidUntil}
+		candidate = CapturedOTP{done: s.done, code: message.Body, validUntil: message.ValidUntil.UTC()}
 		return nil
 	})
 	if err != nil {
