@@ -110,12 +110,18 @@ func AcknowledgeRiskGlobalLogoutConsumer(ctx context.Context, tx pgx.Tx, scope R
 }
 
 func acknowledgeRiskGlobalConsumer(ctx context.Context, tx pgx.Tx, scope RiskGlobalConsumerScope, contract StatusConsumerContract, query string) (RiskGlobalConsumerAdmission, error) {
+	return acknowledgeProofOnlyGlobalConsumer(ctx, tx, scope, contract, query, riskGlobalConsumerID)
+}
+
+// acknowledgeProofOnlyGlobalConsumer records one consumer, whose lock query
+// selects exactly that consumer, as applied without a writer drain, once.
+func acknowledgeProofOnlyGlobalConsumer(ctx context.Context, tx pgx.Tx, scope RiskGlobalConsumerScope, contract StatusConsumerContract, query, consumer string) (RiskGlobalConsumerAdmission, error) {
 	admission, err := lockRiskGlobalConsumer(ctx, tx, scope, contract, query)
 	if err != nil || !admission.AcknowledgedAt.IsZero() {
 		return admission, err
 	}
 	err = tx.QueryRow(ctx, `UPDATE identity.global_authority_consumers SET state='applied',acknowledged_at=clock_timestamp()
- WHERE cascade_id=$1 AND consumer_id='`+riskGlobalConsumerID+`' AND state='pending' AND drain_after IS NULL RETURNING acknowledged_at`, string(scope.CascadeID)).Scan(&admission.AcknowledgedAt)
+ WHERE cascade_id=$1 AND consumer_id=$2 AND state='pending' AND drain_after IS NULL RETURNING acknowledged_at`, string(scope.CascadeID), consumer).Scan(&admission.AcknowledgedAt)
 	if err != nil || ctx.Err() != nil {
 		return RiskGlobalConsumerAdmission{}, readFailure(ctx, err)
 	}

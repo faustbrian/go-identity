@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `LockOneTapGlobalConsumer`, `AcknowledgeOneTapGlobalConsumer`, their
+  logout variants and `OneTapGlobalConsumerMigrationSource`. The
+  identity/oauth/onetap consumer acknowledges a global compromise or logout
+  by a proof-only closure: every One Tap callback requires its start's
+  directory authority versions to be current. Install the migration after
+  `RiskGlobalConsumerMigrationSource`.
+
 - Add `RequestKeyConfig.PhonePasswordResetRequestSuppression`, which requires
   `PhonePasswordResetRequestPreparationProvenance` and an applied
   `PhonePasswordResetRequestSuppressionMigrationSource`. Its native phone
