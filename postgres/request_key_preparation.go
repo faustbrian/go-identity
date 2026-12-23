@@ -187,7 +187,7 @@ func generateRequestPreparation(ctx context.Context, p requestKeyPreparer, b Req
 	// The password-change and first-password owners pass only their dedicated
 	// proof denial; a ForbiddenError from any helper stays redacted like any failure.
 	//glippy:ignore error-type-assertion -- only the owner's unwrapped proof denial may pass; wrapped errors stay redacted.
-	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b) || oauthLinkStartPreparationDenial(b) || anonymousUpgradePreparationDenial(b) || mfaFactorPreparationDenial(b) || oauthReauthenticationStartPreparationDenial(b)) {
+	if _, denied := e.(identity.ProofDeniedError); denied && len(out) == 0 && (passwordChangePreparationDenial(b) || firstPasswordPreparationDenial(b) || emailManagementPreparationDenial(b) || phonePreparationDenial(b) || usernamePreparationDenial(b) || oauthLinkStartPreparationDenial(b) || anonymousUpgradePreparationDenial(b) || mfaFactorPreparationDenial(b) || oauthReauthenticationStartPreparationDenial(b) || oauthSigninStartPreparationDenial(b)) {
 		return nil, identity.ProofDeniedError{}
 	}
 	if e != nil || len(out) == 0 || len(out) > maximumPreparationCiphertext {
@@ -357,5 +357,15 @@ func oauthReauthenticationStartPreparationDenial(b RequestKeyPreparationBinding)
 	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == oauthRPReauthenticationStartID && b.Feature == FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.rp-initiation", Version: 1},
 		Operation:   OAuthRPReauthenticationStartOperation(),
+	}
+}
+
+// oauthSigninStartPreparationDenial admits only the exact native OAuth sign-in
+// start owner, whose preparation returns ProofDeniedError for an explicit
+// policy Deny. Browser custody is checked before preparation.
+func oauthSigninStartPreparationDenial(b RequestKeyPreparationBinding) bool {
+	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectServiceAccount && b.Scope.RouteID == "identity.oauth.signin-start" && b.Feature == FeatureRegistration{
+		Contributor: ContributorDescriptor{Owner: "identity/oauth/postgres", ContractID: "identity.oauth.rp-initiation", Version: 1},
+		Operation:   identity.FeatureOperation{Owner: "identity/oauth", OperationID: "identity.oauth.signin-start", SchemaID: "identity.oauth.signin-start.rp-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow},
 	}
 }
