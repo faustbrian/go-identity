@@ -88,7 +88,9 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 	if c.LinkStart == nil && c.Callback == nil && c.SigninStart == nil && c.Refresh == nil && c.ProviderInfo == nil && c.AccessToken == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
-	if c.SigninToken != nil && (c.SigninStart == nil || !c.SigninStart.TokenMode || c.SigninToken.Provider.ID != c.SigninStart.Provider.ID || c.SigninToken.Origin != c.SigninStart.Origin) {
+	// signin-token completes only what this composition's token-mode start
+	// issued: the same provider profile, origin and original browser custody.
+	if c.SigninToken != nil && (c.SigninStart == nil || !c.SigninStart.TokenMode || c.SigninStart.OAuth2 != nil || !reflect.DeepEqual(c.SigninToken.Provider, c.SigninStart.Provider) || c.SigninToken.Origin != c.SigninStart.Origin || c.SigninToken.FlowCookie != c.SigninStart.FlowCookie || !reflect.DeepEqual(c.SigninToken.Device, c.SigninStart.Device) || !slices.Equal(c.SigninToken.CallbackAllowlist, c.SigninStart.CallbackAllowlist)) {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor

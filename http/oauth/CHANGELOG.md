@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- signin-token answers a consumed transaction with 409 `replayed`, pairs only
+  with a token-mode signin-start of the same provider profile, origin, flow
+  and device policy and callbacks, and reads the ID token into owned bytes
+  without escapes.
+
 - Add opt-in direct-token signin: `SigninStartConfig.TokenMode` accepts
   `"mode":"token"` and returns the transaction's state and nonce, and
   `FeatureConfig.SigninToken` mounts `POST /v1/oauth/signin-token` for a

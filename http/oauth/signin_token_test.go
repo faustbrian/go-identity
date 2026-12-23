@@ -45,11 +45,26 @@ func (o *signinTokenOwner) SigninToken(ctx context.Context, r oauth.SigninTokenR
 
 func signinTokenFixture(t *testing.T) (oauthhttp.SigninTokenConfig, oauthhttp.Config, *signinCallbackProbe, *signinTokenOwner, *http.Request) {
 	t.Helper()
+	c, _, source, owner, r, _ := signinTokenRateFixture(t)
+	return c.SigninTokenConfig, c.callback, source, owner, r
+}
+
+type signinTokenFixtureConfig struct {
+	oauthhttp.SigninTokenConfig
+	callback oauthhttp.Config
+}
+
+// signinTokenRateFixture also exposes the shared rate backend so admission
+// order can be observed.
+func signinTokenRateFixture(t *testing.T) (signinTokenFixtureConfig, func() int, *signinCallbackProbe, *signinTokenOwner, *http.Request, oauthhttp.SigninStartConfig) {
+	t.Helper()
 	c, _, source, _, callback, _ := sharedCallbackFixture(t, "identity.oauth.signin-start")
+	start, _, backend, _, _ := signinStartFixture(t)
+	c.Rate = start.Rate
 	owner := &signinTokenOwner{}
 	config := oauthhttp.SigninTokenConfig{Network: c.Network, Provider: c.Provider, Source: source, Complete: owner, Rate: c.Rate, Cookie: c.Cookie, FlowCookie: c.Signin.FlowCookie, Device: c.Signin.Device, CSRFCookie: c.Signin.CSRFCookie, Origin: c.Origin, CallbackAllowlist: c.CallbackAllowlist, Audience: c.Signin.Audience, Now: c.Now, MaximumDuration: c.MaximumDuration}
 	body := `{"state":"` + signinTokenState + `","idToken":"header.payload.signature","audience":"com.example.ios"}`
-	r := httptest.NewRequest(http.MethodPost, "https://app.example/v1/oauth/signin-token", strings.NewReader(body))
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://app.example/v1/oauth/signin-token", strings.NewReader(body))
 	r.RequestURI = r.URL.RequestURI()
 	r.RemoteAddr = "192.0.2.1:1234"
 	r.Header.Set("Origin", "https://app.example")
@@ -59,7 +74,8 @@ func signinTokenFixture(t *testing.T) (oauthhttp.SigninTokenConfig, oauthhttp.Co
 			r.AddCookie(cookie)
 		}
 	}
-	return config, c, source, owner, r
+	start.TokenMode = true
+	return signinTokenFixtureConfig{config, c}, func() int { return len(backend.requests) }, source, owner, r, start
 }
 
 func serveSigninToken(t *testing.T, c oauthhttp.SigninTokenConfig, r *http.Request) *httptest.ResponseRecorder {
@@ -169,12 +185,13 @@ func TestSigninTokenRejectsUnsupportedRequestsBeforeNativeWork(t *testing.T) {
 		"short state":    `{"state":"` + signinTokenState[:42] + `","idToken":"t","audience":"a"}`,
 		"empty token":    `{"state":"` + signinTokenState + `","idToken":"","audience":"a"}`,
 		"numeric token":  `{"state":"` + signinTokenState + `","idToken":1,"audience":"a"}`,
+		"escaped token":  `{"state":"` + signinTokenState + `","idToken":"a\\u002eb","audience":"a"}`,
 		"oversize token": `{"state":"` + signinTokenState + `","idToken":"` + strings.Repeat("t", 16385) + `","audience":"a"}`,
 		"null audience":  `{"state":"` + signinTokenState + `","idToken":"t","audience":null}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, _, source, owner, r := signinTokenFixture(t)
-			request := httptest.NewRequest(http.MethodPost, r.URL.String(), strings.NewReader(body))
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, r.URL.String(), strings.NewReader(body))
 			request.RequestURI, request.RemoteAddr, request.Header = r.RequestURI, r.RemoteAddr, r.Header.Clone()
 			w := serveSigninToken(t, c, request)
 			// The oversize body is refused by the transport body limit itself.
@@ -208,16 +225,6 @@ func TestSigninTokenRejectsIncompleteComposition(t *testing.T) {
 				t.Fatal("incomplete signin-token composition accepted")
 			}
 		})
-	}
-	c, _, _, _, _ := signinTokenFixture(t)
-	start, _, _, _, _ := signinStartFixture(t)
-	if _, err := oauthhttp.NewFeature(oauthhttp.FeatureConfig{SigninStart: &start, SigninToken: &c}); err == nil {
-		t.Fatal("signin-token mounted without a token-mode signin-start")
-	}
-	start.TokenMode = true
-	feature, err := oauthhttp.NewFeature(oauthhttp.FeatureConfig{SigninStart: &start, SigninToken: &c})
-	if err != nil || len(feature.Operations()) != 2 {
-		t.Fatal("token-mode signin composition refused", err)
 	}
 }
 
@@ -270,4 +277,117 @@ func mustCSRFCookie(t *testing.T, name string) session.CSRFCookiePolicy {
 		t.Fatal(err)
 	}
 	return policy
+}
+
+type failingSigninSource struct{ calls int }
+
+func (s *failingSigninSource) SigninCallbackRateSource(context.Context, oauth.SigninCallbackRequest) (oauth.CallbackRateContext, error) {
+	s.calls++
+	return oauth.CallbackRateContext{}, identity.ForbiddenError{}
+}
+
+func TestSigninTokenAdmissionOrder(t *testing.T) {
+	t.Run("provider budget exhausted never reaches source", func(t *testing.T) {
+		c, requests, source, owner, r, _ := signinTokenRateFixture(t)
+		resolver, err := identityhttp.NewNetworkResolver(c.Network)
+		if err != nil {
+			t.Fatal(err)
+		}
+		facts, err := resolver.Resolve(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 30 {
+			if admitted, err := c.Rate.AdmitProviderIP(t.Context(), facts, "identity.oauth.signin-token", c.Provider.ID); err != nil || !admitted.Allowed {
+				t.Fatal("could not fill the provider/IP budget", err)
+			}
+		}
+		before := requests()
+		w := serveSigninToken(t, c.SigninTokenConfig, r)
+		requireNoSigninCredentials(t, w)
+		if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || source.sources != 0 || owner.calls != 0 || requests() != before+1 {
+			t.Fatal("provider/IP denial crossed into native attribution", w.Code)
+		}
+	})
+	t.Run("source refusal skips transaction admission", func(t *testing.T) {
+		c, requests, _, owner, r, _ := signinTokenRateFixture(t)
+		failing := &failingSigninSource{}
+		c.Source = failing
+		w := serveSigninToken(t, c.SigninTokenConfig, r)
+		requireNoSigninCredentials(t, w)
+		if w.Code != http.StatusForbidden || failing.calls != 1 || owner.calls != 0 || requests() != 1 {
+			t.Fatal("source refusal reached per-transaction admission or completion", w.Code, requests())
+		}
+	})
+	t.Run("admitted request debits provider and transaction once", func(t *testing.T) {
+		c, requests, source, owner, r, _ := signinTokenRateFixture(t)
+		owner.err = identity.ForbiddenError{}
+		serveSigninToken(t, c.SigninTokenConfig, r)
+		if source.sources != 1 || owner.calls != 1 || requests() != 2 {
+			t.Fatal("admission order changed", requests())
+		}
+	})
+}
+
+func TestSigninTokenDeviceExpiryAtCompletionIsUnavailable(t *testing.T) {
+	c, _, source, owner, r, _ := signinTokenRateFixture(t)
+	base, calls := c.Now(), 0
+	c.Now = func() time.Time {
+		calls++
+		if calls == 1 {
+			return base
+		}
+		return base.Add(2 * time.Hour)
+	}
+	w := serveSigninToken(t, c.SigninTokenConfig, r)
+	requireNoSigninCredentials(t, w)
+	if w.Code != http.StatusServiceUnavailable || source.sources != 1 || owner.calls != 0 {
+		t.Fatal("expired device reached completion", w.Code)
+	}
+}
+
+func TestSigninTokenReplayedIsDefinite(t *testing.T) {
+	c, _, _, owner, r := signinTokenFixture(t)
+	owner.err = oauth.SigninTokenReplayedError{}
+	w := serveSigninToken(t, c, r)
+	requireNoSigninCredentials(t, w)
+	var body struct{ Error string }
+	if w.Code != http.StatusConflict || json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Error != "replayed" {
+		t.Fatal("replayed transaction was not a definite 409 replayed", w.Code, w.Body.String())
+	}
+}
+
+func TestSigninTokenFeaturePairing(t *testing.T) {
+	for name, change := range map[string]func(*oauthhttp.SigninTokenConfig, *oauthhttp.SigninStartConfig){
+		"no token mode": func(_ *oauthhttp.SigninTokenConfig, s *oauthhttp.SigninStartConfig) { s.TokenMode = false },
+		"no start":      nil,
+		"provider":      func(c *oauthhttp.SigninTokenConfig, _ *oauthhttp.SigninStartConfig) { c.Provider.Version++ },
+		"origin": func(c *oauthhttp.SigninTokenConfig, _ *oauthhttp.SigninStartConfig) {
+			c.Origin = "https://other.example"
+		},
+		"flow cookie":   func(c *oauthhttp.SigninTokenConfig, _ *oauthhttp.SigninStartConfig) { c.FlowCookie = c.Cookie },
+		"device policy": func(c *oauthhttp.SigninTokenConfig, _ *oauthhttp.SigninStartConfig) { c.Device.Lifetime = time.Minute },
+		"callback options": func(c *oauthhttp.SigninTokenConfig, _ *oauthhttp.SigninStartConfig) {
+			c.CallbackAllowlist = c.CallbackAllowlist[:1]
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _, _, _, _, start := signinTokenRateFixture(t)
+			token := c.SigninTokenConfig
+			selection := oauthhttp.FeatureConfig{SigninStart: &start, SigninToken: &token}
+			if change == nil {
+				selection.SigninStart = nil
+			} else {
+				change(&token, &start)
+			}
+			if _, err := oauthhttp.NewFeature(selection); err == nil {
+				t.Fatal("mismatched signin-token composition accepted")
+			}
+		})
+	}
+	c, _, _, _, _, start := signinTokenRateFixture(t)
+	token := c.SigninTokenConfig
+	if feature, err := oauthhttp.NewFeature(oauthhttp.FeatureConfig{SigninStart: &start, SigninToken: &token}); err != nil || len(feature.Operations()) != 2 {
+		t.Fatal("matching signin-token composition refused", err)
+	}
 }

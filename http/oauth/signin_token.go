@@ -1,6 +1,7 @@
 package oauthhttp
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -268,15 +269,23 @@ func signinTokenJSON(decoder *identityhttp.RequestDecoder, r *http.Request, maxT
 	if err != nil || len(state) != 43 {
 		return "", nil, "", identityhttp.ErrInvalidInput
 	}
-	token, err := read("idToken", maxToken)
-	if err != nil {
-		return "", nil, "", err
+	// A compact JWT is unescaped base64url and dots: copy the quoted bytes
+	// straight into owned []byte, never through an immutable string.
+	raw := fields["idToken"]
+	if len(raw) < 3 || len(raw)-2 > maxToken || raw[0] != '"' || raw[len(raw)-1] != '"' {
+		return "", nil, "", identityhttp.ErrInvalidInput
 	}
+	for _, b := range raw[1 : len(raw)-1] {
+		if !(b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-' || b == '_' || b == '.') {
+			return "", nil, "", identityhttp.ErrInvalidInput
+		}
+	}
+	token := bytes.Clone(raw[1 : len(raw)-1])
 	audience, err := read("audience", 1024)
 	if err != nil {
 		return "", nil, "", err
 	}
-	return state, []byte(token), audience, nil
+	return state, token, audience, nil
 }
 
 func signinTokenReject(w http.ResponseWriter, _ *http.Request, cause error) {
@@ -286,8 +295,11 @@ func signinTokenReject(w http.ResponseWriter, _ *http.Request, cause error) {
 	var proofDenied identity.ProofDeniedError
 	var conflict identity.ConflictError
 	var native *oauth.Error
+	var replayed oauth.SigninTokenReplayedError
 	var limited providerRateFailure
 	switch {
+	case errors.As(cause, &replayed):
+		status, code = http.StatusConflict, "replayed"
 	case errors.As(cause, &limited):
 		status, code = http.StatusTooManyRequests, "rate_limited"
 		retry := min(max(limited.retry, time.Second), time.Hour)
