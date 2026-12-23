@@ -25,7 +25,7 @@ require (
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261221110501-9366c84d55e5
 	github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261222102440-9edfb50820af
 	github.com/faustbrian/go-identity/apikey/valkey v0.0.0-20261220061606-fdb9220d183d
-	github.com/faustbrian/go-identity/delivery v0.0.0-20261221023301-c8022fb7f0b7
+	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261223093258-dffa3adac69d
 	github.com/faustbrian/go-identity/email v0.0.0-20261221095732-e917ae3d20e3
 	github.com/faustbrian/go-identity/http v0.0.0-20261223185247-a13e39ed7c37
@@ -45,7 +45,7 @@ require (
 	github.com/faustbrian/go-identity/http/phone v0.0.0-20261223183920-b7af48d9087c
 	github.com/faustbrian/go-identity/http/platform v0.0.0-20261223152827-0e953d0225a3
 	github.com/faustbrian/go-identity/http/scim v0.0.0-20261221111812-68a17b70e416
-	github.com/faustbrian/go-identity/http/session v0.0.0-20261223185420-afed0f28a6dd
+	github.com/faustbrian/go-identity/http/session v0.0.0-20261223204214-199a12ccc75b
 	github.com/faustbrian/go-identity/http/sso v0.0.0-20261223123401-abd2806e218f
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261220084503-174beed8032b
 	github.com/faustbrian/go-identity/impersonation v0.0.0-20261130022610-bd61ce6a057a
@@ -64,7 +64,7 @@ require (
 	github.com/faustbrian/go-identity/password v0.0.0-20261222073154-0fc235c54d2f
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261223193848-b75f8fe7abce
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261223195521-0d752fb73a3c
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261223204025-31c31825df8d
 	github.com/faustbrian/go-identity/risk v0.0.0-20261223195521-0d752fb73a3c
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
 	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261220115823-f07582fac86e
