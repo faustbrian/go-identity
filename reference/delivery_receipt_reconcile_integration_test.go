@@ -254,8 +254,8 @@ func (p *referenceDeliveryReceiptProof) prove(t *testing.T, ctx context.Context,
 	stale.Binding.CorrelationID = string(stale.Binding.CommandID)
 	stale.ActorScope = changed.ActorScope.Clone()
 	stale.ActorScope.CorrelationID = stale.Binding.CorrelationID
-	if got, err := features.RecordDeliveryReceipt(ctx, stale); err == nil && got.Advanced {
-		t.Fatal("stale receipt fence regressed a confirmed delivery")
+	if got, err := features.RecordDeliveryReceipt(ctx, stale); !errors.Is(err, delivery.ErrConflict) || got != (delivery.ReceiptRecordResult{}) {
+		t.Fatal("stale receipt fence was not a conflict", err, got)
 	}
 	if commands() < 1 {
 		t.Fatal("recorded receipt left no kernel command")
@@ -315,8 +315,13 @@ func (p *referenceDeliveryReconcileProof) QueryOutcome(ctx context.Context, q de
 func (p *referenceDeliveryReconcileProof) configure(c *reference.StoreConfiguration) {
 	c.Delivery.Enqueue.ReceiptTracking = true
 	c.Delivery.Enqueue.Cancellation = true
+	// The OTP sends' own custody provider profile, not a fixed version.
+	version := c.OTP.ProviderVersion
+	if _, ok := c.Delivery.Enqueue.Custody.ProviderProfiles[version]; !ok {
+		panic("reconcile proof: OTP provider version has no custody profile")
+	}
 	c.Delivery.Enqueue.Reconciliation = &deliverypg.ReconciliationConfig{Timeout: time.Second, Concurrency: 1, Providers: []deliverypg.ReconciliationProvider{{
-		TenantID: otpTenant, ProviderConfigVersion: 1, ActorID: referenceReconcileActor, Querier: p,
+		TenantID: otpTenant, ProviderConfigVersion: version, ActorID: referenceReconcileActor, Querier: p,
 	}}}
 	*p.permit = true
 }
@@ -412,8 +417,8 @@ func (p *referenceDeliveryReconcileProof) prove(t *testing.T, ctx context.Contex
 	again.Binding.CorrelationID = string(again.Binding.CommandID)
 	again.ActorScope = request.ActorScope.Clone()
 	again.ActorScope.CorrelationID = again.Binding.CorrelationID
-	if got, err := features.ReconcileDelivery(ctx, again); err == nil && got.State != delivery.StateDelivered {
-		t.Fatal("stale reconciliation reopened a settled delivery", got)
+	if got, err := features.ReconcileDelivery(ctx, again); !errors.Is(err, delivery.ErrConflict) {
+		t.Fatal("stale reconciliation fence was not a conflict", err, got)
 	}
 	// Reconciliation never resubmits the message.
 	if p.sends.Load() != sends {

@@ -528,6 +528,18 @@ the provider or send a second message. Do not log provider credentials,
 tokens, or request bodies. Unselected signup and signin do not gain a
 CAPTCHA requirement from this profile.
 
+## Delivery receipts and reconciliation
+
+`FeatureSet.RecordDeliveryReceipt` records a signed provider receipt and
+`FeatureSet.ReconcileDelivery` queries an unknown provider outcome, both
+through the native delivery owner. Bind the delivery's own subject kind: a
+user-bound effect uses `UserID` and resource `identity.user/<user>`, a
+flow-bound one (anonymous sign-in, verification, reset) `AnonymousFlowID` and
+`identity.anonymous-flow/<flow>`; grant that resource to the provider service
+account. Receipt key profiles (`Delivery.Enqueue.Receipts.Profiles`) must cover
+every custody provider profile whose deliveries can be receipted, phone and
+email alike: a receipt naming a provider version without a key profile is
+refused.
 ## Opt-in operation hooks for signup and email OTP send
 
 Set `StoreConfiguration.OperationHooks` to an `identity.HookRunner` and the
