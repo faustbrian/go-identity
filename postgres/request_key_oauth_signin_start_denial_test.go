@@ -53,6 +53,7 @@ func TestOAuthSigninStartRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 		{"wrong schema", func(b *RequestKeyPreparationBinding) { b.Feature.Operation.SchemaVersion++ }, nil, identity.ProofDeniedError{}},
 		{"wrong actor type", func(b *RequestKeyPreparationBinding) { b.Scope.ActorKind = authorization.SubjectUser }, nil, identity.ProofDeniedError{}},
 		{"wrong route", func(b *RequestKeyPreparationBinding) { b.Scope.RouteID = "identity.account.link-start" }, nil, identity.ProofDeniedError{}},
+		{"reauthentication route", func(b *RequestKeyPreparationBinding) { b.Scope.RouteID = "identity.oauth.reauthentication-start" }, nil, identity.ProofDeniedError{}},
 		{"wrong method", func(b *RequestKeyPreparationBinding) { b.Scope.Method = "GET" }, nil, identity.ProofDeniedError{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
