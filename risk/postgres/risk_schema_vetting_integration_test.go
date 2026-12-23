@@ -19,7 +19,8 @@ import (
 // schema the risk migrations installed in it is within the vetted allowlist
 // and binds nothing to the global authority. Every profile the suite installs
 // is checked this way. With IDENTITY_RISK_VETTING_DUMP set it records the
-// installed columns instead, for reviewing allowlist additions.
+// installed shape instead, for reviewing allowlist additions, and fails so a
+// dump run can never pass as a vetted one.
 func vetRiskDatabase(t *testing.T, name string) {
 	t.Helper()
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
@@ -122,7 +123,7 @@ func vetRiskDatabase(t *testing.T, name string) {
 		}
 	}
 	if dump != "" {
-		t.Skip("risk schema dump mode: vetting not enforced")
+		t.Error("risk schema dump mode recorded the installed shape; vetting was not enforced")
 	}
 }
 
@@ -174,13 +175,9 @@ CREATE TRIGGER tr BEFORE INSERT ON vet_oracle.t FOR EACH ROW EXECUTE FUNCTION ve
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		for _, w := range want {
-			if !slices.Contains(got, w) {
-				t.Fatal("drift not reported", name, w, got)
-			}
-		}
-		if len(want) == 0 && len(got) != 0 {
-			t.Fatal("clean schema reported a violation", got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Fatalf("drift %s reported %q, want exactly %q", name, got, want)
 		}
 	}
 	check("clean", "")
@@ -188,10 +185,13 @@ CREATE TRIGGER tr BEFORE INSERT ON vet_oracle.t FOR EACH ROW EXECUTE FUNCTION ve
 	check("unlisted column", `ALTER TABLE vet_oracle.t ADD COLUMN x integer`, "column t.x integer")
 	check("changed type", `ALTER TABLE vet_oracle.t ALTER COLUMN id TYPE bigint`, "type t.id bigint want integer")
 	check("global foreign key", `ALTER TABLE vet_oracle.t ADD COLUMN g identity.directory_id REFERENCES identity.global_authorities(authority_id)`,
-		"foreign key into the global authority", "dependency on the global authority")
+		"column t.g identity.directory_id", "foreign key into the global authority", "dependency on the global authority")
 	check("global version type", `ALTER TABLE vet_oracle.t ADD COLUMN v identity.version`,
-		"column of the global authority version type", "dependency on the global authority")
+		"column t.v identity.version", "column of the global authority version type", "dependency on the global authority")
+	check("global dependency only", `ALTER TABLE vet_oracle.t ADD CONSTRAINT k CHECK ((id::numeric)::identity.version IS NOT NULL)`,
+		"dependency on the global authority")
 	check("unlisted function", `CREATE FUNCTION vet_oracle.g() RETURNS integer LANGUAGE sql AS 'SELECT 1'`, "function g")
+	check("unlisted trigger function", `CREATE FUNCTION vet_oracle.tg() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RETURN NEW; END$$`, "function tg")
 	check("changed function body", `CREATE OR REPLACE FUNCTION vet_oracle.f() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN NEW.id := 1; RETURN NEW; END$$`, "function body f")
 	check("unlisted trigger", `CREATE TRIGGER tr2 BEFORE UPDATE ON vet_oracle.t FOR EACH ROW EXECUTE FUNCTION vet_oracle.f()`, "trigger t.tr2")
 	check("view", `CREATE VIEW vet_oracle.v AS SELECT 1 AS one`, "view, materialized view or foreign table")

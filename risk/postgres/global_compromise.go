@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,20 +44,25 @@ type GlobalCompromiseObservation struct {
 // GlobalCompromiseReconcilerConfig selects the primary journal, the frozen
 // identity/risk consumer contract, the exact configured velocity tenants and
 // the freshness window: an observation older than Freshness by the primary's
-// clock at acknowledgement no longer counts.
+// clock at acknowledgement no longer counts. RiskSchemas names every installed
+// risk schema on this primary, the journal's own included; each must prove no
+// global binding before the acknowledgement.
 type GlobalCompromiseReconcilerConfig struct {
-	Journal   VelocityJournal
-	Contract  kernel.StatusConsumerContract
-	Tenants   []string
-	Freshness time.Duration
+	Journal     VelocityJournal
+	Contract    kernel.StatusConsumerContract
+	Tenants     []string
+	RiskSchemas []string
+	Freshness   time.Duration
 }
 
 // GlobalCompromiseReconciler is the only production caller of the kernel's
 // identity/risk global-cascade acknowledgements. It persists subordinate
 // checkpoints and acknowledges once, in one primary transaction, when every
 // configured tenant has a fresh checkpoint taken after the cascade was
-// requested whose epoch is still that tenant's healthy epoch, and the
-// installed risk schema proves no global binding. Zero is invalid; it owns no
+// requested whose epoch is still that tenant's healthy epoch, and every
+// configured risk schema proves no global binding. Both methods hold every
+// configured tenant's shared velocity scope lock, in sorted order, so no
+// recovery can retire a checked epoch before the transaction commits. Zero is invalid; it owns no
 // pool or goroutine. The cascade's requested_at and the checkpoint's
 // observed_at are both this PostgreSQL primary's clock, so no skew bound applies
 // when the kernel and risk schemas share one primary, as the Reference does.
@@ -65,6 +71,7 @@ type globalCompromiseReconciler struct {
 	journal   *velocityJournal
 	contract  kernel.StatusConsumerContract
 	tenants   []string
+	schemas   []string
 	freshness time.Duration
 }
 
@@ -84,17 +91,27 @@ var ErrGlobalCompromisePending = errors.New("risk/postgres: global cascade ackno
 func NewGlobalCompromiseReconciler(c GlobalCompromiseReconcilerConfig) (*GlobalCompromiseReconciler, error) {
 	invalid := identity.InvalidInputError{Field: "global_compromise_reconciler"}
 	if c.Journal.state == nil || c.Contract.Version == 0 || c.Contract.Fingerprint == ([32]byte{}) || len(c.Tenants) == 0 || len(c.Tenants) > 128 ||
-		c.Freshness < time.Second || c.Freshness > time.Hour {
+		len(c.RiskSchemas) == 0 || len(c.RiskSchemas) > 16 || c.Freshness < time.Second || c.Freshness > time.Hour {
 		return nil, invalid
 	}
-	seen := make(map[string]bool, len(c.Tenants))
-	for _, tenant := range c.Tenants {
-		if !velocityNamespace(tenant) || seen[tenant] {
+	tenants := slices.Clone(c.Tenants)
+	slices.Sort(tenants)
+	for i, tenant := range tenants {
+		if !velocityNamespace(tenant) || i > 0 && tenants[i-1] == tenant {
 			return nil, invalid
 		}
-		seen[tenant] = true
 	}
-	return &GlobalCompromiseReconciler{state: &globalCompromiseReconciler{journal: c.Journal.state, contract: c.Contract, tenants: append([]string(nil), c.Tenants...), freshness: c.Freshness}}, nil
+	schemas := slices.Clone(c.RiskSchemas)
+	slices.Sort(schemas)
+	for i, schema := range schemas {
+		if !validSchema(schema) || i > 0 && schemas[i-1] == schema {
+			return nil, invalid
+		}
+	}
+	if !slices.Contains(schemas, c.Journal.state.schemaName) {
+		return nil, invalid
+	}
+	return &GlobalCompromiseReconciler{state: &globalCompromiseReconciler{journal: c.Journal.state, contract: c.Contract, tenants: tenants, schemas: schemas, freshness: c.Freshness}}, nil
 }
 
 // RecordCheckpoint persists one subordinate checkpoint for the original
@@ -109,6 +126,9 @@ func (r *GlobalCompromiseReconciler) RecordCheckpoint(ctx context.Context, event
 	}
 	return r.inTransaction(ctx, func(tx pgx.Tx) error {
 		if _, err := r.lock(ctx, tx, event, scope); err != nil {
+			return err
+		}
+		if err := r.lockTenants(ctx, tx); err != nil {
 			return err
 		}
 		s := r.state.journal
@@ -152,15 +172,20 @@ func (r *GlobalCompromiseReconciler) Reconcile(ctx context.Context, event Global
 			result = admission
 			return nil
 		}
+		if err := r.lockTenants(ctx, tx); err != nil {
+			return err
+		}
 		if err := r.requireCheckpoints(ctx, tx, scope, admission.RequestedAt); err != nil {
 			return err
 		}
-		violations, err := riskSchemaViolations(ctx, tx, r.state.journal.schemaName)
-		if err != nil {
-			return err
-		}
-		if len(violations) != 0 {
-			return ErrGlobalCompromisePending
+		for _, schema := range r.state.schemas {
+			violations, err := riskSchemaViolations(ctx, tx, schema)
+			if err != nil {
+				return err
+			}
+			if len(violations) != 0 {
+				return ErrGlobalCompromisePending
+			}
 		}
 		switch event {
 		case GlobalCompromiseCascade:
@@ -205,13 +230,21 @@ func (r *GlobalCompromiseReconciler) requireCheckpoints(ctx context.Context, tx 
 	return nil
 }
 
-func (r *GlobalCompromiseReconciler) configured(tenant string) bool {
-	for _, t := range r.state.tenants {
-		if t == tenant {
-			return true
+// lockTenants takes every configured tenant's shared velocity scope lock in
+// sorted order: recovery takes the same lock exclusively before retiring an
+// epoch, so the checked epochs stay healthy until this transaction ends.
+func (r *GlobalCompromiseReconciler) lockTenants(ctx context.Context, tx pgx.Tx) error {
+	for _, tenant := range r.state.tenants {
+		if err := r.state.journal.scopeLock(ctx, tx, tenant, true); err != nil {
+			return err
 		}
 	}
-	return false
+	return nil
+}
+
+func (r *GlobalCompromiseReconciler) configured(tenant string) bool {
+	_, found := slices.BinarySearch(r.state.tenants, tenant)
+	return found
 }
 
 func (r *GlobalCompromiseReconciler) inTransaction(ctx context.Context, f func(pgx.Tx) error) error {

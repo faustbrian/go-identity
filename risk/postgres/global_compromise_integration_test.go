@@ -16,6 +16,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	identityoutbox "github.com/faustbrian/go-transactional-outbox/postgres/identity"
+	"github.com/jackc/pgx/v5"
 )
 
 type globalOperatorPolicy struct{}
@@ -155,7 +156,7 @@ func newGlobalCascadeFixture(t *testing.T, reason identity.GlobalAuthorityAdvanc
 	if err != nil || result.GlobalAuthorityAdvance == nil {
 		t.Fatal("global authority advance did not commit", err)
 	}
-	reconciler, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: journal, Contract: contracts["identity/risk"], Tenants: []string{tenant}, Freshness: time.Minute})
+	reconciler, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: journal, Contract: contracts["identity/risk"], Tenants: []string{tenant}, RiskSchemas: []string{"risk_store"}, Freshness: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,6 +218,27 @@ func TestGlobalCompromiseReconcilerAcknowledgesOnlyWithFreshProof(t *testing.T) 
 	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t).Add(time.Hour))); !errors.Is(err, ErrGlobalCompromisePending) {
 		t.Fatal("future-dated checkpoint accepted", err)
 	}
+	local := f.observation(f.primaryNow(t))
+	local.ObservedAt = local.ObservedAt.In(time.FixedZone("UTC+2", 2*60*60))
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, local); !errors.As(err, &invalid) {
+		t.Fatal("non-UTC checkpoint accepted", err)
+	}
+	foreignCascade, err := identity.NewCascadeID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := f.observation(f.primaryNow(t))
+	foreign.CascadeID = foreignCascade
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, foreign); !errors.As(err, &invalid) {
+		t.Fatal("checkpoint of another cascade accepted", err)
+	}
+	// A durable, fresh, healthy checkpoint of another cascade does not count
+	// for this one.
+	if _, err := f.config.Pool.Raw().Exec(f.ctx, `INSERT INTO risk_store.global_compromise_checkpoints(cascade_id,tenant_id,namespace_digest,epoch,observed_at)
+ SELECT $1,tenant_id,namespace_digest,epoch,clock_timestamp() FROM risk_store.velocity_epochs WHERE tenant_id=$2 AND state='healthy'`, string(foreignCascade), f.tenant); err != nil {
+		t.Fatal(err)
+	}
+	pending("checkpoint of another cascade")
 
 	// A fresh post-request checkpoint plus a vetted schema acknowledges once.
 	fresh := f.primaryNow(t)
@@ -271,7 +293,7 @@ func TestGlobalCompromiseReconcilerRetiresLostOrStaleCheckpoints(t *testing.T) {
 
 func TestGlobalCompromiseReconcilerStaleWindow(t *testing.T) {
 	f := newGlobalCascadeFixture(t, identity.GlobalAuthorityCompromise)
-	short, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: f.journal, Contract: f.contract, Tenants: []string{f.tenant}, Freshness: time.Second})
+	short, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: f.journal, Contract: f.contract, Tenants: []string{f.tenant}, RiskSchemas: []string{"risk_store"}, Freshness: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,5 +329,107 @@ func TestGlobalLogoutReconcilerAcknowledgesByTheSameProof(t *testing.T) {
 	acked, err := f.reconciler.Reconcile(f.ctx, GlobalLogoutCascade, f.scope)
 	if err != nil || acked.AcknowledgedAt.IsZero() || f.consumerState(t) != "applied" {
 		t.Fatal("logout acknowledgement failed", err)
+	}
+}
+
+func TestGlobalCompromiseReconcilerRequiresEveryConfiguredTenant(t *testing.T) {
+	f := newGlobalCascadeFixture(t, identity.GlobalAuthorityCompromise)
+	secondID, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := string(secondID)
+	other := prepareEmptyVelocityActivation(t, f.ctx, f.journal, second, [16]byte{222}, 20*time.Second)
+	if _, err := other.activate(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	both, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: f.journal, Contract: f.contract, Tenants: []string{f.tenant, second}, RiskSchemas: []string{"risk_store"}, Freshness: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := both.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); !errors.Is(err, ErrGlobalCompromisePending) || f.consumerState(t) != "pending" {
+		t.Fatal("one of two configured tenants acknowledged", err)
+	}
+	observed := GlobalCompromiseObservation{CascadeID: f.scope.CascadeID, Tenant: second, Epoch: other.l.state.epoch, ObservedAt: f.primaryNow(t)}
+	if err := both.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, second, observed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); err != nil || f.consumerState(t) != "applied" {
+		t.Fatal("every configured tenant checkpointed but not acknowledged", err)
+	}
+}
+
+func TestGlobalCompromiseReconcilerVetsEveryRiskSchema(t *testing.T) {
+	f := newGlobalCascadeFixture(t, identity.GlobalAuthorityCompromise)
+	if _, err := f.config.Pool.Raw().Exec(f.ctx, `CREATE SCHEMA hibp_extra; CREATE TABLE hibp_extra.unvetted(id integer)`); err != nil {
+		t.Fatal(err)
+	}
+	both, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{Journal: f.journal, Contract: f.contract, Tenants: []string{f.tenant}, RiskSchemas: []string{"hibp_extra", "risk_store"}, Freshness: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := both.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); !errors.Is(err, ErrGlobalCompromisePending) || f.consumerState(t) != "pending" {
+		t.Fatal("unvetted table in a second risk schema acknowledged", err)
+	}
+	if _, err := f.config.Pool.Raw().Exec(f.ctx, `DROP TABLE hibp_extra.unvetted`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := both.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); err != nil || f.consumerState(t) != "applied" {
+		t.Fatal("vetted risk schemas did not acknowledge", err)
+	}
+	if _, err := f.config.Pool.Raw().Exec(f.ctx, `DROP SCHEMA hibp_extra`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A recovery holding a configured tenant's exclusive scope lock blocks both
+// recording and acknowledging, so neither can commit against an epoch the
+// recovery is retiring.
+func TestGlobalCompromiseReconcilerHoldsTenantScopeLocks(t *testing.T) {
+	f := newGlobalCascadeFixture(t, identity.GlobalAuthorityCompromise)
+	hold := func() pgx.Tx {
+		t.Helper()
+		tx, err := f.config.Pool.Raw().Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A failed assertion must not leave the lock's connection open past
+		// the fixture's teardown.
+		t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+		if err := f.journal.state.scopeLock(f.ctx, tx, f.tenant, false); err != nil {
+			t.Fatal(err)
+		}
+		return tx
+	}
+	blocked := func() context.Context {
+		ctx, cancel := context.WithTimeout(f.ctx, 300*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	recovery := hold()
+	if err := f.reconciler.RecordCheckpoint(blocked(), GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); err == nil {
+		t.Fatal("checkpoint recorded while recovery held the tenant scope")
+	}
+	if err := recovery.Rollback(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.reconciler.RecordCheckpoint(f.ctx, GlobalCompromiseCascade, f.scope, f.tenant, f.observation(f.primaryNow(t))); err != nil {
+		t.Fatal(err)
+	}
+	recovery = hold()
+	if _, err := f.reconciler.Reconcile(blocked(), GlobalCompromiseCascade, f.scope); err == nil || f.consumerState(t) != "pending" {
+		t.Fatal("acknowledged while recovery held the tenant scope", err)
+	}
+	if err := recovery.Rollback(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.reconciler.Reconcile(f.ctx, GlobalCompromiseCascade, f.scope); err != nil || f.consumerState(t) != "applied" {
+		t.Fatal("acknowledgement failed after recovery released the scope", err)
 	}
 }

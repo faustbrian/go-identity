@@ -5,8 +5,10 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	kernel "github.com/faustbrian/go-identity/postgres"
 )
@@ -100,8 +102,28 @@ func TestGlobalCompromiseReconcilerRejectsInvalidConfiguration(t *testing.T) {
 	if r, err := NewGlobalCompromiseReconciler(GlobalCompromiseReconcilerConfig{}); err == nil || r != nil {
 		t.Fatal("zero reconciler configuration accepted")
 	}
-	var r *GlobalCompromiseReconciler
-	if _, err := r.Reconcile(t.Context(), GlobalCompromiseCascade, kernel.RiskGlobalConsumerScope{}); err == nil {
+	valid := GlobalCompromiseReconcilerConfig{Journal: VelocityJournal{state: &velocityJournal{schemaName: "risk_store"}},
+		Contract: kernel.StatusConsumerContract{Version: 1, Fingerprint: [32]byte{1}}, Tenants: []string{"b", "a"}, RiskSchemas: []string{"risk_store", "hibp_lifecycle"}, Freshness: time.Minute}
+	r, err := NewGlobalCompromiseReconciler(valid)
+	if err != nil || !slices.Equal(r.state.tenants, []string{"a", "b"}) || !slices.Equal(r.state.schemas, []string{"hibp_lifecycle", "risk_store"}) {
+		t.Fatal("valid configuration not normalized", err)
+	}
+	for name, mutate := range map[string]func(*GlobalCompromiseReconcilerConfig){
+		"no risk schemas":        func(c *GlobalCompromiseReconcilerConfig) { c.RiskSchemas = nil },
+		"duplicate risk schema":  func(c *GlobalCompromiseReconcilerConfig) { c.RiskSchemas = []string{"risk_store", "risk_store"} },
+		"journal schema missing": func(c *GlobalCompromiseReconcilerConfig) { c.RiskSchemas = []string{"hibp_lifecycle"} },
+		"invalid risk schema":    func(c *GlobalCompromiseReconcilerConfig) { c.RiskSchemas = []string{"risk_store", "bad schema"} },
+		"duplicate tenant":       func(c *GlobalCompromiseReconcilerConfig) { c.Tenants = []string{"a", "a"} },
+		"too many risk schemas":  func(c *GlobalCompromiseReconcilerConfig) { c.RiskSchemas = make([]string, 17) },
+	} {
+		c := valid
+		mutate(&c)
+		if r, err := NewGlobalCompromiseReconciler(c); err == nil || r != nil {
+			t.Fatal("invalid reconciler configuration accepted", name)
+		}
+	}
+	var none *GlobalCompromiseReconciler
+	if _, err := none.Reconcile(t.Context(), GlobalCompromiseCascade, kernel.RiskGlobalConsumerScope{}); err == nil {
 		t.Fatal("nil reconciler reconciled")
 	}
 }

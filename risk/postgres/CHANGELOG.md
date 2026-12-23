@@ -7,8 +7,11 @@
   a risk/valkey observation for a configured tenant's current healthy epoch;
   `Reconcile` acknowledges a compromise or logout cascade once only when every
   tenant has a checkpoint observed at or after the request, within the
-  freshness window and still on its healthy epoch, and the installed risk
-  schema passes the no-global-binding proof. Otherwise it returns
+  freshness window and still on its healthy epoch, and every configured
+  risk schema (`RiskSchemas`, which must include the journal's schema)
+  passes the no-global-binding proof. Both hold every configured tenant's
+  shared velocity scope lock, so a recovery cannot retire a checked epoch
+  before the transaction commits. Otherwise it returns
   `ErrGlobalCompromisePending`. `GlobalCompromiseCheckpointMigrationSource`
   adds the checkpoint table.
 
@@ -19,8 +22,8 @@
   authority's version type, closed sets of risk schema functions (with
   vetted bodies) and user triggers, no views or foreign tables, no catalog
   dependency on the global-authority objects, and a registry in which every
-  contributor declares its global binding (none, or a proven live recheck). Every PostgreSQL test install
-  is vetted against it.
+  contributor declares its global binding (none, or a proven live recheck).
+  Every PostgreSQL test install is vetted against it.
 
 - `OwnedEligibility` now issues a primary-timed eligibility: its current
   healthy-state check also returns the primary's `clock_timestamp()` from the
