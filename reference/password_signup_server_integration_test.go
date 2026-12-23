@@ -1292,6 +1292,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	otpActiveOutput := extensions.mfaOTPActiveCase == "anonymize-active-output"
 	replacementCleanup := extensions.anonymizeMFAReplacementOutputCleanup
 	mfaOTPRecovery := extensions.mfaOTPRemoval || extensions.mfaOTPReplacement != nil || otpReplacementPrivacy || replacementCleanup
+	// Removal journeys expect exactly one HIBP-screened password reset after
+	// the removal. The phone-removal stale-proof mode ends after its fresh
+	// removal, before any reset, so it expects none.
 	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, resetRiskVersion, !extensions.factorRemoval && !mfaOTPRecovery && !extensions.emailRemoval && extensions.phoneRemoval == "" && !extensions.phoneChange && !extensions.passkeyDeletion, extensions.factorRemoval || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion, extensions.factorRemovalReset || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" && extensions.phoneRemoval != "stale-proof")
 	if extensions.userAnonymization {
 		c.OTP.Store.UserPolicyNamespace = "identity-self"

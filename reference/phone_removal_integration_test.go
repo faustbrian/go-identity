@@ -646,39 +646,66 @@ func provePhoneRemovalStaleProof(t *testing.T, ctx context.Context, f liveStores
 	if after := identifierVersion(); after <= minted {
 		t.Fatal("pending attach did not advance identifier authority", minted, after)
 	}
-	// The proof gate is reached even though the earlier session's own
-	// snapshot is now behind the user's identifier authority.
+	spec, _ := r.Bindings()
+	// The proof's source session is still active and its identifier snapshot
+	// is behind the user's authority: the proof gate is the only refusal left.
+	assertStaleProofSession(t, ctx, f, user, spec.Proof.SessionID)
 	before := snapshot()
 	stale, err := owner.Remove(ctx, r)
 	var denied identity.ProofDeniedError
 	if !errors.As(err, &denied) || stale.Outcome == identity.CommitOutcomeCommitted || snapshot() != before {
 		t.Fatal("a stale removal proof was not a definite refusal without writes", err, stale.Outcome)
 	}
+	// mint verifies the password on a session and returns a removal request
+	// carrying that proof against the phone's current versions.
+	mint := func(browser []*http.Cookie, csrfText, key string) (phone.RemoveRequest, error) {
+		t.Helper()
+		csrf, err := session.ParseCSRFToken(csrfText)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bearer := auth.NewBearerCredential(browser[0].Value)
+		verifyCaller := spec.Caller.Clone()
+		verifyCaller.Request.Action = "identity.password.verify"
+		verifyCaller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: "identity.password.verify"}
+		verified, err := proofOwner.Verify(ctx, password.CookieVerificationRequest{Request: password.VerificationRequest{TenantID: otpTenant, Session: bearer, Password: secret, Target: password.VerificationTarget{Purpose: "identity.password.verify", Action: "identity.phone.remove", Audience: "reference-phone-removal"}, Caller: verifyCaller, Network: "127.0.0.1", Device: "phone-removal-consumer"}, CSRFToken: csrf})
+		if err != nil {
+			return phone.RemoveRequest{}, err
+		}
+		next := spec
+		next.Session, next.Proof, next.CSRFToken = bearer, verified.Proof, csrf
+		next.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte(key))
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT version,verification_version FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$3`, otpTenant, string(user), string(next.IdentifierID)).Scan(&next.ExpectedIdentifierVersion, &next.ExpectedVerificationVersion); err != nil {
+			t.Fatal(err)
+		}
+		request, err := phone.NewRemoveRequest(next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return request, nil
+	}
+	// Discriminating check: a new proof minted on the OLD session after the
+	// identifier change. Password verification itself refuses it, so the old
+	// session cannot launder its stale snapshot into a current proof.
+	if laundered, err := mint(cookies, csrfWire, "phone-removal-old-session-proof"); err == nil {
+		out, removeErr := owner.Remove(ctx, laundered)
+		if out.Outcome == identity.CommitOutcomeCommitted {
+			t.Fatal("DEFECT: a proof minted on the old session after the identifier change removed the phone")
+		}
+		t.Logf("old-session proof minted; removal refused: %T", removeErr)
+	} else {
+		if !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("old-session proof minting was not a definite forbidden refusal", err)
+		}
+	}
+	if snapshot() != before {
+		t.Fatal("the old-session attempt wrote state")
+	}
 	// A fresh sign-in mints a current proof; the same removal now commits.
 	current, currentCSRF := fresh()
-	csrf, err := session.ParseCSRFToken(currentCSRF)
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec, _ := r.Bindings()
-	bearer := auth.NewBearerCredential(current[0].Value)
-	verifyCaller := spec.Caller.Clone()
-	verifyCaller.Request.Action = "identity.password.verify"
-	verifyCaller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: "identity.password.verify"}
-	verified, err := proofOwner.Verify(ctx, password.CookieVerificationRequest{Request: password.VerificationRequest{TenantID: otpTenant, Session: bearer, Password: secret, Target: password.VerificationTarget{Purpose: "identity.password.verify", Action: "identity.phone.remove", Audience: "reference-phone-removal"}, Caller: verifyCaller, Network: "127.0.0.1", Device: "phone-removal-consumer"}, CSRFToken: csrf})
+	request, err := mint(current, currentCSRF, "phone-removal-fresh-proof")
 	if err != nil {
 		t.Fatal("fresh removal proof", err)
-	}
-	spec.Session, spec.Proof, spec.CSRFToken = bearer, verified.Proof, csrf
-	spec.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("phone-removal-fresh-proof"))
-	var version, verification uint64
-	if err := f.pool.Raw().QueryRow(ctx, `SELECT version,verification_version FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$3`, otpTenant, string(user), string(spec.IdentifierID)).Scan(&version, &verification); err != nil {
-		t.Fatal(err)
-	}
-	spec.ExpectedIdentifierVersion, spec.ExpectedVerificationVersion = version, verification
-	request, err := phone.NewRemoveRequest(spec)
-	if err != nil {
-		t.Fatal(err)
 	}
 	if out, err := owner.Remove(ctx, request); err != nil || out.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("a fresh sign-in proof did not proceed", err, out.Outcome)

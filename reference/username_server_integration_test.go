@@ -440,7 +440,7 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 		t.Fatal("reused username rename key with a changed body was not a conflict", r.StatusCode)
 	}
 	if f.usernameStaleProof {
-		proveReferenceUsernameRenameStaleProof(t, ctx, f, call, login, available, spare.Proof.ProofID, identifier, version+1, verification, renamedName, currentCookies, currentCSRF)
+		proveReferenceUsernameRenameStaleProof(t, ctx, f, call, login, available, spare.Proof.ProofID, identifier, version+1, verification, renamedName, currentCookies, currentCSRF, verified.Address.UserID, string(current.Session.ID))
 		return
 	}
 	available(canonicalName, false)
@@ -459,7 +459,7 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 func proveReferenceUsernameRenameStaleProof(t *testing.T, ctx context.Context, f liveStores,
 	call func(string, string, any, string, string, []*http.Cookie) (*http.Response, []byte),
 	login func(string, bool) (*http.Response, passwordhttp.SigninResponse, []*http.Cookie),
-	available func(string, bool), staleProof any, identifier identity.IdentifierID, version, verification uint64, current string, cookies []*http.Cookie, csrf string) {
+	available func(string, bool), staleProof any, identifier identity.IdentifierID, version, verification uint64, current string, cookies []*http.Cookie, csrf string, user identity.UserID, sessionID string) {
 	t.Helper()
 	identifierVersion := func() uint64 {
 		t.Helper()
@@ -476,14 +476,39 @@ func proveReferenceUsernameRenameStaleProof(t *testing.T, ctx context.Context, f
 		t.Fatal(err)
 	}
 	next := current + "2"
+	// The proof's source session is still active and its identifier snapshot
+	// is behind the user's authority: the proof gate is the only refusal left.
+	assertStaleProofSession(t, ctx, f, user, sessionID)
+	effects := staleProofEffects(t, ctx, f, user)
 	stale := map[string]any{"proofID": staleProof, "identifierID": identifier, "expectedIdentifierVersion": version, "expectedVerificationVersion": verification, "username": next}
 	r, data := call("POST", "/v1/username/update", stale, "username-rename-stale-proof", csrf, cookies)
 	var denied passwordhttp.UsernameRenameResponse
 	if r.StatusCode != http.StatusForbidden || json.Unmarshal(data, &denied) != nil || denied.Changed || len(r.Cookies()) != 0 {
 		t.Fatal("a stale rename proof was not a definite 403", r.StatusCode, denied.Error)
 	}
+	if identifierVersion() != version || staleProofEffects(t, ctx, f, user) != effects {
+		t.Fatal("a stale rename proof wrote the identifier or a command")
+	}
+	available(next, true)
+	// Discriminating check: a new proof minted on the OLD session after the
+	// identifier change, then the rename with it.
+	// Password verification itself refuses it (401), so the old session cannot
+	// launder its stale snapshot into a current proof.
+	r, data = call("POST", "/v1/password/verify", map[string]string{"password": "synthetic-registration-password", "purpose": "identity.password.verify", "action": "identity.username.update", "audience": "reference-username-rename"}, "", csrf, cookies)
+	var laundered passwordhttp.VerificationResponse
+	if r.StatusCode == 200 && json.Unmarshal(data, &laundered) == nil && laundered.Verified && laundered.Proof != nil {
+		stale["proofID"] = laundered.Proof.ProofID
+		r, data = call("POST", "/v1/username/update", stale, "username-rename-old-session-proof", csrf, cookies)
+		var out passwordhttp.UsernameRenameResponse
+		if r.StatusCode == 200 || json.Unmarshal(data, &out) == nil && out.Changed {
+			t.Fatal("DEFECT: a proof minted on the old session after the identifier change renamed the user")
+		}
+		t.Logf("old-session proof minted; rename refused with %d", r.StatusCode)
+	} else if r.StatusCode != http.StatusUnauthorized {
+		t.Fatal("old-session proof minting was not refused as unauthenticated", r.StatusCode)
+	}
 	if identifierVersion() != version {
-		t.Fatal("a stale rename proof wrote the identifier")
+		t.Fatal("the old-session attempt wrote the identifier")
 	}
 	available(next, true)
 	// A fresh sign-in under the current name mints a current proof.

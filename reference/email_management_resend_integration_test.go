@@ -189,6 +189,9 @@ func proveReferenceEmailManagementResend(t *testing.T, ctx context.Context, f li
 		}
 	}
 	caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Tenant: otpTenant, Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(user)}, Action: authorization.Action(target.Action), Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(user)}}}
+	// mintFailure, when set, receives a password verification refusal instead
+	// of failing the test; the stale-proof checks probe old sessions with it.
+	var mintFailure *error
 	requestFor := func(cookies []*http.Cookie, csrfWire, action string) passwordpg.EmailManagementRequest {
 		t.Helper()
 		secret, err := primitive.NewSecret([]byte("synthetic-registration-password"))
@@ -206,6 +209,10 @@ func proveReferenceEmailManagementResend(t *testing.T, ctx context.Context, f li
 		bearer := auth.NewBearerCredential(cookies[0].Value)
 		proof, err := proofOwner.Verify(ctx, password.CookieVerificationRequest{Request: password.VerificationRequest{TenantID: otpTenant, Session: bearer, Password: secret, Target: password.VerificationTarget{Purpose: target.Purpose, Action: action, Audience: target.Audience}, Caller: proofCaller, Network: "127.0.0.1", Device: "managed-consumer"}, CSRFToken: csrf})
 		if err != nil {
+			if mintFailure != nil {
+				*mintFailure = err
+				return passwordpg.EmailManagementRequest{}
+			}
 			t.Fatal("fresh cookie-bound password proof", err)
 		}
 		id, _ := identity.NewCommandID()
@@ -258,7 +265,13 @@ func proveReferenceEmailManagementResend(t *testing.T, ctx context.Context, f li
 		t.Fatal("genuine account pending add", result.Outcome, err)
 	}
 	if f.emailStaleProof && f.afterEmailRemovalPreparation == nil {
-		proveReferenceEmailManagementStaleProof(t, ctx, f, service, user, spare, func() passwordpg.EmailManagementRequest {
+		oldCookies, oldCSRF := cookies, csrfWire
+		proveReferenceEmailManagementStaleProof(t, ctx, f, service, user, spare, initial.Primary.AddressID, func() (passwordpg.EmailManagementRequest, error) {
+			var failure error
+			mintFailure = &failure
+			defer func() { mintFailure = nil }()
+			return request(oldCookies, oldCSRF), failure
+		}, func() passwordpg.EmailManagementRequest {
 			current, currentCSRF := freshLogin()
 			return request(current, currentCSRF)
 		})
@@ -315,11 +328,14 @@ func proveReferenceEmailManagementResend(t *testing.T, ctx context.Context, f li
 			}
 		} else if f.emailRemovalMode != "removal-pending" {
 			var staleRemoval passwordpg.EmailManagementRequest
+			var staleCookies []*http.Cookie
+			var staleCSRF string
 			if f.emailStaleProof {
 				// A removal proof minted now on a current sign-in, before the
 				// confirm below advances the identifier authority; stale after.
 				current, currentCSRF := freshLogin()
 				staleRemoval = requestFor(current, currentCSRF, "identity.email.address-remove")
+				staleCookies, staleCSRF = current, currentCSRF
 			}
 			id, _ := identity.NewCommandID()
 			callback, _ := url.Parse(initial.CallbackURL)
@@ -329,7 +345,12 @@ func proveReferenceEmailManagementResend(t *testing.T, ctx context.Context, f li
 				t.Fatal("actual surviving-address verification", err)
 			}
 			if f.emailStaleProof {
-				proveReferenceEmailRemovalStaleProof(t, ctx, f, features, user, staleRemoval)
+				proveReferenceEmailRemovalStaleProof(t, ctx, f, features, user, staleRemoval, func() (passwordpg.EmailManagementRequest, error) {
+					var failure error
+					mintFailure = &failure
+					defer func() { mintFailure = nil }()
+					return requestFor(staleCookies, staleCSRF, "identity.email.address-remove"), failure
+				})
 			}
 		}
 		cookies, csrfWire = freshLogin()
@@ -439,9 +460,10 @@ func proveReferenceEmailManagementResend(t *testing.T, ctx context.Context, f li
 
 // proveReferenceEmailManagementStaleProof sends verification for a new address
 // with a proof minted before the committed send advanced the identifier
-// authority: a definite refusal that attaches nothing. A fresh sign-in's proof
-// then passes the proof gate (the pending addition makes it a conflict).
-func proveReferenceEmailManagementStaleProof(t *testing.T, ctx context.Context, f liveStores, service emailManagementConsumer, user identity.UserID, stale passwordpg.EmailManagementRequest, fresh func() passwordpg.EmailManagementRequest) {
+// authority: a definite refusal that writes nothing. A new proof minted on the
+// old session is refused too. A fresh sign-in's proof then resends the pending
+// address after its cooldown, which commits.
+func proveReferenceEmailManagementStaleProof(t *testing.T, ctx context.Context, f liveStores, service emailManagementConsumer, user identity.UserID, stale passwordpg.EmailManagementRequest, pending identity.IdentifierID, mintOld func() (passwordpg.EmailManagementRequest, error), fresh func() passwordpg.EmailManagementRequest) {
 	t.Helper()
 	const address = "stale-proof@example.invalid"
 	attached := func() int {
@@ -452,28 +474,56 @@ func proveReferenceEmailManagementStaleProof(t *testing.T, ctx context.Context, 
 		}
 		return n
 	}
+	// The proof's source session is still active and its identifier snapshot
+	// is behind the user's authority: the proof gate is the only refusal left.
+	assertStaleProofSession(t, ctx, f, user, stale.Primary.Proof.SessionID)
+	before := staleProofEffects(t, ctx, f, user)
 	stale.Address = address
 	denied, err := service.VerificationSend(ctx, stale)
 	var refused identity.ProofDeniedError
-	if !errors.As(err, &refused) || denied.Outcome == identity.CommitOutcomeCommitted || attached() != 0 {
+	if !errors.As(err, &refused) || denied.Outcome == identity.CommitOutcomeCommitted || attached() != 0 || staleProofEffects(t, ctx, f, user) != before {
 		t.Fatal("a stale verification-send proof was not a definite refusal without writes", err, denied.Outcome)
 	}
-	// A fresh sign-in's proof passes the proof gate and reaches the address
-	// decision. The account already has one pending address, so the native
-	// answer is a conflict with that pending addition, not a proof refusal.
+	// Discriminating check: a new proof minted on the OLD session after the
+	// identifier change, then the send with it.
+	// Password verification itself refuses it (ForbiddenError), so the old
+	// session cannot launder its stale snapshot into a current proof.
+	if laundered, err := mintOld(); err == nil {
+		laundered.Address = address
+		out, sendErr := service.VerificationSend(ctx, laundered)
+		if out.Outcome == identity.CommitOutcomeCommitted {
+			t.Fatal("DEFECT: a proof minted on the old session after the identifier change attached an address")
+		}
+		t.Logf("old-session proof minted; send refused: %T", sendErr)
+	} else {
+		if !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("old-session proof minting was not a definite forbidden refusal", err)
+		}
+	}
+	if attached() != 0 || staleProofEffects(t, ctx, f, user)[1] != before[1] {
+		t.Fatal("the old-session attempt wrote state")
+	}
+	// The pending address's resend cooldown (30 seconds) must pass first.
+	timer := time.NewTimer(31 * time.Second)
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		timer.Stop()
+		t.Fatal("bounded cooldown wait", ctx.Err())
+	}
 	current := fresh()
-	current.Address = address
-	out, err := service.VerificationSend(ctx, current)
-	var conflict identity.ConflictError
-	if errors.As(err, &refused) || !errors.As(err, &conflict) || out.Outcome == identity.CommitOutcomeCommitted || attached() != 0 {
-		t.Fatal("a fresh sign-in proof did not proceed past the proof gate", err, out.Outcome)
+	current.Primary.AddressID = pending
+	out, err := service.VerificationResend(ctx, current)
+	if err != nil || out.Outcome != identity.CommitOutcomeCommitted || out.AddressID != pending {
+		t.Fatal("a fresh sign-in proof did not resend the pending address", err, out.Outcome)
 	}
 }
 
 // proveReferenceEmailRemovalStaleProof removes the surviving address with a
 // proof minted before the confirm advanced the identifier authority: a
-// definite refusal that removes nothing.
-func proveReferenceEmailRemovalStaleProof(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, user identity.UserID, stale passwordpg.EmailManagementRequest) {
+// definite refusal that writes nothing. A new proof minted on the old session
+// is refused too.
+func proveReferenceEmailRemovalStaleProof(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, user identity.UserID, stale passwordpg.EmailManagementRequest, mintOld func() (passwordpg.EmailManagementRequest, error)) {
 	t.Helper()
 	owner, err := features.EmailRemoval()
 	if err != nil {
@@ -489,12 +539,37 @@ func proveReferenceEmailRemovalStaleProof(t *testing.T, ctx context.Context, f l
 	}
 	read()
 	before := [2]uint64{version, verification}
-	key, _ := identity.NewIdempotencyKey([]byte("email-removal-stale-proof"))
-	r := email.AddressRemoveRequest{TenantID: otpTenant, AddressID: identity.IdentifierID(address), ExpectedIdentifierVersion: version, ExpectedVerificationVersion: verification, Reason: "user-requested", PrimaryDisposition: email.LeavePrimaryUnassigned, RecoveryDisposition: email.PreserveVerifiedEmailRecovery, IdempotencyKey: key, Primary: email.RequestPrimary{Session: stale.Primary.Session, Proof: stale.Primary.Proof, CSRFToken: stale.Primary.CSRFToken}, Caller: stale.Primary.Caller, Network: "127.0.0.1"}
-	out, err := owner.AddressRemove(ctx, r)
+	removal := func(r passwordpg.EmailManagementRequest, key string) email.AddressRemoveRequest {
+		k, _ := identity.NewIdempotencyKey([]byte(key))
+		return email.AddressRemoveRequest{TenantID: otpTenant, AddressID: identity.IdentifierID(address), ExpectedIdentifierVersion: version, ExpectedVerificationVersion: verification, Reason: "user-requested", PrimaryDisposition: email.LeavePrimaryUnassigned, RecoveryDisposition: email.PreserveVerifiedEmailRecovery, IdempotencyKey: k, Primary: email.RequestPrimary{Session: r.Primary.Session, Proof: r.Primary.Proof, CSRFToken: r.Primary.CSRFToken}, Caller: r.Primary.Caller, Network: "127.0.0.1"}
+	}
+	// The proof's source session is still active and its identifier snapshot
+	// is behind the user's authority: the proof gate is the only refusal left.
+	assertStaleProofSession(t, ctx, f, user, stale.Primary.Proof.SessionID)
+	effects := staleProofEffects(t, ctx, f, user)
+	out, err := owner.AddressRemove(ctx, removal(stale, "email-removal-stale-proof"))
 	var refused identity.ProofDeniedError
 	read()
-	if !errors.As(err, &refused) || out.Outcome == identity.CommitOutcomeCommitted || [2]uint64{version, verification} != before {
+	if !errors.As(err, &refused) || out.Outcome == identity.CommitOutcomeCommitted || [2]uint64{version, verification} != before || staleProofEffects(t, ctx, f, user) != effects {
 		t.Fatal("a stale removal proof was not a definite refusal without writes", err, out.Outcome)
+	}
+	// Discriminating check: a new proof minted on the OLD session after the
+	// identifier change, then the removal with it.
+	// Password verification itself refuses it (ForbiddenError), so the old
+	// session cannot launder its stale snapshot into a current proof.
+	if laundered, err := mintOld(); err == nil {
+		out, removeErr := owner.AddressRemove(ctx, removal(laundered, "email-removal-old-session-proof"))
+		if out.Outcome == identity.CommitOutcomeCommitted {
+			t.Fatal("DEFECT: a proof minted on the old session after the identifier change removed the address")
+		}
+		t.Logf("old-session proof minted; removal refused: %T", removeErr)
+	} else {
+		if !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("old-session proof minting was not a definite forbidden refusal", err)
+		}
+	}
+	read()
+	if [2]uint64{version, verification} != before || staleProofEffects(t, ctx, f, user)[1] != effects[1] {
+		t.Fatal("the old-session attempt wrote state")
 	}
 }
