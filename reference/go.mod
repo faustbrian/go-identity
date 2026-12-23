@@ -18,7 +18,7 @@ require (
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identifier/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261223082740-63a2b7d6b21b
+	github.com/faustbrian/go-identity v0.0.0-20261223102525-023a920c6877
 	github.com/faustbrian/go-identity/anonymous v0.0.0-20261221044915-2541503f18f4
 	github.com/faustbrian/go-identity/anonymous/postgres v0.0.0-20261223010906-6ee279048385
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261221110501-9366c84d55e5
@@ -71,7 +71,7 @@ require (
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261220125905-9086081bdc48
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261223084403-7c5ac8dd6be7
 	github.com/faustbrian/go-identity/risk/valkey v0.0.0-20261223061858-c06d53c66cc3
-	github.com/faustbrian/go-identity/session v0.0.0-20261223062332-c27bd50f6bee
+	github.com/faustbrian/go-identity/session v0.0.0-20261223132638-c1d8d785fd6e
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261223092058-b1c72ebebf28
 	github.com/faustbrian/go-identity/session/valkey v0.0.0-20261221111633-dd75c3011699
 	github.com/faustbrian/go-identity/username v0.0.0-20261220062139-e8b912bba3be
