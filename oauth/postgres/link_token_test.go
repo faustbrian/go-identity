@@ -76,7 +76,8 @@ func TestLinkTokenCommitmentIsDomainSeparatedAndBound(t *testing.T) {
 	p, out, redirect, now := rpCallbackInputFixture(t)
 	r := linkTokenCallback(t, redirect, out.Binding.State)
 	token := oauth.TokenCredential{IDToken: []byte("header.payload.signature"), Audience: "platform-client"}
-	first, err := linkTokenCommitment(context.Background(), r.Callback, token, out.Binding.State)
+	key := [32]byte{41}
+	first, err := linkTokenCommitment(context.Background(), r.Callback, token, key, out.Binding.State)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestLinkTokenCommitmentIsDomainSeparatedAndBound(t *testing.T) {
 		"other token":    {IDToken: []byte("header.payload.other"), Audience: token.Audience},
 		"other audience": {IDToken: token.IDToken, Audience: "other-client"},
 	} {
-		changed, err := linkTokenCommitment(context.Background(), r.Callback, other, out.Binding.State)
+		changed, err := linkTokenCommitment(context.Background(), r.Callback, other, key, out.Binding.State)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -110,7 +111,18 @@ func TestLinkTokenCommitmentIsDomainSeparatedAndBound(t *testing.T) {
 		})
 		changed.Destroy()
 	}
-	if _, err := linkTokenCommitment(context.Background(), r.Callback, token, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"); err == nil {
+	otherKey, err := linkTokenCommitment(context.Background(), r.Callback, token, [32]byte{42}, out.Binding.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = otherKey.Use(context.Background(), func(_ context.Context, c, _ []byte) error {
+		if bytes.Equal(c, code) {
+			t.Fatal("idempotency key not bound into the commitment")
+		}
+		return nil
+	})
+	otherKey.Destroy()
+	if _, err := linkTokenCommitment(context.Background(), r.Callback, token, key, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"); err == nil {
 		t.Fatal("commitment adopted another transaction's state")
 	}
 	// A redirect command whose code equals the commitment still differs from
@@ -137,7 +149,7 @@ func TestLinkTokenCommitmentIsDomainSeparatedAndBound(t *testing.T) {
 	}
 	// Without the domain prefix the same fields hash differently.
 	plain := sha256.New()
-	for _, field := range [][]byte{[]byte(token.Audience), token.IDToken} {
+	for _, field := range [][]byte{key[:], []byte(token.Audience), token.IDToken} {
 		_, _ = plain.Write(binary.BigEndian.AppendUint64(nil, uint64(len(field))))
 		_, _ = plain.Write(field)
 	}

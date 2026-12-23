@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"slices"
 
 	auditpg "github.com/faustbrian/go-audit/postgres"
@@ -106,11 +107,22 @@ func (s *LinkService) LinkToken(ctx context.Context, r oauth.LinkTokenRequest) (
 	if request.Validate() != nil {
 		return out, identity.InvalidInputError{Field: "oauth_link_token"}
 	}
+	key, err := r.IdempotencyKey.Digest(s.config().IntentKey)
+	if err != nil {
+		return out, identity.InvalidInputError{Field: "oauth_link_token"}
+	}
 	credential := r.Credential
-	return s.link(ctx, request, &credential, r.CSRFToken)
+	return s.link(ctx, request, &linkTokenPresentation{credential: credential, key: key}, r.CSRFToken)
 }
 
-func (s *LinkService) link(ctx context.Context, r oauth.CallbackRequest, token *oauth.TokenCredential, csrf session.CSRFToken) (out oauth.CallbackResult, err error) {
+// linkTokenPresentation is the presented credential and the digest of the
+// request's idempotency key, both bound into the link command.
+type linkTokenPresentation struct {
+	credential oauth.TokenCredential
+	key        [32]byte
+}
+
+func (s *LinkService) link(ctx context.Context, r oauth.CallbackRequest, token *linkTokenPresentation, csrf session.CSRFToken) (out oauth.CallbackResult, err error) {
 	ctx, stop := context.WithTimeout(ctx, s.config().MaximumDuration)
 	defer stop()
 	defer func() {
@@ -126,8 +138,22 @@ func (s *LinkService) link(ctx context.Context, r oauth.CallbackRequest, token *
 	if token != nil && !s.possesses(r.TenantID, r.Session, csrf, flow.original) {
 		return out, identity.ForbiddenError{}
 	}
-	if flow.erased && (token != nil || flow.binding.Input.TokenMode) {
+	// A consumed token transaction replays only through the journal: the
+	// exact key and token reproduce the original command and its outcome;
+	// any other key or token is a different command and is answered as
+	// replayed below, never as a new link.
+	if flow.erased && token == nil && flow.binding.Input.TokenMode {
 		return out, oauth.LinkTokenReplayedError{}
+	}
+	if token != nil && flow.erased {
+		// On a consumed transaction the only conflict left is the journal
+		// refusing a different command: another key or token.
+		defer func() {
+			var conflict identity.ConflictError
+			if errors.As(err, &conflict) {
+				out, err = oauth.CallbackResult{}, oauth.LinkTokenReplayedError{}
+			}
+		}()
 	}
 	if r.Callback.Denied() {
 		return s.deniedCallback(ctx, r, flow)
@@ -149,7 +175,7 @@ func (s *LinkService) link(ctx context.Context, r oauth.CallbackRequest, token *
 	}
 	input, ok := r.Callback.Input()
 	if token != nil {
-		input, err = linkTokenCommitment(ctx, r.Callback, *token, flow.binding.State)
+		input, err = linkTokenCommitment(ctx, r.Callback, token.credential, token.key, flow.binding.State)
 		if err != nil {
 			return out, err
 		}
@@ -176,7 +202,10 @@ func (s *LinkService) link(ctx context.Context, r oauth.CallbackRequest, token *
 	if err != nil {
 		return out, err
 	}
-	phase := &rpLinkPhase{service: s, flow: flow, original: original, token: token}
+	phase := &rpLinkPhase{service: s, flow: flow, original: original}
+	if token != nil {
+		phase.token = &token.credential
+	}
 	phase.input, err = phase.inputDigest(ctx, original)
 	if err != nil {
 		return out, err
@@ -251,9 +280,10 @@ func (s *LinkService) link(ctx context.Context, r oauth.CallbackRequest, token *
 // in the place a redirect code takes. The command's flow fingerprint already
 // carries the stored token mode, and the commitment is domain separated, so a
 // redirect code can never stand for a token commitment or the reverse. The
-// value is a 43-byte SHA-256 commitment over the audience and ID token; no
-// token bytes are retained, and another token conflicts with the original.
-func linkTokenCommitment(ctx context.Context, callback oauth.Callback, token oauth.TokenCredential, state string) (identity.OAuthCallbackInput, error) {
+// value is a 43-byte SHA-256 commitment over the idempotency key digest, the
+// audience and the ID token; no token bytes are retained, and another key or
+// token conflicts with the original command.
+func linkTokenCommitment(ctx context.Context, callback oauth.Callback, token oauth.TokenCredential, key [32]byte, state string) (identity.OAuthCallbackInput, error) {
 	var matched bool
 	if err := callback.UseTokenState(ctx, func(_ context.Context, raw []byte) error {
 		matched = subtle.ConstantTimeCompare(raw, []byte(state)) == 1
@@ -267,6 +297,7 @@ func linkTokenCommitment(ctx context.Context, callback oauth.Callback, token oau
 		_, _ = sum.Write(value)
 	}
 	field([]byte(linkTokenCommitmentDomain))
+	field(key[:])
 	field([]byte(token.Audience))
 	field(token.IDToken)
 	commitment := []byte(base64.RawURLEncoding.EncodeToString(sum.Sum(nil)))
