@@ -114,3 +114,72 @@ func TestOAuthSigninEffectRequiresOriginalNativeWork(t *testing.T) {
 		t.Fatal("deployment profile serialized")
 	}
 }
+
+func TestOAuthSigninEffectLastLoginMethodsRequireAllowedMethods(t *testing.T) {
+	profile, _, _ := oauthSigninEffectFixture(t)
+	config := Config{Schema: "session_store", MaximumDuration: time.Second}
+	effect, err := NewOAuthSigninEffect(config, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
+		Namespace: "application", NoticeVersion: "notice-v1", Retention: time.Hour, Methods: []session.LoginMethodID{"password", "oidc:google", "oauth:github"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		effect  *OAuthSigninEffect
+		policy  session.LastLoginMethodPolicy
+		methods map[string]session.LoginMethodID
+	}{
+		"nil effect":        {nil, policy, map[string]session.LoginMethodID{"google": "oidc:google"}},
+		"zero effect":       {&OAuthSigninEffect{}, policy, map[string]session.LoginMethodID{"google": "oidc:google"}},
+		"no methods":        {effect, policy, nil},
+		"empty provider":    {effect, policy, map[string]session.LoginMethodID{"": "oidc:google"}},
+		"disallowed method": {effect, policy, map[string]session.LoginMethodID{"google": "oidc:custom"}},
+		"zero policy":       {effect, session.LastLoginMethodPolicy{}, map[string]session.LoginMethodID{"google": "oidc:google"}},
+	} {
+		if got, err := tc.effect.WithLastLoginMethods(tc.policy, tc.methods); got != nil || !errors.Is(err, session.ErrInvalidSessionCommand) {
+			t.Fatal("OAuth recorder accepted an invalid selection", name, err)
+		}
+	}
+	methods := map[string]session.LoginMethodID{"google": "oidc:google", "github": "oauth:github"}
+	recording, err := effect.WithLastLoginMethods(policy, methods)
+	if err != nil || recording == effect || recording.lastLogin == nil || len(recording.methods) != 2 || recording.methods["github"] != "oauth:github" || effect.lastLogin != nil {
+		t.Fatal("OAuth recorder did not copy the selection", err)
+	}
+	methods["google"] = "password"
+	if recording.methods["google"] != "oidc:google" {
+		t.Fatal("OAuth recorder borrowed the caller's method map")
+	}
+}
+
+func TestOneTapCallbackEffectLastLoginMethodRequiresAllowedMethod(t *testing.T) {
+	profile, _, _ := oauthSigninEffectFixture(t)
+	profile.AuthenticationMethod, profile.CredentialOwner = "oauth", "identity/oauth"
+	provider := session.PreAuthProviderBinding{ProviderID: "google", ProviderVersion: 7, ClientID: "synthetic-onetap-client", Mode: session.PreAuthProviderCallback}
+	effect, err := NewOneTapCallbackEffect(Config{Schema: "session_store", MaximumDuration: time.Second}, profile, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
+		Namespace: "application", NoticeVersion: "notice-v1", Retention: time.Hour, Methods: []session.LoginMethodID{"password", "oidc:google"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		effect *OneTapCallbackEffect
+		policy session.LastLoginMethodPolicy
+		method session.LoginMethodID
+	}{"nil effect": {nil, policy, "oidc:google"}, "zero effect": {&OneTapCallbackEffect{}, policy, "oidc:google"}, "disallowed": {effect, policy, "oidc:custom"}, "zero policy": {effect, session.LastLoginMethodPolicy{}, "oidc:google"}} {
+		if got, err := tc.effect.WithLastLoginMethod(tc.policy, tc.method); got != nil || !errors.Is(err, session.ErrInvalidSessionCommand) {
+			t.Fatal("One Tap recorder accepted an invalid selection", name, err)
+		}
+	}
+	recording, err := effect.WithLastLoginMethod(policy, "oidc:google")
+	if err != nil || recording == effect || recording.lastLogin == nil || recording.method != "oidc:google" || effect.lastLogin != nil {
+		t.Fatal("One Tap recorder did not copy the selection", err)
+	}
+}

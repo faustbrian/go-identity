@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `WithLastLoginMethods` to `OAuthSigninEffect` (per admitted provider)
+  and `WithLastLoginMethod` to `OneTapCallbackEffect` and the SSO OIDC,
+  OAuth 2.0, SAML and SAML IdP confirmation signin effects. Each recording
+  copy writes the durable last-login observation inside the signin's own
+  commit, with no second debit; users without consent get no write.
+
 - Add `NewMagicLinkSigninEffectWithLastLoginMethod`: magic-link signins
   record the configured method as the durable last-login observation inside
   their own commit, with no second debit; users without consent get no write.

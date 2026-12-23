@@ -19,9 +19,11 @@ import (
 // configured provider is immutable; the effect authenticates no browser or
 // provider, releases no token and owns no resources. Its zero value is invalid.
 type OneTapCallbackEffect struct {
-	base     *OAuthSigninEffect
-	provider session.PreAuthProviderBinding
-	issuer   string
+	base      *OAuthSigninEffect
+	provider  session.PreAuthProviderBinding
+	issuer    string
+	lastLogin *session.LastLoginMethodPolicy
+	method    session.LoginMethodID
 }
 
 // NewOneTapCallbackEffect selects one startup-configured Google profile and
@@ -51,6 +53,20 @@ func newOneTapCallbackEffect(c Config, profile IdentifierAdmissionConfig, provid
 	}
 	provider.ClientID = strings.Clone(provider.ClientID)
 	return &OneTapCallbackEffect{base: base, provider: provider, issuer: strings.Clone(issuer)}, nil
+}
+
+// WithLastLoginMethod returns a copy that also records method as the durable
+// last-login observation inside each One Tap signin's own commit, under the
+// parent signin's admission with no second debit. The policy must allow the
+// method. A user without consent for policy's namespace and notice gets no
+// write. Install both steps of LastLoginMethodMigrationSource first.
+func (e *OneTapCallbackEffect) WithLastLoginMethod(policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*OneTapCallbackEffect, error) {
+	if e == nil || e.base == nil || !policy.Allows(method) {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	copied := *e
+	copied.lastLogin, copied.method = &policy, method
+	return &copied, nil
 }
 
 // Format redacts correlated runtime configuration.
@@ -120,6 +136,11 @@ func (e *OneTapCallbackEffect) Apply(ctx context.Context, w kernel.Work, owner k
 	}
 	if err := e.base.native.writeIssuedSession(bounded, w, b, transition, record, spec); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if e.lastLogin != nil {
+		if err := recordLastLoginMethod(bounded, w, e.base.native.schema, *e.lastLogin, spec, e.method, spec.Authentication.Proof.IssuedAt); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	if err := finalizeSelectedOneTapPreAuth(bounded, w, e.base.config, preauth, e.provider, use); err != nil {
 		return identity.FeatureReceipt{}, err

@@ -45,6 +45,21 @@ func (*SSOSAMLSigninEffect) MarshalJSON() ([]byte, error) { return nil, session.
 // MarshalText denies implicit serialization.
 func (*SSOSAMLSigninEffect) MarshalText() ([]byte, error) { return nil, session.ErrSecretSerialization }
 
+// WithLastLoginMethod returns a copy that also records method as the durable
+// last-login observation inside each SAML SP-initiated signin's own commit.
+// The policy must allow the method. A user without consent for policy's
+// namespace and notice gets no write.
+func (e *SSOSAMLSigninEffect) WithLastLoginMethod(policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*SSOSAMLSigninEffect, error) {
+	if e == nil {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	effect, err := e.effect.withLastLoginMethod(policy, method)
+	if err != nil {
+		return nil, err
+	}
+	return &SSOSAMLSigninEffect{effect: effect}, nil
+}
+
 func (e *SSOSAMLSigninEffect) core() *ssoSigninEffect {
 	if e == nil {
 		return nil

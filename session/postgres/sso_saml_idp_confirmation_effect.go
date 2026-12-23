@@ -18,6 +18,21 @@ const ssoSAMLIDPConfirmationSessionPrefix = "sso.saml.idp.session."
 // effect grants neither permission nor credential disclosure.
 type SSOSAMLIDPConfirmationEffect struct{ effect *ssoSigninEffect }
 
+// WithLastLoginMethod returns a copy that also records method as the durable
+// last-login observation inside each SAML IdP-initiated confirmation's own
+// commit. The policy must allow the method. A user without consent for
+// policy's namespace and notice gets no write.
+func (e *SSOSAMLIDPConfirmationEffect) WithLastLoginMethod(policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*SSOSAMLIDPConfirmationEffect, error) {
+	if e == nil {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	effect, err := e.effect.withLastLoginMethod(policy, method)
+	if err != nil {
+		return nil, err
+	}
+	return &SSOSAMLIDPConfirmationEffect{effect: effect}, nil
+}
+
 // NewSSOSAMLIDPConfirmationEffect selects unsolicited confirmation only.
 // Install SSOSAMLIDPSigninMigrationSource first. The organization owner must
 // fence membership in the same Work. Construction performs no I/O.
@@ -111,6 +126,9 @@ func (e *SSOSAMLIDPConfirmationEffect) Apply(ctx context.Context, w kernel.Work,
 		return identity.FeatureReceipt{}, err
 	}
 	if err := core.native.writeIssuedSession(bounded, w, b, lifecycle, record, spec); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	if err := core.recordLastLogin(bounded, w, spec); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	if err := core.organization.RequireOrganizationSession(bounded, w, owner, record); err != nil {

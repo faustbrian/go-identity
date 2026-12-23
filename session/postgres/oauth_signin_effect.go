@@ -23,9 +23,11 @@ import (
 // start a transaction or retain resources. Configuration is immutable; concurrent
 // calls use independent serial Work handles. Zero is invalid.
 type OAuthSigninEffect struct {
-	native  Repository
-	config  Config
-	profile IdentifierAdmissionConfig
+	native    Repository
+	config    Config
+	profile   IdentifierAdmissionConfig
+	lastLogin *session.LastLoginMethodPolicy
+	methods   map[string]session.LoginMethodID
 }
 
 // Format redacts correlated deployment configuration for every verb.
@@ -113,6 +115,17 @@ func (e *OAuthSigninEffect) Apply(ctx context.Context, w kernel.Work, owner kern
 	if err := e.native.writeIssuedSession(bounded, w, b, transition, record, spec); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
+	if e.lastLogin != nil {
+		account, err := kernel.OAuthSigninAccount(command)
+		if err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+		if method, ok := e.methods[account.Account.Provider]; ok {
+			if err := recordLastLoginMethod(bounded, w, e.native.schema, *e.lastLogin, spec, method, spec.Authentication.Proof.IssuedAt); err != nil {
+				return identity.FeatureReceipt{}, err
+			}
+		}
+	}
 	if err := FinalizePreAuth(bounded, w, e.config, preauth, use); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
@@ -120,6 +133,29 @@ func (e *OAuthSigninEffect) Apply(ctx context.Context, w kernel.Work, owner kern
 		return identity.FeatureReceipt{}, err
 	}
 	return identity.FeatureReceipt{Operation: feature.Operation}, nil
+}
+
+// WithLastLoginMethods returns a copy that also records the durable
+// last-login observation inside each signin's own commit, under the parent
+// signin's admission with no second debit. methods maps the admitted
+// account's provider ID to its method ID; a provider not listed records
+// nothing. Every method must be allowed by policy. A user without consent for
+// policy's namespace and notice gets no write. Install both steps of
+// LastLoginMethodMigrationSource first.
+func (e *OAuthSigninEffect) WithLastLoginMethods(policy session.LastLoginMethodPolicy, methods map[string]session.LoginMethodID) (*OAuthSigninEffect, error) {
+	if e == nil || e.config.MaximumDuration <= 0 || len(methods) == 0 {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	owned := make(map[string]session.LoginMethodID, len(methods))
+	for provider, method := range methods {
+		if provider == "" || !policy.Allows(method) {
+			return nil, session.ErrInvalidSessionCommand
+		}
+		owned[strings.Clone(provider)] = method
+	}
+	copied := *e
+	copied.lastLogin, copied.methods = &policy, owned
+	return &copied, nil
 }
 
 // CheckCurrent repeats the original account, factor, policy and exclusive-time

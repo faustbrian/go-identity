@@ -31,6 +31,42 @@ type ssoSigninEffect struct {
 	config       Config
 	profile      IdentifierAdmissionConfig
 	organization OrganizationSessionAuthority
+	lastLogin    *session.LastLoginMethodPolicy
+	method       session.LoginMethodID
+}
+
+// withLastLoginMethod returns a copy that records method after the session
+// write, under the parent signin's admission with no second debit.
+func (e *ssoSigninEffect) withLastLoginMethod(policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*ssoSigninEffect, error) {
+	if e == nil || e.config.MaximumDuration <= 0 || !policy.Allows(method) {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	copied := *e
+	copied.lastLogin, copied.method = &policy, method
+	return &copied, nil
+}
+
+func (e *ssoSigninEffect) recordLastLogin(ctx context.Context, w kernel.Work, spec session.SessionSpec) error {
+	if e.lastLogin == nil {
+		return nil
+	}
+	return recordLastLoginMethod(ctx, w, e.native.schema, *e.lastLogin, spec, e.method, spec.Authentication.Proof.IssuedAt)
+}
+
+// WithLastLoginMethod returns a copy that also records method as the durable
+// last-login observation inside each SSO OIDC signin's own commit. The policy
+// must allow the method. A user without consent for policy's namespace and
+// notice gets no write. Install both steps of LastLoginMethodMigrationSource
+// first.
+func (e *SSOOIDCSigninEffect) WithLastLoginMethod(policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*SSOOIDCSigninEffect, error) {
+	if e == nil {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	effect, err := e.effect.withLastLoginMethod(policy, method)
+	if err != nil {
+		return nil, err
+	}
+	return &SSOOIDCSigninEffect{effect: effect}, nil
 }
 
 // SSOOIDCOrganizationUpdate applies provider-owned organization changes in the
@@ -137,6 +173,9 @@ func (e *ssoSigninEffect) apply(ctx context.Context, w kernel.Work, owner kernel
 		return identity.FeatureReceipt{}, err
 	}
 	if err := e.native.writeIssuedSession(bounded, w, b, transition, record, spec); err != nil {
+		return identity.FeatureReceipt{}, err
+	}
+	if err := e.recordLastLogin(bounded, w, spec); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
 	if err := FinalizePreAuth(bounded, w, e.config, preauth, use); err != nil {
