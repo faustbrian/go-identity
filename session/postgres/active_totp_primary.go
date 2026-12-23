@@ -107,6 +107,9 @@ type activeSessionRequest struct {
 	Session       auth.BearerCredential
 	CSRFToken     session.CSRFToken
 	StepUpPurpose string
+	// Definite marks keyed request-key preparation: a synchronizer that does
+	// not match the original session is ProofDeniedError there.
+	Definite bool
 }
 
 // PrepareStepUp authenticates the actual submitted cookie using the configured
@@ -141,7 +144,7 @@ func (s *PasswordActiveTOTPPrimarySource) PrepareFactorUpdate(ctx context.Contex
 	if _, err := identity.ParseCommandID(string(command)); err != nil || r.CommandID != "" && r.CommandID != command {
 		return nil, session.GetResult{}, session.ErrInvalidSessionCommand
 	}
-	return s.prepareCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: command, OperationID: "identity.mfa.factor-update", Session: r.Session, CSRFToken: r.CSRFToken})
+	return s.prepareCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: command, OperationID: "identity.mfa.factor-update", Session: r.Session, CSRFToken: r.CSRFToken, Definite: true})
 }
 
 // PrepareDisable authenticates actual native cookie/synchronizer custody for
@@ -153,7 +156,7 @@ func (s *PasswordActiveTOTPPrimarySource) PrepareDisable(ctx context.Context, r 
 	if _, err := identity.ParseCommandID(string(command)); err != nil || r.CommandID != "" && r.CommandID != command {
 		return nil, session.GetResult{}, session.ErrInvalidSessionCommand
 	}
-	return s.prepareCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: command, OperationID: "identity.mfa.disable", Session: r.Session, CSRFToken: r.CSRFToken})
+	return s.prepareCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: command, OperationID: "identity.mfa.disable", Session: r.Session, CSRFToken: r.CSRFToken, Definite: true})
 }
 
 // PrepareTrustedDeviceRevoke authenticates actual native cookie/synchronizer
@@ -185,7 +188,7 @@ func (s *PasswordActiveTOTPPrimarySource) prepareCurrent(ctx context.Context, r 
 		return nil, zero, identity.ForbiddenError{}
 	}
 	p := &passwordActiveTOTPPrimary{source: s, request: r, original: got.Session, until: got.ValidUntil()}
-	if _, err := p.keys(); err != nil {
+	if _, err := p.checkedKeys(r.Definite); err != nil {
 		return nil, zero, err
 	}
 	return p, got, nil
@@ -374,6 +377,13 @@ func decodeActivePrimary(wire []byte, v *activePrimarySnapshot) error {
 }
 
 func (p *passwordActiveTOTPPrimary) keys() (PasswordMFAActionSessionInput, error) {
+	return p.checkedKeys(false)
+}
+
+// checkedKeys authenticates bearer possession and the original synchronizer.
+// In definite mode a synchronizer that fails the session's CSRF check is
+// ProofDeniedError; every other custody failure stays ForbiddenError.
+func (p *passwordActiveTOTPPrimary) checkedKeys(definite bool) (PasswordMFAActionSessionInput, error) {
 	zero := PasswordMFAActionSessionInput{}
 	if p == nil || p.source == nil || !p.source.permitsOriginal(p.original, p.request) {
 		return zero, identity.ForbiddenError{}
@@ -415,7 +425,13 @@ func (p *passwordActiveTOTPPrimary) keys() (PasswordMFAActionSessionInput, error
 	// At preparation/restoration no feature command exists yet, but possession
 	// still must be checked before any encrypted-factor read or risk generation.
 	digest, err := token.Digest(lookup, string(s.TenantID))
-	if err != nil || digest.KeyVersion != s.Lookup.KeyVersion || !hmac.Equal(digest.Sum[:], s.Lookup.Sum[:]) || p.original.CSRFState().Check(session.CSRFBinding{TenantID: s.TenantID, SessionID: s.SessionID, SessionVersion: s.Version}, input.CSRFToken, csrfKey) != nil {
+	if err != nil || digest.KeyVersion != s.Lookup.KeyVersion || !hmac.Equal(digest.Sum[:], s.Lookup.Sum[:]) {
+		return zero, identity.ForbiddenError{}
+	}
+	if p.original.CSRFState().Check(session.CSRFBinding{TenantID: s.TenantID, SessionID: s.SessionID, SessionVersion: s.Version}, input.CSRFToken, csrfKey) != nil {
+		if definite {
+			return zero, identity.ProofDeniedError{}
+		}
 		return zero, identity.ForbiddenError{}
 	}
 	return input, nil

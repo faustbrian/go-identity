@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The active TOTP primary's keyed MFA entry points (`PrepareFactorUpdate`,
+  `PrepareDisable` and `PrepareOTPSend`) return `identity.ProofDeniedError` for
+  a synchronizer that fails the original session's CSRF check. Other custody
+  failures and every unkeyed and restore path keep `identity.ForbiddenError`.
+
 - Add the signed-in One Tap link pre-auth: `StageOneTapLinkStartPreAuth`,
   `OneTapLinkStartPreAuthField`, `ReserveOneTapLinkPreAuth` and
   `FinalizeOneTapLinkPreAuth`. A link flow stores its initiating-subject

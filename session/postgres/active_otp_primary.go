@@ -22,7 +22,7 @@ func (s *PasswordActiveTOTPPrimarySource) PrepareOTPSend(ctx context.Context, r 
 	if _, err := identity.ParseCommandID(string(command)); err != nil {
 		return nil, session.GetResult{}, session.ErrInvalidSessionCommand
 	}
-	return s.prepareCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: command, OperationID: "identity.mfa.otp-send", Session: r.StepUp.Session, CSRFToken: r.StepUp.CSRFToken})
+	return s.prepareCurrent(ctx, activeSessionRequest{TenantID: r.TenantID, UserID: identity.UserID(r.Caller.Request.Subject.ID), CommandID: command, OperationID: "identity.mfa.otp-send", Session: r.StepUp.Session, CSRFToken: r.StepUp.CSRFToken, Definite: true})
 }
 
 // RestoreOTPSend verifies possession against only the MFA-authenticated original
