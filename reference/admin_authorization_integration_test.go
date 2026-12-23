@@ -46,6 +46,10 @@ type referenceAdminAuthorizationPolicy struct {
 	// plane; onPlatformDecide runs once inside the next platform decision.
 	platformAdmin    identity.UserID
 	onPlatformDecide func()
+	// deleters may run identity.admin.user-delete; onDelete runs once
+	// inside the next deletion decision.
+	deleters map[identity.UserID]bool
+	onDelete func()
 }
 
 func (p *referenceAdminAuthorizationPolicy) Decide(ctx context.Context, d authorization.DecisionContext) (authorization.Decision, error) {
@@ -64,6 +68,12 @@ func (p *referenceAdminAuthorizationPolicy) Decide(ctx context.Context, d author
 		allow = r.Subject.ID == authorization.SubjectID(p.admin) && r.Tenant == otpTenant
 	case "identity.admin.permission-check":
 		allow = r.Subject.ID == authorization.SubjectID(p.admin) && r.Tenant == otpTenant
+	case "identity.admin.user-delete":
+		if hook := p.onDelete; hook != nil {
+			p.onDelete = nil
+			hook()
+		}
+		allow = p.deleters[identity.UserID(r.Subject.ID)] && r.Tenant == otpTenant && r.Resource.Type == "identity.user"
 	case "document.read":
 		allow = r.Subject.ID == authorization.SubjectID(p.target)
 	default:
@@ -93,7 +103,7 @@ func (referenceRoleSetReceiptPolicy) Decide(ctx context.Context, d authzv3.Decis
 		return authzv3.Decision{}, err
 	}
 	r := d.Request
-	if r.Subject.Kind == authzv3.SubjectUser && r.Action == "identity.admin.user-role-set" && r.Resource.Type == "identity.user" && r.Tenant == otpTenant {
+	if r.Subject.Kind == authzv3.SubjectUser && (r.Action == "identity.admin.user-role-set" || r.Action == "identity.admin.user-delete") && r.Resource.Type == "identity.user" && r.Tenant == otpTenant {
 		return authzv3.Decision{Outcome: authzv3.Allow, Revision: d.PolicyRevision}, nil
 	}
 	// Platform catalog commands are observed on identity.platform; their
@@ -119,7 +129,7 @@ func configureReferenceAdminAuthorizationHTTP(t *testing.T, c *reference.StoreCo
 			RoleSet: true, PermissionCheck: true, Platform: true, MaximumDuration: 3 * time.Second,
 			AdminNamespace: "reference-authorization-admin", AdminKey: [32]byte{232},
 			Denied: func(ctx context.Context, event organizationhttp.AdminRateEvent) error {
-				if event.Operation != "identity.admin.user-role-set" && !strings.HasPrefix(string(event.Operation), "identity.platform.") {
+				if event.Operation != "identity.admin.user-role-set" && event.Operation != "identity.admin.user-delete" && !strings.HasPrefix(string(event.Operation), "identity.platform.") {
 					t.Error("authorization quota lost its exact operation")
 				}
 				return ctx.Err()

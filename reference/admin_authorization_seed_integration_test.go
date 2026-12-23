@@ -20,7 +20,7 @@ import (
 const referenceCatalogOperator = "reference-catalog-operator"
 
 // referenceCatalogSetupPolicy lets only the deploy operator read its own
-// catalog initialization receipt.
+// catalog initialization and built-in upgrade receipts.
 type referenceCatalogSetupPolicy struct{}
 
 func (referenceCatalogSetupPolicy) Decide(ctx context.Context, d authzv3.DecisionContext) (authzv3.Decision, error) {
@@ -28,7 +28,7 @@ func (referenceCatalogSetupPolicy) Decide(ctx context.Context, d authzv3.Decisio
 		return authzv3.Decision{}, err
 	}
 	r := d.Request
-	if r.Subject.Kind == authzv3.SubjectServiceAccount && r.Subject.ID == referenceCatalogOperator && r.Action == "identity.platform.catalog.initialize" && r.Resource.Type == "identity.platform" {
+	if r.Subject.Kind == authzv3.SubjectServiceAccount && r.Subject.ID == referenceCatalogOperator && (r.Action == "identity.platform.catalog.initialize" || r.Action == "identity.platform.catalog.upgrade-builtins") && r.Resource.Type == "identity.platform" {
 		return authzv3.Decision{Outcome: authzv3.Allow, Revision: d.PolicyRevision}, nil
 	}
 	return authzv3.Decision{Outcome: authzv3.Deny, Revision: d.PolicyRevision}, nil
@@ -79,5 +79,15 @@ func initializeReferencePlatformCatalog(t *testing.T, ctx context.Context, f liv
 	}
 	if replay, err := setup.InitializeCatalog(ctx, request); err != nil || replay.PolicyVersion != 1 {
 		t.Fatal("same-key initialization did not replay the original snapshot", replay.PolicyVersion, err)
+	}
+	// Deploy tooling runs the built-in upgrade on every release; on a catalog
+	// this release seeded it changes nothing.
+	current, err := catalog.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := setup.UpgradeBuiltins(ctx, kernel.PlatformCatalogUpgradeRequest{Operator: request.Operator, Administrator: administrator})
+	if err != nil || len(upgraded.Added) != 0 || len(upgraded.Replaced) != 0 || upgraded.Snapshot != current {
+		t.Fatal("built-in upgrade of a current catalog changed it", upgraded, err)
 	}
 }

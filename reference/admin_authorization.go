@@ -35,7 +35,11 @@ import (
 // from deploy tooling, both routes answer unavailable (every owner call reads
 // the catalog's current revision first and fails closed). Whole-server
 // readiness does not wait for it, because initialization needs an existing
-// active control-plane administrator, whom the serving graph creates.
+// active control-plane administrator, whom the serving graph creates. Deploy
+// tooling runs PlatformCatalogSetup.UpgradeBuiltins on every release, after
+// InitializeCatalog: a release that adds or changes a built-in action, such
+// as identity.admin.user-delete, reaches an already seeded catalog only
+// through it.
 //
 // Coordinator must set QueryPolicy and AdmissionPolicy; they decide who may
 // read a role set command's receipt. A policy that allows
@@ -58,7 +62,9 @@ type AdminAuthorizationConfiguration struct {
 	// ControlPlaneTenantID is the tenant whose administrators run the
 	// platform catalog routes; required when HTTP.Platform is set.
 	ControlPlaneTenantID identity.TenantID
-	HTTP                 *HTTPAdminAuthorizationConfiguration
+	// UserDelete selects the native identity.admin.user-delete owner.
+	UserDelete *AdminUserDeleteConfiguration
+	HTTP       *HTTPAdminAuthorizationConfiguration
 }
 
 // HTTPAdminAuthorizationConfiguration selects the routes. Role sets charge
@@ -77,14 +83,18 @@ type AdminAuthorizationConfiguration struct {
 type HTTPAdminAuthorizationConfiguration struct {
 	RoleSet, PermissionCheck bool
 	Platform                 bool
-	PlatformFreshMaximumAge  time.Duration
-	MaximumDuration          time.Duration
-	AdminNamespace           string
-	AdminKey                 [32]byte
-	Denied                   func(context.Context, organizationhttp.AdminRateEvent) error
-	SafeNamespace            string
-	Degraded                 func(context.Context, identityhttp.SafeRateEvent) error
-	EmergencyMaximumKeys     int
+	// UserDelete selects POST /v1/admin/user-delete; it requires
+	// AdminAuthorizationConfiguration.UserDelete and charges the
+	// administrative quota.
+	UserDelete              bool
+	PlatformFreshMaximumAge time.Duration
+	MaximumDuration         time.Duration
+	AdminNamespace          string
+	AdminKey                [32]byte
+	Denied                  func(context.Context, organizationhttp.AdminRateEvent) error
+	SafeNamespace           string
+	Degraded                func(context.Context, identityhttp.SafeRateEvent) error
+	EmergencyMaximumKeys    int
 }
 
 // Format redacts key material.
@@ -117,19 +127,22 @@ type adminAuthorizationState struct {
 	ownsAdmin bool
 	safe      *identityhttp.SafeRateLimiter
 	owners    sync.Map // identity.TenantID -> *kernel.AdminRoleService
+	deletes   sync.Map // identity.TenantID -> *kernel.AdminUserDeleteService
 	// platform is the platform catalog owner, set when HTTP.Platform is.
 	platform *kernel.PlatformCatalogService
 }
 
 const (
-	adminRoleAssignmentHistory = "identity_admin_role_assignments"
-	platformCatalogHistory     = "identity_platform_catalog"
-	platformRoleImpactHistory  = "identity_platform_role_impacts"
-	platformDeletionHistory    = "identity_platform_deletions"
-	adminRoleAssignmentVersion = 10100
-	platformCatalogVersion     = 10200
-	platformRoleImpactVersion  = 10300
-	platformDeletionVersion    = 10400
+	adminRoleAssignmentHistory    = "identity_admin_role_assignments"
+	platformCatalogHistory        = "identity_platform_catalog"
+	platformRoleImpactHistory     = "identity_platform_role_impacts"
+	platformDeletionHistory       = "identity_platform_deletions"
+	platformBuiltinUpgradeHistory = "identity_platform_builtin_upgrades"
+	adminRoleAssignmentVersion    = 10100
+	platformCatalogVersion        = 10200
+	platformRoleImpactVersion     = 10300
+	platformDeletionVersion       = 10400
+	platformBuiltinUpgradeVersion = 10450
 )
 
 func validateAdminAuthorizationSelection(c StoreConfiguration) error {
@@ -138,6 +151,9 @@ func validateAdminAuthorizationSelection(c StoreConfiguration) error {
 		return nil
 	}
 	invalid := identity.InvalidInputError{Field: "reference_admin_authorization"}
+	if err := validateAdminUserDeleteSelection(c); err != nil {
+		return err
+	}
 	if a.Policy == nil || a.PolicyID == "" || a.GlobalAuthorityID == "" || a.AuditRetentionVersion == 0 || a.KeyAuthority == ([32]byte{}) || a.SecurityLog == nil ||
 		a.Coordinator.QueryPolicy == nil || a.Coordinator.AdmissionPolicy == nil || a.CatalogDuration <= 0 || a.CatalogDuration > 10*time.Second {
 		return invalid
@@ -149,7 +165,7 @@ func validateAdminAuthorizationSelection(c StoreConfiguration) error {
 	if h.Platform && a.ControlPlaneTenantID == "" || h.PlatformFreshMaximumAge < 0 || h.PlatformFreshMaximumAge > session.PlatformAdminMaximumAge {
 		return invalid
 	}
-	if !h.RoleSet && !h.PermissionCheck && !h.Platform || c.HTTPRate == nil || c.Session == nil || c.PasswordSignin == nil || c.PasswordSignin.TOTP == nil ||
+	if !h.RoleSet && !h.PermissionCheck && !h.Platform && !h.UserDelete || c.HTTPRate == nil || c.Session == nil || c.PasswordSignin == nil || c.PasswordSignin.TOTP == nil ||
 		c.PasswordSignin.PreAuth == nil || c.PasswordSignin.PreAuth.Origin == "" || c.PasswordSignin.Native.Transport != password.CookieSignin ||
 		h.MaximumDuration < time.Millisecond || h.MaximumDuration > 30*time.Second {
 		return invalid
@@ -175,6 +191,13 @@ func composeAdminAuthorization(c StoreConfiguration, d ReferenceDependencies, ra
 		return nil, err
 	}
 	state := &adminAuthorizationState{pool: d.PostgreSQL, domain: domain, catalog: catalog, config: *a}
+	if a.UserDelete != nil {
+		// The owner is built per tenant on first use; build one now so a bad
+		// manifest, reason set or retention policy fails startup.
+		if _, err := state.newDeleteService("reference-startup-check"); err != nil {
+			return nil, invalid
+		}
+	}
 	h := a.HTTP
 	if h == nil {
 		return state, nil
@@ -191,7 +214,7 @@ func composeAdminAuthorization(c StoreConfiguration, d ReferenceDependencies, ra
 	}
 	state.sessionDB, state.csrf, state.cookie, state.clock = login.Session, login.CSRFKey, login.Issuance.Cookie, validation.Clock
 	state.origin = identityhttp.Origin(c.PasswordSignin.PreAuth.Origin)
-	if h.RoleSet || h.Platform {
+	if h.RoleSet || h.Platform || h.UserDelete {
 		state.admin, state.ownsAdmin, err = selectReferenceAdminRate(organizationhttp.AdminRateConfig{
 			Shared: rate.backend, Namespace: h.AdminNamespace, Key: h.AdminKey, Denied: h.Denied, Now: time.Now, MaximumDuration: c.HTTPRate.MaximumDuration,
 		}, candidates)
@@ -408,18 +431,20 @@ func (s StoreSet) adminAuthorizationMigrationCatalog(ctx context.Context, catalo
 		return nil, identity.InvalidInputError{Field: "reference_admin_authorization_migrations"}
 	}
 	// One chain: role assignments, then the platform catalog, then the role
-	// impact history, which requires both, then the deletion history.
+	// impact history, which requires both, then the deletion history, then
+	// the built-in upgrade history.
 	assignments := kernel.AdminRoleAssignmentMigrationSource{Base: fixedMigrationSource(catalog[0].history), Version: adminRoleAssignmentVersion}
 	platform := kernel.PlatformCatalogMigrationSource{Base: assignments, Version: platformCatalogVersion}
 	impacts := kernel.PlatformRoleImpactMigrationSource{Base: platform, Version: platformRoleImpactVersion}
-	history, err := (kernel.PlatformDeletionMigrationSource{Base: impacts, Version: platformDeletionVersion}).Load(ctx)
+	deletions := kernel.PlatformDeletionMigrationSource{Base: impacts, Version: platformDeletionVersion}
+	history, err := (kernel.PlatformBuiltinUpgradeMigrationSource{Base: deletions, Version: platformBuiltinUpgradeVersion}).Load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(history) < 4 {
+	if len(history) < 5 {
 		return nil, identity.InvalidInputError{Field: "reference_admin_authorization_migrations"}
 	}
-	steps := history[len(history)-4:]
+	steps := history[len(history)-5:]
 	for i, item := range []struct {
 		namespace string
 		guard     migrationGuard
@@ -428,6 +453,7 @@ func (s StoreSet) adminAuthorizationMigrationCatalog(ctx context.Context, catalo
 		{platformCatalogHistory, migrationGuard{version: platformCatalogVersion, schema: "identity", tables: []string{"platform_authorities", "platform_roles"}}},
 		{platformRoleImpactHistory, migrationGuard{version: platformRoleImpactVersion, schema: "identity", tables: []string{"platform_role_impacts"}}},
 		{platformDeletionHistory, migrationGuard{version: platformDeletionVersion, schema: "identity", tables: []string{"platform_deletion_starts", "platform_deletion_finishes"}}},
+		{platformBuiltinUpgradeHistory, migrationGuard{version: platformBuiltinUpgradeVersion, schema: "identity", tables: []string{"platform_builtin_upgrades"}}},
 	} {
 		step := steps[i]
 		if step.Version() != item.guard.version {

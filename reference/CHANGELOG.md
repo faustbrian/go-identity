@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- Add `AdminAuthorizationConfiguration.UserDelete` and
+  `HTTPAdminAuthorizationConfiguration.UserDelete`: the native admin user
+  deletion owner and POST `/v1/admin/user-delete`, with the same in-Work
+  administrator session recheck as the role set. It requires
+  `UserAnonymization` and a complete identity_delete consumer manifest,
+  retention policy and reason set, validated at startup, and installs the
+  deletion admission schema and admin deletion receipt in the new
+  `identity_user_deletion` migration namespace after the anonymization
+  fence. `AdminUserDeleteConfiguration.Organizations` declares where
+  organizations live: `OrganizationsShared` reads the organization owner's
+  tables, whose base history is then a required native-only migration
+  (`OrganizationMigrationNamespace`) unless this graph composes that owner;
+  `OrganizationsAbsent` deliberately declares none. The check share-locks
+  every active membership of the target with its organization, so a
+  promotion or owner transfer to the target waits for the deletion, and a
+  target with more than 200 active memberships is refused as
+  `ownership_unbounded`.
+- Install the built-in platform catalog upgrade history in the admin
+  authorization migrations. Deploy tooling runs
+  `PlatformCatalogSetup.UpgradeBuiltins` on every release, after
+  `InitializeCatalog`.
+
 - Serve the platform catalog routes (permission statement and role create,
   update and delete) on the control-plane tenant when
   `HTTPAdminAuthorizationConfiguration.Platform` is set, with

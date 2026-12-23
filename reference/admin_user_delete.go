@@ -1,0 +1,297 @@
+package reference
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	auditpg "github.com/faustbrian/go-audit/postgres"
+	"github.com/faustbrian/go-clock"
+	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	authorizationhttp "github.com/faustbrian/go-identity/http/authorization"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/session"
+	migrations "github.com/faustbrian/go-migrations/v3"
+	organizationpg "github.com/faustbrian/go-organization/postgres"
+	lifecyclepg "github.com/faustbrian/go-transactional-outbox/postgres/identity"
+)
+
+// AdminUserDeleteConfiguration selects identity.admin.user-delete beside
+// the administrative authorization owners. ConsumerContracts is the complete
+// 29-entry identity_delete manifest (identity.DeletionConsumers), distinct
+// from the anonymization manifest; RetentionPolicyVersion is the configured
+// retention policy every request must name; Reasons are the 1..32 registered
+// reason codes. Organizations declares how the sole-owner check sees
+// organizations; zero is invalid. It requires UserAnonymization, whose
+// privacy fence the deletion schema builds on. Every field is validated at
+// startup.
+type AdminUserDeleteConfiguration struct {
+	ConsumerContracts      map[string]kernel.StatusConsumerContract
+	RetentionPolicyVersion uint64
+	Reasons                []identity.PolicyReason
+	Organizations          AdminUserDeleteOrganizations
+}
+
+// AdminUserDeleteOrganizations is the deployment's deliberate statement of
+// where organizations live, for the sole-owner check.
+type AdminUserDeleteOrganizations uint8
+
+const (
+	// OrganizationsShared reads the organization owner's tables in this
+	// database, whether or not this graph composes that owner (it cannot
+	// beside a password-MFA administrator session). Unless this graph
+	// composes the organization owner, whose migrations install them, the
+	// organization owner's base history is a required native-only migration
+	// (OrganizationMigrationNamespace) the server is not ready without.
+	OrganizationsShared AdminUserDeleteOrganizations = iota + 1
+	// OrganizationsAbsent declares that this deployment has no
+	// organizations: nobody is a sole owner. Choose it only when no
+	// organization owner writes to this database.
+	OrganizationsAbsent
+)
+
+// OrganizationMigrationNamespace is the organization owner's base history,
+// which OrganizationsShared requires installed by that owner's own runner.
+const OrganizationMigrationNamespace = "identity_organization"
+
+const (
+	userDeletionHistory            = "identity_user_deletion"
+	userDeletionAdmissionVersion   = 10500
+	adminUserDeleteVersion         = 10501
+	adminUserDeleteValidateVersion = 10502
+)
+
+func validateAdminUserDeleteSelection(c StoreConfiguration) error {
+	a := c.AdminAuthorization
+	invalid := identity.InvalidInputError{Field: "reference_admin_user_delete"}
+	if a == nil || a.UserDelete == nil {
+		if a != nil && a.HTTP != nil && a.HTTP.UserDelete {
+			return invalid
+		}
+		return nil
+	}
+	u := a.UserDelete
+	if c.UserAnonymization == nil || u.Organizations != OrganizationsShared && u.Organizations != OrganizationsAbsent || u.Organizations == OrganizationsAbsent && c.Organization != nil || u.RetentionPolicyVersion == 0 || len(u.Reasons) == 0 || len(u.Reasons) > 32 || len(u.ConsumerContracts) != len(identity.DeletionConsumers()) {
+		return invalid
+	}
+	if _, err := kernel.DeletionConsumerManifestDigest(u.ConsumerContracts); err != nil {
+		return invalid
+	}
+	return nil
+}
+
+// deleteService returns the tenant's native deletion owner, built once per
+// tenant.
+func (s *adminAuthorizationState) deleteService(tenant identity.TenantID) (*kernel.AdminUserDeleteService, error) {
+	if owner, ok := s.deletes.Load(tenant); ok {
+		return owner.(*kernel.AdminUserDeleteService), nil
+	}
+	owner, err := s.newDeleteService(tenant)
+	if err != nil {
+		return nil, err
+	}
+	actual, _ := s.deletes.LoadOrStore(tenant, owner)
+	return actual.(*kernel.AdminUserDeleteService), nil
+}
+
+func (s *adminAuthorizationState) newDeleteService(tenant identity.TenantID) (*kernel.AdminUserDeleteService, error) {
+	u := s.config.UserDelete
+	if u == nil {
+		return nil, identity.UnavailableError{}
+	}
+	audits, err := auditpg.NewIdentityContributor(auditpg.Config{})
+	if err != nil {
+		return nil, err
+	}
+	outbox, err := lifecyclepg.NewContributor()
+	if err != nil {
+		return nil, err
+	}
+	return kernel.NewAdminUserDeleteService(s.pool, s.domain, tenant, kernel.AdminUserDeleteServiceConfig{
+		Coordinator: s.config.Coordinator, Audit: audits, Lifecycle: outbox, Policy: s.config.Policy, Catalog: s.catalog, Ownership: ownershipPort(u.Organizations),
+		PolicyID: s.config.PolicyID, AuditRetentionVersion: s.config.AuditRetentionVersion, RetentionPolicyVersion: u.RetentionPolicyVersion,
+		Reasons: slices.Clone(u.Reasons), ConsumerContracts: u.ConsumerContracts, KeyAuthority: s.config.KeyAuthority, Clock: clock.System{}, SecurityLog: s.config.SecurityLog,
+	})
+}
+
+func ownershipPort(o AdminUserDeleteOrganizations) kernel.AdminUserDeleteOwnership {
+	if o == OrganizationsAbsent {
+		return noOrganizations{}
+	}
+	return organizationOwnership{}
+}
+
+// noOrganizations is the deliberately configured port of a deployment with
+// no organizations.
+type noOrganizations struct{}
+
+func (noOrganizations) SoleOrganizationOwner(context.Context, kernel.Work, identity.TenantID, identity.UserID) (bool, error) {
+	return false, nil
+}
+
+// organizationOwnership is the sole-owner port over the organization
+// owner's schema, read through the deletion's own Work. It share-locks every
+// active membership of the user, of any role, together with its
+// organization, in organization order. A promotion or an owner transfer to
+// the user updates the user's membership row and an owner leaving updates
+// the organization's owner_count, so each waits for the deletion or is seen
+// committed; none relies on another owner's lock. Only an active owner
+// membership of an active organization counts. A user with more active
+// memberships than one bounded read holds is refused definitely
+// (postgres.ErrAdminDeleteOwnershipUnbounded); a missing table is an outage.
+type organizationOwnership struct{}
+
+const organizationOwnershipLimit = 200
+
+func (organizationOwnership) SoleOrganizationOwner(ctx context.Context, w kernel.Work, tenant identity.TenantID, user identity.UserID) (bool, error) {
+	rows, err := w.Query(ctx, `SELECT m.role,o.state,o.owner_count FROM organization.memberships m JOIN organization.organizations o USING(tenant_id,organization_id)
+ WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.state='active'
+ ORDER BY m.organization_id LIMIT 201 FOR SHARE OF m,o`, string(tenant), string(user))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	var sole bool
+	n := 0
+	for rows.Next() {
+		var role, state string
+		var owners int64
+		if rows.Scan(&role, &state, &owners) != nil || owners < 1 {
+			return false, identity.UnavailableError{}
+		}
+		sole = sole || role == "owner" && state == "active" && owners == 1
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	if n > organizationOwnershipLimit {
+		return false, kernel.ErrAdminDeleteOwnershipUnbounded
+	}
+	return sole, nil
+}
+
+// UserDeleteOwner resolves the tenant's deletion owner for HTTP; it only ever
+// exposes the admission-checked entry point.
+func (s *adminAuthorizationState) UserDeleteOwner(tenant identity.TenantID) (authorizationhttp.UserDeleteOwner, error) {
+	owner, err := s.deleteService(tenant)
+	if err != nil {
+		return nil, err
+	}
+	return adminUserDeleteOwner{owner: owner, tenant: tenant, recheck: adminSessionRecheck{Sessions: s.sessions, Clock: s.clock, Store: s.sessionDB, CSRFKey: s.csrf}}, nil
+}
+
+// adminUserDeleteOwner rechecks the route's session admission inside the
+// deletion's Work, as the role set owner does.
+type adminUserDeleteOwner struct {
+	owner   *kernel.AdminUserDeleteService
+	tenant  identity.TenantID
+	recheck adminSessionRecheck
+}
+
+func (o adminUserDeleteOwner) AdminUserDeleteWithAdmission(ctx context.Context, r identity.AdminUserDeleteRequest, admission session.AdminUserDeleteAdmission) (identity.AdminUserDeleteResult, error) {
+	return o.owner.AdminUserDeleteWithAdmission(ctx, r, o.admit(admission))
+}
+
+// admit binds the admission to the exact request the Work executes, then
+// runs the shared session recheck. Only a definite refusal is
+// identity.ForbiddenError.
+func (o adminUserDeleteOwner) admit(admission session.AdminUserDeleteAdmission) func(context.Context, kernel.Work, identity.AdminUserDeleteRequest) error {
+	return func(ctx context.Context, w kernel.Work, executed identity.AdminUserDeleteRequest) error {
+		intent, err := authorizationhttp.UserDeleteIntent(o.tenant, executed)
+		tenant, user, ok := admission.Actor()
+		if err != nil || !ok || tenant != o.tenant || executed.Actor != user || admission.Intent() != intent {
+			return identity.ForbiddenError{}
+		}
+		return requireAdminSession(ctx, w, o.recheck, admission.Caller(), admission.CSRFToken(), admission.Validate)
+	}
+}
+
+func (s *Server) adminUserDeleteFeature(network identityhttp.NetworkConfig) (*identityhttp.Feature, error) {
+	native := s.state.features.adminAuthorization
+	if native == nil || native.config.HTTP == nil || !native.config.HTTP.UserDelete {
+		return nil, nil
+	}
+	h := native.config.HTTP
+	feature, err := authorizationhttp.NewUserDeleteFeature(authorizationhttp.Config{
+		Network: network, Sessions: native.sessions, Cookie: native.cookie, Now: time.Now, MaximumDuration: h.MaximumDuration,
+		UserDeleteOwners: native, AdminRate: native.admin, CSRFKey: native.csrf, TrustedOrigins: []identityhttp.Origin{native.origin},
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Join each request to graph custody so shutdown cancels and drains it.
+	ops := feature.Operations()
+	for i := range ops {
+		ops[i].Handler = s.guardSessionLifetime(ops[i].Handler)
+	}
+	guarded, err := identityhttp.NewFeature(identityhttp.FeatureConfig{ID: feature.ID(), Operations: ops})
+	if err != nil {
+		return nil, err
+	}
+	return &guarded, nil
+}
+
+// adminUserDeleteMigrationCatalog appends the deletion admission schema and
+// the admin deletion receipt after the user anonymization fence it builds on
+// and the administrative role assignments.
+func (s StoreSet) adminUserDeleteMigrationCatalog(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	if s.state.features == nil || s.state.features.adminAuthorization == nil || s.state.features.adminAuthorization.config.UserDelete == nil {
+		return catalog, nil
+	}
+	invalid := identity.InvalidInputError{Field: "reference_admin_user_delete_migrations"}
+	if ctx == nil || len(catalog) == 0 {
+		return nil, invalid
+	}
+	var base []migrations.Migration
+	var fenced, roles bool
+	for i, h := range catalog {
+		switch {
+		case i == 0:
+			base = append(base, h.history...)
+		case h.namespace == "identity_user_anonymization":
+			base = append(base, h.history...)
+			fenced = true
+		case h.namespace == adminRoleAssignmentHistory:
+			base = append(base, h.history...)
+			roles = true
+		}
+	}
+	if !fenced || !roles {
+		return nil, invalid
+	}
+	slices.SortFunc(base, func(a, b migrations.Migration) int { return int(a.Version()) - int(b.Version()) })
+	deletion := kernel.DeletionMigrationSource{Base: fixedMigrationSource(base), Version: userDeletionAdmissionVersion}
+	history, err := (kernel.AdminUserDeleteMigrationSource{Base: deletion, Version: adminUserDeleteVersion, ValidationVersion: adminUserDeleteValidateVersion}).Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(history) < 3 {
+		return nil, invalid
+	}
+	steps := history[len(history)-3:]
+	if steps[0].Version() != userDeletionAdmissionVersion || steps[1].Version() != adminUserDeleteVersion || steps[2].Version() != adminUserDeleteValidateVersion {
+		return nil, invalid
+	}
+	owners := map[migrations.Version]ModuleID{}
+	for _, step := range steps {
+		owners[step.Version()] = "identity/postgres"
+	}
+	catalog = append(catalog, migrationHistory{namespace: userDeletionHistory, history: steps, owners: owners, guards: []migrationGuard{
+		{version: userDeletionAdmissionVersion, schema: "identity", tables: []string{"deletion_requests", "deletion_cascades", "deletion_consumers"}},
+		{version: adminUserDeleteVersion, schema: "identity", tables: []string{"admin_user_deletions"}, constraints: []string{"deletion_cascades.deletion_cascades_request_key_scope_check"}},
+	}})
+	if s.state.features.adminAuthorization.config.UserDelete.Organizations != OrganizationsShared || s.state.features.organization != nil {
+		return catalog, nil
+	}
+	// The shared organization tables come from the organization owner's own
+	// runner; readiness fails closed until they are installed.
+	organizations, err := (organizationpg.MigrationSource{Version: 1}).Load(ctx)
+	if err != nil || len(organizations) != 1 {
+		return nil, invalid
+	}
+	return append(catalog, migrationHistory{namespace: OrganizationMigrationNamespace, history: organizations, owners: map[migrations.Version]ModuleID{1: "organization/postgres"},
+		nativeOnly: true, nativeAfterReference: true,
+		guards: []migrationGuard{{version: 1, schema: "organization", tables: []string{"organizations", "memberships"}}}}), nil
+}

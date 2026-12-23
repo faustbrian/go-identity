@@ -862,6 +862,8 @@ type signupGraphExtensions struct {
 	adminSessionListHTTP                 bool
 	adminSessionRevokeHTTP               bool
 	adminAuthorizationHTTP               bool
+	adminUserDeleteHTTP                  bool
+	adminUserDeleteAbsentOrganizations   bool
 	adminSessionRevokeAllHTTP            bool
 	adminMFARecoveryIssueGo              bool
 	adminMFARecoveryIssueHTTP            bool
@@ -2489,6 +2491,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.adminAuthorizationHTTP {
 		adminAuthorizationPolicy = &referenceAdminAuthorizationPolicy{}
 		configureReferenceAdminAuthorizationHTTP(t, &c, adminAuthorizationPolicy)
+		if extensions.adminUserDeleteHTTP {
+			configureReferenceAdminUserDeleteHTTP(t, &c, extensions.adminUserDeleteAbsentOrganizations)
+		}
 	}
 	if extensions.adminSessionRevokeAllHTTP {
 		configureReferenceAdminSessionRevokeAllHTTP(t, &c)
@@ -3074,6 +3079,13 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		invalid.HTTPPasskey = nil
 		invalid.UserAnonymization = nil
 		invalid.HTTPUserAnonymization = nil
+		if a := invalid.AdminAuthorization; a != nil && a.UserDelete != nil {
+			// Admin user deletion requires user anonymization too.
+			copied, routes := *a, *a.HTTP
+			copied.UserDelete, routes.UserDelete = nil, false
+			copied.HTTP = &routes
+			invalid.AdminAuthorization = &copied
+		}
 		if extensions.passkeyTOTP && extensions.passkeyHTTP {
 			invalid.HTTPMFA = nil
 		}
@@ -4009,6 +4021,9 @@ END $$`); err != nil {
 	if extensions.userAnonymization {
 		installReferenceUserAnonymizationIndex(t, ctx, stores, f.pool)
 	}
+	if extensions.adminUserDeleteHTTP && !extensions.adminUserDeleteAbsentOrganizations {
+		installReferenceSharedOrganizations(t, ctx, stores, f.pool)
+	}
 	if extensions.mfaDirectOriginAttribution != nil || extensions.totpPreparationAttribution != nil {
 		installReferenceMFADirectOriginAttributionSchema(t, ctx, f)
 	}
@@ -4404,6 +4419,12 @@ END $$`); err != nil {
 		wantOperations++
 	}
 	if authorizationRoutes && c.AdminAuthorization.HTTP.PermissionCheck {
+		wantOperations++
+	}
+	if seen["identity.admin.user-delete"] != (authorizationRoutes && c.AdminAuthorization.HTTP.UserDelete) {
+		t.Fatal("admin user deletion route differs from the selection")
+	}
+	if authorizationRoutes && c.AdminAuthorization.HTTP.UserDelete {
 		wantOperations++
 	}
 	platformRoutes := authorizationRoutes && c.AdminAuthorization.HTTP.Platform
@@ -7407,6 +7428,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.adminSessionListHTTP {
 		proveReferenceAdminSessionListHTTP(t, ctx, f, features, workers, c, adminSessionListPolicy, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.adminUserDeleteHTTP {
+		proveReferenceAdminUserDeleteHTTP(t, ctx, f, features, workers, c, adminAuthorizationPolicy, client, network.URL, origin, messages, extensions.adminUserDeleteAbsentOrganizations)
 		return
 	}
 	if extensions.sessionAccountSets {

@@ -125,7 +125,15 @@ func (s *Server) coreAccountHTTPFeature(network identityhttp.NetworkConfig) (*id
 	if err != nil {
 		return nil, err
 	}
-	return combineCoreAccountHTTPFeatures(core, profileUpdate)
+	core, err = combineCoreAccountHTTPFeatures(core, profileUpdate)
+	if err != nil {
+		return nil, err
+	}
+	deletion, err := s.adminUserDeleteFeature(network)
+	if err != nil {
+		return nil, err
+	}
+	return combineCoreAccountHTTPFeatures(core, deletion)
 }
 
 func combineCoreAccountHTTPFeatures(accounts, status *identityhttp.Feature) (*identityhttp.Feature, error) {
