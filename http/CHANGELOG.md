@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select the stored-session synchronizer for `identity.oauth.logout-start`,
+  as for the other native provider operations.
+
 - Select the stored-session synchronizer for keyed `identity.user.create`.
 
 - Select the stored-session synchronizer for `identity.user.update-admin`.
