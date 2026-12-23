@@ -24,11 +24,13 @@ type signupRefusalOutput struct {
 	Reason     string
 }
 
-// The two definite refusals this phase seals: an unverified signup mailbox,
-// and a direct token that failed verification.
+// The definite refusals this phase seals: an unverified signup mailbox, a
+// direct token that failed verification, and an existing-account signin whose
+// verified subject has no admissible account or whose user has MFA factors.
 const (
 	preparationRefusalSignupEmail = "email-unverified"
 	preparationRefusalToken       = "token-refused"
+	preparationRefusalAccount     = "account-refused"
 )
 
 func (p *signinCallbackPhase) refusalSelected(reason string) bool {
@@ -40,6 +42,8 @@ func (p *signinCallbackPhase) refusalSelected(reason string) bool {
 		return p.service.signup != nil && p.token == nil
 	case preparationRefusalToken:
 		return p.token != nil && p.flow.binding.Input.TokenMode
+	case preparationRefusalAccount:
+		return p.service.signup == nil && p.preview == nil
 	}
 	return false
 }
@@ -71,7 +75,7 @@ func (p *signinCallbackPhase) RestoreOAuthSignupPreparationRefusal(ctx context.C
 	if !bytes.HasPrefix(wire, []byte(signupRefusalPrefix)) {
 		return false, nil
 	}
-	if ctx == nil || p == nil || p.service == nil || p.service.signup == nil && p.token == nil || original != p.original || len(wire) > 8192 {
+	if ctx == nil || p == nil || p.service == nil || original != p.original || len(wire) > 8192 {
 		return false, identity.ForbiddenError{}
 	}
 	aad, err := p.outputAAD(generation)
@@ -94,7 +98,7 @@ func (p *signinCallbackPhase) RestoreOAuthSignupPreparationRefusal(ctx context.C
 // only in the existing coordinator's fenced refusal transaction. It cannot
 // create an identity, consume preauth, issue a session or close Work.
 func (p *signinCallbackPhase) CleanupOAuthSignupPreparationRefusal(ctx context.Context, w kernel.Work) error {
-	if !p.refusalSelected(preparationRefusalSignupEmail) && !p.refusalSelected(preparationRefusalToken) {
+	if !p.refusalSelected(preparationRefusalSignupEmail) && !p.refusalSelected(preparationRefusalToken) && !p.refusalSelected(preparationRefusalAccount) {
 		return identity.ForbiddenError{}
 	}
 	binding, feature, lifecycle, err := w.FeatureScope(p)

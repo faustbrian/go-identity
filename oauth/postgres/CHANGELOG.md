@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Existing-account signin, through both the redirect callback and
+  signin-token, now refuses definitely (`identity.ForbiddenError`) when the
+  verified subject has no admissible linked account, which covers first
+  sign-in without signup, or when its user's MFA factors are not known-empty.
+  The refusal closes the one-use transaction instead of leaving an unknown,
+  pending command. Account and factor read outages stay unknown.
+
 - A presented token that fails verification now closes its signin-token
   transaction as a definite refusal (`identity.ForbiddenError`) instead of
   an unknown outcome, and every later attempt on a consumed transaction

@@ -160,13 +160,13 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 	} else {
 		account, err = s.directory.GetProviderSigninAccount(ctx, kernel.ProviderSigninAccountQuery{TenantID: b.TenantID, Provider: verified.ProviderID(), Issuer: verified.Issuer(), Subject: verified.Subject()})
 		if err != nil {
-			return nil, err
+			return p.refuseAccount(ctx, generation, err)
 		}
 		// MFA's primary read accepts at most five seconds, independently of the
 		// enclosing provider exchange deadline.
 		factors, err := mfapg.ReadOAuthSigninFactors(ctx, s.pool, b.TenantID, account.Account.UserID, min(s.config.MaximumDuration, 5*time.Second))
 		if err != nil {
-			return nil, err
+			return p.refuseAccount(ctx, generation, err)
 		}
 		policy, err := p.service.policy.Get(ctx, authoritypg.AuthorityScope{TenantID: authorization.TenantID(b.TenantID), SubjectID: authorization.SubjectID(account.Account.UserID), PolicyNamespace: p.service.config.PolicyNamespace})
 		if err != nil {
@@ -417,4 +417,17 @@ func (p *signinCallbackPhase) restore(ctx context.Context, generation uint64, wi
 		}
 	}
 	return &signinExecution{record: record, account: account, admission: admission, generation: generation, digest: sha256.Sum256(wire), readStarted: stored.ReadStarted, terminalBinding: stored.TerminalBinding, signup: signup}, command, nil
+}
+
+// refuseAccount turns a definite account answer into a definite refusal that
+// closes the one-use transaction: no linked active account for the verified
+// subject (first sign-in without signup), or a user whose MFA factors are not
+// known-empty, which this profile never continues into. Read outages and
+// cancellation stay unknown and keep the transaction for reconciliation.
+func (p *signinCallbackPhase) refuseAccount(ctx context.Context, generation uint64, err error) ([]byte, error) {
+	var forbidden identity.ForbiddenError
+	if ctx.Err() == nil && errors.As(err, &forbidden) && p.refusalSelected(preparationRefusalAccount) {
+		return p.sealPreparationRefusal(ctx, generation, preparationRefusalAccount)
+	}
+	return nil, err
 }
