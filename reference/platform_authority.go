@@ -45,7 +45,7 @@ func (s *Server) platformAuthorityOperations(network identityhttp.NetworkConfig)
 	feature, err := platformhttp.NewFeature(platformhttp.Config{
 		Network: network, Sessions: native.sessions, Cookie: native.cookie, Now: time.Now, MaximumDuration: h.MaximumDuration,
 		ControlPlaneTenantID: native.config.ControlPlaneTenantID, FreshAdminMaximumAge: h.PlatformFreshMaximumAge,
-		Owner: native.platformOwner(),
+		Owner:     native.platformOwner(),
 		AdminRate: native.admin, CSRFKey: native.csrf, TrustedOrigins: []identityhttp.Origin{native.origin},
 	})
 	if err != nil {
