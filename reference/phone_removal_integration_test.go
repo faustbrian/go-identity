@@ -57,6 +57,13 @@ func TestReferencePostgresPhoneRemovalPopulatedUpgrade(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneOTP: "browser", phoneRemoval: "upgrade"}, true)
 }
 
+// A removal proof minted before an identifier change that does not revoke
+// its session (a pending phone attach) is a definite stale proof: refused with
+// ProofDeniedError and nothing written. A fresh sign-in's proof proceeds.
+func TestReferencePostgresPhoneRemovalStaleProof(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, phoneEnrollment: true, phonePassword: true, phoneOTP: "browser", phoneRemoval: "stale-proof"}, true)
+}
+
 func TestReferencePostgresPhoneRemovalCommitCustody(t *testing.T) {
 	for _, mode := range []string{"before-commit", "lost-commit", "contention"} {
 		t.Run(mode, func(t *testing.T) {
@@ -280,6 +287,10 @@ FROM identity.users u WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user
 		return s
 	}
 	before := snapshot()
+	if mode == "stale-proof" {
+		provePhoneRemovalStaleProof(t, ctx, f, owner, client, base, origin, call, cookies, csrfWire, user, fresh, proofOwner, secret, r, snapshot)
+		return
+	}
 	if strings.HasPrefix(mode, "fence-") {
 		provePhoneRemovalFinalFence(t, ctx, f, owner, r, snapshot, before, cookies, readSession, c.PhoneRemoval.Native.Counters.Schema, strings.TrimPrefix(mode, "fence-"))
 	}
@@ -566,5 +577,110 @@ func provePhoneRemovalAuditAction(t *testing.T, ctx context.Context, f liveStore
 	var total, canonical int
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE r.action='identity.identifier.remove') FROM audit.identity_command_bindings b JOIN audit.records r ON r.record_id=b.event_id WHERE b.command_id=$1`, id).Scan(&total, &canonical); err != nil || total != 1 || canonical != 1 {
 		t.Fatal("phone removal omitted its sole canonical identifier-removal audit", err, total, canonical)
+	}
+}
+
+// provePhoneRemovalStaleProof advances the user's identifier authority with a
+// pending phone attach, which does not revoke the session, after the removal
+// proof in r was minted. The stale proof is a definite refusal; a fresh
+// sign-in's proof against the same phone then commits the removal.
+func provePhoneRemovalStaleProof(t *testing.T, ctx context.Context, f liveStores, owner *reference.PhoneRemovalService, client *http.Client, base, origin string,
+	call func(string, any, []*http.Cookie, string, ...string) (*http.Response, []byte), cookies []*http.Cookie, csrfWire string, user identity.UserID,
+	fresh func(...string) ([]*http.Cookie, string), proofOwner password.CookieVerificationService, secret primitive.Secret,
+	r phone.RemoveRequest, snapshot func() [10]uint64) {
+	t.Helper()
+	identifierVersion := func() uint64 {
+		t.Helper()
+		var v uint64
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT identifier_version FROM identity.users WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(user)).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	minted := identifierVersion()
+	sessionID := func(browser []*http.Cookie) string {
+		t.Helper()
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/session/get", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Origin", origin)
+		for _, cookie := range browser {
+			request.AddCookie(cookie)
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = response.Body.Close() }()
+		var current sessionhttp.GetResponse
+		if response.StatusCode != 200 || json.NewDecoder(io.LimitReader(response.Body, 16384)).Decode(&current) != nil || !current.Authenticated || current.Session == nil {
+			t.Fatal("current session unavailable", response.StatusCode)
+		}
+		return string(current.Session.ID)
+	}
+	// The identifier change: a real, keyed phone enrollment send that attaches
+	// a pending number with its own fresh action proof on the same session.
+	// Password verification also needs this browser's signed device cookie.
+	response, payload := call("/v1/session/preauth-issue", map[string]string{"method": "password"}, nil, "")
+	var device sessionhttp.PreAuthResponse
+	if response.StatusCode != 200 || json.Unmarshal(payload, &device) != nil || !device.Issued {
+		t.Fatal("signed browser initialization", response.StatusCode)
+	}
+	owned := append([]*http.Cookie{}, cookies...)
+	for _, cookie := range response.Cookies() {
+		if cookie.Name == "__Host-identity_device" {
+			owned = append(owned, cookie)
+		}
+	}
+	response, payload = call("/v1/password/verify", map[string]string{"password": "synthetic-registration-password", "purpose": "identity.password.verify", "action": "identity.phone.send-verification", "audience": "reference-phone"}, owned, "", csrfWire)
+	var sendProof passwordhttp.VerificationResponse
+	if response.StatusCode != 200 || json.Unmarshal(payload, &sendProof) != nil || !sendProof.Verified || sendProof.Proof == nil {
+		t.Fatal("phone attach action proof", response.StatusCode, sendProof.Error)
+	}
+	response, payload = call("/v1/phone/send-verification", map[string]string{"flowID": sessionID(cookies), "number": "+12025550124", "proofID": string(sendProof.Proof.ProofID)}, owned, "phone-removal-stale-attach", csrfWire)
+	var attached otphttp.SendResponse
+	if response.StatusCode != 202 || json.Unmarshal(payload, &attached) != nil || !attached.Accepted {
+		t.Fatal("pending phone attach", response.StatusCode, attached.Error)
+	}
+	if after := identifierVersion(); after <= minted {
+		t.Fatal("pending attach did not advance identifier authority", minted, after)
+	}
+	// The proof gate is reached even though the earlier session's own
+	// snapshot is now behind the user's identifier authority.
+	before := snapshot()
+	stale, err := owner.Remove(ctx, r)
+	var denied identity.ProofDeniedError
+	if !errors.As(err, &denied) || stale.Outcome == identity.CommitOutcomeCommitted || snapshot() != before {
+		t.Fatal("a stale removal proof was not a definite refusal without writes", err, stale.Outcome)
+	}
+	// A fresh sign-in mints a current proof; the same removal now commits.
+	current, currentCSRF := fresh()
+	csrf, err := session.ParseCSRFToken(currentCSRF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := r.Bindings()
+	bearer := auth.NewBearerCredential(current[0].Value)
+	verifyCaller := spec.Caller.Clone()
+	verifyCaller.Request.Action = "identity.password.verify"
+	verifyCaller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: "identity.password.verify"}
+	verified, err := proofOwner.Verify(ctx, password.CookieVerificationRequest{Request: password.VerificationRequest{TenantID: otpTenant, Session: bearer, Password: secret, Target: password.VerificationTarget{Purpose: "identity.password.verify", Action: "identity.phone.remove", Audience: "reference-phone-removal"}, Caller: verifyCaller, Network: "127.0.0.1", Device: "phone-removal-consumer"}, CSRFToken: csrf})
+	if err != nil {
+		t.Fatal("fresh removal proof", err)
+	}
+	spec.Session, spec.Proof, spec.CSRFToken = bearer, verified.Proof, csrf
+	spec.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte("phone-removal-fresh-proof"))
+	var version, verification uint64
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT version,verification_version FROM identity.identifiers WHERE tenant_id=$1 AND user_id=$2 AND identifier_id=$3`, otpTenant, string(user), string(spec.IdentifierID)).Scan(&version, &verification); err != nil {
+		t.Fatal(err)
+	}
+	spec.ExpectedIdentifierVersion, spec.ExpectedVerificationVersion = version, verification
+	request, err := phone.NewRemoveRequest(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := owner.Remove(ctx, request); err != nil || out.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("a fresh sign-in proof did not proceed", err, out.Outcome)
 	}
 }
