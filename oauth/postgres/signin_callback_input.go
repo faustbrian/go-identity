@@ -319,7 +319,18 @@ func (s *SigninService) loadSigninCallbackDevice(ctx context.Context, r oauth.Si
 // a transport provider budget. It does not reserve state, release PKCE, exchange
 // a code, issue a session or confer admission. Callback must repeat its current
 // native fences. Caller retains and subsequently destroys Callback custody.
-func (s *SigninService) SigninCallbackRateSource(ctx context.Context, r oauth.SigninCallbackRequest) (out oauth.CallbackRateContext, err error) {
+func (s *SigninService) SigninCallbackRateSource(ctx context.Context, r oauth.SigninCallbackRequest) (oauth.CallbackRateContext, error) {
+	// The public entry takes only public SigninCallbackRequest shapes; a
+	// form_post callback is attributed through FormPostCallbackRateSource.
+	if ctx == nil || s == nil || r.Validate() != nil {
+		return oauth.CallbackRateContext{}, identity.InvalidInputError{Field: "oauth_signin_callback"}
+	}
+	return s.rateSource(ctx, r)
+}
+
+// rateSource attributes a validated query, token or internal form_post
+// callback.
+func (s *SigninService) rateSource(ctx context.Context, r oauth.SigninCallbackRequest) (out oauth.CallbackRateContext, err error) {
 	if ctx == nil || s == nil {
 		return oauth.CallbackRateContext{}, identity.InvalidInputError{Field: "oauth_signin_callback"}
 	}
@@ -334,7 +345,7 @@ func (s *SigninService) SigninCallbackRateSource(ctx context.Context, r oauth.Si
 	if err != nil {
 		return oauth.CallbackRateContext{}, err
 	}
-	defer flow.destroy()
+	defer flow.destroyWith(ctx)
 	return oauth.CallbackRateContext{ProviderID: flow.binding.Provider.ID, TransactionID: flow.binding.Input.Binding.RecordID, Lifetime: flow.binding.ExpiresAt.Sub(flow.binding.IssuedAt), Popup: len(flow.binding.Input.Popup) != 0}, nil
 }
 

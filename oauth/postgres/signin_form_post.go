@@ -44,7 +44,7 @@ func (s *SigninService) FormPostCallbackRateSource(ctx context.Context, r oauth.
 	if err != nil {
 		return out, err
 	}
-	return s.SigninCallbackRateSource(ctx, request)
+	return s.rateSource(ctx, request)
 }
 
 // FormPostCallbackRateSource implements oauth.FormPostSignin over the start

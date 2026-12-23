@@ -190,3 +190,21 @@ func TestFormPostAndQueryCallbacksCannotCompleteEachOther(t *testing.T) {
 		})
 	}
 }
+
+// The public rate source takes only public request shapes: a form_post
+// callback is refused at entry, before any lookup, and is attributed only
+// through FormPostCallbackRateSource.
+func TestSigninCallbackRateSourceRefusesTheFormPostShape(t *testing.T) {
+	p := signinOutputFixture(t)
+	id := p.input.Provider
+	p.service.profiles[id] = formPostServiceProfile(p.service.profiles[id])
+	_, _, r, _ := signinCallbackModesFixtureFrom(t, p, false, nil)
+	if !r.Callback.FormPost() {
+		t.Fatal("fixture did not parse a form_post callback")
+	}
+	_, err := p.service.SigninCallbackRateSource(context.Background(), r)
+	var invalid identity.InvalidInputError
+	if !errors.As(err, &invalid) || invalid.Field != "oauth_signin_callback" {
+		t.Fatal("public rate source accepted a form_post callback", err)
+	}
+}

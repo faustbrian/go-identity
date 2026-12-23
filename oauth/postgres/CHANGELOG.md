@@ -14,6 +14,8 @@
   start, and after one-use reservation and before exchange the front-channel
   ID token is proved; an unproven token, or an exchanged identity with
   another subject, is a definite refusal that closes the transaction.
+  `SigninCallbackRateSource` now validates its request at entry and refuses
+  a form_post callback, which only `FormPostCallbackRateSource` attributes.
 
 - Add `ProviderLoginMethod` ("oidc:<provider>" or, for plain OAuth 2.0
   providers, "oauth:<provider>"), and `LastLoginMethod` on
