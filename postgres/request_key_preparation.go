@@ -237,7 +237,8 @@ func firstPasswordPreparationDenial(b RequestKeyPreparationBinding) bool {
 // emailManagementPreparationDenial selects only the native keyed email add,
 // change-request, verification-resend and address-removal owners, whose
 // preparation returns ProofDeniedError for a genuine proof, CSRF or actor
-// mismatch or an explicit policy Deny. Current-address change stays redacted.
+// mismatch, a stale proof (minted against an older identifier authority) or
+// an explicit policy Deny. Current-address change stays redacted.
 func emailManagementPreparationDenial(b RequestKeyPreparationBinding) bool {
 	if b.Scope.Method != "POST" || b.Scope.ActorKind != authorization.SubjectUser || b.Scope.RouteID != b.Feature.Operation.OperationID ||
 		b.Feature.Contributor != (ContributorDescriptor{Owner: "identity/email/postgres", ContractID: "identity.email", Version: 1}) {
@@ -257,8 +258,10 @@ func emailManagementPreparationDenial(b RequestKeyPreparationBinding) bool {
 }
 
 // phonePreparationDenial selects only the native keyed phone-change send and
-// update, phone enrollment and phone removal owners, whose preparation returns ProofDeniedError for a genuine
-// proof, CSRF, actor or session mismatch or an explicit policy Deny.
+// update, phone enrollment and phone removal owners, whose preparation
+// returns ProofDeniedError for a genuine proof, CSRF, actor or session
+// mismatch, a stale proof (minted against an older identifier authority) or
+// an explicit policy Deny.
 func phonePreparationDenial(b RequestKeyPreparationBinding) bool {
 	if b.Scope.Method != "POST" || b.Scope.ActorKind != authorization.SubjectUser || b.Scope.RouteID != b.Feature.Operation.OperationID ||
 		b.Feature.Contributor != (ContributorDescriptor{Owner: "identity/phone/postgres", ContractID: "identity.phone", Version: 1}) {
@@ -279,7 +282,8 @@ func phonePreparationDenial(b RequestKeyPreparationBinding) bool {
 
 // usernamePreparationDenial selects only the native keyed username rename
 // owner, whose preparation returns ProofDeniedError for a genuine proof, CSRF
-// or actor mismatch or an explicit policy Deny.
+// or actor mismatch, a stale proof (minted against an older identifier
+// authority) or an explicit policy Deny.
 func usernamePreparationDenial(b RequestKeyPreparationBinding) bool {
 	return b.Scope.Method == "POST" && b.Scope.ActorKind == authorization.SubjectUser && b.Scope.RouteID == "identity.username.update" && b.Feature == FeatureRegistration{
 		Contributor: ContributorDescriptor{Owner: "identity/username/postgres", ContractID: "identity.username", Version: 1},
