@@ -20,9 +20,11 @@ import (
 // concurrent calls require independent serial Work handles. Zero is invalid.
 // This native seam is neither a proof verifier nor a public login endpoint.
 type MagicLinkSigninEffect struct {
-	native  Repository
-	config  Config
-	profile MagicLinkAdmissionConfig
+	native    Repository
+	config    Config
+	profile   MagicLinkAdmissionConfig
+	lastLogin *session.LastLoginMethodPolicy
+	method    session.LoginMethodID
 }
 
 // Format hides correlated deployment configuration for every verb.
@@ -51,6 +53,23 @@ func NewMagicLinkSigninEffect(c Config, p MagicLinkAdmissionConfig) (*MagicLinkS
 	c.Schema = strings.Clone(c.Schema)
 	p.GlobalAuthorityID, p.PolicyNamespace, p.Audience = strings.Clone(p.GlobalAuthorityID), strings.Clone(p.PolicyNamespace), strings.Clone(p.Audience)
 	return &MagicLinkSigninEffect{native: Repository{schema: pgx.Identifier{c.Schema}.Sanitize(), maximumDuration: c.MaximumDuration}, config: c, profile: p}, nil
+}
+
+// NewMagicLinkSigninEffectWithLastLoginMethod also records method as the
+// durable last-login observation inside each magic-link signin's own commit,
+// under the parent signin's admission with no second debit. A user without
+// consent for policy's namespace and notice gets no write. Install both steps
+// of LastLoginMethodMigrationSource first.
+func NewMagicLinkSigninEffectWithLastLoginMethod(c Config, p MagicLinkAdmissionConfig, policy session.LastLoginMethodPolicy, method session.LoginMethodID) (*MagicLinkSigninEffect, error) {
+	if !policy.Allows(method) {
+		return nil, session.ErrInvalidSessionCommand
+	}
+	effect, err := NewMagicLinkSigninEffect(c, p)
+	if err != nil {
+		return nil, err
+	}
+	effect.lastLogin, effect.method = &policy, method
+	return effect, nil
 }
 
 // Apply stages the exact command-mapped session, family, pre-auth use and retained
@@ -125,6 +144,11 @@ func (e *MagicLinkSigninEffect) Apply(ctx context.Context, w kernel.Work, owner 
 	}
 	if err := e.native.writeIssuedSession(bounded, w, b, transition, record, s); err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if e.lastLogin != nil {
+		if err := recordLastLoginMethod(bounded, w, e.native.schema, *e.lastLogin, s, e.method, p.AuthenticatedAt); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	if err := RequireSession(bounded, w, e.config, record); err != nil {
 		return identity.FeatureReceipt{}, err

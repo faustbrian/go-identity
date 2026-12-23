@@ -66,3 +66,29 @@ func TestMagicLinkSigninMigrationRejectsInvalidOwnership(t *testing.T) {
 		t.Fatal("migration cancellation lost", err)
 	}
 }
+
+func TestMagicLinkSigninEffectLastLoginMethodRequiresAllowedMethod(t *testing.T) {
+	c := Config{Schema: "session_store", MaximumDuration: time.Second}
+	p := MagicLinkAdmissionConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "users", Audience: "service-a"}
+	policy, err := session.NewLastLoginMethodPolicy(session.LastLoginMethodPolicyConfig{
+		Namespace: "application", NoticeVersion: "notice-v1", Retention: time.Hour, Methods: []session.LoginMethodID{"password", "magic-link"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		policy session.LastLoginMethodPolicy
+		method session.LoginMethodID
+	}{"zero policy": {session.LastLoginMethodPolicy{}, "magic-link"}, "unselected method": {policy, "email-otp"}} {
+		if effect, err := NewMagicLinkSigninEffectWithLastLoginMethod(c, p, tc.policy, tc.method); effect != nil || !errors.Is(err, session.ErrInvalidSessionCommand) {
+			t.Fatal("magic-link recorder accepted an unselected method", name, err)
+		}
+	}
+	if effect, err := NewMagicLinkSigninEffectWithLastLoginMethod(c, MagicLinkAdmissionConfig{}, policy, "magic-link"); effect != nil || err == nil {
+		t.Fatal("magic-link recorder admitted an unconfigured authority")
+	}
+	effect, err := NewMagicLinkSigninEffectWithLastLoginMethod(c, p, policy, "magic-link")
+	if effect == nil || err != nil || effect.lastLogin == nil || effect.method != "magic-link" {
+		t.Fatal("selected magic-link method was not recorded", err)
+	}
+}
