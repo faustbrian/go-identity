@@ -322,6 +322,9 @@ func (c *Coordinator) executePreparedFeatureCaptured(ctx context.Context, claimS
 	if anonymousSigninCaptchaSelected(final) && !sameAnonymousSigninCaptchaIntent(original, generated) {
 		return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
 	}
+	if otpSendCaptchaSelected(final) && !sameOTPSendCaptchaIntent(original, generated) {
+		return featureOutcome(b, q.feature, identity.CommitOutcomeUnknown, 0), identity.UnknownCommitError{CommandID: b.CommandID}
+	}
 	reservation, err := c.attachFeaturePreparation(ctx, q, executionRequest, snapshot, r, owner, wire)
 	if err != nil {
 		if denied, ok := err.(preparationAttachmentDenied); ok {
@@ -706,6 +709,13 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 		}
 		withoutIssuance.CaptchaEvidence = nil
 	}
+	otpSendCaptcha := otpSendCaptchaSelected(final)
+	if otpSendCaptcha {
+		if original.CaptchaEvidence != nil || !validOTPSendCaptchaPlan(b, final) {
+			return false
+		}
+		withoutIssuance.CaptchaEvidence = nil
+	}
 	if i := final.CapabilityIssuance; i != nil {
 		if !validCapabilityIssuancePlan(i) {
 			return false
@@ -772,7 +782,7 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 	if addedEnrollmentOTP {
 		expected++
 	}
-	if original.SignupCaptchaRequired || resetCaptcha || magicLinkCaptcha || anonymousSigninCaptcha {
+	if original.SignupCaptchaRequired || resetCaptcha || magicLinkCaptcha || anonymousSigninCaptcha || otpSendCaptcha {
 		expected++
 	}
 	if len(final.Contributors) != expected {
@@ -784,7 +794,7 @@ func preparationFinalDeclaration(b identity.CommandBinding, original, final Comm
 		}
 	}
 	i := len(original.Contributors)
-	if original.SignupCaptchaRequired || resetCaptcha || magicLinkCaptcha || anonymousSigninCaptcha {
+	if original.SignupCaptchaRequired || resetCaptcha || magicLinkCaptcha || anonymousSigninCaptcha || otpSendCaptcha {
 		if final.Contributors[i] != (ContributorDescriptor{Owner: "identity/risk/postgres", ContractID: "identity.risk.store", Version: 1}) {
 			return false
 		}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Let the selected anonymous pre-auth `identity.otp.send` preparation retain
+  one signed CAPTCHA use in its final plan, for issued and suppressed sends
+  alike. `OTPSendCaptchaIssuanceID` derives the sole issuance identity from
+  the original command. Ordinary sends and their bytes are unchanged.
+
 - Add `Repository.DeletionRequestState`: a primary observation of the
   user, authority, privacy-epoch and legal-hold versions a self-service
   `DeletionRequestCommandSpec` freezes. It refuses an owner that is not
