@@ -60,6 +60,9 @@ func TestMFAFactorRequestPreparationKeepsOnlyNativeDenial(t *testing.T) {
 					b.Feature.Operation.OperationID, b.Scope.RouteID = "identity.mfa.recovery-regenerate", "identity.mfa.recovery-regenerate"
 				}, nil, identity.ProofDeniedError{}},
 				{"wrong method", func(b *RequestKeyPreparationBinding) { b.Scope.Method = "GET" }, nil, identity.ProofDeniedError{}},
+				{"operation on the other route", func(b *RequestKeyPreparationBinding) {
+					b.Scope.RouteID = map[string]string{"identity.mfa.factor-update": "identity.mfa.disable", "identity.mfa.disable": "identity.mfa.factor-update"}[b.Scope.RouteID]
+				}, nil, identity.ProofDeniedError{}},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					b := binding()
