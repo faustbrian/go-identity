@@ -243,6 +243,34 @@ CREATE TABLE public.tenant_test_lifecycle(event_id text PRIMARY KEY,command_id t
 	if recovered, err := compose(false).Recover(ctx, disable, "tenant-a", first.CommandID, first.Caller); err != nil || !reflect.DeepEqual(recovered, committed) {
 		t.Fatal("fresh executor could not recover the original receipt", err)
 	}
+	// A plain Coordinator built with the host's unmodified policy carries no
+	// control-plane decision tenant, so it can neither observe nor recover
+	// tenant lifecycle commands, even with an allow-everything policy.
+	allowAll := CommandQueryPolicy{Clock: clock.System{}, PolicyVersion: 9, Authorization: queryDecision(func(_ context.Context, dc authorization.DecisionContext) (authorization.Decision, error) {
+		return authorization.Decision{Outcome: authorization.Allow, Revision: dc.PolicyRevision}, nil
+	})}
+	plainRegistry, err := NewContributorRegistry([]Contributor{repo, &tenantLifecycleAuditPhase{}, &tenantLifecycleOutboxPhase{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := NewCoordinator(pool, plainRegistry, CoordinatorConfig{MaximumDuration: 2 * time.Second, LeaseDuration: 5 * time.Second, CurrentFingerprintKeyVersion: 1,
+		RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &allowAll, AdmissionPolicy: &allowAll})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstQuery := identity.RecoveryQuery{CommandID: first.CommandID, TenantID: "tenant-a", RecordID: "tenant-a", ActorID: "tenant-operator",
+		ActorKind: authorization.SubjectServiceAccount, OperationID: disable.OperationID}
+	for _, tenant := range []authorization.TenantID{"control-plane", "tenant-a"} {
+		dc := first.Caller.Clone()
+		dc.Request.Tenant = tenant
+		var forbidden identity.ForbiddenError
+		if got, err := plain.RecoverFeatureCommand(ctx, firstQuery, dc); !errors.As(err, &forbidden) || got.Outcome == identity.CommitOutcomeCommitted {
+			t.Fatal("plain coordinator recovered a tenant lifecycle command", tenant, err)
+		}
+		if got, err := plain.ObserveCommandAdmission(ctx, firstQuery, dc); !errors.As(err, &forbidden) || got.Absent {
+			t.Fatal("plain coordinator observed a tenant lifecycle command", tenant, err)
+		}
+	}
 	changed := first
 	changed.ExpectedTenantVersion = 2
 	if got, _ := executor.Disable(ctx, changed); got.Outcome == identity.CommitOutcomeCommitted {
@@ -381,8 +409,9 @@ CREATE TRIGGER bump_tenant_operator AFTER UPDATE ON identity.tenant_authorities 
 		t.Fatal(err)
 	}
 	bumped := request(restore, "tenant-b", 2)
-	if got, err := executor.Restore(ctx, bumped); err == nil || got.Outcome == identity.CommitOutcomeCommitted {
-		t.Fatal("operator epoch bumped after reservation did not stop the transition", err)
+	var bumpDenied identity.ForbiddenError
+	if got, err := executor.Restore(ctx, bumped); !errors.As(err, &bumpDenied) || got.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("operator epoch bumped after reservation did not stop the transition as Forbidden", err)
 	}
 	if _, err := pool.Raw().Exec(ctx, `DROP TRIGGER bump_tenant_operator ON identity.tenant_authorities;DROP FUNCTION public.bump_tenant_operator()`); err != nil {
 		t.Fatal(err)
