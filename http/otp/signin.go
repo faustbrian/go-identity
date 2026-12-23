@@ -362,9 +362,12 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				w.Header().Set("X-Content-Type-Options", "nosniff")
 				// Commitment may withdraw a challenge that expired meanwhile;
 				// serialize the metadata only after that decision.
-				w.WriteHeader(200)
-				data, _ := json.Marshal(a.out)
-				w.Write(append(data, '\n'))
+				w.WriteHeader(http.StatusOK)
+				data, err := json.Marshal(a.out)
+				if err != nil {
+					return
+				}
+				_, _ = w.Write(append(data, '\n'))
 				return
 			}
 			spec, e := result.Issuance.Session.Bindings()
