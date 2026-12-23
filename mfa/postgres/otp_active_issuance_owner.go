@@ -23,6 +23,9 @@ type OTPActiveIssuanceOwner interface {
 	GenerateStepUpSend(context.Context, identity.Command, []byte, uint64) ([]byte, error)
 	RestoreStepUpSend(context.Context, identity.Command, []byte, uint64, []byte) (OTPEnrollmentPreparedSend, error)
 	RecoverStepUpSend(context.Context, kernel.RecoveryWork, kernel.FeatureExecutionContributor) (kernel.RecoveryStatus, error)
+	// StepUpSendRetryAfter reads the retained input's send family wait at
+	// database time, at least one second, without locking.
+	StepUpSendRetryAfter(context.Context, *database.Pool, identity.Command, []byte) (time.Duration, error)
 	RestoreStepUpVerification(context.Context, identity.Command, []byte, uint64, []byte) (OTPActiveVerification, error)
 	ConfirmationContributor() kernel.OTPExecutionContributor
 	ValidateConfirmationKey(uint32) error

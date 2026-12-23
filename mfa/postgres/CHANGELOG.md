@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `OTPActiveIssuanceOwner` gains `StepUpSendRetryAfter`.
+  `OTPActiveStepUpService.OtpSend` refuses a step-up send inside the
+  factor's resend interval or over its hourly limit as
+  `otp.SendLimitedError`, with the remaining wait, instead of an outage.
+  The user's MFA send velocity budget (identity.mfa.otp-send, shared by
+  enrollment, login and step-up sends) is checked first: once it is spent,
+  a send is refused as a definite `identity.ForbiddenError` before the send
+  family is read.
+
 - `OTPEnrollmentIssuanceOwner` gains `EnrollmentSendRetryAfter`.
   `OTPEnrollmentSendService.OtpSend` refuses a send inside the factor's
   resend interval or over its hourly limit as `otp.SendLimitedError`, with

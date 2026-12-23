@@ -184,9 +184,13 @@ func (s *OTPEnrollmentSendService) OtpSend(ctx context.Context, r mfa.OtpSendReq
 	if result.Outcome != 0 {
 		out.Outcome = result.Outcome
 	}
-	if limited(err) && p.sendInput != nil {
+	if limited(err) {
 		// The factor's send family refused it, definitely; the wait is read
-		// again on the call and on every same-key replay.
+		// again on the call and on every same-key replay. buildCommand
+		// requires the restored send input, so it is set here.
+		if p.sendInput == nil {
+			return out, identity.UnavailableError{}
+		}
 		retry, retryErr := state.issuance.EnrollmentSendRetryAfter(ctx, state.common.enrollment.pool, p.command, p.sendInput.NativeInput)
 		if retryErr != nil {
 			return out, retryErr

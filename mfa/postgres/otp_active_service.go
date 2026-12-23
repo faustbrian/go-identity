@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/faustbrian/go-identity/otp"
 	"maps"
 	"net/url"
 	"slices"
@@ -252,6 +253,20 @@ func (s *OTPActiveStepUpService) OtpSend(ctx context.Context, r mfa.OtpSendReque
 	result, err := p.coordinator.ExecutePreparedFeature(ctx, p.command, p.plan)
 	if result.Outcome != 0 {
 		out.Outcome = result.Outcome
+	}
+	if limited(err) {
+		// The factor's send family refused it, definitely; the wait is read
+		// again on the call and on every same-key replay. buildCommand
+		// requires the restored input, so it is set here.
+		if p.input == nil {
+			return out, identity.UnavailableError{}
+		}
+		retry, retryErr := p.state.config.Issuance.StepUpSendRetryAfter(ctx, p.state.shared.pool, p.command, p.input.NativeInput)
+		if retryErr != nil {
+			return out, retryErr
+		}
+		out.Outcome = identity.CommitOutcomeNotCommitted
+		return out, otp.NewSendLimitedError(retry)
 	}
 	if err == nil && result.Outcome == identity.CommitOutcomeCommitted {
 		out.ChallengeID, out.DeliveryState = string(out.CommandID), delivery.StateQueued
