@@ -21,7 +21,7 @@ require (
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261220065924-0c3a68526b66
 	github.com/faustbrian/go-identity/password v0.0.0-20261213155159-04e80d5130fb
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261214040550-066e9eb48562
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261223020426-3ced2af8a4fc
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261223023535-2d0ac70180d3
 	github.com/faustbrian/go-identity/risk v0.0.0-20261215212901-fbc3670f3126
 	github.com/faustbrian/go-identity/risk/postgres v0.0.0-20261214032958-984ada2b1e24
 	github.com/faustbrian/go-identity/session v0.0.0-20261221103721-c078bef47d9d
