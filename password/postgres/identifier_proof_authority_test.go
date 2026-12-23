@@ -27,7 +27,6 @@ func TestCurrentIdentifierProofRefusesAStaleProofDefinitely(t *testing.T) {
 	// Older than the current authority: a definite stale proof, bare so
 	// keyedRateFailure keeps it as a 403.
 	err := currentIdentifierProof(4, proof(3))
-	//glippy:ignore error-type-assertion -- keyedRateFailure keeps only a bare ProofDeniedError as 403, so the refusal must be bare.
 	if _, bare := err.(identity.ProofDeniedError); !bare || !errors.Is(keyedRateFailure(err), err) {
 		t.Fatal("a stale proof was not a bare definite refusal", err)
 	}
