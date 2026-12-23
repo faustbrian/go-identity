@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `RequireOAuthLogoutStartFactors`, retaining an identity/oauth session's
+  known-empty factor generation only for the kernel-admitted
+  `identity.oauth.logout-start` self revocation.
+
 - Add SecurityKeyEnrollmentService, the native security-key second-factor
   enrollment owner. BeginEnrollment admits the options request through a
   kernel request key, seals its original input (pending factor, creation
