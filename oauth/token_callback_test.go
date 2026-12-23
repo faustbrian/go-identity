@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -152,5 +153,13 @@ func TestAcceptsTokenCredentialsRequiresPlatformAudience(t *testing.T) {
 	var zero *oauth.OIDCProvider
 	if zero.AcceptsTokenCredentials() {
 		t.Fatal("nil provider accepts token credentials")
+	}
+}
+
+func TestSigninTokenReplayedErrorIsTyped(t *testing.T) {
+	var err error = oauth.SigninTokenReplayedError{}
+	var replayed oauth.SigninTokenReplayedError
+	if !errors.As(fmt.Errorf("wrapped: %w", err), &replayed) || strings.Contains(err.Error(), "token=") {
+		t.Fatal("replayed outcome is not a typed redacted error")
 	}
 }

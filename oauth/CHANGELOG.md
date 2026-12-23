@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `SigninTokenReplayedError`, the definite signin-token outcome for a
+  consumed transaction, and document that token-mode starts keep their
+  callbacks.
+
 - Add the direct-token signin contracts: `SigninStartRequest.TokenMode`, the
   `State` and `Nonce` that a token-mode start returns, `NewTokenCallback` for
   the state-only callback variant, `SigninTokenRequest`, and

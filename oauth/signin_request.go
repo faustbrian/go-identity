@@ -30,6 +30,9 @@ type SigninStartRequest struct {
 	// Nonce for a platform client instead of a provider redirect, and only
 	// SigninToken can complete the transaction. Redirect-mode transactions are
 	// never completed by SigninToken, nor token-mode ones by the callback.
+	// Callback and ErrorCallback stay required and validated in token mode:
+	// the original preauth intent binds the callback, and the issued signin
+	// result carries it as its allowlisted destination.
 	TokenMode      bool
 	IdempotencyKey identity.IdempotencyKey
 	FlowID         identity.PreAuthTransactionID
@@ -132,7 +135,17 @@ func (r SigninTokenRequest) Validate() error {
 	return validateRPBrowser(r.TenantID, r.FlowCookie, r.Origin, r.Network)
 }
 
-// SigninTokenCompleter supplies native direct-token signin completion.
+// SigninTokenReplayedError is the definite identity.oauth.signin-token.replayed
+// outcome: the transaction was already consumed, by a committed signin or by a
+// refused token, and no session or credential is returned. A client whose
+// response was lost must start a new transaction; the nonce is one-use.
+type SigninTokenReplayedError struct{}
+
+func (SigninTokenReplayedError) Error() string { return "oauth: signin-token transaction replayed" }
+
+// SigninTokenCompleter supplies native direct-token signin completion. A token
+// that fails verification consumes its transaction and is refused definitely;
+// any later attempt on it returns SigninTokenReplayedError.
 type SigninTokenCompleter interface {
 	SigninToken(context.Context, SigninTokenRequest) (SigninCallbackResult, error)
 }
