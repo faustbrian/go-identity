@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	authorization "github.com/faustbrian/go-authorization/v5"
 	identity "github.com/faustbrian/go-identity"
@@ -43,11 +44,14 @@ type platformStatementValue struct {
 
 // encodePlatformStatement returns the canonical body of a valid statement.
 func encodePlatformStatement(s authorization.PermissionStatement) ([]byte, error) {
-	if s.Validate() != nil {
+	if s.Validate() != nil || !utf8.ValidString(string(s.PermissionID)) || !utf8.ValidString(string(s.ResourceType)) || !utf8.ValidString(string(s.ResourceID)) || !utf8.ValidString(string(s.Action)) {
 		return nil, identity.InvalidInputError{Field: "permission_statement"}
 	}
 	body := platformStatementBody{PermissionID: string(s.PermissionID), ResourceType: string(s.ResourceType), ResourceID: string(s.ResourceID), Action: string(s.Action), Conditions: make([]platformStatementCondition, 0, len(s.Conditions))}
 	for _, c := range s.Conditions {
+		if !utf8.ValidString(string(c.Attribute)) {
+			return nil, identity.InvalidInputError{Field: "permission_statement"}
+		}
 		v, err := encodePlatformValue(c.Value)
 		if err != nil {
 			return nil, err
@@ -63,6 +67,9 @@ func encodePlatformValue(v authorization.Value) (platformStatementValue, error) 
 	case authorization.ValueNull:
 	case authorization.ValueString:
 		out.String, _ = v.String()
+		if !utf8.ValidString(out.String) {
+			return platformStatementValue{}, identity.InvalidInputError{Field: "permission_statement"}
+		}
 	case authorization.ValueBool:
 		out.Bool, _ = v.Bool()
 	case authorization.ValueInt:
@@ -70,15 +77,26 @@ func encodePlatformValue(v authorization.Value) (platformStatementValue, error) 
 		out.Number = strconv.FormatInt(n, 10)
 	case authorization.ValueFloat:
 		f, _ := v.Float()
+		if f == 0 {
+			f = 0 // one canonical zero: -0 and +0 compare equal
+		}
 		out.Number = strconv.FormatUint(math.Float64bits(f), 10)
 	case authorization.ValueTime:
 		t, _ := v.Time()
+		if t.UTC().Year() < 0 || t.UTC().Year() > 9999 {
+			return platformStatementValue{}, identity.InvalidInputError{Field: "permission_statement"}
+		}
 		out.String = t.UTC().Format(time.RFC3339Nano)
 	case authorization.ValueIP:
 		ip, _ := v.IP()
 		out.String = ip.String()
 	case authorization.ValueStringSet:
 		out.Set, _ = v.StringSet()
+		for _, member := range out.Set {
+			if !utf8.ValidString(member) {
+				return platformStatementValue{}, identity.InvalidInputError{Field: "permission_statement"}
+			}
+		}
 	case authorization.ValueMissing:
 		return platformStatementValue{}, identity.InvalidInputError{Field: "permission_statement"}
 	default:

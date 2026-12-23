@@ -308,12 +308,17 @@ func keepListed[T ~string](listed []T, found map[string]bool) []T {
 
 // InitializePlatformCatalog seeds the built-in platform statements and the
 // platform.administrator role at policy version 1 through w, inside the
-// caller's original command. An already initialized catalog is
+// caller's original command, recording that command's ID as version 1's
+// command. An already initialized catalog is
 // ConflictError: initialization never resets or reseeds an existing catalog.
-func (p *PlatformCatalog) InitializePlatformCatalog(ctx context.Context, w Work, command identity.CommandID) (PlatformCatalogSnapshot, error) {
+func (p *PlatformCatalog) InitializePlatformCatalog(ctx context.Context, w Work) (PlatformCatalogSnapshot, error) {
 	if p == nil || ctx == nil {
 		return PlatformCatalogSnapshot{}, identity.UnavailableError{}
 	}
+	if err := w.usable(); err != nil {
+		return PlatformCatalogSnapshot{}, err
+	}
+	command := w.state.binding.CommandID
 	if _, err := identity.ParseCommandID(string(command)); err != nil {
 		return PlatformCatalogSnapshot{}, identity.InvalidInputError{Field: "platform_catalog_command"}
 	}
@@ -337,10 +342,10 @@ func (p *PlatformCatalog) InitializePlatformCatalog(ctx context.Context, w Work,
 		return PlatformCatalogSnapshot{}, err
 	}
 	for _, s := range statements {
-		if _, err := w.Exec(ctx, `INSERT INTO identity.platform_statements(global_authority_id,statement_id,version,body,builtin,retiring) VALUES($1,$2,1,$3::jsonb,true,false)`, g, string(s.ID), string(s.Body)); err != nil {
+		if _, err := w.Exec(ctx, `INSERT INTO identity.platform_statements(global_authority_id,statement_id,version,body,builtin,retiring) VALUES($1,$2,1,$3,true,false)`, g, string(s.ID), s.Body); err != nil {
 			return PlatformCatalogSnapshot{}, err
 		}
-		if _, err := w.Exec(ctx, `INSERT INTO identity.platform_statement_versions(global_authority_id,statement_id,version,policy_version,body,retiring) VALUES($1,$2,1,1,$3::jsonb,false)`, g, string(s.ID), string(s.Body)); err != nil {
+		if _, err := w.Exec(ctx, `INSERT INTO identity.platform_statement_versions(global_authority_id,statement_id,version,policy_version,body,retiring) VALUES($1,$2,1,1,$3,false)`, g, string(s.ID), s.Body); err != nil {
 			return PlatformCatalogSnapshot{}, err
 		}
 	}

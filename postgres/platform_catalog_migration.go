@@ -45,9 +45,18 @@ func (s PlatformCatalogMigrationSource) Load(ctx context.Context) ([]migrations.
 	return append(append([]migrations.Migration(nil), history...), m), nil
 }
 
-// History tables reject UPDATE and DELETE: a policy version and every item
-// version, once committed, never change. Current tables hold one row per live
-// item; a removed item leaves only its tombstoned history.
+// History tables reject UPDATE, DELETE and TRUNCATE: a policy version and
+// every item version, once committed, never change. Statement bodies are the
+// exact canonical bytes (bytea, not jsonb, which would rewrite them), so the
+// digest can be recomputed from storage. Current tables hold one row per live
+// item; a removed item leaves only its tombstoned history. Any write to a
+// current table must, in the same transaction, advance the platform_authorities
+// revision; a deferred constraint trigger enforces it.
+//
+// These guards bind every ordinary role, the runtime role included. The table
+// owner and a superuser can still disable triggers, and a session with
+// session_replication_role=replica skips them; keep the runtime role distinct
+// from the owner and never grant it superuser or replication.
 const platformCatalogSQL = `SET LOCAL lock_timeout='5s';
 CREATE TABLE identity.platform_authorities(
  global_authority_id text COLLATE "C" PRIMARY KEY CHECK(octet_length(global_authority_id) BETWEEN 1 AND 128),
@@ -71,7 +80,7 @@ CREATE TABLE identity.platform_statements(
  global_authority_id text COLLATE "C" NOT NULL REFERENCES identity.platform_authorities(global_authority_id),
  statement_id text COLLATE "C" NOT NULL CHECK(statement_id ~ '^[A-Za-z0-9_-]{21}[AQgw]$'),
  version bigint NOT NULL CHECK(version>0),
- body jsonb NOT NULL CHECK(jsonb_typeof(body)='object'),
+ body bytea NOT NULL CHECK(octet_length(body) BETWEEN 2 AND 65536),
  builtin boolean NOT NULL,
  retiring boolean NOT NULL,
  PRIMARY KEY(global_authority_id,statement_id)
@@ -81,7 +90,7 @@ CREATE TABLE identity.platform_statement_versions(
  statement_id text COLLATE "C" NOT NULL CHECK(statement_id ~ '^[A-Za-z0-9_-]{21}[AQgw]$'),
  version bigint NOT NULL CHECK(version>0),
  policy_version bigint NOT NULL CHECK(policy_version>0),
- body jsonb CHECK(body IS NULL OR jsonb_typeof(body)='object'),
+ body bytea CHECK(body IS NULL OR octet_length(body) BETWEEN 2 AND 65536),
  retiring boolean NOT NULL,
  PRIMARY KEY(global_authority_id,statement_id,version),
  FOREIGN KEY(global_authority_id,policy_version) REFERENCES identity.platform_policy_versions(global_authority_id,policy_version)
@@ -122,4 +131,25 @@ BEGIN
 END $$;
 CREATE TRIGGER platform_policy_versions_immutable BEFORE UPDATE OR DELETE ON identity.platform_policy_versions FOR EACH ROW EXECUTE FUNCTION identity.platform_catalog_history_immutable();
 CREATE TRIGGER platform_statement_versions_immutable BEFORE UPDATE OR DELETE ON identity.platform_statement_versions FOR EACH ROW EXECUTE FUNCTION identity.platform_catalog_history_immutable();
-CREATE TRIGGER platform_role_versions_immutable BEFORE UPDATE OR DELETE ON identity.platform_role_versions FOR EACH ROW EXECUTE FUNCTION identity.platform_catalog_history_immutable();`
+CREATE TRIGGER platform_role_versions_immutable BEFORE UPDATE OR DELETE ON identity.platform_role_versions FOR EACH ROW EXECUTE FUNCTION identity.platform_catalog_history_immutable();
+CREATE TRIGGER platform_policy_versions_no_truncate BEFORE TRUNCATE ON identity.platform_policy_versions FOR EACH STATEMENT EXECUTE FUNCTION identity.platform_catalog_history_immutable();
+CREATE TRIGGER platform_statement_versions_no_truncate BEFORE TRUNCATE ON identity.platform_statement_versions FOR EACH STATEMENT EXECUTE FUNCTION identity.platform_catalog_history_immutable();
+CREATE TRIGGER platform_role_versions_no_truncate BEFORE TRUNCATE ON identity.platform_role_versions FOR EACH STATEMENT EXECUTE FUNCTION identity.platform_catalog_history_immutable();
+REVOKE UPDATE, DELETE, TRUNCATE ON identity.platform_policy_versions, identity.platform_statement_versions, identity.platform_role_versions FROM PUBLIC;
+CREATE FUNCTION identity.platform_catalog_require_revision() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+ authority text;
+BEGIN
+ IF TG_OP = 'DELETE' THEN
+  authority := OLD.global_authority_id;
+ ELSE
+  authority := NEW.global_authority_id;
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM identity.platform_authorities a WHERE a.global_authority_id = authority AND a.xmin = pg_current_xact_id()::text::xid) THEN
+  RAISE EXCEPTION 'platform catalog change without a revision advance' USING ERRCODE='integrity_constraint_violation';
+ END IF;
+ RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER platform_statements_require_revision AFTER INSERT OR UPDATE OR DELETE ON identity.platform_statements DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.platform_catalog_require_revision();
+CREATE CONSTRAINT TRIGGER platform_roles_require_revision AFTER INSERT OR UPDATE OR DELETE ON identity.platform_roles DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.platform_catalog_require_revision();
+CREATE CONSTRAINT TRIGGER platform_role_statements_require_revision AFTER INSERT OR UPDATE OR DELETE ON identity.platform_role_statements DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION identity.platform_catalog_require_revision();`

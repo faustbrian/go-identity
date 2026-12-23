@@ -184,3 +184,31 @@ func TestPlatformBuiltinCatalogIsStable(t *testing.T) {
 		t.Fatal("built-in role invalid")
 	}
 }
+
+// Equal values have one canonical form, and values the encoding cannot carry
+// exactly are refused rather than silently rewritten.
+func TestPlatformStatementCodecCanonicalizesAndRefusesLossyValues(t *testing.T) {
+	statement := func(v authorization.Value) authorization.PermissionStatement {
+		return authorization.PermissionStatement{PermissionID: "AAAAAAAAAAAAAAAAAAAAAQ", ResourceType: "identity.platform", Action: "a", Conditions: []authorization.Condition{{Attribute: "x", Operator: authorization.ConditionOperatorEqual, Value: v}}}
+	}
+	negative, _ := authorization.FloatValue(math.Copysign(0, -1))
+	positive, _ := authorization.FloatValue(0)
+	n, errN := encodePlatformStatement(statement(negative))
+	p, errP := encodePlatformStatement(statement(positive))
+	if errN != nil || errP != nil || !bytes.Equal(n, p) {
+		t.Fatal("-0 and +0 encode differently", errN, errP)
+	}
+	for name, s := range map[string]authorization.PermissionStatement{
+		"string value": statement(authorization.StringValue("\xff")),
+		"set member":   statement(authorization.StringSetValue([]string{"ok", "\xfe"})),
+		"time year":    statement(authorization.TimeValue(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))),
+		"action":       {PermissionID: "AAAAAAAAAAAAAAAAAAAAAQ", ResourceType: "identity.platform", Action: "\xff"},
+		"attribute": {PermissionID: "AAAAAAAAAAAAAAAAAAAAAQ", ResourceType: "identity.platform", Action: "a", Conditions: []authorization.Condition{
+			{Attribute: "\xff", Operator: authorization.ConditionOperatorEqual, Value: authorization.StringValue("v")},
+		}},
+	} {
+		if _, err := encodePlatformStatement(s); err == nil {
+			t.Fatal(name, "was encoded")
+		}
+	}
+}
