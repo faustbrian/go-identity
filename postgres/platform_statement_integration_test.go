@@ -67,6 +67,22 @@ type platformStatementFixture struct {
 	log        *bytes.Buffer
 }
 
+// withReceipts returns a service like f.service whose receipt policy is
+// receipts.
+func (f *platformStatementFixture) withReceipts(t *testing.T, receipts authzv3.Service) *PlatformCatalogService {
+	t.Helper()
+	policy := CommandQueryPolicy{Authorization: receipts, Clock: clock.System{}, PolicyVersion: 9}
+	service, err := NewPlatformCatalogService(f.pool, f.repository, PlatformCatalogServiceConfig{
+		Coordinator: CoordinatorConfig{MaximumDuration: 5 * time.Second, LeaseDuration: time.Minute, CurrentFingerprintKeyVersion: 1, RetainedFingerprintKeys: map[uint32][32]byte{1: {1}}, QueryPolicy: &policy, AdmissionPolicy: &policy},
+		Audit:       &anonymousCreationAuditPhase{}, Lifecycle: &recoveryLifecyclePhase{}, Policy: f.policy, Catalog: f.catalog,
+		ControlPlaneTenantID: platformControlPlane, PolicyID: "identity-platform", AuditRetentionVersion: 1, KeyAuthority: [32]byte{9}, Clock: clock.System{}, SecurityLog: slog.New(slog.NewJSONHandler(f.log, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service
+}
+
 func newPlatformStatementFixture(t *testing.T) *platformStatementFixture {
 	t.Helper()
 	return newPlatformFixture(t, true)

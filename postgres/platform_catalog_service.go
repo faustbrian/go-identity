@@ -403,6 +403,12 @@ func (s *PlatformCatalogService) outcome(ctx context.Context, p *platformPhase, 
 	if result.Outcome == identity.CommitOutcomeNotCommitted && (err == nil || errors.As(err, new(identity.UnavailableError))) {
 		return identity.UnavailableError{}
 	}
+	// A journaled cancellation is a definite abort too. A deadline that
+	// passes inside the Work leaves the command pending instead, so it
+	// reaches the unknown commit below.
+	if result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, new(identity.CancelledError)) {
+		return identity.CancelledError{}
+	}
 	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding != p.binding || result.Feature == nil || result.Feature.Operation != p.operation() || result.Feature.BeforeVersion != p.expected || result.Feature.AfterVersion != p.expected+1 {
 		if errors.As(err, new(identity.NotCommittedError)) {
 			return platformFailure(ctx, err)

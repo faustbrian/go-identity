@@ -1,6 +1,8 @@
 package postgres
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -70,5 +72,46 @@ func TestPlatformFailureCodesStayWithPlatformOperations(t *testing.T) {
 	forged.SchemaVersion = 2
 	if featureFailureCodeAllowed(forged, FeatureFailurePlatformCatalogMoved) {
 		t.Fatal("platform code accepted for another schema")
+	}
+}
+
+// TestPlatformOutcomesMapJournaledAborts pins the platform owners' outcome
+// mapping: a journaled cancellation is Cancelled and a journaled outage
+// Unavailable, on the first call and on a same-key retry reading the
+// terminal record; a result that is not definite stays an unknown commit.
+func TestPlatformOutcomesMapJournaledAborts(t *testing.T) {
+	binding := identity.CommandBinding{CommandID: "AQEBAQEBAQEBAQEBAQEBAQ", TenantID: "control-plane", UserID: "root", ActorID: "root", OperationID: platformStatementCreateAction, PolicyVersion: 3}
+	operation := platformOperation(platformStatementCreateAction)
+	p := &platformPhase{action: platformStatementCreateAction, binding: binding}
+	drainOperation := platformDrainOperation()
+	drainBinding := binding
+	drainBinding.OperationID = platformDrainAction
+	q := &platformDrainPhase{binding: drainBinding}
+	s := &PlatformCatalogService{}
+	for name, c := range map[string]struct {
+		err  error
+		want func(error) bool
+	}{
+		"cancelled":   {identity.CancelledError{}, func(err error) bool { return errors.As(err, new(identity.CancelledError)) }},
+		"unavailable": {identity.UnavailableError{}, func(err error) bool { return errors.As(err, new(identity.UnavailableError)) }},
+	} {
+		result := identity.CommandResult{Binding: binding, Outcome: identity.CommitOutcomeNotCommitted}
+		if err := s.outcome(context.Background(), p, result, c.err); !c.want(err) {
+			t.Fatal(name, "first call", err)
+		}
+		if err := s.terminal(context.Background(), p, CommandRecord{Binding: binding, Outcome: identity.CommitOutcomeNotCommitted, Feature: &operation}, c.err); !c.want(err) {
+			t.Fatal(name, "retry", err)
+		}
+		if err := q.outcome(context.Background(), identity.CommandResult{Binding: drainBinding, Outcome: identity.CommitOutcomeNotCommitted}, c.err); !c.want(err) {
+			t.Fatal(name, "drain first call", err)
+		}
+		if err := q.terminal(context.Background(), CommandRecord{Binding: drainBinding, Outcome: identity.CommitOutcomeNotCommitted, Feature: &drainOperation}, c.err); !c.want(err) {
+			t.Fatal(name, "drain retry", err)
+		}
+	}
+	for name, outcome := range map[string]identity.CommitOutcome{"unknown": identity.CommitOutcomeUnknown, "in progress": identity.CommitOutcomeInProgress} {
+		if err := s.outcome(context.Background(), p, identity.CommandResult{Binding: binding, Outcome: outcome}, identity.UnavailableError{}); !errors.As(err, new(identity.UnknownCommitError)) {
+			t.Fatal(name, err)
+		}
 	}
 }

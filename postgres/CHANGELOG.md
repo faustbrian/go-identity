@@ -22,12 +22,20 @@
   set. Its authority is the deletion's recorded start and the
   `identity.platform` decision; it can only drop the deleted item or put the
   recorded replacement role in its place. Holders it cannot rewrite are
-  reported per tenant (`BlockedTenants`) and retried by the next step. A
-  deployment's receipt policy must allow the platform actor that action on
-  `identity.user` in each tenant.
+  reported per tenant (`BlockedTenants`) and retried by the next step: a
+  refused, unknown or once-unavailable holder does not stop the batch. A
+  stopped batch (cancellation, a moved platform actor, whose authority is
+  fenced before every holder, a second consecutive outage) returns its
+  progress with the error. A reason that blocks every holder is typed in
+  `DrainBlock`: a retired replacement, which catalog deletes now prevent by
+  refusing to retire a role an unfinished delete names, or a receipt policy
+  that refuses the platform actor `identity.platform.catalog-drain` on
+  `identity.user`, a configuration error returned as
+  `ErrPlatformDrainReceiptPolicy`.
 
 - Report a platform catalog command that failed inside its Work and was
-  journaled as not committed as `identity.UnavailableError`, on the first call
+  journaled as not committed as `identity.UnavailableError`, or as
+  `identity.CancelledError` for a journaled cancellation, on the first call
   and on every same-key retry, instead of an unknown commit.
 
 - Add `PlatformCatalogSetup.InitializeCatalog`, the deployment-setup entry

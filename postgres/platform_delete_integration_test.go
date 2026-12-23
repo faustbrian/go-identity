@@ -3,11 +3,13 @@
 package postgres
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
 	"testing"
 
+	authzv3 "github.com/faustbrian/go-authorization/v3"
 	authorization "github.com/faustbrian/go-authorization/v5"
 	identity "github.com/faustbrian/go-identity"
 )
@@ -255,15 +257,107 @@ func TestPlatformDrainBlocksAndRefusesWithoutAuthority(t *testing.T) {
 	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT role_ids::text FROM identity.user_role_assignments WHERE user_id='u9'`).Scan(&held); err != nil || held != `["billing.other"]` {
 		t.Fatal("forged drain rewrote a user", held, err)
 	}
-	// The replacement started retiring after the delete began: every holder
-	// is blocked, reported per tenant, and nothing is rewritten.
-	if out, err := f.deleteRole(t, "root", "billing.other", 1, ""); err != nil || out.Phase != PlatformDeletionRetiring {
-		t.Fatal("retire replacement", out, err)
+	// A catalog delete cannot retire a role an unfinished delete names as its
+	// replacement.
+	if _, err := f.deleteRole(t, "root", "billing.other", 1, ""); !errors.As(err, new(identity.ConflictError)) {
+		t.Fatal("replacement retired under an unfinished delete", err)
+	}
+	// A replacement retired outside the owners blocks every holder, as one
+	// typed reason.
+	snapshot, err := f.catalog.Snapshot(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.pool.Raw().Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	advancePlatformRevision(t, f.ctx, tx, int64(snapshot.PolicyVersion)+1)
+	if _, err := tx.Exec(f.ctx, `UPDATE identity.platform_roles SET retiring=true WHERE role_id='billing.other'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(f.ctx); err != nil {
+		t.Fatal(err)
 	}
 	out, err := f.deleteRole(t, "root", "billing.reader", 1, "billing.other")
-	if err != nil || out.Phase != PlatformDeletionDraining || out.Rewritten != 0 || out.BlockedTenants != 2 || out.Holders != 2 {
-		t.Fatal("blocked drain", out, err)
+	if err != nil || out.Phase != PlatformDeletionDraining || out.DrainBlock != PlatformDrainBlockReplacementRetired || out.Rewritten != 0 || out.BlockedTenants != 0 || out.Holders != 2 {
+		t.Fatal("replacement retired drain", out, err)
 	}
+}
+
+func TestPlatformDrainSurfacesConfigurationAndOutages(t *testing.T) {
+	f := newPlatformStatementFixture(t)
+	if _, err := f.createRole(t, "reader", "billing.reader", "Billing reader"); err != nil {
+		t.Fatal(err)
+	}
+	for i, tenant := range []string{"tenant-a", "tenant-b", "tenant-c", "tenant-d"} {
+		f.holdRole(t, tenant, "u"+string(rune('1'+i)), `["billing.reader"]`)
+	}
+	if _, err := f.deleteRole(t, "root", "billing.reader", 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	// A receipt policy without the drain action is a configuration error,
+	// not a block per tenant.
+	strict := f.withReceipts(t, platformReceiptPolicyWithoutDrain{})
+	out, err := strict.DeleteRole(f.ctx, PlatformRoleDeleteRequest{Actor: platformActor("root"), RoleID: "billing.reader", ExpectedVersion: 1})
+	if !errors.Is(err, ErrPlatformDrainReceiptPolicy) || !errors.As(err, new(identity.UnavailableError)) || out.DrainBlock != PlatformDrainBlockReceiptPolicy || out.BlockedTenants != 0 || out.Holders != 4 {
+		t.Fatal("receipt policy gap", out, err)
+	}
+	// One failing holder is blocked and the batch goes on.
+	if _, err := f.pool.Raw().Exec(f.ctx, `CREATE FUNCTION public.platform_test_outage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.user_id IN (SELECT user_id FROM public.platform_test_failing) THEN RAISE EXCEPTION 'injected outage'; END IF; RETURN NEW; END $$;
+CREATE TABLE public.platform_test_failing(user_id text PRIMARY KEY);
+INSERT INTO public.platform_test_failing VALUES('u2');
+CREATE TRIGGER platform_test_outage BEFORE INSERT ON identity.user_role_assignment_updates FOR EACH ROW EXECUTE FUNCTION public.platform_test_outage();`); err != nil {
+		t.Fatal(err)
+	}
+	out, err = f.deleteRole(t, "root", "billing.reader", 1, "")
+	if err != nil || out.Rewritten != 3 || out.BlockedTenants != 1 || out.Holders != 1 {
+		t.Fatal("single failing holder", out, err)
+	}
+	// Two consecutive outages stop the batch, returning its progress with
+	// the error.
+	for i, tenant := range []string{"tenant-e", "tenant-f", "tenant-g"} {
+		f.holdRole(t, tenant, "v"+string(rune('1'+i)), `["billing.reader"]`)
+	}
+	if _, err := f.pool.Raw().Exec(f.ctx, `INSERT INTO public.platform_test_failing VALUES('v1')`); err != nil {
+		t.Fatal(err)
+	}
+	out, err = f.deleteRole(t, "root", "billing.reader", 1, "")
+	if !errors.As(err, new(identity.UnavailableError)) || out.Phase != PlatformDeletionDraining || out.Rewritten != 0 || out.Holders != 4 {
+		t.Fatal("consecutive outages", out, err)
+	}
+}
+
+func TestPlatformDrainFencesThePlatformActor(t *testing.T) {
+	f := newPlatformStatementFixture(t)
+	if _, err := f.createRole(t, "reader", "billing.reader", "Billing reader"); err != nil {
+		t.Fatal(err)
+	}
+	f.holdRole(t, "tenant-a", "u1", `["billing.reader"]`)
+	if _, err := f.deleteRole(t, "root", "billing.reader", 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	// The actor's authority moves after the step's decision.
+	f.policy.before = func() {
+		if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE identity.users SET authority_version=authority_version+1,version=version+1 WHERE tenant_id='control-plane' AND user_id='root'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := f.deleteRole(t, "root", "billing.reader", 1, "")
+	if !errors.Is(err, ErrPlatformActorMoved) || out.Rewritten != 0 || out.Holders != 1 {
+		t.Fatal("drain after the actor moved", out, err)
+	}
+}
+
+// platformReceiptPolicyWithoutDrain allows platform catalog receipts but not
+// the drain's.
+type platformReceiptPolicyWithoutDrain struct{}
+
+func (platformReceiptPolicyWithoutDrain) Decide(ctx context.Context, d authzv3.DecisionContext) (authzv3.Decision, error) {
+	if d.Request.Action == platformDrainAction {
+		return authzv3.Decision{Outcome: authzv3.Deny, Revision: d.PolicyRevision}, nil
+	}
+	return platformReceiptPolicy{}.Decide(ctx, d)
 }
 
 // TestPlatformRoleDeleteFinishesAfterDetach retires a role, then deletes one

@@ -70,6 +70,8 @@ type PlatformDeletionResult struct {
 	HoldersTruncated bool
 	Rewritten        int
 	BlockedTenants   int
+	// DrainBlock names a reason that blocks every holder, when one applies.
+	DrainBlock PlatformDrainBlock
 	// DetachedRoles lists, sorted, the roles a statement's removal gave a new
 	// version without it.
 	DetachedRoles []authorization.RoleID
@@ -227,14 +229,16 @@ func (s *PlatformCatalogService) deleteStep(ctx context.Context, actor authoriza
 		return PlatformDeletionResult{}, platformFailure(bounded, err)
 	}
 	if holders > 0 {
-		drained, err := s.drain(bounded, p, d, st.startCommand)
-		if err != nil && drained.rewritten == 0 {
-			return PlatformDeletionResult{}, err
+		// A drain that stops returns its progress together with the error, so
+		// the caller sees both what was rewritten and why it stopped.
+		drained, drainErr := s.drain(bounded, p, d, st.startCommand)
+		out := PlatformDeletionResult{Phase: PlatformDeletionDraining, Rewritten: drained.rewritten, BlockedTenants: len(drained.blocked), DrainBlock: drained.block, PolicyVersion: p.revision}
+		if remaining, err := s.countHolders(bounded, d); err == nil {
+			out.Holders, out.HoldersTruncated = min(remaining, PlatformRoleImpactLimit), remaining > PlatformRoleImpactLimit
+		} else if drainErr == nil {
+			drainErr = platformFailure(bounded, err)
 		}
-		if holders, err = s.countHolders(bounded, d); err != nil {
-			return PlatformDeletionResult{}, platformFailure(bounded, err)
-		}
-		return PlatformDeletionResult{Phase: PlatformDeletionDraining, Holders: min(holders, PlatformRoleImpactLimit), HoldersTruncated: holders > PlatformRoleImpactLimit, Rewritten: drained.rewritten, BlockedTenants: len(drained.blocked), PolicyVersion: p.revision}, nil
+		return out, drainErr
 	}
 	out, err := s.runDeletionStep(ctx, actor, d, &platformRemoveItem{deletion: d}, st.version)
 	if errors.As(err, new(identity.ConflictError)) {
@@ -369,6 +373,14 @@ func (i *platformRetireItem) apply(ctx context.Context, w Work, p *platformPhase
 			if r, _, ok := state.role(authorization.RoleID(d.replacement)); !ok || r.Retiring {
 				return platformCatalogState{}, nil, conflict
 			}
+		}
+		// A role an unfinished delete names as its replacement stays until
+		// that delete finishes, so the drain never loses its target.
+		if named, err := platformReplacementInUse(ctx, w, global, d.id); err != nil || named {
+			if err == nil {
+				err = conflict
+			}
+			return platformCatalogState{}, nil, err
 		}
 		role.Version, role.Retiring = d.from+1, true
 		next = state.withRole(role)
@@ -627,3 +639,18 @@ func (s *PlatformCatalogService) deletedResult(ctx context.Context, d platformDe
 }
 
 func (i *platformRemoveItem) result() PlatformDeletionResult { return i.out }
+
+// platformReplacementInUse reports whether an unfinished role delete names
+// role as its replacement.
+func platformReplacementInUse(ctx context.Context, w Work, global, role string) (bool, error) {
+	rows, err := w.Query(ctx, `SELECT EXISTS(SELECT 1 FROM identity.platform_deletion_starts s WHERE s.global_authority_id=$1 AND s.kind='role' AND s.replacement=$2 AND NOT EXISTS(SELECT 1 FROM identity.platform_deletion_finishes f WHERE f.global_authority_id=s.global_authority_id AND f.kind=s.kind AND f.item_id=s.item_id AND f.from_version=s.from_version))`, global, role)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	var named bool
+	if !rows.Next() || rows.Scan(&named) != nil || rows.Next() || rows.Err() != nil {
+		return false, identity.UnavailableError{}
+	}
+	return named, nil
+}

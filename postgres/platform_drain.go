@@ -14,6 +14,7 @@ import (
 	authzv3 "github.com/faustbrian/go-authorization/v3"
 	authorization "github.com/faustbrian/go-authorization/v5"
 	identity "github.com/faustbrian/go-identity"
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -33,6 +34,37 @@ func platformDrainOperation() identity.FeatureOperation {
 type platformDrainOutcome struct {
 	rewritten int
 	blocked   map[identity.TenantID]bool
+	block     PlatformDrainBlock
+}
+
+// PlatformDrainBlock is a reason that blocks every holder of a delete, not
+// one user.
+type PlatformDrainBlock uint8
+
+const (
+	// PlatformDrainBlockNone means no global block applied.
+	PlatformDrainBlockNone PlatformDrainBlock = iota
+	// PlatformDrainBlockReplacementRetired means the recorded replacement
+	// role is absent or retiring. Catalog deletes refuse to retire a role an
+	// unfinished delete names as its replacement, so this only follows a
+	// change outside the platform owners.
+	PlatformDrainBlockReplacementRetired
+	// PlatformDrainBlockReceiptPolicy means the receipt policy refused the
+	// platform actor the drain action: a deployment configuration error,
+	// returned with ErrPlatformDrainReceiptPolicy.
+	PlatformDrainBlockReceiptPolicy
+)
+
+// ErrPlatformDrainReceiptPolicy marks a drain the deployment's receipt policy
+// refused: it must allow the platform actor identity.platform.catalog-drain
+// on identity.user in every tenant. It is also an identity.UnavailableError.
+var ErrPlatformDrainReceiptPolicy = errors.New("identity: receipt policy refuses the platform catalog drain")
+
+type platformConfigurationError struct{ cause error }
+
+func (e platformConfigurationError) Error() string { return e.cause.Error() }
+func (e platformConfigurationError) Unwrap() []error {
+	return []error{identity.UnavailableError{}, e.cause}
 }
 
 // drain rewrites up to platformDrainBatch holders of a retiring item, in
@@ -69,16 +101,62 @@ func (s *PlatformCatalogService) drain(ctx context.Context, p *platformPhase, d 
 	if err := rows.Err(); err != nil {
 		return out, platformFailure(ctx, err)
 	}
+	if d.replacement != "" {
+		var retiring bool
+		err := s.pool.Raw().QueryRow(ctx, `SELECT retiring FROM identity.platform_roles WHERE global_authority_id=$1 AND role_id=$2`, s.config.Catalog.c.GlobalAuthorityID, d.replacement).Scan(&retiring)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && retiring {
+			out.block = PlatformDrainBlockReplacementRetired
+			return out, nil
+		}
+		if err != nil {
+			return out, platformFailure(ctx, err)
+		}
+	}
+	// Each holder is an independent command: one that is refused, unknown or
+	// briefly unavailable is counted as blocked and the batch goes on. The
+	// batch stops, returning its progress with the error, on cancellation, a
+	// moved or inactive platform actor, a receipt policy gap, or a second
+	// consecutive outage.
+	unavailable := 0
 	for _, h := range holders {
-		err := s.drainUser(ctx, p, d, start, h.tenant, h.user)
+		if err := ctx.Err(); err != nil {
+			return out, platformFailure(ctx, err)
+		}
+		// The platform actor's authority is fenced before every holder, as
+		// the delete step's decision relied on it.
+		version, status, err := s.readActor(ctx, p.actor)
+		if err != nil {
+			return out, platformFailure(ctx, err)
+		}
+		if status != string(identity.StatusActive) {
+			return out, identity.ForbiddenError{}
+		}
+		if version != p.actorVersion {
+			return out, platformMovedError{conflict: identity.ConflictError{}, cause: ErrPlatformActorMoved}
+		}
+		err = s.drainUser(ctx, p, d, start, h.tenant, h.user)
 		switch {
 		case err == nil:
 			out.rewritten++
-		case errors.As(err, new(identity.ConflictError)) || errors.As(err, new(identity.ForbiddenError)):
-			out.blocked[h.tenant] = true
+			unavailable = 0
+			continue
+		case errors.Is(err, ErrPlatformDrainReceiptPolicy):
+			out.block = PlatformDrainBlockReceiptPolicy
+			return out, err
+		case ctx.Err() != nil:
+			return out, platformFailure(ctx, err)
+		case errors.As(err, new(identity.UnavailableError)):
+			unavailable++
+			if unavailable > 1 {
+				out.blocked[h.tenant] = true
+				return out, identity.UnavailableError{}
+			}
+		case errors.As(err, new(identity.ConflictError)) || errors.As(err, new(identity.ForbiddenError)) || errors.As(err, new(identity.UnknownCommitError)):
+			unavailable = 0
 		default:
 			return out, err
 		}
+		out.blocked[h.tenant] = true
 	}
 	return out, nil
 }
@@ -177,6 +255,11 @@ func (q *platformDrainPhase) execute(ctx context.Context) error {
 	}
 	query, caller := q.recoveryScope(s.config.Coordinator.AdmissionPolicy)
 	admission, err := coordinator.ObserveCommandAdmission(ctx, query, caller)
+	if errors.As(err, new(identity.ForbiddenError)) {
+		// Observation is refused only by the receipt policy: a deployment
+		// configuration error, never a per-user block.
+		return platformConfigurationError{cause: ErrPlatformDrainReceiptPolicy}
+	}
 	if err != nil {
 		return q.terminal(ctx, admission.Record, err)
 	}
@@ -227,6 +310,8 @@ func (q *platformDrainPhase) outcome(ctx context.Context, result identity.Comman
 		return identity.ConflictError{CommandID: q.binding.CommandID}
 	case result.Outcome == identity.CommitOutcomeNotCommitted && (err == nil || errors.As(err, new(identity.UnavailableError))):
 		return identity.UnavailableError{}
+	case result.Outcome == identity.CommitOutcomeNotCommitted && errors.As(err, new(identity.CancelledError)):
+		return identity.CancelledError{}
 	case err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Binding != q.binding || result.Feature == nil || result.Feature.Operation != platformDrainOperation() || result.Feature.BeforeVersion != q.expected || result.Feature.AfterVersion != q.expected+1:
 		if errors.As(err, new(identity.NotCommittedError)) {
 			return platformFailure(ctx, err)
