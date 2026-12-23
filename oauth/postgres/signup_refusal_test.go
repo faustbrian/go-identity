@@ -22,7 +22,7 @@ func TestSignupRefusalRetainsOnlyOriginalCallbackGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := &signinCallbackPhase{service: &SigninCompletionService{start: start.service, signup: &signupState{}, profile: [32]byte{17}}, original: command, flow: flow, request: request}
-	wire, err := owner.sealSignupRefusal(context.Background(), 1)
+	wire, err := owner.sealPreparationRefusal(context.Background(), 1, preparationRefusalSignupEmail)
 	if err != nil {
 		t.Fatal("seal definitive signup refusal", err)
 	}

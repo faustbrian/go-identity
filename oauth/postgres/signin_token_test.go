@@ -197,3 +197,50 @@ func TestSigninTokenRefusesProvidersWithoutTokenCredentials(t *testing.T) {
 		t.Fatal("signin-token reached a provider without token credentials", err)
 	}
 }
+
+func TestSigninTokenRefusalSealsOnlyForTokenTransactions(t *testing.T) {
+	p, out, r, now := signinCallbackModeFixture(t, true)
+	p.service.config.IntentKey = [32]byte{99}
+	stored, err := p.openTransaction(context.Background(), out.Binding, out.BindingCiphertext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = tokenCallbackRequest(t, r, r.Callback.Profile(), out.Binding.State)
+	flow, err := p.service.authenticateSigninCallback(context.Background(), r, stored, p.flow, out.StateProofCiphertext, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer flow.destroy()
+	credential := oauth.TokenCredential{IDToken: []byte("header.payload.signature"), Audience: "platform-client"}
+	command, err := p.service.signinCallbackCommand(context.Background(), r, flow, &credential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := &signinCallbackPhase{service: &SigninCompletionService{start: p.service, profile: [32]byte{17}}, original: command, flow: flow, request: r, token: &credential}
+	if _, err := owner.sealPreparationRefusal(context.Background(), 1, preparationRefusalSignupEmail); err == nil {
+		t.Fatal("token signin sealed a signup refusal")
+	}
+	wire, err := owner.sealPreparationRefusal(context.Background(), 1, preparationRefusalToken)
+	if err != nil {
+		t.Fatal("seal refused token", err)
+	}
+	if refused, err := owner.RestoreOAuthSignupPreparationRefusal(context.Background(), command, 1, wire); err != nil || !refused {
+		t.Fatal("refused token was not recognized as a definite refusal", err)
+	}
+	if refused, err := owner.RestoreOAuthSignupPreparationRefusal(context.Background(), command, 2, wire); err == nil || refused {
+		t.Fatal("another generation adopted the token refusal")
+	}
+	owner.token = nil
+	if refused, err := owner.RestoreOAuthSignupPreparationRefusal(context.Background(), command, 1, wire); err == nil || refused {
+		t.Fatal("redirect signin adopted a token refusal")
+	}
+}
+
+func TestSigninCallbackRefusesTokenVariant(t *testing.T) {
+	p, out, r, _ := signinCallbackModeFixture(t, true)
+	r = tokenCallbackRequest(t, r, r.Callback.Profile(), out.Binding.State)
+	var invalid identity.InvalidInputError
+	if _, err := (&SigninCompletionService{start: p.service}).Callback(context.Background(), r); !errors.As(err, &invalid) {
+		t.Fatal("redirect callback accepted a direct-token variant", err)
+	}
+}

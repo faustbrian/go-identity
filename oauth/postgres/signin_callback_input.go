@@ -268,7 +268,10 @@ func (s *SigninService) loadSigninCallback(ctx context.Context, r oauth.SigninCa
 		return out, identity.ForbiddenError{}
 	}
 	if terminal {
-		if (!stored.Denied && len(stored.ResultFields) < 1) || len(stored.ResultFields) > 128 || (stored.Denied && len(stored.ResultFields) != 0) {
+		// A token-mode transaction closed by a refused token keeps no result;
+		// it is only ever answered as replayed.
+		refusedToken := stored.Binding.Input.TokenMode && !stored.Denied && len(stored.ResultFields) == 0
+		if (!stored.Denied && len(stored.ResultFields) < 1 && !refusedToken) || len(stored.ResultFields) > 128 || (stored.Denied && len(stored.ResultFields) != 0) {
 			return out, identity.ForbiddenError{}
 		}
 		out, err = s.authenticateSigninBrowser(ctx, r, stored, original, now)

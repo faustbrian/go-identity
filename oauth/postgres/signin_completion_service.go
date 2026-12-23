@@ -111,8 +111,12 @@ func (s *SigninCompletionService) Callback(ctx context.Context, r oauth.SigninCa
 // provider ID token through the same state reservation, account, collision,
 // MFA, policy and session path as Callback. The token is verified only after
 // acknowledged one-use state reservation, against the transaction's nonce and
-// start time. A consumed transaction is refused: a replayed token never yields
-// a session or a historical receipt. The caller owns the ID token bytes.
+// start time. A token that fails verification consumes the transaction with a
+// definite identity.ForbiddenError, so it cannot be probed and retried. Every
+// later attempt on a consumed transaction, committed or refused, returns
+// oauth.SigninTokenReplayedError with no session or historical receipt; a
+// client whose response was lost starts a new transaction. The caller owns
+// the ID token bytes.
 func (s *SigninCompletionService) SigninToken(ctx context.Context, r oauth.SigninTokenRequest) (out oauth.SigninCallbackResult, err error) {
 	if ctx == nil || s == nil || s.start == nil || r.Validate() != nil {
 		return out, identity.InvalidInputError{Field: "oauth_signin_token"}
@@ -147,8 +151,8 @@ func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCa
 		return out, err
 	}
 	defer flow.destroy()
-	if token != nil && flow.erased {
-		return out, identity.ForbiddenError{}
+	if flow.erased && (token != nil || flow.binding.Input.TokenMode) {
+		return out, oauth.SigninTokenReplayedError{}
 	}
 	if r.Callback.Denied() {
 		return s.deniedCallback(ctx, r, flow)

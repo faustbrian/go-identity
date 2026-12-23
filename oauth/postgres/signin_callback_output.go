@@ -90,6 +90,13 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 		}
 		verified, err = provider.VerifyTokenCredential(ctx, *p.token, v.Nonce, v.IssuedAt)
 		if err != nil {
+			// An unproven or malformed token is a definite refusal that closes
+			// the one-use transaction, so a token cannot be probed and retried.
+			// Only outages and cancellation stay unknown.
+			var native *oauth.Error
+			if ctx.Err() == nil && errors.As(err, &native) && (native.Kind() == oauth.InvalidProof || native.Kind() == oauth.InvalidInput) {
+				return p.sealPreparationRefusal(ctx, generation, preparationRefusalToken)
+			}
 			return nil, err
 		}
 		providerExpiresAt = verified.EvidenceExpiresAt()
@@ -145,7 +152,7 @@ func (p *signinCallbackPhase) generate(ctx context.Context, generation uint64, a
 		if err != nil {
 			var unverified signupUnverifiedEmailError
 			if errors.As(err, &unverified) {
-				return p.sealSignupRefusal(ctx, generation)
+				return p.sealPreparationRefusal(ctx, generation, preparationRefusalSignupEmail)
 			}
 			return nil, err
 		}

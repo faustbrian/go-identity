@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A presented token that fails verification now closes its signin-token
+  transaction as a definite refusal (`identity.ForbiddenError`) instead of
+  an unknown outcome, and every later attempt on a consumed transaction
+  returns `oauth.SigninTokenReplayedError` with no session. Verifier
+  outages and cancellation stay unknown.
+
 - Add direct-token signin. `SigninStart` with `TokenMode` returns the
   transaction's state and nonce instead of a provider redirect, and only for a
   generic OIDC provider with platform audiences that requires the nonce.

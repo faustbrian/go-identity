@@ -24,15 +24,35 @@ type signupRefusalOutput struct {
 	Reason     string
 }
 
-func (p *signinCallbackPhase) sealSignupRefusal(ctx context.Context, generation uint64) ([]byte, error) {
-	if p == nil || p.service == nil || p.service.signup == nil {
+// The two definite refusals this phase seals: an unverified signup mailbox,
+// and a direct token that failed verification.
+const (
+	preparationRefusalSignupEmail = "email-unverified"
+	preparationRefusalToken       = "token-refused"
+)
+
+func (p *signinCallbackPhase) refusalSelected(reason string) bool {
+	if p == nil || p.service == nil {
+		return false
+	}
+	switch reason {
+	case preparationRefusalSignupEmail:
+		return p.service.signup != nil && p.token == nil
+	case preparationRefusalToken:
+		return p.token != nil && p.flow.binding.Input.TokenMode
+	}
+	return false
+}
+
+func (p *signinCallbackPhase) sealPreparationRefusal(ctx context.Context, generation uint64, reason string) ([]byte, error) {
+	if !p.refusalSelected(reason) {
 		return nil, identity.ForbiddenError{}
 	}
 	aad, err := p.outputAAD(generation)
 	if err != nil {
 		return nil, err
 	}
-	plain, err := json.Marshal(signupRefusalOutput{Schema: 1, Generation: generation, Reason: "email-unverified"})
+	plain, err := json.Marshal(signupRefusalOutput{Schema: 1, Generation: generation, Reason: reason})
 	if err != nil {
 		return nil, err
 	}
@@ -45,13 +65,13 @@ func (p *signinCallbackPhase) sealSignupRefusal(ctx context.Context, generation 
 }
 
 // RestoreOAuthSignupPreparationRefusal recognizes only exact encrypted signup
-// refusal output, never normal signin or successful preparation. It performs
+// or refused-token output, never normal signin or successful preparation. It performs
 // no IO, exchange, freshness extension or session restoration.
 func (p *signinCallbackPhase) RestoreOAuthSignupPreparationRefusal(ctx context.Context, original identity.Command, generation uint64, wire []byte) (bool, error) {
 	if !bytes.HasPrefix(wire, []byte(signupRefusalPrefix)) {
 		return false, nil
 	}
-	if ctx == nil || p == nil || p.service == nil || p.service.signup == nil || original != p.original || len(wire) > 8192 {
+	if ctx == nil || p == nil || p.service == nil || p.service.signup == nil && p.token == nil || original != p.original || len(wire) > 8192 {
 		return false, identity.ForbiddenError{}
 	}
 	aad, err := p.outputAAD(generation)
@@ -64,7 +84,7 @@ func (p *signinCallbackPhase) RestoreOAuthSignupPreparationRefusal(ctx context.C
 	}
 	defer clear(plain)
 	var output signupRefusalOutput
-	if decodeRPOutput(plain, &output) != nil || output.Schema != 1 || output.Generation != generation || output.Reason != "email-unverified" {
+	if decodeRPOutput(plain, &output) != nil || output.Schema != 1 || output.Generation != generation || !p.refusalSelected(output.Reason) {
 		return false, identity.ForbiddenError{}
 	}
 	return true, nil
@@ -74,7 +94,7 @@ func (p *signinCallbackPhase) RestoreOAuthSignupPreparationRefusal(ctx context.C
 // only in the existing coordinator's fenced refusal transaction. It cannot
 // create an identity, consume preauth, issue a session or close Work.
 func (p *signinCallbackPhase) CleanupOAuthSignupPreparationRefusal(ctx context.Context, w kernel.Work) error {
-	if p == nil || p.service == nil || p.service.signup == nil {
+	if !p.refusalSelected(preparationRefusalSignupEmail) && !p.refusalSelected(preparationRefusalToken) {
 		return identity.ForbiddenError{}
 	}
 	binding, feature, lifecycle, err := w.FeatureScope(p)
