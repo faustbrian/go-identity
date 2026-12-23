@@ -375,5 +375,9 @@ func (p *signinStartPhase) committedRedirect(ctx context.Context) (oauth.SigninS
 	if p.input.TokenMode {
 		return oauth.SigninStartResult{State: v.State, Nonce: v.Nonce, TransactionID: b.RecordID, ExpiresAt: expires}, nil
 	}
-	return oauth.SigninStartResult{RedirectURI: redirect, TransactionID: b.RecordID, ExpiresAt: expires}, nil
+	out := oauth.SigninStartResult{RedirectURI: redirect, TransactionID: b.RecordID, ExpiresAt: expires}
+	if len(p.input.Popup) != 0 {
+		out.Channel = p.service.popupChannel(b.TenantID, b.RecordID)
+	}
+	return out, nil
 }

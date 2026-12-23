@@ -273,9 +273,9 @@ func (s *SigninService) loadSigninCallback(ctx context.Context, r oauth.SigninCa
 		return out, identity.ForbiddenError{}
 	}
 	if terminal {
-		// A token-mode transaction closed by a refused token keeps no result;
-		// it is only ever answered as replayed.
-		refusedToken := stored.Binding.Input.TokenMode && !stored.Denied && len(stored.ResultFields) == 0
+		// A token-mode or popup transaction closed by a definite refusal keeps
+		// no result; it is only ever answered as replayed.
+		refusedToken := (stored.Binding.Input.TokenMode || len(stored.Binding.Input.Popup) != 0) && !stored.Denied && len(stored.ResultFields) == 0
 		if (!stored.Denied && len(stored.ResultFields) < 1 && !refusedToken) || len(stored.ResultFields) > 128 || (stored.Denied && len(stored.ResultFields) != 0) {
 			return out, identity.ForbiddenError{}
 		}
@@ -319,5 +319,5 @@ func (s *SigninService) SigninCallbackRateSource(ctx context.Context, r oauth.Si
 		return oauth.CallbackRateContext{}, err
 	}
 	defer flow.destroy()
-	return oauth.CallbackRateContext{ProviderID: flow.binding.Provider.ID, TransactionID: flow.binding.Input.Binding.RecordID, Lifetime: flow.binding.ExpiresAt.Sub(flow.binding.IssuedAt)}, nil
+	return oauth.CallbackRateContext{ProviderID: flow.binding.Provider.ID, TransactionID: flow.binding.Input.Binding.RecordID, Lifetime: flow.binding.ExpiresAt.Sub(flow.binding.IssuedAt), Popup: len(flow.binding.Input.Popup) != 0}, nil
 }

@@ -105,7 +105,7 @@ func (s *SigninCompletionService) Callback(ctx context.Context, r oauth.SigninCa
 	if ctx == nil || s == nil || s.start == nil || r.Validate() != nil || r.Callback.Token() {
 		return out, identity.InvalidInputError{Field: "oauth_signin_callback"}
 	}
-	return s.complete(ctx, r, nil)
+	return s.complete(ctx, r, nil, nil)
 }
 
 // SigninToken completes a token-mode signin-start with a directly presented
@@ -139,7 +139,7 @@ func (s *SigninCompletionService) SigninToken(ctx context.Context, r oauth.Signi
 	if err != nil {
 		return out, identity.InvalidInputError{Field: "oauth_signin_token"}
 	}
-	return s.complete(ctx, request, &signinTokenPresentation{credential: r.Credential, key: key})
+	return s.complete(ctx, request, &signinTokenPresentation{credential: r.Credential, key: key}, nil)
 }
 
 // signinTokenPresentation is the presented credential and the digest of the
@@ -149,7 +149,7 @@ type signinTokenPresentation struct {
 	key        [32]byte
 }
 
-func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCallbackRequest, token *signinTokenPresentation) (out oauth.SigninCallbackResult, err error) {
+func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCallbackRequest, token *signinTokenPresentation, popup *signinPopupPresentation) (out oauth.SigninCallbackResult, err error) {
 	ctx, stop := context.WithTimeout(ctx, s.start.config.MaximumDuration)
 	defer stop()
 	defer func() {
@@ -162,6 +162,9 @@ func (s *SigninCompletionService) complete(ctx context.Context, r oauth.SigninCa
 		return out, err
 	}
 	defer flow.destroyWith(ctx)
+	if err := s.start.checkPopupMode(flow, popup); err != nil {
+		return out, err
+	}
 	if flow.erased && token == nil && flow.binding.Input.TokenMode {
 		return out, oauth.SigninTokenReplayedError{}
 	}

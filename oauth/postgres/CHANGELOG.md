@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add popup signin to `SigninCompletionService`. A start with
+  `Popup` binds the opener's acknowledgement commitment into its intent and
+  stored input (omitted for other modes, so their bytes are unchanged) and
+  returns the transaction's channel. `PopupCallback` authenticates the
+  callback like the redirect callback but reserves and exchanges nothing: it
+  seals the exact callback query under associated data binding the tenant,
+  channel and provider, or closes a provider denial and reports only that.
+  `PopupComplete` opens the result, checks the channel and the
+  acknowledgement before any reservation, and completes through the
+  unchanged signin path; a closed transaction is `oauth.PopupReplayedError`.
+  Popup transactions never complete through `Callback` or `SigninToken`, and
+  signup refuses popup starts.
+
 - An OAuth logout return whose provider result differs from the one already
   recorded for that state is now `identity.ConflictError`, from both
   `Complete` and `CompleteRateSource`. The same result again stays a refused

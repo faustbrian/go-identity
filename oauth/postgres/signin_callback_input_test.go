@@ -23,8 +23,14 @@ func signinCallbackInputFixture(t *testing.T) (*signinStartPhase, signinStartOut
 // token mode; the returned request always carries a parsed code callback.
 func signinCallbackModeFixture(t *testing.T, tokenMode bool) (*signinStartPhase, signinStartOutput, oauth.SigninCallbackRequest, time.Time) {
 	t.Helper()
+	return signinCallbackModesFixture(t, tokenMode, nil)
+}
+
+// signinCallbackModesFixture also stores a popup commitment when popup is set.
+func signinCallbackModesFixture(t *testing.T, tokenMode bool, popup []byte) (*signinStartPhase, signinStartOutput, oauth.SigninCallbackRequest, time.Time) {
+	t.Helper()
 	p := signinOutputFixture(t)
-	p.input.TokenMode = tokenMode
+	p.input.TokenMode, p.input.Popup = tokenMode, popup
 	_, _, key, now := signinBrowserFixture(t)
 	p.input.Binding.PolicyID = "login"
 	s := p.service

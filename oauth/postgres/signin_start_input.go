@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -30,6 +31,9 @@ type signinStartInput struct {
 	// TokenMode is omitted for redirect starts so their stored input, and the
 	// state-proof caveat digest framed over it, stay byte-identical.
 	TokenMode bool `json:",omitempty"`
+	// Popup is the opener's acknowledgement commitment for a popup start,
+	// omitted otherwise for the same byte-identity reason as TokenMode.
+	Popup []byte `json:",omitempty"`
 }
 
 type signinStartPhase struct {
@@ -112,13 +116,26 @@ func (p *signinStartPhase) requestIntent() (identity.RequestIntent, error) {
 	return identity.NewRequestIntent([]identity.FeatureField{{Name: "profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.service.profile[:]}}, {Name: "input", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: mac.Sum(nil)}}})
 }
 
-// signinStartMode names the explicit token mode inside the MAC'd intent, so
-// one idempotency key cannot be replayed across modes; redirect stays empty.
+// signinStartMode names the explicit token or popup mode inside the MAC'd
+// intent, so one idempotency key cannot be replayed across modes or popup
+// commitments; redirect stays empty.
 func signinStartMode(r oauth.SigninStartRequest) string {
-	if r.TokenMode {
+	switch {
+	case r.TokenMode:
 		return "token"
+	case r.Popup != (oauth.PopupCommitment{}):
+		return "popup:" + base64.RawURLEncoding.EncodeToString(r.Popup[:])
+	default:
+		return ""
 	}
-	return ""
+}
+
+// signinStartPopup is the stored popup commitment, nil outside popup mode.
+func signinStartPopup(r oauth.SigninStartRequest) []byte {
+	if r.Popup == (oauth.PopupCommitment{}) {
+		return nil
+	}
+	return bytes.Clone(r.Popup[:])
 }
 
 func (p *signinStartPhase) inputAAD(k kernel.RequestKeyPreparationBinding) (envelope.Context, error) {
@@ -177,7 +194,7 @@ func (p *signinStartPhase) PrepareRequestKey(ctx context.Context, k kernel.Reque
 	if flow.Binding.ExpiresAt.Before(until) {
 		until = flow.Binding.ExpiresAt
 	}
-	input := signinStartInput{Binding: rpStoredBinding(b), Profile: s.profile, Flow: p.flowSum, Provider: string(r.Provider), Network: r.Network, Device: r.Device, Callback: callback.String(), ErrorCallback: failure.String(), Started: now, ValidUntil: until, GlobalVersion: directory.GlobalVersion, TenantVersion: directory.TenantVersion, Intent: fields, TokenMode: r.TokenMode}
+	input := signinStartInput{Binding: rpStoredBinding(b), Profile: s.profile, Flow: p.flowSum, Provider: string(r.Provider), Network: r.Network, Device: r.Device, Callback: callback.String(), ErrorCallback: failure.String(), Started: now, ValidUntil: until, GlobalVersion: directory.GlobalVersion, TenantVersion: directory.TenantVersion, Intent: fields, TokenMode: r.TokenMode, Popup: signinStartPopup(r)}
 	plain, err := json.Marshal(input)
 	if err != nil || len(plain) > 64<<10 {
 		return nil, identity.InvalidInputError{Field: "oauth_signin_input"}
@@ -210,7 +227,7 @@ func (p *signinStartPhase) restoreInput(ctx context.Context, key kernel.RequestK
 	}
 	fields, _ := intent.Fields()
 	callback, failure := p.request.Callback.URL(), p.request.ErrorCallback.URL()
-	if input.Provider != string(p.request.Provider) || input.Callback != callback.String() || input.ErrorCallback != failure.String() || input.Network != p.request.Network || input.Device != p.request.Device || input.TokenMode != p.request.TokenMode || !reflect.DeepEqual(input.Intent, fields) {
+	if input.Provider != string(p.request.Provider) || input.Callback != callback.String() || input.ErrorCallback != failure.String() || input.Network != p.request.Network || input.Device != p.request.Device || input.TokenMode != p.request.TokenMode || !bytes.Equal(input.Popup, signinStartPopup(p.request)) || !reflect.DeepEqual(input.Intent, fields) {
 		return identity.ConflictError{}
 	}
 	p.input = &input
