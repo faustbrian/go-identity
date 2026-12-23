@@ -119,7 +119,7 @@ func TestPhoneOTPTOTPFeatureRequiresExactExplicitVariant(t *testing.T) {
 			if err != nil || len(ops) != 1 {
 				t.Fatal("selected phone OTP completion operation missing", err)
 			}
-			r := httptest.NewRequest(http.MethodPost, "https://tenant.example/v1/mfa/totp-verify", strings.NewReader(body))
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://tenant.example/v1/mfa/totp-verify", strings.NewReader(body))
 			r.RequestURI, r.RemoteAddr = r.URL.RequestURI(), "127.0.0.1:4242"
 			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set("Origin", string(c.Origin))
@@ -134,10 +134,10 @@ func TestPhoneOTPTOTPFeatureRequiresExactExplicitVariant(t *testing.T) {
 			w := httptest.NewRecorder()
 			ops[0].Handler.ServeHTTP(w, r)
 			if variant == "phone-otp" {
-				if w.Code != 409 || owner.calls != 1 {
+				if w.Code != http.StatusConflict || owner.calls != 1 {
 					t.Fatal("explicit phone-otp variant did not reach its native replay observation", w.Code)
 				}
-			} else if w.Code != 400 || owner.calls != 0 || owner.reads != 0 || owner.rate.calls != 0 {
+			} else if w.Code != http.StatusBadRequest || owner.calls != 0 || owner.reads != 0 || owner.rate.calls != 0 {
 				t.Fatal("unselected primary or ambiguous variant reached native authority", w.Code)
 			}
 		})

@@ -54,7 +54,9 @@ func selectedBaseVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 		return wire
 	}
 	var definition map[string]any
-	_ = json.Unmarshal(wire.Definition, &definition)
+	if json.Unmarshal(wire.Definition, &definition) != nil || definition == nil {
+		return wire
+	}
 	if c.PasswordTOTPVerify != nil {
 		definition["description"] = definition["description"].(string) + " Password-origin completion uses the selected native owner. Singleton X-MFA-Variant: password selects it; it is the default only when magic-link login is absent."
 	}
