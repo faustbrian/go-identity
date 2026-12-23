@@ -21,6 +21,14 @@ type passkeyRemovalPhase struct {
 	authority  UserAuthorityAdmission
 	mode       string
 	removed    bool
+	compromise bool
+}
+
+func (p *passkeyRemovalPhase) retire(ctx context.Context, w Work, owner FeatureExecutionContributor, c identity.Command, credential identity.CredentialRef) error {
+	if p.compromise {
+		return w.CompromisePasskeyCredential(ctx, owner, c, credential, p.authority)
+	}
+	return w.RemovePasskeyCredential(ctx, owner, c, credential, p.authority)
 }
 
 func (*passkeyRemovalPhase) Descriptor() ContributorDescriptor {
@@ -48,13 +56,13 @@ func (p *passkeyRemovalPhase) ApplyFeature(ctx context.Context, w Work, c identi
 		owner = &passkeyRemovalPhase{}
 	}
 	if p.mode != "skip-removal" {
-		if err := w.RemovePasskeyCredential(ctx, owner, candidate, credential, p.authority); err != nil {
+		if err := p.retire(ctx, w, owner, candidate, credential); err != nil {
 			return identity.FeatureReceipt{}, err
 		}
 		p.removed = true
 	}
 	if p.mode == "duplicate" {
-		_ = w.RemovePasskeyCredential(ctx, p, c, credential, p.authority)
+		_ = p.retire(ctx, w, p, c, credential)
 	}
 	if p.mode == "native-failure" {
 		return identity.FeatureReceipt{}, identity.ForbiddenError{}
@@ -70,6 +78,9 @@ func (p *passkeyRemovalPhase) CheckFeatureCommit(ctx context.Context, w Work, c 
 	if p.mode == "final-check-failure" {
 		return identity.ForbiddenError{}
 	}
+	if p.compromise {
+		return w.CheckCompromisedPasskeyCredential(ctx, p, c, p.credential, p.authority)
+	}
 	return w.CheckRemovedPasskeyCredential(ctx, p, c, p.credential, p.authority)
 }
 func (*passkeyRemovalPhase) RecoverParticipant(context.Context, RecoveryWork) (RecoveryStatus, error) {
@@ -77,18 +88,36 @@ func (*passkeyRemovalPhase) RecoverParticipant(context.Context, RecoveryWork) (R
 }
 
 func TestPasskeyCredentialRemovalPostgres(t *testing.T) {
+	proveKernelPasskeyRetirement(t, passkeyRetirementCase{operation: "identity.passkey.delete", schemas: []string{"identity.passkey.delete.native-v1", "identity.passkey.delete.assertion-v1"}, optionsSchema: "identity.passkey.delete.options-v1", event: "identity.passkey.remove_credential", foreignEvent: "identity.passkey.mark_compromised"})
+}
+
+// Compromise shares the exact reference transition but only under the
+// signin-verify compromise schema and its own lifecycle; a removal lifecycle
+// or the ordinary signin schema cannot retire a reference.
+func TestPasskeyCredentialCompromisePostgres(t *testing.T) {
+	proveKernelPasskeyRetirement(t, passkeyRetirementCase{operation: "identity.passkey.signin-verify", schemas: []string{"identity.passkey.signin-verify.compromise-v1"}, optionsSchema: "identity.passkey.signin-verify.native-v1", event: "identity.passkey.mark_compromised", foreignEvent: "identity.passkey.remove_credential", compromise: true})
+}
+
+type passkeyRetirementCase struct {
+	operation, optionsSchema, event, foreignEvent string
+	schemas                                       []string
+	compromise                                    bool
+}
+
+func proveKernelPasskeyRetirement(t *testing.T, retirement passkeyRetirementCase) {
+	t.Helper()
 	ctx, pool, repo := anonymousKernelDatabase(t)
-	for _, schema := range []string{"identity.passkey.delete.native-v1", "identity.passkey.delete.assertion-v1"} {
+	for _, schema := range retirement.schemas {
 		t.Run(schema, func(t *testing.T) {
 			for _, mode := range []string{"commit", "options-schema", "foreign-schema", "foreign-version", "foreign-lifecycle", "foreign-index", "reconstructed-command", "changed-reference", "foreign-owner", "unknown-field", "duplicate", "already-disabled", "stale-reference", "stale-authority", "banned", "skip-removal", "altered-successor", "native-failure", "audit-failure", "outbox-failure", "final-check-failure"} {
 				t.Run(mode, func(t *testing.T) {
-					p := &passkeyRemovalPhase{mode: mode}
-					op := identity.FeatureOperation{Owner: "passkey", OperationID: "identity.passkey.delete", SchemaID: schema, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
+					p := &passkeyRemovalPhase{mode: mode, compromise: retirement.compromise}
+					op := identity.FeatureOperation{Owner: "passkey", OperationID: retirement.operation, SchemaID: schema, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 					switch mode {
 					case "options-schema":
-						op.SchemaID = "identity.passkey.delete.options-v1"
+						op.SchemaID = retirement.optionsSchema
 					case "foreign-schema":
-						op.SchemaID = "identity.passkey.delete.unselected-v1"
+						op.SchemaID = retirement.operation + ".unselected-v1"
 					case "foreign-version":
 						op.SchemaVersion = 2
 					}
@@ -125,12 +154,16 @@ func TestPasskeyCredentialRemovalPostgres(t *testing.T) {
 					if _, err := pool.Raw().Exec(ctx, `INSERT INTO identity.credential_references(tenant_id,user_id,credential_id,kind,owner,version,enabled) VALUES($1,$2,$3,2,'passkey',$4,$5)`, string(b.TenantID), string(b.UserID), b.RecordID, version, enabled); err != nil {
 						t.Fatal(err)
 					}
-					fields, err := PasskeyCredentialRemovalFields(p.credential, p.authority)
+					fieldsFor, prefix := PasskeyCredentialRemovalFields, "passkey-removal-reference."
+					if retirement.compromise {
+						fieldsFor, prefix = PasskeyCredentialCompromiseFields, "passkey-compromise-reference."
+					}
+					fields, err := fieldsFor(p.credential, p.authority)
 					if err != nil {
 						t.Fatal(err)
 					}
 					if mode == "unknown-field" {
-						fields = append(fields, identity.FeatureField{Name: "passkey-removal-reference.unselected", Value: identity.FeatureValue{Kind: identity.FeatureBool}})
+						fields = append(fields, identity.FeatureField{Name: prefix + "unselected", Value: identity.FeatureValue{Kind: identity.FeatureBool}})
 					}
 					p.command = featureCodecCommand(t, identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: fields})
 					auditing := &anonymousCreationAuditPhase{recoveryAuditPhase: recoveryAuditPhase{domainAuditPhase: domainAuditPhase{fail: mode == "audit-failure"}}}
@@ -145,14 +178,14 @@ func TestPasskeyCredentialRemovalPostgres(t *testing.T) {
 					}
 					_, _, plan := featurePlanFixture(t)
 					plan.Contributors, plan.Feature, plan.SubjectType = registry.Descriptors(), &FeatureRegistration{Contributor: p.Descriptor(), Operation: op}, "credential"
-					plan.Lifecycle = &LifecyclePlan{EventType: "identity.passkey.remove_credential", BeforeVersion: 9, AfterVersion: 10}
+					plan.Lifecycle = &LifecyclePlan{EventType: retirement.event, BeforeVersion: 9, AfterVersion: 10}
 					if mode == "foreign-lifecycle" {
-						plan.Lifecycle.EventType = "identity.passkey.mark_compromised"
+						plan.Lifecycle.EventType = retirement.foreignEvent
 					}
 					if mode == "foreign-index" {
 						plan.Lifecycle.EventIndex = 1
 					}
-					plan.Audits[0].EventType, plan.Audits[0].RetentionClass = "identity.passkey.remove_credential", "protected"
+					plan.Audits[0].EventType, plan.Audits[0].RetentionClass = retirement.event, "protected"
 					seed, err := securityMutationAudit(ctx, b, 9, 10, time.Now().UTC().Truncate(time.Microsecond), "committed", plan.Audits[0].EventType, plan.SubjectType, b.RecordID, "protected", true)
 					if err != nil {
 						t.Fatal(err)

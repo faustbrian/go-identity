@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `Work.CompromisePasskeyCredential`, `CheckCompromisedPasskeyCredential`
+  and `PasskeyCredentialCompromiseFields`. A passkey signin whose verified
+  assertion proves a cloned authenticator disables and advances the exact
+  reference under the `identity.passkey.signin-verify.compromise-v1` schema and
+  the `identity.passkey.mark_compromised` lifecycle, sharing removal's fences.
+
 - Add `PlatformCatalogSetup.BootstrapAdministrator`, the out-of-band
   `identity.platform.bootstrap-administrator` operation, never routed. A
   one-time capability whose SHA-256 the deployment provisions
