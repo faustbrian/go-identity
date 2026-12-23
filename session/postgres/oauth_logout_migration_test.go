@@ -132,6 +132,7 @@ func TestOAuthLogoutMigrationRejectsInvalidAllocationAndPredecessor(t *testing.T
 	}
 
 	var invalid identity.InvalidInputError
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
 	if history, err := valid.Load(nil); !errors.As(err, &invalid) || history != nil {
 		t.Fatal("nil context produced migrations", err)
 	}
