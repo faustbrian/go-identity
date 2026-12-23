@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/oauth"
@@ -238,5 +239,60 @@ func TestPopupCallbackStateMustAgreeWithRaw(t *testing.T) {
 		if samePopupCallbackState(context.Background(), sealed, parsed) {
 			t.Fatalf("%s agreed with the sealed Raw state", name)
 		}
+	}
+}
+
+// PopupCallback refuses a transport callback that disagrees with the Raw
+// query in variant or state, or a Raw query without state, before any read:
+// this service has no pool, so reaching the transaction lookup would surface
+// as UnavailableError, not ForbiddenError.
+func TestPopupCallbackRefusesDisagreementBeforeAnyRead(t *testing.T) {
+	p, out, r, _ := signinCallbackModeFixture(t, false)
+	profile := r.Callback.Profile()
+	service := &SigninCompletionService{start: p.service}
+	service.start.config.MaximumDuration = time.Second
+	encode := func(values url.Values) string {
+		values.Set("iss", profile.Issuer)
+		return values.Encode()
+	}
+	transport := func(raw string) oauth.SigninCallbackRequest {
+		t.Helper()
+		callback, err := oauth.ParseQueryCallback(context.Background(), raw, profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(callback.Destroy)
+		request := r
+		request.Callback = callback
+		return request
+	}
+	other := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	code := encode(url.Values{"code": {"sealed-code"}, "state": {out.Binding.State}})
+	denial := encode(url.Values{"error": {"access_denied"}, "state": {out.Binding.State}})
+	for name, test := range map[string]struct{ raw, parsed string }{
+		"raw code, transport denial":  {code, denial},
+		"raw denial, transport code":  {denial, code},
+		"same variant, another state": {code, encode(url.Values{"code": {"sealed-code"}, "state": {other}})},
+		"same denial, another state":  {denial, encode(url.Values{"error": {"access_denied"}, "state": {other}})},
+		"raw without state":           {encode(url.Values{"code": {"sealed-code"}}), code},
+		"raw with an empty state":     {encode(url.Values{"code": {"sealed-code"}, "state": {""}}), code},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := service.PopupCallback(context.Background(), oauth.PopupCallbackRequest{Signin: transport(test.parsed), Raw: test.raw})
+			var forbidden identity.ForbiddenError
+			if !errors.As(err, &forbidden) {
+				t.Fatal("disagreeing popup callback not refused before any read", err)
+			}
+		})
+	}
+	// Control: an agreeing callback passes the wiring and reaches the lookup,
+	// which this pool-less service can only report as unavailable.
+	_, err := service.PopupCallback(context.Background(), oauth.PopupCallbackRequest{Signin: transport(code), Raw: code})
+	var unavailable identity.UnavailableError
+	if !errors.As(err, &unavailable) {
+		t.Fatal("agreeing popup callback did not reach the transaction lookup", err)
+	}
+	if samePopupCallbackState(context.Background(), oauth.Callback{}, transport(code).Callback) {
+		t.Fatal("an empty sealed callback agreed with the transport state")
 	}
 }
