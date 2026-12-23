@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	migrations "github.com/faustbrian/go-migrations/v3"
 	migrationpg "github.com/faustbrian/go-migrations/v3/postgres"
 	organization "github.com/faustbrian/go-organization"
+	organizationpg "github.com/faustbrian/go-organization/postgres"
 )
 
 const archiveActor = "organization-archive-worker"
@@ -26,9 +28,9 @@ const archiveNamespace = "organization-archive-maintenance"
 // archivePolicy admits only the archive revoker's service actor for its one
 // organization, and defers every other decision to the base policy.
 type archivePolicy struct {
-	base   authorization.Service
-	org    organization.ID
-	denied *atomic.Bool
+	base    authorization.Service
+	allowed *sync.Map
+	denied  *atomic.Bool
 }
 
 func (p archivePolicy) Evaluate(ctx context.Context, r authorization.Request) (authorization.Decision, error) {
@@ -37,7 +39,7 @@ func (p archivePolicy) Evaluate(ctx context.Context, r authorization.Request) (a
 	}
 	const action = "identity.apikey.organization-archive-revoke"
 	allow := ctx.Err() == nil && !p.denied.Load() && r.Tenant == baselineTenant && r.Action == action &&
-		(r.Resource.Type == "organization" && string(r.Resource.ID) == string(p.org) ||
+		(r.Resource.Type == "organization" && p.admits(string(r.Resource.ID)) ||
 			r.Resource.Type == "identity.request-admission" && r.Resource.ID == action ||
 			r.Resource.Type == "identity.anonymous-flow")
 	outcome := authorization.Deny
@@ -47,11 +49,19 @@ func (p archivePolicy) Evaluate(ctx context.Context, r authorization.Request) (a
 	return authorization.Decision{Outcome: outcome}, ctx.Err()
 }
 
+func (p archivePolicy) admits(id string) bool {
+	_, ok := p.allowed.Load(id)
+	return ok
+}
+
 type archiveFixture struct {
 	native  nativeConsumerFixture
+	org     *organizationpg.Service
 	primary *apikeypg.Service
 	revoker *apikeypg.OrganizationArchiveRevoker
 	id      organization.ID
+	allowed *sync.Map
+	members *sync.Map
 	denied  *atomic.Bool
 }
 
@@ -77,12 +87,14 @@ func setupOrganizationArchive(t *testing.T) archiveFixture {
 	if _, err := runner.Up(f.ctx); err != nil {
 		t.Fatal("organization archive checkpoint migration", err)
 	}
+	installMetadataPages(t, f, true)
 	subject, err := identity.NewSubjectID()
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := organization.ID(subject)
-	org, repository, config := organizationKeyOwners(t, f, id)
+	members := &sync.Map{}
+	org, repository, config := organizationKeyOwners(t, f, id, members)
 	create, err := org.PrepareCreate(f.ctx, organization.CreateRequest{Authentication: organization.Authentication{TenantID: f.caller.TenantID, Bearer: f.caller.Bearer}, CommandID: commandID(t), ID: id, Slug: "organization-archive", Name: "Archived key owner", CorrelationID: "org-archive-create"}, "192.0.2.21")
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +103,9 @@ func setupOrganizationArchive(t *testing.T) archiveFixture {
 		t.Fatal("organization creation", err)
 	}
 	var denied atomic.Bool
-	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "organization-archive", Revision: 9, Evaluator: archivePolicy{base: config.Authorization, org: id, denied: &denied}})
+	allowed := &sync.Map{}
+	allowed.Store(string(id), true)
+	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "organization-archive", Revision: 9, Evaluator: archivePolicy{base: config.Authorization, allowed: allowed, denied: &denied}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,13 +137,18 @@ func setupOrganizationArchive(t *testing.T) archiveFixture {
 	if err := revoker.CheckSchema(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	return archiveFixture{native: f, primary: primary, revoker: revoker, id: id, denied: &denied}
+	return archiveFixture{native: f, org: org, primary: primary, revoker: revoker, id: id, allowed: allowed, members: members, denied: &denied}
 }
 
 func (x archiveFixture) issue(t *testing.T, label string) apikey.Record {
 	t.Helper()
+	return x.issueFor(t, x.id, label)
+}
+
+func (x archiveFixture) issueFor(t *testing.T, org organization.ID, label string) apikey.Record {
+	t.Helper()
 	key, _ := identity.NewIdempotencyKey([]byte("org-archive-" + label))
-	issued, err := x.primary.CreateOrganization(x.native.ctx, apikey.OrganizationCreateRequest{CreateRequest: apikey.CreateRequest{Authentication: x.native.caller, IdempotencyKey: key, Name: label, Permissions: []string{"invoice.read"}, ExpiresAt: time.Now().UTC().Add(48 * time.Hour).Truncate(time.Microsecond), Network: "192.0.2.21"}, OrganizationID: apikey.OrganizationID(x.id)})
+	issued, err := x.primary.CreateOrganization(x.native.ctx, apikey.OrganizationCreateRequest{CreateRequest: apikey.CreateRequest{Authentication: x.native.caller, IdempotencyKey: key, Name: label, Permissions: []string{"invoice.read"}, ExpiresAt: time.Now().UTC().Add(48 * time.Hour).Truncate(time.Microsecond), Network: "192.0.2.21"}, OrganizationID: apikey.OrganizationID(org)})
 	if err != nil {
 		t.Fatal("organization key issuance", label, err)
 	}
@@ -185,9 +204,33 @@ func TestOrganizationArchiveDeniesVerificationBeforeRevocation(t *testing.T) {
 
 func (x archiveFixture) setState(t *testing.T, state string) {
 	t.Helper()
+	x.setStateFor(t, x.id, state)
+}
+
+// createOrganization adds another organization owned by the fixture caller.
+func (x archiveFixture) createOrganization(t *testing.T, slug string) organization.ID {
+	t.Helper()
+	subject, err := identity.NewSubjectID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := organization.ID(subject)
+	x.members.Store(string(id), true)
+	create, err := x.org.PrepareCreate(x.native.ctx, organization.CreateRequest{Authentication: organization.Authentication{TenantID: x.native.caller.TenantID, Bearer: x.native.caller.Bearer}, CommandID: commandID(t), ID: id, Slug: slug, Name: "Archive sweep " + slug, CorrelationID: "org-archive-sweep"}, "192.0.2.21")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := x.org.Execute(x.native.ctx, create); err != nil || out.Receipt.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("organization creation", slug, err)
+	}
+	return id
+}
+
+func (x archiveFixture) setStateFor(t *testing.T, id organization.ID, state string) {
+	t.Helper()
 	// The organization's own lifecycle trigger advances the credential epoch
 	// on archive; the native archive journey is proven in the Reference.
-	if _, err := x.native.pool.Raw().Exec(x.native.ctx, `UPDATE organization.organizations SET state=$3,version=version+1 WHERE tenant_id=$1 AND organization_id=$2`, baselineTenant, string(x.id), state); err != nil {
+	if _, err := x.native.pool.Raw().Exec(x.native.ctx, `UPDATE organization.organizations SET state=$3,version=version+1 WHERE tenant_id=$1 AND organization_id=$2`, baselineTenant, string(id), state); err != nil {
 		t.Fatal("organization lifecycle change", state, err)
 	}
 }

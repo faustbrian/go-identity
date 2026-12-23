@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,6 +34,19 @@ type organizationKeyConsumerPolicy struct {
 	base         *baselineEvaluator
 	org          organization.ID
 	beforeCreate func(context.Context) error
+	// members optionally admits further organizations the consumer manages.
+	members *sync.Map
+}
+
+func (p organizationKeyConsumerPolicy) manages(id authorization.ResourceID) bool {
+	if id == authorization.ResourceID(p.org) {
+		return true
+	}
+	if p.members == nil {
+		return false
+	}
+	_, ok := p.members.Load(string(id))
+	return ok
 }
 
 func (p organizationKeyConsumerPolicy) Evaluate(ctx context.Context, r authorization.Request) (authorization.Decision, error) {
@@ -40,10 +54,10 @@ func (p organizationKeyConsumerPolicy) Evaluate(ctx context.Context, r authoriza
 	if err != nil || string(r.Tenant) != baselineTenant || r.Subject.ID == "" {
 		return decision, err
 	}
-	if r.Subject.Kind == authorization.SubjectUser && strings.HasPrefix(string(r.Action), "identity.organization.") && (r.Resource.Type == "organization" && r.Resource.ID == authorization.ResourceID(p.org) || r.Resource.Type == "identity.user" && string(r.Resource.ID) == string(r.Subject.ID)) {
+	if r.Subject.Kind == authorization.SubjectUser && strings.HasPrefix(string(r.Action), "identity.organization.") && (r.Resource.Type == "organization" && p.manages(r.Resource.ID) || r.Resource.Type == "identity.user" && string(r.Resource.ID) == string(r.Subject.ID)) {
 		decision.Outcome = authorization.Allow
 	}
-	if (r.Subject.Kind == authorization.SubjectUser || r.Subject.Kind == authorization.SubjectAPIKey) && r.Resource.Type == "organization-api-key" && r.Resource.ID == authorization.ResourceID(p.org) {
+	if (r.Subject.Kind == authorization.SubjectUser || r.Subject.Kind == authorization.SubjectAPIKey) && r.Resource.Type == "organization-api-key" && p.manages(r.Resource.ID) {
 		switch r.Action {
 		case "identity.apikey.create", "identity.apikey.rotate", "identity.apikey.delete", "identity.apikey.update", "identity.apikey.import", "invoice.read", "invoice.write":
 			if r.Action == "identity.apikey.create" && p.beforeCreate != nil {
@@ -63,7 +77,9 @@ func (p organizationKeyConsumerPolicy) Evaluate(ctx context.Context, r authoriza
 	return decision, nil
 }
 
-func organizationKeyOwners(t *testing.T, f nativeConsumerFixture, id organization.ID) (*organizationpg.Service, *organizationpg.Repository, apikeypg.ServiceConfig) {
+// members, when given, admits further organizations the caller may create and
+// manage keys for.
+func organizationKeyOwners(t *testing.T, f nativeConsumerFixture, id organization.ID, members ...*sync.Map) (*organizationpg.Service, *organizationpg.Repository, apikeypg.ServiceConfig) {
 	t.Helper()
 	config := f.config
 	legacy := config.Configuration.Spec()
@@ -82,7 +98,7 @@ func organizationKeyOwners(t *testing.T, f nativeConsumerFixture, id organizatio
 		}
 		return nil
 	}
-	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "organization-key-consumer", Revision: 9, Evaluator: organizationKeyConsumerPolicy{base: &baselineEvaluator{deniedGrant: f.deniedGrant, deniedManagement: f.deniedManagement}, org: id}})
+	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "organization-key-consumer", Revision: 9, Evaluator: organizationKeyConsumerPolicy{base: &baselineEvaluator{deniedGrant: f.deniedGrant, deniedManagement: f.deniedManagement}, org: id, members: firstMembers(members)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -631,4 +647,11 @@ func TestOrganizationKeyNarrowIsAtomicAndCannotExpand(t *testing.T) {
 	if _, err := service.CreateOrganization(f.ctx, request); err != nil {
 		t.Fatal("one key's narrowing denied independent current-authorized creation", err)
 	}
+}
+
+func firstMembers(members []*sync.Map) *sync.Map {
+	if len(members) == 0 {
+		return nil
+	}
+	return members[0]
 }

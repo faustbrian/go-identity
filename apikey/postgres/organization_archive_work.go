@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"reflect"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/faustbrian/go-audit"
 	authority "github.com/faustbrian/go-authorization/v3/postgres"
@@ -186,7 +188,20 @@ func (p *organizationArchivePhase) ApplyFeature(ctx context.Context, w kernel.Wo
 		core.CursorConfiguration, core.CursorKey, core.Processed, core.Revoked = prior.CursorConfiguration, prior.CursorKey, prior.Processed, prior.Revoked
 	}
 	limit := int(p.owner.config.BatchSize)
-	rows, err := w.Query(ctx, `SELECT configuration_id,key_id,record FROM identity_api_keys.keys WHERE tenant_id=$1 AND organization_id=$2 AND (configuration_id,key_id)>($3,$4) ORDER BY configuration_id,key_id LIMIT $5 FOR UPDATE`, string(p.request.TenantID), string(p.request.OrganizationID), core.CursorConfiguration, string(core.CursorKey), int64(limit)+1)
+	// Page only keys of a present configuration this revoker decodes: a key of
+	// any other configuration (a leftover profile) stays denied by the epoch
+	// and is never read, so it cannot poison a batch. Work.Query takes no
+	// arrays, so the IN list carries one placeholder per configuration.
+	args := []any{string(p.request.TenantID), string(p.request.OrganizationID), core.CursorConfiguration, string(core.CursorKey), int64(limit) + 1}
+	placeholders := make([]string, 0, len(present))
+	for _, l := range present {
+		args = append(args, l.id)
+		placeholders = append(placeholders, "$"+strconv.Itoa(len(args)))
+	}
+	if len(placeholders) == 0 {
+		placeholders = append(placeholders, "NULL")
+	}
+	rows, err := w.Query(ctx, `SELECT configuration_id,key_id,record FROM identity_api_keys.keys WHERE tenant_id=$1 AND organization_id=$2 AND configuration_id IN (`+strings.Join(placeholders, ",")+`) AND (configuration_id,key_id)>($3,$4) ORDER BY configuration_id,key_id LIMIT $5 FOR UPDATE`, args...)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
 	}

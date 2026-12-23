@@ -12,7 +12,10 @@
   go-organization credential-epoch reader. `RevokeOrganization` drives one
   organization to completion; the revoker is a go-organization lifecycle
   observer for committed archives, and `ReconcileOrganizationArchives` is the
-  paged recovery sweep for drives lost to a crash.
+  paged recovery sweep for drives lost to a crash. A failing organization is
+  reported in the sweep's `Failed` list without stopping the page,
+  never-archived organizations cost no batch, and the revoker requires the
+  organization metadata index.
 
 - Support the `PermissionReductionRevoke` disposition for modern user and
   organization keys. The reduction stores revoke the key (deny-all grant,

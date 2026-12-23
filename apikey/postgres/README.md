@@ -636,14 +636,27 @@ replays the original batch. A stale checkpoint returns `identity.ConflictError`,
 also when the credential epoch advanced between batches: re-observe the current
 epoch, restart at its stored checkpoint (zero for a new epoch) under a new
 command ID, and never retry the conflicting checkpoint. An unknown
-commit returns `ErrOrganizationArchiveOutcomeUnknown` for a retry. Install the
-optional organization metadata index for large organizations.
+commit returns `ErrOrganizationArchiveOutcomeUnknown` for a retry. Install
+`OrganizationMetadataMigrationSource` too: the revoker requires its index.
+
+Batches page only keys of a present configuration the revoker decodes; a key
+of another configuration stays denied by the epoch and is never read.
+`CheckSchema` also requires `OrganizationMetadataMigrationSource`'s index,
+which serves both the batches and the sweep below.
 
 `RevokeOrganization` drives one organization to `Complete` from its stored
-checkpoint, re-reading it after a concurrent batch. The revoker is also a
-go-organization `LifecycleObserver`: pass it in
+checkpoint, re-reading it after a concurrent batch and returning
+`identity.ConflictError` after four conflicts in a row. An organization whose
+credential epoch never advanced, or whose row is gone, has no stale keys and
+returns at once with no batch, event or audit. Each batch is bounded by
+`MaximumDuration`; the drive as a whole only by the caller's context. The
+revoker is also a go-organization `LifecycleObserver`: pass it in
 `ServiceConfig.LifecycleObservers` and every committed archive drives it,
 best-effort, after the archive returns. That drive can be lost to a crash, a
 timeout or withdrawn authority, so also run `ReconcileOrganizationArchives`
-after startup and periodically: it pages the organizations that own keys by
-ID, drives each to completion and returns the next cursor, empty when done.
+after startup and periodically. It pages up to `limit` (1..256) organizations
+that own keys by ID and drives each. A failing organization never stops the
+page: it is listed in `Failed`, its error is joined into the returned error,
+and `Next` still moves past the page, so retry the listed organizations with
+`RevokeOrganization` or on a later sweep. `Next` is empty when done; if the
+caller's context ends mid-page, `Next` names the last organization finished.

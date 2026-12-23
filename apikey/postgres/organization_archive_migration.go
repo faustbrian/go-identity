@@ -37,7 +37,8 @@ const organizationArchiveCheckpointSQL = `CREATE TABLE identity_api_keys.organiz
  PRIMARY KEY(tenant_id,organization_id,credential_version)
 );`
 
-// CheckSchema only observes the selected table; it never provisions or repairs.
+// CheckSchema only observes the selected checkpoint table and the required
+// organization metadata index; it never provisions or repairs.
 func (s *OrganizationArchiveRevoker) CheckSchema(ctx context.Context) error {
 	if s == nil || ctx == nil {
 		return apikey.ErrInvalid
@@ -46,6 +47,15 @@ func (s *OrganizationArchiveRevoker) CheckSchema(ctx context.Context) error {
 	defer cancel()
 	var present bool
 	if err := s.primary.pool.Raw().QueryRow(call, `SELECT to_regclass('identity_api_keys.organization_archive_checkpoints') IS NOT NULL`).Scan(&present); err != nil {
+		return nativeError(call, err)
+	}
+	if !present {
+		return apikey.ErrDenied
+	}
+	// The drive and the sweep page organization keys by (tenant_id,
+	// organization_id, configuration_id, key_id); without the organization
+	// metadata index both scan the whole key table.
+	if err := s.primary.pool.Raw().QueryRow(call, `SELECT to_regclass('identity_api_keys.identity_api_keys_metadata_org_page') IS NOT NULL`).Scan(&present); err != nil {
 		return nativeError(call, err)
 	}
 	if !present {
