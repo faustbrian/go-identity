@@ -126,7 +126,9 @@ func TestObservedCaptchaIssuerAuditsOnlyFreshVerificationDenial(t *testing.T) {
 					cancelCaller()
 					return fact, context.Canceled
 				case "expired":
-					fact.ExpiresAt = now
+					// A well-formed window that has ended; an empty window is
+					// an adapter fault, not an expired response.
+					fact.ObservedAt, fact.ExpiresAt = now.Add(-time.Second), now
 				case "below-score":
 					fact.Provider, fact.APIProfile, fact.API, fact.Version, fact.Tier = "recaptcha", "classic_siteverify/v3", "classic_siteverify", "v3", "standard"
 					fact.ScoreAvailable, fact.Score = true, 0.2

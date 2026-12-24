@@ -103,7 +103,16 @@ func TestCaptchaIssueObservingSeparatesFaultsFromClientRefusals(t *testing.T) {
 		"hostname not allowed":  {func(o *CaptchaObservation, _ CaptchaVerificationRequest) { o.Hostname.Value = "other.example" }, false},
 		"action mismatch":       {func(o *CaptchaObservation, _ CaptchaVerificationRequest) { o.Action.Value = "other-action" }, false},
 		"score below threshold": {func(o *CaptchaObservation, _ CaptchaVerificationRequest) { o.Score = 0 }, false},
-		"expired response":      {func(o *CaptchaObservation, _ CaptchaVerificationRequest) { o.ExpiresAt = o.ObservedAt }, false},
+		"expired response": {func(o *CaptchaObservation, _ CaptchaVerificationRequest) {
+			o.ChallengeTime, o.ObservedAt, o.ExpiresAt = o.ObservedAt.Add(-3*time.Second), o.ObservedAt.Add(-2*time.Second), o.ObservedAt.Add(-time.Second)
+		}, false},
+		"adapter clock ahead": {func(o *CaptchaObservation, _ CaptchaVerificationRequest) {
+			o.ObservedAt = o.ObservedAt.Add(time.Minute)
+		}, true},
+		"malformed window": {func(o *CaptchaObservation, _ CaptchaVerificationRequest) { o.ExpiresAt = o.ObservedAt }, true},
+		"adapter lifetime too long": {func(o *CaptchaObservation, _ CaptchaVerificationRequest) {
+			o.ExpiresAt = o.ObservedAt.Add(24 * time.Hour)
+		}, true},
 		"challenge too old": {func(o *CaptchaObservation, _ CaptchaVerificationRequest) {
 			o.ChallengeTime = o.ObservedAt.Add(-24 * time.Hour)
 		}, false},

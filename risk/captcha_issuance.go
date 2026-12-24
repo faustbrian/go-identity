@@ -680,7 +680,12 @@ func (s CaptchaEvidenceIssuer) admitFacts(i CaptchaEvidenceIntent, f CaptchaObse
 	if c.Capabilities.Hostname && (!captchaHostname(f.Hostname.Value) || !slices.Contains(c.Hostnames, f.Hostname.Value)) || c.Capabilities.Origin && (!captchaOrigin(f.Origin.Value) || !slices.Contains(c.Origins, f.Origin.Value)) || c.Capabilities.Action && f.Action.Value != c.ExpectedAction || c.ScoreThreshold != nil && f.Score < *c.ScoreThreshold {
 		return time.Time{}, captchaDefinite
 	}
-	if f.ObservedAt.After(now) || !f.ExpiresAt.After(f.ObservedAt) || f.ExpiresAt.Sub(f.ObservedAt) > c.Lifetime || !now.Before(f.ExpiresAt) {
+	// An adapter clock ahead of the issuer, a malformed window, or an adapter
+	// lifetime above the issuer's would refuse every user: faults.
+	if f.ObservedAt.After(now) || !f.ExpiresAt.After(f.ObservedAt) || f.ExpiresAt.Sub(f.ObservedAt) > c.Lifetime {
+		return time.Time{}, captchaFault
+	}
+	if !now.Before(f.ExpiresAt) {
 		return time.Time{}, captchaDefinite
 	}
 	// The callback cannot renew validity by reporting completion as its read
