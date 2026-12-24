@@ -267,6 +267,18 @@ func newSigninRecoveryHandler(c SigninRecoveryConfig, middleware []identityhttp.
 			a.out.CommandID = result.Issuance.CommandID
 			a.out.CommitOutcome = outcome(result.Issuance.CommitOutcome)
 			a.out.Recovery = &SigninRecovery{SendCommandID: original.SendCommandID, Attempt: SigninAttempt{CommandID: original.Attempt.CommandID, TenantID: original.Attempt.TenantID, AttemptID: string(original.Attempt.AttemptID), Fingerprint: string(original.Attempt.Fingerprint), FingerprintKeyVersion: original.Attempt.FingerprintKeyVersion}, ExpectedVersion: original.ExpectedVersion, DigestKeyVersion: original.DigestKeyVersion, ScopeDigest: original.ScopeDigest}
+			// The original's definite generic denial recovers as the same typed
+			// 403, so one outcome never has two answers. A wrong code and a
+			// refused factor state recover identically.
+			// The receipt already matches the exact original correlation above,
+			// so a not-committed receipt with a kernel denial (ForbiddenError) or
+			// the issuer's NotCommittedError is that original's denial.
+			var notCommitted identity.NotCommittedError
+			var forbidden identity.ForbiddenError
+			if err != nil && (errors.As(err, &notCommitted) || errors.As(err, &forbidden)) && r.Context().Err() == nil && result.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted {
+				signinResponse(w, a, http.StatusForbidden, "denied")
+				return
+			}
 			if err != nil || r.Context().Err() != nil || result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted && result.Issuance.CommitOutcome != identity.CommitOutcomeNotCommitted {
 				signinResponse(w, a, 503, "unavailable")
 				return

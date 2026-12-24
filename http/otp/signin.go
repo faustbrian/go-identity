@@ -352,6 +352,14 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				}
 				out.Recovery = &SigninRecovery{SendCommandID: b.SendCommandID, Attempt: SigninAttempt{CommandID: b.Attempt.CommandID, TenantID: b.Attempt.TenantID, AttemptID: string(b.Attempt.AttemptID), Fingerprint: string(b.Attempt.Fingerprint), FingerprintKeyVersion: b.Attempt.FingerprintKeyVersion}, ExpectedVersion: b.ExpectedVersion, DigestKeyVersion: b.DigestKeyVersion, ScopeDigest: b.ScopeDigest}
 			}
+			// A definite generic denial: the attempt was charged and its journal
+			// ended not committed. A wrong code, an MFA-enrolled recipient and a
+			// refused factor state all reach here identically, recovery included.
+			var notCommitted identity.NotCommittedError
+			if err != nil && errors.As(err, &notCommitted) && ctx.Err() == nil && out.CommandID != "" && result.Issuance.CommandID == out.CommandID && out.Recovery != nil && result.Issuance.CommitOutcome == identity.CommitOutcomeNotCommitted && !result.Issuance.Replayed {
+				respond(http.StatusForbidden, "denied")
+				return
+			}
 			if err != nil || ctx.Err() != nil || out.CommandID == "" || result.Issuance.CommandID != out.CommandID || out.Recovery == nil || result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted || result.Issuance.Replayed {
 				respond(503, "unavailable")
 				return

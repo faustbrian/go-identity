@@ -215,7 +215,7 @@ func FuzzSigninRecoveryClosedInput(f *testing.F) {
 }
 
 func TestSigninRecoveryCannotDiscloseForeignOrRetryFailure(t *testing.T) {
-	for _, mode := range []string{"foreign-command", "foreign-recovery", "fresh", "panic", "cancel", "session-control", "session-length", "not-committed"} {
+	for _, mode := range []string{"foreign-command", "foreign-recovery", "fresh", "panic", "cancel", "session-control", "session-length", "not-committed", "denied"} {
 		t.Run(mode, func(t *testing.T) {
 			c, o, body, result := recoveryFixture(t)
 			r := recoveryRequest(body)
@@ -241,6 +241,10 @@ func TestSigninRecoveryCannotDiscloseForeignOrRetryFailure(t *testing.T) {
 				case "not-committed":
 					result.Issuance.CommitOutcome = identity.CommitOutcomeNotCommitted
 					result.SessionID = ""
+				case "denied":
+					result.Issuance.CommitOutcome = identity.CommitOutcomeNotCommitted
+					result.SessionID = ""
+					return result, identity.NotCommittedError{CommandID: result.Issuance.CommandID}
 				}
 				return result, nil
 			}
@@ -253,6 +257,12 @@ func TestSigninRecoveryCannotDiscloseForeignOrRetryFailure(t *testing.T) {
 			want := 503
 			if mode == "not-committed" {
 				want = 200
+			}
+			if mode == "denied" {
+				want = http.StatusForbidden
+				if out := w.Body.String(); !strings.Contains(out, `"error":"denied"`) || !strings.Contains(out, `"commitOutcome":"not_committed"`) {
+					t.Fatal("a recovered denial was not the typed 403", out)
+				}
 			}
 			var out otphttp.SigninResponse
 			json.Unmarshal(w.Body.Bytes(), &out)

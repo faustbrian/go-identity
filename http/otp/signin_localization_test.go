@@ -28,7 +28,7 @@ func signinLocalization(t *testing.T) otphttp.SigninLocalizationConfig {
 	config := otphttp.SigninLocalizationConfig{DefaultLocale: "en"}
 	for _, locale := range []string{"en", "fi"} {
 		var messages []i18n.Message
-		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable"} {
+		for _, code := range []string{"invalid_request", "denied", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable"} {
 			messages = append(messages, i18n.Message{ID: i18n.MessageID("identity.otp.signin." + code), Template: locale + ": " + code})
 		}
 		catalog, err := i18n.NewCatalog(locale, messages)

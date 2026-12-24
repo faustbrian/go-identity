@@ -307,6 +307,42 @@ func TestSigninPreparedRecoverySurvivesBeforeIssuance(t *testing.T) {
 		t.Fatal("lost prepared native recovery before issuance")
 	}
 }
+
+// A definite denial (charged, journal not committed, recovery present) is the
+// generic 403 denial; the same failure with any other outcome stays 503.
+func TestSigninDefiniteDenialIsGenericForbidden(t *testing.T) {
+	for name, outcome := range map[string]identity.CommitOutcome{"denied": identity.CommitOutcomeNotCommitted, "unknown": identity.CommitOutcomeUnknown} {
+		c, s, body := fixture(t)
+		s.result = func(_ context.Context, r otp.SigninRequest) (otp.SigninResult, error) {
+			out := issuance(t, c, r)
+			b, _ := out.Recovery.Bindings()
+			out.SessionID, out.CSRFToken = "", session.CSRFToken{}
+			out.Issuance = session.IssueResult{CommandID: b.Attempt.CommandID, CommitOutcome: outcome}
+			if outcome == identity.CommitOutcomeNotCommitted {
+				return out, identity.NotCommittedError{CommandID: b.Attempt.CommandID}
+			}
+			return out, identity.UnknownCommitError{CommandID: b.Attempt.CommandID}
+		}
+		h, err := otphttp.NewSigninHandler(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, request(body))
+		var out otphttp.SigninResponse
+		if json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Recovery == nil || out.SignedIn || len(w.Header().Values("Set-Cookie")) != 0 || w.Header().Get("X-CSRF-Token") != "" {
+			t.Fatal("a refused attempt lost its recovery or delivered credentials", name)
+		}
+		want, code := http.StatusForbidden, "denied"
+		if outcome != identity.CommitOutcomeNotCommitted {
+			want, code = http.StatusServiceUnavailable, "unavailable"
+		}
+		if w.Code != want || out.Error != code {
+			t.Fatal("a refused attempt was not classified by its outcome", name, w.Code, out.Error)
+		}
+	}
+}
+
 func TestSigninRejectsReplacementAndOriginBeforeOwner(t *testing.T) {
 	for _, change := range []func(*http.Request){
 		func(r *http.Request) { r.Header.Set("Origin", "https://foreign.example") },

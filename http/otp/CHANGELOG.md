@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Breaking:** a definite OTP signin denial (charged, not committed) now
+  answers `403` with error `denied` instead of `503 unavailable`, and its
+  recovery answers the same. Signin localization catalogs must add the
+  `identity.otp.signin.denied` message, which phone signin shares.
 - `NewPhoneSigninHandler` and the phone signin feature accept
   `SigninConfig.Captcha`, requiring `captchaToken`, when the CAPTCHA owner is
   the same phone owner as `Service`.
