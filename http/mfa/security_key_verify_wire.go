@@ -21,6 +21,8 @@ func securityKeyVerifyWire(c SecurityKeyVerifyConfig) *identityhttp.WireOperatio
 	for _, status := range []string{"202", "400", "401", "403", "404", "405", "409", "421", "429", "503"} {
 		responses[status] = response(failure)
 	}
+	responses["409"].(map[string]any)["description"] = "conflict: this commandID already committed another request. It is also the answer to a retry after the confirmed security key was removed (an administrative reset or a disable): the original outcome can no longer be matched, so start again with new options."
+	responses["202"].(map[string]any)["description"] = "The outcome is not known yet (in progress or unknown); repeat the same request with the same commandID."
 	for _, status := range []string{"202", "429"} {
 		responses[status].(map[string]any)["headers"] = map[string]any{"Retry-After": map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	}

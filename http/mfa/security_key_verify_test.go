@@ -134,8 +134,10 @@ func TestSecurityKeyVerifyHTTPConservesClientCommand(t *testing.T) {
 					t.Fatal("replay not reported as metadata", w.Code, w.Body.String())
 				}
 			default:
-				if w.Code != http.StatusServiceUnavailable {
-					t.Fatal("inconsistent native result accepted", w.Code, w.Body.String())
+				// An inconsistent committed result is an unknown outcome for
+				// the client's own command: repeat the same request.
+				if w.Code != http.StatusAccepted || string(out["commitOutcome"]) != `"unknown"` || string(out["commandID"]) != `"`+string(securityKeyTestVerifyCommand)+`"` {
+					t.Fatal("inconsistent native result not answered unknown", w.Code, w.Body.String())
 				}
 			}
 		})
@@ -158,6 +160,7 @@ func TestSecurityKeyVerifyHTTPMapsOwnerOutcomes(t *testing.T) {
 		"unknown":         {result: mfa.SecurityKeyVerifyResult{CommandID: id, Outcome: identity.CommitOutcomeUnknown}, err: identity.UnknownCommitError{CommandID: id}, status: 202, outcome: "unknown"},
 		"replayed abort":  {result: mfa.SecurityKeyVerifyResult{CommandID: id, Outcome: identity.CommitOutcomeNotCommitted, Replayed: true}, err: identity.NotCommittedError{CommandID: id}, status: 503, outcome: "not_committed"},
 		"invalid":         {err: identity.InvalidInputError{Field: "security_key_response"}, status: 400, outcome: "none"},
+		"digest outage":   {result: mfa.SecurityKeyVerifyResult{CommandID: id, Outcome: identity.CommitOutcomeUnknown}, err: identity.UnavailableError{}, status: 202, outcome: "unknown"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, owner, _, _, r := securityKeyVerifyFixture(t)

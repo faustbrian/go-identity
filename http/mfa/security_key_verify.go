@@ -229,7 +229,9 @@ func NewSecurityKeyVerifyHandlerWithMiddleware(c SecurityKeyVerifyConfig, middle
 			result, err := c.Enrollment.VerifyEnrollment(r.Context(), mfa.SecurityKeyVerifyRequest{TenantID: s.facts.TenantID(), CommandID: s.command, CeremonyID: s.ceremony, Response: s.response, Session: s.bearer, CSRFToken: s.csrf, Caller: caller, Origin: string(c.Origin), Network: s.facts.ClientIP().String()})
 			securityKeyWriteOutcome(w, result.CommandID, result.Outcome, err, func(out map[string]any) {
 				if result.CommandID != s.command || !enableText(result.FactorID, 1, 128) || result.Activated == result.Replayed {
-					adminMFAResetWriteFailure(w, enableFailure{status: http.StatusServiceUnavailable, code: "unavailable"}, out)
+					// The owner reported a commit this route cannot vouch for:
+					// the outcome is unknown, so repeat the same request.
+					adminMFAResetWriteFailure(w, enableFailure{status: http.StatusAccepted, code: "unknown"}, map[string]any{"commitOutcome": "unknown", "commandID": s.command})
 					return
 				}
 				out["commitOutcome"], out["factorID"], out["activated"], out["replayed"] = "committed", result.FactorID, result.Activated, result.Replayed

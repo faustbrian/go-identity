@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Security-key register-verify answers an inconsistent committed result with
+  202 unknown and the client's commandID instead of 503, and documents the
+  409 for a retry after the confirmed key was removed.
+
 - Security-key register-options answers a committed command whose options
   cannot be delivered with one terminal 409 options_unavailable, carrying
   commitOutcome committed, commandID, factorID and expiresAt: start again
