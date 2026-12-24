@@ -531,7 +531,13 @@ func proveNativeServerPasswordReset(t *testing.T, ctx context.Context, f liveSto
 	if current, err := validation.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: newCredential}); err != nil || !current.Authenticated {
 		t.Fatal("replacement-password session not usable", err)
 	}
-	if compromise, err := features.PasswordCompromise(); err == nil {
+	// The plain reset graph selects password compromise; its restore proof is
+	// required there, never skipped.
+	if selectedDelivery == nil {
+		compromise, err := features.PasswordCompromise()
+		if err != nil {
+			t.Fatal("the selected password compromise owner is unavailable", err)
+		}
 		proveReferencePasswordCompromiseRestore(t, ctx, f, compromise, workers, client, baseURL, origin, cookies, messages, signin, validation, newCredential, invoke)
 	}
 }

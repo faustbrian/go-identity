@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- `StoreConfiguration.PasswordCompromise` (`PasswordCompromiseConfiguration`)
+  selects the native password compromise owner, reached through
+  `FeatureSet.PasswordCompromise` and `PasswordCompromiseService`
+  (`MarkCompromised`, `Recover`). It requires `PasswordSignin` and the
+  canonical link `PasswordReset` and is refused without them: an email-code
+  reset never restores a compromised password, so without the link reset a
+  compromised user would have no way back. No route is mounted, as v1 lists no
+  operation for `identity.password.mark-compromised`. The selection adds the
+  kernel's credential-compromise evidence as the independent
+  `identity_credential_compromise` migration ledger at version 10000, and
+  readiness requires it.
+
+- `SSODomainVerificationConfiguration.HTTPSEngine` optionally admits the
+  HTTPS well-known domain proof method. Domain challenge and verify bodies
+  carry `method`; the Reference proves the HTTPS journey end to end with the
+  real bounded fetcher: a redirect to another host or a 500 never proves the
+  domain, and only the exact published body commits an HTTPS proof.
+  A provider holds one pending domain, so an HTTPS claim needs its own
+  pending provider.
+
 - Select CAPTCHA on `POST /v1/phone/signin` with
   `PhoneOTPSigninConfiguration.Captcha`. The SMS-code signin then requires
   `captchaToken`, verifies it before the code and consumes it with the

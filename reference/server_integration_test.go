@@ -111,6 +111,8 @@ func testNativeServerOriginalFlow(t *testing.T, consuming, reset bool, resetDeli
 	}
 	if reset {
 		configureReferencePasswordReset(t, &c, origin, f.pool)
+		// Selected exactly when proveNativeServerPasswordReset receives no
+		// delivery profile, which then requires the restore proof.
 		if len(resetDelivery) == 0 {
 			c.PasswordCompromise = &reference.PasswordCompromiseConfiguration{PolicyID: "incident-response"}
 		}
