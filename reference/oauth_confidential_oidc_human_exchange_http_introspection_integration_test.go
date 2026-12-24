@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
 )
 
 func proveReferenceConfidentialOIDCHumanExchangeHTTPIntrospection(t *testing.T, ctx context.Context, client *http.Client, origin string, fixture referenceHumanExchangeFixture, idTokenSubject, sourceAccess, childAccess string) {

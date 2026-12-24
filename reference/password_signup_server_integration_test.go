@@ -4443,6 +4443,17 @@ END $$`); err != nil {
 			if _, err := composeNativeIssuer(withoutHTTP, deps); err == nil {
 				t.Fatal("JWT access OIDC issuer composed without the HTTP profile")
 			}
+			short, err := oauth.NewSigningAuthority(clock.System{}, 30*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shortConfig := nativeIssuerConfig
+			shortIssuer := *nativeIssuerConfig.OAuthConfidentialOIDC
+			shortIssuer.SigningAuthority = short
+			shortConfig.OAuthConfidentialOIDC = &shortIssuer
+			if _, err := composeNativeIssuer(shortConfig, deps); err == nil {
+				t.Fatal("JWT access OIDC issuer composed with an authority shorter than AccessTTL")
+			}
 		} else {
 			proveReferenceIssuerWithoutHTTP(t, ctx, nativeIssuerConfig, deps, config, origin, workerConfigs, composeNativeIssuer)
 		}
@@ -7772,6 +7783,9 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 				return
 			}
 			proveReferenceConfidentialOIDCHTTPS(t, ctx, c, features, client, origin, cookies, csrf)
+			if extensions.oauthConfidentialOIDCJWT && !server.Readiness(ctx).Ready {
+				t.Fatal("JWT access OIDC issuer not ready after its key was activated", server.Readiness(ctx).Failures)
+			}
 		}
 	}
 	if extensions.oauthSessionAccess {

@@ -66,6 +66,17 @@ func TestReferencePostgresOAuthWorkloadJWTAccess(t *testing.T) {
 		t.Fatal("opaque workload composed with an access signing authority")
 	}
 	c.HTTPOAuthWorkload.EmergencyMaximumKeys, c.HTTPOAuthWorkload.Degraded = 32, degraded
+	short, err := oauth.NewSigningAuthority(clock.System{}, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shortConfig := c
+	shortWorkload := *c.OAuthWorkload
+	shortWorkload.AccessSigning = short
+	shortConfig.OAuthWorkload = &shortWorkload
+	if _, err := reference.ComposeStores(shortConfig, deps); err == nil {
+		t.Fatal("JWT workload composed with an authority shorter than AccessTTL")
+	}
 	noHTTP := c
 	noHTTP.HTTPOAuthWorkload = nil
 	if _, err := reference.ComposeStores(noHTTP, deps); err == nil {

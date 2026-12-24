@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- JWT access issuers (workload and OIDC) refuse at composition a signing
+  authority whose maximum TTL is shorter than `Protocol.AccessTTL`; before,
+  every issuance failed at runtime.
+
 - Passkey sign-in now records a WebAuthn clone verdict as a kernel credential
   compromise, so selecting it also selects the shared
   `identity_credential_compromise` migration ledger at version 10000, and

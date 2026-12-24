@@ -7,9 +7,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"math/big"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -595,20 +597,44 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	if trial.PhoneUserInfo {
 		expected = map[string]any{"phone_number": "+12025550123", "phone_number_verified": true}
 	}
-	if c.OAuthConfidentialOIDC != nil && c.OAuthConfidentialOIDC.Protocol.AccessFormat == oauth.AccessFormatJWT {
-		for name, access := range map[string]string{"issued": issued.Access} {
-			parts := strings.Split(access, ".")
-			if len(parts) != 3 {
-				t.Fatal("JWT access token is not a compact JWS", name)
-			}
-			header, _ := base64.RawURLEncoding.DecodeString(parts[0])
-			payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
-			var claims map[string]any
-			if string(header) != `{"alg":"ES256","typ":"at+jwt","kid":"reference-key"}` || json.Unmarshal(payload, &claims) != nil ||
-				claims["sub"] != idToken.Subject || claims["client_id"] != clientID || claims["iss"] != origin {
-				t.Fatal("OIDC JWT access header or claims", name, string(header), claims["sub"], idToken.Subject)
-			}
+	jwtAccess := c.OAuthConfidentialOIDC != nil && c.OAuthConfidentialOIDC.Protocol.AccessFormat == oauth.AccessFormatJWT
+	checkJWT := func(name, access string) {
+		t.Helper()
+		parts := strings.Split(access, ".")
+		if len(parts) != 3 {
+			t.Fatal("JWT access token is not a compact JWS", name)
 		}
+		header, _ := base64.RawURLEncoding.DecodeString(parts[0])
+		payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
+		var claims map[string]any
+		if string(header) != `{"alg":"ES256","typ":"at+jwt","kid":"reference-key"}` || json.Unmarshal(payload, &claims) != nil ||
+			claims["sub"] != idToken.Subject || claims["client_id"] != clientID || claims["iss"] != origin {
+			t.Fatal("OIDC JWT access header or claims", name, string(header), claims["sub"], idToken.Subject)
+		}
+		// The ES256 signature verifies with the key the JWKS route serves.
+		jwksWire, _ := call(request(http.MethodGet, "/.well-known/jwks.json", "", ""), http.StatusOK)
+		var jwks oauth.JWKS
+		if json.Unmarshal(jwksWire, &jwks) != nil {
+			t.Fatal("decode served JWKS")
+		}
+		verified := false
+		for _, key := range jwks.Keys {
+			if key.Kid != "reference-key" || key.Alg != "ES256" {
+				continue
+			}
+			x, _ := base64.RawURLEncoding.DecodeString(key.X)
+			y, _ := base64.RawURLEncoding.DecodeString(key.Y)
+			served := ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}
+			signature, _ := base64.RawURLEncoding.DecodeString(parts[2])
+			digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+			verified = len(signature) == 64 && ecdsa.Verify(&served, digest[:], new(big.Int).SetBytes(signature[:32]), new(big.Int).SetBytes(signature[32:]))
+		}
+		if !verified {
+			t.Fatal("OIDC JWT access signature does not verify with the served JWKS key", name)
+		}
+	}
+	if jwtAccess {
+		checkJWT("issued", issued.Access)
 	}
 	userInfo(issued.Access, http.StatusOK, expected)
 	if trial.KeepLiveGrant != nil {
@@ -639,6 +665,9 @@ func proveReferenceConfidentialOIDCTrialHTTPS(t *testing.T, ctx context.Context,
 	}
 	if (narrowed || trial.Public) && (rotated.ExpiresIn <= 0 || rotated.ExpiresIn > int64(protocol.AccessTTL/time.Second)) {
 		t.Fatal("narrowed refresh did not return a bounded live access lifetime")
+	}
+	if jwtAccess {
+		checkJWT("refresh-rotated", rotated.Access)
 	}
 	userInfo(rotated.Access, http.StatusOK, nil)
 	call(formRequest("/oauth2/revoke", url.Values{"token": {rotated.Refresh}, "token_type_hint": {"refresh_token"}}), http.StatusOK)

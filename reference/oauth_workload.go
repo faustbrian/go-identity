@@ -208,7 +208,9 @@ func (s *storeState) composeOAuthWorkloads(c StoreConfiguration, d ReferenceDepe
 	}
 	// JWT access needs its JWKS route for resource servers, so it requires the
 	// HTTP profile, which mounts it.
-	if (protocol.AccessFormat == oauth.AccessFormatJWT) != (p.AccessSigning != nil) || p.AccessSigning != nil && httpConfig == nil {
+	// The authority must be able to sign a token that lives the full access
+	// lifetime, or every issuance would fail at runtime.
+	if (protocol.AccessFormat == oauth.AccessFormatJWT) != (p.AccessSigning != nil) || p.AccessSigning != nil && (httpConfig == nil || p.AccessSigning.MaximumTTL() < protocol.AccessTTL) {
 		return invalid
 	}
 	storeConfig := oauthpg.Config{Protocol: protocol, Schema: p.Schema, WorkloadAuthority: oauthpg.WorkloadAuthorityConfig{GlobalAuthorityID: p.GlobalAuthorityID, PolicyNamespace: p.PolicyNamespace}, TokenKeys: p.TokenKeys, ActiveTokenKeyVersion: p.ActiveTokenKeyVersion, IntentKey: p.IntentKey, ActiveEnvelopeKeyID: p.ActiveEnvelopeKeyID, Coordinator: p.Coordinator, RequestKeys: p.RequestKeys, PolicyID: p.PolicyID, Counters: p.Counters, WorkloadExchangeClientNamespace: p.WorkloadExchangeClientNamespace, AccessSigning: p.AccessSigning,

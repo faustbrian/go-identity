@@ -479,7 +479,8 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 	if jwtAccess {
 		// JWT access signs with the issuer's one authority, the same one the
 		// OIDC child and its JWKS route use, and needs that route served.
-		if httpConfig == nil || protocol.Discovery.JWKSURI != protocol.Issuer.String()+"/.well-known/jwks.json" {
+		if httpConfig == nil || protocol.Discovery.JWKSURI != protocol.Issuer.String()+"/.well-known/jwks.json" ||
+			p.SigningAuthority.MaximumTTL() < protocol.AccessTTL {
 			return nil, invalid
 		}
 		postgresConfig.AccessSigning = p.SigningAuthority
