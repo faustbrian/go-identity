@@ -139,6 +139,7 @@ func (s *AnonymizedPasswordCompletion) Complete(ctx context.Context, scope kerne
 		return zero, readerFailure(call)
 	}
 	defer func() {
+		//glippy:ignore context/no-background -- release the completion read transaction even after caller cancellation.
 		release, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer stop()
 		_ = tx.Rollback(release)

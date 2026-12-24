@@ -232,8 +232,8 @@ func (s *phoneResetRequestService) requestIntent(r phone.PasswordResetRequestReq
 	mac := hmac.New(sha256.New, s.c.IntentKey[:])
 	// v2 leaves the risk evidence reference out: the issuance command ID
 	// already fixes it, and the HTTP replay probe runs before evaluation.
-	mac.Write([]byte("identity-phone-password-reset-request-v2\x00"))
-	mac.Write(wire)
+	_, _ = mac.Write([]byte("identity-phone-password-reset-request-v2\x00"))
+	_, _ = mac.Write(wire)
 	return identity.NewRequestIntent([]identity.FeatureField{{Name: "profile", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: slices.Clone(s.profile[:])}}, {Name: "intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: mac.Sum(nil)}}})
 }
 

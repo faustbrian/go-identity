@@ -44,6 +44,7 @@ func RequireConsumptionPurposes(ctx context.Context, pool *database.Pool, schema
 		return identity.UnavailableError{}
 	}
 	defer func() {
+		//glippy:ignore context/no-background -- release the readiness probe transaction even after caller cancellation.
 		bounded, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer stop()
 		_ = tx.Rollback(bounded)
