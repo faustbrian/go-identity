@@ -29,11 +29,14 @@ import (
 
 func TestNativePublicAnonymousSelfDeletion(t *testing.T) {
 	for _, group := range []string{"baseline", "siblings", "denials", "rollback", "contention", "commit"} {
-		t.Run(group, func(t *testing.T) { testNativePublicAnonymousSelfDeletion(t, group) })
+		t.Run(group, func(t *testing.T) { testNativePublicAnonymousSelfDeletion(t, group, 0) })
 	}
 }
 
-func testNativePublicAnonymousSelfDeletion(t *testing.T, group string) {
+// testNativePublicAnonymousSelfDeletion runs one group with the deletion
+// service's application clock offset from the host clock PostgreSQL shares.
+// The "skew" group stops after the commit; "skew-refused" requires a refusal.
+func testNativePublicAnonymousSelfDeletion(t *testing.T, group string, offset time.Duration) {
 	f := newPublicAnonymousFixture(t)
 	ctx := f.ctx
 	var source migrations.Source = riskpg.CounterMigrationSource{Base: riskpg.ReservationMigrationSource{Base: riskpg.IssuanceIDMigrationSource{Base: riskpg.MigrationSource{Schema: "anonymous_risk", Version: 58}, Version: 59}, Version: 60}, Version: 61}
@@ -71,7 +74,11 @@ func testNativePublicAnonymousSelfDeletion(t *testing.T, group string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	validation := session.ServiceConfig{Profile: session.StorageStatefulOpaque, Clock: clock.System{}, MaximumDuration: 3 * time.Second, ClockUncertainty: time.Millisecond, Audience: f.config.Profile.Audience, LookupKeys: []session.DigestKey{f.lookupKey}}
+	var applicationClock clock.Clock = clock.System{}
+	if offset != 0 {
+		applicationClock = anonymousOffsetClock{offset: offset}
+	}
+	validation := session.ServiceConfig{Profile: session.StorageStatefulOpaque, Clock: applicationClock, MaximumDuration: 3 * time.Second, ClockUncertainty: time.Millisecond, Audience: f.config.Profile.Audience, LookupKeys: []session.DigestKey{f.lookupKey}}
 	config := anonymouspg.DeletionConfig{Repository: f.config.Repository, Sessions: f.config.Sessions, Profile: f.config.Profile, Validation: validation, CSRFKeys: []session.CSRFKey{f.csrfKey}, Origins: f.config.Origins, Reasons: []string{"self-request"}, ConfigurationID: "anonymous-deletion-v1", PolicyID: "anonymous-delete", Retention: retention, RetentionPolicyVersion: 1, RequestKeys: f.config.RequestKeys, Coordinator: f.config.Coordinator, IntentKey: [32]byte{42}, ActiveEnvelopeKeyID: f.config.ActiveEnvelopeKeyID, Risk: riskpg.Config{Schema: "anonymous_risk", PolicyVersion: 1, EvidenceKeys: []risk.EvidenceKey{f.evidence}, EnvelopeKeys: map[string][]byte{"risk-input": bytes.Repeat([]byte{43}, 32)}, CurrentEnvelopeKey: "risk-input", CommandCounters: &risk.CommandCounterPolicyConfig{Policy: f.riskPolicy, Keys: []risk.CounterDigestKey{f.counterKey}}}}
 	// Only the owner's own decision on the guest record is faulted; request
 	// admission and every other decision stay allowed.
@@ -136,6 +143,13 @@ func testNativePublicAnonymousSelfDeletion(t *testing.T, group string) {
 	}
 	var deleter anonymous.Deleter = service
 	result, err := deleter.Delete(ctx, r)
+	if group == "skew-refused" {
+		if err == nil || result.Outcome == identity.CommitOutcomeCommitted {
+			t.Fatal("self-deletion beyond the maximum stamp lead committed", offset, result.Outcome)
+		}
+		t.Logf("refused at %v: %v", offset, err)
+		return
+	}
 	if err != nil || result.Outcome != identity.CommitOutcomeCommitted || result.Recovery.RecordID != string(spec.UserID) || result.Recovery.CommandID == "" || result.Replayed {
 		t.Fatal("public self-deletion did not commit", err, result.Outcome)
 	}
@@ -360,6 +374,9 @@ CREATE FUNCTION public.anonymous_disposal_fault() RETURNS trigger LANGUAGE plpgs
 				t.Fatal("contention duplicated disposal", err)
 			}
 		})
+	}
+	if group == "skew" {
+		return
 	}
 	if group == "commit" {
 		for _, before := range []bool{true, false} {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fix: restoring a self-deletion admits an observation deadline up to
+  20 seconds plus `identity.MaximumStampLead` after its database-stamped
+  preparation time, as the deletion phase does.
+
 - Fix: self-deletion and upgrade judge the database-stamped preparation
   time on the application clock, and the deletion observation ceiling on
   database time, within `identity.MaximumStampLead`, so a database clock
