@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add POST /v1/mfa/security-key-register-verify through
+  FeatureConfig.SecurityKeyVerify: closed JSON commandID, ceremonyID and
+  response, the session cookie, stored CSRF synchronizer and exact Origin; no
+  Idempotency-Key. Repeating the same commandID and request recovers the
+  outcome; a changed request is 409. It confirms the factor and issues no
+  session.
+
 - Add POST /v1/mfa/security-key-register-options through
   FeatureConfig.SecurityKeyOptions: cookie, stored CSRF synchronizer,
   exact Origin, Idempotency-Key and a committed password verification.

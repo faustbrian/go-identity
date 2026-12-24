@@ -62,7 +62,10 @@ type FeatureConfig struct {
 	Enable             *EnableConfig
 	// SecurityKeyOptions independently selects security-key second-factor
 	// registration options. It shares the Enable session cookie scheme.
-	SecurityKeyOptions     *SecurityKeyOptionsConfig
+	SecurityKeyOptions *SecurityKeyOptionsConfig
+	// SecurityKeyVerify independently selects security-key registration
+	// verify on the same enrollment session scheme.
+	SecurityKeyVerify      *SecurityKeyVerifyConfig
 	URI                    *URIConfig
 	EnrollmentConfirmation *EnrollmentConfirmationConfig
 	// ActiveStepUp selects only the explicit authenticated step-up verify arm.
@@ -77,7 +80,7 @@ func NewFeature(c FeatureConfig) (identityhttp.Feature, error) {
 // NewFeatureWithMiddleware binds hooks to actual owned phases without granting
 // credential output ownership or returning a partial feature on failure.
 func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescriptor) (identityhttp.Feature, error) {
-	if c.AdminMFARecoveryIssue == nil && c.AdminMFAReset == nil && c.TrustedDeviceRevoke == nil && c.Disable == nil && c.FactorUpdate == nil && c.List == nil && c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.Enable == nil && c.SecurityKeyOptions == nil && c.URI == nil && c.EnrollmentConfirmation == nil && c.ActiveStepUp == nil && c.RecoveryUse == nil && c.RecoveryRegenerate == nil && c.OTPVerify == nil && c.OTPSend == nil {
+	if c.AdminMFARecoveryIssue == nil && c.AdminMFAReset == nil && c.TrustedDeviceRevoke == nil && c.Disable == nil && c.FactorUpdate == nil && c.List == nil && c.TOTPVerify == nil && c.PasswordTOTPVerify == nil && c.VerificationTOTPVerify == nil && c.UsernameTOTPVerify == nil && c.PasskeyTOTPVerify == nil && c.PhoneOTPTOTPVerify == nil && c.Enable == nil && c.SecurityKeyOptions == nil && c.SecurityKeyVerify == nil && c.URI == nil && c.EnrollmentConfirmation == nil && c.ActiveStepUp == nil && c.RecoveryUse == nil && c.RecoveryRegenerate == nil && c.OTPVerify == nil && c.OTPSend == nil {
 		return identityhttp.Feature{}, identityhttp.ErrInvalidInput
 	}
 	var operations []identityhttp.OperationDescriptor
@@ -324,6 +327,18 @@ func NewFeatureWithMiddleware(c FeatureConfig, m []identityhttp.MiddlewareDescri
 			return identityhttp.Feature{}, err
 		}
 		op.Wire = securityKeyOptionsWire(*c.SecurityKeyOptions)
+		operations = append(operations, op)
+	}
+	if c.SecurityKeyVerify != nil {
+		h, err := NewSecurityKeyVerifyHandlerWithMiddleware(*c.SecurityKeyVerify, m)
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op, err := identityhttp.NewCanonicalOperation(identityhttp.CanonicalOperationConfig{Owner: "identity/mfa", OperationID: securityKeyVerifyOperation, Handler: h, CSRF: identityhttp.CSRFPolicy{Mode: identityhttp.CSRFSessionState, TokenHeader: "X-CSRF-Token", RefererFallback: identityhttp.RefererFallbackDeny}, MaximumSerializedBytes: 4096})
+		if err != nil {
+			return identityhttp.Feature{}, err
+		}
+		op.Wire = securityKeyVerifyWire(*c.SecurityKeyVerify)
 		operations = append(operations, op)
 	}
 	if c.URI != nil {

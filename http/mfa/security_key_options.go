@@ -234,18 +234,26 @@ func NewSecurityKeyOptionsHandlerWithMiddleware(c SecurityKeyOptionsConfig, midd
 	return &enablePipeline{pipeline: pipeline}, nil
 }
 
-// securityKeyOptionsWrite answers once the native owner was entered. A
-// committed result is 200 with options only for the fresh commit; a typed
-// refusal keeps its class; in progress and unknown are 202 with the command
-// locator (repeat the same key); a proven non-commit is 503 (new key).
+// securityKeyOptionsWrite answers once the native owner was entered, by the
+// shared security-key outcome convention.
 func securityKeyOptionsWrite(w http.ResponseWriter, r *http.Request, c SecurityKeyOptionsConfig, s securityKeyOptionsState, result mfa.SecurityKeyOptionsResult, err error) {
+	securityKeyWriteOutcome(w, result.CommandID, result.Outcome, err, func(out map[string]any) {
+		securityKeyOptionsCommitted(w, r, c, s, result, out)
+	})
+}
+
+// securityKeyWriteOutcome maps a native security-key result by the reset
+// route's convention. A committed result reaches committed; a typed refusal
+// keeps its class; in progress and unknown are 202 with the command locator
+// (repeat the same request); a proven non-commit is 503 (start again).
+func securityKeyWriteOutcome(w http.ResponseWriter, id identity.CommandID, outcome identity.CommitOutcome, err error, committed func(map[string]any)) {
 	out := map[string]any{"commitOutcome": "unknown"}
 	command := func(id identity.CommandID) {
 		if _, parseErr := identity.ParseCommandID(string(id)); parseErr == nil {
 			out["commandID"] = id
 		}
 	}
-	command(result.CommandID)
+	command(id)
 	var unknown identity.UnknownCommitError
 	var busy identity.InProgressError
 	var invalid identity.InvalidInputError
@@ -253,16 +261,17 @@ func securityKeyOptionsWrite(w http.ResponseWriter, r *http.Request, c SecurityK
 	var denied identity.ProofDeniedError
 	var conflict identity.ConflictError
 	var unavailable identity.UnavailableError
+	var notCommitted identity.NotCommittedError
 	switch {
-	case err == nil && result.Outcome == identity.CommitOutcomeCommitted:
-		securityKeyOptionsCommitted(w, r, c, s, result, out)
+	case err == nil && outcome == identity.CommitOutcomeCommitted:
+		committed(out)
 		return
 	case errors.As(err, &busy):
 		command(busy.CommandID)
 		out["commitOutcome"] = "in_progress"
 		adminMFAResetWriteFailure(w, enableFailure{status: http.StatusAccepted, code: "in_progress", retry: busy.RetryAfter}, out)
 		return
-	case err == nil && result.Outcome == identity.CommitOutcomeInProgress:
+	case err == nil && outcome == identity.CommitOutcomeInProgress:
 		out["commitOutcome"] = "in_progress"
 		adminMFAResetWriteFailure(w, enableFailure{status: http.StatusAccepted, code: "in_progress"}, out)
 		return
@@ -270,7 +279,7 @@ func securityKeyOptionsWrite(w http.ResponseWriter, r *http.Request, c SecurityK
 		command(unknown.CommandID)
 	case errors.As(err, &invalid), errors.As(err, &forbidden), errors.As(err, &denied):
 		out["commitOutcome"] = "none"
-		if result.Outcome == identity.CommitOutcomeNotCommitted {
+		if outcome == identity.CommitOutcomeNotCommitted {
 			out["commitOutcome"] = "not_committed"
 		}
 		adminMFAResetWriteFailure(w, err, out)
@@ -280,15 +289,15 @@ func securityKeyOptionsWrite(w http.ResponseWriter, r *http.Request, c SecurityK
 		out["commitOutcome"] = "conflict"
 		adminMFAResetWriteFailure(w, err, out)
 		return
-	case result.Outcome == identity.CommitOutcomeConflict:
+	case outcome == identity.CommitOutcomeConflict:
 		out["commitOutcome"] = "conflict"
 		adminMFAResetWriteFailure(w, identity.ConflictError{}, out)
 		return
-	case result.Outcome == identity.CommitOutcomeNotCommitted && (err == nil || errors.As(err, &unavailable)):
+	case outcome == identity.CommitOutcomeNotCommitted && (err == nil || errors.As(err, &unavailable) || errors.As(err, &notCommitted)):
 		out["commitOutcome"] = "not_committed"
 		adminMFAResetWriteFailure(w, enableFailure{status: http.StatusServiceUnavailable, code: "not_committed"}, out)
 		return
-	case err != nil && result.CommandID == "" && errors.As(err, &unavailable):
+	case err != nil && id == "" && errors.As(err, &unavailable):
 		// The owner refused before admitting any command.
 		out["commitOutcome"] = "none"
 		adminMFAResetWriteFailure(w, err, out)
