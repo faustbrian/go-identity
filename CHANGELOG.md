@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Document the clock policy in the package documentation: not-before checks
+  judge a record at `DeadlineInstant(now, stamps...)`, a stamp may lead the
+  judging clock by at most `MaximumStampLead`, deadlines are judged on the
+  clock the check reads and never before now, ceilings admit the same lead,
+  and an exact comparison is reserved for a check on the clock that stamped
+  every time it compares. `MaximumStampLead` is the single, fixed bound for
+  ordering stamps across clocks.
+
 - Add `PasswordCompromiseCascade` (`lifecycle.cascade.password_compromise`),
   `PasswordCompromiseOperationID` and `PasswordCompromiseConsumers`, the v1
   manifest. A committed `identity.password.mark-compromised` result must carry
