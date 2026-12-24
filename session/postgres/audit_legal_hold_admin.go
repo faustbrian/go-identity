@@ -28,8 +28,9 @@ const auditLegalHoldReleaseLabel = "identity.audit-retention.legal-hold.release.
 // AuditLegalHoldAdministratorConfig selects the native legal-hold operator.
 // RequestKeys supplies the trusted policy for request-key mapping, admission
 // and recovery of keyed create and update. ReleaseKey derives one command ID
-// per tenant, hold and expected version, so repeating a release replays its
-// original receipt without an Idempotency-Key. Authorities and Reasons are the
+// per tenant, hold, expected version, administrator and session, so the same
+// session repeating a release replays its original receipt without an
+// Idempotency-Key. Authorities and Reasons are the
 // safe codes a hold may carry.
 type AuditLegalHoldAdministratorConfig struct {
 	Source      SessionServiceConfig
@@ -289,10 +290,13 @@ func (s *AuditLegalHoldAdministrator) coordinator(p *auditLegalHoldAdmission) (*
 	return coordinator, registry, phase, err
 }
 
-// releaseCommandID derives the one command ID for releasing a hold version.
-func (s *AuditLegalHoldAdministrator) releaseCommandID(tenant identity.TenantID, hold string, version uint64) (identity.CommandID, error) {
+// releaseCommandID derives the command ID for one administrator session's
+// release of a hold version. The same session repeating the release replays
+// its original receipt; a refused or aborted attempt binds only that session,
+// so a fresh session or another administrator can still release the version.
+func (s *AuditLegalHoldAdministrator) releaseCommandID(tenant identity.TenantID, hold string, version uint64, actor identity.UserID, session string) (identity.CommandID, error) {
 	mac := hmac.New(sha256.New, s.config.ReleaseKey[:])
-	for _, part := range [][]byte{[]byte(auditLegalHoldReleaseLabel), []byte(tenant), []byte(hold)} {
+	for _, part := range [][]byte{[]byte(auditLegalHoldReleaseLabel), []byte(tenant), []byte(hold), []byte(actor), []byte(session)} {
 		var length [4]byte
 		binary.BigEndian.PutUint32(length[:], uint32(len(part))) // #nosec G115 -- the parts are a constant label, a session tenant ID and a hold ID of at most 128 bytes.
 		_, _ = mac.Write(length[:])

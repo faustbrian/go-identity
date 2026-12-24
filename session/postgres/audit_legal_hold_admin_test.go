@@ -65,27 +65,34 @@ func TestAuditLegalHoldIntentBindsExactInputAndSession(t *testing.T) {
 	}
 }
 
-func TestAuditLegalHoldReleaseCommandIDIsPerTenantHoldAndVersion(t *testing.T) {
+func TestAuditLegalHoldReleaseCommandIDIsPerSessionRelease(t *testing.T) {
 	owner := &AuditLegalHoldAdministrator{config: AuditLegalHoldAdministratorConfig{ReleaseKey: [32]byte{7}}}
-	id := func(tenant identity.TenantID, hold string, version uint64) identity.CommandID {
+	id := func(tenant identity.TenantID, hold string, version uint64, actor identity.UserID, session string) identity.CommandID {
 		t.Helper()
-		out, err := owner.releaseCommandID(tenant, hold, version)
+		out, err := owner.releaseCommandID(tenant, hold, version, actor, session)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return out
 	}
-	want := id("tenant-a", "hold-1", 2)
-	if id("tenant-a", "hold-1", 2) != want {
-		t.Fatal("one release version did not derive one command ID")
+	want := id("tenant-a", "hold-1", 2, "admin-a", "session-a")
+	if id("tenant-a", "hold-1", 2, "admin-a", "session-a") != want {
+		t.Fatal("one session's release of a version did not derive one command ID")
 	}
-	for _, other := range []identity.CommandID{id("tenant-b", "hold-1", 2), id("tenant-a", "hold-2", 2), id("tenant-a", "hold-1", 3), id("tenant-a", "hold-12", 2), id("tenant-ah", "old-1", 2)} {
+	for name, other := range map[string]identity.CommandID{
+		"tenant":        id("tenant-b", "hold-1", 2, "admin-a", "session-a"),
+		"hold":          id("tenant-a", "hold-2", 2, "admin-a", "session-a"),
+		"version":       id("tenant-a", "hold-1", 3, "admin-a", "session-a"),
+		"administrator": id("tenant-a", "hold-1", 2, "admin-b", "session-a"),
+		"session":       id("tenant-a", "hold-1", 2, "admin-a", "session-b"),
+		"framing":       id("tenant-a", "hold-1", 2, "admin-as", "ession-a"),
+	} {
 		if other == want {
-			t.Fatal("a different tenant, hold or version derived the same release command ID")
+			t.Fatalf("a different %s derived the same release command ID", name)
 		}
 	}
 	rekeyed := &AuditLegalHoldAdministrator{config: AuditLegalHoldAdministratorConfig{ReleaseKey: [32]byte{8}}}
-	if other, _ := rekeyed.releaseCommandID("tenant-a", "hold-1", 2); other == want {
+	if other, _ := rekeyed.releaseCommandID("tenant-a", "hold-1", 2, "admin-a", "session-a"); other == want {
 		t.Fatal("a different release key derived the same command ID")
 	}
 }

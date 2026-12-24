@@ -81,7 +81,7 @@ func (p *auditLegalHoldAdmission) eligible(ctx context.Context) error {
 func (p *auditLegalHoldAdmission) commandID(ctx context.Context, coord *kernel.Coordinator) (identity.CommandID, error) {
 	operation := p.cmd.registration.Operation
 	if p.cmd.release != nil {
-		return p.owner.releaseCommandID(p.actor.TenantID, p.cmd.holdID, p.cmd.release.ExpectedVersion)
+		return p.owner.releaseCommandID(p.actor.TenantID, p.cmd.holdID, p.cmd.release.ExpectedVersion, p.actor.UserID, p.actor.SessionID)
 	}
 	cfg := p.owner.config
 	intent, err := auditLegalHoldIntent(p.actor, p.cmd, cfg.PolicyID, cfg.RequestKeys.Policy.PolicyVersion)
