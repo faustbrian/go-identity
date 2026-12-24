@@ -93,7 +93,7 @@ func (s *ConsumeService) ConsumeRateSource(ctx context.Context, r magiclink.Cons
 		if e != nil {
 			return "", "", 0, e
 		}
-		at, e := grantInstant(time.Now().UTC(), grant.Payload().IssuedAt)
+		at, e := grantInstant(s.request.grantClock(), grant.Payload().IssuedAt)
 		if e != nil {
 			return "", "", 0, e
 		}

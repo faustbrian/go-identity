@@ -59,7 +59,7 @@ func (s *RequestService) readProspectiveOrigin(ctx context.Context, r magiclink.
 		return requestSelection{}, identity.ForbiddenError{}
 	}
 	// The database clock stamped the grant behind this possession.
-	at, err := grantInstant(time.Now().UTC(), spec.IssuedAt)
+	at, err := grantInstant(s.grantClock(), spec.IssuedAt)
 	if err != nil || s.config().Possession.Authorize(grant, spec, at) != nil {
 		return requestSelection{}, identity.ForbiddenError{}
 	}
