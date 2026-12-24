@@ -121,6 +121,8 @@ github.com/faustbrian/go-identity/http/mfa v0.0.0-20261223215004-33403d79e5f8 h1
 github.com/faustbrian/go-identity/http/mfa v0.0.0-20261223215004-33403d79e5f8/go.mod h1:owExmpUhnfIDwjOsgXQiaVYBoaIy5UGeJ/C8o+Qo8Gg=
 github.com/faustbrian/go-identity/http/oauth v0.0.0-20261223234713-f1c6a953265c h1:t//aWyXwwU1Gw9l6coi2oj/shlTXVAeFCxHJ0J9PCUY=
 github.com/faustbrian/go-identity/http/oauth v0.0.0-20261223234713-f1c6a953265c/go.mod h1:DjQ10ulQEBe4yodokxSqpMGOH9ScDNMIXUevDckMVgo=
+github.com/faustbrian/go-identity/http/oauth v0.0.0-20261224024529-1a0bffb92df9 h1:yFTd8c9+gzvSzKFDwSbR6ETc9V3cXV+8H1+YElw/bQM=
+github.com/faustbrian/go-identity/http/oauth v0.0.0-20261224024529-1a0bffb92df9/go.mod h1:DjQ10ulQEBe4yodokxSqpMGOH9ScDNMIXUevDckMVgo=
 github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261223231548-2b94f4053ec8 h1:qfP9uq/rV/PZI0lwCVXINCQo6P98eYnhftklndrIkFU=
 github.com/faustbrian/go-identity/http/oauthserver v0.0.0-20261223231548-2b94f4053ec8/go.mod h1:pNi0p/h+pDnmKDj6Oe1VypFSt6DFvZY0r1jqYRsYva8=
 github.com/faustbrian/go-identity/http/organization v0.0.0-20261224023450-927b140fde88 h1:vcovpnA8WMeE3lan2wlX/rJEDqq8rXg3uv/trOEK4BE=
@@ -163,6 +165,8 @@ github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2c
 github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca/go.mod h1:bwUoGynva8cfi1bl3HyQJkZLtdNBphMHHVEOHM2vSsE=
 github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261223234607-a15db5457cd9 h1:vwP4Uq1AHeYzPNisESjXSw2m+mmmX7pFWRqkzmZyYOk=
 github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261223234607-a15db5457cd9/go.mod h1:8UkhpoqQQ8k+jGc+5/a0OiPYuAIvZz9gBiq4sgvDVNI=
+github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261224024529-1a0bffb92df9 h1:ptnzNkwa2cHKdjFaO0rFQpEP0qRLSROd+t/F1f4P9vM=
+github.com/faustbrian/go-identity/oauth/postgres v0.0.0-20261224024529-1a0bffb92df9/go.mod h1:8UkhpoqQQ8k+jGc+5/a0OiPYuAIvZz9gBiq4sgvDVNI=
 github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261213150137-541ccc9fdf83 h1:PczCDZPlzRoSHbKpQPuER8JhSB0ZPAnJHPDK6B0BDO4=
 github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261213150137-541ccc9fdf83/go.mod h1:qC7wR4OvH54W/cgBQrLE/2thYmGzbUMEgdiUT3TxH50=
 github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261220065924-0c3a68526b66 h1:6lyK1hg1sCLo35EhUZvhpeI/J+SW1SLMox50lX+mcIc=
