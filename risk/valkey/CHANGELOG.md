@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Tolerate a PostgreSQL-stamped replay boundary up to
+  identity.MaximumStampLead ahead of Valkey TIME when judging replay
+  publication. Lease expiry is unchanged.
+
 - Add `VelocityRecovery.CheckTopology`: one bounded, read-only probe that
   refuses an endpoint not matching the selected topology profile without
   retiring the owner, so startup and readiness can fail early. Results are
