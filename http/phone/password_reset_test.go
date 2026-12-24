@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -423,17 +424,42 @@ func TestPasswordResetRequestReportsSendLimitedOnlyWhenOptedIn(t *testing.T) {
 			t.Fatal("opted-in send-limited refusal was not 429 with Retry-After", w.Code, w.Header().Get("Retry-After"), out)
 		}
 	}
-	// Any other native result stays private either way.
+	// Any other native result, and a wait outside one second to one hour,
+	// stays private either way.
+	for name, native := range map[string]error{"unavailable": identity.UnavailableError{}, "short wait": otp.SendLimitedError{RetryAfter: 500 * time.Millisecond}, "long wait": otp.SendLimitedError{RetryAfter: 2 * time.Hour}} {
+		c, o, r := resetTransportFixture(t)
+		c.ReportSendLimited = true
+		o.nativeErr = native
+		h, err := phonehttp.NewPasswordResetRequestHandler(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 202 || w.Header().Get("Retry-After") != "" {
+			t.Fatal("opt-in exposed a native result", name, w.Code)
+		}
+	}
+	// A same-key replay of the refusal answers the same 429.
 	c, o, r := resetTransportFixture(t)
 	c.ReportSendLimited = true
-	o.nativeErr = identity.UnavailableError{}
+	o.nativeErr = otp.NewSendLimitedError(29 * time.Second)
 	h, err := phonehttp.NewPasswordResetRequestHandler(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	if w.Code != 202 {
-		t.Fatal("opt-in exposed a non-limited native result", w.Code)
+	var first string
+	for i := range 2 {
+		replay := r.Clone(r.Context())
+		replay.Body = io.NopCloser(strings.NewReader(`{"commandID":"AgICAgICAgICAgICAgICAg","riskIssuanceCommandID":"AwMDAwMDAwMDAwMDAwMDAw","flowID":"BAQEBAQEBAQEBAQEBAQEBA","number":"+12025550123"}`))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, replay)
+		if w.Code != 429 || w.Header().Get("Retry-After") != "29" || i == 1 && w.Body.String() != first {
+			t.Fatal("same-key replay of the 429 changed", i, w.Code)
+		}
+		first = w.Body.String()
+	}
+	if o.request.IdempotencyKey == (identity.IdempotencyKey{}) {
+		t.Fatal("replay lost its idempotency key")
 	}
 }
