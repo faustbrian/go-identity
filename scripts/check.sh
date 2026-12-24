@@ -155,15 +155,13 @@ for module in "${checked[@]}"; do
       gosec)
         selected "$module" ${GOSEC_MODULES[@]+"${GOSEC_MODULES[@]}"} || continue
         echo "== $module: gosec"
-        # Pass the module's own package directories, so gosec does not wander
-        # into nested modules or testdata. Every #nosec must name its rules and
-        # give a reason.
-        (
-          cd "$module"
-          packages=()
-          while IFS= read -r dir; do packages+=("$dir"); done < <(GOWORK=off go list -f '{{.Dir}}' ./...)
-          tool gosec -nosec-require-rules -nosec-require-justification -exclude-generated "${packages[@]}"
-        ) ;;
+        # tools/cmd/gosecpkg runs gosec's rules over the module's own packages
+        # loaded by pattern. Stock gosec passes a package's files as arguments,
+        # which go/packages splits into partial loads past about 16 KiB, so a
+        # large package was only partly analysed. Every #nosec must name its
+        # rules and give a reason; generated files are excluded.
+        [[ -x "$work/gosecpkg" ]] || (cd "$root/tools" && GOWORK=off go build -o "$work/gosecpkg" ./cmd/gosecpkg)
+        (cd "$module" && GOWORK=off "$work/gosecpkg" ./...) ;;
       api)
         selected "$module" ${API_MODULES[@]+"${API_MODULES[@]}"} || continue
         : "${API_BASE:?set API_BASE to the commit to compare against}"
