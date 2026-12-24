@@ -46,7 +46,7 @@ func nativeTOTPSessionFactorConsumer(b identity.CommandBinding, f kernel.Feature
 	if f.Contributor != (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1}) {
 		return false
 	}
-	if b.OperationID == "identity.session.revoke-one" {
+	if nativeSessionRevokeOperation(b.OperationID) {
 		return f.Operation.Owner == "identity/session"
 	}
 	// Native RotateOperation binds RecordID to the original self-owned session;

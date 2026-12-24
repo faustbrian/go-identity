@@ -2,10 +2,15 @@
 
 ## Unreleased
 
+- The TOTP and OTP session factor fences also admit native session
+  revoke-other and revoke-all, so a password MFA caller's recorded factor
+  is fenced in the set's Work.
+
 - Add SecurityKeySessionFactorReader and RequireSecurityKeySessionFactor:
   an issued security-key session is valid only while its confirmed factor
   keeps the recorded row version and the account factor generation is
-  unchanged. The fence admits native session revoke-one only.
+  unchanged. The fence admits native session revoke-one, revoke-other and
+  revoke-all.
 
 - SecurityKeyCompletionFactor and SecurityKeyFactorMetadata carry the
   confirmed factor's EnrollmentVersion; SecurityKeyFactorMetadata also

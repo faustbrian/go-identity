@@ -94,8 +94,8 @@ func (*SecurityKeySessionFactorReader) MarshalText() ([]byte, error) { return ni
 
 // RequireSecurityKeySessionFactor fences a security-key session's confirmed
 // factor at its recorded row version and the exact account factor generation
-// inside the protected Work of an allowed consumer: native session revoke-one
-// only. Other consumers, including MFA management actions and session
+// inside the protected Work of an allowed consumer: native session revoke-one,
+// revoke-other and revoke-all only. Other consumers, including MFA management actions and session
 // rotation, are refused. Locks follow account, factor authority, then factor
 // and stay with the coordinator. Missing, stale or unavailable state denies;
 // propagate every error to abort.
@@ -149,5 +149,11 @@ func RequireSecurityKeySessionFactor(ctx context.Context, w kernel.Work, owner k
 }
 
 func nativeSecurityKeySessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration) bool {
-	return b.OperationID == "identity.session.revoke-one" && f.Operation.Owner == "identity/session" && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1})
+	return nativeSessionRevokeOperation(b.OperationID) && f.Operation.Owner == "identity/session" && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1})
+}
+
+// nativeSessionRevokeOperation is the session store's own caller-owned
+// revocations: revoke-one and the bounded revoke-other and revoke-all sets.
+func nativeSessionRevokeOperation(operation string) bool {
+	return operation == "identity.session.revoke-one" || operation == "identity.session.revoke-other" || operation == "identity.session.revoke-all"
 }
