@@ -125,3 +125,33 @@ func TestUserAnonymizationOTPRoutesByRetainedIdentity(t *testing.T) {
 		t.Fatal("a recoverer naming no operation was composed", err)
 	}
 }
+
+// The first set and secondary OTP login recoverers name their operations and
+// compose distinct routes; a first password owner composed without its keyed
+// service registers without a recoverer and refuses the worker.
+func TestUserAnonymizationOTPRoutesFirstSetAndOTPLogin(t *testing.T) {
+	c, d := otpCompletionTestConfig(t)
+	login := &PasswordOTPLoginCompletionService{state: func() *passwordOTPCompletionState { return &passwordOTPCompletionState{} }}
+	if ops := login.UserAnonymizeOTPConsumerOperations(); len(ops) != 1 || ops[0] != passwordOTPCompletionOperation() {
+		t.Fatal("the secondary OTP login recoverer did not name its operation", ops)
+	}
+	firstSet := fakeOTPRecoverer{operations: []identity.FeatureOperation{kernel.FirstPasswordRegistration().Operation}}
+	f := &featureState{}
+	f.registerOTPConsumer("firstPassword", true, firstSet)
+	f.registerOTPConsumer("passwordOTP", true, login)
+	state, err := composeUserAnonymizationOTP(c, d, f)
+	if err != nil || state == nil || len(state.routes) != 2 {
+		t.Fatal("the first set and OTP login recoverers did not compose", err)
+	}
+	for _, op := range []identity.FeatureOperation{kernel.FirstPasswordRegistration().Operation, passwordOTPCompletionOperation()} {
+		if _, ok := state.routes[otppg.UserAnonymizeOTPConsumerRouteOf(op)]; !ok {
+			t.Fatal("a recoverer lost its route", op.OperationID)
+		}
+	}
+	native := &featureState{}
+	native.registerOTPConsumer("firstPassword", true, nil)
+	var invalid identity.InvalidInputError
+	if _, err := composeUserAnonymizationOTP(c, d, native); !errors.As(err, &invalid) || invalid.Field != "reference_user_anonymization_otp_recoverer_firstPassword" {
+		t.Fatal("a native-only first password owner did not refuse the worker", err)
+	}
+}

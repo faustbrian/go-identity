@@ -103,14 +103,21 @@ func (p *oauthFirstPasswordPhase) ValidateFeatureCommand(c identity.Command, pla
 	if _, err := p.FirstPassword(c); err != nil {
 		return err
 	}
-	if plan.Feature == nil || *plan.Feature != kernel.OAuthFirstPasswordRegistration() || plan.SubjectType != "credential" || plan.CommandCounters == nil || *plan.CommandCounters != p.counters || plan.OTP != nil || plan.Capability != nil || plan.CapabilityIssuance != nil || plan.CaptchaEvidence != nil || plan.RiskEvidence != nil || plan.Delivery != nil || plan.Lifecycle == nil || *plan.Lifecycle != (kernel.LifecyclePlan{EventType: "password.set.v1", AfterVersion: 1}) || len(plan.Audits) != 1 {
-		return password.ErrPasswordWork
-	}
-	audit := plan.Audits[0]
-	if audit.EventType != "identity.password.set" || !audit.Required || audit.RequiredRecordCount != 1 || audit.RetentionClass != "protected" {
+	if !oauthFirstPasswordPlanShape(plan, p.counters) {
 		return password.ErrPasswordWork
 	}
 	return p.service.c.Counters.ValidateCommandCounters(c, p.counters)
+}
+
+// oauthFirstPasswordPlanShape accepts only the OAuth first password plan. It
+// carries no OTP attempt: this owner never reserves a challenge, so it is not
+// an OTP anonymization consumer.
+func oauthFirstPasswordPlanShape(plan kernel.CommandPlan, counters kernel.CommandCounterPlan) bool {
+	if plan.Feature == nil || *plan.Feature != kernel.OAuthFirstPasswordRegistration() || plan.SubjectType != "credential" || plan.CommandCounters == nil || *plan.CommandCounters != counters || plan.OTP != nil || plan.Capability != nil || plan.CapabilityIssuance != nil || plan.CaptchaEvidence != nil || plan.RiskEvidence != nil || plan.Delivery != nil || plan.Lifecycle == nil || *plan.Lifecycle != (kernel.LifecyclePlan{EventType: "password.set.v1", AfterVersion: 1}) || len(plan.Audits) != 1 {
+		return false
+	}
+	audit := plan.Audits[0]
+	return audit.EventType == "identity.password.set" && audit.Required && audit.RequiredRecordCount == 1 && audit.RetentionClass == "protected"
 }
 
 func (p *oauthFirstPasswordPhase) prepareHash(ctx context.Context, candidate primitive.Secret) (primitive.EncodedHash, error) {
