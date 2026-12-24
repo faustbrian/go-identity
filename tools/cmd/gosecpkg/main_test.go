@@ -70,8 +70,10 @@ func TestDriverMatchesStockGosec(t *testing.T) {
 			t.Fatalf("a generated file was reported: %s", s)
 		}
 	}
-	if got.info.Stats.NumNosec != metrics.NumNosec || got.info.Stats.NumNosec == 0 {
-		t.Fatalf("justified suppressions = %d, want 1", got.info.Stats.NumNosec)
+	// Both #nosec annotations count: gosec counts them before validating
+	// the justification.
+	if got.info.Stats.NumNosec != metrics.NumNosec || got.info.Stats.NumNosec != 2 {
+		t.Fatalf("suppressions = %d, stock %d, want 2", got.info.Stats.NumNosec, metrics.NumNosec)
 	}
 }
 

@@ -205,7 +205,7 @@ func (r *privacyArchiveCipherReader) Read(data []byte) (int, error) {
 		}
 	}
 	n, err := r.read(data[:min(uint64(len(data)), r.remaining)])
-	r.remaining -= uint64(n) // #nosec G115 -- Read never returns a negative count.
+	r.remaining -= uint64(n) // #nosec G115 -- read rejects n < 0 and n > len(data).
 	return n, err
 }
 
@@ -245,7 +245,7 @@ func (w *privacyArchiveCipherWriter) Write(data []byte) (int, error) {
 	if err != nil || n != len(data) {
 		return 0, privacyArchiveCipherFailure(w.ctx)
 	}
-	w.remaining -= uint64(n) // #nosec G115 -- Write never returns a negative count.
+	w.remaining -= uint64(n) // #nosec G115 -- n == len(data) was checked above.
 	return n, nil
 }
 
