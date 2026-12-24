@@ -983,23 +983,35 @@ func securityKeyDatabaseTime(ctx context.Context, pool *database.Pool) (time.Tim
 // runSecurityKeyFeature drives one registered feature through the kernel:
 // reservation, generation outside SQL, Apply, final Check and commit.
 func runSecurityKeyFeature(ctx context.Context, coordinator *kernel.Coordinator, contributors []kernel.ContributorDescriptor, owner kernel.FeatureExecutionContributor, b identity.CommandBinding, command identity.Command, op identity.FeatureOperation, life kernel.LifecyclePlan, counters *kernel.CommandCounterPlan, at time.Time, generate func(context.Context) error) (identity.CommandResult, error) {
+	return runSecurityKeyFeatureFor(ctx, coordinator, contributors, owner, b, command, op, life, counters, at, securityKeyFeatureSubject{kind: "factor", id: b.RecordID, actor: audit.ActorHuman}, generate)
+}
+
+// securityKeyFeatureSubject names the audited subject and actor kind: a
+// self-service factor command audits its factor and a human, an anonymous
+// MFA-continuation command its authentication attempt and the service actor.
+type securityKeyFeatureSubject struct {
+	kind, id string
+	actor    audit.ActorKind
+}
+
+func runSecurityKeyFeatureFor(ctx context.Context, coordinator *kernel.Coordinator, contributors []kernel.ContributorDescriptor, owner kernel.FeatureExecutionContributor, b identity.CommandBinding, command identity.Command, op identity.FeatureOperation, life kernel.LifecyclePlan, counters *kernel.CommandCounterPlan, at time.Time, subject securityKeyFeatureSubject, generate func(context.Context) error) (identity.CommandResult, error) {
 	builder, err := audit.NewBuilder(audit.BuilderConfig{})
 	if err != nil {
 		return identity.CommandResult{}, err
 	}
 	seed, err := builder.Build(audit.RecordInput{OccurredAt: at, Action: b.OperationID, Outcome: audit.OutcomeSucceeded,
-		Actor: audit.ActorInput{Kind: audit.ActorHuman, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: "factor", ID: b.RecordID},
+		Actor: audit.ActorInput{Kind: subject.actor, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: subject.kind, ID: subject.id},
 		Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)},
 		Changes: audit.ChangeSetInput{Redacted: true}, Attributes: map[string]string{"command.id": string(b.CommandID), "aggregate.type": "factor", "aggregate.id": b.RecordID,
 			"aggregate.before_version": strconv.FormatUint(life.BeforeVersion, 10), "aggregate.after_version": strconv.FormatUint(life.AfterVersion, 10), "retention.class": "protected"}})
 	if err != nil {
 		return identity.CommandResult{}, err
 	}
-	digest, err := kernel.FeatureAuditBindingDigest(b, op, "factor", seed)
+	digest, err := kernel.FeatureAuditBindingDigest(b, op, subject.kind, seed)
 	if err != nil {
 		return identity.CommandResult{}, err
 	}
-	declaration := kernel.CommandPlan{Contributors: contributors, SubjectType: "factor", Feature: &kernel.FeatureRegistration{Contributor: owner.Descriptor(), Operation: op}, Lifecycle: &life, CommandCounters: counters,
+	declaration := kernel.CommandPlan{Contributors: contributors, SubjectType: subject.kind, Feature: &kernel.FeatureRegistration{Contributor: owner.Descriptor(), Operation: op}, Lifecycle: &life, CommandCounters: counters,
 		Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: 1, RetentionClass: "protected", BindingDigest: digest}}}
 	plan, err := coordinator.PrepareCommandPlan(b, command, declaration)
 	if err != nil {

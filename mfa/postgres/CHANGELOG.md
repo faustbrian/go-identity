@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add SecurityKeyAssertionService: security-key assertion options for a
+  password-MFA continuation. A consumer SecurityKeyAssertionContinuationSource
+  authenticates the original continuation, flow, primary and authority; the
+  service refuses partial custody, reads the account's one confirmed key,
+  charges one continuation attempt and records the ceremony in one
+  anonymous-flow command. A same-key retry returns metadata only.
+- Add SecurityKeyFactorReader, which reads the continuation's confirmed key.
+
 - The TOTP and OTP session factor fences admit the identity/oauth
   logout-start owner (its exact operation, registered contributor, session
   record and single revoked event), so an OAuth MFA session's logout is
