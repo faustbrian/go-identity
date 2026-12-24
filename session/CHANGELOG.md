@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `NewMFAPasswordBearerSessionIssuer`: password/MFA completion for a
+  bearer-only password sign-in, issuing neither cookie attributes nor CSRF
+  state. Cookie must be zero and Authority nil.
+
 - A password-primary session completed with TOTP may now carry a selected
   organization, so NewOrganizationSelectionCommand selects and clears one
   while keeping the completed factor and its authority. OTP, recovery-code

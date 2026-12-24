@@ -39,6 +39,22 @@ func NewMFAPasswordSessionIssuer(executor IssueExecutor, c IssuerConfig) (*Sessi
 	return newMFASessionIssuer(executor, c, true)
 }
 
+// NewMFAPasswordBearerSessionIssuer is NewMFAPasswordSessionIssuer for a
+// bearer-only password sign-in: completion issues neither cookie attributes
+// nor synchronizer state. Cookie must be zero and Authority nil. There is no
+// HTTP form of bearer completion; the native owner returns the token.
+func NewMFAPasswordBearerSessionIssuer(executor IssueExecutor, c IssuerConfig) (*SessionIssuer, error) {
+	if c.Authority != nil {
+		return nil, ErrInvalidIssuer
+	}
+	s, err := newSessionIssuerWithTransport(executor, c, true, true)
+	if err != nil {
+		return nil, err
+	}
+	s.otp, s.mfa, s.mfaPassword = false, true, true
+	return s, nil
+}
+
 // NewMFAPasskeySessionIssuer selects completion of an original committed UV
 // passkey primary with an independent enrolled factor. Authority must be nil.
 // The native executor must authenticate the original assertion, credential,
