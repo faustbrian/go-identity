@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `AcknowledgeOrganizationDeletion`, the API-key cache's applied
+  acknowledgement of an organization deletion. Every organization key's
+  positive projection is addressed by the organization's version and
+  credential version, which archive and deletion advance, so no earlier
+  projection can be looked up again and nothing is swept.
+
 - Error text changes to the v1 identity: `ErrUnavailable` from
   `apikey/valkey: unavailable` to `identity.apikey.valkey.unavailable`. Code
   that matches or snapshots the old text must update; `errors.Is` is
