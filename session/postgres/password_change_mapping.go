@@ -143,7 +143,7 @@ func passwordChangeSessions(command identity.Command) (passwordChangeSessionInte
 			return deny()
 		}
 	}
-	return passwordChangeSessionIntent{original: original, disposition: PasswordChangeSessionDisposition(mode.Uint64), maximum: uint32(maximum.Uint64), replacement: i}, nil
+	return passwordChangeSessionIntent{original: original, disposition: PasswordChangeSessionDisposition(mode.Uint64), maximum: uint32(maximum.Uint64), replacement: i}, nil // #nosec G115 -- validPasswordDisposition bounds maximum to 1..100000 above.
 }
 
 func canonicalPasswordNumber(v identity.FeatureValue) bool {

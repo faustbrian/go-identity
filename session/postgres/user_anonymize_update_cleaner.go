@@ -128,7 +128,7 @@ type sessionSnapshotCandidate struct {
 }
 
 func lockSnapshotCandidates(ctx context.Context, tx pgx.Tx, query string, scope kernel.UserAnonymizeCascadeScope, limit int) ([]sessionSnapshotCandidate, error) {
-	rows, err := tx.Query(ctx, query, string(scope.TenantID), string(scope.UserID), int32(limit+1))
+	rows, err := tx.Query(ctx, query, string(scope.TenantID), string(scope.UserID), int32(limit+1)) // #nosec G115 -- every Sweep caller checks the limit to 1..32.
 	if err != nil {
 		return nil, readError(ctx, err)
 	}

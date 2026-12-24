@@ -119,7 +119,7 @@ func (s *AnonymizedSSORecoverySessionCleaner) Sweep(ctx context.Context, scope k
 }
 
 func (s *AnonymizedSSORecoverySessionCleaner) sweep(ctx context.Context, tx pgx.Tx, work kernel.UserAnonymizeSSORecoverySessionWork, scope kernel.UserAnonymizeCascadeScope, limit int) (SSORecoverySessionSweepResult, error) {
-	rows, err := tx.Query(ctx, ssoRecoverySweepCandidatesSQL(s.config.Schema), string(scope.TenantID), string(scope.UserID), int32(limit+1))
+	rows, err := tx.Query(ctx, ssoRecoverySweepCandidatesSQL(s.config.Schema), string(scope.TenantID), string(scope.UserID), int32(limit+1)) // #nosec G115 -- Sweep checks the limit to 1..32.
 	if err != nil {
 		return SSORecoverySessionSweepResult{}, readError(ctx, err)
 	}

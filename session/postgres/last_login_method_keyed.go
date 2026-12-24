@@ -209,7 +209,7 @@ func lastLoginPreferenceRequestIntent(kind session.LastLoginMethodPreferenceKind
 		text("preference.family", source.FamilyID), number("preference.family-version", source.FamilyVersion), text("preference.audience", source.Audience),
 		text("preference.policy", binding.PolicyID), number("preference.policy-version", binding.PolicyVersion),
 		text("preference.namespace", privacy.Namespace), text("preference.notice", privacy.NoticeVersion),
-		number("preference.retention-seconds", uint64(privacy.Retention/time.Second)),
+		number("preference.retention-seconds", uint64(privacy.Retention/time.Second)), // #nosec G115 -- retention is validated to 1s..365 days at construction.
 		number("preference.lookup-key-version", uint64(source.Lookup.KeyVersion)),
 		{Name: "preference.lookup-digest", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: source.Lookup.Sum[:]}},
 	})

@@ -368,7 +368,7 @@ func (p *PrivacyExportRequestPreparer) resolveKey(ctx context.Context, req Priva
 		transferTextField("privacy-request.policy", p.config.PolicyID),
 		{Name: "privacy-request.policy-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: p.config.PolicyVersion}},
 		{Name: "privacy-request.maximum-bytes", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: p.config.MaximumBytes}},
-		{Name: "privacy-request.artifact-ttl-seconds", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(p.config.ArtifactTTL / time.Second)}},
+		{Name: "privacy-request.artifact-ttl-seconds", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(p.config.ArtifactTTL / time.Second)}}, // #nosec G115 -- the artifact TTL is validated to 15m..7 days by the construction probe.
 	}
 	for i, projection := range p.config.Projections {
 		fields = append(fields, transferTextField(fmt.Sprintf("privacy-projection.p%d-owner", i), projection.ContributorID),

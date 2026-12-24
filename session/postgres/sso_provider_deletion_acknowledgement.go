@@ -250,7 +250,7 @@ func (s storedSSOProviderDeletionAcknowledgement) verify(scope SSOProviderDeleti
 	}
 	read := SSOProviderDeletionAcknowledgementReceipt{Acknowledgement: ack, CommandID: command, SPRevision: uint64(s.sp)}
 	if s.idp != nil {
-		read.IDPRevision = uint64(*s.idp)
+		read.IDPRevision = uint64(*s.idp) // #nosec G115 -- the stored revisions are checked positive after the read.
 	}
 	return read, nil
 }

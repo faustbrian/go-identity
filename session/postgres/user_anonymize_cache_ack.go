@@ -155,7 +155,7 @@ func (s *AnonymizedSessionCacheCompletion) Complete(ctx context.Context, scope k
 	}
 	tag, err := tx.Exec(call, insertSessionCacheAcknowledgementSQL(s.invalidator.targets.schema),
 		string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), s.invalidator.projection[:],
-		int64(progress.Revision), now.UTC(), int64(s.currentKeyVersion), wire)
+		int64(progress.Revision), now.UTC(), int64(s.currentKeyVersion), wire) // #nosec G115 -- the stored revision comes from a positive bigint and is at most MaxInt64.
 	if err != nil || call.Err() != nil {
 		return zero, readError(call, err)
 	}
@@ -268,7 +268,7 @@ func (s *AnonymizedSessionCacheCompletion) verify(scope kernel.UserAnonymizeCasc
 	}
 	r := ack.Record()
 	if r.CascadeID != scope.CascadeID || r.Generation != scope.Generation || r.ConsumerID != selection.ID ||
-		r.ContractVersion != uint32(row.contractVersion) || r.EventProfile != identity.LifecycleEventKernelLifecycleSHA256V1 ||
+		r.ContractVersion != uint32(row.contractVersion) || r.EventProfile != identity.LifecycleEventKernelLifecycleSHA256V1 || // #nosec G115 -- contractVersion equals the selected uint32 contract version, checked above.
 		r.EventID != row.event || r.EventSchemaMajor != uint16(row.eventSchema) || r.EventSchemaMinor != 0 ||
 		r.CheckpointVersion != row.progress.Revision || r.MutationVersion != row.progress.Revision ||
 		r.Status != identity.LifecycleAcknowledgementApplied || r.LimitationCode != "" ||

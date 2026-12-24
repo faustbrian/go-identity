@@ -77,7 +77,7 @@ func OriginalSessionFromFields(tenant identity.TenantID, user identity.UserID, f
 	if kind.Uint64 == uint64(session.AuthenticationMagicLink) {
 		binding.CommandID = identity.CommandID(values["magiclink.command"].Text)
 	}
-	restored, err := sessionRecordFromFieldsKind(binding, values, session.AuthenticationKind(kind.Uint64))
+	restored, err := sessionRecordFromFieldsKind(binding, values, session.AuthenticationKind(kind.Uint64)) // #nosec G115 -- kind is checked against the three authentication kinds above.
 	if err != nil {
 		return deny()
 	}

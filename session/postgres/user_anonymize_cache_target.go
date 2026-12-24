@@ -131,7 +131,7 @@ func readSessionCacheTargetPage(ctx context.Context, reader sessionCacheTargetSt
 	if err := requireSessionCacheTargetStorage(ctx, reader, schema); err != nil {
 		return zero, err
 	}
-	rows, err := reader.Query(ctx, sessionCacheTargetPageSQL(schema), string(scope.TenantID), string(scope.UserID), after, int32(limit+1))
+	rows, err := reader.Query(ctx, sessionCacheTargetPageSQL(schema), string(scope.TenantID), string(scope.UserID), after, int32(limit+1)) // #nosec G115 -- callers check the limit to 1..32.
 	if err != nil {
 		return zero, sessionCacheTargetReadError(ctx, err)
 	}

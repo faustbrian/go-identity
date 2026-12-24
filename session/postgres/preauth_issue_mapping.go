@@ -127,7 +127,7 @@ func nativePreAuthIssue(command identity.Command) (identity.CommandBinding, sess
 	if key > uint64(^uint32(0)) {
 		valid = false
 	}
-	s.Cookie.KeyVersion = uint32(key)
+	s.Cookie.KeyVersion = uint32(key) // #nosec G115 -- a key above MaxUint32 marks the mapping invalid just above.
 	digest := take("cookie.digest", identity.FeatureBytes).Bytes
 	if len(digest) != len(s.Cookie.Sum) {
 		valid = false

@@ -112,7 +112,7 @@ func (s *AnonymizedSessionCacheInvalidator) Invalidate(ctx context.Context, scop
 	if confirmed > 0 {
 		after.after = page.SessionIDs[confirmed-1]
 	}
-	after.Confirmed += uint64(confirmed)
+	after.Confirmed += uint64(confirmed) // #nosec G115 -- confirmed is a non-negative count of at most 32 sessions.
 	after.Revision++
 	if err := s.commitPrefix(call, scope, before, after); err != nil {
 		return zero, err
@@ -198,11 +198,11 @@ func (s *AnonymizedSessionCacheInvalidator) commitPrefix(ctx context.Context, sc
 		return identity.ConflictError{}
 	}
 	args := []any{string(scope.TenantID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10), s.projection[:],
-		int64(after.Revision), after.after, int64(after.Confirmed), after.Exhausted}
+		int64(after.Revision), after.after, int64(after.Confirmed), after.Exhausted} // #nosec G115 -- Invalidate keeps revision and confirmed at most MaxInt64 before advancing.
 	query := insertSessionCacheInvalidationProgressSQL(s.targets.schema)
 	if before.Revision != 0 {
 		query = advanceSessionCacheInvalidationProgressSQL(s.targets.schema)
-		args = append(args, int64(before.Revision), before.after, int64(before.Confirmed))
+		args = append(args, int64(before.Revision), before.after, int64(before.Confirmed)) // #nosec G115 -- the stored checkpoint values come from positive bigints.
 	}
 	changed, err := tx.Exec(ctx, query, args...)
 	if err != nil {

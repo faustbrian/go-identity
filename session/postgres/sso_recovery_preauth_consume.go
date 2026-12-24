@@ -39,7 +39,7 @@ func ConsumeSSORecoveryPreAuth[R SessionRows](ctx context.Context, q PreAuthWrit
 	if err != nil {
 		return identity.ForbiddenError{}
 	}
-	sameKey := subtle.ConstantTimeEq(int32(digest.KeyVersion), int32(spec.Cookie.KeyVersion))
+	sameKey := subtle.ConstantTimeEq(int32(digest.KeyVersion), int32(spec.Cookie.KeyVersion)) // #nosec G115 -- both sides convert the same way, so equality is preserved for comparison.
 	sameDigest := subtle.ConstantTimeCompare(digest.Sum[:], spec.Cookie.Sum[:])
 	if sameKey&sameDigest != 1 {
 		return identity.ForbiddenError{}

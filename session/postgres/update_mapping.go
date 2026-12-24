@@ -107,5 +107,5 @@ func nativeUpdateIntent(command identity.Command) (session.SessionCommand, time.
 	if err != nil {
 		return fail()
 	}
-	return native, until, session.CredentialKind(transport.Uint64), nil
+	return native, until, session.CredentialKind(transport.Uint64), nil // #nosec G115 -- transport is checked to be the cookie or bearer transport above.
 }

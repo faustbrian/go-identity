@@ -121,7 +121,7 @@ func (s *AnonymizedSSOPreAuthCleaner) Sweep(ctx context.Context, scope kernel.Us
 }
 
 func (s *AnonymizedSSOPreAuthCleaner) sweep(ctx context.Context, tx pgx.Tx, work kernel.UserAnonymizeSSORecoverySessionWork, scope kernel.UserAnonymizeCascadeScope, limit int) (SSOPreAuthSweepResult, error) {
-	rows, err := tx.Query(ctx, ssoPreAuthSweepCandidatesSQL(s.config.Schema), string(scope.TenantID), string(scope.UserID), int32(limit+1))
+	rows, err := tx.Query(ctx, ssoPreAuthSweepCandidatesSQL(s.config.Schema), string(scope.TenantID), string(scope.UserID), int32(limit+1)) // #nosec G115 -- Sweep checks the limit to 1..32.
 	if err != nil {
 		return SSOPreAuthSweepResult{}, readError(ctx, err)
 	}

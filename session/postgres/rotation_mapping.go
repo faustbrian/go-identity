@@ -105,7 +105,7 @@ func nativeRotationIntent(command identity.Command) (session.SessionCommand, tim
 	if key == 0 || key > uint64(^uint32(0)) {
 		valid = false
 	}
-	next.Lookup.KeyVersion = uint32(key)
+	next.Lookup.KeyVersion = uint32(key) // #nosec G115 -- a key outside 1..MaxUint32 marks the mapping invalid just above.
 	digest := take("successor.lookup.digest", identity.FeatureBytes).Bytes
 	if len(digest) != len(next.Lookup.Sum) {
 		valid = false
@@ -139,5 +139,5 @@ func nativeRotationIntent(command identity.Command) (session.SessionCommand, tim
 	if err != nil || until.After(life.ExpiresAt) {
 		return fail()
 	}
-	return native, until, session.CredentialKind(kind), nil
+	return native, until, session.CredentialKind(kind), nil // #nosec G115 -- kind is checked to be the cookie or bearer transport above.
 }

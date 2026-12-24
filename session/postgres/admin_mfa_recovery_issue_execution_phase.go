@@ -69,7 +69,7 @@ func (p *adminMFARecoveryIssuePhase) keyIntent() (identity.RequestIntent, error)
 		identity.FeatureField{Name: "issue.original-session", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: sessionDigest[:]}},
 		identity.FeatureField{Name: "issue.original-network", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.networkDigest[:]}},
 		identity.FeatureField{Name: "issue.configuration", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: p.owner.input.profile[:]}},
-		identity.FeatureField{Name: "issue.capability-ttl", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(p.owner.ttl / time.Second)}},
+		identity.FeatureField{Name: "issue.capability-ttl", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(p.owner.ttl / time.Second)}}, // #nosec G115 -- the TTL is validated to 1s..5m at construction.
 	))
 }
 

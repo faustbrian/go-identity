@@ -92,7 +92,7 @@ func nativeCleanup(command identity.Command) (identity.CommandBinding, uint32, e
 	if !ok || s.Operation != cleanupOperation() || s.Binding.ActorKind != authorization.SubjectServiceAccount || len(s.Fields) != 1 || s.Fields[0].Name != "limit" || s.Fields[0].Value.Kind != identity.FeatureUint64 || s.Fields[0].Value.Uint64 < 1 || s.Fields[0].Value.Uint64 > 10000 {
 		return identity.CommandBinding{}, 0, session.ErrInvalidSessionCommand
 	}
-	return s.Binding, uint32(s.Fields[0].Value.Uint64), nil
+	return s.Binding, uint32(s.Fields[0].Value.Uint64), nil // #nosec G115 -- the limit is checked to 1..10000 just above.
 }
 
 // CleanupExpired authorizes before reservation and commits one bounded locked

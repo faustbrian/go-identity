@@ -112,7 +112,7 @@ func (s *AnonymizedLastLoginMethodCleaner) Sweep(ctx context.Context, scope kern
 
 func sweepAnonymizedLastLoginMethods(ctx context.Context, tx pgx.Tx, schema, tenant, subject string, limit int) (LastLoginMethodSweepResult, error) {
 	var zero LastLoginMethodSweepResult
-	rows, err := tx.Query(ctx, lastLoginMethodSweepCandidatesSQL(schema), tenant, subject, int32(limit+1))
+	rows, err := tx.Query(ctx, lastLoginMethodSweepCandidatesSQL(schema), tenant, subject, int32(limit+1)) // #nosec G115 -- Sweep checks the limit to 1..32.
 	if err != nil {
 		return zero, readError(ctx, err)
 	}

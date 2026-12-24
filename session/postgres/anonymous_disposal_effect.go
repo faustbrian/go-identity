@@ -443,7 +443,7 @@ func (e *AnonymousDisposalEffect) recoverFor(ctx context.Context, w kernel.Recov
 	}
 	var chain [32]byte
 	copy(chain[:], effects)
-	expected := anonymousDisposalSessionDigest(binding, source, uint32(count), uint32(families), chain)
+	expected := anonymousDisposalSessionDigest(binding, source, uint32(count), uint32(families), chain) // #nosec G115 -- count and families are checked to 1..100000 just above.
 	if chain == ([32]byte{}) || subtle.ConstantTimeCompare(expected[:], savedResult) != 1 {
 		return kernel.RecoveryUnknown, ErrInvalidRecord
 	}

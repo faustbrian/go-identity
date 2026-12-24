@@ -123,7 +123,7 @@ func sweepAnonymizedAccountMembers(ctx context.Context, tx pgx.Tx, schema, tenan
 	if err := requireAccountMemberSweepIndex(ctx, tx, schema); err != nil {
 		return zero, err
 	}
-	rows, err := tx.Query(ctx, accountMemberSweepCandidatesSQL(schema), tenant, subject, int32(limit+1))
+	rows, err := tx.Query(ctx, accountMemberSweepCandidatesSQL(schema), tenant, subject, int32(limit+1)) // #nosec G115 -- Sweep checks the limit to 1..32.
 	if err != nil {
 		return zero, readError(ctx, err)
 	}

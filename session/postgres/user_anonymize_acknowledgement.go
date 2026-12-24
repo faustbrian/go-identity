@@ -237,7 +237,7 @@ func (s *AnonymizedSessionCompletion) verify(scope kernel.UserAnonymizeCascadeSc
 	}
 	r := ack.Record()
 	if r.CascadeID != scope.CascadeID || r.Generation != scope.Generation || r.ConsumerID != sessionAnonymizationConsumerID ||
-		r.ContractVersion != uint32(row.contractVersion) || r.EventProfile != identity.LifecycleEventKernelLifecycleSHA256V1 ||
+		r.ContractVersion != uint32(row.contractVersion) || r.EventProfile != identity.LifecycleEventKernelLifecycleSHA256V1 || // #nosec G115 -- contractVersion equals the selected uint32 contract version, checked above.
 		r.EventID != row.event || r.EventSchemaMajor != uint16(row.eventSchema) || r.EventSchemaMinor != 0 ||
 		r.CheckpointVersion != 1 || r.MutationVersion != 1 || r.Status != identity.LifecycleAcknowledgementApplied ||
 		r.LimitationCode != "" || r.EvidenceKeyVersion != uint32(row.keyVersion) || r.OccurredAtMicroseconds != row.occurred.UnixMicro() {

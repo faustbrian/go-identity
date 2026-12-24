@@ -48,7 +48,7 @@ func sessionAuthorityKey(dimension string, scope ...string) string {
 	_, _ = h.Write([]byte("golib.identity.session.authority.v1\x00"))
 	for _, s := range append([]string{dimension}, scope...) {
 		var size [2]byte
-		binary.BigEndian.PutUint16(size[:], uint16(len(s)))
+		binary.BigEndian.PutUint16(size[:], uint16(len(s))) // #nosec G115 -- components are the fixed dimensions and scope IDs validated to 1..128 bytes.
 		_, _ = h.Write(size[:])
 		_, _ = h.Write([]byte(s))
 	}

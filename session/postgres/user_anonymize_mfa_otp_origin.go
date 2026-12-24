@@ -69,7 +69,7 @@ func (r *Repository) ReadUserAnonymizeMFAOTPLoginOriginals(ctx context.Context, 
 		if err := call.Err(); err != nil {
 			return nil, false, sessionCacheTargetReadError(call, err)
 		}
-		remaining -= uint16(len(receipts))
+		remaining -= uint16(len(receipts)) // #nosec G115 -- receipts is truncated to limit, which is at most remaining.
 		if !more || remaining == 0 {
 			return originals, more, nil
 		}

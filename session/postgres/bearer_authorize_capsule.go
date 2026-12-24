@@ -48,7 +48,7 @@ func bearerAuthorizeIntent(source session.BearerIssuanceSourceSpec, policy strin
 		{Name: "session-bearer.family-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: spec.FamilyVersion}},
 		transferTextField("session-bearer.source-origin", origin), transferTextField("session-bearer.audience", source.Target.Audience()),
 		transferTextField("session-bearer.origin", source.Target.Origin()), transferTextField("session-bearer.transport", string(source.Target.Transport())),
-		{Name: "session-bearer.lifetime-us", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(source.Lifetime / time.Microsecond)}},
+		{Name: "session-bearer.lifetime-us", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: uint64(source.Lifetime / time.Microsecond)}}, // #nosec G115 -- bearer lifetimes are validated to 1s..15m at issuance.
 		transferTextField("session-bearer.policy", policy),
 		{Name: "session-bearer.policy-version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: revision}},
 	})

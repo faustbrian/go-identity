@@ -266,15 +266,15 @@ func sessionRecordFromFieldsKind(b identity.CommandBinding, values map[string]id
 	s := session.SessionSpec{TenantID: b.TenantID, UserID: b.UserID}
 	s.SessionID, s.FamilyID, s.Audience = text("session.id"), text("family.id"), text("audience")
 	s.Version, s.FamilyVersion = number("session.version"), number("family.version")
-	remember := session.RememberPolicySpec{Choice: session.RememberChoice(small("remember.choice", 255)), AbsoluteTTL: duration("remember.absolute"), IdleTTL: duration("remember.idle"), RefreshAfter: duration("remember.refresh"), FreshFor: duration("remember.fresh")}
-	s.Lookup.KeyVersion = uint32(small("lookup.version", uint64(^uint32(0))))
+	remember := session.RememberPolicySpec{Choice: session.RememberChoice(small("remember.choice", 255)), AbsoluteTTL: duration("remember.absolute"), IdleTTL: duration("remember.idle"), RefreshAfter: duration("remember.refresh"), FreshFor: duration("remember.fresh")} // #nosec G115 -- small() marks values above 255 invalid and the mapping then fails.
+	s.Lookup.KeyVersion = uint32(small("lookup.version", uint64(^uint32(0))))                                                                                                                                                                                               // #nosec G115 -- small() marks values above MaxUint32 invalid and the mapping then fails.
 	digest := take("lookup.digest", identity.FeatureBytes).Bytes
 	if len(digest) != len(s.Lookup.Sum) {
 		valid = false
 	} else {
 		copy(s.Lookup.Sum[:], digest)
 	}
-	s.Authentication.Kind = session.AuthenticationKind(small("authentication.kind", 255))
+	s.Authentication.Kind = session.AuthenticationKind(small("authentication.kind", 255)) // #nosec G115 -- small() marks values above 255 invalid and the mapping then fails.
 	var metadata session.OTPAuthentication
 	var magic session.MagicLinkAuthentication
 	if kind == session.AuthenticationAnonymous {
@@ -308,7 +308,7 @@ func sessionRecordFromFieldsKind(b identity.CommandBinding, values map[string]id
 	} else {
 		s.Authentication.ProofVersion = number("authentication.version")
 		s.Authentication.CredentialID, s.Authentication.CredentialVersion = text("credential.id"), number("credential.version")
-		p := authentication.Proof{ID: authentication.ProofID(text("proof.id")), Tenant: text("proof.tenant"), Subject: text("proof.subject"), Method: text("proof.method"), Purpose: authentication.Purpose(text("proof.purpose")), Audience: text("proof.audience"), Assurance: authentication.Assurance(small("proof.assurance", 255)), IssuedAt: instant("proof.issued"), ExpiresAt: instant("proof.expires")}
+		p := authentication.Proof{ID: authentication.ProofID(text("proof.id")), Tenant: text("proof.tenant"), Subject: text("proof.subject"), Method: text("proof.method"), Purpose: authentication.Purpose(text("proof.purpose")), Audience: text("proof.audience"), Assurance: authentication.Assurance(small("proof.assurance", 255)), IssuedAt: instant("proof.issued"), ExpiresAt: instant("proof.expires")} // #nosec G115 -- small() bounds the value and an out-of-range one fails the mapping.
 		s.Authentication.Proof = p
 	}
 	s.IssuedAt, s.LastActivityAt = instant("session.issued"), instant("session.activity")
@@ -375,7 +375,7 @@ func sessionRecordFromFieldsKind(b identity.CommandBinding, values map[string]id
 			}
 			return session.NewSessionWithTrustedDevice(s, device)
 		}
-		csrf := session.CSRFStateSpec{Binding: session.CSRFBinding{TenantID: s.TenantID, SessionID: s.SessionID, SessionVersion: s.Version}, KeyVersion: uint32(small("csrf.key-version", uint64(^uint32(0))))}
+		csrf := session.CSRFStateSpec{Binding: session.CSRFBinding{TenantID: s.TenantID, SessionID: s.SessionID, SessionVersion: s.Version}, KeyVersion: uint32(small("csrf.key-version", uint64(^uint32(0))))} // #nosec G115 -- small() marks values above MaxUint32 invalid and the mapping then fails.
 		digest := take("csrf.digest", identity.FeatureBytes).Bytes
 		if !valid || len(values) != 0 || len(digest) != len(csrf.Digest) {
 			return fail()
