@@ -156,6 +156,8 @@ func (s *DeletionContributor) readEffect(ctx context.Context, wire []byte, r api
 
 // ReadDeletionConsumerCompletion authenticates only this same-primary owner's
 // already committed full-set checkpoint. It performs no revocation or commit.
+// A recorded acknowledgement is returned before the hold is checked: a hold
+// blocks a first erasure but never hides a committed one.
 func (s *DeletionContributor) ReadDeletionConsumerCompletion(ctx context.Context, tx pgx.Tx, scope kernel.DeletionCascadeScope) (identity.LifecycleAcknowledgementV1, error) {
 	var zero identity.LifecycleAcknowledgementV1
 	if s == nil || ctx == nil || tx == nil || scope.TenantID != s.config.TenantID {
@@ -164,9 +166,6 @@ func (s *DeletionContributor) ReadDeletionConsumerCompletion(ctx context.Context
 	admission, err := kernel.LockDeletionConsumerAdmission(ctx, tx, scope, s.selection())
 	if err != nil {
 		return zero, err
-	}
-	if admission.Held {
-		return zero, ErrDeletionCheckpointAbsent
 	}
 	var wire []byte
 	err = tx.QueryRow(ctx, `SELECT state FROM identity_api_keys.deletion_checkpoints WHERE tenant_id=$1 AND cascade_id=$2 AND generation=$3::numeric AND user_id=$4`, string(scope.TenantID), string(scope.CascadeID), decimal(scope.Generation), string(scope.UserID)).Scan(&wire)
@@ -184,6 +183,8 @@ func (s *DeletionContributor) ReadDeletionConsumerCompletion(ctx context.Context
 		return zero, err
 	}
 	if !effect.Core.Complete {
+		// Only an incomplete checkpoint is pending; a hold changes nothing
+		// about that, and a complete one is returned even when held.
 		return zero, ErrDeletionCheckpointAbsent
 	}
 	return s.authenticateEffect(effect, r, admission.EventID)

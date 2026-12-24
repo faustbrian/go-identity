@@ -133,6 +133,10 @@ func (s *DeletionContributor) ContributeDeletionKeys(ctx context.Context, r apik
 		return zero, err
 	}
 	if admission.Held {
+		// A hold blocks new batches but never hides a committed completion.
+		if ack, err := s.recordedCompletion(call, r); err == nil {
+			return apikey.DeletionKeyResult{State: apikey.DeletionKeysApplied, Held: true, Acknowledgement: ack}, nil
+		}
 		return apikey.DeletionKeyResult{State: apikey.DeletionKeysPending, Held: true}, nil
 	}
 	p := &deletionPhase{owner: s, request: r, actorVersion: current.Version, originalEvent: admission.EventID}
@@ -204,4 +208,19 @@ func revokeDeletionRecord(before apikey.Record, c apikey.Configuration, tenant i
 		return apikey.Record{}, false, apikey.ErrInvalid
 	}
 	return after, true, nil
+}
+
+// recordedCompletion returns this scope's committed full-set acknowledgement,
+// or an error when none is recorded.
+func (s *DeletionContributor) recordedCompletion(ctx context.Context, r apikey.DeletionKeyCommand) (identity.LifecycleAcknowledgementV1, error) {
+	tx, err := s.primary.pool.Raw().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return identity.LifecycleAcknowledgementV1{}, nativeError(ctx, err)
+	}
+	defer func() {
+		release, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer stop()
+		_ = tx.Rollback(release)
+	}()
+	return s.ReadDeletionConsumerCompletion(ctx, tx, deletionScope(r))
 }
