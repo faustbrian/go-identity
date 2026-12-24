@@ -28,7 +28,8 @@ func (o *replayResetOwner) KeyedPasswordResetRequestReplay(_ context.Context, r 
 		return false, err
 	}
 	if o.probeErr != nil {
-		return false, o.probeErr
+		// A transport that ignored the error would skip the budget.
+		return true, o.probeErr
 	}
 	digest, _ := key.Digest([32]byte{1})
 	number, _ := spec.Number.Record()

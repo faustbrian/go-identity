@@ -11,8 +11,12 @@
   now `identity-phone-password-reset-request-v2`, which leaves out the risk
   evidence reference (the issuance command ID already fixes it). Deploy
   transition: a same-key retry of a request sent before the deploy no longer
-  matches its original and is refused as a conflict instead of replayed;
-  the HTTP request route answers it with its usual 202.
+  matches its original and is refused as a conflict instead of replayed,
+  and loses the disposed-input replay by key; the HTTP request route
+  answers both with its usual 202. Enable http/phone `ReportSendLimited`
+  only at least 5 minutes (the pre-auth flow TTL) after both the
+  request-suppression and this deploy, so no pre-deploy key answers
+  differently.
 
 - Signin stamps its proof and session times at microseconds. On Linux the
   system clock reads nanoseconds, which PostgreSQL cannot store, so a

@@ -124,9 +124,6 @@ func NewPhonePasswordResetService(request *PhonePasswordResetRequestService, c P
 	return &PhonePasswordResetService{read: func() *phoneResetCompletionService { return s }}, nil
 }
 
-// PasswordResetRequest queues the original native SMS/code and canonical link.
-// Commitment is acceptance, not sender delivery. Original keyed retries reuse
-// the receipt, including after factor withdrawal; no new risk evaluation runs.
 // KeyedPasswordResetRequestReplay forwards the request owner's read-only
 // committed-replay probe; see PhonePasswordResetRequestService.
 func (s *PhonePasswordResetService) KeyedPasswordResetRequestReplay(ctx context.Context, r phone.PasswordResetInitiationRiskRequest, key identity.IdempotencyKey, locales []string) (bool, error) {
@@ -136,6 +133,9 @@ func (s *PhonePasswordResetService) KeyedPasswordResetRequestReplay(ctx context.
 	return s.read().request.KeyedPasswordResetRequestReplay(ctx, r, key, locales)
 }
 
+// PasswordResetRequest queues the original native SMS/code and canonical link.
+// Commitment is acceptance, not sender delivery. Original keyed retries reuse
+// the receipt, including after factor withdrawal; no new risk evaluation runs.
 func (s *PhonePasswordResetService) PasswordResetRequest(ctx context.Context, r phone.PasswordResetRequestRequest) (phone.PasswordResetRequestResult, error) {
 	if s == nil || s.read == nil {
 		return phone.PasswordResetRequestResult{}, password.ErrPasswordWork
