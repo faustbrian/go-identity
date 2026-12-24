@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `SSODomainVerificationConfiguration.HTTPSEngine` optionally admits the
+  HTTPS well-known domain proof method. Domain challenge and verify bodies
+  carry `method`; the Reference proves the HTTPS journey end to end with the
+  real bounded fetcher: a redirect to another host or a 500 never proves the
+  domain, and only the exact published body commits an HTTPS proof.
+  A provider holds one pending domain, so an HTTPS claim needs its own
+  pending provider.
+
 - RetainSecurityKeyEnrollmentHistory keeps the security-key enrollment
   password history after SecurityKeys.Enrollment is deselected. It requires
   SecurityKeys.

@@ -41,9 +41,12 @@ type SSODomainVerificationConfiguration struct {
 	Issuer                     capabilitypg.IssuerConfig
 	Preparation                capabilitypg.IssuancePreparationConfig
 	Engine                     *domainverification.Engine
-	ObservationPolicy          ratelimit.Policy
-	ObservationKey             [32]byte
-	ChallengeTTL               time.Duration
+	// HTTPSEngine optionally admits the HTTPS well-known proof method, using
+	// the concrete bounded HTTPS fetcher (no redirect, status 200 only).
+	HTTPSEngine       *domainverification.Engine
+	ObservationPolicy ratelimit.Policy
+	ObservationKey    [32]byte
+	ChallengeTTL      time.Duration
 
 	// ObservationCounters optionally retains redacted engine result telemetry.
 	// The deployment owns this zero-value-ready, concurrent-safe counter set.
@@ -200,7 +203,12 @@ func (s *ssoDomainVerificationState) browser(ctx context.Context, b ssohttp.Doma
 	if s == nil || b.TenantID != s.scope.TenantID || !b.Network.IsValid() {
 		return nil, sso.ErrForbidden
 	}
-	return ssopg.NewDomainChallengeBrowserService(ctx, s.pool, s.provider, ssopg.DomainChallengeBrowserConfig{TenantID: b.TenantID, OrganizationID: s.scope.OrganizationID, ProviderID: s.scope.ProviderID, Network: b.Network.String(), Cookie: b.Cookie, CSRF: b.CSRF, CSRFKeys: s.csrf, Authorization: s.scope.Authorization, Organizations: s.organizations, Issuer: s.scope.Issuer, Preparation: s.scope.Preparation, Engine: s.scope.Engine, Observation: s.observation, ObservationKey: s.scope.ObservationKey, ChallengeTTL: s.scope.ChallengeTTL})
+	config := ssopg.DomainChallengeBrowserConfig{TenantID: b.TenantID, OrganizationID: s.scope.OrganizationID, ProviderID: s.scope.ProviderID, Network: b.Network.String(), Cookie: b.Cookie, CSRF: b.CSRF, CSRFKeys: s.csrf, Authorization: s.scope.Authorization, Organizations: s.organizations, Issuer: s.scope.Issuer, Preparation: s.scope.Preparation, Engine: s.scope.Engine, Observation: s.observation, ObservationKey: s.scope.ObservationKey, ChallengeTTL: s.scope.ChallengeTTL}
+	// A nil *Engine must stay a nil interface so HTTPS remains refused.
+	if s.scope.HTTPSEngine != nil {
+		config.HTTPSEngine = s.scope.HTTPSEngine
+	}
+	return ssopg.NewDomainChallengeBrowserService(ctx, s.pool, s.provider, config)
 }
 
 func (s *ssoDomainVerificationState) ChallengeDomain(ctx context.Context, b ssohttp.DomainBrowser, r sso.NativeDomainChallengeRequest) (sso.NativeDomainChallengeResult, error) {

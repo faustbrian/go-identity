@@ -5,9 +5,16 @@ package reference_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -155,7 +162,7 @@ func proveReferenceSSODomainVerificationHTTPS(t *testing.T, ctx context.Context,
 	if err != nil {
 		t.Fatal(err)
 	}
-	const domain = "reference-domain.example.com"
+	const domain, httpsDomain = "reference-domain.example.com", "reference-https.example.com"
 	setup := referenceSSOProviderNativeSetup(t, f, bootstrap, deps, bearer)
 	registered, err := setup.ProviderRegisterOidc(ctx, sso.ProviderRegisterOidcRequest{OrganizationID: string(created.OrganizationID), CommandID: enterpriseCommand(t), Issuer: idp.URL, StaticMetadata: metadata, Mapping: mapping, Domains: []string{domain}, IdempotencyKey: enterpriseKey(t, "domain-register-provider")})
 	if err != nil || registered.Provider.Enabled || registered.Provider.ID == "" || registered.Provider.Version != 1 || len(registered.Provider.VerifiedDomains) != 0 {
@@ -172,6 +179,7 @@ func proveReferenceSSODomainVerificationHTTPS(t *testing.T, ctx context.Context,
 		}
 	}
 	engine, zone := referenceSSODomainDNS(t)
+	httpsEngine, site := referenceSSODomainHTTPS(t, httpsDomain)
 	ratePolicy, err := ratelimit.NewPolicy(ratelimit.PolicySpec{ID: "reference-domain-observation", Revision: "1", Algorithm: ratelimit.TokenBucket, Capacity: 20, Period: time.Hour})
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +189,7 @@ func proveReferenceSSODomainVerificationHTTPS(t *testing.T, ctx context.Context,
 	issuer.Crypto.Limits.MaxLifetime = time.Hour
 	c.SSODomainVerification = &reference.SSODomainVerificationConfiguration{TenantID: otpTenant, OrganizationID: string(created.OrganizationID), ProviderID: registered.Provider.ID,
 		PolicyID: "reference-domain", KeyReference: "issue-envelope", Authorization: policy, Issuer: issuer, Preparation: c.PasswordSignup.Preparation,
-		Engine: engine, ObservationPolicy: ratePolicy, ObservationKey: [32]byte{0xac}, ChallengeTTL: time.Hour}
+		Engine: engine, HTTPSEngine: httpsEngine, ObservationPolicy: ratePolicy, ObservationKey: [32]byte{0xac}, ChallengeTTL: time.Hour}
 	type graph struct {
 		client       *http.Client
 		base, origin string
@@ -225,7 +233,7 @@ func proveReferenceSSODomainVerificationHTTPS(t *testing.T, ctx context.Context,
 	}
 	claimID := organization.ID(claim)
 	ownership := referenceSSODomainReserve(t, ctx, f, c, bearer, created.OrganizationID, claimID, domain)
-	body := map[string]any{"providerID": registered.Provider.ID, "providerVersion": uint64(1), "claimID": string(claimID), "domain": domain, "expectedOwnershipVersion": ownership, "claimVersion": uint64(1)}
+	body := map[string]any{"method": "dns-txt", "providerID": registered.Provider.ID, "providerVersion": uint64(1), "claimID": string(claimID), "domain": domain, "expectedOwnershipVersion": ownership, "claimVersion": uint64(1)}
 	type result struct {
 		status int
 		body   []byte
@@ -367,7 +375,200 @@ func proveReferenceSSODomainVerificationHTTPS(t *testing.T, ctx context.Context,
 	if exchanges.Load() != 0 {
 		t.Fatal("registration or domain verification exchanged with provider")
 	}
+	// The HTTPS well-known method over the same real routes: the challenge is
+	// bound to its method, a redirect or a 500 never proves the domain, and
+	// only the exact published body commits an HTTPS proof.
+	// A provider holds exactly one pending domain, so the HTTPS method uses a
+	// second disabled provider and a graph selecting it.
+	httpsIssuer := idp.URL + "/https"
+	httpsMetadata, err := sso.NewOIDCStaticMetadata(sso.OIDCStaticMetadataSpec{Issuer: httpsIssuer, AuthorizationEndpoint: httpsIssuer + "/authorize", TokenEndpoint: httpsIssuer + "/token", JWKSURI: httpsIssuer + "/keys"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpsRegistered, err := setup.ProviderRegisterOidc(ctx, sso.ProviderRegisterOidcRequest{OrganizationID: string(created.OrganizationID), CommandID: enterpriseCommand(t), Issuer: httpsIssuer, StaticMetadata: httpsMetadata, Mapping: mapping, Domains: []string{httpsDomain}, IdempotencyKey: enterpriseKey(t, "domain-register-https-provider")})
+	if err != nil || httpsRegistered.Provider.Enabled || httpsRegistered.Provider.ID == "" {
+		t.Fatal("second pending provider registration required", err)
+	}
+	httpsScope := *c.SSODomainVerification
+	httpsScope.ProviderID = httpsRegistered.Provider.ID
+	c.SSODomainVerification = &httpsScope
+	selected = compose(false)
+	httpsClaim, err := identity.NewSubjectID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpsOwnership := referenceSSODomainReserve(t, ctx, f, c, bearer, created.OrganizationID, organization.ID(httpsClaim), httpsDomain)
+	httpsBody := map[string]any{"method": "https-well-known", "providerID": httpsRegistered.Provider.ID, "providerVersion": uint64(1), "claimID": string(httpsClaim), "domain": httpsDomain, "expectedOwnershipVersion": httpsOwnership, "claimVersion": uint64(1)}
+	issuedHTTPS := post(selected, challengePath, "", csrf, httpsBody)
+	var httpsPublication struct{ Method, Owner, Value string }
+	if issuedHTTPS.status != http.StatusOK || json.Unmarshal(issuedHTTPS.body, &httpsPublication) != nil || httpsPublication.Method != "https-well-known" ||
+		httpsPublication.Owner != "https://"+httpsDomain+"/.well-known/golib-sso" || !strings.HasPrefix(httpsPublication.Value, "golib-sso=") || site.requests.Load() != 0 {
+		t.Fatal("HTTPS challenge did not commit its well-known publication", issuedHTTPS.status, string(issuedHTTPS.body))
+	}
+	httpsBody["challengeVersion"] = uint64(1)
+	asDNS := make(map[string]any, len(httpsBody))
+	for k, v := range httpsBody {
+		asDNS[k] = v
+	}
+	asDNS["method"] = "dns-txt"
+	if out := post(selected, verifyPath, "https-as-dns", csrf, asDNS); out.status != http.StatusConflict || site.requests.Load() != 0 {
+		t.Fatal("a DNS verification of the HTTPS challenge did not conflict before observing", out.status)
+	}
+	// Proof rows, the claim's state and the organization version, so a failed
+	// verification is shown to leave ownership untouched.
+	httpsState := func() (proofs int, claimState string, ownership uint64) {
+		t.Helper()
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM organization.domain_evidence WHERE tenant_id=$1 AND claim_id=$2),
+ (SELECT state FROM organization.domain_claims WHERE tenant_id=$1 AND organization_id=$3 AND claim_id=$2),
+ (SELECT version FROM organization.organizations WHERE tenant_id=$1 AND organization_id=$3)`, otpTenant, httpsClaim, string(created.OrganizationID)).Scan(&proofs, &claimState, &ownership); err != nil {
+			t.Fatal("read HTTPS claim ownership state", err)
+		}
+		return proofs, claimState, ownership
+	}
+	if proofs, state, version := httpsState(); proofs != 0 || state != "requested" || version != httpsOwnership {
+		t.Fatal("HTTPS claim was not pending before verification", proofs, state, version)
+	}
+	for _, mode := range []string{"cross-host-redirect", "server-error"} {
+		site.mode.Store(mode)
+		if out := post(selected, verifyPath, "https-"+mode, csrf, httpsBody); out.status != http.StatusServiceUnavailable {
+			t.Fatal("HTTPS evidence that fails closed was not unavailable", mode, out.status)
+		}
+		if proofs, state, version := httpsState(); proofs != 0 || state != "requested" || version != httpsOwnership {
+			t.Fatal("failed HTTPS verification changed proof or ownership state", mode, proofs, state, version)
+		}
+	}
+	if site.requests.Load() != 2 {
+		t.Fatal("each failed HTTPS verification did not fetch exactly once", site.requests.Load())
+	}
+	// A private answer for the domain never reaches the origin.
+	site.private.Store(true)
+	site.mode.Store("publish:" + httpsPublication.Value)
+	if out := post(selected, verifyPath, "https-private-address", csrf, httpsBody); out.status != http.StatusServiceUnavailable || site.requests.Load() != 2 {
+		t.Fatal("a private DNS answer reached the origin or proved the domain", out.status, site.requests.Load())
+	}
+	site.private.Store(false)
+	site.mode.Store("publish:" + httpsPublication.Value)
+	verifiedHTTPS := post(selected, verifyPath, "https-original-proof", csrf, httpsBody)
+	var httpsProof struct {
+		Method       string
+		ProofVersion uint64
+	}
+	if verifiedHTTPS.status != http.StatusOK || json.Unmarshal(verifiedHTTPS.body, &httpsProof) != nil || httpsProof.Method != "https-well-known" || httpsProof.ProofVersion != 1 || site.requests.Load() != 3 {
+		t.Fatal("the published well-known body did not commit an HTTPS proof", verifiedHTTPS.status, string(verifiedHTTPS.body))
+	}
+	site.mode.Store("server-error")
+	if retry := post(selected, verifyPath, "https-original-proof", csrf, httpsBody); retry.status != http.StatusOK || !bytes.Equal(retry.body, verifiedHTTPS.body) || site.requests.Load() != 3 {
+		t.Fatal("the historical HTTPS key fetched again or changed its proof", retry.status)
+	}
 }
+
+// referenceSSODomainSite is a TLS origin for one domain's well-known proof. Its
+// mode selects the response: a redirect to another host, a server error, or
+// the published body ("publish:<body>").
+type referenceSSODomainSite struct {
+	requests atomic.Int32
+	mode     atomic.Value
+	private  atomic.Bool
+}
+
+// referenceSSODomainHTTPS builds the real HTTPS engine against a local TLS
+// origin: a local DNS server answers a public address and the dial is pinned
+// to that address, so the fetcher's public-address and SNI checks still run.
+func referenceSSODomainHTTPS(t *testing.T, domain string) (*domainverification.Engine, *referenceSSODomainSite) {
+	t.Helper()
+	const public = "93.184.216.34"
+	site := &referenceSSODomainSite{}
+	site.mode.Store("server-error")
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: domain}, DNSNames: []string{domain}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificate, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(certificate)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		site.requests.Add(1)
+		if r.Host != domain || r.URL.Path != "/.well-known/golib-sso" {
+			t.Error("HTTPS proof fetched another host or path", r.Host, r.URL.Path)
+		}
+		mode := site.mode.Load().(string)
+		switch {
+		case mode == "cross-host-redirect":
+			w.Header().Set("Location", "https://other.example.com/.well-known/golib-sso")
+			w.WriteHeader(http.StatusFound)
+		case strings.HasPrefix(mode, "publish:"):
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte(strings.TrimPrefix(mode, "publish:")))
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	server.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	packet, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := &dns.Server{PacketConn: packet, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
+		m := new(dns.Msg).SetReply(q)
+		m.Authoritative = true
+		if len(q.Question) == 1 && q.Question[0].Name == domain+"." && q.Question[0].Qtype == dns.TypeA {
+			answer := public
+			if site.private.Load() {
+				answer = "10.0.0.7"
+			}
+			m.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: q.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.ParseIP(answer)}}
+		}
+		_ = w.WriteMsg(m)
+	})}
+	done := make(chan error, 1)
+	go func() { done <- resolver.ActivateAndServe() }()
+	t.Cleanup(func() { _ = resolver.Shutdown(); <-done })
+	fetcher, err := domainverification.NewHTTPSFetcher(domainverification.HTTPSFetcherConfig{Timeout: time.Second, RootCAs: roots,
+		Resolver: &net.Resolver{PreferGo: true, StrictErrors: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "udp4", packet.LocalAddr().String())
+		}},
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			if network != "tcp" || address != public+":443" {
+				return nil, errors.New("HTTPS proof dial was not pinned to the vetted address")
+			}
+			conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", server.Listener.Addr().String())
+			if err != nil {
+				return nil, err
+			}
+			return referenceSSODomainPinnedConn{Conn: conn, remote: &net.TCPAddr{IP: net.ParseIP(public), Port: 443}}, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := domainverification.NewProfile(domainverification.ProfileConfig{Clock: clock.System{}, MaximumDuration: time.Second, ObservationTTL: time.Minute, MaxConcurrent: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, err := domainverification.NewHTTPSEngine(profile, fetcher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return engine, site
+}
+
+// referenceSSODomainPinnedConn reports the vetted public address as its peer.
+type referenceSSODomainPinnedConn struct {
+	net.Conn
+	remote net.Addr
+}
+
+func (c referenceSSODomainPinnedConn) RemoteAddr() net.Addr { return c.remote }
 
 func referenceSSODomainMigrate(t *testing.T, ctx context.Context, stores reference.StoreSet, key string) {
 	t.Helper()
