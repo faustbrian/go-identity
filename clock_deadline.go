@@ -3,6 +3,8 @@ package identity
 import (
 	"errors"
 	"time"
+
+	"github.com/faustbrian/go-capability/v2"
 )
 
 // MaximumStampLead bounds how far a stamp written by one clock may lead the
@@ -56,4 +58,23 @@ func DeadlineInstant(now time.Time, stamps ...time.Time) (time.Time, error) {
 		}
 	}
 	return at, nil
+}
+
+// proofPayloadCurrent reports whether a proof capability payload is current
+// at now under maximum age. The issuer stamps IssuedAt and NotBefore on its
+// own clock, often database time, while now is the service clock, so the
+// payload is judged at DeadlineInstant(now, IssuedAt, NotBefore), a zero
+// NotBefore omitted as before: the stamps
+// may lead now by MaximumStampLead, and expiry and age are never judged
+// before now.
+func proofPayloadCurrent(now time.Time, p capability.Payload, maximumAge time.Duration) bool {
+	stamps := []time.Time{p.IssuedAt}
+	if !p.NotBefore.IsZero() {
+		stamps = append(stamps, p.NotBefore)
+	}
+	at, err := DeadlineInstant(now, stamps...)
+	if err != nil {
+		return false
+	}
+	return at.Before(p.ExpiresAt) && p.ExpiresAt.After(p.IssuedAt) && p.ExpiresAt.Sub(p.IssuedAt) <= maximumAge && at.Sub(p.IssuedAt) < maximumAge
 }

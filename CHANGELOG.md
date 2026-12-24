@@ -10,6 +10,13 @@
   every time it compares. `MaximumStampLead` is the single, fixed bound for
   ordering stamps across clocks.
 
+- Judge account link, account unlink and identifier proofs at
+  `DeadlineInstant(now, IssuedAt, NotBefore)`, so a proof the database
+  stamped up to `MaximumStampLead` ahead of the service clock is admitted;
+  expiry and maximum age are still judged no earlier than now.
+  `BuildAccountUnlinkProofPayload` admits a parent password proof issued up
+  to `MaximumStampLead` after the database-stamped child.
+
 - Add `PasswordCompromiseCascade` (`lifecycle.cascade.password_compromise`),
   `PasswordCompromiseOperationID` and `PasswordCompromiseConsumers`, the v1
   manifest. A committed `identity.password.mark-compromised` result must carry
