@@ -116,6 +116,8 @@ func loadConsumptionHistory(ctx context.Context, source migrations.Source, p con
 
 const consumptionPurposeList = "consumed_purpose IN ("
 
+const organizationDeletionConsumptionAdd = "identity_password_organization_deletion_consumption_add"
+
 // consumptionPredicate authenticates history and returns the one-use tuple
 // predicate its last consumption step installed. A suffix of another
 // profile is accepted only when it equals that profile's own regeneration
@@ -139,9 +141,10 @@ func consumptionPredicate(ctx context.Context, history []migrations.Migration, b
 	}
 	seen := make(map[string]bool, len(history))
 	var previousVersion migrations.Version
-	// stackedSeen marks an installed suffix of another profile: it must be
-	// the last step that changes the consumption tuple.
-	stackedSeen := false
+	// stackedSeen marks installed suffixes of other profiles. After one, no
+	// native replacement may change the consumption tuple again; several
+	// distinct stacked suffixes may follow each other.
+	stackedSeen := map[string]bool{}
 	for i := 0; i < len(history); i++ {
 		step := history[i]
 		if step.Version() <= previousVersion || step.Version() >= before || seen[step.Name()] {
@@ -152,8 +155,34 @@ func consumptionPredicate(ctx context.Context, history []migrations.Migration, b
 		if i < len(canonical) {
 			continue
 		}
+		if step.Name() == organizationDeletionConsumptionAdd {
+			// The organization deletion purpose is its own owner's suffix:
+			// authenticate it by regenerating it from its prefix.
+			if stackedSeen[step.Name()] || i+2 >= len(history) {
+				return "", password.ErrPasswordWork
+			}
+			regenerated, err := (OrganizationDeletionReauthenticationMigrationSource{Base: fixedPasswordHistory(history[:i]), AddVersion: step.Version(), ValidateVersion: history[i+1].Version(), CutoverVersion: history[i+2].Version()}).Load(ctx)
+			if err != nil {
+				return "", err
+			}
+			for j := range 3 {
+				if history[i+j] != regenerated[i+j] || j > 0 && (history[i+j].Version() >= before || seen[history[i+j].Name()]) {
+					return "", password.ErrPasswordWork
+				}
+				seen[history[i+j].Name()] = true
+			}
+			expanded := strings.Replace(predicate, consumptionPurposeList, consumptionPurposeList+"'identity.organization.delete',", 1)
+			if expanded == predicate {
+				return "", password.ErrPasswordWork
+			}
+			predicate = expanded
+			previousVersion = history[i+2].Version()
+			stackedSeen[step.Name()] = true
+			i += 2
+			continue
+		}
 		if stacked, ok := stackedConsumption(step.Name()); ok {
-			if stacked == p || stackedSeen || i+2 >= len(history) {
+			if stacked == p || stackedSeen[step.Name()] || i+2 >= len(history) {
 				return "", password.ErrPasswordWork
 			}
 			regenerated, err := loadConsumptionHistory(ctx, fixedPasswordHistory(history[:i]), stacked, step.Version(), history[i+1].Version(), history[i+2].Version())
@@ -177,7 +206,7 @@ func consumptionPredicate(ctx context.Context, history []migrations.Migration, b
 				seen[history[i+j].Name()] = true
 			}
 			previousVersion = history[i+2].Version()
-			stackedSeen = true
+			stackedSeen[step.Name()] = true
 			i += 2
 			continue
 		}
@@ -195,7 +224,7 @@ func consumptionPredicate(ctx context.Context, history []migrations.Migration, b
 		if consumption {
 			// A native predecessor after another profile's suffix would
 			// replace the predicate that suffix installed.
-			if stackedSeen {
+			if len(stackedSeen) != 0 {
 				return "", password.ErrPasswordWork
 			}
 			if predicate, err = installedPredicate(knownSQL); err != nil {

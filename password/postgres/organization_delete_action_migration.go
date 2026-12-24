@@ -88,7 +88,10 @@ func organizationDeletionConsumptionPredicate(ctx context.Context, history []mig
 	}
 	seen := make(map[string]bool, len(history))
 	var previousVersion migrations.Version
-	organizationSelected, anonymizeSelected := false, false
+	// anonymizeSelected marks any installed stacked suffix: a native
+	// replacement after one would drop its purpose.
+	anonymizeSelected := false
+	stackedSeen := map[consumptionProfile]bool{}
 	for i := 0; i < len(history); i++ {
 		step := history[i]
 		if step.Version() <= previousVersion || seen[step.Name()] {
@@ -99,14 +102,14 @@ func organizationDeletionConsumptionPredicate(ctx context.Context, history []mig
 		if i < len(canonical) {
 			continue
 		}
-		if step.Name() == "identity_password_user_anonymize_consumption_add" {
-			// Validate the existing complete public suffix using its original
-			// owner, never a name match or guessed live constraint expression.
-			if anonymizeSelected || i+2 >= len(history) {
+		if stacked, ok := stackedConsumption(step.Name()); ok {
+			// Authenticate an installed stacked consumption suffix (user
+			// anonymization or self-service deletion) by regenerating it from
+			// its own prefix through its owner, never by name alone.
+			if stackedSeen[stacked] || i+2 >= len(history) {
 				return "", password.ErrPasswordWork
 			}
-			source := UserAnonymizeConsumptionMigrationSource{Base: organizationDeletionHistorySource(history[:i]), AddVersion: step.Version(), ValidateVersion: history[i+1].Version(), CutoverVersion: history[i+2].Version()}
-			expected, err := source.Load(ctx)
+			expected, err := loadConsumptionHistory(ctx, organizationDeletionHistorySource(history[:i]), stacked, step.Version(), history[i+1].Version(), history[i+2].Version())
 			if err != nil {
 				return "", err
 			}
@@ -115,8 +118,9 @@ func organizationDeletionConsumptionPredicate(ctx context.Context, history []mig
 					return "", password.ErrPasswordWork
 				}
 			}
-			predicate = strings.Replace(predicate, "consumed_purpose IN (", "consumed_purpose IN ('identity.user.anonymize',", 1)
+			predicate = strings.Replace(predicate, "consumed_purpose IN (", "consumed_purpose IN ('"+stacked.purpose+"',", 1)
 			previousVersion = history[i+2].Version()
+			stackedSeen[stacked] = true
 			anonymizeSelected = true
 			i += 2
 			continue
@@ -162,9 +166,11 @@ func organizationDeletionConsumptionPredicate(ctx context.Context, history []mig
 				return "", err
 			}
 		}
-		organizationSelected = organizationSelected || step.Name() == "identity_password_organization_lifecycle_reauthentication_consumption"
 	}
-	if !organizationSelected || !strings.Contains(predicate, "'identity.organization.archive'") || !strings.Contains(predicate, "'identity.organization.restore'") {
+	// The organization lifecycle purposes may come from the lifecycle step or
+	// from a native replacement (anonymous upgrade, passkey) that already
+	// lists them; the authenticated live predicate decides.
+	if !strings.Contains(predicate, "'identity.organization.archive'") || !strings.Contains(predicate, "'identity.organization.restore'") {
 		return "", password.ErrPasswordWork
 	}
 	return predicate, ctx.Err()

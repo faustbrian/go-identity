@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
+	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
 // This authenticates the real password proof owner and one-use Work marker,
@@ -45,5 +46,21 @@ func assertNativeOrganizationDeletionActionScope(t *testing.T, ctx context.Conte
 		if _, err := admission.Command(foreign, nil); err == nil {
 			t.Fatal("genuine original deletion admission changed its consuming target")
 		}
+	}
+}
+
+// The delete purpose extends a predecessor that replaced the lifecycle step
+// and stays admitted after a later stacked suffix; a real delete-action proof
+// is consumed once in each composed history.
+func TestNativeOrganizationDeletionActionPrimaryOverReplacedAndStackedHistories(t *testing.T) {
+	phone := PhoneReauthenticationMigrationSource{Base: ActionReauthenticationMigrationSource{Base: EmailReauthenticationMigrationSource{}, Version: 70}, Version: 71}
+	for name, selected := range map[string]migrations.Source{
+		"anonymous upgrade": OrganizationDeletionReauthenticationMigrationSource{Base: AnonymousUpgradeReauthenticationMigrationSource{Base: phone, Version: 120}, AddVersion: 130, ValidateVersion: 131, CutoverVersion: 132},
+		"passkey":           OrganizationDeletionReauthenticationMigrationSource{Base: PasskeyReauthenticationMigrationSource{Base: phone, Version: 120}, AddVersion: 130, ValidateVersion: 131, CutoverVersion: 132},
+		"then anonymize":    UserAnonymizeConsumptionMigrationSource{Base: OrganizationDeletionReauthenticationMigrationSource{Base: nativeSelfActionProofHistory(), AddVersion: 130, ValidateVersion: 131, CutoverVersion: 132}, AddVersion: 140, ValidateVersion: 141, CutoverVersion: 142},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testNativeSelfActionPrimary(t, []string{"identity.organization.archive", "identity.organization.restore", organizationDeleteAction}, selected)
+		})
 	}
 }

@@ -88,6 +88,7 @@ func validUserAnonymizeMaterialPredecessors(ctx context.Context, history []migra
 	}
 	seen := make(map[string]bool, len(history))
 	var previous migrations.Version
+	deletionVerified := -1
 	for i, step := range history {
 		if step.Version() <= previous || step.Version() >= before || seen[step.Name()] {
 			return false
@@ -104,6 +105,34 @@ func validUserAnonymizeMaterialPredecessors(ctx context.Context, history []migra
 			if err != nil || step != expected {
 				return false
 			}
+			continue
+		}
+		// The organization deletion purpose suffix is authenticated by its own
+		// owner: its add step regenerates and compares the whole three-step
+		// suffix, and its later steps are accepted only after that.
+		if deletion, offset := organizationDeletionSuffixOffset(step.Name()); deletion {
+			if offset != 0 {
+				if deletionVerified != i-offset {
+					return false
+				}
+				continue
+			}
+			if i+2 >= len(history) {
+				return false
+			}
+			owned, err := (OrganizationDeletionReauthenticationMigrationSource{
+				Base: userAnonymizeMaterialHistory(history[:i]), AddVersion: step.Version(),
+				ValidateVersion: history[i+1].Version(), CutoverVersion: history[i+2].Version(),
+			}).Load(ctx)
+			if err != nil || len(owned) != i+3 {
+				return false
+			}
+			for j := range 3 {
+				if history[i+j] != owned[i+j] {
+					return false
+				}
+			}
+			deletionVerified = i
 			continue
 		}
 		// Reuse the consumption owner's complete native predecessor validation
@@ -174,3 +203,14 @@ $identity_password_material_cutover$;
 ALTER TABLE identity_password.credentials
  ALTER COLUMN encoded_hash DROP NOT NULL,
  DROP CONSTRAINT credentials_encoded_hash_check;`
+
+// organizationDeletionSuffixOffset reports whether name is a step of the
+// organization deletion consumption suffix and its offset from the add step.
+func organizationDeletionSuffixOffset(name string) (bool, int) {
+	for offset, suffix := range []string{organizationDeletionConsumptionAdd, "identity_password_organization_deletion_consumption_validate", "identity_password_organization_deletion_consumption_cutover"} {
+		if name == suffix {
+			return true, offset
+		}
+	}
+	return false, 0
+}
