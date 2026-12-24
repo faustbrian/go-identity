@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Signin stamps its proof and session times at microseconds. On Linux the
+  system clock reads nanoseconds, which PostgreSQL cannot store, so a
+  consumer comparing the stored proof refused it as unavailable.
+  `NewSigninService` now refuses a `ProofTTL` with sub-microsecond digits.
+
 - Password sign-in MFA AllowedMethods may include "security-key", alone or
   with TOTP, OTP and recovery-code (at most four). It requires security-key
   storage; username and phone sign-in stay TOTP-only.
