@@ -14,6 +14,7 @@ import (
 	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/mfa"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	password "github.com/faustbrian/go-identity/password"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
@@ -160,11 +161,15 @@ func (s *SigninService) signinMFA(ctx context.Context, r password.SigninRequest,
 		return out, err
 	}
 	defer clear(wire)
+	methods, err := s.accountMFAMethods(ctx, b.TenantID, recipient.User.ID, factor)
+	if err != nil {
+		return out, err
+	}
 	id, err := identity.NewCommandID()
 	if err != nil {
 		return out, err
 	}
-	continuation, err := mfa.NewPartialAuthContinuation(mfa.ContinuationSpec{ID: mfa.ContinuationID(id), PrimaryProofID: primary.Proof.ID, PrimaryProofDigest: digest, PrimaryProofExpiresAt: until, TenantID: b.TenantID, SubjectID: identity.SubjectID(recipient.User.ID), SourcePreAuthID: r.PreAuthID, Origin: r.Origin, AllowedMethods: s.mfa.config.AllowedMethods, PolicyVersion: b.PolicyVersion, FactorVersion: factor, RememberPolicy: r.Remember, Purpose: "identity.mfa.complete", Audience: s.c.Profile.Audience, IssuedAt: at, ExpiresAt: until, MaxAttempts: s.mfa.config.MaxAttempts, AttemptsRemaining: s.mfa.config.MaxAttempts, State: mfa.Pending, Version: 1})
+	continuation, err := mfa.NewPartialAuthContinuation(mfa.ContinuationSpec{ID: mfa.ContinuationID(id), PrimaryProofID: primary.Proof.ID, PrimaryProofDigest: digest, PrimaryProofExpiresAt: until, TenantID: b.TenantID, SubjectID: identity.SubjectID(recipient.User.ID), SourcePreAuthID: r.PreAuthID, Origin: r.Origin, AllowedMethods: methods, PolicyVersion: b.PolicyVersion, FactorVersion: factor, RememberPolicy: r.Remember, Purpose: "identity.mfa.complete", Audience: s.c.Profile.Audience, IssuedAt: at, ExpiresAt: until, MaxAttempts: s.mfa.config.MaxAttempts, AttemptsRemaining: s.mfa.config.MaxAttempts, State: mfa.Pending, Version: 1})
 	if err != nil {
 		return out, err
 	}
@@ -275,6 +280,29 @@ func freezeMFACompletionMethods(input []string) ([]string, error) {
 		if method != "totp" && method != "otp" && method != "recovery-code" && method != "security-key" || i > 0 && method == methods[i-1] {
 			return nil, password.ErrPasswordWork
 		}
+	}
+	return methods, nil
+}
+
+// accountMFAMethods narrows the configured methods to those this account may
+// be offered: security-key stays only while the account holds a confirmed key
+// at the read factor generation. A failed read fails the sign-in rather than
+// dropping the method; the challenge fence repeats the check under lock.
+func (s *SigninService) accountMFAMethods(ctx context.Context, tenant identity.TenantID, user identity.UserID, factor uint64) ([]string, error) {
+	configured := s.mfa.config.AllowedMethods
+	if !slices.Contains(configured, "security-key") {
+		return configured, nil
+	}
+	present, err := mfapg.ReadPasswordSigninSecurityKey(ctx, s.pool, tenant, user, factor, min(s.c.Repository.MaximumDuration, 5*time.Second))
+	if err != nil {
+		return nil, err
+	}
+	if present {
+		return configured, nil
+	}
+	methods := slices.DeleteFunc(slices.Clone(configured), func(m string) bool { return m == "security-key" })
+	if !slices.Contains(methods, "totp") && !slices.Contains(methods, "otp") {
+		return nil, identity.ForbiddenError{}
 	}
 	return methods, nil
 }

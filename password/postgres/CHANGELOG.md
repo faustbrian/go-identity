@@ -5,6 +5,10 @@
 - Password sign-in MFA AllowedMethods may include "security-key", alone or
   with TOTP, OTP and recovery-code (at most four). It requires security-key
   storage; username and phone sign-in stay TOTP-only.
+- A password sign-in offers security-key only to an account holding a
+  confirmed key at the read factor generation; other accounts get the
+  remaining methods, and with none left the sign-in is refused. A failed
+  read fails the sign-in instead of dropping the method.
 
 - Add `ConsumptionPurposeMigrationSource`, which adds one stacked consumption
   purpose (user anonymization, deletion request, organization deletion or
