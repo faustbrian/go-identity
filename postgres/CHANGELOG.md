@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `UserAnonymizePasswordRetainedPreparationIndexMigrationSource`: three
+  concurrent partial indexes that keep the Password residue gate's
+  tenant-wide unattributed probe within one tenant. Uncommitted commands
+  with retained preparation and uncommitted admin password sets are found
+  in a few buffers. Retained admin password set inputs whose command row
+  was never created (a crash between key resolution and reservation) are
+  found by reading the tenant's retained admin set inputs, so that arm's
+  cost grows with them, about three buffers per input.
+
 - Add `UserAnonymizeConsumerOwnerMigrationSource`, one forward widening of
   the anonymization owner-application allowance to every frozen consumer, so
   each consumer's application service needs no widening of its own. Apply it

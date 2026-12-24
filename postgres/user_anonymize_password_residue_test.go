@@ -7,6 +7,7 @@ import (
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
 // Required families are always probed; optional provenance only narrows the
@@ -19,7 +20,7 @@ func TestUserAnonymizePasswordKernelResidueSQLFollowsInstalledStorage(t *testing
 		if strings.Contains(sql, "identity.credential_replacements") != s.credentialReplacements {
 			t.Fatal("the kernel replacement probe does not follow its installed table", mask)
 		}
-		if !strings.Contains(sql, "(state,terminal_class) IS DISTINCT FROM ('committed','committed')") {
+		if !strings.Contains(sql, uncommittedRetainedPreparationSQL) || !strings.Contains(sql, uncommittedAdminPasswordSetSQL) || !strings.Contains(sql, adminPasswordSetRetainedInputSQL) {
 			t.Fatal("the interim unattributed preparation probe is missing", mask)
 		}
 		for _, table := range []string{"identity_password.replacements", "public.capability_identity_one_use"} {
@@ -69,6 +70,26 @@ func TestUserAnonymizePasswordKernelResidueRequiresPasswordSelectionAndDeadline(
 	} {
 		if _, ok := call().(identity.InvalidInputError); !ok {
 			t.Error(name, "was not refused as invalid input")
+		}
+	}
+}
+
+func TestUserAnonymizePasswordRetainedPreparationIndexMigration(t *testing.T) {
+	history, err := (UserAnonymizePasswordRetainedPreparationIndexMigrationSource{Version: 40, MappingVersion: 41, InputVersion: 42}).Load(t.Context())
+	if err != nil || len(history) != 3 {
+		t.Fatal("load the retained preparation indexes", err)
+	}
+	for i, predicate := range []string{uncommittedRetainedPreparationSQL, uncommittedAdminPasswordSetSQL, adminPasswordSetRetainedInputSQL} {
+		step := history[i]
+		if step.TransactionMode() != migrations.TransactionModeNone || step.DownSQL() != "" ||
+			!strings.HasPrefix(step.UpSQL(), "CREATE INDEX CONCURRENTLY ") || strings.Count(step.UpSQL(), ";") != 1 ||
+			strings.Contains(step.UpSQL(), "IF NOT EXISTS") || !strings.HasSuffix(step.UpSQL(), "WHERE "+predicate+";") {
+			t.Fatal("each index must be one concurrent, non-adopting build with the shared predicate", i)
+		}
+	}
+	for _, bad := range []UserAnonymizePasswordRetainedPreparationIndexMigrationSource{{}, {Version: 2, MappingVersion: 2, InputVersion: 3}, {Version: 2, MappingVersion: 3, InputVersion: 3}} {
+		if got, err := bad.Load(t.Context()); err == nil || got != nil {
+			t.Fatal("invalid versions produced history", bad)
 		}
 	}
 }

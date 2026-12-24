@@ -209,15 +209,20 @@ func (s passwordResidueStorage) residueSQL() string {
 		historical += ` AND phone_reset_request_preparation_suppressed IS NOT TRUE`
 	}
 	historical += `)`
+	// The orphan arm reads its tenant's range of the retained admin input
+	// index (OFFSET 0 keeps the planner from flattening it into a global
+	// command_id scan) and checks each input's command row.
 	// Interim: completion and admin set commands that did not commit keep
 	// their preparation with no recipient link. Any such row in the tenant
 	// blocks clearance until terminal erasure and recipient provenance land.
 	unattributed := `EXISTS(SELECT 1 FROM identity.commands
-  WHERE tenant_id=$1 AND purpose IN ` + passwordUnattributedPurposesSQL + `
-  AND preparation_ciphertext IS NOT NULL AND (state,terminal_class) IS DISTINCT FROM ('committed','committed'))
- OR EXISTS(SELECT 1 FROM identity.request_key_mappings m
-  LEFT JOIN identity.commands c ON (c.tenant_id,c.purpose,c.command_id)=(m.tenant_id,m.route_id,m.command_id)
-  WHERE m.tenant_id=$1 AND m.method='POST' AND m.route_id='identity.admin.user-password-set'
-  AND m.request_preparation_ciphertext IS NOT NULL AND (c.state,c.terminal_class) IS DISTINCT FROM ('committed','committed'))`
+  WHERE tenant_id=$1 AND purpose IN ` + passwordUnattributedPurposesSQL + ` AND ` + uncommittedRetainedPreparationSQL + `)
+ OR EXISTS(SELECT 1 FROM identity.commands c
+  JOIN identity.request_key_mappings m ON m.command_id=c.command_id AND m.tenant_id=c.tenant_id AND m.route_id=c.purpose
+  WHERE c.tenant_id=$1 AND ` + uncommittedAdminPasswordSetSQL + `
+  AND m.method='POST' AND m.request_preparation_ciphertext IS NOT NULL)
+ OR EXISTS(SELECT 1 FROM (SELECT tenant_id,route_id,command_id FROM identity.request_key_mappings
+   WHERE tenant_id=$1 AND ` + adminPasswordSetRetainedInputSQL + ` ORDER BY tenant_id,command_id OFFSET 0) m
+  WHERE NOT EXISTS(SELECT 1 FROM identity.commands c WHERE (c.tenant_id,c.purpose,c.command_id)=(m.tenant_id,m.route_id,m.command_id)))`
 	return `SELECT ` + strings.Join(probes, "\n OR ") + `, ` + historical + `, ` + unattributed
 }
