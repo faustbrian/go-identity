@@ -27,6 +27,10 @@ type referenceOTPSendCaptchaHTTPSJourney struct {
 	verifies atomic.Int32
 	// The browser flow currently sending; the provider must see only it.
 	flow atomic.Value
+	// signin also selects OTP signin CAPTCHA in the same graph; sendID is the
+	// send that signin consumes.
+	signin bool
+	sendID atomic.Value
 }
 
 type referenceOTPSendCaptchaHTTPSPolicy struct{}
@@ -38,7 +42,7 @@ func (referenceOTPSendCaptchaHTTPSPolicy) Decide(ctx context.Context, c authoriz
 		flow, _ := c.Request.Attributes["identity.captcha.pre-auth"].String()
 		if c.PolicyRevision == 9 && c.Request.Tenant == otpTenant && c.Request.Subject.Kind == authorization.SubjectServiceAccount &&
 			c.Request.Subject.ID == "AAAAAAAAAAAAAAAAAAAAAw" && c.Request.Resource.Type == "identity.anonymous-flow" &&
-			string(c.Request.Resource.ID) == flow && flow != "" && kind == string(risk.FlowPreAuth) && operation == "identity.otp.send" {
+			string(c.Request.Resource.ID) == flow && flow != "" && kind == string(risk.FlowPreAuth) && (operation == "identity.otp.send" || operation == "identity.otp.signin") {
 			return authorization.Decision{Outcome: authorization.Allow, Revision: 9}, nil
 		}
 		return authorization.Decision{Outcome: authorization.Deny, Revision: 9}, nil
@@ -48,6 +52,18 @@ func (referenceOTPSendCaptchaHTTPSPolicy) Decide(ctx context.Context, c authoriz
 
 func TestReferencePostgresOTPSendCaptchaHTTPS(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailSignin: "captcha", otpSendCaptcha: &referenceOTPSendCaptchaHTTPSJourney{}})
+}
+
+// OTP send and OTP signin CAPTCHA composed in one graph on shared storage.
+func TestReferencePostgresOTPCaptchaCombinedHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, emailSignin: "captcha", otpSendCaptcha: &referenceOTPSendCaptchaHTTPSJourney{signin: true}})
+}
+
+// signinProfile is the OTP signin CAPTCHA profile on the same storage.
+func (j *referenceOTPSendCaptchaHTTPSJourney) signinProfile(send reference.OTPSendCaptchaConfiguration) reference.OTPSigninCaptchaConfiguration {
+	profile := reference.OTPSigninCaptchaConfiguration(send)
+	profile.ConfigurationID = "otp-signin-captcha-https-v1"
+	return profile
 }
 
 func (j *referenceOTPSendCaptchaHTTPSJourney) configure(t *testing.T, c reference.StoreConfiguration) reference.OTPSendCaptchaConfiguration {
@@ -65,8 +81,14 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) configure(t *testing.T, c referenc
 				j.verifies.Add(1)
 				flow, err := r.Flow.Bindings()
 				current, _ := j.flow.Load().(string)
-				if err != nil || ctx.Err() != nil || flow.Operation != "identity.otp.send" || flow.Tenant != otpTenant || flow.AnonymousFlow == "" || flow.AnonymousFlow != current ||
-					flow.PreAuthTransaction != flow.AnonymousFlow || flow.ChallengeID != flow.AnonymousFlow || flow.Subject != "" || flow.Session != "" || flow.Actor != "" {
+				challenge := flow.AnonymousFlow
+				if j.signin && flow.Operation == "identity.otp.signin" {
+					challenge, _ = j.sendID.Load().(string)
+				} else if flow.Operation != "identity.otp.send" {
+					challenge = ""
+				}
+				if err != nil || ctx.Err() != nil || flow.Tenant != otpTenant || flow.AnonymousFlow == "" || flow.AnonymousFlow != current ||
+					flow.PreAuthTransaction != flow.AnonymousFlow || challenge == "" || flow.ChallengeID != challenge || flow.Subject != "" || flow.Session != "" || flow.Actor != "" {
 					t.Error("HTTPS native send CAPTCHA lost the original browser flow")
 					return risk.CaptchaObservation{}, risk.ErrInvalidEvidenceRequest
 				}
@@ -317,7 +339,19 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Co
 
 	// The delivered code signs in: the consuming signin reads the CAPTCHA
 	// send's challenge through the custody strip path.
-	response, wire = invoke("/v1/otp/signin", map[string]any{"flowID": known.FlowID, "sendCommandID": accepted.sent.CommandID, "code": code}, "", knownBrowser)
+	signinBody := map[string]any{"flowID": known.FlowID, "sendCommandID": accepted.sent.CommandID, "code": code}
+	if j.signin {
+		// The combined graph requires the signin token too; the send's
+		// consumed response is refused, a fresh one signs in.
+		j.flow.Store(string(known.FlowID))
+		j.sendID.Store(string(accepted.sent.CommandID))
+		signinBody["captchaToken"] = "solved-proof-known"
+		if refused, _ := invoke("/v1/otp/signin", signinBody, "", knownBrowser); refused.StatusCode == http.StatusOK {
+			t.Fatal("the send's consumed provider response also signed in")
+		}
+		signinBody["captchaToken"] = "solved-proof-signin"
+	}
+	response, wire = invoke("/v1/otp/signin", signinBody, "", knownBrowser)
 	var signed otphttp.SigninResponse
 	if response.StatusCode != http.StatusOK || json.Unmarshal(wire, &signed) != nil || !signed.SignedIn || signed.CommitOutcome != "committed" || len(response.Cookies()) != 1 {
 		t.Fatal("delivered code from the CAPTCHA send did not sign in", response.StatusCode, string(wire))

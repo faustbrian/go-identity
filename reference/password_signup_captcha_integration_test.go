@@ -33,6 +33,7 @@ const (
 	referenceWrongActionToken      = "loopback-reference-other-action"
 	referenceWrongHostnameToken    = "loopback-reference-other-host"
 	referenceLowScoreToken         = "loopback-reference-below-threshold"
+	referenceRejectedCaptchaToken  = "loopback-reference-rejected-response"
 	referenceSignupCaptchaLifetime = 3 * time.Second
 )
 
@@ -184,6 +185,12 @@ func selectReferenceSignupCaptcha(t *testing.T, c *reference.StoreConfiguration,
 		case token == referenceWrongHostnameToken && config.ExpectedAction == "":
 			facts["hostname"] = "other.example.invalid"
 		case token == referenceLowScoreToken && threshold != nil:
+		case token == referenceRejectedCaptchaToken:
+			// The provider's own definite rejection of the response.
+			facts["success"] = false
+			if name != "captchafox" {
+				facts["error-codes"] = []string{"invalid-input-response"}
+			}
 		default:
 			t.Error("CAPTCHA fixture received an unexpected token")
 			w.WriteHeader(http.StatusBadRequest)

@@ -36,6 +36,17 @@ func ComposeStoresWithOTPSendCaptcha(c StoreConfiguration, d ReferenceDependenci
 	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{otpSendCaptcha: &captcha})
 }
 
+// ComposeStoresWithOTPCaptcha composes CAPTCHA-required OTP signin and OTP
+// send in one graph. Both profiles must share the evidence schema, envelope
+// keys, replay scope and managed-site selection, so a provider response is
+// accepted by one route at most. It selects no provider and performs no IO.
+func ComposeStoresWithOTPCaptcha(c StoreConfiguration, d ReferenceDependencies, signin OTPSigninCaptchaConfiguration, send OTPSendCaptchaConfiguration) (StoreSet, error) {
+	if c.OTP == nil || c.OTP.Signin == nil || c.Delivery == nil {
+		return StoreSet{}, identity.InvalidInputError{Field: "reference_otp_captcha"}
+	}
+	return composeStores(c, d, nil, nil, 0, referenceWorkflowProfiles{otpSigninCaptcha: &signin, otpSendCaptcha: &send})
+}
+
 func selectOTPSendCaptchaRisk(c StoreConfiguration) (StoreConfiguration, error) {
 	base := c.Velocity.Native.Policy
 	if c.DurableAdmission != nil {

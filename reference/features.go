@@ -823,7 +823,14 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 		if c.PasswordSignup != nil && !managedSiteMatches(c.PasswordSignup.Captcha, PasswordSignupCaptchaConfiguration(*profile)) {
 			return identity.InvalidInputError{Field: "reference_otp_send_captcha"}
 		}
-		selected, e := PasswordSigninCaptchaConfiguration(*profile).composeForAction(s.policy, nil, "identity.otp.send")
+		// With OTP signin CAPTCHA in the same graph, both routes share one
+		// evidence store and replay scope, so one response serves one route.
+		var shared *PasswordSignupCaptchaConfiguration
+		if profiles.otpSigninCaptcha != nil {
+			signin := PasswordSignupCaptchaConfiguration(*profiles.otpSigninCaptcha)
+			shared = &signin
+		}
+		selected, e := PasswordSigninCaptchaConfiguration(*profile).composeForAction(s.policy, shared, "identity.otp.send")
 		if e != nil {
 			return e
 		}

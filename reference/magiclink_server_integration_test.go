@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -210,16 +211,86 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		t.Fatal("prospective mailbox already has an account")
 	}
 	request := map[string]string{"commandID": string(id), "preAuthID": string(flow.FlowID), "email": address, "intent": intent, "callbackURL": callback}
+	var absentAnswer *magichttp.RequestResponse
 	if captcha != nil {
 		if missing, _ := invoke("/v1/magic-link/request", request, browser, "reference-magic-original"); missing.StatusCode != http.StatusBadRequest || captcha.providerCalls() != 0 {
 			t.Fatal("selected Magic-link request accepted a missing CAPTCHA token or entered provider work", missing.StatusCode)
 		}
+		// Known and absent recipients take the identical path with an
+		// identical public answer: a provider outage is a retryable 503 that
+		// keeps its lease, and a provider rejection is a definite effect-free
+		// refusal that keeps the key usable for a corrected token.
+		r, payload = invoke("/v1/session/preauth-issue", preAuth, nil, "")
+		var absentFlow sessionhttp.PreAuthResponse
+		if r.StatusCode != 200 || json.Unmarshal(payload, &absentFlow) != nil || !absentFlow.Issued {
+			t.Fatal("absent-recipient magic-link browser initiation", r.StatusCode)
+		}
+		absentBrowser := r.Cookies()
+		absentID, _ := identity.NewCommandID()
+		absent := map[string]string{"commandID": string(absentID), "preAuthID": string(absentFlow.FlowID), "email": "absent-magic@example.invalid", "intent": intent, "callbackURL": callback}
+		public := func(response *http.Response, payload []byte) magichttp.RequestResponse {
+			t.Helper()
+			var ack magichttp.RequestResponse
+			if json.Unmarshal(payload, &ack) != nil || len(response.Cookies()) != 0 || bytes.Contains(payload, []byte("absent-magic@")) || bytes.Contains(payload, []byte(address)) {
+				t.Fatal("magic-link CAPTCHA answer malformed or disclosed custody", response.StatusCode)
+			}
+			if ack.CommandID == "" {
+				t.Fatal("magic-link CAPTCHA answer lost its command")
+			}
+			ack.CommandID = ""
+			return ack
+		}
+		grants := func() int {
+			t.Helper()
+			var n int
+			if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM capability_identity_one_use WHERE origin_command_id IN ($1,$2)`, string(id), string(absentID)).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		request["captchaToken"], absent["captchaToken"] = referenceMagicLinkOutageCaptchaToken, referenceMagicLinkOutageCaptchaToken
+		knownOutage, knownOutagePayload := invoke("/v1/magic-link/request", request, browser, "reference-magic-outage-known")
+		absentOutage, absentOutagePayload := invoke("/v1/magic-link/request", absent, absentBrowser, "reference-magic-outage-absent")
+		if knownOutage.StatusCode != http.StatusServiceUnavailable || absentOutage.StatusCode != knownOutage.StatusCode || public(knownOutage, knownOutagePayload) != public(absentOutage, absentOutagePayload) || captcha.providerCalls() != 0 || grants() != 0 {
+			t.Fatal("magic-link provider outage was not an identical retryable failure", knownOutage.StatusCode, absentOutage.StatusCode)
+		}
+		request["captchaToken"], absent["captchaToken"] = referenceMagicLinkRejectedCaptchaToken, referenceMagicLinkRejectedCaptchaToken
+		knownRejected, knownRejectedPayload := invoke("/v1/magic-link/request", request, browser, "reference-magic-original")
+		absentRejected, absentRejectedPayload := invoke("/v1/magic-link/request", absent, absentBrowser, "reference-magic-absent")
+		refused := public(knownRejected, knownRejectedPayload)
+		if knownRejected.StatusCode != http.StatusForbidden || refused.Accepted || refused.Error != "captcha_rejected" || refused.CommitOutcome != "not_committed" ||
+			absentRejected.StatusCode != knownRejected.StatusCode || public(absentRejected, absentRejectedPayload) != refused || captcha.providerCalls() != 2 || grants() != 0 {
+			t.Fatal("rejected Magic-link CAPTCHA was not an identical definite retryable refusal", knownRejected.StatusCode, absentRejected.StatusCode)
+		}
+		// The absent recipient's corrected token under its same key: the same
+		// neutral acceptance a known recipient gets, with no grant.
+		absent["captchaToken"] = referenceMagicLinkAbsentCaptchaToken
+		absentAccepted, absentAcceptedPayload := invoke("/v1/magic-link/request", absent, absentBrowser, "reference-magic-absent")
+		absentAck := public(absentAccepted, absentAcceptedPayload)
+		if absentAccepted.StatusCode != http.StatusOK || !absentAck.Accepted || absentAck.CommitOutcome != "committed" || captcha.providerCalls() != 3 || grants() != 0 {
+			t.Fatal("corrected absent-recipient Magic-link CAPTCHA did not answer neutrally", absentAccepted.StatusCode)
+		}
+		absentAnswer = &absentAck
 		request["captchaToken"] = referenceSignupCaptchaToken
 	}
 	r, payload = invoke("/v1/magic-link/request", request, browser, "reference-magic-original")
 	var ack magichttp.RequestResponse
 	if r.StatusCode != 200 || json.Unmarshal(payload, &ack) != nil || !ack.Accepted || ack.CommitOutcome != "committed" || len(r.Cookies()) != 0 || bytes.Contains(payload, []byte(address)) {
 		t.Fatal("reference magic-link request", r.StatusCode, ack.Error, ack.CommitOutcome)
+	}
+	if absentAnswer != nil {
+		known := ack
+		known.CommandID = ""
+		if known != *absentAnswer {
+			t.Fatal("known and absent corrected Magic-link requests answered differently")
+		}
+		// The token left the request intent, but everything else still binds
+		// the key: another recipient under the committed key conflicts.
+		swapped := maps.Clone(request)
+		swapped["email"] = "swapped-magic@example.invalid"
+		if conflict, _ := invoke("/v1/magic-link/request", swapped, browser, "reference-magic-original"); conflict.StatusCode != http.StatusConflict {
+			t.Fatal("committed Magic-link key accepted another recipient", conflict.StatusCode)
+		}
 	}
 	if config.MagicLink.Request.Signup != nil || localized != nil || captcha != nil {
 		r, payload = invoke("/v1/magic-link/request", request, browser, "reference-magic-original")
@@ -232,7 +303,7 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 			t.Fatal("magic-link request retry regenerated issuance or created an account", err)
 		}
 		if captcha != nil {
-			captcha.check(t, ctx, f, 1)
+			captcha.check(t, ctx, f, 2, 4)
 		}
 	}
 	if localized != nil {
@@ -322,7 +393,7 @@ func proveReferenceMagicLink(t *testing.T, ctx context.Context, f liveStores, fe
 		t.Fatal("reference magic-link resend", r.StatusCode)
 	}
 	if captcha != nil {
-		captcha.check(t, ctx, f, 2)
+		captcha.check(t, ctx, f, 3, 5)
 	}
 	if _, err := workers.ProcessDeliveryOne(ctx, 0); err != nil {
 		t.Fatal("reference replacement delivery", err)

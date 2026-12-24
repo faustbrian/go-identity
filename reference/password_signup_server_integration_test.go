@@ -3722,7 +3722,17 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		query := c.OTP.RequestKeys.Policy
 		otpConfig.Coordinator.QueryPolicy = &query
 		c.OTP = &otpConfig
-		stores, err = reference.ComposeStoresWithOTPSendCaptcha(c, deps, profile)
+		if extensions.otpSendCaptcha.signin {
+			signin := extensions.otpSendCaptcha.signinProfile(profile)
+			mismatched := signin
+			mismatched.EnvelopeKeys = map[string][]byte{"wrap": bytes.Repeat([]byte{0x93}, 32)}
+			if _, e := reference.ComposeStoresWithOTPCaptcha(c, deps, mismatched, profile); e == nil {
+				t.Fatal("OTP signin and send CAPTCHA composed on different storage")
+			}
+			stores, err = reference.ComposeStoresWithOTPCaptcha(c, deps, signin, profile)
+		} else {
+			stores, err = reference.ComposeStoresWithOTPSendCaptcha(c, deps, profile)
+		}
 	} else if extensions.otpSigninCaptcha != nil {
 		profile := extensions.otpSigninCaptcha.configure(t, c)
 		assertOTPSigninManagedSiteAllOrNone(t, ctx, c, deps, profile)

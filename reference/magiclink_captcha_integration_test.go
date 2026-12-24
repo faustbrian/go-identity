@@ -57,17 +57,35 @@ func (j *referenceMagicLinkCaptchaJourney) configure(t *testing.T) reference.Mag
 			t.Error("selected Magic-link provider call lost its original browser-flow binding")
 			return risk.CaptchaObservation{}, risk.ErrInvalidEvidenceRequest
 		}
+		switch string(request.Token) {
+		case referenceMagicLinkOutageCaptchaToken:
+			// A provider outage: no provider fact at all.
+			return risk.CaptchaObservation{}, context.DeadlineExceeded
+		case referenceMagicLinkAbsentCaptchaToken:
+			// A distinct client response the loopback provider solves; replay
+			// protection still keys on the client's own response.
+			request.Token = []byte(referenceFreshCaptchaToken)
+		}
 		return verify(ctx, request)
 	}
 	return reference.MagicLinkRequestCaptchaConfiguration(profile)
 }
 
-func (j *referenceMagicLinkCaptchaJourney) check(t *testing.T, ctx context.Context, f liveStores, want int32) {
+const (
+	// The loopback provider rejects this response.
+	referenceMagicLinkRejectedCaptchaToken = referenceRejectedCaptchaToken
+	referenceMagicLinkOutageCaptchaToken   = "magic-link-journey-provider-outage"
+	referenceMagicLinkAbsentCaptchaToken   = "magic-link-journey-absent-recipient"
+)
+
+// check requires want finalized evidence records and calls provider requests:
+// a rejected attempt reaches the provider but finalizes no evidence.
+func (j *referenceMagicLinkCaptchaJourney) check(t *testing.T, ctx context.Context, f liveStores, want, calls int32) {
 	t.Helper()
 	var evidence int32
 	err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM magic_link_captcha.captcha_issued_evidence
 WHERE state='finalized' AND consumer_purpose='identity.magic-link.request' AND terminal_at<expires_at`).Scan(&evidence)
-	if err != nil || evidence != want || j.verifies.Load() != want || j.providerCalls() != want {
+	if err != nil || evidence != want || j.verifies.Load() != calls || j.providerCalls() != calls {
 		t.Fatal("selected Magic-link verification or exact retry changed native evidence or provider call count", err)
 	}
 }

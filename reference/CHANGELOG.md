@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The selected Magic-link CAPTCHA request reports a provider rejection as 403
+  `captcha_rejected`; the same key then succeeds with a new token.
+
 - Breaking for consumers: `SelfDeletionConfiguration.Organizations` is
   required, with the same `OrganizationsShared`/`OrganizationsAbsent`
   choice as administrator user deletion. Self-service deletion now refuses

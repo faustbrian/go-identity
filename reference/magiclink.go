@@ -24,6 +24,7 @@ type MagicLinkRequestService interface {
 type MagicLinkCaptchaRequestService interface {
 	MagicLinkRequestService
 	magiclink.CaptchaRequester
+	CaptchaRejected(error) bool
 }
 
 // MagicLinkConsumeService combines native consumption/recovery and authenticated
@@ -95,6 +96,13 @@ func (f composedMagicCaptchaRequest) RequestWithCaptcha(ctx context.Context, r m
 	}
 	defer done()
 	return f.state.features.magicRequest.RequestWithCaptcha(w, r)
+}
+
+// CaptchaRejected classifies only the selected native owner's rejection.
+func (f composedMagicCaptchaRequest) CaptchaRejected(err error) bool {
+	f.state.mu.Lock()
+	defer f.state.mu.Unlock()
+	return f.state.features != nil && f.state.features.magicLinkCaptcha && f.state.features.magicRequest != nil && f.state.features.magicRequest.CaptchaRejected(err)
 }
 
 func (f composedMagicRequest) Request(ctx context.Context, r magiclink.RequestRequest) (magiclink.RequestResult, error) {

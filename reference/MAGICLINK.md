@@ -43,8 +43,12 @@ executor and issuer replay unset. If signup CAPTCHA shares this graph, retain
 the same replay scope and storage keys so one response cannot be accepted by
 both routes. The separate `HTTPMagicLink.Request` selection then requires a
 write-only `captchaToken`. The Go-only `MagicLinkRequestWithCaptcha` port
-works without HTTP. On retry, keep the same CAPTCHA token, request and key;
-consumption and its session behavior are unchanged.
+works without HTTP. On retry, keep the same request and key; a committed
+retry replays without provider work whatever its token. A provider rejection
+is 403 `captcha_rejected` with `not_committed`, and the same key then
+succeeds with a new token; an outage is 503 and keeps its lease until it
+expires. Each admission attempt is counted. Consumption and its session
+behavior are unchanged.
 
 | Selection | Route |
 | --- | --- |
