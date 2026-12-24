@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `IdentitytestOrganizationDelete`, which deletes one isolated
+  organization fixture through a borrowed `OrganizationFixtureDeleter` and
+  returns the repeat-safe `OrganizationDeleteCompleted` or
+  `OrganizationDeleteAbsent` outcome. A deleter answer without a valid
+  outcome is refused.
 - Add `IdentitytestUserDelete`, which submits one administrative deletion of a
   disposable user through the fixture's native `AdminUserDelete` owner and
   returns its pending-admission result or typed error unchanged. It adds no
