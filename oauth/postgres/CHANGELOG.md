@@ -37,6 +37,17 @@
   erased token set. `ReadUserAnonymizeOAuthCompletion` is the completion
   source for the kernel application.
 
+- Add `ProxyPreviewClockLeadMigrationSource`, three rerunnable stages
+  (expand NOT VALID, validate, cutover) that replace the installed preview
+  shape check, base or retirement, with one whose cross-database orderings
+  `settled_at>=issued_at` and `retired_at>=issued_at` admit
+  `identity.MaximumStampLead`. Allocate Version..Version+2 after
+  `ProxyPreviewBindingMigrationSource` and after both preview
+  `ProxyRetirementMigrationSource` stages when used; install it before
+  deploying this release's proxy preview store. The preview store's
+  not-before and settled predicates, the settled-row recheck and the retired
+  preview custody read admit the same lead.
+
 - The reauthentication phase, its restore and the first-password use and
   lookup accept a proof issued up to `identity.MaximumStampLead` before the
   database start, matching `ReauthenticationExchange`.

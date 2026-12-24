@@ -62,14 +62,17 @@ WHERE tenant_id=$1 AND flow_id=$2 AND origin_command_id=$3`
 
 // The original locator and both opaque values come from authenticated native
 // custody, never from the delivered profile envelope. There is one PK probe.
-const proxyPreviewOriginalPredicate = `tenant_id=$1 AND flow_id=$2 AND origin_command_id=$3 AND callback_command_id=$4
+// issued_at is the production database's time and statement_timestamp() the
+// preview database's, so issued_at may lead it by up to
+// identity.MaximumStampLead; expiry is judged on the preview clock.
+var proxyPreviewOriginalPredicate = `tenant_id=$1 AND flow_id=$2 AND origin_command_id=$3 AND callback_command_id=$4
 AND issued_at=$5 AND expires_at=$6 AND binding_ciphertext=$7
-AND issued_at<=statement_timestamp() AND expires_at>statement_timestamp()`
+AND issued_at<=statement_timestamp()+` + rpClockLeadInterval + ` AND expires_at>statement_timestamp()`
 
 func requireProxyPreviewSQL(schema string, settled bool) string {
 	stage := `version=1 AND proof_ciphertext=$8 AND settled_at IS NULL`
 	if settled {
-		stage = `version=2 AND proof_ciphertext IS NULL AND settled_at>=issued_at AND settled_at<=statement_timestamp()`
+		stage = `version=2 AND proof_ciphertext IS NULL AND settled_at+` + rpClockLeadInterval + `>=issued_at AND settled_at<=statement_timestamp()`
 	}
 	return `SELECT version::text FROM ` + rpQuotedSchema(schema) + `.proxy_preview_bindings
 WHERE ` + proxyPreviewOriginalPredicate + ` AND ` + stage + ` FOR UPDATE`
@@ -198,7 +201,13 @@ func requireProxyPreviewRow(ctx context.Context, w kernel.Work, schema string, r
 	if err != nil {
 		return err
 	}
-	if now.Before(row.locator.IssuedAt) || !now.Before(row.locator.ExpiresAt) || !row.observed.IsZero() && now.Before(row.observed) {
+	// The production database issued the locator; the preview database's
+	// observation is the same clock as now.
+	if !row.observed.IsZero() && now.Before(row.observed) {
+		return identity.ForbiddenError{}
+	}
+	at, err := identity.DeadlineInstant(now, row.locator.IssuedAt)
+	if err != nil || !at.Before(row.locator.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	return nil
