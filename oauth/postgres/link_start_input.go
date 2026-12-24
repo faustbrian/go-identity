@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"time"
 
@@ -157,8 +158,15 @@ func (p *rpStartPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKe
 		return nil, err
 	}
 	observed, err := s.sessions.Get(ctx, session.GetRequest{TenantID: r.TenantID, Credential: credential})
-	if err != nil || !observed.Authenticated || observed.ValidateAt(c.Session.Validation.Clock.Now()) != nil {
-		return nil, identity.ForbiddenError{}
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	// An unauthenticated, stale or ineligible session (a password+factor
+	// session included: linking requires known-empty MFA) is a definite
+	// denial. ProofDeniedError is the refusal this route's request-key
+	// preparation may pass; any other error is redacted to unavailable.
+	if !observed.Authenticated || observed.ValidateAt(c.Session.Validation.Clock.Now()) != nil {
+		return nil, identity.ProofDeniedError{}
 	}
 	record, err := observed.Session.Bindings()
 	if err != nil {
@@ -181,6 +189,10 @@ func (p *rpStartPhase) PrepareRequestKey(ctx context.Context, k kernel.RequestKe
 		return nil, err
 	}
 	factors, err := mfapg.ReadOAuthLinkFactors(ctx, s.pool, r.TenantID, record.UserID, c.Session.Repository.MaximumDuration)
+	if errors.As(err, new(identity.ForbiddenError)) {
+		// Enrolled or unknown MFA denies linking rather than falling back.
+		return nil, identity.ProofDeniedError{}
+	}
 	if err != nil {
 		return nil, err
 	}

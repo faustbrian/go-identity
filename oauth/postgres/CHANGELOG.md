@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A link start refused because its browser session is not authenticated or
+  no longer valid, including a password-plus-factor session, or because the
+  user has enrolled or unknown MFA, now reports `identity.ProofDeniedError`
+  (HTTP 403) instead of being redacted to unavailable (HTTP 503). A session
+  lookup outage still reports unavailable.
+
 - `ReadUserAnonymizeOAuthCompletion` wraps the kernel's
   `ErrUserAnonymizeCompletionPending` while no acknowledgement is recorded,
   keeping `ErrUserAnonymizationAcknowledgementAbsent` in the chain.
