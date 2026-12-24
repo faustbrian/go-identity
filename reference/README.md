@@ -103,6 +103,11 @@ Once applied, the clock lead freezes that schema's MFA record lineage:
   if the selection changes, and readiness runs
   `sessionpg.RequireMFAClockLeadSessionSchema`. A missing, wrong or replaced
   clock-lead pair reports `schema_incompatible`.
+- A clock lead that stopped before its cutover, for example after a lock
+  timeout between stages, also reports `schema_incompatible`
+  (`sessionpg.ErrMFAClockLeadIncomplete`). Rerun the clock-lead migration
+  with `ReferenceMigrationApply` or the native runner: every stage is safe to
+  rerun, and readiness clears once the cutover has applied.
 
 Select every session record feature the deployment will use before the
 clock lead is first applied. A store that needs one later has no supported
