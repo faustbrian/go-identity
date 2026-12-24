@@ -47,7 +47,7 @@ func (s *RequestService) validateConsumptionPayload(r magiclink.ConsumeRequest, 
 		return deny()
 	}
 	factor, err := strconv.ParseUint(actual.Caveats["magiclink.factor-version"], 10, 64)
-	if err != nil || factor == 0 || strconv.FormatUint(factor, 10) != actual.Caveats["magiclink.factor-version"] || actual.ID == "" || actual.IssuedAt.Before(f.Binding.IssuedAt.UTC().Truncate(time.Second)) {
+	if err != nil || factor == 0 || strconv.FormatUint(factor, 10) != actual.Caveats["magiclink.factor-version"] || actual.ID == "" || !grantIssuedWithinFlow(actual.IssuedAt, f.Binding.IssuedAt) {
 		return deny()
 	}
 	op := requestOperation()
