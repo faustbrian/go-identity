@@ -143,6 +143,7 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 	if err != nil || u == nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || strings.Contains(c.CallbackURL, "#") || !bounded(c.CallbackURL, 2048) {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	replay := requestReplayProbe(c.Service, captcha)
 	network, err := identityhttp.NewNetworkResolver(c.Network)
 	if err != nil {
 		return nil, err
@@ -311,6 +312,15 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 			return s, nil
 		},
 		Admit: func(r *http.Request, s requestState) error {
+			// Authenticate already charged the IP bucket. An exact keyed
+			// replay of a committed request only returns its immutable
+			// receipt, so it skips the destination bucket. A probe error or
+			// any other answer pays that bucket as a new request does.
+			if replay != nil {
+				if replayed, err := replay(r.Context(), s.request, attempt(r).captcha); err == nil && replayed {
+					return nil
+				}
+			}
 			return rateError(c.Rate.AdmitDeliveryIdentifier(r.Context(), s.facts, identityhttp.AuthRateRequest{OperationID: "identity.magic-link.request", Identifier: s.canonical}))
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s requestState) {
@@ -382,4 +392,41 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 		return nil, err
 	}
 	return &requestPipeline{pipeline: p}, nil
+}
+
+// KeyedRequestReplayer is the optional read-only probe of a native Request
+// owner. It reports true only when the request's idempotency key maps, under
+// the same intent and the same original browser, to a committed request whose
+// replay can never issue anything new, and it answers identically for every
+// address. The handler then skips only the destination bucket for that exact
+// replay; the IP bucket is always charged first, and Request still replays and
+// authenticates the original request itself.
+type KeyedRequestReplayer interface {
+	KeyedRequestReplay(context.Context, magiclink.RequestRequest) (bool, error)
+}
+
+// KeyedCaptchaRequestReplayer is KeyedRequestReplayer for a CAPTCHA-selected
+// owner. The token is not part of the matched intent, and the probe never
+// verifies or charges it.
+type KeyedCaptchaRequestReplayer interface {
+	KeyedCaptchaRequestReplay(context.Context, magiclink.CaptchaRequest) (bool, error)
+}
+
+// requestReplayProbe selects the probe of the same owner Handle calls. Owners
+// without one keep every request charged.
+func requestReplayProbe(service RequestService, captcha magiclink.CaptchaRequester) func(context.Context, magiclink.RequestRequest, []byte) (bool, error) {
+	if captcha != nil {
+		if probe, ok := captcha.(KeyedCaptchaRequestReplayer); ok {
+			return func(ctx context.Context, r magiclink.RequestRequest, token []byte) (bool, error) {
+				return probe.KeyedCaptchaRequestReplay(ctx, magiclink.CaptchaRequest{Request: r, CaptchaToken: token})
+			}
+		}
+		return nil
+	}
+	if probe, ok := service.(KeyedRequestReplayer); ok {
+		return func(ctx context.Context, r magiclink.RequestRequest, _ []byte) (bool, error) {
+			return probe.KeyedRequestReplay(ctx, r)
+		}
+	}
+	return nil
 }
