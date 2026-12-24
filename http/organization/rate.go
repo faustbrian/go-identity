@@ -577,6 +577,31 @@ func (l *AdminRateLimiter) AdmitAuditRetentionPolicyUpdate(ctx context.Context, 
 	return 0, nil
 }
 
+// AdmitAuditLegalHold admits only the three audit legal-hold operations
+// (identity.audit-retention.legal-hold.create, .update and .release) through
+// this owner's existing atomic actor, tenant and trusted full-IP budgets,
+// each operation under its own exact name. The caller must supply resolver-
+// owned HTTPS tenant facts and the authenticated user; admission grants no
+// hold authority. Results and errors match AdmitAuditRetentionPolicyUpdate.
+func (l *AdminRateLimiter) AdmitAuditLegalHold(ctx context.Context, facts identityhttp.NetworkFacts, operationID string, user identity.UserID) (retryAfter time.Duration, err error) {
+	switch operationID {
+	case "identity.audit-retention.legal-hold.create", "identity.audit-retention.legal-hold.update", "identity.audit-retention.legal-hold.release":
+	default:
+		return 0, identityhttp.ErrInvalidInput
+	}
+	if !l.Configured() || ctx == nil || !facts.Valid() || facts.Realm() != identityhttp.RealmTenant || facts.Scheme() != "https" || !boundedID(string(user)) {
+		return 0, identityhttp.ErrInvalidInput
+	}
+	out, err := l.admitOperation(ctx, facts, organization.Operation(operationID), user)
+	if err != nil {
+		return out.RetryAfter, err
+	}
+	if !out.Allowed {
+		return 0, identityhttp.ErrRateUnavailable
+	}
+	return 0, nil
+}
+
 // AdmitPrivacyArchiveHold admits only identity.privacy-export.hold-place and
 // identity.privacy-export.hold-release through this owner's existing atomic
 // actor, tenant and trusted full-IP budgets. The caller must supply resolver-
