@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `Coordinator.RecoverUserAnonymizeOTPConsumer` for the anonymization
+  worker: under the pending identity/otp admission, and after the registered
+  OTP owner locks and confirms the user's reserved challenge, it runs the
+  existing journal recovery for one consuming command. A live lease answers
+  InProgress; an expired lease rolls back through the contributor's own
+  recovery and ends the journal aborted.
 - Add `ObserveUserAnonymizePasswordKernelResidue`, the kernel-owned half of
   the `identity/password` anonymization residue gate. Under the caller's
   locked admission it reports whether any password-change input, generated
