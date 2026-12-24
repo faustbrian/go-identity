@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Breaking for consumers: `SelfDeletionConfiguration.Organizations` is
+  required, with the same `OrganizationsShared`/`OrganizationsAbsent`
+  choice as administrator user deletion. Self-service deletion now refuses
+  the sole owner of an organization in any state with 409 `sole_owner`, on
+  request and again on confirmation, through the same ownership port as
+  administrator deletion. Shared organizations make the organization
+  owner's base history required for readiness, as for administrator
+  deletion.
+
 - Prove over PostgreSQL that redeeming a used break-glass grant, with its
   original command or a new one, gets the same refusal as a never-issued
   grant (forged or validly signed but never committed), both natively and

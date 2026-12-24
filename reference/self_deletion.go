@@ -40,6 +40,10 @@ import (
 // keys in a domain of its own. HTTP optionally selects the two routes. It
 // requires Session, PasswordVerification with cookie CSRF keys and
 // UserAnonymization, whose privacy fence the deletion schema builds on.
+// Organizations declares, as for administrator user deletion, how the
+// sole-owner check sees organizations; zero is invalid. Both deletions use
+// the same ownership port, so the sole owner of an organization in any state
+// is refused by either.
 type SelfDeletionConfiguration struct {
 	PolicyID               string
 	RetentionPolicyVersion uint64
@@ -49,6 +53,7 @@ type SelfDeletionConfiguration struct {
 	Capability             capabilitypg.IssuerConfig
 	KeyAuthority           [32]byte
 	HTTP                   *SelfDeletionHTTPConfiguration
+	Organizations          AdminUserDeleteOrganizations
 }
 
 // SelfDeletionHTTPConfiguration selects POST /v1/deletion/request and POST
@@ -94,6 +99,7 @@ type selfDeletionState struct {
 	sessions      *session.SessionService
 	proofs        auth.ReauthenticationSource
 	http          *SelfDeletionHTTPConfiguration
+	organizations AdminUserDeleteOrganizations
 }
 
 func validateSelfDeletionSelection(c StoreConfiguration) error {
@@ -105,6 +111,7 @@ func validateSelfDeletionSelection(c StoreConfiguration) error {
 	if c.Session == nil || c.PasswordVerification == nil || len(c.PasswordVerification.CSRFKeys) == 0 || c.UserAnonymization == nil || c.OTP == nil ||
 		c.PasswordVerification.Native.Coordinator.AdmissionPolicy == nil || d.PolicyID == "" || d.RetentionPolicyVersion == 0 || d.ProofAudience == "" || d.ProofMaximumAge <= 0 || d.ProofMaximumAge > 5*time.Minute ||
 		d.KeyAuthority == ([32]byte{}) || len(d.ConsumerContracts) != len(identity.DeletionConsumers()) ||
+		d.Organizations != OrganizationsShared && d.Organizations != OrganizationsAbsent || d.Organizations == OrganizationsAbsent && c.Organization != nil ||
 		d.HTTP != nil && (d.HTTP.Origin == "" || c.HTTPSession == nil || c.HTTPSession.Transport != session.CredentialCookie || c.HTTPRate == nil) {
 		return invalid
 	}
@@ -174,7 +181,7 @@ func composeSelfDeletion(c StoreConfiguration, d ReferenceDependencies, verifica
 	}
 	confirmationIssuer, confirmationAudience := s.Capability.Crypto.Issuer, s.Capability.Audience
 	service, err := kernel.NewDeletionService(coordinator, domain, kernel.DeletionServiceConfig[passwordpg.DeletionPrimaryRequest]{
-		RetentionPolicyVersion: s.RetentionPolicyVersion, ConsumerContracts: s.ConsumerContracts, Issuer: issuer,
+		RetentionPolicyVersion: s.RetentionPolicyVersion, ConsumerContracts: s.ConsumerContracts, Issuer: issuer, Ownership: ownershipPort(s.Organizations),
 		PreparePassword: primary.PreparePassword, PrepareSession: primary.PrepareSession,
 		PrepareConfirmation: func(ctx context.Context, spec identity.DeletionRequestCommandSpec, deadline time.Time) (kernel.DeletionPreparedConfirmation, error) {
 			issued := time.Now().UTC().Truncate(time.Second)
@@ -195,7 +202,7 @@ func composeSelfDeletion(c StoreConfiguration, d ReferenceDependencies, verifica
 	version := coordinatorConfig.AdmissionPolicy.PolicyVersion
 	state := &selfDeletionState{policyID: s.PolicyID, policyVersion: version, retention: s.RetentionPolicyVersion, manifest: manifest, keyAuthority: s.KeyAuthority,
 		revision: authorization.Revision(version), pool: d.PostgreSQL, domain: domain, issuer: issuer, service: service,
-		sessions: sessions.reader, proofs: verification.proofs, http: s.HTTP}
+		sessions: sessions.reader, proofs: verification.proofs, http: s.HTTP, organizations: s.Organizations}
 	if state.probe() != nil {
 		return nil, invalid
 	}

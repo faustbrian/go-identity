@@ -124,3 +124,56 @@ func TestDeletionProfilesPlanCleanlyInEitherOrder(t *testing.T) {
 		t.Fatal("the shared-namespace control planned; the test cannot tell the layouts apart")
 	}
 }
+
+// Self-service deletion reading shared organization tables requires the
+// organization owner's history exactly as administrator deletion does, once
+// even when both read them, and not when organizations are absent or the
+// graph composes the organization owner itself.
+func TestSelfDeletionSharedOrganizationsAreRequired(t *testing.T) {
+	catalog := func(admin, self AdminUserDeleteOrganizations, composed bool) []migrations.Migration {
+		t.Helper()
+		features := &featureState{}
+		if admin != 0 {
+			features.adminAuthorization = &adminAuthorizationState{config: AdminAuthorizationConfiguration{UserDelete: &AdminUserDeleteConfiguration{Organizations: admin}}}
+		}
+		if self != 0 {
+			features.selfDeletion = &selfDeletionState{organizations: self}
+		}
+		if composed {
+			features.organization = &organizationState{}
+		}
+		out, err := (StoreSet{state: &storeState{features: features}}).adminUserDeleteMigrationCatalog(t.Context(), selfDeletionMigrationBase(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		var history []migrations.Migration
+		for _, h := range out {
+			if h.namespace == OrganizationMigrationNamespace {
+				n++
+				history = h.history
+			}
+		}
+		if n > 1 {
+			t.Fatal("organization history required more than once")
+		}
+		return history
+	}
+	for name, c := range map[string]struct {
+		admin, self AdminUserDeleteOrganizations
+		composed    bool
+		required    bool
+	}{
+		"self shared":                 {0, OrganizationsShared, false, true},
+		"self absent":                 {0, OrganizationsAbsent, false, false},
+		"admin absent, self shared":   {OrganizationsAbsent, OrganizationsShared, false, true},
+		"both shared":                 {OrganizationsShared, OrganizationsShared, false, true},
+		"self shared, owner composed": {0, OrganizationsShared, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := catalog(c.admin, c.self, c.composed) != nil; got != c.required {
+				t.Fatal("organization history required", got)
+			}
+		})
+	}
+}

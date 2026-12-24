@@ -345,7 +345,8 @@ func admitReferenceLocaleDeletion(t *testing.T, ctx context.Context, f liveStore
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := kernel.NewDeletionService(coordinator, domain, kernel.DeletionServiceConfig[passwordpg.DeletionPrimaryRequest]{RetentionPolicyVersion: 1, ConsumerContracts: contracts, Issuer: issuer,
+	ownership := &stubOwnership{}
+	owner, err := kernel.NewDeletionService(coordinator, domain, kernel.DeletionServiceConfig[passwordpg.DeletionPrimaryRequest]{RetentionPolicyVersion: 1, ConsumerContracts: contracts, Issuer: issuer, Ownership: ownership,
 		PreparePassword: primary.PreparePassword, PrepareSession: primary.PrepareSession,
 		PrepareConfirmation: func(ctx context.Context, s identity.DeletionRequestCommandSpec, deadline time.Time) (kernel.DeletionPreparedConfirmation, error) {
 			issued, expires := time.Now().UTC().Truncate(time.Second), deadline.UTC().Truncate(time.Second)
@@ -373,6 +374,7 @@ func admitReferenceLocaleDeletion(t *testing.T, ctx context.Context, f liveStore
 	}
 	caller.Request.Action = identity.DeletionRequestOperation
 	input := passwordpg.DeletionPrimaryRequest{Session: credential, Proof: verified.Proof, Caller: caller, CSRFToken: csrf}
+	proveDeletionOwnershipMapping(t, ctx, f, owner, ownership, intent, input)
 	requested, proof, err := owner.Request(ctx, command, input)
 	if err != nil || requested.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("real M37 request", err)
@@ -395,4 +397,60 @@ func admitReferenceLocaleDeletion(t *testing.T, ctx context.Context, f liveStore
 		t.Fatal("real M37 pending confirmation", err)
 	}
 	return kernel.DeletionCascadeScope{TenantID: otpTenant, UserID: user, CascadeID: confirmed.Deletion.CascadeID, Generation: confirmed.Deletion.Generation}, contracts
+}
+
+// stubOwnership is a deletion ownership port whose next answer the test
+// sets; its zero value answers that nobody is a sole owner.
+type stubOwnership struct {
+	sole bool
+	err  error
+}
+
+func (s *stubOwnership) SoleOrganizationOwner(context.Context, kernel.Work, identity.TenantID, identity.UserID) (bool, error) {
+	return s.sole, s.err
+}
+
+// proveDeletionOwnershipMapping drives the deletion owner through each
+// ownership answer before the real request. A sole owner and an unbounded
+// read are journaled typed refusals that replay as themselves; a port
+// failure is an outage; a cancelled port keeps its class. None writes
+// deletion state or spends the password proof, which the real request then
+// uses.
+func proveDeletionOwnershipMapping(t *testing.T, ctx context.Context, f liveStores, owner *kernel.DeletionService[passwordpg.DeletionPrimaryRequest], ownership *stubOwnership, intent identity.DeletionRequestCommandSpec, input passwordpg.DeletionPrimaryRequest) {
+	t.Helper()
+	for name, c := range map[string]struct {
+		sole   bool
+		err    error
+		want   error
+		replay bool
+	}{
+		"sole owner":          {sole: true, want: identity.SoleOrganizationOwnerError{}, replay: true},
+		"unbounded ownership": {err: kernel.ErrAdminDeleteOwnershipUnbounded, want: identity.OrganizationOwnershipUnboundedError{}, replay: true},
+		"port failure":        {err: errors.New("organization tables unavailable"), want: identity.UnavailableError{}},
+		"cancelled port":      {err: context.Canceled, want: identity.CancelledError{}},
+	} {
+		ownership.sole, ownership.err = c.sole, c.err
+		attempt := intent
+		attempt.Binding.CommandID, _ = identity.NewCommandID()
+		attempt.Binding.CorrelationID = string(attempt.Binding.CommandID)
+		command, err := identity.NewDeletionRequestCommand(attempt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tries := 1
+		if c.replay {
+			tries = 2
+		}
+		for try := 0; try < tries; try++ {
+			result, proof, err := owner.Request(ctx, command, input)
+			if err != c.want || result.Outcome == identity.CommitOutcomeCommitted || proof != (capability.Proof{}) {
+				t.Fatal(name, "try", try, "mapped to", err, result.Outcome)
+			}
+		}
+		var requests int
+		if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.deletion_requests WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(intent.Binding.UserID)).Scan(&requests); err != nil || requests != 0 {
+			t.Fatal(name, "wrote deletion state", requests, err)
+		}
+	}
+	ownership.sole, ownership.err = false, nil
 }

@@ -133,15 +133,18 @@ func (noOrganizations) SoleOrganizationOwner(context.Context, kernel.Work, ident
 }
 
 // organizationOwnership is the sole-owner port over the organization
-// owner's schema, read through the deletion's own Work. It share-locks every
-// active membership of the user, of any role, together with its
-// organization, in organization order. A promotion or an owner transfer to
-// the user updates the user's membership row and an owner leaving updates
-// the organization's owner_count, so each waits for the deletion or is seen
-// committed; none relies on another owner's lock. An active owner membership
-// counts in every organization state, archived and deletion-pending included:
-// deleting an archived organization's sole owner would leave nobody able to
-// delete it. Only a membership that left (not active) does not count. A user with more active
+// owner's schema, read through the deletion's own Work. It first share-locks
+// every organization in which the user holds an active membership, of any
+// role, in organization order, then share-locks those memberships in the
+// same order. Organization writers (owner transfer, promotion, removal) lock
+// the organization before its memberships, so taking the locks in the same
+// order cannot deadlock with them: each waits for the deletion or is seen
+// committed, and none relies on another owner's lock. An active owner
+// membership counts in every organization state, archived and
+// deletion-pending included: deleting an archived organization's sole owner
+// would leave nobody able to delete it. Only a membership that left (not
+// active) does not count. An active membership that appears between the two
+// reads is a conflict, not silently skipped. A user with more active
 // memberships than one bounded read holds is refused definitely
 // (postgres.ErrAdminDeleteOwnershipUnbounded); a missing table is an outage.
 type organizationOwnership struct{}
@@ -149,22 +152,51 @@ type organizationOwnership struct{}
 const organizationOwnershipLimit = 200
 
 func (organizationOwnership) SoleOrganizationOwner(ctx context.Context, w kernel.Work, tenant identity.TenantID, user identity.UserID) (bool, error) {
-	rows, err := w.Query(ctx, `SELECT m.role,o.owner_count FROM organization.memberships m JOIN organization.organizations o USING(tenant_id,organization_id)
+	rows, err := w.Query(ctx, `SELECT o.organization_id,o.owner_count FROM organization.organizations o
+ WHERE o.tenant_id=$1 AND o.organization_id IN (SELECT m.organization_id FROM organization.memberships m WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.state='active')
+ ORDER BY o.organization_id LIMIT 201 FOR SHARE`, string(tenant), string(user))
+	if err != nil {
+		return false, err
+	}
+	owners := make(map[string]int64, 8)
+	ids := make([]string, 0, 8)
+	for rows.Next() {
+		var id string
+		var count int64
+		if rows.Scan(&id, &count) != nil || count < 1 {
+			rows.Close()
+			return false, identity.UnavailableError{}
+		}
+		owners[id] = count
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	if len(ids) > organizationOwnershipLimit {
+		return false, kernel.ErrAdminDeleteOwnershipUnbounded
+	}
+	rows, err = w.Query(ctx, `SELECT m.organization_id,m.role FROM organization.memberships m
  WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.state='active'
- ORDER BY m.organization_id LIMIT 201 FOR SHARE OF m,o`, string(tenant), string(user))
+ ORDER BY m.organization_id LIMIT 201 FOR SHARE`, string(tenant), string(user))
 	if err != nil {
 		return false, err
 	}
 	defer rows.Close()
-	var sole bool
-	n := 0
+	sole, n := false, 0
 	for rows.Next() {
-		var role string
-		var owners int64
-		if rows.Scan(&role, &owners) != nil || owners < 1 {
+		var id, role string
+		if rows.Scan(&id, &role) != nil {
 			return false, identity.UnavailableError{}
 		}
-		sole = sole || role == "owner" && owners == 1
+		count, locked := owners[id]
+		if !locked {
+			// A membership in an organization not locked above appeared
+			// between the reads.
+			return false, identity.ConflictError{}
+		}
+		sole = sole || role == "owner" && count == 1
 		n++
 	}
 	if err := rows.Err(); err != nil {
@@ -329,10 +361,10 @@ func (s StoreSet) adminUserDeleteMigrationCatalog(ctx context.Context, catalog [
 			{version: selfDeletionPasswordFirst + 2, schema: "identity_password", constraints: []string{"reauthentication_records.reauthentication_consumption_complete"}, constraintValue: identity.DeletionRequestOperation},
 		}})
 	}
-	if !admin {
-		return catalog, nil
-	}
-	if s.state.features.adminAuthorization.config.UserDelete.Organizations != OrganizationsShared || s.state.features.organization != nil {
+	// Either deletion reading shared organization tables needs them.
+	shared := admin && s.state.features.adminAuthorization.config.UserDelete.Organizations == OrganizationsShared ||
+		self && f.selfDeletion.organizations == OrganizationsShared
+	if !shared || f.organization != nil {
 		return catalog, nil
 	}
 	// The shared organization tables come from the organization owner's own

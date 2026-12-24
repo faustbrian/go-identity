@@ -119,18 +119,28 @@ func TestSelfDeletionSelectionRequiresItsOwners(t *testing.T) {
 	valid := func() StoreConfiguration {
 		return StoreConfiguration{Session: &SessionConfiguration{}, UserAnonymization: &UserAnonymizationConfiguration{}, OTP: &OTPSendConfiguration{RequestKeys: kernel.RequestKeyConfig{Policy: kernel.CommandQueryPolicy{PolicyVersion: 9, Authorization: policy}}},
 			PasswordVerification: &PasswordVerificationConfiguration{Native: passwordpg.ReauthenticationConfig{Coordinator: kernel.CoordinatorConfig{QueryPolicy: &kernel.CommandQueryPolicy{PolicyVersion: 9, Authorization: policy}, AdmissionPolicy: &kernel.CommandQueryPolicy{PolicyVersion: 9, Authorization: policy}}, Targets: []passwordpg.ReauthenticationTarget{{Purpose: "identity.password.verify", Action: identity.DeletionRequestOperation, Audience: "self-deletion"}}}, CSRFKeys: make([]session.CSRFKey, 1)},
-			SelfDeletion:         &SelfDeletionConfiguration{PolicyID: "self-delete", RetentionPolicyVersion: 7, ConsumerContracts: contracts, ProofAudience: "self-deletion", ProofMaximumAge: time.Minute, KeyAuthority: [32]byte{1}}}
+			SelfDeletion:         &SelfDeletionConfiguration{PolicyID: "self-delete", RetentionPolicyVersion: 7, ConsumerContracts: contracts, ProofAudience: "self-deletion", ProofMaximumAge: time.Minute, KeyAuthority: [32]byte{1}, Organizations: OrganizationsAbsent}}
 	}
 	if err := validateSelfDeletionSelection(valid()); err != nil {
 		t.Fatal("complete selection refused", err)
 	}
+	shared := valid()
+	shared.SelfDeletion.Organizations = OrganizationsShared
+	if err := validateSelfDeletionSelection(shared); err != nil {
+		t.Fatal("shared organizations refused", err)
+	}
 	for name, mutate := range map[string]func(*StoreConfiguration){
-		"no session":          func(c *StoreConfiguration) { c.Session = nil },
-		"no anonymization":    func(c *StoreConfiguration) { c.UserAnonymization = nil },
-		"no cookie proofs":    func(c *StoreConfiguration) { c.PasswordVerification.CSRFKeys = nil },
-		"no proof target":     func(c *StoreConfiguration) { c.SelfDeletion.ProofAudience = "other" },
-		"stale proof age":     func(c *StoreConfiguration) { c.SelfDeletion.ProofMaximumAge = 6 * time.Minute },
-		"no key authority":    func(c *StoreConfiguration) { c.SelfDeletion.KeyAuthority = [32]byte{} },
+		"no session":              func(c *StoreConfiguration) { c.Session = nil },
+		"no anonymization":        func(c *StoreConfiguration) { c.UserAnonymization = nil },
+		"no cookie proofs":        func(c *StoreConfiguration) { c.PasswordVerification.CSRFKeys = nil },
+		"no proof target":         func(c *StoreConfiguration) { c.SelfDeletion.ProofAudience = "other" },
+		"stale proof age":         func(c *StoreConfiguration) { c.SelfDeletion.ProofMaximumAge = 6 * time.Minute },
+		"no key authority":        func(c *StoreConfiguration) { c.SelfDeletion.KeyAuthority = [32]byte{} },
+		"no organizations choice": func(c *StoreConfiguration) { c.SelfDeletion.Organizations = 0 },
+		"unknown organizations":   func(c *StoreConfiguration) { c.SelfDeletion.Organizations = OrganizationsAbsent + 1 },
+		"absent beside the organization owner": func(c *StoreConfiguration) {
+			c.Organization = &OrganizationConfiguration{}
+		},
 		"partial manifest":    func(c *StoreConfiguration) { delete(c.SelfDeletion.ConsumerContracts, "audit") },
 		"no admission policy": func(c *StoreConfiguration) { c.PasswordVerification.Native.Coordinator.AdmissionPolicy = nil },
 		"no query policy":     func(c *StoreConfiguration) { c.PasswordVerification.Native.Coordinator.QueryPolicy = nil },
