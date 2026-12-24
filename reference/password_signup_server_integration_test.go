@@ -922,6 +922,7 @@ type signupGraphExtensions struct {
 	organizationMFARead                  func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
 	organizationMFAInvitationMine        *referenceOrganizationMFAInvitationMineWitness
 	organizationMFA                      bool
+	organizationMFAOwner                 bool
 	organizationMFAReadHTTP              organizationMFAReadHTTPWitness
 	organizationMFASelfListHTTP          bool
 	organizationMFATeamListHTTP          bool
@@ -2434,6 +2435,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		f.activeStepUp = true
 		f.trustedDeviceRevokeStepUp = extensions.trustedDeviceRevokeStepUp
 	}
+	if extensions.organizationMFAOwner {
+		configureReferenceOrganizationMFAOwner(&c)
+	}
 	if extensions.activeStepUpHTTP {
 		c.HTTPMFAActiveStepUp = &reference.HTTPMFAActiveStepUpConfiguration{TrustedOrigins: []identityhttp.Origin{identityhttp.Origin(origin)}, VerificationNamespace: "reference-mfa-step-up-http", VerificationKey: [32]byte{195}}
 		f.activeStepUpHTTP = true
@@ -3222,10 +3226,12 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.organizationRoles {
 		proveReferenceOrganizationRolesSelection(t, c, deps)
 	}
-	if extensions.organizationTransfer {
+	// The single-factor selection rows assume no MFA graph; the TOTP owner
+	// proof checks its own selection.
+	if extensions.organizationTransfer && !extensions.organizationMFAOwner {
 		proveReferenceOrganizationTransferSelection(t, c, deps)
 	}
-	if extensions.organizationLifecycle {
+	if extensions.organizationLifecycle && !extensions.organizationMFAOwner {
 		proveReferenceOrganizationLifecycleSelection(t, c, deps)
 	}
 	if extensions.organizationDeletion {
@@ -7648,6 +7654,10 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if extensions.selfDeletionHTTP {
 		proveReferenceSelfDeletionHTTP(t, ctx, f, features, workers, client, network.URL, origin, messages)
+		return
+	}
+	if extensions.organizationMFAOwner {
+		proveReferenceOrganizationMFAOwnerHTTPS(t, ctx, f, features, workers, c, deps, client, network.URL, origin, messages)
 		return
 	}
 	if extensions.organizationMFA {

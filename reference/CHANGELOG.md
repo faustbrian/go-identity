@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- In a password/TOTP graph, organization archive, restore and owner transfer
+  admit TOTP-enrolled owners with an action-bound TOTP step-up proof. The MFA
+  step-up must select those actions in `OrganizationActions` and share their
+  audience; the step-up HTTP purposes may include them. Active organization
+  and team selection and deletion stay refused in an MFA graph.
+
 - SAML provider registration over HTTPS accepts a submitted IdP metadata
   document, and the Reference proves it stores the imported IdP fields with
   the document's digest pinned.

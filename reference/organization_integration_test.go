@@ -819,6 +819,11 @@ type organizationTestHuman struct {
 	sessionID  string
 	cookies    []*http.Cookie
 	csrf       string
+	// totpSecret and totpNextAt are set only for an observed password/TOTP
+	// sign-in: the genuine factor secret and the instant whose code the
+	// observer receives, so a test can take later step-up codes.
+	totpSecret []byte
+	totpNextAt time.Time
 }
 
 func organizationHumanFromSession(t *testing.T, ctx context.Context, sessions reference.SessionService, cookies []*http.Cookie, csrf string) organizationTestHuman {

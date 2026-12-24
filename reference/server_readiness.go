@@ -336,11 +336,12 @@ func readinessCatalogGuards(state *storeState, history migrationHistory) []migra
 			}
 		}
 	}
-	if history.namespace == "identity_mfa" && state.features != nil && state.features.mfaEnrollment != nil && state.features.mfaEnrollment.revoke != nil {
+	if history.namespace == "identity_mfa" && state.features != nil && state.features.mfaEnrollment != nil && (state.features.mfaEnrollment.revoke != nil || state.features.mfaEnrollment.organizationActions) {
 		// Cutover renames the validation constraint. Keep the temporary name
 		// for migration discovery, and require only its final successor here.
 		guards = slices.DeleteFunc(guards, func(g migrationGuard) bool {
-			return g.version == 14 && slices.Contains(g.constraints, "factor_verifications.factor_verifications_device_revoke_purpose_v1")
+			return g.version == 14 && slices.Contains(g.constraints, "factor_verifications.factor_verifications_device_revoke_purpose_v1") ||
+				g.version == 17 && slices.Contains(g.constraints, "factor_verifications.factor_verifications_organization_action_purpose_v1")
 		})
 	}
 	passkeyTOTP := state.features != nil && state.features.passkey != nil && state.features.passkey.totp != nil

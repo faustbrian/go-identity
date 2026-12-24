@@ -1181,7 +1181,13 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 			socialOAuthOwner.unlinkHTTP.config.Rate.Close()
 		}
 	}()
-	organizationOwner, err := composeOrganization(c, d, sessionOwner, deliveryOwner, passwordVerificationOwner)
+	// The organization owner's TOTP profiles borrow the MFA step-up issuer,
+	// so the MFA enrollment owner is composed first.
+	mfaEnrollmentOwner, err := composeMFAEnrollment(c, d, passwordVerificationOwner, evaluator, resetOwner)
+	if err != nil {
+		return err
+	}
+	organizationOwner, err := composeOrganization(c, d, sessionOwner, deliveryOwner, passwordVerificationOwner, mfaEnrollmentOwner)
 	if err != nil {
 		return err
 	}
@@ -1813,10 +1819,6 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	}
 	if phoneSigninOwner != nil && phoneSigninOwner.totp != nil {
 		migrationConfig.passwordMFA, migrationConfig.passwordTOTP = true, true
-	}
-	mfaEnrollmentOwner, err := composeMFAEnrollment(c, d, passwordVerificationOwner, evaluator, resetOwner)
-	if err != nil {
-		return err
 	}
 	mfaOTPEnrollmentOwner, err := composeMFAOTPEnrollment(c, d, passwordVerificationOwner, evaluator, resetOwner, localePreferences)
 	if err != nil {

@@ -2,7 +2,10 @@ package reference
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	auth "github.com/faustbrian/go-authentication/v3"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"io"
 	"time"
 
@@ -169,24 +172,27 @@ func (OrganizationInvitationConfiguration) MarshalText() ([]byte, error) {
 type organizationState struct {
 	// retirement forwards committed archives to the API-key archive revoker
 	// when one is selected; nil otherwise.
-	retirement            *retirementForwarder
-	fieldsProfile         organization.OrganizationFieldsProfile
-	teamFieldsProfile     organization.TeamFieldsProfile
-	repository            *organizationpg.Repository
-	roleProjection        bool
-	operations            *organizationpg.OperationService
-	permissionConfig      organization.Config
-	directoryPermission   *organization.Service
-	invitations           *organizationpg.InvitationService
-	mfaInvitations        *organizationpg.MFAPasswordInvitationReader
-	sender                *organizationpg.InvitationOperationService
-	limits                capability.Limits
-	maximum               time.Duration
-	provider              uint64
-	transferAudience      string
-	transferProofs        *passwordpg.Repository
-	lifecycle             *organizationpg.Service
-	lifecycleProofs       *passwordpg.Repository
+	retirement          *retirementForwarder
+	fieldsProfile       organization.OrganizationFieldsProfile
+	teamFieldsProfile   organization.TeamFieldsProfile
+	repository          *organizationpg.Repository
+	roleProjection      bool
+	operations          *organizationpg.OperationService
+	permissionConfig    organization.Config
+	directoryPermission *organization.Service
+	invitations         *organizationpg.InvitationService
+	mfaInvitations      *organizationpg.MFAPasswordInvitationReader
+	sender              *organizationpg.InvitationOperationService
+	limits              capability.Limits
+	maximum             time.Duration
+	provider            uint64
+	transferAudience    string
+	transferProofs      *passwordpg.Repository
+	lifecycle           *organizationpg.Service
+	lifecycleProofs     *passwordpg.Repository
+	// actionProofs resolves an owner action's proofID: the password proof
+	// store, and with a TOTP profile also the factor proof store.
+	actionProofs          auth.ReauthenticationSource
 	lifecycleAudience     string
 	deletion              *organizationDeletionState
 	teams                 bool
@@ -202,7 +208,7 @@ type organizationState struct {
 	teamSelectionSchema   string
 }
 
-func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, queue *deliverypg.EnqueueService, proofs *passwordVerificationState) (*organizationState, error) {
+func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions *sessionState, queue *deliverypg.EnqueueService, proofs *passwordVerificationState, mfaOwner *mfaEnrollmentState) (*organizationState, error) {
 	if c.Organization == nil {
 		return nil, nil
 	}
@@ -237,13 +243,34 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		return nil, invalid
 	}
 	// The native organization contributor admits the verified password profile
-	// and, in a password/TOTP graph, completed TOTP sessions. Active selection,
-	// active team, owner transfer and lifecycle keep single-factor profiles, so
-	// an MFA graph refuses them rather than silently downgrading.
+	// and, in a password/TOTP graph, completed TOTP sessions. Owner transfer and
+	// lifecycle add a TOTP-enrolled owner's profile (a one-use action-bound
+	// TOTP step-up), which the MFA step-up issuer must select. Active selection
+	// and active team keep single-factor profiles, so an MFA graph refuses them
+	// rather than silently downgrading.
 	selection, err := sessionAdmissionSelection(c)
 	mfa := c.PasswordSignin.MFA != nil
-	if err != nil || selection.Verified == nil || mfa && (n.ActiveSelection || n.ActiveTeamSelection || n.OwnerTransfer != nil || n.Lifecycle != nil || n.Deletion != nil) {
+	if err != nil || selection.Verified == nil || mfa && (n.ActiveSelection || n.ActiveTeamSelection || n.Deletion != nil) {
 		return nil, identity.InvalidInputError{Field: "reference_organization_profile"}
+	}
+	totpPrimary := func(primary passwordpg.ActionPrimaryConfig) (*passwordpg.ActionPrimarySource, error) {
+		if !mfa {
+			return nil, nil
+		}
+		// The step-up's proofs carry its one audience, so the action's
+		// audience must be that audience.
+		if mfaOwner == nil || mfaOwner.stepup == nil || c.MFAEnrollment == nil || c.MFAEnrollment.ActiveStepUp == nil || primary.Audience != c.MFAEnrollment.ActiveStepUp.Audience {
+			return nil, identity.InvalidInputError{Field: "reference_organization_totp_primary"}
+		}
+		factor, err := mfapg.NewOrganizationActionFactorSource(mfaOwner.stepup, auth.Purpose(primary.Action))
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_organization_totp_primary"}
+		}
+		source, err := passwordpg.NewActionTOTPPrimarySource(proofs.native, factor, primary)
+		if err != nil {
+			return nil, identity.InvalidInputError{Field: "reference_organization_totp_primary"}
+		}
+		return source, nil
 	}
 	n.Core.Clock = clock.System{}
 	e := c.Session.Native.Execution
@@ -286,6 +313,9 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: "reference_organization_transfer_primary"}
 		}
+		if admission.OwnerTransferTOTPPrimary, err = totpPrimary(primary); err != nil {
+			return nil, err
+		}
 		n.Core.OwnerTransferAudience = primary.Audience
 	}
 	if n.Lifecycle != nil {
@@ -300,6 +330,12 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 		admission.RestorePrimary, err = passwordpg.NewActionPrimarySource(proofs.native, restore)
 		if err != nil {
 			return nil, identity.InvalidInputError{Field: "reference_organization_restore_primary"}
+		}
+		if admission.ArchiveTOTPPrimary, err = totpPrimary(archive); err != nil {
+			return nil, err
+		}
+		if admission.RestoreTOTPPrimary, err = totpPrimary(restore); err != nil {
+			return nil, err
 		}
 		n.Core.Lifecycle = organization.LifecycleConfig{Version: 1, ProofAudience: archive.Audience}
 		admission.Lifecycle = n.Core.Lifecycle
@@ -381,6 +417,16 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	if state.teams {
 		state.teamsNative, state.teamLifecycle = service, n.Core.Teams.LifecycleVersion == 1
 	}
+	if n.Lifecycle != nil || n.OwnerTransfer != nil {
+		state.actionProofs = proofs.proofs
+		if mfa {
+			factors, err := mfapg.NewFactorVerificationSource(d.PostgreSQL, min(n.Core.MaximumDuration, 5*time.Second))
+			if err != nil {
+				return nil, identity.InvalidInputError{Field: "reference_organization_totp_primary"}
+			}
+			state.actionProofs = organizationActionProofs{password: proofs.proofs, factors: factors}
+		}
+	}
 	if n.Lifecycle != nil {
 		state.lifecycle, state.lifecycleProofs, state.lifecycleAudience = service, proofs.proofs, n.Core.Lifecycle.ProofAudience
 	}
@@ -427,4 +473,21 @@ func composeOrganization(c StoreConfiguration, d ReferenceDependencies, sessions
 	state.limits = i.Issuer.Crypto.Limits
 	state.provider = i.ProviderVersion
 	return state, nil
+}
+
+// organizationActionProofs resolves an owner action's proof ID in the
+// password proof store and, when absent there, in the factor proof store;
+// each store holds distinct random IDs and the action owner authenticates
+// the record it gets. Any other store error is returned as is.
+type organizationActionProofs struct {
+	password *passwordpg.Repository
+	factors  *mfapg.FactorVerificationSource
+}
+
+func (p organizationActionProofs) Reauthentication(ctx context.Context, id auth.ProofID) (auth.SignedReauthenticationRecord, error) {
+	record, err := p.password.Reauthentication(ctx, id)
+	if !errors.Is(err, auth.ErrInvalidProof) {
+		return record, err
+	}
+	return p.factors.Reauthentication(ctx, id)
 }

@@ -67,7 +67,10 @@ func (s StoreSet) activeStepUpMigrationCatalog(ctx context.Context, catalog []mi
 			}
 		}
 		revokeSelected := s.state.features.mfaEnrollment.revoke != nil
-		if s.state.features.mfaEnrollment.emailChange || revokeSelected {
+		// Organization owner action proofs extend the trusted-device CHECK, so
+		// they select its schema predecessors without selecting either service.
+		organizationSelected := s.state.features.mfaEnrollment.organizationActions
+		if s.state.features.mfaEnrollment.emailChange || revokeSelected || organizationSelected {
 			steps, err = (mfapg.EmailChangeFactorMigrationSource{Base: fixedMigrationSource(catalog[i].history), Version: 13}).Load(ctx)
 			if err != nil {
 				return nil, err
@@ -78,7 +81,7 @@ func (s StoreSet) activeStepUpMigrationCatalog(ctx context.Context, catalog []mi
 			// The version8 table cannot attest version13; the migration ledger
 			// owns its execution/checksum, like the email counter ALTER suffix.
 		}
-		if revokeSelected {
+		if revokeSelected || organizationSelected {
 			// The native revocation expansion retains the v13 CHECK until its
 			// validated cutover. Selecting that schema predecessor does not
 			// select email-change proof issuance or an email-change service.
@@ -95,6 +98,22 @@ func (s StoreSet) activeStepUpMigrationCatalog(ctx context.Context, catalog []mi
 			catalog[i].guards = append(catalog[i].guards,
 				migrationGuard{version: 14, schema: "identity_mfa", constraints: []string{"factor_verifications.factor_verifications_device_revoke_purpose_v1"}},
 				migrationGuard{version: 16, schema: "identity_mfa", constraints: []string{"factor_verifications.factor_verifications_used_purpose_check"}, constraintValue: "identity.mfa.trusted-device-revoke"},
+			)
+		}
+		if organizationSelected {
+			steps, err = (mfapg.OrganizationActionFactorMigrationSource{
+				Base: fixedMigrationSource(catalog[i].history), Version: 17, ValidationVersion: 18, CutoverVersion: 19,
+			}).Load(ctx)
+			if err != nil {
+				return nil, err
+			}
+			for _, version := range []migrations.Version{17, 18, 19} {
+				owners[version] = "identity/mfa/postgres"
+			}
+			catalog[i].history = steps
+			catalog[i].guards = append(catalog[i].guards,
+				migrationGuard{version: 17, schema: "identity_mfa", constraints: []string{"factor_verifications.factor_verifications_organization_action_purpose_v1"}},
+				migrationGuard{version: 19, schema: "identity_mfa", constraints: []string{"factor_verifications.factor_verifications_used_purpose_check"}, constraintValue: "identity.organization.owner-transfer"},
 			)
 		}
 		if s.state.features.mfaEnrollment.regenerate != nil || s.state.features.mfaEnrollment.manage != nil || s.state.features.mfaEnrollment.disable != nil {

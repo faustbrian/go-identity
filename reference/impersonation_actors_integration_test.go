@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -301,6 +302,7 @@ func referenceAdminThroughMFAObserved(t *testing.T, ctx context.Context, client 
 		if !stepUp || nextCode == "" {
 			t.Fatal("original TOTP step-up observation was not selected")
 		}
+		current.totpSecret, current.totpNextAt = slices.Clone(secret), fixtureTime.Add(30*time.Second)
 		observeSignin(current, activated.FactorID, nextCode)
 	}
 	return approverCookies, approverCSRF

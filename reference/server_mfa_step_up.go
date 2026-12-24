@@ -64,13 +64,19 @@ func composeMFAActiveStepUpHTTP(c StoreConfiguration, owner *mfaEnrollmentState,
 		return nil, invalid
 	}
 	h := *c.HTTPMFAActiveStepUp
-	if len(h.Purposes) > 5 {
+	if len(h.Purposes) > 9 {
 		return nil, invalid
 	}
 	h.Purposes = slices.Clone(h.Purposes)
 	for i, purpose := range h.Purposes {
 		switch purpose {
 		case "identity.mfa.recovery-regenerate", "identity.mfa.factor-update", "identity.mfa.disable", "identity.email.change-request", "identity.mfa.trusted-device-revoke":
+		case "identity.organization.archive", "identity.organization.restore", "identity.organization.delete", "identity.organization.owner-transfer":
+			// HTTP selection cannot grant an owner action the native issuer
+			// withholds.
+			if !slices.Contains(c.MFAEnrollment.ActiveStepUp.OrganizationActions, purpose) {
+				return nil, invalid
+			}
 		default:
 			return nil, invalid
 		}

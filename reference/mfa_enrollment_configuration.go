@@ -2,6 +2,7 @@ package reference
 
 import (
 	"fmt"
+	"slices"
 
 	auth "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
@@ -65,15 +66,18 @@ type MFAEnrollmentConfiguration struct {
 }
 
 type mfaEnrollmentState struct {
-	enable      *mfapg.TOTPEnrollmentService
-	uri         *mfapg.TOTPURIService
-	confirm     *mfapg.TOTPConfirmationService
-	stepup      *mfapg.TOTPActiveStepUpService
-	regenerate  *mfapg.RecoveryRegenerationService
-	manage      *mfapg.FactorUpdateService
-	disable     *mfapg.DisableService
-	revoke      *mfapg.TrustedDeviceRevokeService
-	emailChange bool
+	// organizationActions reports that the step-up issues organization owner
+	// action proofs, which select their proof-use migration.
+	organizationActions bool
+	enable              *mfapg.TOTPEnrollmentService
+	uri                 *mfapg.TOTPURIService
+	confirm             *mfapg.TOTPConfirmationService
+	stepup              *mfapg.TOTPActiveStepUpService
+	regenerate          *mfapg.RecoveryRegenerationService
+	manage              *mfapg.FactorUpdateService
+	disable             *mfapg.DisableService
+	revoke              *mfapg.TrustedDeviceRevokeService
+	emailChange         bool
 }
 
 func composeMFAEnrollment(c StoreConfiguration, d ReferenceDependencies, verification *passwordVerificationState, evaluation risk.Evaluator, reset *passwordpg.ResetService) (*mfaEnrollmentState, error) {
@@ -141,11 +145,17 @@ func composeMFAEnrollment(c StoreConfiguration, d ReferenceDependencies, verific
 		}
 		selected := *p.ActiveStepUp
 		selected.Primary = primary
+		// No Reference consumer spends an organization delete proof yet, so
+		// the step-up must not issue one.
+		if slices.Contains(selected.OrganizationActions, auth.Purpose("identity.organization.delete")) {
+			return nil, identity.InvalidInputError{Field: "reference_mfa_organization_delete"}
+		}
 		state.stepup, err = mfapg.NewTOTPActiveStepUpService(enable, selected)
 		if err != nil {
 			return nil, invalid
 		}
 		state.emailChange = selected.EmailChange
+		state.organizationActions = len(selected.OrganizationActions) != 0
 		if p.TrustedDeviceRevoke != nil {
 			if p.TrustedDeviceRevoke.Primary != nil || !selected.TrustedDeviceRevoke || c.PasswordSignin == nil || c.PasswordSignin.TrustedDevice == nil {
 				return nil, invalid
