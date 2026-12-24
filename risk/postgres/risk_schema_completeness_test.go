@@ -74,8 +74,9 @@ func riskCompletenessSchemaSources() []migrations.Source {
 	publication := VelocityPublicationMigrationSource{Base: coverage, Version: 30}
 	activation := VelocityActivationMigrationSource{Base: publication, Version: 31}
 	lifecycle := VelocityPublicationLifecycleMigrationSource{Base: activation, Version: 32}
+	suppression := IssuedEvidenceSuppressionMigrationSource{Base: issuance, Schema: s, Version: 22, ValidationVersion: 23}
 	return []migrations.Source{
-		MigrationSource{Schema: s, Version: 20}, issuance, reservation, counter, lockout, lockoutState,
+		MigrationSource{Schema: s, Version: 20}, issuance, suppression, reservation, counter, lockout, lockoutState,
 		LockoutTransitionMigrationSource{Base: lockoutState, Version: 26},
 		velocity, intent, integrity, replay, applied, coverage, publication, activation, lifecycle,
 		VelocityReplayCompletionMigrationSource{Base: lifecycle, Version: 35},

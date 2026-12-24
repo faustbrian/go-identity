@@ -51,6 +51,13 @@ type Config struct {
 	// authorization owner's authority schema before selection. Nil preserves
 	// the interval-only development profile.
 	LockoutMutations *LockoutMutationConfig
+	// SuppressedInitiation also issues subjectless phone reset initiation
+	// evidence (IssueSuppressedOperation) for requests whose account is
+	// absent, unverified or ineligible. Install
+	// IssuedEvidenceSuppressionMigrationSource first and check it at startup
+	// with CheckIssuedEvidenceSuppressionStorage. False never registers the
+	// suppressed schema.
+	SuppressedInitiation bool
 	// UseIssuer optionally installs pure original-scope authentication for native
 	// use preparation. It must match PolicyVersion and every retained EvidenceKey.
 	// The issuer value is copied; nil preserves reservation-only setup. Current
@@ -128,6 +135,7 @@ type Repository struct {
 	captchaSecretRotation *CaptchaSiteSecretRotation
 	retainCaptchaOriginal bool
 	managedPolicy         *RiskPolicySelection
+	suppressedInitiation  bool
 }
 
 // Format hides runtime custody configuration and retained key material.
@@ -170,7 +178,7 @@ func NewRepository(c Config) (*Repository, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Repository{schema: pgx.Identifier{c.Schema}.Sanitize(), policy: c.PolicyVersion, keys: append([]risk.EvidenceKey(nil), c.EvidenceKeys...), cipher: cipher, lockouts: c.EnforceLockouts}
+	r := &Repository{schema: pgx.Identifier{c.Schema}.Sanitize(), policy: c.PolicyVersion, keys: append([]risk.EvidenceKey(nil), c.EvidenceKeys...), cipher: cipher, lockouts: c.EnforceLockouts, suppressedInitiation: c.SuppressedInitiation}
 	r.counterKeyVersions = c.RetainCounterKeyVersions
 	if len(c.CaptchaCustody) > 32 || c.RetainCaptchaOriginal && len(c.CaptchaCustody) == 0 {
 		return nil, risk.ErrInvalidPolicy
@@ -278,6 +286,9 @@ func (*Repository) Descriptor() identitypostgres.ContributorDescriptor {
 // declarations. It does not grant caller authority or register global state.
 func (r *Repository) FeatureOperations() []identity.FeatureOperation {
 	operations := []identity.FeatureOperation{IssueOperation()}
+	if r != nil && r.suppressedInitiation {
+		operations = append(operations, IssueSuppressedOperation())
+	}
 	if r != nil && len(r.captcha) != 0 {
 		operations = append(operations, CaptchaIssueOperation(identity.FeatureSubjectUser), CaptchaIssueOperation(identity.FeatureSubjectAnonymousFlow))
 	}
@@ -304,10 +315,13 @@ func (r *Repository) ValidateFeatureCommand(c identity.Command, p identitypostgr
 	if err != nil {
 		return err
 	}
+	if issue.Prepared().Binding.Subject == "" && !r.suppressedInitiation {
+		return risk.ErrInvalidEvidenceExecution
+	}
 	if r.managedPolicy != nil && (issue.Prepared().Binding.Tenant != string(r.managedPolicy.owner.config.TenantID) || issue.Prepared().Binding.KeyVersion != r.managedPolicy.owner.config.DigestKeyGeneration) {
 		return risk.ErrInvalidEvidenceExecution
 	}
-	if p.SubjectType != "risk_evidence" || p.Feature == nil || p.Feature.Contributor != r.Descriptor() || p.Feature.Operation != IssueOperation() || p.Capability != nil || p.Lifecycle == nil || !issueTransition(*p.Lifecycle) || len(p.Audits) != 1 {
+	if p.SubjectType != "risk_evidence" || p.Feature == nil || p.Feature.Contributor != r.Descriptor() || p.Feature.Operation != issueOperationFor(issue.Prepared().Binding.Subject) || p.Capability != nil || p.Lifecycle == nil || !issueTransition(*p.Lifecycle) || len(p.Audits) != 1 {
 		return risk.ErrInvalidEvidenceExecution
 	}
 	a := p.Audits[0]
@@ -339,12 +353,15 @@ func (r *Repository) ApplyFeature(ctx context.Context, w identitypostgres.Work, 
 	}
 	b, feature, transition, err := w.FeatureScope(r)
 	s, ok := c.Feature()
-	if err != nil || !ok || b != s.Binding || feature.Contributor != r.Descriptor() || feature.Operation != IssueOperation() || !issueTransition(transition) {
+	if err != nil || !ok || b != s.Binding || feature.Contributor != r.Descriptor() || feature.Operation != issueOperationFor(string(b.UserID)) || feature.Operation != s.Operation || !issueTransition(transition) {
 		return identity.FeatureReceipt{}, risk.ErrInvalidEvidenceExecution
 	}
 	issue, err := restoreCommand(c, r.keys, r.policy)
 	if err != nil {
 		return identity.FeatureReceipt{}, err
+	}
+	if issue.Prepared().Binding.Subject == "" && !r.suppressedInitiation {
+		return identity.FeatureReceipt{}, risk.ErrInvalidEvidenceExecution
 	}
 	if err := r.requireManagedPolicy(ctx, w, string(b.TenantID)); err != nil {
 		return identity.FeatureReceipt{}, err
@@ -378,7 +395,7 @@ func (r *Repository) ApplyFeature(ctx context.Context, w identitypostgres.Work, 
 	if n != 1 {
 		return identity.FeatureReceipt{}, identity.ConflictError{}
 	}
-	return identity.FeatureReceipt{Operation: IssueOperation(), AfterVersion: 1}, nil
+	return identity.FeatureReceipt{Operation: issueOperationFor(string(b.UserID)), AfterVersion: 1}, nil
 }
 
 // RecoverParticipant supplies only this native participant's historical effect
@@ -427,7 +444,7 @@ func (r *Repository) RecoverParticipant(ctx context.Context, w identitypostgres.
 	if err == nil && isLockoutOperation(feature.Operation) {
 		return r.recoverLockout(ctx, w, b, feature, transition)
 	}
-	if err != nil || feature.Contributor != r.Descriptor() || feature.Operation != IssueOperation() || !issueTransition(transition) {
+	if err != nil || feature.Contributor != r.Descriptor() || feature.Operation != issueOperationFor(string(b.UserID)) || !issueTransition(transition) {
 		return unknown()
 	}
 	id, err := base64.RawURLEncoding.DecodeString(string(b.CommandID))

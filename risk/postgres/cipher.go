@@ -107,7 +107,7 @@ func (c recordCipher) open(ctx context.Context, b identity.CommandBinding, r ris
 }
 
 func recordAAD(b identity.CommandBinding, r risk.EvidenceRecord) (secretenvelope.Context, error) {
-	if b.ValidateFor(IssueOperation()) != nil || r.KeyVersion == 0 || r.IntentDigest == ([32]byte{}) || r.ProofDigest == ([32]byte{}) || r.EvidenceDigest == ([32]byte{}) || !recordTime(r.IssuedAt) || !recordTime(r.ExpiresAt) || !r.ExpiresAt.After(r.IssuedAt) || r.ExpiresAt.Sub(r.IssuedAt) > 2*time.Minute {
+	if b.ValidateFor(issueOperationFor(string(b.UserID))) != nil || r.KeyVersion == 0 || r.IntentDigest == ([32]byte{}) || r.ProofDigest == ([32]byte{}) || r.EvidenceDigest == ([32]byte{}) || !recordTime(r.IssuedAt) || !recordTime(r.ExpiresAt) || !r.ExpiresAt.After(r.IssuedAt) || r.ExpiresAt.Sub(r.IssuedAt) > 2*time.Minute {
 		return secretenvelope.Context{}, risk.ErrInvalidEvidenceExecution
 	}
 	digest := bindingDigest(b)

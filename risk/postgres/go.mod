@@ -13,7 +13,7 @@ require (
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identity v0.0.0-20261222172607-3432e626805f
 	github.com/faustbrian/go-identity/postgres v0.0.0-20261223050203-a3b2b623c1d1
-	github.com/faustbrian/go-identity/risk v0.0.0-20261223061310-86021c983f1a
+	github.com/faustbrian/go-identity/risk v0.0.0-20261224032057-a71b02a46e2e
 	github.com/faustbrian/go-identity/risk/captcha v0.0.0-20261018051421-b43abdfb9848
 	github.com/faustbrian/go-identity/risk/captcha/captchafox v0.0.0-20261220115823-f07582fac86e
 	github.com/faustbrian/go-identity/risk/captcha/hcaptcha v0.0.0-20261220115823-f07582fac86e

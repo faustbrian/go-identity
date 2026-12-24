@@ -18,6 +18,26 @@ func IssueOperation() identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "identity/risk", OperationID: "identity.risk.evaluate", SchemaID: "identity-risk-evidence-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 }
 
+// IssueSuppressedOperation is the issuance schema for a suppressed phone reset
+// initiation (an absent, unverified or ineligible account): the same
+// operation, bound to the anonymous pre-auth flow instead of a user. Its
+// evidence can never complete a reset; completion accepts only IssueOperation.
+func IssueSuppressedOperation() identity.FeatureOperation {
+	op := IssueOperation()
+	op.SchemaID = "identity-risk-evidence-suppressed-v1"
+	op.SubjectRequirement = identity.FeatureSubjectAnonymousFlow
+	return op
+}
+
+// issueOperationFor selects the issuance schema for a signed subject: the
+// suppressed variant exactly when there is none.
+func issueOperationFor(subject string) identity.FeatureOperation {
+	if subject == "" {
+		return IssueSuppressedOperation()
+	}
+	return IssueOperation()
+}
+
 // MapIssue maps an opaque core-owned successful evaluation into an immutable
 // coordinator command. Binding must match the signed tenant, subject, actor,
 // command and current policy; trusted composition supplies actor kind, policy
@@ -30,8 +50,15 @@ func MapIssue(issue risk.EvidenceIssue, b identity.CommandBinding) (identity.Com
 	if n.KeyVersion == 0 || p.Signature == ([32]byte{}) || string(b.CommandID) != n.CommandID || string(b.TenantID) != n.Tenant || string(b.UserID) != n.Subject || string(b.ActorID) != n.Actor || b.PolicyVersion != n.PolicyVersion || b.RecordID != "" {
 		return identity.Command{}, risk.ErrInvalidEvidenceExecution
 	}
+	// A suppressed initiation binds its anonymous pre-auth flow; a recipient
+	// issuance binds none.
+	if (n.Subject == "") != (b.AnonymousFlowID != "") || n.Subject == "" && n.Phase != risk.PhoneResetInitiation {
+		return identity.Command{}, risk.ErrInvalidEvidenceExecution
+	}
+	op := issueOperationFor(n.Subject)
 	b.RecordID = issueRecordID(n)
-	return identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: IssueOperation(), Fields: []identity.FeatureField{
+	b.SchemaID = op.SchemaID
+	return identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: b, Operation: op, Fields: []identity.FeatureField{
 		textField("evidence.recovery-operation", string(n.RecoveryOperation)), textField("evidence.phase", string(n.Phase)), textField("evidence.purpose", n.Purpose),
 		uintField("evidence.policy-version", n.PolicyVersion), uintField("evidence.key-version", uint64(n.KeyVersion)),
 		bytesField("evidence.intent", n.IntentDigest), bytesField("evidence.proof", p.ProofDigest), bytesField("evidence.nonce", p.Nonce), bytesField("evidence.signature", p.Signature),
@@ -56,7 +83,7 @@ func bytesField(n string, v [32]byte) identity.FeatureField {
 // admission. Never infer proof provenance from public structural metadata.
 func restoreCommand(c identity.Command, keys []risk.EvidenceKey, policy uint64) (risk.EvidenceIssue, error) {
 	s, ok := c.Feature()
-	if !ok || s.Operation != IssueOperation() || len(s.Fields) != 11 || policy == 0 || s.Binding.PolicyVersion != policy || len(keys) == 0 || len(keys) > 16 {
+	if !ok || s.Operation != issueOperationFor(string(s.Binding.UserID)) || len(s.Fields) != 11 || policy == 0 || s.Binding.PolicyVersion != policy || len(keys) == 0 || len(keys) > 16 {
 		return risk.EvidenceIssue{}, risk.ErrInvalidEvidenceExecution
 	}
 	b := s.Binding

@@ -64,6 +64,9 @@ type Executor struct {
 	policyID    string
 	retention   uint64
 	timeout     time.Duration
+	// suppressed marks an executor for suppressed initiations only: its caller
+	// names the anonymous pre-auth flow, not a user.
+	suppressed bool
 }
 
 var _ risk.EvidenceExecutor = (*Executor)(nil)
@@ -83,6 +86,26 @@ func (Executor) MarshalText() ([]byte, error) { return nil, risk.ErrSensitiveSer
 // policy revision and support concurrent calls for the executor's lifetime.
 func NewExecutor(c ExecutorConfig) (*Executor, error) {
 	return newExecutor(c, boundedExecutorCaller(c.Caller))
+}
+
+// NewSuppressedExecutor is NewExecutor for suppressed phone reset initiations
+// (an absent, unverified or ineligible account). Caller's resource is the
+// anonymous pre-auth flow, of the kernel's identity.anonymous-flow resource type, never a user.
+// It issues and resolves only subjectless initiation evidence, journaled as
+// IssueSuppressedOperation with that flow as its subject; Execute also
+// requires the evaluated request to have bound the same flow. A user-bound
+// executor never accepts subjectless evidence, and this one never accepts a
+// recipient's.
+func NewSuppressedExecutor(c ExecutorConfig) (*Executor, error) {
+	if c.Repository == nil || !c.Repository.suppressedInitiation {
+		return nil, risk.ErrInvalidPolicy
+	}
+	e, err := newExecutor(c, boundedSuppressedExecutorCaller(c.Caller))
+	if err != nil {
+		return nil, err
+	}
+	e.suppressed = true
+	return e, nil
 }
 
 // Common owned resource/registry construction; each public constructor retains
@@ -193,7 +216,12 @@ func (e *Executor) Execute(ctx context.Context, issue risk.EvidenceIssue) (risk.
 		return e.afterSubmission(bounded, intent)
 	}
 	p := issue.Prepared()
-	b := identity.CommandBinding{CommandID: q.CommandID, TenantID: q.TenantID, UserID: q.UserID, ActorID: q.ActorID, ActorKind: q.ActorKind, OperationID: q.OperationID, PolicyID: e.policyID, PolicyVersion: p.Binding.PolicyVersion, SchemaID: IssueOperation().SchemaID, SchemaVersion: 1, CorrelationID: string(q.CommandID)}
+	if e.suppressed && (q.AnonymousFlowID == "" || intent.RecoveryFlow() != q.AnonymousFlowID) {
+		// The journal's anonymous subject must be the flow the evaluated
+		// request bound; a mismatch is a composition fault, not a denial.
+		return risk.EvidenceExecution{}, risk.ErrInvalidEvidenceExecution
+	}
+	b := identity.CommandBinding{CommandID: q.CommandID, TenantID: q.TenantID, UserID: q.UserID, AnonymousFlowID: q.AnonymousFlowID, ActorID: q.ActorID, ActorKind: q.ActorKind, OperationID: q.OperationID, PolicyID: e.policyID, PolicyVersion: p.Binding.PolicyVersion, SchemaID: issueOperationFor(string(q.UserID)).SchemaID, SchemaVersion: 1, CorrelationID: string(q.CommandID)}
 	command, err := MapIssue(issue, b)
 	if err != nil {
 		return risk.EvidenceExecution{}, risk.ErrInvalidEvidenceExecution
@@ -251,10 +279,23 @@ func (e *Executor) query(i risk.EvidenceIntent) (identity.RecoveryQuery, error) 
 	}
 	b := bindings[0]
 	r := e.caller.Request
-	if b.Actor != string(r.Subject.ID) || b.Tenant != string(r.Tenant) || b.Subject != string(r.Resource.ID) || b.PolicyVersion != e.repository.policy {
+	if b.Actor != string(r.Subject.ID) || b.Tenant != string(r.Tenant) || b.PolicyVersion != e.repository.policy {
 		return identity.RecoveryQuery{}, risk.ErrInvalidEvidenceExecution
 	}
-	return identity.RecoveryQuery{CommandID: identity.CommandID(b.CommandID), TenantID: identity.TenantID(b.Tenant), UserID: identity.UserID(b.Subject), ActorID: identity.ActorID(b.Actor), ActorKind: r.Subject.Kind, OperationID: IssueOperation().OperationID, RecordID: b.CommandID}, nil
+	q := identity.RecoveryQuery{CommandID: identity.CommandID(b.CommandID), TenantID: identity.TenantID(b.Tenant), ActorID: identity.ActorID(b.Actor), ActorKind: r.Subject.Kind, OperationID: IssueOperation().OperationID, RecordID: b.CommandID}
+	if e.suppressed {
+		// Only subjectless initiation evidence, journaled under this flow.
+		if b.Subject != "" || b.Phase != risk.PhoneResetInitiation {
+			return identity.RecoveryQuery{}, risk.ErrInvalidEvidenceExecution
+		}
+		q.AnonymousFlowID = string(r.Resource.ID)
+		return q, nil
+	}
+	if b.Subject == "" || b.Subject != string(r.Resource.ID) {
+		return identity.RecoveryQuery{}, risk.ErrInvalidEvidenceExecution
+	}
+	q.UserID = identity.UserID(b.Subject)
+	return q, nil
 }
 
 func (e *Executor) plan(b identity.CommandBinding, c identity.Command, at time.Time) (identitypostgres.CommandPlan, error) {
@@ -270,11 +311,12 @@ func (e *Executor) plan(b identity.CommandBinding, c identity.Command, at time.T
 	if err != nil {
 		return identitypostgres.CommandPlan{}, err
 	}
-	digest, err := identitypostgres.FeatureAuditBindingDigest(b, IssueOperation(), "risk_evidence", seed)
+	op := issueOperationFor(string(b.UserID))
+	digest, err := identitypostgres.FeatureAuditBindingDigest(b, op, "risk_evidence", seed)
 	if err != nil {
 		return identitypostgres.CommandPlan{}, err
 	}
-	return e.coordinator.PrepareCommandPlan(b, c, identitypostgres.CommandPlan{Contributors: e.registry.Descriptors(), SubjectType: "risk_evidence", Feature: &identitypostgres.FeatureRegistration{Contributor: e.repository.Descriptor(), Operation: IssueOperation()}, Lifecycle: &identitypostgres.LifecyclePlan{EventType: "risk.evidence_issued.v1", AfterVersion: 1}, Audits: []identitypostgres.AuditPlan{{EventType: "identity.risk.decide", SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: e.retention, RetentionClass: "protected", BindingDigest: digest}}})
+	return e.coordinator.PrepareCommandPlan(b, c, identitypostgres.CommandPlan{Contributors: e.registry.Descriptors(), SubjectType: "risk_evidence", Feature: &identitypostgres.FeatureRegistration{Contributor: e.repository.Descriptor(), Operation: op}, Lifecycle: &identitypostgres.LifecyclePlan{EventType: "risk.evidence_issued.v1", AfterVersion: 1}, Audits: []identitypostgres.AuditPlan{{EventType: "identity.risk.decide", SchemaVersion: 1, Required: true, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, RetentionPolicyVersion: e.retention, RetentionClass: "protected", BindingDigest: digest}}})
 }
 
 func executorID(s string) bool {
@@ -291,6 +333,14 @@ func executorID(s string) bool {
 
 func boundedExecutorCaller(dc authorization.DecisionContext) bool {
 	return dc.Request.Action == authorization.Action(IssueOperation().OperationID) && dc.Request.Resource.Type == "identity.user" && boundedExecutorCallerShape(dc)
+}
+
+// suppressedExecutorResource is the distinct resource type a suppressed
+// initiation's caller names: the anonymous pre-auth flow.
+const suppressedExecutorResource = "identity.anonymous-flow"
+
+func boundedSuppressedExecutorCaller(dc authorization.DecisionContext) bool {
+	return dc.Request.Action == authorization.Action(IssueOperation().OperationID) && dc.Request.Resource.Type == suppressedExecutorResource && dc.Request.Resource.ID != "" && boundedExecutorCallerShape(dc)
 }
 
 func boundedExecutorCallerShape(dc authorization.DecisionContext) bool {
@@ -340,7 +390,7 @@ func boundedExecutorCallerShape(dc authorization.DecisionContext) bool {
 // Original response lookup remains private to the authorized executor. The
 // native repository deliberately exposes no public bearer-read API.
 func (e *Executor) original(ctx context.Context, i risk.EvidenceIntent, observed identitypostgres.CommandRecord) (risk.EvidenceExecution, error) {
-	if observed.Validate() != nil || observed.Outcome != identity.CommitOutcomeCommitted || observed.Feature == nil || *observed.Feature != IssueOperation() {
+	if observed.Validate() != nil || observed.Outcome != identity.CommitOutcomeCommitted || observed.Feature == nil || *observed.Feature != issueOperationFor(string(observed.Binding.UserID)) || e.suppressed != (observed.Binding.UserID == "") {
 		return risk.EvidenceExecution{}, risk.ErrEvidenceUnavailable
 	}
 	b := observed.Binding

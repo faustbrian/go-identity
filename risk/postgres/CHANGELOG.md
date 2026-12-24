@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add subjectless phone reset initiation evidence for a suppressed request
+  (an absent, unverified or ineligible account), selected with
+  `Config.SuppressedInitiation`. It is journaled as `IssueSuppressedOperation`
+  (the same operation, bound to the anonymous pre-auth flow) by an executor
+  from `NewSuppressedExecutor`, whose caller names that flow as an
+  `identity.anonymous-flow` resource and which requires the evaluated request
+  to have bound the same flow. Install `IssuedEvidenceSuppressionMigrationSource`
+  and check it at startup with `CheckIssuedEvidenceSuppressionStorage` first.
+  Stored subjectless rows hold no plaintext number, and completion evidence can
+  never be subjectless.
+
 - Add `MapCaptchaUseOTPSend` to attach signed one-use CAPTCHA evidence to the
   exact anonymous pre-auth email OTP send, preserving its original cookie.
   Issued and suppressed (absent-recipient) sends map identically.
