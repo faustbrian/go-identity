@@ -80,6 +80,12 @@ type UserAnonymizationConfiguration struct {
 	// Valkey acknowledgement with the identity owner. It requires the selected
 	// cache acknowledgement and does not finalize the account.
 	EnableSessionCacheOwnerApplication bool
+	// EnableEmailOwnerApplication lets EmailLifecycleCheckpoints workers record
+	// the native identity/email checkpoint in the owner's applications and
+	// selects the shared owner-application chain. It is implied whenever any
+	// other owner application is composed, because settlement needs every
+	// frozen consumer's application; it cannot be left off with them.
+	EnableEmailOwnerApplication bool
 	// RetainLocalePreferenceHistory selects the locale anonymization migrations
 	// without enabling its worker. Ordinary locale history must also be selected.
 	RetainLocalePreferenceHistory bool
@@ -368,6 +374,7 @@ type userAnonymizationState struct {
 	apiKey                                *apikeypg.UserAnonymization
 	apiKeyApplication                     *kernel.UserAnonymizeAPIKeyApplication
 	apiKeyCacheApplication                *kernel.UserAnonymizeAPIKeyApplication
+	emailApplication                      bool
 	queuedDeliveryHistory                 bool
 	queuedDelivery                        *deliverypg.UserAnonymizePayloadCleaner
 	signupDeliveryEnabled                 bool
@@ -886,13 +893,14 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 			ID: "identity/mfa", Contract: n.ConsumerContracts["identity/mfa"], RetentionPolicyVersion: n.RetentionPolicyVersion,
 		}
 	}
-	return &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
+	state := &userAnonymizationState{coordinator: coordinator, authorizer: config.AdmissionPolicy.Authorization, native: native, verifier: verification.cookie, sessions: sessions, clock: validation.Clock,
 		csrf: login.CSRFKey, audience: n.Audience, policyID: n.PolicyID, revision: config.AdmissionPolicy.PolicyVersion, pendingStatus: n.EnablePendingStatus, payloads: payloads, members: members, lastLogin: lastLogin,
 		updateSnapshots: updateSnapshots, rotationSnapshots: rotationSnapshots, organizationSelections: organizationSelections, ssoRecoverySessions: ssoRecoverySessions, ssoPreAuth: ssoPreAuth,
 		sessionCompletion: completion, sessionCompletionSchema: completionSchema, sessionApplication: application, sessionCacheCleanup: cacheCleanup,
 		localePreferenceHistory: n.RetainLocalePreferenceHistory || localePreferences != nil, localePreferences: localePreferences,
 		localeOwnerApplicationHistory: n.RetainLocaleOwnerApplicationHistory || localeApplication != nil, localeApplication: localeApplication,
 		oauthSchema: oauthSchema, oauth: oauth, oauthApplication: oauthApplication,
+		emailApplication:      n.EnableEmailOwnerApplication,
 		queuedDeliveryHistory: n.RetainQueuedDeliveryHistory || queuedDelivery != nil || expiredDeliveryHistory, queuedDelivery: queuedDelivery,
 		expiredDeliveryHistory: expiredDeliveryHistory, expiredDeliveryEnabled: expiredDelivery, signupDeliveryEnabled: signupDelivery,
 		resetDeliveryEnabled: resetDelivery, magicLinkDeliveryEnabled: magicLinkDelivery,
@@ -940,7 +948,14 @@ func composeUserAnonymization(c StoreConfiguration, d ReferenceDependencies, ver
 		totpUnattachedOutputSelection: unattachedSelection,
 		passwordChangeOutputs:         passwordChangeOutputs, passwordSelection: passwordpg.UserAnonymizeMaterialSelection{
 			Contract: n.ConsumerContracts["identity/password"], RetentionPolicyVersion: n.RetentionPolicyVersion,
-		}}, nil
+		}}
+	// Any other owner application selects the shared chain, and settlement
+	// then needs identity/email's application too: compose it with them.
+	state.emailApplication = state.emailApplication || state.ownerApplicationsComposed()
+	if err := state.requireEmailOwnerApplication(); err != nil {
+		return nil, err
+	}
+	return state, nil
 }
 
 // UserAnonymization returns the explicitly selected native admin handle.

@@ -37,6 +37,9 @@ func TestReferencePostgresEmailAnonymizationLifecycleCheckpoint(t *testing.T) {
 
 func configureReferenceEmailLifecycleCheckpointCounters(t *testing.T, c *reference.StoreConfiguration) {
 	t.Helper()
+	// The proof records the email checkpoint through the catalog's own
+	// owner-application chain, selected by this one switch.
+	c.UserAnonymization.EnableEmailOwnerApplication = true
 	counter := *c.PasswordSignup.Counters.CommandCounters
 	bind := func(config *riskpg.Config, action risk.Action) {
 		admitted, err := counter.Policy.Admit(action)
@@ -212,6 +215,16 @@ func proveReferenceEmailLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 	if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id=$1 AND user_id=$2 AND legal_hold`, string(command.TenantID), string(command.SubjectID)); err != nil {
 		t.Fatal(err)
 	}
+	// Before any email checkpoint exists, the owner application reports the
+	// kernel's retryable pending class and records nothing.
+	pendingScope := kernel.UserAnonymizeCascadeScope{TenantID: command.TenantID, UserID: identity.UserID(command.SubjectID), CascadeID: identity.CascadeID(command.SnapshotID), Generation: command.Generation}
+	if early, err := owner.ApplyToOwner(ctx, pendingScope); !errors.Is(err, kernel.ErrUserAnonymizeCompletionPending) || early != (kernel.AppliedUserAnonymizeEmail{}) {
+		t.Fatal("owner application before the email checkpoint was not pending", err)
+	}
+	var earlyApplications int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.user_anonymize_consumer_applications WHERE tenant_id=$1 AND cascade_id=$2 AND consumer_id='identity/email'`, string(pendingScope.TenantID), string(pendingScope.CascadeID)).Scan(&earlyApplications); err != nil || earlyApplications != 0 {
+		t.Fatal("pending owner application recorded a row", err, earlyApplications)
+	}
 	deny := func() {
 		t.Helper()
 		for _, edit := range []func(*email.LifecycleCheckpointCommand){func(c *email.LifecycleCheckpointCommand) { c.CommandID = "AwMDAwMDAwMDAwMDAwMDAw" }, func(c *email.LifecycleCheckpointCommand) { c.ExpectedVersion++ }, func(c *email.LifecycleCheckpointCommand) { c.PrivacyEpoch++ }, func(c *email.LifecycleCheckpointCommand) { c.Generation++ }, func(c *email.LifecycleCheckpointCommand) { c.PolicyVersion++ }, func(c *email.LifecycleCheckpointCommand) { c.ContributorVersion++ }, func(c *email.LifecycleCheckpointCommand) { c.SubjectID = "other-subject" }} {
@@ -279,6 +292,46 @@ func proveReferenceEmailLifecycleCheckpoint(t *testing.T, ctx context.Context, f
 	replay, err = reopened.ContributeLifecycle(ctx, command)
 	if err != nil || replay.Acknowledgement.Record() != first.Acknowledgement.Record() || replay.ContentDigest != first.ContentDigest {
 		t.Fatal("restart lost original checkpoint", err)
+	}
+	// The trusted completion source reads that same checkpoint back inside a
+	// borrowed transaction on the same primary, unchanged; another generation
+	// has none.
+	native, err := emailpg.NewLifecycleCheckpointContributor(f.pool, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := kernel.UserAnonymizeCascadeScope{TenantID: command.TenantID, UserID: identity.UserID(command.SubjectID), CascadeID: identity.CascadeID(command.SnapshotID), Generation: command.Generation}
+	completion, completionErr := native.ReadUserAnonymizeEmailCompletion(ctx, tx, scope)
+	scope.Generation++
+	_, absentErr := native.ReadUserAnonymizeEmailCompletion(ctx, tx, scope)
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if completionErr != nil || completion.Record() != first.Acknowledgement.Record() || !errors.Is(absentErr, emailpg.ErrLifecycleCheckpointAbsent) {
+		t.Fatal("email completion source did not return its original checkpoint", completionErr, absentErr)
+	}
+	// The identity owner records that exact checkpoint once, through the
+	// catalog's own owner-application history.
+	scope.Generation--
+	if _, err := owner.ApplicationStatus(ctx, scope); !errors.Is(err, kernel.ErrUserAnonymizeEmailApplicationAbsent) {
+		t.Fatal("email owner application existed before it was applied", err)
+	}
+	applied, err := owner.ApplyToOwner(ctx, scope)
+	if err != nil || applied.AcknowledgementDigest != first.Acknowledgement.Record().Digest || applied.EvidenceKeyVersion != 5 || applied.AppliedAt.IsZero() {
+		t.Fatal("email owner application did not record the original checkpoint", err)
+	}
+	reapplied, err := owner.ApplyToOwner(ctx, scope)
+	status, statusErr := owner.ApplicationStatus(ctx, scope)
+	var applications int
+	if countErr := f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity.user_anonymize_consumer_applications WHERE tenant_id=$1 AND cascade_id=$2 AND consumer_id='identity/email'`, string(scope.TenantID), string(scope.CascadeID)).Scan(&applications); countErr != nil {
+		t.Fatal(countErr)
+	}
+	if err != nil || statusErr != nil || reapplied != applied || status != applied || applications != 1 {
+		t.Fatal("email owner application was not recorded exactly once", err, statusErr, applications)
 	}
 	deny()
 	if controls() != originalControls {

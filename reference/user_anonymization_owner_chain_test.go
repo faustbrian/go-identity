@@ -51,6 +51,7 @@ func TestUserAnonymizationOwnerApplicationsComposed(t *testing.T) {
 		{"cache owner application", userAnonymizationState{sessionCacheCleanup: &userAnonymizationSessionCacheState{applyToOwner: true}}, true},
 		{"oauth erasure without owner application", userAnonymizationState{oauth: &oauthpg.UserAnonymization{}}, false},
 		{"oauth owner application", userAnonymizationState{oauthApplication: &kernel.UserAnonymizeOAuthApplication{}}, true},
+		{"email owner application", userAnonymizationState{emailApplication: true}, true},
 	} {
 		if got := test.state.ownerApplicationsComposed(); got != test.want {
 			t.Fatal(test.name, got)
@@ -106,6 +107,26 @@ func TestUserAnonymizationOAuthCompleteness(t *testing.T) {
 		refused := errors.As(err, &invalid) && invalid.Field == "reference_user_anonymization_oauth"
 		if refused == test.valid {
 			t.Fatal(name, err)
+		}
+	}
+}
+
+func TestUserAnonymizationOwnerChainRequiresEmailApplication(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		state  userAnonymizationState
+		refuse bool
+	}{
+		{"no owner chain", userAnonymizationState{}, false},
+		{"email alone", userAnonymizationState{emailApplication: true}, false},
+		{"pending status without email", userAnonymizationState{pendingStatus: true}, true},
+		{"locale application without email", userAnonymizationState{localeOwnerApplicationHistory: true}, true},
+		{"pending status with email", userAnonymizationState{pendingStatus: true, emailApplication: true}, false},
+	} {
+		var invalid identity.InvalidInputError
+		err := test.state.requireEmailOwnerApplication()
+		if test.refuse != errors.As(err, &invalid) || !test.refuse && err != nil {
+			t.Fatal(test.name, err)
 		}
 	}
 }

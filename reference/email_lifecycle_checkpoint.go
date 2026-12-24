@@ -7,14 +7,16 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/email"
 	emailpg "github.com/faustbrian/go-identity/email/postgres"
+	kernel "github.com/faustbrian/go-identity/postgres"
 )
 
 // EmailLifecycleCheckpointWorker binds explicit email-owner checkpoint policy
 // to this graph's same primary and lifetime. It owns no background work and
 // cannot finalize an identity cascade or select another lifecycle operation.
 type EmailLifecycleCheckpointWorker struct {
-	service UserAnonymizationService
-	native  *emailpg.LifecycleCheckpointContributor
+	service     UserAnonymizationService
+	native      *emailpg.LifecycleCheckpointContributor
+	application *kernel.UserAnonymizeEmailApplication
 }
 
 var _ email.LifecycleCheckpointContributor = (*EmailLifecycleCheckpointWorker)(nil)
@@ -40,7 +42,19 @@ func (f FeatureSet) EmailLifecycleCheckpoints(c emailpg.LifecycleCheckpointConfi
 	if err != nil {
 		return nil, err
 	}
-	return &EmailLifecycleCheckpointWorker{service: UserAnonymizationService(f), native: native}, nil
+	if !f.state.features.userAnonymization.emailApplication {
+		return &EmailLifecycleCheckpointWorker{service: UserAnonymizationService(f), native: native}, nil
+	}
+	// The owner application borrows this same native checkpoint as its
+	// trusted completion source, under the same contract and retention.
+	application, err := kernel.NewUserAnonymizeEmailApplication(f.state.pool, kernel.UserAnonymizeEmailApplicationConfig{
+		ConsumerContract: c.Retirement.ConsumerContract, RetentionPolicyVersion: c.Retirement.RetentionPolicyVersion,
+		MaximumDuration: c.MaximumDuration, Completion: native,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &EmailLifecycleCheckpointWorker{service: UserAnonymizationService(f), native: native, application: application}, nil
 }
 
 // ContributeLifecycle conserves original native admission and same-transaction
@@ -55,4 +69,32 @@ func (w *EmailLifecycleCheckpointWorker) ContributeLifecycle(ctx context.Context
 	}
 	defer done()
 	return w.native.ContributeLifecycle(call, c)
+}
+
+// ApplyToOwner records the original signed email checkpoint for this exact
+// scope in the identity owner's applications. It erases nothing further and
+// does not finalize the account.
+func (w *EmailLifecycleCheckpointWorker) ApplyToOwner(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (kernel.AppliedUserAnonymizeEmail, error) {
+	if w == nil || w.application == nil {
+		return kernel.AppliedUserAnonymizeEmail{}, identity.UnavailableError{}
+	}
+	call, done, _, err := w.service.enter(ctx, scope.TenantID)
+	if err != nil {
+		return kernel.AppliedUserAnonymizeEmail{}, err
+	}
+	defer done()
+	return w.application.Apply(call, scope)
+}
+
+// ApplicationStatus reads the retained owner record without reapplying it.
+func (w *EmailLifecycleCheckpointWorker) ApplicationStatus(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (kernel.AppliedUserAnonymizeEmail, error) {
+	if w == nil || w.application == nil {
+		return kernel.AppliedUserAnonymizeEmail{}, identity.UnavailableError{}
+	}
+	call, done, _, err := w.service.enter(ctx, scope.TenantID)
+	if err != nil {
+		return kernel.AppliedUserAnonymizeEmail{}, err
+	}
+	defer done()
+	return w.application.Status(call, scope)
 }

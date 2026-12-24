@@ -36,7 +36,20 @@ const (
 func (n *userAnonymizationState) ownerApplicationsComposed() bool {
 	cache := n.sessionCacheCleanup
 	return n.pendingStatus || n.sessionApplication != nil || cache != nil && cache.applyToOwner ||
-		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.oauthApplication != nil || n.apiKeyApplication != nil
+		n.localeOwnerApplicationHistory || n.localeApplication != nil || n.oauthApplication != nil || n.apiKeyApplication != nil || n.emailApplication
+}
+
+// requireEmailOwnerApplication refuses a composition whose shared owner chain
+// omits the identity/email application. Settlement needs every frozen
+// consumer's owner application, so such a cascade could never close.
+// composeUserAnonymization implies the email application whenever the chain
+// is composed, so this is unreachable today; it is a regression guard that
+// fails composition if a later edit breaks that implication.
+func (n *userAnonymizationState) requireEmailOwnerApplication() error {
+	if n.ownerApplicationsComposed() && !n.emailApplication {
+		return identity.InvalidInputError{Field: "reference_user_anonymization_email_owner_application"}
+	}
+	return nil
 }
 
 // requireUserAnonymizationOwnerChainOrder refuses a catalog where any
