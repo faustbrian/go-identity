@@ -232,7 +232,9 @@ revocation after it returns; that drive is best-effort. Call
 periodically to finish drives lost to a crash or a withdrawn actor; pass the
 returned cursor back until it is empty. The selection requires
 `OrganizationOwned` and the organization feature, and composition fails if the
-archive revoker is not bound to the organization service.
+archive revoker is not bound to the organization service. It also requires a
+single-tenant graph: the revoker serves exactly one tenant, the only one the
+durable admission (or else velocity) configuration lists.
 
 ## Executable acceptance
 

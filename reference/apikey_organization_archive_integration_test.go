@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,11 +72,13 @@ func (p *referenceOrganizationArchivePolicy) Decide(ctx context.Context, c autho
 }
 
 // proveReferenceOrganizationArchiveKeysSelection refuses an archive revoker
-// that cannot be bound: no organization ownership, no organization feature, an
-// invalid batch size or actor. Each would leave the archive observer unbound.
+// that cannot be bound: no organization ownership, no organization feature,
+// more than one tenant, an invalid batch size, actor, actor namespace or
+// retention version. Each would leave the archive observer unbound, and each
+// is the same typed composition refusal.
 func proveReferenceOrganizationArchiveKeysSelection(t *testing.T, c reference.StoreConfiguration, deps reference.ReferenceDependencies) {
 	t.Helper()
-	for _, mode := range []string{"user-owned", "no-organization", "batch", "actor"} {
+	for _, mode := range []string{"user-owned", "no-organization", "tenants", "batch", "actor", "namespace", "retention"} {
 		candidate, keys, archive := c, *c.APIKey, *c.APIKey.OrganizationArchive
 		candidate.APIKey, keys.OrganizationArchive = &keys, &archive
 		switch mode {
@@ -82,16 +86,34 @@ func proveReferenceOrganizationArchiveKeysSelection(t *testing.T, c reference.St
 			keys.OrganizationOwned = false
 		case "no-organization":
 			candidate.Organization, candidate.HTTPOrganization = nil, nil
+		case "tenants":
+			if candidate.DurableAdmission != nil {
+				admission := *candidate.DurableAdmission
+				admission.Tenants = append(slices.Clone(admission.Tenants), "second-tenant")
+				candidate.DurableAdmission = &admission
+			} else {
+				candidate.Velocity.Tenants = append(slices.Clone(candidate.Velocity.Tenants), "second-tenant")
+			}
 		case "batch":
 			archive.BatchSize = 9
 		case "actor":
 			archive.ActorID = ""
+		case "namespace":
+			// The actor's scope must not share the API-key session namespace.
+			archive.ActorPolicyNamespace = c.Session.Native.Execution.Profile.PolicyNamespace
+		case "retention":
+			archive.RetentionPolicyVersion = 0
 		}
-		if graph, err := reference.ComposeStores(candidate, deps); err == nil {
+		graph, err := reference.ComposeStores(candidate, deps)
+		if err == nil {
 			bounded, stop := context.WithTimeout(context.Background(), time.Second)
 			_ = graph.Close(bounded)
 			stop()
 			t.Fatal("unbindable organization archive revoker accepted", mode)
+		}
+		var invalid identity.InvalidInputError
+		if !errors.As(err, &invalid) || invalid.Field != "reference_api_key_organization_archive" {
+			t.Fatalf("organization archive refusal %s: %v, want the reference_api_key_organization_archive input error", mode, err)
 		}
 	}
 }
@@ -269,6 +291,12 @@ func (fixture *referenceOrganizationArchiveFixture) prove(t *testing.T, ctx cont
 	// Crash recovery: the drive fails while the actor is withdrawn, the keys
 	// already deny, and the recovery sweep later finishes the revocation.
 	lost, pending := setup("reference-archive-recovery", 2)
+	for _, k := range pending {
+		k.request.AttemptID = apikey.VerificationAttemptID(commandIDForReference(t))
+		if out, err := keys.VerifyAndConsume(ctx, k.request); err != nil || out.Result == nil {
+			t.Fatal("active organization key did not verify before the lost archive", err)
+		}
+	}
 	fixture.policy.denied.Store(true)
 	archive(lost, "reference-archive-recovery-archive")
 	for _, k := range pending {
