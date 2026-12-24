@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Fix: MFA completion is judged per stamping clock. TOTP, recovery-code
+  and security-key completions, stamped on database time, are judged at
+  `identity.DeadlineInstant` over the factor's VerifiedAt and the session's
+  stamps, so a stamp up to `identity.MaximumStampLead` ahead of the issuer's
+  clock is admitted; password plus OTP completion stays exact.
+- Fix: anonymous upgrade sessions, stamped on database time, are judged
+  across clocks at preparation, pre-execution and delivery like the other
+  database-stamped profiles.
+- Fix: administrator admissions (`AdminSessionRevocation.Validate`, admin
+  writes and platform administrator admissions) stay exact on the accepting
+  service's clock and, when judged on another clock such as database time,
+  admit an acceptance stamp up to `identity.MaximumStampLead` ahead of it.
+
 - Add `NewMFAPasswordBearerSessionIssuer`: password/MFA completion for a
   bearer-only password sign-in, issuing neither cookie attributes nor CSRF
   state. Cookie must be zero and Authority nil.

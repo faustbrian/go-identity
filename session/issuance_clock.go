@@ -5,17 +5,15 @@ import "time"
 // databaseStamped reports whether this issuer's sessions are stamped on
 // database time while the issuer judges them on its application clock, and
 // the issuer applies identity.MaximumStampLead to them. OTP, magic-link
-// sign-in, anonymous and OAuth code-flow services read clock_timestamp()
-// before they prepare the session.
+// sign-in, anonymous, anonymous upgrade and OAuth code-flow services read
+// clock_timestamp() before they prepare the session.
 //
 // Password, One Tap, email-verification, trusted-device and enterprise SSO
 // sessions are stamped on the issuer's application clock and keep their exact
-// not-before checks. MFA completion is not covered: TOTP and recovery-code
-// completion stamp on database time, while password plus OTP completion
-// stamps on the application clock. Anonymous upgrade also stamps on database
-// time and is not covered. Passkey sessions are stamped by their consumer.
+// not-before checks. MFA completion stamps per method and is judged by
+// validateMFAIssuanceAt. Passkey sessions are stamped by their consumer.
 func (s *SessionIssuer) databaseStamped() bool {
-	return s.otp || s.magicLink && !s.verification || s.anonymous || s.oauth == oauthCodeIssuance
+	return s.otp || s.magicLink && !s.verification || s.anonymous || s.anonymousUpgrade || s.oauth == oauthCodeIssuance
 }
 
 // issuanceInstant returns the instant at which the issuer judges record when
