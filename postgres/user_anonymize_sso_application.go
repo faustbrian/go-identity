@@ -25,6 +25,7 @@ var ErrUserAnonymizeSSOApplicationOutcomeUnknown = errors.New("identity/postgres
 // it does not own, it authenticates the already durable signed
 // acknowledgement for the exact scope and frozen contract; it must not sign
 // again, erase tokens or perform an external effect.
+// It wraps ErrUserAnonymizeCompletionPending while nothing is recorded yet.
 type UserAnonymizeSSOCompletionSource interface {
 	ReadUserAnonymizeSSOCompletion(context.Context, pgx.Tx, UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error)
 }

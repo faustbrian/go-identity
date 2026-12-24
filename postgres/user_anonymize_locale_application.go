@@ -23,6 +23,7 @@ var ErrUserAnonymizeLocaleApplicationOutcomeUnknown = errors.New("identity/postg
 // UserAnonymizeLocaleCompletionSource is the trusted same-primary locale
 // store. It authenticates its original durable checkpoint inside the supplied
 // transaction; it must not close that transaction, erase data, or sign again.
+// It wraps ErrUserAnonymizeCompletionPending while nothing is recorded yet.
 type UserAnonymizeLocaleCompletionSource interface {
 	ReadUserAnonymizePreferenceCompletion(context.Context, pgx.Tx, UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error)
 }

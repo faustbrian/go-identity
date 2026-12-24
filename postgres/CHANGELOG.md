@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `ErrUserAnonymizeCompletionPending`, the one retryable error class a
+  user anonymization completion source wraps when its native store holds no
+  acknowledgement yet. Owner applications return it unchanged from Apply, so
+  callers retry on it.
+
 - Add `UserAnonymizeWebAuthnApplication` and `UserAnonymizePasskeyApplication`,
   the kernel owner applications for the `webauthn` and `passkey` anonymization
   consumers. Each records one authenticated, already-durable native

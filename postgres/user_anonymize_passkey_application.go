@@ -24,6 +24,7 @@ var ErrUserAnonymizePasskeyApplicationOutcomeUnknown = errors.New("identity/post
 // store. It must authenticate its already-durable exact completion inside the
 // borrowed transaction, without closing it, erasing material or signing again.
 // It must not infer completion from page exhaustion or absent current rows.
+// It wraps ErrUserAnonymizeCompletionPending while nothing is recorded yet.
 type UserAnonymizePasskeyCompletionSource interface {
 	ReadUserAnonymizePasskeyCompletion(context.Context, pgx.Tx, UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error)
 }

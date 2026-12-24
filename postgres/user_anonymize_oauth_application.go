@@ -24,6 +24,7 @@ var ErrUserAnonymizeOAuthApplicationOutcomeUnknown = errors.New("identity/postgr
 // store (oauth/postgres UserAnonymization). It must authenticate its
 // already-durable exact acknowledgement inside the borrowed transaction,
 // without closing it, erasing custody or signing again.
+// It wraps ErrUserAnonymizeCompletionPending while nothing is recorded yet.
 type UserAnonymizeOAuthCompletionSource interface {
 	ReadUserAnonymizeOAuthCompletion(context.Context, pgx.Tx, UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error)
 }

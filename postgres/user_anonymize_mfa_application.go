@@ -24,6 +24,7 @@ var ErrUserAnonymizeMFAApplicationOutcomeUnknown = errors.New("identity/postgres
 // store. It must authenticate its already-durable exact completion inside the
 // borrowed transaction, without closing it, erasing material or signing again.
 // It must not infer completion from page exhaustion or absent current factors.
+// It wraps ErrUserAnonymizeCompletionPending while nothing is recorded yet.
 type UserAnonymizeMFACompletionSource interface {
 	ReadUserAnonymizeMFACompletion(context.Context, pgx.Tx, UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error)
 }

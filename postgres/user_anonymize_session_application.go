@@ -25,6 +25,7 @@ var ErrUserAnonymizeSessionApplicationOutcomeUnknown = errors.New("identity/post
 // UserAnonymizeSessionCompletionSource is a trusted same-primary native store.
 // It must authenticate the original durable checkpoint inside the supplied
 // transaction, which it does not own, and must not perform an external effect.
+// It wraps ErrUserAnonymizeCompletionPending while nothing is recorded yet.
 type UserAnonymizeSessionCompletionSource interface {
 	ReadUserAnonymizeSessionCompletion(context.Context, pgx.Tx, UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error)
 }

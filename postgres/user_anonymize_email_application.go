@@ -24,6 +24,7 @@ var ErrUserAnonymizeEmailApplicationOutcomeUnknown = errors.New("identity/postgr
 // lifecycle owner. It authenticates its original durable checkpoint inside the
 // supplied transaction; it must not close that transaction, erase data, or sign
 // again.
+// It wraps ErrUserAnonymizeCompletionPending while nothing is recorded yet.
 type UserAnonymizeEmailCompletionSource interface {
 	ReadUserAnonymizeEmailCompletion(context.Context, pgx.Tx, UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error)
 }

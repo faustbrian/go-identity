@@ -15,6 +15,7 @@ const userAnonymizeAppliedSessionCacheConsumer = "identity/session/valkey"
 // acknowledgement store. It must authenticate the selected projection and the
 // signed revision against actual exhausted progress in the borrowed transaction.
 // It must not finish that transaction or make cache calls.
+// It wraps ErrUserAnonymizeCompletionPending while nothing is recorded yet.
 type UserAnonymizeSessionCacheCompletionSource interface {
 	ReadUserAnonymizeSessionCacheCompletion(context.Context, pgx.Tx, UserAnonymizeCascadeScope) (identity.LifecycleAcknowledgementV1, error)
 }
