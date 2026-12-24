@@ -35,6 +35,35 @@ type SSOOAuth2PreparationRefusalContributor interface {
 	CleanupSSOOAuth2PreparationRefusal(context.Context, Work) error
 }
 
+// SSOSAMLPreparationRefusalContributor is limited to the exact registered
+// enterprise SAML ACS owner. Restore authenticates the original command and
+// fresh generation's encrypted output outside Work and returns false only for
+// non-refusal output. It must not validate another assertion, perform I/O or
+// renew authority. Cleanup borrows fenced Work with FeatureScope to erase the
+// original SP custody, never to apply sign-in, consume state, issue
+// credentials or close Work. Cleanup, denial audit, original one-use
+// reservation release and terminal receipt commit together; errors preserve
+// an unknown outcome without repeating external work.
+type SSOSAMLPreparationRefusalContributor interface {
+	FeatureAdmissionPreparationContributor
+	RestoreSSOSAMLPreparationRefusal(context.Context, identity.Command, uint64, []byte) (bool, error)
+	CleanupSSOSAMLPreparationRefusal(context.Context, Work) error
+}
+
+// SSOSAMLIDPConfirmationPreparationRefusalContributor is limited to the exact
+// registered unsolicited SAML confirmation owner. Restore authenticates the
+// original paired browser and form custody and fresh generation's encrypted
+// output outside Work and returns false only for non-refusal output. Cleanup
+// borrows fenced Work with FeatureScope to erase the pending confirmation's
+// custody, never to apply sign-in, consume state, issue credentials or close
+// Work. It commits with the denial audit, reservation release and terminal
+// receipt; errors preserve an unknown outcome.
+type SSOSAMLIDPConfirmationPreparationRefusalContributor interface {
+	FeatureAdmissionPreparationContributor
+	RestoreSSOSAMLIDPConfirmationPreparationRefusal(context.Context, identity.Command, uint64, []byte) (bool, error)
+	CleanupSSOSAMLIDPConfirmationPreparationRefusal(context.Context, Work) error
+}
+
 // OAuthReauthenticationPreparationRefusalContributor belongs only to the
 // registered native reauthentication callback. Restore authenticates a
 // definitive provider refusal against the original command and generation.
@@ -90,6 +119,22 @@ func (c *Coordinator) finishProviderPreparationRefusal(ctx context.Context, orig
 		restore = refusalOwner.RestoreSSOOAuth2PreparationRefusal
 		cleanup = refusalOwner.CleanupSSOOAuth2PreparationRefusal
 		descriptor = ssoOAuth2SigninDescriptor()
+	case ssoSAMLCallbackClaim(q):
+		refusalOwner, ok := participant.(SSOSAMLPreparationRefusalContributor)
+		if !ok {
+			return identity.CommandResult{}, false, nil
+		}
+		restore = refusalOwner.RestoreSSOSAMLPreparationRefusal
+		cleanup = refusalOwner.CleanupSSOSAMLPreparationRefusal
+		descriptor = ssoSAMLSigninDescriptor()
+	case ssoSAMLIDPConfirmationClaim(q):
+		refusalOwner, ok := participant.(SSOSAMLIDPConfirmationPreparationRefusalContributor)
+		if !ok {
+			return identity.CommandResult{}, false, nil
+		}
+		restore = refusalOwner.RestoreSSOSAMLIDPConfirmationPreparationRefusal
+		cleanup = refusalOwner.CleanupSSOSAMLIDPConfirmationPreparationRefusal
+		descriptor = ssoSAMLIDPConfirmationDescriptor()
 	case oauthRPReauthenticationClaim(q):
 		refusalOwner, ok := participant.(OAuthReauthenticationPreparationRefusalContributor)
 		if !ok {

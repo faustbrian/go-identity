@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add `SSOSAMLPreparationRefusalContributor` and
+  `SSOSAMLIDPConfirmationPreparationRefusalContributor`. A SAML ACS callback
+  or an unsolicited SAML confirmation whose owner authenticates its sealed
+  output as a refusal now settles through the same refusal terminal as the
+  enterprise OIDC and OAuth 2.0 callbacks: owner cleanup erases the original
+  custody, and the denial audit, the release of the original one-use
+  reservation and the denied terminal receipt commit together. The call
+  returns `ForbiddenError`; a retry returns the stored not-committed receipt
+  without generating again. An owner without the interface keeps the old
+  path.
+
 - Add `PhonePasswordResetSuppressedRequestOperation`, the record-free phone
   password reset request a native phone owner runs for a number without an
   eligible account. Its plan is admitted only bound to an anonymous flow

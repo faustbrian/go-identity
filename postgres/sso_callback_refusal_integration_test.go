@@ -21,12 +21,61 @@ import (
 // transaction. It does not establish provider authentication or session safety.
 type ssoCallbackRefusalPhase struct {
 	*enterpriseSigninPreparation
-	pool                                                       *database.Pool
-	command                                                    identity.Command
-	plan                                                       CommandPlan
-	mode                                                       string
-	prepareCalls, generateCalls, finalRestores, applyCalls     int
-	oidcRestores, oauth2Restores, oidcCleanups, oauth2Cleanups int
+	pool                                                   *database.Pool
+	command                                                identity.Command
+	plan                                                   CommandPlan
+	protocol, mode                                         string
+	prepareCalls, generateCalls, finalRestores, applyCalls int
+	restores, cleanups                                     map[string]int
+}
+
+func (p *ssoCallbackRefusalPhase) Descriptor() ContributorDescriptor {
+	switch p.protocol {
+	case "saml":
+		return ssoSAMLSigninDescriptor()
+	case "saml-idp":
+		return ssoSAMLIDPConfirmationDescriptor()
+	}
+	return p.enterpriseSigninPreparation.Descriptor()
+}
+
+func (p *ssoCallbackRefusalPhase) FeatureOperations() []identity.FeatureOperation {
+	switch p.protocol {
+	case "saml":
+		return []identity.FeatureOperation{SSOSAMLSigninOperation()}
+	case "saml-idp":
+		return []identity.FeatureOperation{SSOSAMLIDPConfirmationOperation()}
+	}
+	return p.enterpriseSigninPreparation.FeatureOperations()
+}
+
+func (p *ssoCallbackRefusalPhase) ValidateSSOSAMLSigninConsumption(command identity.Command, plan CapabilityPlan) error {
+	spec, ok := command.Feature()
+	if p.protocol != "saml" || !ok || !validEnterpriseSigninBinding(spec.Binding, spec.Operation) || plan.Purpose != ssoSAMLSigninPurpose {
+		return invalidWork()
+	}
+	return nil
+}
+
+func (p *ssoCallbackRefusalPhase) ValidateSSOSAMLIDPConfirmationConsumption(command identity.Command, plan CapabilityPlan) error {
+	spec, ok := command.SAMLIDPConfirmationFeature()
+	if p.protocol != "saml-idp" || !ok || !validSSOSAMLIDPConfirmationBinding(spec.Binding) || plan.Purpose != ssoSAMLIDPConfirmationPurpose || !sameSSOSAMLIDPConfirmationCustody(p.command, command) {
+		return invalidWork()
+	}
+	return nil
+}
+
+func (*ssoCallbackRefusalPhase) CheckFeatureCommit(ctx context.Context, _ Work, _ identity.Command) error {
+	return ctx.Err()
+}
+
+// refusalCommandSpec reads either the pre-auth callback or the paired
+// confirmation custody, so each claim's own command shape is exercised.
+func refusalCommandSpec(command identity.Command) (identity.FeatureCommandSpec, bool) {
+	if spec, ok := command.SAMLIDPConfirmationFeature(); ok {
+		return spec, true
+	}
+	return command.Feature()
 }
 
 func (p *ssoCallbackRefusalPhase) AdmitFeaturePreparation(_ context.Context, w Work, _ identity.Command) error {
@@ -50,7 +99,7 @@ func (ssoCallbackRefusalAdmission) Check(ctx context.Context) error { return ctx
 func (a ssoCallbackRefusalAdmission) Generate(ctx context.Context, generation uint64) ([]byte, error) {
 	p := a.phase
 	p.generateCalls++
-	spec, _ := p.command.Feature()
+	spec, _ := refusalCommandSpec(p.command)
 	var state, reservedGeneration string
 	if err := p.pool.Raw().QueryRow(ctx, `SELECT state,generation::text FROM public.signin_preparation_state WHERE command_id=$1`, string(spec.Binding.CommandID)).Scan(&state, &reservedGeneration); err != nil || state != "reserved" || reservedGeneration != "1" || generation != 1 {
 		return nil, invalidPreparation()
@@ -62,47 +111,52 @@ func (a ssoCallbackRefusalAdmission) Generate(ctx context.Context, generation ui
 }
 
 func (p *ssoCallbackRefusalPhase) RestoreSSOOIDCPreparationRefusal(ctx context.Context, command identity.Command, generation uint64, wire []byte) (bool, error) {
-	p.oidcRestores++
-	if p.oauth2 {
-		return false, invalidPreparation()
-	}
-	return p.restoreRefusal(ctx, command, generation, wire)
+	return p.restoreRefusal(ctx, "oidc", command, generation, wire)
 }
 
 func (p *ssoCallbackRefusalPhase) RestoreSSOOAuth2PreparationRefusal(ctx context.Context, command identity.Command, generation uint64, wire []byte) (bool, error) {
-	p.oauth2Restores++
-	if !p.oauth2 {
-		return false, invalidPreparation()
-	}
-	return p.restoreRefusal(ctx, command, generation, wire)
+	return p.restoreRefusal(ctx, "oauth2", command, generation, wire)
 }
 
-func (p *ssoCallbackRefusalPhase) restoreRefusal(ctx context.Context, command identity.Command, generation uint64, wire []byte) (bool, error) {
-	spec, ok := command.Feature()
-	original, _ := p.command.Feature()
-	if ctx.Err() != nil || !ok || spec.Binding != original.Binding || spec.Operation != original.Operation || generation != 1 || !bytes.Equal(wire, []byte("synthetic-sealed-enterprise-callback-output")) || p.mode == "refusal-auth-error" {
+func (p *ssoCallbackRefusalPhase) RestoreSSOSAMLPreparationRefusal(ctx context.Context, command identity.Command, generation uint64, wire []byte) (bool, error) {
+	return p.restoreRefusal(ctx, "saml", command, generation, wire)
+}
+
+func (p *ssoCallbackRefusalPhase) RestoreSSOSAMLIDPConfirmationPreparationRefusal(ctx context.Context, command identity.Command, generation uint64, wire []byte) (bool, error) {
+	return p.restoreRefusal(ctx, "saml-idp", command, generation, wire)
+}
+
+func (p *ssoCallbackRefusalPhase) restoreRefusal(ctx context.Context, protocol string, command identity.Command, generation uint64, wire []byte) (bool, error) {
+	p.restores[protocol]++
+	spec, ok := refusalCommandSpec(command)
+	original, _ := refusalCommandSpec(p.command)
+	if protocol != p.protocol || ctx.Err() != nil || !ok || spec.Binding != original.Binding || spec.Operation != original.Operation || generation != 1 || !bytes.Equal(wire, []byte("synthetic-sealed-enterprise-callback-output")) || p.mode == "refusal-auth-error" {
 		return false, invalidPreparation()
 	}
 	return p.mode != "success", nil
 }
 
 func (p *ssoCallbackRefusalPhase) CleanupSSOOIDCPreparationRefusal(ctx context.Context, w Work) error {
-	p.oidcCleanups++
-	if p.oauth2 {
-		return invalidWork()
-	}
-	return p.cleanupRefusal(ctx, w)
+	return p.cleanupRefusal(ctx, "oidc", w)
 }
 
 func (p *ssoCallbackRefusalPhase) CleanupSSOOAuth2PreparationRefusal(ctx context.Context, w Work) error {
-	p.oauth2Cleanups++
-	if !p.oauth2 {
-		return invalidWork()
-	}
-	return p.cleanupRefusal(ctx, w)
+	return p.cleanupRefusal(ctx, "oauth2", w)
 }
 
-func (p *ssoCallbackRefusalPhase) cleanupRefusal(ctx context.Context, w Work) error {
+func (p *ssoCallbackRefusalPhase) CleanupSSOSAMLPreparationRefusal(ctx context.Context, w Work) error {
+	return p.cleanupRefusal(ctx, "saml", w)
+}
+
+func (p *ssoCallbackRefusalPhase) CleanupSSOSAMLIDPConfirmationPreparationRefusal(ctx context.Context, w Work) error {
+	return p.cleanupRefusal(ctx, "saml-idp", w)
+}
+
+func (p *ssoCallbackRefusalPhase) cleanupRefusal(ctx context.Context, protocol string, w Work) error {
+	p.cleanups[protocol]++
+	if protocol != p.protocol {
+		return invalidWork()
+	}
 	binding, _, _, err := w.FeatureScope(p)
 	if err != nil {
 		return err
@@ -123,12 +177,12 @@ func (p *ssoCallbackRefusalPhase) RestoreFeaturePreparation(context.Context, ide
 
 func (p *ssoCallbackRefusalPhase) ApplyFeature(ctx context.Context, w Work, command identity.Command) (identity.FeatureReceipt, error) {
 	p.applyCalls++
-	consume := w.SSOOIDCSigninConsumption
-	if p.oauth2 {
-		consume = w.SSOOAuth2SigninConsumption
-	}
+	consume := map[string]func(FeatureExecutionContributor) (CapabilityReservationBinding, error){
+		"oidc": w.SSOOIDCSigninConsumption, "oauth2": w.SSOOAuth2SigninConsumption,
+		"saml": w.SSOSAMLSigninConsumption, "saml-idp": w.SSOSAMLIDPConfirmationConsumption,
+	}[p.protocol]
 	consumed, err := consume(p)
-	spec, ok := command.Feature()
+	spec, ok := refusalCommandSpec(command)
 	if err != nil || !ok || consumed.Command != spec.Binding || consumed.Generation != 1 {
 		return identity.FeatureReceipt{}, invalidWork()
 	}
@@ -136,10 +190,11 @@ func (p *ssoCallbackRefusalPhase) ApplyFeature(ctx context.Context, w Work, comm
 	return identity.FeatureReceipt{Operation: spec.Operation, BeforeVersion: 1, AfterVersion: 2}, err
 }
 
-func ssoCallbackRefusalFixture(t *testing.T, oauth2 bool, mode string) (context.Context, *Coordinator, *ssoCallbackRefusalPhase, *signinPreparationCapability) {
+func ssoCallbackRefusalFixture(t *testing.T, protocol, mode string) (context.Context, *Coordinator, *ssoCallbackRefusalPhase, *signinPreparationCapability) {
 	t.Helper()
 	ctx, pool, repo := newAccountAuthorityStore(t)
-	for _, schema := range []string{preparationSchemaSQL, admissionPreparationSchemaSQL, counterPreparationSchemaSQL, ssoOAuth2CallbackPreparationErasureSQL, `CREATE TABLE public.signin_preparation_state(command_id text PRIMARY KEY,fingerprint bytea NOT NULL,generation numeric NOT NULL,state text NOT NULL);
+	erasure := map[string]string{"oidc": ssoOAuth2CallbackPreparationErasureSQL, "oauth2": ssoOAuth2CallbackPreparationErasureSQL, "saml": ssoSAMLCallbackPreparationErasureSQL, "saml-idp": ssoSAMLIDPConfirmationPreparationErasureSQL}[protocol]
+	for _, schema := range []string{preparationSchemaSQL, admissionPreparationSchemaSQL, counterPreparationSchemaSQL, erasure, `CREATE TABLE public.signin_preparation_state(command_id text PRIMARY KEY,fingerprint bytea NOT NULL,generation numeric NOT NULL,state text NOT NULL);
 CREATE TABLE public.signin_session_effect(command_id text PRIMARY KEY);
 CREATE TABLE public.sso_refusal_cleanup(command_id text PRIMARY KEY);
 CREATE TABLE public.identity_test_audits(event_id text PRIMARY KEY,command_id text NOT NULL UNIQUE);
@@ -148,17 +203,23 @@ CREATE TABLE public.identity_test_lifecycle(event_id text PRIMARY KEY,command_id
 			t.Fatal("install callback refusal fixture", err)
 		}
 	}
-	binding, plan := ssoOIDCSigninPlanFixture(t)
-	if oauth2 {
-		binding, plan = ssoOAuth2SigninPlanFixture(t)
+	binding, plan := map[string]func(*testing.T) (identity.CommandBinding, CommandPlan){
+		"oidc": ssoOIDCSigninPlanFixture, "oauth2": ssoOAuth2SigninPlanFixture,
+		"saml": samlSigninPlanFixture, "saml-idp": samlIDPConfirmationPlanFixture,
+	}[protocol](t)
+	var command identity.Command
+	if protocol == "saml-idp" {
+		command = samlIDPConfirmationCommand(t, binding, plan.Feature.Operation)
+	} else {
+		_, source := signinAccountCommand(t, signinAccountFixture())
+		cookie, _ := source.PreAuthCookie()
+		var err error
+		command, err = identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: binding, Operation: plan.Feature.Operation}, cookie)
+		if err != nil {
+			t.Fatal("construct original callback", err)
+		}
 	}
-	_, source := signinAccountCommand(t, signinAccountFixture())
-	cookie, _ := source.PreAuthCookie()
-	command, err := identity.NewFeaturePreAuthCommand(identity.FeatureCommandSpec{Binding: binding, Operation: plan.Feature.Operation}, cookie)
-	if err != nil {
-		t.Fatal("construct original callback", err)
-	}
-	p := &ssoCallbackRefusalPhase{enterpriseSigninPreparation: &enterpriseSigninPreparation{signinPreparationPhase: &signinPreparationPhase{}, oauth2: oauth2}, pool: pool, command: command, mode: mode}
+	p := &ssoCallbackRefusalPhase{enterpriseSigninPreparation: &enterpriseSigninPreparation{signinPreparationPhase: &signinPreparationPhase{}, oauth2: protocol == "oauth2"}, pool: pool, command: command, protocol: protocol, mode: mode, restores: map[string]int{}, cleanups: map[string]int{}}
 	capability := &signinPreparationCapability{}
 	registry, err := NewContributorRegistry([]Contributor{repo, &recoveryAuditPhase{}, &recoveryLifecyclePhase{}, p, capability})
 	if err != nil {
@@ -176,16 +237,16 @@ CREATE TABLE public.identity_test_lifecycle(event_id text PRIMARY KEY,command_id
 }
 
 func TestSSOCallbackPreparationRefusal(t *testing.T) {
-	for _, protocol := range []string{"oidc", "oauth2"} {
+	for _, protocol := range []string{"oidc", "oauth2", "saml", "saml-idp"} {
 		for _, mode := range []string{"refused", "success", "generation-error", "refusal-auth-error", "cleanup-error", "lost-refusal-commit-ack"} {
 			t.Run(protocol+"/"+mode, func(t *testing.T) {
-				ctx, c, phase, capability := ssoCallbackRefusalFixture(t, protocol == "oauth2", mode)
+				ctx, c, phase, capability := ssoCallbackRefusalFixture(t, protocol, mode)
 				if mode == "lost-refusal-commit-ack" {
 					c.preparationCommit = func(ctx context.Context, tx pgx.Tx) error {
 						if err := tx.Commit(ctx); err != nil {
 							return err
 						}
-						if phase.oidcCleanups+phase.oauth2Cleanups != 0 {
+						if phase.cleanups[protocol] != 0 {
 							return identity.UnavailableError{}
 						}
 						return nil
@@ -213,7 +274,7 @@ func TestSSOCallbackPreparationRefusal(t *testing.T) {
 						wantState, wantReservation, wantAudit, wantCleanup = "aborted", "released", 1, 1
 					}
 				}
-				spec, _ := phase.command.Feature()
+				spec, _ := refusalCommandSpec(phase.command)
 				raw, _ := base64.RawURLEncoding.DecodeString(string(spec.Binding.CommandID))
 				var state, reservation string
 				var output, finalPlan, receipt []byte
@@ -227,14 +288,21 @@ func TestSSOCallbackPreparationRefusal(t *testing.T) {
 				if mode != "success" && finalPlan != nil || (state == "pending") != (receipt == nil) {
 					t.Fatal("refusal attached execution or fabricated a receipt")
 				}
-				if protocol == "oauth2" && (phase.oidcRestores != 0 || phase.oidcCleanups != 0) || protocol == "oidc" && (phase.oauth2Restores != 0 || phase.oauth2Cleanups != 0) {
-					t.Fatal("refusal crossed exact protocol ownership")
+				for other := range phase.restores {
+					if other != protocol {
+						t.Fatal("refusal crossed exact protocol ownership", other)
+					}
+				}
+				for other := range phase.cleanups {
+					if other != protocol {
+						t.Fatal("refusal cleanup crossed exact protocol ownership", other)
+					}
 				}
 				wantRestores := 1
 				if mode == "generation-error" {
 					wantRestores = 0
 				}
-				if phase.oidcRestores+phase.oauth2Restores != wantRestores || phase.finalRestores != wantSession || phase.applyCalls != wantSession || capability.reserves != 1 || capability.rebinds != 0 {
+				if phase.restores[protocol] != wantRestores || phase.finalRestores != wantSession || phase.applyCalls != wantSession || capability.reserves != 1 || capability.rebinds != 0 {
 					t.Fatal("preparation bypassed refusal dispatch or repeated original state reservation")
 				}
 				replay, replayErr := c.ExecutePreparedFeature(ctx, phase.command, phase.plan)
@@ -252,7 +320,7 @@ func TestSSOCallbackPreparationRefusal(t *testing.T) {
 				} else if replayErr != nil || replay.Outcome != identity.CommitOutcomeCommitted {
 					t.Fatal("successful original callback replay changed", replay.Outcome, replayErr)
 				}
-				if phase.prepareCalls != 1 || phase.generateCalls != 1 || phase.oidcRestores+phase.oauth2Restores != wantRestores || phase.finalRestores != wantSession || phase.applyCalls != wantSession {
+				if phase.prepareCalls != 1 || phase.generateCalls != 1 || phase.restores[protocol] != wantRestores || phase.finalRestores != wantSession || phase.applyCalls != wantSession {
 					t.Fatal("replay repeated admission, generation or native dispatch")
 				}
 			})
