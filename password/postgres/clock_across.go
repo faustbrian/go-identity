@@ -4,8 +4,10 @@ import (
 	"context"
 	"time"
 
+	auth "github.com/faustbrian/go-authentication/v3"
 	capability "github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
+	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -158,4 +160,43 @@ func flowInstant(now time.Time, flow session.PreAuthTransaction) time.Time {
 		return now
 	}
 	return at
+}
+
+// signinFlowInstant returns the instant at which a sign-in check reading now
+// judges the browser flow and further application stamps, such as the signed
+// primary proof. Each stamp may lead now by at most identity.MaximumStampLead.
+func signinFlowInstant(now time.Time, flow session.PreAuthTransaction, stamps ...time.Time) (time.Time, error) {
+	f, err := flow.Bindings()
+	if err != nil {
+		return time.Time{}, err
+	}
+	return identity.DeadlineInstant(now, append([]time.Time{f.Binding.IssuedAt}, stamps...)...)
+}
+
+// mfaSigninPrimaryTime judges the MFA continuation and the signed primary
+// proof on database time when the challenge persists them. The application
+// clock stamped both, so only their deadlines are judged on database time.
+func mfaSigninPrimaryTime(continuation mfa.PartialAuthContinuation, issued time.Time, proof auth.Proof, database time.Time) error {
+	at, err := identity.DeadlineInstant(database, issued, proof.IssuedAt)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	if err := continuation.RequirePending(at); err != nil {
+		return err
+	}
+	if !at.Before(proof.ExpiresAt) {
+		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
+// trustedDevicePrimaryTimeValid judges the continuation deadline and the
+// signed primary proof of a trusted-device completion on database time. The
+// application clock stamped the new session and the primary proof.
+func trustedDevicePrimaryTimeValid(spec session.SessionSpec, scope mfa.ContinuationSpec, primary auth.Proof, audience string, database time.Time) bool {
+	at, err := identity.DeadlineInstant(database, spec.IssuedAt, primary.IssuedAt)
+	if err != nil {
+		return false
+	}
+	return at.Before(scope.ExpiresAt) && primary.Validate(auth.ProofUse{Tenant: string(scope.TenantID), Subject: string(scope.SubjectID), Audience: audience, Purpose: session.PasswordMFAPrimaryPurpose, Now: at}) == nil
 }
