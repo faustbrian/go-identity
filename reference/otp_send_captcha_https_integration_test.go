@@ -346,8 +346,15 @@ func (j *referenceOTPSendCaptchaHTTPSJourney) prove(t *testing.T, ctx context.Co
 		j.flow.Store(string(known.FlowID))
 		j.sendID.Store(string(accepted.sent.CommandID))
 		signinBody["captchaToken"] = "solved-proof-known"
-		if refused, _ := invoke("/v1/otp/signin", signinBody, "", knownBrowser); refused.StatusCode == http.StatusOK {
-			t.Fatal("the send's consumed provider response also signed in")
+		before := j.verifies.Load()
+		refused, refusedWire := invoke("/v1/otp/signin", signinBody, "", knownBrowser)
+		var denied otphttp.SigninResponse
+		_ = json.Unmarshal(refusedWire, &denied)
+		// The loopback provider accepts the response again, as no real one
+		// would; the single-use evidence store then refuses the reuse at
+		// issuance, after that one provider call, with no session.
+		if refused.StatusCode != http.StatusServiceUnavailable || denied.Error != "unavailable" || denied.SignedIn || len(refused.Cookies()) != 0 || j.verifies.Load() != before+1 {
+			t.Fatal("the send's consumed provider response was not refused without a session", refused.StatusCode, denied.Error, len(refused.Cookies()), j.verifies.Load()-before)
 		}
 		signinBody["captchaToken"] = "solved-proof-signin"
 	}
