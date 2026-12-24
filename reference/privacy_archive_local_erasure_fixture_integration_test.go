@@ -197,8 +197,8 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 	coordinatorConfig := c.PasswordVerification.Native.Coordinator
 	coordinatorConfig.QueryPolicy, coordinatorConfig.AdmissionPolicy = &query, &query
 	coordinatorConfig.TrackLifecyclePositions = true
-	// The staged export writes the user, every projection and the queue in
-	// one Work. Its fixture deadlines are load-proof (as in oauth/postgres
+	// Export admission captures each projection's cut and queues the export
+	// in one Work. Its fixture deadlines are load-proof (as in oauth/postgres
 	// 3d79f01b): on a loaded runner the inherited 3s budget expired inside
 	// the export request and surfaced as an unknown commit. No test here
 	// exercises these bounds.
@@ -307,7 +307,7 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 	if err != nil || retained.Validate() != nil || retained.Outcome != identity.CommitOutcomeCommitted || retained.Binding != intent.Binding || retained.PrivacyExport == nil || retained.PrivacyExport.Snapshot.ExportID != queued.ExportID {
 		t.Fatal("original native queue receipt unavailable", err)
 	}
-	store, err := kernel.NewPrivacyExportWorkerStore(f.pool, kernel.PrivacyExportWorkerStoreConfig{MaximumDuration: 10 * time.Second,
+	store, err := kernel.NewPrivacyExportWorkerStore(f.pool, kernel.PrivacyExportWorkerStoreConfig{MaximumDuration: 3 * time.Second,
 		LeaseDuration: 30 * time.Second, JobDuration: time.Minute, EvidenceKeys: evidence})
 	if err != nil {
 		t.Fatal(err)

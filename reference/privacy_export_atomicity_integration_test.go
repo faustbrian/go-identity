@@ -256,6 +256,11 @@ func installPrivacyExportComponentSchema(t *testing.T, ctx context.Context, f li
 			nontransactional = nontransactional || step.TransactionMode() == migrations.TransactionModeNone
 		}
 		if nontransactional {
+			// The ordinary runner has no fresh-install preflight; a history
+			// that needs one cannot take this path.
+			if owner.preflight != "" {
+				t.Fatal("nontransactional history has a fresh-install preflight", owner.name)
+			}
 			runner, err := migrations.NewRunner(source, owned)
 			if err != nil {
 				t.Fatal(err)
