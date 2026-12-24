@@ -290,9 +290,13 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 	refusals := map[string]nativeRiskRefusalResult{}
 	run := func(mode string) {
 		t.Run(mode, func(t *testing.T) {
+			// The restarted-owner probe below uses this mode's own
+			// configuration, so a restart is checked in every mode.
+			owned := config
 			if mode == "mfa-enabled" {
 				selected := config
 				selected.MFAContinuation = true
+				owned = selected
 				native, e := NewRequestService(pool, selected, keys)
 				if e != nil {
 					t.Fatal(e)
@@ -378,6 +382,17 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 					}
 				}()
 			}
+			probe := func(request magiclink.RequestRequest) bool {
+				t.Helper()
+				replayed, e := public.(*RequestService).KeyedRequestReplay(ctx, request)
+				if replayed && e != nil {
+					t.Fatal("replay probe returned true with an error", e)
+				}
+				return replayed
+			}
+			if probe(r) {
+				t.Fatal("replay probe true before any request")
+			}
 			if mode == "commit" {
 				type result struct {
 					out magiclink.RequestResult
@@ -404,13 +419,13 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 			}
 			out, e := public.Request(ctx, r)
 			if mode == "foreign-cookie" {
-				if e == nil || out.Accepted {
+				if e == nil || out.Accepted || probe(r) {
 					t.Fatal("foreign browser accepted")
 				}
 				return
 			}
 			if mode == "audit-failure" {
-				if e == nil || out.Accepted {
+				if e == nil || out.Accepted || probe(r) {
 					t.Fatal("failed mandatory audit acknowledged request")
 				}
 				if _, e := identity.ParseCommandID(string(out.CommandID)); e != nil {
@@ -430,6 +445,22 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 				wantRecipientClass = kernel.MagicLinkRecipientClassExisting
 			}
 			assertPersistedMagicLinkRecipientClass(t, ctx, pool, r.TenantID, out.CommandID, wantRecipientClass)
+			// The committed key probes true, for a registered and an absent
+			// address alike, and on a restarted owner; another browser on the
+			// same flow never does.
+			if !probe(r) {
+				t.Fatal("replay probe false for a committed request")
+			}
+			if restarted, e := NewRequestService(pool, owned, keys); e != nil {
+				t.Fatal(e)
+			} else if replayed, e := restarted.KeyedRequestReplay(ctx, r); e != nil || !replayed {
+				t.Fatal("restarted replay probe lost the committed request", e)
+			}
+			foreign := r
+			foreign.Cookie = bearerauth.NewBearerCredential(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{102}, 32)))
+			if probe(foreign) {
+				t.Fatal("replay probe true for another browser")
+			}
 			again, e := public.Request(ctx, r)
 			if e != nil || again != out {
 				t.Fatal("retry changed original request", e)
@@ -453,6 +484,9 @@ INSERT INTO identity_mfa.factor_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','AAA
 			changedEmail := r
 			changedEmail.Email = "foreign@example.test"
 			var conflict identity.ConflictError
+			if probe(changedEmail) {
+				t.Fatal("replay probe true for a changed intent")
+			}
 			if _, e := public.Request(ctx, changedEmail); !errors.As(e, &conflict) {
 				t.Fatal("changed raw intent reused original request key", e)
 			}
@@ -961,6 +995,11 @@ func nativeRiskRefusal(t *testing.T, ctx context.Context, pool *database.Pool, p
 	var started bool
 	if err := pool.Raw().QueryRow(ctx, `SELECT state::text,terminal_class,preparation_started_generation IS NOT NULL FROM identity.commands WHERE tenant_id=$1 AND command_id=$2`, requestTestTenant, mustCommandBytes(t, result.CommandID)).Scan(&state, &class, &started); err != nil || state != "aborted" || class != "denied" || started {
 		t.Fatal("risk refusal journal", state, class, started, err)
+	}
+	// A journaled risk refusal is aborted, never a committed send: the replay
+	// probe reports false, so its replay pays the destination budget.
+	if replayed, err := service.KeyedRequestReplay(ctx, r); replayed {
+		t.Fatal("replay probe true for a journaled risk refusal", err)
 	}
 	// The policy now allows it, yet the same key replays the refusal.
 	requestTestCount, requestTestState = 1, risk.SignalClean

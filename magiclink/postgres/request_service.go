@@ -319,39 +319,12 @@ func (s *RequestService) request(ctx context.Context, r magiclink.RequestRequest
 		}
 	}()
 	c := s.config()
-	locales, err := selectRequestDeliveryLocales(r.DeliveryLocales, c.Delivery)
+	k, err := s.requestKey(ctx, r)
 	if err != nil {
 		return out, err
 	}
-	// Own the effective chain before any policy, lookup or preparation work.
-	// Both keyed intent and first-generation rendering use this same snapshot.
-	r.DeliveryLocales = locales
-	if r.Intent == magiclink.SignupIfAllowed && (c.Signup == nil || c.Possession == nil || s.registration == nil) {
-		return out, magiclink.SignupDisabledError{}
-	}
-	if !slices.Contains(c.Origins, r.Origin) || !slices.Contains(c.Callbacks, r.Callback) {
-		return out, identity.ForbiddenError{}
-	}
-	address, err := c.Address.Parse(r.Email)
-	if err != nil {
-		return out, invalid()
-	}
-	flow, err := sessionpg.ReadPreAuth(ctx, s.pool.Raw(), c.Session, r.TenantID, r.PreAuthID)
-	if err != nil {
-		return out, err
-	}
-	if err = s.admitFlow(r, flow, time.Now().UTC()); err != nil {
-		return out, err
-	}
-	fields, err := s.intentFields(r, locales)
-	if err != nil {
-		return out, err
-	}
-	intent, err := identity.NewRequestIntent(fields)
-	if err != nil {
-		return out, err
-	}
-	p := &requestPhase{service: s, request: r, canonical: address.Canonical().Record().Value, flow: flow, captchaToken: captchaToken}
+	r, fields, scope, caller := k.request, k.fields, k.scope, k.caller
+	p := &requestPhase{service: s, request: r, canonical: k.canonical, flow: k.flow, captchaToken: captchaToken}
 	// Discovery uses the pool before any coordinator transaction takes locks.
 	// The protected Work later fences these exact primary versions; this read
 	// cannot authorize issuance by itself.
@@ -363,11 +336,7 @@ func (s *RequestService) request(ctx context.Context, r magiclink.RequestRequest
 	if err != nil {
 		return out, err
 	}
-	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(r.Caller.Request.Subject.ID), ActorKind: r.Caller.Request.Subject.Kind, Method: "POST", RouteID: requestOperation().OperationID}
-	caller := r.Caller.Clone()
-	caller.PolicyRevision = authorization.Revision(c.RequestKeys.Policy.PolicyVersion)
-	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(scope.RouteID)}
-	key, err := coordinator.ResolveRequestKey(ctx, scope, r.IdempotencyKey, intent, caller)
+	key, err := coordinator.ResolveRequestKey(ctx, scope, r.IdempotencyKey, k.intent, caller)
 	if err != nil {
 		return out, err
 	}
@@ -404,6 +373,65 @@ func (s *RequestService) request(ctx context.Context, r magiclink.RequestRequest
 		result.Outcome = identity.CommitOutcomeNotCommitted
 	}
 	return requestReceiptFor(p.operation(), key.CommandID, result, err)
+}
+
+// requestKey is the request key request resolves for r: the effective
+// delivery locales, the authenticated original browser, the keyed intent and
+// the request-admission scope and caller. request and the replay probes share
+// it so they can never disagree.
+type requestKey struct {
+	request   magiclink.RequestRequest
+	canonical string
+	flow      session.PreAuthTransaction
+	fields    []identity.FeatureField
+	intent    identity.RequestIntent
+	scope     kernel.RequestKeyScope
+	caller    authorization.DecisionContext
+}
+
+// requestKey authenticates r's original browser cookie against its stored
+// pre-auth digest before building the key, so another browser never reaches
+// this request's key. ctx must already be bounded.
+func (s *RequestService) requestKey(ctx context.Context, r magiclink.RequestRequest) (requestKey, error) {
+	var k requestKey
+	c := s.config()
+	locales, err := selectRequestDeliveryLocales(r.DeliveryLocales, c.Delivery)
+	if err != nil {
+		return k, err
+	}
+	// Own the effective chain before any policy, lookup or preparation work.
+	// Both keyed intent and first-generation rendering use this same snapshot.
+	r.DeliveryLocales = locales
+	if r.Intent == magiclink.SignupIfAllowed && (c.Signup == nil || c.Possession == nil || s.registration == nil) {
+		return k, magiclink.SignupDisabledError{}
+	}
+	if !slices.Contains(c.Origins, r.Origin) || !slices.Contains(c.Callbacks, r.Callback) {
+		return k, identity.ForbiddenError{}
+	}
+	address, err := c.Address.Parse(r.Email)
+	if err != nil {
+		return k, invalid()
+	}
+	flow, err := sessionpg.ReadPreAuth(ctx, s.pool.Raw(), c.Session, r.TenantID, r.PreAuthID)
+	if err != nil {
+		return k, err
+	}
+	if err = s.admitFlow(r, flow, time.Now().UTC()); err != nil {
+		return k, err
+	}
+	fields, err := s.intentFields(r, locales)
+	if err != nil {
+		return k, err
+	}
+	intent, err := identity.NewRequestIntent(fields)
+	if err != nil {
+		return k, err
+	}
+	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(r.Caller.Request.Subject.ID), ActorKind: r.Caller.Request.Subject.Kind, Method: "POST", RouteID: requestOperation().OperationID}
+	caller := r.Caller.Clone()
+	caller.PolicyRevision = authorization.Revision(c.RequestKeys.Policy.PolicyVersion)
+	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(scope.RouteID)}
+	return requestKey{request: r, canonical: address.Canonical().Record().Value, flow: flow, fields: fields, intent: intent, scope: scope, caller: caller}, nil
 }
 
 func (s *RequestService) admitFlow(r magiclink.RequestRequest, flow session.PreAuthTransaction, now time.Time) error {

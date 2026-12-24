@@ -194,6 +194,10 @@ func testNativeMagicLinkRequestCaptcha(t *testing.T, ctx context.Context, pool *
 				if !service.CaptchaRejected(err) || result.Outcome != identity.CommitOutcomeNotCommitted {
 					t.Fatal("provider rejection was not a definite refusal", result.Outcome, err)
 				}
+				// A rejected CAPTCHA released its lease without committing.
+				if replayed, err := service.KeyedCaptchaRequestReplay(ctx, request); replayed {
+					t.Fatal("replay probe true for a rejected CAPTCHA", err)
+				}
 				// The released key is admitted again at once with a new token.
 				corrected := request
 				corrected.CaptchaToken = []byte("corrected synthetic provider response")
@@ -201,6 +205,13 @@ func testNativeMagicLinkRequestCaptcha(t *testing.T, ctx context.Context, pool *
 				retried, err := service.RequestWithCaptcha(ctx, corrected)
 				if err != nil || !retried.Accepted || retried.CommandID != result.CommandID || readEffects().evidence != before.evidence+1 {
 					t.Fatal("corrected token under the rejected key did not commit", err)
+				}
+				// The token is not part of the intent: once committed, the key
+				// probes true whichever token the retry carries.
+				for _, probe := range []magiclink.CaptchaRequest{corrected, request} {
+					if replayed, err := service.KeyedCaptchaRequestReplay(ctx, probe); err != nil || !replayed {
+						t.Fatal("replay probe false for a committed CAPTCHA request", err)
+					}
 				}
 				return
 			}
