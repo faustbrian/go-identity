@@ -8,6 +8,8 @@ import (
 	"io"
 	"slices"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 var (
@@ -275,8 +277,16 @@ func (v VelocityNativeVerifier) Applied(ctx context.Context, l VelocityLease, a 
 	return (VelocityJournalVerifier{journalVerifier: v.nativeVerifier.journal}).History(ctx, l, VelocityHistory{state: a.state.history})
 }
 
+// velocityStampsOrdered orders an application-clock preparation against the
+// journal's database recording time the way VelocityAttemptClockLeadMigrationSource
+// does: the preparation may lead the recording by identity.MaximumStampLead.
+func velocityStampsOrdered(prepared, recorded time.Time) bool {
+	_, err := identity.DeadlineInstant(recorded, prepared)
+	return err == nil
+}
+
 func validVelocityHistory(l VelocityLeaseBinding, b VelocityHistoryBinding) bool {
-	if b.Tenant != l.Tenant || b.Namespace != l.Namespace || !velocityRecordID(b.ID) || !lowerHexFingerprint(b.Fingerprint) || b.Attempt == [32]byte{} || b.Position <= 0 || !scopeID(string(b.Operation)) || (b.Phase != BeforeCredential && b.Phase != BeforeReturn) || b.PolicyVersion == 0 || !velocityWireTime(b.PreparedAt) || !velocityWireTime(b.RecordedAt) || b.RecordedAt.Before(b.PreparedAt) || b.Window <= 0 || b.Window > time.Hour || b.Window%time.Microsecond != 0 || b.Limit == 0 || b.Limit > 120 || b.Outcome < VelocityHistoryPending || b.Outcome > VelocityHistoryUnknown || len(b.Targets) < 1 || len(b.Targets) > 4 {
+	if b.Tenant != l.Tenant || b.Namespace != l.Namespace || !velocityRecordID(b.ID) || !lowerHexFingerprint(b.Fingerprint) || b.Attempt == [32]byte{} || b.Position <= 0 || !scopeID(string(b.Operation)) || (b.Phase != BeforeCredential && b.Phase != BeforeReturn) || b.PolicyVersion == 0 || !velocityWireTime(b.PreparedAt) || !velocityWireTime(b.RecordedAt) || !velocityStampsOrdered(b.PreparedAt, b.RecordedAt) || b.Window <= 0 || b.Window > time.Hour || b.Window%time.Microsecond != 0 || b.Limit == 0 || b.Limit > 120 || b.Outcome < VelocityHistoryPending || b.Outcome > VelocityHistoryUnknown || len(b.Targets) < 1 || len(b.Targets) > 4 {
 		return false
 	}
 	seen := map[string]bool{}
