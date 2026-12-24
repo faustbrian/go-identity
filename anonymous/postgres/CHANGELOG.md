@@ -5,6 +5,15 @@
 - A guest deletion or upgrade whose guest session is unrecognized or expires
   before request-key preparation now reports `identity.ForbiddenError`
   (HTTP 403) instead of being redacted to unavailable (HTTP 503).
+- Fix: restoring a self-deletion admits an observation deadline up to
+  20 seconds plus `identity.MaximumStampLead` after its database-stamped
+  preparation time, as the deletion phase does.
+
+- Fix: self-deletion and upgrade judge the database-stamped preparation
+  time on the application clock, and the deletion observation ceiling on
+  database time, within `identity.MaximumStampLead`, so a database clock
+  leading or trailing the application no longer refuses them. Requires the
+  go-identity release with `DeadlineInstant`.
 
 - Keyed self-deletion now refuses an explicit policy Deny with
   `identity.ForbiddenError` (403) instead of a redacted 503; an authorization
