@@ -6,6 +6,14 @@ import (
 	identity "github.com/faustbrian/go-identity"
 )
 
+// evidenceRecordCeiling bounds an issued phone or CAPTCHA evidence record's
+// lifetime, expires_at minus issued_at. issued_at is database time and the
+// expiry derives from the application clock, so the two-minute ceiling admits
+// identity.MaximumStampLead. IssuedEvidenceClockLeadMigrationSource and
+// CaptchaIssuedEvidenceClockLeadMigrationSource move the table CHECKs to the
+// same bound.
+const evidenceRecordCeiling = 2*time.Minute + identity.MaximumStampLead
+
 // preparedBy reports whether a preparation time the application clock stamped
 // (risk.CounterCoordinator, the captcha issuer) is consistent with a database
 // instant: a counter charge's observed_at, the velocity journal's
