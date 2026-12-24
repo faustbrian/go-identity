@@ -112,8 +112,10 @@ func (p *firstPasswordPhase) current(ctx context.Context, w kernel.Work, c ident
 	if err != nil {
 		return err
 	}
-	scope := p.scope
-	scope.Now = now
+	scope, err := assessmentScope(p.scope, now, p.facts)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
 	assessment, err := p.service.c.Screening.Policy.AssessProtectedProviders(ctx, scope, p.facts)
 	if err != nil {
 		return err

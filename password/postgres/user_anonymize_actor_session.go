@@ -49,6 +49,13 @@ func (a userAnonymizeActorAdmission) factorDeadline() time.Time {
 	return a.factor.VerifiedAt.Add(userAnonymizeActorTOTPMaxAge)
 }
 
+// currentFactorTime judges the TOTP factor on the application clock. The
+// database clock stamps the factor's VerifiedAt, so it may lead now by at most
+// identity.MaximumStampLead; its deadline is judged no earlier than now.
 func (a userAnonymizeActorAdmission) currentFactorTime(now time.Time) bool {
-	return a.factor.FactorID == "" || !now.Before(a.factor.VerifiedAt) && now.Before(a.factorDeadline())
+	if a.factor.FactorID == "" {
+		return true
+	}
+	at, err := identity.DeadlineInstant(now, a.factor.VerifiedAt)
+	return err == nil && at.Before(a.factorDeadline())
 }

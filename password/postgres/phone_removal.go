@@ -398,7 +398,7 @@ func (s *phoneRemovalService) prepareRemoval(ctx context.Context, r phone.Remove
 		return nil, phone.ErrInvalidRemoval
 	}
 	intent := kernel.PhoneRemovalIntent{Change: identity.IdentifierChange{TenantID: r.TenantID, UserID: r.UserID, ID: r.IdentifierID, Action: identity.IdentifierRemove, ExpectedUserVersion: state.User.Version, ExpectedAuthorityVersion: state.AuthorityVersion, ExpectedIdentifierVersion: r.ExpectedIdentifierVersion, ExpectedVerificationVersion: r.ExpectedVerificationVersion}, CanonicalNumber: number.E164, NormalizationProfile: number.Profile.ID, NormalizationVersion: number.Profile.Version, Reason: string(r.Reason)}
-	if _, err := identity.ApplyIdentifierChange(state, intent.Change, time.Now().UTC()); err != nil {
+	if _, err := identity.ApplyIdentifierChange(state, intent.Change, verificationInstant(time.Now().UTC(), state)); err != nil {
 		return nil, err
 	}
 	fields, err := kernel.PhoneRemovalFields(intent)

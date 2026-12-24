@@ -62,7 +62,7 @@ func (r *Repository) generateResetCommandWithCollector(ctx context.Context, inpu
 	if scope.Operation != risk.Action(spec.Binding.OperationID) || scope.Tenant != string(spec.Binding.TenantID) || scope.Attempt != string(spec.Binding.CommandID) || admission.Check(ctx) != nil || admission.CheckAt(ctx, c.Now()) != nil {
 		return command, nil, password.ErrPasswordWork
 	}
-	if err := passwordResetOriginalIntent(intent, profile, original, grant, consumption, c.Now()); err != nil {
+	if err := passwordResetOriginalIntent(intent, profile, original, grant, consumption, grantInstant(c.Now(), grant)); err != nil {
 		return command, nil, err
 	}
 	// A verified grant from another proof must not authorize this input, even
@@ -96,7 +96,7 @@ func (r *Repository) generateResetCommandWithCollector(ctx context.Context, inpu
 	}
 	// Hash/provider latency cannot renew the grant, original risk facts or the
 	// signed predecessors. Generated material must use the selected owner policy.
-	if _, _, err := passwordResetOriginalMaterial(command, r.policy, profile, original, verified, consumption, c.Now()); err != nil {
+	if _, _, err := passwordResetOriginalMaterial(command, r.policy, profile, original, verified, consumption, grantInstant(c.Now(), verified)); err != nil {
 		return command, nil, err
 	}
 	if err := admission.Check(ctx); err != nil {

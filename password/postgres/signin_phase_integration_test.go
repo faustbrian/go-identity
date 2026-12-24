@@ -371,6 +371,10 @@ INSERT INTO authorization_subject_authorities VALUES('AAAAAAAAAAAAAAAAAAAAAQ','u
 		testPublicNativeSignin(t, ctx, pool, policy, crypto, hash, sessionConfig, profile)
 		return
 	}
+	if scenario == "public native across clocks" {
+		testPublicNativeSigninAcrossClocks(t, ctx, pool, policy, crypto, hash, sessionConfig, profile)
+		return
+	}
 	if scenario == "public native lifecycle position" {
 		testNativeSigninLifecyclePosition(t, ctx, pool, policy, crypto, hash, sessionConfig, profile, kernel.DirectoryAuthorityMigrationSource{Base: base, Version: 13, GlobalAuthorityID: "signin-deployment", TenantIDs: []identity.TenantID{signinTestTenant}})
 		return

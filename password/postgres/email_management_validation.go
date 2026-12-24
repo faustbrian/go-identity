@@ -140,7 +140,7 @@ func (s *EmailManagementService) ValidateManagedVerification(ctx context.Context
 		return false, identity.ForbiddenError{}
 	}
 	if spec.Binding.OperationID == "identity.email.change-request" {
-		previous, e := spec.ChangeProfile.SelectPrevious(state, spec.IdentifierID, s.primary.source.c.Coordinator.QueryPolicy.Clock.Now())
+		previous, e := spec.ChangeProfile.SelectPrevious(state, spec.IdentifierID, verificationInstant(s.primary.source.c.Coordinator.QueryPolicy.Clock.Now(), state))
 		if e != nil || previous != spec.Previous {
 			return false, identity.ForbiddenError{}
 		}
@@ -196,7 +196,7 @@ func (s *EmailManagementService) checkOriginalFactorSession(ctx context.Context,
 	got, err := json.Marshal(actual)
 	defer clear(got)
 	now := s.primary.source.c.Coordinator.QueryPolicy.Clock.Now()
-	lifetime, lifetimeErr := original.Session.Lifetime(now)
+	lifetime, lifetimeErr := original.Session.LifetimeAcross(now)
 	if err != nil || !bytes.Equal(want, got) || lifetimeErr != nil || !now.Before(lifetime.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
