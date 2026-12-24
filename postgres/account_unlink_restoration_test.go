@@ -50,7 +50,7 @@ func TestAccountUnlinkRestorationPreservesOriginalIntentAndEarliestAuthority(t *
 			s.Primary.Proof.ExpiresAt = time.Unix(1050, 0).Add(-time.Nanosecond)
 		},
 		func(s *identity.AccountUnlinkPreparationCommand) {
-			s.Primary.Proof.IssuedAt = time.Unix(990, 0).Add(identity.MaximumStampLead + time.Second)
+			s.Primary.Proof.IssuedAt = time.Unix(990, 0).Add(time.Second + identity.MaximumStampLead + time.Nanosecond)
 		},
 	} {
 		if _, _, err := c.prepareRestoredAccountUnlink(recordUnlinkPreparation(t, change, 1), generated, declaration, final); err == nil {
@@ -59,7 +59,9 @@ func TestAccountUnlinkRestorationPreservesOriginalIntentAndEarliestAuthority(t *
 	}
 	// The parent password proof is stamped on the verifying clock, which may
 	// lead the database-stamped child by identity.MaximumStampLead.
-	for _, lead := range []time.Duration{time.Second, 2 * time.Second, identity.MaximumStampLead} {
+	// The child stamp 990 is a reading in [990, 991) truncated: a parent
+	// 4.5s ahead of a reading at 990.9 leads the stamp by 5.4s.
+	for _, lead := range []time.Duration{time.Second, 2 * time.Second, identity.MaximumStampLead, 5400 * time.Millisecond, time.Second + identity.MaximumStampLead} {
 		parent := recordUnlinkPreparation(t, func(s *identity.AccountUnlinkPreparationCommand) {
 			s.Primary.Proof.IssuedAt = time.Unix(990, 0).Add(lead)
 		}, 1)
