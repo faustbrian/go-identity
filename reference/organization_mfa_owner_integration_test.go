@@ -166,7 +166,7 @@ func proveReferenceOrganizationMFAOwnerHTTPS(t *testing.T, ctx context.Context, 
 	}
 	// passwordProof asks the real password verification for h's session; it
 	// binds the browser device, which a pre-auth issue sets as a cookie.
-	passwordProof := func(h organizationTestHuman, action organization.Operation) (int, string) {
+	passwordProofDevice := func(h organizationTestHuman, action organization.Operation, device bool) (int, string) {
 		t.Helper()
 		issue, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/session/preauth-issue", bytes.NewReader([]byte(`{"method":"password"}`)))
 		if err != nil {
@@ -190,7 +190,11 @@ func proveReferenceOrganizationMFAOwnerHTTPS(t *testing.T, ctx context.Context, 
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", origin)
 		r.Header.Set("X-CSRF-Token", h.csrf)
-		for _, cookie := range append(slices.Clone(h.cookies), issued.Cookies()...) {
+		cookies := slices.Clone(h.cookies)
+		if device {
+			cookies = append(cookies, issued.Cookies()...)
+		}
+		for _, cookie := range cookies {
 			r.AddCookie(cookie)
 		}
 		response, err := transport.Do(r)
@@ -204,6 +208,9 @@ func proveReferenceOrganizationMFAOwnerHTTPS(t *testing.T, ctx context.Context, 
 			return response.StatusCode, ""
 		}
 		return response.StatusCode, verified.Proof.ProofID
+	}
+	passwordProof := func(h organizationTestHuman, action organization.Operation) (int, string) {
+		return passwordProofDevice(h, action, true)
 	}
 	code, created := mutate("/v1/organization/create", map[string]any{"name": "MFA Owner Organization", "slug": "mfa-owner-organization"}, "org-mfa-owner-create")
 	if code != http.StatusOK || !created.Committed {
@@ -283,5 +290,42 @@ func proveReferenceOrganizationMFAOwnerHTTPS(t *testing.T, ctx context.Context, 
 	var ownerRole, memberRole string
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT role FROM organization.memberships WHERE organization_id=$1 AND user_id=$2),(SELECT role FROM organization.memberships WHERE organization_id=$1 AND user_id=$3)`, string(org), string(owner.user), string(member.user)).Scan(&ownerRole, &memberRole); err != nil || ownerRole != "member" || memberRole != "owner" {
 		t.Fatal("ownership did not move", ownerRole, memberRole, err)
+	}
+	// A single-factor owner transfers to a TOTP-enrolled member with an
+	// ordinary password proof; the target's enrollment does not block it.
+	plain := registerReferenceOrganizationHuman(t, ctx, &transport, base, origin, features, workers, messages, "org-mfa-plain-owner")
+	code, own := mutateAs(plain, "/v1/organization/create", map[string]any{"name": "Plain Owner Organization", "slug": "plain-owner-organization"}, "org-mfa-plain-create")
+	if code != http.StatusOK || !own.Committed {
+		t.Fatal("a single-factor owner could not create an organization", code, own.Error)
+	}
+	code, joined := mutateAs(plain, "/v1/organization/member/add", map[string]any{"organizationID": own.OrganizationID, "userID": owner.user, "role": string(organization.RoleMember), "organizationVersion": own.AfterVersion, "memberVersion": 0}, "org-mfa-plain-add")
+	if code != http.StatusOK || !joined.Committed {
+		t.Fatal("a single-factor owner could not add the enrolled member", code, joined.Error)
+	}
+	// Without the browser device a password proof is never issued, so no
+	// transfer can present one.
+	if status, proof := passwordProofDevice(plain, organization.OwnerTransfer, false); status == http.StatusOK || proof != "" {
+		t.Fatal("a password proof was issued without the browser device", status)
+	}
+	status, plainProof := passwordProof(plain, organization.OwnerTransfer)
+	if plainProof == "" {
+		t.Fatal("a single-factor owner's password proof", status)
+	}
+	var plainVersion, enrolledVersion uint64
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT version FROM organization.memberships WHERE organization_id=$1 AND user_id=$2),(SELECT version FROM organization.memberships WHERE organization_id=$1 AND user_id=$3)`, string(own.OrganizationID), string(plain.user), string(owner.user)).Scan(&plainVersion, &enrolledVersion); err != nil {
+		t.Fatal("read membership versions", err)
+	}
+	handBody := map[string]any{"organizationID": own.OrganizationID, "targetUserID": owner.user, "organizationVersion": joined.AfterVersion, "sourceVersion": plainVersion, "targetVersion": enrolledVersion, "proofID": plainProof}
+	// The target is genuinely enrolled when the transfer runs.
+	var active int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT active_factors FROM identity_mfa.factor_authorities WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(owner.user)).Scan(&active); err != nil || active < 1 {
+		t.Fatal("the transfer target is not TOTP-enrolled", active, err)
+	}
+	code, handed := mutateAs(plain, "/v1/organization/owner-transfer", handBody, "org-mfa-plain-transfer")
+	if code != http.StatusOK || !handed.Committed {
+		t.Fatal("a single-factor owner could not transfer to a TOTP-enrolled member", code, handed.Error)
+	}
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT role FROM organization.memberships WHERE organization_id=$1 AND user_id=$2),(SELECT role FROM organization.memberships WHERE organization_id=$1 AND user_id=$3)`, string(own.OrganizationID), string(plain.user), string(owner.user)).Scan(&ownerRole, &memberRole); err != nil || ownerRole != "member" || memberRole != "owner" {
+		t.Fatal("ownership did not move to the enrolled member", ownerRole, memberRole, err)
 	}
 }
