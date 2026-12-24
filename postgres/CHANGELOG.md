@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeWebAuthnApplication` and `UserAnonymizePasskeyApplication`,
+  the kernel owner applications for the `webauthn` and `passkey` anonymization
+  consumers. Each records one authenticated, already-durable native
+  acknowledgement from its trusted same-primary completion source
+  (`ReadUserAnonymizeWebAuthnCompletion`, `ReadUserAnonymizePasskeyCompletion`)
+  and accepts not-applicable only as the native first checkpoint. Install
+  `UserAnonymizeConsumerOwnerMigrationSource` first.
+
 - Add `CoordinatorConfig.EraseAbortedPasswordPreparations`,
   `UserAnonymizeAbortedPasswordPreparationMigrationSource`,
   `RequireAbortedPasswordPreparationErasure` and
