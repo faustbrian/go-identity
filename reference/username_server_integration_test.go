@@ -415,7 +415,7 @@ func proveReferenceUsername(t *testing.T, ctx context.Context, f liveStores, fea
 				ExpectedIdentifierVersion, ExpectedVerificationVersion     uint64
 			}{
 				Origin: base, ReferenceOrigin: origin, Certificate: string(certificate), OriginalCookie: originalHeaders[0], CSRF: currentCSRF,
-				RequestKey: renameKey, ProofID: string(proof.Proof.ProofID), IdentifierID: string(identifier), Username: "renamed-name",
+				RequestKey: renameKey, ProofID: string(proof.Proof.ProofID), IdentifierID: string(identifier), Username: renamedName,
 				ExpectedIdentifierVersion: version, ExpectedVerificationVersion: verification,
 			})
 	}
