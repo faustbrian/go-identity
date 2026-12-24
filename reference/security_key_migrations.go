@@ -1,11 +1,13 @@
 package reference
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
 	identity "github.com/faustbrian/go-identity"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
+	passwordpg "github.com/faustbrian/go-identity/password/postgres"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	webauthnpg "github.com/faustbrian/go-webauthn/postgres"
 )
@@ -21,6 +23,10 @@ const (
 	securityKeyEnrollmentVersion = migrations.Version(50)
 	securityKeyIndexVersion      = migrations.Version(51)
 	securityKeyFactorVersion     = migrations.Version(52)
+	securityKeyPasswordNamespace = "identity_security_key_password"
+	// securityKeyPasswordVersion follows every password version the graph
+	// allocates (administrative password set is 10000).
+	securityKeyPasswordVersion = migrations.Version(10100)
 )
 
 // webauthnProtocolHistory is the one WebAuthn protocol history that passkeys
@@ -125,7 +131,45 @@ func (s StoreSet) securityKeyMigrationCatalog(ctx context.Context, catalog []mig
 	if err != nil {
 		return nil, err
 	}
-	return append(catalog, factors), nil
+	catalog = append(catalog, factors)
+	if s.state.features.securityKeyEnrollment == nil {
+		return catalog, nil
+	}
+	return securityKeyPasswordHistory(ctx, catalog)
+}
+
+// securityKeyPasswordHistory appends the security-key enrollment purpose to
+// the password one-use tuple after every selected password suffix. Native
+// validation authenticates each installed predecessor; a password history it
+// does not know is refused rather than composed.
+func securityKeyPasswordHistory(ctx context.Context, catalog []migrationHistory) ([]migrationHistory, error) {
+	const owner ModuleID = "identity/password/postgres"
+	var passwords []migrations.Migration
+	for _, h := range catalog {
+		if h.namespace == securityKeyPasswordNamespace {
+			return nil, identity.InvalidInputError{Field: "reference_security_key_password_history"}
+		}
+		for _, step := range h.history {
+			if h.owners[step.Version()] == owner {
+				passwords = append(passwords, step)
+			}
+		}
+	}
+	slices.SortFunc(passwords, func(a, b migrations.Migration) int { return cmp.Compare(a.Version(), b.Version()) })
+	if len(passwords) == 0 || passwords[len(passwords)-1].Version() >= securityKeyPasswordVersion {
+		return nil, identity.InvalidInputError{Field: "reference_security_key_password_history"}
+	}
+	steps, err := (passwordpg.SecurityKeyReauthenticationMigrationSource{Base: fixedMigrationSource(passwords), AddVersion: securityKeyPasswordVersion, ValidateVersion: securityKeyPasswordVersion + 1, CutoverVersion: securityKeyPasswordVersion + 2}).Load(ctx)
+	if err != nil {
+		return nil, identity.InvalidInputError{Field: "reference_security_key_password_history"}
+	}
+	steps = steps[len(passwords):]
+	h := migrationHistory{namespace: securityKeyPasswordNamespace, history: steps, owners: make(map[migrations.Version]ModuleID, len(steps)),
+		guards: []migrationGuard{{version: securityKeyPasswordVersion + 2, schema: "identity_password", constraints: []string{"reauthentication_records.reauthentication_consumption_complete"}, constraintValue: "identity.mfa.security-key-register-options"}}}
+	for _, step := range steps {
+		h.owners[step.Version()] = owner
+	}
+	return append(catalog, h), nil
 }
 
 // SecurityKeyMFAMigrations exposes the selected security-key factor history

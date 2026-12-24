@@ -192,6 +192,9 @@ func (h *mfaEnrollmentLifetimeHandler) ServeHTTP(w http.ResponseWriter, r *http.
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.WriteHeader(http.StatusServiceUnavailable)
 		body := "{\"enabled\":false,\"active\":false,\"commitOutcome\":\"none\",\"error\":\"unavailable\"}\n"
+		if h.operation == "identity.mfa.security-key-register-options" {
+			body = "{\"commitOutcome\":\"none\",\"error\":\"unavailable\"}\n"
+		}
 		if h.operation == "identity.mfa.totp-uri" {
 			body = "{\"disclosed\":false,\"commitOutcome\":\"none\",\"error\":\"unavailable\"}\n"
 		}

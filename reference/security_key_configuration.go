@@ -16,10 +16,12 @@ import (
 // MFA and WebAuthn histories, and gives administrative reset the native
 // WebAuthn store to revoke security-key credentials. PolicyID and
 // PolicyVersion identify the WebAuthn protocol store's command policy. It
-// selects no enrollment or sign-in route by itself.
+// selects no enrollment or sign-in route by itself; Enrollment selects native
+// security-key second-factor enrollment.
 type SecurityKeyConfiguration struct {
 	PolicyID      string
 	PolicyVersion uint64
+	Enrollment    *SecurityKeyEnrollmentConfiguration
 }
 
 // Format prevents accidental configuration disclosure.

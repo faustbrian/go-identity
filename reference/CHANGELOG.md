@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- SecurityKeyConfiguration.Enrollment selects native security-key
+  second-factor enrollment through the graph's password verification
+  owner, security-key WebAuthn store, shared FactorProfiles and counted
+  risk owner. FeatureSet.MFASecurityKeyEnrollment returns it. Its HTTP
+  field selects POST /v1/mfa/security-key-register-options. The selection
+  appends the security-key enrollment purpose to the password one-use
+  history at version 10100 (identity_security_key_password), after every
+  other password suffix; a password history the native source does not
+  know is refused.
+
 - In a password/TOTP graph, organization archive, restore and owner transfer
   admit TOTP-enrolled owners with an action-bound TOTP step-up proof. The MFA
   step-up must select those actions in `OrganizationActions` and share their

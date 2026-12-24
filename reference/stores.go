@@ -1382,6 +1382,9 @@ func (s StoreSet) Close(ctx context.Context) error {
 	if state.features != nil && state.features.httpMFADisable != nil {
 		state.features.httpMFADisable.rate.Close()
 	}
+	if state.features != nil {
+		state.features.securityKeyEnrollment.close()
+	}
 	if state.features != nil && state.features.httpMFAEnrollment != nil {
 		state.features.httpMFAEnrollment.rate.Close()
 		if state.features.httpMFAEnrollment.verifyRate != nil {

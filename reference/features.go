@@ -258,6 +258,7 @@ type featureState struct {
 	selfDeletion                          *selfDeletionState
 	email                                 *emailState
 	mfaEnrollment                         *mfaEnrollmentState
+	securityKeyEnrollment                 *securityKeyEnrollmentState
 	mfaOTPEnrollment                      *mfaOTPEnrollmentState
 	mfaListing                            *mfa.ListService
 	passwordChange                        *passwordChangeState
@@ -1824,6 +1825,15 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	if err != nil {
 		return err
 	}
+	securityKeyEnrollmentOwner, err := composeSecurityKeyEnrollment(c, d, passwordVerificationOwner, evaluator, s.httpRate)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !retainedResetHTTP {
+			securityKeyEnrollmentOwner.close()
+		}
+	}()
 	if userAnonymization != nil {
 		if userAnonymization.totpAbortedEnrollmentOutputCleanup != nil && mfaEnrollmentOwner != nil {
 			userAnonymization.totpAbortedEnrollmentOutputOwner = mfaEnrollmentOwner.enable
@@ -2298,6 +2308,7 @@ func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d Refere
 	s.features.adminPasswordSet = adminPasswordSet
 	s.features.adminMFAReset = adminMFAReset
 	s.features.securityKeys = c.SecurityKeys != nil
+	s.features.securityKeyEnrollment = securityKeyEnrollmentOwner
 	s.features.otpFactorStorage = c.installsOTPFactorStorage()
 	s.features.adminMFARecoveryIssue = adminMFARecoveryIssue
 	s.features.httpAdminMFARecoveryIssue = httpAdminMFARecoveryIssue
