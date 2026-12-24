@@ -110,7 +110,7 @@ func (p CommandCounterPolicy) Validate(command CounterCommand, scope Context, su
 		return ErrInvalidCounterCommand
 	}
 	b := command.state.binding
-	if primaryTime.Before(b.PreparedAt) || !primaryTime.Before(b.PreparedAt.Add(command.state.profile.EvidenceTTL)) {
+	if !counterEvidenceLive(primaryTime, b, command.state.profile.EvidenceTTL) {
 		return ErrInvalidCounterCommand
 	}
 	expected, err := p.Prepare(scope, subject, b.PreparedAt)

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	identity "github.com/faustbrian/go-identity"
 )
 
 func lockoutPolicyForTest(t *testing.T) LockoutPolicy {
@@ -49,7 +51,7 @@ func TestLockoutPreparationOwnsOriginalBoundedIntent(t *testing.T) {
 	if other.Validate(c, r, now) == nil {
 		t.Fatal("foreign policy accepted command")
 	}
-	for _, at := range []time.Time{now.Add(-time.Microsecond), now.Add(15 * time.Minute), now.Add(time.Nanosecond)} {
+	for _, at := range []time.Time{now.Add(-identity.MaximumStampLead - time.Microsecond), now.Add(15 * time.Minute), now.Add(time.Nanosecond)} {
 		if p.Validate(c, r, at) == nil {
 			t.Fatal("invalid or renewed preparation accepted")
 		}

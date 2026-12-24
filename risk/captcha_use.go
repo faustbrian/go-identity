@@ -68,7 +68,15 @@ func (s CaptchaEvidenceIssuer) PrecheckUse(ctx context.Context, original Captcha
 	if err := ctx.Err(); err != nil {
 		return CaptchaEvidenceUse{}, err
 	}
-	if evaluationTime(now, start, start, s.state.config.Timeout) != nil || start.Before(record.IssuedAt) || !now.Before(record.ExpiresAt) {
+	if evaluationTime(now, start, start, s.state.config.Timeout) != nil {
+		return CaptchaEvidenceUse{}, ErrInvalidEvidenceExecution
+	}
+	// record.IssuedAt is database time and start/now are the configured
+	// application clock: expiry is judged at the later instant.
+	if _, ok := judgedAt(start, record.IssuedAt); !ok {
+		return CaptchaEvidenceUse{}, ErrInvalidEvidenceExecution
+	}
+	if at, ok := judgedAt(now, record.IssuedAt); !ok || !at.Before(record.ExpiresAt) {
 		return CaptchaEvidenceUse{}, ErrInvalidEvidenceExecution
 	}
 	prepared := PreparedCaptchaEvidenceUse{Original: p, ConsumerCommandID: request.CommandID, ConsumerActor: request.Actor, EvidenceDigest: record.EvidenceDigest, IssuedAt: record.IssuedAt, CheckedAt: now.UTC(), ExpiresAt: record.ExpiresAt}
@@ -113,7 +121,7 @@ func (k EvidenceKey) RestoreCaptchaUse(p PreparedCaptchaEvidenceUse) (CaptchaEvi
 	if _, err := k.RestoreCaptchaIssue(p.Original); err != nil {
 		return CaptchaEvidenceUseClaim{}, ErrInvalidEvidenceExecution
 	}
-	if !validEvidenceCommandID(p.ConsumerCommandID) || p.ConsumerCommandID == p.Original.Binding.CommandID || !scopeID(p.ConsumerActor) || p.Original.Binding.Replay.Flow.Kind == FlowAdministrator && p.ConsumerActor != p.Original.Binding.Replay.Flow.Actor || p.EvidenceDigest == ([32]byte{}) || !databaseEvidenceTime(p.IssuedAt) || !databaseEvidenceTime(p.ExpiresAt) || p.ExpiresAt != p.Original.ExpiresAt || p.IssuedAt.Before(p.Original.PreparedAt) || !p.ExpiresAt.After(p.IssuedAt) || !validTime(p.CheckedAt) || p.CheckedAt.Location() != time.UTC || p.CheckedAt.Before(p.IssuedAt) || !p.CheckedAt.Before(p.ExpiresAt) {
+	if !validEvidenceCommandID(p.ConsumerCommandID) || p.ConsumerCommandID == p.Original.Binding.CommandID || !scopeID(p.ConsumerActor) || p.Original.Binding.Replay.Flow.Kind == FlowAdministrator && p.ConsumerActor != p.Original.Binding.Replay.Flow.Actor || p.EvidenceDigest == ([32]byte{}) || !databaseEvidenceTime(p.IssuedAt) || !databaseEvidenceTime(p.ExpiresAt) || p.ExpiresAt != p.Original.ExpiresAt || !captchaUseClocksConsistent(p) || !p.ExpiresAt.After(p.IssuedAt) || !validTime(p.CheckedAt) || p.CheckedAt.Location() != time.UTC || !p.CheckedAt.Before(p.ExpiresAt) {
 		return CaptchaEvidenceUseClaim{}, ErrInvalidEvidenceExecution
 	}
 	want := captchaUseSignature(k, p)
@@ -163,7 +171,11 @@ func (c CaptchaEvidenceUseClaim) Prepared() PreparedCaptchaEvidenceUse {
 // Validate enforces the unchanged exclusive interval only, not current authority
 // or row state. Historical restoration cannot renew CheckedAt or ExpiresAt.
 func (c CaptchaEvidenceUseClaim) Validate(now time.Time) error {
-	if c.state == nil || !validTime(now) || now.Before(c.state.CheckedAt) || !now.Before(c.state.ExpiresAt) {
+	if c.state == nil || !validTime(now) {
+		return ErrInvalidEvidenceExecution
+	}
+	// CheckedAt is application time and now is database time.
+	if at, ok := judgedAt(now, c.state.CheckedAt); !ok || !at.Before(c.state.ExpiresAt) {
 		return ErrInvalidEvidenceExecution
 	}
 	return nil
@@ -222,3 +234,12 @@ func (CaptchaEvidenceUseClaim) MarshalJSON() ([]byte, error) { return nil, ErrSe
 
 // MarshalText rejects authenticated native custody serialization.
 func (CaptchaEvidenceUseClaim) MarshalText() ([]byte, error) { return nil, ErrSensitiveSerialization }
+
+// captchaUseClocksConsistent orders a use's stamps only within
+// identity.MaximumStampLead: PreparedAt and CheckedAt are application time,
+// IssuedAt is database time.
+func captchaUseClocksConsistent(p PreparedCaptchaEvidenceUse) bool {
+	_, issued := judgedAt(p.IssuedAt, p.Original.PreparedAt)
+	_, checked := judgedAt(p.CheckedAt, p.IssuedAt)
+	return issued && checked
+}
