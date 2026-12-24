@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Session anonymization completion now returns a recorded acknowledgement
+  even when a hold was placed after it; a hold blocks only a first erasure.
+
 - Security-key password MFA sessions read through the security-key factor
   reader and revoke-one fences the security-key factor. MFA management
   actions and session rotation refuse security-key sessions explicitly.

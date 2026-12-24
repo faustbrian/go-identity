@@ -88,7 +88,8 @@ func NewAnonymizedSessionCompletion(pool *database.Pool, config SessionAnonymiza
 
 // Complete records the first and only session checkpoint for an exact admitted
 // generation after all current session-owned payloads are gone. It never trusts
-// a previous worker's drained count. A hold or remaining data leaves the scope
+// a previous worker's drained count. A recorded acknowledgement is returned
+// even under a later hold; otherwise a hold or remaining data leaves the scope
 // pending. Cache acknowledgement and terminal account state remain separate.
 func (s *AnonymizedSessionCompletion) Complete(ctx context.Context, scope kernel.UserAnonymizeCascadeScope) (SessionAnonymizationCompletionResult, error) {
 	var zero SessionAnonymizationCompletionResult
@@ -110,18 +111,19 @@ func (s *AnonymizedSessionCompletion) Complete(ctx context.Context, scope kernel
 	if err != nil {
 		return zero, err
 	}
-	if admission.Held {
-		if err := call.Err(); err != nil {
-			return zero, readError(call, err)
-		}
-		return SessionAnonymizationCompletionResult{State: SessionAnonymizationHeld}, nil
-	}
+	// A hold blocks a first erasure but never hides a committed one.
 	prior, err := s.read(call, tx, scope)
 	if err == nil {
 		return SessionAnonymizationCompletionResult{State: SessionAnonymizationApplied, Acknowledgement: prior}, nil
 	}
 	if !errors.Is(err, ErrRecordAbsent) {
 		return zero, err
+	}
+	if admission.Held {
+		if err := call.Err(); err != nil {
+			return zero, readError(call, err)
+		}
+		return SessionAnonymizationCompletionResult{State: SessionAnonymizationHeld}, nil
 	}
 	remaining, err := hasAnonymizedSessionResidue(call, tx, s.config, scope)
 	if err != nil {

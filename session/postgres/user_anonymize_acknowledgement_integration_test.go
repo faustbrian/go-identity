@@ -95,6 +95,12 @@ func TestAnonymizedSessionCompletionChecksCurrentResidueAndCommitsOnce(t *testin
 		!first.result.Acknowledgement.Valid() || first.result.Acknowledgement.Record() != second.result.Acknowledgement.Record() {
 		t.Fatal("concurrent deliveries must return only the original applied acknowledgement", first.err, second.err)
 	}
+	// A hold placed after the acknowledgement never hides it.
+	setHold(true)
+	if got, err := worker.Complete(ctx, scope); err != nil || got.State != SessionAnonymizationApplied || got.Acknowledgement.Record() != first.result.Acknowledgement.Record() {
+		t.Fatal("a hold after the acknowledgement hid the committed completion", got.State, err)
+	}
+	setHold(false)
 	_, err = pool.Raw().Exec(ctx, `UPDATE session_store.user_anonymize_acknowledgements
  SET occurred_at=occurred_at+interval '1 second' WHERE tenant_id=$1 AND cascade_id=$2 AND generation=1`, tenant, string(cascade))
 	var pgErr *pgconn.PgError
