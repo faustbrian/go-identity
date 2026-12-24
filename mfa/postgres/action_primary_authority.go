@@ -167,3 +167,39 @@ func RequireActionPrimaryTOTPFactors(ctx context.Context, w kernel.Work, owner k
 	}
 	return ctx.Err()
 }
+
+// RequireOwnerTransferFactors is RequireActionPrimaryFactors for a
+// single-factor owner's ownership transfer to any member: in canonical subject
+// order it requires the actor's known-empty factor generation (bound as
+// action-primary.actor-factor-version) and fences the target's exact factor
+// generation (action-primary.target-factor-version) whether or not the target
+// is enrolled. A transfer moves no factor or credential of either subject.
+// Locks last until Work closes; propagate every error to abort.
+func RequireOwnerTransferFactors(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, command identity.Command, actorVersion, targetVersion uint64) error {
+	if ctx == nil || owner == nil {
+		return invalidAuthority()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s, ok := command.Feature()
+	b, f, _, err := w.FeatureScope(owner)
+	if err != nil || !ok || b != s.Binding || s.Operation.OperationID != "identity.organization.owner-transfer" {
+		return invalidAuthority()
+	}
+	subjects, err := actionPrimaryFactorSubjects(s, f, actorVersion, targetVersion)
+	if err != nil {
+		return err
+	}
+	for _, subject := range subjects {
+		if string(subject.user) == string(b.ActorID) {
+			_, err = readKnownEmptyFactors(ctx, w, b, subject.user, subject.version)
+		} else {
+			_, err = readFactorAuthority(ctx, w, b, subject.user, subject.version)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}

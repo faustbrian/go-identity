@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `RequireOwnerTransferFactors`: a single-factor owner's transfer
+  requires the actor's known-empty factor generation and fences the
+  target's exact generation whether or not the target is enrolled.
+
 - A committed verify retry whose retained digest cannot be read answers an
   unknown outcome with UnavailableError instead of a conflict, and a refused
   attempt prefers the replay of a concurrent same-command commit. The
@@ -38,6 +42,7 @@
   refuses startup when the installed constraint does not admit it.
 - The OAuth continuation's origin must be the challenge's required record,
   the sealed signin command.
+||||||| parent of 70e69a61 (feat(mfa/postgres): fence enrolled transfer targets)
 
 - Add `TOTPActiveStepUpConfig.OrganizationActions`,
   `NewOrganizationActionFactorSource`, `OrganizationActionFactorMigrationSource`,
