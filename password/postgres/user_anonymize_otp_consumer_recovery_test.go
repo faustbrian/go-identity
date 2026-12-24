@@ -22,6 +22,7 @@ func TestPasswordOTPConsumerRecoverersRefuseWithoutComposition(t *testing.T) {
 		}
 	}
 	var invalid identity.InvalidInputError
+	//glippy:ignore nil-flow -- this test proves an uncomposed recoverer refuses before touching the transaction.
 	if _, err := (*KeyedFirstPasswordService)(nil).RecoverUserAnonymizeOTPConsumer(context.Background(), nil, kernel.UserAnonymizeCascadeScope{}, "", kernel.UserAnonymizeConsumerSelection{}, nil); !errors.As(err, &invalid) {
 		t.Fatal("an uncomposed first password recoverer ran recovery", err)
 	}

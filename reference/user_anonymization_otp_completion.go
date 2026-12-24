@@ -126,7 +126,7 @@ func (f FeatureSet) UserAnonymizationOTPCompletion() (*UserAnonymizationOTPCompl
 	if f.state.closed || f.state.features == nil || !f.state.features.composed || f.state.features.userAnonymizationOTP == nil {
 		return nil, identity.UnavailableError{}
 	}
-	return &UserAnonymizationOTPCompletionWorker{service: UserAnonymizationService{state: f.state}}, nil
+	return &UserAnonymizationOTPCompletionWorker{service: UserAnonymizationService(f)}, nil
 }
 
 // Complete erases the anonymized user's OTP custody and records the
@@ -183,6 +183,7 @@ func (w *UserAnonymizationOTPCompletionWorker) settle(ctx context.Context, n *us
 		return identity.UnavailableError{}
 	}
 	pending, err := n.completion.ReadUserAnonymizePendingConsumers(call, tx, scope, 16)
+	//glippy:ignore context/no-background -- release the pending-consumer read transaction even after caller cancellation.
 	release, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	_ = tx.Rollback(release)
 	stop()
@@ -209,6 +210,7 @@ func (w *UserAnonymizationOTPCompletionWorker) recoverOne(ctx context.Context, n
 		return identity.UnavailableError{}
 	}
 	defer func() {
+		//glippy:ignore context/no-background -- release the recovery transaction even after caller cancellation.
 		release, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer stop()
 		_ = tx.Rollback(release)
