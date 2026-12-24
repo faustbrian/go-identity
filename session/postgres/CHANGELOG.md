@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Revoke-one carries a different password MFA caller as a compact
+  reference (session ID, version and canonical record digest) when both
+  records exceed the command's field bound. Work re-reads the caller,
+  requires its exact version and digest, and repeats the caller checks;
+  the final commit check resolves it again.
+- RevokeSetExecutorConfig.MFAPassword admits password MFA callers to
+  revoke-other and revoke-all. The caller's directory, credential, policy
+  and recorded factor are fenced in Work, and the successor keeps its MFA
+  authentication.
+
 - Add `OrganizationDeletionSessionConsumer`, the session consumer of an
   organization deletion. Inside the caller's transaction it revokes, in
   bounded passes, the active sessions whose active organization is the

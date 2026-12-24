@@ -78,6 +78,11 @@ func (r *Repository) checkCanonicalRevokeOneCommit(ctx context.Context, w kernel
 	}
 	bounded, stop := context.WithTimeout(ctx, r.maximumDuration)
 	defer stop()
+	if source.reference != nil {
+		if err := r.resolveRevokeCallerReference(bounded, w, b, one.target, source); err != nil {
+			return err
+		}
+	}
 	for _, record := range []session.Session{source.record, one.target} {
 		if err := r.requireRevokeRecordAuthority(bounded, w, record, b); err != nil {
 			return err

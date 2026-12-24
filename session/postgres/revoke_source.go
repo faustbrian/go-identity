@@ -3,6 +3,8 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +18,18 @@ type revokeSource struct {
 	record session.Session
 	until  time.Time
 	csrf   bool
+	// reference names a caller record too large to carry beside its target.
+	// Work re-reads it and requires its exact version and canonical digest
+	// before record is set; until then record is zero.
+	reference *revokeCallerReference
+}
+
+// revokeCallerReference is the compact original caller: its session, exact
+// version and the SHA-256 digest of its canonical stored record.
+type revokeCallerReference struct {
+	sessionID string
+	version   uint64
+	digest    [32]byte
 }
 
 // MapRevokeOneRequest freezes both original caller and target, including the
@@ -47,10 +61,24 @@ func MapRevokeOneRequest(request session.RevokeOneRequest) (identity.Command, er
 		// reference. Never alias independently different source/target records.
 		a, _, ae := encodeRecord(request.Caller())
 		z, _, ze := encodeRecord(one.target)
-		if ae != nil || ze != nil || !bytes.Equal(a, z) {
+		if ae != nil || ze != nil {
 			return identity.Command{}, session.ErrInvalidSessionCommand
 		}
-		projection.Fields = append(projection.Fields, identity.FeatureField{Name: "caller.same-target", Value: identity.FeatureValue{Kind: identity.FeatureBool, Bool: true}})
+		if bytes.Equal(a, z) {
+			projection.Fields = append(projection.Fields, identity.FeatureField{Name: "caller.same-target", Value: identity.FeatureValue{Kind: identity.FeatureBool, Bool: true}})
+		} else {
+			// A different MFA caller is retained as a compact reference that
+			// the protected Work re-reads and fences against its exact record.
+			spec, err := request.Caller().Bindings()
+			if err != nil {
+				return identity.Command{}, session.ErrInvalidSessionCommand
+			}
+			digest := sha256.Sum256(a)
+			projection.Fields = append(projection.Fields,
+				identity.FeatureField{Name: "caller.reference.session-id", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: spec.SessionID}},
+				identity.FeatureField{Name: "caller.reference.version", Value: identity.FeatureValue{Kind: identity.FeatureUint64, Uint64: spec.Version}},
+				identity.FeatureField{Name: "caller.reference.digest", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: digest[:]}})
+		}
 	} else {
 		for _, f := range source.Fields {
 			f.Name = "caller." + f.Name
@@ -96,8 +124,26 @@ func nativeRevokeIntentFor(command identity.Command, operation identity.FeatureO
 	hasUntil := false
 	csrf := false
 	sameTarget := false
+	var reference revokeCallerReference
+	referenced := 0
 	for _, f := range projection.Fields {
-		if f.Name == "caller.same-target" {
+		if f.Name == "caller.reference.session-id" {
+			if f.Value.Kind != identity.FeatureText || f.Value.Text == "" {
+				return fail()
+			}
+			reference.sessionID, referenced = f.Value.Text, referenced+1
+		} else if f.Name == "caller.reference.version" {
+			if f.Value.Kind != identity.FeatureUint64 || f.Value.Uint64 == 0 {
+				return fail()
+			}
+			reference.version, referenced = f.Value.Uint64, referenced+1
+		} else if f.Name == "caller.reference.digest" {
+			if f.Value.Kind != identity.FeatureBytes || len(f.Value.Bytes) != sha256.Size {
+				return fail()
+			}
+			copy(reference.digest[:], f.Value.Bytes)
+			referenced++
+		} else if f.Name == "caller.same-target" {
 			if f.Value.Kind != identity.FeatureBool || !f.Value.Bool {
 				return fail()
 			}
@@ -143,6 +189,13 @@ func nativeRevokeIntentFor(command identity.Command, operation identity.FeatureO
 	}
 	one, _ := revokeOneCommandScope(native)
 	b, record := one.binding, one.target
+	if referenced != 0 {
+		dest, _ := record.Bindings()
+		if referenced != 3 || sameTarget || len(caller.Fields) != 0 || !hasUntil || reference.sessionID == dest.SessionID || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(dest.UserID) {
+			return fail()
+		}
+		return native, &revokeSource{until: until, csrf: csrf, reference: &reference}, nil
+	}
 	if len(caller.Fields) == 0 && !hasUntil {
 		if sameTarget {
 			return fail()
@@ -200,6 +253,11 @@ func (r *Repository) requireRevokeSource(ctx context.Context, w kernel.Work, b i
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.maximumDuration)
 	defer cancel()
+	if source.reference != nil {
+		if err := r.resolveRevokeCallerReference(ctx, w, b, target, source); err != nil {
+			return err
+		}
+	}
 	spec, _ := source.record.Bindings()
 	if err := r.requireRevokeRecordAuthority(ctx, w, source.record, b); err != nil {
 		return err
@@ -255,5 +313,64 @@ func (r *Repository) requireRevokeSource(ctx context.Context, w kernel.Work, b i
 	if !now.Before(source.until) || source.until.After(now.Add(20*time.Second)) {
 		return identity.ForbiddenError{}
 	}
+	return nil
+}
+
+// resolveRevokeCallerReference re-reads a referenced caller record and
+// requires its exact version and canonical digest, then repeats the checks
+// the decoder applies to a carried caller: same audience and actor, a live
+// lifetime covering the original deadline, CSRF state when required and the
+// caller's own admission. The read takes no lock; the ordered row locks and
+// RequireSession that follow re-verify the full stored record.
+func (r *Repository) resolveRevokeCallerReference(ctx context.Context, w kernel.Work, b identity.CommandBinding, target session.Session, source *revokeSource) error {
+	ref := source.reference
+	rows, err := w.Query(ctx, `SELECT record::text FROM `+r.schema+`.sessions WHERE tenant_id=$1 AND user_id=$2 AND session_id=$3 AND version=$4::numeric AND state='active'`, string(b.TenantID), string(b.UserID), ref.sessionID, strconv.FormatUint(ref.version, 10))
+	if err != nil {
+		return err
+	}
+	var wire string
+	found := 0
+	for rows.Next() {
+		found++
+		if err = rows.Scan(&wire); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	if found != 1 {
+		return identity.ForbiddenError{}
+	}
+	record, err := decodeRecord([]byte(wire))
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	canonical, _, err := encodeRecord(record)
+	if err != nil || sha256.Sum256(canonical) != ref.digest {
+		return identity.ForbiddenError{}
+	}
+	spec, _ := record.Bindings()
+	dest, _ := target.Bindings()
+	if spec.SessionID != ref.sessionID || spec.Version != ref.version || spec.TenantID != b.TenantID || spec.UserID != b.UserID || spec.Audience != dest.Audience || string(b.ActorID) != string(spec.UserID) {
+		return identity.ForbiddenError{}
+	}
+	life, err := record.Lifetime(spec.LastActivityAt)
+	if err != nil || !source.until.After(spec.LastActivityAt) || source.until.After(life.ExpiresAt) {
+		return identity.ForbiddenError{}
+	}
+	if source.csrf {
+		if _, err := record.CSRFState().Bindings(); err != nil {
+			return identity.ForbiddenError{}
+		}
+	}
+	if _, err := r.revokeRecordAdmission(record, b); err != nil {
+		return err
+	}
+	source.record = record
 	return nil
 }

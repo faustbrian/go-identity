@@ -46,7 +46,8 @@ func (r *Repository) validateCanonicalRevokeOnePlan(command identity.Command, p 
 
 func (r *Repository) validateRevokeOneScope(one revokeOneScope, source *revokeSource, p kernel.CommandPlan) error {
 	spec, _ := one.target.Bindings()
-	if source != nil {
+	// A referenced caller is admitted in Work once its record is re-read.
+	if source != nil && source.reference == nil {
 		if _, err := r.revokeRecordAdmission(source.record, one.binding); err != nil {
 			return err
 		}

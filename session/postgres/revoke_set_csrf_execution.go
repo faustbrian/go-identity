@@ -99,6 +99,9 @@ func cookieRevokeSetSuccessor(source session.Session, csrf *revokeCSRFInput) (se
 	if continuation, ok := source.CredentialContinuation(); ok {
 		return session.NewContinuedPasswordSession(spec, state, continuation)
 	}
+	if factor := source.MFAAuthentication(); factor != (session.MFAAuthentication{}) {
+		return passwordMFASetSuccessor(spec, factor, state)
+	}
 	return session.NewSessionWithCSRF(spec, state)
 }
 

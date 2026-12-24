@@ -22,6 +22,9 @@ import (
 type RevokeSetExecutorConfig struct {
 	Execution IssueExecutorConfig
 	Sessions  *session.SessionService
+	// MFAPassword admits password MFA callers (TOTP, OTP, recovery-code and
+	// security-key). Their recorded factor is fenced in the set's Work.
+	MFAPassword *IdentifierAdmissionConfig
 }
 
 // RevokeSetExecutor owns native bulk execution and scoped historical result
@@ -45,6 +48,14 @@ func NewRevokeSetExecutor(pool *database.Pool, c RevokeSetExecutorConfig) (*Revo
 	owned, err := newOwnedSessionExecution(pool, c.Execution, false)
 	if err != nil {
 		return nil, err
+	}
+	if p := c.MFAPassword; p != nil {
+		base := c.Execution.Profile
+		if !p.valid() || p.AuthenticationMethod != "password" || p.CredentialKind != identity.CredentialPassword || p.CredentialOwner != "identity/password" || p.GlobalAuthorityID != base.GlobalAuthorityID || p.PolicyNamespace != base.PolicyNamespace || p.Audience != base.Audience {
+			return nil, session.ErrInvalidInput
+		}
+		copied := *p
+		owned.native.revokeMFAPassword = &copied
 	}
 	return &RevokeSetExecutor{owned, c.Sessions}, nil
 }

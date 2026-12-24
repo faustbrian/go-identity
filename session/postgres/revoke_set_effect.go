@@ -26,7 +26,12 @@ func (r *Repository) validateRevokeSetPlan(command identity.Command, p kernel.Co
 	set, _ := native.RevokeSet()
 	spec, _ := set.Caller.Bindings()
 	op, _ := command.Feature()
-	if _, _, _, err = sessionAdmissionBindings(IdentifierAdmissionConfig(*r.issueAdmission), set.Caller, set.Binding, spec.SessionID, spec.Version); err != nil {
+	if set.Caller.MFAAuthentication() != (session.MFAAuthentication{}) {
+		// An MFA caller is admitted by its own record and factor in Work.
+		if _, err = r.revokeRecordAdmission(set.Caller, set.Binding); err != nil {
+			return err
+		}
+	} else if _, _, _, err = sessionAdmissionBindings(IdentifierAdmissionConfig(*r.issueAdmission), set.Caller, set.Binding, spec.SessionID, spec.Version); err != nil {
 		return err
 	}
 	if p.Feature == nil || p.Feature.Contributor != r.Descriptor() || p.Feature.Operation != op.Operation || p.SubjectType != "session" || p.Capability != nil || p.Lifecycle == nil || p.Lifecycle.EventType != "session.set-revoked.v1" || p.Lifecycle.BeforeVersion != spec.Version || p.Lifecycle.AfterVersion != spec.Version+1 || len(p.Audits) != 1 {
@@ -61,18 +66,26 @@ func (r *Repository) applyRevokeSet(ctx context.Context, w kernel.Work, set sess
 	}
 	bounded, stop := context.WithTimeout(ctx, r.maximumDuration)
 	defer stop()
-	directory, credential, policy, err := sessionAdmissionBindings(IdentifierAdmissionConfig(*r.issueAdmission), set.Caller, b, spec.SessionID, spec.Version)
-	if err != nil {
-		return identity.FeatureReceipt{}, err
-	}
-	if err = w.RequireActiveDirectoryAuthority(bounded, r, directory); err != nil {
-		return identity.FeatureReceipt{}, err
-	}
-	if _, err = w.RequireActiveCredential(bounded, r, credential); err != nil {
-		return identity.FeatureReceipt{}, err
-	}
-	if err = w.RequireActiveUserAuthorization(bounded, r, policy); err != nil {
-		return identity.FeatureReceipt{}, err
+	if set.Caller.MFAAuthentication() != (session.MFAAuthentication{}) {
+		// The caller's directory, credential, policy and recorded factor,
+		// exactly as revoke-one fences an MFA record.
+		if err = r.requireRevokeRecordAuthority(bounded, w, set.Caller, b); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+	} else {
+		directory, credential, policy, admitErr := sessionAdmissionBindings(IdentifierAdmissionConfig(*r.issueAdmission), set.Caller, b, spec.SessionID, spec.Version)
+		if admitErr != nil {
+			return identity.FeatureReceipt{}, admitErr
+		}
+		if err = w.RequireActiveDirectoryAuthority(bounded, r, directory); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+		if _, err = w.RequireActiveCredential(bounded, r, credential); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+		if err = w.RequireActiveUserAuthorization(bounded, r, policy); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	original, _, err := encodeRecord(set.Caller)
 	if err != nil {
@@ -234,10 +247,25 @@ func revokeSetSuccessor(source session.Session) (session.Session, error) {
 	if continuation, ok := source.CredentialContinuation(); ok {
 		return session.NewContinuedPasswordSession(spec, csrf, continuation)
 	}
+	if factor := source.MFAAuthentication(); factor != (session.MFAAuthentication{}) {
+		return passwordMFASetSuccessor(spec, factor, csrf)
+	}
 	if csrf != (session.CSRFState{}) {
 		return session.NewSessionWithCSRF(spec, csrf)
 	}
 	return session.NewSession(spec)
+}
+
+// passwordMFASetSuccessor keeps a password MFA caller's original factor
+// authentication on its revoke-set successor; only the version advances.
+func passwordMFASetSuccessor(spec session.SessionSpec, factor session.MFAAuthentication, csrf session.CSRFState) (session.Session, error) {
+	if spec.Authentication.Kind != session.AuthenticationVerified || spec.Authentication.Proof.Method != "password" {
+		return session.Session{}, session.ErrInvalidSessionCommand
+	}
+	if csrf != (session.CSRFState{}) {
+		return session.NewSessionWithPasswordMFAAndCSRF(spec, factor, csrf)
+	}
+	return session.NewSessionWithPasswordMFA(spec, factor)
 }
 
 func checkSetDeadline(ctx context.Context, w kernel.Work, caller session.Session, until time.Time) error {
