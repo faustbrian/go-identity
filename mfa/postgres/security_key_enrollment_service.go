@@ -424,17 +424,9 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 	p.input = &input
 	out.CommandID, out.FactorID = id, input.FactorID
 	q := identity.RecoveryQuery{CommandID: id, TenantID: r.TenantID, UserID: user, ActorID: identity.ActorID(user), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, RecordID: input.FactorID}
-	receipt, found, err := securityKeyMetadata(ctx, coordinator, q, r.Caller)
-	if found {
-		if receipt.Outcome == identity.CommitOutcomeCommitted && err == nil {
-			if retained, readErr := p.retainedDigest(ctx, id); readErr != nil || retained != digest {
-				return SecurityKeyVerifyResult{CommandID: id}, identity.ConflictError{CommandID: id}
-			}
-		}
-		out.Replayed, out.Outcome = true, receipt.Outcome
-		return out, err
-	}
-	if err != nil {
+	if replay, found, err := p.replay(ctx, q, digest); found {
+		return replay, err
+	} else if err != nil {
 		return out, err
 	}
 	out.Outcome = identity.CommitOutcomeUnknown
@@ -466,17 +458,52 @@ func (s *SecurityKeyEnrollmentService) VerifyEnrollment(ctx context.Context, r S
 	if p.result.Outcome != 0 {
 		out.Outcome = p.result.Outcome
 	}
-	if p.runErr != nil {
-		return out, p.runErr
+	err = p.runErr
+	if err == nil && nativeErr != nil {
+		err = securityKeyProtocolError(nativeErr)
 	}
-	if nativeErr != nil {
-		return out, securityKeyProtocolError(nativeErr)
+	var refused identity.ForbiddenError
+	var denied identity.ProofDeniedError
+	if errors.As(err, &refused) || errors.As(err, &denied) {
+		// A concurrent attempt under the same command may have committed and
+		// consumed the ceremony first; its outcome wins over this refusal.
+		if replay, found, replayErr := p.replay(ctx, q, digest); found {
+			return replay, replayErr
+		}
+	}
+	if err != nil {
+		return out, err
 	}
 	if out.Outcome != identity.CommitOutcomeCommitted {
 		return out, identity.UnknownCommitError{CommandID: id}
 	}
 	out.Activated = true
 	return out, nil
+}
+
+// replay observes an existing verify command for this caller. found=false
+// means the command was never admitted. A committed command answers only a
+// request matching the digest its activation retained: a missing row, a NULL
+// digest or another request conflicts, and an unreadable digest is unknown
+// (repeat the same request), never a conflict.
+func (p *securityKeyActivationPhase) replay(ctx context.Context, q identity.RecoveryQuery, digest [32]byte) (SecurityKeyVerifyResult, bool, error) {
+	out := SecurityKeyVerifyResult{CommandID: q.CommandID, FactorID: q.RecordID}
+	receipt, found, err := securityKeyMetadata(ctx, p.coordinator, q, p.request.Caller)
+	if !found {
+		return out, false, err
+	}
+	if receipt.Outcome == identity.CommitOutcomeCommitted && err == nil {
+		retained, readErr := p.retainedDigest(ctx, q.CommandID)
+		var refused identity.ForbiddenError
+		switch {
+		case readErr != nil && !errors.As(readErr, &refused):
+			return SecurityKeyVerifyResult{CommandID: q.CommandID, Outcome: identity.CommitOutcomeUnknown}, true, readErr
+		case readErr != nil, retained != digest:
+			return SecurityKeyVerifyResult{CommandID: q.CommandID}, true, identity.ConflictError{CommandID: q.CommandID}
+		}
+	}
+	out.Replayed, out.Outcome = true, receipt.Outcome
+	return out, true, err
 }
 
 // securityKeyVerifyDigest is a verify request's retained intent: the

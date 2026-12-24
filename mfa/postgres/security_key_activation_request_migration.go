@@ -57,4 +57,5 @@ func (s SecurityKeyActivationRequestMigrationSource) Load(ctx context.Context) (
 	return append(append([]migrations.Migration(nil), history...), step), nil
 }
 
-const securityKeyActivationRequestSQL = `ALTER TABLE identity_mfa.security_key_factors ADD COLUMN activation_request_digest bytea CHECK(activation_request_digest IS NULL OR octet_length(activation_request_digest)=32);`
+const securityKeyActivationRequestSQL = `SET LOCAL lock_timeout = '5s';
+ALTER TABLE identity_mfa.security_key_factors ADD COLUMN activation_request_digest bytea CHECK(activation_request_digest IS NULL OR octet_length(activation_request_digest)=32);`

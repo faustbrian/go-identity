@@ -24,7 +24,7 @@ func TestSecurityKeyActivationRequestMigrationAppendsAfterFactors(t *testing.T) 
 		}
 	}
 	step := after[len(before)]
-	if step.Version() != 9 || step.DownSQL() != "" || !strings.Contains(step.UpSQL(), "ADD COLUMN activation_request_digest bytea") || !strings.Contains(step.UpSQL(), "octet_length(activation_request_digest)=32") {
+	if step.Version() != 9 || step.DownSQL() != "" || !strings.Contains(step.UpSQL(), "ADD COLUMN activation_request_digest bytea") || !strings.Contains(step.UpSQL(), "octet_length(activation_request_digest)=32") || !strings.HasPrefix(step.UpSQL(), "SET LOCAL lock_timeout") {
 		t.Fatal("retained request digest step changed shape")
 	}
 	for _, source := range []SecurityKeyActivationRequestMigrationSource{{}, {Base: pending, Version: 9}, {Base: factors, Version: 8}, {Base: factors}} {

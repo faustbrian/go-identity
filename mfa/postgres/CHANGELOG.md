@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A committed verify retry whose retained digest cannot be read answers an
+  unknown outcome with UnavailableError instead of a conflict, and a refused
+  attempt prefers the replay of a concurrent same-command commit. The
+  retained-digest step sets lock_timeout.
+
 - Pending security-key fields refuse a non-positive enrollment span instead
   of wrapping it into the unsigned TTL field.
 

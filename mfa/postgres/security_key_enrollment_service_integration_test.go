@@ -86,6 +86,9 @@ func (p securityKeyServicePrimaryCustody) Recover(ctx context.Context, w kernel.
 // and the reservation stays pending) or after it (acknowledgement lost).
 type securityKeyServiceFault struct {
 	before bool
+	// query drops the connection when the marked statement is sent, once,
+	// so the read fails like an outage instead of a commit interruption.
+	query  bool
 	marker []byte
 	hit    atomic.Bool
 }
@@ -106,6 +109,13 @@ func (f *securityKeyServiceFault) dial(ctx context.Context, network, address str
 }
 
 func (c *securityKeyServiceFaultConn) Write(p []byte) (int, error) {
+	if c.fault.query {
+		if bytes.Contains(p, c.fault.marker) && c.fault.hit.CompareAndSwap(false, true) {
+			_ = c.Conn.Close()
+			return 0, io.ErrUnexpectedEOF
+		}
+		return c.Conn.Write(p)
+	}
 	if bytes.Contains(p, c.fault.marker) {
 		c.mutation.Store(true)
 	}
@@ -642,4 +652,34 @@ func securityKeyServiceCommand(t *testing.T, text string) identity.CommandID {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// A committed verify retry whose retained request digest cannot be read is
+// an unknown match, not a conflict: the caller repeats the same request.
+func TestSecurityKeyEnrollmentServiceVerifyDigestOutagePostgres(t *testing.T) {
+	fault := &securityKeyServiceFault{query: true, marker: []byte("SELECT activation_request_digest")}
+	f, service, _ := newSecurityKeyEnrollmentServiceFixture(t, securityKeyServiceOptions{fault: fault})
+	options, err := service.BeginEnrollment(f.ctx, securityKeyServiceOptionsRequest(t, "digest-outage-options"))
+	if err != nil || options.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("options unavailable", err)
+	}
+	challenge := securityKeyOptionsChallenge(t, f.ctx, options.Options)
+	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := securityKeyServiceVerifyRequest(t, "digest-outage", string(options.CommandID), securityKeyRegistrationResponse(t, signer, []byte("digest-outage-key"), challenge, 0))
+	first, err := service.VerifyEnrollment(f.ctx, request)
+	if err != nil || !first.Activated || fault.hit.Load() {
+		t.Fatal("verify did not commit before the injected read", err, first.Outcome)
+	}
+	retry, err := service.VerifyEnrollment(f.ctx, request)
+	var conflict identity.ConflictError
+	if !fault.hit.Load() || errors.As(err, &conflict) || !errors.Is(err, identity.UnavailableError{}) || retry.CommandID != first.CommandID || retry.Outcome != identity.CommitOutcomeUnknown || retry.Activated {
+		t.Fatal("a digest read outage was not an unknown outcome", fault.hit.Load(), err, retry)
+	}
+	again, err := service.VerifyEnrollment(f.ctx, request)
+	if err != nil || !again.Replayed || again.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("the retry after the outage did not recover the committed outcome", err, again)
+	}
 }
