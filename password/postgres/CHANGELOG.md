@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Add `PhonePasswordResetRequestConfig.Suppression` and
+  `PhonePasswordResetRequestService.CheckSuppressionStorage`. With it, a
+  phone password reset request for a number without an eligible account
+  (absent or unverified number, disabled, expired or absent password,
+  missing authorization authority, no confirmed TOTP) is answered exactly
+  as an eligible one: it seals a number-free input under the request key,
+  consumes its own subjectless initiation evidence and charges the number's
+  send family in a record-free suppressed command, and sends, grants and
+  stores nothing. Both requests journal a send-limited refusal alike and
+  report the number's current wait as `otp.SendLimitedError` with
+  `RetryAfter`, on the call and on every same-key replay. Suppression
+  requires `RequestKeys.PhonePasswordResetRequestSuppression` and
+  `Risk.Store.SuppressedInitiation` (the constructor refuses a mismatch),
+  the kernel and risk suppression migrations, and `CheckSuppressionStorage`
+  at startup. Timing is equal by class, not latency: the suppressed request
+  skips the two encrypted SMS delivery intents.
+
 - `NewMFASigninService` accepts BearerSignin under the single-factor bearer
   restrictions: no username or phone, CSRF key or cookie policy. Bearer
   completion has no HTTP form.

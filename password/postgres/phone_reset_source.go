@@ -197,6 +197,13 @@ func (s *phonePasswordRecoverySource) prepareOriginal(ctx context.Context, r pho
 	}
 	out.directory = kernel.DirectoryAuthorityAdmission{Query: directory.Query, GlobalVersion: directory.GlobalVersion, TenantVersion: directory.TenantVersion}
 	policy, err := s.authorization.Get(ctx, authoritypg.AuthorityScope{TenantID: authorization.TenantID(r.TenantID), SubjectID: authorization.SubjectID(out.recipient.User.ID), PolicyNamespace: s.namespace})
+	if errors.Is(err, authoritypg.ErrAuthorityDenied) {
+		// Password, magic-link and phone signup, OAuth and One Tap signup and
+		// anonymous signin create the row; SCIM, OIDC JIT, directory import,
+		// passkey registration and the kernel's CreateUser do not. A missing row
+		// is an account-dependent refusal, so it is suppressed like one.
+		return s.suppressed(ctx, r.TenantID, out, readerFailure(ctx))
+	}
 	if err != nil {
 		return phonePasswordRecoverySelection{}, readerFailure(ctx)
 	}

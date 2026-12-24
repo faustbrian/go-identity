@@ -116,17 +116,23 @@ func (p *phoneResetKeyPhase) PreparePhonePasswordResetRequestKey(ctx context.Con
 // callers. Only the opt-in method above enforces its additional provenance
 // preconditions; the subject below is the one actually sealed, not a reread.
 func (p *phoneResetKeyPhase) preparePhonePasswordResetRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, identity.UserID, error) {
-	s := p.service
-	aad, err := s.inputAAD(k)
-	if err != nil {
-		return nil, "", err
-	}
-	selected, err := s.source.prepare(ctx, p.request)
+	selected, err := p.service.source.prepare(ctx, p.request)
 	if err != nil {
 		return nil, "", err
 	}
 	if selected.suppressed {
+		// Only the kernel's suppression callback may seal a suppressed request.
 		return nil, "", identity.ForbiddenError{}
+	}
+	return p.sealSelected(ctx, k, intent, selected)
+}
+
+// sealSelected seals an eligible account's original input.
+func (p *phoneResetKeyPhase) sealSelected(ctx context.Context, k kernel.RequestKeyPreparationBinding, intent identity.RequestIntent, selected phonePasswordRecoverySelection) ([]byte, identity.UserID, error) {
+	s := p.service
+	aad, err := s.inputAAD(k)
+	if err != nil {
+		return nil, "", err
 	}
 	original := phoneResetOriginalRisk(p.request, selected)
 	admission, err := newPhonePasswordRecoveryRisk(s.primary.pool, s.c.Risk, p.request.Caller, selected.recipient.User.ID)
@@ -208,25 +214,38 @@ func (s *phoneResetRequestService) openInput(ctx context.Context, k kernel.Reque
 	return st, nil
 }
 
+// decryptInput authenticates a sealed original under its mapping binding.
+func (s *phoneResetRequestService) decryptInput(ctx context.Context, k kernel.RequestKeyPreparationBinding, wire []byte) ([]byte, error) {
+	if len(wire) == 0 || len(wire) > maximumKeyedPasswordCustody {
+		return nil, password.ErrPasswordWork
+	}
+	aad, err := s.inputAAD(k)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := envelope.ParseEnvelope(wire)
+	if err != nil {
+		return nil, password.ErrPasswordWork
+	}
+	plain, err := s.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
+	if err != nil || len(plain) > maximumKeyedPasswordCustody {
+		clear(plain)
+		return nil, password.ErrPasswordWork
+	}
+	return plain, nil
+}
+
 // Original-source reads authenticate the same mapping/envelope but have no
 // initiating request body. They must separately authorize the committed command
 // and authenticate its original browser before borrowing any restored custody.
 func (s *phoneResetRequestService) openOriginalInput(ctx context.Context, k kernel.RequestKeyPreparationBinding, wire []byte) (phoneResetStoredInput, error) {
 	var st phoneResetStoredInput
-	if len(wire) == 0 || len(wire) > maximumKeyedPasswordCustody {
-		return st, password.ErrPasswordWork
-	}
-	aad, err := s.inputAAD(k)
+	plain, err := s.decryptInput(ctx, k, wire)
+	defer clear(plain)
 	if err != nil {
 		return st, err
 	}
-	sealed, err := envelope.ParseEnvelope(wire)
-	if err != nil {
-		return st, password.ErrPasswordWork
-	}
-	plain, err := s.crypto.Decrypt(ctx, envelope.DecryptRequest{Envelope: sealed, Context: aad})
-	defer clear(plain)
-	if err != nil || len(plain) > maximumKeyedPasswordCustody || decodeKeyedPasswordJSON(plain, &st) != nil || st.Schema != 1 {
+	if decodeKeyedPasswordJSON(plain, &st) != nil || st.Schema != 1 {
 		return phoneResetStoredInput{}, password.ErrPasswordWork
 	}
 	b := st.Spec.Binding

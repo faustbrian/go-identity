@@ -49,6 +49,13 @@ type PhonePasswordResetRequestConfig struct {
 	Issuer                     issuerpg.IssuerConfig
 	IssuanceCustody            issuerpg.IssuancePreparationConfig
 	Delivery                   SignupDeliveryConfig
+	// Suppression answers a number without an eligible account exactly as an
+	// eligible one: a suppressed request consumes its subjectless initiation
+	// evidence and charges the number's send family, and sends nothing. It
+	// requires RequestKeys.PhonePasswordResetRequestSuppression and
+	// Risk.Store.SuppressedInitiation, both migrations installed, and
+	// CheckSuppressionStorage at startup.
+	Suppression bool
 }
 
 func (PhonePasswordResetRequestConfig) Format(s fmt.State, _ rune) {
@@ -96,7 +103,10 @@ func NewPhonePasswordResetRequestService(primary *SigninService, numbers *phone.
 	if err != nil {
 		return nil, err
 	}
-	source.suppress = c.Risk.Store.SuppressedInitiation
+	if c.Suppression != c.RequestKeys.PhonePasswordResetRequestSuppression || c.Suppression != c.Risk.Store.SuppressedInitiation {
+		return nil, password.ErrPasswordWork
+	}
+	source.suppress = c.Suppression
 	profile, err := password.NewPhoneResetProfile(c.Profile)
 	if err != nil || !slices.Contains(c.Profile.Callbacks, c.Delivery.Endpoint) {
 		return nil, password.ErrPasswordWork
@@ -276,7 +286,18 @@ func (s *PhonePasswordResetRequestService) RequestPasswordReset(ctx context.Cont
 				CommandID: history.Binding.CommandID, Outcome: history.Outcome, RetryAfter: history.RetryAfter,
 			}, nil
 		}
-		return out, err
+		// A same-key replay of a journaled send-limited refusal ends here, for
+		// an eligible and a suppressed request alike; report its current wait.
+		return native.phoneResetReceipt(ctx, r, "", identity.CommandResult{}, err)
+	}
+	if native.c.Suppression {
+		suppressed, ok, err := native.openSuppressedInput(ctx, k, wire, intent)
+		if err != nil {
+			return out, err
+		}
+		if ok {
+			return native.requestSuppressed(ctx, r, suppressed)
+		}
 	}
 	stored, err := native.openInput(ctx, k, wire, intent)
 	if err != nil {
@@ -301,11 +322,11 @@ func (s *PhonePasswordResetRequestService) RequestPasswordReset(ctx context.Cont
 	caller.Request.Resource = authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(b.UserID)}
 	observed, err := read.ObserveCommandAdmission(ctx, q, caller)
 	if err != nil {
-		return out, err
+		return native.phoneResetReceipt(ctx, r, b.CommandID, identity.CommandResult{}, err)
 	}
 	if !observed.Absent && observed.Record.Outcome != identity.CommitOutcomeInProgress {
 		result, err := read.RecoverFeatureCommand(ctx, q, caller)
-		return phoneResetSendReceipt(b.CommandID, result, err)
+		return native.phoneResetReceipt(ctx, r, b.CommandID, result, err)
 	}
 	selected, err := native.restoreSelection(ctx, stored)
 	if err != nil {
@@ -317,7 +338,7 @@ func (s *PhonePasswordResetRequestService) RequestPasswordReset(ctx context.Cont
 		return out, err
 	}
 	result, err := phase.execute(ctx)
-	return phoneResetSendReceipt(b.CommandID, result, err)
+	return native.phoneResetReceipt(ctx, r, b.CommandID, result, err)
 }
 
 func phoneResetRequestQuery(b identity.CommandBinding) identity.RecoveryQuery {

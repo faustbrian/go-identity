@@ -150,7 +150,11 @@ func testPhonePasswordRecoveryRisk(t *testing.T, ctx context.Context, pool *data
 	input.RiskEvidence = issued.Evidence.Reference
 	testPhonePasswordRecoveryRequest(t, ctx, pool, config, selected, input, restarted, original, use, signup, keys, rollback, keyed, numbers, c, complete, totpSecret)
 	if keyed {
-		if phoneResetAnonymizationPending(complete) || complete == phoneResetHistoricalSubjectObservationProfile || complete == phoneResetModernInputRetirementProfile {
+		if complete == phoneResetSuppressionProfile {
+			// The eligible initiation plus the suppression proof's own fresh
+			// initiations; neither request evaluates completion risk.
+			observations += 4 * (1 + phoneResetSuppressionInitiations)
+		} else if phoneResetAnonymizationPending(complete) || complete == phoneResetHistoricalSubjectObservationProfile || complete == phoneResetModernInputRetirementProfile {
 			// Privacy-only profiles evaluate real initiation risk but do not
 			// evaluate completion risk. The historical profile stops before
 			// issuance, with only the original mapping committed.

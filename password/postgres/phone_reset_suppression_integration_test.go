@@ -17,6 +17,7 @@ import (
 	"github.com/faustbrian/go-identity/otp"
 	password "github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/phone"
+	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	riskpg "github.com/faustbrian/go-identity/risk/postgres"
 	"github.com/faustbrian/go-identity/session"
@@ -282,4 +283,152 @@ func suppressionTestRiskConfig(t *testing.T, ctx context.Context, pool *database
 		t.Fatal(err)
 	}
 	return phonePasswordRecoveryRiskConfig{Store: riskpg.Config{Schema: schema, PolicyVersion: 3, EvidenceKeys: []risk.EvidenceKey{evidenceKey}, EnvelopeKeys: map[string][]byte{"wrapping-v1": bytes.Repeat([]byte{217}, 32)}, CurrentEnvelopeKey: "wrapping-v1", UseCounters: &store, SuppressedInitiation: true}, Issuer: risk.PhoneEvidenceIssuerConfig{Evaluation: evaluation, Carrier: carrier, Clock: now, Timeout: 5 * time.Second, Keys: []risk.EvidenceKey{evidenceKey}}, Coordinator: config.Coordinator, PolicyID: "phone-recovery-risk", RetentionPolicyVersion: 1}
+}
+
+const phoneResetSuppressionProfile nativePhoneResetProfile = phoneResetModernInputRetirementProfile + 1
+
+// phoneResetSuppressionInitiations counts the fresh initiations the
+// suppression proof evaluates beyond the harness's eligible one.
+const phoneResetSuppressionInitiations = 3
+
+// A number without an eligible account gets the same answer as an eligible
+// one: accepted on first request, the same replay, and the same journaled
+// send-limited refusal and wait on a resend. Nothing is sent or stored for it.
+func TestNativePhonePasswordRecoverySuppressedRequestParity(t *testing.T) {
+	testNativePhonePasswordRecoveryRequest(t, false, phoneResetSuppressionProfile)
+}
+
+func installNativePhoneResetRequestSuppression(t *testing.T, ctx context.Context, pool *database.Pool) {
+	t.Helper()
+	provenance := kernel.PhonePasswordResetRequestPreparationProvenanceMigrationSource{Version: 540, ValidationVersion: 541}
+	cutoff := kernel.PhonePasswordResetRequestPreparationProvenanceCutoffMigrationSource{Base: provenance, Version: 542}
+	history, err := (kernel.PhonePasswordResetRequestSuppressionMigrationSource{Base: cutoff, Version: 543, ValidationVersion: 544, IndexVersion: 545}).Load(ctx)
+	if err != nil {
+		t.Fatal("load phone reset suppression history", err)
+	}
+	base := riskpg.ReservationMigrationSource{Base: riskpg.IssuanceIDMigrationSource{Base: riskpg.MigrationSource{Schema: "phone_reset_risk", Version: 110}, Version: 111}, Version: 112}
+	risky, err := (riskpg.IssuedEvidenceSuppressionMigrationSource{Base: base, Schema: "phone_reset_risk", Version: 114, ValidationVersion: 115}).Load(ctx)
+	if err != nil {
+		t.Fatal("load risk suppression history", err)
+	}
+	var steps []migrations.Migration
+	for _, step := range history {
+		// The concurrent historical-input index needs the erasure columns this
+		// fixture does not install; request suppression does not read it.
+		if step.Version() >= 542 && step.Version() < 545 {
+			steps = append(steps, step)
+		}
+	}
+	steps = append(steps, risky[len(risky)-2:]...)
+	for _, step := range steps {
+		if _, err := pool.Raw().Exec(ctx, step.UpSQL()); err != nil {
+			t.Fatal("install suppression phase", step.Name(), err)
+		}
+	}
+}
+
+func proveNativePhoneResetSuppression(t *testing.T, ctx context.Context, pool *database.Pool, config SigninConfig, numbers *phone.NumberPolicy, fresh func() *PhonePasswordResetRequestService, registeredInput phone.PasswordResetRequestRequestSpec, registered phone.PasswordResetRequestRequest) {
+	t.Helper()
+	if err := fresh().CheckSuppressionStorage(ctx); err != nil {
+		t.Fatal("suppression storage check", err)
+	}
+	evaluate := func(input phone.PasswordResetRequestRequestSpec) phone.PasswordResetRequestRequestSpec {
+		t.Helper()
+		riskRequest, err := phone.NewPasswordResetInitiationRiskRequest(phone.PasswordResetInitiationRiskRequestSpec{TenantID: input.TenantID, CommandID: input.CommandID, IssuanceCommandID: input.RiskIssuanceCommandID, Number: input.Number, Flow: input.Flow, Caller: input.Caller, Origin: input.Origin, Network: input.Network, Device: input.Device})
+		if err != nil {
+			t.Fatal(err)
+		}
+		issued, err := fresh().EvaluatePasswordResetRequestRisk(ctx, riskRequest)
+		if err != nil || issued.Outcome != risk.EvidenceCommitted || issued.Evidence.Reference.Reveal() == "" {
+			t.Fatal("initiation risk", err, issued.Outcome)
+		}
+		input.RiskEvidence = issued.Evidence.Reference
+		return input
+	}
+	request := func(input phone.PasswordResetRequestRequestSpec) (phone.PasswordResetRequestResult, error) {
+		t.Helper()
+		r, err := phone.NewPasswordResetRequestRequest(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fresh().RequestPasswordReset(ctx, r)
+	}
+	tenant := registeredInput.TenantID
+	flowFor := func(e164 string, key string) phone.PasswordResetRequestRequestSpec {
+		input := suppressionTestRequest(t, ctx, pool, config, numbers, tenant, e164)
+		input.IdempotencyKey, _ = identity.NewIdempotencyKey([]byte(key))
+		return input
+	}
+
+	// First request: both accepted, and each replays its own receipt.
+	eligible, err := fresh().RequestPasswordReset(ctx, registered)
+	if err != nil || eligible.Outcome != identity.CommitOutcomeCommitted {
+		t.Fatal("eligible request", err, eligible.Outcome)
+	}
+	absentInput := evaluate(flowFor("+12025550199", "absent-first"))
+	absent, err := request(absentInput)
+	if err != nil || absent.Outcome != eligible.Outcome || absent.RetryAfter != eligible.RetryAfter || absent.CommandID == "" {
+		t.Fatal("absent number answered differently", err, absent.Outcome, absent.RetryAfter)
+	}
+	if again, err := request(absentInput); err != nil || again != absent {
+		t.Fatal("suppressed replay changed its receipt", err)
+	}
+	raw, _ := base64.RawURLEncoding.DecodeString(string(absent.CommandID))
+	var messages, grants int
+	var subject *string
+	var marker *bool
+	if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.delivery_intents WHERE command_id=$1),(SELECT count(*) FROM public.capability_identity_one_use WHERE origin_command_id=$2),
+ (SELECT phone_reset_request_preparation_subject_id FROM identity.request_key_mappings WHERE command_id=$1),(SELECT phone_reset_request_preparation_suppressed FROM identity.request_key_mappings WHERE command_id=$1)`, raw, string(absent.CommandID)).Scan(&messages, &grants, &subject, &marker); err != nil || messages != 0 || grants != 0 || subject != nil || marker == nil || !*marker {
+		t.Fatal("suppressed request sent, granted or named a subject", err, messages, grants)
+	}
+
+	// A resend inside the number's interval is refused alike, with a wait.
+	limited := func(input phone.PasswordResetRequestRequestSpec) (phone.PasswordResetRequestResult, time.Duration) {
+		t.Helper()
+		got, err := request(input)
+		refusal, ok := errors.AsType[otp.SendLimitedError](err)
+		if !ok || got.Outcome != identity.CommitOutcomeNotCommitted || refusal.RetryAfter <= 0 || got.RetryAfter != refusal.RetryAfter {
+			t.Fatal("resend was not a send-limited refusal", err, got.Outcome)
+		}
+		return got, refusal.RetryAfter
+	}
+	registeredAgain := evaluate(flowFor("+12025550123", "registered-second"))
+	_, eligibleWait := limited(registeredAgain)
+	absentAgain := evaluate(flowFor("+12025550199", "absent-second"))
+	_, absentWait := limited(absentAgain)
+	if d := eligibleWait - absentWait; d > 2*time.Second || d < -2*time.Second {
+		t.Fatal("send-limited waits differ", eligibleWait, absentWait)
+	}
+	_, replayWait := limited(absentAgain)
+	if replayWait <= 0 || replayWait > absentWait {
+		t.Fatal("suppressed refusal replay lost its wait", replayWait, absentWait)
+	}
+
+	// Evidence issued for another flow is never consumed.
+	foreign := flowFor("+12025550199", "absent-foreign")
+	foreign.RiskEvidence = absentAgain.RiskEvidence
+	if got, err := request(foreign); err == nil || got.Outcome == identity.CommitOutcomeCommitted {
+		t.Fatal("suppressed request consumed another flow's evidence", got.Outcome)
+	}
+
+	// The absent number is stored nowhere, not even hex-encoded.
+	tables, err := pool.Raw().Query(ctx, `SELECT quote_ident(table_schema)||'.'||quote_ident(table_name) FROM information_schema.tables WHERE table_type='BASE TABLE' AND table_schema NOT IN ('pg_catalog','information_schema')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for tables.Next() {
+		var name string
+		if err := tables.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	tables.Close()
+	for _, name := range names {
+		var leaked bool
+		if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+name+` t WHERE position('2025550199' in t::text)>0 OR position(encode(convert_to('+12025550199','UTF8'),'hex') in t::text)>0)`).Scan(&leaked); err != nil || leaked {
+			t.Fatal("absent number stored in", name, err)
+		}
+	}
 }
