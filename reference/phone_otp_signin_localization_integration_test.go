@@ -60,7 +60,7 @@ func (f *referencePhoneOTPSigninLocalizationFixture) configure(t *testing.T, c *
 	}
 	if f.selected {
 		var english []i18n.Message
-		for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable"} {
+		for _, code := range []string{"invalid_request", "denied", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable"} {
 			english = append(english, i18n.Message{ID: i18n.MessageID("identity.otp.signin." + code), Template: "Public phone signin error: " + code})
 		}
 		en, err := i18n.NewCatalog("en", english)
@@ -130,7 +130,7 @@ func (f *referencePhoneOTPSigninLocalizationFixture) observe(t *testing.T, ctx c
 	}
 	if path == "/v1/phone/signin" && wire["commitOutcome"] == "not_committed" {
 		var out otphttp.SigninResponse
-		if json.Unmarshal(payload, &out) != nil || response.StatusCode != http.StatusServiceUnavailable || out.SignedIn || out.Error != "unavailable" || out.CommandID == "" || out.Recovery == nil || out.Recovery.Attempt.CommandID != out.CommandID || out.SessionID != "" {
+		if json.Unmarshal(payload, &out) != nil || response.StatusCode != http.StatusForbidden || out.SignedIn || out.Error != "denied" || out.CommandID == "" || out.Recovery == nil || out.Recovery.Attempt.CommandID != out.CommandID || out.SessionID != "" {
 			t.Fatal("localization changed native wrong-code outcome or recovery")
 		}
 		f.wrongCodeProven = true

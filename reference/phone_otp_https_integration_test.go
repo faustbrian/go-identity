@@ -208,10 +208,9 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 	if err := json.Unmarshal(wire, &denied); err != nil {
 		t.Fatal("phone OTP denial response", err)
 	}
-	// The retained OTP HTTP contract uses 503 for generic native denials;
-	// the authoritative noncommit and exact counted debit distinguish this
-	// response from an unobserved failure without disclosing recipient state.
-	if r.StatusCode != 503 || denied.SignedIn || denied.CommitOutcome != "not_committed" || denied.Recovery == nil || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || facts() != [3]int{initial[0] + 1, initial[1] + 1, initial[2]} {
+	// A wrong code is the generic 403 denial: authoritative noncommit, exact
+	// counted debit and recovery, without disclosing recipient state.
+	if r.StatusCode != http.StatusForbidden || denied.Error != "denied" || denied.SignedIn || denied.CommitOutcome != "not_committed" || denied.Recovery == nil || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || facts() != [3]int{initial[0] + 1, initial[1] + 1, initial[2]} {
 		t.Fatal("phone OTP wrong-code denial not counted exactly once", r.StatusCode, denied.Error, denied.CommitOutcome, "facts", facts(), "initial", initial)
 	}
 	if p := f.methodLastLogin; p != nil {
@@ -220,7 +219,7 @@ func proveReferencePhoneOTPHTTPS(t *testing.T, ctx context.Context, f liveStores
 	deniedFacts := facts()
 	r, wire = call("/v1/phone/signin/recover", map[string]any{"flowID": flow.FlowID, "recovery": denied.Recovery}, browser, "", origin, "")
 	var denialHistory otphttp.SigninResponse
-	if r.StatusCode != 503 || json.Unmarshal(wire, &denialHistory) != nil || denialHistory.SignedIn || denialHistory.SessionID != "" || denialHistory.CommitOutcome != "not_committed" || denialHistory.CommandID != denied.CommandID || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || facts() != deniedFacts {
+	if r.StatusCode != http.StatusForbidden || json.Unmarshal(wire, &denialHistory) != nil || denialHistory.Error != "denied" || denialHistory.SignedIn || denialHistory.SessionID != "" || denialHistory.CommitOutcome != "not_committed" || denialHistory.CommandID != denied.CommandID || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || facts() != deniedFacts {
 		t.Fatal("phone OTP denied history recharged or disclosed credentials", r.StatusCode)
 	}
 	body["code"] = code

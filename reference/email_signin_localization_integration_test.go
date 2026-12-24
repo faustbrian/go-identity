@@ -15,6 +15,7 @@ import (
 )
 
 const referenceFinnishOTPSigninUnavailable = "Kirjautuminen ei ole juuri nyt mahdollista."
+const referenceFinnishOTPSigninDenied = "Kirjautuminen hylättiin."
 
 func TestReferencePostgresLocalizedEmailOTPSigninHTTPS(t *testing.T) {
 	for _, selected := range []bool{false, true} {
@@ -45,14 +46,14 @@ func (f *referenceEmailOTPSigninLocalizationFixture) configure(t *testing.T, con
 		return
 	}
 	var english []i18n.Message
-	for _, code := range []string{"invalid_request", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable"} {
+	for _, code := range []string{"invalid_request", "denied", "origin_denied", "https_required", "not_found", "method_not_allowed", "misdirected_request", "rate_limited", "unavailable"} {
 		english = append(english, i18n.Message{ID: i18n.MessageID("identity.otp.signin." + code), Template: "Public OTP signin error: " + code})
 	}
 	en, err := i18n.NewCatalog("en", english)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fi, err := i18n.NewCatalog("fi", []i18n.Message{{ID: "identity.otp.signin.unavailable", Template: referenceFinnishOTPSigninUnavailable}})
+	fi, err := i18n.NewCatalog("fi", []i18n.Message{{ID: "identity.otp.signin.unavailable", Template: referenceFinnishOTPSigninUnavailable}, {ID: "identity.otp.signin.denied", Template: referenceFinnishOTPSigninDenied}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +73,7 @@ func (f *referenceEmailOTPSigninLocalizationFixture) assertWrongCode(t *testing.
 	if json.Unmarshal(payload, &out) != nil || json.Unmarshal(payload, &wire) != nil {
 		t.Fatal("native OTP denial is not a JSON response")
 	}
-	if response.StatusCode != http.StatusServiceUnavailable || out.SignedIn || out.Error != "unavailable" || out.CommitOutcome != "not_committed" || out.CommandID == "" || out.SessionID != "" || out.Recovery == nil || out.Recovery.SendCommandID != sendCommand || out.Recovery.Attempt.CommandID != out.CommandID {
+	if response.StatusCode != http.StatusForbidden || out.SignedIn || out.Error != "denied" || out.CommitOutcome != "not_committed" || out.CommandID == "" || out.SessionID != "" || out.Recovery == nil || out.Recovery.SendCommandID != sendCommand || out.Recovery.Attempt.CommandID != out.CommandID {
 		t.Fatal("localization changed the native wrong-code outcome or original recovery", response.StatusCode)
 	}
 	if len(response.Header.Values("Set-Cookie")) != 0 || response.Header.Get("X-CSRF-Token") != "" || response.Header.Get("Retry-After") != "" || response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("X-Content-Type-Options") != "nosniff" {
@@ -85,7 +86,7 @@ func (f *referenceEmailOTPSigninLocalizationFixture) assertWrongCode(t *testing.
 	}
 	message, present := wire["message"]
 	if f.selected {
-		if !present || message != referenceFinnishOTPSigninUnavailable || response.Header.Get("Content-Language") != "fi" || !referenceOTPSigninVariesByLanguage(response.Header) {
+		if !present || message != referenceFinnishOTPSigninDenied || response.Header.Get("Content-Language") != "fi" || !referenceOTPSigninVariesByLanguage(response.Header) {
 			t.Fatal("selected native OTP denial did not use the bounded Finnish preference")
 		}
 	} else if present || response.Header.Get("Content-Language") != "" || referenceOTPSigninVariesByLanguage(response.Header) {

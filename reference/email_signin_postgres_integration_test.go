@@ -182,10 +182,15 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 		}
 	}
 	if mode == "enrolled" || mode == "missing" || mode == "changed" {
-		r, _ = invoke(http.MethodPost, "/v1/otp/signin", body, browser, "", origin)
-		if r.StatusCode == http.StatusOK || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || facts() != initial {
-			t.Fatal("email OTP bypassed enrolled, missing or changed factor authority", r.StatusCode)
+		// Even the correct code is refused for a recipient whose factor state
+		// forbids single-factor signin, and the refusal is charged and answered
+		// exactly like a wrong code, so it reveals nothing about MFA state.
+		r, payload = invoke(http.MethodPost, "/v1/otp/signin", body, browser, "", origin)
+		if r.StatusCode != http.StatusForbidden || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || facts() != [4]int{initial[0] + 1, initial[1] + 1, initial[2], initial[3]} ||
+			referenceOTPSigninDenialShape(t, payload, sent.CommandID) != referenceOTPSigninWrongCodeShape {
+			t.Fatal("email OTP factor refusal was not charged and answered like a wrong code", mode, r.StatusCode, string(payload))
 		}
+		proveReferenceOTPSigninDeniedRecovery(t, invoke, flow, browser, origin, payload, sent.CommandID, facts)
 		return
 	}
 	_, foreignBrowser := issue()
@@ -211,9 +216,11 @@ func proveReferenceEmailOTPSignin(t *testing.T, ctx context.Context, f liveStore
 	}
 	r, payload = invoke(http.MethodPost, "/v1/otp/signin", map[string]any{"flowID": flow.FlowID, "sendCommandID": sent.CommandID, "code": wrong}, browser, "", origin)
 	afterWrong := facts()
-	if r.StatusCode == http.StatusOK || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || afterWrong != [4]int{initial[0] + 1, initial[1] + 1, initial[2], initial[3]} {
-		t.Fatal("wrong OTP was not counted exactly once without session effects", r.StatusCode)
+	if r.StatusCode != http.StatusForbidden || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || afterWrong != [4]int{initial[0] + 1, initial[1] + 1, initial[2], initial[3]} ||
+		localization == nil && referenceOTPSigninDenialShape(t, payload, sent.CommandID) != referenceOTPSigninWrongCodeShape {
+		t.Fatal("wrong OTP was not counted exactly once as the generic denial", r.StatusCode, string(payload))
 	}
+	proveReferenceOTPSigninDeniedRecovery(t, invoke, flow, browser, origin, payload, sent.CommandID, facts)
 	if localization != nil {
 		localization.assertWrongCode(t, r, payload, sent.CommandID)
 	}
@@ -396,5 +403,60 @@ func proveReferenceEmailOTPRefresh(t *testing.T, ctx context.Context, features r
 	r = call(http.MethodPost, "/v1/session/signout", csrf.Value, replacement, []byte("{}"), &logout)
 	if r.StatusCode != http.StatusOK || !logout.SignedOut || logout.CommitOutcome != "committed" {
 		t.Fatal("replacement OTP cookie and synchronizer could not sign out")
+	}
+}
+
+// referenceOTPSigninWrongCodeShape is the generic signin denial with its
+// per-request identities removed: the attempt command ID and the recovery's
+// attempt ID and fingerprint. Every refused attempt must match it exactly.
+const referenceOTPSigninWrongCodeShape = `{"commitOutcome":"not_committed","error":"denied","recovery":{"attempt":{"fingerprintKeyVersion":7},"digestKeyVersion":4,"expectedVersion":1},"signedIn":false}`
+
+func referenceOTPSigninDenialShape(t *testing.T, payload []byte, send identity.CommandID) string {
+	t.Helper()
+	var wire map[string]any
+	if json.Unmarshal(payload, &wire) != nil {
+		t.Fatal("signin denial is not JSON", string(payload))
+	}
+	command, _ := wire["commandID"].(string)
+	recovery, _ := wire["recovery"].(map[string]any)
+	attempt, _ := recovery["attempt"].(map[string]any)
+	if command == "" || recovery == nil || attempt == nil || recovery["sendCommandID"] != string(send) || attempt["commandID"] != command || attempt["tenantID"] != string(otpTenant) {
+		t.Fatal("signin denial lost its own recovery correlation", string(payload))
+	}
+	for _, id := range []string{"attemptID", "fingerprint"} {
+		if value, _ := attempt[id].(string); value == "" {
+			t.Fatal("signin denial lost its recovery attempt identity", id)
+		}
+	}
+	if scope, _ := recovery["scopeDigest"].([]any); len(scope) != 32 {
+		t.Fatal("signin denial lost its recovery scope")
+	}
+	delete(wire, "commandID")
+	delete(recovery, "sendCommandID")
+	delete(recovery, "scopeDigest")
+	for _, id := range []string{"commandID", "tenantID", "attemptID", "fingerprint"} {
+		delete(attempt, id)
+	}
+	normalized, err := json.Marshal(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(normalized)
+}
+
+// Recovering a definite denial answers the same typed 403 as the original,
+// whether the code was wrong or the recipient's factor state was refused, and
+// charges nothing.
+func proveReferenceOTPSigninDeniedRecovery(t *testing.T, invoke func(method, path string, body any, cookies []*http.Cookie, key, requestOrigin string) (*http.Response, []byte), flow sessionhttp.PreAuthResponse, browser []*http.Cookie, origin string, denied []byte, send identity.CommandID, facts func() [4]int) {
+	t.Helper()
+	var original otphttp.SigninResponse
+	if json.Unmarshal(denied, &original) != nil || original.Recovery == nil {
+		t.Fatal("denial carried no recovery")
+	}
+	before := facts()
+	r, payload := invoke(http.MethodPost, "/v1/otp/signin/recover", map[string]any{"flowID": flow.FlowID, "recovery": original.Recovery}, browser, "", origin)
+	if r.StatusCode != http.StatusForbidden || len(r.Cookies()) != 0 || r.Header.Get("X-CSRF-Token") != "" || facts() != before ||
+		referenceOTPSigninDenialShape(t, payload, send) != referenceOTPSigninWrongCodeShape {
+		t.Fatal("a recovered denial did not answer the original's typed 403", r.StatusCode, string(payload))
 	}
 }
