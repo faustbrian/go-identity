@@ -17,23 +17,35 @@ func abortedPasswordPreparationPurpose(purpose string) bool {
 const abortedPasswordPreparationEnabledSQL = `SELECT pg_catalog.to_regprocedure('identity.aborted_password_preparation_erasure()') IS NOT NULL`
 
 // RequireAbortedPasswordPreparationErasure refuses a composition that sets
-// CoordinatorConfig.EraseAbortedPasswordPreparations before
-// UserAnonymizeAbortedPasswordPreparationMigrationSource is installed.
+// CoordinatorConfig.EraseAbortedPasswordPreparations while
+// UserAnonymizeAbortedPasswordPreparationMigrationSource's exemption is not
+// live: the exemption function is missing or its source differs from this
+// release's, or the preparation guard trigger no longer calls it (a later
+// migration replaced the guard without carrying it). Each is a
+// ForbiddenError; a failed read is unavailable.
 func RequireAbortedPasswordPreparationErasure(ctx context.Context, pool *database.Pool) error {
 	if ctx == nil || pool == nil {
 		return identity.InvalidInputError{Field: "aborted_password_preparation_erasure"}
 	}
 	call, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	var installed bool
-	if err := pool.Raw().QueryRow(call, abortedPasswordPreparationEnabledSQL).Scan(&installed); err != nil || call.Err() != nil {
+	var source, called bool
+	if err := pool.Raw().QueryRow(call, abortedPasswordPreparationLiveSQL, abortedPasswordPreparationExemptSource()).Scan(&source, &called); err != nil || call.Err() != nil {
 		return readFailure(call, err)
 	}
-	if !installed {
-		return identity.InvalidInputError{Field: "aborted_password_preparation_erasure_migration"}
+	if !source || !called {
+		return identity.ForbiddenError{}
 	}
 	return nil
 }
+
+const abortedPasswordPreparationLiveSQL = `WITH f AS (SELECT p.oid,p.prosrc FROM pg_catalog.pg_proc p
+ WHERE p.oid=pg_catalog.to_regprocedure('identity.aborted_password_preparation_exempt(identity.commands,identity.commands)'))
+SELECT COALESCE((SELECT prosrc=$1 FROM f),false),
+ EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_depend d
+  ON d.classid='pg_catalog.pg_trigger'::pg_catalog.regclass AND d.objid=t.oid
+  AND d.refclassid='pg_catalog.pg_proc'::pg_catalog.regclass AND d.refobjid=(SELECT oid FROM f)
+  WHERE t.tgrelid='identity.commands'::pg_catalog.regclass AND t.tgname='identity_command_preparation_immutable' AND NOT t.tgisinternal)`
 
 // RetireAbortedPasswordPreparations clears the retained preparation of at
 // most limit (1..1000) already aborted reset, phone reset, email-OTP reset

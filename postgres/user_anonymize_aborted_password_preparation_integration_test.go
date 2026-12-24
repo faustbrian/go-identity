@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -74,10 +75,10 @@ INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,atte
 		return value
 	}
 	before := predicate()
-	if err := RequireAbortedPasswordPreparationErasure(ctx, pool); err == nil {
-		t.Fatal("the composition check accepted a missing exemption")
+	if err := RequireAbortedPasswordPreparationErasure(ctx, pool); !errors.As(err, new(identity.ForbiddenError)) {
+		t.Fatal("the composition check accepted a missing exemption", err)
 	}
-	install(UserAnonymizeAbortedPasswordPreparationMigrationSource{Version: 22})
+	install(UserAnonymizeAbortedPasswordPreparationMigrationSource{Version: 22, ExemptionVersion: 23})
 	if err := RequireAbortedPasswordPreparationErasure(ctx, pool); err != nil {
 		t.Fatal("the composition check refused the installed exemption", err)
 	}
@@ -114,6 +115,14 @@ INSERT INTO identity.commands(command_id,tenant_id,purpose,state,generation,atte
 	if err := pool.Raw().QueryRow(ctx, `SELECT array_agg(purpose ORDER BY purpose) FROM identity.commands WHERE tenant_id='aborted-prep' AND preparation_ciphertext IS NOT NULL`).Scan(&retained); err != nil ||
 		strings.Join(retained, ",") != "identity.account.unlink,"+phoneResetCompletionOutputPurpose {
 		t.Fatal("retirement cleared the wrong rows", retained, err)
+	}
+	// A later migration that replaces the guard without the exemption is
+	// caught at composition even though the marker function remains.
+	if _, err := pool.Raw().Exec(ctx, `DROP TRIGGER identity_command_preparation_immutable ON identity.commands; `+before); err != nil {
+		t.Fatal("replace the guard without the exemption", err)
+	}
+	if err := RequireAbortedPasswordPreparationErasure(ctx, pool); !errors.As(err, new(identity.ForbiddenError)) {
+		t.Fatal("the composition check accepted a guard that lost the exemption", err)
 	}
 	_ = rows
 }

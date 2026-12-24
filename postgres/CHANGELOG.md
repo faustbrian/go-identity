@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add `ExemptionVersion` to
+  `UserAnonymizeAbortedPasswordPreparationMigrationSource`: a forward step
+  that moves the aborted preparation exemption into
+  `identity.aborted_password_preparation_exempt` and calls it from the guard
+  trigger, after checking its inline predecessor is live. The landed first
+  step is unchanged. `RequireAbortedPasswordPreparationErasure` now refuses
+  with Forbidden unless that function's source is exactly this release's
+  and the guard trigger depends on it, so a later migration that replaced
+  the guard without it is caught at composition.
+
 - Add `SSOSAMLLogoutSubjectRevokedRetirementOperation` and
   `SSOSAMLLogoutSubjectExpiredRetirementOperation`, two more bases for
   retiring an original SAML logout subject after provider deletion: its

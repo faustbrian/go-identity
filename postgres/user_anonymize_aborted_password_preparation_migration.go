@@ -35,11 +35,15 @@ func abortedPasswordPreparationPurposesQuotedSQL() string {
 // erases nothing itself. There is no destructive downgrade.
 type UserAnonymizeAbortedPasswordPreparationMigrationSource struct {
 	Version migrations.Version
+	// ExemptionVersion, after Version, moves the exemption into
+	// identity.aborted_password_preparation_exempt so composition can compare
+	// its exact source and the guard trigger's dependency on it.
+	ExemptionVersion migrations.Version
 }
 
 // Load supplies one bounded-lock guard extension without I/O.
 func (s UserAnonymizeAbortedPasswordPreparationMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
-	if ctx == nil || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
+	if ctx == nil || s.Version == 0 || s.ExemptionVersion <= s.Version || s.ExemptionVersion > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "user_anonymize_aborted_password_preparation_migration"}
 	}
 	if err := ctx.Err(); err != nil {
@@ -49,7 +53,52 @@ func (s UserAnonymizeAbortedPasswordPreparationMigrationSource) Load(ctx context
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}
-	return []migrations.Migration{step}, nil
+	exemption, err := migrations.NewMigration(s.ExemptionVersion, "identity_aborted_password_preparation_exemption", migrations.TransactionModeDefault, abortedPasswordPreparationExemptionSQL(), "")
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	return []migrations.Migration{step, exemption}, nil
+}
+
+// abortedPasswordPreparationExemptionSQL adds the exemption function and
+// appends its call to the live guard predicate, which keeps the first step's
+// inline exemption: both admit exactly the same transition. It refuses unless
+// the first step is installed.
+func abortedPasswordPreparationExemptionSQL() string {
+	return `SET LOCAL lock_timeout='2s';
+SET LOCAL search_path=pg_catalog;
+DO $prior$
+BEGIN
+ IF pg_catalog.to_regprocedure('identity.aborted_password_preparation_erasure()') IS NULL
+  OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t
+   WHERE t.tgrelid='identity.commands'::pg_catalog.regclass AND t.tgname='identity_command_preparation_immutable'
+   AND NOT t.tgisinternal AND strpos(pg_catalog.pg_get_triggerdef(t.oid),'` + strings.ReplaceAll(abortedPasswordPreparationPriorFragment(), "'", "''") + `')>0) THEN
+  RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='aborted password preparation exemption requires its inline predecessor';
+ END IF;
+END
+$prior$;
+CREATE FUNCTION identity.aborted_password_preparation_exempt(o identity.commands, n identity.commands) RETURNS boolean
+ LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog AS $exempt$` + abortedPasswordPreparationExemptSource() + `$exempt$;
+` + abortedPasswordPreparationTriggerSQL[:strings.Index(abortedPasswordPreparationTriggerSQL, " EXECUTE header || ' WHEN ((' || predicate || ') AND NOT (")] + ` EXECUTE header || ' WHEN ((' || predicate || ') AND NOT identity.aborted_password_preparation_exempt(OLD, NEW))' || execution_clause;
+END
+$preparation$;
+`
+}
+
+// abortedPasswordPreparationPriorFragment is how pg_get_triggerdef renders
+// the start of the first step's inline exemption.
+func abortedPasswordPreparationPriorFragment() string {
+	return "(old.purpose = ANY (ARRAY['" + strings.Join(abortedPasswordPreparationPurposes(), "'::text, '") + "'::text]))"
+}
+
+// abortedPasswordPreparationExemptSource is the exact body of the exemption
+// function; RequireAbortedPasswordPreparationErasure compares its prosrc.
+func abortedPasswordPreparationExemptSource() string {
+	return `SELECT o.purpose IN ('` + strings.Join(abortedPasswordPreparationPurposes(), "','") + `')
+ AND o.state IN ('pending','aborted') AND n.state='aborted'
+ AND n.preparation_ciphertext IS NULL AND n.preparation_ciphertext_generation IS NULL
+ AND n.preparation_profile IS NOT DISTINCT FROM o.preparation_profile
+ AND n.preparation_started_generation IS NOT DISTINCT FROM o.preparation_started_generation`
 }
 
 func abortedPasswordPreparationSQL() string {
