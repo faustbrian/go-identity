@@ -192,3 +192,21 @@ func TestOAuthMFACommitCheckBelongsToTheOAuthSelection(t *testing.T) {
 		t.Fatal("the OTP or recovery commit check passed without its Work")
 	}
 }
+
+func TestOAuthMFAReaderDispatch(t *testing.T) {
+	_, record := oauthMFAProjectionFixture(t, false, "totp")
+	spec, _ := record.Bindings()
+	unselected := &primarySessionReader{}
+	if reader, handled := unselected.selectOAuthMFAReader(spec); !handled || reader != nil {
+		t.Fatal("an OAuth MFA session without the OAuth MFA reader was not denied")
+	}
+	selected := &primarySessionReader{mfaOAuthReader: &primarySessionReader{mfaOAuth: true}}
+	if reader, handled := selected.selectOAuthMFAReader(spec); !handled || reader != selected.mfaOAuthReader {
+		t.Fatal("an OAuth MFA session did not reach the OAuth MFA reader")
+	}
+	_, password := mfaCompletionMappingProfile(t, false, true)
+	passwordSpec, _ := password.Bindings()
+	if reader, handled := selected.selectOAuthMFAReader(passwordSpec); handled || reader != nil {
+		t.Fatal("a password MFA session was routed to the OAuth MFA reader")
+	}
+}

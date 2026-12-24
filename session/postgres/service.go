@@ -228,12 +228,11 @@ func (r *primarySessionReader) ObserveSession(ctx context.Context, lookup sessio
 			}
 			return r.organizationMFAPasswordReader.observeCredential(bounded, stored, start)
 		}
-		// An OAuth primary reaches only the explicit OAuth MFA reader.
-		if spec.Authentication.Kind == session.AuthenticationVerified && spec.Authentication.Proof.Method == "oauth" {
-			if r.mfaOAuthReader == nil {
+		if reader, handled := r.selectOAuthMFAReader(spec); handled {
+			if reader == nil {
 				return session.SessionObservation{}, session.ErrUnauthenticated
 			}
-			return r.mfaOAuthReader.observeCredential(bounded, stored, start)
+			return reader.observeCredential(bounded, stored, start)
 		}
 		if spec.Authentication.Proof.Method == "passkey" || vector.Passkey.Present {
 			if r.mfaPasskeyReader != nil {
@@ -464,7 +463,7 @@ func (r *primarySessionReader) observeCredential(bounded context.Context, stored
 	vector.Credential.Version = currentCredential.AuthorityVersion
 	vector.SessionFamily.Version, vector.Session.Version = stored.CurrentFamilyVersion, spec.Version
 	vector.Authorization.Version = currentPolicy.Version
-	if r.mfaPassword || r.mfaPasskey != nil || r.trustedDevicePassword {
+	if r.mfaPassword || r.mfaPasskey != nil || r.mfaOAuth || r.trustedDevicePassword {
 		vector.Factor.Binding.Version = factorVersion
 	}
 	current, err := session.NewAuthoritySnapshot(vector)
@@ -526,4 +525,14 @@ func observationError(err error) error {
 		return session.ErrUnauthenticated
 	}
 	return err
+}
+
+// selectOAuthMFAReader routes a factor-bearing session with a verified OAuth
+// primary only to the explicit OAuth MFA reader; nil means unselected, which
+// denies. handled is false for every other primary.
+func (r *primarySessionReader) selectOAuthMFAReader(spec session.SessionSpec) (*primarySessionReader, bool) {
+	if spec.Authentication.Kind != session.AuthenticationVerified || spec.Authentication.Proof.Method != "oauth" {
+		return nil, false
+	}
+	return r.mfaOAuthReader, true
 }
