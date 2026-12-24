@@ -83,9 +83,13 @@ func TestOAuthMFARecordAcceptsEverySupportedFactor(t *testing.T) {
 
 func TestOAuthMFARecordRejectsSubstitutionAndAuthorityLoss(t *testing.T) {
 	for name, change := range map[string]func(*SessionSpec, *MFAAuthenticationSpec){
-		"ordinary signin":  func(s *SessionSpec, _ *MFAAuthenticationSpec) { s.Authentication.Proof.Purpose = "session-issue" },
-		"password purpose": func(s *SessionSpec, _ *MFAAuthenticationSpec) { s.Authentication.Proof.Purpose = PasswordMFAPrimaryPurpose },
-		"passkey purpose":  func(s *SessionSpec, _ *MFAAuthenticationSpec) { s.Authentication.Proof.Purpose = PasskeyMFAPrimaryPurpose },
+		"ordinary signin": func(s *SessionSpec, _ *MFAAuthenticationSpec) { s.Authentication.Proof.Purpose = "session-issue" },
+		"password purpose": func(s *SessionSpec, _ *MFAAuthenticationSpec) {
+			s.Authentication.Proof.Purpose = PasswordMFAPrimaryPurpose
+		},
+		"passkey purpose": func(s *SessionSpec, _ *MFAAuthenticationSpec) {
+			s.Authentication.Proof.Purpose = PasskeyMFAPrimaryPurpose
+		},
 		"password relabel": func(s *SessionSpec, _ *MFAAuthenticationSpec) { s.Authentication.Proof.Method = "password" },
 		"MFA assurance relabel": func(s *SessionSpec, _ *MFAAuthenticationSpec) {
 			s.Authentication.Proof.Assurance = auth.AssuranceMultiFactor
