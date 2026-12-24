@@ -91,7 +91,7 @@ func (s *LinkService) authenticateProviderRefresh(ctx context.Context, r Provide
 	if err != nil || b.TenantID != r.TenantID || b.UserID != identity.UserID(r.Caller.Request.Subject.ID) || !s.possesses(r.TenantID, r.Session, r.CSRFToken, observed.Session) {
 		return session.GetResult{}, time.Time{}, identity.ForbiddenError{}
 	}
-	lifetime, err := observed.Session.Lifetime(c.Session.Validation.Clock.Now())
+	lifetime, err := observed.Session.LifetimeAcross(c.Session.Validation.Clock.Now())
 	if err != nil || !lifetime.Fresh {
 		return session.GetResult{}, time.Time{}, identity.ForbiddenError{}
 	}

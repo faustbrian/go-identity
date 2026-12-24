@@ -190,7 +190,13 @@ func (p *reauthenticationPhase) currentCheck(ctx context.Context, w kernel.Work,
 	if err != nil {
 		return err
 	}
-	if now.Before(p.execution.ReadStarted) || !now.Before(p.execution.ReadStarted.Add(20*time.Second)) || !now.Before(p.flow.binding.ExpiresAt) || now.Before(p.execution.Record.Proof.Proof.IssuedAt) || !now.Before(p.execution.Record.Proof.Proof.ExpiresAt) {
+	if now.Before(p.execution.ReadStarted) || !now.Before(p.execution.ReadStarted.Add(20*time.Second)) || !now.Before(p.flow.binding.ExpiresAt) {
+		return identity.ForbiddenError{}
+	}
+	// ReadStarted is database time, but the proof's IssuedAt is the provider's
+	// authentication time, admitted on the application clock.
+	at, err := identity.DeadlineInstant(now, p.execution.Record.Proof.Proof.IssuedAt)
+	if err != nil || !at.Before(p.execution.Record.Proof.Proof.ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	return nil

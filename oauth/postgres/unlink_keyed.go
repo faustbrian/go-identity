@@ -89,7 +89,7 @@ func (s *UnlinkService) authenticateKeyedUnlink(ctx context.Context, r KeyedUnli
 	if err != nil || b.TenantID != r.TenantID || b.UserID != r.UserID || !link.possesses(r.TenantID, r.Session, r.CSRF, observed.Session) {
 		return session.Session{}, identity.ForbiddenError{}
 	}
-	lifetime, err := observed.Session.Lifetime(c.Session.Validation.Clock.Now())
+	lifetime, err := observed.Session.LifetimeAcross(c.Session.Validation.Clock.Now())
 	if err != nil || !lifetime.Fresh {
 		return session.Session{}, identity.ForbiddenError{}
 	}
