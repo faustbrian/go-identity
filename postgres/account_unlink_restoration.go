@@ -3,6 +3,7 @@ package postgres
 import (
 	"bytes"
 	"slices"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 )
@@ -58,8 +59,9 @@ func sameAccountUnlinkRestoredIntent(original, generated identity.Command) bool 
 	primary := input.Primary.Proof
 	// The unlink proof is stamped on database time truncated to the second
 	// and its parent on the clock that verified the password, so the parent
-	// may lead it by identity.MaximumStampLead.
-	if _, err := identity.DeadlineInstant(proof.IssuedAt, primary.IssuedAt); err != nil {
+	// may lead the untruncated reading, within the second after the stamp,
+	// by identity.MaximumStampLead.
+	if _, err := identity.DeadlineInstant(proof.IssuedAt.Add(time.Second), primary.IssuedAt); err != nil {
 		return false
 	}
 	return !proof.ExpiresAt.After(primary.ExpiresAt)
