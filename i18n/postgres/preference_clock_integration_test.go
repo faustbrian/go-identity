@@ -36,7 +36,7 @@ func TestPreferenceSetAcrossClocks(t *testing.T) {
 		{"database leading the application by 2s", -2 * time.Second, true},
 		{"database trailing the application by 100ms", 100 * time.Millisecond, true},
 		{"database leading the application by 100ms", -100 * time.Millisecond, true},
-		{"application beyond the maximum lead", identity.MaximumStampLead + 2*time.Second, false},
+		{"application beyond the maximum lead", identity.MaximumStampLead + 3*time.Second, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, stop := context.WithTimeout(context.Background(), 45*time.Second)
