@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Deliver an OTP sign-in session the database stamped ahead of this host:
+  the session, its authentication deadline and the cookie's remaining
+  lifetime are judged at `Session.DeadlineInstant(now)`, so a stamp up to
+  `identity.MaximumStampLead` ahead is delivered and one further ahead is
+  withheld.
+
 - `NewPhoneSigninHandler` and the phone signin feature accept
   `SigninConfig.Captcha`, requiring `captchaToken`, when the CAPTCHA owner is
   the same phone owner as `Service`.
