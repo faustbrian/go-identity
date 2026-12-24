@@ -1,0 +1,153 @@
+package mfapostgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	database "github.com/faustbrian/go-postgres"
+	"github.com/jackc/pgx/v5"
+)
+
+// SecurityKeySessionFactorState is the current confirmed security-key factor
+// row version and account factor generation. It is not proof or a renewable
+// lease: a session compares it with its recorded factor and generation.
+type SecurityKeySessionFactorState struct{ EnrollmentVersion, AuthorityVersion uint64 }
+
+// SecurityKeySessionFactorReader borrows the primary pool and a bounded read
+// budget. It owns no transaction, cache or goroutine and is safe for
+// concurrent reads. Missing security-key storage is unavailable, not absence.
+type SecurityKeySessionFactorReader struct {
+	pool            *database.Pool
+	maximumDuration time.Duration
+}
+
+// NewSecurityKeySessionFactorReader validates an at most five-second budget
+// without IO. The pool stays caller-owned.
+func NewSecurityKeySessionFactorReader(pool *database.Pool, maximum time.Duration) (*SecurityKeySessionFactorReader, error) {
+	if pool == nil || pool.Raw() == nil || maximum <= 0 || maximum > 5*time.Second {
+		return nil, invalidAuthority()
+	}
+	return &SecurityKeySessionFactorReader{pool: pool, maximumDuration: maximum}, nil
+}
+
+// Read resolves the account's confirmed security-key factor for a session:
+// an active account, the confirmed factor and an account generation with
+// active factors. A removed or foreign factor denies; outage and corruption
+// are unavailable. No read renews authentication.
+func (r *SecurityKeySessionFactorReader) Read(ctx context.Context, tenant identity.TenantID, user identity.UserID, factor string) (SecurityKeySessionFactorState, error) {
+	if ctx == nil || r == nil || r.pool == nil || r.pool.Raw() == nil || r.maximumDuration <= 0 {
+		return SecurityKeySessionFactorState{}, invalidAuthority()
+	}
+	if err := ctx.Err(); err != nil {
+		return SecurityKeySessionFactorState{}, err
+	}
+	if _, err := identity.ParseIdentifierID(string(tenant)); err != nil {
+		return SecurityKeySessionFactorState{}, invalidAuthority()
+	}
+	if _, err := identity.ParseIdentifierID(string(user)); err != nil {
+		return SecurityKeySessionFactorState{}, invalidAuthority()
+	}
+	if _, err := identity.ParseCommandID(factor); err != nil {
+		return SecurityKeySessionFactorState{}, invalidAuthority()
+	}
+	ctx, stop := context.WithTimeout(ctx, r.maximumDuration)
+	defer stop()
+	var row, epoch string
+	err := r.pool.Raw().QueryRow(ctx, `SELECT f.row_version::text,a.version::text
+FROM identity_mfa.security_key_factors f
+JOIN identity_mfa.factor_authorities a ON a.tenant_id=f.tenant_id AND a.user_id=f.user_id
+JOIN identity.users u ON u.tenant_id=f.tenant_id AND u.user_id=f.user_id
+WHERE f.tenant_id=$1 AND f.user_id=$2 AND f.factor_id=$3 AND a.active_factors BETWEEN 1 AND 64 AND u.status='active'`, string(tenant), string(user), factor).Scan(&row, &epoch)
+	if err != nil {
+		if ctx.Err() != nil {
+			return SecurityKeySessionFactorState{}, ctx.Err()
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return SecurityKeySessionFactorState{}, identity.ForbiddenError{}
+		}
+		return SecurityKeySessionFactorState{}, identity.UnavailableError{}
+	}
+	e, err := strconv.ParseUint(row, 10, 64)
+	v, other := strconv.ParseUint(epoch, 10, 64)
+	if err != nil || other != nil || e == 0 || v == 0 {
+		return SecurityKeySessionFactorState{}, identity.UnavailableError{}
+	}
+	return SecurityKeySessionFactorState{EnrollmentVersion: e, AuthorityVersion: v}, nil
+}
+
+// Format redacts the borrowed pool.
+func (*SecurityKeySessionFactorReader) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("mfapostgres.SecurityKeySessionFactorReader(redacted)"))
+}
+
+// MarshalJSON rejects implicit export.
+func (*SecurityKeySessionFactorReader) MarshalJSON() ([]byte, error) { return nil, invalidAuthority() }
+
+// MarshalText rejects implicit export.
+func (*SecurityKeySessionFactorReader) MarshalText() ([]byte, error) { return nil, invalidAuthority() }
+
+// RequireSecurityKeySessionFactor fences a security-key session's confirmed
+// factor at its recorded row version and the exact account factor generation
+// inside the protected Work of an allowed consumer: native session revoke-one
+// only. Other consumers, including MFA management actions and session
+// rotation, are refused. Locks follow account, factor authority, then factor
+// and stay with the coordinator. Missing, stale or unavailable state denies;
+// propagate every error to abort.
+func RequireSecurityKeySessionFactor(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, user identity.UserID, factorID string, expected SecurityKeySessionFactorState) error {
+	if ctx == nil || expected.EnrollmentVersion == 0 || expected.AuthorityVersion == 0 {
+		return invalidAuthority()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	b, f, _, err := w.FeatureScope(owner)
+	if err != nil {
+		return invalidAuthority()
+	}
+	if !nativeSecurityKeySessionFactorConsumer(b, f) || b.UserID != user || b.ActorKind != authorization.SubjectUser || string(b.ActorID) != string(user) {
+		return invalidAuthority()
+	}
+	if _, err := identity.ParseCommandID(factorID); err != nil {
+		return invalidAuthority()
+	}
+	rows, err := w.Query(ctx, `SELECT user_id FROM identity.users WHERE tenant_id=$1 AND user_id=$2 AND status='active' FOR SHARE`, string(b.TenantID), string(user))
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	var current string
+	err = readSessionFactorRow(rows, &current)
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	state, err := readFactorAuthority(ctx, w, b, user, expected.AuthorityVersion)
+	if err != nil {
+		return err
+	}
+	if state.RequireEmailRecovery(b.TenantID, user) == nil {
+		return identity.ForbiddenError{}
+	}
+	rows, err = w.Query(ctx, `SELECT row_version::text FROM identity_mfa.security_key_factors WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3 FOR SHARE`, string(b.TenantID), string(user), factorID)
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	err = readSessionFactorRow(rows, &current)
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	if current != strconv.FormatUint(expected.EnrollmentVersion, 10) {
+		return identity.ForbiddenError{}
+	}
+	return ctx.Err()
+}
+
+func nativeSecurityKeySessionFactorConsumer(b identity.CommandBinding, f kernel.FeatureRegistration) bool {
+	return b.OperationID == "identity.session.revoke-one" && f.Operation.Owner == "identity/session" && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/session/postgres", ContractID: "identity.session.store", Version: 1})
+}

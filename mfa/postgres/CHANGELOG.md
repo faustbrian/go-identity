@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add SecurityKeySessionFactorReader and RequireSecurityKeySessionFactor:
+  an issued security-key session is valid only while its confirmed factor
+  keeps the recorded row version and the account factor generation is
+  unchanged. The fence admits native session revoke-one only.
+
 - SecurityKeyCompletionFactor and SecurityKeyFactorMetadata carry the
   confirmed factor's EnrollmentVersion; SecurityKeyFactorMetadata also
   carries the protocol credential's current CredentialVersion.
