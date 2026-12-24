@@ -616,7 +616,7 @@ func phoneResetSendFlow(b identity.CommandBinding, c otp.Continuation, issued, e
 		f.Binding.Intent.Action == b.OperationID && f.Binding.Intent.TenantID == b.TenantID &&
 		f.Binding.Intent.PolicyID == b.PolicyID && f.Binding.Intent.PolicyVersion == b.PolicyVersion &&
 		f.Binding.Intent.IdentifierBinding != ([32]byte{}) && f.Binding.Intent.Remember == (session.RememberPolicy{}) &&
-		!issued.Before(f.Binding.IssuedAt) && !expires.After(f.Binding.ExpiresAt)
+		stampedWithinFlow(issued, f.Binding.IssuedAt) && !expires.After(f.Binding.ExpiresAt)
 }
 
 func (s sendRequestRecord) validatePhoneResetSend(b identity.CommandBinding) error {
