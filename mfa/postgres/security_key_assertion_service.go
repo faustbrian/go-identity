@@ -254,7 +254,12 @@ func (s *SecurityKeyAssertionService) AssertOptions(ctx context.Context, r mfa.S
 	id := admitted.CommandID
 	out.CommandID, out.Outcome = id, identity.CommitOutcomeUnknown
 	q := identity.RecoveryQuery{CommandID: id, TenantID: r.TenantID, AnonymousFlowID: string(r.PreAuthID), ActorID: actor, ActorKind: authorization.SubjectServiceAccount, OperationID: op.OperationID}
-	receipt, found, err := securityKeyMetadata(ctx, coordinator, q, r.Caller)
+	// Command observation scopes an anonymous-flow command to its flow, so the
+	// caller is re-scoped from the continuation to the pre-auth flow.
+	observer := r.Caller.Clone()
+	observer.PolicyRevision = authorization.Revision(state.config.Coordinator.QueryPolicy.PolicyVersion)
+	observer.Request.Resource = authorization.Resource{Type: "identity.anonymous-flow", ID: authorization.ResourceID(q.AnonymousFlowID)}
+	receipt, found, err := securityKeyMetadata(ctx, coordinator, q, observer)
 	if found {
 		out.Replayed, out.Outcome = true, receipt.Outcome
 		return out, err

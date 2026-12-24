@@ -1002,7 +1002,7 @@ func runSecurityKeyFeatureFor(ctx context.Context, coordinator *kernel.Coordinat
 	seed, err := builder.Build(audit.RecordInput{OccurredAt: at, Action: b.OperationID, Outcome: audit.OutcomeSucceeded,
 		Actor: audit.ActorInput{Kind: subject.actor, ID: string(b.ActorID)}, Subject: audit.SubjectInput{Type: subject.kind, ID: subject.id},
 		Context: audit.ContextInput{TenantID: string(b.TenantID), CorrelationID: b.CorrelationID}, Policy: audit.PolicyMetadata{PolicyID: b.PolicyID, Version: strconv.FormatUint(b.PolicyVersion, 10)},
-		Changes: audit.ChangeSetInput{Redacted: true}, Attributes: map[string]string{"command.id": string(b.CommandID), "aggregate.type": "factor", "aggregate.id": b.RecordID,
+		Changes: audit.ChangeSetInput{Redacted: true}, Attributes: map[string]string{"command.id": string(b.CommandID), "aggregate.type": subject.kind, "aggregate.id": subject.id,
 			"aggregate.before_version": strconv.FormatUint(life.BeforeVersion, 10), "aggregate.after_version": strconv.FormatUint(life.AfterVersion, 10), "retention.class": "protected"}})
 	if err != nil {
 		return identity.CommandResult{}, err

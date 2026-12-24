@@ -49,8 +49,10 @@ func TestSecurityKeyAssertionRefusesPartialContinuation(t *testing.T) {
 		t.Fatal("complete continuation custody refused")
 	}
 	for name, change := range map[string]func(*SecurityKeyAssertionContinuationBindings){
-		"zero grant":      func(b *SecurityKeyAssertionContinuationBindings) { b.Grant = capability.Grant{} },
-		"foreign grant":   func(b *SecurityKeyAssertionContinuationBindings) { b.Grant = securityKeyAssertionGrant(t, "BAQEBAQEBAQEBAQEBAQEBA") },
+		"zero grant": func(b *SecurityKeyAssertionContinuationBindings) { b.Grant = capability.Grant{} },
+		"foreign grant": func(b *SecurityKeyAssertionContinuationBindings) {
+			b.Grant = securityKeyAssertionGrant(t, "BAQEBAQEBAQEBAQEBAQEBA")
+		},
 		"missing issuer":  func(b *SecurityKeyAssertionContinuationBindings) { b.Issuer = "" },
 		"foreign issuer":  func(b *SecurityKeyAssertionContinuationBindings) { b.Issuer = "https://other.example.test" },
 		"foreign child":   func(b *SecurityKeyAssertionContinuationBindings) { b.ContinuationID = "BAQEBAQEBAQEBAQEBAQEBA" },
