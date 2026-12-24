@@ -8,7 +8,8 @@
   deleted one, and once none remain seals an applied acknowledgement whose
   checkpoint is the organization's credential epoch, which already denies
   every session bound to that organization. The caller records it with the
-  organization owner in the same transaction.
+  organization owner in the same transaction. `RevokedSessions` pages the
+  revoked sessions for cache invalidation.
 
 - Add `Repository.RequireSessionRevoked`, a proof inside the caller's Work
   that one exact session of a user is durably revoked, whatever revoked it,

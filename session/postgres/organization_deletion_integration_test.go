@@ -95,6 +95,12 @@ func testOrganizationDeletionSessions(t *testing.T, ctx context.Context, pool *d
 	if !got.Acknowledgement.Valid() || r.ConsumerID != OrganizationDeletionSessionConsumerID || r.Status != identity.LifecycleAcknowledgementApplied || r.CheckpointVersion != 4 || r.EventID != scope.EventID || r.CascadeID != cascade {
 		t.Fatal("the session consumer did not acknowledge applied with the organization epoch", r)
 	}
+	if ids, err := consumer.RevokedSessions(ctx, scope, "", 10); err != nil || len(ids) != 1 || ids[0] != s.SessionID {
+		t.Fatal("the revoked session is not listed for cache invalidation", ids, err)
+	}
+	if ids, err := consumer.RevokedSessions(ctx, scope, s.SessionID, 10); err != nil || len(ids) != 0 {
+		t.Fatal("the revoked-session page did not advance", ids, err)
+	}
 	if again := apply(); len(again.Revoked) != 0 || !again.Acknowledgement.Valid() {
 		t.Fatal("a repeated pass was not idempotent", again.Revoked)
 	}

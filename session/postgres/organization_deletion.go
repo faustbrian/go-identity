@@ -120,3 +120,29 @@ WHERE s.tenant_id=selected.tenant_id AND s.session_id=selected.session_id RETURN
 	out.Acknowledgement = ack
 	return out, nil
 }
+
+// RevokedSessions pages, in session order after after, the revoked sessions
+// whose active organization is the deleted one, for cache invalidation. It
+// reads the primary only and is safe to repeat.
+func (c *OrganizationDeletionSessionConsumer) RevokedSessions(ctx context.Context, s OrganizationDeletionScope, after string, limit int) ([]string, error) {
+	if ctx == nil || c == nil || !scopeID(string(s.TenantID)) || !scopeID(s.OrganizationID) || limit < 1 || limit > 1000 || after != "" && !scopeID(after) {
+		return nil, identity.InvalidInputError{Field: "session_organization_deletion_scope"}
+	}
+	rows, err := c.repository.pool.Raw().Query(ctx, `SELECT session_id FROM `+c.repository.schema+`.sessions WHERE tenant_id=$1 AND state='revoked' AND record->'Authority'->>'ActiveOrganizationID'=$2 AND session_id>$3 ORDER BY session_id LIMIT $4`, string(s.TenantID), s.OrganizationID, after, limit)
+	if err != nil {
+		return nil, readError(ctx, err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			return nil, readError(ctx, err)
+		}
+		out = append(out, id)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, readError(ctx, err)
+	}
+	return out, nil
+}
