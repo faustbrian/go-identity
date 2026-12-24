@@ -245,13 +245,15 @@ func TestOAuthMFAChallengeRequiresExactProtectedInvocation(t *testing.T) {
 				t.Fatal("original OAuth scope lost", err)
 			}
 			w.state.issuance = &workIssuance{plan: cloneCapabilityIssuancePlan(p.CapabilityIssuance)}
-			payload := capability.Payload{ID: string(got.ID), Subject: string(got.UserID), Tenant: string(b.TenantID), Operation: "identity.mfa.complete", Resource: "mfa/continuations/" + string(got.ID), CorrelationID: string(b.CommandID), IssuedAt: got.IssuedAt, NotBefore: got.IssuedAt, ExpiresAt: got.ExpiresAt, Caveats: map[string]string{"mfa.profile": "identity-mfa-continuation-v1", "mfa.scope": hex.EncodeToString(got.ScopeDigest[:])}}
+			payload := capability.Payload{ID: string(got.ID), Subject: string(got.UserID), Tenant: string(b.TenantID), Operation: "identity.mfa.complete", Resource: "mfa/continuations/" + string(got.ID), CorrelationID: "BAQEBAQEBAQEBAQEBAQEBA", IssuedAt: got.IssuedAt, NotBefore: got.IssuedAt, ExpiresAt: got.ExpiresAt, Caveats: map[string]string{"mfa.profile": "identity-mfa-continuation-v1", "mfa.scope": hex.EncodeToString(got.ScopeDigest[:])}}
 			if subject, err := magicLinkMFAIssuanceSubject(w, payload); err != nil || subject != got.UserID {
 				t.Fatal("OAuth child cannot be staged", err)
 			}
-			payload.CorrelationID = "AgICAgICAgICAgICAgICAg"
-			if subject, err := magicLinkMFAIssuanceSubject(w, payload); err == nil || subject != "" {
-				t.Fatal("child staged under another command")
+			for _, correlation := range []string{string(b.CommandID), "", "malformed"} {
+				payload.CorrelationID = correlation
+				if subject, err := magicLinkMFAIssuanceSubject(w, payload); err == nil || subject != "" {
+					t.Fatal("child staged without its original signin correlation", correlation)
+				}
 			}
 			r := RecoveryWork{state: &recoveryWorkState{work: w, entry: registeredContributor{descriptor: owner.Descriptor(), contributor: owner}, plan: frozen, active: true}}
 			if got, err := r.OAuthMFAChallenge(owner); err != nil || got != *p.MFAContinuation {

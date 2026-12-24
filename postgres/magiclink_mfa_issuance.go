@@ -30,7 +30,9 @@ func magicLinkMFAIssuanceSubject(w Work, payload capability.Payload) (identity.U
 		}
 		m, err = w.PasskeyMFAChallenge(owner)
 	} else if owner, ok := w.state.featureInvocation.(OAuthMFAChallengeContributor); ok && w.state.execution != nil && w.state.execution.reservation != nil && oauthMFAOperation(w.state.execution.reservation.plan.snapshot()) {
-		if payload.CorrelationID != string(w.state.binding.CommandID) {
+		// The child correlates with the original signin command, its
+		// continuation's origin, never with this challenge command.
+		if _, parse := identity.ParseCommandID(payload.CorrelationID); parse != nil || payload.CorrelationID == string(w.state.binding.CommandID) {
 			return "", invalidWork()
 		}
 		m, err = w.OAuthMFAChallenge(owner)
