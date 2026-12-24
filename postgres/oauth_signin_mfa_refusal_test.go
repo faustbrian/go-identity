@@ -9,7 +9,7 @@ import (
 )
 
 // The OAuth signin of a verified user with enrolled factors ends through the
-// ordinary denied refusal terminal, but its audit says mfa_required, not
+// ordinary denied refusal terminal, but its audit says step_up_required, not
 // not_authorized, and it never claims a successful signin or a change.
 func TestOAuthSigninMFARefusalAuditIsDistinguishable(t *testing.T) {
 	b, p := oauthSigninConsumptionPlanFixture(t)
@@ -20,8 +20,11 @@ func TestOAuthSigninMFARefusalAuditIsDistinguishable(t *testing.T) {
 		t.Fatal("mfa-required audit unavailable", err)
 	}
 	r := records[0]
-	if r.Outcome() != audit.OutcomeDenied || r.ReasonCode() != "mfa_required" || !r.Changes().NoChange() || r.Attributes()["aggregate.before_version"] != r.Attributes()["aggregate.after_version"] {
+	if r.Outcome() != audit.OutcomeDenied || r.ReasonCode() != "step_up_required" || !r.Changes().NoChange() || r.Attributes()["aggregate.before_version"] != r.Attributes()["aggregate.after_version"] {
 		t.Fatal("mfa-required signin audited as a failure, a success or a change", r.ReasonCode())
+	}
+	if !validFeatureSecurityAuditRecord(r, p.SubjectType, nil) {
+		t.Fatal("staging refuses the step_up_required refusal audit")
 	}
 	denied, err := featureMutationAudits(context.Background(), plan, at, "denied")
 	if err != nil || len(denied) != 1 || denied[0].ReasonCode() != "not_authorized" {
@@ -33,12 +36,12 @@ func TestOAuthSigninMFARefusalAuditIsDistinguishable(t *testing.T) {
 	other, otherPlan := magicLinkConsumptionPlanFixture(t)
 	foreign := &admittedKernelPlan{binding: other, feature: otherPlan.Feature, lifecycle: otherPlan.Lifecycle, audits: otherPlan.Audits, subjectType: otherPlan.SubjectType}
 	if _, err := featureMutationAudits(context.Background(), foreign, at, "mfa-required"); err == nil {
-		t.Fatal("another operation borrowed the mfa_required reason")
+		t.Fatal("another operation borrowed the step_up_required reason")
 	}
 	if err := (&Coordinator{}).auditProviderPreparationRefusal(context.Background(), Work{}, foreign, "mfa-required"); err == nil {
-		t.Fatal("another refusal staged the mfa_required reason")
+		t.Fatal("another refusal staged the step_up_required reason")
 	}
 	if _, err := securityMutationAudit(context.Background(), other, 0, 0, at, "mfa-required", other.OperationID, "authentication_attempt", other.AnonymousFlowID, "protected", true); err == nil {
-		t.Fatal("generic mutation audit borrowed mfa_required")
+		t.Fatal("generic mutation audit borrowed step_up_required")
 	}
 }

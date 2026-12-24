@@ -19,7 +19,7 @@ type OAuthSignupPreparationRefusalContributor interface {
 // OAuthSigninMFARefusalContributor additionally reports that an authenticated
 // OAuth signin refusal is the sealed mfa-required output of a verified user
 // with enrolled factors. The terminal stays the existing denied refusal, but
-// its audit carries reason mfa_required instead of not_authorized, so it is
+// its audit carries reason step_up_required instead of not_authorized, so it is
 // not read as an attack. It charges no counter or risk signal either way.
 // The report binds the exact original command and generation, without IO.
 type OAuthSigninMFARefusalContributor interface {

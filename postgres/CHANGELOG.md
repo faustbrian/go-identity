@@ -15,7 +15,7 @@
 - Add `OAuthSigninMFARefusalContributor`. When the OAuth signin owner
   reports that its authenticated refusal is the sealed mfa-required output,
   the refusal keeps the existing denied terminal but its audit carries reason
-  `mfa_required` instead of `not_authorized`. No other operation can use it,
+  `step_up_required` instead of `not_authorized`. No other operation can use it,
   and the refusal charges no counter or risk signal.
 
 - Register the organization owner's deletion closure as a record-subject

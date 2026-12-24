@@ -365,12 +365,13 @@ func securityMutationAuditCausationWith(ctx context.Context, b identity.CommandB
 		outcome, reason = audit.OutcomeDenied, "provider_denied"
 	} else if class == "mfa-required" {
 		// The signin of a verified user with enrolled factors creates no
-		// session and waits for a factor. It is not an authentication failure.
+		// session and waits for a factor: the cataloged step_up_required
+		// reason, not an authentication failure.
 		if !feature || b.OperationID != "identity.oauth.callback" || b.SchemaID != "oauth-signin-callback-v1" || b.SchemaVersion != 1 {
 			return audit.Record{}, invalidAudit()
 		}
 		changes, after = audit.ChangeSetInput{NoChange: true}, strconv.FormatUint(before, 10)
-		outcome, reason = audit.OutcomeDenied, "mfa_required"
+		outcome, reason = audit.OutcomeDenied, "step_up_required"
 	} else if class != "committed" {
 		changes, after = audit.ChangeSetInput{NoChange: true}, strconv.FormatUint(before, 10)
 		switch class {
