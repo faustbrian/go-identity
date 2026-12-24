@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 
-	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	authoritypg "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
@@ -143,7 +142,7 @@ func (s *SigninService) RequireTrustedDevicePasswordPrimary(ctx context.Context,
 	if err != nil {
 		return err
 	}
-	if now.Before(spec.IssuedAt) || !now.Before(scope.ExpiresAt) || primary.Proof.Validate(auth.ProofUse{Tenant: string(scope.TenantID), Subject: string(scope.SubjectID), Audience: s.c.Profile.Audience, Purpose: session.PasswordMFAPrimaryPurpose, Now: now}) != nil {
+	if !trustedDevicePrimaryTimeValid(spec, scope, primary.Proof, s.c.Profile.Audience, now) {
 		return identity.ForbiddenError{}
 	}
 	return bounded.Err()

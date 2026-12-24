@@ -36,6 +36,9 @@
   Capability verification of a database-stamped grant on the application
   clock passes `identity.MaximumStampLead` as payload skew only, and the
   grant's own authorization then judges its expiry exactly.
+  The password MFA challenge (browser flow and signed primary proof at
+  delivery and commit, the continuation and primary when it persists them)
+  and the trusted-device completion's primary recheck follow the same rule.
 
 - Add `AnonymizedPasswordCompletion`, the `identity/password` anonymization
   consumer checkpoint, and `UserAnonymizeCompletionMigrationSource`, which

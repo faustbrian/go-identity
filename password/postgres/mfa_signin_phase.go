@@ -263,8 +263,14 @@ func (p *signinMFAChallengePhase) checkDelivery(ctx context.Context, now time.Ti
 	if identity.CallerCause(ctx) != nil {
 		return identity.CallerCause(ctx)
 	}
+	// The application clock stamped the flow and the primary proof; now may be
+	// database time. CheckAt judges the risk admission across clocks itself.
+	at, err := signinFlowInstant(now, p.flow, p.primary.Proof.IssuedAt)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
 	f, _ := p.command.PasswordSigninFeature()
-	if admitSigninFlow(p.request, p.flow, p.key, f.Binding.PolicyID, f.Binding.PolicyVersion, now) != nil || now.Before(p.primary.Proof.IssuedAt) || !now.Before(p.primary.Proof.ExpiresAt) || !p.material.Authority().ExpiresAt.IsZero() && !now.Before(p.material.Authority().ExpiresAt) {
+	if admitSigninFlow(p.request, p.flow, p.key, f.Binding.PolicyID, f.Binding.PolicyVersion, at) != nil || !at.Before(p.primary.Proof.ExpiresAt) || !p.material.Authority().ExpiresAt.IsZero() && !at.Before(p.material.Authority().ExpiresAt) {
 		return identity.ForbiddenError{}
 	}
 	if p.service.c.Phone != nil && p.service.requirePhoneSigninTarget(ctx, p.request, p.flow) != nil {

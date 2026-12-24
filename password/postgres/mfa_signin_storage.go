@@ -65,11 +65,8 @@ func persistMFASigninPrimary(ctx context.Context, w kernel.Work, owner kernel.Pa
 	if err != nil {
 		return err
 	}
-	if err := continuation.RequirePending(now); err != nil {
+	if err := mfaSigninPrimaryTime(continuation, c.IssuedAt, r.Proof, now); err != nil {
 		return err
-	}
-	if now.Before(r.Proof.IssuedAt) || !now.Before(r.Proof.ExpiresAt) {
-		return identity.ForbiddenError{}
 	}
 	commandID, err := base64.RawURLEncoding.Strict().DecodeString(string(b.CommandID))
 	if err != nil || len(commandID) != 16 {
