@@ -257,7 +257,7 @@ func (e *TrustedDeviceCompletionEffect) requireCurrent(ctx context.Context, w ke
 	if err != nil {
 		return err
 	}
-	if now.Before(s.IssuedAt) || !now.Before(d.ValidUntil) || !now.Before(scope.ExpiresAt) || s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: session.PasswordMFAPrimaryPurpose, Audience: s.Audience, Now: now}) != nil {
+	if !trustedDeviceIssueTimeValid(record, session.PasswordMFAPrimaryPurpose, d.ValidUntil, scope.ExpiresAt, now) {
 		return identity.ForbiddenError{}
 	}
 	flow, err := ReadPreAuth(ctx, w, e.config, scope.TenantID, scope.SourcePreAuthID)
@@ -274,7 +274,7 @@ func (e *TrustedDeviceCompletionEffect) requireCurrent(ctx context.Context, w ke
 		return identity.ForbiddenError{}
 	}
 	lookup, err := token.PreAuthDigest(e.cookieKeys[f.Cookie.KeyVersion], f.Binding)
-	if err != nil || flow.Check(now, f.Binding, lookup) != nil {
+	if err != nil || !preAuthCheckAcrossClocks(flow, f.Binding, lookup, now) {
 		return identity.ForbiddenError{}
 	}
 	if err := RequireMFAConsumedPreAuth(ctx, w, owner, command, e.config, flow, identity.CommandID(scope.PrimaryProofID)); err != nil {
@@ -367,4 +367,19 @@ func (TrustedDeviceCompletionReceipt) MarshalJSON() ([]byte, error) {
 }
 func (TrustedDeviceCompletionReceipt) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
+}
+
+// trustedDeviceIssueTimeValid judges a new trusted-device session's device,
+// continuation and proof deadlines on database time now. The application
+// clock stamped the session and its primary proof, so they are judged at
+// Session.DeadlineInstant: a stamp up to identity.MaximumStampLead ahead is
+// admitted and every deadline is judged no earlier than now.
+func trustedDeviceIssueTimeValid(record session.Session, purpose auth.Purpose, deviceUntil, continuationExpires, now time.Time) bool {
+	s, err := record.Bindings()
+	if err != nil {
+		return false
+	}
+	at, err := record.DeadlineInstant(now)
+	return err == nil && at.Before(deviceUntil) && at.Before(continuationExpires) &&
+		s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: purpose, Audience: s.Audience, Now: at}) == nil
 }
