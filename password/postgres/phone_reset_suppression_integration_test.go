@@ -127,7 +127,8 @@ func TestNativePhonePasswordRecoverySuppressedSelectionAndRisk(t *testing.T) {
 				refusal func(error) bool
 			}{
 				{"disabled password", []string{`UPDATE identity.credential_references SET enabled=false WHERE tenant_id=$1 AND user_id=$2`}, isForbidden},
-				{"no confirmed TOTP", []string{`UPDATE identity.credential_references SET enabled=true WHERE tenant_id=$1 AND user_id=$2`, `UPDATE identity_mfa.totp_factors SET state=3,encrypted_secret=NULL,last_step=NULL WHERE tenant_id=$1 AND user_id=$2`}, isForbidden},
+				{"missing authority row", []string{`UPDATE identity.credential_references SET enabled=true WHERE tenant_id=$1 AND user_id=$2`, `UPDATE authorization_subject_authorities SET policy_namespace=policy_namespace||'.moved' WHERE tenant_id=$1 AND subject_id=$2`}, func(err error) bool { return errors.Is(err, password.ErrPasswordWork) }},
+				{"no confirmed TOTP", []string{`UPDATE authorization_subject_authorities SET policy_namespace=left(policy_namespace,length(policy_namespace)-6) WHERE tenant_id=$1 AND subject_id=$2 AND policy_namespace LIKE '%.moved'`, `UPDATE identity_mfa.totp_factors SET state=3,encrypted_secret=NULL,last_step=NULL WHERE tenant_id=$1 AND user_id=$2`}, isForbidden},
 				{"absent password", []string{`DELETE FROM identity_password.credentials WHERE tenant_id=$1 AND user_id=$2`}, func(err error) bool { return errors.Is(err, password.ErrPasswordWork) }},
 			} {
 				name := change.name
@@ -430,5 +431,36 @@ func proveNativePhoneResetSuppression(t *testing.T, ctx context.Context, pool *d
 		if err := pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+name+` t WHERE position('2025550199' in t::text)>0 OR position(encode(convert_to('+12025550199','UTF8'),'hex') in t::text)>0)`).Scan(&leaked); err != nil || leaked {
 			t.Fatal("absent number stored in", name, err)
 		}
+	}
+}
+
+// Suppression needs all three opt-ins, and a deployment without both
+// suppression migrations refuses to start.
+func proveNativePhoneResetSuppressionStartup(t *testing.T, ctx context.Context, pool *database.Pool, primary *SigninService, numbers *phone.NumberPolicy, c PhonePasswordResetRequestConfig, keys *keyring.Provider) {
+	t.Helper()
+	for name, change := range map[string]func(*PhonePasswordResetRequestConfig){
+		"without suppression":   func(c *PhonePasswordResetRequestConfig) { c.Suppression = false },
+		"without kernel opt-in": func(c *PhonePasswordResetRequestConfig) { c.RequestKeys.PhonePasswordResetRequestSuppression = false },
+		"without risk opt-in":   func(c *PhonePasswordResetRequestConfig) { c.Risk.Store.SuppressedInitiation = false },
+		"suppression without both": func(c *PhonePasswordResetRequestConfig) {
+			c.RequestKeys.PhonePasswordResetRequestSuppression, c.Risk.Store.SuppressedInitiation = false, false
+		},
+	} {
+		mismatch := c
+		change(&mismatch)
+		if _, err := NewPhonePasswordResetRequestService(primary, numbers, mismatch, keys); err == nil {
+			t.Fatal("suppression flags admitted", name)
+		}
+	}
+	service, err := NewPhonePasswordResetRequestService(primary, numbers, c, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.CheckSuppressionStorage(ctx); err == nil {
+		t.Fatal("unmigrated suppression storage passed the startup check")
+	}
+	installNativePhoneResetRequestSuppression(t, ctx, pool)
+	if err := service.CheckSuppressionStorage(ctx); err != nil {
+		t.Fatal("migrated suppression storage refused", err)
 	}
 }

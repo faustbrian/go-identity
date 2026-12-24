@@ -67,6 +67,10 @@ func (p *phoneResetKeyPhase) PreparePhonePasswordResetRequestKeyOutcome(ctx cont
 		if err != nil {
 			return nil, none, err
 		}
+		if err := ctx.Err(); err != nil {
+			clear(wire)
+			return nil, none, err
+		}
 		if subject == "" {
 			clear(wire)
 			return nil, none, password.ErrPasswordWork
@@ -75,6 +79,10 @@ func (p *phoneResetKeyPhase) PreparePhonePasswordResetRequestKeyOutcome(ctx cont
 	}
 	wire, err := p.sealSuppressed(ctx, k, intent, selected)
 	if err != nil {
+		return nil, none, err
+	}
+	if err := ctx.Err(); err != nil {
+		clear(wire)
 		return nil, none, err
 	}
 	return wire, kernel.PhonePasswordResetRequestPreparationOutcome{Suppressed: true}, nil
@@ -110,11 +118,11 @@ func (p *phoneResetKeyPhase) sealSuppressed(ctx context.Context, k kernel.Reques
 	if want, err := s.suppressedUseSpec(p.request, k.Admission.CommandID, f.Binding, plan); err != nil || !sameFeatureSpec(prepared, want) {
 		return nil, password.ErrPasswordWork
 	}
-	stored, err := storePhoneResetSelection(phonePasswordRecoverySelection{flow: selected.flow})
-	if err != nil && stored.Flow.ID == "" {
-		return nil, password.ErrPasswordWork
+	flow, err := storePhoneResetFlow(selected.flow)
+	if err != nil {
+		return nil, err
 	}
-	st := phoneResetSuppressedInput{Schema: phoneResetSuppressedInputSchema, Consumer: k.Admission.CommandID, Risk: phoneResetStoredRisk(plan), Flow: stored.Flow, ObservedAt: selected.observedAt}
+	st := phoneResetSuppressedInput{Schema: phoneResetSuppressedInputSchema, Consumer: k.Admission.CommandID, Risk: phoneResetStoredRisk(plan), Flow: flow, ObservedAt: selected.observedAt}
 	st.RequestInput, _ = intent.Fields()
 	plain, err := json.Marshal(st)
 	defer clear(plain)
@@ -377,10 +385,19 @@ func (p *phoneResetSuppressedPhase) CheckFeatureCommit(ctx context.Context, w ke
 	return nil
 }
 
-// RecoverParticipant has no effect of its own to prove; the risk participant
-// supplies the consumed evidence.
-func (*phoneResetSuppressedPhase) RecoverParticipant(context.Context, kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
-	return kernel.RecoveryUnknown, nil
+// RecoverParticipant votes NotCommitted: this phase has no durable effect of
+// its own, and its send-family charge commits only with the journal. The
+// coordinator still requires every other owner, including the risk
+// participant, to prove absence before terminalizing a rollback.
+func (p *phoneResetSuppressedPhase) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
+	b, f, _, err := w.FeatureScope(p)
+	if err != nil || b != sourceBinding(p.command) || f.Contributor != p.Descriptor() || f.Operation != kernel.PhonePasswordResetSuppressedRequestOperation() {
+		return kernel.RecoveryUnknown, password.ErrPasswordWork
+	}
+	if err := ctx.Err(); err != nil {
+		return kernel.RecoveryUnknown, err
+	}
+	return kernel.RecoveryNotCommitted, nil
 }
 
 func (p *phoneResetSuppressedPhase) execute(ctx context.Context) (identity.CommandResult, error) {

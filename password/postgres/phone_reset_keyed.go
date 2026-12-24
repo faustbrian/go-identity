@@ -177,15 +177,24 @@ func (p *phoneResetKeyPhase) sealSelected(ctx context.Context, k kernel.RequestK
 	return wire, st.Spec.Binding.UserID, nil
 }
 
-func storePhoneResetSelection(selected phonePasswordRecoverySelection) (phoneResetStoredInput, error) {
-	var st phoneResetStoredInput
-	f, err := selected.flow.Bindings()
+// storePhoneResetFlow retains the authenticated recovery flow: its identifier
+// binding is a keyed digest, never the number.
+func storePhoneResetFlow(flow session.PreAuthTransaction) (phoneResetStoredFlow, error) {
+	f, err := flow.Bindings()
 	if err != nil || f.Binding.Intent.Remember != (session.RememberPolicy{}) {
-		return st, password.ErrPasswordWork
+		return phoneResetStoredFlow{}, password.ErrPasswordWork
 	}
 	b := f.Binding
 	i := b.Intent
-	st.Flow = phoneResetStoredFlow{ID: b.ID, TenantID: i.TenantID, Action: i.Action, Origin: i.Origin, Callback: i.CallbackURL, Policy: i.PolicyID, Nonce: i.Nonce, Identifier: i.IdentifierBinding, PolicyVersion: i.PolicyVersion, Version: f.Version, IssuedAt: b.IssuedAt, ExpiresAt: b.ExpiresAt, Cookie: f.Cookie}
+	return phoneResetStoredFlow{ID: b.ID, TenantID: i.TenantID, Action: i.Action, Origin: i.Origin, Callback: i.CallbackURL, Policy: i.PolicyID, Nonce: i.Nonce, Identifier: i.IdentifierBinding, PolicyVersion: i.PolicyVersion, Version: f.Version, IssuedAt: b.IssuedAt, ExpiresAt: b.ExpiresAt, Cookie: f.Cookie}, nil
+}
+
+func storePhoneResetSelection(selected phonePasswordRecoverySelection) (phoneResetStoredInput, error) {
+	var st phoneResetStoredInput
+	var err error
+	if st.Flow, err = storePhoneResetFlow(selected.flow); err != nil {
+		return st, err
+	}
 	r := selected.recipient
 	st.Recipient = resetStoredRecipient{Query: resetStoredRecipientQuery(r.Query), Suppressed: r.Suppressed, User: r.User, Identifier: r.Identifier, Verification: r.Verification, UserAuthorityVersion: r.UserAuthorityVersion, IdentifierAuthorityVersion: r.IdentifierAuthorityVersion, CredentialAuthorityVersion: r.CredentialAuthorityVersion, ObservedAtTime: r.ObservedAt.Format(time.RFC3339Nano)}
 	st.Credential = resetStoredCredential(selected.credential)

@@ -46,9 +46,8 @@
   `EvaluatePasswordResetRequestRisk` runs the same carrier, status and
   velocity evaluation for it through the subjectless suppressed executor,
   scoped to the authenticated pre-auth flow, and returns evidence of the same
-  shape. A tenant-wide disabled directory still refuses every number. The
-  request itself still refuses such an account until request suppression
-  lands. Install `riskpg.IssuedEvidenceSuppressionMigrationSource` first and
+  shape. A tenant-wide disabled directory still refuses every number. Enable
+  it only together with `Suppression`, which the constructor requires. Install `riskpg.IssuedEvidenceSuppressionMigrationSource` first and
   check it at startup with `riskpg.CheckIssuedEvidenceSuppressionStorage`.
   `Risk.Coordinator`'s admission and query policies must grant
   `identity.risk.evaluate` on `identity.anonymous-flow` as well as
