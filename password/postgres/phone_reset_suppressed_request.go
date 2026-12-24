@@ -58,6 +58,10 @@ func (p *phoneResetKeyPhase) PreparePhonePasswordResetRequestKeyOutcome(ctx cont
 	if _, err := identity.ParseCommandID(string(k.Admission.CommandID)); err != nil {
 		return nil, none, password.ErrPasswordWork
 	}
+	// Refuse a foreign mapping binding before any source selection.
+	if _, err := p.service.inputAAD(k); err != nil {
+		return nil, none, err
+	}
 	selected, err := p.service.source.prepare(ctx, p.request)
 	if err != nil {
 		return nil, none, err

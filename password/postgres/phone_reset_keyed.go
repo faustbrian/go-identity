@@ -116,6 +116,10 @@ func (p *phoneResetKeyPhase) PreparePhonePasswordResetRequestKey(ctx context.Con
 // callers. Only the opt-in method above enforces its additional provenance
 // preconditions; the subject below is the one actually sealed, not a reread.
 func (p *phoneResetKeyPhase) preparePhonePasswordResetRequestKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, intent identity.RequestIntent) ([]byte, identity.UserID, error) {
+	// Refuse a foreign mapping binding before any source selection.
+	if _, err := p.service.inputAAD(k); err != nil {
+		return nil, "", err
+	}
 	selected, err := p.service.source.prepare(ctx, p.request)
 	if err != nil {
 		return nil, "", err
