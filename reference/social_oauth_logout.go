@@ -35,6 +35,9 @@ func (SocialOAuthLogoutConfiguration) MarshalText() ([]byte, error) {
 	return nil, session.ErrSecretSerialization
 }
 
+// socialLogoutSessionHistory expands the shared session_revocations CHECK.
+const socialLogoutSessionHistory = "identity_social_logout_session"
+
 // oauthOwnerModule is the module that owns OAuth provider credentials, not a
 // credential value.
 const oauthOwnerModule = "identity/oauth"
@@ -132,21 +135,11 @@ func (s StoreSet) socialLogoutMigrationCatalog(ctx context.Context, catalog []mi
 		return catalog, nil
 	}
 	l := f.socialOAuth.logout
-	// The native expansion retains the installed predecessor's name and full
-	// predicate, so readiness requires exactly that one constraint.
-	predecessor := "session_revocations_purpose_check"
-	for _, history := range catalog {
-		if !slices.ContainsFunc(history.guards, func(g migrationGuard) bool { return g.schema == l.sessionSchema }) {
-			continue
-		}
-		if history.namespace == enterpriseOIDCLogoutSessionHistory {
-			predecessor = enterpriseOIDCLogoutSessionConstraint
-		}
-		if history.namespace == "identity_enterprise_saml_logout_start_session" {
-			predecessor = enterpriseSAMLLogoutStartConstraint
-		}
-	}
-	revocation, err := (sessionpg.OAuthLogoutMigrationSource{Schema: l.sessionSchema, Version: 1, ValidationVersion: 2, PreviousConstraint: predecessor}).Load(ctx)
+	// PreviousConstraint "" selects the sole installed known predecessor at
+	// execution time, so this history has one checksum whichever enterprise
+	// logouts are selected before or after it. Its guard accepts any of the
+	// known name-retaining purpose constraints admitting this purpose.
+	revocation, err := (sessionpg.OAuthLogoutMigrationSource{Schema: l.sessionSchema, Version: 1, ValidationVersion: 2}).Load(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -155,9 +148,14 @@ func (s StoreSet) socialLogoutMigrationCatalog(ctx context.Context, catalog []mi
 		return nil, err
 	}
 	return append(catalog,
-		migrationHistory{namespace: "identity_social_logout_session", history: revocation,
+		migrationHistory{namespace: socialLogoutSessionHistory, history: revocation,
 			owners: map[migrations.Version]ModuleID{1: "identity/session/postgres", 2: "identity/session/postgres"},
-			guards: []migrationGuard{{version: 1, schema: l.sessionSchema, constraintValue: "identity.oauth.logout-start", constraints: []string{"session_revocations." + predecessor}}}},
+			guards: []migrationGuard{{version: 1, schema: l.sessionSchema, constraintValue: "identity.oauth.logout-start", constraints: []string{
+				"session_revocations.session_revocations_purpose_check",
+				"session_revocations.session_revocations_purpose_oidc_v1",
+				"session_revocations." + enterpriseOIDCLogoutSessionConstraint,
+				"session_revocations." + enterpriseSAMLLogoutStartConstraint,
+			}}}},
 		migrationHistory{namespace: "identity_social_logout", history: custody,
 			owners: map[migrations.Version]ModuleID{1: "identity/oauth/postgres"},
 			guards: []migrationGuard{{version: 1, schema: l.schema, tables: []string{"logout_transactions"}}}},

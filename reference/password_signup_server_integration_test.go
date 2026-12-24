@@ -758,6 +758,7 @@ type signupGraphExtensions struct {
 	socialOIDCHTTPSignin                 bool
 	socialOIDCLogout                     bool
 	socialOIDCLogoutLater                bool
+	enterpriseOIDCLogoutLater            bool
 	socialOIDCHTTPSigninToken            bool
 	socialOIDCHTTPPopup                  bool
 	socialOIDCPopupRefusals              bool
@@ -5645,6 +5646,10 @@ END $$`); err != nil {
 			handler := upgraded.Handler()
 			organizationHandler.Store(&handler)
 			proveReferenceEnterpriseOIDCJourney(t, ctx, client, origin, upgradedFeatures, enterpriseIssuer, selected)
+			return
+		}
+		if extensions.enterpriseOIDCLogoutLater {
+			proveReferenceSocialLogoutThenEnterpriseLogout(t, ctx, c, deps, config, selected, workerConfigs, modules, origin, enterpriseIssuer)
 			return
 		}
 		proveReferenceEnterpriseAllowsLaterSocialSelection(t, ctx, c, deps, config, selected, workerConfigs, modules, origin)

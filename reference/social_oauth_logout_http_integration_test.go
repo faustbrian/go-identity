@@ -319,3 +319,47 @@ func proveReferenceEnterpriseAllowsLaterSocialLogout(t *testing.T, ctx context.C
 	}
 	proveReferenceLogoutPurposes(t, ctx, deps, c.Session.Native.Execution.Repository.Schema)
 }
+
+// Existing social logout deployment: enterprise OIDC logout is selected
+// later. The social history keeps its checksum and nothing re-plans it.
+func TestReferencePostgresSocialLogoutThenEnterpriseOIDCLogout(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, organization: true, enterpriseOIDC: true, enterpriseOIDCLogoutLater: true,
+		socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCHTTPSignin: true, socialOIDCLogout: true,
+	})
+}
+
+func proveReferenceSocialLogoutThenEnterpriseLogout(t *testing.T, ctx context.Context, c reference.StoreConfiguration, deps reference.ReferenceDependencies, config reference.ReferenceConfig, selected enterpriseProvisioned, workers []deliverypg.WorkerConfig, modules []reference.ModuleID, origin string, issuer *referenceEnterpriseIssuer) {
+	t.Helper()
+	configureReferenceEnterpriseOIDCLogout(t, &c, issuer, origin)
+	server, _ := selectProvisionedEnterprise(t, ctx, c, deps, config, selected, workers, func(stores reference.StoreSet) {
+		plan, err := stores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules})
+		if err != nil {
+			t.Fatal("social logout history cannot accept later enterprise logout", err)
+		}
+		if len(plan.Plan.Steps) == 0 {
+			t.Fatal("missing pending enterprise logout migrations")
+		}
+		for _, step := range plan.Plan.Steps {
+			if strings.Contains(step.ID, "oauth_logout") || step.Owner == "identity/oauth/postgres" {
+				t.Fatal("enterprise logout opt-in re-planned social logout history", step.ID)
+			}
+		}
+		result, err := stores.ReferenceMigrationApply(ctx, reference.ReferenceMigrationApplyRequest{CommandID: "migration_command_0002", Plan: plan.Plan,
+			IdempotencyKey: enterpriseKey(t, "social-logout-later-enterprise-logout-migration")})
+		if err != nil || result.Result.State() != reference.MigrationApplied {
+			t.Fatal("enterprise logout enablement did not preserve social logout history", err, result.Result.State())
+		}
+	})
+	routes := 0
+	for _, operation := range server.OpenAPI().Operations() {
+		switch operation.Record.OperationID {
+		case "identity.oauth.logout-start", "identity.oauth.logout-complete", "identity.sso.oidc-logout":
+			routes++
+		}
+	}
+	if routes != 3 {
+		t.Fatal("later enterprise logout did not keep both logout surfaces", routes)
+	}
+	proveReferenceLogoutPurposes(t, ctx, deps, c.Session.Native.Execution.Repository.Schema)
+}

@@ -250,7 +250,7 @@ func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []mi
 				continue
 			}
 			selectedOAuthTerminal := guard.version == oauthSelectedMaximumAgeMigrationVersion && guard.schema == "identity" && slices.Contains(guard.constraints, "commands.identity_command_terminal_shape")
-			purposeSuccessor := (history.namespace == enterpriseOIDCLogoutSessionHistory || history.namespace == ssoProviderDeletionSessionOwnerHistory) && guard.constraintValue != ""
+			purposeSuccessor := (history.namespace == enterpriseOIDCLogoutSessionHistory || history.namespace == ssoProviderDeletionSessionOwnerHistory || history.namespace == socialLogoutSessionHistory) && guard.constraintValue != ""
 			if history.namespace == adminSessionRevokeHistory || purposeSuccessor || selectedOAuthTerminal {
 				// These purpose checks are mutually exclusive successors on the
 				// same journal, not a list of objects that must coexist. The selected
